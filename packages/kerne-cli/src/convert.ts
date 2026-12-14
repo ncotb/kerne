@@ -672,6 +672,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const t0 = performance.now();
   const told = { healed: 0, healing: 0, meshed: 0, meshing: 0 };
   const tell = () => {
+    opts.onProgress?.({ ...told });
     if (!progress) return;
     io.stderr.write(`\r${healing ? `healing ${told.healed}/${told.healing}${tess ? ', ' : ''}` : ''}`
       + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
@@ -836,10 +837,23 @@ export function notManifoldParts(scene: Scene, failing: readonly number[], targe
   return failing.filter((i) => levelOf(scene.parts[i]!, target, d, minAngle)?.mesh.defectFaces?.length);
 }
 
+/** A run's progress in healing and meshing: the parts done and the parts to do of each. */
+export interface ConvertProgress {
+  healed: number;
+  healing: number;
+  meshed: number;
+  meshing: number;
+}
+
 /** convert's options beyond its arguments, for callers in the same process. */
 export interface ConvertOptions {
   /** Told the run's summary as data, as --summary-json writes it (whatever --quiet). */
   onSummary?: (s: ConvertSummary) => void;
+  /**
+   * Told each part healed or meshed, the counts so far and of all (whatever --quiet, or standard error not a
+   * terminal): what the terminal's progress line says.
+   */
+  onProgress?: (p: ConvertProgress) => void;
   /** Told why the run stopped before converting, where it did (its words standard error's). */
   onRefused?: (r: ConvertRefusal) => void;
 }

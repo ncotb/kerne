@@ -28,7 +28,7 @@
 // no longer agree within 1e-6).
 // Healed, as importers give a model (cad-heal's healScene with its default fixes, in a pool of MESH_WORKERS workers,
 // each part within HEAL_CPU_TIMEOUT_MS of CPU time): what's compared is what a user gets; HEAL=0 the models as read.
-// Run with IDLE_MS=0 (a part's healing says nothing to the runner for minutes; round.ts sets it).
+// Its log's IDLE_MS=0, runner.ts's watchdog off: a part's healing says nothing to the runner for minutes.
 // Usage: node --max-old-space-size=8192 corpus_checks/oracle_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { type BrepData, curveEvaluator, decode, edgeParams, rowCount, SURFACE_KIND } from
@@ -46,7 +46,7 @@ import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  oracle_corpus: { args: FULL, env: { CHILDREN: '3', MESH_WORKERS: '2' } },
+  oracle_corpus: { args: FULL, env: { CHILDREN: '3', MESH_WORKERS: '2', IDLE_MS: '0' } },
 };
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });

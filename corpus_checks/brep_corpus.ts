@@ -23,7 +23,7 @@ export const logs: CheckLogs = {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader());
+  console.log(await checkHeader(undefined, { runner: false }));
 
   const maxMB = Number(argv[1] ?? 1000);
   const plant = process.env.PLANT;

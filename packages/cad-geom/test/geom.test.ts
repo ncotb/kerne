@@ -1305,6 +1305,24 @@ test('a revolution of a line crossing its axis: the apex a pole, and a curve thr
   want.forEach((w, i) => assert.ok(Math.abs(p.uv[i]! - w) < 1e-9, `uv[${i}] ${p.uv[i]}`));
 });
 
+// The handle: geomModule() before any init throws GeometryError 'notReady'; after, the first module init loaded,
+// whatever init loads later. (A copy of the layer by a query string: its own state, nothing loaded yet.)
+test('geomModule(): notReady before init, then the first module loaded', { skip }, async () => {
+  const fresh = await import(`../src/index.ts?handle=${Date.now()}`) as typeof import('../src/index.ts');
+  assert.throws(() => fresh.geomModule(), (e) => e instanceof fresh.GeometryError && e.code === 'notReady');
+  const first = await fresh.init();
+  assert.equal(fresh.geomModule(), first);
+  const own = await fresh.init({ glue: new URL('../dist/cad_geom.mjs', import.meta.url),
+    wasm: new URL('../dist/cad_geom.wasm', import.meta.url) });
+  assert.notEqual(own, first);
+  assert.equal(fresh.geomModule(), first);
+  // (A failed load leaves it unloaded.)
+  const again = await import(`../src/index.ts?handle=${Date.now()}-failed`) as typeof import('../src/index.ts');
+  const wasm = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  await assert.rejects(again.init({ glue: (async () => ({})) as unknown as GeomFactory, wasm }));
+  assert.throws(() => again.geomModule(), (e) => e instanceof again.GeometryError && e.code === 'notReady');
+});
+
 test('a module this layer doesn\'t speak to: GeometryError \'module\', with the function it lacks or its version',
   async () => {
   // (Fake glue over an empty wasm module: no build needed.)

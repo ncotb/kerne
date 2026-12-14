@@ -3,10 +3,10 @@
 // Each file is also imported and tessellated here (as kerne-cli convert's defaults: kerne-workers pools of tess-kerne
 // with SMLib its fallback, each cached, the medium profile, no edges or curves) for the export view each output should
 // come from; then, per format:
-//   - the exit code the format's default target asks (rendering for glTF, manufacturing for 3MF:
-//     packages/cad-scene/README.md): 4 with nothing written where a part fails it (a face withheld, no mesh, or,
-//     under manufacturing, a mesh not a closed, oriented manifold over its closed shells: Mesh.defectFaces), else 0;
-//     nothing on standard output; and its summary, as data (ConvertSummary, never its text), saying the scene's
+//   - exit 0, best effort under the format's default target (rendering for glTF, manufacturing for 3MF:
+//     packages/cad-scene/README.md): a part failing it (no mesh, or, under manufacturing, a face withheld or a mesh not
+//     a closed, oriented manifold over its closed shells: Mesh.defectFaces) written without a mesh, the rest as
+//     meshed; nothing on standard output; and its summary, as data (ConvertSummary, never its text), saying the scene's
 //     parts, B-rep parts and tessellated parts, the target's view's placed parts and triangles, the parts without a
 //     mesh, those failing the target and those failing it for their mesh, the faces withheld (each counted under a
 //     criterion), healing as the default heals, and a tessellation time with healing's in it;
@@ -23,9 +23,9 @@
 // where such parts differ between kerne-cli convert's run and this process's expectation, the format's comparison is
 // left out and the parts named as timing-dependent, not a problem; where both have the same, compared as usual, parts
 // named. Prints, per format, sizes and the summary's import, tessellation and export times, what the fallback meshed
-// (the summary's: parts whole by why, a time limit's errorCode among them, and faces in parts), the exits by code, and
-// the runs exiting 4 with the criteria their withheld faces are in error by, the parts not manifold and without a mesh;
-// the parts over a time limit.
+// (the summary's: parts whole by why, a time limit's errorCode among them, and faces in parts), the exits by code, the
+// runs with parts failing their target, with the criteria their withheld faces are in error by, the parts not
+// manifold and without a mesh, and the parts over a time limit.
 // PLANT=cap: in about one file in 10 (corpus.ts's plantedPart), the expectation's first B-rep part made failed on the
 // CPU cap: each must be named timing-dependent, none a problem. PLANT=fail: the same failed for another reason: each a
 // problem.
@@ -54,7 +54,7 @@ import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node
 import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
 import { backendOptions, runAsArgs, runAsLine } from './run_as.ts';
-import { runFiles, type FileCheck } from './runner.ts';
+import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -72,12 +72,13 @@ const zero = () => ({ bytes: 0, import: 0, tessellate: 0, export: 0, wall: 0, pa
 interface Result {
   placed: number; hidden: number; notSolid: number; triangles: number; sampled: number; startup: number[];
   totals: Record<Format, ReturnType<typeof zero>>; issues: [string, number][]; problems: string[];
-  /** Each format's exit code; and where it was 4, the criteria the withheld faces are in error by, or "no mesh". */
+  /** Each format's exit code. */
   exits: [Format, number][];
+  /** Where parts failed the format's target: the criteria the withheld faces are in error by, or "no mesh". */
   failing: [Format, string][];
   /** Parts failed on a time limit: the format, whether the run's and the expectation's differ, and the parts. */
   timed: [Format, boolean, string][];
-  /** Each run's fallback counts, from its summary (exit 0 and 4 alike). */
+  /** Each run's fallback counts, from its summary (whatever the exit). */
   fallback: [Format, FallbackCounts][];
   runs: [number, Format][];
   /** Planted (PLANT), and seen: under cap, timing-dependent in every format and no problem; under fail, a problem. */
@@ -212,14 +213,14 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     binDir = path.join(dir, 'bin');
     fs.mkdirSync(binDir);
   },
-  async file(f, job) {
+  async file(f, job, ctx) {
     const r: Result = { placed: 0, hidden: 0, notSolid: 0, triangles: 0, sampled: 0, startup: [],
       totals: Object.fromEntries(FORMATS.map((x) => [x, zero()])) as Result['totals'], issues: [], problems: [],
       runs: [], exits: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
-    const { scene } = await importStep(fs.readFileSync(f));
+    const { scene } = await importStep(fs.readFileSync(f), importProgress(ctx));
     // (As kerne-cli convert meshes by default: its default profile, medium.)
     const deflections = meshDeflections({ profile: DEFAULT_MESH_PROFILE });
     const brep = scene.parts.filter((p) => p.brep).length;
@@ -231,8 +232,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     const planted = PLANT !== undefined && plantedPart(shortName(f)) && scene.parts.some((p) => p.brep);
     r.planted = planted;
     for (const target of new Set(Object.values(TARGET))) {
-      const { meshes, diagnostics } = await tessellateScene(scene, tess,
-        { ...deflections, concurrency: workers, target });
+      const { meshes, diagnostics } = await tessellateScene(scene, tess, { ...deflections, concurrency: workers, target,
+        onPart: (_p, _m, done, total) => ctx.progress(`${target}: meshed ${done}/${total}`) });
       // (The parts without a mesh whose errors say a pool's time limit; the plant's part one, or failed otherwise.)
       const timed = scene.parts.flatMap((p, i) => (p.brep && !meshes.has(i) && diagnostics.some((d) =>
         d.severity === 'error' && d.source === p.sources[0] && timeLimited(d)) ? [i] : []));
@@ -242,16 +243,22 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
         if (PLANT === 'cap') timed.push(first);
       }
       const minAngle = TARGETS[target].meshing.minAngle;
-      const view = exportView(scene, { ...deflections, minAngle, target, edges: false, curves: false });
-      // (The parts without a mesh, and those failing the target: without one, with faces withheld, or, where the
-      // target makes it an error (its level a), with a mesh not a closed, oriented manifold.)
+      // (The parts without a mesh, and those failing the target: without one, or, where the target makes a mesh not a
+      // closed, oriented manifold an error (manufacturing, analysis), with faces withheld (holes) or such a mesh. Under
+      // rendering a part with faces withheld is written with its holes.)
       const level = (i: number) => scene.parts[i]!.lods.find((l) => l.target === target && l.minAngle === minAngle);
       const breps = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
       const failed = breps.filter((i) => !meshes.has(i));
       const manifoldError = TARGETS[target].levels['crit-manifold'].error !== undefined;
       const notManifold = breps.filter((i) => meshes.has(i) && manifoldError && level(i)?.mesh.defectFaces?.length);
-      const failing = breps.filter((i) => !meshes.has(i) || level(i)?.withheld?.length || notManifold.includes(i));
+      const failing = breps.filter((i) => !meshes.has(i)
+        || manifoldError && (level(i)?.withheld?.length || notManifold.includes(i)));
       const withheld = breps.reduce((n, i) => n + (meshes.has(i) ? level(i)?.withheld?.length ?? 0 : 0), 0);
+      // (Best effort: the parts failing the target written without meshes, the rest as meshed. The scene's own levels
+      // stay, for the other target's.)
+      const dropped = new Set(failing);
+      const written = { ...scene, parts: scene.parts.map((p, i) => (dropped.has(i) ? { ...p, lods: [] } : p)) };
+      const view = exportView(written, { ...deflections, minAngle, target, edges: false, curves: false });
       let viewPlaced = 0, viewTriangles = 0;
       const walk = (n: ExportNode) => {
         for (const p of n.parts) { viewPlaced++;
@@ -285,8 +292,11 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const stdout = sink(), stderr = sink();
       const t = performance.now();
       let s: ConvertSummary | undefined;
+      ctx.progress(`${format}: converting`);
       const code = await convert([f, '-o', out, '--workers', String(workers), ...convertCacheArgs(), ...runAsArgs()],
-        { stdout: stdout.stream, stderr: stderr.stream, stdin: process.stdin }, { onSummary: (x) => { s = x; } });
+        { stdout: stdout.stream, stderr: stderr.stream, stdin: process.stdin }, { onSummary: (x) => { s = x; },
+          onProgress: (p) => ctx.progress(`${format}: healed ${p.healed}/${p.healing}, `
+            + `meshed ${p.meshed}/${p.meshing}`) });
       const wall = performance.now() - t;
       const fp = (m: string) => problem(`${format}: ${m}`);
       const tv = byTarget.get(TARGET[format])!;
@@ -301,8 +311,9 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
         r.timed.push([format, differ, differ ? `run ${ids(ranTimed)}, expected ${ids(tv.timed)}` : ids(ranTimed)]);
         if (differ) continue;
       }
-      const wantCode = tv.failing.length ? 4 : 0;
-      if (code !== wantCode) fp(`exit ${code}, expected ${wantCode}: ${stderr.text().split('\n')[0]}`);
+      // (Best effort, as kerne-cli convert's default: 0 whatever fails the target, the failing parts in the summary's
+      // data. Without --all-or-nothing, 4 is never right.)
+      if (code !== 0) fp(`exit ${code}, expected 0: ${stderr.text().split('\n')[0]}`);
       if (stdout.text()) fp('standard output not empty');
       if (!s) { fp('no summary'); continue; }
       // (Healed as kerne-cli convert's default heals; each withheld face in error by one criterion at least, so counted
@@ -323,15 +334,16 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       if (!(st.tessellate > 0) || s.times.heal !== undefined) fp(`summary times ${JSON.stringify(s.times)}`);
       if (s.fallback) r.fallback.push([format, s.fallback]);
       else fp('summary without the fallback\'s counts');
-      if (code === 4) {
-        // (Nothing written; the criteria the withheld faces fail, counted over the parts, and parts with no mesh.)
-        if (fs.existsSync(out)) fp('exit 4 with the output written');
+      if (s.parts.failing.length) {
+        // (Written all the same, the failing parts without meshes; the criteria the withheld faces fail, counted over
+        // the parts, and parts with no mesh.)
         const crit = Object.entries(s.withheld?.byCriterion ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
         const none = s.parts.failed.length, open = s.parts.notManifold.length;
         r.failing.push([format, [...crit.map(([c, n]) => `${c} ${n}`), ...(open ? [`not manifold ${open}`] : []),
           ...(none ? [`no mesh ${none}`] : [])].join(', ')]);
-        continue;
       }
+      if (code !== 0) continue;
+      if (!fs.existsSync(out)) { fp('exit 0 with no output'); continue; }
       const tt = r.totals[format];
       tt.import += st.import; tt.tessellate += st.tessellate; tt.export += st.export; tt.wall += wall / 1000;
       if (s.healed) tt.healed++;
@@ -468,8 +480,9 @@ if (import.meta.main) {
     `  ${s1(ms / 1000)}  ${format}  ${name}`);
   console.log(`exits: ${FORMATS.map((x) => `${x} ${[...exits].filter(([k]) => k.startsWith(`${x} `))
     .map(([k, n]) => `${k.split(' ')[1]}: ${n}`).sort().join(', ')}`).join('; ')}`);
-  console.log(`runs exiting 4, a file in a format (its default target failed: the withheld faces by criterion, over `
-    + `the parts, the parts not a closed manifold, and those without a mesh): ${failing.length} of `
+  console.log(`runs with parts failing their default target, written without meshes, a file in a format (the `
+    + `withheld faces by criterion, over the parts, the parts not a closed manifold, and those without a mesh): `
+    + `${failing.length} of `
     + `${counts.files * FORMATS.length}`);
   for (const x of failing.sort()) console.log(`  ${x}`);
   console.log(`parts failed on a time limit (CPU cap or wall timeout), a file in a format: ${timed.length}; `

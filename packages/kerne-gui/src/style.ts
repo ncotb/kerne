@@ -29,6 +29,8 @@ export interface RenderSettings {
   /** Pixels. */
   aoRadius: number;
   aoQuality: 'Performance' | 'Low' | 'Medium' | 'High' | 'Ultra';
+  /** Whose ambient occlusion (render.ts): N8AO's, or three.js's GTAO, to compare them. */
+  aoMethod: 'n8ao' | 'gtao';
   /** Transparent faces depth-peeled (peel.ts), blended in depth order, rather than sorted per object. */
   peel: boolean;
   /** The most layers a frame peels. */
@@ -71,8 +73,8 @@ export interface RenderSettings {
 }
 
 export const DEFAULT_RENDER: RenderSettings = { ao: true, aoIntensity: 5, aoRadius: 32, aoQuality: 'High',
-  peel: true, peelLayers: 8, smaa: true, edges: true, edgeStyle: 'fat', edgeWidth: 1.5, vertices: false,
-  depthOffset: 0, triangleEdges: 'off',
+  aoMethod: 'n8ao', peel: true, peelLayers: 8, smaa: true, edges: true, edgeStyle: 'fat', edgeWidth: 1.5,
+  vertices: false, depthOffset: 0, triangleEdges: 'off',
   shininess: 30, specular: 0.2, ambient: 1, light: 2.5, capStyle: 'parts', hatchWidth: HATCH_WIDTH,
   highlightColor: '#ffe100', highlightWidth: 2.5, selectionColor: '#ff9a2e',
   alertColor: '#ff0000', revealAlpha: 0.25 };

@@ -25,7 +25,7 @@ import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  classify_corpus: { args: FULL },
+  classify_corpus: { args: FULL, env: { IDLE_MS: '0' } },
 };
 
 // kerne-occt's probe (build-probe.sh): the part built by the native builder, points classified against its solids.

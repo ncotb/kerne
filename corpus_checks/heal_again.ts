@@ -1,6 +1,7 @@
 // Healing again with other options (cad-heal's healPart given a healed model's analysis): on every B-rep part, its
 // model healed by each option set (SETS), then each healed model healed again by every other set, which must give
-// what healing the source with that set does, byte for byte (the model and its analysis) and saying the same (but
+// what healing the source with that set does, byte for byte (the model and its analysis) but for fresh ids (paired one
+// to one, the counter at least as high: cad-heal's test/util.ts freshIdsApart) and saying the same (but
 // where the first healing moved stray poles and its analysis holds no source model: said kept in strayPole's place,
 // which the check counts apart); healed
 // again by its own set, the model and analysis given back, nothing said; and no curve row healing appended left
@@ -9,17 +10,18 @@
 // time (default 30) are skipped and counted, so the run stays bounded (each part heals SETS^2 times). Each set's
 // healed model is valid: validateBrep's diagnostics by code where the healed model has more of a code than the
 // source, and a JSON round trip (through the builder, which makes a model canonical) to the same bytes.
-// Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB]
+// Usage: node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB] (its log's IDLE_MS=0)
 //   PLANT=1 (on by default, as its log was made: PLANT=0 off): every tenth part's re-heal given its analysis with one
 //   coedge's givenPcurve changed (a planted provenance error), and its defaults' healed model, where it has two shells
 //   or more, with a face use swapped between two shells (a shell in pieces), to show the check sees them: each an extra
 //   case, counted only as planted and seen, never in the per-set and per-pair counts. The run exits 1 if nothing was
 //   planted or a plant went unseen (corpus.ts' plantVerdict).
 import fs from 'node:fs';
-import { ANALYSIS_TABLES, analysisRowCount, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, CURVE_KIND,
-  openAnalysis, openBrep, rowCount, SHELL_KIND, TABLES, validateBrep } from '../packages/cad-brep/src/index.ts';
+import { analysisRowCount, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, CURVE_KIND, openAnalysis,
+  openBrep, rowCount, SHELL_KIND, validateBrep } from '../packages/cad-brep/src/index.ts';
 import { init, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { healPart, type HealOptions } from '../packages/cad-heal/src/index.ts';
+import { freshIdsApart } from '../packages/cad-heal/test/util.ts';
 import { type Diagnostic, hasCode, healFix } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
@@ -29,7 +31,7 @@ import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  heal_again: { args: FULL, env: { PLANT: '1', CHILDREN: '2' } },
+  heal_again: { args: FULL, env: { PLANT: '1', CHILDREN: '2', IDLE_MS: '0' } },
 };
 
 const SETS: Record<string, HealOptions> = {
@@ -75,23 +77,20 @@ const whyOf = (k: string) => JSON.parse(k) as Why;
 const whyWords = (w: Why) => (w.kind === 'column'
   ? `${w.what} ${w.table}.${w.column}${w.lengths ? ' (lengths differ)' : ''}` : WHY_WORDS[w.kind]);
 
-function differ(tables: Record<string, readonly (readonly [string, string, number])[]>, x: unknown, y: unknown,
-  what: 'model' | 'analysis'): Why[] {
-  const out: Why[] = [], X = x as Record<string, Record<string, ArrayLike<number>>>;
-  const Y = y as Record<string, Record<string, ArrayLike<number>>>;
-  for (const [t, cols] of Object.entries(tables)) {
-    for (const [c] of cols) {
-      const a = X[t]?.[c], b = Y[t]?.[c];
-      if (!a || !b) continue;
-      if (a.length !== b.length) out.push({ kind: 'column', what, table: t, column: c, lengths: [a.length, b.length] });
-      else {
-        for (let i = 0; i < a.length; i++) {
-          if (!Object.is(a[i], b[i])) { out.push({ kind: 'column', what, table: t, column: c }); break; }
-        }
-      }
-    }
+/**
+ * The columns of the model and of its analysis where `x` differs from `y` but for fresh ids (cad-heal's freshIdsApart:
+ * the fresh ids, those at or above the source's counter `base`, paired one to one; x's counter at least y's, as a
+ * counter is never lowered; the analysis's model hash left out), each column once.
+ */
+function differ(x: { model: BrepData; analysis?: BrepAnalysis }, y: { model: BrepData; analysis?: BrepAnalysis },
+  base: number): Why[] {
+  const out = new Map<string, Why>();
+  for (const d of freshIdsApart(x, y, base).problems) {
+    const key = `${d.what} ${d.table} ${d.column}`;
+    const lengths = d.lengths ? { lengths: d.lengths } : {};
+    if (!out.has(key)) out.set(key, { kind: 'column', what: d.what, table: d.table, column: d.column, ...lengths });
   }
-  return out;
+  return [...out.values()];
 }
 /** What healing said, compared by its data; without strayPole's diagnostics where `strayPoles`. */
 const said = (ds: Diagnostic[], strayPoles = false) => ds.filter((d) => !strayPoles || healFix(d) !== 'strayPole')
@@ -239,8 +238,7 @@ export const check: FileCheck<undefined, Result> = {
               R.planted++;
               const x = await healPart(a.model, SETS[B]!, module, undefined, p);
               R.heals++;
-              if (differ(TABLES, x.model, b.model, 'model').length
-                || differ(ANALYSIS_TABLES, x.analysis, b.analysis, 'analysis').length) R.plantedSeen++;
+              if (differ(x, b, m.part.nextId[0]!).length) R.plantedSeen++;
             }
           }
           const twice = await healPart(a.model, SETS[B]!, module, undefined, a.analysis);
@@ -252,8 +250,7 @@ export const check: FileCheck<undefined, Result> = {
             if (twice.model !== a.model || twice.analysis !== a.analysis) why.push({ kind: 'notGivenBack' });
             if (twice.diagnostics.length) why.push({ kind: 'saidSomething' });
           } else {
-            for (const x of differ(TABLES, twice.model, b.model, 'model')) why.push(x);
-            for (const x of differ(ANALYSIS_TABLES, twice.analysis, b.analysis, 'analysis')) why.push(x);
+            for (const x of differ(twice, b, m.part.nextId[0]!)) why.push(x);
             // (Poles an earlier healing moved stay moved, said kept, where healing again starts from the source's
             // values; where the analysis holds the source model (a fix changed the rows), from that model, moving
             // them again as healing the source does, said as it says them.)

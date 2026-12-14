@@ -3103,7 +3103,9 @@ TEST_CASE("an edge far off its face's surface: meshed where its feet allow, the 
     strict.keepDefects = false;
     PartMesher sm(m, strict);
     CHECK(sm.face(0).status == cadgeom::Status::invalidModel);
-    CHECK_EQ(sm.face(0).cause, std::string("an edge (#0) 0.5 mm off its surface, 50 x max(d, tol)"));
+    // (The arc, edge row 0, by the id the builder gave it.)
+    CHECK_EQ(sm.face(0).cause, "an edge (#" + std::to_string(m.u32(CBR_EDGE_ID)[0]) +
+      ") 0.5 mm off its surface, 50 x max(d, tol)");
   CHECK(sm.face(0).code == FaceCause::offSurfacePastLimit);
     CHECK(sm.face(0).triangles.empty());
   }
