@@ -62,8 +62,11 @@ export const ORACLE_WHY_WORDS: { readonly [W in OracleWhy]: string } = {
 /** The module's why number as a why, none (undefined) for 0 or a number this layer doesn't know. */
 const whyOf = (k: number): OracleWhy | undefined => (k > 0 && k < WHYS.length ? WHYS[k] as OracleWhy : undefined);
 
+/** Numbers per face co_judge_mesh writes (its kJudgeOut). */
+const OUT = 17;
+
 /** The module's C API version this layer speaks (co_api_version). */
-const API_VERSION = 9;
+const API_VERSION = 13;
 
 /** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
 /** What an Oracle refuses, a caller's bug, by OracleError's code: its data. */
@@ -77,6 +80,8 @@ export interface OracleErrorData {
    * or its API version and this layer's.
    */
   module: { missing?: string; version?: { have: number; want: number } };
+  /** judgeMesh's face (by its place in the mesh's faces) whose triangles' range runs past the indices. */
+  faceRange: { face: number; start: number; count: number; indices: number };
 }
 export type OracleErrorCode = keyof OracleErrorData;
 
@@ -86,6 +91,8 @@ const ORACLE_ERROR_MESSAGES: { readonly [C in OracleErrorCode]: (d: OracleErrorD
   module: (d) => `cad-oracle: the module ${d.missing !== undefined ? `lacks ${d.missing}`
     : `speaks API version ${d.version?.have}, not ${d.version?.want}`}: rebuild it (packages/cad-oracle/build.sh `
     + 'module), with its glue from the same build',
+  faceRange: (d) => `cad-oracle: the mesh's face ${d.face} runs past its ${d.indices} indices (from ${d.start}, `
+    + `${d.count} of them)`,
 };
 
 /** An Oracle's refusal: `code` its kind, `data` its facts, the message made from them. */
@@ -306,6 +313,44 @@ function pointClass(o: Float64Array, why: number): PointClass {
     checked: o[12]! !== 0 };
 }
 
+/**
+ * A mesh as judgeMesh reads it (cad-scene's TessellationResult has it): positions relative to `origin`, three indices
+ * a triangle, each face's triangles a range of the indices (`start`, `count`) with its face's id.
+ */
+export interface JudgedMesh {
+  readonly origin: ArrayLike<number>;
+  readonly positions: Float32Array;
+  readonly indices: Uint32Array;
+  readonly faces: readonly { readonly entityId: number | null; readonly start: number; readonly count: number }[];
+}
+
+/**
+ * judgeMesh's answer: per face in the mesh's order, its id, crit-distance's value (`deviation`, mm) and crit-angle's
+ * (`normalAngle`, radians), NaN where not judged; the samples, the feet tried locally, the global searches in a window
+ * round a failed local foot's seed and over the surface's domain, the boundary test's steps, and the rectangles those
+ * windows' searches and the domain's examined (their work), over every face; and why the angle went unjudged where it
+ * did (`skips`: triangles of no area, triangles with a corner at a pole or apex, samples of thin triangles within
+ * 90 deg, samples whose normal the surface refused, samples of thin triangles on an uncertain side of 90 deg), and
+ * each face's samples of uncertain side (`uncertain`); the corners taken at their feet for their facets by an edge's
+ * or a vertex's tolerance past the part's (`allowed`) and the work of finding them (`allowanceWork`).
+ */
+export interface MeshJudgement {
+  entityId: Uint32Array;
+  deviation: Float64Array;
+  normalAngle: Float64Array;
+  uncertain: Float64Array;
+  samples: number;
+  local: number;
+  windowed: number;
+  global: number;
+  boundaryWork: number;
+  windowRects: number;
+  globalRects: number;
+  allowed: number;
+  allowanceWork: number;
+  skips: { degenerate: number; singular: number; thin: number; noNormal: number; uncertain: number };
+}
+
 /** The oracle of one model: its own copy of the buffer in the module, until dispose. */
 export class Oracle {
   private readonly x: OracleExports;
@@ -460,6 +505,57 @@ export class Oracle {
     }
   }
 
+  /**
+   * A mesh judged against the model, face by face (oracle.h's judgeFace and FaceJudgement), `deflection` the linear
+   * deflection it was made for: per face of `mesh.faces`, in order, crit-distance's and crit-angle's values (NaN where
+   * not judged: no triangles, no surface, nothing resolved, or no face of that id or several), each a lower bound on
+   * the mesh's worst (samples); and the work, summed over the faces. Faces with no id aren't judged.
+   */
+  judgeMesh(mesh: JudgedMesh, deflection: number): MeshJudgement {
+    const x = this.x, n = mesh.faces.length, ix = mesh.indices;
+    for (let f = 0; f < n; f++) {
+      const { start, count } = mesh.faces[f]!;
+      if (start < 0 || count < 0 || start + count > ix.length) {
+        throw new OracleError('faceRange', { face: f, start, count, indices: ix.length });
+      }
+    }
+    const nv = Math.floor(mesh.positions.length / 3);
+    const p = x._malloc(Math.max(4, 12 * nv)), q = x._malloc(Math.max(4, 4 * ix.length));
+    const r = x._malloc(Math.max(4, 12 * n)), o = x._malloc(Math.max(8, 8 * OUT * n));
+    try {
+      new Float32Array(x.HEAPU8.buffer, p, 3 * nv).set(mesh.positions.length === 3 * nv ? mesh.positions
+        : mesh.positions.subarray(0, 3 * nv));
+      new Uint32Array(x.HEAPU8.buffer, q, ix.length).set(ix);
+      const F = new Uint32Array(x.HEAPU8.buffer, r, 3 * n);
+      for (let f = 0; f < n; f++) {
+        const g = mesh.faces[f]!;
+        F[3 * f] = g.entityId ?? 0, F[3 * f + 1] = g.start, F[3 * f + 2] = g.entityId === null ? 0 : g.count;
+      }
+      const [ox, oy, oz] = [mesh.origin[0]!, mesh.origin[1]!, mesh.origin[2]!];
+      x._co_judge_mesh!(this.live(), p, nv, ox, oy, oz, q, ix.length, r, n, deflection, o);
+      const O = x.HEAPF64.subarray(o / 8, o / 8 + OUT * n);
+      const out: MeshJudgement = { entityId: new Uint32Array(n), deviation: new Float64Array(n),
+        normalAngle: new Float64Array(n), uncertain: new Float64Array(n), samples: 0, local: 0, windowed: 0, global: 0,
+        boundaryWork: 0, windowRects: 0, globalRects: 0, allowed: 0, allowanceWork: 0,
+        skips: { degenerate: 0, singular: 0, thin: 0, noNormal: 0, uncertain: 0 } };
+      // (A value not judged comes as NaN; the judged bits say the same.)
+      for (let f = 0; f < n; f++) {
+        out.entityId[f] = mesh.faces[f]!.entityId ?? 0;
+        const at = OUT * f;
+        out.deviation[f] = O[at]!, out.normalAngle[f] = O[at + 1]!;
+        out.samples += O[at + 3]!, out.local += O[at + 4]!, out.windowed += O[at + 5]!;
+        out.global += O[at + 6]!, out.boundaryWork += O[at + 7]!;
+        out.windowRects += O[at + 8]!, out.globalRects += O[at + 9]!;
+        out.skips.degenerate += O[at + 10]!, out.skips.singular += O[at + 11]!, out.skips.thin += O[at + 12]!;
+        out.skips.noNormal += O[at + 13]!, out.skips.uncertain += O[at + 14]!, out.uncertain[f] = O[at + 14]!;
+        out.allowed += O[at + 15]!, out.allowanceWork += O[at + 16]!;
+      }
+      return out;
+    } finally {
+      x._free(p), x._free(q), x._free(r), x._free(o);
+    }
+  }
+
   /** Face row `face`'s area, perimeter and flags (oracle.h's face). */
   face(face: number): FaceMeasure {
     const x = this.x, p = x._malloc(88);
@@ -492,6 +588,6 @@ export class Oracle {
   }
 }
 export { AREA_ORACLE_ID, areaOracle, JUDGE_PROJECT, JUDGE_PROJECT_BARE, JUDGE_REL_TOL, JUDGE_RELATIVE, type JudgedArea,
-  type ModelLike } from './judge.ts';
+  meshJudge, type ModelLike } from './judge.ts';
 export { shellBox, type ShellModel, shellVolumes, type ShellVolume, type ShellVolumeWhy, shellVolumeWhyWords,
   solidShells } from './shells.ts';

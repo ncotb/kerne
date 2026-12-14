@@ -68,7 +68,7 @@ thread_local Result result;
 /** tc_expected_counts' last answer: face id, expected count (0: none), 2 numbers each. */
 thread_local std::vector<double> expectedOut;
 /** records.ts's CHECK codes. */
-enum : int { kUnchecked = 0, kMeasured = 1, kLowerBound = 2, kPassed = 3, kFailedUnmeasured = 4 };
+enum : int { kUnchecked = 0, kMeasured = 1, kLowerBound = 2, kPassed = 3, kFailedUnmeasured = 4, kSampled = 5 };
 thread_local bool project = true;
 // PartOptions::checkDeviation and maxPointsPerFace for the next calls.
 thread_local bool checkDeviation = PartOptions{}.checkDeviation;
@@ -238,7 +238,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 30; }
+int tc_api_version() { return 31; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -537,9 +537,10 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
         }
       }
       // (Its triage values: crit-distance passed where nothing it kept was refused for deviation, else its measured
-      // worst, a lower bound where past the check's limit, failed unmeasured where not measured; and where its edges
-      // lie off its surface past max(d, tol), at least that far (the mesh's points on them are); crit-angle passed
-      // where nothing was refused for its normals, else failed unmeasured: the mesher doesn't keep the angle.)
+      // worst (sampled where the face's deviation was sampled rather than bounded, FaceMesh::sampled: a lower bound on
+      // its worst), a lower bound where past the check's limit, failed unmeasured where not measured; and where its
+      // edges lie off its surface past max(d, tol), at least that far (the mesh's points on them are); crit-angle
+      // passed where nothing was refused for its normals, else failed unmeasured: the mesher doesn't keep the angle.)
       {
         const int byDeviation = fm.refusedBy[static_cast<int>(Refusal::deviationClosedForm)]
           + fm.refusedBy[static_cast<int>(Refusal::deviationSampled)]
@@ -548,8 +549,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
         const int byNormal = fm.refusedBy[static_cast<int>(Refusal::normalFacet)]
           + fm.refusedBy[static_cast<int>(Refusal::normalSpread)];
         int dev = !byDeviation ? kPassed : fm.worstDeviation > 0 ? (fm.defectDeviation > 0 ? kLowerBound
-          : kMeasured) : kFailedUnmeasured;
-        double value = dev == kMeasured || dev == kLowerBound ? fm.worstDeviation : NAN;
+          : fm.sampled ? kSampled : kMeasured) : kFailedUnmeasured;
+        double value = dev == kMeasured || dev == kLowerBound || dev == kSampled ? fm.worstDeviation : NAN;
         if (fm.offSurfaceWithin > 0 && fm.offSurface > fm.offSurfaceWithin)
           dev = kLowerBound, value = std::isnan(value) ? fm.offSurface : std::fmax(value, fm.offSurface);
         result.reported.insert(result.reported.end(), {static_cast<double>(faceId[f]), static_cast<double>(dev),

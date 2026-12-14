@@ -108,6 +108,11 @@ struct Oracle::Impl {
   std::vector<uint8_t> loopsAgainst;
   /** Where set, rayFace adds each face whose surface the line meets (in its loops or not) to it. */
   std::vector<int>* met = nullptr;
+  /**
+   * The box of the face's loops' (u, v) samples (their pieces' p-curves, 9 points each); false where it has none or
+   * they can't be had. Not the face's box where it reaches a pole its loops don't (a hemisphere's equator).
+   */
+  bool loopsBox(int face, Range& u, Range& v);
   /** interiorPoint's grid over a (u, v) box. */
   bool gridPoint(int face, const Surface& surface, double ulo, double uhi, double vlo, double vhi, cadgeom::Vec2& uv,
     Vec3& p, Vec3& n, bool shallow);
