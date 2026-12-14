@@ -423,14 +423,12 @@ export function planeHalves(left: [number, number] = [0, 10], right: [number, nu
   return b;
 }
 
-/**
- * Asserts that `d` rebuilt by the builder (through JSON) is `d` in every row but its curves below `sourceCurves` that
- * nothing references, which a healed model keeps as the source's (its analysis's givenPcurve) and the builder leaves
- * out (cad-brep's rule 13), the curves after them renumbered; with none, the same bytes. Returns those rows, by the
- * test's own walk of what references a curve.
- */
-export function assertRebuiltBut(d: BrepData, sourceCurves: number, what = ''): number[] {
-  const j = brepToJson(d), back = brepFromJson(j);
+/** The curve rows of `d` nothing references (cad-brep's rule 13), by the test's own walk of its JSON. */
+export function unreferencedCurves(d: BrepData): number[] {
+  return referenced(brepToJson(d)).left;
+}
+
+function referenced(j: ReturnType<typeof brepToJson>): { used: Set<number>; left: number[] } {
   const used = new Set<number>(), stack: number[] = [];
   const reach = (k: number | undefined) => {
     if (k !== undefined && !used.has(k)) used.add(k), stack.push(k);
@@ -447,13 +445,20 @@ export function assertRebuiltBut(d: BrepData, sourceCurves: number, what = ''): 
     if (c.kind === 'trimmed' || c.kind === 'offset') reach(c.basis);
     else if (c.kind === 'composite') for (const s of c.segments) reach(s.curve);
   }
-  const left = j.curves.flatMap((_, k) => (used.has(k) ? [] : [k]));
-  assert.ok(left.every((k) => k < sourceCurves),
-    `${what}: rows ${left} unreferenced, not all the source's (below ${sourceCurves})`);
-  if (!left.length) {
-    assert.deepEqual(new Uint8Array(back.buffer), new Uint8Array(d.buffer), what);
-    return left;
-  }
+  return { used, left: j.curves.flatMap((_, k) => (used.has(k) ? [] : [k])) };
+}
+
+/** Asserts `d` is canonical as to its curves: every curve row referenced, and rebuilt by the builder (through JSON),
+ * the same bytes. */
+export function assertRebuilt(d: BrepData, what = ''): void {
+  assert.deepEqual(unreferencedCurves(d), [], `${what}: curve rows nothing references`);
+  assert.deepEqual(new Uint8Array(brepFromJson(brepToJson(d)).buffer), new Uint8Array(d.buffer), what);
+}
+
+/** `d`'s JSON with the curve rows nothing references left out, the rest renumbered in order (what the builder and
+ * compactCurves should give), by the test's own walk. */
+export function withoutUnreferenced(d: BrepData): ReturnType<typeof brepToJson> {
+  const j = brepToJson(d), { used } = referenced(j);
   const row = new Map<number, number>();
   let n = 0;
   j.curves.forEach((_, k) => { if (used.has(k)) row.set(k, n++); });
@@ -474,6 +479,5 @@ export function assertRebuiltBut(d: BrepData, sourceCurves: number, what = ''): 
     if ('curve' in s) s.curve = at(s.curve);
     if ('directrix' in s) s.directrix = at(s.directrix);
   }
-  assert.deepEqual(brepToJson(back), want, what);
-  return left;
+  return want;
 }

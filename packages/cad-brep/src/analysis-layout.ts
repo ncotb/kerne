@@ -1,13 +1,13 @@
 // The layout of a B-rep analysis buffer: the companion to a model buffer (layout.ts) holding what's derived from the
-// model rather than given by its source (packages/cad-heal/docs/dev-notes.md): measured tolerances, parameter ranges
-// the source left out, outer loops, adjacency, continuity, surface facts, measures with their errors, and where each
-// value came from. The model stays exactly as imported; this buffer is keyed by its rows and tied to it by its hash.
+// model rather than given in it (packages/cad-heal/docs/dev-notes.md): measured tolerances, parameter ranges the model
+// left out, outer loops, adjacency, continuity, surface facts, measures with their errors, where each value came from,
+// and what the healing that made the model did. This buffer is keyed by the model's rows and tied to it by its hash.
 // The same conventions as layout.ts: tables of columns, row references as indices (-1: none), NaN for not computed,
 // little-endian, 8-byte aligned columns. A change here is a change of format (bump ANALYSIS_MAGIC).
 
 import type { ColumnType } from './layout.ts';
 
-export const ANALYSIS_MAGIC = 'CBA8';
+export const ANALYSIS_MAGIC = 'CBA9';
 
 /**
  * The tables in buffer order. A per-entity table (vertex, edge, coedge, face, surface, shell) is either empty (not
@@ -28,7 +28,8 @@ export const ANALYSIS_TABLES = {
    * `measured` the largest distance from the vertex to the ends of its edges' curves and to its faces' surfaces
    * (NaN: not measured); `edges` the edges ending there, `count` row indices in `pool.int` from `first`;
    * `toleranceFrom` PROVENANCE of the model's tolerance (healed: grown by healing, the model then a healed one),
-   * `givenTolerance` the source's (NaN: it gave none), so the source's claim stays visible beside the grown value;
+   * `givenTolerance` the one before this healing (NaN: none), so the earlier claim stays visible beside the grown
+   * value;
    * `toleranceError` 1 where healing grew the tolerance past its error limit (cad-heal's growth.ts: past 5 x the
    * tolerance it started from, the larger of `givenTolerance` and `analysis.uncertainty`, and past 0.01 x the part's
    * size), else 0: input beyond repair, which the mesher meshes at the tolerance healing started from and records.
@@ -39,23 +40,19 @@ export const ANALYSIS_TABLES = {
    * `range` the edge's curve parameters at start and end: the model's where given, else derived (by inversion of
    * its vertices, closed curves resolved), `rangeFrom` PROVENANCE; `measured` the largest deviation of its coedges'
    * p-curves (through their surfaces) from its 3D curve over the range; its coedges `count` row indices in
-   * `pool.int` from `first`; `toleranceFrom`, `givenTolerance` and `toleranceError` as the vertex's; `givenRange` the
-   * source's range (NaN where it gave none), as `givenTolerance` is.
+   * `pool.int` from `first`; `toleranceFrom`, `givenTolerance` and `toleranceError` as the vertex's.
    */
   edge: [['range', 'f64', 2], ['rangeFrom', 'u8', 1], ['measured', 'f64', 1], ['first', 'i32', 1],
-    ['count', 'i32', 1], ['toleranceFrom', 'u8', 1], ['givenTolerance', 'f64', 1], ['toleranceError', 'u8', 1],
-    ['givenRange', 'f64', 2]],
+    ['count', 'i32', 1], ['toleranceFrom', 'u8', 1], ['givenTolerance', 'f64', 1], ['toleranceError', 'u8', 1]],
   /**
    * `range` the p-curve's parameters at the coedge's start and end (as the edge's, in the loop's direction),
    * `rangeFrom` PROVENANCE; `deviation` its p-curve's largest distance, mapped through the surface, from the 3D
    * curve (NaN without either); `face` and `loop` the rows that use it; `pcurveFrom` PROVENANCE of the model's
-   * p-curve (none: it has none; given: the source's; healed: made, replaced or reparameterized by healing);
-   * `givenPcurve` and `givenRange` the source's p-curve (a curve row of the model, which healing keeps however it
-   * changes the use: -1 where the source gave none) and range (NaN where it gave none), so healing again with other
-   * options starts from the source's.
+   * p-curve (none: it has none; given: as healing was given it; healed: made, replaced or reparameterized by this
+   * healing).
    */
   coedge: [['range', 'f64', 2], ['rangeFrom', 'u8', 1], ['deviation', 'f64', 1], ['face', 'i32', 1],
-    ['loop', 'i32', 1], ['pcurveFrom', 'u8', 1], ['givenPcurve', 'i32', 1], ['givenRange', 'f64', 2]],
+    ['loop', 'i32', 1], ['pcurveFrom', 'u8', 1]],
   /**
    * The coedges healing traced (their edge's curve onto their face's surface, where it couldn't bound the curve
    * within the tolerance otherwise), one row each in coedge order, only those: `coedge` its row, `status`
@@ -79,11 +76,12 @@ export const ANALYSIS_TABLES = {
    * `fluxStatus` each one's STATUS code, the shells step's terms for a closed shell's volume (the sum of the three over
    * its faces / 3);
    * `turned`
-   * how healing turned the face, so healing again turns it back, bits: 1 its sense flipped to its loops' by
+   * how healing turned the face, bits: 1 its sense flipped to its loops' by
    * orientShells (they ran against it, its neighbours agreeing with them), 2 turned whole by orientShells to agree with
    * its shell's other faces (sense flipped, loops reversed: an edge was used twice the same way), 4 its loop reversed
    * by looseSide (a loose face given the side its neighbours say, its sense kept), 8 its side as its loop ran, which
-   * looseSide's neighbours confirmed (cad-oracle takes a loose face with 4 or 8 as settled); 0 none.
+   * looseSide's neighbours confirmed, or settled by an earlier healing this one left alone (cad-oracle takes a loose
+   * face with 4 or 8 as settled); 0 none. Bits 1, 2 and 4 are this healing's acts.
    */
   face: [['outerLoop', 'i32', 1], ['outerFrom', 'u8', 1], ['uv', 'f64', 4], ['area', 'f64', 2],
     ['areaFrom', 'u8', 1], ['turned', 'u8', 1], ['areaStatus', 'u8', 1], ['perimeter', 'f64', 2],
@@ -106,33 +104,24 @@ export const ANALYSIS_TABLES = {
   /**
    * Per model shell: `volume` the oracle's signed volume and error estimate (NaN: open, or not computed), positive
    * where the faces' normals point out of the volume; `facing` FACING, by the volume's sign or point classification,
-   * `facingFrom` how it was found (both of the model's shell as the source gave it); `turned` 1 where healing turned
-   * the shell's faces (orientShells: each face's sense flipped, its loops' coedge rows reversed in place and their
-   * orientations flipped), so healing again turns them back before putting the source's values back.
+   * `facingFrom` how it was found (both of the shell as healing was given it, by this healing's orientShells or, where
+   * it didn't run, an earlier healing's: the volume NaN where this healing changed a face of the shell); `turned` 1
+   * where this healing turned the shell's faces (orientShells: each face's sense flipped, its loops' coedge rows
+   * reversed in place and their orientations flipped).
    */
   shell: [['volume', 'f64', 2], ['facing', 'u8', 1], ['facingFrom', 'u8', 1], ['turned', 'u8', 1]],
   /**
-   * One row where the model is a healed one (none otherwise): how it was healed, so healing it again knows what it
-   * holds. `fixes` the fixes that ran, a bit per fix in cad-heal's HEAL_FIXES order (bit 0 the first);
-   * `pcurveFitTolerance` the tolerance (mm) its p-curves for bare uses were fitted at; `version` cad-heal's
-   * HEAL_VERSION; `sourceCurves` how many of the model's curve rows are the source's (the rest healing's, appended);
-   * `strayPoles` how many poles strayPole moved, in this healing or an earlier one (their old places aren't kept).
+   * One row where the model is a healed one (none otherwise): how it was last healed, so healing it again with the
+   * same options can give it back as it is. `fixes` the fixes that ran, a bit per fix in cad-heal's HEAL_FIXES order
+   * (bit 0 the first); `pcurveFitTolerance` the tolerance (mm) its p-curves for bare uses were fitted at; `version`
+   * cad-heal's HEAL_VERSION; `strayPoles` how many poles this healing's strayPole moved.
    */
-  healing: [['fixes', 'u32', 1], ['pcurveFitTolerance', 'f64', 1], ['version', 'u32', 1], ['sourceCurves', 'u32', 1],
-    ['strayPoles', 'u32', 1]],
-  /**
-   * Where healing changed the model's topology (cad-heal's coincidentEdges: edges split and merged, faces removed;
-   * vertexOnEdge: edges split, vertices merged; vertexSplit: vertices split) or moved a vertex (trimOvershoot), the
-   * source model's buffer, a byte a row (empty otherwise): the per-entity
-   * tables' given values are then of the healed rows, which the source's don't match, and healing again starts from
-   * this model instead.
-   */
-  source: [['model', 'u8', 1]],
+  healing: [['fixes', 'u32', 1], ['pcurveFitTolerance', 'f64', 1], ['version', 'u32', 1], ['strayPoles', 'u32', 1]],
 } as const satisfies Record<string, readonly (readonly [string, ColumnType, number])[]>;
 
 export type AnalysisTableName = keyof typeof ANALYSIS_TABLES;
 
-/** Where a value came from: the source (the model's own value, copied), measured by analysis, or set by healing. */
+/** Where a value came from: given (the model's own value, copied), measured by analysis, or set by healing. */
 export const PROVENANCE = { none: 0, given: 1, measured: 2, healed: 3 } as const;
 /** How far a measure is to be trusted: not computed, an estimate within its error, or exact (closed form). */
 export const MEASURE_TRUST = { none: 0, estimate: 1, exact: 2 } as const;

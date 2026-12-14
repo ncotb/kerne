@@ -7,8 +7,8 @@ import { hasCode, healFix } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
 import { dropFins, finWork } from '../src/fix/fin.ts';
 import { topoWork } from '../src/fix/coincident.ts';
-import { assertRebuiltBut } from './models.ts';
-import { fixErrors } from './util.ts';
+import { assertRebuilt } from './models.ts';
+import { fixErrors, healedAgain } from './util.ts';
 
 const module = await init();
 const errors = (d: BrepData) => fixErrors(d).map((x) => x.code);
@@ -323,16 +323,18 @@ test('finDrop in healPart: on by default, said by its code, its switch, healed a
   assert.equal(healFix(said[0]!), 'finDrop');
   assert.deepEqual(hasCode(said[0]!, 'heal.finDropped') && said[0]!.data.faces, [51, 52]);
   assert.deepEqual(hasCode(said[0]!, 'heal.finDropped') && said[0]!.data.bands, [53]);
-  // (Rebuilt as healed: but for the source's curve rows the fins' faces alone used, which rule 13 leaves out.)
-  assert.ok(assertRebuiltBut(h.model, h.analysis!.healing.sourceCurves[0]!, 'finDrop').length > 0);
+  // (Rebuilt as healed: the curve rows the fins' faces alone used dropped, as rule 13 leaves them out.)
+  assertRebuilt(h.model, 'finDrop');
+  assert.ok(h.model.curve.kind.length < d.curve.kind.length);
   const off = await healPart(d, { fixes: { finDrop: false } }, module);
   assert.deepEqual([...off.model.face.id].sort((a, b) => a - b), [21, 22, 23, 24, 25, 26, 51, 52, 53]);
   assert.equal(off.diagnostics.filter((x) => hasCode(x, 'heal.finDropped') || hasCode(x, 'heal.finLeft')).length, 0);
   const again = await healPart(h.model, {}, module, undefined, h.analysis);
   assert.equal(again.changed, false);
   assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array(h.model.buffer));
-  const back = await healPart(h.model, { fixes: { finDrop: false } }, module, undefined, h.analysis);
-  assert.deepEqual([...back.model.face.id].sort((a, b) => a - b), [21, 22, 23, 24, 25, 26, 51, 52, 53]);
+  // With the fix off: the healed model as it is, the fin still dropped (reload to start again).
+  const back = await healedAgain(module, h, { fixes: { finDrop: false } });
+  assert.deepEqual([...back.model.face.id], [21, 22, 23, 24, 25, 26]);
   const left = await healPart(finned({ th: 0.001, mx: 0.52 }), {}, module);
   const l = left.diagnostics.filter((x) => hasCode(x, 'heal.finLeft'));
   assert.equal(l.length, 1);
