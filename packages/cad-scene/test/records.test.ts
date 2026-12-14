@@ -5,10 +5,13 @@ import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { TARGETS, AREA, CHECK, composeRecords, edgeUsers, EXPECTED, FallbackTessellator, faceRecords, joinResult,
   oracleMeasures, ORIENTATION, orientResult, recordsFromJson, recordSewn, recordsJson, shareExpected,
-  type FaceRecords, setMeshJudge, type TessellationRequest, type TessellationResult, type Tessellator }
-  from '../src/index.ts';
+  type FaceRecords, MeshJudgeError, NO_MESH_JUDGE, setMeshJudge, type TessellationRequest, type TessellationResult,
+  type Tessellator } from '../src/index.ts';
 
 import { plate, plateMesh, R } from './plate.ts';
+
+// (No mesh judge on this thread but where a test sets one: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 const model = cube().finish();
 const FACES = [21, 22, 23, 24, 25, 26];
@@ -47,7 +50,7 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
     assert.deepEqual({ ...x, minAngle: Math.round(x.minAngle! * 1e9) / 1e9, longestEdge: Math.round(
       x.longestEdge! * 1e6) / 1e6 }, { entityId: id, triangles: 2, degenerate: 0, nonManifoldEdges: 0, openEdges: 4,
       holeEdges: 0, tolerance: 1e-6, area: 1, oracleArea: 1, areaClass: AREA.pass, deviation: NaN,
-      deviationCheck: CHECK.unchecked, normalAngle: NaN, normalCheck: CHECK.unchecked, turned: 0, folds: 0, foldArea: 0,
+      deviationCheck: CHECK.noJudge, normalAngle: NaN, normalCheck: CHECK.noJudge, turned: 0, folds: 0, foldArea: 0,
       minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, belowMinAngle: 0, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
       expected: NaN, expectedSource: EXPECTED.none, unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
       `#${id}`);
@@ -64,7 +67,7 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
 });
 
 test('crit-distance and crit-angle by the thread\'s mesh judge: the faces the backend doesn\'t report, sampled, a '
-  + 'face in pieces its pieces\' worst, NaN left unchecked; no judge, unchecked', () => {
+  + 'face in pieces its pieces\' worst, NaN left unchecked; NO_MESH_JUDGE, no judge\'s; none set, thrown', () => {
   const base = sound();
   const f22 = base.faces.find((f) => f.entityId === 22)!;
   // Face 22 in two pieces (a triangle each); 21 reported by the backend; 23's values NaN.
@@ -94,10 +97,21 @@ test('crit-distance and crit-angle by the thread\'s mesh judge: the faces the ba
       deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 })) }, model);
     assert.deepEqual(asked, []);
   } finally {
-    setMeshJudge(undefined);
+    setMeshJudge(NO_MESH_JUDGE);
   }
+  // NO_MESH_JUDGE: the faces a judge would take no judge's, the reported one as reported.
   const none = faceRecords(req, r, model);
-  assert.deepEqual([of(none, 22).deviationCheck, of(none, 24).normalCheck], [CHECK.unchecked, CHECK.unchecked]);
+  assert.deepEqual([of(none, 22).deviationCheck, of(none, 24).normalCheck, of(none, 21).deviationCheck],
+    [CHECK.noJudge, CHECK.noJudge, CHECK.measured]);
+  // None set: a host's wiring bug, thrown; not where every face is reported (nothing to judge).
+  setMeshJudge(undefined);
+  try {
+    assert.throws(() => faceRecords(req, r, model), (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
+    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deviationCheck: CHECK.passed,
+      deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 })) }, model);
+  } finally {
+    setMeshJudge(NO_MESH_JUDGE);
+  }
 });
 
 test('crit-complete and crit-area: a face without triangles, short of its area; over, short and unverified by the '
@@ -275,7 +289,7 @@ test('crit-distance, crit-angle and crit-triangles: the backend\'s own checks an
     assert.deepEqual([of(rec, 22).deviationCheck, of(rec, 22).normalCheck], [CHECK.passed, CHECK.passed]);
     // A count of 0 is no count.
     assert.deepEqual([of(rec, 23).expected, of(rec, 23).expectedSource], [NaN, EXPECTED.none]);
-    assert.equal(of(rec, 24).deviationCheck, CHECK.unchecked);
+    assert.equal(of(rec, 24).deviationCheck, CHECK.noJudge);  // (no judge on this thread)
   });
 
 test('crit-manifold (sewn) and crit-oriented: written by joinResult and orientResult where the result has records',
@@ -371,6 +385,27 @@ test('crit-triangles shared: a face without a count of its own takes the other b
   assert.deepEqual([of(ru.records!, 23).expected, of(ru.records!, 23).expectedSource], [5, EXPECTED.backend]);
 });
 
+
+test('FallbackTessellator records a result without records on this thread: with no mesh judge set, a MeshJudgeError '
+  + 'thrown, never read as the backend\'s failure (the fallback not asked)', async () => {
+  let asked = 0;
+  const fake = (name: string): Tessellator => ({
+    info: { name, version: '1', license: 'A', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true,
+      supportsCurves: false },
+    init: async () => {}, dispose: () => {},
+    tessellate: async () => { asked++; return sound(); } });
+  const t = new FallbackTessellator(fake('a'), fake('b'));
+  await t.init();
+  setMeshJudge(undefined);
+  try {
+    await assert.rejects(t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(
+      model.buffer), linearDeflection: D, angularDeflection: 0.5, records: true }),
+    (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
+    assert.equal(asked, 1);
+  } finally {
+    setMeshJudge(NO_MESH_JUDGE);
+  }
+});
 
 test('crit-distance\'s tolerance: the part\'s (its uncertainty), widened by the face\'s own where larger', () => {
   const m = cube().finish();

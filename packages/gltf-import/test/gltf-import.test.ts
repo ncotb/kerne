@@ -12,6 +12,11 @@ import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { importGltf, srgbFactorsFrom } from '../src/index.ts';
 import { scene } from './fixture.ts';
+import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
+import { setMeshJudge } from '@ncotb/cad-scene';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+setMeshJudge(oracleJudge(await initOracle()));
 
 const lines = { edges: true, curves: true };
 /** What a glTF export holds of a view: hidden placements only with KHR_node_visibility. */

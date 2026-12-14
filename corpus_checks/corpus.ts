@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildSubset, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
 import { hasCode, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { oracleHere } from '../packages/kerne-workers/src/node.ts';
 import { refuseStaleModules } from '../scripts/check-dist.ts';
 import { hostLine } from '../scripts/host.ts';
 
@@ -31,6 +32,16 @@ export function corpusFiles(list = defaultList): string[] {
     process.exit(1);
   }
   return files;
+}
+
+/**
+ * cad-oracle as this process's mesh judge and area oracle (kerne-workers' oracleHere), as every pool worker has them:
+ * for a check that records or tidies results on its own thread (a FallbackTessellator or tessellateScene without a
+ * pool's tidier), which else throws MeshJudgeError. A check can't run without them.
+ */
+export async function judgeHere(): Promise<void> {
+  const failed = await oracleHere();
+  if (failed !== undefined) throw new Error(`cad-oracle failed to load: ${failed}`);
 }
 
 /** A corpus file's path relative to the corpus root, for reports. */

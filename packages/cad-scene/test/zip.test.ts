@@ -11,6 +11,10 @@ import { coded, composeResults, type Diagnostic, edgeUsers, FallbackTessellator,
   type TessellationRequest, type TessellationResult, type Tessellator, tidyJob, type TidyRequest, type WorkMeter,
   ZIP_WIDTH, zipFaces, zipJoin, zipResult } from '../src/index.ts';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 const D = 0.1;
 /** Whether `x` is the note for `n` model edges zipped, `faces` made again. */

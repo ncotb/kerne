@@ -8,6 +8,10 @@ import { quads } from '../../cad-scene/test/meshes.ts';
 import { CHECK, oracleMeasures, type Scene, TARGETS, type TessellationResult, type Tessellator, tessellateScene }
   from '@ncotb/cad-scene';
 import { withheldOf } from '../src/convert.ts';
+import { oracleHere } from '@ncotb/kerne-workers';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+await oracleHere();
 
 test('withheldOf: a 140 m part\'s withheld face 4 mm off its surface is in error by crit-area alone under '
   + 'rendering (1.4 mm its floored deflection), by crit-distance too under manufacturing (0.1 mm)', async () => {

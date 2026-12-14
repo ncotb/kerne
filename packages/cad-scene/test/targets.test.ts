@@ -120,6 +120,9 @@ test('crit-distance and crit-angle: by their ratio to max(d, the face\'s toleran
     ['warn', 'error', 'error']);
   assert.deepEqual(classes(one({ normalCheck: CHECK.failedUnmeasured }), 'crit-angle'), all('warn'));
   assert.deepEqual(classes(one({ normalCheck: CHECK.unchecked }), 'crit-angle'), all('unchecked'));
+  // No judge on the thread (NO_MESH_JUDGE): unchecked, for that reason, whatever value the record holds.
+  assert.deepEqual(classes(one({ deviationCheck: CHECK.noJudge, deviation: 5 }), 'crit-distance'), all('unchecked'));
+  assert.deepEqual(classes(one({ normalCheck: CHECK.noJudge, normalAngle: 3 }), 'crit-angle'), all('unchecked'));
 });
 
 test('crit-distance and crit-angle sampled (a lower bound): classed by their ratio as measured ones, said sampled; '

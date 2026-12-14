@@ -15,7 +15,7 @@ import { partInstances, tessellateScene } from '../packages/cad-scene/src/index.
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
-import { corpusDir, corpusFiles, shortName } from './corpus.ts';
+import { corpusDir, corpusFiles, shortName, judgeHere } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
@@ -77,6 +77,7 @@ type Tallies = ReturnType<typeof fresh>;
 export const check: FileCheck<undefined, Tallies> = {
   inProcess: true,
   async setup({ args }) {
+    await judgeHere();
     maxBytes = Number(args[1] ?? 5) * 1e6;
     occt = await loadOcct();
     tess = new OcctTessellator();

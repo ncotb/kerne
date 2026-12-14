@@ -8,6 +8,10 @@ import { classifyAll, coded, faceTolerance, FallbackTessellator, filledMessage, 
   hasCode, openEdges, oracleMeasures, type Scene, TARGETS, tessellateScene, type TessellationResult, type Tessellator }
   from '../src/index.ts';
 import { checkSplitOf, splitByPosition } from '../src/split.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 /** A box 1 x 1 x 0.05: its four sides slivers 0.05 wide. */
 function thin() {

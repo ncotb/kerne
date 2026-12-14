@@ -18,6 +18,7 @@ import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
 import { ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
 import { faceRecords } from './records.ts';
+import { MeshJudgeError } from './mesh-judge.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass, modelSize,
   resolveTarget, type Target, type TargetName } from './targets.ts';
 import { shellsOriented } from './orient.ts';
@@ -544,6 +545,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         if (opts.signal?.aborted) return;
         throw e;
       }
+      // (No mesh judge on this thread: the host's wiring bug, not this part's failure.)
+      if (e instanceof MeshJudgeError) throw e;
       diagnostics.push({ ...coded('error', 'tessellation.failed', thrownData(e as Error)),
         ...(source ? { source } : {}) });
     }

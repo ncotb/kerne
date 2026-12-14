@@ -11,6 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { CacheError, CachedTessellator, cacheKey, decodeEntry, encodeEntry, FileStore, FORMAT_TAG, keyPrefix,
   MemoryStore, packEntry, unpackEntry, type CacheEntry, type CacheStore } from '@ncotb/tess-cache';
+import { oracleHere } from '@ncotb/kerne-workers';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+await oracleHere();
 
 /** A fake backend's note (a neutral code), and its failed part. */
 const said = (text: string, severity: Diagnostic['severity'] = 'info') =>

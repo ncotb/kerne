@@ -4,6 +4,10 @@ import { tagged, tagOf } from './models.ts';
 import { dropDegenerate, faceFailures, manifoldProblems, type ManifoldProblem, manifoldWords, orientShells, scaleMesh,
   scalePart, tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 // A box's corners and faces, each counter-clockwise seen from outside.
 const CORNERS = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
