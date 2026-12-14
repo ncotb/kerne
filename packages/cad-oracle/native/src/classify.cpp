@@ -301,9 +301,21 @@ PointClass Oracle::Impl::classify(int shell, Vec3 p) {
 bool Oracle::Impl::interiorPoint(int face, cadgeom::Vec2& uv, Vec3& p, Vec3& n, bool shallow) {
   const Surface* S = faceSurface(face);
   if (!S || h < 0) return false;
-  // The loops' (u, v) box from their pieces' p-curves (9 points each), else the surface's domain.
+  // The loops' (u, v) box, else the surface's domain.
+  Range bu, bv;
+  if (cg_face_pieces(h, face) < 0) return false;
+  const bool boxed = loopsBox(face, bu, bv);
+  const cadgeom::SurfaceDomain D = S->domain();
+  // The loops' box first, then the surface's domain where finite (a hemisphere's one loop, its equator, has a box
+  // with no height: the face runs from it to the pole).
+  if (boxed && gridPoint(face, *S, bu.lo, bu.hi, bv.lo, bv.hi, uv, p, n, shallow)) return true;
+  return std::isfinite(D.u.lo) && std::isfinite(D.u.hi) && std::isfinite(D.v.lo) && std::isfinite(D.v.hi) &&
+    gridPoint(face, *S, D.u.lo, D.u.hi, D.v.lo, D.v.hi, uv, p, n, shallow);
+}
+
+bool Oracle::Impl::loopsBox(int face, Range& u, Range& v) {
   double ulo = INFINITY, uhi = -INFINITY, vlo = INFINITY, vhi = -INFINITY;
-  const int np = cg_face_pieces(h, face);
+  const int np = h < 0 ? -1 : cg_face_pieces(h, face);
   if (np < 0) return false;
   std::vector<double> pieces(cg_scratch(), cg_scratch() + 3 * np);
   for (int i = 0; i < np; i++) {
@@ -315,12 +327,9 @@ bool Oracle::Impl::interiorPoint(int face, cadgeom::Vec2& uv, Vec3& p, Vec3& n, 
       if (st[k] == 0) ulo = std::fmin(ulo, out[3 * k]), uhi = std::fmax(uhi, out[3 * k]),
         vlo = std::fmin(vlo, out[3 * k + 1]), vhi = std::fmax(vhi, out[3 * k + 1]);
   }
-  const cadgeom::SurfaceDomain D = S->domain();
-  // The loops' box first, then the surface's domain where finite (a hemisphere's one loop, its equator, has a box
-  // with no height: the face runs from it to the pole).
-  if (ulo <= uhi && gridPoint(face, *S, ulo, uhi, vlo, vhi, uv, p, n, shallow)) return true;
-  return std::isfinite(D.u.lo) && std::isfinite(D.u.hi) && std::isfinite(D.v.lo) && std::isfinite(D.v.hi) &&
-    gridPoint(face, *S, D.u.lo, D.u.hi, D.v.lo, D.v.hi, uv, p, n, shallow);
+  if (!(ulo <= uhi)) return false;
+  u = {ulo, uhi}, v = {vlo, vhi};
+  return true;
 }
 
 bool Oracle::Impl::gridPoint(int face, const Surface& surface, double ulo, double uhi, double vlo, double vhi,

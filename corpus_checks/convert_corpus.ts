@@ -53,6 +53,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
+import { backendOptions, runAsArgs, runAsLine } from './run_as.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -202,7 +203,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
   async setup({ meshWorkers }) {
     workers = meshWorkers;
     const pool = (p: string, e: string) => cachedMesher(new PooledTessellator(new KernePool({ backend: {
-      module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e }, workers })));
+      module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e, ...backendOptions(p) }, workers })));
     tess = new FallbackTessellator(pool('tess-kerne', 'KerneTessellator'), pool('kerne-smlib', 'SmlibTessellator'));
     await tess.init();
     gltfIo = new NodeIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, KHRDracoMeshCompression])
@@ -291,7 +292,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const stdout = sink(), stderr = sink();
       const t = performance.now();
       let s: ConvertSummary | undefined;
-      const code = await convert([f, '-o', out, '--workers', String(workers), ...convertCacheArgs()],
+      const code = await convert([f, '-o', out, '--workers', String(workers), ...convertCacheArgs(), ...runAsArgs()],
         { stdout: stdout.stream, stderr: stderr.stream, stdin: process.stdin }, { onSummary: (x) => { s = x; } });
       const wall = performance.now() - t;
       const fp = (m: string) => problem(`${format}: ${m}`);
@@ -362,7 +363,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       if (job.sample) {
         const binOut = path.join(binDir, `model.${format}`);
         const binJson = path.join(dir, 'summary.json');
-        const b = await spawn([f, '-o', binOut, '--workers', String(workers), ...convertCacheArgs(),
+        const b = await spawn([f, '-o', binOut, '--workers', String(workers), ...convertCacheArgs(), ...runAsArgs(),
           '--summary-json', binJson]);
         const bs = fs.existsSync(binJson) ? JSON.parse(fs.readFileSync(binJson, 'utf8')) as ConvertSummary
           : undefined;
@@ -400,7 +401,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader());
+  console.log(await checkHeader(runAsLine()));
   const maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const sampleSize = Number(argv[2] ?? 20);
   const files = corpusFiles(argv[0]).filter((f) => fs.statSync(f).size <= maxBytes);

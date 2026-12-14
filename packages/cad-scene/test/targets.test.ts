@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AREA, CHECK, chooseFace, classify, classifyAll, compareFaces, CRITERIA, type Criterion, describeTarget,
-  EXPECTED, type FaceClass, type FaceRecords, H_FLOOR, type Level, ORIENTATION, resolveTarget, TARGET_NAMES, TARGETS,
-  type TargetName, targetTimeoutMs, wantsFallback } from '../src/index.ts';
+  EXPECTED, type FaceClass, type FaceRecords, H_FLOOR, hasValue, type Level, ORIENTATION, resolveTarget, TARGET_NAMES,
+  TARGETS, type TargetName, targetTimeoutMs, wantsFallback } from '../src/index.ts';
 
 const D = 0.1, ANGLE = 0.26;
 const ctx = { linearDeflection: D, angularDeflection: ANGLE };
@@ -120,6 +120,33 @@ test('crit-distance and crit-angle: by their ratio to max(d, the face\'s toleran
     ['warn', 'error', 'error']);
   assert.deepEqual(classes(one({ normalCheck: CHECK.failedUnmeasured }), 'crit-angle'), all('warn'));
   assert.deepEqual(classes(one({ normalCheck: CHECK.unchecked }), 'crit-angle'), all('unchecked'));
+});
+
+test('crit-distance and crit-angle sampled (a lower bound): classed by their ratio as measured ones, said sampled; '
+  + 'hasValue for every code', () => {
+  const dev = (deviation: number) => one({ deviationCheck: CHECK.sampled, deviation });
+  assert.deepEqual(classes(dev(0.09), 'crit-distance'), all('pass'));
+  assert.deepEqual(classes(dev(0.15), 'crit-distance'), all('warn'));
+  assert.deepEqual(classes(dev(0.25), 'crit-distance'), ['warn', 'error', 'error']);
+  const c = classify(dev(0.25), 0, TARGETS.analysis, ctx).criteria['crit-distance'];
+  assert.deepEqual(c, { class: 'error', value: 0.25, limit: D, ratio: 0.25 / D, sampled: true });
+  const ang = classify(one({ normalCheck: CHECK.sampled, normalAngle: 0.6 }), 0, TARGETS.analysis, ctx)
+    .criteria['crit-angle'];
+  assert.deepEqual(ang, { class: 'error', value: 0.6, limit: ANGLE, ratio: 0.6 / ANGLE, sampled: true });
+  assert.deepEqual(classes(one({ normalCheck: CHECK.sampled, normalAngle: 0.1 }), 'crit-angle'), all('pass'));
+  // Measured and lower bounds aren't said sampled.
+  for (const check of [CHECK.measured, CHECK.lowerBound]) {
+    assert.equal(classify(one({ deviationCheck: check, deviation: 0.25 }), 0, TARGETS.analysis, ctx)
+      .criteria['crit-distance'].sampled, undefined);
+  }
+  // Two sampled meshes of a face compared by their values, as measured ones are.
+  const cl = (deviation: number) => classify(dev(deviation), 0, TARGETS.rendering, ctx);
+  assert.ok(compareFaces(cl(0.12), cl(0.15)) < 0);
+  assert.ok(compareFaces(cl(0.15), cl(0.12)) > 0);
+  // A code it doesn't know reads as unchecked, not as a value.
+  assert.deepEqual(classes(one({ deviationCheck: 99, deviation: 5 }), 'crit-distance'), all('unchecked'));
+  assert.deepEqual(Object.entries(CHECK).filter(([, v]) => hasValue(v)).map(([k]) => k),
+    ['measured', 'lowerBound', 'sampled']);
 });
 
 test('crit-smallest-angle, crit-longest-edge and crit-triangles: the smallest angle, the longest edge, the '

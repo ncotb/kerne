@@ -362,7 +362,7 @@ const SurfaceImpl::SpanGrid& SurfaceImpl::spanGrid(Range ru, Range rv) const {
 }
 
 // Moved from tess-kerne's edges.cpp (localTrace), its thresholds as tuned there on the 406-part subset.
-LocalFoot localFoot(const Surface& s, Vec3 p, Vec2 start) {
+LocalFoot localFoot(const Surface& s, Vec3 p, Vec2 start, bool damped) {
   LocalFoot out;
   const SurfaceDomain dom = s.domain();
   const bool perU = dom.uPeriod > 0, perV = dom.vPeriod > 0;
@@ -448,8 +448,16 @@ LocalFoot localFoot(const Surface& s, Vec3 p, Vec2 start) {
     }
     SurfacePoint qn;
     if (s.eval(n.x, n.y, 1, qn) != Status::ok) break;
-    const double d = norm(qn.p - p);
+    double d = norm(qn.p - p);
+    // (The stall test below reads the full step, not a halved one, which would pass it by being small.)
+    const Vec2 full = n;
+    for (int h = 0; damped && !(d < best) && h < 12; h++) {
+      n = {0.5 * (x.x + n.x), 0.5 * (x.y + n.y)};
+      if (s.eval(n.x, n.y, 1, qn) != Status::ok) break;
+      d = norm(qn.p - p);
+    }
     if (!(d < best)) {
+      n = full;
       // (No nearer: the surface's own rounding, where the step left is that small, or a stall away from a foot.)
       converged = norm((n.x - x.x) * used.du + (n.y - x.y) * used.dv) <= std::max(1e-9 * (1 + norm(p)), 1e-4 * best);
       break;
@@ -467,7 +475,21 @@ LocalFoot localFoot(const Surface& s, Vec3 p, Vec2 start) {
   return out;
 }
 
+namespace {
+SurfaceInversion invertSurfaceUncounted(const Surface& s0, Vec3 p, Range ru, Range rv, double tol, const Vec2* hint,
+  std::vector<SurfaceFoot>* all, bool distanceOnly, bool untilAmbiguous);
+} // namespace
+
 SurfaceInversion invertSurface(const Surface& s0, Vec3 p, Range ru, Range rv, double tol, const Vec2* hint,
+  std::vector<SurfaceFoot>* all, bool distanceOnly, bool untilAmbiguous) {
+  const long before = surfaces::inversionRects;
+  SurfaceInversion out = invertSurfaceUncounted(s0, p, ru, rv, tol, hint, all, distanceOnly, untilAmbiguous);
+  out.rects = surfaces::inversionRects - before;
+  return out;
+}
+
+namespace {
+SurfaceInversion invertSurfaceUncounted(const Surface& s0, Vec3 p, Range ru, Range rv, double tol, const Vec2* hint,
   std::vector<SurfaceFoot>* all, bool distanceOnly, bool untilAmbiguous) {
   SurfaceInversion out;
   const SurfaceImpl* impl = dynamic_cast<const SurfaceImpl*>(&s0);
@@ -765,5 +787,6 @@ SurfaceInversion invertSurface(const Surface& s0, Vec3 p, Range ru, Range rv, do
   }
   return out;
 }
+} // namespace
 
 } // namespace cadgeom

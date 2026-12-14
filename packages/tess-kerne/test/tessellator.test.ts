@@ -856,6 +856,23 @@ test('faces with deviations sampled, said: a B-spline dome\'s at its pole; a tor
     assert.equal(await sampled(new Uint8Array(MODELS.spheres().finish().buffer)), 0);
   });
 
+test('reported: a face whose deviation was sampled reports its measured worst as sampled (a lower bound); a face '
+  + 'bounded, as measured or passed', { skip }, async () => {
+  // bsplineApexHole at a cap of 20 points: kept with triangles refused for their deviation, then measured within the
+  // limit, its deviation sampled at its apex.
+  const t = new KerneTessellator();
+  await t.init({ maxPointsPerFace: 20, failCapped: false });
+  const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(bsplineApexHole().finish().buffer),
+    linearDeflection: 0.002 });
+  const [x] = r.reported!;
+  assert.deepEqual(r.kerne!.sampled, [x!.entityId]);
+  assert.equal(x!.deviationCheck, CHECK.sampled);
+  assert.ok(x!.deviation > 0 && x!.deviation <= 0.002, `${x!.deviation}`);
+  // The cube's planes, bounded: passed.
+  const cube = await (await tessellator()).tessellate(req('cube'));
+  assert.ok(cube.reported!.every((y) => y.deviationCheck === CHECK.passed));
+});
+
 test('faces failed to mesh, each by status and cause: a plane with no loops (no natural extent); its sphere meshed',
   { skip }, async () => {
     const t = await tessellator();
@@ -1325,6 +1342,14 @@ test('reported: each meshed face\'s deviation and normal checks and point cap co
   const b = (await u.tessellate({ ...req('cube'), data: new Uint8Array(bulge.buffer), linearDeflection: 0.01 }))
     .reported![0]!;
   assert.deepEqual([b.deviationCheck, Math.round(b.deviation * 1e4) / 1e4], [CHECK.lowerBound, 0.5]);
+  // A plane's vertex 3 off it (liftedVertex): its facets there tilted past the angle, its normal check failed
+  // unmeasured; within the vertex's tolerance (3.01) passed.
+  const lifted = async (vertexTolerance: number) => {
+    const d = withIds(TESS_MODELS.liftedVertex().finish());
+    d.vertex.tolerance[0] = vertexTolerance;
+    return (await u.tessellate({ ...req('cube'), data: new Uint8Array(d.buffer) })).reported![0]!.normalCheck;
+  };
+  assert.deepEqual([await lifted(NaN), await lifted(3.01)], [CHECK.failedUnmeasured, CHECK.passed]);
   // The cube's planes: every check passed, each face's count its first meshing's (no split rounds on planes).
   const cube = await u.tessellate(req('cube'));
   const counts = u.expectedCounts(req('cube'));

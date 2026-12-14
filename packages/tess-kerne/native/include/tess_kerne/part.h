@@ -468,6 +468,12 @@ struct FaceMesh {
   bool frozen = false;
   /** Its refused triangles measured for the deviation check, the rest within it by their bound. */
   int deviationMeasured = 0;
+  /**
+   * Its mesher's triangles (as meshed, before flips and collapses) whose facet, with a corner off the surface past its
+   * tolerance at its own point and the others at the surface's, tilts past the angular deflection from a corner's
+   * normal (SurfaceCriteria::tiltedPastTolerance): for its crit-angle record only, never refused.
+   */
+  int tiltedPastTolerance = 0;
   /** The refused triangles by why the criteria refused each (criteria.h's Refusal, as indices; [0] unused). */
   int refusedBy[kRefusalKinds] = {};
   /**

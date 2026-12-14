@@ -25,6 +25,10 @@
 #include "cad_geom/result.h"
 #include "cad_geom/vec.h"
 
+namespace cadgeom {
+class Model;
+}
+
 namespace cadoracle {
 
 using cadgeom::Estimate;
@@ -289,6 +293,54 @@ struct ShellSide {
   PointClass classified;
 };
 
+/** A face's triangles in a mesh (Oracle::judgeFace): positions relative to `origin`, three indices a triangle. */
+struct JudgedTriangles {
+  const float* positions = nullptr;
+  int64_t vertices = 0;
+  Vec3 origin;
+  const uint32_t* indices = nullptr;
+  int64_t triangles = 0;
+};
+
+/**
+ * A face's mesh judged (Oracle::judgeFace). `deviation` (crit-distance) the worst distance from the face's surface
+ * found at the samples: the sides' middles, the centroids and the vertices inside the mesh (a vertex on its boundary
+ * only seeds its neighbours' feet: its distance is the model's gap, an edge within its tolerance of the surface), a
+ * lower bound on the mesh's worst. `angle` (crit-angle) the worst angle between a facet's normal and the surface's,
+ * turned by the face's sense, at the triangle's samples (corners included), 0 to pi; a triangle thinner than the
+ * refinement floor (twice its area over its longest side under the larger of the part's tolerance and a tenth of the
+ * deflection) counts only where turned past pi / 2, and a triangle with a corner at a singularity (a pole, an apex)
+ * not at all (a foot within the global search's tolerance of a pole or apex is at it, however found). Each judged
+ * where some sample resolved (else NaN, not judged). The vertices are visited across the mesh's adjacency; a sample's
+ * foot is found locally from a neighbour's (u, v) (a vertex's: the one that reached it), taken where within the
+ * deflection, else by the global search in a window round that (u, v) where that lands within it, else over the
+ * surface's domain (the first vertex of each connected piece so). The counts: samples, feet tried locally, windows
+ * searched, searches over the domain, the boundary test's steps, and the rectangles the windows' searches and the
+ * domain's examined (their work).
+ */
+struct FaceJudgement {
+  double deviation = NAN, angle = NAN;
+  bool distanceJudged = false, angleJudged = false;
+  int64_t samples = 0, local = 0, windowed = 0, global = 0, boundaryWork = 0, windowRects = 0, globalRects = 0;
+  /**
+   * Why the angle went unjudged where it did: triangles of no area, triangles with a corner at a pole or apex, samples
+   * of thin triangles within pi / 2, samples whose normal the surface refused, samples of thin triangles whose side
+   * of pi / 2 their float32 corners' rounding leaves uncertain (neither counted nor exempt: unknown).
+   */
+  int64_t skipDegenerate = 0, skipSingular = 0, skipThin = 0, skipNoNormal = 0, skipUncertain = 0;
+  /**
+   * The corners' allowances: corners taken at their feet for their facets by an edge's or a vertex's tolerance past
+   * the part's (`allowed`), and the work of finding those (`allowanceWork`: edges sampled, edges' boxes tried, the
+   * starts of edges' distances and their Newton steps that came nearer).
+   */
+  int64_t allowed = 0, allowanceWork = 0;
+};
+
+/** What judgeFace reuses across a part's faces: a slot per vertex of the mesh. */
+struct JudgeScratch {
+  std::vector<int32_t> local;
+};
+
 class Oracle {
 public:
   /**
@@ -346,6 +398,14 @@ public:
    * other closed shell: held where all are inside, not where some are outside and none inside.
    */
   std::vector<int> nesting(int body);
+  /**
+   * Face `face`'s (a row of the face table) triangles `m` judged against its surface (FaceJudgement), `deflection` the
+   * linear deflection the mesh was made for (the thin-triangle floor's, and the searches' tolerances' scale). Nothing
+   * judged where the face has no surface, no triangles, an index past the vertices or the deflection isn't positive.
+   */
+  FaceJudgement judgeFace(int face, const JudgedTriangles& m, double deflection, JudgeScratch& scratch);
+  /** The model's views. */
+  const cadgeom::Model& model() const;
 
   struct Impl;
 

@@ -5,7 +5,7 @@
 // The one place the levels are defined.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { AREA, CHECK, EXPECTED, ORIENTATION } from './records.ts';
+import { AREA, CHECK, EXPECTED, hasValue, ORIENTATION } from './records.ts';
 import type { FaceRecords } from './tessellator.ts';
 
 export type TargetName = 'rendering' | 'manufacturing' | 'analysis';
@@ -168,6 +168,8 @@ export interface CriterionClass {
    * unmeasurable (no value, so the choice between two such meshes goes to the next criterion).
    */
   unmeasured?: boolean;
+  /** The value the worst at samples (CHECK.sampled): a lower bound on the face's worst. */
+  sampled?: boolean;
 }
 
 export interface FaceClasses {
@@ -226,7 +228,9 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
     if (code === CHECK.passed) return { class: 'pass', limit };
     // (Past the limit by an amount not measured: a warning, whatever the error level, which is a multiple we lack.)
     if (code === CHECK.failedUnmeasured) return { class: 'warn', limit, unmeasured: true };
-    return { class: byRatio(L[which], value / limit), value, limit, ratio: value / limit };
+    if (!hasValue(code)) return { class: 'unchecked' };
+    return { class: byRatio(L[which], value / limit), value, limit, ratio: value / limit,
+      ...(code === CHECK.sampled ? { sampled: true } : {}) };
   };
   const tol = r('tolerance');
   c['crit-distance'] = check('crit-distance', r('deviationCheck'), r('deviation'),
