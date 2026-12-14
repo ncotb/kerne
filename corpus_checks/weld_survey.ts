@@ -16,7 +16,7 @@ import { meshDeflections, tessellateScene, type Mesh } from '../packages/cad-sce
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { corpusFiles, shortName, judgeHere } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -140,6 +140,7 @@ function merge(all: Result, r: Result): void {
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
+    await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
     tess = new PooledTessellator(new KernePool({

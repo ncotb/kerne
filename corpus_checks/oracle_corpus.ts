@@ -40,7 +40,7 @@ import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { type FaceMeasure, init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName, judgeHere } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -207,6 +207,7 @@ const heal = process.env.HEAL !== '0';
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
+    await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     pool = new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),

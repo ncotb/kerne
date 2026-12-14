@@ -5,7 +5,7 @@ import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { trimOvershoots } from '../src/fix/overshoot.ts';
 import { healFix } from '@ncotb/cad-scene';
-import { dataOf, fixErrors, rounded } from './util.ts';
+import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -207,7 +207,7 @@ test('trimOvershoot: the vertex\'s tolerance over every end there: another edge\
     near(shifted.trimmed[0]!.tolAfter, 1.1 * Math.hypot(end[0]!, end[1]!), 1e-12, 'B\'s use\'s end');
   });
 
-test('healPart\'s trimOvershoot: said, off by its switch, the source model kept and healing again from it',
+test('healPart\'s trimOvershoot: said, off by its switch, healed again as it is',
   async () => {
     const d = overshoot(0.2);
     const r = await healPart(d, {}, module);
@@ -219,7 +219,6 @@ test('healPart\'s trimOvershoot: said, off by its switch, the source model kept 
     const v = row(r.model.vertex.id, 21);
     near(r.model.vertex.point[3 * v]!, 0, 1e-9, 'moved');
     const a = await analysisFor(r.model, r.analysis!);
-    assert.deepEqual(new Uint8Array(a.source.model), new Uint8Array(d.buffer), 'the source model kept');
     // The trimmed edges' ranges healing's; C's as given.
     const rangeFrom = (id: number) => a.edge.rangeFrom[row(r.model.edge.id, id)];
     assert.deepEqual([rangeFrom(11), rangeFrom(12), rangeFrom(13)], [PROVENANCE.healed, PROVENANCE.healed,
@@ -227,10 +226,10 @@ test('healPart\'s trimOvershoot: said, off by its switch, the source model kept 
     const off = await healPart(d, { fixes: { trimOvershoot: false } }, module);
     assert.equal(off.diagnostics.filter((x) => healFix(x) === 'trimOvershoot').length, 0);
     near(off.model.vertex.point[3 * v]!, -0.1, 0, 'not moved');
-    // Healing the healed model again: as it is with the same options; from the source with the fix off.
+    // Healing the healed model again: as it is with the same options; with the fix off, healed so, the vertex where
+    // the first healing moved it.
     const again = await healPart(r.model, {}, module, undefined, r.analysis);
     assert.equal(again.changed, false);
-    const back = await healPart(r.model, { fixes: { trimOvershoot: false } }, module, undefined, r.analysis);
-    near(back.model.vertex.point[3 * v]!, -0.1, 0, 'the source\'s vertex back');
-    assert.equal(back.model.edge.range[2 * row(back.model.edge.id, 11) + 1], 10.2);
+    const back = await healedAgain(module, r, { fixes: { trimOvershoot: false } });
+    near(back.model.vertex.point[3 * row(back.model.vertex.id, 21)]!, 0, 1e-9, 'still moved');
   });

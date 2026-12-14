@@ -152,7 +152,6 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'heal.shellShares': (x) => rows('shell', [x.shell]),
   'heal.tightCaught': (x) => rows('face', x.faces),
   'heal.tightLeft': (x) => rows('face', x.faces),
-  'heal.strayPoleKept': none,
   'heal.strayPoles': (x) => rows('curve', x.moves.map((m) => m.curve)),
   'heal.trimOvershoot': (x) => x.trimmed.flatMap((t) => [...named('face', t.face), ...many('edge', t.edges),
     ...named('vertex', t.vertex)]),

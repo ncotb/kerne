@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coverBox, grown, heightFor, matte, modelRect, modelShot } from '../src/screenshot.ts';
+import { coverBox, heightFor, matte, modelRect, placement } from '../src/screenshot.ts';
+import { atFullSize, withAspect, withBorder, withHeight, withWidth } from '../src/screenshot-dialog.ts';
 
 const view = { left: 300, top: 0, width: 900, height: 800 };
 
@@ -15,23 +16,53 @@ test("the model's box: its circle's square within the view; none when out of it"
   assert.equal(modelRect({ x: 600, y: 400, r: 0.2 }, free), undefined);
 });
 
-test("the model's image: its box scaled down, or wider, more of the view around it, within the view", () => {
-  // Two device pixels a CSS pixel; the box 200 x 100 CSS pixels, so 400 x 200 at full size.
-  const k = 2, box = { left: 500, top: 300, width: 200, height: 100 };
-  assert.deepEqual(modelShot(box, view, k, 400), { crop: box, width: 400, height: 200 });
-  assert.deepEqual(modelShot(box, view, k, 200), { crop: box, width: 200, height: 100 });
-  // Twice as wide: twice the box about its centre (600, 350), read one to one.
-  assert.deepEqual(modelShot(box, view, k, 800), { crop: { left: 400, top: 250, width: 400, height: 200 },
-    width: 800, height: 400 });
-  // At the view's left edge: grown, then shifted right to stay within it.
-  assert.deepEqual(modelShot({ ...box, left: 300 }, view, k, 800).crop, { left: 300, top: 250, width: 400,
-    height: 200 });
-  // Taller than the view when grown: cut to its height, the image with it.
-  assert.deepEqual(modelShot({ left: 500, top: 100, width: 200, height: 500 }, view, k, 800),
-    { crop: { left: 400, top: 0, width: 400, height: 800 }, width: 800, height: 1600 });
-  // The view's whole width.
-  assert.deepEqual(modelShot(box, view, k, 1800), { crop: { left: 300, top: 125, width: 900, height: 450 },
-    width: 1800, height: 900 });
+test('placement: as it is where it fits, else scaled down to fit, centred, an odd pixel over to the right and below',
+  () => {
+  assert.deepEqual(placement(100, 50, 120, 70, 4), { left: 10, top: 10, width: 100, height: 50 });
+  assert.deepEqual(placement(100, 50, 121, 71, 4), { left: 10, top: 10, width: 100, height: 50 });
+  assert.deepEqual(placement(100, 50, 122, 72, 4), { left: 11, top: 11, width: 100, height: 50 });
+  // Wider than the inside: halved, its proportions kept; centred down.
+  assert.deepEqual(placement(200, 100, 108, 108, 4), { left: 4, top: 29, width: 100, height: 50 });
+  // Taller: a quarter, 12.5 wide cut to 12.
+  assert.deepEqual(placement(50, 400, 100, 100, 0), { left: 44, top: 0, width: 12, height: 100 });
+  // A third: the width the inside's whole, not a pixel short.
+  assert.deepEqual(placement(300, 7, 104, 100, 2), { left: 2, top: 49, width: 100, height: 2 });
+  // 22 x 15 / 22 is a hair under 15 in doubles: still 15.
+  assert.deepEqual(placement(22, 1, 15, 10, 0), { left: 0, top: 4, width: 15, height: 1 });
+  // Scaled below a pixel: a pixel.
+  assert.deepEqual(placement(1000, 1, 10, 10, 0), { left: 0, top: 4, width: 10, height: 1 });
+  // Exactly the inside: as it is.
+  assert.deepEqual(placement(100, 50, 100, 50, 0), { left: 0, top: 0, width: 100, height: 50 });
+});
+
+test('the size fields: full size with the border; width or height typed, the ratio follows; the ratio typed, the '
+  + 'height; the border typed, the size by twice the change; each side 1 to 10000, a pixel inside the border', () => {
+  const f = atFullSize(100, 50, 4);
+  assert.deepEqual(f, { width: 108, height: 58, aspect: 1.862, border: 4 });
+  assert.deepEqual(atFullSize(20000, 10, 4), { width: 10000, height: 18, aspect: 555.556, border: 4 });
+  assert.deepEqual(withWidth(f, 200), { width: 200, height: 58, aspect: 3.448, border: 4 });
+  assert.deepEqual(withWidth(f, 199.6), { width: 200, height: 58, aspect: 3.448, border: 4 });
+  // (Below 1: 1, and no border left room.)
+  assert.deepEqual(withWidth(f, 0), { width: 1, height: 58, aspect: 0.017, border: 0 });
+  assert.deepEqual(withWidth(f, NaN), f);
+  assert.deepEqual(withHeight(f, 1e6), { width: 108, height: 10000, aspect: 0.011, border: 4 });
+  assert.deepEqual(withHeight(f, 5), { width: 108, height: 5, aspect: 21.6, border: 2 });
+  // (Even: a pixel left inside, not none.)
+  assert.deepEqual(withHeight(f, 6), { width: 108, height: 6, aspect: 18, border: 2 });
+  assert.deepEqual(withAspect(f, -2), { width: 108, height: 54, aspect: 2, border: 4 });
+  assert.deepEqual(withAspect(f, 1.23456), { width: 108, height: 87, aspect: 1.235, border: 4 });
+  // (0: the least, 0.001; the height then past 10000, cut, and the ratio the size's.)
+  assert.deepEqual(withAspect(f, 0), { width: 108, height: 10000, aspect: 0.011, border: 4 });
+  assert.deepEqual(withAspect(f, NaN), f);
+  assert.deepEqual(withBorder(f, 10), { width: 120, height: 70, aspect: 1.714, border: 10 });
+  assert.deepEqual(withBorder(f, 0), { width: 100, height: 50, aspect: 2, border: 0 });
+  assert.deepEqual(withBorder(f, -3), { width: 100, height: 50, aspect: 2, border: 0 });
+  assert.deepEqual(withBorder(f, 100), { width: 300, height: 250, aspect: 1.2, border: 100 });
+  assert.deepEqual(withBorder(f, NaN), f);
+  // A border past what the size leaves: cut.
+  assert.deepEqual(withBorder(withWidth(f, 9), 6), { width: 13, height: 62, aspect: 0.21, border: 6 });
+  assert.deepEqual(withBorder(withWidth(f, 9), 7), { width: 15, height: 64, aspect: 0.234, border: 7 });
+  assert.deepEqual(withWidth(withBorder(f, 7), 9), { width: 9, height: 64, aspect: 0.141, border: 4 });
 });
 
 test("the model's pixels: where the view on black and on white differ by less than the backgrounds do", () => {
@@ -63,19 +94,6 @@ test("the model's pixels: where the view on black and on white differ by less th
   const c = area();
   for (const [x, y] of [[0, 0], [5, 4]] as const) c.set(x, y, [10, 20, 30], [10, 20, 30]);
   assert.deepEqual(coverBox(c.black, c.white, w, h), { left: 0, top: 0, width: 6, height: 5 });
-});
-
-test('a border: the box grown on each side, cut to what can be seen', () => {
-  const free = { left: 300, top: 0, width: 655, height: 800 };
-  assert.deepEqual(grown({ left: 500, top: 300, width: 200, height: 100 }, 4, free), { left: 496, top: 296,
-    width: 208, height: 108 });
-  assert.deepEqual(grown({ left: 500, top: 300, width: 200, height: 100 }, 0, free), { left: 500, top: 300,
-    width: 200, height: 100 });
-  // At the free area's left and top, and past its right: cut there.
-  assert.deepEqual(grown({ left: 301, top: 2, width: 100, height: 100 }, 4, free), { left: 300, top: 0, width: 105,
-    height: 106 });
-  assert.deepEqual(grown({ left: 900, top: 700, width: 53, height: 99 }, 4, free), { left: 896, top: 696, width: 59,
-    height: 104 });
 });
 
 test('the height in proportion', () => {

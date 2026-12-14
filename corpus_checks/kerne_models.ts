@@ -42,7 +42,7 @@ import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_causes.ts';
-import { checkHeader, corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, shortName, judgeHere } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -172,6 +172,7 @@ if (import.meta.main) {
   const ours = new Recorder(kernePool);
   const chain = new FallbackTessellator(ours, new FallbackTessellator(pool('kerne-smlib', 'SmlibTessellator'),
     pool('kerne-occt', 'OcctTessellator')));
+  await judgeHere();
   await chain.init();
 
   const total = counts(), perFile = new Map<string, Counts>();

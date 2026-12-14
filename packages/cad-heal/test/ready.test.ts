@@ -23,15 +23,18 @@ test('healScene: each part told ready once its model, analysis and time are set,
   for (const p of s.parts) assert.ok(p.work!.heal!.ms >= p.brep!.healMs! - 1e-6);
 });
 
-test('healScene with healing off: the parts never healed told ready at once, before any part heals', async () => {
+test('healScene with healing off: every part told ready at once, healed before or not, none healed', async () => {
   const s = healTestScene(), ready: number[] = [];
   const healed = healTestScene();
   await healScene(healed);
-  // (Part 1 healed before: healing off puts it back as its source.)
-  s.parts[1]!.brep = { ...healed.parts[1]!.brep! };
+  // (Part 1 healed before: it stays so, its model and analysis as they were.)
+  const before = { ...healed.parts[1]!.brep! };
+  s.parts[1]!.brep = { ...before };
+  const models = s.parts.map((p) => p.brep?.model);
   await healScene(s, { heal: false, onReady: (i) => ready.push(i), progress: () => ready.push(-1) });
-  // (Then part 1, once put back.)
-  assert.deepEqual(ready.filter((x, k) => x >= 0 || ready[k - 1] !== -1), [0, 2, 3, -1, 1]);
+  assert.deepEqual(ready, [0, 1, 2, 3]);
+  assert.deepEqual(s.parts.map((p) => p.brep?.model), models);
+  assert.equal(s.parts[1]!.brep!.analysis, before.analysis);
 });
 
 test('healScene: a part whose healer elsewhere fails told ready too (as imported), its time kept', async () => {

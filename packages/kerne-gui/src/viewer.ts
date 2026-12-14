@@ -1882,7 +1882,8 @@ export class Viewer {
    * import): each part keeps its mesh until its new one comes; one that fails is then shown as a load shows it (the
    * file's own level, else its faces' outlines, else nothing). The view stays. Resolves true once every part is meshed
    * or has failed (or a newer load replaced it); false, having done nothing, where it can't (no model shown whole):
-   * load it again instead. Other healing heals the worker's models again in place (model-load.ts's healIn). Rejects if
+   * load it again instead. Other healing heals the worker's models again in place, as they are; healing off leaves
+   * them as they are, healed or not, and meshedWith keeps the healing they had (model-load.ts's healIn). Rejects if
    * the worker can't (it lost the model): load it again.
    */
   async meshAgain(): Promise<boolean> {
@@ -1901,7 +1902,11 @@ export class Viewer {
     // (Every model the last run handed over come first: those it lends back are all there are.)
     await this.quiet;
     if (gen !== this.generation) return true;
+    const was = model.meshedWith;
     model.meshedWith = meshedWithOf(this.settings);
+    if (!this.settings.heal && was?.heal) {
+      Object.assign(model.meshedWith, { heal: true, healFixes: { ...was.healFixes }, healFit: was.healFit });
+    }
     const wanted = wantedOf(this.settings);
     const brep = graph.scene.parts.flatMap((p, i) => (p.brep && graph.placements.has(i) ? [i] : []));
     const parts = model.parts = { total: brep.length, done: 0, failed: 0 };
@@ -2219,15 +2224,38 @@ export class Viewer {
    * The view drawn now, as a PNG data URL (drawn and read in one task, so the buffer still holds it); with
    * `transparent`, the whole view as viewImage mattes it, at the canvas's resolution.
    */
-  snapshot(opts: { transparent?: boolean } = {}): string {
+  snapshot(opts: { transparent?: boolean; background?: number } = {}): string {
     const canvas = this.renderer.domElement;
     if (opts.transparent) {
       const r = canvas.getBoundingClientRect();
       return this.viewImage({ left: r.left, top: r.top, width: r.width, height: r.height }, canvas.width,
         { transparent: true }).toDataURL('image/png');
     }
-    this.draw();
-    return canvas.toDataURL('image/png');
+    return this.onBackground(opts.background, () => {
+      this.draw();
+      return canvas.toDataURL('image/png');
+    });
+  }
+
+  /** The view's background now (sRGB, 0xrrggbb): the theme's or Custom background's. */
+  backgroundColor(): number {
+    return (this.scene.background as THREE.Color).getHex();
+  }
+
+  /**
+   * `f`'s result with the view's background `color` (0xrrggbb; undefined, as it is), put back after and drawn again:
+   * `f` draws and reads in the same task.
+   */
+  private onBackground<T>(color: number | undefined, f: () => T): T {
+    const bg = this.scene.background as THREE.Color, was = bg.getHex();
+    if (color === undefined || color === was) return f();
+    bg.setHex(color);
+    try {
+      return f();
+    } finally {
+      bg.setHex(was);
+      this.draw();
+    }
   }
 
   /**
@@ -2251,16 +2279,20 @@ export class Viewer {
 
   /**
    * Part of the view (`crop`, in the window's CSS pixels) drawn now, `width` pixels wide: read from the canvas at its
-   * own resolution (device pixels) and scaled once, in the task that drew it.
+   * own resolution (device pixels) and scaled once, in the task that drew it; on `background` (0xrrggbb) if given, or
+   * with a transparent one.
    */
-  viewImage(crop: Rect, width: number, opts: { transparent?: boolean } = {}): HTMLCanvasElement {
+  viewImage(crop: Rect, width: number, opts: { transparent?: boolean; background?: number } = {}):
+    HTMLCanvasElement {
     const canvas = this.renderer.domElement, r = canvas.getBoundingClientRect();
     const k = canvas.width / r.width;
     const px = { left: Math.round((crop.left - r.left) * k), top: Math.round((crop.top - r.top) * k),
       width: Math.max(1, Math.round(crop.width * k)), height: Math.max(1, Math.round(crop.height * k)) };
     if (!opts.transparent) {
-      this.draw(false);
-      return scaledCanvas(canvas, px, width);
+      return this.onBackground(opts.background, () => {
+        this.draw(false);
+        return scaledCanvas(canvas, px, width);
+      });
     }
     const { black, white } = this.onBlackAndWhite(px);
     const c = Object.assign(document.createElement('canvas'), { width: px.width, height: px.height });

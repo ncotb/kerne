@@ -3,9 +3,9 @@ import test from 'node:test';
 import { analysisFor, type BrepData, brepFromJson, BrepFormatError, brepToJson, CURVE_KIND, rowCount, transformBrep }
   from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
-import { healPart, trimsAsBases } from '../src/index.ts';
+import { compactCurves, healPart, trimsAsBases } from '../src/index.ts';
 import { ModelEdit } from '../src/edit.ts';
-import { assertRebuiltBut, cylinderSide, line2 } from './models.ts';
+import { assertRebuilt, cylinderSide, line2, unreferencedCurves, withoutUnreferenced } from './models.ts';
 
 const module = await init();
 const TWO_PI = 2 * Math.PI;
@@ -23,8 +23,8 @@ const seamUp = (d: BrepData) => {
 };
 const rebuilt = (d: BrepData) => new Uint8Array(brepFromJson(brepToJson(d)).buffer);
 
-test('healed models are fixed points of the builder\'s rules but for the source\'s curves they keep: a JSON round trip '
-  + 'gives the same rows less those, a use whose trims healing made its edge\'s range on their basis (rule 4)',
+test('healed models are fixed points of the builder\'s rules: a JSON round trip gives the same bytes, a use whose '
+  + 'trims healing made its edge\'s range on their basis (rule 4), the trim dropped',
 async () => {
   const end = 5 * (1 - 1e-11);
   const given = seamTrimmed(end), c0 = seamUp(given);
@@ -35,30 +35,23 @@ async () => {
   assert.equal(h.curve.kind[pc], CURVE_KIND.line, 'the use on the basis');
   assert.deepEqual(Array.from(h.pool.curveReal.subarray(h.curve.real[pc]!, h.curve.real[pc]! + 2)), [TWO_PI, 0]);
   assert.deepEqual([h.coedge.range[2 * c], h.coedge.range[2 * c + 1]], [0, end], 'the trim\'s parameters its range');
-  // The source's trimmed p-curve, which the use no longer takes, kept for the analysis (its givenPcurve) and left out
-  // by the builder (rule 13); with it, the analysis of the healed model refused for the rebuilt one.
-  const sourceCurves = healed.analysis!.healing.sourceCurves[0]!;
-  assert.equal(sourceCurves, rowCount(given, 'curve'));
-  assert.deepEqual(assertRebuiltBut(h, sourceCurves, 'healed'), [given.coedge.pcurve[c0]!]);
-  await analysisFor(h, healed.analysis!);
-  await assert.rejects(analysisFor(brepFromJson(brepToJson(h)), healed.analysis!),
-    (x) => x instanceof BrepFormatError && x.code === 'otherModel');
-  // Every curve row healing appended still referenced (a use's p-curve, an edge's curve, a trimmed row's basis).
-  const used = new Set<number>([...h.coedge.pcurve, ...h.edge.curve]);
-  for (let k = 0; k < rowCount(h, 'curve'); k++) {
-    if (h.curve.kind[k] === CURVE_KIND.trimmed) used.add(h.pool.curveInt[h.curve.int[k]!]!);
-  }
-  for (let k = rowCount(given, 'curve'); k < rowCount(h, 'curve'); k++) assert.ok(used.has(k), `row ${k} referenced`);
-  // A row past the source's that nothing references isn't the exception: refused.
+  // The given trimmed p-curve, which the use no longer takes, dropped (rule 13): the rebuilt model the same bytes,
+  // and the healed model's analysis its too.
+  assert.equal(rowCount(h, 'curve'), rowCount(given, 'curve') - 1);
+  assertRebuilt(h, 'healed');
+  await analysisFor(brepFromJson(brepToJson(h)), healed.analysis!);
+  // (The check refuses a row nothing references, and other bytes.)
   const extra = new ModelEdit(h);
   extra.addCurve2({ kind: CURVE_KIND.polyline, reals: [0, 9, 1, 9], ints: [2] });
-  assert.throws(() => assertRebuiltBut(extra.finish(), sourceCurves, 'extra'), assert.AssertionError);
+  assert.throws(() => assertRebuilt(extra.finish(), 'extra'), assert.AssertionError);
+  await assert.rejects(analysisFor(extra.finish(), healed.analysis!),
+    (x) => x instanceof BrepFormatError && x.code === 'otherModel');
   // Healed again: the same model.
   assert.deepEqual(new Uint8Array((await healPart(h, {}, module)).model.buffer), new Uint8Array(h.buffer));
   // A trim past the edge's range by more than rounding: kept, trimmed, and the round trip the same.
   const farHealed = await healPart(seamTrimmed(5.5), {}, module), far = farHealed.model;
   assert.equal(far.curve.kind[far.coedge.pcurve[seamUp(far)]!], CURVE_KIND.trimmed);
-  assert.deepEqual(assertRebuiltBut(far, farHealed.analysis!.healing.sourceCurves[0]!, 'far'), []);
+  assertRebuilt(far, 'far');
 });
 
 test('a trim a hair past its edge\'s range or a hair short of it, at 1 and 10 times the size: healing puts the '
@@ -74,8 +67,9 @@ test('a trim a hair past its edge\'s range or a hair short of it, at 1 and 10 ti
       assert.deepEqual([h.edge.range[2 * e], h.edge.range[2 * e + 1]], [0, end], `${where}: the trim's range`);
       assert.deepEqual([h.coedge.range[2 * c], h.coedge.range[2 * c + 1]], [0, end], where);
       assert.equal(r.diagnostics.filter((x) => x.code === 'heal.pcurvesToRange').length, 1, where);
-      // (The trim, which the use no longer references, the one row the builder leaves out: rule 13.)
-      assert.equal(assertRebuiltBut(h, r.analysis!.healing.sourceCurves[0]!, where).length, 1, where);
+      // (The trim, which the use no longer references, dropped: rule 13.)
+      assertRebuilt(h, where);
+      assert.equal(rowCount(h, 'curve'), rowCount(d, 'curve') - 1, where);
     }
     // Apart by more than rounding (1e-8 of the span), either way: no range put on the trim (short, the p-curve
     // can't reach the range's end and is replaced; past, it's kept, trimmed, the edge without a range).
@@ -116,9 +110,11 @@ test('trimsAsBases: a model edited in place as the builder gives it rebuilt (rul
     const m = edit.finish(), r = trimsAsBases(m);
     assert.equal(r.based, k.based, k.name);
     assert.deepEqual(rebuilt(r.model), rebuilt(m), k.name);
-    // Where the use took the basis, the trimmed row the source's, kept and left out by the builder.
-    assert.deepEqual(assertRebuiltBut(r.model, rowCount(m, 'curve'), k.name), k.based ? [m.coedge.pcurve[c]!] : [],
-      k.name);
+    // Where the use took the basis, the trimmed row left unreferenced (compactCurves' to drop), and dropped, the model
+    // as the builder gives it.
+    assert.deepEqual(unreferencedCurves(r.model), k.based ? [m.coedge.pcurve[c]!] : [], k.name);
+    assert.deepEqual(brepToJson(compactCurves(r.model)), withoutUnreferenced(r.model), k.name);
+    assertRebuilt(compactCurves(r.model), k.name);
     if (!k.based) assert.equal(r.model, m, k.name);
   }
 });
@@ -131,5 +127,5 @@ test('healPart: a model whose only change is rule 4 (a use of an edge with its t
   const m = edit.finish(), h = await healPart(m, {}, module);
   assert.equal(h.changed, true);
   assert.equal(h.model.curve.kind[h.model.coedge.pcurve[seamUp(h.model)]!], CURVE_KIND.line);
-  assert.deepEqual(assertRebuiltBut(h.model, h.analysis!.healing.sourceCurves[0]!), [m.coedge.pcurve[seamUp(m)]!]);
+  assertRebuilt(h.model);
 });

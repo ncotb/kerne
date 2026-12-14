@@ -11,6 +11,10 @@ import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { assembly, cube, hidden, refusal, refusedWith, root, run, saidWith, skip, tmp } from './convert-helpers.ts';
+import { oracleHere } from '@ncotb/kerne-workers';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+await oracleHere();
 
 test('convert: GLB and .gltf with its .bin, the same as the library; hidden instances; standard output', { skip },
   async () => {

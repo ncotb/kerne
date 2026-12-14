@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type BrepData, BrepBuilder, rowCount, writeBrep }
-  from '@ncotb/cad-brep';
+import { analysisFor, type BrepData, BrepBuilder, FACING, rowCount, writeBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { init as initOracle } from '@ncotb/cad-oracle';
-import { hasCode, healFix } from '@ncotb/cad-scene';
+import { hasCode, healFix, shellsOriented } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
 import { dropFlatPieces, shellPieces } from '../src/fix/flat.ts';
+import { turnShells } from '../src/fix/shells.ts';
 import { box } from '../../cad-brep/test/models.ts';
-import { assertRebuiltBut } from './models.ts';
-import { fixErrors } from './util.ts';
+import { assertRebuilt } from './models.ts';
+import { fixErrors, healedAgain } from './util.ts';
 
 const module = await init(), om = await initOracle();
 const errors = (d: BrepData) => fixErrors(d).map((x) => x.code);
@@ -154,17 +154,39 @@ test('flatPieceDrop in healPart: on by default, said by its code with the faces,
   assert.equal(said.length, 1);
   assert.equal(healFix(said[0]!), 'flatPieceDrop');
   assert.deepEqual(hasCode(said[0]!, 'heal.flatPieceDropped') && said[0]!.data.faces, [51, 52]);
-  // The round trip through JSON (the builder's canonical form) gives the healed rows back but the source's curves
-  // that only the dropped faces used, which the healed model keeps for its analysis.
-  assert.ok(assertRebuiltBut(h.model, h.analysis!.healing.sourceCurves[0]!, 'flat').length > 0);
+  // The round trip through JSON (the builder's canonical form) gives the healed model's bytes: the curves only the
+  // dropped faces used dropped with them.
+  assertRebuilt(h.model, 'flat');
+  assert.ok(h.model.curve.kind.length < d.curve.kind.length);
   const off = await healPart(d, { fixes: { flatPieceDrop: false } }, module);
   assert.deepEqual([...off.model.face.id].sort((a, b) => a - b), [21, 22, 23, 24, 25, 26, 51, 52]);
   assert.equal(off.diagnostics.filter((x) => hasCode(x, 'heal.flatPieceDropped')).length, 0);
-  // Healed again (the model and its analysis): the same model; with the fix off, the lens back from the source the
-  // analysis keeps.
+  // Healed again (the model and its analysis): the same model; with the fix off, the healed model as it is.
   const again = await healPart(h.model, {}, module, undefined, h.analysis);
   assert.equal(again.changed, false);
   assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array(h.model.buffer));
-  const back = await healPart(h.model, { fixes: { flatPieceDrop: false } }, module, undefined, h.analysis);
-  assert.deepEqual([...back.model.face.id].sort((a, b) => a - b), [21, 22, 23, 24, 25, 26, 51, 52]);
+  const back = await healedAgain(module, h, { fixes: { flatPieceDrop: false } });
+  assert.deepEqual([...back.model.face.id], [21, 22, 23, 24, 25, 26]);
+});
+
+test('a turns the shell, b drops faces of it and doesn\'t orient: the facing carried, the volume not (NaN)',
+  async () => {
+  // The box with a flat lens in its shell, turned inside out; a without flatPieceDrop (orientShells turns it, its
+  // volume known), b without orientShells (flatPieceDrop drops the lens's faces from the shell).
+  const d = turnShells(shellOf([{ lens: 0 }]), [0]).model;
+  const a = await healPart(d, { fixes: { flatPieceDrop: false } }, module);
+  const aa = await analysisFor(a.model, a.analysis!);
+  assert.deepEqual([aa.shell.turned[0], a.model.face.id.length], [1, 8], 'a turned it, the lens kept');
+  assert.ok(Math.abs(aa.shell.volume[0]! + 1) < 1e-6, 'its volume as given');
+  const ab = await healedAgain(module, a, { fixes: { orientShells: false } });
+  assert.deepEqual([...ab.model.face.id], [21, 22, 23, 24, 25, 26], 'b dropped the lens');
+  const x = await analysisFor(ab.model, ab.analysis!);
+  assert.ok(shellsOriented(ab.analysis));
+  assert.deepEqual([x.shell.facing[0], x.shell.facingFrom[0], x.shell.turned[0]],
+    [FACING.out, aa.shell.facingFrom[0], 0]);
+  assert.ok(Number.isNaN(x.shell.volume[0]!) && Number.isNaN(x.shell.volume[1]!), 'a face changed: no volume');
+  // (The control: b without dropping a face, the volume a's, the other way now.)
+  const kept = await healedAgain(module, a, { fixes: { orientShells: false, flatPieceDrop: false } });
+  const k = await analysisFor(kept.model, kept.analysis!);
+  assert.ok(Math.abs(k.shell.volume[0]! - 1) < 1e-6, `${k.shell.volume[0]}`);
 });

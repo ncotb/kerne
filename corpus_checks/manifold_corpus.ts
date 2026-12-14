@@ -41,8 +41,8 @@ import { TARGETS, hasCode, MESH_PROFILES, tessellateScene } from '../packages/ca
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
-import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
-  from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, judgeHere, plantedPart, plantVerdict, repoDir,
+  shortName } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -347,6 +347,7 @@ function readStep(f: string): Uint8Array {
 
 export const check: FileCheck<string, Tallies> = {
   async setup({ meshWorkers }) {
+    await judgeHere();
     workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
     const pool = (b: Backend, cls: string) => new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve(`../packages/${PKG[b]}/src/index.ts`), export: cls,

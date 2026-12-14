@@ -58,8 +58,7 @@ import { closeMenu, showMenu } from './context-menu.ts';
 import { fromKeyboard, nextTriangleEdges, shortcutOf } from './shortcuts.ts';
 import { askScreenshot } from './screenshot-dialog.ts';
 import { showLink } from './link-dialog.ts';
-import { canCaptureTab, captureTab, encode, grown, heightFor, modelRect, modelShot, redrawWindow, type Rect }
-  from './screenshot.ts';
+import { canCaptureTab, captureTab, composed, encode, modelRect, redrawWindow, type Rect } from './screenshot.ts';
 import { filesOf, type FileHandle } from './file-handles.ts';
 
 /** How many outcomes Ui.outcomes keeps. */
@@ -222,6 +221,11 @@ export interface Ui {
   keepSelection: boolean;
   /** Mesh again (About's button), recorded as `About/Mesh again`. */
   meshAgain(): Promise<void>;
+  /**
+   * The file loaded again, the view kept, its models healed afresh as the settings ask (offered after a Mesh again
+   * that turned healing or a fix off); recorded as `Mesh again/Load again`.
+   */
+  loadAgain(): Promise<void>;
   /** What happens, as it happens (for the recorder). */
   onEvent?: (e: UiEvent) => void;
   /** A click at a point of the page (client coordinates), as the view's own click handling does it. */
@@ -245,7 +249,9 @@ export type UiEvent =
   /** A run of Mesh edge detection, as it begins; `done` with what it did. */
   | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; on: DetectOn; done: Promise<EdgeRun> }
   /** About's Mesh again pressed (or `Ui.meshAgain` called). */
-  | { type: 'meshAgain' };
+  | { type: 'meshAgain' }
+  /** Load again pressed (or `Ui.loadAgain` called). */
+  | { type: 'loadAgain' };
 
 /** How long the status line, and the details while nothing is selected, stay after they last changed. */
 const HIDE_AFTER = 5000;
@@ -414,6 +420,18 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     await showDialog({ key, title, error, body: [intro, ...(items.length ? [items.map((i) => [i])] : [])],
       buttons: [{ label: 'OK', value: 'ok', primary: true }] });
   };
+  // After a Mesh again that turned healing (`['healing']`) or fixes off: the models stay as they were healed, which
+  // only loading the file again undoes; Load again offered.
+  const healingKept = async (name: string, off: readonly string[]) => {
+    if (!problemsDialog) return;
+    const what = off[0] === 'healing' ? 'Turning healing off' : `Turning off ${off.join(', ')}`;
+    const r = await showDialog({ key: 'healingKept', title: `${name}: still healed`, body: [`${what} undoes nothing `
+      + 'already healed: the models were meshed again as they are' + (off[0] === 'healing' ? '.'
+      : ', healed again with the fixes on.') + ' Load the file again to start from its models as the file has them, '
+      + 'healed as the settings ask now.'],
+    buttons: [{ label: 'Load again', value: 'load', primary: true }, { label: 'OK', value: 'ok' }] });
+    if (r.button === 'load') await ui.loadAgain();
+  };
   const report = (r: object) => { if (check) document.body.dataset.report = JSON.stringify(r); };
   // Meshing again (the same model, other settings) keeps the view: the camera and the planes (Viewer.load's `keep`),
   // the appearance overrides by their paths (set with the tree: a part's detail's by its path below the part, before
@@ -442,11 +460,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   let screenshotControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
   /**
    * The model meshed again, the view kept (Mesh again): from the model worker's models in place (healed again there
-   * where the healing changed), or by loading the file again where the worker hasn't them; `as` the settings to mesh
-   * with instead of the controls' (a model lost with the model worker, made again as it was: the controls back
-   * after).
+   * where the healing changed), or by loading the file again where the worker hasn't them (or `fresh`: Load again);
+   * `as` the settings to mesh with instead of the controls' (a model lost with the model worker, made again as it
+   * was: the controls back after). Healing or a fix turned off undoes nothing healed: once meshed in place, a dialog
+   * says so and offers Load again.
    */
-  const meshAgain = async (as?: Partial<TessellationSettings>) => {
+  const meshAgain = async (as?: Partial<TessellationSettings>, fresh = false) => {
     if (!last) return;
     const nodes = viewer.nodes;
     const top = panel?.topRow();
@@ -456,7 +475,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const before = as ? Object.fromEntries(Object.keys(as).map((k) => [k, viewer.settings[k as keyof
       TessellationSettings]])) as Partial<TessellationSettings> : undefined;
     if (as) ui.setMeshing(as);
-    const done = open(async () => last, last.name, true);
+    // (What's turned off of the healing the models had, said after: healing itself, else the fixes.)
+    const had = viewer.model?.meshedWith, s = viewer.settings;
+    const off = as || fresh || !had?.heal ? [] : !s.heal ? ['healing'] : HEAL_FIXES.filter((f) => had.healFixes[f]
+      && !s.healFixes[f]);
+    const done = open(async () => last, last.name, true, { fresh, off });
     if (before) void done.finally(() => ui.setMeshing(before));
     return done;
   };
@@ -468,13 +491,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const box = circle && modelRect(circle, viewRect());
     return box && viewer.modelCover(box);
   };
-  // The model's pixels with a border of `border` device pixels around them, cut at the view's edge.
-  const bordered = (cover: Rect, border: number) => grown(cover, border / canvasScale(), viewRect());
   // Screenshot...: what to take (screenshot-dialog.ts), where to save it asked while the dialog's click still lets
-  // the page open the save dialog, then taken (the dialog gone) and written. Tab capture asks the browser first, so
-  // it's taken first; if the save dialog then needs a click of its own, a second dialog asks for one.
-  // Widths in device pixels: the model's at the canvas's resolution (its pixels read one to one at full size), the
-  // window's at the screen's.
+  // the page open the save dialog, then taken (the dialog gone), put on the image's background (composed) and
+  // written. Tab capture asks the browser first, so it's taken first; if the save dialog then needs a click of its
+  // own, a second dialog asks for one. Sizes in device pixels: the model's at the canvas's resolution (its pixels read
+  // one to one), the window's at the screen's.
   const viewRect = (): Rect => {
     const r = viewer.renderer.domElement.getBoundingClientRect();
     return { left: r.left, top: r.top, width: r.width, height: r.height };
@@ -483,16 +504,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const screenshot = async () => {
     const model = viewer.model;
     if (!model) return;
-    const area = modelArea(), view = viewRect(), k = canvasScale(), dpr = window.devicePixelRatio || 1;
+    const area = modelArea(), k = canvasScale(), dpr = window.devicePixelRatio || 1;
     const win = { width: Math.round(window.innerWidth * dpr), height: Math.round(window.innerHeight * dpr) };
     const choice = await askScreenshot({
-      model: area && ((border) => {
-        const box = bordered(area, border);
-        return { width: Math.round(box.width * k), height: Math.round(box.height * k), max: Math.floor(view.width * k),
-          heightAt: (w) => modelShot(box, view, k, w).height };
-      }),
-      window: { ...win, max: win.width, heightAt: (w) => heightFor(w, win) },
-      tab: canCaptureTab() });
+      ...(area ? { model: { width: Math.round(area.width * k), height: Math.round(area.height * k) } } : {}),
+      window: win, tab: canCaptureTab(), background: `#${viewer.backgroundColor().toString(16).padStart(6, '0')}` });
     if (!choice) return;
     const ext = choice.format === 'png' ? '.png' : '.jpg';
     const name = `${model.name.replace(/\.[^.]*$/, '') || 'model'}${ext}`;
@@ -508,9 +524,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         return r.button === 'save' ? saveTarget(name, type) : undefined;
       }
     };
+    const background = parseInt(choice.background.slice(1), 16);
+    // (Only the model, as PNG, has a transparent background.)
+    const clear = choice.what === 'model' && choice.transparent && choice.format === 'png';
     try {
       const tab = choice.what === 'window' && choice.how === 'tab';
-      let image = tab ? await captureTab(choice.width) : undefined;
+      let image = tab ? await captureTab() : undefined;
       const t = await target();
       if (!t) return;
       if (!image) {
@@ -519,13 +538,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         if (choice.what === 'model') {
           const now = modelArea();
           if (!now) throw new Error('the model is out of view');
-          const shot = modelShot(bordered(now, choice.border), viewRect(), canvasScale(), choice.width);
-          image = viewer.viewImage(shot.crop, shot.width, { transparent: choice.transparent &&
-            choice.format === 'png' });
-        } else image = await redrawWindow(viewer.renderer.domElement, () => viewer.snapshot(), choice.width);
+          image = viewer.viewImage(now, Math.round(now.width * canvasScale()), { transparent: clear, background });
+        } else {
+          image = await redrawWindow(viewer.renderer.domElement, () => viewer.snapshot({ background }),
+            Math.round(window.innerWidth * (window.devicePixelRatio || 1)));
+        }
       }
-      const bg = getComputedStyle(document.documentElement).getPropertyValue('--view-bg').trim() || '#404040';
-      const blob = await encode(image, choice.format, bg);
+      image = composed(image, choice.width, choice.height, choice.border, clear ? undefined : choice.background);
+      const blob = await encode(image, choice.format, choice.background);
       await t.write([blob]);
       say(`${t.how} ${name} (${image.width} x ${image.height})`);
     } catch (e) {
@@ -662,10 +682,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   // The last open's, however it began (a control, a dialog, a dropped file, cadViewer), for cadViewer.idle.
   let opening: Promise<unknown> = Promise.resolve();
-  const open = (get: () => Promise<Source | undefined>, what: string, keep = false):
-    Promise<Record<string, unknown>> => (opening = opened(get, what, keep));
-  const opened = async (get: () => Promise<Source | undefined>, what: string, keep: boolean):
-    Promise<Record<string, unknown>> => {
+  // (`again`, Mesh again's: `fresh` the file loaded again, not meshed in place; `off` what it turned off of the
+  // healing the models had.)
+  const open = (get: () => Promise<Source | undefined>, what: string, keep = false,
+    again: { fresh: boolean; off: readonly string[] } = { fresh: false, off: [] }):
+    Promise<Record<string, unknown>> => (opening = opened(get, what, keep, again));
+  const opened = async (get: () => Promise<Source | undefined>, what: string, keep: boolean,
+    again: { fresh: boolean; off: readonly string[] }): Promise<Record<string, unknown>> => {
     if (opens++ === 0) status.classList.add('busy');
     try {
       say(`loading ${what}...`);
@@ -685,7 +708,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       let inPlace = false;
       // (Why Mesh again loaded the file again instead, said once it's done.)
       let fellBack = '';
-      if (keep) {
+      if (keep && !again.fresh) {
         try {
           inPlace = await viewer.meshAgain();
         } catch (e) {
@@ -748,6 +771,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (fellBack) modals.push(() => notice('loadedAgain', `${src.name}: loaded again`,
         'Meshing again from the models already '
         + `read failed, so the file was read and meshed again: ${fellBack}`));
+      if (inPlace && again.off.length) modals.push(() => healingKept(src.name, again.off));
       void modals.reduce((p, f) => p.then(f), Promise.resolve());
       const box = visibleBox(viewer.display);
       const r: Record<string, unknown> = { name: src.name, seconds: (performance.now() - t) / 1000, parts: m.parts,
@@ -1986,6 +2010,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     meshAgain: async () => {
       hooks.onEvent?.({ type: 'meshAgain' });
       await meshAgain();
+    },
+    loadAgain: async () => {
+      hooks.onEvent?.({ type: 'loadAgain' });
+      await meshAgain(undefined, true);
     },
     get onEvent() { return hooks.onEvent; },
     set onEvent(f) { hooks.onEvent = f; },

@@ -6,7 +6,7 @@ import { healPart } from '../src/index.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { collapseSlivers, LONG, MOVE_PART } from '../src/fix/sliver.ts';
 import { hasCode, healFix } from '@ncotb/cad-scene';
-import { dataOf, fixErrors, rounded } from './util.ts';
+import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -202,9 +202,9 @@ test('sliverCollapse in healPart: on by default, said per face, the model valid;
   assert.deepEqual(again.diagnostics, []);
   const fresh = await healPart(r.model, on, module);
   assert.deepEqual(new Uint8Array(fresh.model.buffer), new Uint8Array(r.model.buffer));
-  // Off on the healed model with its analysis: the source as it was.
-  const back = await healPart(r.model, { fixes: { sliverCollapse: false } }, module, undefined, r.analysis);
-  assert.deepEqual(new Uint8Array(back.model.buffer), new Uint8Array(off.model.buffer));
+  // Off on the healed model with its analysis: the healed model healed so, the sliver still gone.
+  const back = await healedAgain(module, r, { fixes: { sliverCollapse: false } });
+  assert.deepEqual(ids(back.model.face.id), [1, 3]);
 });
 
 test('sliverCollapse: a strip whose upper side\'s curve runs on 1 mm past its vertex left (its points measured too)',

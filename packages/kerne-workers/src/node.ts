@@ -10,7 +10,7 @@ export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase,
   PooledTessellator,
   type RequestTimes, type RunOptions } from './pool.ts';
 export type { BackendSpec, JobSpec, KerneWorker } from './protocol.ts';
-export { NO_BACKEND } from './serve.ts';
+export { NO_BACKEND, oracleHere } from './serve.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
 const entry = new URL('./worker.node.ts', import.meta.url);

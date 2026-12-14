@@ -10,6 +10,7 @@ import { coded, type MeshProblem } from './codes.ts';
 import { failedPart, thrownData } from './errors.ts';
 import { isFailedError } from './fill.ts';
 import { faceFailures } from './mesh.ts';
+import { MeshJudgeError } from './mesh-judge.ts';
 import { faceRecords, shareExpected } from './records.ts';
 import { chooseFace, classifyAll, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback }
   from './targets.ts';
@@ -153,6 +154,15 @@ function facesMeshed(r: TessellationResult): number[] {
  * (to join by), which the result keeps only if the request asked (records always: a target's choice is made by them).
  * Both start at init (a worker pool starts one worker then, the rest as requests come).
  */
+/**
+ * A backend's failure as a result to judge; a MeshJudgeError (no mesh judge on the thread recording it) rethrown, a
+ * host's wiring bug that must stop the run, never read as the backend's failure.
+ */
+const failure = (e: unknown): Error => {
+  if (e instanceof MeshJudgeError) throw e;
+  return e instanceof Error ? e : new Error(String(e));
+};
+
 export class FallbackTessellator implements Tessellator {
   readonly primary: Tessellator;
   readonly fallback: Tessellator;
@@ -234,7 +244,7 @@ export class FallbackTessellator implements Tessellator {
     const model = req.format === 'cad-brep' ? openBrep(req.data) : undefined;
     const missing = model ? missingWires(model, r) : { curves: [], points: [] };
     const b = noneMissing(missing) ? undefined : await (held.fallback ?? this.fallback.tessellate(req, onProgress)
-      .catch((e: unknown) => e instanceof Error ? e : new Error(String(e))));
+      .catch(failure));
     const { result, added } = b && !(b instanceof Error) ? addWires(r, b, missing)
       : { result: r, added: { curves: [], points: [] } };
     if (noneMissing(added)) return result;
@@ -278,11 +288,11 @@ export class FallbackTessellator implements Tessellator {
       return this.tidier ? this.tidier(tr, req.meter) : tidyHere(model, tr);
     };
     const recorded = (r: TessellationResult) => (!r.records ? { ...r, records: faceRecords(ask, r, model) } : r);
-    // (A backend's failure is a result to judge; a tidy's fails the part, thrown past the judging.)
+    // (A backend's failure is a result to judge; a tidy's fails the part, thrown past the judging; a host's missing
+    // mesh judge, recording here, fails the whole run.)
     const run = async (t: Tessellator, more: Partial<TessellationRequest> = {}):
       Promise<TessellationResult | Error> => {
-      const r = await t.tessellate({ ...ask, ...more }, onProgress).then(recorded)
-        .catch((e: unknown) => e instanceof Error ? e : new Error(String(e)));
+      const r = await t.tessellate({ ...ask, ...more }, onProgress).then(recorded).catch(failure);
       return r instanceof Error ? r : (await tidy(r, t)).result;
     };
     return this.byTarget(req, req.target, run, tidy, held);

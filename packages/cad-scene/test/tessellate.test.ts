@@ -4,6 +4,10 @@ import { BrepBuilder } from '@ncotb/cad-brep';
 import { tagged, tagOf } from './models.ts';
 import { coded, dispatchOrder, failedPart, faceRecords, hasCode, tessellateScene, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
+import { MeshJudgeError, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 /** A fake backend's note (a neutral code). */
 const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOut: 0 });
 
@@ -394,4 +398,16 @@ test('tessellateScene outlines: a part whose outlining throws keeps its mesh, wi
   assert.ok(r.meshes.get(0)?.indices.length, 'its mesh kept');
   assert.deepEqual(r.diagnostics.flatMap((d) => (hasCode(d, 'mesh.outlineFailed') ? [[d.severity, d.data.error,
     d.source]] : [])), [['warning', 'lost', { format: 'step', id: 100 }]]);
+});
+
+test('tessellateScene: a MeshJudgeError (a thread recording results with no mesh judge) stops the run, thrown, '
+  + 'never one part\'s failure', async () => {
+  const t = fake();
+  const inner = t.tessellate;
+  t.tessellate = async (req) => {
+    if (tagOf(req.data) === 1) throw new MeshJudgeError('noMeshJudge');
+    return inner(req);
+  };
+  await assert.rejects(tessellateScene(scene(), t, { target: 'rendering', linearDeflection: 0.254,
+    angularDeflection: 0.5 }), (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
 });

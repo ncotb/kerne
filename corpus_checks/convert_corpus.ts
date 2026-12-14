@@ -44,15 +44,15 @@ import { KHRDracoMeshCompression, KHRMaterialsUnlit, KHRNodeVisibility } from '@
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, TARGETS, type TargetName, manifoldProblems,
-  meshDeflections, placedName, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef,
-  type Scene } from '../packages/cad-scene/src/index.ts';
+  meshDeflections, placedName, poolTidier, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView,
+  type PartRef, type Scene, type Tidier } from '../packages/cad-scene/src/index.ts';
 import { convert, type ConvertSummary, type FallbackCounts } from '../packages/kerne-cli/src/convert.ts';
 import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';
 import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName, judgeHere } from './corpus.ts';
 import { backendOptions, runAsArgs, runAsLine } from './run_as.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -94,7 +94,7 @@ function timeLimited(d: { data?: unknown }): boolean {
 }
 
 // The process's own: its meshing pool and workers, its glTF reader, its directory for outputs.
-let tess: FallbackTessellator, workers = 1, gltfIo: NodeIO, dir = '', binDir = '';
+let tess: FallbackTessellator, tidier: Tidier, workers = 1, gltfIo: NodeIO, dir = '', binDir = '';
 
 /**
  * A summary's times in seconds. Every run here meshes, so tessellation's time is healing's and meshing's together
@@ -202,9 +202,19 @@ function spawn(args: string[]): Promise<{ code: number; stdout: string; stderr: 
 export const check: FileCheck<{ sample: boolean }, Result> = {
   async setup({ meshWorkers }) {
     workers = meshWorkers;
-    const pool = (p: string, e: string) => cachedMesher(new PooledTessellator(new KernePool({ backend: {
-      module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e, ...backendOptions(p) }, workers })));
-    tess = new FallbackTessellator(pool('tess-kerne', 'KerneTessellator'), pool('kerne-smlib', 'SmlibTessellator'));
+    // (Tidied as kerne-cli convert tidies, in the primary's pool, with cad-oracle as this thread's mesh judge for what
+    // is recorded here: the expectation and the run the same code path.)
+    await judgeHere();
+    const pools: KernePool[] = [];
+    const pool = (p: string, e: string) => {
+      const kp = new KernePool({ backend: { module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e,
+        ...backendOptions(p) }, workers });
+      pools.push(kp);
+      return cachedMesher(new PooledTessellator(kp));
+    };
+    const primary = pool('tess-kerne', 'KerneTessellator'), fallback = pool('kerne-smlib', 'SmlibTessellator');
+    tidier = poolTidier(pools[0]!, import.meta.resolve('../packages/cad-scene/src/index.ts'));
+    tess = new FallbackTessellator(primary, fallback, { tidier });
     await tess.init();
     gltfIo = new NodeIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, KHRDracoMeshCompression])
       .registerDependencies({ 'draco3d.decoder': await draco3d.createDecoderModule() });
@@ -233,6 +243,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     r.planted = planted;
     for (const target of new Set(Object.values(TARGET))) {
       const { meshes, diagnostics } = await tessellateScene(scene, tess, { ...deflections, concurrency: workers, target,
+        tidier,
         onPart: (_p, _m, done, total) => ctx.progress(`${target}: meshed ${done}/${total}`) });
       // (The parts without a mesh whose errors say a pool's time limit; the plant's part one, or failed otherwise.)
       const timed = scene.parts.flatMap((p, i) => (p.brep && !meshes.has(i) && diagnostics.some((d) =>

@@ -7,6 +7,10 @@ import { TARGETS, coded, FallbackTessellator, hasCode, orientResult, shellsOrien
   wrongShells, type Scene, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread but where a test sets one: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 /**
  * A 4 mm box with a 1 mm void (faces 21-26 and 1021-1026): the void's shell used as `voidSense` says (false: facing
@@ -261,7 +265,8 @@ test('a healed model whose shells healing oriented: a mesh turned is the backend
 test('orient: a turned face\'s crit-angle the turned mesh\'s, judged against its sense where healing oriented the '
   + 'shells, else unchecked; its crit-distance kept', async () => {
   const { init, meshJudge: oracleJudge } = await import('../../cad-oracle/src/index.ts');
-  const { CHECK, faceRecords, setMeshJudge } = await import('../src/index.ts');
+  const { CHECK, faceRecords, meshJudge, MeshJudgeError, NO_MESH_JUDGE, setMeshJudge } =
+    await import('../src/index.ts');
   // The box's void wound into the material by the backend (the model right): orientResult turns it.
   const d = model();
   const q = quads(d);
@@ -269,7 +274,7 @@ test('orient: a turned face\'s crit-angle the turned mesh\'s, judged against its
   for (const f of q.faces) if (inVoid(f.entityId!)) for (let k = f.start; k < f.start + f.count; k += 3) {
     [indices[k + 1], indices[k + 2]] = [indices[k + 2]!, indices[k + 1]!];
   }
-  const real = oracleJudge(await init()), asked: number[][] = [];
+  const real = oracleJudge(await init()), asked: number[][] = [], before = meshJudge();
   setMeshJudge({ name: real.name, judge: (m, x, defl) => {
     asked.push(x.faces.map((f) => f.entityId!));
     return real.judge(m, x, defl);
@@ -294,10 +299,14 @@ test('orient: a turned face\'s crit-angle the turned mesh\'s, judged against its
     const unhealed = orientResult(d, r, 0.1);
     assert.deepEqual(at(unhealed, 1021), [CHECK.sampled, at(r, 1021)[1], CHECK.unchecked, NaN]);
     assert.deepEqual(at(unhealed, 21), at(r, 21));
-    // Healed but no judge on this thread: unchecked.
+    // Healed on a thread with NO_MESH_JUDGE: no judge's; none set: thrown; unhealed, unchecked either way.
+    setMeshJudge(NO_MESH_JUDGE);
+    assert.deepEqual(at(orientResult(d, r, 0.1, { backend: 'fake' }), 1021).slice(2), [CHECK.noJudge, NaN]);
     setMeshJudge(undefined);
-    assert.deepEqual(at(orientResult(d, r, 0.1, { backend: 'fake' }), 1021).slice(2), [CHECK.unchecked, NaN]);
+    assert.throws(() => orientResult(d, r, 0.1, { backend: 'fake' }),
+      (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
+    assert.deepEqual(at(orientResult(d, r, 0.1), 1021).slice(2), [CHECK.unchecked, NaN]);
   } finally {
-    setMeshJudge(undefined);
+    setMeshJudge(before);
   }
 });

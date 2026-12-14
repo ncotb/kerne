@@ -5,7 +5,7 @@ import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { mendTouches, rowsFrom, TOUCH } from '../src/fix/touch.ts';
 import { healFix } from '@ncotb/cad-scene';
-import { dataOf, fixErrors, rounded } from './util.ts';
+import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -244,7 +244,7 @@ test('vertexOnEdge: left where the loops are apart by more than TOUCH x the tole
   assert.equal(mendTouches(module, touching({ at: 'vertex', joined: true })), undefined);
 });
 
-test('vertexOnEdge in healPart: its diagnostic, its switch, the source model kept for healing again', async () => {
+test('vertexOnEdge in healPart: its diagnostic, its switch, healing again', async () => {
   const d = touching({ neighbour: true });
   const r = await healPart(d, {}, module);
   const said = dataOf(r.diagnostics.find((x) => healFix(x) === 'vertexOnEdge'), 'heal.vertexOnEdge');
@@ -255,13 +255,13 @@ test('vertexOnEdge in healPart: its diagnostic, its switch, the source model kep
   const off = await healPart(d, { fixes: { vertexOnEdge: false } }, module);
   assert.equal(off.diagnostics.find((x) => healFix(x) === 'vertexOnEdge'), undefined);
   assert.equal(edgesOf(off.model, 11).length, 1);
-  // Healed again (the model and its analysis): the same model, from the source the analysis keeps.
+  // Healed again (the model and its analysis): the same model.
   const again = await healPart(r.model, {}, module, undefined, r.analysis);
   assert.equal(again.changed, false);
   assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array(r.model.buffer));
-  // And again with the fix off: back to the source's topology.
-  const back = await healPart(r.model, { fixes: { vertexOnEdge: false } }, module, undefined, r.analysis);
-  assert.equal(edgesOf(back.model, 11).length, 1);
+  // And again with the fix off: the healed model healed so, the edge still split.
+  const back = await healedAgain(module, r, { fixes: { vertexOnEdge: false } });
+  assert.equal(edgesOf(back.model, 11).length, 2);
 });
 
 test('vertexOnEdge: a vertex loop at the merged vertex follows it', () => {

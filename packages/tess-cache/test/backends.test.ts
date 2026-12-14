@@ -14,6 +14,10 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KernePool, PooledTessellator } from '@ncotb/kerne-workers';
 import { CachedTessellator, FileStore, MemoryStore } from '@ncotb/tess-cache';
+import { oracleHere } from '@ncotb/kerne-workers';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+await oracleHere();
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const file = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/as1-oc-214-mat.stp');

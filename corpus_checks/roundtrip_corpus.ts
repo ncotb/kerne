@@ -44,7 +44,7 @@ import { importGltf } from '../packages/gltf-import/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantVerdict, shortName, judgeHere } from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -169,6 +169,7 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers }) {
+    await judgeHere();
     workers = meshWorkers;
     tess = new PooledTessellator(new KernePool({ backend: OCCT, workers }));
     await tess.init();

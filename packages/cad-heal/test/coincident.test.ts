@@ -10,7 +10,7 @@ import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { healFix, type Scene } from '@ncotb/cad-scene';
-import { dataOf, fixErrors, rounded } from './util.ts';
+import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -303,7 +303,7 @@ test('coincidentEdges: what isn\'t merged: a corner, a stretch under LENGTH x th
   assert.equal(mergeCoincident(module, sliver(0.05, 0.01))?.removed.length ?? 0, 0);
 });
 
-test('coincidentEdges in healPart: said, switched off by name, healed again from the source the analysis keeps',
+test('coincidentEdges in healPart: said, switched off by name, healed again as it is',
   async () => {
     const d = cusp(0.01, 0.01);
     const on = await healPart(d, {}, module);
@@ -315,20 +315,18 @@ test('coincidentEdges in healPart: said, switched off by name, healed again from
       length: 0.316, distance: 0.001, tolerance: 0.01, grown: null, onImages: false }], removed: [], pcurvesDropped: 0,
     part: 1e-6 });
     const a = await analysisFor(on.model, on.analysis!);
-    // The source kept whole.
-    assert.deepEqual(new Uint8Array(a.source.model), new Uint8Array(d.buffer));
     assert.equal(a.vertex.givenTolerance.length, on.model.vertex.id.length);
     const off = await healPart(d, { fixes: { coincidentEdges: false } }, module);
     assert.ok(!off.diagnostics.some((x) => healFix(x) === 'coincidentEdges'));
     assert.equal(off.model.edge.id.length, d.edge.id.length);
-    // heal(heal(m, A), B) = heal(m, B), both ways, and healing off gives the source back.
-    const again = await healPart(on.model, { fixes: { coincidentEdges: false } }, module, undefined, on.analysis);
-    assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array(off.model.buffer));
-    assert.deepEqual(new Uint8Array(again.analysis!.buffer), new Uint8Array(off.analysis!.buffer));
-    const back = await healPart(off.model, {}, module, undefined, off.analysis);
+    // Healed again with the fix off: the merged model as it is, healed so; the unmerged one healed with it on: merged,
+    // as healing the source with it does. Healing off: the healed model as it is.
+    const again = await healedAgain(module, on, { fixes: { coincidentEdges: false } });
+    assert.equal(again.model.edge.id.length, on.model.edge.id.length);
+    const back = await healedAgain(module, off, {});
     assert.deepEqual(new Uint8Array(back.model.buffer), new Uint8Array(on.model.buffer));
     const none = await healPart(on.model, { heal: false }, module, undefined, on.analysis);
-    assert.deepEqual(new Uint8Array(none.model.buffer), new Uint8Array(d.buffer));
+    assert.equal(none.model, on.model);
     // The same options again: nothing to do.
     const same = await healPart(on.model, {}, module, undefined, on.analysis);
     assert.equal(same.changed, false);

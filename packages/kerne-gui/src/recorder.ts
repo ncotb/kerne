@@ -153,6 +153,11 @@ export { controlPath };
 
 /** About's Mesh again, recorded as a control's press (not a lil-gui one: replay calls Ui.meshAgain). */
 export const MESH_AGAIN = 'About/Mesh again';
+/**
+ * Load again, offered after a Mesh again that turned healing or a fix off (it undoes nothing already healed):
+ * recorded as a control's press, replay calling Ui.loadAgain.
+ */
+export const LOAD_AGAIN = 'Mesh again/Load again';
 
 export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -311,6 +316,7 @@ export class Recorder {
             ...(r.segments !== undefined ? { segments: r.segments } : {}) } });
       }, () => undefined);
     } else if (e.type === 'meshAgain') this.push({ type: 'control', path: MESH_AGAIN });
+    else if (e.type === 'loadAgain') this.push({ type: 'control', path: LOAD_AGAIN });
     else this.push({ type: 'status', text: e.text, error: e.error });
   }
 }
@@ -472,8 +478,8 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       applied++;
     } else if (e.type === 'control') {
       if (NOT_REPLAYED.test(e.path)) continue;
-      if (path === MESH_AGAIN) {
-        await ui.meshAgain();
+      if (path === MESH_AGAIN || path === LOAD_AGAIN) {
+        await (path === MESH_AGAIN ? ui.meshAgain() : ui.loadAgain());
         applied++;
         continue;
       }
