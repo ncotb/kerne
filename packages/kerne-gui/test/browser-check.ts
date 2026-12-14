@@ -6405,6 +6405,27 @@ await check('mesh again', async () => {
     `not found again: ${JSON.stringify(l)}`);
   return undefined;
 });
+// The model worker's mesh judge (cad-oracle, kerne-workers' oracleHere, as Vite bundles it there): SMLib's faces,
+// which its own checks don't judge, recorded and judged with no part failed (none set, the load throws noMeshJudge),
+// and nothing said of the judge failing to load (pool.oracleFailed); the same after Mesh again.
+await check('mesh judge in the model worker', async () => {
+  const at = `?url=${encodeURIComponent('/content/as1.stp')}&backend=smlib&fallback=none&check`;
+  const r = await page(at, `(async () => {
+    await cadViewer.idle();
+    const said = () => viewer.model.diagnostics.filter((d) => d.code === 'pool.oracleFailed').length;
+    const first = { parts: { ...viewer.model.parts }, said: said(), backend: viewer.model.meshing?.backend,
+      error: viewer.model.diagnostics.filter((d) => d.severity === 'error').map((d) => d.code) };
+    await ui.meshAgain();
+    await cadViewer.idle();
+    return { first, again: { parts: { ...viewer.model.parts }, said: said() } };
+  })()`) as { after: { first: { parts: { total: number; failed: number }; said: number; backend?: string;
+    error: string[] }; again: { parts: { total: number; failed: number }; said: number } } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.first.parts.total > 0 && a.first.parts.failed === 0 && a.first.said === 0 && /smlib/i.test(
+    a.first.backend ?? ''), `loaded, SMLib's faces judged here: ${j}`);
+  expect(a.again.parts.failed === 0 && a.again.said === 0, `meshed again: ${j}`);
+  return undefined;
+});
 /** The healing the model's diagnostics say of heal.stp's stray pole and tolerances, by code, sorted. */
 const HEALING_SAID = `(() => viewer.model.diagnostics.filter((d) => ['heal.strayPoles', 'heal.tolerancesGrown']
   .includes(d.code)).map((d) => d.code).sort())()`;

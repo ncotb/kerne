@@ -11,13 +11,18 @@ import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, 
   takeBack, type ModelEvent, type ModelInput } from '../src/model-load.ts';
 import { OpenError } from '../src/outcomes.ts';
 import type { PartModel } from '../src/part-model.ts';
-import { exportView, healFix, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
+import { exportView, healFix, leafParts, NO_MESH_JUDGE, pruneView, setMeshJudge, viewDifferences }
+  from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
 import { MESH_PROFILES } from '@ncotb/cad-scene';
 import { defaultSettings } from '../src/tessellation.ts';
 import { analysisFor, BrepBuilder, faceOutlines, openBrep, rowCount } from '@ncotb/cad-brep';
+
+// (The fake pools' results come without records, so this thread records them, as the model worker does with
+// cad-oracle as its judge: model-worker.ts. No test here reads a face's verdict, so no judge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 const DEFAULT_SETTINGS = defaultSettings('coarse');
 
