@@ -1147,10 +1147,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   lighting.add(look, 'ambient', 0, 5, 0.05).name('Ambient light').onChange(restyle);
   lighting.add(look, 'light', 0, 6, 0.05).name('Headlight').onChange(restyle);
   lighting.add(look, 'ao').name('Ambient occlusion').onChange(restyle);
-  lighting.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
-  lighting.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
+  lighting.add(look, 'aoMethod', { N8AO: 'n8ao', GTAO: 'gtao' }).name('AO method').onChange(restyle);
   lighting.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
     .onChange(restyle);
+  lighting.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
+  lighting.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
   // Transparent faces depth-peeled (peel.ts); its layers' limit taken only while it's on.
   const peelControl = lighting.add(look, 'peel').name('Depth-peeled transparency');
   const peelLayers = lighting.add(look, 'peelLayers', 1, 16, 1).name('Maximum layers').onChange(restyle);

@@ -9,8 +9,8 @@
 //                                              mm, and the pan (mm along the view's right and up)
 //   &cut=x:12.5  &cut=y:-3:flip  &caps=0
 //   &ao=0  &smaa=0  &edges=0  &triangleEdges=all  &shininess=50  &aoIntensity=3  &aoRadius=16  &aoQuality=Low
-//   &edgeStyle=thin  &edgeWidth=2  &specular=0.3  &ambient=1  &light=2.5  &capStyle=parts  &hatchWidth=2  &vertices=1
-//   &revealAlpha=0.2  &peel=1  &peelLayers=8
+//   &aoMethod=gtao  &edgeStyle=thin  &edgeWidth=2  &specular=0.3  &ambient=1  &light=2.5  &capStyle=parts
+//   &hatchWidth=2  &vertices=1  &revealAlpha=0.2  &peel=1  &peelLayers=8
 //   &tree=0  &detail=1  &pick=detail  &instances=1
 //   &hide=<path>  &show=<path>  &alpha=0.3:<path>  &alpha=default:<path>  &tri=on:<path>  &reveal=<path>
 //   &unreveal=<path>  &select=<path>           each repeated
@@ -88,7 +88,7 @@ const NUMBERS = ['shininess', 'aoIntensity', 'aoRadius', 'edgeWidth', 'specular'
 /** Colours, `#rrggbb`, in links as the six digits. */
 const COLOURS = ['highlightColor', 'selectionColor', 'alertColor'] as const;
 /** Settings that are one of a few words. */
-const CHOICES = { edgeStyle: ['thin', 'fat'], capStyle: ['drawing', 'parts'] } as const;
+const CHOICES = { edgeStyle: ['thin', 'fat'], capStyle: ['drawing', 'parts'], aoMethod: ['n8ao', 'gtao'] } as const;
 
 const num = (x: number) => String(Math.round(x * 1e6) / 1e6);
 const bool = (s: string | null) => s === null ? undefined : s !== '0' && s !== 'false';
