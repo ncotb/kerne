@@ -540,7 +540,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       // worst (sampled where the face's deviation was sampled rather than bounded, FaceMesh::sampled: a lower bound on
       // its worst), a lower bound where past the check's limit, failed unmeasured where not measured; and where its
       // edges lie off its surface past max(d, tol), at least that far (the mesh's points on them are); crit-angle
-      // passed where nothing was refused for its normals, else failed unmeasured: the mesher doesn't keep the angle.)
+      // passed where nothing was refused for its normals nor tilted past the angle by a boundary point off its surface
+      // past its tolerance (FaceMesh::tiltedPastTolerance), else failed unmeasured: the mesher doesn't keep the angle.)
       {
         const int byDeviation = fm.refusedBy[static_cast<int>(Refusal::deviationClosedForm)]
           + fm.refusedBy[static_cast<int>(Refusal::deviationSampled)]
@@ -555,7 +556,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
           dev = kLowerBound, value = std::isnan(value) ? fm.offSurface : std::fmax(value, fm.offSurface);
         result.reported.insert(result.reported.end(), {static_cast<double>(faceId[f]), static_cast<double>(dev),
           value,
-          static_cast<double>(byNormal ? kFailedUnmeasured : kPassed), NAN, fm.capExpected});
+          static_cast<double>(byNormal || fm.tiltedPastTolerance ? kFailedUnmeasured : kPassed), NAN, fm.capExpected});
       }
       if (fm.splitsWanted) unsplit.push_back(faceId[f]);
       if (fm.ringBlocked) ringBlocked.push_back(faceId[f]), ringBlockedRounds.push_back(fm.ringBlocked);

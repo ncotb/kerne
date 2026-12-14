@@ -298,6 +298,8 @@ struct PartMesher::Impl {
   std::vector<std::string> criteriaWhy;
   std::vector<FaceCause> criteriaCode;
   std::unique_ptr<EdgeMesh> em;
+  /** The model's tolerances, made when first asked (reading every vertex). */
+  std::unique_ptr<cadgeom::Tolerances> tolerances;
   std::vector<FaceMesh> faces;
   /** Per face, the edges (model and pseudo) its boundary has points of, and the splits its mesh wants. */
   std::vector<std::set<int>> edgesOf;
@@ -2869,13 +2871,28 @@ struct PartMesher::Impl {
       lanternField = std::make_unique<LanternField>(*field, *surfaces[f], o.retryRatio);
       field = lanternField.get();
     }
-    // (The boundary's own points for the criteria's facet tests: the output's, which the edges' curves give.)
+    // (The boundary's own points for the criteria's facet tests: the output's, which the edges' curves give, each with
+    // the tolerance cad-oracle's judge allows it: the part's, a model edge's, and at the edge's end, its vertex's.)
     {
-      std::vector<std::pair<Vec2, Vec3>> own;
+      if (!tolerances) tolerances = std::make_unique<cadgeom::Tolerances>(m);
+      const double partTol = tolerances->part();
+      const double* vertexTol = m.f64(CBR_VERTEX_TOLERANCE);
+      std::vector<SurfaceCriteria::OwnPoint> own;
       own.reserve(bp.size());
-      for (const BoundaryPoint& q : bp)
-        if (q.kind == BoundaryPoint::edgeSample || q.kind == BoundaryPoint::pseudoSample)
-          own.push_back({q.uv, q.point});
+      for (const BoundaryPoint& q : bp) {
+        if (q.kind != BoundaryPoint::edgeSample && q.kind != BoundaryPoint::pseudoSample) continue;
+        double tol = partTol;
+        const int e = q.edgeIndex;
+        if (q.kind == BoundaryPoint::edgeSample && e >= 0 && e < m.edges()) {
+          tol = tolerances->edge(e);
+          const int last = static_cast<int>(em->edge(e).points.size()) - 1;
+          if (q.sample == 0 || q.sample == last)
+            for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+              if (v >= 0 && norm(m.vertexPoint(v) - q.point) == 0 && std::isfinite(vertexTol[v]))
+                tol = std::fmax(tol, vertexTol[v]);
+        }
+        own.push_back({q.uv, q.point, tol});
+      }
       criteria[f]->setBoundaryPoints(own);
       // (And its loops, for its width: SurfaceCriteria::setBoundaryLoops, a retry's criteria's size.)
       std::vector<std::vector<SurfaceCriteria::LoopPoint>> loops(d.loops.size());
@@ -3408,6 +3425,9 @@ struct PartMesher::Impl {
         samePoint(out.points[a], out.points[c]))
         continue;  // two corners on a pole line: no triangle in 3D
       const Vec2 uvTri[3] = {mesh.points[a], mesh.points[b], mesh.points[c]};
+      // (A corner past its tolerance is a boundary point's, the mesh's first points.)
+      if (std::min({a, b, c}) < static_cast<int32_t>(bp.size()) && criteria[f]->tiltedPastTolerance(uvTri))
+        out.tiltedPastTolerance++;
       if (!onCrease.empty()) {
         const int32_t* tri = &mesh.triangles[t];
         a = bySide(a, tri), b = bySide(b, tri), c = bySide(c, tri);
