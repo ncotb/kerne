@@ -18,7 +18,8 @@
 //     their workers; each face classed by each target (cad-scene's classify, at the medium profile's deflections:
 //     the one mesh judged by each target's limits, not each target's own meshing) with and without those two values,
 //     so the faces each target now warns of or withholds for them alone, by criterion, examples listed.
-// Usage: node corpus_checks/judge_corpus.ts [list] [max MB, default 1000]   (progress on standard error)
+// Usage: node corpus_checks/judge_corpus.ts [list] [max MB, default 1000]   (progress on standard error; its logs'
+// arguments its defaults, CORPUS_LOG=judge_corpus_foreign the foreign one's)
 //   WORKERS=<n> workers per backend in each process (default: the process's share, halved for two backends)
 //   RUN_AS=native|wasm tess-kerne's build (run_as.ts; unset its default), named in the header
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
@@ -32,8 +33,15 @@ import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-o
 import { checkHeader, corpusFiles, shortName } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
-const MODE = process.env.MODE === 'foreign' ? 'foreign' : 'kerne';
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  judge_corpus: { args: FULL, env: { RUN_AS: 'wasm' } },
+  judge_corpus_foreign: { args: FULL, env: { MODE: 'foreign' } },
+};
+
+const MODE = logEnv(import.meta.filename, logs)('MODE') === 'foreign' ? 'foreign' : 'kerne';
 const { linearDeflection: D, angularDeflection: ANG } = MESH_PROFILES.medium;
 const EXAMPLES = 6;
 let maxBytes = 1000e6;
@@ -250,7 +258,7 @@ function foreign(T: Tallies, note: Note, where: string, who: string, rec: FaceRe
 }
 
 if (import.meta.main) {
-  const argv = process.argv.slice(2);
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader(runAsLine()));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
