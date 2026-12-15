@@ -29,7 +29,8 @@ export function rawImages(readme: string, dir: string, version: string): string 
       `packages/${dir}/${rel}`)})`);
 }
 
-const KEEP = ['src', 'bin', 'server', 'dict', 'public', 'index.html', 'vite.config.ts', 'README.md'];
+// (include: cad-brep's C headers, for native readers of its buffers.)
+const KEEP = ['src', 'bin', 'server', 'dict', 'public', 'include', 'index.html', 'vite.config.ts', 'README.md'];
 /** kerne-occt's LGPL: the source a user needs to rebuild and relink its module ships with it. */
 const LGPL_SOURCE = ['native', 'occt_patches', 'build-occt.sh', 'build.sh'];
 

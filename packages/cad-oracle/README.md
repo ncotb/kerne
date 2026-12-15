@@ -72,7 +72,7 @@ Rows, not ids: every face, edge, shell and body argument is a row of the model's
 
 ## API
 
-**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle.html)** has every exported name with its signature and description, generated from the sources.
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle.html)** has every exported name with its signature and description, generated from the sources. Its C++ contract, `native/include/cad_oracle/oracle.h`, is in [the C and C++ reference](https://ncotb.github.io/kerne/api/c/index.html).
 
 The package has two entry points: [`@ncotb/cad-oracle`](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle.html) (`src/index.ts`, with `src/judge.ts`'s and `src/shells.ts`'s exports) and [`@ncotb/cad-oracle/shell-side`](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle_shell-side.html) (`src/shell-side.ts`, what orients shells).
 

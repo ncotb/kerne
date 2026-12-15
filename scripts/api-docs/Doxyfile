@@ -1,0 +1,35 @@
+# The C and C++ reference (scripts/api-docs.ts runs it: KERNE_ROOT the repository, KERNE_C_OUT where it goes,
+# KERNE_C_WARNINGS the file its warnings go to): the
+# public C API (cad-brep's headers) and the C++ contracts kerne's kernels share (cad-geom's and cad-oracle's), for
+# contributors; headers internal to one package aren't documented here.
+PROJECT_NAME           = "kerne: C and C++"
+PROJECT_BRIEF          = "The B-rep buffer's C API and the kernels' shared C++ contracts"
+OUTPUT_DIRECTORY       = $(KERNE_C_OUT)
+HTML_OUTPUT            = .
+INPUT                  = $(KERNE_ROOT)/scripts/api-docs/mainpage.dox \
+                         $(KERNE_ROOT)/packages/cad-brep/include \
+                         $(KERNE_ROOT)/packages/cad-geom/native/include/cad_geom \
+                         $(KERNE_ROOT)/packages/cad-oracle/native/include/cad_oracle
+FILE_PATTERNS          = *.h *.dox
+RECURSIVE              = YES
+FULL_PATH_NAMES        = YES
+STRIP_FROM_PATH        = $(KERNE_ROOT)/packages
+STRIP_FROM_INC_PATH    = $(KERNE_ROOT)/packages/cad-brep/include \
+                         $(KERNE_ROOT)/packages/cad-geom/native/include \
+                         $(KERNE_ROOT)/packages/cad-oracle/native/include
+# Every declaration, documented or not (the comments are prose: CLAUDE.md), its first sentence its brief.
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = YES
+JAVADOC_AUTOBRIEF      = YES
+QT_AUTOBRIEF           = YES
+MARKDOWN_SUPPORT       = YES
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+GENERATE_TREEVIEW      = YES
+SEARCHENGINE           = YES
+# The same bytes for the same sources.
+TIMESTAMP              = NO
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = NO
+WARN_LOGFILE           = $(KERNE_C_WARNINGS)

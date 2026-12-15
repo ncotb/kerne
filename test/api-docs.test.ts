@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { apiPage, entryPoints, sourceLinks } from '../scripts/api-docs.ts';
+import { apiPage, entryPoints, NATIVE, sourceLinks } from '../scripts/api-docs.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 
@@ -40,3 +40,17 @@ test('api-docs: each library package\'s README links its page in the deployed re
   }
   assert.equal(apiPage('@ncotb/cad-heal/options'), 'api/modules/_ncotb_cad-heal_options.html');
 });
+
+test('api-docs: the C and C++ reference reads the headers of exactly the packages whose pages link it, '
+  + 'each with headers',
+  () => {
+    const doxyfile = fs.readFileSync(path.join(repo, 'scripts/api-docs/Doxyfile'), 'utf8');
+    const input = doxyfile.match(/^INPUT\s*=((?:.*\\\n)*.*)$/m)![1]!.split(/[\s\\]+/).filter(Boolean);
+    const packages = input.map((i) => i.match(/^\$\(KERNE_ROOT\)\/packages\/([^/]+)\//)?.[1]).filter(Boolean);
+    assert.deepEqual(packages.sort(), Object.keys(NATIVE).sort());
+    for (const i of input) {
+      const dir = i.replace('$(KERNE_ROOT)', repo);
+      assert.ok(fs.existsSync(dir), dir);
+      if (!dir.endsWith('.dox')) assert.ok(fs.readdirSync(dir).some((f) => f.endsWith('.h')), `${dir}: no headers`);
+    }
+  });
