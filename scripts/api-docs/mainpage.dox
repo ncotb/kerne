@@ -1,0 +1,16 @@
+/**
+\mainpage kerne: C and C++
+
+The native interfaces of kerne's packages, beside the TypeScript API reference (<a href="../index.html">its
+index</a>), which is the public API of every package.
+
+- <b>The B-rep buffer's C API</b>, cad-brep's <tt>cad_brep.h</tt> and <tt>cad_analysis.h</tt>: how native code (a
+  backend, another kernel) reads the B-rep and analysis buffers. Generated from the package's <tt>src/layout.ts</tt>
+  and <tt>src/analysis-layout.ts</tt>, whose comments and the package's README document each table and column.
+- <b>The kernels' shared C++ contracts</b>, for contributors: cad-geom's <tt>cad_geom/</tt> (curves, surfaces,
+  projection, predicates, tolerances, the face API), on which cad-oracle and tess-kerne build, and cad-oracle's
+  <tt>cad_oracle/oracle.h</tt>. Compiled into each WebAssembly module, never published.
+
+Each module's own C API to WebAssembly, and headers internal to one package (tess-kerne's), are documented by their
+comments and their package's dev notes.
+*/

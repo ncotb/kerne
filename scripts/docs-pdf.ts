@@ -1,17 +1,19 @@
 // Every Markdown document in the repository as a PDF (scripts/md2pdf.typ, through Typst as md2pdf.sh runs it), in a
 // tree that mirrors the repository's (`packages/cad-scene/README.md` as `packages/cad-scene/README.pdf`), with an
 // index.html listing them; their links to each other go to each other's PDFs, and links to the deployed site
-// (https://ncotb.github.io/kerne/: the API reference) to the site they're in (md2pdf.typ's `site`). CLAUDE.md, notes
-// for Claude, left out. Deployed beside the viewer at pdf/ (scripts/deploy-viewer.sh); the viewer's dev server serves
-// the local copy at /pdf/.
+// (https://ncotb.github.io/kerne/: the API reference) to the site they're in, `--site` (md2pdf.typ's `site`), as
+// absolute URLs. CLAUDE.md, notes for Claude, left out. Deployed beside the viewer at pdf/ (scripts/deploy-viewer.sh);
+// the viewer's dev server serves the local copy at /pdf/, its links to the dev server running as they're made (on the
+// LAN by the host's `.local` name where it has one, else on this host), else to the default one's.
 //
-//   node scripts/docs-pdf.ts [--out <dir>]   (default: workdir/docs-pdf/)
+//   node scripts/docs-pdf.ts [--out <dir>] [--site <url>]   (default: workdir/docs-pdf/, the dev server)
 
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { lanName } from '../packages/kerne-gui/server/lan-name.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const typst = path.join(repo, 'third_party/typst');
@@ -94,9 +96,25 @@ export function indexHtml(docs: readonly string[], packageName?: (dir: string) =
     + `reference</a> beside them.</p>\n${sections}\n</body></html>\n`;
 }
 
+/**
+ * The running dev server's address (packages/kerne-gui/bin/viewer.ts): on the LAN, by the host's `.local` name where
+ * it has one, so the PDFs' links work on phones and tablets too; else on this host. With none running, the default's.
+ */
+async function devServer(): Promise<string> {
+  let s: { url: string; lan: boolean; https: string; port: number };
+  try {
+    s = JSON.parse(fs.readFileSync(path.join(repo, 'packages/kerne-gui/.run/server.json'), 'utf8'));
+  } catch {
+    return 'http://localhost:5180/';
+  }
+  const name = s.lan ? await lanName() : undefined;
+  return name ? `${s.https === 'none' ? 'http' : 'https'}://${name}:${s.port}/` : s.url;
+}
+
 if (import.meta.main) {
-  const { values: o } = parseArgs({ options: { out: { type: 'string' } } });
+  const { values: o } = parseArgs({ options: { out: { type: 'string' }, site: { type: 'string' } } });
   const out = path.resolve(o.out ?? path.join(repo, 'workdir/docs-pdf'));
+  const site = (o.site ?? await devServer()).replace(/\/?$/, '/');
   if (!fs.existsSync(path.join(typst, 'bin/typst'))) {
     execFileSync(path.join(repo, 'scripts/fetch-typst.sh'), { stdio: 'inherit' });
   }
@@ -110,7 +128,7 @@ if (import.meta.main) {
     fs.mkdirSync(path.dirname(pdf), { recursive: true });
     execFile(path.join(typst, 'bin/typst'), ['compile', '--root', repo, '--package-cache-path',
       path.join(typst, 'packages'), '--ignore-system-fonts', '--creation-timestamp', date, '--input', `md=/${d}`,
-      '--input', 'site=1',
+      '--input', `site=${site}`,
       path.join(repo, 'scripts/md2pdf.typ'), pdf], (e, _out, err) => {
       if (e) { failed.push(d); process.stderr.write(`${d}:\n${err}`); }
       done();

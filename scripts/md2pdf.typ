@@ -38,6 +38,8 @@
 // column's width, and pictures of different widths come out at different heights. 3.4 in keeps the README's row of
 // three demo pictures within a wide block, and its one-column screenshot near the block's width.
 #show table: set image(height: 3.4in)
+// Links coloured: nothing else marks them, a code span linked or a bold phrase looking as unlinked ones do.
+#show link: set text(fill: rgb("#1a5fb4"))
 // Code blocks shaded.
 #show raw.where(block: true): it => wide(block(fill: luma(245), inset: 6pt, radius: 2pt, width: 100%, it))
 
@@ -80,22 +82,25 @@
 // span or a word ending in punctuation (`x`'s, x...'s, libc++'s), and a run of them between letters (S''s, S'''s).
 #let text-of(md) = read(md).replace(regex("(\\w)('{2,})(\\w)"), m => m.captures.at(0) + "\u{2019}" * m.captures.at(1)
   .len() + m.captures.at(2)).replace(regex("([`.+*])'(\\w)"), m => m.captures.at(0) + "\u{2019}" + m.captures.at(1))
-// Links, in the PDFs of every document together (`site`: scripts/docs-pdf.ts, its tree the repository's, below pdf/
-// in the site beside the API reference, api/): to another document, relative or at this repository's GitHub URL, its
-// PDF (a `#` fragment dropped: GitHub's heading anchors aren't the PDF's); to the deployed site
-// (https://ncotb.github.io/kerne/), the site the PDF is in, relative. A single PDF keeps its links as written.
-#let site = sys.inputs.at("site", default: "") != ""
-#let up = "../" * dir.split("/").filter(x => x != "").len()
+// Links, in the PDFs of every document together (`site`, the site's URL: scripts/docs-pdf.ts, its tree the
+// repository's, below pdf/ in the site beside the API reference, api/): to another document, relative or at this
+// repository's GitHub URL, its PDF (a `#` fragment dropped: GitHub's heading anchors aren't the PDF's); to the deployed
+// site (https://ncotb.github.io/kerne/), the same page in the site the PDF is in. Absolute: PDF viewers (Chrome's,
+// Firefox's) ignore a relative link. A single PDF keeps its links as written.
+#let site = sys.inputs.at("site", default: "")
 #let site-url = "https://ncotb.github.io/kerne/"
+// A path from the repository's root, `.` and `..` resolved.
+#let rooted(p) = p.split("/").fold((), (out, s) => if s == ".." { out.slice(0, calc.max(0, out.len() - 1)) } else if (
+  s != "." and s != "") { out + (s,) } else { out }).join("/")
 #let doc-link(dest, ..args) = {
-  if site and type(dest) == str {
+  if site != "" and type(dest) == str {
     let to = dest
-    if to.starts-with(site-url) { to = up + "../" + to.slice(site-url.len()) } else {
+    if to.starts-with(site-url) { to = site + to.slice(site-url.len()) } else {
       let local = to.replace(repo-url, "/")
       let path = local.split("#").at(0)
       if not local.contains("://") and not local.starts-with("#") and not local.starts-with("mailto:") and (
         path.ends-with(".md")) {
-        to = (if path.starts-with("/") { up + path.slice(1) } else { path }).slice(0, -3) + ".pdf"
+        to = site + "pdf/" + rooted(if path.starts-with("/") { path } else { dir + path }).slice(0, -3) + ".pdf"
       }
     }
     link(to, ..args)
