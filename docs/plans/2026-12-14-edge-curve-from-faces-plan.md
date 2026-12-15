@@ -6,6 +6,7 @@ Written 2026-12-14 on t2-heal-backlog (from t2-current-model 0c21e985), for the 
 Contents:
 
 * [What the two parts show (measured)](#what-the-two-parts-show-measured)
+* [How many edges fit (measured)](#how-many-edges-fit-measured)
 * [The repair](#the-repair)
 * [Choices for the user](#choices-for-the-user)
 * [Steps](#steps)
@@ -20,7 +21,26 @@ Single-file probes (`workdir/grown_edges.ts` in this worktree: each part healed 
 - **bug28444 #7107** (uncertainty 0.005 mm): one edge, #5288, a B-spline between a sphere and a cylinder, its ends on its vertices, off both surfaces by 0.93 mm at mid-span (0.665 mm at the quarters). Both vertices are on both surfaces. The sphere is centred on the cylinder's axis with its radius, so their intersection is a circle through both vertices. Healing grows the tolerance to 1.02 mm, under the error limit, so nothing is flagged.
 - **bug26451's three parts** (the other error-level growths in heal_effect's log): a different case. Their edges lie on one free-form face that is itself only approximately through them (0.005-0.03 mm), vertices included, so neither repair applies. They stay as they are.
 
-How many edges elsewhere in the corpus and the demos fit is not yet measured: step 1.
+## How many edges fit (measured)
+
+`workdir/grown_corpus.ts` in this worktree (healing as at 0c21e985), run 2026-12-14 over `test_corpus/third_party.txt` (517 files, 3258 B-rep parts, 8 min) and `test_corpus/demos.txt` (29 files, 3408 parts, 13 min), no file failing. Every edge healing grows past 5 x its given tolerance is classed: (L) applies, (I) applies (by its surfaces), or neither, and why; its gap is the curve's largest distance from its faces' surfaces over 9 points of its range.
+
+| | third_party | demos |
+|---|---|---|
+| edges grown past 5 x | 7905 | 4313 |
+| (L) only | 86 | 0 |
+| (L) and (I) | 6 (bug25415's) | 0 |
+| (I) only | 245 | 84 |
+| neither: a vertex off a face | 4351 | 1043 |
+| neither: vertices on the faces, no rule | 3217 | 3186 |
+
+- **(I) by surface pair:** third_party plane-cylinder across the axis 206, plane-plane 24, cylinder-sphere coaxial 6 (bug28444's one and nist_ctc_04's), plane-cone 4, cone-torus 3, cylinder-torus 1, plane-torus 1; demos plane-cylinder 68, plane-cone 8, plane-plane 7, plane-sphere 1. Every (I) edge's curve is a B-spline.
+- **(L) only by surface:** lines on one surface (cone 37, cylinder 34, torus 4, B-spline 3) and on two (cylinder and plane 6, two cylinders 2): one surface means a seam or a sheet's boundary, which (I) can't reach.
+- **Gaps of the repairable edges (421):** under 0.01 mm 408 (third_party 325, demos 83); 0.01-0.1 mm 7; 0.1-1 mm 5; 1 mm or more 1 (bug25415's #79). Against the given tolerance: under 10 x 93, 10-100 x 241, 100-1000 x 52, 1000 x or more 35.
+- **Past the error limit (`toleranceError`):** 15 edges in all, all in third_party. The 5 repairable ones are bug25415's (L and I); the other 10 are bug26451's, on one free-form face, so neither rule applies.
+- **Neither, elementary curves:** 1079 of the edges no rule reaches have a line, circle or ellipse: 713 with a vertex off a face, 366 with both vertices on (pairs outside the rules, such as oblique planes and cylinders, or curves on one free-form face). The rest are B-splines, mostly between free-form faces.
+
+So the repairs reach 3% of the grown edges. Almost all of those gaps are already small (97% under 0.01 mm), and only bug25415 and bug28444 have gaps near a millimetre.
 
 ## The repair
 
@@ -50,7 +70,7 @@ One at a time, through the lead:
 
 ## Steps
 
-1. **Measure:** run the probe over the corpus and the demos once heal_again's overnight run ends (a corpus runner, in T5's queue). Classify every edge healing grows past 5 x its given tolerance: (L) applies; (I) applies, by surface pair; neither, by why. The counts go in this plan, then the choices go to the user.
+1. **Measure:** done ("How many edges fit"); the choices go to the user.
 2. **The intersections:** closed-form line and circle intersections of the elementary pairs above, in TypeScript in cad-heal (`src/intersect.ts`). Unit tests against points sampled on both surfaces.
 3. **The fix(es):** detection, replacement, the uses' p-curves made again, the diagnostic codes in cad-scene's `heal-codes.ts`, `HEAL_VERSION` bumped, and `RowsFrom` unchanged (no rows change).
 4. **Docs:** cad-heal's README (fixes, diagnostics), dev notes (the rule, its alternatives, the two backlog entries removed), the CHANGELOG.
