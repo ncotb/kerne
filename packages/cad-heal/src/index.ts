@@ -29,8 +29,8 @@ import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
 import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
-  loopsTurnedSaid, flatSaid, overshootSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid, splitSaid, tightSaid,
-  touchSaid } from './said.ts';
+  loopsTurnedSaid, flatSaid, overshootSaid, rebuildSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid,
+  splitSaid, tightSaid, touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -48,6 +48,7 @@ import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
 import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
 import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { dropFins, type FinResult } from './fix/fin.ts';
+import { rebuildCurves, type RebuildResult } from './fix/rebuild.ts';
 import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shellVerdicts, turnFaces, turnShells } from
   './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
@@ -178,6 +179,15 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     if (r) senseSaid(r, diagnostics);
     if (r?.sensed.length) sense = r, fixed = r.model;
   }
+  // Edges whose curves lie off their faces while their vertices lie on them given curves through the vertices, last
+  // before the curves' fixes, on the vertices as the topology's fixes left them; the curves' fixes then measure the
+  // uses' p-curves against the new curves (no rows change).
+  let rebuilt: RebuildResult | undefined;
+  if (fixes.has('lineOnVertices') || fixes.has('curveFromFaces')) {
+    progress({ fix: fixes.has('lineOnVertices') ? 'lineOnVertices' : 'curveFromFaces' });
+    rebuilt = rebuildCurves(geom, fixed, fixes);
+    if (rebuilt) rebuildSaid(rebuilt, diagnostics), fixed = rebuilt.model;
+  }
   const edit = new ModelEdit(fixed);
   // (Kept to the end: coincidentEdges and orientShells' face measures take its projections where the model's bytes
   // are still fixed's.)
@@ -196,6 +206,8 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     tightSaid(fixed, tight, fit, diagnostics);
   }
   curves = healCurves(g, fixed, fixes, edit, diagnostics, undefined, progress, fit, tight?.fit);
+  // (A rebuilt edge's range is healing's, whatever the source gave.)
+  for (const r of rebuilt?.rebuilt ?? []) curves.edgeRangeFrom[r.row] = PROVENANCE.healed;
   healed = compactCurves(edit.finish());
   const grownBare = bareOnGrown(fixed, healed, fixes);
   if (fixes.has('coincidentEdges')) {

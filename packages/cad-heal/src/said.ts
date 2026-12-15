@@ -13,6 +13,7 @@ import type { SideResult } from './fix/side.ts';
 import type { SliverResult } from './fix/sliver.ts';
 import type { FlatResult } from './fix/flat.ts';
 import type { FinResult } from './fix/fin.ts';
+import type { RebuildResult } from './fix/rebuild.ts';
 import type { SplitResult } from './fix/split.ts';
 import { MIN_FIT, type Tight } from './fix/tight.ts';
 import type { TouchResult } from './fix/touch.ts';
@@ -183,4 +184,16 @@ export function coincidentSaid(r: CoincidentResult, part: number, diagnostics: D
     edges: [m.edges[0], m.edges[1]], length: m.length, distance: m.distance, tolerance: m.tolerance,
     grown: Number.isFinite(m.grown) ? m.grown : null, onImages: !!m.onImages })), removed: [...r.removed],
     pcurvesDropped: r.pcurvesDropped, part }));
+}
+
+/**
+ * lineOnVertices' and curveFromFaces' diagnostics: a warning per fix that gave edges new curves, each edge with its
+ * new curve's kind, how far its old curve was off its faces and the tolerance that was past.
+ */
+export function rebuildSaid(r: RebuildResult, diagnostics: Diagnostic[]): void {
+  for (const fix of ['lineOnVertices', 'curveFromFaces'] as const) {
+    const edges = r.rebuilt.filter((x) => x.fix === fix).map((x) => ({ edge: { id: x.edge, row: x.row }, kind: x.kind,
+      off: x.off, tolerance: x.tolerance }));
+    if (edges.length) diagnostics.push(coded('warning', `heal.${fix}`, { edges }));
+  }
 }

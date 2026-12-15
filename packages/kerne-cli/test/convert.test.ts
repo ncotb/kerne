@@ -326,8 +326,11 @@ test('convert: --fallback: a part OCCT meshes badly meshed by SMLib (the default
   // (A face withheld, its part written under rendering: no part failing, yet --strict's exit 3.)
   const strict = await run([overArea, '-o', out, '-b', 'occt', '-j', '1', '--fallback', 'none', '--strict']);
   assert.deepEqual([strict.code, strict.summary!.parts.failing, errorIds(strict)], [3, [], [314]]);
-  // (Healed by default: its grown tolerance among the warnings.)
-  assert.deepEqual(saidWith(none, 'heal.tolerancesGrown').map((d) => [d.severity, d.source?.id]), [['warning', 593]]);
+  // (Healed by default: its two B-spline edges off a plane and a cylinder given their circle's arcs, among the
+  // warnings, their tolerances kept.)
+  assert.deepEqual(saidWith(none, 'heal.curveFromFaces').map((d) => [d.severity, d.source?.id,
+    d.data.edges.map((e) => [e.edge.id, e.kind])]), [['warning', 593, [[236, 'circle'], [307, 'circle']]]]);
+  assert.deepEqual(saidWith(none, 'heal.tolerancesGrown'), []);
   // bug28118_18547.stp #11: OCCT leaves 2 edges open that the join closes, so it isn't sent to the fallback.
   const joined = await run([opensUp, '-o', out, '-b', 'occt', '-j', '1', '-v']);
   assert.deepEqual(saidWith(joined, 'mesh.joined').map((d) => [d.severity, d.source?.id, d.data.edges.length]),

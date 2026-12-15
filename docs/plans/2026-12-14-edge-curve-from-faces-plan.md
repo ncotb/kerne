@@ -70,6 +70,8 @@ One at a time, through the lead:
 
 ## Steps
 
+Decided by the user on 2026-12-15: two fixes, on by default, the gate at the edge's tolerance with no floor. Built on t2-edge-curves (`packages/cad-heal/src/fix/rebuild.ts`, the intersections in it rather than a file of their own; the rule as built in cad-heal's dev notes); the corpus checks' logs wait for T5's queue.
+
 1. **Measure:** done ("How many edges fit"); the choices go to the user.
 2. **The intersections:** closed-form line and circle intersections of the elementary pairs above, in TypeScript in cad-heal (`src/intersect.ts`). Unit tests against points sampled on both surfaces.
 3. **The fix(es):** detection, replacement, the uses' p-curves made again, the diagnostic codes in cad-scene's `heal-codes.ts`, `HEAL_VERSION` bumped, and `RowsFrom` unchanged (no rows change).

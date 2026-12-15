@@ -566,6 +566,8 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `heal.vertexSplit` | `{ split: { vertex: number; added: number; distance: number; tolerance: number; edges: number[] }[] }` | vertexSplit: vertices whose uses meet apart, given vertices of their own. |
 | `heal.vertexOnEdge` | `{ touched: { kind: 'split' \| 'merged'; face: number; other: number; vertex: number; gap: number }[]; pcurvesDropped: number }` | vertexOnEdge: edges split at another loop's vertex, and vertices of two loops merged. |
 | `heal.poleClose` | `{ closed: { face: number; edge: number; distances: [number, number]; offSurface: number[]; tolerance: number }[] }` | poleClose: faces closed through their pole by two lines. |
+| `heal.lineOnVertices` | `{ edges: RebuiltEdge[] }` | lineOnVertices: edges whose line lay off their faces given the line through their vertices; `off` how far the old line was from the faces' surfaces (mm, sampled), `tolerance` the edge's it was past. |
+| `heal.curveFromFaces` | `{ edges: RebuiltEdge[] }` | curveFromFaces: edges whose curve lay off their faces given the line or circle the two faces meet in. |
 | `heal.shortEdgeCollapse` | `{ collapsed: { edge: number; length: number }[]; vertices: number; removed: number[] }` | shortEdgeCollapse: edges shorter than the tolerance collapsed, `vertices` merged, faces `removed`. |
 | `heal.loopsSettled` | `{ turned: Row[]; reversed: Row[]; alone: Row[] }` | loopSense: faces settled by their neighbours: turned, or their loops reversed (`alone`: none to tell). |
 | `heal.loopsLeft` | `{ faces: Row[] }` | loopSense: faces whose neighbours disagree, left as built. |
