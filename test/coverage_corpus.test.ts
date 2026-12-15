@@ -76,18 +76,20 @@ test('coverage_corpus: HEAL=1 passes each healed part\'s analysis: faces through
   skip: MODULES.length ? `modules not built: ${MODULES.join(', ')}`
     : !fs.existsSync(path.join(THIRD_PARTY, B25415)) ? 'corpus not pulled' : false }, () => {
   // bug25415 #418: two line edges 2.39 and 0.44 mm off their plane faces on a part of uncertainty 1e-5. As imported,
-  // 1 face kept far off and 6 failed; healed, tolerances grown up to 3.32 mm, 13 faces kept far off.
+  // 1 face kept far off and 6 failed; healed without lineOnVertices and curveFromFaces (which give the lines their
+  // chords), tolerances grown up to 3.32 mm, 13 faces kept far off.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coverage-past-'));
   try {
     const list = path.join(dir, 'list.txt');
     fs.writeFileSync(list, `${B25415}\n`);
     const run = (heal: string) => {
       const r = spawnSync(process.execPath, [SCRIPT, list], { encoding: 'utf8',
-        env: { ...process.env, CHILDREN: '1', HEAL: heal } });
+        env: { ...process.env, CHILDREN: '1', HEAL: heal, HEAL_OFF: 'lineOnVertices,curveFromFaces' } });
       assert.equal(r.status, 0, r.stderr);
       return r.stdout;
     };
     const off = run('0'), on = run('1');
+    assert.match(on, /healing on \(cad-heal's default fixes but lineOnVertices, curveFromFaces\)/);
     assert.match(off, /ours: faces beyond repair \(input, apart from our failures\): 0 of 14 /);
     assert.match(off, /ours: faces kept with defects \(meshed, counted as meshed\): 1 of 14 /);
     assert.match(off, /faces without triangles failed 6 of 14 /);

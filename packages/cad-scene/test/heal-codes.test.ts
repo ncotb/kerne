@@ -136,6 +136,16 @@ test('heal codes: each builder\'s message from its data', () => {
     + 'face #1 (edge #11, its ends 0.80 and 0.80 mm from the pole, the lines at most 0.0080 mm off the surface, at a '
     + 'tolerance of 1.0 mm); face #2 (edge #12, its ends 0.80 and 0.80 mm from the pole, the lines at most 0.0080 mm '
     + 'off the surface, at a tolerance of 1.0 mm)');
+  assert.equal(m('heal.lineOnVertices', { edges: [{ edge: { id: 79, row: 3 }, kind: 'line', off: 2.39,
+    tolerance: 0.00001 }] }), 'lineOnVertices: 1 edge whose line lay off its faces while its vertices lay on them '
+    + 'given the line through its vertices: #79 (a line, 2.4 mm off at a tolerance of 0.000010 mm)');
+  const six = [1, 2, 3, 4, 5, 6].map((k) => ({ edge: { id: k === 2 ? 0 : 10 + k, row: k }, kind: 'circle' as const,
+    off: 0.93, tolerance: 0.005 }));
+  assert.equal(m('heal.curveFromFaces', { edges: six }), 'curveFromFaces: 6 edges whose curve lay off its faces '
+    + 'while its vertices lay on them given the curve its two faces meet in: #11 (a circle, 0.93 mm off at a '
+    + 'tolerance of 0.0050 mm), row 2 (a circle, 0.93 mm off at a tolerance of 0.0050 mm), #13 (a circle, 0.93 mm '
+    + 'off at a tolerance of 0.0050 mm), #14 (a circle, 0.93 mm off at a tolerance of 0.0050 mm), #15 (a circle, '
+    + '0.93 mm off at a tolerance of 0.0050 mm); 1 more');
   assert.equal(m('heal.segmentJoin', { face: 1, loops: 1, turned: 0, moved: 2, gap: 0, tolerance: 0.01 }),
     'segmentJoin: face #1\'s boundary segments joined in the order and senses they meet in (1 loop, 0 uses turned, 2 '
     + 'moved; the widest join 0.0 mm, within 0.010)');

@@ -10,7 +10,9 @@ import { meshJudge } from '@ncotb/cad-scene';
 import { kerneBuilt, root, run, saidWith, smlibBuilt, tmp } from './convert-helpers.ts';
 
 // A part whose faces tess-kerne meshes off their surfaces past the limit, some taken by the fallback (SMLib): faces
-// tess-kerne doesn't report, which only the mesh judge classes, deciding what's withheld.
+// tess-kerne doesn't report, which only the mesh judge classes, deciding what's withheld. Its lines off their planes
+// left so (healing's lineOnVertices and curveFromFaces off: each would rebuild them), as their grown tolerances have
+// the mesher follow them.
 const offSurface = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/'
   + 'bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp');
 const skip = !kerneBuilt || !smlibBuilt ? 'tess-kerne or kerne-smlib not built'
@@ -24,7 +26,8 @@ test('convert: --workers 0 judges as a worker pool does: the same file and summa
   const runs = [];
   for (const workers of ['2', '0']) {
     const out = path.join(tmp, `judge-${workers}.glb`);
-    const r = await run([offSurface, '-o', out, '-j', workers, '--run-as', 'wasm']);
+    const r = await run([offSurface, '-o', out, '-j', workers, '--run-as', 'wasm', '--heal-off',
+      'lineOnVertices,curveFromFaces']);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(saidWith(r, 'pool.oracleFailed'), [], `workers ${workers}`);
     runs.push({ bytes: new Uint8Array(fs.readFileSync(out)), triangles: r.summary!.triangles,
