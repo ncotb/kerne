@@ -1298,9 +1298,9 @@ await check('override appearance', async () => {
   const j = JSON.stringify({ ...a, rec: undefined });
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
-  expect(JSON.stringify(ownItems(a.items as string[])) === '["Expand all","Collapse all","Hide","Show","Reveal",' +
-      '"Hide others","Show others","Show all","Make transparent","Restore opacity","Override Appearance...",' +
-      '"Copy Tree Path","Export..."]' &&
+  expect(JSON.stringify(ownItems(a.items as string[])) === '["Copy Tree Path","Export...",' +
+      '"Expand all","Collapse all","Hide","Show","Reveal","Hide others","Show others","Show all",' +
+      '"Make transparent","Restore opacity","Override Appearance..."]' &&
     !!a.closed, `the menu (an assembly's: its subtree's folding first): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
@@ -1328,9 +1328,9 @@ await check('override appearance', async () => {
   expect(!!a.xClosed && !!a.escKeptPanel && !!a.escKept, `closed by its x and a press elsewhere, not Escape: ${j}`);
   // (The child has an override of its own by then.)
   expect(JSON.stringify(ownItems(a.pressed as string[])) ===
-    '["Hide","Show","Reveal","Hide others",' +
+    '["Copy Tree Path","Export...","Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance...","Copy Tree Path","Export..."]',
+        '"Override Appearance..."]',
     `a long press: ${j}`);
   // Recorded once each change was made (the box's input not, its change yes), Hide and Show selected as buttons.
   expect(a.rec.events.filter((e) => e.type === 'appearance').length === 7, `recorded: ${JSON.stringify(
@@ -1800,23 +1800,22 @@ await check('tree menu hide and show', async () => {
     drawn: boolean; panel?: string }> & { overrides: unknown; rec: { events: { type: string }[] }; multi: unknown } };
   const a = r.after;
   const j = JSON.stringify({ ...a, rec: undefined });
-  expect(JSON.stringify(ownItems(a.plain!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
-      '"Export..."]' && !a.plain!.open &&
+  expect(JSON.stringify(ownItems(a.plain!.items)) === '["Copy Tree Path","Export...",' +
+      '"Hide","Show","Reveal","Hide others","Show others","Show all","Make transparent","Restore opacity",' +
+      '"Override Appearance..."]' && !a.plain!.open &&
     JSON.stringify(a.plain!.own) === '{"hidden":true}' && a.plain!.hidden && !a.plain!.drawn, `Hide: ${j}`);
   expect(JSON.stringify(ownItems(a.shown!.items)) ===
-    '["Hide","Show","Reveal","Hide others",' +
+    '["Copy Tree Path","Export...","Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance...","Copy Tree Path",' +
-      '"Export..."]' &&
+        '"Override Appearance..."]' &&
     JSON.stringify(a.shown!.own) === '{"hidden":false}' && !a.shown!.hidden && a.shown!.drawn, `Show: ${j}`);
   expect(JSON.stringify(a.hidden!.own) === '{"transparent":true,"alpha":0.5,"triangleEdges":true,"hidden":true}' &&
     a.hidden!.panel === 'hide', `Hide keeping the rest, the panel following: ${j}`);
   expect(a.removed!.own === null && !a.removed!.hidden && a.removed!.drawn && a.removed!.panel === 'inherit',
     `removed: ${j}`);
-  expect(JSON.stringify(ownItems(a.after!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
-      '"Export..."]',
+  expect(JSON.stringify(ownItems(a.after!.items)) === '["Copy Tree Path","Export...",' +
+      '"Hide","Show","Reveal","Hide others","Show others","Show all","Make transparent","Restore opacity",' +
+      '"Override Appearance..."]',
     `no Remove without: ${j}`);
   type Several = { items: string[]; open: boolean; owns: unknown[]; selected: number[]; focused: number };
   const mu = a.multi as unknown as { hide: Several; show: Several; remove: Several; outside: Several; opened: Several;
@@ -1836,9 +1835,9 @@ await check('tree menu hide and show', async () => {
       '"Show others","Show all","Make transparent 2","Restore opacity 2",' +
     '"Remove Appearance Override 2","Override Appearance..."]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
     `Remove on the selection: ${j}`);
-  expect(JSON.stringify(ownItems(mu.outside.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
-      '"Export..."]' &&
+  expect(JSON.stringify(ownItems(mu.outside.items)) === '["Copy Tree Path","Export...",' +
+      '"Hide","Show","Reveal","Hide others","Show others","Show all","Make transparent","Restore opacity",' +
+      '"Override Appearance..."]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
   // The focus (the outlined row) moved to each row right-clicked.
