@@ -2540,8 +2540,8 @@ struct PartMesher::Impl {
    * of its count without the bound (measured on an earlier boundary; before any, of its expected count), that count
    * is measured again on its boundary as it is (a meshing without the bound, on a memo of its own). Past the multiple
    * of it, the bound is dropped for the face, its mesh without it kept; else everything the measuring meshing changed
-   * is put back (the mesh, its refusals and split requests, its patch ratio, keepSteiner's last mesh and count, the
-   * memo), so the face's meshings go on as without the budget.
+   * is put back (saveFace's state, its counters of blocked rounds and dropped splits among them; the strip, the curl,
+   * the memo), so the face's meshings go on as without the budget.
    */
   void thinTiltBudget(int f) {
     const double k = o.thinTiltBudget;
@@ -2551,22 +2551,11 @@ struct PartMesher::Impl {
     const double base = thinFree[f] > 0 ? thinFree[f] : std::max(faces[f].capExpected, 1.0);
     if (!(n > o.thinTiltBudgetFloor) || !(n > k * base))
       return;
-    // (Everything a meshing leaves for the face's next ones: kept, the face is as if never measured.)
-    const FaceMesh face = faces[f];
-    const std::vector<Refused> was = refused[f];
-    const CollapseInfo info = collapseInfo[f];
-    const std::vector<SplitRequest> asked = wanted[f];
-    const std::set<std::pair<int, int>> creases = f < static_cast<int>(creaseSplits.size()) ? creaseSplits[f]
-      : std::set<std::pair<int, int>>{};
-    const std::set<int> edges = edgesOf[f];
-    const LastMesh lastMesh = last[f];
+    // (Everything a meshing leaves for the face's next ones, saveFace's and the strip's and curl's: kept, the face is
+    // as if never measured.)
+    const FaceState saved = saveFace(f);
     const char strip = strippable[f];
     const Curl curl = curls[f];
-    const size_t crossings = crossingsBefore[f], mesher = mesherTriangles[f];
-    const int runs = crossingRuns[f];
-    const long stamp = meshedAt[f];
-    const double ratio = patchRatio[f];
-    const auto thin = sliver[f];
     std::unique_ptr<VerdictMemo> memo = f < static_cast<int>(memos.size()) ? std::move(memos[f]) : nullptr;
     criteria[f]->setThinTilt(false);
     meshOnce(f);
@@ -2577,11 +2566,8 @@ struct PartMesher::Impl {
       return;
     }
     criteria[f]->setThinTilt(true);
-    faces[f] = face, refused[f] = was, collapseInfo[f] = info, wanted[f] = asked, edgesOf[f] = edges;
-    if (f < static_cast<int>(creaseSplits.size())) creaseSplits[f] = creases;
-    last[f] = lastMesh, strippable[f] = strip, curls[f] = curl, crossingsBefore[f] = crossings;
-    mesherTriangles[f] = mesher, crossingRuns[f] = runs, meshedAt[f] = stamp;
-    patchRatio[f] = ratio, sliver[f] = thin;
+    restoreFace(f, saved);
+    strippable[f] = strip, curls[f] = curl;
     if (f < static_cast<int>(memos.size())) memos[f] = std::move(memo);
   }
   /**
