@@ -808,7 +808,8 @@ export class Geometry {
   /**
    * The edge's curve parameters at its start and end as the face API takes them: its range where the model gives
    * one, else its vertices inverted onto its curve, by its sense (a vertex at a closed non-periodic curve's junction
-   * taking the end its sense needs); NaN both for an edge without a 3D curve.
+   * taking the end its sense needs), or without a vertex at an end its curve's domain by its sense (noPcurveRange
+   * where that's unbounded); NaN both for an edge without a 3D curve.
    */
   edgeParams(edge: number): { status: FaceStatus; t0: number; t1: number } {
     const [s, out] = this.call('edge_params', edge, { out: 'f64', n: 2 });
