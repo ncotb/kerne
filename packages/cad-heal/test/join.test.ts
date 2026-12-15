@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrepBuilder, type BrepData, decode, ORIENTATION, rowCount, validateBrep } from '@ncotb/cad-brep';
-import { init } from '@ncotb/cad-geom';
+import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { joinSegments } from '../src/fix/join.ts';
 import { type Diagnostic, healFix } from '@ncotb/cad-scene';
@@ -184,6 +184,27 @@ test('left: a chain not closing within the uncertainty, loops all inner, or the 
   const off = await healPart(face({ turn: [1] }), { fixes: { segmentJoin: false } }, module);
   assert.deepEqual(said(off), []);
   assert.equal(loops(off.model)[0]!.points, undefined);
+});
+
+test('why it runs first: unjoined, each segment has its range by its sense, yet a use given against its loop '
+  + 'breaks the chain (the later fixes and the meshers need the joins)', async () => {
+  const d = face({ turn: [1] }), l = d.face.firstLoop[0]!;
+  using g = new Geometry(module, new Uint8Array(d.buffer));
+  // Each use's start and end, the way its loop runs.
+  const ends = [...Array(d.loop.count[l]!).keys()].map((i) => {
+    const c = d.loop.first[l]! + i, e = d.coedge.edge[c]!, r = g.edgeParams(e);
+    assert.equal(r.status, 'ok');
+    const p = g.evalCurve(d.edge.curve[e]!, [r.t0, r.t1], 0).values;
+    const [s, t] = [[p[0]!, p[1]!], [p[3]!, p[4]!]] as Pt[];
+    return d.coedge.orientation[c] === ORIENTATION.reversed ? [t, s] : [s, t];
+  });
+  const gaps = ends.map(([, t], i) => rounded(Math.hypot(t![0] - ends[(i + 1) % 4]![0]![0],
+    t![1] - ends[(i + 1) % 4]![0]![1]), 9));
+  // Use 1 (segment 12, (10, 0) to (10, 10)) given reversed runs (10, 10) to (10, 0): the chain breaks either side
+  // of it, from use 0's end and to use 2's start.
+  assert.deepEqual(gaps, [10, 10, 0, 0]);
+  const r = await healPart(d, {}, module);
+  assert.ok(loops(r.model)[0]!.closed);
 });
 
 test('healed again: given back, nothing said', async () => {
