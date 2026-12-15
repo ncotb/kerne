@@ -102,7 +102,7 @@ export function badFaces(r: TessellationResult, model: BrepData | undefined, def
   // (The bulge only where the area is the oracle's: a backend's own measure can be short by half on healed faces,
   // trj7_b1's B-splines by OCCT 10-47 % with meshes within 3 % of the oracle's, and a bound that tight makes its
   // error a flag. d x P judges against those, as without a model.)
-  const cache = model && newBulgeCache(model);
+  using cache = model ? newBulgeCache(model) : undefined;
   const excessSlack = cache ? (id: number) => (oracle?.has(id) ? chordBulge(model!, mesh, id, cache) : undefined)
     : undefined;
   const measures = faces.size ? { measures: { by: '', faces }, deflection, ...(excessSlack ? { excessSlack } : {}) }
