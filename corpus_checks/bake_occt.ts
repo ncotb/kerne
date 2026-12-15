@@ -13,16 +13,22 @@
 // bakes it 1% of its size off, PLANT=scale at a scale 0.1% off; each must be seen. (A face turned over in a shell
 // isn't: OCCT's healing orients closed shells.)
 // Several files at once (runner.ts), each child with its own OCCT; the log as from one process.
-// Usage: node --max-old-space-size=8192 corpus_checks/bake_occt.ts [file-list.txt] [max MB, default 3]
+// Usage: node --max-old-space-size=8192 corpus_checks/bake_occt.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { BrepBuilder, type BrepData, decode, ITEM_KIND, rowCount } from '../packages/cad-brep/src/index.ts';
-import { failedPart, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, failedPart, type TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import {
   checkHeader, corpusFiles, diagnosticKey, partFailedKey, plantedPart, plantVerdict, shortName,
 } from './corpus.ts';
 import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  bake_occt: { args: FULL },
+};
 
 const plant = process.env.PLANT;
 const EXAMPLES = 4;
@@ -98,7 +104,7 @@ function looseIds(d: BrepData): Set<number> {
 }
 
 const LINEAR = 0.05, ANGULAR = 0.3;
-let occt: OcctTessellator, maxMB = 3;
+let occt: OcctTessellator, maxMB = 1000;
 /** One file: every part of it baked and compared. */
 async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
   const R = fresh(), tally = R.tally;
@@ -121,7 +127,8 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
     const req = { format: 'cad-brep' as const, angularDeflection: ANGULAR, measures: true };
     let ref: TessellationResult;
     try {
-      ref = await occt.tessellate({ ...req, linearDeflection: LINEAR, data: new Uint8Array(rebuild(d).data.buffer) });
+      ref = await occt.tessellate({ target: TARGETS.rendering, ...req, linearDeflection: LINEAR,
+        data: new Uint8Array(rebuild(d).data.buffer) });
     } catch (e) {
       note('the model as it is: OCCT threw (left out)', `${where}: ${(e as Error).message.split('\n')[0]}`);
       continue;
@@ -155,7 +162,8 @@ async function bakeFile(f: string, ctx: FileContext): Promise<Tallies> {
       const data = baked.data;
       let b: TessellationResult;
       try {
-        b = await occt.tessellate({ ...req, linearDeflection: LINEAR * s, data: new Uint8Array(data.buffer) });
+        b = await occt.tessellate({ target: TARGETS.rendering, ...req, linearDeflection: LINEAR * s,
+          data: new Uint8Array(data.buffer) });
       } catch (e) {
         note('baked: OCCT threw', `${at}: ${(e as Error).message.split('\n')[0]}`);
         continue;
@@ -204,7 +212,7 @@ export const check: FileCheck<undefined, Tallies> = {
   inProcess: true,
   childMemory: 3 * 2 ** 30,
   async setup({ args }) {
-    maxMB = Number(args[1] ?? 3);
+    maxMB = Number(args[1] ?? 1000);
     occt = new OcctTessellator();
     await occt.init();
   },
@@ -212,11 +220,12 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
-  maxMB = Number(process.argv[3] ?? 3);
+  maxMB = Number(argv[1] ?? 1000);
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('result' in out) addInto(all, out.result);
       else addInto(all, { ...fresh(), tally: new Map([['a file failed', { n: 1, ex: [`${shortName(f)}: ${
         out.error.split('\n')[0]}`] }]]) });

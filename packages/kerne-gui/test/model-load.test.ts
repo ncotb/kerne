@@ -9,15 +9,20 @@ import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, Tesse
 import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, LentError,
   levelBuffers, loadModelIn, meshable, meshBuffers, meshModelIn, needModels, needsEdges, edgeJobs, ownBuffers, postable,
   takeBack, type ModelEvent, type ModelInput } from '../src/model-load.ts';
+import { OpenError } from '../src/outcomes.ts';
 import type { PartModel } from '../src/part-model.ts';
-import { exportView, healFix, leafParts, pruneView, viewDifferences } from '@ncotb/cad-scene';
+import { exportView, healFix, leafParts, NO_MESH_JUDGE, pruneView, setMeshJudge, viewDifferences }
+  from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
-import { threejsJson } from '@ncotb/threejs-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
 import { MESH_PROFILES } from '@ncotb/cad-scene';
 import { defaultSettings } from '../src/tessellation.ts';
 import { analysisFor, BrepBuilder, faceOutlines, openBrep, rowCount } from '@ncotb/cad-brep';
+
+// (The fake pools' results come without records, so this thread records them, as the model worker does with
+// cad-oracle as its judge: model-worker.ts. No test here reads a face's verdict, so no judge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 const DEFAULT_SETTINGS = defaultSettings('coarse');
 
@@ -72,7 +77,7 @@ function fake(delay = 0, name = 'fake', meshedBy: (FacesMeshedBy | undefined)[] 
       await new Promise((r) => setTimeout(r, delay));
       return { origin: req.origin ?? [0, 0, 0], positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
         indices: Uint32Array.of(0, 1, 2), faces: [{ entityId: firstFace(req.data), start: 0, count: 3 }],
-        diagnostics: [], ...(by ? { meshedBy: by } : {}) };
+        splitOfBy: 'position', diagnostics: [], ...(by ? { meshedBy: by } : {}) };
     },
   };
   return { requests, runs, healed, tessellation: { get: async () => ({ tess, workers: 2, pool }),
@@ -146,7 +151,7 @@ test("defectsInError: a mesh's defects dropped under a target that only warns of
   assert.ok(!('defectFaces' in warned) && !('defectEdgePositions' in warned));
   assert.equal(warned.positions, m.positions);
   assert.deepEqual(m.defectFaces, [4], 'the mesh itself as it was');
-  for (const t of ['manufacturing', 'analysis', undefined] as const) assert.equal(defectsInError(m, t), m, String(t));
+  for (const t of ['manufacturing', 'analysis'] as const) assert.equal(defectsInError(m, t), m, String(t));
   const none = { ...m, defectFaces: undefined, defectEdgePositions: undefined };
   assert.equal(defectsInError(none, 'rendering'), none);
 });
@@ -359,7 +364,7 @@ ENDSEC;END-ISO-10303-21;`;
   assert.equal(requests.length, 0);
 });
 
-test('importModel and loadModelIn: GLB, .gltf with its .bin, three.js JSON, 3MF, the scene they were written from',
+test('importModel and loadModelIn: GLB, .gltf with its .bin, 3MF, the scene they were written from',
   async () => {
     // The fixture with meshes instead of B-rep (as the exporters take it), written with our extras.
     const s = fixture();
@@ -370,8 +375,7 @@ test('importModel and loadModelIn: GLB, .gltf with its .bin, three.js JSON, 3MF,
     const sidecar = await gltfJson(s, view, 'model.bin', { extras: true, compression: 'none', hidden: 'extension' });
     const inputs: ModelInput[] = [
       { format: 'glb', bytes: (await glb(s, view, { extras: true, hidden: 'extension' })).bytes },
-      { format: 'gltf', bytes: new TextEncoder().encode(sidecar.json), resources: { 'model.bin': sidecar.bin! } },
-      { format: 'threejs', bytes: new TextEncoder().encode(threejsJson(s, view, { extras: true })) }];
+      { format: 'gltf', bytes: new TextEncoder().encode(sidecar.json), resources: { 'model.bin': sidecar.bin! } }];
     for (const input of inputs) {
       const back = await importModel(input);
       assert.deepEqual(viewDifferences({ scene: s, view: pruneView(view) }, { scene: back,
@@ -613,8 +617,9 @@ test('loadModelIn with heal on: the scene first, then healing in the pool (its p
   }
 });
 
-test('meshModelIn (Mesh again) with other healing: as imported, healed as asked; healed the same again: kept; healed '
-  + 'otherwise, or cancelled partway: healed again in place (off: the sources back), a moved pole kept, said',
+test('meshModelIn (Mesh again) with other healing: as imported, healed as asked; healed the same again: kept; off: '
+  + 'kept as healed, its healing\'s diagnostics; healed otherwise, or cancelled partway: healed again in place as '
+  + 'it is',
   async () => {
   const off = { ...DEFAULT_SETTINGS, heal: false };
   // (Each run's models taken back after it, as the page lends them for the next.)
@@ -656,18 +661,24 @@ test('meshModelIn (Mesh again) with other healing: as imported, healed as asked;
   assert.deepEqual(heals, []);
   assert.equal(bytes(kept.parts[stray]!.brep!.model), healed);
   const healedBytes = kept.parts.map((p) => bytes(p.brep!.model));
-  // Off: each healed part put back as its source in place, but the moved pole, which stays, said.
-  const o = await again(kept, off);
-  assert.deepEqual(o.said, ['strayPole'], 'the moved poles said kept');
-  kept.parts.forEach((p, i) => {
-    if (i !== stray) assert.equal(bytes(p.brep!.model), imported[i]!, `part ${i}: as imported`);
-  });
-  assert.notEqual(bytes(kept.parts[stray]!.brep!.model), imported[stray]!, 'the pole still moved');
-  // A fix off, then on again: healed in place, as healing the file afresh would, the pole said kept.
+  // Off: nothing run, each part as healed, the healing it had still said.
+  assert.deepEqual(await again(kept, off), { runs: 0, said: a.said });
+  assert.deepEqual(heals, []);
+  assert.deepEqual(kept.parts.map((p) => bytes(p.brep!.model)), healedBytes, 'off: as healed');
+  // On again as it was: kept, nothing run.
+  assert.deepEqual(await again(kept, on), { runs: 0, said: a.said });
+  assert.deepEqual(kept.parts.map((p) => bytes(p.brep!.model)), healedBytes, 'on again: as healed');
+  // A fix off: the healed models healed again as they are, the pole the first healing moved not found again.
   const noPole = await again(kept, { ...on, healFixes: { ...on.healFixes, pcurveReplace: false } });
-  assert.ok(noPole.said!.includes('strayPole'), noPole.said!.join());
-  assert.deepEqual(await again(kept, on), { runs: 4, said: a.said });
-  assert.deepEqual(kept.parts.map((p) => bytes(p.brep!.model)), healedBytes, 'as healed the first time');
+  assert.equal(noPole.runs, 4);
+  assert.deepEqual(heals, ['healing 4', 'healed', 'healed', 'healed', 'healed', 'healing 0']);
+  assert.ok(!noPole.said!.includes('strayPole'), noPole.said!.join());
+  assert.notEqual(bytes(kept.parts[stray]!.brep!.model), imported[stray]!, 'the pole still moved');
+  // On again: healed again as it is (nothing restored), the pole still not found.
+  const back = await again(kept, on);
+  assert.equal(back.runs, 4);
+  assert.ok(!back.said!.includes('strayPole'), back.said!.join());
+  assert.notEqual(bytes(kept.parts[stray]!.brep!.model), imported[stray]!, 'the pole still moved');
   // Cancelled while healing: part healed; healed again as asked from there, in place.
   const fresh = await load();
   let calls = 0;
@@ -728,7 +739,8 @@ test('countingFaces: the results passed on as they are and summed; the rest of t
     calls() { return this.#calls; }
     async tessellate(): Promise<TessellationResult> {
       this.#calls++;
-      return { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), diagnostics: [],
+      return { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), splitOfBy: 'position',
+        diagnostics: [],
         faces: [{ entityId: 1, start: 0, count: 0 }, { entityId: 2, start: 0, count: 0 }],
         meshedBy: this.#calls === 1 ? { primary: 'a', fallback: 'b', faces: [1, 2], whole: true }
           : { primary: 'a', fallback: 'b', faces: [2] } };
@@ -759,4 +771,23 @@ test('meshModelIn: healing\'s time and meshing\'s apart (healing made slow: mesh
     () => false);
   const { healMs, meshMs } = (events.at(-1) as Extract<ModelEvent, { type: 'done' }>).meshing!;
   assert.ok(healMs! >= 1000 && meshMs! < healMs!, `${healMs} ${meshMs}`);
+});
+
+// A sub-tree loaded alone (ModelSource.subtree, Open File Subtree...): the import cut to that node, in its own frame,
+// before anything is meshed; a path the file's tree has no node at, an open's failure of its own kind (noSubtree).
+test('loadModelIn: a sub-tree alone; one the tree has no node at, noSubtree', async () => {
+  const s = fixture();
+  s.parts = s.parts.map(({ brep: _, ...p }, i) => ({ ...p, lods: [{ mesh: i === 0 ? plate() : wire(),
+    from: 'source' as const }] }));
+  const bytes = () => ({ format: 'glb' as const, bytes: glbOf });
+  const glbOf = (await glb(s, exportView(s, { edges: true, curves: true }), { extras: true, hidden: 'extension' }))
+    .bytes;
+  const events: ModelEvent[] = [];
+  await loadModelIn({ input: bytes(), subtree: 'asm/left' }, DEFAULT_SETTINGS, 2, fake().tessellation,
+    (e) => events.push(e), () => false);
+  const scene = (events.find((e) => e.type === 'scene') as { scene: Scene }).scene;
+  assert.deepEqual([scene.roots.length, scene.roots[0]!.name, scene.components.length, scene.parts.length,
+    Array.from(scene.roots[0]!.transform)], [1, 'left', 1, 2, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]);
+  await assert.rejects(loadModelIn({ input: bytes(), subtree: 'asm/nowhere' }, DEFAULT_SETTINGS, 2,
+    fake().tessellation, () => {}, () => false), (e) => e instanceof OpenError && e.code === 'noSubtree');
 });

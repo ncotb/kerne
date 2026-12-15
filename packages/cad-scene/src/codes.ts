@@ -58,6 +58,8 @@ export interface CriterionFinding {
   limit?: number;
   ratio?: number;
   unmeasured?: boolean;
+  /** The value the worst at samples, a lower bound on the face's worst. */
+  sampled?: boolean;
 }
 
 /** What a target's messages say of it: its name and the meshing limits its criteria words name. */
@@ -76,9 +78,17 @@ export interface CriterionFaces {
 /** Each code's data. Lists are whole (a message may name only the first few). */
 /**
  * An error a request threw, as data: its message (`error`), and where it's a PoolError or TessellationError, its
- * `errorCode` and its time limit (`timeoutMs`) where it has one (errors.ts's thrownData).
+ * `errorCode`, its time limit (`timeoutMs`) where it has one, and a lost worker's signal or exit code (errors.ts's
+ * thrownData).
  */
-export interface Thrown { error: string; errorCode?: PoolErrorCode; timeoutMs?: number }
+export interface Thrown {
+  error: string;
+  errorCode?: PoolErrorCode;
+  timeoutMs?: number;
+  /** A lost worker's (errorCode 'workerLost'): the signal that ended its process, or the code it exited with. */
+  signal?: string;
+  exitCode?: number;
+}
 
 /** What was wrong with a backend's mesh of a part (fallback.ts's judgeResult and the target's choice), by kind. */
 export type MeshProblem =
@@ -94,8 +104,6 @@ export type MeshProblem =
   | { kind: 'open'; count: number }
   /** A closed shell's mesh not a closed, oriented manifold: mesh.notManifold's data. */
   | { kind: 'notManifold'; shells: DiagnosticData['mesh.notManifold'] }
-  /** Faces of the fallback's mesh past the deflection where `primary` kept one past its limits. */
-  | { kind: 'pastDeflection'; count: number; primary: string }
   /** Faces the target wants replaced: in error (`on` 'error'), or missing a true limit. */
   | { kind: 'target'; count: number; on: 'error' | 'warn'; target: string }
   /** An error the result said: its words, code and data. */
@@ -163,21 +171,24 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'tessellation.failed': Thrown;
   /** B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. */
   'tessellation.brepRefused': { count: number; backend: string; formats: string[] };
-  /** Parts failing a target, so nothing written (stepconv): each part and its source id where it has one. */
-  'target.partsFailing': { target: string; parts: { part: number; id?: number }[] };
-  /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (tess-workers): its error. */
+  /** Parts failing a target, so nothing written (kerne-cli convert): each part and its source id where it has one. */
+  'target.partsFailing': { target: string; parts: { part: number; id?: number }[]; written: boolean };
+  /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };
-  /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (tess-workers). */
+  /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (kerne-workers). */
   'pool.recordInputsFailed': { error: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
   'face.verdict': { face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[];
-    fallback?: { by: string; criteria: Criterion[] } };
+    fallback?: { by: string; criteria: Criterion[] }; kept?: true };
   /** A face without triangles under a target: who didn't mesh it, and how the fallback's mesh of it fails. */
   'face.noTriangles': { face: number; by: string[]; fallback?: { by: string; criteria: Criterion[] }; target:
     TargetWords };
-  /** A part's faces withheld as errors and warned of under a target, counted by criterion. */
-  'target.summary': { target: TargetWords; withheld: number[]; warned: number[]; errors: CriterionFaces[];
-    warnings: CriterionFaces[] };
+  /**
+   * A part's faces in error under a target (withheld, or with keepFailingFaces `kept` in the mesh) and warned of,
+   * counted by criterion.
+   */
+  'target.summary': { target: TargetWords; withheld: number[]; kept?: number[]; warned: number[];
+    errors: CriterionFaces[]; warnings: CriterionFaces[] };
   /**
    * A part meshed by the fallback backend: `problems` what was wrong with the primary's mesh (its verdict's),
    * `wires` the wireframe curves and points the primary left out.
@@ -185,21 +196,27 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'fallback.part': { primary: string; fallback: string; problems?: MeshProblem[]; wires?: MissingWires };
   /** Faces meshed by the fallback backend under a target. */
   'fallback.faces': { primary: string; fallback: string; target: string; problems: MeshProblem[]; faces: number[] };
-  /**
-   * A face meshed by the fallback backend (the per-face fallback); `unjudged`: its deviation not judged (no deviation
-   * judge set), by area alone.
-   */
-  'fallback.face': { face: number; primary: string; fallback: string; problems: MeshProblem[]; unjudged?: true };
   /** A wireframe curve or point the primary left out, meshed by the fallback backend. */
   'fallback.wire': { kind: 'curve' | 'point'; id: number; primary: string; fallback: string };
   /** The fallback backend did no better, so the primary's mesh is kept: the fallback's problems, under a target. */
-  'fallback.noBetter': { primary: string; fallback: string; problems: MeshProblem[]; target?: string };
+  'fallback.noBetter': { primary: string; fallback: string; problems: MeshProblem[]; target: string };
   /** The fallback backend's request threw too: its error (Thrown). */
   'fallback.failedToo': { fallback: string } & Thrown;
   /** Faces SMLib meshed badly in their shells, meshed again alone, `improved` of them better so (kerne-smlib). */
   'smlib.retried': { retried: number; improved: number };
   /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
   'smlib.folded': { count: number };
+  /**
+   * The part's estimated memory (bytes, from tess-kerne's expected triangles) passed its memory budget, so SMLib meshed
+   * it at a coarser linear deflection, `from` -> `to` mm, its estimate there by the 1/d rule `estimate` (kerne-smlib).
+   */
+  'smlib.memoryCoarsened': { budget: number; estimate: number; from: number; to: number };
+  /**
+   * The part's estimated memory passed its memory budget, by the 1/d rule, even at the coarsest linear deflection the
+   * budget allows (`linearDeflection` mm, a hundredth of the part's size, or the request's where that's coarser),
+   * its estimate there `estimate`, so SMLib meshed nothing (kerne-smlib).
+   */
+  'smlib.memoryRefused': { budget: number; estimate: number; linearDeflection: number };
   /**
    * SMLib's tessellator (SmApiTessellate) returned statuses other than success (kerne-smlib): each status with how many
    * of the part's calls returned it, and the faces whose call was theirs alone (a face meshed again alone); a shell's
@@ -225,7 +242,7 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
 
 /**
  * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `occt.`,
- * kerne-occt's; `pool.`, tess-workers'; `import.`, an importer's; `cache.`, a mesh cache's).
+ * kerne-occt's; `pool.`, kerne-workers'; `import.`, an importer's; `cache.`, a mesh cache's).
  */
 export type DiagnosticCode = keyof DiagnosticData;
 
@@ -265,8 +282,6 @@ export function problemsWords(problems: readonly MeshProblem[]): string {
       case 'pastLimits': return `${faces(x.count)} kept with a defect past the backend's limits`;
       case 'open': return `open along ${x.count} ${plural(x.count, 'edge', 'edges')}`;
       case 'notManifold': return DIAGNOSTIC_MESSAGES['mesh.notManifold'](x.shells);
-      case 'pastDeflection': return `${faces(x.count)} past the deflection where ${x.primary} kept one past its `
-        + 'limits';
       case 'target': return `${faces(x.count)} ${x.on === 'error' ? 'in error' : 'missing a true limit'} under the `
         + `${x.target} target`;
       case 'said': return x.text;
@@ -277,6 +292,7 @@ export function problemsWords(problems: readonly MeshProblem[]): string {
 /** A number in a message: 3 significant digits. */
 const num = (x: number) => String(+x.toPrecision(3));
 const pct = (x: number) => `${num(100 * x)} %`;
+const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(2);
 
 /** Criteria whose warnings are counted in the part's summary alone: most faces of most meshes have them. */
 export const SUMMARY_ONLY: ReadonlySet<Criterion> = new Set(['crit-smallest-angle', 'crit-longest-edge']);
@@ -319,10 +335,11 @@ function reason(c: CriterionFinding, who: string): string {
       ? `its mesh can't be checked against its area (${who} finds its geometry unsound)`
       : `its mesh's area ${num(v)} against ${num(l)} (${pct(c.ratio ?? 0)} ${v < l ? 'short' : 'over'})`;
     case 'crit-distance': return c.unmeasured ? `off its surface past ${num(l)} mm (by how much not measured)`
-      : `up to ${num(v)} mm off its surface, past ${num(l)}`;
+      : `up to ${num(v)} mm off its surface${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
     case 'crit-angle': return c.unmeasured
       ? `its normals off past ${num(l * 180 / Math.PI)} deg (by how much not measured)`
-      : `its normals up to ${num(v * 180 / Math.PI)} deg off, past ${num(l * 180 / Math.PI)}`;
+      : `its normals up to ${num(v * 180 / Math.PI)} deg off${c.sampled ? ' where sampled' : ''}, past `
+        + `${num(l * 180 / Math.PI)}`;
     case 'crit-turned': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
     case 'crit-folds': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
     case 'crit-smallest-angle': return `smallest angle ${num(v * 180 / Math.PI)} deg, under ${num(l * 180 / Math.PI)}`;
@@ -430,22 +447,27 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'tessellation.failed': ({ error }) => `tessellation failed: ${error}`,
   'tessellation.brepRefused': ({ count: n, backend, formats }) => `${n} B-rep ${n === 1 ? 'part' : 'parts'} not `
     + `meshed: the backend (${backend}) takes ${formats.join(', ')}, not B-rep models (cad-brep)`,
-  'target.partsFailing': ({ target, parts }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
+  'target.partsFailing': ({ target, parts,
+    written }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
     + `the ${target} target (a face in error, a mesh not a closed manifold where the target says so, or no mesh), so `
-    + 'nothing is written (--exclude-failing writes the rest): '
+    + (written ? `${parts.length === 1 ? 'it is' : 'they are'} written without meshes: `
+      : 'nothing is written (as --all-or-nothing asks): ')
     + parts.slice(0, 10).map(({ part, id }) => `#${id ?? `part ${part}`}`).join(', ')
     + (parts.length > 10 ? ', ...' : ''),
   'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,
   'pool.recordInputsFailed': ({ error }) => `triage records without part size and expected counts: ${error}`,
-  'face.verdict': ({ face, target, error, by, findings, fallback }) => `face #${face}: `
+  'face.verdict': ({ face, target, error, by, findings, fallback, kept }) => `face #${face}: `
     + `${findings.map((c) => reason(c, by)).join('; ')} (${by}'s mesh; ${error ? 'an error' : 'a warning'} under the `
-    + `${target.name} target's limits${error ? ', so withheld' : ''})` + fallbackToo(fallback, target),
+    + `${target.name} target's limits${error ? (kept ? ', kept as asked' : ', so withheld') : ''})`
+    + fallbackToo(fallback, target),
   'face.noTriangles': ({ face, by, fallback, target }) => `face #${face}: no triangles (${by.length > 1
     ? `neither ${by.join(' nor ')} meshed it` : `${by[0]} didn't mesh it`})` + fallbackToo(fallback, target, false),
-  'target.summary': ({ target, withheld, warned, errors, warnings }) => {
+  'target.summary': ({ target, withheld, kept, warned, errors, warnings }) => {
     const n = withheld.length, m = warned.length, under = `under the ${target.name} target's limits`;
+    const k = kept?.length ?? 0;
     return [n ? `${n} ${plural(n, 'face', 'faces')} withheld as ${plural(n, 'an error', 'errors')} ${under} (`
-      + `${tally(errors, target, false)})` : '', m ? `${m} ${plural(m, 'face', 'faces')} warned of ${under} (`
+      + `${tally(errors, target, false)})` : '', k ? `${k} ${plural(k, 'face', 'faces')} in error ${under} kept as `
+      + `asked (${tally(errors, target, false)})` : '', m ? `${m} ${plural(m, 'face', 'faces')} warned of ${under} (`
       + `${tally(warnings, target, true)})` : ''].filter(Boolean).join('; ');
   },
   'fallback.part': ({ primary: p, fallback: f, problems, wires }) => `meshed by the fallback backend (${f}), `
@@ -454,19 +476,20 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'fallback.faces': ({ primary: p, fallback: f, target, problems, faces }) => `${faces.length} `
     + `${plural(faces.length, 'face', 'faces')} meshed by the fallback backend (${f}) under the ${target} target, `
     + `since ${p}'s mesh had problems: ${problemsWords(problems)}: ${listed(faces)}`,
-  'fallback.face': ({ face, primary: p, fallback: f, problems, unjudged }) => `face #${face} meshed by the fallback `
-    + `backend (${f}), since ${p}'s mesh had problems: ${problemsWords(problems)}${unjudged
-      ? ' (their deviation not judged, no deviation judge set: by area alone)' : ''}`,
   'fallback.wire': ({ kind, id, primary: p, fallback: f }) => `${kind === 'curve' ? 'wireframe curve' : 'point'} `
     + `#${id} meshed by the fallback backend (${f}), which ${p}'s result left out`,
   'fallback.noBetter': ({ primary: p, fallback: f, problems, target }) => `the fallback backend (${f}) did no `
-    + `better than ${p}${target !== undefined ? ` under the ${target} target` : ''} (${problemsWords(problems)}), so `
-    + `${p}'s mesh is `
-    + 'kept',
+    + `better than ${p} under the ${target} target (${problemsWords(problems)}), so ${p}'s mesh is kept`,
   'fallback.failedToo': ({ fallback, error }) => `the fallback backend (${fallback}) failed too: ${error}`,
   'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
     + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
   'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
+  'smlib.memoryCoarsened': ({ budget, estimate, from, to }) => `SMLib: the part's estimated memory passed its budget `
+    + `(${gib(budget)} GiB, memoryBudget), so it was meshed at a linear deflection of ${num(to)} mm, not `
+    + `${num(from)} mm (${gib(estimate)} GiB estimated)`,
+  'smlib.memoryRefused': ({ budget, estimate, linearDeflection }) => `SMLib: the part's estimated memory `
+    + `(${gib(estimate)} GiB) passes its budget (${gib(budget)} GiB, memoryBudget) even at a linear deflection of `
+    + `${num(linearDeflection)} mm, so it was not meshed`,
   'smlib.tessellateStatus': ({ statuses, faces }) => 'SMLib\'s tessellator returned '
     + statuses.map(({ status, count }) => `status ${status}${count > 1 ? ` (${count} times)` : ''}`).join(', ')
     + (faces.length ? `: ${namedIds(faces)}` : ''),

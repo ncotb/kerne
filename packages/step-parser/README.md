@@ -4,6 +4,20 @@
 
 ISO 10303-21 (STEP Part 21) parser and writer.
 
+**API reference:** [@ncotb/step-parser](https://ncotb.github.io/kerne/api/modules/_ncotb_step-parser.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [How it works](#how-it-works)
+* [What it does with files](#what-it-does-with-files)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -67,7 +81,20 @@ const subset = buildSubset(file, [file.index.position(shape)]);
 console.log(`#${shape}`, subset.positions.length, subset.bytes.length);   // #3812 2392 168061
 ```
 
-Also: `file.instanceAt(p)` and `file.sourceBytesAt(p)` (an instance by position, or its bytes as written), `file.header` and `file.dataSections`; `model.types(p)`, `model.isInstanceOf(p, entity)`, `model.resolve(id)` (an id to its position); `makeHeader({...})` for a new file's header; `closure(file, roots)` and `danglingRefs(file, positions)` (what a subset would hold, and its references to instances the file doesn't define); `effectiveStyle` and `semanticJson` (what `step2json -m semantic` writes). The raw model (`model.ts`): `Instance` is `{id, type, attrs: Value[]}` or, for a complex instance, `{id, parts: [{type, attrs}]}`; `Value` is one of `int` (number or bigint), `real`, `str`, `enum`, `ref`, `bin`, `unset`, `derived`, `list`, `typed`, and the homogeneous lists `reals`, `ints`, `refs` (canonical: `makeList` picks the kind).
+Also: `file.instanceAt(p)` and `file.sourceBytesAt(p)` (an instance by position, or its bytes as written), `file.header` and `file.dataSections`; `model.types(p)`, `model.isInstanceOf(p, entity)`, `model.resolve(id)` (an id to its position); `makeHeader({...})` for a new file's header; `closure(file, roots)` and `danglingRefs(file, positions)` (what a subset would hold, and its references to instances the file doesn't define); `effectiveStyle` and `semanticJson` (what `kerne-cli step2json -m semantic` writes). The raw model (`model.ts`): `Instance` is `{id, type, attrs: Value[]}` or, for a complex instance, `{id, parts: [{type, attrs}]}`; `Value` is one of `int` (number or bigint), `real`, `str`, `enum`, `ref`, `bin`, `unset`, `derived`, `list`, `typed`, and the homogeneous lists `reals`, `ints`, `refs` (canonical: `makeList` picks the kind).
+
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_step-parser.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`readStep`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.readStep.html) scans a STEP file (plain or gzipped; bytes, a `Blob` or a stream) into a [`StepFile`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-parser.StepFile.html), an index of every instance, each decoded on demand; [`openModel`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.openModel.html) binds it to its schema as a [`StepModel`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-parser.StepModel.html), and [`extractSemantics`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.extractSemantics.html) reads what it means ([`Semantics`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-parser.Semantics.html): products, assemblies and placements, units, styles), which `step-import` makes a scene of.
+
+What the package exports, by kind:
+
+- **Layer 1, the file as Part 21:** reading ([`readStep`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.readStep.html), [`parseStep`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.parseStep.html), [`StepFile`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-parser.StepFile.html)), the raw model of instances and values ([`Instance`](https://ncotb.github.io/kerne/api/types/_ncotb_step-parser.Instance.html), [`Value`](https://ncotb.github.io/kerne/api/types/_ncotb_step-parser.Value.html), [`makeList`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.makeList.html)), writing Part 21 ([`writeStep`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.writeStep.html), [`fileDocument`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.fileDocument.html)) and raw JSON both ways ([`writeJson`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.writeJson.html), [`readJson`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.readJson.html)), and subsets ([`buildSubset`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.buildSubset.html), [`closure`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.closure.html)) ([How it works](#how-it-works)).
+- **Layer 2, the file against its schema:** [`openModel`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.openModel.html), [`StepModel`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-parser.StepModel.html) (types, subtype tests, reverse references) and [`BoundInstance`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-parser.BoundInstance.html) (attributes by name, with optional value checks).
+- **Layer 3, what the file means:** [`extractSemantics`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.extractSemantics.html) and the parts of it (the assembly's placed products: [`productInstances`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.productInstances.html); styles: [`effectiveStyle`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.effectiveStyle.html)), the [`Reader`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-parser.Reader.html) they read through, and [`semanticJson`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.semanticJson.html).
+- **Diagnostics and errors:** every problem in a file is a diagnostic with a code and typed data ([`StepDiagnosticCode`](https://ncotb.github.io/kerne/api/types/_ncotb_step-parser.StepDiagnosticCode.html), [`stepHasCode`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-parser.stepHasCode.html), [`STEP_DIAGNOSTIC_MESSAGES`](https://ncotb.github.io/kerne/api/variables/_ncotb_step-parser.STEP_DIAGNOSTIC_MESSAGES.html)); what is thrown has a class and a code: a malformed instance decoded ([`ParseError`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-parser.ParseError.html)), a value Part 21 can't hold ([`WriteError`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-parser.WriteError.html)), invalid raw JSON ([`RawJsonError`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-parser.RawJsonError.html)) ([What it does with files](#what-it-does-with-files)).
 
 ## How it works
 
@@ -80,11 +107,9 @@ Also: `file.instanceAt(p)` and `file.sourceBytesAt(p)` (an instance by position,
 - **`bind.ts`:** `StepModel`, over the `step-schemas` dictionaries: `types`, `isInstanceOf`, `instancesOf`, `referrers`, and `bind(p)` for named, typed attributes with optional value checks.
 - **`extract/`:** a `Reader` over the model for units, placements (ISO 10303-42), products (the tree, placements, representations, instances), styles (`effectiveStyle`) and properties, and `semanticJson`.
 
-Every problem is a diagnostic: lexical tolerances in Layer 1 (lone apostrophes, OCCT's escape leniencies, empty parameters), unknown entities and schema violations in Layer 2 (bound by position), odd placements and units in Layer 3. Nothing fails a whole file but unreadable input.
-
 ## What it does with files
 
-Every problem is a diagnostic (`{severity, message, source}`), never a throw: lexical tolerances in Layer 1, unknown entities and schema violations in Layer 2, odd placements and units in Layer 3. Nothing fails a whole file but unreadable input.
+Every problem is a diagnostic (`{severity, message, source, code, data}`), never a throw: lexical tolerances in Layer 1, unknown entities and schema violations in Layer 2, odd placements and units in Layer 3. Nothing fails a whole file but unreadable input.
 
 - **Lexical tolerances:** an apostrophe ends a string only before `,` or `)` (so `'l'bracket-assembly'` is one string); OCCT's escape leniencies; empty parameters; after an unbalanced quote, reading resynchronizes at the next line starting `#<digits>=`; raw non-ASCII text (Part 21 asks for ASCII with escapes, but CAD systems write names in their system's encoding) read in the file's text encoding: `parseStep(bytes, { encoding })` and `readStep(source, { encoding })` take one of `TEXT_ENCODINGS` (UTF-8, GBK, Shift_JIS, EUC-KR, Windows-1250, Windows-1251, ISO 8859-1), or `auto` (the default) for `detectTextEncoding`'s guess per file (UTF-8 where it's valid everywhere; else GBK, Shift_JIS where there's kana, Windows-1251 where the runs are Cyrillic words, else ISO 8859-1; EUC-KR and Windows-1250 only when given), `file.textEncoding` the one used and whether it was guessed, a `step.textEncoding` warning saying it (none for a guess of UTF-8, which edition 3 allows); a multi-byte character's second byte is never read as an escape's backslash; references beyond 2^32 - 1 read as `$`, with a warning, as OCCT reads them.
 - **Schemas:** the dictionary `FILE_SCHEMA` names, AP242's for entity names it doesn't know. Values in derived slots and `*` in explicit ones, partials out of order, reals in INTEGER slots, `$` in mandatory attributes: bound by position, with a diagnostic, never a failure.

@@ -12,6 +12,7 @@ import { type faceSenses, type loopTurns, type ShellVerdict } from './fix/shells
 import type { SideResult } from './fix/side.ts';
 import type { SliverResult } from './fix/sliver.ts';
 import type { FlatResult } from './fix/flat.ts';
+import type { FinResult } from './fix/fin.ts';
 import type { SplitResult } from './fix/split.ts';
 import { MIN_FIT, type Tight } from './fix/tight.ts';
 import type { TouchResult } from './fix/touch.ts';
@@ -63,10 +64,6 @@ export function tightSaid(d: BrepData, t: Tight, fit: number, diagnostics: Diagn
   if (t.left.length) diagnostics.push(coded('info', 'heal.tightLeft', { faces: t.left.map(name), fit: MIN_FIT }));
 }
 
-/** The warning for poles strayPole moved in an earlier healing, which healing again can't put back. */
-export function keptPoles(n: number, source?: SourceId): Diagnostic {
-  return { ...coded('warning', 'heal.strayPoleKept', { count: n }), ...(source ? { source } : {}) };
-}
 
 /** trimOvershoot's diagnostic: a warning with the trims' count, the largest move and the tolerances it left. */
 export function overshootSaid(r: TrimResult, diagnostics: Diagnostic[]): void {
@@ -164,6 +161,18 @@ export function sliversSaid(r: SliverResult, diagnostics: Diagnostic[]): void {
   }
   for (const x of r.refused) {
     diagnostics.push(coded('info', 'heal.faceLeft', { fix: 'sliverCollapse', face: x.face, why: x.why }));
+  }
+}
+
+/** finDrop's diagnostics: a warning per fin dropped, an info per fin left with why. */
+export function finsSaid(r: FinResult, diagnostics: Diagnostic[]): void {
+  for (const x of r.fins) {
+    diagnostics.push(coded('warning', 'heal.finDropped', { faces: [x.faces[0], x.faces[1]],
+      root: x.root.map(([a, b]) => [a, b] as [number, number]), bands: [...x.bands], width: x.width, moved: x.moved,
+      tolerance: x.tolerance }));
+  }
+  for (const x of r.left) {
+    diagnostics.push(coded('info', 'heal.finLeft', { faces: [x.faces[0], x.faces[1]], why: x.why }));
   }
 }
 

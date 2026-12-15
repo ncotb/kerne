@@ -7,7 +7,7 @@ import { faceBounds, faceWinding, senseLoops } from '../src/fix/sense.ts';
 import { type FaceMeasure, init as initOracle } from '@ncotb/cad-oracle';
 import { cylinderSide, line2 } from './models.ts';
 import { type Diagnostic, healFix } from '@ncotb/cad-scene';
-import { rounded } from './util.ts';
+import { healedAgain, rounded } from './util.ts';
 
 const module = await init();
 const on = { fixes: { loopSense: true } };
@@ -152,11 +152,11 @@ test('a free arc the wrong way round: taken the other way, its sense turned', as
   const p = await healPart(halfCylinder({ wrong: true, pcurve: true }), on, module);
   assert.deepEqual([said(p)[0]!.code, said(p)[0]!.edge], ['heal.loopWound', 11]);
   assert.ok(Math.abs(winding(p.model, 1)) < 1e-9);
-  // On by default; and given back as healing the source so gives, healed again with it off.
+  // On by default; and healed again with it off, still mended.
   assert.deepEqual(said(await healPart(d, {}, module)), said(r));
-  const off = { fixes: { loopSense: false } };
-  const again = await healPart(r.model, off, module, undefined, r.analysis);
-  assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array((await healPart(d, off, module)).model.buffer));
+  const again = await healedAgain(module, r, { fixes: { loopSense: false } });
+  assert.equal(again.model.edge.sameSense[[...again.model.edge.id].indexOf(11)], 1);
+  assert.ok(Math.abs(winding(again.model, 1)) < 1e-9);
 });
 
 test('a cap\'s loop running the wrong way round its pole: no edge to take the other way; its loop reversed, as no '
@@ -306,13 +306,13 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
     .flatMap((x) => (x.reversed as { id: number }[]).map((f) => f.id)), [1, 2]);
   assert.deepEqual([1, 2].map((id) => both.analysis!.face.turned[[...both.model.face.id].indexOf(id)]), [4, 4]);
   assert.deepEqual(bounds(both.model), none);
-  // Healed again from the analysis with other options, as the source healed with them (the passes' coedge maps
-  // composed in order: the side's first, the dome's after).
+  // Healed again with other options: the faces as settled, nothing more to reverse (their bits not carried: shell
+  // faces, which no reader takes as settled).
   for (const opts of [{ fixes: { loopSense: false } }, { fixes: { orientShells: false } }]) {
-    const again = await healPart(both.model, opts, module, undefined, both.analysis);
-    const direct = await healPart(can({ side: 'loops', dome: 'loops' }), opts, module);
-    assert.ok(Buffer.from(again.model.buffer).equals(Buffer.from(direct.model.buffer)), JSON.stringify(opts));
-    assert.ok(Buffer.from(again.analysis!.buffer).equals(Buffer.from(direct.analysis!.buffer)), JSON.stringify(opts));
+    const again = await healedAgain(module, both, opts, JSON.stringify(opts));
+    assert.deepEqual(bounds(again.model), none, JSON.stringify(opts));
+    assert.deepEqual([1, 2].map((id) => again.analysis!.face.turned[[...again.model.face.id].indexOf(id)]), [0, 0],
+      JSON.stringify(opts));
   }
   // Off with loopSense.
   const off = await healPart(can({ side: 'sense' }), { fixes: { loopSense: false } }, module);

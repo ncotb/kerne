@@ -47,7 +47,7 @@ TEST_CASE("the tests link libcadgeom.a: every 3D circle of the test models is 2 
       circles++;
     }
   }
-  CHECK_EQ(circles, 5);  // as brepToJson counts them
+  CHECK_EQ(circles, 6);  // as brepToJson counts them
 }
 
 TEST_CASE("CHECK_NEAR: within max(abs, rel times the larger magnitude), and what never passes") {

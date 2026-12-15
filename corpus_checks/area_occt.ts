@@ -1,9 +1,9 @@
 // Our OCCT backend's face areas against the area oracle (area_oracle.ts; its method and limits:
 // packages/cad-scene/README.md), an area from the file alone for faces on planes, cylinders, cones, spheres and tori.
-// Every part of every file is tessellated as stepconv does it (a tess-workers pool, tessellateScene with measures, the
-// medium profile), but by OCCT alone and with OCCT's measures kept (tessellateScene's oracle option off: it would put
-// the oracle's in place of those this check finds wrong), and each of its faces the oracle trusts (no flags, error
-// estimate within 1e-6) is compared:
+// Every part of every file is tessellated as kerne-cli convert does it (a kerne-workers pool, tessellateScene with
+// measures, the medium profile), but by OCCT alone and with OCCT's measures kept (tessellateScene's oracle option off:
+// it would put the oracle's in place of those this check finds wrong), and each of its faces the oracle trusts (no
+// flags, error estimate within 1e-6) is compared:
 //   - OCCT's measured area (BRepGProp on its healed faces) against the oracle's;
 //   - the mesh judged by faceFailures twice: with OCCT's measures, as the library does, and with the oracle's area and
 //     perimeter in their place. Faces where only the oracle finds a failure are ones the library can't see (OCCT's
@@ -13,7 +13,7 @@
 // Faces under d^2 (0.01 mm^2) are left out, as faceFailures leaves them. Also prints the oracle's coverage: faces
 // trusted, untrusted (flags, error) and unsupported, by reason.
 // Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
-// Usage: node --max-old-space-size=8192 corpus_checks/area_occt.ts [file-list.txt] [max MB, default 2]
+// Usage: node --max-old-space-size=8192 corpus_checks/area_occt.ts [file-list.txt] [max MB, default 1000]
 //   (progress on standard error; the log used 1000)
 //   PLANT=measure  scale OCCT's measured area of about one compared face in 50 (corpus.ts's plantedPart) by 1.05: each
 //                  must be listed as off
@@ -25,17 +25,23 @@ import { meshDeflections, BOUNDARY_SLACK, faceFailures, hasCode, MISSING_FRACTIO
   type Mesh, type Scene } from '../packages/cad-scene/src/index.ts';
 import { parseStep, type Instance, type Semantics, type StepModel } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { AreaOracle, trusted, type OracleResult, unsupportedKey } from './area_oracle.ts';
-import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName, judgeHere } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  area_occt: { args: FULL },
+};
 
 // Medium, the default, as users get it.
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
 const TRUST = 1e-6, OFF = 0.01, PLANT_EVERY = 50;
 // The process's own: the size limit (from its command line) and its meshing pool.
-let maxBytes = 2e6, pool: WorkerTessellator;
+let maxBytes = 1000e6, pool: PooledTessellator;
 const plant = process.env.PLANT;
 if (plant && plant !== 'measure' && plant !== 'mesh') throw new Error(`PLANT=${plant}: expected measure or mesh`);
 
@@ -44,10 +50,12 @@ const bins = [1e-9, 1e-6, 1e-4, 1e-3, 1e-2, 0.1, Infinity];
 const bin = (h: number[], x: number) => h[bins.findIndex((b) => x <= b)]!++;
 /**
  * A file's tallies, or the run's (addInto); `failed` the files that couldn't be imported, `meshFailed` the parts that
- * failed to mesh (a timeout, a backend error), whose faces OCCT doesn't measure.
+ * failed to mesh (a timeout, a backend error), whose faces OCCT doesn't measure; `withheld` the trusted faces left out
+ * of the comparison because the target withheld their mesh (Lod.withheld), not losses.
  */
 const fresh = () => ({ files: 0, skipped: 0, parts: 0, compared: 0, planted: 0, plantedSeen: 0, plantedSlack: 0,
-  unmeasured: 0, coverage: new Map<string, number>(), areaHist: bins.map(() => 0), perimHist: bins.map(() => 0),
+  unmeasured: 0, withheld: 0, coverage: new Map<string, number>(), areaHist: bins.map(() => 0),
+    perimHist: bins.map(() => 0),
   judged: new Map<string, number>(), offRows: [] as string[], undetectedRows: [] as string[],
   alarmRows: [] as string[], failed: [] as string[], meshFailed: [] as string[], missed: [] as string[] });
 type Tallies = ReturnType<typeof fresh>;
@@ -109,9 +117,11 @@ function dropHalf(mesh: Mesh, faces: Set<number>): Mesh {
 
 export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
-    maxBytes = Number(args[1] ?? 2) * 1e6;
-    pool = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers: meshWorkers });
+    await judgeHere();
+    maxBytes = Number(args[1] ?? 1000) * 1e6;
+    pool = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers: meshWorkers }));
     await pool.init();
   },
   async file(path) {
@@ -128,7 +138,8 @@ export const check: FileCheck<undefined, Tallies> = {
     }
     T.files++;
     const meshes = new Map<number, Mesh | undefined>();
-    const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM,
+    const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { target: 'manufacturing',
+      linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const d of diagnostics) {
       // (A part failed whole: thrown, or said by the backend in its result, as OCCT's abort is.)
@@ -159,8 +170,13 @@ export const check: FileCheck<undefined, Tallies> = {
       const d = LINEAR_MM;
       const occtMeasures = part.measures?.faces;
       // The faces compared, in id order (deterministic planting).
-      const ids = [...results.keys()].filter((id) => { const r = results.get(id)!;
+      const trustedIds = [...results.keys()].filter((id) => { const r = results.get(id)!;
         return trusted(r, TRUST) && r.area >= d * d; }).sort((a, b) => a - b);
+      // (The faces in error under the target, their meshes withheld: counted apart, from the level's data.)
+      const withheld = new Set(part.lods.find((l) => l.from === 'tessellated' && l.target === 'manufacturing')
+        ?.withheld ?? []);
+      const ids = trustedIds.filter((id) => !withheld.has(id));
+      T.withheld += trustedIds.length - ids.length;
       let mesh = meshes.get(i);
       const plantedHere = new Set<number>();
       const measures = new Map(occtMeasures ?? []);
@@ -238,21 +254,23 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) all.failed.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`);
       else addInto(all, out.result);
     });
-  const { files, skipped, parts, compared, planted, plantedSeen, plantedSlack, unmeasured, coverage, areaHist,
-    perimHist, judged, offRows, undetectedRows, alarmRows } = all;
+  const { files, skipped, parts, compared, planted, plantedSeen, plantedSlack, unmeasured, withheld, coverage,
+    areaHist, perimHist, judged, offRows, undetectedRows, alarmRows } = all;
   // (Printed as each file failed, before.)
   for (const l of all.failed) console.log(l);
   const pct = (n: number, t: number) => `${(100 * n / Math.max(t, 1)).toFixed(1)} %`;
   console.log(`${files} files (${skipped} over the size limit), ${parts} parts; ${compared} faces compared (trusted by `
     + `the oracle, at least ${(LINEAR_MM ** 2).toPrecision(2)} mm^2, measured by OCCT)`
-    + `${unmeasured ? `; ${unmeasured} trusted faces OCCT didn't measure` : ''}`);
+    + `${unmeasured ? `; ${unmeasured} trusted faces OCCT didn't measure` : ''}`
+    + `${withheld ? `; ${withheld} trusted faces withheld under manufacturing, not compared` : ''}`);
   if (all.meshFailed.length) console.log(`${all.meshFailed.length} parts failed to mesh, their faces unmeasured:\n`
     + all.meshFailed.map((l) => `  ${l}`).join('\n'));
   if (plant) {

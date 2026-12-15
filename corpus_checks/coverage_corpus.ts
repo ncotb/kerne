@@ -1,5 +1,5 @@
 // Coverage: every face of every B-rep part through our own tessellator (tess-kerne), with OCCT (its native route) and
-// SMLib run beside it as references, each in a tess-workers pool at the medium profile (PROFILE). Nothing is skipped
+// SMLib run beside it as references, each in a kerne-workers pool at the medium profile (PROFILE). Nothing is skipped
 // for a reference failing: the parts and faces where OCCT or SMLib fail are where ours must succeed without one.
 //   - each backend's status per part: ok, partial (some faces without triangles), no triangles, error (thrown),
 //     timeout, crash;
@@ -56,7 +56,8 @@
 //                listed from 16 up, and a line per part into <prefix>.<pid>.tsv (one file per process): the part,
 //                its rounds (>=N where over CPU_MS: the last round seen), faces still wanting splits when the rounds
 //                ran out, faces failed, CPU ms, triangles, ours's status
-//   CPU_MS=<ms>     ours's limit per part in its worker thread's CPU time (tess-workers' cpuTimeoutMs, default
+//   RUN_AS=<build> ours's build, native or wasm (run_as.ts), the alone reruns too
+//   CPU_MS=<ms>     ours's limit per part in its worker thread's CPU time (kerne-workers' cpuTimeoutMs, default
 //                120000: a part slower than that fails for development's purposes either way), 4 x it in wall time
 //                the backstop (at least 60 s); a part stopped at it is its own status, "over N s CPU", listed with
 //                its last progress (a performance worklist), and run again alone at the end (all three backends,
@@ -65,7 +66,7 @@
 //                pass the limit under load only); ALONE=0 tallies the verdict under load instead
 //   TIMEOUT_MS=<ms> OCCT's and SMLib's limit per part, in wall time (default 600000)
 //   SLOW_MS=<ms>    ours slower than this in CPU time on a part it meshes is listed as slow (default 120000)
-//   IDLE_MS=<ms>    runner.ts's watchdog on a child silent on one file (default here 0, none: every request has
+//   IDLE_MS=<ms>    runner.ts's watchdog on a child silent on one file (its log's 0, none: every request has
 //                   TIMEOUT_MS, but a file of many slow parts at a worker per backend passes any fixed watchdog, 1 h
 //                   included, and its faces would go uncounted)
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
@@ -73,15 +74,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { coded, MESH_PROFILES, type Part, PoolError, TessellationError } from '../packages/cad-scene/src/index.ts';
+import { coded, MESH_PROFILES, type Part, PoolError, TARGETS,
+  TessellationError } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { type RequestTimes, WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { type RequestTimes, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { BEYOND_REPAIR, beyondRepair, defectsOf, failedCauseKeys, failedCauses, failedKinds, thrownClass }
   from './kerne_causes.ts';
 import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
   from './corpus.ts';
+import { kerneOptions, runAsLine } from './run_as.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
 import { Geometry } from '../packages/cad-geom/src/index.ts';
 import {
@@ -89,6 +92,13 @@ import {
   addAngles, aspectEdge, deviationBin, faceAngles, faceDeviation, faceTriangles, freshAngles, freshShapes, meshExtent,
   minRadius, quantile, ratioBin, triangleShape, type Angles, type FaceAngles,
 } from './shape_survey.ts';
+import { logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
+    env: { CHILDREN: '6', IDLE_MS: '0' } },
+};
 
 const EXAMPLES = 4;
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -112,6 +122,9 @@ const analysisOf = (p: { brep?: { analysis?: { buffer: ArrayBufferLike } } }) =>
   (p.brep?.analysis ? { analysis: new Uint8Array(p.brep.analysis.buffer) } : {});
 const INSERTIONS = process.env.INSERTIONS === '1';
 const ROUNDS = process.env.ROUNDS ?? '';
+/** Ours's build, and its init options in the run's pool (the counts only there, not in the alone reruns). */
+const BUILD = kerneOptions();
+const OURS = { ...(INSERTIONS ? { countInsertions: true } : {}), ...(ROUNDS ? { countRounds: true } : {}), ...BUILD };
 /** tess-kerne's most split rounds (part.h's PartOptions::maxSplitRounds), and where a part's are many. */
 const ROUND_CAP = 48, MANY_ROUNDS = 16;
 /** Ours's limit (ms of CPU time), the references' (ms of wall time), and the CPU time over which ours is slow. */
@@ -149,7 +162,7 @@ const fine = (s: PartStatus) => s === 'ok' || s === 'no faces';
 
 let maxBytes = 1000e6;
 // (Set by the check's setup: in each child, and in the main process for the alone reruns.)
-let pools!: Record<Backend, WorkerTessellator>;
+let pools!: Record<Backend, PooledTessellator>;
 
 /** A thrown error's status, by its code: ours's CPU limit, the pool's wall-time limit, a crash, or anything else. */
 const thrown = (e: Error): PartStatus => {
@@ -485,11 +498,10 @@ function readStep(f: string): Uint8Array {
 export const check: FileCheck<string, Tallies> = {
   async setup({ meshWorkers }) {
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
-    const pool = (pkg: string, cls: string, cpu: boolean) => new WorkerTessellator({
+    const pool = (pkg: string, cls: string, cpu: boolean) => new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls,
-        ...(cpu && (INSERTIONS || ROUNDS) ? { options: { ...(INSERTIONS ? { countInsertions: true } : {}),
-          ...(ROUNDS ? { countRounds: true } : {}) } } : {}) }, workers,
-      ...(cpu ? { cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS } : { timeoutMs: TIMEOUT_MS }) });
+        ...(cpu && Object.keys(OURS).length ? { options: OURS } : {}) }, workers,
+      ...(cpu ? { cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS } : { timeoutMs: TIMEOUT_MS }) }));
     pools = { kerne: pool(PKG.kerne, 'KerneTessellator', true), occt: pool(PKG.occt, 'OcctTessellator', false),
       smlib: pool(PKG.smlib, 'SmlibTessellator', false) };
     // (Named so a backend that won't start fails the run saying which: runner.ts.)
@@ -507,13 +519,14 @@ export const check: FileCheck<string, Tallies> = {
     const { scene } = await imported(f);
     const parts = scene.parts.filter((p) => p.brep);
     const results = await Promise.all(parts.map(async (p) => {
-      const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
+      const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(p.brep!.model.buffer),
         ...analysisOf(p),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
       // (Ours timed by the pool, from its start in a worker: its wall and its thread's CPU time.)
       const rs = await Promise.all(BACKENDS.map((b) => pools[b].tessellate(req).catch((e: Error) => e)));
       const ours = rs[0]!;
-      const times = ours instanceof Error ? undefined : pools.kerne.timesOf(ours);
+      const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
       return { p, times, r: Object.fromEntries(BACKENDS.map((b, i) => [b, rs[i]!])) as
         Record<Backend, TessellationResult | Error> };
     }));
@@ -839,11 +852,10 @@ function report(label: string, T: Tallies): void {
 }
 
 if (import.meta.main) {
-  // (runFiles reads it, in this process.)
-  process.env.IDLE_MS ??= '0';
-  console.log(await checkHeader());
-  maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
-  const ls = lists(process.argv[2]);
+  const argv = logDefaults(import.meta.filename, logs);
+  console.log(await checkHeader(runAsLine()));
+  maxBytes = Number(argv[1] ?? 1000) * 1e6;
+  const ls = lists(argv[0]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));
   const files = ls.flatMap((l) => corpusFiles(l).map((f) => ({ path: f, job: label(l) })));
   const listOf = new Map(files.map((f) => [f.path, f.job]));
@@ -860,7 +872,7 @@ if (import.meta.main) {
     }
     addInto(into, { ...r, tally: new Map() });
   };
-  await runFiles(import.meta.url, check, files, process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, files, argv, (f, out) => {
     const into = per.get(listOf.get(f)!)!;
     if ('error' in out) {
       into.failedFiles++;
@@ -885,7 +897,7 @@ if (import.meta.main) {
   const aloneLines: string[] = [];
   const aloneLoad = (await import('node:os')).loadavg()[0]!.toFixed(1);
   if (deferred.length) {
-    await check.setup!({ meshWorkers: 3, args: process.argv.slice(2) });
+    await check.setup!({ meshWorkers: 3, args: argv });
     const byFile = new Map<string, string[][]>();
     for (const [l, file, ...rest] of deferred) byFile.set(file!, [...(byFile.get(file!) ?? []), [l!, ...rest]]);
     for (const [file, rows] of byFile) {
@@ -893,12 +905,13 @@ if (import.meta.main) {
       for (const [l, id, where, why, planted] of rows) {
         const p = scene.parts.find((q) => q.brep && q.sources[0]!.id === Number(id));
         if (!p) { aloneLines.push(`  ${where}: not found again`); continue; }
-        const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
+        const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(p.brep!.model.buffer),
           ...analysisOf(p), origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
         const ours = await pools.kerne.tessellate(req).catch((e: Error) => e);
         const [occt, smlib] = await Promise.all([pools.occt.tessellate(req).catch((e: Error) => e),
           pools.smlib.tessellate(req).catch((e: Error) => e)]);
-        const times = ours instanceof Error ? undefined : pools.kerne.timesOf(ours);
+        const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
         const facesBefore = per.get(l!)!.faces;
         await tallyPart(per.get(l!)!, file, shortName(file), p, times, { kerne: ours, occt, smlib });
         const tallied = per.get(l!)!.faces - facesBefore;
@@ -950,8 +963,10 @@ if (import.meta.main) {
     const os = await import('node:os');
     console.log(`\n### Parts over ${CPU_MS / 1000} s of CPU, run again alone at the end (load ${os.loadavg()[0]!
       .toFixed(1)} at the start): the verdict under the run's load; alone`);
-    const alone = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/tess-kerne/src/index.ts'),
-      export: 'KerneTessellator' }, workers: 1, cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS });
+    const alone = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/tess-kerne/src/index.ts'),
+        export: 'KerneTessellator', ...(BUILD.runAs ? { options: BUILD } : {}) }, workers: 1, cpuTimeoutMs: CPU_MS,
+      timeoutMs: BACKSTOP_MS }));
     await alone.init();
     const byFile = new Map<string, string[][]>();
     for (const c of capped) {
@@ -963,12 +978,13 @@ if (import.meta.main) {
       for (const [id, where, why] of rows) {
         const p = scene.parts.find((q) => q.brep && q.sources[0]!.id === Number(id));
         if (!p) { console.log(`  ${where}: not found again`); continue; }
-        const r = await alone.tessellate({ format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer),
+        const r = await alone.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+        data: new Uint8Array(p.brep!.model.buffer),
           ...analysisOf(p),
           origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true }).catch((e: Error) => e);
         const ids = Array.from({ length: p.brep!.model.face.surface.length }, (_, i) => p.brep!.model.face.id[i]!);
         const o = outcome(r, ids);
-        const times = r instanceof Error ? undefined : alone.timesOf(r);
+        const times = r instanceof Error ? undefined : alone.pool.timesOf(r);
         const t = times ? ` (${((times.cpuMs ?? NaN) / 1000).toFixed(1)} s CPU, ${(times.wallMs / 1000).toFixed(1)} s `
           + 'wall)' : '';
         console.log(`  ${where}: under load ${OVER} (${why}); alone ${o.status}${t}${o.why ? `: ${o.why}` : ''}`);

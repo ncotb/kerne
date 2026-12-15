@@ -1,7 +1,8 @@
 // Test models for healing: a cylinder's side (radius 2, z from 0 to 5) as one face bounded by two circles and a seam
 // line used twice, whose p-curves each test gives as it needs (right, parameterized otherwise, off, missing).
 
-import { BrepBuilder, type Curve } from '@ncotb/cad-brep';
+import assert from 'node:assert/strict';
+import { BrepBuilder, type BrepData, brepFromJson, brepToJson, type Curve } from '@ncotb/cad-brep';
 
 /** A p-curve as a test wants it, with the use's range (NaN: none), or none at all; a trimmed one's `basis` added
  * before it (its own `basis` then that row). */
@@ -420,4 +421,63 @@ export function planeHalves(left: [number, number] = [0, 10], right: [number, nu
     { face: rightFace, sense: true }] });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   return b;
+}
+
+/** The curve rows of `d` nothing references (cad-brep's rule 13), by the test's own walk of its JSON. */
+export function unreferencedCurves(d: BrepData): number[] {
+  return referenced(brepToJson(d)).left;
+}
+
+function referenced(j: ReturnType<typeof brepToJson>): { used: Set<number>; left: number[] } {
+  const used = new Set<number>(), stack: number[] = [];
+  const reach = (k: number | undefined) => {
+    if (k !== undefined && !used.has(k)) used.add(k), stack.push(k);
+  };
+  for (const e of j.edges) reach(e.curve);
+  for (const f of j.faces) for (const l of f.loops) if (l.kind === 'edge') for (const c of l.coedges) reach(c.pcurve);
+  for (const i of j.items) if (i.kind === 'curve') reach(i.ref);
+  for (const s of j.surfaces) {
+    if ('curve' in s) reach(s.curve);
+    if ('directrix' in s) reach(s.directrix);
+  }
+  while (stack.length) {
+    const c = j.curves[stack.pop()!]!;
+    if (c.kind === 'trimmed' || c.kind === 'offset') reach(c.basis);
+    else if (c.kind === 'composite') for (const s of c.segments) reach(s.curve);
+  }
+  return { used, left: j.curves.flatMap((_, k) => (used.has(k) ? [] : [k])) };
+}
+
+/** Asserts `d` is canonical as to its curves: every curve row referenced, and rebuilt by the builder (through JSON),
+ * the same bytes. */
+export function assertRebuilt(d: BrepData, what = ''): void {
+  assert.deepEqual(unreferencedCurves(d), [], `${what}: curve rows nothing references`);
+  assert.deepEqual(new Uint8Array(brepFromJson(brepToJson(d)).buffer), new Uint8Array(d.buffer), what);
+}
+
+/** `d`'s JSON with the curve rows nothing references left out, the rest renumbered in order (what the builder and
+ * compactCurves should give), by the test's own walk. */
+export function withoutUnreferenced(d: BrepData): ReturnType<typeof brepToJson> {
+  const j = brepToJson(d), { used } = referenced(j);
+  const row = new Map<number, number>();
+  let n = 0;
+  j.curves.forEach((_, k) => { if (used.has(k)) row.set(k, n++); });
+  const at = (k: number) => row.get(k)!;
+  const want = structuredClone(j);
+  want.curves = j.curves.flatMap((c, k): Curve[] => {
+    if (!used.has(k)) return [];
+    if (c.kind === 'trimmed' || c.kind === 'offset') return [{ ...c, basis: at(c.basis) }];
+    if (c.kind === 'composite') return [{ ...c, segments: c.segments.map((s) => ({ ...s, curve: at(s.curve) })) }];
+    return [c];
+  });
+  for (const e of want.edges) if (e.curve !== undefined) e.curve = at(e.curve);
+  for (const f of want.faces) for (const l of f.loops) {
+    if (l.kind === 'edge') for (const c of l.coedges) if (c.pcurve !== undefined) c.pcurve = at(c.pcurve);
+  }
+  for (const i of want.items) if (i.kind === 'curve') i.ref = at(i.ref);
+  for (const s of want.surfaces) {
+    if ('curve' in s) s.curve = at(s.curve);
+    if ('directrix' in s) s.directrix = at(s.directrix);
+  }
+  return want;
 }

@@ -3,8 +3,7 @@ flowchart TD
   si --> heal["healed (cad-heal)"]
   heal --> scene
   gltf["file.glb, .gltf and .bin"] --> gi["gltf-import: glTF-Transform,<br/>Draco, meshopt decoded"]
-  json["file.json (three.js)"] --> ti["threejs-import"]
-  gi & ti --> tree["a neutral tree:<br/>TreeNode, TreeMesh"]
+  gi --> tree["a neutral tree:<br/>TreeNode, TreeMesh"]
   tmf["file.3mf"] --> mi["3mf-import: zip and XML<br/>read in pieces"]
   mi -- "our extras" --> tree
   mi -- "other files" --> scene

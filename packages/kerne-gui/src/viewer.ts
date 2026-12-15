@@ -24,7 +24,9 @@ import { NodeModel, type Looks } from './model.ts';
 import { hitsAlong, PICK_PIXELS, pickOfHit, pickOfTarget, viewRay, type Pick } from './pick.ts';
 import { choose, IdPass, type IdTarget } from './pick-ids.ts';
 import { Highlights, type Highlight } from './outline.ts';
-import { Composer, RevealPass } from './render.ts';
+import { Composer, RevealPass, TransparentPass } from './render.ts';
+import { PeelPass } from './peel.ts';
+import { TransparentFaces } from './transparent.ts';
 import { Sections, type SectionSettings } from './section.ts';
 import { SceneGraph } from './scene-graph.ts';
 import { faceEdges } from './geometry-info.ts';
@@ -35,11 +37,11 @@ import { fileHead, publishedRows } from './file-details.ts';
 import { LoadFit } from './load-fit.ts';
 import { biasFor, depthBias, dotBias, EDGE_BIAS_PIXELS } from './depth-bias.ts';
 import { modelInput, type Source } from './sources.ts';
-import { DEFAULT_RENDER, EDGES, REVEAL, VERTICES, type RenderSettings } from './style.ts';
+import { DEFAULT_RENDER, EDGES, renderFor, REVEAL, TRANSPARENT, VERTICES, type RenderSettings } from './style.ts';
 import { TriangleEdges } from './triangle-edges.ts';
 import { dotPixels, setDotSize, vertexDiameter, type DiscMaterial } from './vertex-points.ts';
 import { LONG_PRESS_MS } from './context-menu.ts';
-import { matte, scaledCanvas, type Circle, type Rect } from './screenshot.ts';
+import { coverBox, matte, scaledCanvas, type Circle, type Rect } from './screenshot.ts';
 import type { FromModelWorker, ToModelWorker } from './model-worker.ts';
 import { DEFAULT_DETECTION, type DetectOn, type EdgeDetection } from './edges.ts';
 import type { EdgeAnswer, EdgeRequest } from './edge-worker.ts';
@@ -88,6 +90,8 @@ export interface ModelInfo {
   stretched: string;
   /** For a model of the mcad-step dataset, the provenance its header's comment gives (file-details.ts). */
   published?: [string, string][];
+  /** The node of the file's tree loaded alone (Source.subtree), as a tree path in the whole file. */
+  subtree?: string;
   /** The B-rep parts to mesh (none but in STEP), and how many are done and failed so far. */
   parts?: { total: number; done: number; failed: number };
   /** The importer's and the tessellation's diagnostics. */
@@ -443,7 +447,7 @@ export class Viewer {
    * Rendering: the defaults, with thin edges on phones and tablets (fat ones, 18 ms a frame against 6-9 thin for the
    * bicycle on an Apple M4, would cost their GPUs more).
    */
-  render: RenderSettings = { ...DEFAULT_RENDER, ...(this.device === 'desktop' ? {} : { edgeStyle: 'thin' as const }) };
+  render: RenderSettings = { ...DEFAULT_RENDER, ...renderFor(this.device) };
   /** Progress messages while loading. */
   onStatus?: (text: string) => void;
   /** The node model of the model just shown (its tree, hiding). */
@@ -483,6 +487,10 @@ export class Viewer {
 
   /** The ghosts' pass (render.ts), and the twins in the scene now (showGhosts). */
   private readonly revealPass: RevealPass;
+  /** The transparent faces' pass (render.ts), in the composer while any show. */
+  private readonly transparentPass: TransparentPass;
+  /** The transparent faces peeled in its place (peel.ts), with Depth-peeled transparency on. */
+  private readonly peelPass: PeelPass;
   private twinsShown?: THREE.Group;
 
   /** `pixelRatio`: fixed (deterministic screenshots: ?deterministic), else the screen's, at most 2. */
@@ -494,14 +502,22 @@ export class Viewer {
     this.composer = new Composer(this.renderer, this.scene, this.camera, 1, 1);
     this.revealPass = new RevealPass(this.scene, this.camera, { place: () => this.graph?.placeTwins(),
       pass: (depth) => this.graph?.ghostPass(depth) });
+    const transparentFaces = new TransparentFaces(() => this.root ? this.display : undefined);
+    this.transparentPass = new TransparentPass(this.scene, this.camera, transparentFaces);
+    this.peelPass = new PeelPass(this.scene, this.camera, transparentFaces);
+    this.peelPass.onMore = () => this.redraw();
+    this.composer.setPeel(this.peelPass);
     this.sections = new Sections(this.renderer);
     this.clipped = (p) => this.sections.clipped(p);
     container.appendChild(this.renderer.domElement);
     this.scene.background = new THREE.Color(VIEW_BACKGROUNDS.dark);
     this.scene.add(this.ambient);
-    // (The lights on the ghosts' layer too, which RevealPass draws alone: render.ts.)
-    this.ambient.layers.enable(REVEAL);
-    this.headlight.layers.enable(REVEAL);
+    // (The lights on the ghosts' layer and the transparent faces' too, which RevealPass and TransparentPass draw alone:
+    // render.ts.)
+    for (const layer of [REVEAL, TRANSPARENT]) {
+      this.ambient.layers.enable(layer);
+      this.headlight.layers.enable(layer);
+    }
     // A headlight: the light comes from over the viewer's shoulder, whatever the view: (1, 1, 2) in the camera's frame,
     // 35 degrees off the line of sight. Its target in the camera too: three.js's default target is the world's origin
     // (outside the scene), which turned the light along the line of sight wherever the camera is far from the origin,
@@ -930,7 +946,7 @@ export class Viewer {
         // (Not the vertices' dots: vertex-points.ts.)
         if (!any && m) any = (Array.isArray(m) ? m : [m]).some((x) => x.transparent && x.visible && !x.userData.dots);
       });
-      this.composer.setTransparent(any);
+      this.composer.setTransparent(any ? this.transparentPass : undefined);
     }
     let flying = false;
     // The flight this frame shows, for the gnomon's labels (which blend to the destination's places as it goes).
@@ -994,6 +1010,8 @@ export class Viewer {
     if (fat) this.camera.layers.disable(EDGES);
     try {
       this.showGhosts();
+      // (The peel's layers follow the frames' pace while the camera moves: peel.ts.)
+      this.peelPass.motion(this.interacting || flying, performance.now());
       this.composer.render();
     } finally {
       if (fat) this.camera.layers.enable(EDGES);
@@ -1103,6 +1121,29 @@ export class Viewer {
   }
 
   /** Applies rendering settings (shininess and specular to every Phong face in the model, the lights, the caps). */
+  /**
+   * The composer's frame drawn `n` times, each waited for (a one-pixel read after it, so the GPU's work counts), for
+   * bench.ts: the median and 90th percentile in ms, and how many layers the last peeled (0 without peeling).
+   */
+  timeFrames(n: number): { median: number; p90: number; peeled: number } {
+    const gl = this.renderer.getContext(), px = new Uint8Array(4), times: number[] = [];
+    const frame = () => {
+      this.composer.render();
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    };
+    // (Timed as a still frame, the peel's whole depth, not a run's.)
+    this.peelPass.still();
+    frame();
+    this.peelPass.peeled = 0;
+    for (let i = 0; i < n; i++) {
+      const t = performance.now();
+      frame();
+      times.push(performance.now() - t);
+    }
+    times.sort((a, b) => a - b);
+    return { median: times[n >> 1]!, p90: times[Math.floor(n * 0.9)]!, peeled: this.peelPass.peeled };
+  }
+
   setRender(s: RenderSettings): void {
     this.render = { ...s };
     this.composer.set(this.render);
@@ -1371,7 +1412,8 @@ export class Viewer {
     const push = (e: ModelEvent) => { queue.push(e); wake?.(); };
     const fail = (e: Error) => { error = e; wake?.(); };
     this.abortLoad = () => wake?.();
-    this.loadListeners.set(gen, (m) => (m.type === 'error' ? fail(new Error(m.message)) : push(m)));
+    this.loadListeners.set(gen, (m) => (m.type === 'error' ? fail(m.code ? new OpenError(m.code, m.message)
+      : new Error(m.message)) : push(m)));
     // (After waitBeforeMeshing's promise, while there's one.)
     const post = () => this.modelWorker().postMessage(msg, transfer);
     if (this.meshGate) void this.meshGate.then(post);
@@ -1714,7 +1756,8 @@ export class Viewer {
     try {
       const msg: ToModelWorker = { type: 'load', load: gen, input, settings: { ...this.settings,
         capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: workerCount(this.device),
-        edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}) };
+        edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}),
+        ...(src.subtree !== undefined ? { subtree: src.subtree } : {}) };
       for await (const ev of this.events(gen, msg, [input.bytes.buffer as ArrayBuffer,
         ...Object.values(input.resources ?? {}).map((r) => r.buffer as ArrayBuffer)])) {
         if (gen !== this.generation) return;
@@ -1739,6 +1782,7 @@ export class Viewer {
             ?.data as { data?: { encoding: TextEncoding; guessed: boolean } } | undefined;
           model = { name: src.name, format, properties: scene.properties,
             stretched: describeStretched(scene), ...(published ? { published } : {}),
+            ...(src.subtree !== undefined ? { subtree: src.subtree } : {}),
             parts: { total: brep.length, done: 0, failed: 0 },
             diagnostics: [...scene.diagnostics], meshedWith, encoding,
             ...(read?.data ? { textEncoding: { ...read.data } } : {}) };
@@ -1753,7 +1797,7 @@ export class Viewer {
           // The model's sphere, the file's or the importer's estimate, fitted before any mesh is drawn.
           this.fit.start(scene.bounds);
           if (!this.fit.sphere.isEmpty()) this.bounds.copy(this.fit.sphere);
-          // Parts with a level from the file (every part of a glTF or three.js file, STEP's tessellated geometry)
+          // Parts with a level from the file (every part of a glTF or 3MF file, STEP's tessellated geometry)
           // shown at once, the level for these settings (chooseLod); a B-rep part's until ours comes.
           edges.total = ev.edgeParts;
           const wanted = wantedOf(this.settings);
@@ -1838,7 +1882,8 @@ export class Viewer {
    * import): each part keeps its mesh until its new one comes; one that fails is then shown as a load shows it (the
    * file's own level, else its faces' outlines, else nothing). The view stays. Resolves true once every part is meshed
    * or has failed (or a newer load replaced it); false, having done nothing, where it can't (no model shown whole):
-   * load it again instead. Other healing heals the worker's models again in place (model-load.ts's healIn). Rejects if
+   * load it again instead. Other healing heals the worker's models again in place, as they are; healing off leaves
+   * them as they are, healed or not, and meshedWith keeps the healing they had (model-load.ts's healIn). Rejects if
    * the worker can't (it lost the model): load it again.
    */
   async meshAgain(): Promise<boolean> {
@@ -1857,7 +1902,11 @@ export class Viewer {
     // (Every model the last run handed over come first: those it lends back are all there are.)
     await this.quiet;
     if (gen !== this.generation) return true;
+    const was = model.meshedWith;
     model.meshedWith = meshedWithOf(this.settings);
+    if (!this.settings.heal && was?.heal) {
+      Object.assign(model.meshedWith, { heal: true, healFixes: { ...was.healFixes }, healFit: was.healFit });
+    }
     const wanted = wantedOf(this.settings);
     const brep = graph.scene.parts.flatMap((p, i) => (p.brep && graph.placements.has(i) ? [i] : []));
     const parts = model.parts = { total: brep.length, done: 0, failed: 0 };
@@ -2175,15 +2224,38 @@ export class Viewer {
    * The view drawn now, as a PNG data URL (drawn and read in one task, so the buffer still holds it); with
    * `transparent`, the whole view as viewImage mattes it, at the canvas's resolution.
    */
-  snapshot(opts: { transparent?: boolean } = {}): string {
+  snapshot(opts: { transparent?: boolean; background?: number } = {}): string {
     const canvas = this.renderer.domElement;
     if (opts.transparent) {
       const r = canvas.getBoundingClientRect();
       return this.viewImage({ left: r.left, top: r.top, width: r.width, height: r.height }, canvas.width,
         { transparent: true }).toDataURL('image/png');
     }
-    this.draw();
-    return canvas.toDataURL('image/png');
+    return this.onBackground(opts.background, () => {
+      this.draw();
+      return canvas.toDataURL('image/png');
+    });
+  }
+
+  /** The view's background now (sRGB, 0xrrggbb): the theme's or Custom background's. */
+  backgroundColor(): number {
+    return (this.scene.background as THREE.Color).getHex();
+  }
+
+  /**
+   * `f`'s result with the view's background `color` (0xrrggbb; undefined, as it is), put back after and drawn again:
+   * `f` draws and reads in the same task.
+   */
+  private onBackground<T>(color: number | undefined, f: () => T): T {
+    const bg = this.scene.background as THREE.Color, was = bg.getHex();
+    if (color === undefined || color === was) return f();
+    bg.setHex(color);
+    try {
+      return f();
+    } finally {
+      bg.setHex(was);
+      this.draw();
+    }
   }
 
   /**
@@ -2207,18 +2279,52 @@ export class Viewer {
 
   /**
    * Part of the view (`crop`, in the window's CSS pixels) drawn now, `width` pixels wide: read from the canvas at its
-   * own resolution (device pixels) and scaled once, in the task that drew it.
+   * own resolution (device pixels) and scaled once, in the task that drew it; on `background` (0xrrggbb) if given, or
+   * with a transparent one.
    */
-  viewImage(crop: Rect, width: number, opts: { transparent?: boolean } = {}): HTMLCanvasElement {
+  viewImage(crop: Rect, width: number, opts: { transparent?: boolean; background?: number } = {}):
+    HTMLCanvasElement {
     const canvas = this.renderer.domElement, r = canvas.getBoundingClientRect();
     const k = canvas.width / r.width;
     const px = { left: Math.round((crop.left - r.left) * k), top: Math.round((crop.top - r.top) * k),
       width: Math.max(1, Math.round(crop.width * k)), height: Math.max(1, Math.round(crop.height * k)) };
     if (!opts.transparent) {
-      this.draw(false);
-      return scaledCanvas(canvas, px, width);
+      return this.onBackground(opts.background, () => {
+        this.draw(false);
+        return scaledCanvas(canvas, px, width);
+      });
     }
-    // Drawn on black and on white, each read in the task that drew it, the background put back after (matte).
+    const { black, white } = this.onBlackAndWhite(px);
+    const c = Object.assign(document.createElement('canvas'), { width: px.width, height: px.height });
+    c.getContext('2d')!.putImageData(new ImageData(matte(black.data, white.data), px.width, px.height), 0, 0);
+    return scaledCanvas(c, { left: 0, top: 0, width: px.width, height: px.height }, width);
+  }
+
+  /**
+   * The box of the pixels the model covers within `area` (the window's CSS pixels), drawn now, in the window's CSS
+   * pixels at the canvas's resolution (coverBox); undefined if it covers none there.
+   */
+  modelCover(area: Rect): Rect | undefined {
+    const canvas = this.renderer.domElement, r = canvas.getBoundingClientRect();
+    const k = canvas.width / r.width;
+    const left = Math.max(0, Math.floor((area.left - r.left) * k));
+    const top = Math.max(0, Math.floor((area.top - r.top) * k));
+    const right = Math.min(canvas.width, Math.ceil((area.left + area.width - r.left) * k));
+    const bottom = Math.min(canvas.height, Math.ceil((area.top + area.height - r.top) * k));
+    if (right <= left || bottom <= top) return undefined;
+    const px = { left, top, width: right - left, height: bottom - top };
+    const { black, white } = this.onBlackAndWhite(px);
+    const b = coverBox(black.data, white.data, px.width, px.height);
+    return b && { left: r.left + (px.left + b.left) / k, top: r.top + (px.top + b.top) / k, width: b.width / k,
+      height: b.height / k };
+  }
+
+  /**
+   * Part of the view (`px`, the canvas's pixels) drawn now on black and on white, each read in the task that drew it,
+   * the background put back after.
+   */
+  private onBlackAndWhite(px: Rect): { black: ImageData; white: ImageData } {
+    const canvas = this.renderer.domElement;
     const bg = this.scene.background as THREE.Color, was = bg.getHex();
     const on = (hex: number) => {
       bg.setHex(hex);
@@ -2228,17 +2334,12 @@ export class Viewer {
       g.drawImage(canvas, px.left, px.top, px.width, px.height, 0, 0, px.width, px.height);
       return g.getImageData(0, 0, px.width, px.height);
     };
-    let black, white;
     try {
-      black = on(0x000000);
-      white = on(0xffffff);
+      return { black: on(0x000000), white: on(0xffffff) };
     } finally {
       bg.setHex(was);
       this.draw();
     }
-    const c = Object.assign(document.createElement('canvas'), { width: px.width, height: px.height });
-    c.getContext('2d')!.putImageData(new ImageData(matte(black.data, white.data), px.width, px.height), 0, 0);
-    return scaledCanvas(c, { left: 0, top: 0, width: px.width, height: px.height }, width);
   }
 
   /**

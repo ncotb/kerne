@@ -10,7 +10,7 @@ import { turnFaces } from '../src/fix/shells.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { type BallOpts, ballWithFlat } from './models.ts';
 import { type Diagnostic, healFix } from '@ncotb/cad-scene';
-import { dataOf } from './util.ts';
+import { dataOf, healedAgain } from './util.ts';
 
 const module = await init(), oracle = await initOracle();
 const model = (o: BallOpts = {}) => ballWithFlat(o).finish();
@@ -70,7 +70,7 @@ test('looseSide: neighbours on either side of the loop cancel, deciding nothing;
   }
 });
 
-test('looseSide in healPart: its diagnostics, its switch, healing again, and healing off putting the loop back',
+test('looseSide in healPart: its diagnostics, its switch, healing again, and healing off leaving the loop turned',
   async () => {
     const d = model({ cap: true }), r = await healPart(d, {}, module);
     const said = r.diagnostics.filter((x) => healFix(x) === 'looseSide');
@@ -84,21 +84,21 @@ test('looseSide in healPart: its diagnostics, its switch, healing again, and hea
     assert.ok(Math.abs(area(off.model) - CAP) < 1e-6 * CAP);
     const again = await healPart(r.model, {}, module, undefined, r.analysis);
     assert.equal(again.changed, false);
-    const back = await healPart(r.model, { fixes: { looseSide: false } }, module, undefined, r.analysis);
-    assert.equal(sphereUse(back.model), sphereUse(d));
+    // With the fix off, or healing off: the loop as the first healing turned it.
+    const back = await healedAgain(module, r, { fixes: { looseSide: false } });
+    assert.equal(sphereUse(back.model), sphereUse(r.model));
     const bare = await healPart(r.model, { heal: false }, module, undefined, r.analysis);
-    assert.equal(sphereUse(bare.model), sphereUse(d));
-    // A loop of two uses, one with a p-curve: its rows reversed, the analysis's with them, healing off putting both
-    // back.
+    assert.equal(bare.model, r.model);
+    // A loop of two uses, one with a p-curve: its rows reversed, healing again with the fix off leaving them so.
     const two = model({ cap: true, halves: true }), h2 = await healPart(two, {}, module);
     assert.ok(Math.abs(area(h2.model) - REST) < 1e-6 * REST);
     const l = h2.model.face.firstLoop[0]!, c0 = h2.model.loop.first[l]!;
     assert.deepEqual([h2.model.coedge.id[c0], h2.model.coedge.id[c0 + 1]], [42, 41]);
-    const undone = await healPart(h2.model, { heal: false }, module, undefined, h2.analysis);
+    const kept = await healedAgain(module, h2, { fixes: { looseSide: false } });
     for (const col of ['id', 'pcurve', 'orientation', 'edge'] as const) {
-      assert.deepEqual([...undone.model.coedge[col]], [...two.coedge[col]], col);
+      assert.deepEqual([...kept.model.coedge[col]], [...h2.model.coedge[col]], col);
     }
-    assert.deepEqual([...undone.model.coedge.range], [...two.coedge.range]);
+    assert.ok(Math.abs(area(kept.model) - REST) < 1e-6 * REST);
     // No neighbour: an info, the loop left.
     const alone = await healPart(model({ cap: true, flat: 'none' }), {}, module);
     assert.deepEqual(alone.diagnostics.filter((x) => healFix(x) === 'looseSide').map(loose),
@@ -161,7 +161,7 @@ test('looseSide against the sense: a loose face\'s loops reversed where they run
   assert.equal(flatUse(off.model), flatUse(back));
   assert.equal((await healPart(r.model, {}, module, undefined, r.analysis)).changed, false);
   assert.equal(flatUse((await healPart(r.model, { heal: false }, module, undefined, r.analysis)).model),
-    flatUse(back));
+    flatUse(r.model));
   // The flat in its sense: untouched.
   for (const o of [{}, { flat: 'bspline' }] as BallOpts[]) {
     const d = model(o);

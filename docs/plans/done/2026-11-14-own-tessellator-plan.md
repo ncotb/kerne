@@ -4,6 +4,24 @@ The plan and tracking notes for our own tessellator, its interrogation core, the
 
 **Where the knowledge went.** The rules as built, with their main alternatives and reasons, are in the packages' docs: `packages/tess-kerne/README.md` (architecture, API, triage) and `docs/dev-notes.md`; `packages/cad-heal/README.md`, `docs/dev-notes.md` and `docs/reference-healers.md` (OCCT's and SMLib's healers); `packages/cad-oracle/README.md` and `docs/dev-notes.md`; `packages/cad-geom/README.md` and `docs/dev-notes.md`. `docs/triage.md` and `docs/healing.md` were folded into them. The long records below (every measurement, "Decisions to make", "Cases to inspect") are kept here as the history behind those rules; where they and the package docs differ, the package docs and the code win.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Status (2026-12-03)](#status-2026-12-03)
+* [Why](#why)
+* [The pieces](#the-pieces)
+* [The order](#the-order)
+* [Phases](#phases)
+* [The input: the model, and what's derived from it](#the-input-the-model-and-whats-derived-from-it)
+* [Independence and clean room](#independence-and-clean-room)
+* [Degenerate and ambiguous cases](#degenerate-and-ambiguous-cases)
+* [Dependencies](#dependencies)
+* [Decisions to make](#decisions-to-make)
+* [Platform differences](#platform-differences)
+* [Cases to inspect](#cases-to-inspect)
+* [What exists to build on](#what-exists-to-build-on)
+<!--typst-end-exclude-->
+
 ## Status (2026-12-03)
 
 **Built, on main (0.4.0, 0.4.1):** every phase's pieces exist and are in use.
@@ -55,16 +73,7 @@ Lanes: T5 the baselines and failure table (owner per cause), largest first again
 
 ## The pieces
 
-```mermaid
-flowchart TD
-  I[Interrogation core: evaluation, inversion, projection, fitting, intersection, bounds] --> H[Analysis and healing]
-  I --> O[Oracle: lengths, areas, volumes]
-  I --> T[Tessellator: edges, then faces in u v]
-  H --> O
-  H --> T
-  O --> J[Judging: judgeResult, corpus checks]
-  T --> J
-```
+![The pieces and what each feeds](diagrams/own-tessellator-pieces.svg)
 
 ### 1. The interrogation core
 
@@ -102,7 +111,7 @@ Independent of the tessellator (a check that shares the code under test is blind
 
 - **Lengths:** adaptive Gauss-Legendre on the curve's speed with an error estimate; closed forms for lines and circles.
 - **Areas:** Green's theorem over the boundary where the area element has an antiderivative in closed form (today's planes, cylinders, cones, spheres, tori; extrusions and revolutions by their profiles); for B-splines and the rest, either an iterated integral (an inner integral of the area element along v, by Gauss-Legendre per knot span, driven along the boundary) or adaptive cubature over cells of the trimmed (u, v) domain (which needs the core's 2D classification). Both with error estimates; the trust flags as today.
-- **Volumes:** the divergence theorem over a closed, consistently oriented shell, reducing to face integrals of the same kind as the area's ($V = \frac{1}{3}\oint\!\oint \mathbf{x}\cdot\mathbf{n}\,dA$); its sign settles orientation on the model; centroids and moments from the same machinery. It needs healed shells: an open shell has no volume.
+- **Volumes:** the divergence theorem over a closed, consistently oriented shell, reducing to face integrals of the same kind as the area's ($V = \frac{1}{3}\oint\negthinspace \oint \mathbf{x}\cdot\mathbf{n}\thinspace dA$); its sign settles orientation on the model; centroids and moments from the same machinery. It needs healed shells: an open shell has no volume.
 - **References** to check it by: closed-form shapes in tests (and their scaled, mirrored and moved copies), OCCT's measures (`BRepGProp`) and SMLib's, classified rather than counted.
 
 ### 4. The tessellator
@@ -242,19 +251,7 @@ The corpus and the user's models through the new tessellator, its failures class
 
 ### Dependencies between phases
 
-```mermaid
-flowchart TD
-  T0[T0 foundations] --> T1[T1 core, 4 lanes]
-  T0 --> T4b[T4 lane 2: the 2D mesher]
-  T1 --> P[T1 merge: projection to p-curves]
-  P --> T2[T2 analysis and oracle, 4 lanes]
-  T1 -. contracts .-> T2e[T2 lanes 2, 4 start early]
-  T2 --> T3[T3 healing, 4 lanes]
-  T2 --> T4[T4 tessellator lanes 1, 3, 4]
-  T4b --> T4
-  T3 -. healed models .-> T4
-  T4 --> T5[T5 hardening]
-```
+![Dependencies between the phases](diagrams/own-tessellator-phases.svg)
 
 T3 and T4 can run side by side (eight lanes is more than the four wanted; so T3 first, or two of each), since the tessellator takes canonical models whether healed or not; healed models improve its results but aren't needed to build it.
 

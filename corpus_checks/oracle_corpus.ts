@@ -28,20 +28,26 @@
 // no longer agree within 1e-6).
 // Healed, as importers give a model (cad-heal's healScene with its default fixes, in a pool of MESH_WORKERS workers,
 // each part within HEAL_CPU_TIMEOUT_MS of CPU time): what's compared is what a user gets; HEAL=0 the models as read.
-// Run with IDLE_MS=0 (a part's healing says nothing to the runner for minutes; round.ts sets it).
+// Its log's IDLE_MS=0, runner.ts's watchdog off: a part's healing says nothing to the runner for minutes.
 // Usage: node --max-old-space-size=8192 corpus_checks/oracle_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { type BrepData, curveEvaluator, decode, edgeParams, rowCount, SURFACE_KIND } from
   '../packages/cad-brep/src/index.ts';
-import { failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
 import { modelFaceArea, trustedArea } from '../packages/cad-scene/src/area-oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { type FaceMeasure, init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName, judgeHere } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  oracle_corpus: { args: FULL, env: { CHILDREN: '3', MESH_WORKERS: '2', IDLE_MS: '0' } },
+};
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
 /** Trusted: the oracle's error within this of its area (as today's oracle's trustedArea). */
@@ -195,24 +201,27 @@ function freeFace(R: Result, m: FaceMeasure, at: string, om: { area: number; val
   }
 }
 
-let pool: WorkerTessellator, smlib: WorkerTessellator | undefined, healPool: WorkerTessellator | undefined;
+let pool: PooledTessellator, smlib: PooledTessellator | undefined, healPool: KernePool | undefined;
 let module: OracleModule, maxBytes = 1e9, healWorkers = 1;
 const heal = process.env.HEAL !== '0';
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
+    await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    pool = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers: meshWorkers });
+    pool = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers: meshWorkers }));
     await pool.init();
     if (heal) {
-      healPool = new WorkerTessellator({ workers: meshWorkers });
+      healPool = new KernePool({ workers: meshWorkers });
       await healPool.init();
       healWorkers = meshWorkers;
     }
     if (useSmlib) {
-      smlib = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-smlib/src/index.ts'),
-        export: 'SmlibTessellator' }, workers: meshWorkers });
+      smlib = new PooledTessellator(new KernePool({
+        backend: { module: import.meta.resolve('../packages/kerne-smlib/src/index.ts'),
+          export: 'SmlibTessellator' }, workers: meshWorkers }));
       await smlib.init();
     }
     module = await init();
@@ -226,7 +235,10 @@ export const check: FileCheck<undefined, Result> = {
       : { heal: { heal: false } });
     R.files++;
     const meshes = new Map<number, Mesh | undefined>();
-    await tessellateScene(scene, new StepTessellator(pool), { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR,
+    await tessellateScene(scene, new StepTessellator(pool), { target: 'manufacturing',
+      // (Its meshes only referee disagreements: no face's referee withheld.)
+      keepFailingFaces: true, linearDeflection: LINEAR_MM,
+      angularDeflection: ANGULAR,
       measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
     for (const [pi, part] of scene.parts.entries()) {
       const d = part.brep?.model;
@@ -240,7 +252,8 @@ export const check: FileCheck<undefined, Result> = {
       let hasFree = false;
       for (let f = 0; f < rowCount(d, 'face'); f++) hasFree ||= LOOP_KINDS.has(d.surface.kind[d.face.surface[f]!]!);
       if (smlib && hasFree) {
-        const r = await smlib.tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer), origin: part.origin,
+        const r = await smlib.tessellate({ target: TARGETS.manufacturing, format: 'cad-brep',
+          data: new Uint8Array(d.buffer), origin: part.origin,
           linearDeflection: LINEAR_MM, angularDeflection: ANGULAR, measures: true }).catch((e: Error) => e);
         // (A part SMLib failed: thrown, or said so in its result.)
         if (r instanceof Error || failedPart(r)) R.smlibFailed++;
@@ -387,10 +400,11 @@ function merge(all: Result, r: Result) {
 }
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
   const all = fresh();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) all.failed.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`);
       else merge(all, out.result);
     });

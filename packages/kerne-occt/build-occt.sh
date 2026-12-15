@@ -5,13 +5,10 @@
 # The patched source is build/occt-src/, a git worktree of the pinned checkout, reset to it and patched afresh on
 # every run, so third_party/OCCT stays as fetched; a patch that no longer applies stops the build. The patches applied
 # are listed in build/occt-<name>/patches.txt, which build.sh compiles into the module (its version names them).
-#   build-occt.sh [<name> "<release flags>" ["<extra cxx flags>"] [overlay=1]]   default: Os "-Os"
+#   build-occt.sh [<name> "<release flags>" ["<extra cxx flags>"]]   default: Os "-Os"
 # JOBS sets the build parallelism (default: the number of CPUs). With no arguments it does nothing when build/occt-Os/
 # is fresh: built from the working tree's inputs (its patches, this script, the pinned OCCT and Emscripten), by the
 # record scripts/check-dist.ts keeps (scripts/fresh.sh; FORCE=1 rebuilds).
-# overlay=1 copies occt_overlay/*.pxx over the generated include stubs after configure (the VBernstein table
-# computed instead of stored: 1.71 instead of 2.18 MB brotli; not used (docs/dev-notes.md); see
-# occt_overlay/README.md).
 # Gotchas (README.md):
 #   - -UOCC_CONVERT_SIGNALS, or the link produces invalid WASM;
 #   - CMAKE_CXX_FLAGS_RELEASE set, or OCCT forces -O3; -Os it is, as -O2, -O3 and LTO buy no speed;
@@ -27,7 +24,7 @@ OCCT=$(cd "$HERE/../../third_party/OCCT" && pwd)
 SRC=$HERE/build/occt-src
 # The project's Emscripten (scripts/emsdk-env.sh), whatever emcc the shell has.
 . "$HERE/../../scripts/emsdk-env.sh" "$(cd "$HERE/../.." && pwd)"
-NAME=${1:-Os}; REL=${2:--Os}; EXTRA=${3:-}; OVERLAY=${4:-0}
+NAME=${1:-Os}; REL=${2:--Os}; EXTRA=${3:-}
 D=$HERE/build/occt-$NAME
 . "$HERE/../../scripts/fresh.sh"
 # (Only the default build is recorded; another into build/occt-Os/ leaves it unrecorded, so never fresh.)
@@ -65,9 +62,6 @@ emcmake cmake "$SRC" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_CXX_FLAGS="-fwasm-exceptions -UOCC_CONVERT_SIGNALS -ffile-prefix-map=$SRC/=occt/ $EXTRA" \
   -DCMAKE_C_FLAGS="-fwasm-exceptions -UOCC_CONVERT_SIGNALS -ffile-prefix-map=$SRC/=occt/ $EXTRA" \
   -DCMAKE_CXX_FLAGS_RELEASE="$REL -DNDEBUG" -DCMAKE_C_FLAGS_RELEASE="$REL -DNDEBUG" > configure.log 2>&1
-if [ "$OVERLAY" = 1 ]; then
-  for f in "$HERE"/occt_overlay/*.pxx; do cp "$f" include/opencascade/; done
-fi
 start=$(date +%s)
 cmake --build . --target TKDESTEP TKMesh -j"${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}" \
   > build.log 2>&1

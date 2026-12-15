@@ -9,6 +9,10 @@ import { judgeByTarget } from '../src/tessellate.ts';
 import { CHECK, chooseLod, coded, type Diagnostic, faceRecords, FallbackTessellator, hasCode, oracleMeasures,
   type Scene, TARGETS, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator }
   from '../src/index.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 const model = cube().finish();
 const FACES = [21, 22, 23, 24, 25, 26];
@@ -117,7 +121,12 @@ test('by target: a face in error the fallback\'s where it passes there, the rest
   assert.equal(r.backend, 'a 1, with 1 face by b 1');
   assert.deepEqual(r.diagnostics.map(brief), [['fallback.faces', 'rendering', [23], [{ kind: 'target', count: 1,
     on: 'error', target: 'rendering' }]]]);
-  const n = sound().positions.length / 3;
+  // Face 23's vertices after those the primary's other faces use (composeResults keeps only the vertices used).
+  const src = sound(), primary = new Set<number>();
+  for (const f of src.faces) if (f.entityId !== 23) for (let k = f.start; k < f.start + f.count; k++) {
+    primary.add(src.indices[k]!);
+  }
+  const n = primary.size;
   for (const f of r.faces) {
     const vs = [...r.indices.subarray(f.start, f.start + f.count)];
     assert.ok(vs.length && vs.every((v) => (f.entityId === 23 ? v >= n : v < n)), `face ${f.entityId}`);
@@ -165,7 +174,7 @@ test('by target: both in error, the primary\'s kept (tessellateScene withholds i
   assert.equal((await e.t.tessellate(request())).backend, 'a 1');
   const broke = coded('error', 'mesh.partFailed', { backend: 'a', kind: 'readFailed', reason: 'it broke' });
   const failed = (): TessellationResult => ({ origin: [0, 0, 0], positions: new Float32Array(),
-    indices: new Uint32Array(), faces: [], diagnostics: [broke] });
+    indices: new Uint32Array(), faces: [], splitOfBy: 'position', diagnostics: [broke] });
   const f = await both(failed, sound);
   const r = await f.t.tessellate(request());
   assert.equal(r.backend, 'b 1');
@@ -239,12 +248,29 @@ test('by target: each side\'s crit-triangles the other\'s backend cap where it h
   assert.equal((await plain.t.tessellate(request())).backend, 'a 1, with 1 face by b 1');
 });
 
-test('by target: without one, today\'s rules (no records asked)', async () => {
-  const { t, pa } = await both(() => without(sound(), 23), sound);
-  const r = await t.tessellate(request({ target: undefined }));
-  assert.equal(pa.seen[0]!.records, undefined);
-  assert.equal(r.records, undefined);
-  assert.equal(r.backend, 'a 1, with 1 face by b 1');
+test('by target: the fallback given the primary\'s expected counts from its records (expectedTriangles), the '
+  + 'primary none; not where the primary failed the part', async () => {
+  const counts = [100, 101, 102, 103, 104, 105];
+  const reported = (r: TessellationResult): TessellationResult => ({ ...r, reported: FACES.map((entityId, k) => ({
+    entityId, deviationCheck: 3, deviation: NaN, normalCheck: 3, normalAngle: NaN, expected: counts[k]! })) });
+  // (Face 26 not reported: no count, NaN.)
+  const partly = (r: TessellationResult): TessellationResult => ({ ...r, reported: r.reported!.slice(0, 5) });
+  const { t, pa, pb } = await both(() => partly(reported(without(sound(), 23))), sound);
+  await t.tessellate(request());
+  assert.equal(pa.seen[0]!.expectedTriangles, undefined);
+  const given = pb.seen[0]!.expectedTriangles!;
+  assert.deepEqual([...given.entityId], FACES);
+  assert.deepEqual([...given.expected], [...counts.slice(0, 5), NaN]);
+  assert.ok(Number.isNaN(given.partSize));
+  const broke = coded('error', 'mesh.partFailed', { backend: 'a', kind: 'readFailed', reason: 'it broke' });
+  const failed = (): TessellationResult => ({ ...reported({ origin: [0, 0, 0], positions: new Float32Array(),
+    indices: new Uint32Array(), faces: [], splitOfBy: 'position', diagnostics: [broke] }) });
+  for (const primary of [failed, () => new Error('timeout')]) {
+    const f = await both(primary, sound);
+    await f.t.tessellate(request());
+    assert.equal(f.pb.seen.length, 1);
+    assert.equal(f.pb.seen[0]!.expectedTriangles, undefined);
+  }
 });
 
 const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0], lods: [],
@@ -463,11 +489,21 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   assert.deepEqual(ol.withheld, [24]);
   assert.equal(ol.mesh.faces.find((f) => f.source === 24)!.count, 0);
   assert.equal(ol.mesh.indices.length / 3, 10);
-  // Without a target: nothing classed or withheld, no records.
-  const d = fake('a', () => without(sound(), 23));
-  const t = await tessellateScene(scene(), d, want);
-  assert.equal(d.seen[0]!.target, undefined);
-  assert.ok(!t.diagnostics.some((x) => hasCode(x, 'target.summary') || x.code?.startsWith('face.')));
+  // keepFailingFaces: the face in error kept in the mesh and on the level, said as an error kept, the summary naming
+  // it as kept and none withheld.
+  const kept = scene();
+  const k = await tessellateScene(kept, fake('a', () => ({ ...sound(), oracle: sound().oracle!.map((o) =>
+    (o.entityId === 24 ? { ...o, area: 0.5 } : o)) })), { target: 'rendering', ...want, oracle: false,
+    keepFailingFaces: true });
+  const kl = kept.parts[0]!.lods[0]!;
+  assert.equal(kl.withheld, undefined);
+  assert.equal(kl.mesh.faces.find((f) => f.source === 24)!.count, 6);
+  assert.equal(kl.mesh.indices.length / 3, 12);
+  const v24 = k.diagnostics.find((x) => hasCode(x, 'face.verdict') && x.data.face === 24)!;
+  assert.deepEqual([v24.severity, hasCode(v24, 'face.verdict') && v24.data.kept], ['error', true]);
+  const sum = k.diagnostics.find((x) => hasCode(x, 'target.summary'))!;
+  assert.ok(hasCode(sum, 'target.summary'));
+  assert.deepEqual([sum.data.withheld, sum.data.kept], [[], [24]]);
 });
 
 test('tessellateScene\'s target judges a face\'s normals crit-angle against the faces\' angle, not the edges\'',

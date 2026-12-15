@@ -4,6 +4,19 @@
 
 glTF 2.0 importer: GLB or .gltf (with Draco or meshopt) to the cad-scene model, read with glTF-Transform.
 
+**API reference:** [@ncotb/gltf-import](https://ncotb.github.io/kerne/api/modules/_ncotb_gltf-import.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [Notes](#notes)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -24,7 +37,7 @@ Its tests also use [`gltf-export`](https://github.com/ncotb/kerne/blob/main/pack
 
 ## Usage
 
-glTF 2.0 to a scene, read with glTF-Transform: `await importGltf(bytes)` for a GLB, `await importGltf({ json, resources })` for a `.gltf` and the files its buffers name (data URIs need none; one not given is an error). Draco and meshopt are decoded on reading (their decoders imported only for files that use them); in a bundled page, `importGltf(input, { draco: { locateFile: () => wasmUrl } })` tells Draco's decoder where its WebAssembly is (or `wasmBinary`, its bytes), as the viewer's model worker does. It returns the scene and its diagnostics, as `threejs-import` does, through the same `sceneFromTree`.
+glTF 2.0 to a scene, read with glTF-Transform: `await importGltf(bytes)` for a GLB, `await importGltf({ json, resources })` for a `.gltf` and the files its buffers name (data URIs need none; one not given is an error). Draco and meshopt are decoded on reading (their decoders imported only for files that use them); in a bundled page, `importGltf(input, { draco: { locateFile: () => wasmUrl } })` tells Draco's decoder where its WebAssembly is (or `wasmBinary`, its bytes), as the viewer's model worker does. It returns the scene and its diagnostics, through cad-scene's `sceneFromTree`.
 
 ```ts
 import fs from 'node:fs';
@@ -40,8 +53,16 @@ console.log(viewDifferences({ scene, view: exportView(scene) }, { scene: back, v
   { tolerance: 0.05 }));   // []
 ```
 
-- **Our files with extras**, beyond what three.js JSON's give: faces by Draco's `_FACE` attribute (Draco reorders triangles); hidden placements written with `KHR_node_visibility` hidden, and those left out (the default) back as hidden where another instance of their component has them, else absent (compare with `viewDifferences`' `skipHidden`); GPU instances (`EXT_mesh_gpu_instancing`) put back in the tree where their extras' `path` says, with their edges, curves and points, the tree nodes the export left empty made again from the names along the path (tree nodes carry their `path` in their extras since 2026-10-29).
-- **Other files**, as three.js JSON's: a node of meshes alone a placed part, every other node a component, the scene's nodes the roots, a part shared wherever the file reuses it, its triangle primitives (if more than one) its faces, numbered from 0, each with its material (Onshape writes a primitive per face, so its parts close up for section caps); line strips and loops as segments, triangle strips and fans as triangles; base colour factors converted from linear (glTF's) to sRGB, except Onshape's (`srgbFactorsFrom(generator)`), which are sRGB already; GPU instances a placement per instance; no node read by its name, except in our own files without extras (`asset.generator` is our exporter's, `GENERATORS.gltf`), whose parts' `edges`, `curves` and `points` nodes are their lines and points, as three.js JSON's are; textures ignored (a warning). glTF-Transform's own messages (an optional extension it doesn't know) become diagnostics.
+- **Our files with extras**: the tree, its sharing, names, sources and properties, per-placement colours, measures; faces by Draco's `_FACE` attribute (Draco reorders triangles); hidden placements written with `KHR_node_visibility` hidden, and those left out (the default) back as hidden where another instance of their component has them, else absent (compare with `viewDifferences`' `skipHidden`); GPU instances (`EXT_mesh_gpu_instancing`) put back in the tree where their extras' `path` says, with their edges, curves and points, the tree nodes the export left empty made again from the names along the path.
+- **Other files**: a node of meshes alone a placed part, every other node a component, the scene's nodes the roots, a part shared wherever the file reuses it, its triangle primitives (if more than one) its faces, numbered from 0, each with its material (Onshape writes a primitive per face, so its parts close up for section caps); line strips and loops as segments, triangle strips and fans as triangles; base colour factors converted from linear (glTF's) to sRGB, except Onshape's (`srgbFactorsFrom(generator)`), which are sRGB already; GPU instances a placement per instance; no node read by its name, except in our own files without extras (`asset.generator` is our exporter's, `GENERATORS.gltf`), whose parts' `edges`, `curves` and `points` nodes are their lines and points; textures ignored (a warning). glTF-Transform's own messages (an optional extension it doesn't know) become diagnostics.
+
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_gltf-import.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`importGltf`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-import.importGltf.html) takes a GLB's bytes, or a `.gltf`'s JSON and the files it names ([`GltfJsonInput`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_gltf-import.GltfJsonInput.html)), with its [`GltfImportOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_gltf-import.GltfImportOptions.html) (where Draco's decoder finds its WebAssembly), and returns a promise of a [`GltfImport`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_gltf-import.GltfImport.html), the scene and its diagnostics; the scene's parts are the file's meshes, ready for cad-scene's `exportView` and an exporter, or the viewer.
+
+The one other export, [`srgbFactorsFrom`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-import.srgbFactorsFrom.html), says by a file's `asset.generator` whether its writer puts sRGB in glTF's linear colour factors (Onshape's).
 
 ## Notes
 

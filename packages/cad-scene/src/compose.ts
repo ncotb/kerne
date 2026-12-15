@@ -3,38 +3,56 @@
 // composite is to be joined (joinResult) before it's used.
 
 import type { BrepData } from '@ncotb/cad-brep';
+import { hasCode } from './codes.ts';
 import { failedError, isFailedError } from './fill.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { composeRecords } from './records.ts';
+import { splitAfterRenumber, splitByPosition, splitConcat, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
 
 /**
  * `a` with the faces `faces` (by id) meshed as in `b`: their triangles, measures, defects, own reports, triage records
  * (where both have them, else none) and edges' polylines `b`'s (an edge only these faces use `b`'s, else `a`'s where
- * it has one), the rest `a`'s; both results for the same request (one origin). Normals where both have them. Its
- * diagnostics: `a`'s but its errors for faces that failed and open edges, which are made again for the composite (open
- * edges by openEdges, not yet joined).
+ * it has one), the rest `a`'s; both results for the same request (one origin). Only the vertices its triangles use,
+ * `a`'s then `b`'s, each in its order. Normals where both have them. Its diagnostics: `a`'s but its errors for faces
+ * that failed and open edges, which are made again for the composite (open edges by openEdges, not yet joined); and
+ * where faces are taken, `b`'s smlib.memoryCoarsened (b's whole part meshed coarser than asked, so those faces too).
  */
 export function composeResults(d: BrepData, a: TessellationResult, b: TessellationResult,
   faces: ReadonlySet<number>): TessellationResult {
-  const na = a.positions.length / 3;
-  const positions = new Float32Array(a.positions.length + b.positions.length);
-  positions.set(a.positions);
-  positions.set(b.positions, a.positions.length);
-  const normals = a.normals && b.normals ? new Float32Array(positions.length) : undefined;
-  if (normals) { normals.set(a.normals!); normals.set(b.normals!, a.positions.length); }
-  const indices: number[] = [];
-  const outFaces: TessellationResult['faces'] = [];
-  for (const f of a.faces) {
-    if (f.entityId !== null && faces.has(f.entityId)) continue;
-    outFaces.push({ ...f, start: indices.length });
-    for (let k = f.start; k < f.start + f.count; k++) indices.push(a.indices[k]!);
+  const na = a.positions.length / 3, nb = b.positions.length / 3;
+  const keptA = a.faces.filter((f) => f.entityId === null || !faces.has(f.entityId));
+  const keptB = b.faces.filter((f) => f.entityId !== null && faces.has(f.entityId));
+  let n = 0;
+  for (const f of keptA) n += f.count;
+  for (const f of keptB) n += f.count;
+  // The kept faces' triangles, b's vertices numbered after a's.
+  const indices = new Uint32Array(n), outFaces: TessellationResult['faces'] = [];
+  let at = 0;
+  for (const f of keptA) {
+    outFaces.push({ ...f, start: at });
+    indices.set(a.indices.subarray(f.start, f.start + f.count), at), at += f.count;
   }
-  for (const f of b.faces) {
-    if (f.entityId === null || !faces.has(f.entityId)) continue;
-    outFaces.push({ ...f, start: indices.length });
-    for (let k = f.start; k < f.start + f.count; k++) indices.push(b.indices[k]! + na);
+  for (const f of keptB) {
+    outFaces.push({ ...f, start: at });
+    for (let k = f.start; k < f.start + f.count; k++) indices[at++] = b.indices[k]! + na;
+  }
+  // Only the vertices a kept triangle uses, in their order (a's, then b's): the faces replaced in a and those not
+  // taken from b leave theirs, which would otherwise ride along through the tidy and into the part's mesh.
+  const renum = new Int32Array(na + nb).fill(-1);
+  for (let k = 0; k < n; k++) renum[indices[k]!] = 0;
+  let used = 0;
+  for (let v = 0; v < na + nb; v++) if (renum[v] === 0) renum[v] = used++;
+  for (let k = 0; k < n; k++) indices[k] = renum[indices[k]!]!;
+  const positions = new Float32Array(3 * used);
+  const normals = a.normals && b.normals ? new Float32Array(3 * used) : undefined;
+  for (let v = 0; v < na + nb; v++) {
+    const w = renum[v]!;
+    if (w < 0) continue;
+    const [src, i] = v < na ? [a, v] : [b, v - na];
+    positions.set(src.positions.subarray(3 * i, 3 * i + 3), 3 * w);
+    if (normals) normals.set(src.normals!.subarray(3 * i, 3 * i + 3), 3 * w);
   }
   // Edges: by who uses them.
   const users = edgeUsers(d);
@@ -57,8 +75,13 @@ export function composeResults(d: BrepData, a: TessellationResult, b: Tessellati
   take(b, fromB);
   const measures = [...(a.measures ?? []).filter((m) => !faces.has(m.entityId)),
     ...(b.measures ?? []).filter((m) => faces.has(m.entityId))];
-  const { normals: _, ...rest } = a;
-  const out: TessellationResult = { ...rest, positions, indices: Uint32Array.from(indices), faces: outFaces,
+  // Classes: each side's kept where both are by topology (the points the two share are the join's and zip's to
+  // pair), else made again by position over the whole.
+  const classes = a.splitOfBy === 'topology' && b.splitOfBy === 'topology'
+    ? splitAfterRenumber(splitConcat([{ ...a, vertices: na }, { ...b, vertices: nb }], positions), renum, used)
+    : splitByPosition(positions);
+  const { normals: _, ...rest } = withSplit(a, classes);
+  const out: TessellationResult = { ...rest, positions, indices, faces: outFaces,
     ...(normals ? { normals } : {}),
     ...(a.edges || b.edges ? { edges, edgePositions: Float32Array.from(ep) } : {}),
     ...(a.measures || b.measures ? { measures } : {}), diagnostics: [] };
@@ -74,9 +97,10 @@ export function composeResults(d: BrepData, a: TessellationResult, b: Tessellati
   else delete out.reported;
   if (a.records && b.records) out.records = composeRecords(a.records, b.records, faces);
   else delete out.records;
-  // The diagnostics: a's, but its failed faces and open edges told again.
+  // The diagnostics: a's, but its failed faces and open edges told again; b's coarsening where its faces are taken.
   const kept: Diagnostic[] = a.diagnostics.filter((x) => !(x.severity === 'error'
     && (isFailedError(x) || openEdgesCount([x]))));
+  if (keptB.length) for (const x of b.diagnostics) if (hasCode(x, 'smlib.memoryCoarsened')) kept.push(x);
   const meshed = new Set(outFaces.filter((f) => f.count > 0).map((f) => f.entityId));
   const failed = [...new Set(d.face.id)].filter((id) => id && !meshed.has(id)).sort((x, y) => x - y);
   if (failed.length) kept.push(failedError(failed));

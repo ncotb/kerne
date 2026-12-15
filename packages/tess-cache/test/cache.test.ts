@@ -11,6 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { CacheError, CachedTessellator, cacheKey, decodeEntry, encodeEntry, FileStore, FORMAT_TAG, keyPrefix,
   MemoryStore, packEntry, unpackEntry, type CacheEntry, type CacheStore } from '@ncotb/tess-cache';
+import { oracleHere } from '@ncotb/kerne-workers';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+await oracleHere();
 
 /** A fake backend's note (a neutral code), and its failed part. */
 const said = (text: string, severity: Diagnostic['severity'] = 'info') =>
@@ -25,7 +29,7 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
     positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1.5, 0]),
     indices: new Uint32Array([0, 1, 2]),
     faces: [{ entityId: 12, start: 0, count: 3 }],
-    diagnostics,
+    splitOfBy: 'position', diagnostics,
   };
   if (full) {
     r.normals = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, -1]);
@@ -35,6 +39,9 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
     r.curves = [{ entityId: 40, start: 0, count: 2 }, { entityId: null, start: 2, count: 1 }];
     r.points = new Float32Array([5, 6, 7]);
     r.pointIds = [41];
+    // (Classes as a backend by topology gives them: the third vertex a split of the second, whatever the positions.)
+    r.splitOfBy = 'topology';
+    r.splitOf = Uint32Array.of(0, 1, 1);
     // A face piece that failed, its edges' outline; the faces' measures.
     r.faces.push({ entityId: 13, start: 3, count: 0 });
     r.measures = [{ entityId: 12, area: 0.5, perimeter: 3.4142135623730951, valid: true },
@@ -46,9 +53,11 @@ const result = (full: boolean, diagnostics: Diagnostic[] = []): TessellationResu
     r.defects = [{ entityId: 12, pastLimits: true, what: '3 triangles turned', turned: 3, deviation: 0, capped: false,
       offSurface: { kind: 'vertex', id: 4, distance: 0.25 } }];
     r.backend = 'a 1, with 1 face by b 1';
+    // Which build made it: kept, as provenance.
+    r.ranAs = 'native';
     // A backend's account of its run (kerne-smlib's).
-    r.smlib = { failures: 1, leftOut: 2, retried: 3, improved: 1, folded: 4, unjoined: 5,
-      times: { buildMs: 1.5, tessellateMs: 2, measuresMs: 0 } };
+    r.smlib = { failures: 1, leftOut: 2, retried: 3, improved: 1, remeasured: 2, remeasuredFine: 1, folded: 4,
+      unjoined: 5, times: { buildMs: 1.5, tessellateMs: 2, measuresMs: 0 } };
     // tess-kerne's account of its run.
     r.kerne = { failedFaces: [{ entityId: 13, status: 'invalidModel', kind: 'boundaryCrossing', cause: 'x; y' }],
       unsplit: [12], capped: [], unsettled: [], sampled: [12], splitsDropped: [{ entityId: 12, count: 2 }],
@@ -74,6 +83,8 @@ test('a result survives encoding, with or without normals, edges, curves and poi
     assert.equal('oracle' in resultOf(back), full);
     assert.equal('defects' in resultOf(back) && 'backend' in resultOf(back) && 'kerne' in resultOf(back), full);
     assert.equal('smlib' in resultOf(back), full);
+    assert.equal('splitOf' in resultOf(back), full);
+    assert.equal(resultOf(back).splitOfBy, full ? 'topology' : 'position');
     resultOf(back).positions[0] = 99;
     assert.equal(resultOf(decodeEntry(bytes)).positions[0], 0);
     // Decoding works on a view into a larger buffer, at any offset.
@@ -86,8 +97,8 @@ test('a result survives encoding, with or without normals, edges, curves and poi
 test("an older format's entry doesn't decode", () => {
   const bytes = encodeEntry({ at: 1, result: result(true), edges: true, measures: true });
   // Format 4's magic number, "TCR4" (its entries have no defects: read, they'd say a face had none), and format 5's,
-  // "TCR5" (keyed without the edges' angle).
-  for (const magic of [0x34524354, 0x35524354]) {
+  // "TCR5" (keyed without the edges' angle), and format 11's, "TCR7" (no classes: its header's lengths one short).
+  for (const magic of [0x34524354, 0x35524354, 0x37524354]) {
     new DataView(bytes.buffer).setUint32(0, magic, true);
     assert.throws(() => decodeEntry(bytes), cacheError('notEntry'));
   }
@@ -113,7 +124,8 @@ test("bytes that aren't a whole encoded entry don't decode", () => {
 
 const info: TessellatorInfo = { name: 'fake', version: '1', license: 'MIT', formats: ['step'], supportsFaceIds: true,
   supportsEdges: true, supportsCurves: true };
-const req: TessellationRequest = { format: 'step', data: new Uint8Array([1, 2, 3]), rootId: 5, origin: [1, 2, 3],
+const req: TessellationRequest = { target: TARGETS.rendering, format: 'step', data: new Uint8Array([1, 2, 3]),
+  rootId: 5, origin: [1, 2, 3],
   linearDeflection: 0.1, angularDeflection: 0.5, edges: true };
 
 test('keys are the same where crypto.subtle is missing (insecure contexts), and are SHA-256', async () => {
@@ -125,22 +137,22 @@ test('keys are the same where crypto.subtle is missing (insecure contexts), and 
     assert.equal(await cacheKey(info, req), k);
     assert.deepEqual(await keyPrefix(info), p);
   } finally { Object.defineProperty(globalThis, 'crypto', own); }
-  const prefix = createHash('sha256').update(JSON.stringify([10, 'fake', '1'])).digest('hex').slice(0, 12);
-  assert.equal(p.version, `F10_fake_${prefix}_`);
-  assert.equal(FORMAT_TAG, 'F10_');
+  const prefix = createHash('sha256').update(JSON.stringify([13, 'fake', '1'])).digest('hex').slice(0, 12);
+  assert.equal(p.version, `F13_fake_${prefix}_`);
+  assert.equal(FORMAT_TAG, 'F13_');
 });
 
 test('the key changes with the backend, every request option and the payload, and only with them', async () => {
   const k = await cacheKey(info, req);
-  assert.match(k, /^F10_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
+  assert.match(k, /^F13_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
   const p = await keyPrefix(info);
-  assert.equal(p.backend, 'F10_fake_');
+  assert.equal(p.backend, 'F13_fake_');
   assert.ok(k.startsWith(p.version) && p.version.startsWith(p.backend));
-  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F10_fake_');
+  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F13_fake_');
   assert.notEqual((await keyPrefix({ ...info, version: '2' })).version, p.version);
-  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F10_occt-8-1-x-y_');
-  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F10_-_');
-  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F10_${'a'.repeat(32)}_`);
+  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F13_occt-8-1-x-y_');
+  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F13_-_');
+  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F13_${'a'.repeat(32)}_`);
   assert.equal(await cacheKey({ ...info }, { ...req, data: new Uint8Array([1, 2, 3]) }), k);
   // Nor do edges and measures (an entry records whether its request asked for them).
   assert.equal(await cacheKey(info, { ...req, measures: true }), k);
@@ -150,13 +162,14 @@ test('the key changes with the backend, every request option and the payload, an
   assert.equal(await cacheKey(info, { ...req, minAngle: undefined }), k);
   // Likewise the other meshing limits; and the target, which no backend reads (its limits are those fields).
   assert.equal(await cacheKey(info, { ...req, maxEdge: undefined, elementaryStretchCap: undefined,
-    flipShape: undefined, memoryBudget: undefined }), k);
+    flipShape: undefined }), k);
   assert.equal(await cacheKey(info, { ...req, target: TARGETS.analysis }), k);
-  // A memory budget the backend's init gave (TessellatorInfo.memoryBudget) keys as a request's; a request's wins.
-  const budgeted = await cacheKey(info, { ...req, memoryBudget: 2 ** 31 });
-  assert.equal(await cacheKey({ ...info, memoryBudget: 2 ** 31 }, req), budgeted);
-  assert.equal(await cacheKey({ ...info, memoryBudget: 2 ** 30 }, { ...req, memoryBudget: 2 ** 31 }), budgeted);
-  assert.notEqual(await cacheKey({ ...info, memoryBudget: 2 ** 30 }, req), budgeted);
+  // Never the memory budget, a request's or an init's, nor the counts a budget is judged by (expectedTriangles): the
+  // cache answers with the mesh it has.
+  for (const r of [{ ...req, memoryBudget: 2 ** 31 }, { ...req, memoryBudget: 0 }, { ...req, expectedTriangles:
+    { entityId: new Uint32Array([1, 2]), expected: new Float64Array([10, NaN]), partSize: 10 } }]) {
+    assert.equal(await cacheKey(info, r), k);
+  }
   // Options the backend's init was given that change meshes (TessellatorInfo.meshOptions): each name and value keys,
   // in any order; none, or an empty set, keys as before.
   assert.equal(await cacheKey({ ...info, meshOptions: {} }, req), k);
@@ -201,8 +214,6 @@ test('the key changes with the backend, every request option and the payload, an
     [info, { ...req, freeFormStretchBudget: 1000 }],
     [info, { ...req, flipShape: true }],
     [info, { ...req, flipShape: false }],
-    [info, { ...req, memoryBudget: 2 ** 31 }],
-    [info, { ...req, memoryBudget: 0 }],
     [info, { ...req, minAngle: undefined, maxEdge: 0.2 }],
     [info, { ...req, data: new Uint8Array([1, 2, 4]) }],
     [info, { ...req, data: new Uint8Array([1, 2]) }],
@@ -320,7 +331,7 @@ test('packEntry: encodeEntry\'s bytes deflated, unpackEntry the same entry back;
   }
   const r: TessellationResult = { origin: [1, 2, 3], positions: new Float32Array(positions),
     normals: new Float32Array(normals), indices: new Uint32Array(indices),
-    faces: [{ entityId: 7, start: 0, count: indices.length }], diagnostics: [] };
+    faces: [{ entityId: 7, start: 0, count: indices.length }], splitOfBy: 'position', diagnostics: [] };
   const e: CacheEntry = { at: 3, result: r, edges: false, measures: false };
   const packed = await packEntry(e);
   assert.deepEqual(await unpackEntry(packed), decodeEntry(encodeEntry(e)));
@@ -404,7 +415,7 @@ test('an entry stored under format 8\'s key (diagnostics without the target\'s, 
     const store = new MemoryStore();
     const fake = new Fake();
     const now = await cacheKey(fake.info, r0());
-    const old = now.replace(/^F10_/, 'F9_');
+    const old = now.replace(/^F13_/, 'F12_');
     assert.notEqual(old, now);
     // (A well-formed entry, so only its key keeps it from being read.)
     await store.set(old, encodeEntry({ at: 1, result: result(true), edges: true, measures: true }));
@@ -695,12 +706,12 @@ test('the memory store evicts the least recently used beyond maxBytes, and skips
   assert.equal(new MemoryStore().maxBytes, 256 * 2 ** 20);
 });
 
-test('a cache hit answers as the miss did, defects included: the fallback chooses the same', async () => {
+test('a cache hit answers as the miss did: the fallback chooses the same under the target', async () => {
   const model = cube().finish();
   const sound = (): TessellationResult => ({ ...quads(model), oracle: oracleMeasures(model) });
-  // The primary kept face 23 past its limits: the per-face fallback takes the fallback's mesh of it.
-  const kept = (): TessellationResult => ({ ...sound(),
-    defects: [{ entityId: 23, pastLimits: true, what: '20 triangles turned' }] });
+  // The primary left face 23 without triangles, in error under every target: the fallback's mesh of it taken.
+  const kept = (): TessellationResult => { const r = sound();
+    return { ...r, faces: r.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f)) }; };
   const backend = (name: string, answer: () => TessellationResult) => {
     const t = { calls: 0, info: { ...info, name }, init: async () => {}, dispose: () => {},
       tessellate: async () => (t.calls++, answer()) };
@@ -709,8 +720,8 @@ test('a cache hit answers as the miss did, defects included: the fallback choose
   const a = backend('a', kept), b = backend('b', sound);
   const t = new FallbackTessellator(new CachedTessellator(a, new MemoryStore()), b);
   await t.init();
-  const req: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(model.buffer), linearDeflection: 0.01,
-    angularDeflection: 0.5 };
+  const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
+    linearDeflection: 0.01, angularDeflection: 0.5 };
   const miss = await t.tessellate(req), hit = await t.tessellate(req);
   assert.equal(a.calls, 1);
   assert.match(miss.backend!, /with 1 face by b/);
@@ -744,5 +755,18 @@ test('triage records kept with their measuring\'s version: an entry without them
     CacheEntry));
   await t.tessellate({ ...r0(), records: true });
   assert.equal(fake.calls, 3);
+  // A backend that gives none when asked (one that can't measure, run without a pool's worker): its entry answers
+  // the next request for them, without records, as the miss did; one made without asking still doesn't.
+  const bare = new Fake();
+  const plain: Tessellator = { get info() { return bare.info; }, init: () => bare.init(), dispose: () => bare.dispose(),
+    tessellate: async (q) => { const r = await bare.tessellate(q); delete r.records; return r; } };
+  const u = new CachedTessellator(plain, new MemoryStore());
+  const missed = await u.tessellate({ ...r0(), records: true });
+  const hit = await u.tessellate({ ...r0(), records: true });
+  assert.deepEqual([bare.calls, missed.records, hit.records, u.stats().hits], [1, undefined, undefined, 1]);
+  const v = new CachedTessellator(plain, new MemoryStore());
+  await v.tessellate(r0());
+  await v.tessellate({ ...r0(), records: true });
+  assert.equal(bare.calls, 3);
 });
 

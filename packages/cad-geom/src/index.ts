@@ -38,6 +38,8 @@ export interface GeometryErrorData {
    * (cg_api_version where it has none), or its API version and this layer's.
    */
   module: { missing?: string; version?: { have: number; want: number } };
+  /** geomModule() called before a host loaded the module (init). */
+  notReady: Record<string, never>;
 }
 export type GeometryErrorCode = keyof GeometryErrorData;
 
@@ -48,6 +50,7 @@ const GEOMETRY_ERROR_MESSAGES: { readonly [C in GeometryErrorCode]: (d: Geometry
   module: (d) => `cad-geom: the module ${d.missing !== undefined ? `lacks ${d.missing}`
     : `speaks API version ${d.version?.have}, not ${d.version?.want}`}: rebuild it (packages/cad-geom/build.sh `
     + 'module), with its glue from the same build',
+  notReady: () => 'cad-geom: the module is not loaded: await init() at startup, before geomModule()',
 };
 
 /** A Geometry's refusal: `code` its kind, `data` its facts, the message made from them. */
@@ -64,7 +67,7 @@ export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> exte
 }
 
 /** The module's C API version this layer speaks (cg_api_version). */
-const API_VERSION = 3;
+const API_VERSION = 4;
 
 type Fn = (...args: number[]) => number;
 interface GeomExports {
@@ -102,19 +105,32 @@ async function fetchBytes(url: URL): Promise<BufferSource> {
 }
 
 let defaultModule: Promise<GeomModule> | undefined;
+/** The module geomModule() answers: the first one init loaded. */
+let loaded: GeomModule | undefined;
 
 /**
  * Loads the module: a host's glue and wasm (a bundler's URLs, bytes, a compiled module), or the package's dist/ by
- * default, that one loaded once and shared.
+ * default, that one loaded once and shared. The first module loaded is the one geomModule() answers from then on: a
+ * host awaits init once at startup, and code that can't wait (synchronous callers) takes it from there.
  */
-export function init(opts?: GeomInitOptions): Promise<GeomModule> {
-  if (opts === undefined || (opts.glue === undefined && opts.wasm === undefined)) {
-    return defaultModule ??= load({}).catch((e) => {
+export async function init(opts?: GeomInitOptions): Promise<GeomModule> {
+  const m = await (opts === undefined || (opts.glue === undefined && opts.wasm === undefined)
+    ? defaultModule ??= load({}).catch((e) => {
       defaultModule = undefined;
       throw e;
-    });
-  }
-  return load(opts);
+    })
+    : load(opts));
+  loaded ??= m;
+  return m;
+}
+
+/**
+ * The module the host loaded (init's first), for synchronous callers; GeometryError 'notReady' before it's loaded:
+ * a host that didn't await init at startup, a bug to fix there, never answered by sampling instead.
+ */
+export function geomModule(): GeomModule {
+  if (loaded === undefined) throw new GeometryError('notReady', {});
+  return loaded;
 }
 
 async function load(opts: GeomInitOptions): Promise<GeomModule> {
@@ -239,8 +255,10 @@ export interface FaceInfo {
   poles: { isoU: boolean; at: number }[];
   /** Its coedges whose p-curve range is the p-curve's own, its curve's parameters missing its vertices. */
   ownRanges: number;
-  /** Its coedges without a p-curve, their edges' curves projected. */
+  /** Its coedges without a p-curve, or with one wholly off the surface's domain, their edges' curves projected. */
   projected: number;
+  /** Of those, the ones with a p-curve wholly off the surface's domain (by more than rounding, its unperiodic way). */
+  offDomain: number;
   /**
    * Of those, the ones placed on their feet though not within the edge's tolerance (project.h's offSurfaceLimit, the
    * mesher's rule): the curve off the surface, or no fit within it; and the worst such p-curve's deviation.
@@ -746,15 +764,15 @@ export class Geometry {
 
   /** The face's loops as geom2d sees them: the 3D tolerance used, the periods, the edge loops, the pole lines. */
   faceInfo(face: number, tol3d = NaN): FaceInfo {
-    const [s, out] = this.call('face_info', face, tol3d, { out: 'f64', n: 10 });
+    const [s, out] = this.call('face_info', face, tol3d, { out: 'f64', n: 11 });
     if (s !== 0) {
       return { status: faceStatus(s), tolerance: NaN, uPeriod: 0, vPeriod: 0, loops: 0, poles: [], ownRanges: 0,
-        projected: 0, placedOffSurface: 0, placedUnfitted: 0, placedError: 0 };
+        projected: 0, offDomain: 0, placedOffSurface: 0, placedUnfitted: 0, placedError: 0 };
     }
     const o = out as Float64Array, v = this.scratch(), poles: FaceInfo['poles'] = [];
     for (let i = 0; i < o[4]!; i++) poles.push({ isoU: v[2 * i] === 1, at: v[2 * i + 1]! });
     return { status: 'ok', tolerance: o[0]!, uPeriod: o[1]!, vPeriod: o[2]!, loops: o[3]!, poles, ownRanges: o[5]!,
-      projected: o[6]!, placedOffSurface: o[7]!, placedUnfitted: o[8]!, placedError: o[9]! };
+      projected: o[6]!, offDomain: o[10]!, placedOffSurface: o[7]!, placedUnfitted: o[8]!, placedError: o[9]! };
   }
 
   /**
@@ -873,4 +891,3 @@ export class Geometry {
     }
   }
 }
-export { type JudgedMesh, type JudgedModel, meshDeviationJudge } from './deviation.ts';

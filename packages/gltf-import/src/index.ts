@@ -4,7 +4,7 @@
 //
 //   compression: Draco (KHR_draco_mesh_compression) and meshopt (EXT_meshopt_compression, KHR_mesh_quantization)
 //     decoded on reading; quantized positions read normalized, their scale in the node's matrix.
-//   our extras, beyond three.js JSON's: with Draco, faces by the `_FACE` vertex attribute; hidden placements
+//   our extras, beyond what plain glTF holds: with Draco, faces by the `_FACE` vertex attribute; hidden placements
 //     (KHR_node_visibility) hidden, and left out ones (hidden instances are by default) restored hidden; instanced
 //     placements (EXT_mesh_gpu_instancing) put back where their extras say (`path`, `names`), with their edges,
 //     curves and points (nodes of their own under the root), the tree nodes left empty by them made again.

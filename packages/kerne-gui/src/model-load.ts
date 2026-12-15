@@ -1,6 +1,6 @@
 // Loading a model as a stream of events (docs/dev-notes.md), in the model worker (model-worker.ts, so the page never
 // waits on parsing). Every format goes through the library's importers into the scene model (one path; three.js's
-// loaders dropped): STEP (step-import), glTF and GLB (gltf-import), three.js JSON (threejs-import), 3MF (3mf-import).
+// loaders dropped): STEP (step-import), glTF and GLB (gltf-import), 3MF (3mf-import).
 // The scene comes first, without its parts' B-rep models, its mesh parts' levels with it; then, with Heal B-reps, the
 // models healed (cad-heal) in the tessellation pool's workers, several at once, its progress as the import's healing
 // phase, and which parts are still to heal (the healing and healed events: the tree's spinners); then each placed brep
@@ -12,16 +12,17 @@ import { chooseLod, partFeed, partInstances, poolTidier, tessellateScene, workTi
   type Measures, type Mesh, type MeshedBy as FacesMeshedBy, type Scene, type SceneBounds, TARGETS, type TargetName,
   type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
-import type { PoolTessellator } from '@ncotb/tess-workers/browser';
+import type { KernePoolBase } from '@ncotb/kerne-workers/browser';
 import { import3mf } from '@ncotb/3mf-import';
 import { importGltf, type GltfImportOptions } from '@ncotb/gltf-import';
 import { importStep, type ImportOptions, type ImportProgress, type TextEncoding } from '@ncotb/step-import';
-import { importThreejs } from '@ncotb/threejs-import';
 import type { Format } from './formats.ts';
+import { OpenError } from './outcomes.ts';
+import { subtreeOf } from './subtree.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
-import { deflectionsOf, healingOf, minAngleOf, targetOf, TIDY_MODULE, wantedOf, type Tessellation,
+import { deflectionsOf, healingOf, keepsFailing, minAngleOf, targetOf, TIDY_MODULE, wantedOf, type Tessellation,
   type TessellationSettings } from './tessellation.ts';
 
 /**
@@ -126,7 +127,6 @@ export async function importModel(input: ModelInput, gltf: GltfImportOptions = {
     case 'glb': return (await importGltf(input.bytes, gltf)).scene;
     case 'gltf': return (await importGltf({ json: new TextDecoder().decode(input.bytes),
       ...(input.resources ? { resources: input.resources } : {}) }, gltf)).scene;
-    case 'threejs': return importThreejs(input.bytes).scene;
     case '3mf': return import3mf(input.bytes).scene;
   }
 }
@@ -135,6 +135,11 @@ export async function importModel(input: ModelInput, gltf: GltfImportOptions = {
 /** What a load reads (its input, taken), and how edges are found for meshes without their own (else the defaults). */
 export interface ModelSource {
   input?: ModelInput;
+  /**
+   * The node of the file's tree to load alone, with what's beneath it (a tree path: cad-scene's tree-paths.ts), in its
+   * own frame (cad-scene's subScene); absent: the whole file.
+   */
+  subtree?: string;
   edges?: EdgeDetection;
   /** A STEP file's text encoding (step-import's `encoding`): auto where not given. */
   encoding?: TextEncoding | 'auto';
@@ -151,7 +156,13 @@ function importTaken(source: ModelSource, gltf: GltfImportOptions,
   const input = source.input;
   if (!input) throw new Error('loadModelIn: the source has no input (already taken)');
   source.input = undefined;
-  return importModel(input, gltf, step);
+  const subtree = source.subtree;
+  return importModel(input, gltf, step).then((scene) => {
+    if (subtree === undefined) return scene;
+    const sub = subtreeOf(scene, subtree);
+    if (!sub) throw new OpenError('noSubtree', `no node ${subtree} in the file's tree`);
+    return sub;
+  });
 }
 
 export type ModelEvent =
@@ -183,7 +194,9 @@ export const PROGRESS_MS = 200;
 
 /**
  * The scene without its parts' B-rep models (the model worker meshes; the page needs none):
- * what can be posted to another thread.
+ * what can be posted to another thread. Its parts' `brep` is there (a part has a B-rep) but its `model` isn't, which
+ * Brep's type doesn't allow, knowingly: library code given these parts must not read the model (cad-scene's chooseLod
+ * reads it only where it's present).
  */
 export function postable(scene: Scene): Scene {
   return { ...scene, parts: scene.parts.map((p) => (p.brep ? { ...p, brep: { model: undefined as never } } : p)) };
@@ -349,10 +362,10 @@ export function meshBuffers(mesh: Mesh | undefined): ArrayBuffer[] {
 /**
  * A part's mesh as the page gets it under a target: its defects (Mesh.defectFaces, defectEdgePositions) dropped where
  * the target only warns of them (its `crit-manifold` has no error level: rendering's), so that only errors are marked
- * red and drawn as alerts; kept without a target (an error then: tessellateScene's `manifold`).
+ * red and drawn as alerts.
  */
-export function defectsInError(mesh: Mesh, target: TargetName | undefined): Mesh {
-  if (!target || TARGETS[target].levels['crit-manifold'].error !== undefined) return mesh;
+export function defectsInError(mesh: Mesh, target: TargetName): Mesh {
+  if (TARGETS[target].levels['crit-manifold'].error !== undefined) return mesh;
   if (!mesh.defectFaces && !mesh.defectEdgePositions) return mesh;
   const { defectFaces: _f, defectEdgePositions: _e, ...rest } = mesh;
   return rest;
@@ -438,7 +451,8 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   // Each part's mesh, to find its backend after (its Lod's, added once every part is meshed).
   const made = new Map<number, Mesh>();
   const meshed = tessellateScene(scene, counted.tess, { ...deflectionsOf(settings),
-    ...(min !== undefined ? { minAngle: min } : {}), ...(target ? { target } : {}), edges: true, outlines: true,
+    ...(min !== undefined ? { minAngle: min } : {}), target,
+    keepFailingFaces: keepsFailing(settings), edges: true, outlines: true,
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)
     concurrency: n, parts: brep, order: 'cached', ready: feed, signal: stop.signal,
@@ -491,8 +505,8 @@ export const HEAL_MODULE = '@ncotb/cad-heal';
 /**
  * What healIn did to a scene: the healing it was healed with (healingOf; PART_HEALED where a healing was cancelled
  * partway, its models part healed) and healing's diagnostics. The models as imported aren't kept (they'd cost as much
- * memory as the scene's own): other healing heals each part again from its source's values, which its analysis keeps
- * (cad-heal's healPart).
+ * memory as the scene's own): other healing heals the models as they are (cad-heal's healPart), and only loading the
+ * file again gives them back.
  */
 interface Healing { key: string; diagnostics: Diagnostic[] }
 const healings = new WeakMap<Scene, Healing>();
@@ -500,32 +514,31 @@ const healings = new WeakMap<Scene, Healing>();
 const healingNow = new WeakMap<Scene, Promise<unknown>>();
 /**
  * A healing key no settings make: the scene's models part healed, by a healing cancelled before it ended (healing it
- * again heals each part as asked, from whatever healing it had).
+ * again heals each part as asked, as it is).
  */
 const PART_HEALED = '\0part healed';
 
 /**
  * The scene's models healed as the settings ask, in `pool`'s workers, `workers` at once (none asked: as imported),
  * with healing's diagnostics (and whether it healed now); its parts' healing told as it goes, and each part ready to
- * mesh to `onReady` (healScene's: at once where it isn't healed). Healed already as asked (or as imported,
- * none asked): kept. Healed otherwise (or a healing of it cancelled partway): healed again in place, each part from
- * its source's values (its analysis's), or put back as its source with healing off; a pole strayPole moved stays
- * moved, said.
+ * mesh to `onReady` (healScene's: at once where it isn't healed). Healed already as asked: kept. None asked: kept
+ * as it is, healed or not, with the diagnostics of the healing it had (healing off undoes nothing: the file loaded
+ * again does). Healed otherwise (or a healing of it cancelled partway): each part healed again in place as it is.
  */
 export async function healIn(scene: Scene, settings: Partial<TessellationSettings>,
-  pool: Pick<PoolTessellator, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean,
+  pool: Pick<KernePoolBase, 'run'>, workers: number, emit: (e: ModelEvent) => void, cancelled: () => boolean,
   onReady?: (part: number) => void): Promise<{ diagnostics: Diagnostic[]; healed: boolean }> {
   const prior = healingNow.get(scene);
   const now = (async () => {
     await prior?.catch(() => {});
     const key = healingOf(settings), was = healings.get(scene);
-    if ((was?.key ?? '') === key) return { diagnostics: was?.diagnostics ?? [], healed: false };
+    if (!key || (was?.key ?? '') === key) return { diagnostics: was?.diagnostics ?? [], healed: false };
     const before = scene.diagnostics.length;
     // (Marked before the first part changes: a cancel or a throw leaves its models part healed.)
     healings.set(scene, { key: PART_HEALED, diagnostics: [] });
-    // The parts healScene heals (healing off: those healed before, put back), each told as it's done.
-    const index = new Map<unknown, number>(scene.parts.flatMap((p, i) => (p.brep && (key || p.brep.analysis)
-      ? [[p.brep.model, i] as const] : [])));
+    // The parts healScene heals, each told as it's done.
+    const index = new Map<unknown, number>(scene.parts.flatMap((p, i) => (p.brep ? [[p.brep.model, i] as const]
+      : [])));
     emit({ type: 'healing', parts: [...index.values()] });
     const healer = poolHealer(pool, HEAL_MODULE);
     const tellHealed: PartHealer = (req, progress) => healer(req, progress).finally(() => {
@@ -533,7 +546,7 @@ export async function healIn(scene: Scene, settings: Partial<TessellationSetting
       if (part !== undefined && !cancelled()) emit({ type: 'healed', part });
     });
     try {
-      await healScene(scene, { heal: !!key, fixes: settings.healFixes, ...(settings.healFit === undefined ? {}
+      await healScene(scene, { heal: true, fixes: settings.healFixes, ...(settings.healFit === undefined ? {}
         : { pcurveFitTolerance: settings.healFit }), concurrency: workers, healer: tellHealed, order: 'largest',
         ...(onReady ? { onReady } : {}) });
     } finally {

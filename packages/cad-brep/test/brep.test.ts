@@ -4,10 +4,12 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   BrepBuilder, type BrepData, type BrepDiagnostic, type BrepDiagnosticCode, type BrepDiagnosticData, BrepFormatError,
   type BrepFormatCode, type BrepFormatData,
-  brepFromJson, brepToJson, COLUMNS, decode, type GeometryProblem, MAX_DIAGNOSTICS, NotAddedError, openBrep, rowCount,
+  brepFromJson, brepToJson, COLUMNS, decode, type GeometryProblem, ID_TABLES, largestId, MAX_DIAGNOSTICS, NotAddedError,
+  openBrep,
+  rowCount,
   SHELL_KIND, validateBrep,
 } from '../src/index.ts';
-import { box, cone, cube, everyKind, MODELS, seamCylinder } from './models.ts';
+import { box, cone, cube, everyKind, keepCurves, MODELS, seamCylinder } from './models.ts';
 
 const bytes = (d: BrepData) => new Uint8Array(d.buffer);
 /** A writable copy (validation cases plant defects in it). */
@@ -23,16 +25,17 @@ test('JSON round trip: the same bytes, and decoding gives what was built', () =>
     const j = brepToJson(d);
     assert.deepEqual(bytes(brepFromJson(JSON.parse(JSON.stringify(j)))), bytes(d), name);
   }
-  // Decoded rows equal the builder's input (optional fields left out stay out).
+  // Decoded rows equal the builder's input (optional fields left out stay out), the rows given without an id a
+  // fresh one, above every id given (everyKind's run to 2026, its copies' included; the cone has none, so from 1).
   const d = everyKind().finish();
   assert.deepEqual(decode.curve(d, 0), { kind: 'line', point: [0, 0, 0], direction: [0, 0.6, 0.8], magnitude: 2.5,
     id: 501 });
   assert.deepEqual(decode.curve(d, 8), { kind: 'trimmed', basis: 1, trim1: { parameter: 0, point: [3, 2, 3] },
-    trim2: { parameter: 1.5 }, sense: true, preference: 'parameter' });
+    trim2: { parameter: 1.5 }, sense: true, preference: 'parameter', id: 2034 });
   assert.deepEqual(decode.curve(d, 19).kind === 'trimmed' && decode.curve(d, 19), { kind: 'trimmed', basis: 12,
-    trim1: { point: [2, 2] }, trim2: { point: [1, 3] }, sense: false, preference: 'cartesian' });
+    trim1: { point: [2, 2] }, trim2: { point: [1, 3] }, sense: false, preference: 'cartesian', id: 2045 });
   assert.deepEqual(decode.surface(d, 5), { kind: 'torus', position: { origin: [1, 2, 3], axis: [0, 0, 1],
-    xDir: [1, 0, 0] }, majorRadius: 1, minorRadius: 2, selectOuter: true });
+    xDir: [1, 0, 0] }, majorRadius: 1, minorRadius: 2, selectOuter: true, id: 2065 });
   assert.equal('selectOuter' in decode.surface(d, 4), false);
   const s7 = decode.surface(d, 7);
   assert.ok(s7.kind === 'bspline');
@@ -42,18 +45,19 @@ test('JSON round trip: the same bytes, and decoding gives what was built', () =>
   assert.ok(c6.kind === 'bspline');
   assert.deepEqual([c6.weights, c6.closed, c6.selfIntersect], [[1, 0.5, 2, 1], false, null]);
   assert.equal('weights' in decode.curve(d, 5), false);
-  assert.deepEqual(decode.part(d), { uncertainty: 1e-5 });
+  // (The counter one above the model's largest id.)
+  assert.deepEqual(decode.part(d), { uncertainty: 1e-5, nextId: largestId(d) + 1 });
   assert.deepEqual(decode.curve(d, 10), { kind: 'offset', basis: 5, distance: 0.25, selfIntersect: null,
-    refDirection: [0, 1, 0] });
+    refDirection: [0, 1, 0], id: 2036 });
 
   const k = cone().finish();
   // (The degenerate edge out of the loop: the builder's canonical form, its row kept.)
-  assert.deepEqual(decode.edge(k, 2), { start: 1, end: 1, sameSense: true, tolerance: 1e-7 });
+  assert.deepEqual(decode.edge(k, 2), { start: 1, end: 1, sameSense: true, tolerance: 1e-7, id: 9 });
   const kl = decode.face(k, 0).loops[0]!;
   assert.ok(kl.kind === 'edge');
   assert.deepEqual(kl.coedges.map((c) => [c.edge, c.orientation]), [[1, 'forward'], [0, 'reversed'], [1, 'reversed']]);
   assert.deepEqual(decode.surface(k, 1), { kind: 'torus', position: { origin: [0, 0, 0], axis: [0, 0, 1],
-    xDir: [1, 0, 0] }, majorRadius: 1, minorRadius: 3, selectOuter: false });
+    xDir: [1, 0, 0] }, majorRadius: 1, minorRadius: 3, selectOuter: false, id: 4 });
 
   const s = seamCylinder().finish();
   const f = decode.face(s, 0);
@@ -64,8 +68,8 @@ test('JSON round trip: the same bytes, and decoding gives what was built', () =>
     [1, 'reversed', 4], [2, 'reversed', 5]]);
   assert.deepEqual(loop.coedges[3], { edge: 2, orientation: 'reversed', pcurve: 5, range: [0, 5], id: 77 });
   assert.equal('range' in loop.coedges[2]!, false);
-  assert.deepEqual(decode.edge(s, 2), { curve: 2, start: 0, end: 1, sameSense: true, tolerance: 1e-7 });
-  assert.deepEqual(decode.vertex(s, 0), { point: [2, 0, 0], tolerance: 1e-7 });
+  assert.deepEqual(decode.edge(s, 2), { curve: 2, start: 0, end: 1, sameSense: true, tolerance: 1e-7, id: 90 });
+  assert.deepEqual(decode.vertex(s, 0), { point: [2, 0, 0], tolerance: 1e-7, id: 86 });
 });
 
 test('the bytes depend on each table\'s rows, not on how tables are interleaved', () => {
@@ -83,7 +87,7 @@ test('the bytes depend on each table\'s rows, not on how tables are interleaved'
 test('layout: every column 8-byte aligned, in order, counts as built', () => {
   const d = everyKind().finish();
   const view = new DataView(d.buffer);
-  assert.equal(String.fromCharCode(...new Uint8Array(d.buffer, 0, 4)), 'CBR6');
+  assert.equal(String.fromCharCode(...new Uint8Array(d.buffer, 0, 4)), 'CBR7');
   assert.equal(view.getUint32(4, true), COLUMNS.length);
   let last = 0;
   COLUMNS.forEach((c, k) => {
@@ -93,7 +97,8 @@ test('layout: every column 8-byte aligned, in order, counts as built', () => {
     last = offset;
     assert.equal(count, (d[c.table] as Record<string, ArrayLike<number>>)[c.column]!.length);
   });
-  assert.deepEqual([rowCount(d, 'curve'), rowCount(d, 'surface'), rowCount(d, 'part')], [22 + 12, 14 + 6, 1]);
+  // Its 22 curves, the box's 12 lines and keepCurves' circle; its 14 surfaces, the box's 6 planes and keepCurves'.
+  assert.deepEqual([rowCount(d, 'curve'), rowCount(d, 'surface'), rowCount(d, 'part')], [22 + 12 + 1, 14 + 6 + 1, 1]);
   assert.equal(d.vertex.point.length, 3 * rowCount(d, 'vertex'));
   // Each column's bytes by its type's size (ids 4, as u32), padded to 8: the buffer's whole length.
   const size = { u8: 1, i32: 4, u32: 4, f64: 8 } as const, pad = (n: number) => Math.ceil(n / 8) * 8;
@@ -131,7 +136,7 @@ test('openBrep: header checks, and a Uint8Array view copied or used', () => {
   new DataView(rows).setUint32(12 + 8 * k, 7, true);
   assert.throws(() => openBrep(rows), format('tableRows', { table: 'vertex', rows: [8, 7, 8] }));
   const parts = d.buffer.slice(0);
-  for (const c of ['uncertainty']) {
+  for (const c of ['uncertainty', 'nextId']) {
     new DataView(parts).setUint32(12 + 8 * COLUMNS.findIndex((x) => x.table === 'part' && x.column === c), 0, true);
   }
   assert.throws(() => openBrep(parts), format('single', { table: 'part' }));
@@ -146,6 +151,10 @@ test('openBrep: header checks, and a Uint8Array view copied or used', () => {
   const view = openBrep(inside.subarray(8));
   assert.notEqual(view.buffer, inside.buffer);
   assert.deepEqual(bytes(view), bytes(d));
+  // A Node Buffer inside a larger one (as readFileSync's from its pool): its own bytes, not the pool's.
+  const pooled = openBrep(Buffer.from(inside.buffer, 8, d.buffer.byteLength));
+  assert.deepEqual(bytes(pooled), bytes(d));
+  assert.equal(pooled.buffer.byteLength, d.buffer.byteLength);
   assert.equal(openBrep(new Uint8Array(d.buffer)).buffer, d.buffer);
 });
 
@@ -238,10 +247,12 @@ test('the builder refuses what would make the buffer unreadable', () => {
   for (const [what, f, re] of cases) assert.throws(f, re, what);
   // The largest id is kept.
   const top = b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1, id: 2 ** 32 - 1 });
-  // Nothing refused was added, and what's left is a valid buffer.
+  // Nothing refused was added (the three curves, each given a use, and keepCurves' circle), and what's left is a
+  // valid buffer.
+  keepCurves(b, [{ row: line2, dim: 2 }, { row: line3, dim: 3 }, { row: top, dim: 3 }]);
   const d = b.finish();
-  assert.equal(rowCount(d, 'curve'), 3);
-  assert.equal(decode.curve(d, top).id, 2 ** 32 - 1);
+  assert.equal(rowCount(d, 'curve'), 4);
+  assert.equal(decode.curve(d, b.curveRows![top]!).id, 2 ** 32 - 1);
   void P;
 });
 
@@ -542,7 +553,7 @@ test('validateBrep finds each kind of defect', () => {
     ['shell declared', cube, (d) => { d.shell.declared[0] = 9; },
       want('brep.field', { table: 'shell', row: 0, field: 'declared', value: 9 })],
     ['shell in pieces', MODELS.spheres, (d) => { d.shell.count[0] = 2; d.shell.count[1] = 0; },
-      want('brep.shellPieces', { row: 0, id: 0, pieces: 2 })],
+      want('brep.shellPieces', { row: 0, id: 12, pieces: 2 })],
     ['body declared', cube, (d) => { d.body.declared[0] = 9; },
       want('brep.field', { table: 'body', row: 0, id: 100, field: 'declared', value: 9 })],
     ['a sheet of one closed shell', cube, (d) => { d.body.kind[0] = 2; },
@@ -551,7 +562,7 @@ test('validateBrep finds each kind of defect', () => {
       const f = d.face.firstLoop[1]!;
       d.loop.bound[f] = 2;
       d.loop.bound[f + 1] = 1;
-    }, want('brep.outerNotFirst', { row: 1, id: 0 })],
+    }, want('brep.outerNotFirst', { row: 1, id: 11 })],
     ['member in two bodies', MODELS.spheres, (d) => { d.body.first[1] = 0; },
       want('brep.childOwned', { table: 'body', row: 1, child: 'member', index: 0 })],
     ['member in none', MODELS.spheres, (d) => { d.body.count[1] = 0; },
@@ -576,6 +587,18 @@ test('validateBrep finds each kind of defect', () => {
       want('brep.duplicateId', { table: 'edge', row: 3, id: 9, first: 0 })],
     ['duplicate vertex ids', cube, (d) => { d.vertex.id[7] = 1; },
       want('brep.duplicateId', { table: 'vertex', row: 7, id: 1, first: 0 })],
+    ['curve without id', cube, (d) => { d.curve.id[2] = 0; }, want('brep.noId', { table: 'curve', row: 2 })],
+    ['coedge without id', cube, (d) => { d.coedge.id[5] = 0; }, want('brep.noId', { table: 'coedge', row: 5 })],
+    ['item without id', cube, (d) => { d.item.id[0] = 0; }, want('brep.noId', { table: 'item', row: 0 })],
+    ['id at the counter', cube, (d) => { d.part.nextId[0] = 150; },
+      want('brep.idPastCounter', { table: 'shell', row: 0, id: 150, next: 150 })],
+    ['copy id past the counter', INST, (d) => { d.copy.id[0] = 4000000; },
+      want('brep.idPastCounter', { table: 'copy', row: 0, id: 4000000, next: INST().finish().part.nextId[0]! })],
+    // The row of copy 1's id given another id (below the counter, no row's): copy 1 left without its row.
+    ['copy without its row', INST, (d) => {
+      const at = ID_TABLES.find((t) => d[t].id.includes(d.copy.id[1]!))!;
+      d[at].id[d[at].id.indexOf(d.copy.id[1]!)] = 3;
+    }, want('brep.copyWithoutRow', { row: 1, id: 79 })],
   ];
   const seen = new Set<string>(), missed: string[] = [];
   for (const [what, make, plant, w] of cases) {
@@ -597,7 +620,7 @@ test('validateBrep: warnings are warnings, and the count is capped', () => {
   const two = copy(MODELS.spheres().finish());
   two.loop.bound[1] = 1;
   assert.deepEqual(validateBrep(two).map((x) => [x.severity, x.code, x.data]),
-    [['warning', 'brep.outerBounds', { row: 1, id: 0, count: 2 }]]);
+    [['warning', 'brep.outerBounds', { row: 1, id: 11, count: 2 }]]);
   const b = new BrepBuilder();
   for (let k = 0; k < MAX_DIAGNOSTICS + 5; k++) b.addVertex({ point: [0, 0, 0], tolerance: -1 });
   const ds = validateBrep(b.finish());

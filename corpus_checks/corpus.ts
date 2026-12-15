@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildSubset, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
 import { hasCode, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { oracleHere } from '../packages/kerne-workers/src/node.ts';
 import { refuseStaleModules } from '../scripts/check-dist.ts';
 import { hostLine } from '../scripts/host.ts';
 
@@ -12,13 +13,18 @@ export const repoDir = path.resolve(import.meta.dirname, '..');
 export const corpusDir = path.join(repoDir, 'test_corpus/third_party');
 export const defaultList = path.join(repoDir, 'test_corpus/third_party.txt');
 
+/** A list's path: a relative one from the working directory, else from the repository's root (log arguments'). */
+export const listPath = (list: string) => (path.isAbsolute(list) || fs.existsSync(list) ? list
+  : path.join(repoDir, list));
+
 /**
- * Absolute paths of the files in a corpus list (default test_corpus/third_party.txt). Every check reads its list here
- * once, so it's where a check refuses to run on stale modules (scripts/check-dist.ts) or missing files.
+ * Absolute paths of the files in a corpus list (default test_corpus/third_party.txt; listPath). Every check reads its
+ * list here once, so it's where a check refuses to run on stale modules (scripts/check-dist.ts) or missing files.
  */
 export function corpusFiles(list = defaultList): string[] {
   refuseStaleModules();
-  const files = fs.readFileSync(list, 'utf8').trim().split('\n').filter((l) => l).map((l) => path.join(corpusDir, l));
+  const files = fs.readFileSync(listPath(list), 'utf8').trim().split('\n').filter((l) => l)
+    .map((l) => path.join(corpusDir, l));
   const missing = files.filter((f) => !fs.existsSync(f));
   if (missing.length) {
     const pull = missing[0]!.includes(`${path.sep}demos${path.sep}`) ? 'demos' : 'third_party';
@@ -26,6 +32,16 @@ export function corpusFiles(list = defaultList): string[] {
     process.exit(1);
   }
   return files;
+}
+
+/**
+ * cad-oracle as this process's mesh judge and area oracle (kerne-workers' oracleHere), as every pool worker has them:
+ * for a check that records or tidies results on its own thread (a FallbackTessellator or tessellateScene without a
+ * pool's tidier), which else throws MeshJudgeError. A check can't run without them.
+ */
+export async function judgeHere(): Promise<void> {
+  const failed = await oracleHere();
+  if (failed !== undefined) throw new Error(`cad-oracle failed to load: ${failed}`);
 }
 
 /** A corpus file's path relative to the corpus root, for reports. */
@@ -52,13 +68,37 @@ export function plantedPart(where: string, every = 10): boolean {
   return h % every === 0;
 }
 
+/** runner.ts's watchdog where IDLE_MS is unset: a child silent this long on one file is killed. */
+export const IDLE_MS_DEFAULT = 5 * 60_000;
+
+/** The watchdog's time in ms (IDLE_MS; 0 or less none), the default where unset or empty. Throws on a non-number. */
+export function idleMs(env: NodeJS.ProcessEnv = process.env): number {
+  const v = env.IDLE_MS;
+  if (v === undefined || v === '') return IDLE_MS_DEFAULT;
+  const ms = Number(v);
+  if (!Number.isFinite(ms)) throw new Error(`IDLE_MS=${v}: a number of milliseconds`);
+  return ms;
+}
+
 /**
- * A check's first lines: the host's, then on a planted run (PLANT set) the banner that keeps its log from passing for
- * a reference one.
+ * The header's line for the runner's watchdog (checkHeader's), whatever its value, so every log says how it was made
+ * (logs from before the line have none). A log that needs another sets IDLE_MS in its `logs` entry (log-args.ts).
  */
-export async function checkHeader(): Promise<string> {
-  const host = await hostLine();
-  return process.env.PLANT ? `${host}\n${PLANTED_BANNER}` : host;
+export function idleLine(env: NodeJS.ProcessEnv = process.env): string {
+  const ms = idleMs(env), given = env.IDLE_MS !== undefined && env.IDLE_MS !== '';
+  const what = ms > 0 ? `a child silent ${ms / 1000} s on a file killed` : 'the watchdog off';
+  return `runner: ${given ? `IDLE_MS=${ms}` : `IDLE_MS unset, the default ${ms}`}, ${what}`;
+}
+
+/**
+ * A check's first lines: the host's, then the runner's watchdog (idleLine; `runner: false` in a check that doesn't run
+ * its files through runner.ts), then `extra` where given (run_as.ts's line, in the checks that mesh with tess-kerne),
+ * then on a planted run (PLANT set) the banner that keeps its log from passing for a reference one.
+ */
+export async function checkHeader(extra?: string, opts: { runner?: boolean } = {}): Promise<string> {
+  const lines = [await hostLine(), ...(opts.runner ?? true ? [idleLine()] : []), ...(extra ? [extra] : []),
+    ...(process.env.PLANT ? [PLANTED_BANNER] : [])];
+  return lines.join('\n');
 }
 export const PLANTED_BANNER = 'PLANTED RUN: not a reference log';
 

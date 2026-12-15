@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { BrepBuilder, brepFromJson, brepToJson, CURVE_KIND, ITEM_KIND, LOOP_KIND, openBrep, rowCount
   } from '@ncotb/cad-brep';
 import type { Curve } from '@ncotb/cad-brep';
-import { BackendError, type BackendErrorCode, coded, hasCode } from '@ncotb/cad-scene';
+import { TARGETS, BackendError, type BackendErrorCode, coded, hasCode } from '@ncotb/cad-scene';
 import type { TessellationRequest, TessellationResult } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
@@ -16,7 +16,7 @@ const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean 
   e instanceof BackendError && e.code === code && and(e);
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
-import { WorkerTessellator } from '@ncotb/tess-workers';
+import { KernePool, PooledTessellator } from '@ncotb/kerne-workers';
 import { box, MODELS } from '../../cad-brep/test/models.ts';
 import { OcctTessellator } from '../src/index.ts';
 
@@ -49,7 +49,8 @@ function both() {
     return { step, native };
   })();
 }
-const request = (data: Uint8Array, unit = 1): TessellationRequest => ({ format: 'cad-brep', data, origin: [0, 0, 0],
+const request = (data: Uint8Array, unit = 1): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
+  data, origin: [0, 0, 0],
   linearDeflection: 0.01 / unit, angularDeflection: 0.5, measures: true, edges: true });
 
 /** Each face's triangles by id: their count, area, and area vector (the sum of their normals by area: the side
@@ -265,9 +266,9 @@ test('the native route on corpus files: every part meshed as the STEP route mesh
   skip: skip || (corpus.every(([f]) => fs.existsSync(corpusPath(f))) ? false : 'corpus not fetched') }, async () => {
   // Every part at once in a pool the size of the machine (the native route's backend takes STEP too, so one pool
   // serves both routes): one after another on this thread, this test alone outlasts the rest of npm test.
-  const pool = new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
+  const pool = new PooledTessellator(new KernePool({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
     export: 'OcctTessellator' },
-    timeoutMs: 0 });
+    timeoutMs: 0 }));
   await pool.init();
   try {
     const step = new StepTessellator(pool);
@@ -1038,9 +1039,9 @@ test('the native route: line p-curves without a coedge range (as healing\'s pcur
   // these two parts healed did, each meshing in under a second once bounded. (#542's line p-curves are healing's,
   // without a range; #6268's are its source's trimmed lines on edges of the same parameters, each taking its trim's
   // parameters as its range, and healing's, without one, for its trims over other parameters than their edges'.)
-  const pool = new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
+  const pool = new PooledTessellator(new KernePool({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
     export: 'OcctTessellator' },
-    workers: 2, timeoutMs: 60_000 });
+    workers: 2, timeoutMs: 60_000 }));
   await pool.init();
   try {
     await Promise.all(([['trj4_k1_geo-md-203.stp', 542, true], ['trj4_k1_geo-pe-203.stp', 6268, false]] as const)

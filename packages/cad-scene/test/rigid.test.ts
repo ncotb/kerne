@@ -175,16 +175,20 @@ test('copies: one per part and distinct stretch, components copied per stretch, 
     [copies.length, 1]);
 });
 
-test('a B-rep part\'s copy is another model: the original keeps its analysis, the copy has none', () => {
+test('a B-rep part\'s copy is another model: the original keeps its analysis and healing time, the copy neither',
+  () => {
   const s = scene(), analysis = { stand: 'in' } as unknown as BrepAnalysis;
   s.parts[1]!.brep!.analysis = analysis;
+  s.parts[1]!.brep!.healMs = 5;
   rigidPlacements(s);
   const b = s.parts.filter((p) => p.name === 'b');
   assert.ok(b.length > 1, 'copied');
   assert.equal(b[0]!.brep!.analysis, analysis);
+  assert.equal(b[0]!.brep!.healMs, 5);
   for (const p of b.slice(1)) {
     assert.notEqual(p.brep!.model, b[0]!.brep!.model);
     assert.equal(p.brep!.analysis, undefined);
+    assert.ok(!('healMs' in p.brep!));
   }
 });
 
@@ -199,15 +203,16 @@ test('a mirrored B-rep part: what rebuilding its model says passed on to the sce
   const pc = c.addCurve({ kind: 'circle', position: { origin: [1, 1], xDir: [1, 0] }, radius: 0.5, id: 77 });
   c.addItem({ kind: 'face', ref: c.addFace({ surface: cyl, sameSense: true, loops: [{ kind: 'edge', bound: 'outer',
     sense: true, coedges: [{ edge: e, orientation: 'forward', pcurve: pc }] }] }) });
-  const s = scene();
-  s.parts[1] = { ...s.parts[1]!, sources: [{ format: 'step', id: 5 }], brep: { model: c.finish() } };
+  const s = scene(), model = c.finish();
+  s.parts[1] = { ...s.parts[1]!, sources: [{ format: 'step', id: 5 }], brep: { model } };
   s.rootParts = [{ part: 1, transform: M(MIRROR_X) }];
   s.roots = [];
   s.components = [];
   rigidPlacements(s);
   assert.deepEqual(s.diagnostics.filter((d) => hasCode(d, 'import.brepStretched')).map((d) => [d.severity,
     hasCode(d, 'import.brepStretched') && [d.data.code, d.data.data], d.source]), [
-    ['warning', ['brep.faceSegmentNoEnds', { id: 0 }], { format: 'step', id: 5 }],
+    // (The face given without an id: its fresh one.)
+    ['warning', ['brep.faceSegmentNoEnds', { id: model.face.id[0] }], { format: 'step', id: 5 }],
     ['warning', ['brep.curve2Refused', { row: pc, id: 77, why: 'conicMirrored' }], { format: 'step', id: 5 }]]);
 });
 

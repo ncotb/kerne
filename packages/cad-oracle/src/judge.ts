@@ -1,10 +1,10 @@
 // cad-oracle as the area oracle that judges meshes (cad-scene's AreaOracle, which this matches structurally: cad-oracle
 // doesn't depend on cad-scene): per part, the faces it trusts at JUDGE_RELATIVE, by face id, with their errors.
-// tess-workers' worker sets it as cad-scene's area oracle, so every backend's adapter gives these in its results.
+// kerne-workers' worker sets it as cad-scene's area oracle, so every backend's adapter gives these in its results.
 
 import { analysisRowCount, openAnalysis, sha256WordsJs } from '@ncotb/cad-brep';
-import { type FaceMeasure, flagsOf, METHOD, type OracleModule, Oracle, type OracleWhy, STATUS, trusted }
-  from './index.ts';
+import { type FaceMeasure, flagsOf, type JudgedMesh, type MeshJudgement, METHOD, type OracleModule, Oracle,
+  type OracleWhy, STATUS, trusted } from './index.ts';
 
 /**
  * The relative error (the boundary's bound included) a face's area must be within to judge a mesh by it: a third of
@@ -27,12 +27,30 @@ export const JUDGE_REL_TOL = 1e-6;
 export const JUDGE_PROJECT = false;
 
 /**
- * Names this oracle's judging areas in a backend's version where they're in its results (tess-workers' pools), so a
+ * Names this oracle's judging areas in a backend's version where they're in its results (kerne-workers' pools), so a
  * cache keyed on the version misses when they change: bumped (the number) whenever the module's areas or which faces
  * it trusts change for some model.
  */
 export const AREA_ORACLE_ID = `cad-oracle 9 (${JUDGE_RELATIVE}, relTol ${JUDGE_REL_TOL}${JUDGE_PROJECT ? ''
   : ', no projections'})`;
+
+/**
+ * cad-oracle as the mesh judge (cad-scene's MeshJudge, matched structurally): `judge(model, r, deflection)` the faces
+ * of `r` judged against the model (Oracle.judgeMesh), an Oracle opened for the call. kerne-workers' worker sets it
+ * as cad-scene's mesh judge, so records give every backend's faces crit-distance and crit-angle.
+ */
+export function meshJudge(module: OracleModule): {
+  readonly name: string;
+  judge(model: { buffer: ArrayBuffer }, r: JudgedMesh, deflection: number): MeshJudgement;
+} {
+  return {
+    name: 'cad-oracle',
+    judge(model, r, deflection) {
+      using o = new Oracle(module, model.buffer);
+      return o.judgeMesh(r, deflection);
+    },
+  };
+}
 
 /** A face's area and perimeter (the model's units) and the area's error estimate, as cad-scene's FaceArea. */
 export interface JudgedArea { area: number; perimeter: number; error: number }

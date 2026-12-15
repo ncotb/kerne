@@ -4,6 +4,18 @@
 
 Schema dictionaries for STEP AP203, AP214 and AP242, generated from EXPRESS.
 
+**API reference:** [@ncotb/step-schemas](https://ncotb.github.io/kerne/api/modules/_ncotb_step-schemas.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -42,6 +54,14 @@ console.log(ap214.partialAttributes('NAMED_UNIT', ['LENGTH_UNIT', 'NAMED_UNIT', 
 ```
 
 Also `selectLeaves(type)` (the entities and types a SELECT can hold, through nested selects), `entity(name)` and `type(name)` (the raw definitions) and `loadDictionary(id)` (the JSON itself).
+
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_step-schemas.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`dictionaryForFileSchema`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-schemas.dictionaryForFileSchema.html) picks a dictionary for a file's `FILE_SCHEMA` list, and [`loadSchema`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-schemas.loadSchema.html) loads it as a [`Schema`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-schemas.Schema.html) (cached per id), which gives an entity's attribute slots, its supertypes and subtypes, and a type's definition; step-parser's `openModel` does both for a file.
+
+The rest: the dictionaries shipped ([`DICTIONARIES`](https://ncotb.github.io/kerne/api/variables/_ncotb_step-schemas.DICTIONARIES.html)), a dictionary by one schema name and the JSON itself ([`dictionaryForSchemaName`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-schemas.dictionaryForSchemaName.html), [`loadDictionary`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-schemas.loadDictionary.html)), and the dictionaries' format ([`SchemaDictionary`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-schemas.SchemaDictionary.html), [`EntityDef`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-schemas.EntityDef.html), [`TypeDef`](https://ncotb.github.io/kerne/api/types/_ncotb_step-schemas.TypeDef.html), [`AttributeSlot`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-schemas.AttributeSlot.html)).
 
 ## More
 

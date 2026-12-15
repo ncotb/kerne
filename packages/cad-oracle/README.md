@@ -4,6 +4,23 @@
 
 Exact measures of kerne's B-rep models (edge lengths, face perimeters, areas and moments) by integration over the exact geometry, independent of every mesher, as C++ compiled to WebAssembly.
 
+**API reference:** [@ncotb/cad-oracle](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [WebAssembly](#webassembly)
+* [Documentation](#documentation)
+* [What it is](#what-it-is)
+* [Usage](#usage)
+* [API](#api)
+* [How a face's area is computed](#how-a-faces-area-is-computed)
+* [Architecture](#architecture)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -55,7 +72,21 @@ Rows, not ids: every face, edge, shell and body argument is a row of the model's
 
 ## API
 
-The package exports `.` (`src/index.ts`, with `src/judge.ts`'s and `src/shells.ts`'s exports) and `./shell-side` (`src/shell-side.ts`).
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle.html)** has every exported name with its signature and description, generated from the sources. Its C++ contract, `native/include/cad_oracle/oracle.h`, is in [the C and C++ reference](https://ncotb.github.io/kerne/api/c/index.html).
+
+The package has two entry points: [`@ncotb/cad-oracle`](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle.html) (`src/index.ts`, with `src/judge.ts`'s and `src/shells.ts`'s exports) and [`@ncotb/cad-oracle/shell-side`](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle_shell-side.html) (`src/shell-side.ts`, what orients shells).
+
+**Where to start:** [`init`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.init.html) loads the module, an [`Oracle`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-oracle.Oracle.html) opens one model's buffer in it and measures its rows (`face`, `edgeLength`, `faceMoments`, ...), and [`trusted`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.trusted.html) says whether to rely on a face's area; in kerne's flow, kerne-workers' workers set [`areaOracle`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.areaOracle.html) and [`meshJudge`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.meshJudge.html) as cad-scene's area oracle and mesh judge.
+
+What the package exports, by kind:
+
+- **Loading:** [`init`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.init.html), the [`Oracle`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-oracle.Oracle.html) and its options ([`OracleOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.OracleOptions.html)), and the errors a caller tells apart by code ([`OracleError`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-oracle.OracleError.html)) ([Loading](#loading)).
+- **Measures:** every value an [`Estimate`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.Estimate.html); a face's [`FaceMeasure`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.FaceMeasure.html) with its method and flags ([`FLAGS`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.FLAGS.html), [`flagsOf`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.flagsOf.html)), and [`trusted`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.trusted.html) ([Measures](#measures)).
+- **Point classification:** a point against a closed shell, a face's side of its shell ([`PointClass`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.PointClass.html), [`FaceSide`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.FaceSide.html)) ([Point classification](#point-classification)).
+- **Judging meshes:** a mesh against the model face by face ([`MeshJudgement`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.MeshJudgement.html)), cad-oracle as cad-scene's area oracle and mesh judge ([`areaOracle`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.areaOracle.html), [`meshJudge`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.meshJudge.html)) and the options judging uses ([`JUDGE_RELATIVE`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.JUDGE_RELATIVE.html), [`AREA_ORACLE_ID`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.AREA_ORACLE_ID.html)) ([Judging meshes](#judging-meshes-srcjudgets)).
+- **Shell volumes:** [`shellVolumes`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.shellVolumes.html), [`solidShells`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.solidShells.html) ([Shell volumes](#shell-volumes-srcshellsts)).
+- **Shell sides:** [`ShellSide`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle_shell-side.ShellSide.html) and [`RayShellSide`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-oracle_shell-side.RayShellSide.html) ([Shell sides](#shell-sides-shell-side)).
+- **Constants and types:** [`STATUS`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.STATUS.html), [`METHOD`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.METHOD.html), [`MAX_MOMENT_DEGREE`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.MAX_MOMENT_DEGREE.html), and the module's type ([`OracleModule`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.OracleModule.html)).
 
 ### Loading
 
@@ -116,7 +147,9 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 
 ### Judging meshes (`src/judge.ts`)
 
-- **`areaOracle(module, { relative?, relTol?, project?, projectBare?, refuse? })`** cad-scene's `AreaOracle` (matched structurally: cad-oracle doesn't depend on cad-scene), `{ name: 'cad-oracle', areas(model, analysis?, projections?) }`. `areas` gives, by face id, `{ area, perimeter, error }` for each face trusted within `relative` (default `JUDGE_RELATIVE`), measured at `relTol` (default `JUDGE_REL_TOL`), coedges without p-curves projected where `project` (default `JUDGE_PROJECT`); faces sharing an id are left out. Given a healed model's analysis, it reads the measures healing stored there where the analysis is of that model (its hash) and was measured with these options, else it measures (the analysis then supplying healed p-curves' deviations). Faces left untrusted are measured again through `projections` where given (a backend's own of the coedges without p-curves), then, where `projectBare` (default `JUDGE_PROJECT_BARE`), those still wanting a p-curve with the oracle's own projections. Unless `refuse` is `false`, `refuseRelative` is `relative`: the faces trusted and their areas are the same either way. tess-workers' workers set it as cad-scene's area oracle (`setAreaOracle`) on their first request with measures, so every backend's results carry its areas (OCCT's native route, SMLib, tess-kerne and the fallback's judge pass the request's analysis and, for tess-kerne, its projections), and a pool's backend version ends with `AREA_ORACLE_ID`.
+- **`judgeMesh(mesh, deflection): MeshJudgement`** (on `Oracle`) a mesh judged against the model face by face, `mesh` a `JudgedMesh` (`{ origin, positions: Float32Array, indices: Uint32Array, faces: { entityId, start, count }[] }`, positions relative to `origin`: cad-scene's `TessellationResult` is one), `deflection` the linear deflection it was made for. Per face of `mesh.faces`, in order: `entityId`, `deviation` (crit-distance, mm) and `normalAngle` (crit-angle, radians, 0 to pi), each NaN where not judged (no id, an id on no face row or several, no triangles, no surface, nothing resolved), each the worst at samples, so a lower bound on the mesh's worst; and the work over every face (`samples`; `local`, feet tried locally; `windowed` and `global`, the global searches in a window round a failed local foot's seed and over the surface's domain; `boundaryWork`; `windowRects` and `globalRects`, the rectangles those searches examined; `skips`, why the angle went unjudged where it did: `degenerate` and `singular` triangles, `thin`, `noNormal` and `uncertain` samples), `allowed`, the corners taken at their feet by an edge's or a vertex's tolerance, and `allowanceWork`, the work of finding those; and per face `uncertain`, its samples of uncertain side. The samples: every side's middle (once, shared by its two triangles) and centroid, and the vertices inside the mesh (a vertex on its boundary, a fan's end, only seeds its neighbours' feet: its distance is the model's gap). The angle is the facet's normal against the surface's turned by the face's sense, the facet's corners each taken at its foot where within its own tolerance of the surface (an edge's where on an edge of the face, a vertex's at one of its vertices, the part's elsewhere: a gap the model allows doesn't tilt a facet), at the triangle's corners, middles and centroid; a triangle thinner than the refinement floor (twice its area over its longest side under the larger of the part's tolerance and a tenth of `deflection`) counts only where turned past 90 deg by more than its rounding can account for (its facet normal's dot with the surface's below minus a bound on that dot's error: each float32 corner within 2^-24 of its magnitude, the double products' rounding, the surface normal's 1e-9), its samples within the bound of uncertain side (`uncertain`, neither counted nor exempt), one with a corner at a pole or an apex (a foot within the search's tolerance of one, however found) not at all. Throws `OracleError` `faceRange` for a face whose range runs past the indices.
+
+- **`areaOracle(module, { relative?, relTol?, project?, projectBare?, refuse? })`** cad-scene's `AreaOracle` (matched structurally: cad-oracle doesn't depend on cad-scene), `{ name: 'cad-oracle', areas(model, analysis?, projections?) }`. `areas` gives, by face id, `{ area, perimeter, error }` for each face trusted within `relative` (default `JUDGE_RELATIVE`), measured at `relTol` (default `JUDGE_REL_TOL`), coedges without p-curves projected where `project` (default `JUDGE_PROJECT`); faces sharing an id are left out. Given a healed model's analysis, it reads the measures healing stored there where the analysis is of that model (its hash) and was measured with these options, else it measures (the analysis then supplying healed p-curves' deviations). Faces left untrusted are measured again through `projections` where given (a backend's own of the coedges without p-curves), then, where `projectBare` (default `JUDGE_PROJECT_BARE`), those still wanting a p-curve with the oracle's own projections. Unless `refuse` is `false`, `refuseRelative` is `relative`: the faces trusted and their areas are the same either way. kerne-workers' workers set it as cad-scene's area oracle (`setAreaOracle`) on their first request with measures, so every backend's results carry its areas (OCCT's native route, SMLib, tess-kerne and the fallback's judge pass the request's analysis and, for tess-kerne, its projections), and a pool's backend version ends with `AREA_ORACLE_ID`.
 - **`JUDGE_RELATIVE`** `1e-2`: a third of `faceFailures`' smallest limit (3 % short), so a mesh judged short is short of every area the bound allows.
 - **`JUDGE_REL_TOL`** `1e-6`: judging's quadrature tolerance, about a quarter faster than 1e-10, its areas within a few 1e-6 of those.
 - **`JUDGE_PROJECT`** `false`; **`JUDGE_PROJECT_BARE`** `true` (`docs/dev-notes.md`).
@@ -134,19 +167,15 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 - **`ShellSide`** the interface that orients shells: `side(model, shell, face, eps): { side: 'outside' | 'inside' | 'unknown', why?, evidence? }`.
 - **`RayShellSide`** its implementation by the oracle's rays (`shellSide`), an `Oracle` kept per model buffer until `dispose()` (or `using`); `new RayShellSide(module, { checkSecondRay?, relTol? })` or `await RayShellSide.create(opts)`. Give it `JUDGE_REL_TOL`: at the default 1e-10 the orientation measures of the faces the rays meet can take minutes on some free-form faces.
 
-### Constants and types
-
-`STATUS`, `METHOD`, `FLAGS` and `flagsOf`, `MAX_MOMENT_DEGREE`; types `Estimate`, `FaceMeasure`, `OracleFlag`, `Method`, `Status`, `Moment`, `PointClass`, `FaceSide`, `Vec3`, `OracleModule`, `OracleInitOptions`, `OracleOptions`.
-
 ## How a face's area is computed
 
 ![How a face's area is computed](diagrams/how-a-face-s-area-is-computed.svg)
 
-All three engines integrate the area element over the face by Green's theorem in the surface's (u, v): the area is the loop integral $\oint H\,du$ with $\partial H / \partial v = -\lVert S_u \times S_v \rVert$, so a face integral becomes one integral along its boundary.
+All three engines integrate the area element over the face by Green's theorem in the surface's (u, v): the area is the loop integral $\oint H\thinspace du$ with $\partial H / \partial v = -\lVert S_u \times S_v \rVert$, so a face integral becomes one integral along its boundary.
 
 - **Closed forms** (planes, cylinders, cones, spheres, tori): H in closed form; the boundary is each edge's 3D curve between its vertices' parameters, mapped to (u, v) by the surface's closed-form inverse (each point to its nearest on the surface), so these faces don't depend on p-curves at all.
 - **Extrusions and revolutions:** H closed in the profile (an extrusion's area element doesn't depend on v, a revolution's on u); the boundary is the face API's loops in (u, v) (given p-curves, else its projection).
-- **Free-form** (B-splines, offsets, rectangular trims): H numeric, $H(u, v) = -\int_{v_0}^{v} \lVert S_u \times S_v \rVert\,dt$ by a composite Gauss-Legendre rule along the direction that isn't periodic, its panels doubled until H settles; $v_0$ a pole row the face holds, else the face's lowest v; where both directions are periodic, a cut just below the face. Where the surface isn't sound between $v_0$ and the boundary (an offset folding, a singular evaluation), the inner direction is taken in bands, each band's H from its own bottom row (flagged `cells`).
+- **Free-form** (B-splines, offsets, rectangular trims): H numeric, $H(u, v) = -\int_{v_0}^{v} \lVert S_u \times S_v \rVert\thinspace dt$ by a composite Gauss-Legendre rule along the direction that isn't periodic, its panels doubled until H settles; $v_0$ a pole row the face holds, else the face's lowest v; where both directions are periodic, a cut just below the face. Where the surface isn't sound between $v_0$ and the boundary (an offset folding, a singular evaluation), the inner direction is taken in bands, each band's H from its own bottom row (flagged `cells`).
 
 Integrands other than the area (moments, fluxes: `faceIntegral` in C++) go through the same engines with the integrand in place of the area element. Each component's absolute tolerance is `relTol` times its size near the face times the face's size squared, since an integrand can vanish on a face but for rounding (a flux on a plane through its centre). The rules behind each choice, and the alternatives: `docs/dev-notes.md`.
 
@@ -164,6 +193,7 @@ Integrands other than the area (moments, fluxes: `faceIntegral` in C++) go throu
 | `native/src/integral.cpp` | `faceIntegral`: integrands other than the area on every engine |
 | `native/src/quad.h` | quadrature the sources share: `integrateSplit` (Gauss-Kronrod bisected where it doesn't converge), 16-point Gauss-Legendre, `kFaceRelFloor` |
 | `native/src/classify.cpp` | `rayFace`, `classify`, `shellSide`, `nesting` |
+| `native/src/judge.cpp` | `judgeFace`: a face's mesh against its surface |
 | `native/src/geom_api.h` | the cad-geom C API functions the oracle calls (the face API), declared, since cad-geom keeps its C API in one source file |
 | `native/src/cad_oracle_api.cpp` | the module's C API |
 | `src/index.ts`, `judge.ts`, `shells.ts`, `shell-side.ts` | the TypeScript layer, above |
@@ -176,7 +206,7 @@ For embedders of the WebAssembly module (or of `libcadoracle.a` with cad-geom's 
 
 | Function | What |
 |---|---|
-| `int32_t co_api_version()` | 9 |
+| `int32_t co_api_version()` | 13 |
 | `const char* co_why_name(int32_t k)` | why `k`'s name as in `oracle.h`'s `Why` (`""` past the last), for the wrapper's test of `WHYS` |
 | `int32_t co_model_new(uint8_t* buffer, uint32_t size, double relTol, const uint8_t* analysis, uint32_t analysisSize, int32_t flags, const double* projections, uint32_t projectionsSize, double refuseRelative)` | an oracle on the model at `buffer` (from `malloc`; owned from then on, freed by `co_model_free`, or here if it isn't a model); `relTol` 0 for the default; `analysis` and `projections` read here, the caller's to free (none: null, 0); `flags` bit 1 no projections (`projectMissing` false), bit 2 `checkSecondRay`; `refuseRelative` 0 off. Its handle, or -1 |
 | `void co_model_free(int32_t h)` | frees the oracle and its buffer |
@@ -188,6 +218,7 @@ For embedders of the WebAssembly module (or of `libcadoracle.a` with cad-geom's 
 | `int32_t co_classify(int32_t h, int32_t shell, double px, double py, double pz, double* out, int32_t* why)` | `out[0..12]`: side, direction (3), length, crossings, tried, rejected (5: boundary, tangency, overlap, budget, near), checked |
 | `int32_t co_shell_side(int32_t h, int32_t shell, int32_t face, double eps, double* out, int32_t* why)` | `out[0..20]`: side, from (3), point (3), eps, then the classification as `co_classify`'s; `why[0]` the side's `Why`, `why[1]` the classification's |
 | `int32_t co_nesting(int32_t h, int32_t body, int32_t* out, int32_t max)` | up to `max` parents into `out`; returns the count (more than `max`: call again with room) |
+| `int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, double ox, double oy, double oz, const uint32_t* indices, uint32_t indexCount, const uint32_t* faces, uint32_t faceCount, double deflection, double* out)` | `faces` as (face id, first index, index count) triples; per face `out[17 f ..]`: deviation, angle (NaN where not judged), judged (bit 1 the distance, 2 the angle; 4 no face row of that id, or several), samples, feet tried locally, windows searched, searches over the domain, the boundary test's steps, the rectangles the windows' searches examined, the domain's, and for the angle the triangles skipped of no area and at a pole or apex, the samples skipped thin, with no normal and of uncertain side; the corners allowed an edge's or vertex's tolerance and the work of finding them; -2 for a face past the indices |
 
 In C++, `cadoracle::Oracle` (`oracle.h`) is the same over a buffer it views without copying, with `faceIntegral(face, Integrand)` for any integrand of the point and the area vector and `rayFace(face, o, d, range)` for a line against a trimmed face.
 

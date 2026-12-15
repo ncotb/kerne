@@ -60,6 +60,9 @@ struct Entry {
   /** Per coedge: a projection given (cg_model_give_projections) as its numbers, read on first use, then cleared. */
   std::vector<std::vector<double>> givenRecords;
   std::vector<int32_t> coedgeFace;
+  /** Per coedge: 1 where its p-curve lies wholly off its face's surface's domain (pcurveOffDomain), 0 not, -1 not
+   * judged yet. */
+  std::vector<int8_t> offDomain;
   /** Per edge: edgeParams' answer, made on first use (status INT32_MIN until then). */
   std::vector<int32_t> edgeStatus;
   std::vector<std::array<double, 2>> edgeT;
@@ -117,7 +120,7 @@ void put(double* out, const Box3& b) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t cg_api_version() { return 3; }
+int32_t cg_api_version() { return 4; }
 
 /**
  * A model from `size` bytes at `buffer` (from malloc; owned by the model from now on, freed by cg_model_free or
@@ -134,6 +137,7 @@ int32_t cg_model_new(uint8_t* buffer, uint32_t size) {
   e->projected.resize(e->model.coedges());
   e->givenRecords.resize(e->model.coedges());
   e->coedgeFace.assign(e->model.coedges(), -1);
+  e->offDomain.assign(e->model.coedges(), -1);
   e->edgeStatus.assign(e->model.edges(), std::numeric_limits<int32_t>::min());
   e->edgeT.resize(e->model.edges());
   for (int f = 0; f < e->model.faces(); f++)
@@ -417,7 +421,9 @@ int32_t cg_surface_invert(int32_t h, int32_t row, const double* points, int32_t 
 // own parameters, taken where they land nearer (counted: cg_face_info); else the curve's, within 100 x the tolerance.
 // A coedge without a p-curve gets its edge's 3D curve projected onto the face's surface (projectCurve, at the edge's
 // tolerance, over the edge's parameters as above, the seam side its use takes by seamUseTakesTwin; made once per
-// coedge and kept; counted: cg_face_info), unless cg_model_options turns that off. A projection singular there (the
+// coedge and kept; counted: cg_face_info), unless cg_model_options turns that off; so does one whose p-curve lies
+// wholly off the surface's domain (pcurveOffDomain: its sampled (u, v) box missing the domain in a direction without
+// a period; counted too), FACE_RANGE_OFF where projection is off. A projection singular there (the
 // whole edge at one of the surface's poles: a degenerate edge) is left out of its loop, its neighbours' joint bridged.
 // Face statuses, besides makeCurve's and makeSurface's codes: FACE_NO_PCURVE (a coedge without a p-curve, none
 // projected: no 3D curve, or projection off), FACE_NO_RANGE (no range given or derivable: no 3D curve or no
@@ -444,6 +450,7 @@ struct FaceLoops {
   double tol3 = 0;
   int ownRanges = 0;  // coedges whose p-curve range is the p-curve's own (useRange), not its curve's
   int projected = 0;  // coedges without a p-curve, their edge's curve projected (projection())
+  int offDomain = 0;  // of those, coedges whose p-curve lies wholly off the surface's domain (pcurveOffDomain)
   // Of those, the ones whose p-curve is the feet's though not within the edge's tolerance (offSurfaceLimit): their
   // curve off the surface (invalidModel), or no fit within it (noConvergence); the worst such deviation.
   int offSurface = 0, unconverged = 0;
@@ -782,6 +789,45 @@ const Surface* faceSurface(int32_t h, int face, Status& s) {
 }
 
 /**
+ * Whether coedge c's p-curve lies wholly off its face's surface's domain (the file's comment): its (u, v) at 33
+ * parameters over its domain, their box missing the domain's range in a direction without a period by more than
+ * rounding. Judged once and kept; false where it can't be (no p-curve, face or surface; an unbounded p-curve).
+ */
+bool pcurveOffDomain(int32_t h, int c) {
+  Entry* e = entry(h);
+  int8_t& off = e->offDomain[c];
+  if (off >= 0) return off;
+  off = 0;
+  const Model& m = e->model;
+  const int face = e->coedgeFace[c];
+  Status s;
+  const Curve* pc = m.coedgePcurve(c) >= 0 ? curve(h, m.coedgePcurve(c), s) : nullptr;
+  const Surface* f = pc && face >= 0 ? faceSurface(h, face, s) : nullptr;
+  if (!f) return false;
+  const Range t = pc->domain().range;
+  if (!std::isfinite(t.lo) || !std::isfinite(t.hi)) return false;
+  Range bu{INFINITY, -INFINITY}, bv{INFINITY, -INFINITY};
+  for (int i = 0; i <= 32; i++) {
+    CurvePoint q;
+    if (pc->eval(t.lo + (t.hi - t.lo) * i / 32, 0, q) != Status::ok) return false;
+    bu = {std::min(bu.lo, q.p.x), std::max(bu.hi, q.p.x)}, bv = {std::min(bv.lo, q.p.y), std::max(bv.hi, q.p.y)};
+  }
+  const SurfaceDomain sd = f->domain();
+  auto misses = [](Range b, Range d) {
+    const double slack = 1e-9 * (1 + std::max(std::fabs(b.lo), std::fabs(b.hi)));
+    return b.hi < d.lo - slack || b.lo > d.hi + slack;
+  };
+  off = (!(sd.uPeriod > 0) && misses(bu, sd.u)) || (!(sd.vPeriod > 0) && misses(bv, sd.v));
+  return off;
+}
+
+/** The p-curve row the face API takes for coedge c: the model's, or -1 where it has none or it's off the domain. */
+int takenPcurve(int32_t h, int c) {
+  const int row = entry(h)->model.coedgePcurve(c);
+  return row >= 0 && pcurveOffDomain(h, c) ? -1 : row;
+}
+
+/**
  * The coedge's edge curve projected onto its face's surface (projectCurve) over its edge's parameters (edgeParams),
  * at tol (the edge's tolerance where not > 0), ok within `within` (projectCurve's; 0 none), the seam side its use
  * takes; `out.made` says whether it was made.
@@ -945,14 +991,15 @@ FaceLoops faceLoops(int32_t h, int32_t face, double tol3d) {
       widen(m.f64(CBR_EDGE_TOLERANCE)[m.coedgeEdge(c)]);
       // The use runs start to end forward, end to start reversed.
       const bool back = m.coedgeOrientation(c) == CBR_ORIENTATION_REVERSED;
-      if (m.coedgePcurve(c) < 0) {
+      if (takenPcurve(h, c) < 0) {
         // Projected: its pieces along the use (pole jumps left to geom2d, which closes them along the pole line).
+        const bool off = m.coedgePcurve(c) >= 0;
         const Projection* pr = projectionIf(h, c);
         if (!pr || pr->made) {
-          out.status = pr ? pr->made : FACE_NO_PCURVE;
+          out.status = pr ? pr->made : off ? FACE_RANGE_OFF : FACE_NO_PCURVE;
           return out;
         }
-        out.projected++;
+        out.projected++, out.offDomain += off;
         // Singular: the whole edge at one pole (within tol of it), its p-curve a stretch of the pole line its
         // neighbours' ends give: left out, the joint between them bridged below along that line.
         if (pr->p.status == Status::singular) continue;
@@ -1101,7 +1148,8 @@ extern "C" {
  * lines (u ones, then v ones) following in the scratch as (isoU, at) pairs, how many coedges' ranges are their
  * p-curves' own (parameterized otherwise than their curves), how many coedges' p-curves were projected, and of those
  * how many are the feet's though their curve lies off the surface (within offSurfaceLimit), how many are the feet's
- * without a fit within tolerance, and the worst such p-curve's deviation (10 values: out holds at least 10).
+ * without a fit within tolerance, the worst such p-curve's deviation, and how many of the projected coedges have a
+ * p-curve that lies wholly off the surface's domain (11 values: out holds at least 11).
  */
 int32_t cg_face_info(int32_t h, int32_t face, double tol3d, double* out) {
   FaceLoops f = faceLoops(h, face, tol3d);
@@ -1113,7 +1161,7 @@ int32_t cg_face_info(int32_t h, int32_t face, double tol3d, double* out) {
   out[4] = static_cast<double>(scratch.size() / 2);
   out[5] = f.ownRanges;
   out[6] = f.projected;
-  out[7] = f.offSurface, out[8] = f.unconverged, out[9] = f.placedError;
+  out[7] = f.offSurface, out[8] = f.unconverged, out[9] = f.placedError, out[10] = f.offDomain;
   return 0;
 }
 
@@ -1375,7 +1423,7 @@ int32_t cg_model_give_projections(int32_t h, const double* data, int32_t n) {
     at = body + len;
     if (!(rowAt >= 0 && rowAt < m.coedges() && rowAt == std::floor(rowAt))) continue;
     const int c = static_cast<int>(rowAt);
-    if (m.coedgePcurve(c) >= 0 || e->projected[c] || !e->givenRecords[c].empty()) continue;
+    if (takenPcurve(h, c) >= 0 || e->projected[c] || !e->givenRecords[c].empty()) continue;
     e->givenRecords[c].assign(data + body, data + body + len);
     kept++;
   }
@@ -1559,7 +1607,7 @@ int32_t cg_coedge_breaks(int32_t h, int32_t coedge, double lo, double hi) {
     return -static_cast<int32_t>(Status::invalidModel);
   }
   scratch.clear();
-  const int row = e->model.coedgePcurve(coedge);
+  const int row = takenPcurve(h, coedge);
   std::vector<double> out{lo, hi}, br;
   if (row >= 0) {
     Status s;
@@ -1569,7 +1617,7 @@ int32_t cg_coedge_breaks(int32_t h, int32_t coedge, double lo, double hi) {
     out.insert(out.end(), br.begin(), br.end());
   } else {
     const Projection* p = projectionIf(h, coedge);
-    if (!p || p->made) return -(p ? p->made : FACE_NO_PCURVE);
+    if (!p || p->made) return -(p ? p->made : e->model.coedgePcurve(coedge) >= 0 ? FACE_RANGE_OFF : FACE_NO_PCURVE);
     for (const PcurvePiece& q : p->twin ? p->p.seamTwin : p->p.pieces) {
       const double a = std::max(lo, q.t.lo), b = std::min(hi, q.t.hi);
       if (!(a <= b)) continue;
@@ -1595,7 +1643,7 @@ int32_t cg_coedge_eval(int32_t h, int32_t coedge, const double* t, int32_t n, in
   uint8_t* status) {
   Entry* e = entry(h);
   if (!e || coedge < 0 || coedge >= e->model.coedges()) return static_cast<int32_t>(Status::invalidModel);
-  const int row = e->model.coedgePcurve(coedge);
+  const int row = takenPcurve(h, coedge);
   const Curve* pc = nullptr;
   const std::vector<PcurvePiece>* pieces = nullptr;
   if (row >= 0) {
@@ -1604,7 +1652,7 @@ int32_t cg_coedge_eval(int32_t h, int32_t coedge, const double* t, int32_t n, in
     if (!pc) return static_cast<int32_t>(s);
   } else {
     const Projection* p = projectionIf(h, coedge);
-    if (!p || p->made) return p ? p->made : FACE_NO_PCURVE;
+    if (!p || p->made) return p ? p->made : e->model.coedgePcurve(coedge) >= 0 ? FACE_RANGE_OFF : FACE_NO_PCURVE;
     pieces = p->twin ? &p->p.seamTwin : &p->p.pieces;
   }
   for (int32_t i = 0; i < n; i++) {

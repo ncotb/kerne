@@ -4,6 +4,25 @@
 
 Healing for kerne's B-rep models: a pass making a healed model in the scene, each fix with its diagnostic and opt-out.
 
+**API reference:** [@ncotb/cad-heal](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-heal.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Documentation](#documentation)
+* [What healing is for](#what-healing-is-for)
+* [When it runs](#when-it-runs)
+* [The pass](#the-pass)
+* [The fixes](#the-fixes)
+* [API](#api)
+* [What healing writes](#what-healing-writes)
+* [Diagnostics](#diagnostics)
+* [How it compares with OCCT's and SMLib's healers](#how-it-compares-with-occts-and-smlibs-healers)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -32,8 +51,8 @@ Files carry defects their CAD systems tolerate: p-curves off their edges or miss
 ## When it runs
 
 - **step-import's `importStep`** heals at its end, after rigid placements, through `healImported(scene, opts)` (exported by step-import; `sceneFromStep` doesn't heal). Its `ImportOptions.heal` is a `HealSceneOptions`: healing runs where `heal.heal` is true, or where it's absent and `HEAL_BY_DEFAULT` is true; it then calls `healScene(scene, { ...heal, heal: true })`, its progress the import's `healing` phase (`done` and `total` parts with models, `detail` where healing is within a part). `ImportOptions.geomModule` gives cad-geom's module. Its diagnostics join the scene's.
-- **`stepconv`** heals after the import, in the backend's worker pool (or one of its own where nothing is meshed; on its own thread with `-j 0`): `--heal`, `--no-heal`, `--heal-on <fixes>`, `--heal-off <fixes>`, `--heal-fit <mm>`.
-- **kerne-gui** heals in its meshing pool's workers, largest part first: **Heal B-reps**, its fixes under **Healing fixes**, and `?heal=`, `?healOn=`, `?healOff=`, `?healFit=` in its address; changing the healing settings heals the models again in place, from the source's values their analyses keep, without loading the file again.
+- **`kerne-cli convert`** heals after the import, in the backend's worker pool (or one of its own where nothing is meshed; on its own thread with `-j 0`): `--heal`, `--no-heal`, `--heal-on <fixes>`, `--heal-off <fixes>`, `--heal-fit <mm>`.
+- **kerne-gui** heals in its meshing pool's workers, largest part first: **Heal B-reps**, its fixes under **Healing fixes**, and `?heal=`, `?healOn=`, `?healOff=`, `?healFit=` in its address; changing the healing settings heals the models again in place, as they stand, without loading the file again (a fix turned off takes effect on reload).
 - **`healPart` and `healScene`** heal whenever called: `HEAL_BY_DEFAULT` is only what importers do unless told.
 
 ## The pass
@@ -58,11 +77,12 @@ Each fix is on by default but those in `FIXES_OFF_BY_DEFAULT` (the three pcurveM
 | `shortEdgeCollapse` | off | `fix/collapse.ts` | an edge shorter than its tolerance: its uses dropped, its vertices merged (shortest first, only while a merged cluster stays within the tolerance), a loop left with no uses removed and a face left with no loop (rows removed) |
 | `sliverCollapse` | on | `fix/sliver.ts` | a face narrower than its tolerance along its whole length and at least 10 x as long as wide: its long sides made one edge, its short ends collapsed to vertices, the face removed; refused where a neighbour's edge end would move past a quarter of its length or a neighbour would cross itself in (u, v) (rows removed) |
 | `flatPieceDrop` | on | `fix/flat.ts` | a shell's piece detached from the rest of it (its faces joined to no other of the shell's by an edge), not its largest, closed (each edge used twice in it, once each way), whose faces each lie, at a grid of points inside their loops, within the part's tolerance of a point inside an opposite-facing face of the same piece, and whose signed volume (cad-oracle's flux) is within the tolerance times half its area: dropped, faces, edges and vertices only it uses with it (a slit narrower than the tolerance, whose walls come off the solid once sliverCollapse and coincidentEdges have merged its slivers and edges; rows removed) |
+| `finDrop` | on | `fix/fin.ts` | a fin: two faces of one shell sharing an edge used once each way by them and by nothing else (the rim), each lying, at a grid of points inside its loops, within the part's tolerance of a point inside the other whose normal is opposite, and each with edges of its own (the root) that pair up one to one, each pair's ends at vertices within the tolerance of each other and its curves within the tolerance along their length: both faces removed, the second face's root vertices merged into the first's and its root edges' uses made bare uses of their pairs (tolerances grown to cover them), so the shell closes along the root; a loop's spike along a root edge removed, and a face left with only edges it runs there and back (a hole's wall through the fin) removed too (a plate thinner than the tolerance whose rims sliverCollapse removed; rows removed). Left, said with why, where a root edge has no pair or a pair lies apart, an item names a face, the shell would be emptied, or a merged vertex would move an edge's end by more than a quarter of its length |
 | `pcurveTight` | on | `fix/tight.ts` | a face whose bare uses' projections at the face API's tolerance collapse its loop in (u, v) while their exact feet bound a region: those uses given p-curves fitted within `pcurveFitTolerance`, tighter by tens down to 1e-7 mm where that still collapses it |
 | `pcurveMissingOnPlane` | off | `fix/plane.ts` | a p-curve for every bare use on a plane: the exact image of its edge's curve by the plane's (u, v) map (lines, B-splines, polylines, conics turning the plane's way; other kinds left bare) |
 | `pcurveMissingOnElementary` | off | `curves.ts` | a p-curve for every bare use on a cylinder, cone, sphere or torus: the face API's projection, fitted within `pcurveFitTolerance` where tighter than the edge's tolerance |
 | `pcurveMissingOnFreeForm` | off | `curves.ts` | the same on every other surface (B-splines, swept, offset and trimmed surfaces) |
-| `pcurveReparam` | on | `fix/reparam.ts` | a source p-curve whose image is right but whose parameter is an affine function of its edge's: rewritten in the edge's parameter, exactly (lines, B-splines); its range set to its edge's where rounding leaves them apart |
+| `pcurveReparam` | on | `fix/reparam.ts` | a source p-curve whose image is right but whose parameter is an affine function of its edge's: rewritten in the edge's parameter, exactly (lines, B-splines); its edge's range set to its domain where rounding leaves them apart, either way |
 | `pcurveReplace` | on | `fix/replace.ts` | a source p-curve off its edge's curve (measured both ways): replaced by the projection where that's nearer; on a plane dropped instead (a plane's p-curve is exact for every consumer); kept otherwise, with the tolerance grown |
 | `pcurveEnds` | on | `fix/ends.ts` | a vertex's and an edge's tolerance grown to bridge the gaps between the source's p-curves' ends (through the surface) and their vertices |
 | `edgeTolerance` | on | `fix/tolerance.ts` | an edge's tolerance grown to 1.1 x what's measured: its p-curves' deviation from its curve, or for a bare use its curve's distance from the surface (by the face API's projection, a grid bound, else a trace, whose p-curve is stored where the edge grows) |
@@ -79,7 +99,7 @@ How they interact:
 - **"A loop in trouble"** gates coincidentEdges and trimOvershoot: the face API sees the loop cross or overlap itself, or the pair crosses in the face's (u, v) away from its vertex. Elsewhere a merge or trim gains nothing and can break the face or a neighbour; a merge that makes another face cross itself more is left, and so is one whose neighbours across the pair face opposite ways along the stretch but don't lie on each other whole (tangent there only: merged, they would cover each other there; lying on each other whole, they are a slit, which the merge closes and flatPieceDrop removes).
 - **A bare use** (no p-curve) stays bare unless healing changes its edge: where the face API's projection finds its curve within the edge's tolerance, nothing is stored or traced; past it (or where it can't project), the trace's p-curve is stored and the edge grown to cover it. With `edgeTolerance` off, bare uses aren't measured at all. The pcurveMissing fixes store a p-curve for every bare use of their surface kind (independent of each other, so they compose) for consumers that want them all (B-rep operations, experiments).
 - **Every p-curve a fix writes** (a trace's or a projection's fit, a reparameterized one) is kept on its surface's domain: where it's past a side of a direction that isn't periodic as consumers read the face (the surface's period, the face API's, or the surface closing there in fact) (a fit overshooting the iso-line it runs along, which the face API and every consumer refuse to evaluate), its poles are clamped onto it (`fix/domain.ts`), where that moves it by at most 10 x its edge's tolerance; the move is covered by the edge's tolerance and reported under that fix.
-- **Topology changes** (segmentJoin, vertexSplit, poleClose, shortEdgeCollapse, sliverCollapse, loopSense, coincidentEdges, vertexOnEdge) and trimOvershoot's moved vertex make the analysis keep the source model whole, and healing again starts from it.
+- **Topology changes** (segmentJoin, vertexSplit, poleClose, shortEdgeCollapse, sliverCollapse, finDrop, loopSense, coincidentEdges, vertexOnEdge) and trimOvershoot's moved vertex make the analysis keep the source model whole, and healing again starts from it.
 - **Meshes.** `tessellateScene` (cad-scene) still turns a mesh facing into the material (`orientResult`); on a model whose shells healing oriented, that's a warning naming the backend (`againstHealedMessage`). A face with a tolerance grown past its error limit (`toleranceError`) is meshed by tess-kerne at the tolerance healing started from, its deviation recorded.
 
 ## API
@@ -88,15 +108,15 @@ How they interact:
 
 Heals one part's model (structured-clonable in and out, for workers). `model` a `BrepData` (cad-brep); `opts` a `HealOptions`; `module` cad-geom's module (default: cad-geom's `init()`; cad-oracle's is loaded by its own `init()` where a fix or the measures need it); `source` the part's `SourceId`, set on every diagnostic; `analysis` the model's analysis, where it has one.
 
-Returns a `HealedPart`: `model` (the healed model, or the one given where nothing changed), `changed` (whether any fix changed it), `analysis` (of `model`, tied to it by its hash; absent where no fix ran and the model wasn't a healed one), `diagnostics`, and `ms`, the call's wall time in milliseconds on the thread it ran on (outside the model and analysis, which are the same bytes for the same input).
+Returns a `HealedPart`: `model` (the healed model, or the one given where nothing changed), `changed` (whether any fix changed it), `state` (`'healed'` a model this call healed, `'kept'` a healed model given back as it was, healed by these options and `HEAL_VERSION` already, `'none'` not a healed one by cad-brep's `healingOf`: no healing row, or one whose fixes are 0), `analysis` (of `model`, tied to it by its hash; absent where no fix ran and the model wasn't a healed one), `diagnostics`, and `ms`, the call's wall time in milliseconds on the thread it ran on (outside the model and analysis, which are the same bytes for the same input).
 
 - No fix on and no analysis: the model back unchanged, no analysis, nothing said.
-- Given a healed model's analysis (its `healing` row): healed by these same fixes, fit tolerance and `HEAL_VERSION` already, the model and analysis come back as they are, nothing said; else healing starts from the source's values the analysis keeps (or its source model, where a fix changed the rows), so the result is what healing the source with these options gives, byte for byte, but for strayPole's moved poles, which stay moved, said in a warning in its diagnostic's place ("strayPole: N stray poles moved by an earlier healing kept"); where it starts from the source model (a fix changed the rows), they're moved again and said as healing the source says them. With healing off, a healed model is put back as its source, its analysis the healing row alone.
+- Healing works on the model it's given, healed before or not, and keeps nothing for undoing itself: a healed model healed with other options is that model healed with them (to start from the file again, reload it). Given a healed model's analysis (its `healing` row) of these same fixes, fit tolerance and `HEAL_VERSION`, the model and analysis come back as they are, nothing said. Otherwise the analysis given never changes the model healing makes; it only carries facts forward that the model alone doesn't show: loose faces whose side an earlier healing settled (`face.turned` bit 8, unless this healing's looseSide decides them), and where orientShells doesn't run, each shell's facing as the earlier healing found it (flipped where it turned the shell; the volume kept only where the shell's faces are unchanged). The part's id counter is never lowered. With healing off, the model and its analysis come back as they are (`state` `'kept'` where it's a healed model).
 - Throws (a caller's bug): an analysis of another model (its hash isn't the model's: cad-brep's `BrepFormatError`, code `'otherModel'`), or an unknown fix name in `opts.fixes` (an `UnknownFixError`, its `fix`). Problems in the model are diagnostics, never throws.
 
 ### `healScene(scene, opts?, module?): Promise<void>`
 
-Heals every part with a B-rep model in place: `part.brep.model` replaced where it changed, `part.brep.analysis` set, `part.brep.healMs` set to the part's `ms` (deleted where healing failed), and the parts' diagnostics appended to `scene.diagnostics` in the parts' order however many heal at once. With healing off, only the parts healed before (with an analysis) are visited, put back as their sources. `opts` a `HealSceneOptions`: `HealOptions` plus
+Heals every part with a B-rep model in place: `part.brep.model` replaced where it changed, `part.brep.analysis` set, `part.brep.healMs` present exactly where the model is a healed one by `healingOf` (fixes not 0), the time of the healing that made it: set to the part's `ms` where its `state` is `'healed'`, kept where `'kept'` or where a healer elsewhere failed (its model and analysis kept too), deleted where `'none'`, and the parts' diagnostics appended to `scene.diagnostics` in the parts' order however many heal at once. With healing off, nothing is visited: every part is reported ready as it is. `opts` a `HealSceneOptions`: `HealOptions` plus
 
 - `healer`: a `PartHealer`, where each part heals (default: `healPart` here, with `module`);
 - `concurrency`: parts at once (default 1);
@@ -107,16 +127,16 @@ Heals every part with a B-rep model in place: `part.brep.model` replaced where i
 
 Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): from when a worker took its job to its end (a `PartHealer` is given the part's `WorkMeter` as its third argument; `poolHealer` passes it to the pool, which tells it), or the call's time when healed here.
 
-`progress` (`HealSceneOptions`') is told a `HealSceneProgress` (`{part, parts}`) as each part starts, then `{part, parts, at}` from within it, `at` healPart's `HealProgress`; `healSceneProgressWords` says it (`part i of n: <where>`). Healing on this thread throws what `healPart` throws; a part a `healer` fails on (its worker crashed, or past its time limit) keeps its model as it was, with a warning "healing failed (...): the model as imported", or for a time limit (tess-workers' `PoolError` code `'timeout'` or `'cpuTimeout'`) "healing timed out after N ms [of CPU time] (last: ...): the model as imported". A pool disposed under it (`'disposed'`) stops healing instead of failing the part: `healScene` throws the signal's reason where `signal` stopped it, else that error.
+`progress` (`HealSceneOptions`') is told a `HealSceneProgress` (`{part, parts}`) as each part starts, then `{part, parts, at}` from within it, `at` healPart's `HealProgress`; `healSceneProgressWords` says it (`part i of n: <where>`). Healing on this thread throws what `healPart` throws; a part a `healer` fails on (its worker crashed, or past its time limit) keeps its model as it was, with a warning "healing failed (...): the model as imported", or for a time limit (kerne-workers' `PoolError` code `'timeout'` or `'cpuTimeout'`) "healing timed out after N ms [of CPU time] (last: ...): the model as imported". A pool disposed under it (`'disposed'`) stops healing instead of failing the part: `healScene` throws the signal's reason where `signal` stopped it, else that error.
 
 ### `HealOptions` (`@ncotb/cad-heal/options`)
 
 | Option | Default | Meaning |
 |---|---|---|
-| `heal` | true | the master switch; false leaves every model as it is, but puts a healed one given its analysis back as its source |
+| `heal` | true | the master switch; false leaves every model as it is, a healed one and its analysis included (reload the file for the model as imported) |
 | `fixes` | each on but `FIXES_OFF_BY_DEFAULT` | `Partial<Record<HealFix, boolean>>`, each fix on or off by its name in `HEAL_FIXES` (aliases aren't taken here) |
 | `pcurveFitTolerance` | `PCURVE_FIT_TOLERANCE` | mm: what a p-curve healing makes for a bare use (a trace's, a pcurveMissing fix's) is fitted within where the curve allows and that's tighter than its edge's tolerance, else at the edge's |
-| `firstFreshId` | one above every id in the model | the least id a row healing makes (a split edge's second piece and its uses') takes: one above the source file's largest id, so none is another entity's in the file (a STEP writer keeps ids). `healScene` gives the scene's `firstFreshId` (STEP's importer sets it) where this is absent |
+| `firstFreshId` | one above every id in the model, and at least the model's counter (`part.nextId`) | the least id a row healing makes (a split edge's second piece and its uses', and the rows it makes from nothing) takes: one above the source file's largest id, so none is another entity's in the file (a STEP writer keeps ids). `healScene` gives the scene's `firstFreshId` (STEP's importer sets it) where this is absent |
 | `progress` | none | `(p: HealProgress) => void`, told where healing is: each fix as it starts (`{fix}`), a stage within one (`{fix, stage}`: loopSense's `faceBounds`, orientShells' `faces` and `shells`, at most every `PROGRESS_MS` with `done` and `total` from within), and the stages no one fix's (`curves` every 200 coedges with the face's row and the coedge's and edge's ids, `ranges`, `judging`, `finishing`); consumers read the data, `healProgressWords(p)` gives its words |
 
 ### Constants and helpers (`@ncotb/cad-heal/options`, re-exported by `@ncotb/cad-heal`)
@@ -125,22 +145,22 @@ Each part's healing time is set as `part.work.heal` (cad-scene's `WorkSpan`): fr
 - `FIXES_OFF_BY_DEFAULT`: `pcurveMissingOnPlane`, `pcurveMissingOnElementary`, `pcurveMissingOnFreeForm`, `shortEdgeCollapse`.
 - `FIX_ALIASES`: names a host's settings take for several fixes (`pcurveMissing`: the elementary and free-form ones); `fixesNamed(name)` the fixes a typed name means (itself, an alias's, or none for an unknown name).
 - `fixesOn(opts)`: the fixes the options turn on, in `HEAL_FIXES` order (none where `heal` is false); throws on an unknown name. `fixesMask(fixes)`: the healing row's bitmask.
-- `HEAL_BY_DEFAULT` (true): whether importers heal unless told (step-import, `stepconv`, kerne-gui).
+- `HEAL_BY_DEFAULT` (true): whether importers heal unless told (step-import, `kerne-cli convert`, kerne-gui).
 - `PCURVE_FIT_TOLERANCE` (0.0025 mm): `MESH_FIT` (0.05, tess-kerne's own fraction of the deflection for projecting a bare use) x the fine profile's linear deflection, so a stored p-curve is as good as the mesher's own at every profile.
-- `HEAL_VERSION` (30): bumped whenever the same model and options heal to other bytes, so a model healed by another version heals again from its source.
+- `HEAL_VERSION` (33): bumped whenever the same model and options heal to other bytes, so a model healed by another version is healed again rather than given back.
 
 ### Workers
 
-- `healJob(req, progress)`: `healPart` for a worker, run by tess-workers' pool as the job `{ module: '@ncotb/cad-heal', export: 'healJob' }`, its progress sent as the words and the `HealProgress` (`progress(message, data)`); `req` a `HealRequest` (`model`, `options` without `progress`, `source?`, `analysis?`).
-- `poolHealer(pool, module)`: a `PartHealer` running `healJob` in a pool (a `JobRunner`: tess-workers' `PoolTessellator.run`), `module` the specifier the workers import cad-heal by. Each part is limited to `HEAL_CPU_TIMEOUT_MS` (15 minutes) of its worker thread's CPU time, so a loaded host doesn't change which parts finish, with `HEAL_TIMEOUT_MS` (30 minutes) of wall time as the backstop where there's no thread CPU time (browsers); past either the worker is stopped and the part keeps its model as imported, with a warning naming where healing was. Healing on the caller's own thread has no limit.
+- `healJob(req, progress)`: `healPart` for a worker, run by kerne-workers' pool as the job `{ module: '@ncotb/cad-heal', export: 'healJob' }`, its progress sent as the words and the `HealProgress` (`progress(message, data)`); `req` a `HealRequest` (`model`, `options` without `progress`, `source?`, `analysis?`).
+- `poolHealer(pool, module)`: a `PartHealer` running `healJob` in a pool (a `JobRunner`: kerne-workers' `KernePool.run`), `module` the specifier the workers import cad-heal by. Each part is limited to `HEAL_CPU_TIMEOUT_MS` (15 minutes) of its worker thread's CPU time, so a loaded host doesn't change which parts finish, with `HEAL_TIMEOUT_MS` (30 minutes) of wall time as the backstop where there's no thread CPU time (browsers); past either the worker is stopped and the part keeps its model as imported, with a warning naming where healing was. Healing on the caller's own thread has no limit.
 - `PartHealer`: `(req: HealRequest, progress: (p: HealProgress) => void) => Promise<HealedPart>`; `PROGRESS_MS` (1000): the least time between progress messages from within a step, which is also when a pool checks the CPU limit.
 
 ```ts
 import { importStep } from '@ncotb/step-import';
 import { poolHealer } from '@ncotb/cad-heal';
-import { WorkerTessellator } from '@ncotb/tess-workers';
+import { KernePool } from '@ncotb/kerne-workers';
 
-const pool = new WorkerTessellator({ workers: 8 });   // no backend: it only runs jobs
+const pool = new KernePool({ workers: 8 });   // no backend: it only runs jobs
 await pool.init();
 const { scene } = await importStep(bytes, { heal: { concurrency: 8,
   healer: poolHealer(pool, import.meta.resolve('@ncotb/cad-heal')),
@@ -150,21 +170,20 @@ pool.dispose();
 
 ### Lower level
 
-- `compactCurves(model, sourceCurves)`: the model without the curve rows from `sourceCurves` on (healing's) that nothing references, references renumbered (itself where there are none); the source's rows are always kept. healPart calls it.
+- `compactCurves(model)`: the model without the curve rows nothing references (by the builder's references: edges' curves, p-curves, curve items, swept surfaces' curves, bases and segments), references renumbered (itself where there are none). healPart calls it.
 - `trimsAsBases(model)`: cad-brep's rule 4 (`trimAsBasis`) on every use of a model edited in place: `{model, based}`, the model itself where no use takes its basis. healPart calls it last.
 - `traceRows(traces)`: the analysis's trace rows from the curves' walk's record, in coedge order.
 
 ## What healing writes
 
-The healed model holds the repairs themselves (p-curves made or reparameterized, tolerances grown, edges split and merged, faces turned, poles moved); healing only appends curve rows, so the source's stay. It's the builder's own model, a fixed point of cad-brep's rules: where healing gives an edge the range a use's trimmed p-curve is trimmed to, the use takes the trim's basis as rule 4 has it (`trimsAsBases`, last), so a rebuild (a JSON round trip) gives the same bytes. Its analysis (cad-brep's analysis buffer, `analysis-layout.ts`, tied to the healed model by its SHA-256) holds:
+The healed model holds the repairs themselves (p-curves made or reparameterized, tolerances grown, edges split and merged, faces turned, poles moved). It's the builder's own model, a fixed point of cad-brep's rules: where healing gives an edge the range a use's trimmed p-curve is trimmed to, the use takes the trim's basis as rule 4 has it (`trimsAsBases`, last), and every curve row nothing references any more (a p-curve healing replaced, the trimmed row `trimsAsBases` stepped past, a dropped face's curves) is dropped (`compactCurves`), so a rebuild (a JSON round trip) gives the same bytes. Its analysis (cad-brep's analysis buffer, `analysis-layout.ts`, tied to the healed model by its SHA-256) holds:
 
-- **per coedge:** `pcurveFrom` (none, given, healed), `deviation` (its p-curve's measured deviation), `givenPcurve` and `givenRange` (the source's);
-- **per edge and vertex:** `toleranceFrom`, `givenTolerance`, `toleranceError` (1 where healing grew the tolerance past its error limit: input beyond repair); per edge `rangeFrom` and `givenRange`;
+- **per coedge:** `pcurveFrom` (none, given, healed), `deviation` (its p-curve's measured deviation);
+- **per edge and vertex:** `toleranceFrom`, `givenTolerance` (before this healing), `toleranceError` (1 where healing grew the tolerance past its error limit: input beyond repair); per edge `rangeFrom`;
 - **trace rows:** the coedges healing traced, each with its status, the tolerance traced at, the curve's largest distance from the surface along it, and where and why a trace stopped;
-- **per face:** the oracle's measure as judging takes it (cad-oracle's `JUDGE_REL_TOL` and `JUDGE_PROJECT`, recorded in the analysis row): area and error, status, perimeter, flags, boundary bound, method, the flux about its first solid shell's centre; and `turned`, how healing turned it (bit 1 its sense flipped by orientShells, 2 turned whole by orientShells, 4 its loop reversed by looseSide, 8 its side confirmed by looseSide as its loop ran: cad-oracle takes 4 or 8 as settled and doesn't flag the face `loose`). A judge given the analysis (cad-scene's fallback judging) reads these instead of measuring again;
-- **per shell** (where orientShells ran): the signed volume and its error, how the shell faced as given (`facing`, `facingFrom`) and whether it was turned;
-- **one `healing` row:** the fixes as a bitmask, `pcurveFitTolerance`, `HEAL_VERSION`, how many curve rows are the source's, how many poles strayPole moved;
-- **the source model whole** (its `source` table), where a fix changed the rows or moved a vertex.
+- **per face:** the oracle's measure as judging takes it (cad-oracle's `JUDGE_REL_TOL` and `JUDGE_PROJECT`, recorded in the analysis row): area and error, status, perimeter, flags, boundary bound, method, the flux about its first solid shell's centre; and `turned`, how healing turned it (bit 1 its sense flipped by orientShells, 2 turned whole by orientShells, 4 its loop reversed by looseSide, 8 its side confirmed by looseSide as its loop ran, or settled by an earlier healing and carried: cad-oracle takes 4 or 8 as settled and doesn't flag the face `loose`). A judge given the analysis (cad-scene's fallback judging) reads these instead of measuring again;
+- **per shell** (where orientShells ran, or an earlier healing's facing was carried): the signed volume and its error, how the shell faced as given (`facing`, `facingFrom`) and whether this healing turned it;
+- **one `healing` row:** the fixes as a bitmask, `pcurveFitTolerance`, `HEAL_VERSION`, how many poles this healing's strayPole moved.
 
 No other copy of the model as imported is kept.
 

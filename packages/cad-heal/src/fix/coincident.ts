@@ -119,6 +119,9 @@ export interface CoincidentResult {
 const sub = (a: ArrayLike<number>, i: number, b: ArrayLike<number>, j: number) =>
   Math.hypot(a[i]! - b[j]!, a[i + 1]! - b[j + 1]!, a[i + 2]! - b[j + 2]!);
 
+/** Loops visited by Topo's despike and uses (each walks every loop), for the growth tests. */
+export const topoWork = { loopVisits: 0 };
+
 /** The model's topology as lists, edited, then written as a model again. */
 export class Topo {
   v: V[] = [];
@@ -137,8 +140,9 @@ export class Topo {
   /** The given model's copies by id. */
   private copyOf = new Map<number, { source: number; path: number[] }>();
   /**
-   * The next fresh id: one above every id in the given model, its copies' included, and at least `firstFreshId` (the
-   * source file's, so none is another entity's there: HealOptions.firstFreshId).
+   * The next fresh id: one above every id in the given model, its copies' included, and at least its counter
+   * (`part.nextId`) and `firstFreshId` (the source file's, so none is another entity's there:
+   * HealOptions.firstFreshId); written back as the model's counter.
    */
   private nextId = 1;
 
@@ -187,7 +191,7 @@ export class Topo {
     const tables = ['curve', 'surface', 'vertex', 'edge', 'coedge', 'loop', 'face', 'shell', 'body', 'item'] as const;
     for (const t of tables) for (const x of d[t].id) if (x > top) top = x;
     for (const x of this.copies) top = Math.max(top, x.id, x.source);
-    this.nextId = Math.max(top + 1, firstFreshId);
+    this.nextId = Math.max(top + 1, firstFreshId, d.part.nextId[0]!);
   }
 
   /**
@@ -275,6 +279,7 @@ export class Topo {
   /** Each loop's consecutive uses of edge e there and back removed (repeatedly); loops left empty removed, and faces
    * left with none. */
   despike(e: number): void {
+    topoWork.loopVisits += this.l.length;
     for (let li = 0; li < this.l.length; li++) {
       const loop = this.l[li]!, cs = loop.coedges;
       let again = cs.length > 0;
@@ -300,6 +305,7 @@ export class Topo {
   }
 
   uses(e: number): number {
+    topoWork.loopVisits += this.l.length;
     let n = 0;
     for (let li = 0; li < this.l.length; li++) for (const c of this.l[li]!.coedges) if (this.c[c]!.edge === e) n++;
     return n;
@@ -377,14 +383,13 @@ export class Topo {
       'shell.first': shellFirst, 'shell.count': shellCount, 'faceUse.face': faceUse, 'member.ref': member,
       'item.ref': itemRef,
     };
-    // The copy table: the given model's rows as they were, then the splits' whose rows are kept.
-    // (A split's fresh ids are above every given id.)
-    const given = rowCount(d, 'copy'), lowest = given < this.copies.length ? this.copies[given]!.id : Infinity;
+    // The copy table: the given model's rows and the splits', each only while a row has its id (a row this rewrite
+    // removed, a split's piece merged away included, leaves no copy: brep.copyWithoutRow).
     const kept = new Set<number>();
-    for (const x of es) if (x.id >= lowest) kept.add(x.id);
-    for (const x of cs) if (x.id >= lowest) kept.add(x.id);
-    const copies = this.copies.filter((x, k) => k < given || kept.has(x.id));
-    if (copies.length > given) {
+    for (const xs of [vs, es, cs, loops, fs] as { id: number }[][]) for (const x of xs) if (x.id) kept.add(x.id);
+    for (const t of ['curve', 'surface', 'shell', 'body', 'item'] as const) for (const x of d[t].id) if (x) kept.add(x);
+    const copies = this.copies.filter((x) => kept.has(x.id));
+    if (copies.length !== rowCount(d, 'copy') || copies.some((x, k) => x.id !== d.copy.id[k])) {
       const path: number[] = [], first: number[] = [];
       for (const x of copies) {
         first.push(path.length);
@@ -393,6 +398,7 @@ export class Topo {
       Object.assign(columns, { 'copy.id': copies.map((x) => x.id), 'copy.source': copies.map((x) => x.source),
         'copy.first': first, 'copy.count': copies.map((x) => x.path.length), 'pool.copyPath': path });
     }
+    columns['part.nextId'] = [Math.min(this.nextId, 0xffffffff)];
     const model = writeBrep((c) => columns[`${c.table}.${c.column}`]
       ?? (d as unknown as Record<string, Record<string, ArrayLike<number>>>)[c.table]![c.column]!);
     return { model, vertexFrom: Int32Array.from(vs, (x) => x.from), edgeFrom: Int32Array.from(es, (x) => x.from),

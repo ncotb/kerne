@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import { CURVE_KIND, type Curve, PROVENANCE, analysisFor } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { sameCurve2 } from '../src/curves.ts';
 import { bsplineCylinder, cylinderSide, line2, planeArc, planeHalves, rationalArc, type Use } from './models.ts';
-import { dataOf, sameParameterGap as gap } from './util.ts';
+import { dataOf, pcurveOf, sameParameterGap as gap } from './util.ts';
 import { hasCode, healFix } from '@ncotb/cad-scene';
 
 const module = await init();
@@ -46,14 +47,15 @@ for (const [name, pcurve, range, want] of [
     const r = await healPart(d, {}, module);
     assert.equal(r.changed, true);
     const c = r.model.coedge.pcurve[0]!;
-    assert.notEqual(c, d.coedge.pcurve[0]);
+    assert.notDeepEqual(pcurveOf(r.model, 0), pcurveOf(d, 0));
     assert.equal(r.model.curve.kind[c], CURVE_KIND[want]);
     assert.ok(sameParameterGap(r.model, 0, [0, TWO_PI]) < 1e-9);
     assert.deepEqual([...r.model.coedge.range.subarray(0, 2)], [0, TWO_PI], 'the use\'s range in the new parameter');
     // The other coedges untouched.
-    for (let k = 1; k < 4; k++) assert.equal(r.model.coedge.pcurve[k], d.coedge.pcurve[k]);
+    for (let k = 1; k < 4; k++) assert.deepEqual(pcurveOf(r.model, k), pcurveOf(d, k));
     assert.equal(r.diagnostics.length, 1);
     assert.equal(dataOf(r.diagnostics[0], 'heal.pcurvesReparam').count, 1);
+    assert.equal(r.diagnostics[0]!.severity, 'info', 'an exact rewrite: an info');
     const a = await analysisFor(r.model, r.analysis!);
     assert.equal(a.coedge.pcurveFrom[0], PROVENANCE.healed);
     assert.equal(a.coedge.pcurveFrom[1], PROVENANCE.given);
@@ -101,7 +103,7 @@ test('pcurveReparam: a seam line offset along the seam, on an edge whose range s
   const r = await healPart(d, {}, module);
   assert.ok(sameParameterGap(r.model, 1, [5, 10]) < 1e-9);
   assert.deepEqual([...r.model.coedge.range.subarray(2, 4)], [5, 10]);
-  assert.equal(r.model.coedge.pcurve[3], d.coedge.pcurve[3], 'the right one left');
+  assert.deepEqual(pcurveOf(r.model, 3), pcurveOf(d, 3), 'the right one left');
   assert.deepEqual(r.diagnostics.map((x) => healFix(x)), ['pcurveReparam'], 'reparameterized, not '
     + 'replaced');
 });
@@ -226,7 +228,9 @@ for (const [name, use] of [
       const e = r.model.coedge.edge[1]!;
       assert.deepEqual([...r.model.edge.range.subarray(2 * e, 2 * e + 2)], [0, 5 - 1e-9]);
       assert.equal(r.model.coedge.pcurve[1], d.coedge.pcurve[1], 'the p-curve itself kept');
-      assert.equal(dataOf(r.diagnostics.find((x) => x.code === 'heal.pcurvesToRange'), 'heal.pcurvesToRange').count, 1);
+      const said = r.diagnostics.find((x) => x.code === 'heal.pcurvesToRange');
+      assert.equal(dataOf(said, 'heal.pcurvesToRange').count, 1);
+      assert.equal(said!.severity, 'info', 'a change by rounding: an info');
       assert.equal((await analysisFor(r.model, r.analysis!)).edge.rangeFrom[e], PROVENANCE.healed);
     });
 }
@@ -251,17 +255,18 @@ test('pcurveReparam: an edge\'s two uses on one surface made equal p-curves shar
   assert.equal(dataOf(r.diagnostics.find((x) => hasCode(x, 'heal.pcurvesReparam')), 'heal.pcurvesReparam').count, 2);
   const [a, b] = [r.model.coedge.pcurve[1]!, r.model.coedge.pcurve[7]!];
   assert.equal(a, b);
-  assert.notEqual(a, d.coedge.pcurve[1]);
+  assert.notDeepEqual(pcurveOf(r.model, 1), pcurveOf(d, 1));
   assert.ok(sameParameterGap(r.model, 1, [0, 1]) < 1e-9 && sameParameterGap(r.model, 7, [0, 1]) < 1e-9);
-  // One row added, not two.
-  assert.equal(r.model.curve.kind.length, d.curve.kind.length + 1);
+  // One row added, not two; the two given rows, referenced no more, dropped.
+  assert.equal(r.model.curve.kind.length, d.curve.kind.length - 1);
 });
 
 test('pcurveReparam: equal p-curves made on two surface rows keep their own rows', async () => {
   const d = planeHalves(undefined, undefined, true).finish();
   const r = await healPart(d, {}, module);
   const [a, b] = [r.model.coedge.pcurve[1]!, r.model.coedge.pcurve[7]!];
-  assert.ok(a !== d.coedge.pcurve[1] && b !== d.coedge.pcurve[7], 'both made');
+  assert.ok(!isDeepStrictEqual(pcurveOf(r.model, 1), pcurveOf(d, 1))
+    && !isDeepStrictEqual(pcurveOf(r.model, 7), pcurveOf(d, 7)), 'both made');
   assert.notEqual(a, b);
 });
 
@@ -270,7 +275,8 @@ test('pcurveReparam: p-curves made that differ (a seam\'s two sides) keep their 
     seamDown: { pcurve: line2([0, 0], [0, 1], 2), range: [0, 2.5] } }).finish();
   const r = await healPart(d, {}, module);
   const [a, b] = [r.model.coedge.pcurve[1]!, r.model.coedge.pcurve[3]!];
-  assert.ok(a !== d.coedge.pcurve[1] && b !== d.coedge.pcurve[3], 'both made');
+  assert.ok(!isDeepStrictEqual(pcurveOf(r.model, 1), pcurveOf(d, 1))
+    && !isDeepStrictEqual(pcurveOf(r.model, 3), pcurveOf(d, 3)), 'both made');
   assert.notEqual(a, b);
   assert.ok(sameParameterGap(r.model, 1, [0, 5]) < 1e-9 && sameParameterGap(r.model, 3, [0, 5]) < 1e-9);
 });

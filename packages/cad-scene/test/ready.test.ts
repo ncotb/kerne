@@ -40,12 +40,12 @@ function fake(ms: (tag: number) => number = () => 5, check?: (tag: number, req: 
       await new Promise((r) => setTimeout(r, ms(i)));
       if (i === 2) throw new Error('boom');
       return { origin: req.origin!, positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
-        indices: new Uint32Array([0, 1, 2]), faces: [], diagnostics: [note(`part ${i}`)] };
+        indices: new Uint32Array([0, 1, 2]), faces: [], splitOfBy: 'position', diagnostics: [note(`part ${i}`)] };
     },
   };
   return t satisfies Tessellator;
 }
-const D = { linearDeflection: 0.254, angularDeflection: 0.5 };
+const D = { target: 'rendering' as const, linearDeflection: 0.254, angularDeflection: 0.5 };
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 /** What a run left that must not depend on how the parts arrived. */
 const outcome = (s: Scene, r: Awaited<ReturnType<typeof tessellateScene>>) => ({
@@ -186,7 +186,7 @@ test('tessellateScene: a signal stops the dispatch, with or without `ready`; its
 
 test('tessellateScene: a pool disposed under it (a PoolError \'disposed\') stops it, not as a part\'s failure: with '
   + 'the signal aborted, its reason thrown, the part not told; without, the pool\'s error thrown', async () => {
-  const disposed = new PoolError('PoolTessellator: disposed', 'disposed'), stopped = new Error('stopped');
+  const disposed = new PoolError('KernePool: disposed', 'disposed'), stopped = new Error('stopped');
   for (const aborted of [true, false]) {
     const t = fake(), c = new AbortController(), told: number[] = [];
     const tessellate = t.tessellate.bind(t);

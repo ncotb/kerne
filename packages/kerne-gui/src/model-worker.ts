@@ -6,12 +6,16 @@
 // load's scene, as it was meshed: export-model.ts); out: the load's (or remesh's) events and errors, each with its
 // number, and each export's files or error by its number. The page holds the B-rep models and their analyses between
 // operations (model-load.ts's handOver): a remesh and an export bring them back, and they go back to the page, each
-// with its part's mesh, or with the export's answer.
+// with its part's mesh, or with the export's answer. It records the results that come without records itself
+// (cad-scene's tessellateScene), so cad-oracle is its mesh judge too (kerne-workers' oracleHere), loaded at its start;
+// where that fails, its faces are unchecked and each load and remesh says so (pool.oracleFailed).
 
 import './dispose-symbols.ts';
 import dracoWasm from 'draco3dgltf/draco_decoder_gltf.wasm?url';
 import dracoEncoderWasm from 'draco3dgltf/draco_encoder.wasm?url';
-import { chooseLod, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { chooseLod, coded, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { oracleHere } from '@ncotb/kerne-workers';
+import { OpenError, type OpenErrorCode } from './outcomes.ts';
 import type { TextEncoding } from '@ncotb/step-import';
 import type { EdgeDetection } from './edges.ts';
 import type { ExportRequest } from './export-formats.ts';
@@ -23,7 +27,7 @@ import { Tessellation, wantedOf, type TessellationSettings } from './tessellatio
 
 export type ToModelWorker =
   | { type: 'load'; load: number; input?: ModelInput; settings: TessellationSettings; workers: number;
-    edges?: EdgeDetection; encoding?: TextEncoding | 'auto' }
+    edges?: EdgeDetection; encoding?: TextEncoding | 'auto'; subtree?: string }
   /**
    * The last load's scene meshed again (its mesh events and end under `load`); an error if there's none. `models`: the
    * B-rep models (and analyses) the page holds, by part, lent back (each returned with its part's mesh).
@@ -39,7 +43,8 @@ export type ToModelWorker =
   | { type: 'export'; id: number; request: ExportRequest; meshes: [number, Mesh][]; models: [number, PartModel][] };
 
 /** Each export's answer, with the lent meshes and models handed back. */
-export type FromModelWorker = ((ModelEvent | { type: 'error'; message: string }) & { load: number })
+export type FromModelWorker = ((ModelEvent | { type: 'error'; message: string; code?: OpenErrorCode })
+  & { load: number })
   | { type: 'exported'; id: number; result: Exported; meshes: [number, Mesh][]; models: [number, PartModel][] }
   /** The export still going (Viewer.exportModel's watchdog: none for a while, the worker's lost). */
   | { type: 'beat'; id: number }
@@ -57,6 +62,12 @@ const scope = globalThis as unknown as {
 export const BEAT_MS = 1000;
 
 const tessellation = new Tessellation();
+/** cad-oracle as this thread's mesh judge and area oracle: undefined, or why it failed to load. */
+const oracle = oracleHere();
+/** A load's or remesh's events as they go to the page: the end's diagnostics with the judge's failure, if it failed. */
+const withOracle = (ev: ModelEvent, failed: string | undefined): ModelEvent => failed === undefined
+  || ev.type !== 'done' ? ev : { ...ev, diagnostics: [...ev.diagnostics, coded('warning', 'pool.oracleFailed',
+    { error: failed })] };
 let current = 0;
 /** The last load's scene, its levels filled as it's meshed, and the settings it's meshed with. */
 let last: { scene: Scene; settings: TessellationSettings } | undefined;
@@ -111,6 +122,7 @@ scope.onmessage = async (e) => {
   }
   const load = msg.load;
   current = load;
+  const failed = await oracle;
   if (msg.type === 'remesh') {
     try {
       if (!last) throw new Error('no model to mesh again');
@@ -119,7 +131,7 @@ scope.onmessage = async (e) => {
       // (The settings it's now meshed with, for exports.)
       last.settings = msg.settings;
       await meshModelIn(last.scene, msg.settings, msg.workers, tessellation, (ev, transfer) => {
-        if (load === current) scope.postMessage({ ...ev, load }, transfer ?? []);
+        if (load === current) scope.postMessage({ ...withOracle(ev, failed), load }, transfer ?? []);
       }, () => load !== current, undefined, msg.edges);
     } catch (err) {
       if (load === current) scope.postMessage({ type: 'error', message: (err as Error).message ?? String(err), load });
@@ -130,11 +142,13 @@ scope.onmessage = async (e) => {
   try {
     // (The message as the source: its input taken by the import, so the file goes once imported.)
     await loadModelIn(msg, msg.settings, msg.workers, tessellation, (ev, transfer) => {
-      if (load === current) scope.postMessage({ ...ev, load }, transfer ?? []);
+      if (load === current) scope.postMessage({ ...withOracle(ev, failed), load }, transfer ?? []);
     }, () => load !== current, { draco: { locateFile: () => dracoWasm } }, (scene) => {
       if (load === current) last = { scene, settings: msg.settings };
     });
   } catch (err) {
-    if (load === current) scope.postMessage({ type: 'error', message: (err as Error).message ?? String(err), load });
+    // (An open's failure of a known kind keeps its code: the page tells it apart by that.)
+    if (load === current) scope.postMessage({ type: 'error', message: (err as Error).message ?? String(err), load,
+      ...(err instanceof OpenError ? { code: err.code } : {}) });
   }
 };

@@ -107,7 +107,7 @@ test('writeAnalysis and openAnalysis: every column type round trips, the bytes d
     // The layout, worked out independently: the magic, the count, then columns in order from the header's end, each
     // starting at the next multiple of 8, zeros between, the buffer ending on one.
     const v = new DataView(a.buffer), bytes = new Uint8Array(a.buffer);
-    assert.equal(String.fromCharCode(...bytes.subarray(0, 4)), 'CBA8');
+    assert.equal(String.fromCharCode(...bytes.subarray(0, 4)), 'CBA9');
     assert.equal(v.getUint32(4, true), ANALYSIS_COLUMNS.length);
     let at = 8 + 8 * ANALYSIS_COLUMNS.length;
     ANALYSIS_COLUMNS.forEach((c, k) => {
@@ -175,8 +175,8 @@ test('openAnalysis refuses a buffer whose header is corrupt, and a model buffer;
     const format = <C extends BrepFormatCode>(code: C, data: Partial<BrepFormatData[C]>) => (e: unknown) =>
       e instanceof BrepFormatError && e.code === code
       && Object.entries(data).every(([k, v]) => isDeepStrictEqual((e.data as Record<string, unknown>)[k], v));
-    assert.throws(() => openAnalysis(d.buffer), format('magic', { magic: 'CBR6', want: 'CBA8' }));
-    assert.throws(() => openBrep(a.buffer), format('magic', { magic: 'CBA8', want: 'CBR6' }));
+    assert.throws(() => openAnalysis(d.buffer), format('magic', { magic: 'CBR7', want: 'CBA9' }));
+    assert.throws(() => openBrep(a.buffer), format('magic', { magic: 'CBA9', want: 'CBR7' }));
     assert.throws(() => openAnalysis(new ArrayBuffer(8 + 8 * ANALYSIS_COLUMNS.length - 1)),
       format('tooShort', { bytes: 8 + 8 * ANALYSIS_COLUMNS.length - 1 }));
     const col = (table: string, column: string) =>
@@ -406,17 +406,16 @@ test('healingOf: the healing row of an analysis of this model; none without an a
       else delete r.healing;
       return writeAnalysis(r as AnalysisRows);
     };
-    const row = { fixes: [0b1011], pcurveFitTolerance: [0.25], version: [7], sourceCurves: [3], strayPoles: [2] };
-    const want = { fixes: 11, pcurveFitTolerance: 0.25, version: 7, sourceCurves: 3, strayPoles: 2 };
+    const row = { fixes: [0b1011], pcurveFitTolerance: [0.25], version: [7], strayPoles: [2] };
+    const want = { fixes: 11, pcurveFitTolerance: 0.25, version: 7, strayPoles: 2 };
     const healed = rows(row);
     assert.deepEqual(await healingOf(d, healed), want, name);
     assert.deepEqual(await healingOf(d, healed.buffer), want, `${name}: a buffer`);
-    // Put back as its source: a row, no fixes.
-    assert.deepEqual(await healingOf(d, rows({ ...row, fixes: [0] })), { ...want, fixes: 0 }, `${name}: put back`);
+    // A row with no fixes: read as it is.
+    assert.deepEqual(await healingOf(d, rows({ ...row, fixes: [0] })), { ...want, fixes: 0 }, `${name}: no fixes`);
     assert.equal(await healingOf(d, undefined), undefined, `${name}: no analysis`);
     assert.equal(await healingOf(d, rows()), undefined, `${name}: no healing row`);
-    const two = { fixes: [1, 2], pcurveFitTolerance: [0.1, 0.1], version: [1, 1], sourceCurves: [0, 0],
-      strayPoles: [0, 0] };
+    const two = { fixes: [1, 2], pcurveFitTolerance: [0.1, 0.1], version: [1, 1], strayPoles: [0, 0] };
     await assert.rejects(healingOf(d, rows(two)), (e) => e instanceof BrepFormatError && e.code === 'analysisRows'
       && e.data.table === 'healing' && e.data.rows === 2, `${name}: two rows`);
     const off = hash.slice();

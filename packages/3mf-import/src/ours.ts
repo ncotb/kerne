@@ -1,6 +1,6 @@
 // Our own 3MF files with extras (3mf-export's `kerne:tree` and `kerne:materials` metadata) read back as the scene they
-// were written from (the package's README.md): the tree the metadata describes, made a TreeNode tree as glTF and
-// three.js JSON files give one, its placed parts' meshes from their build items' objects, and cad-scene's sceneFromTree
+// were written from (the package's README.md): the tree the metadata describes, made a TreeNode tree as glTF files
+// give one, its placed parts' meshes from their build items' objects, and cad-scene's sceneFromTree
 // the rest (components by our index, parts by ours, what one placement shows differently an override). What 3MF can't
 // hold stays lost: faces are by colour (mesh.ts), and there are no edges, curves or points. Our files without extras
 // are read as anyone's.

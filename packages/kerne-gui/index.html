@@ -421,15 +421,23 @@ stroke-width='1.1' stroke-linejoin='round'/%3E%3C/svg%3E");
     .cv-dialog textarea.link { width: min(520px, calc(100vw - 72px)); white-space: pre; overflow-x: auto;
       overflow-y: hidden; resize: none; height: calc(1.5em + 34px); line-height: 1.5; }
     .cv-dialog label[hidden] { display: none; }
-    /* Screenshot's width and its Full size button (screenshot-dialog.ts), on one line. */
-    .cv-dialog .width-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-    .cv-dialog .width-row input { flex: 1; margin-top: 0; }
-    .cv-dialog .width-row button { flex: none; }
+    /* Screenshot's choices (screenshot-dialog.ts): a label left of each control, a row each, hidden whole. */
+    .cv-dialog .shot-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+      gap: 6px 12px; margin: 0 0 8px; }
+    .cv-dialog .shot-grid .row { display: contents; }
+    .cv-dialog .shot-grid .row[hidden] { display: none; }
+    .cv-dialog .shot-grid label { margin: 0; }
+    .cv-dialog .shot-grid input, .cv-dialog .shot-grid select { margin: 0; }
+    .cv-dialog .shot-grid input[type=number] { width: 96px; }
+    .cv-dialog .shot-grid input[type=checkbox] { width: auto; justify-self: start; }
+    .cv-dialog .shot-grid .note { grid-column: 1 / -1; }
     .cv-dialog .alpha { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
     .cv-dialog .alpha input[type=range] { flex: 1; width: auto; margin: 0; padding: 0; }
     .cv-dialog .alpha input[type=number] { flex: none; width: 72px; margin: 0; }
     .cv-dialog .alpha input:disabled { opacity: 0.6; }
     .cv-dialog .note { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .cv-dialog input[type=color].background { width: 64px; height: 28px; padding: 2px; }
+    .cv-dialog input.background:disabled { opacity: 0.5; }
     .cv-dialog .buttons { display: flex; flex-direction: row-reverse; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
     .cv-dialog button:not(.lil-gui *) {
       padding: 5px 14px; color: var(--panel-fg); background: var(--button-bg); border: 1px solid var(--border);

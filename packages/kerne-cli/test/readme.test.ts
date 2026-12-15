@@ -1,12 +1,14 @@
-// The README's usage blocks are each tool's --help, word for word, so they can't drift apart. The one value that
-// depends on the host (stepconv's default workers, the cores less one) is written in the README as its rule.
+// The README's usage blocks are the command's and each subcommand's --help, word for word, so they can't drift
+// apart. The one value that depends on the host (convert's default workers, the cores less one) is written in the
+// README as its rule.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
+import { kerneCli } from '../src/cli.ts';
+import { convert } from '../src/convert.ts';
 import { step2json } from '../src/step2json.ts';
-import { stepconv } from '../src/stepconv.ts';
 
 const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
@@ -18,7 +20,7 @@ function block(heading: string): string {
   return readme.slice(open + 5, readme.indexOf('\n```\n', open + 5) + 1);
 }
 
-async function help(tool: typeof stepconv | typeof step2json): Promise<string> {
+async function help(tool: typeof kerneCli | typeof convert | typeof step2json): Promise<string> {
   const out = new PassThrough();
   let text = '';
   out.on('data', (d: Buffer) => { text += d.toString(); });
@@ -27,13 +29,17 @@ async function help(tool: typeof stepconv | typeof step2json): Promise<string> {
   return text;
 }
 
-test('the README\'s step2json usage is its --help', async () => {
-  assert.equal(block('`step2json`'), await help(step2json));
+test('the README\'s kerne-cli usage is its --help', async () => {
+  assert.equal(block('Commands'), await help(kerneCli));
 });
 
-test('the README\'s stepconv usage is its --help, the default workers as their rule', async () => {
+test('the README\'s kerne-cli step2json usage is its --help', async () => {
+  assert.equal(block('`kerne-cli step2json`'), await help(step2json));
+});
+
+test('the README\'s kerne-cli convert usage is its --help, the default workers as their rule', async () => {
   const workers = `(default ${Math.max(1, os.availableParallelism() - 1)})`;
-  const text = await help(stepconv);
+  const text = await help(convert);
   assert.ok(text.includes(workers));
-  assert.equal(block('`stepconv`'), text.replace(workers, '(default: cores - 1)'));
+  assert.equal(block('`kerne-cli convert`'), text.replace(workers, '(default: cores - 1)'));
 });

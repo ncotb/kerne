@@ -2,11 +2,18 @@
 // native/smlib_tess.cpp (build with ./build-smlib.sh, then ./build.sh). SMLib (NVIDIA's usd-brep, Apache-2.0) builds
 // each part's B-rep model, heals it and meshes it; our wrapper is AGPL-3.0-only, as the module is as a whole.
 
+import { openBrep } from '@ncotb/cad-brep';
 import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
-import { BackendError, edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, edgeAngle, oracleMeasures, sha256,
+  splitByPosition } from '@ncotb/cad-scene';
 import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
+import { type BudgetPlan, DEFAULT_MEMORY_BUDGET, planBudget, surfaceKinds } from './budget.ts';
 
 export { builderWarnings, FAILURE_KINDS, meshDiagnostics, partFailed } from './builder.ts';
+export {
+  type BudgetPlan, BYTES_PER_TRIANGLE, COARSEST, DEFAULT_MEMORY_BUDGET, KIND_RATIO, planBudget, surfaceKinds,
+  UNMEASURED_RATIO,
+} from './budget.ts';
 
 interface SmlibModule {
   HEAPU8: Uint8Array;
@@ -52,7 +59,7 @@ interface SmlibModule {
 const KINDS: EdgeKind[] = ['shared', 'seam', 'free', 'degenerate'];
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 12;
+const ADAPTER = 14;
 
 
 /** The upstream source the module is built from (third_party/pull.sh). */
@@ -78,7 +85,7 @@ export type SmlibFactory = (moduleArg: {
 
 /**
  * Where `SmlibTessellator.init` gets its module. The glue and the module must come from the same build. In a worker
- * pool (tess-workers), the options are posted to each worker: give URLs or a compiled module, not a function.
+ * pool (kerne-workers), the options are posted to each worker: give URLs or a compiled module, not a function.
  */
 export interface SmlibInitOptions {
   /** The Emscripten glue: its factory (the .mjs's default export), or the .mjs's URL. Default dist/kerne_smlib.mjs. */
@@ -89,6 +96,12 @@ export interface SmlibInitOptions {
   version?: string;
   /** Give each result SMLib's own times (`result.smlib.times`); off by default, so results are the same each run. */
   times?: boolean;
+  /**
+   * The part's memory budget in bytes (budget.ts), for a request with expected counts (its expectedTriangles): a part
+   * whose estimate passes it meshed coarser, or refused where even the coarsest deflection wouldn't fit; 0: none;
+   * absent: WebAssembly's 4 GB less half a GB. A request's memoryBudget takes its place for that request.
+   */
+  memoryBudget?: number;
 }
 
 export interface SmlibOptions {
@@ -122,6 +135,7 @@ export class SmlibTessellator implements Tessellator {
   readonly scale: number;
   private m?: SmlibModule;
   private times = false;
+  private memoryBudget: number | undefined;
   /** SMLib's printed messages during a call: dropped (it prints debugging text only). */
   constructor(opts: SmlibOptions = {}) {
     this.heal = opts.heal ?? true;
@@ -135,6 +149,7 @@ export class SmlibTessellator implements Tessellator {
     if (this.m) return;
     const { glue, wasm, version } = opts;
     this.times = opts.times ?? false;
+    this.memoryBudget = opts.memoryBudget;
     if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
       'kerne-smlib: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
       'needsVersion');
@@ -180,6 +195,14 @@ export class SmlibTessellator implements Tessellator {
         { format: req.format });
     }
     const origin = req.origin ?? [0, 0, 0];
+    // (Only a request with counts has a budget: the model's kinds read only then.)
+    const plan: BudgetPlan = req.expectedTriangles ? planBudget(req, req.memoryBudget ?? this.memoryBudget
+      ?? DEFAULT_MEMORY_BUDGET, surfaceKinds(openBrep(req.data)))
+      : { linearDeflection: req.linearDeflection, estimate: 0 };
+    if (plan.refused) {
+      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], splitOfBy: 'position',
+        diagnostics: [plan.diagnostic!] };
+    }
     // (Pointers come back as signed 32-bit numbers: unsigned, as the module's memory may pass 2 GB.)
     const ptr = m._malloc(req.data.length) >>> 0;
     m.HEAPU8.set(req.data, ptr);
@@ -192,18 +215,19 @@ export class SmlibTessellator implements Tessellator {
       // SMLib's one angle bounds its edges' chords and its faces' normals alike: it's given the edges' angle
       // (edgeAngle, half the faces' in the profiles), the choice that matched OCCT's density along edges at about
       // OCCT's triangle count over the corpus (cad-scene's docs/dev-notes.md).
-      rc = m._smlib_tessellate_model(ptr, req.data.length, req.linearDeflection, edgeAngle(req), origin[0],
+      rc = m._smlib_tessellate_model(ptr, req.data.length, plan.linearDeflection, edgeAngle(req), origin[0],
         origin[1], origin[2]);
     } finally {
       m._free(ptr);
     }
     const diag = JSON.parse(m.UTF8ToString(m._smlib_diag() >>> 0)) as Record<string, unknown>;
-    const diagnostics: TessellationResult['diagnostics'] = [];
+    const diagnostics: TessellationResult['diagnostics'] = plan.diagnostic ? [plan.diagnostic] : [];
     for (const d of builderWarnings(diag.builder)) diagnostics.push(d);
     if (rc !== 0) {
       m._smlib_free();
       diagnostics.push(partFailed(rc, diag));
-      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [], diagnostics };
+      return { origin, positions: new Float32Array(), indices: new Uint32Array(), faces: [],
+        splitOfBy: 'position', diagnostics };
     }
     const f32 = (p: number, n: number) => m.HEAPF32.slice(p >>> 2, (p >>> 2) + n);
     const u32 = (p: number, n: number) => m.HEAPU32.slice(p >>> 2, (p >>> 2) + n);
@@ -219,7 +243,9 @@ export class SmlibTessellator implements Tessellator {
       faces.push({ entityId: id(faceData[i]!), start: faceData[i + 1]!,
         count: faceData[i + 2]! });
     }
-    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics };
+    // (Classes by position until the backend reports its own: split.ts.)
+    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
+      ...splitByPosition(positions), splitOfBy: 'position' };
     const nm = req.measures ? m._smlib_num_measures() : 0;
     if (nm) {
       const at = m._smlib_measures() >>> 3;

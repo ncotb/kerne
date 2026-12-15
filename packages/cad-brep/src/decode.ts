@@ -47,8 +47,8 @@ class Cursor {
 }
 
 export function part(d: BrepData): PartInfo {
-  const u = d.part.uncertainty[0]!;
-  return Number.isNaN(u) ? {} : { uncertainty: u };
+  const u = d.part.uncertainty[0]!, next = d.part.nextId[0]!;
+  return { ...Number.isNaN(u) ? {} : { uncertainty: u }, ...next ? { nextId: next } : {} };
 }
 
 export function curve(d: BrepData, k: number): Curve {

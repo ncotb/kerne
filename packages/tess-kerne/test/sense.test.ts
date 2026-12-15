@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { MODELS as BREP_MODELS } from '../../cad-brep/test/models.ts';
 import { type BrepBuilder, openBrep, rowCount } from '../../cad-brep/src/index.ts';
 import { Geometry, init as initGeom } from '../../cad-geom/src/index.ts';
+import { TARGETS } from '../../cad-scene/src/index.ts';
 import { failedCauses } from '../src/causes.ts';
 import { KerneTessellator } from '../src/index.ts';
 import { MODELS, cap, capWithinPole, lanternBand, luneTinyPoleEdge, poleDip, poleDipFar, poleHole, seamByInversion,
@@ -22,7 +23,8 @@ const skip = fs.existsSync(dist) ? false : 'tess-kerne\'s module not built (run 
  */
 async function both(t: KerneTessellator, gm: Awaited<ReturnType<typeof initGeom>>, model: BrepBuilder) {
   const buffer = model.finish().buffer;
-  const r = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(buffer), linearDeflection: 0.01,
+  const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(buffer),
+    linearDeflection: 0.01,
     angularDeflection: 0.26 });
   const mesher = new Set(r.kerne!.againstSense);
   const failed = failedCauses(r), d = openBrep(new Uint8Array(buffer)), api = new Map<number, number[]>();

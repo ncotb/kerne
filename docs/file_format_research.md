@@ -2,6 +2,20 @@
 
 Research for formats kerne doesn't read or write yet: what each holds, how it maps onto the B-rep model ([cad-brep's README](../packages/cad-brep/README.md)), its samples and specifications. The work items are in [`backlog.md`](backlog.md).
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [The candidates](#the-candidates)
+* [Across formats](#across-formats)
+* [OCCT BREP](#occt-brep)
+* [FreeCAD](#freecad)
+* [IGES](#iges)
+* [QIF](#qif)
+* [JT](#jt)
+* [JT specifications](#jt-specifications)
+* [Open questions](#open-questions)
+<!--typst-end-exclude-->
+
 ## The candidates
 
 Each importer would build the scene and each part's B-rep model, which every backend meshes; the scene (parts' levels from the source or ours, or both; external references) was designed for them.

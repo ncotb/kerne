@@ -17,6 +17,7 @@ import { documentActivity, onReactivated, UpdateCheck, updateText } from './upda
 import { applyCustomBackground, applyTheme, hexColour, onSystemTheme, systemTheme, type ThemeChoice,
   VIEW_BACKGROUNDS } from './theme.ts';
 import { askUrl, showBusy, showDialog } from './dialog.ts';
+import { bench, showBenchResults } from './bench.ts';
 import { installBack, reloadPage } from './back.ts';
 import { formatIds, modelIds, nodesWithIds, parseIds, partsWithFaces, stepIdsOf } from './step-ids.ts';
 import { count, faceCausesOf, itemDiagnostics, ofKind, problemCounts, showProblems, targetWarning }
@@ -26,7 +27,7 @@ import { AXES, DEFAULT_SECTIONS, type SectionSettings } from './section.ts';
 import { highlightForNode, highlightForPick, Highlighter, instancesOf, nodeForPick, nodesAlong, piecesOf, sphereOf,
   type PickLevel } from './selection.ts';
 import { addSideHandle } from './side-handle.ts';
-import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
+import { DEFAULT_RENDER, renderFor, type RenderSettings } from './style.ts';
 import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
 import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } from './input-modes.ts';
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
@@ -57,8 +58,7 @@ import { closeMenu, showMenu } from './context-menu.ts';
 import { fromKeyboard, nextTriangleEdges, shortcutOf } from './shortcuts.ts';
 import { askScreenshot } from './screenshot-dialog.ts';
 import { showLink } from './link-dialog.ts';
-import { canCaptureTab, captureTab, encode, freeArea, heightFor, modelRect, modelShot, redrawWindow, snapped,
-  type Rect } from './screenshot.ts';
+import { canCaptureTab, captureTab, composed, encode, modelRect, redrawWindow, type Rect } from './screenshot.ts';
 import { filesOf, type FileHandle } from './file-handles.ts';
 
 /** How many outcomes Ui.outcomes keeps. */
@@ -111,11 +111,17 @@ export interface Ui {
   selectByIds(text: string): { selected: number; found: number[]; missing: number[]; bad: string[] };
   /** The details panel's lines. */
   details(): string[];
-  /** Opens a model by URL; resolves with what the browser check's report has (`error` if it failed). */
-  /** Loads a model by URL; `fetched`: its bytes already fetched (from `fromUrl`), not fetched again. */
-  openUrl(url: string, fetched?: Source): Promise<Record<string, unknown>>;
-  /** Opens a model from local files (with a .gltf's .bin), as picked or dropped; `read`: already read (fromFiles). */
-  openFiles(files: File[], read?: Source): Promise<Record<string, unknown>>;
+  /**
+   * Loads a model by URL, resolving with what the browser check's report has (`error` if it failed); `fetched`: its
+   * bytes already fetched (from `fromUrl`), not fetched again; `subtree`: a node of its tree loaded alone (a tree
+   * path).
+   */
+  openUrl(url: string, fetched?: Source, subtree?: string): Promise<Record<string, unknown>>;
+  /**
+   * Opens a model from local files (with a .gltf's .bin), as picked or dropped; `read`: already read (fromFiles);
+   * `subtree` as openUrl's.
+   */
+  openFiles(files: File[], read?: Source, subtree?: string): Promise<Record<string, unknown>>;
   /** The current model's URL, if it came from one. */
   currentUrl(): string | undefined;
   /** Settles once the tree, the highlight and the restored state have caught up with the meshes that arrived. */
@@ -208,8 +214,18 @@ export interface Ui {
   showSettings(): Promise<void>;
   /** Settings changed through their controls remembered (off while a replay sets them). */
   remember: boolean;
+  /**
+   * What acts on the selection leaves it selected rather than clearing it (`thenClear`): while an older recording,
+   * made before the selection was cleared after, replays.
+   */
+  keepSelection: boolean;
   /** Mesh again (About's button), recorded as `About/Mesh again`. */
   meshAgain(): Promise<void>;
+  /**
+   * The file loaded again, the view kept, its models healed afresh as the settings ask (offered after a Mesh again
+   * that turned healing or a fix off); recorded as `Mesh again/Load again`.
+   */
+  loadAgain(): Promise<void>;
   /** What happens, as it happens (for the recorder). */
   onEvent?: (e: UiEvent) => void;
   /** A click at a point of the page (client coordinates), as the view's own click handling does it. */
@@ -218,9 +234,9 @@ export interface Ui {
 
 /** What the UI reports as it happens: loads, selections (and where they came from), picks, the status line. */
 export type UiEvent =
-  | { type: 'load'; url?: string; files?: File[] }
+  | { type: 'load'; url?: string; files?: File[]; subtree?: string }
   | { type: 'loaded'; report: Record<string, unknown> }
-  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double'; ids: readonly number[] }
+  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared'; ids: readonly number[] }
   | { type: 'pick'; clientX: number; clientY: number; add: boolean; id?: number; point?: number[] }
   | { type: 'status'; text: string; error: boolean }
   | { type: 'appearance'; id: number; override: AppearanceOverride }
@@ -233,7 +249,9 @@ export type UiEvent =
   /** A run of Mesh edge detection, as it begins; `done` with what it did. */
   | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; on: DetectOn; done: Promise<EdgeRun> }
   /** About's Mesh again pressed (or `Ui.meshAgain` called). */
-  | { type: 'meshAgain' };
+  | { type: 'meshAgain' }
+  /** Load again pressed (or `Ui.loadAgain` called). */
+  | { type: 'loadAgain' };
 
 /** How long the status line, and the details while nothing is selected, stay after they last changed. */
 const HIDE_AFTER = 5000;
@@ -402,6 +420,18 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     await showDialog({ key, title, error, body: [intro, ...(items.length ? [items.map((i) => [i])] : [])],
       buttons: [{ label: 'OK', value: 'ok', primary: true }] });
   };
+  // After a Mesh again that turned healing (`['healing']`) or fixes off: the models stay as they were healed, which
+  // only loading the file again undoes; Load again offered.
+  const healingKept = async (name: string, off: readonly string[]) => {
+    if (!problemsDialog) return;
+    const what = off[0] === 'healing' ? 'Turning healing off' : `Turning off ${off.join(', ')}`;
+    const r = await showDialog({ key: 'healingKept', title: `${name}: still healed`, body: [`${what} undoes nothing `
+      + 'already healed: the models were meshed again as they are' + (off[0] === 'healing' ? '.'
+      : ', healed again with the fixes on.') + ' Load the file again to start from its models as the file has them, '
+      + 'healed as the settings ask now.'],
+    buttons: [{ label: 'Load again', value: 'load', primary: true }, { label: 'OK', value: 'ok' }] });
+    if (r.button === 'load') await ui.loadAgain();
+  };
   const report = (r: object) => { if (check) document.body.dataset.report = JSON.stringify(r); };
   // Meshing again (the same model, other settings) keeps the view: the camera and the planes (Viewer.load's `keep`),
   // the appearance overrides by their paths (set with the tree: a part's detail's by its path below the part, before
@@ -430,11 +460,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   let screenshotControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
   /**
    * The model meshed again, the view kept (Mesh again): from the model worker's models in place (healed again there
-   * where the healing changed), or by loading the file again where the worker hasn't them; `as` the settings to mesh
-   * with instead of the controls' (a model lost with the model worker, made again as it was: the controls back
-   * after).
+   * where the healing changed), or by loading the file again where the worker hasn't them (or `fresh`: Load again);
+   * `as` the settings to mesh with instead of the controls' (a model lost with the model worker, made again as it
+   * was: the controls back after). Healing or a fix turned off undoes nothing healed: once meshed in place, a dialog
+   * says so and offers Load again.
    */
-  const meshAgain = async (as?: Partial<TessellationSettings>) => {
+  const meshAgain = async (as?: Partial<TessellationSettings>, fresh = false) => {
     if (!last) return;
     const nodes = viewer.nodes;
     const top = panel?.topRow();
@@ -444,28 +475,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const before = as ? Object.fromEntries(Object.keys(as).map((k) => [k, viewer.settings[k as keyof
       TessellationSettings]])) as Partial<TessellationSettings> : undefined;
     if (as) ui.setMeshing(as);
-    const done = open(async () => last, last.name, true);
+    // (What's turned off of the healing the models had, said after: healing itself, else the fixes.)
+    const had = viewer.model?.meshedWith, s = viewer.settings;
+    const off = as || fresh || !had?.heal ? [] : !s.heal ? ['healing'] : HEAL_FIXES.filter((f) => had.healFixes[f]
+      && !s.healFixes[f]);
+    const done = open(async () => last, last.name, true, { fresh, off });
     if (before) void done.finally(() => ui.setMeshing(before));
     return done;
   };
-  // The model's box on screen: its sphere's, where it can be seen between the tree panel (when open) and the
-  // controls, in whole pixels; undefined when none of it can.
-  const modelBox = (): Rect | undefined => {
+  // The model in the view: the box of the pixels it covers (Viewer.modelCover), looked for within its sphere's box in
+  // the view (the tree panel, the controls and what else is over the view ignored: the model's drawn under them);
+  // undefined when none of it is in the view.
+  const modelArea = (): Rect | undefined => {
     const circle = viewer.modelCircle();
-    if (!circle) return undefined;
-    const rect = (e: Element | null) => {
-      const r = e?.getBoundingClientRect();
-      return r ? { left: r.left, top: r.top, width: r.width, height: r.height } : undefined;
-    };
-    const tree = document.body.classList.contains('tree-closed') ? undefined : rect(document.getElementById('side'));
-    const box = modelRect(circle, freeArea(rect(viewer.renderer.domElement)!, tree, rect(gui.domElement)));
-    return box && snapped(box);
+    const box = circle && modelRect(circle, viewRect());
+    return box && viewer.modelCover(box);
   };
   // Screenshot...: what to take (screenshot-dialog.ts), where to save it asked while the dialog's click still lets
-  // the page open the save dialog, then taken (the dialog gone) and written. Tab capture asks the browser first, so
-  // it's taken first; if the save dialog then needs a click of its own, a second dialog asks for one.
-  // Widths in device pixels: the model's at the canvas's resolution (its pixels read one to one at full size), the
-  // window's at the screen's.
+  // the page open the save dialog, then taken (the dialog gone), put on the image's background (composed) and
+  // written. Tab capture asks the browser first, so it's taken first; if the save dialog then needs a click of its
+  // own, a second dialog asks for one. Sizes in device pixels: the model's at the canvas's resolution (its pixels read
+  // one to one), the window's at the screen's.
   const viewRect = (): Rect => {
     const r = viewer.renderer.domElement.getBoundingClientRect();
     return { left: r.left, top: r.top, width: r.width, height: r.height };
@@ -474,13 +504,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const screenshot = async () => {
     const model = viewer.model;
     if (!model) return;
-    const box = modelBox(), view = viewRect(), k = canvasScale(), dpr = window.devicePixelRatio || 1;
+    const area = modelArea(), k = canvasScale(), dpr = window.devicePixelRatio || 1;
     const win = { width: Math.round(window.innerWidth * dpr), height: Math.round(window.innerHeight * dpr) };
     const choice = await askScreenshot({
-      model: box && { width: Math.round(box.width * k), height: Math.round(box.height * k),
-        max: Math.floor(view.width * k), heightAt: (w) => modelShot(box, view, k, w).height },
-      window: { ...win, max: win.width, heightAt: (w) => heightFor(w, win) },
-      tab: canCaptureTab() });
+      ...(area ? { model: { width: Math.round(area.width * k), height: Math.round(area.height * k) } } : {}),
+      window: win, tab: canCaptureTab(), background: `#${viewer.backgroundColor().toString(16).padStart(6, '0')}` });
     if (!choice) return;
     const ext = choice.format === 'png' ? '.png' : '.jpg';
     const name = `${model.name.replace(/\.[^.]*$/, '') || 'model'}${ext}`;
@@ -496,24 +524,28 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         return r.button === 'save' ? saveTarget(name, type) : undefined;
       }
     };
+    const background = parseInt(choice.background.slice(1), 16);
+    // (Only the model, as PNG, has a transparent background.)
+    const clear = choice.what === 'model' && choice.transparent && choice.format === 'png';
     try {
       const tab = choice.what === 'window' && choice.how === 'tab';
-      let image = tab ? await captureTab(choice.width) : undefined;
+      let image = tab ? await captureTab() : undefined;
       const t = await target();
       if (!t) return;
       if (!image) {
         // (The dialog gone from the page before it's taken.)
         await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
         if (choice.what === 'model') {
-          const now = modelBox();
+          const now = modelArea();
           if (!now) throw new Error('the model is out of view');
-          const shot = modelShot(now, viewRect(), canvasScale(), choice.width);
-          image = viewer.viewImage(shot.crop, shot.width, { transparent: choice.transparent &&
-            choice.format === 'png' });
-        } else image = await redrawWindow(viewer.renderer.domElement, () => viewer.snapshot(), choice.width);
+          image = viewer.viewImage(now, Math.round(now.width * canvasScale()), { transparent: clear, background });
+        } else {
+          image = await redrawWindow(viewer.renderer.domElement, () => viewer.snapshot({ background }),
+            Math.round(window.innerWidth * (window.devicePixelRatio || 1)));
+        }
       }
-      const bg = getComputedStyle(document.documentElement).getPropertyValue('--view-bg').trim() || '#404040';
-      const blob = await encode(image, choice.format, bg);
+      image = composed(image, choice.width, choice.height, choice.border, clear ? undefined : choice.background);
+      const blob = await encode(image, choice.format, choice.background);
       await t.write([blob]);
       say(`${t.how} ${name} (${image.width} x ${image.height})`);
     } catch (e) {
@@ -524,14 +556,31 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     }
   };
   // (With the model open: its file and author, objects and triangles, as they are now; its metadata.)
+  // About's rendering benchmark (bench.ts): a busy note while it runs, its progress on the status line.
+  const benchmark = async () => {
+    const model = panel?.model;
+    if (!model || viewer.loading) return say('the benchmark needs the model loaded and meshed', true);
+    const done = showBusy('benchmarking', 'Rendering benchmark', 'Drawing the model in each case: up to a minute.');
+    let r;
+    try {
+      r = await bench(viewer, model, (k, n) => say(`benchmark: case ${k + 1} of ${n}`));
+    } finally {
+      done();
+    }
+    say('benchmark done');
+    await showBenchResults(r);
+  };
   const about = () => {
     const m = viewer.model, s = m && viewer.stats();
     const author = typeof m?.properties.author === 'string' ? ` (${m.properties.author})` : '';
-    return showAbout(m && s ? { rows: [['File', m.name + author],
+    return showAbout(m && s ? { rows: [['File', m.name + author], ...m.subtree !== undefined
+      ? [['Sub-tree', m.subtree] as [string, string]] : [],
       ['Objects', `${s.objects.toLocaleString()} (${s.meshes.toLocaleString()} meshes)`],
       ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
-    file: { name: m.name, ...(m.published ? { published: m.published } : {}) },
-    problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary) } : undefined,
+    file: { name: m.name, ...(m.subtree !== undefined ? { subtree: m.subtree } : {}),
+      ...(m.published ? { published: m.published } : {}) },
+    problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary),
+    benchmark: () => void benchmark() } : undefined,
     updates, () => ui.reload ? ui.reload() : reloadPage(),
     () => void showClientInfo(clientInfo(viewer.renderer, viewer.device)),
     () => viewer.clearCache().then(() => {
@@ -545,17 +594,35 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (r === 'meshAgain') void ui.meshAgain();
     });
   };
-  const exportFile = async () => {
+  // A node's path in the whole file: in a partial load (ModelInfo.subtree) the sub-tree's path, then the node's below
+  // the loaded root, so it names the same node whichever way the file is loaded next.
+  const filePath = (id: number) => {
+    const p = viewer.nodes!.pathOf(id), sub = viewer.model?.subtree;
+    if (sub === undefined) return p;
+    const i = p.indexOf('/');
+    return i < 0 ? sub : sub + p.slice(i);
+  };
+  const copyTreePath = async (id: number) => {
+    const path = filePath(id);
+    let ok = true;
+    try { await navigator.clipboard.writeText(path); } catch { ok = false; }
+    record({ op: 'copyPath', path, ok });
+    say(ok ? `copied ${path}` : `couldn't copy to the clipboard: ${path}`, !ok);
+  };
+  // File's Export... (the whole model, its Sub-tree field empty), or a node's (its path in the model as loaded, the
+  // file named after the node).
+  const exportFile = async (subtree = '', nodeName?: string) => {
     const src = saving;
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!src || !nodes || !graph) return;
     if (viewer.loading) return say(`${src.name}: still loading; export once it's meshed`, true);
-    const choice = await askExport(rememberedExport());
+    const choice = await askExport({ ...rememberedExport(), subtree });
     if (!choice) return;
     const { shown, ...options } = choice;
     const f = EXPORT_FORMATS[choice.format];
-    // The model's name without its extension (.stpZ, .glb, ...).
-    const base = src.name.replace(/\.[^.]*$/, '') || 'model';
+    // The model's name without its extension (.stpZ, .glb, ...), or the node's.
+    const base = (nodeName && choice.subtree ? nodeName.replace(/[\\/:*?"<>|]/g, '_') : src.name.replace(/\.[^.]*$/,
+      '')) || 'model';
     const name = `${base}${f.ext}`;
     const fail = (e: unknown) => {
       say(`exporting ${name}: ${(e as Error).message}`, true);
@@ -615,10 +682,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   // The last open's, however it began (a control, a dialog, a dropped file, cadViewer), for cadViewer.idle.
   let opening: Promise<unknown> = Promise.resolve();
-  const open = (get: () => Promise<Source | undefined>, what: string, keep = false):
-    Promise<Record<string, unknown>> => (opening = opened(get, what, keep));
-  const opened = async (get: () => Promise<Source | undefined>, what: string, keep: boolean):
-    Promise<Record<string, unknown>> => {
+  // (`again`, Mesh again's: `fresh` the file loaded again, not meshed in place; `off` what it turned off of the
+  // healing the models had.)
+  const open = (get: () => Promise<Source | undefined>, what: string, keep = false,
+    again: { fresh: boolean; off: readonly string[] } = { fresh: false, off: [] }):
+    Promise<Record<string, unknown>> => (opening = opened(get, what, keep, again));
+  const opened = async (get: () => Promise<Source | undefined>, what: string, keep: boolean,
+    again: { fresh: boolean; off: readonly string[] }): Promise<Record<string, unknown>> => {
     if (opens++ === 0) status.classList.add('busy');
     try {
       say(`loading ${what}...`);
@@ -638,7 +708,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       let inPlace = false;
       // (Why Mesh again loaded the file again instead, said once it's done.)
       let fellBack = '';
-      if (keep) {
+      if (keep && !again.fresh) {
         try {
           inPlace = await viewer.meshAgain();
         } catch (e) {
@@ -701,6 +771,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (fellBack) modals.push(() => notice('loadedAgain', `${src.name}: loaded again`,
         'Meshing again from the models already '
         + `read failed, so the file was read and meshed again: ${fellBack}`));
+      if (inPlace && again.off.length) modals.push(() => healingKept(src.name, again.off));
       void modals.reduce((p, f) => p.then(f), Promise.resolve());
       const box = visibleBox(viewer.display);
       const r: Record<string, unknown> = { name: src.name, seconds: (performance.now() - t) / 1000, parts: m.parts,
@@ -724,11 +795,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       }
     }
   };
-  const openFiles = (files: File[], read?: Source) => files.length ? (hooks.onEvent?.({ type: 'load', files }),
-    open(async () => {
+  // (`subtree`: a node of the file's tree loaded alone, Source.subtree.)
+  const openFiles = (files: File[], read?: Source, subtree?: string) => files.length ? (hooks.onEvent?.({
+    type: 'load', files, ...(subtree ? { subtree } : {}) }), open(async () => {
     const src = read ?? await fromFiles(files);
-    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .stpz, .glb, .gltf, .json, .3mf)');
-    return src;
+    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .stpz, .glb, .gltf, .3mf)');
+    return subtree ? { ...src, subtree } : src;
   }, files.map((f) => f.name).join(', '))) : undefined;
   // Link to this view...'s option, off at first, kept for this page: the device's defaults spelled out in the link
   // (the profile, the edge style), so it shows the same on a phone as on a desktop.
@@ -741,11 +813,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   // A model's URL (fetched here, unless the caller has fetched it already: replay checks its hash first).
   let lastUrl = '';
-  const openUrl = (url: string, fetched?: Source) => {
+  const openUrl = (url: string, fetched?: Source, subtree?: string) => {
     lastUrl = url;
-    hooks.onEvent?.({ type: 'load', url });
+    hooks.onEvent?.({ type: 'load', url, ...(subtree ? { subtree } : {}) });
     // (Named by its file: a demo's URL is long and says nothing more; a failure's message gives the URL.)
-    return open(async () => fetched ?? fromUrl(url), urlName(url));
+    return open(async () => {
+      const src = fetched ?? await fromUrl(url);
+      return subtree ? { ...src, subtree } : src;
+    }, urlName(url));
   };
 
   const file = gui.addFolder('File');
@@ -758,15 +833,36 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     }
     return openFiles(files);
   } }, 'open').name('Open file...');
+  // One node of a file's tree alone (Source.subtree): its tree path asked first (the last one offered again), then the
+  // file picked.
+  let lastFileSubtree = '';
+  file.add({ openSubtree: async () => {
+    const r = await showDialog({ key: 'openSubtree', title: 'Open File Subtree', body: ['The node of the file\'s tree '
+      + 'to load alone, with what\'s beneath it, in its own frame: its tree path, as Copy Tree Path gives it.'],
+    input: { label: 'Sub-tree', value: lastFileSubtree, placeholder: 'assembly/sub-assembly:2/part' },
+    buttons: [{ label: 'Choose file...', value: 'choose', primary: true }, { label: 'Cancel', value: 'cancel' }] });
+    const path = r.button === 'choose' ? r.input?.trim() : undefined;
+    if (!path) return;
+    lastFileSubtree = path;
+    let files: File[];
+    try {
+      files = await pickFiles();
+    } catch (e) {
+      return failed('a file', e);
+    }
+    return openFiles(files, undefined, path);
+  } }, 'openSubtree').name('Open File Subtree...');
   // What was typed is shown again next time; what's loaded (and recorded) is the URL it names.
-  let lastTyped = '';
+  let lastTyped = '', lastSubtree = '';
   file.add({ load: async () => {
+    let subtree = lastSubtree;
     const typed = await askUrl({ value: lastTyped || lastUrl,
-      content: demoPicker(catalogUrl(), viewer.settings.profile) });
+      content: demoPicker(catalogUrl(), viewer.settings.profile),
+      subtree: { value: lastSubtree, set: (p) => { subtree = p; } } });
     if (!typed) return;
-    lastTyped = typed;
+    [lastTyped, lastSubtree] = [typed, subtree];
     const url = typedUrl(typed);
-    if (url) await openUrl(url);
+    if (url) await openUrl(url, undefined, subtree || undefined);
     else failed(typed, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
   } }, 'load').name('Load Demo or URL...');
   // The open model's file (not an export), read again from its File or URL, where the user chooses, its name
@@ -1066,20 +1162,30 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   edgeWidth.show(look.edgeStyle === 'fat');
   // (Edge lines' default the device's, chosen or detected, as Device sets it.)
   appearances.add({ defaults: () => useDefaults(appearances, (path) => path !== 'Appearances/Edge lines' ? undefined
-    : viewer.device === 'desktop' ? DEFAULT_RENDER.edgeStyle : 'thin') }, 'defaults').name('Use appearance defaults');
-  const lighting = sgui.addFolder('Lighting');
+    : renderFor(viewer.device).edgeStyle ?? DEFAULT_RENDER.edgeStyle) }, 'defaults').name('Use appearance defaults');
+  // (Keyed by its old title, Lighting: what's remembered and recorded keeps its paths.)
+  const lighting = keyed(sgui.addFolder('Rendering'), 'Lighting');
   lighting.add(look, 'smaa').name('Antialiasing (SMAA)').onChange(restyle);
   lighting.add(look, 'shininess', 0, 100, 1).name('Shininess').onChange(restyle);
   lighting.add(look, 'specular', 0, 1, 0.05).name('Specular').onChange(restyle);
   lighting.add(look, 'ambient', 0, 5, 0.05).name('Ambient light').onChange(restyle);
   lighting.add(look, 'light', 0, 6, 0.05).name('Headlight').onChange(restyle);
   lighting.add(look, 'ao').name('Ambient occlusion').onChange(restyle);
-  lighting.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
-  lighting.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
+  lighting.add(look, 'aoMethod', { N8AO: 'n8ao', GTAO: 'gtao' }).name('AO method').onChange(restyle);
   lighting.add(look, 'aoQuality', ['Performance', 'Low', 'Medium', 'High', 'Ultra']).name('AO quality')
     .onChange(restyle);
+  lighting.add(look, 'aoIntensity', 0, 10, 0.1).name('AO intensity').onChange(restyle);
+  lighting.add(look, 'aoRadius', 4, 128, 1).name('AO radius (pixels)').onChange(restyle);
+  // Transparent faces depth-peeled (peel.ts); its layers' limit taken only while it's on.
+  const peelControl = lighting.add(look, 'peel').name('Depth-peeled transparency');
+  const peelLayers = lighting.add(look, 'peelLayers', 1, 16, 1).name('Maximum layers').onChange(restyle);
+  peelControl.onChange((on: boolean) => {
+    peelLayers.enable(on);
+    restyle();
+  });
+  peelLayers.enable(look.peel);
   // (Keyed by its old label; it set the four lights alone then.)
-  keyed(lighting.add({ defaults: () => useDefaults(lighting) }, 'defaults').name('Use lighting defaults'),
+  keyed(lighting.add({ defaults: () => useDefaults(lighting) }, 'defaults').name('Use rendering defaults'),
     'Reset lighting to defaults');
   sectionLook.add(look, 'capStyle', { 'Drawing (beige)': 'drawing', 'Part colours': 'parts' })
     .name('Cap style').onChange(restyle);
@@ -1102,13 +1208,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     shown();
   };
   // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile and its edge
-  // lines (thin but on desktops: Viewer.render).
+  // lines (style.ts's renderFor).
   const device = { choice: 'auto' as DeviceClass | 'auto' };
   const deviceControl = sgui.add(device, 'choice', { [`Auto (${viewer.detectedDevice})`]: 'auto', Phone: 'phone',
     Tablet: 'tablet', Desktop: 'desktop' }).name('Device').onChange((c: DeviceClass | 'auto') => {
     viewer.device = c === 'auto' ? viewer.detectedDevice : c;
     Object.assign(settings, profileSettings(DEVICE_PROFILES[viewer.device]));
-    look.edgeStyle = viewer.device === 'desktop' ? DEFAULT_RENDER.edgeStyle : 'thin';
+    look.edgeStyle = renderFor(viewer.device).edgeStyle ?? DEFAULT_RENDER.edgeStyle;
     edgeWidth.show(look.edgeStyle === 'fat');
     restyle();
     shown();
@@ -1272,7 +1378,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     describe();
   };
   /** Sets the selection; from the 3D view (or code), the tree follows. */
-  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' = 'api',
+  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared' =
+    'api',
     reveal = true) => {
     selected = [...new Set(ids)];
     asked = undefined;
@@ -1324,7 +1431,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const opacityRecorded = (ids: readonly number[], alpha: number | undefined) =>
     overridesRecorded(() => appearance((m) => m.setOpacity(ids, alpha ?? 'default')));
   // A node's menu (the tree's row's, or the view's for what was clicked: `header` then, the node as its row shows it).
-  const nodeMenu = (id: number, x: number, y: number, header = false, pick?: () => void) => {
+  // With `selection`, the menu of the selection (the view's background clicked while something's selected), `id` one
+  // of it: its items act on all of it, its header says how many.
+  const nodeMenu = (id: number, x: number, y: number, header = false, pick?: () => void, selection = false) => {
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!nodes) return;
     // Its errors and warnings, and everything's in it (problems.ts's itemDiagnostics): an item only if there are any.
@@ -1336,11 +1445,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (The target's warnings not counted, as the problems dialog's title doesn't: problems.ts.)
     const warnings = mine.filter((d) => d.severity === 'warning' && !targetWarning(d)).length;
     const name = nodes.nodes[id]!.name;
-    const targets = selected.length > 1 && selected.includes(id) ? [...selected] : [id];
+    const targets = selection || selected.length > 1 && selected.includes(id) ? [...selected] : [id];
+    // (On the selection, every node of it: cleared after, as Selection's buttons do: thenClear.)
+    const onSelected = selected.length > 0 && targets.length === selected.length &&
+      targets.every((t) => selected.includes(t));
     const each = (o: (t: number) => AppearanceOverride) => {
       const list = targets.map((t) => [t, o(t)] as const);
       appearance((m) => { for (const [t, v] of list) m.setOverride(t, v); });
       for (const [t, v] of list) hooks.onEvent?.({ type: 'appearance', id: t, override: v });
+      if (onSelected) thenClear();
+    };
+    const opacity = (alpha: number | undefined) => {
+      opacityRecorded(targets, alpha);
+      if (onSelected) thenClear();
     };
     // (On several: how many, `Hide 5`; Remove's those with an override, which it changes.)
     const many = (label: string, n: number) => (targets.length > 1 ? `${label} ${compact(n)}` : label);
@@ -1348,12 +1465,18 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (Hide and Show greyed where they'd change nothing: every node already hidden or shown, itself or inherited.
     // Every node revealed already: Exit reveal in Reveal's place, every reveal gone, as Selection's.)
     const looks = targets.map((t) => nodes.look(t));
+    const kind = nodes.nodes[id]!.kind, whole = kind === 'assembly' || kind === 'part';
     showMenu(x, y, [
       // What it's for first: everything along the line of sight (the view's), its details.
       ...(pick ? [{ key: 'pick', label: 'Pick...', action: pick }] : []),
-      { key: 'details', label: 'Details', action: () => showDetailsOf([id], 'Details') },
+      { key: 'details', label: 'Details', action: () => selection ? showDetailsOf(targets, 'Selected')
+        : showDetailsOf([id], 'Details') },
+      // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
+      ...(!header && nodes.hasChildren(id) ? [
+        { key: 'expandAll', label: 'Expand all', action: () => panel?.expandAll(id) },
+        { key: 'collapseAll', label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
       // Visibility and appearance, folded: Hide and Show first, Override Appearance... last.
-      { key: 'appearanceGroup', label: 'Visibility and appearance', divider: true, items: [
+      { key: 'appearanceGroup', label: 'Visibility and appearance', items: [
         // Hide takes away a reveal first (a node can't be both).
         { key: 'hide', label: many('Hide', targets.length), disabled: looks.every((l) => l.hidden),
           action: () => each((t) => {
@@ -1371,17 +1494,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
         // (As Selection's Transparency buttons, at its Opacity, on these nodes.)
         { key: 'makeTransparent', label: many('Make transparent', targets.length),
-          action: () => opacityRecorded(targets, transparency.opacity) },
+          action: () => opacity(transparency.opacity) },
         { key: 'restoreOpacity', label: many('Restore opacity', targets.length),
-          action: () => opacityRecorded(targets, undefined) },
+          action: () => opacity(undefined) },
         ...(overridden ? [{ key: 'removeOverride', label: many('Remove Appearance Override', overridden),
           action: () => each(() => ({})) }] : []),
-        { key: 'overrideAppearance', label: 'Override Appearance...', action: () => editAppearance(id) },
+        ...(selection && targets.length > 1 ? [] : [{ key: 'overrideAppearance', label: 'Override Appearance...',
+          action: () => editAppearance(id) }]),
       ] },
-      // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
-      ...(!header && nodes.hasChildren(id) ? [
-        { key: 'expandAll', label: 'Expand all', divider: true, action: () => panel?.expandAll(id) },
-        { key: 'collapseAll', label: 'Collapse all', action: () => panel?.collapseAll(id) }] : []),
+      // This node's path, and an export of it alone (an assembly or a part): on one node, not several.
+      ...(targets.length > 1 ? [] : [{ key: 'copyTreePath', label: 'Copy Tree Path',
+        action: () => void copyTreePath(id) },
+        ...(whole ? [{ key: 'exportNode', label: 'Export...', action: () => void exportFile(nodes.pathOf(id),
+          nodes.nodes[id]!.name) }] : [])]),
       // What acts on the selection, folded. (Those acting on it greyed while nothing is selected, as their buttons
       // are; Exit reveal not.)
       { key: 'selectionGroup', label: 'Selection', items: [
@@ -1394,15 +1519,37 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
         { key: 'hideSelected', label: 'Hide selected', disabled: !selected.length, action: () => press(hideControl) },
         { key: 'showSelected', label: 'Show selected', disabled: !selected.length, action: () => press(showControl) },
+        // (As Selection's Transparency buttons, whatever the menu was opened on: a part over the selection.)
+        { key: 'makeSelectedTransparent', label: 'Make selected transparent', disabled: !selected.length,
+          action: () => press(makeControl) },
+        { key: 'restoreSelectedOpacity', label: 'Restore selected opacity', disabled: !selected.length,
+          action: () => press(restoreControl) },
         { key: 'revealSelected', label: revealName(), disabled: !selected.length && !nodes.revealing,
           action: () => press(revealControl) },
         { key: 'selectedDetails', label: 'Selected details', disabled: !selected.length,
           action: () => showDetailsOf(selected, 'Selected') },
       ] },
-      ...(errors + warnings ? [{ key: 'problems', label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
-        divider: true, action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
+      ...(!selection && errors + warnings ? [{ key: 'problems',
+        label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
+        action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name
           : `${name} and everything in it`) }] : []),
-    ], header ? nodeLabel(nodes, id) : undefined);
+    ], !header ? undefined : selection && targets.length > 1 ? selectionLabel(targets.length) : nodeLabel(nodes, id));
+  };
+  // The selection's menu's header: how many are selected.
+  const selectionLabel = (n: number) => {
+    const el = document.createElement('div');
+    el.textContent = `Selected: ${compact(n)}`;
+    return el;
+  };
+  // The view's menu on its background: the selection's, or with nothing selected what acts on the whole model.
+  const backgroundMenu = (x: number, y: number) => {
+    if (selected.length) return nodeMenu(selected[0]!, x, y, true, undefined, true);
+    showMenu(x, y, [
+      { key: 'showAll', label: 'Show all', action: () => press(showAllControl) },
+      { key: 'selectAll', label: 'Select all', action: () => ui.selectAll() },
+      { key: 'selectById', label: 'Select by ID...', action: () => void selectById() },
+      { key: 'zoomAll', label: 'Zoom all', action: () => press(zoomAll) },
+    ]);
   };
   viewer.onModel = (nodes) => {
     // Save... saves the file of the model shown (a load that fails before showing its model leaves the last one).
@@ -1483,7 +1630,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hover();
   };
   // A right-click or long press on the view: the node there gets the tree's menu and the tree's focus (outlined), the
-  // selection left as it is; on nothing, no menu, the cursor where it was, its node's highlight gone.
+  // selection left as it is; on nothing (the background), the selection's menu, or with nothing selected the view's
+  // (backgroundMenu), the cursor where it was, its node's highlight gone.
   const cursorOff = () => {
     cursorNode = undefined;
     hover();
@@ -1494,6 +1642,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const id = picked(nodes, panel, hit);
     if (id === undefined) {
       cursorOff();
+      backgroundMenu(at.clientX, at.clientY);
       return;
     }
     panel.setFocus(id);
@@ -1637,6 +1786,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (The open Override Appearance... shows its node's override as it now is.)
     if (!fromPanel) refreshAppearance();
   };
+  // What acts on the selection (Hide selected, Show selected, Reveal selected, Make transparent, Restore opacity, and
+  // the menus' items on it) clears it after: its effect is then seen as it is, not under the selection's highlight.
+  // Recorded as a selection (`cleared`), which replay applies (a menu's items replay as the overrides they set, not
+  // as themselves); an older recording's replay keeps the selection (`keepSelection`), as it was made.
+  const thenClear = () => {
+    if (!ui.keepSelection && selected.length) select([], 'cleared');
+  };
   const hide = (hidden: boolean, ids: readonly number[] = selected) => appearance((m) => m.setHidden(ids, hidden));
   // Hide others and Show others (Selection's, and the menu's): every reveal gone, then the others hidden or shown.
   const hideOthers = (hidden: boolean, others: readonly number[]) => appearance((m) => {
@@ -1681,12 +1837,21 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     selected: () => selected,
     select: (ids, source = 'api') => select(ids, source),
     selection,
-    hideSelected: () => hide(true),
-    showSelected: () => hide(false),
-    // (Exit reveal while anything is revealed: every reveal gone.)
+    hideSelected: () => {
+      hide(true);
+      thenClear();
+    },
+    showSelected: () => {
+      hide(false);
+      thenClear();
+    },
+    // (Exit reveal while anything is revealed: every reveal gone, the selection kept.)
     revealSelected: () => {
       if (viewer.nodes?.revealing) appearance((m) => m.clearReveal());
-      else if (selected.length) appearance((m) => m.setRevealed(selected));
+      else if (selected.length) {
+        appearance((m) => m.setRevealed(selected));
+        thenClear();
+      }
     },
     hideOthers: () => {
       const nodes = viewer.nodes;
@@ -1698,7 +1863,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     },
     // (Edges, curves and points aren't made transparent: a wireframe stays as it is.)
     setOpacity: (alpha) => {
-      if (selected.length) appearance((m) => m.setOpacity(selected, alpha ?? 'default'));
+      if (!selected.length) return;
+      appearance((m) => m.setOpacity(selected, alpha ?? 'default'));
+      thenClear();
     },
     // (Every reveal gone too, as with Hide others and Show others.)
     showAll: () => appearance((m) => {
@@ -1762,7 +1929,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     },
     details: () => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources) : []),
     openUrl,
-    openFiles: async (files, read) => (await openFiles(files, read)) ?? { error: 'no files' },
+    openFiles: async (files, read, subtree) => (await openFiles(files, read, subtree)) ?? { error: 'no files' },
     currentUrl: () => last?.url,
     refreshed: () => refreshed,
     treeSettled: () => sidePanel.settled(),
@@ -1839,9 +2006,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ...sgui.controllersRecursive()].map(controlPath),
     showSettings: () => showSettings(),
     remember: true,
+    keepSelection: false,
     meshAgain: async () => {
       hooks.onEvent?.({ type: 'meshAgain' });
       await meshAgain();
+    },
+    loadAgain: async () => {
+      hooks.onEvent?.({ type: 'loadAgain' });
+      await meshAgain(undefined, true);
     },
     get onEvent() { return hooks.onEvent; },
     set onEvent(f) { hooks.onEvent = f; },
@@ -2066,8 +2238,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     { key: 'zoomSelected', label: 'Zoom selected', disabled: !selected.length, action: () => press(zoomSelected) },
     { key: 'rollPlus', label: 'Roll +45\u00b0', action: () => press(rollPlus) },
     { key: 'rollMinus', label: 'Roll -45\u00b0', action: () => press(rollMinus) },
-    ...AXIS_VIEWS.map(({ view: v, name }, i) => ({ key: `view.${v}`, label: name, divider: i === 0,
-      action: () => pressView(v, false) })),
+    ...AXIS_VIEWS.map(({ view: v, name }) => ({ key: `view.${v}`, label: name, action: () => pressView(v, false) })),
   ]);
   hint(zoomAll, 'f');
   hint(zoomSelected, 'f');

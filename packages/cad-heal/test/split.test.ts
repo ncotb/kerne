@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, type BrepData, validateBrep } from '@ncotb/cad-brep';
+import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { AGREE, APART, splitVertices } from '../src/fix/split.ts';
 import { hasCode, healFix } from '@ncotb/cad-scene';
-import { dataOf, rounded } from './util.ts';
+import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -66,7 +66,7 @@ function apart({ h = 1, lean = 0, keep = 'A', sheet = false, sewn = false, broke
   return b.finish();
 }
 
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const row = (xs: ArrayLike<number>, id: number) => Array.from(xs).indexOf(id);
 const pointOf = (d: BrepData, v: number) => Array.from(d.vertex.point.subarray(3 * v, 3 * v + 3));
 
@@ -163,6 +163,7 @@ test('vertexSplit in healPart: its diagnostic, its switch, no tolerance grown fo
   const again = await healPart(r.model, {}, module, undefined, r.analysis);
   assert.equal(again.changed, false);
   assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array(r.model.buffer));
-  const back = await healPart(r.model, { fixes: { vertexSplit: false } }, module, undefined, r.analysis);
-  assert.equal(back.model.vertex.id.length, d.vertex.id.length);
+  // With the fix off: the split model healed so, still split.
+  const back = await healedAgain(module, r, { fixes: { vertexSplit: false } });
+  assert.equal(back.model.vertex.id.length, d.vertex.id.length + 1);
 });

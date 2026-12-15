@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, type BrepData, brepSourceOf, LOOP_KIND, validateBrep } from '@ncotb/cad-brep';
+import { BrepBuilder, type BrepData, brepSourceOf, LOOP_KIND } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { mendTouches, rowsFrom, TOUCH } from '../src/fix/touch.ts';
 import { healFix } from '@ncotb/cad-scene';
-import { dataOf, rounded } from './util.ts';
+import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -93,7 +93,7 @@ function touching({ at = 'edge', gap = 0, x = 5, pcurve = 'none', neighbour = fa
   return b.finish();
 }
 
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const rows = (xs: ArrayLike<number>, id: number) => Array.from(xs).flatMap((x, i) => x === id ? [i] : []);
 /** The edge rows whose id is `id` or a copy of it (a split's pieces: cad-brep's copy table); every edge id once. */
 const edgesOf = (m: BrepData, id: number) => {
@@ -150,10 +150,11 @@ test('vertexOnEdge: a hole\'s vertex on the outer loop\'s edge, mid-span: the ed
     assert.deepEqual(e.map((x) => [m.edge.range[2 * x], m.edge.range[2 * x + 1]]), [[0, 5], [5, 10]]);
     const h = rows(m.vertex.id, 21)[0]!;
     assert.equal(m.edge.end[e[0]!], h), assert.equal(m.edge.start[e[1]!], h);
-    // The outer loop runs through H; the neighbour's uses both pieces back.
-    assert.deepEqual(loops(m, 1)[0]!.slice(0, 2).map((c) => c[2]), [21, 0]);
+    // The outer loop runs through H, then on to P2 (the given loop's first coedge's end); the neighbour's uses both
+    // pieces back.
+    assert.deepEqual(loops(m, 1)[0]!.slice(0, 2).map((c) => c[2]), [21, loops(d, 1)[0]![0]![2]]);
     if (neighbour) assert.deepEqual(loops(m, 2)[0]!.slice(3).map((c) => c[0]), [11, 11]);
-    if (neighbour) assert.deepEqual(loops(m, 2)[0]!.slice(3).map((c) => c[1]), [0, 21]);
+    if (neighbour) assert.deepEqual(loops(m, 2)[0]!.slice(3).map((c) => c[1]), [loops(d, 1)[0]![0]![2], 21]);
     // The rows' given rows: both pieces from edge 11's, every vertex its own.
     assert.deepEqual(e.map((x) => d.edge.id[r.edgeFrom[x]!]), [11, 11]);
     assert.deepEqual(Array.from(r.vertexFrom), Array.from(d.vertex.id, (_, i) => i));
@@ -207,7 +208,8 @@ test('vertexOnEdge: two vertex rows of two loops at one point merged into the fi
   assert.ok(chained(m), 'chained');
   assert.deepEqual(rows(m.vertex.id, 21), []);
   assert.equal(m.vertex.id.length, d.vertex.id.length - 1);
-  assert.deepEqual(loops(m, 1)[1]!.map((c) => c[1]), [22, 0, 0]);
+  // (The hole's other corners as given.)
+  assert.deepEqual(loops(m, 1)[1]!.map((c) => c[1]), [22, ...loops(d, 1)[1]!.slice(1).map((c) => c[1])]);
   assert.equal(m.edge.id.length, d.edge.id.length);
   // M keeps its row's point and tolerance (the other's the same).
   const v = rows(m.vertex.id, 22)[0]!;
@@ -242,7 +244,7 @@ test('vertexOnEdge: left where the loops are apart by more than TOUCH x the tole
   assert.equal(mendTouches(module, touching({ at: 'vertex', joined: true })), undefined);
 });
 
-test('vertexOnEdge in healPart: its diagnostic, its switch, the source model kept for healing again', async () => {
+test('vertexOnEdge in healPart: its diagnostic, its switch, healing again', async () => {
   const d = touching({ neighbour: true });
   const r = await healPart(d, {}, module);
   const said = dataOf(r.diagnostics.find((x) => healFix(x) === 'vertexOnEdge'), 'heal.vertexOnEdge');
@@ -253,13 +255,13 @@ test('vertexOnEdge in healPart: its diagnostic, its switch, the source model kep
   const off = await healPart(d, { fixes: { vertexOnEdge: false } }, module);
   assert.equal(off.diagnostics.find((x) => healFix(x) === 'vertexOnEdge'), undefined);
   assert.equal(edgesOf(off.model, 11).length, 1);
-  // Healed again (the model and its analysis): the same model, from the source the analysis keeps.
+  // Healed again (the model and its analysis): the same model.
   const again = await healPart(r.model, {}, module, undefined, r.analysis);
   assert.equal(again.changed, false);
   assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array(r.model.buffer));
-  // And again with the fix off: back to the source's topology.
-  const back = await healPart(r.model, { fixes: { vertexOnEdge: false } }, module, undefined, r.analysis);
-  assert.equal(edgesOf(back.model, 11).length, 1);
+  // And again with the fix off: the healed model healed so, the edge still split.
+  const back = await healedAgain(module, r, { fixes: { vertexOnEdge: false } });
+  assert.equal(edgesOf(back.model, 11).length, 2);
 });
 
 test('vertexOnEdge: a vertex loop at the merged vertex follows it', () => {

@@ -3,12 +3,37 @@
 // every curve and surface kind).
 
 import { BrepBuilder } from '../src/builder.ts';
+import { ID_TABLES } from '../src/ids.ts';
+import { type BrepData, openBrep } from '../src/data.ts';
 import type { Curve, Surface } from '../src/types.ts';
 
 type V3 = [number, number, number];
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (a: V3): V3 => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l, a[2] / l]; };
+
+/**
+ * Gives each of the curves `rows` (with their dimensions) a use, so the builder's finish keeps them: a 3D one a curve
+ * item, a 2D one the p-curve of its own curve-bounded face on a plane, along an edge of its own on one full circle.
+ * Only appends rows, so every row added before keeps its index.
+ */
+export function keepCurves(b: BrepBuilder, rows: readonly { row: number; dim: number }[]): void {
+  let circle: number | undefined, plane = -1;
+  for (const { row, dim } of rows) {
+    if (dim === 3) {
+      b.addItem({ kind: 'curve', ref: row });
+      continue;
+    }
+    if (circle === undefined) {
+      const position = { origin: [0, 0, -50], axis: [0, 0, 1], xDir: [1, 0, 0] };
+      plane = b.addSurface({ kind: 'plane', position });
+      circle = b.addCurve({ kind: 'circle', position, radius: 1 });
+    }
+    const edge = b.addEdge({ curve: circle, sameSense: true, range: [0, 2 * Math.PI] });
+    b.addItem({ kind: 'face', ref: b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge',
+      bound: 'outer', sense: true, coedges: [{ edge, orientation: 'forward', pcurve: row }] }] }) });
+  }
+}
 
 /**
  * A box from (0, 0, 0) to `size`, as a closed shell of 6 planes, its 12 edges each shared by two faces (the first use
@@ -65,8 +90,8 @@ export function reversedUses(): BrepBuilder {
 
 /**
  * Faces used both ways and entities without source ids: two unit squares, each used forward by one sheet and reversed
- * by another, the first with no ids at all, the second with ids (vertices 1-4, edges 5-8, face 10); a point without an
- * id and one with id 30.
+ * by another, the first given no ids at all, the second ids (vertices 1-4, edges 5-8, face 10); a point given no id
+ * and one id 30. The builder gives the rows given none fresh ids, all above 30: `idsClearedAbove(d, 30)` clears them.
  */
 export function withoutIds(): BrepBuilder {
   const b = new BrepBuilder();
@@ -92,6 +117,19 @@ export function withoutIds(): BrepBuilder {
   b.addItem({ kind: 'point', point: [5, 5, 5] });
   b.addItem({ kind: 'point', point: [6, 6, 6], id: 30 });
   return b;
+}
+
+/**
+ * `d` with every id above `top` cleared: rows without ids, as a model made otherwise than by the builder (which gives
+ * each a fresh one: cad-brep's ids.ts) may have them. Copy rows are left as they are.
+ */
+export function idsClearedAbove(d: BrepData, top: number): BrepData {
+  const out = openBrep(d.buffer.slice(0));
+  for (const t of ID_TABLES) {
+    const ids = out[t].id;
+    for (let k = 0; k < ids.length; k++) if (ids[k]! > top) ids[k] = 0;
+  }
+  return out;
 }
 
 /** A unit cube as a solid (one closed shell of 6 faces), the part's one item. */
@@ -273,6 +311,8 @@ export function everyKind(): BrepBuilder {
   b.addItem({ kind: 'face', ref: f, id: 700 });
   b.addItem({ kind: 'point', point: [9, 8, 7], id: 701 });
   b.addItem({ kind: 'body', ref: box2(b) });
+  // The other 2D curves, each with a use, so finish keeps every kind.
+  keepCurves(b, [11, 13, 14, 15, 16, 17, 18, 19, 20, 21].map((row) => ({ row, dim: 2 })));
   return b;
 }
 

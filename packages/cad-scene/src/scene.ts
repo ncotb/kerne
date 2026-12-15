@@ -13,6 +13,7 @@
 
 import type { BrepAnalysis, BrepData } from '@ncotb/cad-brep';
 import type { DiagnosticCode, DiagnosticData } from './codes.ts';
+import type { SplitOfBy } from './split.ts';
 import type { FaceRecords, MeshedBy } from './tessellator.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
@@ -65,7 +66,7 @@ export interface Scene {
    */
   sourceUnit?: number;
   /**
-   * The file's own axes in the scene's, where they differ (glTF's and three.js's Y up): a rotation, column-major, no
+   * The file's own axes in the scene's, where they differ (glTF's Y up): a rotation, column-major, no
    * scale or translation (the unit is `sourceUnit`'s business). The file read, not the source it was exported from
    * (not carried in our extras). Absent: the scene's own axes (STEP, 3MF).
    */
@@ -153,7 +154,7 @@ export interface ExternalReference {
 
 /**
  * A leaf of the scene: geometry with an origin, as exact geometry a backend can tessellate (`brep`), as
- * meshes (`lods`), or both (the package's README.md): meshes from the source file (glTF, three.js JSON, JT's
+ * meshes (`lods`), or both (the package's README.md): meshes from the source file (glTF, JT's
  * levels of detail) or made from the B-rep by a tessellator (tessellateScene adds them). Curves and points alone are a
  * level whose mesh has no triangles. A part with neither is empty.
  */
@@ -250,9 +251,12 @@ export interface Brep {
    */
   analysis?: BrepAnalysis;
   /**
-   * How long healing this part took (milliseconds of wall time in the thread or worker it healed in: cad-heal's
-   * HealedPart.ms), where healScene healed it; absent where it wasn't healed or its healing failed. Not part of the
-   * model or its analysis: it changes with the host's load.
+   * How long the healing that made the model took (milliseconds of wall time in the thread or worker it healed in:
+   * cad-heal's HealedPart.ms). Present exactly where cad-brep's healingOf(model, analysis) says the model is a healed
+   * one (a healing row whose fixes aren't 0; a model healing off put back as its source is not): cad-heal's healScene
+   * keeps it where healing again fails elsewhere or gives the model back as it was, and whatever replaces the model
+   * with another (rigid.ts's copies) drops it with the analysis. Not part of the model or its analysis: it changes
+   * with the host's load.
    */
   healMs?: number;
   /**
@@ -286,14 +290,18 @@ export interface Lod {
    */
   records?: FaceRecords;
   /**
-   * The target it was made for (tessellateScene's `target`: its name), where one was given: its meshing limits asked
-   * and its faces in error withheld. chooseLod takes it as an exact match only for that target; by deflection alone it
-   * may take any level.
+   * The target it was made for (tessellateScene's `target`: its name): its meshing limits asked and its faces in error
+   * withheld. Every level tessellateScene makes has one (TessellatedLod); a level read back from a file (our extras
+   * write none) has none. chooseLod takes it as an exact match only for that target; by deflection alone it may take
+   * any level.
    */
   target?: string;
   /** The faces withheld from `mesh`, in error under `target` (their records still in `records`), by id. */
   withheld?: number[];
 }
+
+/** A level tessellateScene made: always for a target. */
+export type TessellatedLod = Lod & { from: 'tessellated'; target: string };
 
 /** A triangle mesh, with any wireframe curves and points, in the part's coordinates minus `origin`. */
 export interface Mesh {
@@ -303,6 +311,13 @@ export interface Mesh {
   positions: Float32Array;
   normals?: Float32Array;
   indices: Uint32Array;
+  /**
+   * Which vertices are one point: vertex i is a split of `splitOf[i]`, its class's smallest index, every vertex of a
+   * class at the same position (split.ts). Absent with `splitOfBy` present: every vertex its own.
+   */
+  splitOf?: Uint32Array;
+  /** How the classes were made (split.ts); absent: unknown (`splitOf` absent too). */
+  splitOfBy?: SplitOfBy;
   /**
    * Index ranges per source face; they partition `indices`. A face may repeat; null for ranges with no known source.
    */

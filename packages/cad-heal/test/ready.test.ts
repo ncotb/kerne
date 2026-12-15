@@ -23,15 +23,18 @@ test('healScene: each part told ready once its model, analysis and time are set,
   for (const p of s.parts) assert.ok(p.work!.heal!.ms >= p.brep!.healMs! - 1e-6);
 });
 
-test('healScene with healing off: the parts never healed told ready at once, before any part heals', async () => {
+test('healScene with healing off: every part told ready at once, healed before or not, none healed', async () => {
   const s = healTestScene(), ready: number[] = [];
   const healed = healTestScene();
   await healScene(healed);
-  // (Part 1 healed before: healing off puts it back as its source.)
-  s.parts[1]!.brep = { ...healed.parts[1]!.brep! };
+  // (Part 1 healed before: it stays so, its model and analysis as they were.)
+  const before = { ...healed.parts[1]!.brep! };
+  s.parts[1]!.brep = { ...before };
+  const models = s.parts.map((p) => p.brep?.model);
   await healScene(s, { heal: false, onReady: (i) => ready.push(i), progress: () => ready.push(-1) });
-  // (Then part 1, once put back.)
-  assert.deepEqual(ready.filter((x, k) => x >= 0 || ready[k - 1] !== -1), [0, 2, 3, -1, 1]);
+  assert.deepEqual(ready, [0, 1, 2, 3]);
+  assert.deepEqual(s.parts.map((p) => p.brep?.model), models);
+  assert.equal(s.parts[1]!.brep!.analysis, before.analysis);
 });
 
 test('healScene: a part whose healer elsewhere fails told ready too (as imported), its time kept', async () => {
@@ -39,7 +42,7 @@ test('healScene: a part whose healer elsewhere fails told ready too (as imported
   const healer: PartHealer = async (req, _p, meter) => {
     meter?.add(100, 103);
     if (req.source?.id === 101) throw new Error('lost');
-    return { model: req.model, changed: false, diagnostics: [], ms: 3 };
+    return { model: req.model, changed: false, state: 'healed', diagnostics: [], ms: 3 };
   };
   await healScene(s, { healer, concurrency: 2, onReady: (i) => ready.push(i) });
   assert.deepEqual([...ready].sort(), [0, 1, 2, 3]);
@@ -56,7 +59,7 @@ test('healScene: each part\'s time its job\'s as its meter is told (not its wait
     const k = req.source!.id - 100;
     clock += 15;
     meter!.add(5000 + 100 * k, 5000 + 100 * k + 7 * (k + 1));
-    return { model: req.model, changed: false, diagnostics: [], ms: 1 } satisfies HealedPart;
+    return { model: req.model, changed: false, state: 'healed', diagnostics: [], ms: 1 } satisfies HealedPart;
   };
   await healScene(s, { healer, concurrency: 1 });
   s.parts.forEach((p, k) => {
@@ -71,7 +74,7 @@ test('healScene: each part\'s time its job\'s as its meter is told (not its wait
   clock = 1000;
   await healScene(s, { concurrency: 1, healer: async (req) => {
     clock += 4;
-    return { model: req.model, changed: false, diagnostics: [], ms: 1 };
+    return { model: req.model, changed: false, state: 'healed', diagnostics: [], ms: 1 };
   } });
   s.parts.forEach((p, k) => assert.deepEqual(p.work!.heal, { startMs: 1000 + 4 * k, endMs: 1004 + 4 * k, ms: 4 }));
 });
@@ -79,7 +82,7 @@ test('healScene: each part\'s time its job\'s as its meter is told (not its wait
 test('healScene: a signal stops healing; the parts healed keep their models and diagnostics, its reason thrown',
   async () => {
   const s = healTestScene(), ready: number[] = [], c = new AbortController();
-  const healer: PartHealer = async (req) => ({ model: req.model, changed: false, ms: 1,
+  const healer: PartHealer = async (req) => ({ model: req.model, changed: false, state: 'healed', ms: 1,
     diagnostics: [{ ...HEALED, source: req.source! }] });
   await assert.rejects(healScene(s, { healer, signal: c.signal, onReady: (i) => ready.push(i),
     onPart: () => c.abort(new Error('stopped')) }), /stopped/);
@@ -96,9 +99,9 @@ test('healScene: a signal stops healing; the parts healed keep their models and 
 test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops it, no part failed: with the signal '
   + 'aborted, its reason thrown; without, the pool\'s error. A time limit says itself and where healing was',
   async () => {
-  const disposed = new PoolError('PoolTessellator: disposed', 'disposed');
+  const disposed = new PoolError('KernePool: disposed', 'disposed');
   const ok = (req: { model: HealedPart['model']; source?: SourceId }): HealedPart => ({ model: req.model,
-    changed: false, ms: 1, diagnostics: [{ ...HEALED, source: req.source! }] });
+    changed: false, state: 'healed', ms: 1, diagnostics: [{ ...HEALED, source: req.source! }] });
   for (const aborted of [true, false]) {
     const s = healTestScene(), c = new AbortController(), stopped = new Error('stopped');
     const healer: PartHealer = async (req) => {

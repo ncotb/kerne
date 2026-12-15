@@ -4,6 +4,18 @@
 
 The Vite setup for apps built on kerne's packages: browser stubs, module workers, no pre-bundling of kerne, precaching of its WebAssembly modules, a licenses.md.
 
+**API reference:** [@ncotb/vite](https://ncotb.github.io/kerne/api/modules/_ncotb_vite.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Use](#use)
+* [Documentation](#documentation)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -31,6 +43,12 @@ export default defineConfig({
 ```
 
 `kerne()` stubs `node:fs` and `node:path` for the browser, makes workers modules, keeps kerne's packages out of the dev server's pre-bundling (which breaks how they find their workers and WebAssembly modules) and handles their JSON imports; `kerneWorkbox` precaches the WebAssembly modules for offline use; `licenses()` writes a build's `licenses.md`.
+
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_vite.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`kerne`](https://ncotb.github.io/kerne/api/functions/_ncotb_vite.kerne.html) returns the Vite plugins an app on kerne's packages needs; [`licenses`](https://ncotb.github.io/kerne/api/functions/_ncotb_vite.licenses.html) writes a build's `licenses.md` ([`LicensesOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_vite.LicensesOptions.html)), from Vite's own list at [`VITE_LICENSES`](https://ncotb.github.io/kerne/api/variables/_ncotb_vite.VITE_LICENSES.html); [`kerneWorkbox`](https://ncotb.github.io/kerne/api/variables/_ncotb_vite.kerneWorkbox.html) is the Workbox options that precache the WebAssembly modules. The rest are one of `kerne()`'s plugins ([`jsonImports`](https://ncotb.github.io/kerne/api/functions/_ncotb_vite.jsonImports.html)) and the packages it keeps out of pre-bundling ([`KERNE_PACKAGES`](https://ncotb.github.io/kerne/api/variables/_ncotb_vite.KERNE_PACKAGES.html)).
 
 ## Documentation
 

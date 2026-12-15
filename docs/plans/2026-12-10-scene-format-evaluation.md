@@ -2,11 +2,22 @@
 
 Evaluated 2026-12-10 on viewer-refinement (after a05c0726). The question: should three.js JSON grow into a format that writes and reads the whole cad-scene structure exactly, including B-rep and analysis buffers, while staying loadable by generic three.js loaders; and what does text cost against binary?
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Decisions so far (the user)](#decisions-so-far-the-user)
+* [Measurements](#measurements)
+* [Findings](#findings)
+* [Options for our own format](#options-for-our-own-format)
+* [What any exact format needs](#what-any-exact-format-needs)
+* [three.js JSON today](#threejs-json-today)
+<!--typst-end-exclude-->
+
 ## Decisions so far (the user)
 
 - The user agrees with the findings below.
 - When we implement our own serialization format, the user's lean is **JSON plus raw buffers in a zip container** (as 3MF is), not GLB with an extension.
-- three.js JSON import and export will likely be dropped entirely, but **not yet**.
+- three.js JSON import and export are dropped entirely: done by the mesh formats plan's step A ([`2026-12-12-mesh-formats-and-subtrees-plan.md`](2026-12-12-mesh-formats-and-subtrees-plan.md)).
 
 ## Measurements
 
@@ -55,4 +66,4 @@ Three demo models, meshed by `stepconv --extras` (tess-kerne, SMLib fallback, me
 
 ## three.js JSON today
 
-`threejs-export` and `threejs-import` stay as they are for now. Their own use is little beyond debugging and prototyping; dropping them is likely, and will be its own decision and change.
+`threejs-export` and `threejs-import` were removed (the mesh formats plan's step A). Their own use had been little beyond debugging and prototyping.

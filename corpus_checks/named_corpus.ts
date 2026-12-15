@@ -5,9 +5,9 @@
 // more than the words (whole lists where the words give the first few: no error). "#0" in words is counted apart:
 // idsNamed names no id 0 (a row without one), so the words should say "without an id"; a file's reference to an
 // instance #0 (import.danglingRefs) is the one expected.
-// Usage: IDLE_MS=0 node --max-old-space-size=8192 corpus_checks/named_corpus.ts [file-list.txt] [max MB]
-//   (IDLE_MS=0: bug29979_firetherm_12.step's import with healing runs silent past runner.ts's watchdog; failed files
-//   are listed.)
+// Usage: node --max-old-space-size=8192 corpus_checks/named_corpus.ts [file-list.txt] [max MB]
+//   (its log's IDLE_MS=0, runner.ts's watchdog off: bug29979_firetherm_12.step's import with healing runs silent
+//   past the watchdog's default; failed files are listed.)
 //   PLANT=1: in about one file in 3, every edge dropped from what idsNamed gives (an extractor losing a kind); each
 //   planted diagnostic whose words name an edge it named must be missed.
 import fs from 'node:fs';
@@ -16,6 +16,12 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  named_corpus: { args: FULL, env: { IDLE_MS: '0' } },
+};
 
 const EXAMPLES = 3, plant = process.env.PLANT === '1';
 let maxMB = 1000;
@@ -68,11 +74,12 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
   const started = Date.now();
   const all = fresh(), failed: string[] = [];
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) {
         failed.push(`${shortName(f)} (${out.error.split('\n')[0]})`);
         process.stderr.write(`${shortName(f)}: failed: ${out.error}\n`);

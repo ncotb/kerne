@@ -10,7 +10,7 @@ import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { healFix, type Scene } from '@ncotb/cad-scene';
-import { dataOf, rounded } from './util.ts';
+import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -108,7 +108,7 @@ function sliver(bulge: number, tol: number, apart = 0): BrepData {
   return b.finish();
 }
 
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const loopOf = (d: BrepData, id: number) => {
   const f = [...d.face.id].indexOf(id), l = d.face.firstLoop[f]!;
   return Array.from({ length: d.loop.count[l]! }, (_, k) => d.loop.first[l]! + k);
@@ -303,7 +303,7 @@ test('coincidentEdges: what isn\'t merged: a corner, a stretch under LENGTH x th
   assert.equal(mergeCoincident(module, sliver(0.05, 0.01))?.removed.length ?? 0, 0);
 });
 
-test('coincidentEdges in healPart: said, switched off by name, healed again from the source the analysis keeps',
+test('coincidentEdges in healPart: said, switched off by name, healed again as it is',
   async () => {
     const d = cusp(0.01, 0.01);
     const on = await healPart(d, {}, module);
@@ -315,20 +315,18 @@ test('coincidentEdges in healPart: said, switched off by name, healed again from
       length: 0.316, distance: 0.001, tolerance: 0.01, grown: null, onImages: false }], removed: [], pcurvesDropped: 0,
     part: 1e-6 });
     const a = await analysisFor(on.model, on.analysis!);
-    // The source kept whole.
-    assert.deepEqual(new Uint8Array(a.source.model), new Uint8Array(d.buffer));
     assert.equal(a.vertex.givenTolerance.length, on.model.vertex.id.length);
     const off = await healPart(d, { fixes: { coincidentEdges: false } }, module);
     assert.ok(!off.diagnostics.some((x) => healFix(x) === 'coincidentEdges'));
     assert.equal(off.model.edge.id.length, d.edge.id.length);
-    // heal(heal(m, A), B) = heal(m, B), both ways, and healing off gives the source back.
-    const again = await healPart(on.model, { fixes: { coincidentEdges: false } }, module, undefined, on.analysis);
-    assert.deepEqual(new Uint8Array(again.model.buffer), new Uint8Array(off.model.buffer));
-    assert.deepEqual(new Uint8Array(again.analysis!.buffer), new Uint8Array(off.analysis!.buffer));
-    const back = await healPart(off.model, {}, module, undefined, off.analysis);
+    // Healed again with the fix off: the merged model as it is, healed so; the unmerged one healed with it on: merged,
+    // as healing the source with it does. Healing off: the healed model as it is.
+    const again = await healedAgain(module, on, { fixes: { coincidentEdges: false } });
+    assert.equal(again.model.edge.id.length, on.model.edge.id.length);
+    const back = await healedAgain(module, off, {});
     assert.deepEqual(new Uint8Array(back.model.buffer), new Uint8Array(on.model.buffer));
     const none = await healPart(on.model, { heal: false }, module, undefined, on.analysis);
-    assert.deepEqual(new Uint8Array(none.model.buffer), new Uint8Array(d.buffer));
+    assert.equal(none.model, on.model);
     // The same options again: nothing to do.
     const same = await healPart(on.model, {}, module, undefined, on.analysis);
     assert.equal(same.changed, false);
@@ -340,16 +338,22 @@ test('coincidentEdges in healPart: a split\'s fresh ids from HealOptions.firstFr
   const ids = [...j.curves, ...j.surfaces, ...j.vertices, ...j.edges, ...j.faces, ...j.shells, ...j.bodies, ...j.items]
     .map((x) => x.id ?? 0);
   for (const f of j.faces) {
-    for (const l of f.loops) if (l.kind === 'edge') for (const c of l.coedges) ids.push(c.id ?? 0);
+    for (const l of f.loops) {
+      ids.push(l.id ?? 0);
+      if (l.kind === 'edge') for (const c of l.coedges) ids.push(c.id ?? 0);
+    }
   }
   let top = 0;
   for (const x of ids) top = Math.max(top, x);
   const fresh = (m: BrepData) => [...m.copy.id];
   const plain = await healPart(d, {}, module), n = fresh(plain.model).length;
   assert.ok(n > 0, 'the merge split an edge');
-  assert.deepEqual(fresh(plain.model), Array.from({ length: n }, (_, k) => top + 1 + k));
+  // (Above every id given, increasing; rows other fixes make take fresh ids from the same run, so there are gaps.)
+  const got = fresh(plain.model);
+  assert.ok(got.every((x, k) => x > top && (k === 0 || x > got[k - 1]!)), `${got} above ${top}`);
   const floor = top + 1000, above = await healPart(d, { firstFreshId: floor }, module);
-  assert.deepEqual(fresh(above.model), Array.from({ length: n }, (_, k) => floor + k));
+  // (From the floor: its first the floor's, the rest as without it moved up alike.)
+  assert.deepEqual(fresh(above.model), got.map((x) => x - got[0]! + floor));
   assert.deepEqual(validateBrep(above.model).filter((x) => x.code === 'brep.duplicateId'), []);
   // At or below the model's own: as without it.
   for (const low of [2, top + 1]) {
@@ -699,6 +703,13 @@ test('Topo.split: the second piece and each use\'s second copies with fresh ids,
   assert.deepEqual(copies(m).map((x) => x[1]), [9, 9, d.coedge.id[kept]]);
   assert.deepEqual(copies(m).map((x) => x[0]).filter((x) => !m.coedge.id.includes(x as number)
     && !m.edge.id.includes(x as number)), [], 'every copy row an id of the model');
+  // A second pass (coincidentEdges' merges) making the first piece (400, a row of the given copy table) a use of the
+  // second (401): 400's row gone, so its copy row too, the rest kept.
+  const split = splitFirst(cube(300, 400)).m, t = new Topo(split);
+  t.replace([...split.edge.id].indexOf(400), [...split.edge.id].indexOf(401));
+  const merged = t.write().model;
+  assert.deepEqual(copies(merged).map((x) => x[0]), [401, 402, 403]);
+  assert.deepEqual(validateBrep(merged).filter((x) => x.code === 'brep.copyWithoutRow'), []);
 });
 
 /**

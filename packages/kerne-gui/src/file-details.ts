@@ -1,7 +1,8 @@
-// The model's file-level metadata (Scene.properties: a STEP file's header, a glTF file's asset, three.js's metadata,
-// 3MF's; for our files with extras, the source's, ours as `container`: cad-scene's file-metadata.ts), shown over About
-// as rows, read-only: its text can be selected and copied, nothing changed. Above them the file's name and, for a
-// model from the mcad-step dataset, the provenance its header's comment gives (scripts/mcad-step.ts writes it).
+// The model's file-level metadata (Scene.properties: a STEP file's header, a glTF file's asset, 3MF's; for our files
+// with extras, the source's, ours as `container`: cad-scene's file-metadata.ts), shown over About as rows, read-only:
+// its text can be selected and copied, nothing changed. Above them the file's name, the sub-tree loaded alone where
+// one was, and, for a model from the mcad-step dataset, the provenance its header's comment gives
+// (scripts/mcad-step.ts writes it).
 
 import type { Properties, PropertyValue } from '@ncotb/cad-scene';
 import { showDialog } from './dialog.ts';
@@ -92,25 +93,23 @@ export async function fileHead(bytes: Uint8Array, n = 16384): Promise<string> {
 }
 
 /** The dialog's tables: the file (its name, what it was published as) and its metadata, `Name` the file's own. */
-export function detailTables(p: Properties, stretched?: string, file?: { name: string;
+export function detailTables(p: Properties, stretched?: string, file?: { name: string; subtree?: string;
   published?: [string, string][] }): { file: [string, string][]; metadata: [string, string][] } {
   const metadata = [...propertyRows(p).map(([l, v]): [string, string] => [file && l === 'Name' ? 'Name in the file' : l,
     v]), ...stretched ? [['Stretched parts', stretched] as [string, string]] : []];
-  return { file: file ? [['File', file.name], ...file.published ?? []] : [], metadata };
+  return { file: file ? [['File', file.name], ...file.subtree !== undefined ? [['Sub-tree', file.subtree] as
+    [string, string]] : [], ...file.published ?? []] : [], metadata };
 }
 
 /**
  * Shows the model's metadata, over whatever is open, and with `stretched` its parts a placement's mirror, scale or
  * shear was baked into (cad-scene's describeStretched: `1 mirrored, 1 sheared`), and with `file` its name and
- * provenance above; saying when there's nothing but its format (which every importer records). Resolves when it's
- * closed.
+ * provenance above. Resolves when it's closed.
  */
-export async function showFileDetails(p: Properties, stretched?: string, file?: { name: string;
+export async function showFileDetails(p: Properties, stretched?: string, file?: { name: string; subtree?: string;
   published?: [string, string][] }): Promise<void> {
   const t = detailTables(p, stretched, file);
-  const more = t.metadata.some(([l]) => l !== 'Format') || !!file?.published;
   await showDialog({ key: 'modelDetails', title: 'Model Details', body: [...(t.file.length ? [t.file] : []),
     ...(t.file.length && t.metadata.length ? ['The file\'s own metadata:'] : []),
-    ...(t.metadata.length ? [t.metadata] : []), ...(more ? [] : ['No additional details available.'])], buttons: [],
-    closeButton: true });
+    ...(t.metadata.length ? [t.metadata] : [])], buttons: [], closeButton: true });
 }

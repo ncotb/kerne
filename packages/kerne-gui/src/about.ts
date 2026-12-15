@@ -22,7 +22,9 @@ export const REPOSITORY = 'https://github.com/ncotb/kerne';
  * that closed it.
  */
 export async function showAbout(model?: { rows: [string, string][]; properties: Properties;
-  stretched?: string; file?: { name: string; published?: [string, string][] }; problems: () => void },
+  stretched?: string; file?: { name: string; subtree?: string; published?: [string, string][] };
+  problems: () => void;
+  benchmark?: () => void },
   updates?: UpdateCheck, reload: () => void = () => location.reload(), client?: () => void,
   clearCache?: () => Promise<void>): Promise<'meshAgain' | undefined> {
   const update = document.createElement('p');
@@ -75,7 +77,7 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
     const r = await showDialog({ key: 'about',
       title: 'kerne',
       body: [
-        'Views STEP, glTF, three.js and 3MF models in the browser: kerne\'s GUI. kerne is a toolkit for working with ' +
+        'Views STEP, glTF and 3MF models in the browser: kerne\'s GUI. kerne is a toolkit for working with ' +
           'CAD files, STEP above all, from the command line and in the browser, and the libraries beneath it, in ' +
           'TypeScript. Nothing you open is uploaded.',
         ...(VERSION ? [`Version ${VERSION}.`] : []),
@@ -86,11 +88,17 @@ export async function showAbout(model?: { rows: [string, string][]; properties: 
         // A build has licenses.md beside the page (vite.config.ts); the dev server doesn't.
         ...(import.meta.env.PROD ? [{ text: ' What the viewer bundles, and under which licenses: ' },
           { text: 'licenses.md', href: new URL('licenses.md', document.baseURI).href }, { text: '.' }] : [])],
-        [{ text: 'Source: ' }, { text: REPOSITORY.replace('https://', ''), href: REPOSITORY }],
+        // (The libraries' API reference and the documents as PDFs beside the page: a deploy's api/ and pdf/, the dev
+        // server's /api/ and /pdf/, both relative.)
+        [{ text: 'Source: ' }, { text: REPOSITORY.replace('https://', ''), href: REPOSITORY }, { text: '; the ' +
+          'libraries\' ' }, { text: 'API reference', href: new URL('api/', document.baseURI).href },
+        { text: '; the ' }, { text: 'documents (PDF)', href: new URL('pdf/', document.baseURI).href }, { text: '.' }],
         ...(client ? [[{ text: 'Client details', action: client, key: 'clientDetails' }]] : []),
         ...(model ? [[{ text: 'Current model (' }, { text: 'details', key: 'modelDetails', action: () =>
           void showFileDetails(model.properties, model.stretched, model.file) }, { text: ', ' },
-        { text: 'errors/warnings', action: model.problems, key: 'problems' }, { text: '):' }], model.rows]
+        { text: 'errors/warnings', action: model.problems, key: 'problems' },
+        ...(model.benchmark ? [{ text: ', ' }, { text: 'rendering benchmark', action: model.benchmark,
+          key: 'benchmark' }] : []), { text: '):' }], model.rows]
           : ['No model open.']),
       ],
       buttons: [

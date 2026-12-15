@@ -30,7 +30,7 @@ export const BEYOND_REPAIR: ReadonlySet<string> = new Set(['edgeOffSurface']);
 export const beyondRepair = (kind: string | undefined) => kind !== undefined && BEYOND_REPAIR.has(kind);
 
 /**
- * A thrown error's class, by its code (tess-workers' PoolError, cad-scene's TessellationError): a limit on CPU time,
+ * A thrown error's class, by its code (kerne-workers' PoolError, cad-scene's TessellationError): a limit on CPU time,
  * on wall time, a worker lost or a backend's trap, or anything else (a backend's or job's error, the pool disposed, an
  * error without a code).
  */

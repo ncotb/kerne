@@ -4,6 +4,10 @@ import { tagged, tagOf } from './models.ts';
 import { dropDegenerate, faceFailures, manifoldProblems, type ManifoldProblem, manifoldWords, orientShells, scaleMesh,
   scalePart, tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 // A box's corners and faces, each counter-clockwise seen from outside.
 const CORNERS = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
@@ -190,13 +194,16 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     async tessellate(req: TessellationRequest): Promise<TessellationResult> {
       const m = tagOf(req.data) === 0 ? key : cube;
       return { origin: [0, 0, 0], positions: m.positions, normals: m.normals!, indices: m.indices,
-        faces: m.faces.map((f) => ({ entityId: f.source, start: f.start, count: f.count })), diagnostics: [] };
+        faces: m.faces.map((f) => ({ entityId: f.source, start: f.start, count: f.count })),
+          splitOfBy: 'position', diagnostics: [] };
     },
   };
   const seen: Mesh[] = [];
   const r = await tessellateScene(scene, backend,
-    { linearDeflection: 0.1, angularDeflection: 0.5, onPart: (_p, m) => seen.push(m!) });
-  assert.deepEqual(r.diagnostics, [
+    { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.5, onPart: (_p, m) => seen.push(m!) });
+  // (The target's verdicts aside: crit-degenerate's warning on the triangle dropped after it was judged.)
+  const own = (d: { code?: string }) => d.code !== 'face.verdict' && d.code !== 'target.summary';
+  assert.deepEqual(r.diagnostics.filter(own), [
     { severity: 'warning', message: '2 closed shells turned over (inside out, and inside no other shell)',
       code: 'mesh.shellsTurned', data: { count: 2 }, source: { format: 'step', id: 10 } },
     { severity: 'info', message: '1 degenerate triangle dropped (two corners at one position)',
@@ -207,12 +214,12 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
   assert.deepEqual(problems(r.meshes.get(1)!), []);
   assert.equal(seen[0], r.meshes.get(0));
   const kept = await tessellateScene(scene, backend,
-    { linearDeflection: 0.1, angularDeflection: 0.5, orient: false, dropDegenerate: false });
-  assert.deepEqual([kept.diagnostics, problems(kept.meshes.get(0)!), kept.meshes.get(1)!.indices.length],
+    { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.5, orient: false, dropDegenerate: false });
+  assert.deepEqual([kept.diagnostics.filter(own), problems(kept.meshes.get(0)!), kept.meshes.get(1)!.indices.length],
     [[], [INSIDE_OUT], 39]);
   const one = await tessellateScene(scene, backend,
-    { linearDeflection: 0.1, angularDeflection: 0.5, dropDegenerate: false });
-  assert.deepEqual([one.diagnostics.length, one.meshes.get(1)!.indices.length], [1, 39]);
+    { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.5, dropDegenerate: false });
+  assert.deepEqual([one.diagnostics.filter(own).length, one.meshes.get(1)!.indices.length], [1, 39]);
 });
 
 test("manifoldProblems", () => {

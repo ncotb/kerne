@@ -1,5 +1,5 @@
 // Phase 4 step 1: cad-scene's export view against the scene it is made from. Each corpus file is imported, its parts
-// tessellated with our OCCT backend (in a tess-workers pool, the coarse profile), and its export view (with edges and
+// tessellated with our OCCT backend (in a kerne-workers pool, the coarse profile), and its export view (with edges and
 // curves) checked against partInstances:
 //   - every placed part with something to draw appears once in the view's tree, at the same path;
 //   - its world transform (the view's node transforms multiplied down the tree) is partInstances' transform times
@@ -8,21 +8,28 @@
 //     mesh's triangles with the materials partInstances resolves for their faces (the face's own, else the instance's);
 //   - instances with the same part and resolved materials share a look.
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
-// Usage: node corpus_checks/export_view.ts [file-list.txt] [max MB, default 2]  (progress per file on standard error)
+// Usage: node corpus_checks/export_view.ts [file-list.txt] [max MB, default 1000]  (progress per file on standard
+// error)
 import fs from 'node:fs';
-import { meshDeflections, exportView, identity, multiply, partInstances, tessellateScene, type ExportNode,
+import { TARGETS, meshDeflections, exportView, identity, multiply, partInstances, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, shortName } from './corpus.ts';
+import { corpusFiles, shortName, judgeHere } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  export_view: { args: FULL },
+};
 
 // Coarse: these checks only consume meshes, which need not be fine to check what's done with them.
 const MESHING = meshDeflections({ profile: 'coarse' });
 // The process's own: the size limit (from its command line), its meshing pool and workers.
-let maxBytes = 2e6, tess: WorkerTessellator, workers = 1;
+let maxBytes = 1000e6, tess: PooledTessellator, workers = 1;
 
 const close = (a: Mat4, b: Mat4) => {
   const scale = Math.max(1, ...Array.from(b, Math.abs));
@@ -41,10 +48,12 @@ type Tallies = ReturnType<typeof fresh>;
 
 export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
-    maxBytes = Number(args[1] ?? 2) * 1e6;
+    await judgeHere();
+    maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
-    tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers });
+    tess = new PooledTessellator(new KernePool({
+      backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
+        export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
   async file(f) {
@@ -56,8 +65,10 @@ export const check: FileCheck<undefined, Tallies> = {
     const problem = (msg: string) => { totals.problems++; problems.push(`${name}: ${msg}`); };
     const { scene } = await importStep(bytes);
     const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { ...MESHING, edges: true, concurrency: workers });
-    const view = exportView(scene, { ...MESHING, edges: true, curves: true });
+      { target: 'rendering', ...MESHING, edges: true, concurrency: workers });
+    const view = exportView(scene, { ...MESHING, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle,
+      edges: true,
+      curves: true });
 
     // The view's placed parts, with world transforms, by path and position among the component's drawn parts.
     const placed = new Map<string, { look: number; world: Mat4; visible: boolean }[]>();
@@ -145,12 +156,13 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
-  const maxMb = Number(process.argv[3] ?? 2);
+  const maxMb = Number(argv[1] ?? 1000);
   const all = fresh(), { totals } = all;
   const t0 = Date.now();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) { all.totals.problems++; all.problems.push(`${shortName(f)}: failed: ${out.error}`); }
       else addInto(all, out.result);
     });

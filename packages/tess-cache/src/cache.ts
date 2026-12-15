@@ -30,9 +30,13 @@ export interface CacheStore {
   size(): Promise<number>;
 }
 
-/** Changes whenever the key's contents, the encoding or what a result holds change, so old entries are never read. */
-const FORMAT = 10;
-const MAGIC = 0x37524354; // "TCR7", little-endian
+/**
+ * Changes whenever the key's contents, the encoding or what a result holds change, so old entries are never read; and
+ * whenever what a request asks for changes for the same scene and options (cad-scene's targets: rendering's deflection
+ * floor, its factor included).
+ */
+const FORMAT = 13;
+const MAGIC = 0x38524354; // "TCR8", little-endian
 /**
  * The start of every key of this format. Keys of earlier formats never start so (those before 4 are lower case), so a
  * store holding any key without it holds old entries, and is cleared (CachedTessellator).
@@ -58,12 +62,12 @@ export async function keyPrefix(info: TessellatorInfo): Promise<{ backend: strin
  * The key for a request to a backend: the backend's prefix (`keyPrefix`), then SHA-256 (hex) over the cache format, the
  * backend's name and version, the request's deflections (both angles: the edges' as edgeAngle resolves it, so a request
  * without one keys as one naming its default), its options (its minAngle, maxEdge, elementaryStretchCap,
- * elementaryWidthSize, freeFormStretchCap, the stretch budgets, flipShape and memoryBudget where given, the last also
- * where the backend's init gave one, TessellatorInfo.memoryBudget; not its target, which no backend reads), the
- * options the backend's init was given that change meshes (TessellatorInfo.meshOptions), its payload, and its analysis
- * where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's meshes don't change). Not whether it
- * asks for edges or measures: a backend's triangles don't depend on them (`Tessellator`), so one entry serves requests
- * with and without.
+ * elementaryWidthSize, freeFormStretchCap, the stretch budgets and flipShape where given; not its target, which no
+ * backend reads, nor its memory budget or the counts a budget is judged by, expectedTriangles: the package's README
+ * says why), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions),
+ * its payload, and its analysis where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's
+ * meshes don't change). Not whether it asks for edges or measures: a backend's triangles don't depend on them
+ * (`Tessellator`), so one entry serves requests with and without.
  */
 export async function cacheKey(info: TessellatorInfo, req: TessellationRequest): Promise<string> {
   const head = new TextEncoder().encode(JSON.stringify([
@@ -79,9 +83,6 @@ export async function cacheKey(info: TessellatorInfo, req: TessellationRequest):
     ...(req.elementaryStretchBudget !== undefined ? [['elementaryStretchBudget', req.elementaryStretchBudget]] : []),
     ...(req.freeFormStretchBudget !== undefined ? [['freeFormStretchBudget', req.freeFormStretchBudget]] : []),
     ...(req.flipShape !== undefined ? [['flipShape', req.flipShape]] : []),
-    // (The request's, else the one the backend's init set: TessellatorInfo.memoryBudget.)
-    ...((req.memoryBudget ?? info.memoryBudget) !== undefined
-      ? [['memoryBudget', req.memoryBudget ?? info.memoryBudget]] : []),
     // (The options the backend's init was given that change meshes, sorted by name: TessellatorInfo.meshOptions.)
     ...(info.meshOptions && Object.keys(info.meshOptions).length
       ? [['meshOptions', Object.keys(info.meshOptions).sort().map((k) => [k, info.meshOptions![k]])]] : []),
@@ -107,7 +108,8 @@ export type CacheEntry =
   | { at: number; thrown: { message: string; timeoutMs?: number } };
 
 type Header = Partial<Pick<TessellationResult, 'origin' | 'faces' | 'edges' | 'curves' | 'pointIds'
-  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics' | 'smlib' | 'kerne'>> & {
+  | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics' | 'smlib' | 'kerne'
+  | 'splitOfBy' | 'ranAs'>> & {
   at: number;
   /** What a result's request asked for. */
   asked?: { edges: boolean; measures: boolean; records?: number };
@@ -115,30 +117,32 @@ type Header = Partial<Pick<TessellationResult, 'origin' | 'faces' | 'edges' | 'c
   records?: Record<string, unknown>;
   thrown?: { message: string; timeoutMs?: number };
   /**
-   * Lengths of positions, normals, indices, edgePositions, curvePositions, points, outlinePositions (-1: absent).
+   * Lengths of positions, normals, indices, edgePositions, curvePositions, points, outlinePositions, splitOf (-1:
+   * absent).
    */
-  n: [number, number, number, number, number, number, number];
+  n: [number, number, number, number, number, number, number, number];
 };
 
 /**
  * An entry as bytes: the magic number, the JSON header's length, the header, then the result's arrays (positions,
- * normals, indices, edge positions, curve positions, points, outline positions) 4-byte aligned, in the platform's
- * byte order (a store is local to its machine).
+ * normals, indices, edge positions, curve positions, points, outline positions, classes) 4-byte aligned, in the
+ * platform's byte order (a store is local to its machine).
  */
 export function encodeEntry(e: CacheEntry): Uint8Array {
   const r = 'result' in e ? e.result : undefined;
   const arrays = [r?.positions, r?.normals, r?.indices, r?.edgePositions, r?.curvePositions, r?.points,
-    r?.outlinePositions];
+    r?.outlinePositions, r?.splitOf];
   const header: Header = { at: e.at, n: arrays.map((a) => a?.length ?? -1) as Header['n'] };
   if (r) {
     const x = e as { edges: boolean; measures: boolean; records?: number };
     header.asked = { edges: x.edges, measures: x.measures, ...(x.records ? { records: x.records } : {}) };
-    Object.assign(header, { origin: r.origin, faces: r.faces, diagnostics: r.diagnostics },
+    Object.assign(header, { origin: r.origin, faces: r.faces, diagnostics: r.diagnostics, splitOfBy: r.splitOfBy },
       r.edges ? { edges: r.edges } : {});
     Object.assign(header, r.curves ? { curves: r.curves } : {}, r.pointIds ? { pointIds: r.pointIds } : {},
       r.outlines ? { outlines: r.outlines } : {}, r.measures ? { measures: r.measures } : {},
       r.oracle ? { oracle: r.oracle } : {}, r.defects ? { defects: r.defects } : {},
-      r.backend !== undefined ? { backend: r.backend } : {}, r.reported ? { reported: r.reported } : {},
+      r.backend !== undefined ? { backend: r.backend } : {}, r.ranAs ? { ranAs: r.ranAs } : {},
+      r.reported ? { reported: r.reported } : {},
       r.kerne ? { kerne: r.kerne } : {}, r.smlib ? { smlib: r.smlib } : {},
       r.records ? { records: recordsJson(r.records) } : {});
   }
@@ -210,7 +214,7 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
     offset += 4 * k;
     return a;
   };
-  const [np, nn, ni, ne, nc, nq, no] = header.n;
+  const [np, nn, ni, ne, nc, nq, no, ns] = header.n;
   const positions = take(np, Float32Array)!;
   const normals = take(nn, Float32Array);
   const indices = take(ni, Uint32Array)!;
@@ -218,8 +222,10 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
   const curvePositions = take(nc, Float32Array);
   const points = take(nq, Float32Array);
   const outlinePositions = take(no, Float32Array);
+  const splitOf = take(ns, Uint32Array);
   const r: TessellationResult = { origin: header.origin!, positions, indices, faces: header.faces!,
-    diagnostics: header.diagnostics! };
+    diagnostics: header.diagnostics!, splitOfBy: header.splitOfBy! };
+  if (splitOf) r.splitOf = splitOf;
   if (normals) r.normals = normals;
   if (edgePositions) r.edgePositions = edgePositions;
   if (header.edges) r.edges = header.edges;
@@ -233,13 +239,14 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
   if (header.oracle) r.oracle = header.oracle;
   if (header.defects) r.defects = header.defects;
   if (header.backend !== undefined) r.backend = header.backend;
+  if (header.ranAs) r.ranAs = header.ranAs;
   if (header.reported) r.reported = header.reported;
   if (header.smlib) r.smlib = header.smlib;
   if (header.kerne) r.kerne = header.kerne;
   const records = header.records ? recordsFromJson(header.records) : undefined;
   if (records) r.records = records;
   return { at: header.at, result: r, edges: header.asked!.edges, measures: header.asked!.measures,
-    ...(records && header.asked!.records ? { records: header.asked!.records } : {}) };
+    ...(header.asked!.records ? { records: header.asked!.records } : {}) };
 }
 
 const align = (n: number) => (n + 3) & ~3;
@@ -352,7 +359,7 @@ export class CachedTessellator implements Tessellator {
       throw e;
     }
     await this.put(key, { at: Date.now(), result: r, edges: req.edges ?? false, measures: req.measures ?? false,
-      ...(req.records && r.records ? { records: RECORDS_VERSION } : {}) }, took());
+      ...(req.records ? { records: RECORDS_VERSION } : {}) }, took());
     return r;
   }
 

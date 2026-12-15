@@ -10,8 +10,9 @@ export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
   partInstances, sceneProblems, type SceneProblem, type SceneProblemKind, validate, type ComponentInstance,
   type PartInstance } from './walk.ts';
-export { badFaces, compareVerdicts, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';
-export { type DeviationJudge, deviationJudge, setDeviationJudge } from './deviation.ts';
+export { badFaces, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';
+export { MESH_JUDGE_ERROR_WORDS, type MeshJudge, meshJudge, type MeshJudgement, MeshJudgeError,
+  type MeshJudgeErrorCode, NO_MESH_JUDGE, requiredMeshJudge, setMeshJudge } from './mesh-judge.ts';
 export { areaOracle, type AreaOracle, type FaceArea, modelFaceArea, OFF_SURFACE, ORACLE_DENSITY, ORACLE_DISAGREE,
   ORACLE_RELATIVE, ORACLE_REPLACE, oracleAreas, oracleMeasures, setAreaOracle, TS_AREA_ORACLE, type OracleArea,
   type OracleFlag, type OracleOptions, type OracleResult, type OracleSurface, type OracleUnsupported, trustedArea }
@@ -22,8 +23,9 @@ export { CAUSES_HEAD, coded, type CodedDiagnostic, type CriterionFaces, type Cri
   DIAGNOSTIC_MESSAGES, type DiagnosticCode, type DiagnosticData, EDGES_DESCRIBED, type FaceCause, type FaceDefect,
   hasCode, IDS_NAMED, KEPT_HEAD, type MeshProblem, messageOf, namedIds, problemsWords, type TargetWords,
   type Thrown } from './codes.ts';
-export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, HEAL_MESSAGES, type HealDiagnosticData, healFix,
-  type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy } from './heal-codes.ts';
+export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, type FinLeftWhy, HEAL_MESSAGES, type HealDiagnosticData,
+  healFix, type HealGrowth, type PcurveWhy, type ProjectionWhy, type Row, type StopRef, type TraceWhy }
+  from './heal-codes.ts';
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
   type NestedRepaired, type StyleByContext, type TessellatedProblem, type ThreeMfElement,
   type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';
@@ -36,14 +38,14 @@ export { composeResults } from './compose.ts';
 export { failedError, failedMessage, FILL_SKIP_WORDS, type FillSkip, faceTolerance, FILL_WIDTH, filledMessage,
   fillFaces, fillResult, type Filled, isFailedError } from './fill.ts';
 export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECTED, faceRecords, ORIENTATION,
-  type RecordInputs, recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected }
+  type RecordInputs, hasValue, recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected }
   from './records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
-  type CriterionClass, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
-  resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
+  type CriterionClass, deflectionFor, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
+  modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
-export { JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult, type Joined,
-  type SplitFlipsWhy } from './join.ts';
+export { earsOf, JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult,
+  type Joined, POLYGON_MOST, type SplitFlipsWhy } from './join.ts';
 export { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 export { partFeed, type PartFeed } from './feed.ts';
 export { partMeter, spanOf, workTimes, type PartMeter, type WorkTimes } from './work.ts';
@@ -58,11 +60,16 @@ export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, 
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';
 export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, scaleMesh, scalePart, weld, type FaceFailure } from './mesh.ts';
-export { exportView, placedName, pruneView, type ExportNode, type ExportPart, type ExportView,
+export { checkSplitOf, faceNeighbours, mergedIndices, mergePairs, representative, splitAfterCopies,
+  splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, topologyProblems, withSplit, type SplitClasses,
+  type SplitOfBy, type SplitOfProblem } from './split.ts';
+export { exportView, placedName, pruneView, type ExportBare, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
 export { addLod, chooseLod, dropSourceDegenerate, type LodWanted } from './lod.ts';
 export { closeTransforms, isOurTree, MM_Z_UP, propertiesFrom, sceneFromTree, type TreeExtras, type TreeMaterial,
   type TreeMesh, type TreeNode } from './tree-import.ts';
+export { escapeSegment, findPath, pathOf, segmentsOf, TreePaths, type TreeNodeRef } from './tree-paths.ts';
+export { subScene } from './sub-scene.ts';
 export { viewDifferences, type CompareOptions } from './compare.ts';
 export { boundsFrom, boundsJson, sceneJson, levelFrom, levelJson, measuresFrom, measuresJson, partExtras, placementFrom,
   placementJson, unitFrom } from './measures.ts';

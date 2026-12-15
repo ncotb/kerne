@@ -12,6 +12,11 @@ import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { importGltf, srgbFactorsFrom } from '../src/index.ts';
 import { scene } from './fixture.ts';
+import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
+import { setMeshJudge } from '@ncotb/cad-scene';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+setMeshJudge(oracleJudge(await initOracle()));
 
 const lines = { edges: true, curves: true };
 /** What a glTF export holds of a view: hidden placements only with KHR_node_visibility. */
@@ -224,7 +229,7 @@ test('a STEP assembly through GLB and back, each compression, instanced or not: 
     const { scene: s } = await importStep(fs.readFileSync(assembly));
     const occt = new OcctTessellator();
     await occt.init();
-    await tessellateScene(s, new StepTessellator(occt), { edges: true });
+    await tessellateScene(s, new StepTessellator(occt), { target: 'rendering', edges: true });
     occt.dispose();
     for (const o of [{ compression: 'none' }, { compression: 'draco' }, { compression: 'meshopt' },
       { compression: 'none', instancing: true }] as GltfOptions[]) {

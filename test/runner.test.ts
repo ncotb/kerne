@@ -159,7 +159,7 @@ test('runFiles: a backend that won\'t start in a child\'s setup fails the run, n
       process.env.CHILDREN = children;
       await assert.rejects(runFiles(FIXTURE, check, files, [], (p) => got.push(p)),
         (e: Error) => e.message.startsWith('runner: a child\'s setup failed, so the run stopped: Error: backend init '
-          + 'failed: fake (tess-workers): backend init failed: Error: init refused'));
+          + 'failed: fake (kerne-workers): backend init failed: Error: init refused'));
       assert.equal(got.length, 0, `CHILDREN=${children}: nothing merged`);
       process.env.FIXTURE_SETUP = 'exit';
       await assert.rejects(runFiles(FIXTURE, check, files, [], (p) => got.push(p)),
@@ -179,7 +179,7 @@ test('runFiles: a backend that won\'t start in a child\'s setup fails the run, n
     process.env.FIXTURE_SETUP = 'pool';
     process.env.CHILDREN = '0';
     await assert.rejects(runFiles(FIXTURE, check, files, [], () => {}),
-      /^Error: backend init failed: fake \(tess-workers\): backend init failed: Error: init refused$/);
+      /^Error: backend init failed: fake \(kerne-workers\): backend init failed: Error: init refused$/);
   } finally {
     delete process.env.CHILDREN;
     if (saved === undefined) delete process.env.FIXTURE_SETUP;

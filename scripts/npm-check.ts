@@ -1,10 +1,10 @@
 // The release check before publishing to npm: the staged packages (npm-stage.ts) packed, and the tarballs, not the
 // workspace, installed into a scratch project that then uses them as a dependent repository would: every package's
 // every export imported in Node; a consumer's TypeScript typechecked against the published declarations; the
-// installed stepconv and step2json run on a STEP file (tess-kerne with kerne-smlib its fallback, healed, OCCT, each
-// exporter); and a page built with Vite and @ncotb/vite that imports a STEP file and meshes it with tess-kerne and
-// kerne-smlib in a worker pool, run in headless Chrome. It catches a file left out, a `.ts` path left in compiled
-// code, an export or a declaration missing.
+// installed kerne-cli convert and kerne-cli step2json run on a STEP file (tess-kerne with kerne-smlib its fallback,
+// healed, OCCT, each exporter); and a page built with Vite and @ncotb/vite that imports a STEP file and meshes it with
+// tess-kerne and kerne-smlib in a worker pool, run in headless Chrome. It catches a file left out, a `.ts` path left in
+// compiled code, an export or a declaration missing.
 //   node scripts/npm-check.ts [--keep]   (needs the modules built, the corpus and network access for the external
 //   dependencies; --keep leaves the scratch project, which it names)
 
@@ -88,14 +88,15 @@ fs.writeFileSync(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptio
   types: ['node'] }, include: ['consumer.ts'] }, null, 2));
 fs.writeFileSync(path.join(app, 'consumer.ts'), `import { importStep } from '@ncotb/step-import';
 import { tessellateScene, FallbackTessellator, type Scene } from '@ncotb/cad-scene';
-import { WorkerTessellator } from '@ncotb/tess-workers';
+import { KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
 import { StepTessellator } from '@ncotb/step-export';
 import { glb } from '@ncotb/gltf-export';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 export async function mesh(bytes: Uint8Array): Promise<number> {
   const { scene }: { scene: Scene } = await importStep(bytes);
-  const pool = (module: string, name: string) => new StepTessellator(new WorkerTessellator({ backend:
-    { module: import.meta.resolve(module), export: name }, workers: 2 }));
+  await oracleHere();
+  const pool = (module: string, name: string) => new StepTessellator(new PooledTessellator(new KernePool({ backend:
+    { module: import.meta.resolve(module), export: name }, workers: 2 })));
   const tess = new FallbackTessellator(pool('@ncotb/tess-kerne', KerneTessellator.name),
     pool('@ncotb/kerne-smlib', 'SmlibTessellator'));
   await tess.init();
@@ -112,15 +113,15 @@ check(tsc.status === 0, `a consumer's TypeScript typechecked${tsc.status ? `: ${
 const bin = (name: string) => path.join(app, 'node_modules/.bin', name);
 fs.copyFileSync(STEP, path.join(app, 'model.stp'));
 for (const [args, out] of [[['model.stp', '-o', 'out.glb'], 'out.glb'], [['--heal', 'model.stp', '-o', 'out.3mf'],
-  'out.3mf'], [['-b', 'occt', 'model.stp', '-o', 'out.json'], 'out.json'], [['model.stp', '-o', 'out.step'],
-  'out.step']] as const) {
-  const r = run(bin('stepconv'), [...args], app);
+  'out.3mf'], [['-b', 'occt', 'model.stp', '-o', 'out.gltf', '--gltf-embed'], 'out.gltf'],
+  [['model.stp', '-o', 'out.step'], 'out.step']] as const) {
+  const r = run(bin('kerne-cli'), ['convert', ...args], app);
   const size = fs.existsSync(path.join(app, out)) ? fs.statSync(path.join(app, out)).size : 0;
-  check(r.status === 0 && size > 1000, `stepconv ${args.join(' ')}${r.status === 0 && size > 1000 ? ''
+  check(r.status === 0 && size > 1000, `kerne-cli convert ${args.join(' ')}${r.status === 0 && size > 1000 ? ''
     : `: exit ${r.status}, ${size} bytes: ${r.stderr.slice(-1500)}`}`);
 }
-const json = run(bin('step2json'), ['model.stp'], app);
-check(json.status === 0 && /"format": ?"kerne/.test(json.stdout), `step2json${json.status === 0 ? ''
+const json = run(bin('kerne-cli'), ['step2json', 'model.stp'], app);
+check(json.status === 0 && /"format": ?"kerne/.test(json.stdout), `kerne-cli step2json${json.status === 0 ? ''
   : `: ${json.stderr.slice(-1500)}`}`);
 
 // A page built with Vite and the preset: a STEP file imported and meshed in a worker pool, in headless Chrome.
@@ -131,16 +132,16 @@ fs.writeFileSync(path.join(page, 'index.html'),
   '<!doctype html><html><body><script type="module" src="./main.ts"></script></body></html>\n');
 fs.writeFileSync(path.join(page, 'tess-worker.ts'), `import * as kerne from '@ncotb/tess-kerne';
 import * as smlib from '@ncotb/kerne-smlib';
-import { serveWebWorker } from '@ncotb/tess-workers/web-worker';
+import { serveWebWorker } from '@ncotb/kerne-workers/web-worker';
 serveWebWorker({ '@ncotb/tess-kerne': kerne, '@ncotb/kerne-smlib': smlib });
 `);
 fs.writeFileSync(path.join(page, 'main.ts'), `import { importStep } from '@ncotb/step-import';
 import { FallbackTessellator, tessellateScene } from '@ncotb/cad-scene';
-import { PoolTessellator, webWorkerHandle } from '@ncotb/tess-workers/browser';
+import { KernePool, PooledTessellator, webWorkerHandle } from '@ncotb/kerne-workers/browser';
 import { StepTessellator } from '@ncotb/step-export';
-const pool = (module: string, name: string) => new StepTessellator(new PoolTessellator(() =>
-  webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url), { type: 'module' })),
-  { backend: { module, export: name }, workers: 2 }));
+const pool = (module: string, name: string) => new StepTessellator(new PooledTessellator(new KernePool({
+  spawn: () => webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url), { type: 'module' })),
+  backend: { module, export: name }, workers: 2 })));
 try {
   const tess = new FallbackTessellator(pool('@ncotb/tess-kerne', 'KerneTessellator'),
     pool('@ncotb/kerne-smlib', 'SmlibTessellator'));

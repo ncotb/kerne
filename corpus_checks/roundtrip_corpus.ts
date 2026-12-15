@@ -1,10 +1,9 @@
-// Importers' plan, phase 4: every corpus file imported, tessellated with our OCCT backend (a tess-workers pool, the
-// coarse profile, edges), exported with extras in each form below, read back with our importers (threejs-import,
-// gltf-import), and compared with what was written by cad-scene's viewDifferences: placement by placement, names along
+// Importers' plan, phase 4: every corpus file imported, tessellated with our OCCT backend (a kerne-workers pool, the
+// coarse profile, edges), exported with extras in each form below, read back with our importers (gltf-import,
+// 3mf-import), and compared with what was written by cad-scene's viewDifferences: placement by placement, names along
 // the tree, visibility, every triangle's corners in the world with its face id and colour, every shared and free edge,
 // curve and point. The imported scene must also be valid.
 //
-//   json           three.js JSON (lossless: to 1e-4 mm)
 //   glb            GLB uncompressed, hidden placements written (KHR_node_visibility): lossless
 //   glb-draco      GLB with Draco, hidden placements left out (the exporter's defaults): within Draco's step, 14
 //                  bits over the largest part mesh's extent, hidden placements not compared (the file has none)
@@ -21,34 +20,51 @@
 //                  spaces (the exporter's, in attributes)
 //
 // UNIT=mm|cm|m|in|ft writes every form in that unit (each format's default without it: 3MF the source's, the others
-// metres), read back as written (our extras say a glTF's or three.js's unit).
+// metres), read back as written (our extras say a glTF's unit).
 // PLANT=move|colour|hide|edge perturbs every imported scene (a vertex of its first triangle mesh moved 1 mm, its
 // first material's red changed, its first placed part hidden, an edge dropped), to show the check fails then; counted
 // only where it changed what the form compares (not the edge in the 3MF forms, which compare no lines, nor the hidden
 // part where the form skips hidden placements; not a scene without a material, root or edge).
+// A part whose meshing times out is listed by file (with its limit), so a timeout shows rather than only taking the
+// part out of what's compared. LIMITS gives a file whose part meshes near the pool's default limit one well above its
+// idle time, so its timeout means a regression, not a loaded host; the log names them. (In a round, MESH_CACHE, a
+// mesh or timeout another check cached answers whatever the limit.)
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
-// Usage: node --max-old-space-size=12000 corpus_checks/roundtrip_corpus.ts [file-list.txt] [max MB, default 2]
+// Usage: node --max-old-space-size=12000 corpus_checks/roundtrip_corpus.ts [file-list.txt] [max MB, default 1000]
 // (progress on standard error)
 
 import fs from 'node:fs';
-import { exportView, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, partInstances, placedName,
-  pruneView, tessellateScene, validate, viewDifferences, type ExportView, type ExportNode, type Mat4, type PartRef,
-  type Scene } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, exportView, hasCode, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, partInstances,
+  placedName, pruneView, tessellateScene, validate, viewDifferences, type ExportView, type ExportNode, type Mat4,
+  type PartRef, type Scene } from '../packages/cad-scene/src/index.ts';
 import { import3mf } from '../packages/3mf-import/src/index.ts';
 import { threemf, type ThreeMfOptions } from '../packages/3mf-export/src/index.ts';
 import { glb, type GltfOptions } from '../packages/gltf-export/src/index.ts';
-import { threejsChunks } from '../packages/threejs-export/src/index.ts';
 import { importGltf } from '../packages/gltf-import/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { importThreejs } from '../packages/threejs-import/src/index.ts';
-import { WorkerTessellator } from '../packages/tess-workers/src/node.ts';
+import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
-import { runFiles, type FileCheck } from './runner.ts';
+import { checkHeader, corpusFiles, plantVerdict, shortName, judgeHere } from './corpus.ts';
+import { type FileCheck, importProgress, runFiles } from './runner.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
-// The process's own meshing pool and workers.
-let tess: WorkerTessellator, workers = 1;
-const STRING_LIMIT = 2 ** 29 - 24;
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  roundtrip_corpus: { args: FULL },
+};
+
+/**
+ * Wall-time limits per part, ms, by file (shortName), above the pool's default: bug24024_slow_import.stp's largest
+ * part meshes in tens of seconds idle and timed out at the default under load.
+ */
+export const LIMITS: Readonly<Record<string, number>> = {
+  'gkv311-opencascade-dataset/step/bug24024_slow_import.stp': 600_000,
+};
+
+const OCCT = { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'), export: 'OcctTessellator' };
+// The process's own meshing pool and workers. (A file LIMITS names gets a pool of its own for its meshing, ended
+// once it's meshed, so its workers don't stay.)
+let tess: PooledTessellator, workers = 1;
 const plant = process.env.PLANT;
 const unitName = process.env.UNIT;
 if (unitName !== undefined && !Object.hasOwn(LENGTH_UNITS, unitName)) throw new Error(`UNIT=${unitName}: not one of `
@@ -56,9 +72,11 @@ if (unitName !== undefined && !Object.hasOwn(LENGTH_UNITS, unitName)) throw new 
 const unit = unitName === undefined ? {} : { unit: LENGTH_UNITS[unitName as keyof typeof LENGTH_UNITS] };
 // Coarse: this check only consumes meshes, which need not be fine to check what's done with them.
 const meshing = meshDeflections({ profile: 'coarse' });
-const opts = { ...meshing, edges: true, curves: true };
+// (The rendering target's level: tessellateScene's below.)
+const opts = { ...meshing, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle, edges: true,
+  curves: true };
 
-const FORMS = ['json', 'glb', 'glb-draco', 'glb-meshopt', 'glb-instanced', '3mf', '3mf-assembly'] as const;
+const FORMS = ['glb', 'glb-draco', 'glb-meshopt', 'glb-instanced', '3mf', '3mf-assembly'] as const;
 type Form = typeof FORMS[number];
 const THREEMF: Partial<Record<Form, ThreeMfOptions>> = {
   '3mf': { extras: true, nonManifold: 'surface', hidden: 'keep' },
@@ -71,11 +89,15 @@ const GLTF: Partial<Record<Form, GltfOptions>> = {
   'glb-instanced': { compression: 'none', hidden: 'extension', instancing: true },
 };
 /** Per form; `planted` the files a plant changed (in what the form compares), `seen` those of them found to differ. */
-const zero = () => ({ files: 0, same: 0, invalid: 0, failed: 0, notLoaded: 0, exportMs: 0, importMs: 0, bytes: 0,
+const zero = () => ({ files: 0, same: 0, invalid: 0, failed: 0, exportMs: 0, importMs: 0, bytes: 0,
   planted: 0, seen: 0 });
 type Totals = Record<Form, ReturnType<typeof zero>>;
-/** One file's results: `empty` with nothing to export (no placed part with a mesh), so not compared. */
-interface Result { empty: boolean; totals: Totals; problems: string[]; unseen: string[] }
+/**
+ * One file's results: `empty` with nothing to export (no placed part with a mesh), so not compared; `timedOut` its
+ * parts whose meshing hit the time limit (`limit`, ms: the one the error gives, else the one asked for).
+ */
+interface Result { empty: boolean; totals: Totals; problems: string[]; unseen: string[]; timedOut: number;
+  limit: number }
 
 /**
  * The largest placed part mesh's extent, millimetres in the world (each placement's scale applied), and how far from
@@ -147,39 +169,46 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
 
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers }) {
+    await judgeHere();
     workers = meshWorkers;
-    tess = new WorkerTessellator({ backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-      export: 'OcctTessellator' }, workers });
+    tess = new PooledTessellator(new KernePool({ backend: OCCT, workers }));
     await tess.init();
   },
-  async file(f) {
-    const r: Result = { empty: false, totals: Object.fromEntries(FORMS.map((x) => [x, zero()])) as Totals,
-      problems: [], unseen: [] };
+  async file(f, _job, ctx) {
     const name = shortName(f);
+    const limit = LIMITS[name];
+    const r: Result = { empty: false, totals: Object.fromEntries(FORMS.map((x) => [x, zero()])) as Totals,
+      problems: [], unseen: [], timedOut: 0, limit: limit ?? DEFAULT_TIMEOUT_MS };
     const bytes = fs.readFileSync(f);
-    const { scene } = await importStep(bytes);
-    await tessellateScene(scene, cachedMesher(tess), { ...meshing, edges: true, concurrency: workers });
+    const { scene } = await importStep(bytes, importProgress(ctx));
+    const own = limit === undefined ? undefined
+      : new PooledTessellator(new KernePool({ backend: OCCT, workers, timeoutMs: limit }));
+    let diagnostics;
+    try {
+      await own?.init();
+      ({ diagnostics } = await tessellateScene(scene, cachedMesher(own ?? tess), { target: 'rendering', ...meshing,
+        edges: true, concurrency: workers, onPart: (_p, _m, done, total) => ctx.progress(`meshed ${done}/${total}`) }));
+    } finally {
+      own?.dispose();
+    }
+    for (const d of diagnostics) {
+      if (hasCode(d, 'tessellation.failed') && (d.data.errorCode === 'timeout' || d.data.errorCode === 'cpuTimeout')) {
+        r.timedOut++;
+        if (d.data.timeoutMs !== undefined) r.limit = d.data.timeoutMs;
+      }
+    }
     const view = exportView(scene, opts);
     if (!view.roots.length && !view.parts.length) return { ...r, empty: true };
     const { extent, reach, local } = largest(view);
     for (const form of FORMS) {
       const t = r.totals[form];
       t.files++;
+      ctx.progress(form);
       const problem = (msg: string) => { r.problems.push(`${form} ${name}: ${msg}`); };
       try {
         let back: Scene;
         const te = performance.now();
-        if (form === 'json') {
-          const chunks: string[] = [];
-          let length = 0;
-          for (const c of threejsChunks(scene, view, { extras: true, ...unit })) { chunks.push(c); length += c.length; }
-          t.exportMs += performance.now() - te;
-          t.bytes += length;
-          if (length > STRING_LIMIT) { t.notLoaded++; continue; }
-          const ti = performance.now();
-          back = importThreejs(chunks.join('')).scene;
-          t.importMs += performance.now() - ti;
-        } else if (THREEMF[form]) {
+        if (THREEMF[form]) {
           const out = threemf(scene, view, { ...THREEMF[form], ...unit });
           const bytes = new Uint8Array(out.chunks.reduce((n, c) => n + c.length, 0));
           let at = 0;
@@ -241,7 +270,7 @@ export const check: FileCheck<undefined, Result> = {
         const heldView = o3 ? exportView(held, opts) : view;
         const kept = o3 ? heldView.roots.map(only).map(o3.build === 'assembly' ? spaced : (n) => n) : [];
         const written = o3 ? pruneView({ ...heldView, parts: heldView.parts.filter(has), roots: kept }, has)
-          : pruneView(view, o?.hidden === 'extension' || form === 'json' ? undefined : (p) => p.visible);
+          : pruneView(view, o?.hidden === 'extension' ? undefined : (p) => p.visible);
         const d = viewDifferences({ scene: held, view: written }, { scene: back, view: exportView(back, opts) },
           { tolerance, skipHidden, lines: !o3, max: 3 });
         if (d.length) problem(d.join(' | ').slice(0, 600));
@@ -265,17 +294,18 @@ export const check: FileCheck<undefined, Result> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader());
-  const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
-  const all = corpusFiles(process.argv[2]);
+  const maxBytes = Number(argv[1] ?? 1000) * 1e6;
+  const all = corpusFiles(argv[0]);
   const list = all.filter((f) => fs.statSync(f).size <= maxBytes);
   const skipped = all.length - list.length;
   const totals = Object.fromEntries(FORMS.map((x) => [x, zero()])) as Totals;
   const problems: string[] = [];
-  const empty: string[] = [], unseen: string[] = [];
+  const empty: string[] = [], unseen: string[] = [], timedOut: string[] = [];
   let files = 0;
   const t0 = Date.now();
-  await runFiles(import.meta.url, check, list.map((f) => ({ path: f, job: undefined })), process.argv.slice(2),
+  await runFiles(import.meta.url, check, list.map((f) => ({ path: f, job: undefined })), argv,
     (f, out) => {
       files++;
       if ('error' in out) {
@@ -284,6 +314,7 @@ if (import.meta.main) {
       }
       const r = out.result;
       if (r.empty) empty.push(shortName(f));
+      if (r.timedOut) timedOut.push(`${shortName(f)} ${r.timedOut} (limit ${r.limit / 1000} s)`);
       for (const x of FORMS) for (const k of Object.keys(zero()) as (keyof ReturnType<typeof zero>)[]) {
         totals[x][k] += r.totals[x][k];
       }
@@ -293,11 +324,14 @@ if (import.meta.main) {
 
   console.log(`${files} files (${skipped} over the size limit), ${((Date.now() - t0) / 1000).toFixed(0)} s` +
     (plant ? `, PLANT=${plant}` : ''));
+  console.log(`time limit per part ${DEFAULT_TIMEOUT_MS / 1000} s; by file: ` + Object.entries(LIMITS)
+    .map(([f, ms]) => `${f} ${ms / 1000} s`).join(', '));
+  console.log(`parts timed out: ${timedOut.join(', ') || 'none'}`);
   console.log(`nothing to export (not compared): ${empty.join(', ') || 'none'}`);
   for (const form of FORMS) {
     const t = totals[form];
-    console.log(`${form.padEnd(14)} ${t.same} of ${t.files} the same; ${t.invalid} invalid, ${t.failed} threw` +
-      `${t.notLoaded ? `, ${t.notLoaded} too large to load` : ''}; ${(t.bytes / 1e6).toFixed(1)} MB, export ` +
+    console.log(`${form.padEnd(14)} ${t.same} of ${t.files} the same; ${t.invalid} invalid, ${t.failed} threw; ` +
+      `${(t.bytes / 1e6).toFixed(1)} MB, export ` +
       `${(t.exportMs / 1000).toFixed(1)} s, import ${(t.importMs / 1000).toFixed(1)} s`);
   }
   console.log(`problems ${problems.length}`);

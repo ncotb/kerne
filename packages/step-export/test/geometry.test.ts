@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, type Curve, decode, rowCount, type Surface } from '@ncotb/cad-brep';
 import { formatValue, type Instance, openModel, parseStep, type Value } from '@ncotb/step-parser';
-import { cone, cube, everyKind, facetedAndWire, reversedUses, seamCylinder, spheres, withVoid }
+import { cone, cube, everyKind, facetedAndWire, idsClearedAbove, reversedUses, seamCylinder, spheres, withVoid }
   from '../../cad-brep/test/models.ts';
 import type { CodedDiagnostic } from '@ncotb/cad-scene';
 import { stepPartBytes } from '../src/index.ts';
@@ -210,8 +210,9 @@ test('surfaces: each kind in Part 42\'s attribute order', () => {
 test('a solid: vertices, edges, oriented edges, loops, faces, a closed shell, an advanced B-rep in millimetres', () => {
   const d = cube().finish();
   const w = written(d);
-  // Source ids: vertices 1-8, edges 9-20, faces 21-26, the solid 100, its item 101: new ids after 101.
-  assert.equal(w.rootId, 102);
+  // Source ids: vertices 1-8, edges 9-20, faces 21-26, the solid 100, its item 101; the builder's fresh ones after
+  // them (curves, surfaces, coedges, loops, the shell: 102-150); new ids after 150.
+  assert.equal(w.rootId, 151);
   const v = (k: number) => `VERTEX_POINT('',${cp(...[k & 1, k & 2 ? 1 : 0, k & 4 ? 1 : 0].map((x) => `${x}.`))})`;
   assert.equal(render(w, 1), v(0));
   assert.equal(render(w, 8), v(7));
@@ -307,11 +308,13 @@ test('a seam: SEAM_CURVE with its two p-curves in row order; SURFACE_CURVEs; a s
   assert.ok('type' in root && root.type === 'SHAPE_REPRESENTATION');
   assert.match(render(w, (root.attrs[1] as { v: number[] }).v[0]!, new Set([9])),
     /^SHELL_BASED_SURFACE_MODEL\('',\(OPEN_SHELL\('',\(#9\)\)\)\)$/);
+  // (Rows given without ids: the builder's fresh ones, after the given 77; vertices 86-87, edges 88-90, coedges
+  // 91-93.)
   assert.deepEqual(said(w), [
-    { severity: 'info', problem: 'vertexTolerance', count: 1, ids: [] },
-    { severity: 'info', problem: 'edgeRange', count: 1, ids: [] },
-    { severity: 'info', problem: 'edgeTolerance', count: 1, ids: [] },
-    { severity: 'info', problem: 'coedgeRange', count: 3, ids: [77] },
+    { severity: 'info', problem: 'vertexTolerance', count: 1, ids: [86] },
+    { severity: 'info', problem: 'edgeRange', count: 1, ids: [88] },
+    { severity: 'info', problem: 'edgeTolerance', count: 1, ids: [90] },
+    { severity: 'info', problem: 'coedgeRange', count: 3, ids: [91, 92, 77] },
   ]);
 });
 
@@ -323,7 +326,8 @@ test('natural bounds, vertex loops, poly loops (as edge loops), a wire, a face s
   assert.match(render(s, faces[1]!.id), /^ADVANCED_FACE\('',\(FACE_OUTER_BOUND\('',EDGE_LOOP\('',\(ORIENTED_EDGE\(/);
   assert.ok(render(s, faces[1]!.id).includes(`,FACE_BOUND('',VERTEX_LOOP('',VERTEX_POINT('',${cp('10.', '0.', '1.')})),`
     + '.T.)),SPHERICAL_SURFACE('));
-  assert.deepEqual(said(s), [{ severity: 'warning', problem: 'faceNoLoops', count: 1, ids: [] }]);
+  // (No row given an id: the builder's fresh ones, in table order; the first face's 10.)
+  assert.deepEqual(said(s), [{ severity: 'warning', problem: 'faceNoLoops', count: 1, ids: [10] }]);
 
   // The faceted faces: their poly loops edge loops of line edges (the builder's canonical form), so advanced faces.
   const w = written(facetedAndWire().finish());
@@ -533,7 +537,8 @@ test('ids: kept, a repeated one renumbered, rows without one given new ones afte
   b.addSurface({ kind: 'plane', position: P, id: 40 });
   for (let k = 0; k < 3; k++) b.addItem({ kind: 'curve', ref: k });
   b.addItem({ kind: 'surface', ref: 0 });
-  const w = written(b.finish());
+  // (The rows given no id without one, as a model made otherwise may have them: the builder gives each a fresh one.)
+  const w = written(idsClearedAbove(b.finish(), 40));
   // The root and its context first, then new entities in order.
   assert.equal(w.rootId, 41);
   assert.match(render(w, 7), /^LINE\('',CARTESIAN_POINT\('',\(0\.,0\.,0\.\)\)/);
@@ -628,7 +633,8 @@ test('every written model binds against AP242 with its values checked, without a
     }
     // A face bounded by its surface's extent has no form in STEP (FACE.bounds is SET [1:?]): written with no bounds,
     // as the corpus's sources of such faces have them, with the writer's warning.
-    assert.deepEqual(found, name === 'spheres' ? [{ id: 23, code: 'step.attribute', data: { owner: 'FACE',
+    // (spheres' face: the builder's fresh id.)
+    assert.deepEqual(found, name === 'spheres' ? [{ id: 10, code: 'step.attribute', data: { owner: 'FACE',
       name: 'bounds', problem: { kind: 'aggregateSize', agg: 'SET', n: 0, lo: 1, hi: null } } }] : [], name);
   }
 });
@@ -962,8 +968,10 @@ test('in a unit, a 2D row used on surfaces of two scales is written once for eac
   assert.equal([...inch.byId.values()].filter((x) => 'parts' in x && x.parts.some((p) =>
     p.type === 'RATIONAL_B_SPLINE_CURVE')).length - [...mm.byId.values()].filter((x) => 'parts' in x
     && x.parts.some((p) => p.type === 'RATIONAL_B_SPLINE_CURVE')).length, 1);
-  // The copies' new ids name their row's source id (none here: new ids are the writer's).
-  assert.equal(inch.sourceIds.size, 0);
+  // The copies' new ids name their row's id (here the builder's fresh ones); none in millimetres.
+  const rowIds = new Set(d.curve.id);
+  assert.ok(inch.sourceIds.size > 0 && [...inch.sourceIds].every(([n, x]) => rowIds.has(x) && !rowIds.has(n)));
+  assert.equal(mm.sourceIds.size, 0);
   const ided = new BrepBuilder();
   const row = ided.addCurve({ kind: 'line', point: [0, 0], direction: [1, 0], magnitude: 1, id: 900 });
   const l3 = ided.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1 });
@@ -983,7 +991,7 @@ test('in a unit, a conic or offset p-curve on a cylinder (unequal scale) is left
   // The cylinder's six conics and offsets (the trimmed circle among them).
   assert.equal(pcurves(mm) - pcurves(inch), 6);
   assert.deepEqual(said(inch).filter((x) => x.problem === 'unequalPcurve'),
-    [{ severity: 'warning', problem: 'unequalPcurve', count: 6, ids: [] }]);
+    [{ severity: 'warning', problem: 'unequalPcurve', count: 6, ids: [7, 8, 9, 10, 11, 12] }]);
 });
 
 test('a loose face (a face item in no shell) written as a CURVE_BOUNDED_SURFACE, its edges segments trimmed to their '

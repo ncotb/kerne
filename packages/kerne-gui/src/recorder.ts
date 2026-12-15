@@ -63,7 +63,7 @@ export type RecordedEvent = { t: number } & (
     pointerType: string; button: number; buttons: number; mods: string }
   | { type: 'wheel'; x: number; y: number; deltaY: number; deltaMode: number }
   | { type: 'pick'; x: number; y: number; add: boolean; path: string | null; point?: number[] }
-  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double'; paths: string[] }
+  | { type: 'select'; source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared'; paths: string[] }
   /** A node's appearance override set exactly (the tree's Override Appearance...). */
   | { type: 'appearance'; path: string; override: AppearanceOverride }
   | { type: 'control'; path: string; value?: unknown; shift?: true }
@@ -84,7 +84,7 @@ export type RecordedEvent = { t: number } & (
   | { type: 'camera'; camera: CameraState }
   | { type: 'api'; method: string; args: unknown[] }
   | { type: 'load'; url?: string; size?: number; sha256?: string; files?: { name: string; size: number;
-    sha256?: string }[] }
+    sha256?: string }[]; subtree?: string }
   | { type: 'loaded'; report: Record<string, unknown> }
   | { type: 'resize'; width: number; height: number; side?: number }
   | { type: 'status'; text: string; error: boolean }
@@ -104,6 +104,11 @@ export interface Recording {
   version: 1;
   /** When it began (ISO 8601). */
   started: string;
+  /**
+   * Whether what acts on the selection (Hide selected, Make transparent, the menu's on it...) clears it after: true
+   * since 2026-12-12; older recordings, without it, replay with the selection kept, as they were made.
+   */
+  selectionCleared?: true;
   userAgent: string;
   /** The page's address when it began. */
   page: string;
@@ -148,6 +153,11 @@ export { controlPath };
 
 /** About's Mesh again, recorded as a control's press (not a lil-gui one: replay calls Ui.meshAgain). */
 export const MESH_AGAIN = 'About/Mesh again';
+/**
+ * Load again, offered after a Mesh again that turned healing or a fix off (it undoes nothing already healed):
+ * recorded as a control's press, replay calling Ui.loadAgain.
+ */
+export const LOAD_AGAIN = 'Mesh again/Load again';
 
 export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -221,7 +231,7 @@ export class Recorder {
   start(): void {
     const canvas = this.viewer.renderer.domElement;
     this.t0 = performance.now();
-    this.rec = { format: RECORDING_FORMAT, version: 1, started: new Date().toISOString(),
+    this.rec = { format: RECORDING_FORMAT, version: 1, started: new Date().toISOString(), selectionCleared: true,
       userAgent: navigator.userAgent, page: location.href,
       window: { width: innerWidth, height: innerHeight, scale: devicePixelRatio },
       view: { width: canvas.clientWidth, height: canvas.clientHeight }, ...side(),
@@ -229,8 +239,9 @@ export class Recorder {
     // The model already open, as a load, so replay opens it first.
     // (Its size and SHA-256 as it loaded: the page keeps no copy of the file.)
     const src = this.ui.source();
-    if (src?.url) this.push({ type: 'load', url: src.url, size: src.size, sha256: src.sha256 });
-    else if (src) this.push({ type: 'load', files: [{ name: src.name, size: src.size, sha256: src.sha256 }] });
+    const sub = src?.subtree !== undefined ? { subtree: src.subtree } : {};
+    if (src?.url) this.push({ type: 'load', url: src.url, size: src.size, sha256: src.sha256, ...sub });
+    else if (src) this.push({ type: 'load', files: [{ name: src.name, size: src.size, sha256: src.sha256 }], ...sub });
     this.push({ type: 'state', state: this.session.state(), link: this.session.link() });
   }
 
@@ -265,7 +276,8 @@ export class Recorder {
     if (e.type === 'load') {
       const files = e.files?.map((f) => ({ name: f.name, size: f.size } as { name: string; size: number;
         sha256?: string }));
-      this.push({ type: 'load', ...(e.url ? { url: e.url } : {}), ...(files ? { files } : {}) });
+      this.push({ type: 'load', ...(e.url ? { url: e.url } : {}), ...(files ? { files } : {}),
+        ...(e.subtree ? { subtree: e.subtree } : {}) });
       // Hashed meanwhile; the event is already in its place.
       e.files?.forEach((f, k) => void f.arrayBuffer().then((b) => sha256(new Uint8Array(b))).then((h) => {
         files![k]!.sha256 = hex(h);
@@ -304,6 +316,7 @@ export class Recorder {
             ...(r.segments !== undefined ? { segments: r.segments } : {}) } });
       }, () => undefined);
     } else if (e.type === 'meshAgain') this.push({ type: 'control', path: MESH_AGAIN });
+    else if (e.type === 'loadAgain') this.push({ type: 'control', path: LOAD_AGAIN });
     else this.push({ type: 'status', text: e.text, error: e.error });
   }
 }
@@ -359,6 +372,12 @@ export interface ReplayReport {
   divergences: Divergence[];
   /** Why the replay stopped early (stopped, or `openModel` declined), if it did. */
   aborted?: ReplayAborted;
+  /**
+   * In real time: each event's index, when it was due (the recording's gaps, each cut to maxPause, from the last
+   * event's due time, or from when it was applied where that was late) and when it was applied, in ms from the
+   * replay's start. What tests judge the schedule by, apart from the host's load, which makes events late.
+   */
+  timing?: { event: number; due: number; at: number }[];
 }
 
 /** Replays a recording in this page (see the file's comment). */
@@ -391,10 +410,10 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   const controls = () => ui.controls() as unknown as Controller[];
   const resolve = (paths: string[]) => paths.map((p) => viewer.nodes?.find(p)).filter((x) => x !== undefined);
   const open = async (e: Extract<RecordedEvent, { type: 'load' }>, at: At) => {
-    if (e.url) return ui.openUrl(opts.urls?.[e.url] ?? e.url);
+    if (e.url) return ui.openUrl(opts.urls?.[e.url] ?? e.url, undefined, e.subtree);
     const wanted = e.files ?? [];
     const byUrl = wanted.map((f) => opts.urls?.[f.name]);
-    if (wanted.length && byUrl.every((u) => u)) return ui.openUrl(byUrl[0]!);
+    if (wanted.length && byUrl.every((u) => u)) return ui.openUrl(byUrl[0]!, undefined, e.subtree);
     const found: File[] = [];
     for (const f of wanted) {
       const candidates = (opts.files ?? []).filter((g) => g.name === f.name && g.size === f.size);
@@ -405,25 +424,29 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       if (match) found.push(match);
       else divergences.push({ kind: 'fileNotGiven', at, name: f.name, size: f.size });
     }
-    return found.length ? ui.openFiles(found) : undefined;
+    return found.length ? ui.openFiles(found, undefined, e.subtree) : undefined;
   };
   const last = rec.events.findLastIndex((e) => e.type === 'state');
   const steps = rec.events.filter(isStep).length;
   const maxPause = opts.maxPause ?? 3000;
   const signal = opts.signal;
+  const timing: NonNullable<ReplayReport['timing']> = [];
+  const timed = () => (opts.realtime ? { timing } : {});
   const stopped = (): ReplayReport => ({ events: rec.events.length, steps, applied, divergences,
-    aborted: { kind: 'stopped' } });
+    aborted: { kind: 'stopped' }, ...timed() });
   const sleep = (ms: number) => new Promise<void>((done) => {
     const t = setTimeout(done, ms);
     signal?.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true });
   });
   const show = opts.realtime ? new Show(viewer) : undefined;
   // In real time: when the next event is due, and the recorded time of the last.
-  let due = performance.now();
+  const start = performance.now();
+  let due = start;
   let previous = 0;
   // (The settings a replay sets aren't remembered: the user's stay as they were.)
-  const remember = ui.remember;
+  const remember = ui.remember, keep = ui.keepSelection;
   ui.remember = false;
+  ui.keepSelection = !rec.selectionCleared;
   try {
   for (const [k, e] of rec.events.entries()) {
     if (signal?.aborted) return stopped();
@@ -439,21 +462,24 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       previous = e.t;
       const now = performance.now();
       if (due > now) await sleep(due - now);
-      else due = now;
+      const was = due;
+      if (due <= now) due = now;
       if (signal?.aborted) return stopped();
+      timing.push({ event: k, due: was - start, at: performance.now() - start });
     }
     const at: At = { event: k, type: e.type, t: e.t };
     if (show && (e.type === 'pointer' || e.type === 'camera')) show.event(rec.events, k, maxPause);
     if (e.type === 'load') {
       if (!opts.openModel) await open(e, at);
       else if (!(await opts.openModel(recordedModel(e), `event ${k} (${e.type}, ${e.t} ms)`))) {
-        return { events: rec.events.length, steps, applied, divergences, aborted: { kind: 'notOpened', at } };
+        return { events: rec.events.length, steps, applied, divergences, aborted: { kind: 'notOpened', at },
+          ...timed() };
       }
       applied++;
     } else if (e.type === 'control') {
       if (NOT_REPLAYED.test(e.path)) continue;
-      if (path === MESH_AGAIN) {
-        await ui.meshAgain();
+      if (path === MESH_AGAIN || path === LOAD_AGAIN) {
+        await (path === MESH_AGAIN ? ui.meshAgain() : ui.loadAgain());
         applied++;
         continue;
       }
@@ -496,9 +522,10 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       }
       applied++;
     } else if (e.type === 'select' && (e.source === 'tree' || e.source === 'id' || e.source === 'list' ||
-      e.source === 'double')) {
+      e.source === 'double' || e.source === 'cleared')) {
       // Selections by pick and through the interface come back with their pick and api events; Pick...'s list's
-      // (ui.ts), and a double click's undoing its first click's pick, as the selections they made.
+      // (ui.ts), a double click's undoing its first click's pick, and the clearing after what acted on the selection
+      // (ui.ts's thenClear: a menu's items replay as their overrides), as the selections they made.
       ui.select(resolve(e.paths) as number[], e.source === 'id' ? 'id' : 'api');
       applied++;
     } else if (e.type === 'camera') {
@@ -560,8 +587,9 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   } finally {
     show?.dispose();
     ui.remember = remember;
+    ui.keepSelection = keep;
   }
-  return { events: rec.events.length, steps, applied, divergences };
+  return { events: rec.events.length, steps, applied, divergences, ...timed() };
 }
 
 

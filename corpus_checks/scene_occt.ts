@@ -7,7 +7,7 @@
 //     gives the nearest of its triangles. OCCT's colours are linear RGB (Quantity_Color), ours sRGB as in the file.
 // Several files at once (runner.ts: CHILDREN; each its own OCCT, in-process).
 // Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
-// Usage: node corpus_checks/scene_occt.ts [file-list.txt] [max MB, default 2]  (progress per file on standard error)
+// Usage: node corpus_checks/scene_occt.ts [file-list.txt] [max MB, default 5]  (progress per file on standard error)
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -15,16 +15,22 @@ import { partInstances, tessellateScene } from '../packages/cad-scene/src/index.
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
-import { corpusDir, corpusFiles, shortName } from './corpus.ts';
+import { corpusDir, corpusFiles, shortName, judgeHere } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  scene_occt: { args: ['test_corpus/third_party.txt', '5'] },
+};
 
 const require = createRequire(import.meta.url);
 // (OCCT's own messages, such as its reader's ERR counts, to standard error with the progress, not into the log.)
 const loadOcct = () => require(path.join(corpusDir, 'occt-import-js/dist/occt-import-js.js'))(
   { print: (s: string) => process.stderr.write(`${s}\n`) });
 // The process's own: the size limit (from its command line), occt-import-js and our backend.
-let maxBytes = 2e6, occt: Awaited<ReturnType<typeof loadOcct>>, tess: OcctTessellator;
+let maxBytes = 5e6, occt: Awaited<ReturnType<typeof loadOcct>>, tess: OcctTessellator;
 // Deflection on both sides: 1/1000 of the model's size (OCCT's bounding_box_ratio), in mm for ours.
 const RATIO = 0.001;
 // Files where OCCT is the one off, not us (reference limits): our vertices off its surface there are counted apart,
@@ -71,7 +77,8 @@ type Tallies = ReturnType<typeof fresh>;
 export const check: FileCheck<undefined, Tallies> = {
   inProcess: true,
   async setup({ args }) {
-    maxBytes = Number(args[1] ?? 2) * 1e6;
+    await judgeHere();
+    maxBytes = Number(args[1] ?? 5) * 1e6;
     occt = await loadOcct();
     tess = new OcctTessellator();
     await tess.init();
@@ -153,7 +160,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const deflection = RATIO * Math.hypot(...sub(hi, lo));
     const { scene } = await importStep(bytes, { ...importProgress(ctx), heal: { heal: true } });
     const { meshes } = await tessellateScene(scene, new StepTessellator(tess),
-      { linearDeflection: deflection, angularDeflection: 0.5 });
+      { target: 'rendering', linearDeflection: deflection, angularDeflection: 0.5 });
     totals.parts += scene.parts.length;
     totals.meshes += meshes.size;
     const tol = 4 * deflection + size * 1e-6;
@@ -202,10 +209,11 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
   const all = fresh(), { totals, rows } = all;
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+    argv, (f, out) => {
       if ('error' in out) rows.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`);
       else addInto(all, out.result);
     });

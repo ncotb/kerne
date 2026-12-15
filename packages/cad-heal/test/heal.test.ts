@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, BrepFormatError } from '../../cad-brep/src/index.ts';
+import { BrepBuilder, BrepFormatError, largestId, openBrep, validateBrep } from '../../cad-brep/src/index.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { fixesOn, HEAL_FIXES, type HealProgress, healPart, healScene, type HealSceneProgress, UnknownFixError }
   from '../src/index.ts';
@@ -23,6 +23,24 @@ test('fixesOn: every fix but the pcurveMissing ones and shortEdgeCollapse by def
     (e) => e instanceof UnknownFixError && e.fix === 'noSuchFix');
 });
 
+test('healPart gives a row without an id a fresh one, from firstFreshId where above: changed, though nothing else is',
+  async () => {
+  const geom = await (await import('@ncotb/cad-geom')).init();
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  box(b);
+  const sound = b.finish();
+  // (A control: the box itself needs nothing.)
+  assert.equal((await healPart(sound, {}, geom)).changed, false);
+  // Its first face's id cleared, as a model made otherwise than by the builder may have it.
+  const d = openBrep(sound.buffer.slice(0));
+  d.face.id[0] = 0;
+  const r = await healPart(d, {}, geom);
+  assert.equal(r.changed, true);
+  assert.equal(r.model.face.id[0], largestId(d) + 1);
+  assert.deepEqual(validateBrep(r.model).filter((x) => x.code === 'brep.noId'), []);
+  assert.equal((await healPart(d, { firstFreshId: 5000 }, geom)).model.face.id[0], 5000);
+});
+
 test('healPart with heal false gives the model as it is', async () => {
   const b = new BrepBuilder();
   box(b);
@@ -41,7 +59,8 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
     diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(scene, { progress: (p) => said.push(p) }, await (await import('@ncotb/cad-geom')).init());
   const at: (HealProgress | undefined)[] = [undefined, { fix: 'strayPole' }, { fix: 'segmentJoin' },
-    { fix: 'vertexSplit' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' }, { fix: 'loopSense' },
+    { fix: 'vertexSplit' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' }, { fix: 'finDrop' },
+    { fix: 'loopSense' },
     { fix: 'pcurveTight' }, { stage: 'ranges' }, { fix: 'coincidentEdges' }, { fix: 'trimOvershoot' },
     { fix: 'vertexOnEdge' }, { fix: 'flatPieceDrop' }, { fix: 'loopSense', stage: 'faceBounds', flagged: false },
     { fix: 'orientShells' }, { fix: 'orientShells', stage: 'faces' },
@@ -193,7 +212,7 @@ test('poolHealer: healJob in the pool by the module given, its progress passed, 
   assert.deepEqual(said, [{ fix: 'strayPole' }]);
 });
 
-test('healing time: healPart\'s wall ms, set on each part healScene heals (healMs), cleared where its healing fails',
+test('healing time: healPart\'s wall ms, set on each part healScene heals (healMs), kept where its healing fails',
   async () => {
   const geom = await (await import('@ncotb/cad-geom')).init();
   const { cylinderSide } = await import('./models.ts');
@@ -207,9 +226,9 @@ test('healing time: healPart\'s wall ms, set on each part healScene heals (healM
   let n = 0;
   await healScene(scene, { healer: async (req) => {
     if (n++ === 1) throw new Error('worker died');
-    return { model: req.model, changed: false, diagnostics: [], ms: 42 };
+    return { model: req.model, changed: false, state: 'healed', diagnostics: [], ms: 42 };
   } });
-  assert.deepEqual(scene.parts.map((p) => p.brep?.healMs), [42, undefined, undefined]);
+  assert.deepEqual(scene.parts.map((p) => p.brep?.healMs), [42, 7, undefined]);
   // Healed here, healScene's own healPart: its time.
   const here = { parts: [part()], diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(here, {}, geom);

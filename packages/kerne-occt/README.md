@@ -4,6 +4,20 @@
 
 OCCT tessellation backend for kerne: a part's B-rep model (or STEP) to meshes with face and edge ids, as WebAssembly.
 
+**API reference:** [@ncotb/kerne-occt](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-occt.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [WebAssembly](#webassembly)
+* [Usage](#usage)
+* [How it works](#how-it-works)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -25,11 +39,11 @@ Its tests also use [`cad-oracle`](https://github.com/ncotb/kerne/blob/main/packa
 
 ## WebAssembly
 
-Its WebAssembly module (`dist/kerne_occt.{mjs,wasm}`) holds kerne's wrapper and Open CASCADE Technology, under LGPL-2.1 with the Open CASCADE exception (`LICENSE.txt`). This package carries the source needed to rebuild and relink the module: the wrapper (`native/`), the patches to OCCT (`occt_patches/`, `occt_overlay/`) and the build scripts (`build-occt.sh`, `build.sh`); OCCT's own source is at https://github.com/Open-Cascade-SAS/OCCT. Today it wraps OCCT's tessellation; it is to grow into a wrapper of more of OCCT.
+Its WebAssembly module (`dist/kerne_occt.{mjs,wasm}`) holds kerne's wrapper and Open CASCADE Technology, under LGPL-2.1 with the Open CASCADE exception (`LICENSE.txt`). This package carries the source needed to rebuild and relink the module: the wrapper (`native/`), the patches to OCCT (`occt_patches/`) and the build scripts (`build-occt.sh`, `build.sh`); OCCT's own source is at https://github.com/Open-Cascade-SAS/OCCT. Today it wraps OCCT's tessellation; it is to grow into a wrapper of more of OCCT.
 
 ## Usage
 
-`OcctTessellator` is a backend, a cad-scene `Tessellator`: give it one part's model (or STEP: a part's model as `step-export` writes it, or a subset of a file), get back its triangles with the face each came from. Usually it runs in a pool of workers ([`@ncotb/tess-workers`](https://github.com/ncotb/kerne/tree/main/packages/tess-workers)) behind a cache ([`@ncotb/tess-cache`](https://github.com/ncotb/kerne/tree/main/packages/tess-cache)), driven by cad-scene's `tessellateScene`.
+`OcctTessellator` is a backend, a cad-scene `Tessellator`: give it one part's model (or STEP: a part's model as `step-export` writes it, or a subset of a file), get back its triangles with the face each came from. Usually it runs in a pool of workers ([`@ncotb/kerne-workers`](https://github.com/ncotb/kerne/tree/main/packages/kerne-workers)) behind a cache ([`@ncotb/tess-cache`](https://github.com/ncotb/kerne/tree/main/packages/tess-cache)), driven by cad-scene's `tessellateScene`.
 
 The example uses `assembly.stp`, a STEP assembly, its shape representation #3812 a part (`as1-oc-214-mat.stp` in kerne's test corpus: [gkv311's OCCT dataset](https://github.com/gkv311/opencascade-dataset)).
 
@@ -63,13 +77,20 @@ It returns face and edge ids, edges (each with its polyline on the face triangul
 await occt.init({ glue: 'https://example.com/occt/host_occt.mjs', wasm: compiledModule,
   version: 'host-occt 2026.10' });
 // In a worker pool, the same as the backend's options (URLs or a compiled module; a function can't be posted).
-new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'), export: 'OcctTessellator',
-  options: { glue: glueUrl, wasm: compiledModule, version: 'host-occt 2026.10' } } });
+new PooledTessellator(new KernePool({
+  backend: { module: import.meta.resolve('@ncotb/kerne-occt'), export: 'OcctTessellator',
+    options: { glue: glueUrl, wasm: compiledModule, version: 'host-occt 2026.10' } } }));
 ```
 
 - **An OCCT build must link our wrapper**, `native/occt_tess.cpp`, with the exports and settings [kerne's `third_party/README.md`](https://github.com/ncotb/kerne/blob/main/third_party/README.md#a-custom-occt-build-for-kerne-occt) lists (OCCT 8, `-fwasm-exceptions`, `-UOCC_CONVERT_SIGNALS`, a modular ES-module build, the wrapper's functions exported), as it is now: its id arrays are `uint32` with 0 for none (`occt_ids_u32` says so; a build whose ids are `int32` with -1 is refused). An OCCT module without it (`occt-import-js`, `opencascade.js`) can't be used: the backend calls the wrapper, not OCCT's classes. `init` checks the exports and fails naming what's missing.
 - **The cache key:** `info.version`, which `tess-cache` keys include, names the module by a hash of its bytes, so a cache never answers from another build's results. A compiled `WebAssembly.Module` has no bytes to hash, so `version` is then required, and must change whenever the module does; with bytes, `version` replaces the default name and the hash is kept. (This Emscripten build ignores `Module.wasmBinary`: the module is handed over through `instantiateWasm`.)
 - **What's shared** is the download and the compilation, not a running instance: each tessellator (each worker's, in a pool) instantiates the module with its own memory.
+
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-occt.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`OcctTessellator`](https://ncotb.github.io/kerne/api/classes/_ncotb_kerne-occt.OcctTessellator.html) is the backend, a cad-scene `Tessellator`: `init` loads its module (or a host's build, [`OcctInitOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-occt.OcctInitOptions.html)) and `tessellate` meshes one part's model or STEP; it usually runs in `@ncotb/kerne-workers`' pool, driven by cad-scene's `tessellateScene`. The rest are its options ([`OcctOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-occt.OcctOptions.html), the route [`OcctRoute`](https://ncotb.github.io/kerne/api/types/_ncotb_kerne-occt.OcctRoute.html)), what a host's build must export ([`REQUIRED_EXPORTS`](https://ncotb.github.io/kerne/api/variables/_ncotb_kerne-occt.REQUIRED_EXPORTS.html)), and how the wrapper's failures, warnings and printed messages become diagnostics ([`partFailed`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-occt.partFailed.html), [`builderWarnings`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-occt.builderWarnings.html), [`FAILURE_KINDS`](https://ncotb.github.io/kerne/api/variables/_ncotb_kerne-occt.FAILURE_KINDS.html)) ([How it works](#how-it-works)).
 
 ## How it works
 
@@ -77,7 +98,7 @@ new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occ
 - **The STEP route:** OCCT's reader with `read.step.product.mode` off (an unshared `SHAPE_REPRESENTATION` is a root only then); the root's length unit computed (`STEPConstruct_UnitContext::ComputeFactors`) and passed to `SetSystemLengthUnit`, so output is in file units (millimetres for `step-export`'s output). Face ids from `TransferBRep::ShapeResult` for every `StepShape_FaceSurface`, after shape fixing (which splits faces, so an id can repeat); geometric sets' surfaces likewise; edge ids from `StepShape_EdgeCurve`; curve ids from the set's element, a `COMPOSITE_CURVE` before its segments' curves.
 - **Meshing:** `BRepMesh_IncrementalMesh`; the origin subtracted in double precision. Edges: `TopExp::MapShapesAndUniqueAncestors(shape, EDGE, FACE)`, each edge's `Poly_PolygonOnTriangulation` on its first face, else its `Polygon3D`, else its vertex; dihedral angles from the faces' mesh normals. Edges without an id are OCCT's own (poles, seams added to periodic faces).
 - **Measures** (`measures` in the request): per face its healed pieces' `BRepGProp` area and length, `valid` when `BRepCheck_Analyzer` passes every piece; the adapter adds the thread's area oracle's areas (cad-scene's `oracleMeasures`).
-- **Messages:** OCCT's printed messages are collected per call (so they can't reach `stepconv -o -`'s output) and kept per part as warnings, `occt.printed` (the text, less the asterisks around it; at most 10 messages and 1,000 characters in all, the characters past that counted in `charsLeftOut`), and the messages past those counted in one `occt.printedLeftOut` warning.
+- **Messages:** OCCT's printed messages are collected per call (so they can't reach `kerne-cli convert -o -`'s output) and kept per part as warnings, `occt.printed` (the text, less the asterisks around it; at most 10 messages and 1,000 characters in all, the characters past that counted in `charsLeftOut`), and the messages past those counted in one `occt.printedLeftOut` warning.
 - **Memory:** linear memory never shrinks but is reused, so the heap grows only to the largest part so far; a pool recycles a worker above its limit.
 - **The build** (`build-occt.sh`, about 12 minutes, then `build.sh`, seconds): OCCT 8.1 at `-Os` (`-O2`, `-O3` and LTO are no faster and larger), `-UOCC_CONVERT_SIGNALS` (else the link is invalid WebAssembly: LLVM's `setjmp`/`longjmp` lowering of `OCC_CATCH_SIGNALS`), `CMAKE_CXX_FLAGS_RELEASE` set (else OCCT appends `-O3`), `-DNo_Exception` as OCCT's release libraries have it (the wrapper too, so OCCT's inline checks behave alike in both and the linker never picks between differing copies of an inline function). Our patches (`occt_patches/`, unified diffs applied to the worktree `build/occt-src/`, reset each run; one that doesn't apply stops the build; each with a header giving the bug, the evidence and the check, and named in the backend's version). The build is reproducible: `__FILE__` mapped to `occt/` (`-ffile-prefix-map`) and `LC_ALL=C` (globs sort by the locale, and the static libraries' link order changes the module), with the pinned Emscripten.
 - **The probe** (`native/occt_probe.cpp`, `build-probe.sh` -> `dist/occt_probe.mjs`, for checks, never published): OCCT's points on a bare representation's faces and edges at given parameters, by STEP id, read without shape processing; or (`occt_probe_build`) a part's model built by the native builder, unhealed. Used by `corpus_checks/step_roundtrip.ts` and `corpus_checks/native_route.ts`.

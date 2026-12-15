@@ -87,12 +87,12 @@ test('exportView uses each part\'s chosen level; tessellateScene adds its meshes
     init: async () => {}, dispose: () => {},
     tessellate: async (req: { linearDeflection: number }) => ({ origin: [0, 0, 0] as [number, number, number],
       positions: new Float32Array(9 * 7), indices: Uint32Array.from({ length: req.linearDeflection < 0.1 ? 21 : 6 },
-        (_, i) => i), faces: [], diagnostics: [] }),
+        (_, i) => i), faces: [], splitOfBy: 'position' as const, diagnostics: [] }),
   };
   // (The fake's triangles are all at one point: kept, not dropped as degenerate.)
   const o = { angularDeflection: 0.5, dropDegenerate: false, orient: false };
-  await tessellateScene(scene, tess, { ...o, linearDeflection: 0.2 });
-  await tessellateScene(scene, tess, { ...o, linearDeflection: 0.05 });
+  await tessellateScene(scene, tess, { target: 'rendering', ...o, linearDeflection: 0.2 });
+  await tessellateScene(scene, tess, { target: 'rendering', ...o, linearDeflection: 0.05 });
   const lods = scene.parts[0]!.lods;
   assert.deepEqual(lods.map((l) => [l.from, l.linearDeflection, l.backend, triangles(l)]),
     [['tessellated', 0.05, 'fake 9', 7], ['tessellated', 0.2, 'fake 9', 2], ['source', undefined, undefined, 3]]);
@@ -101,10 +101,10 @@ test('exportView uses each part\'s chosen level; tessellateScene adds its meshes
   assert.equal(looked({ linearDeflection: 0.05, angularDeflection: 0.5 }), 7);
   assert.equal(looked({}), 7);
   // Again at 0.2: replaced, not added; failing at 0.05 removes ours at 0.05.
-  await tessellateScene(scene, tess, { ...o, linearDeflection: 0.2 });
+  await tessellateScene(scene, tess, { target: 'rendering', ...o, linearDeflection: 0.2 });
   assert.equal(scene.parts[0]!.lods.length, 3);
   tess.tessellate = async () => { throw new Error('boom'); };
-  await tessellateScene(scene, tess, { ...o, linearDeflection: 0.05 });
+  await tessellateScene(scene, tess, { target: 'rendering', ...o, linearDeflection: 0.05 });
   assert.deepEqual(scene.parts[0]!.lods.map((l) => l.linearDeflection), [0.2, undefined]);
 });
 
@@ -182,9 +182,10 @@ test('tessellateScene asks for and keeps the profile\'s edges\' angle, an angle 
       seen.push(req.edgeAngularDeflection!);
       return { origin: req.origin ?? [0, 0, 0] as [number, number, number],
         positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]), faces: [],
-        diagnostics: [] };
+        splitOfBy: 'position' as const, diagnostics: [] };
     } };
-    await tessellateScene(scene, t, { ...opts, orient: false, join: false, fill: false, manifold: false });
+    await tessellateScene(scene, t, { ...opts, target: 'rendering', orient: false, join: false, fill: false,
+      manifold: false });
     assert.ok(seen.length > 0);
     for (const e of seen) assert.ok(Math.abs(e - edge) < 1e-12, `${JSON.stringify(opts)}: ${e}`);
     for (const p of scene.parts) for (const l of p.lods.filter((x) => x.from === 'tessellated')) {
@@ -210,19 +211,19 @@ test('tessellateScene outlines at the edges\' angle; a part failing at one edges
   async tessellate(req: { origin?: [number, number, number] }) {
     return { origin: req.origin ?? [0, 0, 0] as [number, number, number],
       positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]), faces: [],
-      diagnostics: [] };
+      splitOfBy: 'position' as const, diagnostics: [] };
   } };
   const o = { linearDeflection: 0.1, angularDeflection: 0.4, orient: false, join: false, fill: false,
     manifold: false };
-  const r = await tessellateScene(scene, t, { ...o, edgeAngularDeflection: 0.3, outlines: true });
+  const r = await tessellateScene(scene, t, { target: 'rendering', ...o, edgeAngularDeflection: 0.3, outlines: true });
   const at = (angularDeflection: number) => Array.from(faceOutlines(model, [0, 0, 0],
     { linearDeflection: 0.1, angularDeflection }).positions);
   assert.notDeepEqual(at(0.3), at(0.4));
   assert.deepEqual(Array.from(r.meshes.get(0)!.faceOutlinePositions!), at(0.3));
   t.tessellate = async () => { throw new Error('boom'); };
-  await tessellateScene(scene, t, { ...o, edgeAngularDeflection: 0.1 });
+  await tessellateScene(scene, t, { target: 'rendering', ...o, edgeAngularDeflection: 0.1 });
   assert.deepEqual(scene.parts[0]!.lods.filter((l) => l.from === 'tessellated').map((l) => l.edgeAngularDeflection),
     [0.3]);
-  await tessellateScene(scene, t, { ...o, edgeAngularDeflection: 0.3 });
+  await tessellateScene(scene, t, { target: 'rendering', ...o, edgeAngularDeflection: 0.3 });
   assert.deepEqual(scene.parts[0]!.lods.filter((l) => l.from === 'tessellated'), []);
 });

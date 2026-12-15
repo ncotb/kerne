@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_RENDER } from '../src/style.ts';
 import { fromQuery, renderChanges, toQuery, type ViewState } from '../src/view-state.ts';
-import { TARGET_NAMES } from '@ncotb/cad-scene';
+import { TARGETS, TARGET_NAMES } from '@ncotb/cad-scene';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { BACKEND_NAMES } from '../src/tessellation.ts';
 
@@ -18,9 +18,9 @@ test('view state: every field through the query and back; numbers to 6 decimals;
     camera: { position: [1.23456789, -2, 3], target: [0, 0, 0.5], up: [0, 0, 1], height: 125.5 },
     cut: { x: { at: 12.5, flip: false }, z: { at: -3, flip: true } }, caps: false,
     render: { ao: false, smaa: true, edges: false, vertices: true, shininess: 50, aoIntensity: 2.5,
-      aoRadius: 16, aoQuality: 'Low', edgeStyle: 'thin', edgeWidth: 2.5, specular: 0.25, ambient: 0.8, light: 3,
-      capStyle: 'parts', hatchWidth: 2.25, depthOffset: 0, highlightWidth: 5, highlightColor: '#00ff7f',
-      selectionColor: '#a0b1c2', alertColor: '#c00000', revealAlpha: 0.25 },
+      aoRadius: 16, aoQuality: 'Low', aoMethod: 'gtao', edgeStyle: 'thin', edgeWidth: 2.5, specular: 0.25,
+      ambient: 0.8, light: 3, capStyle: 'parts', hatchWidth: 2.25, depthOffset: 0, highlightWidth: 5,
+      highlightColor: '#00ff7f', selectionColor: '#a0b1c2', alertColor: '#c00000', revealAlpha: 0.25 },
     tree: { open: false, detail: true }, pick: 'detail', instances: true,
     hidden: ['as1/plate', 'as1/a%2Fb:2/nut'], shown: ['as1/plate/edges'],
     opacity: [{ path: 'as1/a%2Fb:2/nut', alpha: 0.3 }, { path: 'as1/rod', alpha: 'default' },
@@ -222,10 +222,11 @@ async () => {
     minAngle: TARGETS.analysis.meshing.minAngle, target: 'analysis' });
   const { target: _, ...older } = d;
   assert.equal(wantedOf(older as typeof d).target, 'rendering');
-  // The debugging switch on: no target (its kept faces shown, not withheld), so no smallest angle but one asked.
-  assert.deepEqual(wantedOf(s({ keepFailing: true })), { linearDeflection: 0.1, ...angles });
-  assert.deepEqual(wantedOf(s({ keepFailing: true, minAngle: 0 })), { linearDeflection: 0.1, ...angles,
-    minAngle: 0 });
+  // The debugging switch on: the target as without it (its faces in error kept in the mesh, not withheld: model-load's
+  // keepFailingFaces), so the same level wanted.
+  assert.deepEqual(wantedOf(s({ keepFailing: true })), wantedOf(d));
+  assert.deepEqual(wantedOf(s({ keepFailing: true, minAngle: 0 })), wantedOf(s({ minAngle: 0 })));
+  assert.deepEqual(wantedOf(s({ keepFailing: true, target: 'analysis' })).target, 'analysis');
   assert.equal(wantedOf(s({ backend: 'occt', keepFailing: true })).target, 'rendering');
   // A backend the viewer no longer has (in an older recording): the default's, quietly; the rest kept.
   const { knownBackends } = await import('../src/tessellation.ts');

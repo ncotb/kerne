@@ -12,6 +12,8 @@ import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, ed
 import { modelFaceArea, trustedArea } from '../../cad-scene/src/area-oracle.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
+import { extrusionRectangle, sphereTriangle } from '../../cad-geom/test/off-domain.ts';
+import { Geometry, init as initGeom } from '../../cad-geom/src/index.ts';
 import { type Estimate, type FaceMeasure, init, MAX_MOMENT_DEGREE, Oracle, OracleError,
   type OracleErrorData, trusted } from '../src/index.ts';
 
@@ -1033,4 +1035,28 @@ test('a module this layer doesn\'t speak to: OracleError \'module\', with the fu
   await assert.rejects(init({ glue: glue({}), wasm }), (e) => module(e)?.missing === 'co_api_version');
   await assert.rejects(init({ glue: glue({ _co_api_version: () => 99 }), wasm }),
     (e) => module(e)?.version?.have === 99 && module(e)?.version?.want !== 99 && module(e)?.missing === undefined);
+});
+
+test('faces whose p-curves lie wholly off the surface\'s domain: the edges\' curves projected, the area the closed '
+  + 'form\'s', { skip }, async () => {
+  // (cad-geom's face API projects such coedges: a sphere's triangle with v a period above the latitude, area
+  // R^2 pi / 2; an extrusion's rectangle with u from pi to 2 pi on a profile over [0, 1], area 2 h.)
+  for (const off of [false, true]) near(await measure(sphereTriangle(2, off)), 4 * PI / 2, `sphere ${off}`);
+  near(await measure(extrusionRectangle(0.5, false)), 2 * 0.5, 'extrusion');
+  // (The extrusion's engine integrates along the boundary: projected, it says so, its error the fits' within the
+  // edges' tolerance.)
+  const m = await measure(extrusionRectangle(0.5, true));
+  assert.deepEqual(m.flags, ['projectedBoundary'], JSON.stringify(m));
+  assert.ok(m.area.status === 'ok' && Math.abs(m.area.value - 1) <= m.area.error && m.area.error < 1e-4,
+    JSON.stringify(m));
+  // Its projections made elsewhere (cad-geom's records), the oracle's own off: taken for those coedges too.
+  const d = extrusionRectangle(0.5, true), module = await init();
+  using g = new Geometry(await initGeom(), new Uint8Array(d.buffer));
+  const records = [0, 1, 2, 3].map((c) => g.projectionRecord(c) as Float64Array);
+  const projections = new Float64Array(records.reduce((n, r) => n + r.length, 0));
+  records.reduce((at, r) => (projections.set(r, at), at + r.length), 0);
+  { using o = new Oracle(module, d.buffer, { projectMissing: false }); assert.notEqual(o.face(0).area.status, 'ok'); }
+  using o = new Oracle(module, d.buffer, { projectMissing: false, projections });
+  const given = o.face(0);
+  assert.ok(given.area.status === 'ok' && Math.abs(given.area.value - 1) <= given.area.error, JSON.stringify(given));
 });

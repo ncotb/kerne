@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
-import { coded, openEdgesError, oracleMeasures, type TessellationRequest, type TessellationResult,
+import { TARGETS, coded, openEdgesError, oracleMeasures, type TessellationRequest, type TessellationResult,
   type Tessellator } from '@ncotb/cad-scene';
 import { parseStep } from '@ncotb/step-parser';
-import { cube, spheres, withoutIds } from '../../cad-brep/test/models.ts';
+import { cube, idsClearedAbove, spheres, withoutIds } from '../../cad-brep/test/models.ts';
 import { quads } from '../../cad-scene/test/meshes.ts';
 import { STEP_ADAPTER, STEP_WRITER_VERSION, StepTessellator, stepPartBytes } from '../src/index.ts';
 
@@ -27,7 +27,7 @@ function backend(answer?: (req: TessellationRequest) => Partial<TessellationResu
     tessellate: async (req): Promise<TessellationResult> => {
       seen.push(req);
       return { origin: req.origin ?? [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
-        diagnostics: [MESHED], ...answer?.(req) };
+        splitOfBy: 'position', diagnostics: [MESHED], ...answer?.(req) };
     },
   };
   return t;
@@ -39,10 +39,11 @@ test('a model request: written as STEP (the same bytes as stepPartBytes), its ro
   const d = cube().finish();
   const base = { origin: [1, 2, 3] as [number, number, number], linearDeflection: 0.1, angularDeflection: 0.5,
     edges: true, measures: true };
-  const r = await t.tessellate({ ...base, format: 'cad-brep', data: new Uint8Array(d.buffer) });
+  const r = await t.tessellate({ target: TARGETS.rendering, ...base, format: 'cad-brep',
+    data: new Uint8Array(d.buffer) });
   const sent = inner.seen[0]!;
   const w = stepPartBytes(d);
-  assert.deepEqual(sent, { ...base, format: 'step', data: w.data, rootId: w.rootId });
+  assert.deepEqual(sent, { target: TARGETS.rendering, ...base, format: 'step', data: w.data, rootId: w.rootId });
   assert.ok(parseStep(sent.data).index.position(w.rootId) >= 0);
   assert.deepEqual(r.diagnostics.map((x) => [x.code, x.data]), [['export.stepWrite', { problem: 'edgeRange',
     count: 12, ids: [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], writing: true }], [MESHED.code, MESHED.data]]);
@@ -50,16 +51,17 @@ test('a model request: written as STEP (the same bytes as stepPartBytes), its ro
   // A view of a buffer at an offset works as the buffer itself.
   const inside = new Uint8Array(d.buffer.byteLength + 8);
   inside.set(new Uint8Array(d.buffer), 8);
-  await t.tessellate({ ...base, format: 'cad-brep', data: inside.subarray(8) });
+  await t.tessellate({ target: TARGETS.rendering, ...base, format: 'cad-brep', data: inside.subarray(8) });
   assert.deepEqual(inner.seen[1]!.data, w.data);
 });
 
 test('the writer\'s diagnostics come first, said to be the writer\'s', async () => {
   const inner = backend();
-  const r = await new StepTessellator(inner).tessellate({ format: 'cad-brep',
+  const r = await new StepTessellator(inner).tessellate({ target: TARGETS.rendering, format: 'cad-brep',
     data: new Uint8Array(spheres().finish().buffer), linearDeflection: 0.1, angularDeflection: 0.5 });
   assert.deepEqual(r.diagnostics.map((x) => [x.severity, x.code, x.data]), [
-    ['warning', 'export.stepWrite', { problem: 'faceNoLoops', count: 1, ids: [], writing: true }],
+    // (The face given without an id: the builder's fresh one.)
+    ['warning', 'export.stepWrite', { problem: 'faceNoLoops', count: 1, ids: [10], writing: true }],
     ['info', MESHED.code, MESHED.data]]);
 });
 
@@ -67,7 +69,8 @@ test('other formats pass through; its info names the writer and takes models (un
   + 'is the backend\'s', async () => {
   const inner = backend();
   const t = new StepTessellator(inner);
-  const req: TessellationRequest = { format: 'step', data: new Uint8Array([1, 2]), rootId: 5, linearDeflection: 1,
+  const req: TessellationRequest = { target: TARGETS.rendering, format: 'step', data: new Uint8Array([1, 2]),
+    rootId: 5, linearDeflection: 1,
     angularDeflection: 1 };
   await t.tessellate(req);
   assert.equal(inner.seen[0], req);
@@ -80,7 +83,8 @@ test('other formats pass through; its info names the writer and takes models (un
   models.info.formats = ['cad-brep', 'step'];
   const m = new StepTessellator(models);
   const d = new BrepBuilder().finish();
-  const mreq: TessellationRequest = { format: 'cad-brep', data: new Uint8Array(d.buffer), linearDeflection: 1,
+  const mreq: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(d.buffer),
+    linearDeflection: 1,
     angularDeflection: 1 };
   await m.tessellate(mreq);
   assert.equal(models.seen[0], mreq);
@@ -100,7 +104,7 @@ test('the writer\'s ids read back as the model\'s: none for an entity without a 
   const shell = () => b.addShell({ kind: 'closed', faces: [{ face: 1, sense: true }] });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell(), sense: true },
     { ref: shell(), sense: true }] }) });
-  const d = b.finish();
+  const d = idsClearedAbove(b.finish(), 30);
   const w = stepPartBytes(d);
   const copy = [...w.sourceIds].find(([, x]) => x === 10)![0];
   const text = new TextDecoder().decode(w.data);
@@ -116,7 +120,8 @@ test('the writer\'s ids read back as the model\'s: none for an entity without a 
     edges: [{ ...range(5), kind: 'free' }, { ...range(unnamed), kind: 'free' }, { ...range(null), kind: 'seam' }],
     curves: [range(unnamed), range(3)], outlines: [range(copy)], pointIds: [30, unnamed, null, beyond],
   }));
-  const r = await new StepTessellator(inner).tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer),
+  const r = await new StepTessellator(inner).tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(d.buffer),
     linearDeflection: 0.1, angularDeflection: 0.5, edges: true });
   assert.deepEqual(r.faces.map((f) => f.entityId), [10, 10, null, null, null]);
   // One measure for face 10 (the face's, not summed over its copies), sound only if both are; none without an id.
@@ -127,7 +132,8 @@ test('the writer\'s ids read back as the model\'s: none for an entity without a 
   assert.deepEqual(r.outlines!.map((o) => o.entityId), [10]);
   assert.deepEqual(r.pointIds, [30, null, null, null]);
   // What the backend leaves out stays out.
-  const bare = await new StepTessellator(backend()).tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer),
+  const bare = await new StepTessellator(backend()).tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(d.buffer),
     linearDeflection: 0.1, angularDeflection: 0.5 });
   assert.deepEqual(Object.keys(bare).filter((k) => ['edges', 'curves', 'outlines', 'pointIds', 'measures'].includes(k)),
     []);
@@ -140,7 +146,8 @@ test('the mesh judged for open edges by the model: edges asked of the backend al
   const inner = backend(() => moved);
   const t = new StepTessellator(inner);
   for (const edges of [false, true]) {
-    const r = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer), linearDeflection: 0.1,
+    const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(d.buffer),
+      linearDeflection: 0.1,
       angularDeflection: 0.5, edges });
     assert.equal(inner.seen.at(-1)!.edges, true);
     assert.deepEqual(r.diagnostics.filter((x) => x.severity === 'error'),
@@ -148,11 +155,13 @@ test('the mesh judged for open edges by the model: edges asked of the backend al
     assert.equal(r.edges !== undefined && r.edgePositions !== undefined, edges);
   }
   // Closed: no error. With measures, the area oracle's areas (none without).
-  const sound = await new StepTessellator(backend(() => quads(d))).tessellate({ format: 'cad-brep',
+  const sound = await new StepTessellator(backend(() => quads(d))).tessellate({ target: TARGETS.rendering,
+    format: 'cad-brep',
     data: new Uint8Array(d.buffer), linearDeflection: 0.1, angularDeflection: 0.5 });
   assert.deepEqual(sound.diagnostics.filter((x) => x.severity === 'error'), []);
   assert.equal(sound.oracle, undefined);
-  const measured = await new StepTessellator(backend(() => quads(d))).tessellate({ format: 'cad-brep',
+  const measured = await new StepTessellator(backend(() => quads(d))).tessellate({ target: TARGETS.rendering,
+    format: 'cad-brep',
     data: new Uint8Array(d.buffer), linearDeflection: 0.1, angularDeflection: 0.5, measures: true });
   assert.deepEqual(measured.oracle, oracleMeasures(d));
   assert.equal(measured.oracle!.length, 6);
@@ -179,7 +188,8 @@ test('an entity whose source id another has: written under a new id, read back a
   assert.equal(faces[0], 7);
   assert.deepEqual([...w.sourceIds], [[faces[1], 7]]);
   const inner = backend(() => ({ faces: faces.map((entityId) => ({ entityId, start: 0, count: 0 })) }));
-  const r = await new StepTessellator(inner).tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer),
+  const r = await new StepTessellator(inner).tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(d.buffer),
     linearDeflection: 0.1, angularDeflection: 0.5 });
   assert.deepEqual(r.faces.map((f) => f.entityId), [7, 7]);
 });

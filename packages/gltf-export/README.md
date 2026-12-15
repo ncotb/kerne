@@ -4,6 +4,19 @@
 
 Scene model to glTF 2.0 (GLB, or .gltf with a .bin), written with glTF-Transform.
 
+**API reference:** [@ncotb/gltf-export](https://ncotb.github.io/kerne/api/modules/_ncotb_gltf-export.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [What it writes](#what-it-writes)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -55,7 +68,19 @@ const { document } = await gltfDocument(scene, view, { compression: 'none', extr
 console.log(document.getRoot().listMeshes().length, 'glTF meshes');   // 10 (5 of faces, 5 of edges)
 ```
 
-Options (`glb`, `gltfJson`, `gltfDocument`): (`glb`, `gltfJson`, `gltfDocument`): the same, with `extras` for glTF's `extras`, plus `hidden` (`'omit'`, the default, or `'extension'` for `KHR_node_visibility`), `unlitLines` (`KHR_materials_unlit` on edges, curves and points), `exclude` (leave edges, curves or points out even when the view has them), `compression` (`'draco'`, the default, `'meshopt'` or `'none'`), `dracoPositionBits` (default 14), `instancing` (`EXT_mesh_gpu_instancing`; default false), `keepEmpty` and `unit` (as three.js's: default metres, glTF's convention). A primitive with more faces than `MAX_DRACO_FACES` (65,535) with Draco and extras throws a `GltfError`, code `tooManyFaces` (its data the part, the faces and the limit); an unknown `compression` or a `dracoPositionBits` out of range likewise, codes `unknownCompression` and `dracoPositionBits`. The encoders (WebAssembly) are imported when first used. `gltfJson(scene, view, 'model.bin', opts)` gives the JSON and the buffer it names; with `undefined` for the name, the buffer is embedded as base64.
+Options (`glb`, `gltfJson`, `gltfDocument`): `name` (the scene's), `defaultColor`, `edgeColor`, `edgeKinds`, `doubleSided`, `extras` (glTF's `extras`), `hidden` (`'omit'`, the default, or `'extension'` for `KHR_node_visibility`), `unlitLines` (`KHR_materials_unlit` on edges, curves and points), `exclude` (leave edges, curves or points out even when the view has them), `compression` (`'draco'`, the default, `'meshopt'` or `'none'`), `dracoPositionBits` (default 14), `instancing` (`EXT_mesh_gpu_instancing`; default false), `keepEmpty` (keep tree nodes with nothing to draw beneath them) and `unit` (millimetres per unit written; default metres, glTF's convention). A primitive with more faces than `MAX_DRACO_FACES` (65,535) with Draco and extras throws a `GltfError`, code `tooManyFaces` (its data the part, the faces and the limit); an unknown `compression` or a `dracoPositionBits` out of range likewise, codes `unknownCompression` and `dracoPositionBits`. The encoders (WebAssembly) are imported when first used. `gltfJson(scene, view, 'model.bin', opts)` gives the JSON and the buffer it names; with `undefined` for the name, the buffer is embedded as base64.
+
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_gltf-export.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`glb`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.glb.html) takes a scene and its export view (cad-scene's `exportView`, once the scene is imported and meshed) with its [`GltfOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_gltf-export.GltfOptions.html), and returns the GLB's bytes and diagnostics; [`gltfJson`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.gltfJson.html) gives `.gltf` JSON and its buffer instead, and [`gltfDocument`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.gltfDocument.html) a glTF-Transform document ([`GltfResult`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_gltf-export.GltfResult.html)) to process further before writing it with glTF-Transform's own tools.
+
+What the package exports, by kind:
+
+- **Writing:** [`glb`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.glb.html), [`gltfJson`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.gltfJson.html) and [`gltfDocument`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.gltfDocument.html), with their options ([`GltfOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_gltf-export.GltfOptions.html), [`Compression`](https://ncotb.github.io/kerne/api/types/_ncotb_gltf-export.Compression.html)) ([What it writes](#what-it-writes)).
+- **Errors:** options refused, or output they can't give, thrown as a [`GltfError`](https://ncotb.github.io/kerne/api/classes/_ncotb_gltf-export.GltfError.html) with a code and data ([`GltfErrorCode`](https://ncotb.github.io/kerne/api/types/_ncotb_gltf-export.GltfErrorCode.html), [`GltfErrorData`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_gltf-export.GltfErrorData.html)), its message made from the data ([`GLTF_ERROR_MESSAGES`](https://ncotb.github.io/kerne/api/variables/_ncotb_gltf-export.GLTF_ERROR_MESSAGES.html)); [`MAX_DRACO_FACES`](https://ncotb.github.io/kerne/api/variables/_ncotb_gltf-export.MAX_DRACO_FACES.html) is the limit behind `tooManyFaces`.
+- **Helpers:** the transform of each top node, millimetres to metres and Z up to Y up ([`ROOT_TRANSFORM`](https://ncotb.github.io/kerne/api/variables/_ncotb_gltf-export.ROOT_TRANSFORM.html)), a matrix as glTF's translation, rotation and scale ([`decompose`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.decompose.html)), sRGB to linear colour ([`srgbToLinear`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.srgbToLinear.html)), triangles reordered within each face ([`reorderWithinFaces`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.reorderWithinFaces.html)), and base64 in pieces ([`base64`](https://ncotb.github.io/kerne/api/functions/_ncotb_gltf-export.base64.html)).
 
 ## What it writes
 

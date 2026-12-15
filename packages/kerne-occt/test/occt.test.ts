@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AREA_ORACLE_ID } from '@ncotb/cad-oracle';
-import { BackendError, type BackendErrorCode, coded, failedPart, hasCode, meshDeflections, openEdgesMessage,
+import { TARGETS, BackendError, type BackendErrorCode, coded, failedPart, hasCode, meshDeflections, openEdgesMessage,
   partInstances,
   type Part, tessellateScene } from '@ncotb/cad-scene';
 import { buildSubset, parseStep } from '@ncotb/step-parser';
@@ -18,6 +18,11 @@ const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean 
 import { importStep } from '@ncotb/step-import';
 import { MAX_MESSAGE_CHARS, MAX_MESSAGES, Messages, OcctTessellator, type OcctFactory,
   type OcctInitOptions } from '../src/index.ts';
+import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
+import { setMeshJudge } from '@ncotb/cad-scene';
+
+// (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
+setMeshJudge(oracleJudge(await initOracle()));
 
 const root = path.resolve(import.meta.dirname, '../../..');
 
@@ -62,7 +67,8 @@ test('a 10 mm cube: faces with entity ids, edges, the origin subtracted in doubl
   assert.equal(scene.parts.length, 1);
   const part = scene.parts[0]!;
   assert.ok(part.brep);
-  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part), linearDeflection: 0.01,
+  const req = { format: 'step' as const, target: TARGETS.rendering, data: subsetOf(part), rootId: rootOf(part),
+    linearDeflection: 0.01,
     angularDeflection: 0.5, edges: true };
   const plain = await tess.tessellate(req);
   assert.deepEqual(plain.diagnostics, []);
@@ -87,7 +93,7 @@ test('a 10 mm cube: faces with entity ids, edges, the origin subtracted in doubl
   assert.equal(shifted.edgePositions![0], Math.fround(plain.edgePositions![0]! - origin[0]));
   // Through the driver: the importer's origin is the cube's centre.
   const { meshes } = await tessellateScene(scene, new StepTessellator(tess),
-    { linearDeflection: 0.01, angularDeflection: 0.5 });
+    { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5 });
   const mesh = meshes.get(0)!;
   assert.deepEqual(mesh.origin, part.origin);
   assert.ok(mesh.positions.every((x) => Math.abs(x) <= 5 + 1e-6)); // within +/-5 mm of the centre
@@ -100,7 +106,7 @@ test('measures: each face\'s area, perimeter and soundness when asked for, by it
   await tess.init();
   const { scene } = await load(cube);
   const part = scene.parts[0]!;
-  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part),
+  const req = { format: 'step' as const, target: TARGETS.rendering, data: subsetOf(part), rootId: rootOf(part),
     linearDeflection: 0.01, angularDeflection: 0.5 };
   assert.equal((await tess.tessellate(req)).measures, undefined);
   const r = await tess.tessellate({ ...req, measures: true });
@@ -114,14 +120,14 @@ test('measures: each face\'s area, perimeter and soundness when asked for, by it
   assert.equal((await tess.tessellate(req)).measures, undefined);
   // Through the driver: kept on the part, by the backend's name and version (and the STEP writer's on the STEP
   // route).
-  await tessellateScene(scene, tess, { linearDeflection: 0.01, angularDeflection: 0.5 });
+  await tessellateScene(scene, tess, { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5 });
   assert.equal(part.measures!.by, `${tess.info.name} ${tess.info.version}`);
   assert.equal(part.measures!.faces.size, 6);
   const viaStep = new OcctTessellator({ route: 'step' });
   await viaStep.init();
   const step = new StepTessellator(viaStep);
   const again = (await load(cube)).scene;
-  await tessellateScene(again, step, { linearDeflection: 0.01, angularDeflection: 0.5 });
+  await tessellateScene(again, step, { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5 });
   const m = again.parts[0]!.measures!;
   assert.equal(m.by,
     `${step.info.name} ${viaStep.info.version}, STEP writer ${STEP_WRITER_VERSION}, adapter ${STEP_ADAPTER}`);
@@ -134,7 +140,8 @@ test('unreadable input: an error diagnostic, an empty result', { skip: built ? f
   const tess = new OcctTessellator();
   await tess.init();
   const r = await tess.tessellate(
-    { format: 'step', data: new TextEncoder().encode('not STEP'), linearDeflection: 1, angularDeflection: 0.5 });
+    { target: TARGETS.rendering, format: 'step', data: new TextEncoder().encode('not STEP'), linearDeflection: 1,
+      angularDeflection: 0.5 });
   assert.equal(r.indices.length, 0);
   // OCCT's own message, then the failure.
   assert.deepEqual(r.diagnostics, [
@@ -144,7 +151,7 @@ test('unreadable input: an error diagnostic, an empty result', { skip: built ? f
       data: { backend: 'OCCT', kind: 'readFailed', reason: 'read failed' } },
   ]);
   await assert.rejects(new OcctTessellator().tessellate(
-    { format: 'step', data: new Uint8Array(), linearDeflection: 1, angularDeflection: 0.5 }),
+    { target: TARGETS.rendering, format: 'step', data: new Uint8Array(), linearDeflection: 1, angularDeflection: 0.5 }),
     backendError('notInitialized'));
 });
 
@@ -180,7 +187,8 @@ test("OCCT's messages: warnings on the part, never printed", { skip }, async () 
   const end = text.lastIndexOf('ENDSEC;');
   const dangling = new TextEncoder().encode(
     `${text.slice(0, end)}#900000=VERTEX_POINT('',#900001);\n${text.slice(end)}`);
-  const req = { format: 'step' as const, data: dangling, rootId: rootOf(part), linearDeflection: 0.01,
+  const req = { format: 'step' as const, target: TARGETS.rendering, data: dangling, rootId: rootOf(part),
+    linearDeflection: 0.01,
     angularDeflection: 0.5 };
   const printed: unknown[] = [];
   const restore = [process.stdout, process.stderr].map((s) => {
@@ -232,7 +240,7 @@ test("a geometrically bounded surface representation: the geometric set's surfac
   // B-spline #72, returned without asking for edges.
   assert.deepEqual(scene.parts.map((p) => p.brep && rootOf(p)), [248, 245]);
   const { meshes, diagnostics } = await tessellateScene(scene, new StepTessellator(tess),
-    { linearDeflection: 0.1, angularDeflection: 0.5 });
+    { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.5 });
   assert.deepEqual(diagnostics, []);
   const wire = meshes.get(0)!;
   assert.deepEqual([wire.indices.length, wire.faces, wire.edges, wire.points], [0, [], undefined, undefined]);
@@ -266,7 +274,7 @@ test('a lone boundary on a sphere or torus: the small region in a geometric set,
     const p = scene.parts.find((q) => !!q.brep && !/WIREFRAME/.test(String(q.properties.representation)));
     assert.ok(p?.brep);
     return area(await tess.tessellate(
-      { format: 'step', data: subsetOf(p), rootId: rootOf(p), origin: fileOrigin(p),
+      { target: TARGETS.rendering, format: 'step', data: subsetOf(p), rootId: rootOf(p), origin: fileOrigin(p),
       linearDeflection: 0.2 / fileUnit(p),
       angularDeflection: 0.3 }));
   };
@@ -290,7 +298,8 @@ test("our patch 0001: a cone whose seam pcurves slope by 3e-14 in U meshed (OCCT
   const { scene } = await load(conical);
   const p = scene.parts[0]!;
   assert.ok(p.brep);
-  const r = await tess.tessellate({ format: 'step', data: subsetOf(p), rootId: rootOf(p), origin: fileOrigin(p),
+  const r = await tess.tessellate({ target: TARGETS.rendering, format: 'step', data: subsetOf(p), rootId: rootOf(p),
+    origin: fileOrigin(p),
     linearDeflection: 0.1 / fileUnit(p), angularDeflection: 0.5 });
   tess.dispose();
   const cone = r.faces.filter((f) => f.entityId === 78);
@@ -310,7 +319,8 @@ test('a face that fails to mesh is an error, in a part meshed otherwise (not a f
   const { scene } = await load(oneFails);
   const p = scene.parts[0]!;
   assert.equal(rootOf(p), 10);
-  const r = await tess.tessellate({ format: 'cad-brep', data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
+  const r = await tess.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+    data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
     ...meshDeflections({ profile: 'medium' }) });
   tess.dispose();
   assert.deepEqual(r.diagnostics.filter((d) => d.code === 'mesh.facesFailed'),
@@ -324,7 +334,8 @@ test('with measures, the area oracle\'s areas (cad-scene\'s), by face id; none w
   const tess = new OcctTessellator();
   await tess.init();
   const q = (await load(cube)).scene.parts.find((x) => x.brep)!;
-  const req = { format: 'cad-brep' as const, data: new Uint8Array(q.brep!.model.buffer), origin: q.origin,
+  const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(q.brep!.model.buffer),
+    origin: q.origin,
     ...meshDeflections({ profile: 'medium' }) };
   const r = await tess.tessellate({ ...req, measures: true });
   const none = await tess.tessellate(req);
@@ -345,7 +356,8 @@ test('faces whose meshes miss each other along 2 edges: an error saying so, edge
   const p = scene.parts.find((q) => q.brep && rootOf(q) === 11)!;
   const want = { severity: 'error', message: openEdgesMessage(2), code: 'mesh.openEdges',
     data: { count: 2, edges: [4093, 4161] } };
-  const req = { format: 'cad-brep' as const, data: new Uint8Array(p.brep!.model.buffer), origin: p.origin,
+  const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(p.brep!.model.buffer),
+    origin: p.origin,
     ...meshDeflections({ profile: 'medium' }) };
   const native = new OcctTessellator();
   await native.init();
@@ -382,7 +394,8 @@ test("a solid with a curve set beside it: the set's curves and points, by id, mi
   const p = scene.parts.find((q) => q.brep && rootOf(q) === 830);
   assert.ok(p?.brep);
   const r = await tess.tessellate(
-    { format: 'step', data: subsetOf(p), rootId: 830, origin: p.origin, linearDeflection: 0.1,
+    { target: TARGETS.rendering, format: 'step', data: subsetOf(p), rootId: 830, origin: p.origin,
+      linearDeflection: 0.1,
       angularDeflection: 0.5, edges: true });
   assert.ok(r.indices.length > 0);
   assert.ok(r.edges!.length > 0 && r.edges!.every((e) => e.kind !== 'free'));
@@ -408,7 +421,8 @@ test("curve ids: a composite curve's segments take the composite's, an edge-base
     const p = scene.parts.find((q) => q.brep && rootOf(q) === root);
     assert.ok(p?.brep);
     const r = await tess.tessellate(
-      { format: 'step', data: subsetOf(p), rootId: root, origin: fileOrigin(p), linearDeflection: 0.1 / fileUnit(p),
+      { target: TARGETS.rendering, format: 'step', data: subsetOf(p), rootId: root, origin: fileOrigin(p),
+        linearDeflection: 0.1 / fileUnit(p),
       angularDeflection: 0.5 });
     assert.deepEqual(r.diagnostics, []);
     return r.curves!.map((c) => c.entityId);
@@ -427,7 +441,8 @@ test('an abort inside OCCT (a trap) fails the part, coded (mesh.partFailed, abor
   const factory = (await import(new URL('../dist/kerne_occt.mjs', import.meta.url).href)).default as OcctFactory;
   const { scene } = await load(cube);
   const part = scene.parts[0]!;
-  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part), linearDeflection: 0.01,
+  const req = { format: 'step' as const, target: TARGETS.rendering, data: subsetOf(part), rootId: rootOf(part),
+    linearDeflection: 0.01,
     angularDeflection: 0.5 };
   // (Each instance's _occt_tessellate made to throw `next` once, as the module does when OCCT aborts.)
   let instances = 0, next: Error | undefined;
@@ -478,7 +493,8 @@ test('faces and curves without a STEP id, and curves without a polygon: coded, b
   const factory = (await import(new URL('../dist/kerne_occt.mjs', import.meta.url).href)).default as OcctFactory;
   const { scene } = await load(cube);
   const part = scene.parts[0]!;
-  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part), linearDeflection: 0.01,
+  const req = { format: 'step' as const, target: TARGETS.rendering, data: subsetOf(part), rootId: rootOf(part),
+    linearDeflection: 0.01,
     angularDeflection: 0.5, curves: true };
   // (The wrapper's diag read with these counts in it.)
   let counts: Record<string, number> = {};
@@ -509,7 +525,8 @@ test("a host's module: the glue and module given by URL, bytes, factory or compi
   const { scene } = await load(cube);
   const part = scene.parts[0]!;
   assert.ok(part.brep);
-  const req = { format: 'step' as const, data: subsetOf(part), rootId: rootOf(part), linearDeflection: 0.01,
+  const req = { format: 'step' as const, target: TARGETS.rendering, data: subsetOf(part), rootId: rootOf(part),
+    linearDeflection: 0.01,
     angularDeflection: 0.5, edges: true };
   const run = async (opts: OcctInitOptions) => {
     const tess = new OcctTessellator();
@@ -569,10 +586,10 @@ test("a host's module: the glue and module given by URL, bytes, factory or compi
       backendError('moduleLacks', (e) => e.missing!.includes('_malloc')));
   }
   // In a worker pool: the options are posted to each worker, a compiled module included.
-  const { WorkerTessellator } = await import('@ncotb/tess-workers');
-  const pool = new WorkerTessellator({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
+  const { KernePool, PooledTessellator } = await import('@ncotb/kerne-workers');
+  const pool = new PooledTessellator(new KernePool({ backend: { module: import.meta.resolve('@ncotb/kerne-occt'),
     export: 'OcctTessellator',
-    options: { glue: glue.href, wasm: module, version: 'host OCCT 8.1 r7' } }, workers: 1 });
+    options: { glue: glue.href, wasm: module, version: 'host OCCT 8.1 r7' } }, workers: 1 }));
   await pool.init();
   try {
     // (Its version names the workers' area oracle.)
@@ -590,7 +607,8 @@ test('measures: a face OCCT finds unsound is said to be (trj3_s1-al-214.stp #131
   await tess.init();
   const { scene } = await load(unsound);
   const part = scene.parts[0]!;
-  const r = await tess.tessellate({ format: 'step', data: subsetOf(part), rootId: rootOf(part),
+  const r = await tess.tessellate({ target: TARGETS.rendering, format: 'step', data: subsetOf(part),
+    rootId: rootOf(part),
     linearDeflection: 0.1, angularDeflection: 0.26, measures: true });
   const m = new Map(r.measures!.map((x) => [x.entityId, x]));
   assert.equal(m.get(1311)?.valid, false);
@@ -608,7 +626,8 @@ test('edges add polylines only: the triangles, normals, faces and measures are t
     const parts = scene.parts.filter((p) => p.brep);
     assert.equal(parts.length, 5);
     for (const p of parts) {
-      const req = { format: 'step' as const, data: subsetOf(p), rootId: rootOf(p), origin: fileOrigin(p),
+      const req = { format: 'step' as const, target: TARGETS.rendering, data: subsetOf(p), rootId: rootOf(p),
+        origin: fileOrigin(p),
         linearDeflection: 0.1 / fileUnit(p), angularDeflection: 0.5, measures: true };
       const { edges, edgePositions, ...a } = await tess.tessellate({ ...req, edges: true });
       const b = await tess.tessellate({ ...req, edges: false });

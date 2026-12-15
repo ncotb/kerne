@@ -2,6 +2,19 @@
 
 The user's redesign of a part's meshes (2026-12-11): a part's levels (`Part.lods`, `Lod`, `MeshedBy`, `addLod`, `chooseLod`) give way to the meshes read from the file and one mesh per purpose (rendering, manufacturing, analysis, export), each mesh carrying the parameters it was made with and the model it was made from. Chosen by triage on full face records, tessellated only where nothing read from the file will do. The current implementation and its problems are audited in the appendix. The findings below are from viewer-refinement f76e9e38 (2026-12-11). Check them against the branch the work starts from.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Order](#order)
+* [Decided (the user, 2026-12-11)](#decided-the-user-2026-12-11)
+* [sourceBrepHash covers the model and its analysis (the user, 2026-12-11)](#sourcebrephash-covers-the-model-and-its-analysis-the-user-2026-12-11)
+* [Steps (after the order above)](#steps-after-the-order-above)
+* [Step 6 against today's viewer](#step-6-against-todays-viewer)
+* [Who does it](#who-does-it)
+* [Backlog from this plan](#backlog-from-this-plan)
+* [Appendix: audit of mesh levels of detail (Part.lods) as implemented](#appendix-audit-of-mesh-levels-of-detail-partlods-as-implemented)
+<!--typst-end-exclude-->
+
 ## Order
 
 1. [`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md) first: every tessellation has a target, so every tessellated mesh has a slot.
@@ -18,7 +31,7 @@ The user's redesign of a part's meshes (2026-12-11): a part's levels (`Part.lods
 - `target`: `rendering | manufacturing | analysis` (no `none`: the always-target plan comes first);
 - `deflectionLimitMillimeters`, `surfaceAngleLimitDegrees`, `edgeAngleLimitDegrees`, `minTriCornerLimitDegrees`;
 - `keepFailingFaces`;
-- `capCeiling`, `memoryBudget`: tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way.
+- `capCeiling`, `memoryBudget`: tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way. The memory budget covers SMLib too, which coarsens a part's faces to fit it, or refuses the part, rather than running out of memory.
 
 Not included:
 - what the target derives (`maxEdge`, the stretch caps and budgets), which stay functions of the target alone. Changing those functions is a redeploy, and a redeploy clears the cache;
@@ -47,7 +60,7 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 ### 2. Face records
 
 - `deviation` -> `maxSurfaceDeflectionMillimeters`; `normalAngle` (radians today) -> `maxSurfaceAngleDeviationDegrees`. Each always has a value where it can be found, `NaN` where it can't.
-- `deviationCheck` -> `deflectionCheck`; `normalCheck` -> `surfaceAngleCheck`.
+- `deviationCheck` -> `deflectionCheck`; `normalCheck` -> `surfaceAngleCheck`. For rendering, `deflectionCheck` judges against the floored deflection, the one the backend was asked for. A part SMLib's memory budget coarsened is judged against the target's deflection (floored for rendering), not the coarsened one it asked SMLib for, so a coarsened mesh can't pass its own lowered bar.
 - `CHECK` becomes `measured | bounded | sampled | unmeasured | not-applicable`:
   - **`bounded`**: the value is an upper bound on the face's worst (tess-kerne's derivative bounds, exact on spheres); under the limit it proves a pass.
   - **`sampled`**: the value is a lower bound (the judge's samples, tess-kerne's sampled faces and its normals); over the limit it proves a failure.
@@ -61,7 +74,7 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 ### 2b. Manifold checks: misoriented edges apart, and vertices (added 2026-12-11)
 
 The three manifold checks are all by edges:
-- cad-scene's `manifoldProblems` (`src/mesh.ts`: 3MF export's `model` objects, `stepconv_corpus`);
+- cad-scene's `manifoldProblems` (`src/mesh.ts`: 3MF export's `model` objects, `convert_corpus`);
 - the records' `crit-manifold` (`records.ts`: `nonManifoldEdges`, per face, welded by position);
 - the viewer's `closesUp` (`kerne-gui/src/closure.ts`, section caps).
 
@@ -79,7 +92,7 @@ Changes, with section 2's record changes (one `RECORDS_VERSION` bump):
   - A vertex can also be non-manifold across faces, where shells touch at a point, so the part's joined mesh gets the same vertex check. Whether a part that's a closed solid with two shells touching at a vertex is an error under each target is a decision for the user.
 - **`manifoldProblems`:**
   - the vertex check added;
-  - its result as data (counts by kind), not text. Today it returns strings, which 3MF export puts in its message and `stepconv_corpus` counts. Data keeps the rule that nothing decides by text, and the message is built from it.
+  - its result as data (counts by kind), not text. Today it returns strings, which 3MF export puts in its message and `convert_corpus` counts. Data keeps the rule that nothing decides by text, and the message is built from it.
 - **`closesUp`:** the vertex check for caps (a section through a touching vertex) only if a case shows it matters. Its job is whether a mesh closes up, which edges already decide.
 - **`corpus_checks/manifold_corpus.ts`:** counts the new kinds per backend; how many corpus meshes have non-manifold vertices measured before deciding the targets' levels.
 - **Tests:** two tetrahedra sharing a vertex (passes the edge checks today, must fail the vertex check); a fan split at a vertex within one face; a Moebius strip (misoriented, not overused); a cube with one triangle turned (misoriented, orientable). Planted bugs: the fan walk stopping at the first fan, misoriented counted as overused, a shared vertex across faces missed.
@@ -94,7 +107,7 @@ This part doesn't depend on the slots, so it can be built ahead of the rest of t
 ### 4. Loading (the viewer and the CLI) and Mesh again (the viewer)
 
 0. The importers put every mesh read into `meshesFromFile`. glTF, GLB and three.js give exactly one a part, 3MF at most one, STEP zero or more beside at most one B-rep.
-1. **Choosing from the file's meshes.** For each part, triage picks from `meshesFromFile`, by their records and the profile in effect (the settings' or the arguments' deflection and surface angle), at most one for each of `meshForRendering`, `meshForManufacturing` and `meshForAnalysis`.
+1. **Choosing from the file's meshes.** For each part, triage picks from `meshesFromFile`, by their records and the profile in effect (the settings' or the arguments' deflection and surface angle; for rendering, the deflection after its floor, 1e-5 x the diagonal of the B-rep's vertex box, so a mesh from the file isn't refused for missing a deflection no backend would be asked for), at most one for each of `meshForRendering`, `meshForManufacturing` and `meshForAnalysis`.
    - Records for a B-rep part's file meshes need the judge and the oracle against its model (pool jobs), so such parts show nothing until judged. The user accepts that: STEP files with both are uncommon, and our own exports will carry their records (finish-meshDeviationJudge, section 6).
    - A part without a B-rep is drawn at once. Its diagnostics follow when its records are made.
 2. **The CLI's export mesh.** `meshForExport` is the slot of `--target` (or its default), which may be empty.
@@ -127,7 +140,7 @@ The CLI writes each part's `meshForExport`; the viewer draws each part's `meshFo
 - **Keys and metadata.** A store holds meshes made under one `TessellationParameters`, its top-level metadata. Its keys are the hashes of the models and their analyses (below).
 - **Clearing.** A store whose parameters differ from the request's is cleared whole. In the viewer, switching profiles clears it, which the user wants.
 - **Failures aren't cached:** a failure may be a transient timeout on a loaded machine. A usable mesh is cached whichever backend made it, whatever the timeout was.
-- **The corpus rounds** order their checks so those meshing at one set of parameters run together (the six at the coarse profile, then `stepconv_corpus` at medium), since a change of parameters clears the round's store.
+- **The corpus rounds** order their checks so those meshing at one set of parameters run together (the six at the coarse profile, then `convert_corpus` at medium), since a change of parameters clears the round's store.
 
 ## `sourceBrepHash` covers the model and its analysis (the user, 2026-12-11)
 
@@ -158,8 +171,9 @@ The alternative, moving the history into the model buffer, was not taken: it wou
    - the rule for parts without a B-rep.
    - the manifold checks (section 2b), unless built ahead.
 3. **The importers:** step-import, 3mf-import, cad-scene's `tree-import.ts` (glTF, three.js) fill `meshesFromFile` and stop making levels. Our extras' level metadata (glTF, three.js, 3MF's `ours.ts`) is read into `tessParams` and records.
+   - step-import reads back the records our STEP export writes (finish-meshDeviationJudge section 6, with step 5's writer): rows tied to faces by reference, checked by the digest of the mesh and model they were measured on, so a file another system edited reads as unmeasured.
 4. **The pool:**
-   - the judge-and-records job for file meshes;
+   - the judge-and-records job for file meshes (cad-oracle's judge entry takes any mesh and model, ready for it: finish-meshDeviationJudge, decision 6);
    - the heal-and-measure job (no meshing);
    - healing by `healingOf` against the settings.
 5. **The CLI** (stepconv): steps 1-4 of section 4; `--json` and the summary name each part's export mesh and where it came from.
@@ -173,7 +187,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
 7. **The exporters:**
    - `exportView` takes each part's `meshForExport` (no `chooseLod`);
    - our extras write `tessParams` and records;
-   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records.
+   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records (decided there: built here, writer and reader together). Its three open decisions are taken in this step: which of the standard containers to write (more accuracy parameters, the alternative-shape markers, tessellated validation properties, our records as one user-defined attribute per mesh); whether records in STEP are extras (off by default) or part of the mesh; several levels per part in STEP.
 8. **tess-cache** (section 6):
    - the store's parameters as metadata, keys by model hash, cleared on change;
    - no failures;
@@ -190,10 +204,43 @@ The alternative, moving the history into the model buffer, was not taken: it wou
      - a store not cleared on a parameter change;
      - a failure cached;
    - the browser check's cases (Mesh again, export with and without the dialog);
-   - the corpus checks that read levels (`export_view`, `roundtrip_corpus`, `step_roundtrip`, `stepconv_corpus`, `unit_scale`) and their logs.
+   - the corpus checks that read levels (`export_view`, `roundtrip_corpus`, `step_roundtrip`, `convert_corpus`, `unit_scale`) and their logs.
 10. **Docs:** cad-scene's README (Part, Mesh, the slots, records, triage, tessellating), kerne-cli's, kerne-gui's README and dev notes, tess-cache's, step-import's and the 3MF, glTF and three.js packages' (what they read into `meshesFromFile`). CLAUDE.md's Decisions where they name levels.
 
 **What reads levels today** (files using `lods`, `Lod`, `addLod`, `chooseLod` or `MeshedBy`): cad-scene 12, kerne-gui 5, step-export 2, step-import 1, kerne-cli 1, 3mf-import 1, corpus checks 5.
+
+## Step 6 against today's viewer
+
+Read against viewer-refinement 1ea97790 (2026-12-13), before steps 1-4 exist. What step 6 needs from them, and what the plan leaves open.
+
+### Where the viewer reads levels today
+
+- **Display at load** (`viewer.ts`, the scene event): `chooseLod(part, wantedOf(settings))` for every placed part, so a STEP part with AP242 tessellated geometry shows the file's mesh until ours comes. Becomes `meshForRendering`.
+- **A part that fails on Mesh again** (`viewer.ts`, the remesh's mesh event): `chooseLod` over whatever levels remain, which is how audit findings 1 and 2 reach the screen. Becomes: step 1 of section 4 (`meshForRendering` from `meshesFromFile`), else the failure's face outlines, else nothing.
+- **Export** (`model-worker.ts`): a scene of one level per part, the page's displayed mesh with `chooseLod`'s metadata, then `exportModel(scene, wanted, ...)`. Becomes section 5's choice of `meshForExport`.
+- **Edge finding** (`model-load.ts`'s `edgeJobs`): file levels without edges, chosen by `chooseLod`. Becomes the parts whose `meshForRendering` is a file mesh without edges.
+- **What meshed what** (`model-load.ts`'s `meshedByOf`): `lods.find(l => l.mesh === m)?.meshedBy`. Becomes the mesh's `facesFromFallback`.
+- **Transfers** (`levelBuffers`, `postable`): every level's buffers to the page. Becomes `meshesFromFile`'s.
+- `wantedOf` and `LodWanted` (`tessellation.ts`, `export-model.ts`) go; a settings-to-`TessellationParameters` function takes their place.
+
+### What step 6 needs from steps 1-4
+
+- **Step 1:** how a caller of `tessellateScene` names the slot it fills (`meshForExport` for the export), and what a failed part leaves in that slot: cleared, so no older mesh stands for it (audit finding 1).
+- **Step 1:** `TessellationParameters` with a value for "the backend's default" in `capCeiling` and `memoryBudget`. The viewer sets `capCeiling` only on phones and tablets, and no `memoryBudget` at all, so the keep rule (section 4, step 3) would otherwise compare an absent value with a resolved one.
+- **Step 1:** the backends' versions known before meshing, so Mesh again can decide what to keep. Today they're known once the pool is made (`Tessellation.get`).
+- **Step 1 or 8:** a part's `sourceBrepHash` that the worker can read without hashing the model on its own thread. tess-cache's key already hashes the model and analysis in the pool, so this could be returned with the mesh and kept on the part.
+- **Step 2:** triage callable with a target and limits given by the caller, not only `tessellateScene`'s. The export (section 5) asks under the export's target, and Mesh again under the new settings.
+- **Step 2:** where triage runs. It needs tess-kerne's `expectedCounts`, so in the pool, while the viewer's worker holds the scene. A choice from `meshesFromFile` becomes a pool job per part, and the export's choice too.
+- **Step 4:** the judge job for file meshes, returning records the worker attaches to each file mesh, and the heal-and-measure job, whose measures the page needs for Details as it gets `measures` with each mesh event today.
+
+### Gaps and questions for when it's built
+
+1. **Who holds meshes at rest.** Today the page holds them: each mesh event transfers the buffers, the worker's level is left with detached arrays but its metadata, and the export lends the page's meshes back (`msg.meshes`). Models follow the same rule, with stand-ins that throw (`lentModel`). The simplest fit is to keep that rule: the page holds every slot's buffers and `meshesFromFile`'s; the worker keeps each mesh's metadata (`provenance`, `tessParams`, `sourceBrepHash`, records, `facesFromFallback`, `withheldFaces`) with lent stand-ins for its arrays. Mesh again's keep rule then needs only metadata, and the export takes the slot's buffers back as it does now. The plan asks this to be decided; this is the proposal to decide on.
+2. **Records on the page.** Details is to show each mesh's records, which today stay in the worker (the page gets only diagnostics). Either the mesh event carries the records (typed arrays, transferred), or Details asks the worker per part. The first is simpler; records are about as many numbers as faces, small beside the mesh.
+3. **A B-rep part's file mesh while it's judged** (the user, 2026-12-13): no placeholder. A mesh is shown only once it's been validated, so a B-rep part's file mesh stays hidden until the judge has run and triage has chosen it, as section 4 says. Today's viewer shows it at once; step 6 removes that.
+4. **The export's progress.** An export that tessellates (section 5, choice 3) needs meshing progress in the export dialog, which today shows only a beat each second.
+5. **The recorder.** The export dialog's B-rep meshing overrides need a recorded event and an automation parameter; the meshing settings already are.
+6. **The browser check** reads levels only through the viewer, so its cases change with what's shown, not with the types: the "offline" and "sub-trees" checks and anything that counts parts shown at load.
 
 ## Who does it
 

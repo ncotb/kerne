@@ -15,7 +15,7 @@ import { FIXES_OFF_BY_DEFAULT, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, PCURVE
 import { DEFAULT_MIN_ANGLE_DEGREES, KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import type { DeviceClass } from './device.ts';
 import { CachedTessellator, IndexedDbStore, storageLimit, type CacheStats } from '@ncotb/tess-cache/browser';
-import { DEFAULT_TIMEOUT_MS, PoolTessellator, webWorkerHandle } from '@ncotb/tess-workers/browser';
+import { DEFAULT_TIMEOUT_MS, KernePoolBase, PooledTessellator, webWorkerHandle } from '@ncotb/kerne-workers/browser';
 import { StepTessellator } from '@ncotb/step-export';
 
 export type Backend = 'occt' | 'smlib' | 'kerne';
@@ -136,11 +136,11 @@ export const TARGET: TargetName = 'rendering';
 export const TIDY_MODULE = '@ncotb/cad-scene';
 
 /**
- * The target the settings mesh for: TARGET where they have none (an older recording's); none while tess-kerne's
- * debugging switch is on (keepsFailing), whose faces kept as meshed would otherwise be withheld unseen.
+ * The target the settings mesh for: TARGET where they have none (an older recording's). Every meshing has one; with
+ * tess-kerne's debugging switch on (keepsFailing) its faces in error are kept in the mesh (tessellateScene's
+ * keepFailingFaces), not withheld.
  */
-export const targetOf = (s: Pick<TessellationSettings, 'backend' | 'fallback'> & Partial<Pick<TessellationSettings,
-  'target' | 'keepFailing'>>): TargetName | undefined => keepsFailing(s) ? undefined : s.target ?? TARGET;
+export const targetOf = (s: Partial<Pick<TessellationSettings, 'target'>>): TargetName => s.target ?? TARGET;
 
 /**
  * The defaults: a profile (the device's: device.ts), tess-kerne with SMLib its fallback, cached, healed or not by
@@ -189,13 +189,11 @@ export function fallbackOf(s: Pick<TessellationSettings, 'backend' | 'fallback'>
 
 /**
  * The level the settings make, as chooseLod is asked for it: their deflections (radians), the smallest angle they ask
- * (minAngleOf, else their target's, which tessellateScene asks then) and their target (targetOf), where they have
- * them.
+ * (minAngleOf, else their target's, which tessellateScene asks then) and their target (targetOf).
  */
-export function wantedOf(s: TessellationSettings): Deflections & { minAngle?: number; target?: TargetName } {
-  const target = targetOf(s), min = minAngleOf(s) ?? (target && TARGETS[target].meshing.minAngle);
-  return { ...meshDeflections(deflectionsOf(s)), ...(min !== undefined ? { minAngle: min } : {}),
-    ...(target ? { target } : {}) };
+export function wantedOf(s: TessellationSettings): Deflections & { minAngle?: number; target: TargetName } {
+  const target = targetOf(s), min = minAngleOf(s) ?? TARGETS[target].meshing.minAngle;
+  return { ...meshDeflections(deflectionsOf(s)), ...(min !== undefined ? { minAngle: min } : {}), target };
 }
 
 /**
@@ -236,7 +234,7 @@ export function capCeilingOf(device: DeviceClass): number | undefined {
 }
 
 export class Tessellation {
-  private current?: { key: string; tess: Tessellator; pool: PoolTessellator; caches: CachedTessellator[];
+  private current?: { key: string; tess: Tessellator; pool: KernePoolBase; caches: CachedTessellator[];
     debug: boolean; limit?: number };
   /** Pools made so far. */
   private pools = 0;
@@ -246,7 +244,7 @@ export class Tessellation {
    * runs in the model worker, which can't see the screen); `pool` the backend's, whose workers also heal.
    */
   async get(s: TessellationSettings, workers: number): Promise<{ tess: Tessellator; workers: number;
-    pool: Pick<PoolTessellator, 'run'> }> {
+    pool: Pick<KernePoolBase, 'run'> }> {
     // (A new pool for another timeout too: a pool's is fixed.)
     const timeout = s.timeout ?? DEFAULT_TIMEOUT;
     const fallback = fallbackOf(s);
@@ -263,13 +261,15 @@ export class Tessellation {
         const kept = debug && b === 'kerne';
         const options = b !== 'kerne' ? undefined : { ...(kept ? KEEP_FAILING : {}),
           ...(s.capCeiling !== undefined ? { capCeiling: s.capCeiling } : {}) };
-        const pool = new PoolTessellator(
-          () => webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url), { type: 'module' })),
-          { backend: { ...BACKENDS[b], ...(options && Object.keys(options).length ? { options } : {}) }, workers,
-            timeoutMs: Math.max(0, timeout) * 1000 });
+        // (The base, spawn required: KernePool's default spawn would put kerne-workers' own worker entry in the build,
+        // a chunk without the dispose symbols' shim.)
+        const pool = new KernePoolBase(() => webWorkerHandle(new Worker(new URL('./tess-worker.ts', import.meta.url),
+          { type: 'module' })), {
+          backend: { ...BACKENDS[b], ...(options && Object.keys(options).length ? { options } : {}) }, workers,
+          timeoutMs: Math.max(0, timeout) * 1000 });
         // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
         // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
-        const step = new StepTessellator(pool);
+        const step = new StepTessellator(new PooledTessellator(pool));
         const cached = store && !kept ? new CachedTessellator(step, store) : undefined;
         if (cached) caches.push(cached);
         return { pool, tess: cached ?? step };

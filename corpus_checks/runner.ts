@@ -27,7 +27,8 @@
 // one silent on a file for IDLE_MS (default 5 minutes; 0 none) is killed and the file given once more to a new child (a
 // second time, the file fails), each kill logged on standard error. A check whose file takes long says it's alive
 // through its context's `progress` (each call restarts the idle clock, and a kill names the last thing it said: where
-// it was). The messages arrive while the child is busy: a send writes to the channel at once.
+// it was). The messages arrive while the child is busy: a send writes to the channel at once. A check's header says
+// its IDLE_MS (corpus.ts's idleLine); a log that needs another sets it in its `logs` entry.
 //
 // A child whose setup fails (a backend that won't start), or that ends before it's ready, fails the run: the other
 // children are killed and runFiles rejects naming the error, so a check never reports a run in which no file ran as
@@ -36,7 +37,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { usableMemory } from '../scripts/host.ts';
-import { shortName } from './corpus.ts';
+import { idleMs as idleMsOf, shortName } from './corpus.ts';
 
 /** A check's per-file part, run in the children. */
 export interface FileCheck<J, R> {
@@ -208,7 +209,7 @@ async function runAll<J, R>(moduleUrl: string, check: FileCheck<J, R>, files: { 
   const held = new Set<number>();
   process.stderr.write(`runner: memory budget ${(terms.budget / 2 ** 30).toFixed(1)} GiB, a file estimated at `
     + `${terms.factor} x its uncompressed size, ${(terms.childBase / 2 ** 30).toFixed(2)} GiB a child\n`);
-  const idleMs = Number(process.env.IDLE_MS ?? 5 * 60_000), retried = new Set<number>();
+  const idleMs = idleMsOf(), retried = new Set<number>();
   const deliver = () => {
     while (delivered < files.length && done[delivered]) {
       merge(files[delivered]!.path, done[delivered]!);

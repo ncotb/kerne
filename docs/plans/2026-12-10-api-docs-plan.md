@@ -1,6 +1,18 @@
 # Plan: generated API documentation for every library package
 
-Written 2026-12-10 on viewer-refinement (after 079dbbab). **Deferred until after the 0.5.0 release** (the user): TSDoc added across the sources now would conflict with the merge from own-tessellator. Nothing written or changed yet.
+Written 2026-12-10 on viewer-refinement (after 079dbbab); started in the roadmap's wave 1. Done: decision 1 and step 2 (`scripts/api-docs.ts`, `npm run api-docs`: TypeDoc 0.28.20 on TypeScript 6.0.3, pinned in `scripts/api-docs/`; the root's TypeScript pinned exactly, 7.0.2). Measured 2026-12-13: the 29 entry points of 22 packages in 16 s, 1,064 HTML files (15 MB), no validation warnings, the same bytes run to run, every one of its 3,227 source links a line of a file here. Decision 2 done (hosted HTML, a local copy on the dev server); each package's page links its README as a PDF, and each README its page (the user, 2026-12-13: the documents' PDFs deployed too, `scripts/docs-pdf.ts`). Decision 3 decided 2026-12-14 (an overview under the link); done in every library package's README but cad-geom's (its API paragraph holds facts the reference lacks: they move into its doc comments first, with its lane), cad-heal's and tess-kerne's (the Lead's). Decision 4 decided 2026-12-14 (Doxygen over tiers 1 and 2). Decision 5 decided 2026-12-14 (prose, tags where needed). Step 5 done 2026-12-14: cad-brep's headers published (`npm-stage.ts`); Doxygen 1.18.0 (`scripts/fetch-doxygen.sh`, `scripts/api-docs/Doxyfile`) run by `scripts/api-docs.ts` into the reference's `c/`, 361 pages, no warnings, the same bytes run to run, linked from cad-brep's, cad-geom's and cad-oracle's module pages. Left of it: filling cad-geom's and cad-oracle's headers' gaps, with their lanes. Next: step 6, filling TSDoc (the C and C++ reference), then filling TSDoc in wave 2.
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [The problem](#the-problem)
+* [What exists (measured 2026-12-10)](#what-exists-measured-2026-12-10)
+* [The toolchain question: TypeScript 7](#the-toolchain-question-typescript-7)
+* [C and C++ surfaces (measured 2026-12-10)](#c-and-c-surfaces-measured-2026-12-10)
+* [Decisions to make (each to the user, one at a time)](#decisions-to-make-each-to-the-user-one-at-a-time)
+* [Steps](#steps)
+* [Checks](#checks)
+<!--typst-end-exclude-->
 
 ## The problem
 
@@ -45,11 +57,11 @@ Three tiers, by who calls them:
 
 ## Decisions to make (each to the user, one at a time)
 
-1. **The generator:** per the options above (try 1, else 2).
-2. **The output:** hosted HTML (for example `https://ncotb.github.io/kerne/api/`, deployed with the viewer: searchable, nicer to browse; not on GitHub's file view or npm), or Markdown committed in each package (for example `packages/<p>/docs/api/`: readable on GitHub and npm and through `scripts/md2pdf.sh`; hundreds of generated files, each regenerated with its source, a staleness test as cad-scene's codes table has).
-3. **The READMEs' API sections:** replaced by a short overview of each package's main entry points (a few names, each a link into the reference) plus the link to the whole reference; or removed in favour of the link alone.
-4. **C and C++:** which tiers get a reference (1, and 2 as a contributor reference, is the suggestion), with which generator, and where it lives beside the TypeScript one.
-5. **Comment style:** keep prose, or add TSDoc tags (`@param`, `@returns`, `@throws`, `@example`) where a parameter needs a description of its own. Tags give the generator per-parameter text; prose keeps the comments as they read now.
+1. **The generator:** decided (the user, 2026-12-12): option 2, TypeDoc on a pinned TypeScript 6 of its own, since no TypeDoc release supports TypeScript 7 yet (TypeDoc 0.28.20 accepts 5.0 to 6.0; TypeScript 7.1 still a release candidate); option 1 by changing the pin once a TypeDoc release supports 7.1. With it, the root `package.json`'s `typescript` pinned exactly (now `^7.0.2`). Started when the roadmap's wave 1 begins ([`2026-12-12-roadmap-plan.md`](2026-12-12-roadmap-plan.md)).
+2. **The output:** decided (the user, 2026-12-13): **hosted HTML**, deployed with the viewer at `api/` (`https://ncotb.github.io/kerne/api/`; `scripts/deploy-viewer.sh` runs `scripts/api-docs.ts` into the site after the viewer's build, so the service worker doesn't precache it), and a local copy from the current tree (`npm run api-docs`, into `workdir/api-docs/`), which the viewer's dev and preview servers serve at `/api/` (`packages/kerne-gui/server/api-docs.ts`). The alternative was Markdown committed in each package (`packages/<p>/docs/api/`: readable on GitHub, npm and in the PDFs; hundreds of generated files and a staleness test).
+3. **The READMEs' API sections:** decided (the user, 2026-12-14): each keeps a short overview under the link to the whole reference, which comes first: where to start (the main entry points, each a link into the reference), then what the package exports by kind, a sentence per kind with a few of its names linked, pointing at the README's sections on each. Not a list of every name (that drifted: cad-scene's missed the mesh judge's names). The alternative was the link alone.
+4. **C and C++:** decided (the user, 2026-12-14): tiers 1 and 2 (cad-brep's C headers; cad-geom's and cad-oracle's C++ contracts, a reference for contributors), by Doxygen, pinned and fetched as Typst is, beside the TypeScript reference in the site; tier 3 none. clang-doc, the alternative, isn't in the pinned emsdk (it would need an LLVM of its own) and its output is less mature. The other choices were tier 1 alone, or none yet (the headers published, the README the C API's documentation).
+5. **Comment style:** decided (the user, 2026-12-14): prose, with tags (`@param`, `@returns`, `@throws`; Doxygen reads the same in the C and C++ headers) only where a parameter or result needs more than its name and type say. The other choices were prose alone (no parameter tables in the reference) or tags on every parameter and result (complete tables, many repeating the name and type).
 
 ## Steps
 
@@ -58,7 +70,7 @@ Three tiers, by who calls them:
 3. **The output and its hosting** (decision 2): the deploy script (`scripts/deploy-viewer.sh`) builds and publishes it, or the generator writes into each package with a staleness test.
 4. **The READMEs** (decision 3), package by package: cad-scene's "The API" first. The API sections of cad-heal's and tess-kerne's READMEs (and own-tessellator.md, healing.md, triage.md) are the Lead's: their changes go through the Lead.
 5. **C and C++** (decision 4): cad-brep's headers published (`npm-stage.ts`); the generator over the tiers chosen, its output beside the TypeScript reference; cad-geom's and cad-oracle's headers' gaps filled with the Lead (the lanes' code).
-6. **Filling the gaps,** package by package, most-used first (cad-scene, cad-brep, step-parser, step-import, the format packages, tess-workers, tess-cache), coordinated with the Lead for the packages the lanes work in (cad-heal, cad-geom, cad-oracle, tess-kerne, cad-scene's tessellation): a doc comment on every exported name, and what each parameter and field is.
+6. **Filling the gaps,** package by package, most-used first (cad-scene, cad-brep, step-parser, step-import, the format packages, kerne-workers, tess-cache), coordinated with the Lead for the packages the lanes work in (cad-heal, cad-geom, cad-oracle, tess-kerne, cad-scene's tessellation): a doc comment on every exported name, and what each parameter and field is.
 7. **A coverage test:** every name exported from a package's entry points has a doc comment (the generator's validation, or our own check), so coverage can't slip back; its allow-list, if any, saying why per name.
 8. **Docs:** CLAUDE.md's repository table and Code conventions (the doc comment rule, how to regenerate), each package's README pointing at its reference.
 

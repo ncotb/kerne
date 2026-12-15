@@ -4,6 +4,19 @@
 
 Scene model to 3MF (core specification, zipped with fflate).
 
+**API reference:** [@ncotb/3mf-export](https://ncotb.github.io/kerne/api/modules/_ncotb_3mf-export.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [Usage](#usage)
+* [What it writes](#what-it-writes)
+* [More](#more)
+* [License](#license)
+<!--typst-end-exclude-->
+
 ## Install
 
 ```sh
@@ -50,7 +63,15 @@ const r = threemf(scene, view, { build: 'assembly', colors: 'colorgroup', nonMan
 await pipeline(Readable.from(r.chunks), fs.createWriteStream('assembly.3mf'));
 ```
 
-Options (`threemf`): (`threemf`): `name`, `defaultColor`, `colors` (`'basematerials'`, the default, or the Materials extension's `'colorgroup'`), `build` (`'parts'`, an item per placed part, or `'assembly'`), `nonManifold` (`'omit'` or `'surface'`: for meshes that aren't closed manifolds, and parts whose `closed` is false), `hidden` (`'omit'` or `'keep'`), `extras` (each item's names as `kerne:path` metadata; default false). The model is in `unit` (millimetres per unit, one of 3MF's six: micron 0.001 to metre 1000), by default the scene's source unit (`Scene.sourceUnit`: a STEP file's root product's, a 3MF's, glTF's metres) where 3MF has a name for it, else millimetres: vertices divided by it, transforms' translations too. Meshes are welded by exact position (3MF wants shared vertices), and a mesh that isn't a closed, consistently oriented manifold isn't written as a solid.
+Options (`threemf`): `name`, `defaultColor`, `colors` (`'basematerials'`, the default, or the Materials extension's `'colorgroup'`), `build` (`'parts'`, an item per placed part, or `'assembly'`), `nonManifold` (`'omit'` or `'surface'`: for meshes that aren't closed manifolds, and parts whose `closed` is false), `hidden` (`'omit'` or `'keep'`), `extras` (each item's names as `kerne:path` metadata; default false). The model is in `unit` (millimetres per unit, one of 3MF's six: micron 0.001 to metre 1000), by default the scene's source unit (`Scene.sourceUnit`: a STEP file's root product's, a 3MF's, glTF's metres) where 3MF has a name for it, else millimetres: vertices divided by it, transforms' translations too. Meshes are welded by exact position (3MF wants shared vertices), and a mesh that isn't a closed, consistently oriented manifold isn't written as a solid.
+
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_3mf-export.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`threemf`](https://ncotb.github.io/kerne/api/functions/_ncotb_3mf-export.threemf.html) takes a scene and its export view (cad-scene's `exportView`, once the scene is imported and meshed) with its [`ThreeMfOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_3mf-export.ThreeMfOptions.html), and returns a [`ThreeMfResult`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_3mf-export.ThreeMfResult.html), the zip in chunks to write out; [`threemfAsync`](https://ncotb.github.io/kerne/api/functions/_ncotb_3mf-export.threemfAsync.html) gives the same bytes, pausing now and then between objects so its thread can do other things meanwhile.
+
+The rest are the pieces it writes with: the 3MF unit of a length ([`modelUnit`](https://ncotb.github.io/kerne/api/functions/_ncotb_3mf-export.modelUnit.html)), the shortest text of a float32 ([`float32Text`](https://ncotb.github.io/kerne/api/functions/_ncotb_3mf-export.float32Text.html)), a transform's and an XML attribute's text ([`transformText`](https://ncotb.github.io/kerne/api/functions/_ncotb_3mf-export.transformText.html), [`xmlText`](https://ncotb.github.io/kerne/api/functions/_ncotb_3mf-export.xmlText.html)), and the namespace of our metadata names ([`METADATA_NAMESPACE`](https://ncotb.github.io/kerne/api/variables/_ncotb_3mf-export.METADATA_NAMESPACE.html)) ([What it writes](#what-it-writes)).
 
 ## What it writes
 

@@ -2,6 +2,20 @@
 
 The aim: the same workflow (open a file, tessellate it, apply appearance overrides, export it) with the same capabilities in the viewer (`kerne-gui`) and the CLI, and `stepconv` renamed `kerne-cli`. The gaps are in the appendix. Easy things first, involved ones last. Each step is checked as CLAUDE.md says (tests, planted bugs, docs updated) and committed only when the user says so.
 
+<!--typst-begin-exclude-->
+Contents:
+
+* [Before starting](#before-starting)
+* [Phase 1: the rename (easy, but touches the most files)](#phase-1-the-rename-easy-but-touches-the-most-files)
+* [Phase 2: small alignments (easy; each a few lines and a test)](#phase-2-small-alignments-easy-each-a-few-lines-and-a-test)
+* [Phase 3: every input format in kerne-cli (medium)](#phase-3-every-input-format-in-kerne-cli-medium)
+* [Phase 4: the target at export, and parts that fail it (involved)](#phase-4-the-target-at-export-and-parts-that-fail-it-involved)
+* [Phase 5: appearance overrides in kerne-cli (the most involved)](#phase-5-appearance-overrides-in-kerne-cli-the-most-involved)
+* [The check that proves parity](#the-check-that-proves-parity)
+* [Order of the decisions](#order-of-the-decisions)
+* [Appendix: viewer vs CLI, the differences in the open, tessellate, override, export workflow](#appendix-viewer-vs-cli-the-differences-in-the-open-tessellate-override-export-workflow)
+<!--typst-end-exclude-->
+
 ## Before starting
 
 1. Finish the message-text work first: the Lead's all-in message, then my merge and R4, R5 and R7. R7 gives the viewer stable keys for its nodes and state as data, which phases 4 and 5 build on. The Lead is also changing `stepconv.ts` (moving it onto the diagnostic codes), so the rename has to wait for that to land.
@@ -19,19 +33,19 @@ First, so that every later CLI change is made under the new name once.
 - The corpus check `stepconv_corpus.ts` and its committed logs get a new name too (the logs' old runs stay as they are, under the new file name).
 - Checks: npm test, typecheck, the ASCII and link checks, the corpus check renamed run once, `npm-check` (the staged package's binary runs).
 
-Decision 1 (before this phase): the command's shape.
-- A: `kerne-cli` is today's stepconv as it is (`kerne-cli in.stp -o out.glb`), and `step2json` stays a command of its own.
-- B: `kerne-cli` takes subcommands (`kerne-cli convert in.stp -o out.glb`, `kerne-cli step2json in.stp`), with room for the later operations (booleans, healing alone, describing a target).
-- Also: whether `stepconv` stays for a while as an alias that warns (it's published on npm, alpha, so dropping it is allowed).
+Decision 1 (before this phase), decided by the user: B, subcommands, and no `stepconv` alias.
+- B (decided): `kerne-cli` takes subcommands (`kerne-cli convert in.stp -o out.glb`, `kerne-cli step2json in.stp`), with room for the later operations (booleans, healing alone, describing a target); `step2json`'s own command goes too. `kerne-cli` alone or with `--help` lists the subcommands; each has its own `--help`. The API: `convert()`, `ConvertOptions`, `ConvertSummary`, `ConvertRefusal`, and `kerneCli()` the command.
+- A (the alternative): `kerne-cli` is today's stepconv as it is (`kerne-cli in.stp -o out.glb`), and `step2json` stays a command of its own.
+- The alias (not taken): `stepconv` kept for a while as an alias that warns; it's published on npm, alpha, so dropping it is allowed.
 
 ## Phase 2: small alignments (easy; each a few lines and a test)
 
 Each one makes one side do what the other already does.
 
 1. The viewer opens `.p21` files (`formats.ts`'s extensions).
-2. kerne-cli's `--keep-failing` turns the target off, as the viewer's debugging switch does (otherwise the faces it keeps are withheld unseen under the format's default target).
+2. Superseded by the target-always plan's decision 1 ([`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md)): the target stays, and tess-kerne's debug switch (kerne-cli's `--keep-failing`, the viewer's keepFailing) sets `keepFailingFaces`, so the faces it keeps are kept and said, not withheld.
 3. The viewer's fallback: SMLib as the backend gets tess-kerne as its fallback when the fallback was the default, as kerne-cli does.
-4. The viewer gets the `none` target (Target: None): settings, address, recordings, the browser check.
+4. Superseded by the target-always plan: no `none` target anywhere.
 5. The viewer's timeout defaults to the target's (`targetTimeoutMs`: longer under analysis), as kerne-cli's does, with 0 still none. This was already pending (my note on the analysis target).
 6. The viewer's ranges match kerne-cli's: any positive deflection (a box to type in as well as the slider), both angles up to 180 degrees.
 7. tess-kerne's most triangles per face: `--cap-ceiling` in kerne-cli; in the viewer, a tess-kerne setting with Auto (the device's) as its default.
@@ -161,7 +175,7 @@ Different:
 | STEP output | from any input: a mesh file's parts are written tessellated | only from STEP input |
 | Format chosen by | the dialog | the output's extension, or `--format` |
 | Where it writes | a save dialog | a path, or standard output |
-| Parts failing the target | exported anyway: their failed faces are left out, the rest of the part written | by default nothing is written and it exits with 4. `--exclude-failing` leaves those parts out. `--strict` exits with 3 if any part failed |
+| Parts failing the target | exported anyway: their failed faces are left out, the rest of the part written | by default nothing is written and it exits with 4. `--exclude-failing` leaves those parts out. `--strict` exits with 3 if any part failed. The target-always plan's decision 2 makes the CLI's default the viewer's (best effort, exit 0) |
 | Mesh not a closed manifold under manufacturing or analysis | not checked at export | fails the part, as in the row above |
 | Exporting while meshing | refused until meshing ends | n/a |
 | Choices remembered | for the page's session only, not across reloads | none |

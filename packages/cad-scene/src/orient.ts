@@ -10,9 +10,11 @@
 import { analysisRowCount, BODY_KIND, type BrepAnalysis, type BrepData, openAnalysis } from '@ncotb/cad-brep';
 import { coded, messageOf } from './codes.ts';
 import { weld } from './mesh.ts';
-import { recordOriented } from './records.ts';
+import { requiredMeshJudge } from './mesh-judge.ts';
+import { CHECK, recordOriented } from './records.ts';
+import { splitAfterCopies, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
-import type { TessellationResult } from './tessellator.ts';
+import type { FaceRecords, TessellationResult } from './tessellator.ts';
 
 /** A shell whose mesh was turned over: its row, its id (null without one), the signed volume found. */
 export interface Turned { shell: number; id: number | null; volume: number }
@@ -143,7 +145,7 @@ export const againstHealedMessage = (turned: readonly Turned[], backend: string)
  * a vertex they share with faces not turned copied), and a warning naming them; `r` itself where there are none.
  * `healed`, where healing oriented the model's shells (shellsOriented): the backend's name, for a warning that its
  * mesh went against the healed model. Its triage records, where it has them, say which faces were turned (j:
- * recordOriented).
+ * recordOriented), and their crit-angle is the turned mesh's (judgeTurned).
  */
 export function orientResult(d: BrepData, r: TessellationResult, deflection: number, healed?: { backend: string }):
   TessellationResult {
@@ -161,6 +163,9 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
   const copy = new Uint32Array(n);
   let m = n;
   for (let v = 0; v < n; v++) if (by[v] === 3) copy[v] = m++;
+  // (Each copy's vertex, in the copies' order.)
+  const copied = new Uint32Array(m - n);
+  for (let v = 0; v < n; v++) if (copy[v]) copied[copy[v]! - n] = v;
   const positions = new Float32Array(3 * m);
   positions.set(r.positions);
   const normals = r.normals ? new Float32Array(positions.length) : undefined;
@@ -185,6 +190,41 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
   }
   const note = coded('warning', 'mesh.turned', { shells: turned.map((t) => t.id),
     ...(healed ? { healed: healed.backend } : {}) });
-  return { ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics, note],
-    ...records };
+  // (Each copy a split of its vertex's class.)
+  const out = withSplit({ ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics,
+    note], ...records }, splitAfterCopies(r, n, copied));
+  return records.records ? { ...out, records: judgeTurned(d, out, records.records, ids, deflection, !!healed) } : out;
+}
+
+/**
+ * The records with the turned faces' (`ids`) crit-angle measured on the turned mesh `r`, which the shipped mesh's
+ * value doesn't give (the worst of pi less each angle isn't pi less the worst): where healing oriented the model's
+ * shells (`healed`), its faces' senses are right, so the turned faces are judged against them by the thread's mesh
+ * judge (CHECK.noJudge with NO_MESH_JUDGE; none set throws MeshJudgeError); elsewhere the source's senses may be what
+ * was wrong, and a judge set or not, their crit-angle is unchecked.
+ * crit-distance doesn't depend on the winding: kept.
+ */
+function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: ReadonlySet<number>,
+  deflection: number, healed: boolean): FaceRecords {
+  const normalCheck = rec.normalCheck.slice(), normalAngle = rec.normalAngle.slice();
+  const rowOf = new Map<number, number>();
+  rec.entityId.forEach((id, k) => { if (ids.has(id)) rowOf.set(id, k), normalCheck[k] = CHECK.unchecked,
+    normalAngle[k] = NaN; });
+  const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && ids.has(f.entityId));
+  const judge = healed && faces.length ? requiredMeshJudge() : undefined;
+  if (judge === null) {
+    for (const f of faces) {
+      const k = rowOf.get(f.entityId!);
+      if (k !== undefined) normalCheck[k] = CHECK.noJudge;
+    }
+  } else if (judge) {
+    const j = judge.judge(d, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection);
+    for (let i = 0; i < faces.length; i++) {
+      const k = rowOf.get(faces[i]!.entityId!), a = j.normalAngle[i]!;
+      if (k === undefined || Number.isNaN(a)) continue;
+      normalAngle[k] = normalCheck[k] === CHECK.sampled ? Math.max(normalAngle[k]!, a) : a;
+      normalCheck[k] = CHECK.sampled;
+    }
+  }
+  return { ...rec, normalCheck, normalAngle };
 }

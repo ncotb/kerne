@@ -287,6 +287,7 @@ struct PartMesher::Impl {
   static constexpr double kCrossingGrowth = 1.5;
   static constexpr int kCrossingRuns = 3;
   std::vector<double> capKeep, patchRatio;
+  std::vector<ThinRecord> thinRecords;
   /** The memos' bytes together (estimated; declared first, as their destructors count it down). */
   size_t memoBytes = 0, memoPeak = 0;
   /** Per face, its criteria's verdicts kept across its meshings (PartOptions::reuseVerdicts), made as first meshed. */
@@ -298,6 +299,8 @@ struct PartMesher::Impl {
   std::vector<std::string> criteriaWhy;
   std::vector<FaceCause> criteriaCode;
   std::unique_ptr<EdgeMesh> em;
+  /** The model's tolerances, made when first asked (reading every vertex). */
+  std::unique_ptr<cadgeom::Tolerances> tolerances;
   std::vector<FaceMesh> faces;
   /** Per face, the edges (model and pseudo) its boundary has points of, and the splits its mesh wants. */
   std::vector<std::set<int>> edgesOf;
@@ -1254,7 +1257,10 @@ struct PartMesher::Impl {
       const FaceMesh& fm = faces[f];
       if (fm.status != Status::ok || isFrozen(f) || !criteria[f] || !surfaces[f] || fm.triangles.empty()) continue;
       const double before = patchRatio[f];
+      ThinRecord& rec = thinRecords[f];
+      rec.ratio = before, rec.trianglesBefore = fm.triangles.size() / 3;
       if (!(before > 1 + o.thinTiltLimit)) continue;
+      rec.held = 1;
       const bool cappedBefore = fm.capped;
       const FaceState was = saveFace(f);
       criteria[f]->setHoldThin(true);
@@ -1263,6 +1269,7 @@ struct PartMesher::Impl {
       const FaceMesh& n = faces[f];
       if (n.status == Status::ok && (!n.capped || cappedBefore) && patchRatio[f] - 1 <= 0.5 * (before - 1)) {
         capCheck(f), thinKept++;
+        rec.held = 2;
         continue;
       }
       criteria[f]->setHoldThin(false);
@@ -2869,13 +2876,28 @@ struct PartMesher::Impl {
       lanternField = std::make_unique<LanternField>(*field, *surfaces[f], o.retryRatio);
       field = lanternField.get();
     }
-    // (The boundary's own points for the criteria's facet tests: the output's, which the edges' curves give.)
+    // (The boundary's own points for the criteria's facet tests: the output's, which the edges' curves give, each with
+    // the tolerance cad-oracle's judge allows it: the part's, a model edge's, and at the edge's end, its vertex's.)
     {
-      std::vector<std::pair<Vec2, Vec3>> own;
+      if (!tolerances) tolerances = std::make_unique<cadgeom::Tolerances>(m);
+      const double partTol = tolerances->part();
+      const double* vertexTol = m.f64(CBR_VERTEX_TOLERANCE);
+      std::vector<SurfaceCriteria::OwnPoint> own;
       own.reserve(bp.size());
-      for (const BoundaryPoint& q : bp)
-        if (q.kind == BoundaryPoint::edgeSample || q.kind == BoundaryPoint::pseudoSample)
-          own.push_back({q.uv, q.point});
+      for (const BoundaryPoint& q : bp) {
+        if (q.kind != BoundaryPoint::edgeSample && q.kind != BoundaryPoint::pseudoSample) continue;
+        double tol = partTol;
+        const int e = q.edgeIndex;
+        if (q.kind == BoundaryPoint::edgeSample && e >= 0 && e < m.edges()) {
+          tol = tolerances->edge(e);
+          const int last = static_cast<int>(em->edge(e).points.size()) - 1;
+          if (q.sample == 0 || q.sample == last)
+            for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+              if (v >= 0 && norm(m.vertexPoint(v) - q.point) == 0 && std::isfinite(vertexTol[v]))
+                tol = std::fmax(tol, vertexTol[v]);
+        }
+        own.push_back({q.uv, q.point, tol});
+      }
       criteria[f]->setBoundaryPoints(own);
       // (And its loops, for its width: SurfaceCriteria::setBoundaryLoops, a retry's criteria's size.)
       std::vector<std::vector<SurfaceCriteria::LoopPoint>> loops(d.loops.size());
@@ -3408,6 +3430,9 @@ struct PartMesher::Impl {
         samePoint(out.points[a], out.points[c]))
         continue;  // two corners on a pole line: no triangle in 3D
       const Vec2 uvTri[3] = {mesh.points[a], mesh.points[b], mesh.points[c]};
+      // (A corner past its tolerance is a boundary point's, the mesh's first points.)
+      if (std::min({a, b, c}) < static_cast<int32_t>(bp.size()) && criteria[f]->tiltedPastTolerance(uvTri))
+        out.tiltedPastTolerance++;
       if (!onCrease.empty()) {
         const int32_t* tri = &mesh.triangles[t];
         a = bySide(a, tri), b = bySide(b, tri), c = bySide(c, tri);
@@ -3522,6 +3547,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.lantern.assign(nf, 0), I.sliver.assign(nf, 0), I.crossingsBefore.assign(nf, SIZE_MAX), I.crossingRuns.assign(nf, 0);
   I.curls.assign(nf, {});
   I.capKeep.assign(nf, 0), I.patchRatio.assign(nf, 0);
+  I.thinRecords.assign(nf, ThinRecord{});
   I.memos.resize(nf);
   I.meshedAt.assign(nf, 0);
   I.criteriaStatus.assign(nf, Status::unsupported);
@@ -3778,6 +3804,41 @@ int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
 int PartMesher::thinRemeshed() const { return impl_->thinRemeshed; }
 int PartMesher::thinKept() const { return impl_->thinKept; }
+void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
+  const Impl& I = *impl_;
+  const Model& m = I.m;
+  const FaceMesh& fm = I.faces[f];
+  // (A point's exact position, -0 as 0, as three words.)
+  using Bits = std::array<uint64_t, 3>;
+  auto bitsOf = [](Vec3 p) {
+    Bits b;
+    const double x[3] = {p.x + 0.0, p.y + 0.0, p.z + 0.0};
+    std::memcpy(b.data(), x, sizeof x);
+    return b;
+  };
+  // Every sample of the face's edges by position, sorted, each position once with its least key.
+  std::vector<std::pair<Bits, uint64_t>> at;
+  for (int e : I.edgesOf[f]) {
+    const std::vector<Vec3>& P = I.em->edge(e).points;
+    for (size_t i = 0; i < P.size(); i++) {
+      uint64_t key = kEdgeKey | static_cast<uint64_t>(e) << 32 | i;
+      if (e < m.edges() && (i == 0 || i + 1 == P.size()))
+        for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+          if (v >= 0 && bitsOf(m.vertexPoint(v)) == bitsOf(P[i])) key = std::min(key, static_cast<uint64_t>(v));
+      at.push_back({bitsOf(P[i]), key});
+    }
+  }
+  std::sort(at.begin(), at.end());
+  at.erase(std::unique(at.begin(), at.end(), [](const auto& a, const auto& b) { return a.first == b.first; }),
+    at.end());
+  keys.assign(fm.points.size(), kNoKey);
+  for (size_t k = 0; k < fm.points.size(); k++) {
+    const Bits b = bitsOf(fm.points[k]);
+    auto it = std::lower_bound(at.begin(), at.end(), b, [](const auto& x, const Bits& y) { return x.first < y; });
+    if (it != at.end() && it->first == b) keys[k] = it->second;
+  }
+}
+const ThinRecord& PartMesher::thinRecord(int f) const { return impl_->thinRecords[f]; }
 size_t PartMesher::verdictPeak() const { return impl_->memoPeak; }
 
 } // namespace tesskerne

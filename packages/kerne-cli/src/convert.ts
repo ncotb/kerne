@@ -1,0 +1,1133 @@
+// kerne-cli convert: STEP (Part 21, or gzipped .stpZ) to a tessellated format, or to STEP again. See the package's
+// README.md and each output format's package README.
+//
+//   import (step-import) -> heal the parts' models (cad-heal, --heal: in the pool's workers, or one without a backend
+//   when nothing is meshed) -> tessellate each part once it's healed, while others heal (a backend, in that pool
+//   unless --workers 0, cached with tess-cache when --cache names a directory; a fallback backend, its own pool and
+//   cache, for the parts the first fails: cad-scene's FallbackTessellator, its results tidied in the first's pool)
+//   -> the export view (cad-scene)
+//   -> an exporter, chosen by the output's extension or --format. STEP output writes the exact geometry, so nothing
+//   is meshed unless --step-meshes asks for B-rep parts' meshes beside it. A summary and the diagnostics go to
+//   standard error.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable, type Writable } from 'node:stream';
+import { parseArgs } from 'node:util';
+import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
+  MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
+  TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
+  partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
+  type Lod, type Diagnostic,
+  type ExportView, hasCode, type LengthUnitName,
+  type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
+    type WorkTimes } from '@ncotb/cad-scene';
+import { threemf } from '@ncotb/3mf-export';
+import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
+import { fixesNamed, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, type HealSceneOptions, PCURVE_FIT_TOLERANCE,
+  poolHealer } from '@ncotb/cad-heal';
+import { healImported, importStep } from '@ncotb/step-import';
+import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
+import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
+import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
+import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
+import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
+import type { Io } from './step2json.ts';
+import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
+
+interface Format {
+  extensions: string[];
+  description: string;
+  /** Needs a file beside the output (so can't write standard output), unless --gltf-embed. */
+  sidecar?: string;
+  /** Takes the --gltf-* options. */
+  gltf?: boolean;
+  /** Takes the --3mf-* options; has no lines (no --with-edges, --with-curves, --unlit-lines), no double-sided faces. */
+  threemf?: boolean;
+  /** STEP: the exact geometry, so meshed only with --step-meshes; takes the --step-* options, not the mesh ones. */
+  step?: boolean;
+  /** The target its meshes are judged by unless --target says otherwise (cad-scene's README). */
+  target: TargetName;
+  write(scene: Scene, view: ExportView, opts: FormatOptions): Promise<Written> | Written;
+}
+
+interface FormatOptions {
+  name: string;
+  doubleSided: boolean;
+  keepHidden: boolean;
+  /** The sidecar's file name, beside the output, for formats with one; empty: embedded. */
+  sidecar: string;
+  unlitLines: boolean;
+  colorgroup: boolean;
+  assembly: boolean;
+  surfaces: boolean;
+  extras: boolean;
+  compression: Compression;
+  dracoBits: number;
+  instancing: boolean;
+  keepEmpty: boolean;
+  stepSchema: StepSchema;
+  stepMeshes: boolean;
+  /** Millimetres per unit written; absent: the format's default. */
+  unit?: number;
+}
+
+interface Written {
+  chunks: Iterable<string | Uint8Array>;
+  /** The sidecar's contents, for formats with one. */
+  sidecar?: Uint8Array;
+  /** Complete once `chunks` has been read through. */
+  diagnostics?: Diagnostic[];
+}
+
+const FORMATS: Record<string, Format> = {
+  glb: {
+    extensions: ['.glb'],
+    description: 'glTF 2.0, binary',
+    gltf: true,
+    target: 'rendering',
+    write: async (scene, view, o) => {
+      const r = await glb(scene, view, gltfOptions(o));
+      return { chunks: [r.bytes], diagnostics: r.diagnostics };
+    },
+  },
+  gltf: {
+    extensions: ['.gltf'],
+    description: 'glTF 2.0, JSON with its buffer in a .bin beside it (or embedded: --gltf-embed)',
+    sidecar: '.bin',
+    gltf: true,
+    target: 'rendering',
+    write: async (scene, view, o) => {
+      const r = await gltfJson(scene, view, o.sidecar || undefined, gltfOptions(o));
+      return { chunks: [r.json], sidecar: r.bin, diagnostics: r.diagnostics };
+    },
+  },
+  step: {
+    extensions: ['.stp', '.step'],
+    description: 'STEP AP242 (AP214: --step-schema), exact geometry; parts without it tessellated',
+    step: true,
+    // (With --step-meshes; without, nothing is meshed.)
+    target: 'manufacturing',
+    write: (scene, _view, o) => {
+      const x = exportStep(scene, { name: o.name, schema: o.stepSchema, meshes: o.stepMeshes,
+        ...(o.unit !== undefined ? { unit: o.unit } : {}) });
+      return { chunks: x.chunks, diagnostics: x.diagnostics };
+    },
+  },
+  '3mf': {
+    extensions: ['.3mf'],
+    description: '3MF core, closed meshes (an item per placed part; colours as basematerials)',
+    threemf: true,
+    target: 'manufacturing',
+    write: (scene, view, o) => {
+      const r = threemf(scene, view, {
+        name: o.name, colors: o.colorgroup ? 'colorgroup' : 'basematerials', build: o.assembly ? 'assembly' : 'parts',
+        nonManifold: o.surfaces ? 'surface' : 'omit', hidden: o.keepHidden ? 'keep' : 'omit', extras: o.extras,
+        ...(o.unit !== undefined ? { unit: o.unit } : {}),
+      });
+      return { chunks: r.chunks, diagnostics: r.diagnostics };
+    },
+  },
+};
+
+function gltfOptions(o: FormatOptions): GltfOptions {
+  return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
+    unlitLines: o.unlitLines, extras: o.extras, compression: o.compression, dracoPositionBits: o.dracoBits,
+    instancing: o.instancing, keepEmpty: o.keepEmpty, ...(o.unit !== undefined ? { unit: o.unit } : {}) };
+}
+
+const BACKENDS: Record<string, { module: string; export: string }> = {
+  occt: { module: '@ncotb/kerne-occt', export: 'OcctTessellator' },
+  smlib: { module: '@ncotb/kerne-smlib', export: 'SmlibTessellator' },
+  kerne: { module: '@ncotb/tess-kerne', export: 'KerneTessellator' },
+};
+
+/** A backend made here (--workers 0) given its init options, as a pool's workers give them. */
+class WithOptions implements Tessellator {
+  private readonly inner: Tessellator;
+  private readonly options: Record<string, unknown>;
+  constructor(inner: Tessellator, options: Record<string, unknown>) {
+    this.inner = inner;
+    this.options = options;
+  }
+  get info() { return this.inner.info; }
+  init() { return this.inner.init(this.options); }
+  tessellate(...a: Parameters<Tessellator['tessellate']>) { return this.inner.tessellate(...a); }
+  dispose() { this.inner.dispose(); }
+}
+
+
+const defaultWorkers = () => Math.max(1, os.availableParallelism() - 1);
+const degrees = (rad: number) => (rad * 180) / Math.PI;
+/** Deflections as the summary and the usage show them: millimetres, and degrees to at most 2 decimals. */
+const describe = (d: Deflections) => `${d.linearDeflection} mm, ${+degrees(d.angularDeflection).toFixed(2)} deg, `
+  + `edges ${+degrees(edgeAngle(d)).toFixed(2)} deg`;
+
+const FORMAT_LINES = Object.entries(FORMATS)
+  .map(([k, f]) => `  ${k.padEnd(10)} ${f.extensions.join(', ').padEnd(12)} ${f.description}`).join('\n');
+/** parseArgs' options for the profiles' and targets' switches (--coarse, --rendering, ...), from their names. */
+const SWITCHES = Object.fromEntries([...MESH_PROFILE_NAMES, ...TARGET_NAMES]
+  .map((n) => [n, { type: 'boolean' as const, default: false }]));
+const PROFILE_SWITCHES = `      ${MESH_PROFILE_NAMES.map((n) => `--${n}`).join(', ')}`;
+const TARGET_SWITCHES = TARGET_NAMES.map((n) => `--${n}`).join(', ');
+const PROFILE_LINES = MESH_PROFILE_NAMES.map((n) => `${' '.repeat(29)}${n.padEnd(8)}${describe(MESH_PROFILES[n])}`)
+  .join('\n');
+
+const USAGE = `Usage: kerne-cli convert [options] <file.stp | file.stpZ | -> -o <output>
+
+Converts a STEP file to a tessellated format, or to STEP again, chosen by the output's extension or --format. '-'
+reads standard input; '-o -' writes standard output (with --format).
+
+Formats:
+${FORMAT_LINES}
+
+Options:
+  -o, --output <file>      the output file
+  -f, --format <format>    the output format, whatever the extension
+  -b, --backend <name>     kerne (our own tessellator, tess-kerne; the default), occt or smlib
+      --fallback <name>    the backend for parts the first fails (faces without triangles or wrong by their
+                           measures, open edges, errors): occt, smlib, kerne or none (default smlib, kerne for
+                           smlib); the part keeps the better mesh (a face missing worst)
+      --min-angle <deg>    kerne: the smallest angle its refinement aims for in the triangles, in degrees, 0 to
+                           ${MAX_MIN_ANGLE_DEGREES} (default its own, 10; 0 none)
+      --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
+                           at the point cap, triangles turned against the surface) as meshed, so they're seen and no
+                           fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
+                           not with --cache
+      --run-as <build>     kerne: native, its Node-API binding for this platform (build.sh native), the
+                           WebAssembly module where it can't be loaded (each part warned of); or wasm, its
+                           WebAssembly module, as the viewer meshes. Default native where the binding's file is
+                           there, its pool's workers then child processes (on this thread with --workers 0), else
+                           wasm
+${PROFILE_SWITCHES}, --profile <name>
+                           the meshing profile (default ${DEFAULT_MESH_PROFILE}), with its deflections:
+${PROFILE_LINES}
+  -d, --deflection <mm>    maximum distance between mesh and surface, in millimetres (default the profile's)
+      --angular-deflection <deg>
+                           maximum angle between adjacent mesh normals, in degrees (default the profile's);
+                           OCCT's one angle
+      --edge-angular-deflection <deg>
+                           maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
+                           half --angular-deflection where that's given); SMLib's one angle
+      --unit <mm|cm|m|in|ft>
+                           the length unit written (default: STEP and 3MF the source's, else mm; glTF m, its
+                           convention, which other readers assume whatever is written)
+      --with-edges         write B-rep edges (not 3MF, which has no lines)
+      --with-curves        write wireframe curves and points (not 3MF)
+      --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (not 3MF)
+      --double-sided       render faces from both sides (not 3MF)
+      --keep-hidden        glTF: write hidden instances with KHR_node_visibility; 3MF: as ordinary parts
+                           (default: left out)
+      --keep-empty         keep assembly nodes with nothing to draw beneath them (default: left out; not 3MF,
+                           which never writes them)
+      --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras, 3MF
+                           metadata); default: left out, as other systems don't read them
+      --gltf-compression <draco|meshopt|none>
+                           glTF geometry compression (default draco: KHR_draco_mesh_compression, triangles only,
+                           lossy; meshopt: EXT_meshopt_compression, every buffer, 16-bit positions)
+      --gltf-draco-bits <n>
+                           Draco's position quantization, bits over each part mesh's extent (default 14)
+      --gltf-instancing    each part placed more than once as one node with EXT_mesh_gpu_instancing (required),
+                           out of the assembly tree, losing its occurrence names (edges, curves and points stay
+                           a node per placement)
+      --gltf-embed         .gltf: the buffer embedded as base64 instead of a .bin beside it (a third bigger)
+      --3mf-colorgroup     3MF: colours as the Materials extension's colorgroup (print colours, opaque) instead
+                           of basematerials (display colours)
+      --3mf-assembly       3MF: one build item, the assembly as components, instead of an item per placed part
+      --3mf-surfaces       3MF: meshes that aren't closed manifolds, and parts the source says are open, as
+                           surface objects instead of left out
+      --step-schema <ap242|ap214>
+                           STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
+      --step-meshes        STEP: B-rep parts meshed, and their meshes written as tessellated geometry beside their
+                           exact geometry, for readers that can't mesh it (AP242)
+      --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
+                           with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
+                           shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
+      --subtree <path>     only this node of the model's tree and what's beneath it, in its own frame (its placement
+                           the identity); a tree path, as the viewer's Copy Tree Path gives it: names from the top
+                           joined by /, the k-th sibling of a name name:k; only it is healed, meshed and written
+      --heal, --no-heal    heal the parts' B-rep models before anything else reads them (cad-heal), or leave them
+                           exactly as imported (default: ${HEAL_BY_DEFAULT ? 'healed' : 'as imported'}); what healing
+                           changed is in the warnings, a tolerance grown past its limit an error
+      --heal-on <fixes>, --heal-off <fixes>
+                           these fixes on or off (comma-separated), healing on: strayPole, pcurveMissingOnPlane,
+                           pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
+                           pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
+                           trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop (all on by default but
+                           shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
+                           on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
+                           the last two;
+                           orientShells turns a solid's shell facing into its material; pcurveTight fits p-curves
+                           tightly where the loose projections collapse a face; coincidentEdges merges consecutive
+                           edges within their tolerance of each other, removing a face left with no area;
+                           trimOvershoot trims two edges crossing near their vertex at the crossing; vertexOnEdge
+                           gives two loops of a face meeting at a point a shared vertex there; vertexSplit gives a
+                           vertex whose uses meet at points apart a vertex per point; looseSide gives a loose face
+                           with one loop on a sphere or torus the side away from its neighbours, and reverses the
+                           loops of a loose face on a surface not closed both ways that run against its sense;
+                           poleClose closes a face's loop left open at a pole through the pole; shortEdgeCollapse
+                           collapses edges shorter than their tolerance, merging their vertices, removing a face
+                           left with none;
+                           sliverCollapse removes a face narrower than its tolerance along its whole length, its
+                           sides made one edge; segmentJoin joins a curve-bounded face's boundary segments that meet
+                           in another order or sense than the source gives; loopSense takes a face's free edge on
+                           a circle the other way round where its loops would otherwise wind round its surface as
+                           no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
+                           other, facing opposite ways, within the tolerance, enclosing no volume; finDrop drops a
+                           fin, two faces back to back within the tolerance still joined to the shell, closing
+                           the shell along its root)
+      --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
+                           than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
+  -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:
+                           one at a time on the main thread, without a timeout
+      --timeout <s>        per part, in a worker (default ${DEFAULT_TIMEOUT_MS / 1000}; under the analysis target
+                           ${TARGETS.analysis.limits!.timeoutMs! / 1000}); 0: none
+      --cache <dir>        cache tessellations in this directory
+      --cache-size <MB>    the cache's maximum size (default ${DEFAULT_FILE_BYTES / 2 ** 20})
+      --strict             exit 3 if anything was withheld or left out: a face in error withheld, a part
+                           written without meshes (the output is written all the same)
+      --target <name>, ${TARGET_SWITCHES}
+                           what the meshes are for (cad-scene's README): the target's meshing limits asked of the
+                           backends, each face's mesh chosen between the backend's and the fallback's by its
+                           levels, a face in error withheld (a hole in its part), a part failing the target (no
+                           mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
+                           counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
+                           and STEP with --step-meshes manufacturing, glTF rendering)
+      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
+                           rather than withheld; not with --all-or-nothing
+      --describe-target <name>
+                           print the target's levels, each criterion's true limit, its meshing limits and when
+                           the fallback is asked; exit
+  -v, --verbose            the summary lists every error, warning and note, not the first 20 errors and warnings,
+                           and says the time per part in a worker
+  -q, --quiet              no summary on standard error
+      --summary-json <file>
+                           also write the summary as JSON to this file (the counts, times, failing parts and faces
+                           withheld by criterion: ConvertSummary), with --quiet too
+  -h, --help               show this help
+`;
+
+/**
+ * The scene of a STEP file, the file dropped. In a function of its own: a local of convert's, though dead, stays in
+ * its suspended frame's registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
+ */
+async function importScene(source: Parameters<typeof readStep>[0], encoding: TextEncoding | 'auto'):
+  Promise<Scene> {
+  return (await importStep(await readStep(source, { encoding }), { heal: { heal: false } })).scene;
+}
+
+/** --heal-on's or --heal-off's fixes (an alias, cad-heal's FIX_ALIASES, as its fixes), or the usage error. */
+function fixList(flag: 'heal-on' | 'heal-off', text: string | undefined): HealFix[] | ConvertRefusal {
+  if (text === undefined) return [];
+  const names = text.split(',').map((s) => s.trim()).filter(Boolean);
+  const bad = names.find((n) => !fixesNamed(n).length);
+  if (bad !== undefined || !names.length) {
+    return new ConvertRefusal('notAllowed', { option: flag, given: bad ?? text, allowed: [...HEAL_FIXES] });
+  }
+  return [...new Set(names.flatMap((n) => fixesNamed(n)))];
+}
+
+/**
+ * Run kerne-cli convert with these arguments (those after the subcommand); returns the exit code: 0 success, 1 usage
+ * error, 2 failure (nothing written), 3 with --strict, faces withheld or parts written without meshes, 4 with
+ * --all-or-nothing, parts failing the target (nothing written).
+ */
+export async function convert(argv: string[], io: Io, opts: ConvertOptions = {}): Promise<number> {
+  // A refusal told (onRefused) and said, the usage text after a usage refusal's words; its exit code.
+  const refuse = (r: ConvertRefusal) => {
+    opts.onRefused?.(r);
+    io.stderr.write(`kerne-cli convert: ${r.message}\n${r.exit === 1 ? `\n${USAGE}` : ''}`);
+    return r.exit;
+  };
+  const no = <C extends RefusalCode>(code: C, data: RefusalData[C]) => refuse(new ConvertRefusal(code, data));
+  // A thrown error as a failure's data: its words, and its code where it has one (the file system's).
+  const said = (e: unknown) => {
+    const nodeCode = (e as { code?: unknown }).code;
+    return { said: (e as Error).message, ...(typeof nodeCode === 'string' ? { nodeCode } : {}) };
+  };
+  let args;
+  try {
+    args = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        output: { type: 'string', short: 'o' },
+        format: { type: 'string', short: 'f' },
+        backend: { type: 'string', short: 'b', default: 'kerne' },
+        fallback: { type: 'string' },
+        'min-angle': { type: 'string' },
+        'keep-failing': { type: 'boolean', default: false },
+        'run-as': { type: 'string' },
+        ...SWITCHES,
+        profile: { type: 'string' },
+        deflection: { type: 'string', short: 'd' },
+        'angular-deflection': { type: 'string' },
+        'edge-angular-deflection': { type: 'string' },
+        'with-edges': { type: 'boolean', default: false },
+        'with-curves': { type: 'boolean', default: false },
+        'unlit-lines': { type: 'boolean', default: false },
+        'double-sided': { type: 'boolean', default: false },
+        'keep-hidden': { type: 'boolean', default: false },
+        'keep-empty': { type: 'boolean', default: false },
+        extras: { type: 'boolean', default: false },
+        'gltf-compression': { type: 'string' },
+        'gltf-draco-bits': { type: 'string' },
+        'gltf-embed': { type: 'boolean', default: false },
+        'gltf-instancing': { type: 'boolean', default: false },
+        '3mf-colorgroup': { type: 'boolean', default: false },
+        '3mf-assembly': { type: 'boolean', default: false },
+        '3mf-surfaces': { type: 'boolean', default: false },
+        'step-schema': { type: 'string' },
+        encoding: { type: 'string', default: 'auto' },
+        subtree: { type: 'string' },
+        'step-meshes': { type: 'boolean', default: false },
+        heal: { type: 'boolean', default: false },
+        'no-heal': { type: 'boolean', default: false },
+        'heal-on': { type: 'string' },
+        'heal-off': { type: 'string' },
+        'heal-fit': { type: 'string' },
+        unit: { type: 'string' },
+        workers: { type: 'string', short: 'j' },
+        timeout: { type: 'string' },
+        cache: { type: 'string' },
+        'cache-size': { type: 'string' },
+        strict: { type: 'boolean', default: false },
+        target: { type: 'string' },
+        'all-or-nothing': { type: 'boolean', default: false },
+        'keep-failing-faces': { type: 'boolean', default: false },
+        'describe-target': { type: 'string' },
+        verbose: { type: 'boolean', short: 'v', default: false },
+        quiet: { type: 'boolean', short: 'q', default: false },
+        'summary-json': { type: 'string' },
+        help: { type: 'boolean', short: 'h', default: false },
+      },
+    });
+  } catch (e) {
+    return no('args', said(e));
+  }
+  const o = args.values;
+  // (The profiles' and targets' switches, from their names.)
+  const switched = (n: string) => (o as Record<string, unknown>)[n] === true;
+  if (o.help) { io.stdout.write(USAGE); return 0; }
+  const isTarget = (x: string | undefined): x is TargetName => TARGET_NAMES.includes(x as TargetName);
+  if (o['describe-target'] !== undefined) {
+    if (!isTarget(o['describe-target'])) {
+      return no('targetName', { option: 'describe-target', given: o['describe-target'], targets: [...TARGET_NAMES] });
+    }
+    io.stdout.write(describeTarget(TARGETS[o['describe-target']]));
+    return 0;
+  }
+  if (o.target !== undefined && !isTarget(o.target)) {
+    return no('targetName', { option: 'target', given: o.target, targets: [...TARGET_NAMES] });
+  }
+  // (Each target as given, its switch or --target; two that agree are one.)
+  const targetsGiven = [...TARGET_NAMES.filter(switched).map((n) => [n, n]),
+    ...(o.target !== undefined ? [[o.target, `target ${o.target}`]] : [])] as [TargetName, string][];
+  if (new Set(targetsGiven.map(([n]) => n)).size > 1) return no('targets', { targets: targetsGiven.map(([, g]) => g) });
+  if (args.positionals.length !== 1) return no('inputs', { given: args.positionals.length });
+  if (o.output === undefined) return no('noOutput', {});
+  let formatName = o.format;
+  if (formatName === undefined) {
+    if (o.output === '-') return no('stdoutNeedsFormat', {});
+    const ext = path.extname(o.output).toLowerCase();
+    formatName = Object.keys(FORMATS).find((k) => FORMATS[k]!.extensions.includes(ext));
+    if (!formatName) return no('formatFromName', { name: ext || o.output });
+  }
+  const format = FORMATS[formatName];
+  if (!format) return no('unknownFormat', { format: formatName });
+  const gltfGiven = (['gltf-embed', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing'] as const).find(
+    (f) => o[f] !== undefined && o[f] !== false);
+  if (gltfGiven && !format.gltf) return no('onlyFor', { option: gltfGiven, format: 'gltf' });
+  const compression = (o['gltf-compression'] ?? 'draco') as Compression;
+  if (!['draco', 'meshopt', 'none'].includes(compression)) {
+    return no('notAllowed', { option: 'gltf-compression', given: compression, allowed: ['draco', 'meshopt', 'none'] });
+  }
+  if (o['gltf-draco-bits'] !== undefined && compression !== 'draco') {
+    return no('needs', { option: 'gltf-draco-bits', needs: 'draco' });
+  }
+  const dracoBits = Number(o['gltf-draco-bits'] ?? 14);
+  if (!(Number.isInteger(dracoBits) && dracoBits >= 1 && dracoBits <= 30)) {
+    return no('badNumber', { option: 'gltf-draco-bits', rule: 'range', min: 1, max: 30 });
+  }
+  const threemfGiven = (['3mf-colorgroup', '3mf-assembly', '3mf-surfaces'] as const).find((f) => o[f]);
+  if (threemfGiven && !format.threemf) return no('onlyFor', { option: threemfGiven, format: '3mf' });
+  const notThreemf = (['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-empty'] as const).find(
+    (f) => o[f]);
+  if (notThreemf && format.threemf) return no('notFor', { option: notThreemf, format: '3mf' });
+  if (o['gltf-embed'] && !format.sidecar) return no('onlyFor', { option: 'gltf-embed', format: 'gltfFile' });
+  const stepGiven = (['step-schema', 'step-meshes'] as const).find((f) => o[f] !== undefined && o[f] !== false);
+  if (stepGiven && !format.step) return no('onlyFor', { option: stepGiven, format: 'step' });
+  const meshOnly = ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-hidden', 'keep-empty',
+    'extras'] as const;
+  const notStep = meshOnly.find((f) => o[f]);
+  if (notStep && format.step) return no('notFor', { option: notStep, format: 'step' });
+  const stepSchema = (o['step-schema'] ?? 'ap242') as StepSchema;
+  if (!['ap242', 'ap214'].includes(stepSchema)) {
+    return no('notAllowed', { option: 'step-schema', given: stepSchema, allowed: ['ap242', 'ap214'] });
+  }
+  if (o['step-meshes'] && stepSchema === 'ap214') return no('needs', { option: 'step-meshes', needs: 'ap242' });
+  const unitName = o.unit;
+  if (unitName !== undefined && !Object.hasOwn(LENGTH_UNITS, unitName)) {
+    return no('notAllowed', { option: 'unit', given: unitName, allowed: Object.keys(LENGTH_UNITS) });
+  }
+  const unit = unitName === undefined ? undefined : LENGTH_UNITS[unitName as LengthUnitName];
+  // Whether parts are meshed: always, but for STEP without --step-meshes.
+  const meshing = !format.step || o['step-meshes'];
+  const targetGiven = targetsGiven[0];
+  if (targetGiven && !meshing) return no('needs', { option: targetGiven[1].split(' ')[0]!, needs: 'meshes' });
+  const meshOpt = (['all-or-nothing', 'keep-failing-faces'] as const).find((f) => o[f]);
+  if (meshOpt && !meshing) return no('needs', { option: meshOpt, needs: 'meshes' });
+  if (o['all-or-nothing'] && o['keep-failing-faces']) {
+    return no('together', { options: ['all-or-nothing', 'keep-failing-faces'] });
+  }
+  // (Every mesh is made for a target; none only where nothing is meshed.)
+  const target = meshing ? TARGETS[targetGiven?.[0] ?? format.target] : undefined;
+  const keepFailingFaces = o['keep-failing-faces'] || o['keep-failing'];
+  const embed = o['gltf-embed'];
+  if (format.sidecar && !embed && o.output === '-') {
+    return no('sidecarToStdout', { format: formatName, sidecar: format.sidecar });
+  }
+  const backend = BACKENDS[o.backend];
+  if (!backend) return no('notAllowed', { option: 'backend', given: o.backend, allowed: Object.keys(BACKENDS) });
+  const fallbackName = o.fallback ?? (o.backend === 'smlib' ? 'kerne' : 'smlib');
+  const fallback = fallbackName === 'none' ? undefined : BACKENDS[fallbackName];
+  if (fallbackName !== 'none' && !fallback) {
+    return no('notAllowed', { option: 'fallback', given: fallbackName, allowed: [...Object.keys(BACKENDS), 'none'] });
+  }
+  if (fallbackName === o.backend) return no('fallbackIsBackend', { backend: o.backend });
+  // (The first number refused, said after all are read.)
+  let bad: ConvertRefusal | undefined;
+  const number = (name: string, text: string | undefined, fallback: number, positive: boolean) => {
+    const v = text === undefined ? fallback : Number(text);
+    if (!(Number.isFinite(v) && (
+      positive ? v > 0 : v >= 0))) {
+      bad ??= new ConvertRefusal('badNumber', { option: name, rule: positive ? 'positive' : 'nonNegative' });
+    }
+    return v;
+  };
+  // A profile's values, each replaced by --deflection, --angular-deflection or --edge-angular-deflection if given
+  // (meshDeflections: each independently, so --angular-deflection alone keeps the profile's edges' angle).
+  const profileText = o.profile;
+  if (profileText !== undefined && !(MESH_PROFILE_NAMES as readonly string[]).includes(profileText)) {
+    return no('notAllowed', { option: 'profile', given: profileText, allowed: [...MESH_PROFILE_NAMES] });
+  }
+  // (Each profile as given, its switch or --profile; two that agree are one.)
+  const profilesGiven = [...MESH_PROFILE_NAMES.filter(switched).map((n) => [n, n]),
+    ...(profileText !== undefined ? [[profileText, `profile ${profileText}`]] : [])] as [MeshProfile, string][];
+  const named = [...new Set(profilesGiven.map(([n]) => n))];
+  if (named.length > 1) bad ??= new ConvertRefusal('profiles', { profiles: profilesGiven.map(([, g]) => g) });
+  const profile = MESH_PROFILES[named[0] ?? DEFAULT_MESH_PROFILE];
+  const deflection = number('deflection', o.deflection, profile.linearDeflection, true);
+  const angularText = o['angular-deflection'];
+  const angularDegrees = number('angular-deflection', angularText, degrees(profile.angularDeflection), true);
+  if (angularDegrees > 180) {
+    bad ??= new ConvertRefusal('badNumber', { option: 'angular-deflection', rule: 'atMost', max: 180 });
+  }
+  const edgeText = o['edge-angular-deflection'];
+  const edgeDegrees = number('edge-angular-deflection', edgeText, degrees(profile.edgeAngularDeflection), true);
+  if (edgeDegrees > 180) {
+    bad ??= new ConvertRefusal('badNumber', { option: 'edge-angular-deflection', rule: 'atMost', max: 180 });
+  }
+  const deflections = meshDeflections({ profile: named[0] ?? DEFAULT_MESH_PROFILE, linearDeflection: deflection,
+    ...(angularText !== undefined ? { angularDeflection: (angularDegrees * Math.PI) / 180 } : {}),
+    ...(edgeText !== undefined ? { edgeAngularDeflection: (edgeDegrees * Math.PI) / 180 } : {}) });
+  const workers = number('workers', o.workers, defaultWorkers(), false);
+  const minAngleText = o['min-angle'];
+  const minAngleDegrees = number('min-angle', minAngleText, 0, false);
+  if (minAngleDegrees > MAX_MIN_ANGLE_DEGREES) {
+    bad ??= new ConvertRefusal('badNumber', { option: 'min-angle', rule: 'atMost', max: MAX_MIN_ANGLE_DEGREES });
+  }
+  const minAngle = minAngleText === undefined ? undefined : (minAngleDegrees * Math.PI) / 180;
+  const timeout = number('timeout', o.timeout, DEFAULT_TIMEOUT_MS / 1000, false);
+  const cacheMb = number('cache-size', o['cache-size'], DEFAULT_FILE_BYTES / 2 ** 20, false);
+  const healFit = number('heal-fit', o['heal-fit'], PCURVE_FIT_TOLERANCE, true);
+  if (bad) return refuse(bad);
+  if (!Number.isInteger(workers)) return no('badNumber', { option: 'workers', rule: 'whole' });
+  if (o['cache-size'] !== undefined && o.cache === undefined) {
+    return no('needs', { option: 'cache-size', needs: 'cache' });
+  }
+  const kerne = o.backend === 'kerne' || fallbackName === 'kerne';
+  const runAs = o['run-as'];
+  if (runAs !== undefined && runAs !== 'native' && runAs !== 'wasm') {
+    return no('notAllowed', { option: 'run-as', given: runAs, allowed: ['native', 'wasm'] });
+  }
+  for (const f of ['min-angle', 'keep-failing', 'run-as'] as const) {
+    if (o[f] !== undefined && o[f] !== false && !kerne) return no('needs', { option: f, needs: 'kerne' });
+  }
+  if (o['keep-failing'] && o.cache !== undefined) return no('together', { options: ['keep-failing', 'cache'] });
+  if (o.verbose && o.quiet) return no('together', { options: ['verbose', 'quiet'] });
+  if (o.heal && o['no-heal']) return no('together', { options: ['heal', 'no-heal'] });
+  const encoding = o.encoding as TextEncoding | 'auto';
+  if (encoding !== 'auto' && !(TEXT_ENCODINGS as readonly string[]).includes(encoding)) {
+    return no('notAllowed', { option: 'encoding', given: encoding, allowed: ['auto', ...TEXT_ENCODINGS] });
+  }
+  const healOn = fixList('heal-on', o['heal-on']), healOff = fixList('heal-off', o['heal-off']);
+  if (healOn instanceof ConvertRefusal) return refuse(healOn);
+  if (healOff instanceof ConvertRefusal) return refuse(healOff);
+  if (o['no-heal'] && (healOn.length || healOff.length || o['heal-fit'] !== undefined)) {
+    return no('together', { options: ['no-heal', `heal-${healOn.length ? 'on' : healOff.length ? 'off' : 'fit'}`] });
+  }
+  const both = healOn.find((f) => healOff.includes(f));
+  if (both) return no('fixTwice', { fix: both });
+  const healing = !o['no-heal'] && (o.heal || healOn.length > 0 || healOff.length > 0 || o['heal-fit'] !== undefined
+    || HEAL_BY_DEFAULT);
+  const fixes = Object.fromEntries([...healOn.map((f) => [f, true]), ...healOff.map((f) => [f, false])]);
+
+  const input = args.positionals[0]!;
+  const name = input === '-' ? 'stdin' : path.basename(input).replace(/\.(stp|step|p21|stpz)$/i, '');
+  const times = { import: 0, heal: 0, tessellate: 0, export: 0 };
+  let t = performance.now();
+  const lap = (k: keyof typeof times) => { const now = performance.now(); times[k] += now - t; t = now; };
+
+  let scene: Scene;
+  try {
+    scene = await importScene(input === '-' ? (Readable.toWeb(io.stdin) as ReadableStream<Uint8Array>)
+      : fs.readFileSync(input), encoding);
+  } catch (e) {
+    return no('read', { input, ...said(e) });
+  }
+  lap('import');
+  // (A sub-tree right after the import, so only it is healed and meshed.)
+  if (o.subtree !== undefined) {
+    const node = new TreePaths(scene).find(o.subtree), sub = node && subScene(scene, node);
+    if (!sub) return no('subtree', { given: o.subtree });
+    scene = sub;
+  }
+
+  // The output is opened before the long part, so a bad path fails at once.
+  let out: Writable;
+  let outError: Error | undefined;
+  try {
+    out = o.output === '-' ? io.stdout : fs.createWriteStream(o.output, { fd: fs.openSync(o.output, 'w') });
+  } catch (e) {
+    return no('write', { output: o.output, ...said(e) });
+  }
+  if (out !== io.stdout) out.on('error', (e: Error) => { outError = e; out.emit('drain'); });
+  // The sidecar (glTF's .bin): beside the output, named after it.
+  const sidecar = format.sidecar && !embed ? `${path.basename(o.output, path.extname(o.output))}${format.sidecar}` : '';
+  const sidecarPath = path.join(path.dirname(o.output), sidecar);
+  let sidecarWritten = false;
+  // On a failure after this, no partial file is left (and nothing removed that this run didn't write).
+  const abandon = () => {
+    if (out === io.stdout) return;
+    out.destroy();
+    fs.rmSync(o.output!, { force: true });
+    if (sidecarWritten) fs.rmSync(sidecarPath, { force: true });
+  };
+
+  let tess: Tessellator | undefined;
+  // (A --timeout given is the user's, above or below the target's; else the target's, else the pool's default.)
+  const timeoutMs = o.timeout !== undefined ? timeout * 1000 : targetTimeoutMs(target);
+  // Each backend's cache, by its name; one store for both.
+  const cached = new Map<string, CachedTessellator>();
+  // The first backend's pool, which heals too, and tidies the results (the fallback's and tessellateScene's).
+  let pool: KernePool | undefined;
+  let tidier: Tidier | undefined;
+  // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
+  // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
+  // are CHECK.noJudge, said once.)
+  let oracleFailed: string | undefined;
+  if (meshing) try {
+    oracleFailed = await oracleHere();
+    const store = o.cache === undefined ? undefined : new FileStore({ dir: o.cache, maxBytes: cacheMb * 2 ** 20 });
+    const make = async (name: string, b: { module: string; export: string }): Promise<Tessellator> => {
+      let t: Tessellator;
+      const options = name === 'kerne' && (o['keep-failing'] || runAs) ? { ...(o['keep-failing'] ? KEEP_FAILING : {}),
+        ...(runAs ? { runAs } : {}) } : undefined;
+      if (workers > 0) {
+        const p = new KernePool(
+          { backend: { module: import.meta.resolve(b.module), export: b.export, ...(options ? { options } : {}) },
+            workers, ...(timeoutMs === undefined ? {} : { timeoutMs }) });  // else the pool's default
+        t = new PooledTessellator(p);
+        pool ??= p;
+      } else {
+        const mod = (await import(b.module)) as Record<string, new () => Tessellator>;
+        t = new mod[b.export]!();
+        if (options) t = new WithOptions(t, options);
+      }
+      // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
+      // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
+      t = new StepTessellator(t);
+      if (store) {
+        const c = new CachedTessellator(t, store);
+        cached.set(name, c);
+        t = c;
+      }
+      return t;
+    };
+    tess = await make(o.backend, backend);
+    // (Results tidied in the primary's pool, the fallback's and tessellateScene's, so a large part's tidy doesn't
+    // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
+    if (pool) tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
+    if (fallback) tess = new FallbackTessellator(tess, await make(fallbackName, fallback), tidier ? { tidier } : {});
+    await tess.init();
+  } catch (e) {
+    abandon();
+    return no('backendStart', { backend: o.backend, ...(fallback ? { fallback: fallbackName } : {}),
+      said: (e as Error).message });
+  }
+
+  const progress = !o.quiet && (io.stderr as { isTTY?: boolean }).isTTY === true;
+  lap('tessellate');
+  // Healing and meshing together: each part meshed once it's healed (a partFeed between them), in one pool. Their
+  // times by part (cad-scene's workTimes), from here.
+  const t0 = performance.now();
+  const told = { healed: 0, healing: 0, meshed: 0, meshing: 0 };
+  const tell = () => {
+    opts.onProgress?.({ ...told });
+    if (!progress) return;
+    io.stderr.write(`\r${healing ? `healing ${told.healed}/${told.healing}${tess ? ', ' : ''}` : ''}`
+      + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
+  };
+  const feed = healing && tess ? partFeed() : undefined;
+  // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
+  const own = healing && !pool && workers > 0 ? new KernePool({ workers }) : undefined;
+  const healed = !healing ? Promise.resolve() : (async () => {
+    const healer = pool ?? own;
+    try {
+      await own?.init();
+      const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit,
+        ...(healer ? { concurrency: workers, healer: poolHealer(healer, import.meta.resolve('@ncotb/cad-heal')) }
+          : {}), ...(feed ? { onReady: feed.push } : {}) };
+      await healImported(scene, { heal, onProgress: (p) => {
+        told.healed = p.done ?? told.healed, told.healing = p.total ?? told.healing;
+        tell();
+      } });
+      feed?.end();
+    } catch (e) {
+      feed?.fail(e);
+      throw e;
+    } finally {
+      own?.dispose();
+    }
+  })();
+  const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
+    ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
+    concurrency: Math.max(1, workers), target: target!, keepFailingFaces, ...(feed ? { ready: feed } : {}),
+    ...(tidier ? { tidier } : {}),
+    onPart: (_p, _m, done, total) => {
+      told.meshed = done, told.meshing = total;
+      tell();
+    },
+  });
+  const [h, m] = await Promise.allSettled([healed, meshed]);
+  if (progress) io.stderr.write('\r\x1b[K');
+  if (h.status === 'rejected') {
+    tess?.dispose();
+    abandon();
+    return no('heal', { said: (h.reason as Error).message });
+  }
+  tess?.dispose();
+  if (m.status === 'rejected') throw m.reason;
+  const work = workTimes(scene, t0);
+  // (Read after both: healing's are the scene's, meshing's its result's.)
+  const diagnostics: Diagnostic[] = [...scene.diagnostics];
+  if (oracleFailed !== undefined) diagnostics.push(coded('warning', 'pool.oracleFailed', { error: oracleFailed }));
+  let meshes = new Map<number, unknown>();
+  if (m.value) {
+    meshes = m.value.meshes;
+    for (const d of m.value.diagnostics) diagnostics.push(d);
+  }
+  // (Meshed: healing's wall time is in tessellation's, the two overlapping; `work` splits them.)
+  lap(tess ? 'tessellate' : 'heal');
+
+  // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails.
+  const asked = minAngle ?? target?.meshing.minAngle;
+  const wanted = { ...deflections, ...(asked !== undefined ? { minAngle: asked } : {}),
+    ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'],
+    // (glTF writes a part failing its target as a node without a mesh.)
+    bare: format.gltf === true };
+  const failing = target ? failingParts(scene, meshes, target.name, deflections, asked) : [];
+  // (Before the failing parts' levels go, read from them: those with faces withheld, for the summary and --strict;
+  // the faces withheld by criterion and the parts failing for their mesh, for the summary.)
+  const withheldParts = target ? scene.parts.flatMap((p, i) =>
+    (levelOf(p, target.name, deflections, asked)?.withheld?.length ? [i] : [])) : [];
+  const withheldFaces = target ? withheldOf(scene, target.name, deflections, asked) : undefined;
+  const notManifold = target ? notManifoldParts(scene, failing, target.name, deflections, asked) : [];
+  // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
+  const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
+    const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
+      deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
+      ...(target ? { target: target.name } : {}),
+      ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
+      ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined });
+    opts.onSummary?.(data);
+    if (o['summary-json'] !== undefined) {
+      const fd = fs.openSync(o['summary-json'], 'w');
+      try { for (const c of summaryJson(data)) fs.writeSync(fd, c); } finally { fs.closeSync(fd); }
+    }
+    if (!o.quiet) io.stderr.write(summaryText(data, diagnostics, o.verbose));
+  };
+  const failingRefs = failing.map((part) => {
+    const id = scene.parts[part]!.sources[0]?.id;
+    return id === undefined ? { part } : { part, id };
+  });
+  if (failing.length && o['all-or-nothing']) {
+    diagnostics.unshift(coded('error', 'target.partsFailing', { target: target!.name, parts: failingRefs,
+      written: false }));
+    abandon();
+    // (The summary's placed parts and triangles those the output would have had.)
+    report(4, meshes.size, exportView(scene, wanted), 0);
+    return 4;
+  }
+  if (failing.length) {
+    diagnostics.unshift(coded('warning', 'target.partsFailing', { target: target!.name, parts: failingRefs,
+      written: true }));
+  }
+  for (const i of failing) scene.parts[i]!.lods = [];
+  // Each part's level made at these deflections and target (the scene holds them, its parts' levels).
+  const view = exportView(scene, wanted);
+  let written = 0;
+  try {
+    const w = await format.write(scene, view, {
+      name, doubleSided: o['double-sided'], keepHidden: o['keep-hidden'], sidecar, unlitLines: o['unlit-lines'],
+      colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
+      compression, dracoBits, instancing: o['gltf-instancing'], keepEmpty: o['keep-empty'], stepSchema,
+      stepMeshes: o['step-meshes'], ...(unit !== undefined ? { unit } : {}),
+    });
+    // (None when embedded, or when there's no buffer: a scene with nothing to draw.)
+    if (sidecar && w.sidecar?.length) {
+      fs.writeFileSync(sidecarPath, w.sidecar);
+      sidecarWritten = true;
+      written += w.sidecar.length;
+    }
+    for (const c of w.chunks) {
+      written += typeof c === 'string' ? Buffer.byteLength(c) : c.length;
+      if (!out.write(c)) await new Promise<void>((resolve) => out.once('drain', () => resolve()));
+      if (outError) throw outError;
+    }
+    if (out !== io.stdout) await new Promise<void>((resolve) => out.end(() => resolve()));
+    if (outError) throw outError;
+    for (const d of w.diagnostics ?? []) diagnostics.push(d);
+  } catch (e) {
+    abandon();
+    return no('write', { output: o.output, ...said(e) });
+  }
+  lap('export');
+
+  // (The parts without a mesh are among the failing: meshed, every part has a target.)
+  const code = o.strict && (failing.length || withheldParts.length) ? 3 : 0;
+  report(code, meshing ? meshes.size : undefined, view, written);
+  return code;
+}
+
+/**
+ * The brep parts failing the target named: not meshed at all, or, under a target whose crit-manifold is an error
+ * (manufacturing, analysis), meshed at these deflections, smallest angle and target with a face withheld
+ * (Lod.withheld: a hole) or not a closed, oriented manifold over its closed shells (Mesh.defectFaces); by index. Under
+ * rendering a face withheld leaves its part written with a hole.
+ */
+export function failingParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, target: string, d: Deflections,
+  minAngle?: number): number[] {
+  const out: number[] = [];
+  const manifold = TARGETS[target as TargetName]?.levels['crit-manifold'].error !== undefined;
+  scene.parts.forEach((part, i) => {
+    if (!part.brep) return;
+    if (!meshes.has(i)) { out.push(i); return; }
+    const lod = levelOf(part, target, d, minAngle);
+    if (manifold && (lod?.withheld?.length || lod?.mesh.defectFaces?.length)) out.push(i);
+  });
+  return out;
+}
+
+/**
+ * Of the parts failing the target (failingParts), those failing it for a mesh not a closed, oriented manifold over its
+ * closed shells (Mesh.defectFaces), under a target that makes that an error; by index.
+ */
+export function notManifoldParts(scene: Scene, failing: readonly number[], target: string, d: Deflections,
+  minAngle?: number): number[] {
+  if (TARGETS[target as TargetName]?.levels['crit-manifold'].error === undefined) return [];
+  return failing.filter((i) => levelOf(scene.parts[i]!, target, d, minAngle)?.mesh.defectFaces?.length);
+}
+
+/** A run's progress in healing and meshing: the parts done and the parts to do of each. */
+export interface ConvertProgress {
+  healed: number;
+  healing: number;
+  meshed: number;
+  meshing: number;
+}
+
+/** convert's options beyond its arguments, for callers in the same process. */
+export interface ConvertOptions {
+  /** Told the run's summary as data, as --summary-json writes it (whatever --quiet). */
+  onSummary?: (s: ConvertSummary) => void;
+  /**
+   * Told each part healed or meshed, the counts so far and of all (whatever --quiet, or standard error not a
+   * terminal): what the terminal's progress line says.
+   */
+  onProgress?: (p: ConvertProgress) => void;
+  /** Told why the run stopped before converting, where it did (its words standard error's). */
+  onRefused?: (r: ConvertRefusal) => void;
+}
+
+/**
+ * A run's summary as data (--summary-json, ConvertOptions.onSummary): what its text says, for programs to read rather
+ * than parse. Parts by index into the scene, with their source's id where they have one; times in milliseconds.
+ */
+export interface ConvertSummary {
+  /** The exit code. */
+  exit: number;
+  parts: { total: number; brep: number;
+    /** B-rep parts tessellated; absent when nothing was (STEP output without --step-meshes). */
+    tessellated?: number;
+    /** Placed in the output (or, with nothing written for failing the target, that it would have had). */
+    placed: number;
+    /** B-rep parts without a mesh (tessellation failed), each with why: its errors' codes and data. */
+    failed: FailedPart[];
+    /**
+     * The parts failing the target (failingParts): written without meshes, or with --all-or-nothing nothing written.
+     */
+    failing: PartRef[];
+    /** The parts with faces withheld (in error under the target), whether or not they fail it as parts. */
+    withheld: PartRef[];
+    /**
+     * Of `failing`, those whose mesh is not a closed, oriented manifold over its closed shells (Mesh.defectFaces) under
+     * a target that makes that an error (manufacturing, analysis), with or without a face withheld; empty without one.
+     */
+    notManifold: PartRef[] };
+  triangles: number;
+  bytesWritten: number;
+  /** The meshing profile (custom where the deflections are no profile's), the deflections, the target. */
+  profile: string;
+  deflections: Deflections;
+  target?: string;
+  healed: boolean;
+  /**
+   * import, export; meshed, `tessellate` (healing's wall time in it: they overlap) and `work` (each phase's parts'
+   * time, cad-scene's workTimes); not meshed, `heal` where healed.
+   */
+  times: { import: number; heal?: number; tessellate?: number; export?: number; work?: WorkTimes };
+  /** Each mesh cache's counts (its name where there are several). */
+  caches: { name: string; hits: number; failureHits: number; misses: number; errors: number }[];
+  /** The counts by severity, and every diagnostic said (the text's, all of them), as codes and data. */
+  diagnostics: { errors: number; warnings: number; notes: number; list: SaidDiagnostic[] };
+  /**
+   * Under a target: the faces withheld (in error under it), and how many are in error by each criterion (a face
+   * counted under each).
+   */
+  withheld?: { faces: number; byCriterion: Partial<Record<Criterion, number>> };
+  /** --keep-failing: kerne kept the faces it would fail, for debugging. */
+  keptFailing: boolean;
+  /** The backend's pool's time per part in ms (0: none); absent without a pool. */
+  timeoutMs?: number;
+  /** Meshed (a FallbackTessellator), what its fallback backend meshed: fallbackOf. */
+  fallback?: FallbackCounts;
+}
+
+/**
+ * What the fallback backend meshed: parts whole (`fallback.part`), by why (the primary's first problem's kind, a
+ * thrown one's as `threw:` and its `errorCode`, else `threw`), and the parts with faces by it (`fallback.faces`) and
+ * those faces.
+ */
+export interface FallbackCounts { whole: number; wholeBy: Record<string, number>; parts: number; faces: number }
+
+/** Where summaryJson puts the diagnostics' list: a value no summary has. */
+const LIST_HOLE = '\u0000list';
+
+/**
+ * --summary-json's text in pieces: the summary as JSON, indented, its diagnostics' list one entry a line, so a
+ * long list never makes one string.
+ */
+export function* summaryJson(s: ConvertSummary): Generator<string> {
+  const { list, ...counts } = s.diagnostics;
+  const text = JSON.stringify({ ...s, diagnostics: { ...counts, list: LIST_HOLE } }, null, 2);
+  const hole = `"list": ${JSON.stringify(LIST_HOLE)}`, at = text.indexOf(hole);
+  yield `${text.slice(0, at)}"list": [`;
+  for (let i = 0; i < list.length; i++) yield `${i ? ',' : ''}\n      ${JSON.stringify(list[i])}`;
+  yield `${list.length ? '\n    ' : ''}]${text.slice(at + hole.length)}\n`;
+}
+
+/** A diagnostic in the summary: what code reads of it (its message is for people: the text's). */
+export type SaidDiagnostic = Pick<Diagnostic, 'severity' | 'code' | 'data' | 'source'>;
+
+/** A part in the summary: its index in the scene, and its source's id (a STEP part's representation). */
+export interface PartRef { part: number; id?: number | string }
+
+/**
+ * A B-rep part without a mesh: its errors (severity error, the part their source), each its code and the whole of its
+ * data (`mesh.partFailed`'s backend and kind; `tessellation.failed`'s and `fallback.failedToo`'s `errorCode`, a
+ * pool's `cpuTimeout` or `timeout`), in the order said.
+ */
+export interface FailedPart extends PartRef { errors: { code: string; data: unknown }[] }
+
+/** The B-rep parts without a mesh, by index, each with its errors (by its source: the part's first). */
+export function failedParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, diagnostics: readonly Diagnostic[]) {
+  const failed = scene.parts.flatMap((p, i) => (p.brep && !meshes.has(i) ? [i] : []));
+  const bySource = new Map(failed.map((i) => [scene.parts[i]!.sources[0], [] as { code: string; data: unknown }[]]));
+  for (const d of diagnostics) {
+    if (d.severity !== 'error' || !d.source || d.code === undefined) continue;
+    bySource.get(d.source)?.push({ code: d.code, data: d.data });
+  }
+  return failed.map((i) => [i, bySource.get(scene.parts[i]!.sources[0]) ?? []] as const);
+}
+
+/** What the fallback backend meshed, from tessellateScene's diagnostics (each part's by its source). */
+export function fallbackOf(diagnostics: readonly Diagnostic[]): FallbackCounts {
+  const out: FallbackCounts = { whole: 0, wholeBy: {}, parts: 0, faces: 0 };
+  const faces = new Map<object, Set<number>>();
+  const add = (src: object, f: number) => {
+    let set = faces.get(src);
+    if (!set) faces.set(src, set = new Set());
+    set.add(f);
+  };
+  for (const d of diagnostics) {
+    if (!d.source) continue;
+    if (hasCode(d, 'fallback.part')) {
+      const p = d.data.problems?.[0];
+      const why = !p ? 'none said' : p.kind === 'threw' ? `threw${p.errorCode ? `:${p.errorCode}` : ''}` : p.kind;
+      out.whole++;
+      out.wholeBy[why] = (out.wholeBy[why] ?? 0) + 1;
+    } else if (hasCode(d, 'fallback.faces')) for (const f of d.data.faces) add(d.source, f);
+  }
+  out.parts = faces.size;
+  for (const set of faces.values()) out.faces += set.size;
+  return out;
+}
+
+/** The summary's facts, from the run; what it reads from the parts' levels read before the failing parts' go. */
+export function summaryOf(scene: Scene, r: { exit: number; meshed: number | undefined;
+  meshes: ReadonlyMap<number, unknown>; view: ExportView;
+  written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
+  cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
+  failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
+  withheldFaces?: ConvertSummary['withheld']; target?: string; minAngle?: number;
+  keptFailing: boolean; timeoutMs?: number; fallback?: boolean }): ConvertSummary {
+  const brep = scene.parts.filter((p) => p.brep).length;
+  let placed = 0, triangles = 0;
+  const walk = (n: ExportView['roots'][number]) => {
+    for (const p of n.parts) { placed++; triangles += r.view.looks[p.look]!.indices.length / 3; }
+    n.children.forEach(walk);
+  };
+  // (The scene's root parts too: a file of one part has nothing else.)
+  walk({ parts: r.view.parts, children: r.view.roots } as unknown as ExportView['roots'][number]);
+  const ref = (i: number): PartRef => {
+    const id = scene.parts[i]!.sources[0]?.id;
+    return { part: i, ...(id !== undefined ? { id } : {}) };
+  };
+  const count = (sev: Diagnostic['severity']) => r.diagnostics.filter((d) => d.severity === sev).length;
+  const t = r.times, meshed = r.meshed !== undefined;
+  // (Not meshed (STEP output), the scene's placements: the view has no meshes to place.)
+  if (!meshed) placed = [...partInstances(scene)].length;
+  return {
+    exit: r.exit,
+    parts: { total: scene.parts.length, brep, ...(meshed ? { tessellated: r.meshed } : {}), placed,
+      failed: meshed ? failedParts(scene, r.meshes, r.diagnostics).map(([i, errors]) => ({ ...ref(i), errors })) : [],
+      failing: r.failing.map(ref), withheld: r.withheldParts.map(ref),
+      notManifold: r.notManifold.map(ref) },
+    triangles,
+    bytesWritten: r.written,
+    profile: meshProfileOf(r.deflections) ?? 'custom',
+    deflections: r.deflections,
+    ...(r.target ? { target: r.target } : {}),
+    healed: r.healed,
+    times: { import: t.import!, ...(meshed ? { tessellate: t.tessellate! } : r.healed ? { heal: t.heal! } : {}),
+      ...(r.exit === 4 ? {} : { export: t.export! }), ...(meshed && r.healed && r.work ? { work: r.work } : {}) },
+    caches: [...r.cached].map(([name, c]) => {
+      const s = c.stats();
+      return { name, hits: s.hits, failureHits: s.failureHits, misses: s.misses, errors: s.errors };
+    }),
+    diagnostics: { errors: count('error'), warnings: count('warning'), notes: count('info'),
+      list: r.diagnostics.map((d) => ({ severity: d.severity, code: d.code, data: d.data,
+        ...(d.source ? { source: d.source } : {}) })) },
+    ...(r.withheldFaces ? { withheld: r.withheldFaces } : {}),
+    keptFailing: r.keptFailing,
+    ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
+    ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
+  };
+}
+
+/** The level a part was meshed at for these deflections, smallest angle and target (failingParts', the summary's). */
+function levelOf(part: Scene['parts'][number], target: string, d: Deflections, minAngle?: number): Lod | undefined {
+  return part.lods.find((l) => l.from === 'tessellated' && l.target === target
+    && l.linearDeflection === d.linearDeflection && l.angularDeflection === d.angularDeflection
+    && l.edgeAngularDeflection === edgeAngle(d) && l.minAngle === minAngle);
+}
+
+/**
+ * The faces withheld under the target (each level's Lod.withheld), and how many are in error by each criterion: their
+ * records classed again as the target's judge classed them (cad-scene's classifyAll, at the level's deflections, the
+ * linear one floored as the target floors it).
+ */
+export function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
+  ConvertSummary['withheld']> {
+  const t = TARGETS[target as TargetName]!;
+  const by: Partial<Record<Criterion, number>> = {};
+  let faces = 0;
+  for (const part of scene.parts) {
+    const lod = levelOf(part, target, d, minAngle);
+    if (!lod?.withheld?.length || !lod.records) continue;
+    const withheld = new Set(lod.withheld);
+    faces += withheld.size;
+    // (Judged as tessellateScene judged it: at the deflection the target floors the part's to.)
+    const lin = part.brep ? deflectionFor(t, lod.linearDeflection!, modelSize(part.brep.model)) : lod.linearDeflection!;
+    const { faces: classed } = classifyAll(lod.records, t, { linearDeflection: lin,
+      angularDeflection: lod.angularDeflection! });
+    for (const f of classed) {
+      if (!withheld.has(f.entityId)) continue;
+      for (const x of CRITERIA) if (f.criteria[x].class === 'error') by[x] = (by[x] ?? 0) + 1;
+    }
+  }
+  return { faces, byCriterion: by };
+}
+
+/**
+ * The run's summary as text, from its data: `tessellated` absent when nothing was (STEP output); the pool's time per
+ * part with --verbose; with healing and meshing, their wall time together, then each one's parts' time (in workers,
+ * without their waits) and its share.
+ */
+export function summaryText(d: ConvertSummary, diagnostics: readonly Diagnostic[], verbose: boolean): string {
+  const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+  const p = d.parts, t = d.times;
+  let text: string;
+  if (p.tessellated === undefined) {
+    text = `${p.total} parts (${p.brep} brep parts, not tessellated), ${p.placed} `
+      + `placed; ${(d.bytesWritten / 1e6).toFixed(1)} MB written\n`
+      + `import ${s(t.import)}, ${d.healed ? `healing ${s(t.heal!)}, ` : ''}export ${s(t.export ?? 0)}\n`;
+  } else {
+    text = `${p.total} parts (${p.tessellated} of ${p.brep} brep parts tessellated), ${p.placed} placed; `
+      + `${d.triangles} triangles; `
+      + `${(d.bytesWritten / 1e6).toFixed(1)} MB written\n`;
+    const meshing = `${d.profile}: ${describe(d.deflections)}`;
+    text += `import ${s(t.import)}, ${d.healed ? 'healing and ' : ''}tessellation `
+      + `${s(t.tessellate!)} (${meshing}), `
+      + `export ${s(t.export ?? 0)}\n`;
+    if (t.work) {
+      const pc = (x: number) => `${Math.round(100 * x)}%`;
+      text += `by part: healing ${s(t.work.healMs)} (${pc(t.work.healShare)}), tessellation ${s(t.work.meshMs)} `
+        + `(${pc(1 - t.work.healShare)})\n`;
+    }
+  }
+  for (const c of d.caches) {
+    text += `cache${d.caches.length > 1 ? ` (${c.name})` : ''}: ${c.hits} hits (${c.failureHits} failures), `
+      + `${c.misses} misses${c.errors ? `, ${c.errors} errors` : ''}\n`;
+  }
+  if (d.keptFailing) text += 'debugging (--keep-failing): kerne kept the faces it would fail for their mesh\n';
+  if (verbose && d.timeoutMs !== undefined) {
+    text += `time per part in a worker: ${d.timeoutMs > 0 ? `${d.timeoutMs / 1000} s` : 'none'}\n`;
+  }
+  const n = d.diagnostics;
+  text += `${n.errors} errors, ${n.warnings} warnings, ${n.notes} notes\n`;
+  return text + listed(diagnostics, verbose);
+}
+
+/**
+ * The summary's list of problems: the first 20 errors and warnings, errors first (a file's warnings, one or more a
+ * part, can be many), each kind in the order found, "..." where there are more; `all` (--verbose) every one, the notes
+ * last.
+ */
+export function listed(diagnostics: readonly Diagnostic[], all = false): string {
+  const kinds: Diagnostic['severity'][] = all ? ['error', 'warning', 'info'] : ['error', 'warning'];
+  const listing = kinds.flatMap((k) => diagnostics.filter((d) => d.severity === k));
+  const shown = all ? listing : listing.slice(0, 20);
+  let text = '';
+  // (A face's own verdict names it first: its id not said twice.)
+  const own = (d: Diagnostic) => (hasCode(d, 'face.verdict') || hasCode(d, 'face.noTriangles'))
+    && d.data.face === d.source?.id;
+  const id = (d: Diagnostic) => d.source && !own(d) ? `#${d.source.id}: ` : '';
+  for (const d of shown) text += `  ${d.severity}: ${id(d)}${d.message}\n`;
+  return shown.length < listing.length ? `${text}  ...\n` : text;
+}

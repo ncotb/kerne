@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, type BrepData, validateBrep } from '@ncotb/cad-brep';
+import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { collapseShortEdges } from '../src/fix/collapse.ts';
 import { healFix } from '@ncotb/cad-scene';
-import { dataOf, rounded } from './util.ts';
+import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -75,7 +75,7 @@ function cornered({ tol = 0.05, chain = false, alone = false, item = false, arc 
   return b.finish();
 }
 
-const errors = (d: BrepData) => validateBrep(d).filter((x) => x.severity === 'error').map((x) => x.message);
+const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const rows = (xs: ArrayLike<number>, id: number) => Array.from(xs).flatMap((x, i) => x === id ? [i] : []);
 
 /** Each loop running end to end (each coedge's end its next's start). */
@@ -180,6 +180,7 @@ test('shortEdgeCollapse in healPart: off by default, its diagnostic on, healing 
   assert.deepEqual(errors(r.model), []);
   const again = await healPart(r.model, on, module, undefined, r.analysis);
   assert.equal(again.changed, false);
-  const back = await healPart(r.model, {}, module, undefined, r.analysis);
-  assert.deepEqual(Array.from(back.model.face.id), [1, 2]);
+  // With the fix off: the healed model healed so, the face still gone.
+  const back = await healedAgain(module, r, {});
+  assert.deepEqual(Array.from(back.model.face.id), [1]);
 });

@@ -1,4 +1,4 @@
-// areaOracle (the judging area oracle tess-workers' workers set) and shellVolumes (shells' exact orientation).
+// areaOracle (the judging area oracle kerne-workers' workers set) and shellVolumes (shells' exact orientation).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';

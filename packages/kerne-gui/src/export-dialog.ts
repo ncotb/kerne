@@ -1,5 +1,6 @@
-// Export...: a modal with the format and its options, stepconv's (export-model.ts), shown for the format chosen, and
-// whether to apply the viewer's hiding and opacity (export-shown.ts); the choices kept for next time in this page.
+// Export...: a modal with the format and its options, kerne-cli convert's (export-model.ts), shown for the format
+// chosen, and whether to apply the viewer's hiding and opacity (export-shown.ts); the choices kept for next time in
+// this page.
 
 import { showDialog } from './dialog.ts';
 import { LENGTH_UNITS } from '@ncotb/cad-scene';
@@ -12,7 +13,7 @@ export type ExportChoice = Omit<ExportRequest, 'name' | 'bin' | 'shown'> & { sho
 /** The last choices made in this page (not remembered across reloads: settings-store.ts). */
 let last: ExportChoice | undefined;
 
-/** The last choices made in this page (stepconv's defaults the first time). */
+/** The last choices made in this page (kerne-cli convert's defaults the first time). */
 export function rememberedExport(): ExportChoice {
   return last ? { ...last } : { ...DEFAULT_EXPORT, shown: false };
 }
@@ -51,6 +52,15 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   fl.textContent = 'Format';
   fl.append(format);
   box.append(fl);
+  // The node exported alone (a node's Export... fills it in; File's leaves it empty, the whole model).
+  const sl = document.createElement('label');
+  sl.textContent = 'Sub-tree';
+  const sub = Object.assign(document.createElement('input'), { type: 'text', value: c.subtree ?? '',
+    placeholder: 'empty: the whole model', spellcheck: false, autocomplete: 'off' });
+  sub.dataset.key = 'subtree';
+  sub.addEventListener('input', () => { c.subtree = sub.value.trim(); });
+  sl.append(sub);
+  box.append(sl);
   const rows: { row: HTMLElement; when: (typeof BOXES)[number][2] }[] = [];
   for (const [key, text, when] of BOXES) {
     const row = document.createElement('label');
@@ -87,7 +97,7 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   schema.dataset.key = 'stepSchema';
   schemaRow.append(schema);
   box.append(schemaRow);
-  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's and three.js's metres), or one chosen.
+  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's metres), or one chosen.
   const unitRow = document.createElement('label');
   unitRow.textContent = 'Unit';
   const unit = document.createElement('select');
@@ -109,9 +119,9 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
       (when === 'gltf' && f.gltf) || (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf)
       || (when === 'meshes' && !f.step) || (when === 'stepMeshes' && f.step && c.stepSchema === 'ap242'));
     schemaRow.hidden = !f.step;
-    const metres = f.gltf || c.format === 'threejs';
+    const metres = f.gltf;
     unit.options[0]!.text = metres ? 'Default: metre (the format\'s)' : 'Default: the source\'s, else millimetre';
-    unitNote.textContent = metres && c.unit !== 'default' && c.unit !== 'm' ? `${f.gltf ? 'glTF' : 'three.js'} `
+    unitNote.textContent = metres && c.unit !== 'default' && c.unit !== 'm' ? 'glTF '
       + 'readers take lengths for metres whatever is written: other applications will show the model at the wrong '
       + 'size.' : '';
     unitNote.hidden = !unitNote.textContent;
@@ -143,6 +153,8 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   const r = await showDialog({ key: 'export', title: 'Export', body: [], content: box,
     buttons: [{ label: 'Export...', value: 'export', primary: true }, { label: 'Cancel', value: 'cancel' }] });
   if (r.button !== 'export') return undefined;
-  last = { ...c };
+  // (The sub-tree not kept: the next File's Export... is the whole model's.)
+  const { subtree: _, ...kept } = c;
+  last = kept;
   return c;
 }

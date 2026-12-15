@@ -5,8 +5,13 @@ import { box, cube, spheres } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { plate } from './plate.ts';
 import { classifyAll, coded, faceTolerance, FallbackTessellator, filledMessage, fillFaces, fillResult, judgeResult,
-  openEdges, oracleMeasures, type Scene, TARGETS, tessellateScene, type TessellationResult, type Tessellator }
+  hasCode, openEdges, oracleMeasures, type Scene, TARGETS, tessellateScene, type TessellationResult, type Tessellator }
   from '../src/index.ts';
+import { checkSplitOf, splitByPosition } from '../src/split.ts';
+import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+setMeshJudge(NO_MESH_JUDGE);
 
 /** A box 1 x 1 x 0.05: its four sides slivers 0.05 wide. */
 function thin() {
@@ -44,6 +49,14 @@ test('fill: a sliver no backend meshed made of triangles between its rim\'s poin
   assert.deepEqual([f.filled, [...f.skipped]], [[side], []]);
   assert.ok(closedOriented(f.result));
   assert.deepEqual(openEdges(d, f.result).open, []);
+  // Classes made again by position: each point it added (the same numbers as a rim's) a split of an old vertex.
+  assert.deepEqual([f.result.splitOfBy, checkSplitOf(f.result)], ['position', []]);
+  const s = f.result.splitOf!, base = r.positions.length / 3;
+  for (let v = base; v < s.length; v++) assert.ok(s[v]! < base, `vertex ${v}`);
+  // By topology: kept so, each point added made one with its neighbours' at it.
+  const ft = fillFaces(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, 0.1).result;
+  assert.deepEqual([ft.splitOfBy, checkSplitOf(ft)], ['topology', []]);
+  for (let v = base; v < ft.splitOf!.length; v++) assert.ok(ft.splitOf![v]! < base, `vertex ${v}`);
   assert.ok(judgeResult(f.result, d, 0.1).ok, JSON.stringify(judgeResult(f.result, d, 0.1)));
   // Its neighbours untouched; the faces still partition the indices.
   assert.deepEqual(Array.from(f.result.indices.subarray(0, r.indices.length)).filter((_, k) =>
@@ -133,17 +146,21 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
       properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
   const s = scene();
-  const out = await tessellateScene(s, backend(r), { linearDeflection: 0.1 });
-  assert.deepEqual(out.diagnostics.map((x) => [x.code, x.data]), [['mesh.filled', { faces: [side], wide: [],
-    folded: [] }]]);
+  const out = await tessellateScene(s, backend(r), { target: 'rendering', linearDeflection: 0.1 });
+  // (The target's verdict on the face filled is the next test's.)
+  const verdict = (x: { code?: string }) => x.code === 'face.verdict' || x.code === 'target.summary';
+  assert.deepEqual(out.diagnostics.filter((x) => !verdict(x)).map((x) => [x.code, x.data]), [['mesh.filled',
+    { faces: [side], wide: [], folded: [] }]]);
   assert.ok(s.parts[0]!.lods[0]!.mesh.faces.some((f) => f.source === side && f.count > 0));
-  const off = await tessellateScene(scene(), backend(r), { linearDeflection: 0.1, fill: false });
-  assert.ok(off.diagnostics.some((x) => x.code === 'mesh.facesFailed'));
+  const off = await tessellateScene(scene(), backend(r), { target: 'rendering', linearDeflection: 0.1, fill: false });
+  // (A face without triangles, said by the target's judge in place of the backend's error.)
+  assert.ok(off.diagnostics.some((x) => hasCode(x, 'face.noTriangles') && x.data.face === side));
   // The primary's sliver filled, it is sound: the fallback not asked.
   const b = backend(quads(d));
   const t = new FallbackTessellator(backend(r), b);
   await t.init();
-  const res = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(d.buffer), linearDeflection: 0.1,
+  const res = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(d.buffer),
+    linearDeflection: 0.1,
     angularDeflection: 0.5 });
   assert.equal(b.asked, 0);
   assert.ok(judgeResult(res, d, 0.1).ok);
@@ -271,13 +288,16 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
       properties: {}, origin: [0, 0, 0], lods: [], brep: { model: m } }] });
-  const on = await tessellateScene(scene(), backend(rm), { linearDeflection: D });
-  assert.deepEqual(on.diagnostics.map((x) => [x.code, x.data]), [['mesh.filled', { faces: [side], wide: [side],
-    folded: [] }]]);
-  const off = await tessellateScene(scene(), backend(rm), { linearDeflection: D, fillTolerance: false });
-  assert.ok(off.diagnostics.some((x) => x.code === 'mesh.facesFailed'));
-  const req = { format: 'cad-brep' as const, data: new Uint8Array(m.buffer), linearDeflection: D,
-    angularDeflection: 0.5 };
+  const on = await tessellateScene(scene(), backend(rm), { target: 'rendering', linearDeflection: D });
+  // (The target's verdict on the face filled aside: crit-complete's warning, as for any face the fill alone meshed.)
+  const verdict = (x: { code?: string }) => x.code === 'face.verdict' || x.code === 'target.summary';
+  assert.deepEqual(on.diagnostics.filter((x) => !verdict(x)).map((x) => [x.code, x.data]), [['mesh.filled',
+    { faces: [side], wide: [side], folded: [] }]]);
+  const off = await tessellateScene(scene(), backend(rm), { target: 'rendering', linearDeflection: D,
+    fillTolerance: false });
+  assert.ok(off.diagnostics.some((x) => hasCode(x, 'face.noTriangles') && x.data.face === side));
+  const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(m.buffer),
+    linearDeflection: D, angularDeflection: 0.5 };
   // (The fallback's backend: one that fails the part outright, so only the primary's fill can mend it.)
   const none = backend({ ...quads(m), faces: [], indices: new Uint32Array(), diagnostics: [failed] });
   const yes = await new FallbackTessellator(backend(rm), none).tessellate(req);
@@ -431,7 +451,7 @@ test('fill: not a face whose id another shares, of other than one edge loop, or 
   const holed = plate();
   const none = { origin: [0, 0, 0] as [number, number, number], positions: new Float32Array(),
     indices: new Uint32Array(), faces: [{ entityId: 10, start: 0, count: 0 }], edges: [],
-    edgePositions: new Float32Array(), diagnostics: [failed] };
+    edgePositions: new Float32Array(), splitOfBy: 'position' as const, diagnostics: [failed] };
   assert.equal(fillFaces(holed, none, 0.1).skipped.get(10), 'notOneLoop');
   // The side's edges redrawn: its first edge's polyline from a to b, the others' as given.
   const loop = decode.face(d, [...d.face.id].indexOf(side)).loops[0]!;

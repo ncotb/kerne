@@ -19,7 +19,8 @@ import { transformBrep } from '../src/bake.ts';
 
 const copiesOf = (d: BrepData) => Array.from({ length: rowCount(d, 'copy') }, (_, k) => dec.copy(d, k));
 import type { Curve, Item, Surface, Transform } from '../src/types.ts';
-import { box, cube, everyKind, facetedAndWire, reversedUses, seamCylinder, spheres, withVoid } from './models.ts';
+import { box, cube, everyKind, facetedAndWire, keepCurves, reversedUses, seamCylinder, spheres, withVoid } from
+  './models.ts';
 
 type V = number[];
 const rot = (a: number, ax: 0 | 1 | 2): V => {
@@ -167,7 +168,12 @@ function checkBaked(a: BrepData, b: BrepData, t: Transform, where: string): numb
         const pb = b.coedge.pcurve[cob]!;
         if (pb < 0) continue;
         const lb = b.face.firstLoop[g]! + (l - a.face.firstLoop[f]!);
-        const ea = curveEvaluator(a, pa)!, eb = curveEvaluator(b, pb)!;
+        // (A p-curve the library doesn't evaluate, such as a 2D composite, isn't checked; its copy must be evaluated
+        // where it is.)
+        const ea = curveEvaluator(a, pa);
+        if (!ea) continue;
+        const eb = curveEvaluator(b, pb);
+        assert.ok(eb, `${where}: face ${f}'s p-curve ${pa} evaluated, its copy ${pb} not`);
         for (const x of samples(ea.range)) {
           const [u, v] = ea.point(x) as [number, number], [u2, v2] = eb.point(x) as [number, number];
           assert.ok(near(apply(t, sa.point(u, v)), sb.point(u2, v2), tol), `${where}: face ${f}'s p-curve at ${x}`);
@@ -464,7 +470,9 @@ test('a 2D conic under a point reflection (both coordinates negated) keeps its p
   const c: Curve = { kind: 'ellipse', position: { origin: [0.5, 0.25], xDir: [0.6, 0.8] }, semiAxis1: 2, semiAxis2: 1 };
   const m = curve2([-3, -3], c);
   assert.ok(!('refused' in m));
-  const b = new BrepBuilder(), k0 = b.addCurve(c), k1 = b.addCurve(m), d = b.finish();
+  const b = new BrepBuilder(), k0 = b.addCurve(c), k1 = b.addCurve(m);
+  keepCurves(b, [{ row: k0, dim: 2 }, { row: k1, dim: 2 }]);
+  const d = b.finish();
   const e0 = curveEvaluator(d, k0)!, e1 = curveEvaluator(d, k1)!;
   for (const t of [0, 1, 2.5, 4]) assert.ok(near(e0.point(t).map((x) => -3 * x), e1.point(t), 1e-12), `${t}`);
   // A reflection of one coordinate has no conic form; an unequal scale neither.
