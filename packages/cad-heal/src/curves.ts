@@ -230,15 +230,16 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     };
     let surfInfo: ReturnType<Geometry['surfaceInfo']> | undefined, closes: [number, number] | undefined;
     // Each direction's period as every consumer of the healed face reads it (fix/domain.ts): the surface's, else the
-    // face API's, else the surface's range where it closes in fact at the face's tolerance (the face API can't take
-    // every face before healing); NaN where that isn't evaluated. Asked only where a point is past a side.
+    // face API's, else the surface's range where it closes in fact at the face's tolerance (asked of the bare
+    // surface: the face API can't take every face before healing); NaN where the surface isn't made. Asked only where
+    // a point is past a side.
     const readPeriods = (): [number, number] => {
       surfInfo ??= g.surfaceInfo(surface);
       const [pu, pv] = periodsOf(), si = surfInfo;
       const own = [si.uPeriod > 0 ? si.uPeriod : pu, si.vPeriod > 0 ? si.vPeriod : pv];
       if (own[0]! > 0 && own[1]! > 0) return own as [number, number];
       const ft = d.face.tolerance[f]!;
-      closes ??= closesInFact(g, surface, si, Number.isFinite(ft) && ft > tol.part ? ft : tol.part);
+      closes ??= closesInFact(g, surface, Number.isFinite(ft) && ft > tol.part ? ft : tol.part);
       return [own[0]! > 0 ? own[0]! : closes[0], own[1]! > 0 ? own[1]! : closes[1]];
     };
     // A p-curve the pass writes (in its edge's parameter, `range` from the start vertex): its ends through the surface

@@ -120,7 +120,7 @@ void put(double* out, const Box3& b) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t cg_api_version() { return 4; }
+int32_t cg_api_version() { return 5; }
 
 /**
  * A model from `size` bytes at `buffer` (from malloc; owned by the model from now on, freed by cg_model_free or
@@ -295,6 +295,21 @@ int32_t cg_surface_info(int32_t h, int32_t row, double* out) {
   if (!f) return static_cast<int32_t>(s);
   SurfaceDomain d = f->domain();
   out[0] = d.u.lo, out[1] = d.u.hi, out[2] = d.v.lo, out[3] = d.v.hi, out[4] = d.uPeriod, out[5] = d.vPeriod;
+  return 0;
+}
+
+/**
+ * The surface's periods (u, v) into out[0..1] as a consumer of a face at tol reads them (closeInFact at tol, the part's
+ * where tol isn't positive): its own, else its range where it closes in fact, else 0; makeSurface's status.
+ */
+int32_t cg_surface_closed(int32_t h, int32_t row, double tol, double* out) {
+  Status s;
+  Entry* e = entry(h);
+  if (!e || row < 0 || row >= e->model.surfaces()) return static_cast<int32_t>(Status::invalidModel);
+  std::unique_ptr<Surface> made = makeSurface(e->model, row, s);
+  if (!made) return static_cast<int32_t>(s);
+  SurfaceDomain d = closeInFact(std::move(made), tol > 0 ? tol : e->tols.part())->domain();
+  out[0] = d.uPeriod, out[1] = d.vPeriod;
   return 0;
 }
 

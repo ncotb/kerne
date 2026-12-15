@@ -12,36 +12,12 @@ import type { Geometry, SurfaceInfo } from '@ncotb/cad-geom';
 import type { Curve2 } from '../edit.ts';
 import { spaced } from '../measure.ts';
 
-/** cad-geom's closeInFact (surface_closed.cpp), which the face API applies at the face's tolerance: a direction with a
- * finite range closes where its two ends are one curve within tol at 9 points of the other range (of [-1, 1] where
- * that's infinite), and the surface is at least ACROSS x tol across it along one of those (64 steps). */
-const ACROSS = 10, ACROSS_STEPS = 64;
-
-/** Per direction (u, v) of surface row `surface` (its info `si`), its period as a consumer of a face at `tol` reads
- * it: the surface's own, else its range where it closes in fact, else 0; NaN where the surface isn't evaluated. */
-export function closesInFact(g: Geometry, surface: number, si: SurfaceInfo, tol: number): [number, number] {
-  const window = (r: [number, number]): [number, number] =>
-    Number.isFinite(r[0]) && Number.isFinite(r[1]) ? r : [Math.max(r[0], -1), Math.min(r[1], 1)];
-  const period = (isU: boolean) => {
-    const own = isU ? si.uPeriod : si.vPeriod, r: [number, number] = isU ? si.u : si.v;
-    if (own > 0) return own;
-    if (!(Number.isFinite(r[0]) && Number.isFinite(r[1]))) return 0;
-    const ys = spaced(...window(isU ? si.v : si.u), 9), xs = spaced(r[0], r[1], ACROSS_STEPS + 1), uv: number[] = [];
-    for (const y of ys) for (const x of xs) uv.push(...(isU ? [x, y] : [y, x]));
-    const S = g.evalSurface(surface, uv, 0);
-    if (S.status !== 'ok' || S.statuses.some((x) => x !== 0)) return NaN;
-    const P = S.values, at = (k: number, j: number) => 3 * (k * (ACROSS_STEPS + 1) + j);
-    const dist = (i: number, j: number) => Math.hypot(P[i]! - P[j]!, P[i + 1]! - P[j + 1]!, P[i + 2]! - P[j + 2]!);
-    let across = 0;
-    for (let k = 0; k < ys.length; k++) {
-      if (!(dist(at(k, 0), at(k, ACROSS_STEPS)) <= tol)) return 0;
-      let len = 0;
-      for (let j = 1; j <= ACROSS_STEPS; j++) len += dist(at(k, j - 1), at(k, j));
-      across = Math.max(across, len);
-    }
-    return across >= ACROSS * tol ? r[1] - r[0] : 0;
-  };
-  return [period(true), period(false)];
+/** Per direction (u, v) of surface row `surface`, its period as a consumer of a face at `tol` reads it: cad-geom's
+ * rule (Geometry.surfaceClosed, the face API's), the surface's own, else its range where it closes in fact, else 0;
+ * NaN where the surface isn't made. */
+export function closesInFact(g: Geometry, surface: number, tol: number): [number, number] {
+  const r = g.surfaceClosed(surface, tol);
+  return r.status === 'ok' ? [r.uPeriod, r.vPeriod] : [NaN, NaN];
 }
 
 /** x brought into [lo, lo + period) where period > 0 and x is outside [lo, hi]. */
