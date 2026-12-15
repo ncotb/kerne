@@ -151,6 +151,11 @@ public:
    * holds every face's criteria through its rounds, and each face's memos (up to a million points each) add up.
    */
   virtual void dropMemos() const {}
+  /**
+   * Deflections::thinTilt's bound on (the default) or off for this face's later judgements (PartOptions::
+   * thinTiltBudget); its memos dropped, verdicts made under the other setting not reused.
+   */
+  virtual void setThinTilt(bool on) { (void)on; }
   /** A boundary point in a loop's order: its (u, v), its own 3D point, whether a model edge's sample. */
   struct LoopPoint {
     cadgeom::Vec2 uv;

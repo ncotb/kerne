@@ -11,7 +11,7 @@ import { BrepFormatError } from '@ncotb/cad-brep';
 import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 34;
+const API_VERSION = 35;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -101,6 +101,7 @@ interface KerneExports {
   _tc_set_develop: Fn;
   _tc_set_area_balance: Fn;
   _tc_set_thin_tilt: Fn;
+  _tc_set_thin_tilt_budget: Fn;
   _tc_set_collapse_needles: Fn;
   _tc_set_step_over_tangles: Fn;
   _tc_set_fan_under_tolerance: Fn;
@@ -432,9 +433,14 @@ export interface KerneInitOptions {
   /**
    * How far a triangle thinner than the refinement floor may tilt against its corners' normals, as a multiple of the
    * angle, before it's refused as any facet past the angle (criteria.h's Deflections::thinTilt: a tilted facet adds
-   * area); default 2, 0 for no bound.
+   * area); default 2, 0 for no bound. A request's thinTilt takes its place for that request.
    */
   thinTilt?: number;
+  /**
+   * The thin tilt bound per face at most this times its triangles without it (part.h's PartOptions::thinTiltBudget:
+   * a face past it is meshed without the bound, said in an info, `kerne.thinTiltDropped`); default 2, 0 for no limit.
+   */
+  thinTiltBudget?: number;
   /**
    * Collapse each face's needles once meshed (part.h's PartOptions::collapseNeedles: thinner than the refinement
    * floor, the corners' normals agreeing, the facet against all three); default true.
@@ -559,6 +565,7 @@ export class KerneTessellator implements Tessellator {
   private develop = true;
   private areaBalance = -1;
   private thinTilt = -1;
+  private thinTiltBudget = -1;
   private collapseNeedles = true;
   private stepOverTangles = true;
   private fanUnderTolerance = true;
@@ -605,6 +612,7 @@ export class KerneTessellator implements Tessellator {
     this.develop = opts.develop ?? true;
     this.areaBalance = opts.areaBalance ?? -1;
     this.thinTilt = opts.thinTilt ?? -1;
+    this.thinTiltBudget = opts.thinTiltBudget ?? -1;
     this.collapseNeedles = opts.collapseNeedles ?? true;
     this.stepOverTangles = opts.stepOverTangles ?? true;
     this.fanUnderTolerance = opts.fanUnderTolerance ?? true;
@@ -870,6 +878,13 @@ export class KerneTessellator implements Tessellator {
       for (let i = 0; i + 2 < over.length; i += 3) stats.overPatch.push({ entityId: over[i]!, ratio: over[i + 1]!,
         triangles: over[i + 2]! });
     }
+    const thinDropped = list('thinTiltDropped'), thinCounts = list('thinTiltDroppedCounts');
+    if (thinDropped.length) {
+      const faces = thinDropped.map((face, i) => ({ face, bounded: thinCounts[2 * i]!,
+        unbounded: thinCounts[2 * i + 1]! }));
+      stats.thinTiltDropped = faces.map((f) => ({ entityId: f.face, bounded: f.bounded, unbounded: f.unbounded }));
+      diagnostics.push(coded('info', 'kerne.thinTiltDropped', { faces }));
+    }
     const graded = list('graded'), gradedStretch = list('gradedStretch');
     stats.graded = graded.map((entityId, i) => ({ entityId, stretch: gradedStretch[i]! }));
     if (graded.length) {
@@ -950,12 +965,12 @@ export class KerneTessellator implements Tessellator {
 
   /**
    * The module set to mesh as `req` asks (this tessellator's options, the request's minAngle, maxEdge,
-   * elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, the budgets and analysis), for tc_tessellate and
-   * tc_expected_counts alike (the analysis is set by the call that takes it).
+   * elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, the budgets, flipShape, thinTilt and analysis), for
+   * tc_tessellate and tc_expected_counts alike (the analysis is set by the call that takes it).
    */
   private configure(req: Pick<TessellationRequest, 'angularDeflection' | 'edgeAngularDeflection' | 'minAngle'
     | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize' | 'freeFormStretchCap' | 'elementaryStretchBudget'
-    | 'freeFormStretchBudget' | 'flipShape' | 'memoryBudget' | 'measures'>): void {
+    | 'freeFormStretchBudget' | 'flipShape' | 'thinTilt' | 'memoryBudget' | 'measures'>): void {
     const m = this.m!;
     m._tc_set_project(this.project ? 1 : 0);
     m._tc_set_check_deviation(this.checkDeviation ? 1 : 0);
@@ -967,7 +982,8 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_fail_capped(this.failCapped ? 1 : 0);
     m._tc_set_develop(this.develop ? 1 : 0);
     m._tc_set_area_balance(this.areaBalance);
-    m._tc_set_thin_tilt(this.thinTilt);
+    m._tc_set_thin_tilt(req.thinTilt ?? this.thinTilt);
+    m._tc_set_thin_tilt_budget(this.thinTiltBudget);
     m._tc_set_collapse_needles(this.collapseNeedles ? 1 : 0);
     m._tc_set_step_over_tangles(this.stepOverTangles ? 1 : 0);
     m._tc_set_fan_under_tolerance(this.fanUnderTolerance ? 1 : 0);

@@ -378,6 +378,23 @@ struct PartOptions {
    * is left. The refinement floor still holds.
    */
   double areaBalance = 0.02;
+  /**
+   * Deflections::thinTilt's bound per face, at most this times its triangles without it (default 2); 0 or less: no
+   * limit. Where a stretched metric gives a face triangles thinner than the floor everywhere, refining those the bound
+   * refuses makes more of them, some tilted again, and the face's count and rounds grow without settling. Where a
+   * face's mesh under the bound, past thinTiltBudgetFloor triangles, passes this times its count without it (as last
+   * measured; before any, its expected count, FaceMesh::capExpected), that count is measured again on the face's
+   * boundary as it is: past this times it, the face is meshed without the bound for the rest of the part
+   * (FaceMesh::thinTiltDropped, an info), else under it again. A face whose count grows for other reasons (its edges
+   * split by its neighbours) keeps the bound.
+   */
+  double thinTiltBudget = 2;
+  /**
+   * thinTiltBudget applies to faces past this many triangles under the bound (default 10,000): below it a face costs
+   * little however the bound refines it, and a small face (a small torus's, 200 triangles) can double under the bound
+   * at the angle.
+   */
+  double thinTiltBudgetFloor = 10000;
 };
 
 /** FaceMesh::thinByAngle's bins: under 1, 2, 5, 8 and 10 degrees, and the rest. */
@@ -532,6 +549,11 @@ struct FaceMesh {
   double cap = 0, capExpected = 0;
   /** The cap PartOptions::memoryBudget lowered its last meshing's from, else 0. */
   double capBeforeMemory = 0;
+  /**
+   * Where PartOptions::thinTiltBudget left it without the thin facets' tilt bound: its count under the bound that
+   * passed the budget, and its count without it that the budget is a multiple of; else 0 and 0.
+   */
+  double thinTiltDropped = 0, thinTiltFree = 0;
   /** The stretch cap PartOptions::elementaryStretchBudget raised its first criteria's to, else 0. */
   double gradedStretch = 0;
   /** Where PartOptions::freeFormStretchBudget left it its own stretch: its capped metric's expected count; else 0. */

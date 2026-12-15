@@ -2490,6 +2490,7 @@ struct PartMesher::Impl {
     if (!creaseLines[f].empty()) c->setCreases(creaseLines[f]);
     std::unique_ptr<SurfaceCriteria> own = std::move(criteria[f]);
     criteria[f] = std::move(c);
+    if (thinDropped[f] > 0) criteria[f]->setThinTilt(false);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
     meshFace(f);
     const bool better = faces[f].status == Status::ok && patchRatio[f] < ratioBefore;
@@ -2527,13 +2528,67 @@ struct PartMesher::Impl {
       // where the face's domain then isn't one (projected, such a use can run the pole line there and back, crossing
       // the loop), it is meshed again without them, from then on (EdgeMesh::dropPoleUses).
       if (faces[f].status == Status::invalidModel && em->dropPoleUses(f)) meshOnce(f);
-      if (!lantern[f] || !faces[f].capped) return;
-      lantern[f] = 0;
-      meshOnce(f);
+      if (lantern[f] && faces[f].capped) lantern[f] = 0, meshOnce(f);
+      thinTiltBudget(f);
     } catch (const std::exception& e) {
       failThrown(f, e);
     }
   }
+
+  /**
+   * PartOptions::thinTiltBudget after face f's meshing: where its count under the bound passes the budget's multiple
+   * of its count without the bound (measured on an earlier boundary; before any, of its expected count), that count
+   * is measured again on its boundary as it is (a meshing without the bound, on a memo of its own). Past the multiple
+   * of it, the bound is dropped for the face, its mesh without it kept; else everything the measuring meshing changed
+   * is put back (the mesh, its refusals and split requests, its patch ratio, keepSteiner's last mesh and count, the
+   * memo), so the face's meshings go on as without the budget.
+   */
+  void thinTiltBudget(int f) {
+    const double k = o.thinTiltBudget;
+    if (!(k > 0) || !(o.d.thinTilt > 0) || !(o.d.angular > 0) || o.expectedOnly || !criteria[f] || thinDropped[f])
+      return;
+    const double n = faces[f].triangles.size() / 3.0;
+    const double base = thinFree[f] > 0 ? thinFree[f] : std::max(faces[f].capExpected, 1.0);
+    if (!(n > o.thinTiltBudgetFloor) || !(n > k * base))
+      return;
+    // (Everything a meshing leaves for the face's next ones: kept, the face is as if never measured.)
+    const FaceMesh face = faces[f];
+    const std::vector<Refused> was = refused[f];
+    const CollapseInfo info = collapseInfo[f];
+    const std::vector<SplitRequest> asked = wanted[f];
+    const std::set<std::pair<int, int>> creases = f < static_cast<int>(creaseSplits.size()) ? creaseSplits[f]
+      : std::set<std::pair<int, int>>{};
+    const std::set<int> edges = edgesOf[f];
+    const LastMesh lastMesh = last[f];
+    const char strip = strippable[f];
+    const Curl curl = curls[f];
+    const size_t crossings = crossingsBefore[f], mesher = mesherTriangles[f];
+    const int runs = crossingRuns[f];
+    const long stamp = meshedAt[f];
+    const double ratio = patchRatio[f];
+    const auto thin = sliver[f];
+    std::unique_ptr<VerdictMemo> memo = f < static_cast<int>(memos.size()) ? std::move(memos[f]) : nullptr;
+    criteria[f]->setThinTilt(false);
+    meshOnce(f);
+    thinFree[f] = std::max(faces[f].triangles.size() / 3.0, 1.0);
+    if (n > k * thinFree[f]) {
+      thinDropped[f] = n;
+      faces[f].thinTiltDropped = n, faces[f].thinTiltFree = thinFree[f];
+      return;
+    }
+    criteria[f]->setThinTilt(true);
+    faces[f] = face, refused[f] = was, collapseInfo[f] = info, wanted[f] = asked, edgesOf[f] = edges;
+    if (f < static_cast<int>(creaseSplits.size())) creaseSplits[f] = creases;
+    last[f] = lastMesh, strippable[f] = strip, curls[f] = curl, crossingsBefore[f] = crossings;
+    mesherTriangles[f] = mesher, crossingRuns[f] = runs, meshedAt[f] = stamp;
+    patchRatio[f] = ratio, sliver[f] = thin;
+    if (f < static_cast<int>(memos.size())) memos[f] = std::move(memo);
+  }
+  /**
+   * Per face (thinTiltBudget): its count without the thin tilt bound, as last measured (else 0); its count under the
+   * bound that passed the budget, the bound then dropped for it (else 0).
+   */
+  std::vector<double> thinFree, thinDropped;
 
   /** Per face, whether its meshing threw (meshFace): failed, and not meshed again. */
   std::vector<char> thrown;
@@ -2794,6 +2849,7 @@ struct PartMesher::Impl {
     // half as many; maxPointsPerFace, given, instead.
     out.capExpected = domainExpected(d, *criteria[f]);
     out.gradedStretch = graded[f];
+    out.thinTiltDropped = thinDropped[f], out.thinTiltFree = thinDropped[f] > 0 ? thinFree[f] : 0;
     out.overBudget = overBudget[f];
     const int surfaceKind = m.faceSurface(f) >= 0 ? m.surfaceKind(m.faceSurface(f)) : 0;
     const double multiple = o.freeFormStretchCap > 0 && !(overBudget[f] > 0) && !(surfaceKind >= CBR_SURFACE_PLANE &&
@@ -3514,6 +3570,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.criteria.resize(nf);
   I.creaseLines.assign(nf, {}), I.critBox.assign(nf, {}), I.retried.assign(nf, 0), I.retriedKept.assign(nf, 0);
   I.graded.assign(nf, 0), I.firstStretch.assign(nf, 0), I.overBudget.assign(nf, 0);
+  I.thinFree.assign(nf, 0), I.thinDropped.assign(nf, 0);
   I.loosened.assign(nf, 0);
   I.lantern.assign(nf, 0), I.sliver.assign(nf, 0), I.crossingsBefore.assign(nf, SIZE_MAX), I.crossingRuns.assign(nf, 0);
   I.curls.assign(nf, {});

@@ -19,7 +19,7 @@ import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad
 import { areaOracle, init as initOracle } from '../../cad-oracle/src/index.ts';
 import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, openBrep }
   from '../../cad-brep/src/index.ts';
-import { type KerneFactory, KerneTessellator, INSERTED_KINDS,
+import { type KerneFactory, type KerneInitOptions, KerneTessellator, INSERTED_KINDS,
   progressReporter, STRETCH_BUDGET, VERSION } from '../src/index.ts';
 import { failedCauses, failedKinds, keptDefects } from '../src/causes.ts';
 import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, bentApex, bsplineApexHole, bsplineDome, bumpPatch, cap,
@@ -64,6 +64,10 @@ function kerneSaid(r: TessellationResult): [string, string, unknown][] {
   if (k.memoryCapped?.length) {
     w('warning', 'kerne.memoryCapped', { faces: k.memoryCapped.map((x) => ({ face: x.entityId, from: x.from,
       to: x.to })), budget: k.memoryBudget });
+  }
+  if (k.thinTiltDropped?.length) {
+    w('info', 'kerne.thinTiltDropped', { faces: k.thinTiltDropped.map((x) => ({ face: x.entityId, bounded: x.bounded,
+      unbounded: x.unbounded })) });
   }
   if (k.graded?.length) {
     w('info', 'kerne.graded', { faces: k.graded.map((x) => ({ face: x.entityId, stretch: x.stretch })) });
@@ -1448,6 +1452,76 @@ test('init({thinTilt}): bug24383 #11\'s small tori, their thin triangles\' facet
     assert.ok(unbounded > 0.03, `#${id} unbounded: ${unbounded}`);
     assert.ok(byDefault > 0 && byDefault < 0.02 && byDefault < unbounded / 1.5, `#${id} by default: ${byDefault}`);
     assert.ok(Math.abs(atAngle) <= 0.005, `#${id} at the angle: ${atAngle}`);
+  }
+});
+
+test('init({thinTiltBudget}): sitStandStretched, refining under the thin tilt bound past twice its triangles without '
+  + 'it, meshed as unbounded and said in kerne.thinTiltDropped with both counts (each build); smallTorusPatch, within '
+  + 'the budget, keeps the bound; unbounded or with no budget, nothing said; wgehaeuseTorusKept dropped past 1.5 '
+  + 'times, kept at 2', { timeout: 600_000, skip }, async () => {
+  const rq = (name: 'sitStandStretched' | 'smallTorusPatch') => ({ ...req('cube'),
+    data: new Uint8Array(TESS_MODELS[name]().finish().buffer), linearDeflection: 0.1,
+    angularDeflection: 15 * Math.PI / 180, edgeAngularDeflection: 7.5 * Math.PI / 180 });
+  const run = async (options: KerneInitOptions, name: 'sitStandStretched' | 'smallTorusPatch') => {
+    const t = new KerneTessellator();
+    await t.init(options);
+    return t.tessellate(rq(name));
+  };
+  const unbounded = await run({ thinTilt: 0 }, 'sitStandStretched');
+  assert.ok(!unbounded.diagnostics.some((x) => hasCode(x, 'kerne.thinTiltDropped')));
+  assert.equal(unbounded.kerne!.thinTiltDropped, undefined);
+  for (const runAs of ['wasm', undefined] as const) {
+    const r = await run(runAs ? { runAs } : {}, 'sitStandStretched');
+    const face = r.faces[0]!.entityId!;
+    const said = r.diagnostics.filter((x) => hasCode(x, 'kerne.thinTiltDropped'));
+    assert.equal(said.length, 1);
+    assert.equal(said[0]!.severity, 'info');
+    const [f] = (said[0]!.data as { faces: { face: number; bounded: number; unbounded: number }[] }).faces;
+    assert.equal(f!.face, face);
+    assert.ok(f!.unbounded > 0 && f!.bounded > 2 * f!.unbounded, JSON.stringify(f));
+    assert.deepEqual(r.kerne!.thinTiltDropped, [{ entityId: face, bounded: f!.bounded, unbounded: f!.unbounded }]);
+    // (Its mesh the unbounded one.)
+    assert.deepEqual(r.indices, unbounded.indices);
+    assert.deepEqual(r.positions, unbounded.positions);
+  }
+  for (const options of [{}, { thinTiltBudget: 0 }]) {
+    const r = await run(options, 'smallTorusPatch');
+    assert.ok(!r.diagnostics.some((x) => hasCode(x, 'kerne.thinTiltDropped')));
+    assert.equal(r.kerne!.thinTiltDropped, undefined);
+  }
+  const bounded = await run({}, 'smallTorusPatch'), none = await run({ thinTiltBudget: 0 }, 'smallTorusPatch');
+  assert.deepEqual(bounded.indices, none.indices);
+  assert.deepEqual(bounded.positions, none.positions);
+  // (wgehaeuseTorusKept at d 0.05 and 7.5 degrees: 16,456 triangles under the bound against 9,610 without, within
+  // twice, so kept by default and with no budget; past 1.5 times, dropped.)
+  const torus = async (thinTiltBudget?: number) => {
+    const t = new KerneTessellator();
+    await t.init(thinTiltBudget === undefined ? {} : { thinTiltBudget });
+    return t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS.wgehaeuseTorusKept().finish().buffer),
+      linearDeflection: 0.05, angularDeflection: 7.5 * Math.PI / 180, edgeAngularDeflection: 3.75 * Math.PI / 180 });
+  };
+  for (const b of [undefined, 0]) assert.equal((await torus(b)).kerne!.thinTiltDropped, undefined);
+  const tight = (await torus(1.5)).kerne!.thinTiltDropped!;
+  assert.equal(tight.length, 1);
+  assert.ok(tight[0]!.bounded > 1.5 * tight[0]!.unbounded && tight[0]!.bounded < 2 * tight[0]!.unbounded,
+    JSON.stringify(tight));
+});
+
+test('a request\'s thinTilt takes init\'s place for that request (a target\'s: rendering 0, the others 2): '
+  + 'smallTorusPatch, whose thin facets the bound refines', { timeout: 120_000, skip }, async () => {
+  const rq = (thinTilt?: number) => ({ ...req('cube'),
+    data: new Uint8Array(TESS_MODELS.smallTorusPatch().finish().buffer), linearDeflection: 0.1,
+    angularDeflection: 15 * Math.PI / 180, edgeAngularDeflection: 7.5 * Math.PI / 180,
+    ...(thinTilt === undefined ? {} : { thinTilt }) });
+  const bounded = new KerneTessellator(), unbounded = new KerneTessellator();
+  await bounded.init();
+  await unbounded.init({ thinTilt: 0 });
+  const a = await bounded.tessellate(rq()), b = await unbounded.tessellate(rq());
+  assert.notDeepEqual(a.indices, b.indices);
+  for (const [t, thinTilt, want] of [[bounded, 0, b], [unbounded, 2, a], [bounded, undefined, a]] as const) {
+    const r = await t.tessellate(rq(thinTilt));
+    assert.deepEqual(r.indices, want.indices, String(thinTilt));
+    assert.deepEqual(r.positions, want.positions, String(thinTilt));
   }
 });
 

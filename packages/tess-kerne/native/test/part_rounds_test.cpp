@@ -811,6 +811,17 @@ TEST_CASE("retryStretch: a lantern the capped stretch doesn't mend, meshed with 
   CHECK(!fm.capped);
   CHECK(fm.rejected.empty());
   CHECK_EQ(fm.defectDeviation, 0.0);
+  // (The thin tilt budget measuring the face, its floor lowered to reach it, and keeping the bound: all the measuring
+  // changed put back, its patch ratio too, so not retried for it: as with no budget.)
+  {
+    PartOptions measured = o, none = o;
+    measured.thinTiltBudgetFloor = 0;
+    none.thinTiltBudget = 0;
+    PartMesher a(m, measured), b(m, none);
+    CHECK(a.face(0).thinTiltDropped == 0);
+    CHECK(!a.face(0).retried);
+    CHECK(a.face(0).triangles == b.face(0).triangles);
+  }
   o.capFloor = 20000, o.capMultiple = 1;
   PartMesher low(m, o);
   REQUIRE(low.face(0).status == cadgeom::Status::ok);
@@ -969,9 +980,12 @@ TEST_CASE("Deflections::thinTilt (2 by default): a thin facet tilting past twice
     CHECK(sameMesh(a.face(0), b.face(0)));
   }
   // (The stress case: a tenth of the angle, 1.5 degrees, every thin facet nearly flat against its corners: refined
-  // down to the floor, it ends, ok and under its point cap, near its area.)
+  // down to the floor, it ends, ok and under its point cap, near its area. Without the budget, which would drop the
+  // bound once the refinement passed it.)
   {
-    const auto tight = at(0.1);
+    PartOptions t = o;
+    t.d.thinTilt = 0.1, t.thinTiltBudget = 0;
+    const auto tight = std::make_unique<PartMesher>(m, t);
     CHECK(tight->face(0).status == cadgeom::Status::ok);
     CHECK(!tight->face(0).capped);
     CHECK(tight->face(0).triangles.size() > n1);
@@ -979,7 +993,7 @@ TEST_CASE("Deflections::thinTilt (2 by default): a thin facet tilting past twice
     cadgeom::Model n = load("distortedNarrow");
     REQUIRE(n.ok());
     PartOptions p = options(0.1, 15 * M_PI / 180);
-    p.d.thinTilt = 0.1;
+    p.d.thinTilt = 0.1, p.thinTiltBudget = 0;
     PartMesher a(n, p);
     for (int f = 0; f < n.faces(); f++) {
       CHECK(a.face(f).status == cadgeom::Status::ok);
@@ -997,6 +1011,71 @@ TEST_CASE("Deflections::thinTilt (2 by default): a thin facet tilting past twice
       if (!sameMesh(a.face(f), b.face(f))) std::printf("  %s face %d: other bits with thinTilt\n", name, f);
       CHECK(sameMesh(a.face(f), b.face(f)));
     }
+  }
+}
+
+TEST_CASE("PartOptions::thinTiltBudget (2 by default, past 10,000 triangles): a face whose stretched metric keeps "
+  "refining under the thin tilt bound meshed without it, as unbounded; a face measured within it, or growing for other "
+  "reasons, keeps it, as with no budget; a face under the floor isn't measured") {
+  CHECK(PartOptions{}.thinTiltBudget == 2);
+  CHECK(PartOptions{}.thinTiltBudgetFloor == 10000);
+  // (sitStandStretched at d 0.1 and 15 degrees, edges 7.5: under the bound its count passes twice its count without
+  // it, so the bound is dropped and its mesh is the unbounded one, bit for bit.)
+  {
+    cadgeom::Model m = load("sitStandStretched");
+    REQUIRE(m.ok());
+    PartOptions o = options(0.1, 15 * M_PI / 180);
+    o.edgeAngle = 7.5 * M_PI / 180;
+    PartOptions u = o;
+    u.d.thinTilt = 0;
+    PartMesher a(m, o), b(m, u);
+    REQUIRE(a.face(0).status == cadgeom::Status::ok);
+    CHECK(!a.face(0).capped);
+    CHECK(a.face(0).thinTiltFree > 0);
+    CHECK(a.face(0).thinTiltDropped > 2 * a.face(0).thinTiltFree);
+    CHECK(a.face(0).thinTiltDropped > o.thinTiltBudgetFloor);
+    CHECK(sameMesh(a.face(0), b.face(0)));
+    CHECK(b.face(0).thinTiltDropped == 0);
+    CHECK(b.face(0).thinTiltFree == 0);
+    // (Without an angle the bound has nothing to multiply, and the budget nothing to drop.)
+    PartMesher c(m, options(0.1, 0));
+    CHECK(c.face(0).thinTiltDropped == 0);
+  }
+  // (wgehaeuseTorusKept at d 0.05 and 7.5 degrees, edges 3.75: its count under the bound passes twice its expected
+  // count, so its count without it is measured, and its own is within twice that: the bound kept, its mesh as with no
+  // budget, bit for bit, not the unbounded one.)
+  {
+    cadgeom::Model m = load("wgehaeuseTorusKept");
+    REQUIRE(m.ok());
+    PartOptions o = options(0.05, 7.5 * M_PI / 180);
+    o.edgeAngle = 3.75 * M_PI / 180;
+    PartOptions z = o, u = o;
+    z.thinTiltBudget = 0;
+    u.d.thinTilt = 0;
+    PartMesher a(m, o), b(m, z), c(m, u);
+    REQUIRE(a.face(0).status == cadgeom::Status::ok);
+    CHECK(a.face(0).triangles.size() / 3 > o.thinTiltBudgetFloor);
+    CHECK(a.face(0).thinTiltDropped == 0);
+    CHECK(a.face(0).thinTiltFree == 0);
+    CHECK(sameMesh(a.face(0), b.face(0)));
+    CHECK(!sameMesh(a.face(0), c.face(0)));
+  }
+  // (wgehaeuseConeRounds at d 0.05 and 7.5 degrees, edges 3.75, the floor lowered to reach it: its rounds more than
+  // double its count with or without the bound, so its count without it is measured again on its boundary as it then
+  // is, and the bound kept. At the floor's default it is never measured: as with no budget too.)
+  {
+    cadgeom::Model m = load("wgehaeuseConeRounds");
+    REQUIRE(m.ok());
+    PartOptions o = options(0.05, 7.5 * M_PI / 180);
+    o.edgeAngle = 3.75 * M_PI / 180;
+    PartOptions low = o, z = o;
+    low.thinTiltBudgetFloor = 0;
+    z.thinTiltBudget = 0;
+    PartMesher a(m, low), b(m, z), c(m, o);
+    REQUIRE(a.face(0).status == cadgeom::Status::ok);
+    CHECK(a.face(0).thinTiltDropped == 0);
+    CHECK(sameMesh(a.face(0), b.face(0)));
+    CHECK(sameMesh(c.face(0), b.face(0)));
   }
 }
 

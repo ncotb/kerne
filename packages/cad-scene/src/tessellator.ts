@@ -103,6 +103,12 @@ export interface TessellationRequest {
    */
   flipShape?: boolean;
   /**
+   * How far a facet thinner than the refinement floor may tilt against the surface, as a multiple of the angular
+   * deflection, before it's refused, for a backend that bounds it (tess-kerne's thinTilt); 0 no bound, so the faces
+   * that would refine under it mesh in a fraction of the time. Others ignore it. Absent: the backend's default.
+   */
+  thinTilt?: number;
+  /**
    * The part's memory budget in bytes, for a backend that counts it (tess-kerne's memoryBudget: each face's point cap
    * lowered to fit what the part holds and its meshing takes, with a warning; kerne-smlib's: the part's linear
    * deflection coarsened to fit its estimate, or the part refused); 0: none; absent: the backend's default (both
@@ -341,6 +347,11 @@ export interface KerneStats {
   memoryBudget?: number;
   /** Elementary faces meshed at a larger stretch cap past elementaryStretchBudget, and that cap. */
   graded?: { entityId: number; stretch: number }[];
+  /**
+   * Faces meshed without the thin facets' tilt bound past thinTiltBudget: their triangles under the bound, and without
+   * it.
+   */
+  thinTiltDropped?: { entityId: number; bounded: number; unbounded: number }[];
   /**
    * Record only: the faces whose mesh is over its patch (its triangles' area over the surface's under them) by 1 % or
    * more, with that ratio and their triangles.

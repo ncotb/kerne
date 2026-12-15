@@ -445,6 +445,10 @@ private:
     return it->second.st;
   }
   Status scaleNormal(Vec2 uv, Vec3& n, bool& folded) const override { return foldNormalAt(uv.x, uv.y, n, folded); }
+  void setThinTilt(bool on) override {
+    thinTiltOff_ = !on;
+    dropMemos();
+  }
   void dropMemos() const override {
     decltype(points_)().swap(points_);
     decltype(normals_)().swap(normals_);
@@ -747,7 +751,8 @@ private:
     double longest = std::max({norm(p[1] - p[0]), norm(p[2] - p[1]), norm(p[0] - p[2])});
     bool facet = gl > 1e-9 * longest * longest, thin = !fan && gl / longest <= floor_;
     // (A thin facet's bound, Deflections::thinTilt; none without it or without an angle: -2 refuses no facet.)
-    const double thinC = d_.thinTilt > 0 && d_.angular > 0 ? std::cos(std::min(d_.thinTilt * d_.angular, M_PI)) : -2;
+    const double thinC = !thinTiltOff_ && d_.thinTilt > 0 && d_.angular > 0
+      ? std::cos(std::min(d_.thinTilt * d_.angular, M_PI)) : -2;
     // (Near a fold the corners' normals turn back across it, so neither their facet nor their spread says anything:
     // refining there makes thinner triangles across it without end. Not a pole's fan, sized for its angle.)
     if (!fan && nearFold(p)) return Refusal::none;
@@ -1509,6 +1514,8 @@ private:
   const Surface& s_;
   Box2 box_;
   Deflections d_;
+  /** Deflections::thinTilt's bound off for this face (setThinTilt). */
+  bool thinTiltOff_ = false;
   double hmax_, hmin_;
   /** Whether accept() bounds the deviation (Local::bounds), by a closed form (kind_), or samples it. */
   bool bounded_;

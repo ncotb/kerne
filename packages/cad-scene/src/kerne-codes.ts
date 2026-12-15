@@ -60,6 +60,11 @@ export interface KerneDiagnosticData {
   'kerne.memoryCapped': { faces: { face: number; from: number; to: number }[]; budget: number };
   /** Elementary faces meshed at a larger stretch cap (elementaryStretchBudget): each one's stretch. */
   'kerne.graded': { faces: { face: number; stretch: number }[] };
+  /**
+   * Faces meshed without the thin facets' tilt bound (thinTiltBudget): each one's triangles under the bound, past the
+   * budget's multiple of `unbounded`, its triangles without it.
+   */
+  'kerne.thinTiltDropped': { faces: { face: number; bounded: number; unbounded: number }[] };
   /** Faces with split requests no edge's, crease's or ring's segment takes, dropped: each one's count. */
   'kerne.splitsDropped': { faces: { face: number; count: number }[] };
   /** Faces meshed with their deviation from the surface sampled, not bounded. */
@@ -147,6 +152,9 @@ export const KERNE_MESSAGES: { readonly [C in keyof KerneDiagnosticData]: (data:
   'kerne.graded': ({ faces }) => `${faces.length} elementary faces whose size metric expected more triangles than the `
     + 'budget meshed at a larger stretch cap (elementaryStretchBudget): '
     + faces.map((f) => `#${f.face} (${f.stretch})`).join(', '),
+  'kerne.thinTiltDropped': ({ faces }) => `${faces.length} ${faces.length === 1 ? 'face' : 'faces'} meshed without `
+    + 'the thin facets\' tilt bound, refining under it having grown them past the budget (thinTiltBudget): '
+    + faces.map((f) => `#${f.face} (${count(f.bounded)} triangles under it, ${count(f.unbounded)} without)`).join(', '),
   'kerne.splitsDropped': ({ faces }) => `${faces.length} faces with split requests dropped (no edge's, crease's or `
     + `ring's segment): ${faces.map((f) => `#${f.face} (${f.count})`).join(', ')}`,
   'kerne.sampled': ({ faces }) => `${faces.length} faces meshed with their deviation from the surface sampled, not `

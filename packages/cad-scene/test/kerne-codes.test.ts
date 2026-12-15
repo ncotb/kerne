@@ -62,6 +62,13 @@ const WORDS: { [C in keyof KerneDiagnosticData]: [KerneDiagnosticData[C], string
   ],
   'kerne.graded': [[{ faces: [{ face: 2, stretch: 1.5 }] }, '1 elementary faces whose size metric expected more '
     + 'triangles than the budget meshed at a larger stretch cap (elementaryStretchBudget): #2 (1.5)']],
+  'kerne.thinTiltDropped': [
+    [{ faces: [{ face: 3, bounded: 43905, unbounded: 6530 }] }, '1 face meshed without the thin facets\' tilt bound, '
+      + 'refining under it having grown them past the budget (thinTiltBudget): #3 (43,905 triangles under it, 6,530 '
+      + 'without)'],
+    [{ faces: [{ face: 3, bounded: 9.6, unbounded: 4 }, { face: 8, bounded: 30, unbounded: 12 }] }, '2 faces meshed '
+      + 'without the thin facets\' tilt bound, refining under it having grown them past the budget (thinTiltBudget): '
+      + '#3 (10 triangles under it, 4 without), #8 (30 triangles under it, 12 without)']],
   'kerne.splitsDropped': [[{ faces: [{ face: 2, count: 3 }, { face: 6, count: 1 }] }, '2 faces with split requests '
     + 'dropped (no edge\'s, crease\'s or ring\'s segment): #2 (3), #6 (1)']],
   'kerne.sampled': [[{ faces: [1, 2] }, '2 faces meshed with their deviation from the surface sampled, not bounded '

@@ -437,6 +437,7 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   assert.equal(req.elementaryStretchBudget, 200_000);
   assert.equal(req.freeFormStretchBudget, 200_000);
   assert.equal(req.flipShape, true);
+  assert.equal(req.thinTilt, 2);
   assert.equal(req.target, TARGETS.analysis);
   assert.equal(req.records, true);
   const lod = s.parts[0]!.lods[0]!;
@@ -467,6 +468,8 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   assert.equal(c.seen[0]!.maxEdge, undefined);
   assert.equal(c.seen[0]!.elementaryStretchCap, undefined);
   assert.equal(c.seen[0]!.flipShape, undefined);
+  // (Rendering asks no thin tilt bound, as a number: 0, not absent, so a backend's own default can't bound it.)
+  assert.equal(c.seen[0]!.thinTilt, 0);
   assert.deepEqual(s.parts[0]!.lods.map((l) => l.target), ['analysis', 'rendering']);
   const want = { linearDeflection: 0.01, angularDeflection: 0.5 };
   assert.equal(chooseLod(s.parts[0]!, { ...want, minAngle: 0.1, target: 'rendering' })!.target, 'rendering');
