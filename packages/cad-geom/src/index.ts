@@ -248,6 +248,10 @@ function faceStatus(code: number): FaceStatus {
   return code >= 100 ? FACE_STATUS[code - 100]! : STATUS[code]!;
 }
 
+/** Whether a point's x, y and (where given) z are finite. */
+const finitePoint = (p: ArrayLike<number>) =>
+  Number.isFinite(p[0]) && Number.isFinite(p[1]) && (p.length < 3 || Number.isFinite(p[2]));
+
 export interface FaceInfo {
   status: FaceStatus;
   /** The 3D tolerance its (u, v) ones come from. */
@@ -536,6 +540,24 @@ export class Geometry {
   }
 
   /**
+   * The parameter of curve `row`'s point nearest `p` (x, y, z) over `range` (default the curve's domain), within tol
+   * (mm): invertCurve's global search for one point. Undefined where the range is unbounded, the point isn't finite
+   * (invertCurve answers a NaN point with the range's start, status ok) or the search finds no foot (a status other
+   * than ok); where several are as near (certainty ambiguous), the one invertCurve gives.
+   */
+  nearestParam(row: number, p: ArrayLike<number>, tol: number, range?: readonly [number, number]): number | undefined {
+    let lo = range?.[0], hi = range?.[1];
+    if (lo === undefined || hi === undefined) {
+      const info = this.curveInfo(row);
+      if (info.status !== 'ok') return undefined;
+      lo = info.lo, hi = info.hi;
+    }
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || !finitePoint(p)) return undefined;
+    const inv = this.invertCurve(row, [p[0]!, p[1]!, p[2] ?? 0], lo, hi, tol);
+    return inv.status === 'ok' && inv.statuses[0] === 0 ? inv.params[0]! : undefined;
+  }
+
+  /**
    * localFoot (surface.h) for each point (x, y, z triples) from its start ((u, v) pairs) on surface `row`: Gauss-Newton
    * continued from the start, no global search. Per point: uv, the surface's point there, its distance, a status
    * (ok, noConvergence, singular) and the domain's side it's held on where ok there (0 u lo, 1 u hi, 2 v lo, 3 v hi;
@@ -667,6 +689,20 @@ export class Geometry {
       foot: foot as Float64Array, statuses: statuses as Uint8Array, certainty: certainty as Uint8Array,
       alternativeCount: alternativeCount as Int32Array, alternatives: s === 0 ? this.scratch() : new Float64Array(),
       flags: flags as Uint8Array };
+  }
+
+  /**
+   * The (u, v) of surface `row`'s point nearest `p` (x, y, z) over its domain, within tol (mm): invertSurface's global
+   * search for one point. Undefined where the domain is unbounded (a plane's, a cylinder's along its axis), the point
+   * isn't finite or the search finds no foot; where several are as near (certainty ambiguous), the one invertSurface
+   * gives.
+   */
+  nearestParams(row: number, p: ArrayLike<number>, tol: number): [number, number] | undefined {
+    const info = this.surfaceInfo(row);
+    const box = [...info.u, ...info.v];
+    if (info.status !== 'ok' || !box.every(Number.isFinite) || !finitePoint([p[0]!, p[1]!, p[2]!])) return undefined;
+    const inv = this.invertSurface(row, [p[0]!, p[1]!, p[2]!], box, tol);
+    return inv.status === 'ok' && inv.statuses[0] === 0 ? [inv.params[0]!, inv.params[1]!] : undefined;
   }
 
   // -- Projection: a 3D curve's p-curve on a surface (project.h).
