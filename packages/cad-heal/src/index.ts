@@ -60,6 +60,7 @@ export { compactCurves } from './compact.ts';
 export { trimsAsBases } from './bases.ts';
 export { type HealProgress, healProgressWords, type HealSceneProgress, healSceneProgressWords } from './progress.ts';
 
+/** What healPart gives back for one part: the model, its analysis, what healing said and how long it took. */
 export interface HealedPart {
   /** The healed model, or the model given where nothing changed. */
   model: BrepData;
@@ -73,6 +74,11 @@ export interface HealedPart {
    * or one whose fixes are 0). healScene's Brep.healMs follows it.
    */
   state: 'healed' | 'kept' | 'none';
+  /**
+   * What healing said of the part (cad-scene's `heal.*` codes, each with the part's source where one was given): a
+   * warning per fix that changed something, infos for what it looked at and left, the tolerances grown. Empty where
+   * the model was kept.
+   */
   diagnostics: Diagnostic[];
   /**
    * The part's healing time: the wall time of its healPart call (milliseconds, performance.now) on the thread it ran
@@ -783,8 +789,11 @@ export function traceRows(traces: CurvesRecord['traces']) {
 
 /** One part's healing, structured-clonable (for a worker): healPart's arguments but the module and progress. */
 export interface HealRequest {
+  /** The model to heal, healed before or not. */
   model: BrepData;
+  /** healPart's options; progress goes through the job's own channel instead. */
   options: Omit<HealOptions, 'progress'>;
+  /** The part's source, given to its diagnostics. */
   source?: SourceId;
   /** The model's analysis, where it has one (a healed model's: what it says of the model carried forward). */
   analysis?: BrepAnalysis;
@@ -825,10 +834,16 @@ function ticker(progress: (p: HealProgress) => void): (what: () => HealProgress)
  * own thread has no limit (it can't be stopped).
  */
 export const HEAL_CPU_TIMEOUT_MS = 15 * 60_000;
+/** The wall-time limit on one part healing in a worker: the backstop where there's no thread CPU time (above). */
 export const HEAL_TIMEOUT_MS = 2 * HEAL_CPU_TIMEOUT_MS;
 
 /** What poolHealer needs of a pool: kerne-workers' KernePool.run. */
 export interface JobRunner {
+  /**
+   * Runs the export `job.export` of the module `job.module` in a worker on `input`, resolving to what it returns; each
+   * progress message the job sends goes to `onProgress`. A job past `timeoutMs` of wall time or `cpuTimeoutMs` of the
+   * worker's CPU time is stopped and rejects (kerne-workers' PoolError), as does a worker lost or a pool disposed.
+   */
   run<T>(job: { module: string; export: string }, input: unknown,
     opts?: { onProgress?: (message: string, data?: unknown) => void; timeoutMs?: number; cpuTimeoutMs?: number;
       meter?: WorkMeter }): Promise<T>;
@@ -847,6 +862,7 @@ export function poolHealer(pool: JobRunner, module: string): PartHealer {
     cpuTimeoutMs: HEAL_CPU_TIMEOUT_MS, ...(meter ? { meter } : {}) });
 }
 
+/** healScene's options: healPart's for every part, and how the parts are sent out, watched and stopped. */
 export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
   /** Told each part as it starts, and where healing is in it (healPart's progress) after (HealSceneProgress). */
   progress?: (p: HealSceneProgress) => void;

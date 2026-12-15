@@ -64,6 +64,7 @@ export const HEAL_FIXES = ['strayPole', 'pcurveMissingOnPlane', 'pcurveMissingOn
   'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose',
   'shortEdgeCollapse', 'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop', 'lineOnVertices',
   'curveFromFaces'] as const;
+/** A fix's name: one of HEAL_FIXES. */
 export type HealFix = (typeof HEAL_FIXES)[number];
 
 /**
@@ -94,6 +95,7 @@ export function fixesNamed(name: string): readonly HealFix[] {
  */
 export const HEAL_BY_DEFAULT: boolean = true;
 
+/** What healPart heals and how: healing on or off, each fix's switch, progress, the fit tolerance, fresh ids. */
 export interface HealOptions {
   /**
    * The master switch. Default true; false leaves every model as it is, with no analysis, but for a healed one given
@@ -143,6 +145,7 @@ export function fixesMask(fixes: Iterable<HealFix>): number {
 
 /** A fix named in HealOptions.fixes that isn't one of HEAL_FIXES (`fix` the name). Thrown: a bug of the caller. */
 export class UnknownFixError extends Error {
+  /** The name given, as it was given. */
   readonly fix: string;
 
   constructor(fix: string) {
