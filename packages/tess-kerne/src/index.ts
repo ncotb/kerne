@@ -187,17 +187,29 @@ type Setters = { [K in keyof KerneExports as K extends `_tc_set_${string}` ? K e
  * result's arrays (copies) and diagnostics; its progress hook, set for a call.
  */
 export interface KerneCore extends Setters {
+  /** The build's C API version (tc_api_version), which init checks against this layer's. */
   apiVersion(): number;
+  /**
+   * Meshes the part in `data` at the deflections, positions minus (ox, oy, oz), its edges' polylines too where
+   * `edges` is 1 (tc_tessellate): 0, the result in `array` and `diag`; -1 where the part failed whole, `diag` saying
+   * why.
+   */
   tessellate(data: Uint8Array, analysis: Uint8Array | undefined, linear: number, angular: number, ox: number,
     oy: number, oz: number, edges: number): number;
   /** Each face's id and expected count, 2 numbers a face; null where the model is refused. */
   expectedCounts(data: Uint8Array, analysis: Uint8Array | undefined, linear: number, angular: number):
     Float64Array | null;
+  /** The part's size, the length maxEdge is a fraction of (tc_part_size); -1 where the bytes aren't a model. */
   partSize(data: Uint8Array): number;
+  /** A copy of one of the last result's arrays, by name. */
   array<N extends ArrayName>(name: N): ArrayOf<N>;
+  /** The last result's diagnostics, as JSON (tc_diag). */
   diag(): string;
+  /** Frees the last result. */
   free(): void;
+  /** The memory the build holds, in bytes: the module's linear memory; 0 for the native binding, which holds none. */
   memoryBytes(): number;
+  /** Called with the meshing's progress during a call, where set. */
   progress: ProgressHook | undefined;
 }
 
@@ -354,6 +366,7 @@ function meshOptionsOf(opts: KerneInitOptions): Record<string, boolean | number 
   return out;
 }
 
+/** What KerneTessellator's init takes: the build to load, and the options every later request is meshed with. */
 export interface KerneInitOptions {
   /** The Emscripten glue: its factory (the .mjs's default export), or its URL. Default dist/tess_kerne.mjs. */
   glue?: KerneFactory | URL | string;
@@ -418,6 +431,7 @@ export interface KerneInitOptions {
    * turned against its surface (failTurnedOver); default true each. False keeps them as meshed, for measuring.
    */
   failCapped?: boolean;
+  /** Fail a face with a triangle turned against its surface (failTurnedOver); default true. */
   failTurnedOver?: boolean;
   /**
    * Mesh each face's first triangulation in the plane its domain develops to (part.h's PartOptions::develop: a
@@ -484,6 +498,7 @@ export interface KerneInitOptions {
    * tests and measuring, leaves a pole's fans as their normals choose them, or an apex's needle corners in.
    */
   consistentFans?: boolean;
+  /** Keep an apex's needle corners out of its faces' meshes (apexCorners); default true. */
   apexCorners?: boolean;
   /**
    * Steiner points per face at most (part.h's PartOptions::maxPointsPerFace), in place of each face's cap below: a
@@ -496,7 +511,9 @@ export interface KerneInitOptions {
    * a phone's or tablet's host passes a ceiling of 2M.
    */
   capFloor?: number;
+  /** The point cap's multiple of the face's expected triangles (capMultiple); default 64. */
   capMultiple?: number;
+  /** The point cap's most triangles a face (capCeiling); default 10M. */
   capCeiling?: number;
   /**
    * The smallest angle refinement aims for in each face's triangles, in radians (part.h's PartOptions::minAngle;
@@ -532,6 +549,10 @@ export interface KerneInitOptions {
    * freeFormStretchBudget); absent: 200,000 each; 0: none. A request's take their place for that request.
    */
   elementaryStretchBudget?: number;
+  /**
+   * Expected triangles past which a free-form face keeps its own stretch, with a warning (freeFormStretchBudget);
+   * absent: 200,000; 0: none.
+   */
   freeFormStretchBudget?: number;
   /**
    * Each face's interior sides flipped where that lowers its facets' tilt off the surface, then raises their least
@@ -556,6 +577,10 @@ async function fetchBytes(url: URL): Promise<Uint8Array> {
 const toBytes = (b: BufferSource): Uint8Array => b instanceof Uint8Array ? b
   : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b);
 
+/**
+ * tess-kerne as a cad-scene Tessellator: init loads a build (the native binding in Node where it's built, else the
+ * WebAssembly module) with options every later request is meshed with; tessellate meshes one part's B-rep model.
+ */
 export class KerneTessellator implements Tessellator {
   private project = true;
   private checkDeviation = true;
@@ -591,6 +616,7 @@ export class KerneTessellator implements Tessellator {
   private lastFreeFormBudget = STRETCH_BUDGET;
   private flipShape = false;
   private memoryBudget: number | undefined;
+  /** The backend's name, version, license and what it can do; init adds the options it was given that change meshes. */
   readonly info: TessellatorInfo = {
     name: 'tess-kerne', version: VERSION, license: 'AGPL-3.0-only', formats: ['cad-brep'], supportsFaceIds: true,
     supportsEdges: true, supportsCurves: true, readsAnalysis: true,
@@ -1047,6 +1073,7 @@ export class KerneTessellator implements Tessellator {
     return this.m?.memoryBytes() ?? 0;
   }
 
+  /** Lets the build go: later requests need init again; results already returned stay valid (their arrays copies). */
   dispose(): void {
     this.m = undefined;
   }

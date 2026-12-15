@@ -41,26 +41,38 @@ export interface ShellVolume {
   shell: number;
   /** Its signed volume (the model's units cubed), its error estimate; NaN where not computed. */
   volume: number;
+  /** The volume's error estimate; NaN where not computed. */
   error: number;
   /** The volume's sign is sure; else why not (shellVolumeWhyWords its words). */
   known: boolean;
+  /** Why the sign isn't sure, where it isn't. */
   why?: ShellVolumeWhy;
   /** ShellSide's answer for one of its faces (the first with loops); 'unknown' with no ShellSide given. */
   side: 'outside' | 'inside' | 'unknown';
+  /** Why `side` is unknown, where it is (ORACLE_WHY_WORDS its words). */
   sideWhy?: OracleWhy;
 }
 
 /** The tables shellVolumes reads (cad-brep's BrepData has them). */
 export interface ShellModel extends ModelLike {
+  /** Vertices' points, three numbers a row. */
   vertex: { point: ArrayLike<number> };
+  /** Edges' start and end vertices. */
   edge: { start: ArrayLike<number>; end: ArrayLike<number> };
+  /** Coedges' edges. */
   coedge: { edge: ArrayLike<number> };
+  /** Loops' kinds and their coedges' range (a vertex loop's: its vertex's). */
   loop: { kind: ArrayLike<number>; first: ArrayLike<number>; count: ArrayLike<number> };
+  /** Faces' ids, their loops' range and their tolerances. */
   face: { id: ArrayLike<number>; firstLoop: ArrayLike<number>; loopCount: ArrayLike<number>;
     tolerance: ArrayLike<number> };
+  /** Shells' kinds (closed or open) and their face uses' range. */
   shell: { kind: ArrayLike<number>; first: ArrayLike<number>; count: ArrayLike<number> };
+  /** Face uses' faces. */
   faceUse: { face: ArrayLike<number> };
+  /** Bodies' kinds (solid or not) and their members' range. */
   body: { kind: ArrayLike<number>; first: ArrayLike<number>; count: ArrayLike<number> };
+  /** Body members' shell rows. */
   member: { ref: ArrayLike<number> };
 }
 

@@ -3,6 +3,7 @@
 
 /** The smallest angle refinement aims for by default, and the most it takes (more is clamped), in degrees (part.h). */
 export const DEFAULT_MIN_ANGLE_DEGREES = 10;
+/** The largest smallest angle refinement takes, in degrees: a larger one asked is clamped to it (part.h). */
 export const MAX_MIN_ANGLE_DEGREES = 30;
 
 /**
@@ -12,4 +13,11 @@ export const MAX_MIN_ANGLE_DEGREES = 30;
  * unsupported geometry) still fail. Meshes made so aren't to be cached beside normal ones: the cache keys on the
  * request, not on init options.
  */
-export const KEEP_FAILING = { failCapped: false, failTurnedOver: false, checkDeviation: false } as const;
+export const KEEP_FAILING = {
+  /** A face stopped at its point cap kept as meshed. */
+  failCapped: false,
+  /** A face with triangles turned against its surface kept as meshed. */
+  failTurnedOver: false,
+  /** No face's deviation checked, so none failed for it. */
+  checkDeviation: false,
+} as const;
