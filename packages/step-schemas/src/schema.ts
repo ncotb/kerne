@@ -4,11 +4,13 @@ import type { EntityDef, SchemaDictionary, TypeDef, TypeRef } from './types.ts';
 
 /** One attribute slot in a Part 21 instance. */
 export interface AttributeSlot {
+  /** The attribute's name, lowercase as in the EXPRESS source. */
   name: string;
   /** The entity that declares the attribute. */
   owner: string;
   /** The attribute's type, narrowed by any redeclarations that apply to the instance's entity. */
   type: TypeRef;
+  /** Declared OPTIONAL, as narrowed by redeclarations: the slot may hold `$`. */
   optional: boolean;
   /** Redeclared as DERIVE in a subtype: the slot holds `*` in Part 21. */
   derived: boolean;
@@ -16,12 +18,20 @@ export interface AttributeSlot {
 
 /** What a SELECT type admits; see Schema.selectLeaves. */
 export interface SelectLeaves {
+  /** The entity names the select admits, uppercase. */
   entities: Set<string>;
+  /** The defined types and enumerations it admits, uppercase; a value of one appears as a typed parameter. */
   types: Set<string>;
+  /** Some select in the tree is GENERIC_ENTITY: any entity is admitted, not only those in `entities`. */
   generic: boolean;
 }
 
+/**
+ * Queries over one dictionary: entity and type lookup, inheritance, and the attribute slots of simple and complex
+ * instances. Results are cached per instance; `loadSchema` returns one shared Schema per dictionary.
+ */
 export class Schema {
+  /** The dictionary this view reads. */
   readonly dict: SchemaDictionary;
   private flatCache = new Map<string, readonly AttributeSlot[]>();
   private partialCache = new Map<string, readonly AttributeSlot[]>();
@@ -35,6 +45,7 @@ export class Schema {
     this.dict = dict;
   }
 
+  /** The EXPRESS schema name, uppercase (`AUTOMOTIVE_DESIGN`). */
   get name(): string {
     return this.dict.schema;
   }
@@ -45,6 +56,7 @@ export class Schema {
     return Object.hasOwn(this.dict.entities, n) ? this.dict.entities[n] : undefined;
   }
 
+  /** Look up a named type (defined type, select or enumeration) by name, case-insensitively. */
   type(name: string): TypeDef | undefined {
     const n = name.toUpperCase();
     return Object.hasOwn(this.dict.types, n) ? this.dict.types[n] : undefined;
@@ -71,6 +83,10 @@ export class Schema {
     return out;
   }
 
+  /**
+   * Whether `name` is `supertype` or inherits from it, case-insensitively.
+   * @throws Error when `name` or one of its supertypes isn't an entity of the schema.
+   */
   isSubtypeOf(name: string, supertype: string): boolean {
     return this.ancestors(name).includes(supertype.toUpperCase());
   }

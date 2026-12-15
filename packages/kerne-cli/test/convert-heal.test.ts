@@ -93,7 +93,7 @@ test('convert healing usage errors', async () => {
   const fixes = ['strayPole', 'pcurveMissingOnPlane', 'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm',
     'pcurveReparam', 'pcurveReplace', 'pcurveEnds', 'edgeTolerance', 'vertexTolerance', 'orientShells', 'pcurveTight',
     'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose', 'shortEdgeCollapse',
-    'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop'];
+    'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop', 'lineOnVertices', 'curveFromFaces'];
   for (const [args, code, data] of [
     [['--heal', '--no-heal'], 'together', { options: ['heal', 'no-heal'] }],
     [['--no-heal', '--heal-on', 'strayPole'], 'together', { options: ['no-heal', 'heal-on'] }],

@@ -72,7 +72,21 @@ Rows, not ids: every face, edge, shell and body argument is a row of the model's
 
 ## API
 
-The package exports `.` (`src/index.ts`, with `src/judge.ts`'s and `src/shells.ts`'s exports) and `./shell-side` (`src/shell-side.ts`).
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle.html)** has every exported name with its signature and description, generated from the sources. Its C++ contract, `native/include/cad_oracle/oracle.h`, is in [the C and C++ reference](https://ncotb.github.io/kerne/api/c/index.html).
+
+The package has two entry points: [`@ncotb/cad-oracle`](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle.html) (`src/index.ts`, with `src/judge.ts`'s and `src/shells.ts`'s exports) and [`@ncotb/cad-oracle/shell-side`](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-oracle_shell-side.html) (`src/shell-side.ts`, what orients shells).
+
+**Where to start:** [`init`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.init.html) loads the module, an [`Oracle`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-oracle.Oracle.html) opens one model's buffer in it and measures its rows (`face`, `edgeLength`, `faceMoments`, ...), and [`trusted`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.trusted.html) says whether to rely on a face's area; in kerne's flow, kerne-workers' workers set [`areaOracle`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.areaOracle.html) and [`meshJudge`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.meshJudge.html) as cad-scene's area oracle and mesh judge.
+
+What the package exports, by kind:
+
+- **Loading:** [`init`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.init.html), the [`Oracle`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-oracle.Oracle.html) and its options ([`OracleOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.OracleOptions.html)), and the errors a caller tells apart by code ([`OracleError`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-oracle.OracleError.html)) ([Loading](#loading)).
+- **Measures:** every value an [`Estimate`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.Estimate.html); a face's [`FaceMeasure`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.FaceMeasure.html) with its method and flags ([`FLAGS`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.FLAGS.html), [`flagsOf`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.flagsOf.html)), and [`trusted`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.trusted.html) ([Measures](#measures)).
+- **Point classification:** a point against a closed shell, a face's side of its shell ([`PointClass`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.PointClass.html), [`FaceSide`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.FaceSide.html)) ([Point classification](#point-classification)).
+- **Judging meshes:** a mesh against the model face by face ([`MeshJudgement`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.MeshJudgement.html)), cad-oracle as cad-scene's area oracle and mesh judge ([`areaOracle`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.areaOracle.html), [`meshJudge`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.meshJudge.html)) and the options judging uses ([`JUDGE_RELATIVE`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.JUDGE_RELATIVE.html), [`AREA_ORACLE_ID`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.AREA_ORACLE_ID.html)) ([Judging meshes](#judging-meshes-srcjudgets)).
+- **Shell volumes:** [`shellVolumes`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.shellVolumes.html), [`solidShells`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-oracle.solidShells.html) ([Shell volumes](#shell-volumes-srcshellsts)).
+- **Shell sides:** [`ShellSide`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle_shell-side.ShellSide.html) and [`RayShellSide`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-oracle_shell-side.RayShellSide.html) ([Shell sides](#shell-sides-shell-side)).
+- **Constants and types:** [`STATUS`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.STATUS.html), [`METHOD`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.METHOD.html), [`MAX_MOMENT_DEGREE`](https://ncotb.github.io/kerne/api/variables/_ncotb_cad-oracle.MAX_MOMENT_DEGREE.html), and the module's type ([`OracleModule`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-oracle.OracleModule.html)).
 
 ### Loading
 
@@ -152,10 +166,6 @@ Every measure is an **`Estimate`** `{ value, error, status }`: `error` an a post
 
 - **`ShellSide`** the interface that orients shells: `side(model, shell, face, eps): { side: 'outside' | 'inside' | 'unknown', why?, evidence? }`.
 - **`RayShellSide`** its implementation by the oracle's rays (`shellSide`), an `Oracle` kept per model buffer until `dispose()` (or `using`); `new RayShellSide(module, { checkSecondRay?, relTol? })` or `await RayShellSide.create(opts)`. Give it `JUDGE_REL_TOL`: at the default 1e-10 the orientation measures of the faces the rays meet can take minutes on some free-form faces.
-
-### Constants and types
-
-`STATUS`, `METHOD`, `FLAGS` and `flagsOf`, `MAX_MOMENT_DEGREE`; types `Estimate`, `FaceMeasure`, `OracleFlag`, `Method`, `Status`, `Moment`, `PointClass`, `FaceSide`, `Vec3`, `OracleModule`, `OracleInitOptions`, `OracleOptions`.
 
 ## How a face's area is computed
 

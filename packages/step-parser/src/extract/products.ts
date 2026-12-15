@@ -10,6 +10,7 @@ import { mappedItem, transformation } from './placement.ts';
 import type { Reader } from './reader.ts';
 import type { RepresentationContext, Units } from './units.ts';
 
+/** The product structure of a file: its products, the assembly tree, and the shape representations they reach. */
 export interface ProductStructure {
   /** Every PRODUCT_DEFINITION, in file order. */
   products: Product[];
@@ -21,16 +22,21 @@ export interface ProductStructure {
   representations: Map<number, ShapeRepresentation>;
 }
 
+/** A product as one PRODUCT_DEFINITION of it, with its shapes, documents and the occurrences it assembles. */
 export interface Product {
   /** The PRODUCT_DEFINITION's instance id. */
   id: number;
-  /** The PRODUCT's instance id, and its attributes: id is the part number, name the part name. */
+  /** The PRODUCT's instance id, or -1 when the definition reaches no product (a `step.product` diagnostic). */
   productId: number;
+  /** PRODUCT.id, the part number; `''` when it isn't a string or there's no product. */
   partNumber: string;
+  /** PRODUCT.name, the part name; `''` when it isn't a string or there's no product. */
   name: string;
+  /** PRODUCT.description, when not blank. */
   description?: string;
-  /** PRODUCT_DEFINITION_FORMATION.id (the version) and PRODUCT_DEFINITION.id, when not empty. */
+  /** PRODUCT_DEFINITION_FORMATION.id (the version), when not blank. */
   version?: string;
+  /** PRODUCT_DEFINITION.id, when not blank. */
   definitionId?: string;
   /** The PRODUCT_DEFINITION's life-cycle stage, from its context (e.g. 'design'). */
   lifeCycleStage?: string;
@@ -42,6 +48,7 @@ export interface Product {
   children: number[];
 }
 
+/** A document assigned to a product definition. */
 export interface ProductDocument {
   /** The DOCUMENT_FILE (or DOCUMENT) instance id. */
   id: number;
@@ -51,6 +58,7 @@ export interface ProductDocument {
   external: boolean;
 }
 
+/** One use of a product in an assembly: a component placed in its parent. */
 export interface Occurrence {
   /** The NEXT_ASSEMBLY_USAGE_OCCURRENCE's instance id, or the MAPPED_ITEM's for an occurrence made by one. */
   id: number;
@@ -59,12 +67,15 @@ export interface Occurrence {
    * another product's shape, with no NAUO between them (2.stp); treated as an occurrence, as OCCT's XCAF reader does.
    */
   kind: 'nauo' | 'mapped-item';
-  /** Its id and name attributes, and the reference designator, when not empty. */
+  /** The NAUO's id attribute, when not blank. */
   occurrenceId?: string;
+  /** The NAUO's or the MAPPED_ITEM's name, when not blank. */
   name?: string;
+  /** The NAUO's reference designator, when not blank. */
   referenceDesignator?: string;
-  /** Indices into `products`. */
+  /** Index into `products` of the assembly. */
   parent: number;
+  /** Index into `products` of the component placed. */
   child: number;
   /**
    * The child's placement: from the coordinates of the child's main shape representation to those of the parent's,
@@ -75,11 +86,15 @@ export interface Occurrence {
   source: { cdsr?: number; relationship?: number; mappedItem?: number };
 }
 
+/** A shape representation reached from a product, with the representations whose contents belong to it. */
 export interface ShapeRepresentation {
+  /** The representation's instance id. */
   id: number;
   /** Entity types (one, or the partials of a complex instance). */
   types: readonly string[];
+  /** Its name attribute; `''` when it isn't a string. */
   name: string;
+  /** Its context of items, with the context's units; undefined when it has none. */
   context?: RepresentationContext;
   /** Item instance ids. */
   items: number[];
@@ -91,14 +106,26 @@ export interface ShapeRepresentation {
   related: RelatedRepresentation[];
 }
 
+/** A representation whose contents belong to another (`ShapeRepresentation.related`). */
 export interface RelatedRepresentation {
+  /** The related representation's instance id. */
   representation: number;
+  /**
+   * From its coordinates to those of the representation that holds this entry, including any difference in length
+   * units; a plain unit scaling for a relationship without a transformation.
+   */
   transform: Mat4;
+  /** A representation relationship (`source` the relationship), or a MAPPED_ITEM among the items. */
   via: 'relationship' | 'mapped-item';
   /** The relationship or mapped item's instance id. */
   source: number;
 }
 
+/**
+ * Read the product structure: every product definition, the assembly occurrences with their placements (by NAUO and
+ * its context dependent shape representation, or by mapped items), the roots, and the representations reached.
+ * Problems are `step.product` diagnostics on `r`.
+ */
 export function extractProducts(r: Reader, units: Units): ProductStructure {
   const m = r.model;
   // Alibre (trj4_s1-ai-214.stp) swaps rep_1/rep_2 and puts the transformation items in the opposite representations,
@@ -366,6 +393,7 @@ function documents(r: Reader, pd: number): ProductDocument[] {
   }));
 }
 
+/** One placed use of a product in the tree, from `productInstances`. */
 export interface ProductInstance {
   /** Index into `products`. */
   product: number;

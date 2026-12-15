@@ -43,6 +43,7 @@ export const COARSEST = 0.01;
  */
 const MARGIN = 1.05;
 
+/** How SMLib meshes a request under the part's memory budget (planBudget). */
 export interface BudgetPlan {
   /** The linear deflection to mesh at: the request's, or coarser. */
   linearDeflection: number;
@@ -50,6 +51,7 @@ export interface BudgetPlan {
   estimate: number;
   /** smlib.memoryCoarsened (a warning) or smlib.memoryRefused (an error: mesh nothing); none where it fits as asked. */
   diagnostic?: Diagnostic;
+  /** True where the part is refused: nothing is meshed, and the result holds only `diagnostic`. */
   refused?: boolean;
 }
 

@@ -104,6 +104,7 @@ export interface SmlibInitOptions {
   memoryBudget?: number;
 }
 
+/** An SmlibTessellator's options, fixed at construction and named in `info.version`. */
 export interface SmlibOptions {
   /** Run SMLib's healer on each B-rep built (default true). */
   heal?: boolean;
@@ -126,17 +127,27 @@ async function wasmId(bytes: BufferSource): Promise<string> {
   return Array.from(hash.subarray(0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * The SMLib backend: meshes a part's cad-brep buffer with SMLib built to WebAssembly, under the part's memory budget
+ * (budget.ts), reporting each triangle's face, edges and curves. Call `init` first.
+ */
 export class SmlibTessellator implements Tessellator {
+  /**
+   * The backend's name, license and formats ('cad-brep' only); `init` sets `version` to name the build, the module's
+   * hash (where it had its bytes), the adapter, and healing off or a scale where they differ from the defaults.
+   */
   readonly info: TessellatorInfo = {
     name: 'smlib', version: SOURCE, license: 'AGPL-3.0-only', formats: ['cad-brep'], supportsFaceIds: true,
     supportsEdges: true, supportsCurves: true,
   };
+  /** Whether SMLib's healer runs on each B-rep built (the option, else true). */
   readonly heal: boolean;
+  /** The power of two, 1 or more, each part's lengths are multiplied by for SMLib (the option, else 1). */
   readonly scale: number;
   private m?: SmlibModule;
   private times = false;
   private memoryBudget: number | undefined;
-  /** SMLib's printed messages during a call: dropped (it prints debugging text only). */
+  /** Throws a RangeError where `opts.scale` isn't a power of two, 1 or more. */
   constructor(opts: SmlibOptions = {}) {
     this.heal = opts.heal ?? true;
     this.scale = opts.scale ?? 1;
@@ -172,6 +183,7 @@ export class SmlibTessellator implements Tessellator {
         WebAssembly.instantiate(module, imports).then(done, fail);
         return {};
       },
+      // SMLib's printed messages: dropped (it prints debugging text only).
       print: () => {},
       printErr: () => {},
     }), failed])) as SmlibModule;
@@ -304,6 +316,7 @@ export class SmlibTessellator implements Tessellator {
     return this.m?.HEAPU8.buffer.byteLength ?? 0;
   }
 
+  /** Drops the module; `init` loads it again. */
   dispose(): void {
     this.m = undefined;
   }

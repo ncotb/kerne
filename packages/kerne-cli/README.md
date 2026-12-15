@@ -11,6 +11,7 @@ Contents:
 
 * [Install](#install)
 * [Dependencies](#dependencies)
+* [The API](#the-api)
 * [Commands](#commands)
 * [kerne-cli step2json: STEP to JSON](#kerne-cli-step2json-step-to-json)
 * [kerne-cli convert: STEP to glTF, 3MF or STEP](#kerne-cli-convert-step-to-gltf-3mf-or-step)
@@ -41,6 +42,18 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 - [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md): `convert`'s outputs.
 
 Its tests also use [`@3mfconsortium/lib3mf`](https://www.npmjs.com/package/@3mfconsortium/lib3mf), [`@types/three`](https://www.npmjs.com/package/@types/three), [`fflate`](https://www.npmjs.com/package/fflate) and [`three`](https://www.npmjs.com/package/three).
+
+## The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-cli.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`kerneCli`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.kerneCli.html) runs the command from its arguments and the streams to use ([`Io`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.Io.html)) and returns the exit code; [`convert`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.convert.html) and [`step2json`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.step2json.html) run one subcommand ([As functions](#as-functions)).
+
+What the package exports, by kind:
+
+- **The command and its subcommands:** [`kerneCli`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.kerneCli.html), [`convert`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.convert.html), [`step2json`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.step2json.html) ([Commands](#commands)).
+- **`convert`'s options and summary:** its options and progress for programs ([`ConvertOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.ConvertOptions.html), [`ConvertProgress`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.ConvertProgress.html)), the run's summary as data ([`ConvertSummary`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.ConvertSummary.html)) and as text or JSON ([`summaryText`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.summaryText.html), [`summaryJson`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.summaryJson.html)) ([kerne-cli convert](#kerne-cli-convert-step-to-gltf-3mf-or-step)).
+- **Refusals:** why `convert` stopped before converting, a class with a code and data ([`ConvertRefusal`](https://ncotb.github.io/kerne/api/classes/_ncotb_kerne-cli.ConvertRefusal.html), [`RefusalCode`](https://ncotb.github.io/kerne/api/types/_ncotb_kerne-cli.RefusalCode.html), [`refusalMessage`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.refusalMessage.html)).
 
 ## Commands
 
@@ -212,7 +225,8 @@ Options:
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
-                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop (all on by default but
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
+                           curveFromFaces (all on by default but
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -234,7 +248,9 @@ Options:
                            no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
                            other, facing opposite ways, within the tolerance, enclosing no volume; finDrop drops a
                            fin, two faces back to back within the tolerance still joined to the shell, closing
-                           the shell along its root)
+                           the shell along its root; lineOnVertices gives an edge whose line lies off its faces
+                           while its vertices lie on them the line through its vertices, curveFromFaces the line
+                           or circle its two elementary faces meet in through them)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default 0.0025: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0:

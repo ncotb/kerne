@@ -61,6 +61,14 @@ await importStep(bytes, { heal: { heal: true, concurrency: 8,
 pool.dispose();
 ```
 
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_step-import.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`importStep`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-import.importStep.html) takes a STEP file (its bytes, a stream, or step-parser's `StepFile`) with its [`ImportOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-import.ImportOptions.html) and returns a promise of an [`ImportResult`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-import.ImportResult.html): the scene, the model and semantics it came from, and `partOf`; cad-scene's `tessellateScene` then meshes the scene's B-rep parts with a backend, and an exporter writes it through `exportView` ([What it does with files](#what-it-does-with-files)).
+
+The rest: [`sceneFromStep`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-import.sceneFromStep.html) builds the scene from a model already opened and its semantics, [`healImported`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-import.healImported.html) is the import's healing step alone, [`ImportProgress`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-import.ImportProgress.html) is what `onProgress` is told, and the text encodings a file's raw non-ASCII bytes may be read in are step-parser's, re-exported ([`TEXT_ENCODINGS`](https://ncotb.github.io/kerne/api/variables/_ncotb_step-import.TEXT_ENCODINGS.html), [`ENCODING_NAMES`](https://ncotb.github.io/kerne/api/variables/_ncotb_step-import.ENCODING_NAMES.html), [`TextEncoding`](https://ncotb.github.io/kerne/api/types/_ncotb_step-import.TextEncoding.html)).
+
 ## What it does with files
 
 - **Components** from product definitions, with their name, part number, version and description as properties; **occurrences** from the assembly's usage occurrences (and mapped items), with their placements converted to millimetres. Writers' known placement errors are corrected as OCCT does, with Alibre's exception ([step-parser](https://github.com/ncotb/kerne/tree/main/packages/step-parser#what-it-does-with-files)). Placements among a representation's items that nothing uses are coordinate systems, not transforms (unlike OCCT). A component whose only content is one part reference (a leaf product) becomes a part reference in its parent (cad-scene's `leafParts`); a placed part's STEP ids are its usage occurrence's, its product's, then its shape representation's.

@@ -24,13 +24,13 @@ import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJE
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
 import { coded, type Diagnostic, dispatchOrder, partMeter, type PartOrder, PoolError, poolErrorIs,
   type Scene, type SourceId, spanOf, type WorkMeter } from '@ncotb/cad-scene';
-import { type CurvesRecord, healCurves } from './curves.ts';
+import { bareOnGrown, type CurvesRecord, healCurves } from './curves.ts';
 import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
 import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
-  loopsTurnedSaid, flatSaid, overshootSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid, splitSaid, tightSaid,
-  touchSaid } from './said.ts';
+  loopsTurnedSaid, flatSaid, overshootSaid, rebuildSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid,
+  splitSaid, tightSaid, touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -48,9 +48,10 @@ import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
 import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
 import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { dropFins, type FinResult } from './fix/fin.ts';
+import { rebuildCurves, type RebuildResult } from './fix/rebuild.ts';
 import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shellVerdicts, turnFaces, turnShells } from
   './fix/shells.ts';
-import { fixesMask, fixesOn, HEAL_VERSION, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
+import { fixesMask, fixesOn, HEAL_VERSION, type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
 import { type HealProgress, healProgressWords, type HealSceneProgress } from './progress.ts';
 
 export { FIX_ALIASES, FIXES_OFF_BY_DEFAULT, fixesMask, fixesNamed, fixesOn, HEAL_BY_DEFAULT, HEAL_FIXES, HEAL_VERSION,
@@ -59,6 +60,7 @@ export { compactCurves } from './compact.ts';
 export { trimsAsBases } from './bases.ts';
 export { type HealProgress, healProgressWords, type HealSceneProgress, healSceneProgressWords } from './progress.ts';
 
+/** What healPart gives back for one part: the model, its analysis, what healing said and how long it took. */
 export interface HealedPart {
   /** The healed model, or the model given where nothing changed. */
   model: BrepData;
@@ -72,6 +74,11 @@ export interface HealedPart {
    * or one whose fixes are 0). healScene's Brep.healMs follows it.
    */
   state: 'healed' | 'kept' | 'none';
+  /**
+   * What healing said of the part (cad-scene's `heal.*` codes, each with the part's source where one was given): a
+   * warning per fix that changed something, infos for what it looked at and left, the tolerances grown. Empty where
+   * the model was kept.
+   */
   diagnostics: Diagnostic[];
   /**
    * The part's healing time: the wall time of its healPart call (milliseconds, performance.now) on the thread it ran
@@ -119,8 +126,10 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const moved = fixes.has('strayPole') ? movePoles(given, pre, diagnostics) : 0;
   let fixed = pre.finish();
   const geom = module ?? await init();
-  // A curve-bounded face's segments joined in the order and senses they meet in, first: the face API derives no range
-  // for an edge with a curve and no vertices, so every later fix needs the joins (rows change).
+  // A curve-bounded face's segments joined in the order and senses they meet in, first: as the source gives them they
+  // don't chain (no vertex at a join, a segment's sense against its loop's), so the topology fixes, which work on
+  // vertices and the uses meeting at them, and the curves' fixes, which take a segment's range by its sense, need the
+  // joins (rows change).
   let join: JoinResult | undefined;
   if (fixes.has('segmentJoin')) {
     progress({ fix: 'segmentJoin' });
@@ -178,6 +187,15 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     if (r) senseSaid(r, diagnostics);
     if (r?.sensed.length) sense = r, fixed = r.model;
   }
+  // Edges whose curves lie off their faces while their vertices lie on them given curves through the vertices, last
+  // before the curves' fixes, on the vertices as the topology's fixes left them; the curves' fixes then measure the
+  // uses' p-curves against the new curves (no rows change).
+  let rebuilt: RebuildResult | undefined;
+  if (fixes.has('lineOnVertices') || fixes.has('curveFromFaces')) {
+    progress({ fix: fixes.has('lineOnVertices') ? 'lineOnVertices' : 'curveFromFaces' });
+    rebuilt = rebuildCurves(geom, fixed, fixes);
+    if (rebuilt) rebuildSaid(rebuilt, diagnostics), fixed = rebuilt.model;
+  }
   const edit = new ModelEdit(fixed);
   // (Kept to the end: coincidentEdges and orientShells' face measures take its projections where the model's bytes
   // are still fixed's.)
@@ -196,7 +214,10 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     tightSaid(fixed, tight, fit, diagnostics);
   }
   curves = healCurves(g, fixed, fixes, edit, diagnostics, undefined, progress, fit, tight?.fit);
+  // (A rebuilt edge's range is healing's, whatever the source gave.)
+  for (const r of rebuilt?.rebuilt ?? []) curves.edgeRangeFrom[r.row] = PROVENANCE.healed;
   healed = compactCurves(edit.finish());
+  const grownBare = bareOnGrown(fixed, healed, fixes);
   if (fixes.has('coincidentEdges')) {
     progress({ fix: 'coincidentEdges' });
     merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed }, opts.firstFreshId);
@@ -227,6 +248,22 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       curves = mergedRecord(curves, healed, touch);
       healed = touch.model;
     }
+  }
+  // The uses those fixes left bare (a merged edge's uses from its second edge's faces, a split or trimmed use whose
+  // p-curve couldn't be cut) given p-curves where their surface's pcurveMissing fix is on, as the curves' fixes give
+  // every bare use, before the ends are measured again: else healing the result makes them. So too a use whose
+  // projection failed at its edge's tolerance where the curves' fixes then grew it (in several pieces at the source's,
+  // one at the grown). Only those fixes (and pcurveReparam, whose range clamp takes the written p-curves' domains), on
+  // the rows as they are now.
+  const missing = MISSING_FIXES.filter((x) => fixes.has(x));
+  if ((merge || trim || touch || grownBare) && missing.length) {
+    progress({ fix: missing[0]! });
+    const only = new Set<HealFix>(fixes.has('pcurveReparam') ? [...missing, 'pcurveReparam'] : missing);
+    const after = new ModelEdit(healed);
+    using ga = new Geometry(geom, new Uint8Array(healed.buffer));
+    const made = healCurves(ga, healed, only, after, diagnostics, undefined, progress, fit);
+    healed = compactCurves(after.finish());
+    curves = madeRecord(curves, made);
   }
   // The ends' gaps measured again where those fixes split or moved things (fix/settle.ts): tolerances grown to cover
   // them, as the curves' fixes would on the result.
@@ -572,6 +609,24 @@ function mergedRecord(r: CurvesRecord, before: BrepData, merge: RowsFrom): Curve
   return { pcurveFrom, deviation, edgeRangeFrom, ranges, traces };
 }
 
+/** The pcurveMissing fixes, one per surface kind. */
+const MISSING_FIXES: readonly HealFix[] = ['pcurveMissingOnPlane', 'pcurveMissingOnElementary',
+  'pcurveMissingOnFreeForm'];
+
+/** The curves' record with what a later pass on the same rows made: its p-curves and ranges healing's. */
+function madeRecord(r: CurvesRecord, made: CurvesRecord): CurvesRecord {
+  const pcurveFrom = r.pcurveFrom.slice(), deviation = r.deviation.slice();
+  for (let c = 0; c < pcurveFrom.length; c++) {
+    if (made.pcurveFrom[c] === PROVENANCE.healed) pcurveFrom[c] = PROVENANCE.healed, deviation[c] = made.deviation[c]!;
+  }
+  const edgeRangeFrom = r.edgeRangeFrom.slice(), ranges = r.ranges.slice();
+  for (let e = 0; e < edgeRangeFrom.length; e++) {
+    if (made.edgeRangeFrom[e] === PROVENANCE.healed) edgeRangeFrom[e] = PROVENANCE.healed;
+    if (Number.isNaN(ranges[2 * e])) ranges[2 * e] = made.ranges[2 * e]!, ranges[2 * e + 1] = made.ranges[2 * e + 1]!;
+  }
+  return { pcurveFrom, deviation, edgeRangeFrom, ranges, traces: [...r.traces, ...made.traces] };
+}
+
 /** The curves' record once trimOvershoot trimmed edges: their ranges healing's, the uses it left bare without p-curves'
  * records. */
 function trimmedRecord(r: CurvesRecord, trim: TrimResult): CurvesRecord {
@@ -736,8 +791,11 @@ export function traceRows(traces: CurvesRecord['traces']) {
 
 /** One part's healing, structured-clonable (for a worker): healPart's arguments but the module and progress. */
 export interface HealRequest {
+  /** The model to heal, healed before or not. */
   model: BrepData;
+  /** healPart's options; progress goes through the job's own channel instead. */
   options: Omit<HealOptions, 'progress'>;
+  /** The part's source, given to its diagnostics. */
   source?: SourceId;
   /** The model's analysis, where it has one (a healed model's: what it says of the model carried forward). */
   analysis?: BrepAnalysis;
@@ -778,10 +836,16 @@ function ticker(progress: (p: HealProgress) => void): (what: () => HealProgress)
  * own thread has no limit (it can't be stopped).
  */
 export const HEAL_CPU_TIMEOUT_MS = 15 * 60_000;
+/** The wall-time limit on one part healing in a worker: the backstop where there's no thread CPU time (above). */
 export const HEAL_TIMEOUT_MS = 2 * HEAL_CPU_TIMEOUT_MS;
 
 /** What poolHealer needs of a pool: kerne-workers' KernePool.run. */
 export interface JobRunner {
+  /**
+   * Runs the export `job.export` of the module `job.module` in a worker on `input`, resolving to what it returns; each
+   * progress message the job sends goes to `onProgress`. A job past `timeoutMs` of wall time or `cpuTimeoutMs` of the
+   * worker's CPU time is stopped and rejects (kerne-workers' PoolError), as does a worker lost or a pool disposed.
+   */
   run<T>(job: { module: string; export: string }, input: unknown,
     opts?: { onProgress?: (message: string, data?: unknown) => void; timeoutMs?: number; cpuTimeoutMs?: number;
       meter?: WorkMeter }): Promise<T>;
@@ -800,6 +864,7 @@ export function poolHealer(pool: JobRunner, module: string): PartHealer {
     cpuTimeoutMs: HEAL_CPU_TIMEOUT_MS, ...(meter ? { meter } : {}) });
 }
 
+/** healScene's options: healPart's for every part, and how the parts are sent out, watched and stopped. */
 export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
   /** Told each part as it starts, and where healing is in it (healPart's progress) after (HealSceneProgress). */
   progress?: (p: HealSceneProgress) => void;

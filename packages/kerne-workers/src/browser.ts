@@ -23,6 +23,7 @@ export function webWorkerHandle(w: Worker): KerneWorker {
   };
 }
 
+/** Starts a module Web Worker on this package's worker.browser.ts: KernePool's default spawn here. */
 export function spawnWebWorker(): KerneWorker {
   // In one expression, as bundlers (Vite) recognize a worker entry.
   return webWorkerHandle(new Worker(new URL('./worker.browser.ts', import.meta.url), { type: 'module' }));

@@ -12,6 +12,9 @@ import { init as initGeom } from '@ncotb/cad-geom';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import type { WorkerPort } from './protocol.ts';
 
+// oracleHere's load, started once per thread.
+let oracle: Promise<string | undefined> | undefined;
+
 /**
  * cad-oracle as this thread's area oracle and mesh judge (cad-scene's setAreaOracle and setMeshJudge), so every
  * backend's adapter gives its areas in results with measures and records judge every backend's faces, about 1 MB of
@@ -22,7 +25,6 @@ import type { WorkerPort } from './protocol.ts';
  * then (a worker says them in each result: pool.oracleFailed), else undefined. cad-geom's module is loaded with it
  * (geomModule: judging areas measures faces' chord bulges by its searches); where that fails, its words are returned.
  */
-let oracle: Promise<string | undefined> | undefined;
 export const oracleHere = (): Promise<string | undefined> => oracle ??= Promise.all([initOracle().then((m) => {
   setAreaOracle(areaOracle(m));
   setMeshJudge(meshJudge(m));

@@ -58,6 +58,18 @@ fs.writeFileSync('as1.stp', Buffer.concat([...chunks]));
 console.log(diagnostics);  // []
 ```
 
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_step-export.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`exportStep`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-export.exportStep.html) takes a scene (as an importer gives it, meshed or not) with its [`StepExportOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-export.StepExportOptions.html) and returns a [`StepExport`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-export.StepExport.html), the STEP file in chunks made as they are pulled, and its diagnostics; [`stepPart`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-export.stepPart.html) writes one part's B-rep model (cad-brep) as a Part 21 file of its own, which [`StepTessellator`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-export.StepTessellator.html) passes to a backend that reads STEP.
+
+What the package exports, by kind:
+
+- **A scene as a STEP file:** [`exportStep`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-export.exportStep.html), its options and the schemas it writes ([`StepSchema`](https://ncotb.github.io/kerne/api/types/_ncotb_step-export.StepSchema.html), [`AP242_SCHEMA`](https://ncotb.github.io/kerne/api/variables/_ncotb_step-export.AP242_SCHEMA.html), [`AP214_SCHEMA`](https://ncotb.github.io/kerne/api/variables/_ncotb_step-export.AP214_SCHEMA.html)).
+- **A part's model as STEP:** [`stepPart`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-export.stepPart.html), [`stepPartBytes`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-export.stepPartBytes.html) (one array, with what to read a reader's ids back by) and [`stepGeometry`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-export.stepGeometry.html) (the instances themselves, a [`StepGeometry`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_step-export.StepGeometry.html)); the pieces several writers into one file share: ids ([`stepIds`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-export.stepIds.html), [`largestId`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-export.largestId.html)) and a representation context with its units ([`stepContext`](https://ncotb.github.io/kerne/api/functions/_ncotb_step-export.stepContext.html)).
+- **The STEP route for backends:** [`StepTessellator`](https://ncotb.github.io/kerne/api/classes/_ncotb_step-export.StepTessellator.html), cad-scene's `Tessellator` that writes each model as STEP for a backend that reads STEP (OCCT's), and the versions that make cached meshes of an older writer's output miss ([`STEP_WRITER_VERSION`](https://ncotb.github.io/kerne/api/variables/_ncotb_step-export.STEP_WRITER_VERSION.html), [`STEP_ADAPTER`](https://ncotb.github.io/kerne/api/variables/_ncotb_step-export.STEP_ADAPTER.html)).
+
 ## More
 
 The [kerne README](https://github.com/ncotb/kerne#readme) has the architecture, the tools and the other packages. Notes for working on this package (why it writes as it does, its checks): [`docs/dev-notes.md`](https://github.com/ncotb/kerne/blob/main/packages/step-export/docs/dev-notes.md), in the repository.

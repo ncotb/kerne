@@ -164,6 +164,12 @@ For $a$, $b$, $c$, $d$ and $\theta/\sin\theta$, the series matter only at the ve
 - a turn about a fixed point keeping it, and a translation going straight;
 - `screwOf` recovering the axis, point, pitch and slide of known screws.
 
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-kinematics.html)** has every exported name with its signature and description, generated from the sources.
+
+**Where to start:** [`screwMotion`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.screwMotion.html) takes two poses (4x4 `Float64Array`s) and returns the twist between them with `at(s)`, the pose a fraction `s` of the way; [`screwInterpolate`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.screwInterpolate.html) gives one such pose. The rest are the maps they're built on ([`se3Exp`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.se3Exp.html), [`se3Log`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.se3Log.html), [`so3Exp`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.so3Exp.html), [`so3Log`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.so3Log.html)), pose and twist helpers ([`multiply`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.multiply.html), [`invertPose`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.invertPose.html), [`scaleTwist`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.scaleTwist.html)), a screw's geometry ([`screwOf`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-kinematics.screwOf.html)) and the types they take ([`Twist`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-kinematics.Twist.html), [`Screw`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_cad-kinematics.Screw.html)) ([Conventions](#conventions)).
+
 ## More
 
 The [kerne README](https://github.com/ncotb/kerne#readme) has the architecture, the tools and the other packages.

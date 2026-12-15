@@ -21,6 +21,7 @@ import {
 import { coded, type CodedDiagnostic, type Diagnostic, type StepWriteProblem } from '@ncotb/cad-scene';
 import { type EntityRecord, type Instance, makeList, type Value } from '@ncotb/step-parser';
 
+/** One B-rep model written as a shape representation's instances, with the ids a caller needs to refer to them. */
 export interface StepGeometry {
   /** The shape representation's id. */
   rootId: number;
@@ -28,11 +29,13 @@ export interface StepGeometry {
   instances: Iterable<Instance>;
   /** What couldn't be written as the model has it; complete once `instances` has been read through. */
   diagnostics: CodedDiagnostic<'export.stepWrite'>[];
-  /**
-   * Each written face's id by its source id (the model's `face.id`), and each surface's (a geometric set's surfaces
-   * are faces to a reader: step-import's); complete once `instances` is read.
-   */
+  /** Each written face's id by its source id (the model's `face.id`); complete once `instances` is read. */
   faceIds: Map<number, number>;
+  /**
+   * Each written surface's id by its source id (the model's `surface.id`), the first written under it: a geometric
+   * set's surfaces are faces to a reader (step-import's), styled and layered as faces are. Complete once `instances`
+   * is read.
+   */
   surfaceIds: Map<number, number>;
   /**
    * A face written twice (used both ways, so once turned over): the other entity, by the first's written id, for
@@ -55,9 +58,11 @@ export interface StepGeometry {
 }
 
 /** Instance ids shared by several writers into one file: a source id kept unless taken, new ones after the largest. */
+/** The ids of one file's instances, shared by every representation written into it, so none collide. */
 export interface StepIds {
   /** `id` if it's a positive safe integer not yet taken (it's then taken), else a new one. */
   claim(id: number | undefined): number;
+  /** A new id, above every source id and every id given out before. */
   fresh(): number;
 }
 
@@ -86,6 +91,7 @@ export function largestId(d: BrepData): number {
   return largest;
 }
 
+/** How `stepGeometry` writes a model. */
 export interface StepGeometryOptions {
   /** The file's ids, when the representation is one of several in it; by default the model's own (`stepIds`). */
   ids?: StepIds;
@@ -108,7 +114,7 @@ const SI_LENGTH = new Map<number, string | null>([[1e6, 'KILO'], [1e3, null], [1
 const NAMED_LENGTH = new Map<number, string>([[25.4, 'INCH'], [304.8, 'FOOT']]);
 /** The length units STEP has a name for (SI prefixes, INCH, FOOT), in millimetres per unit. */
 export const NAMED_UNITS: readonly number[] = [...SI_LENGTH.keys(), ...NAMED_LENGTH.keys()];
-/** The FILE_SCHEMA of what `stepFile` writes. */
+/** AP242's FILE_SCHEMA: `stepPart`'s, and `exportStep`'s by default (`schema: 'ap242'`). */
 export const AP242_SCHEMA = 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }';
 
 // -- Values.

@@ -29,12 +29,16 @@ import { decodeInstance } from './decode.ts';
 import { makeList, type EntityRecord, type Instance, type Value } from './model.ts';
 import { WriteError, type StepDocument, type WriteOptions } from './write.ts';
 
+/** The `format` every raw JSON document names; the loaders refuse any other. */
 export const RAW_JSON_FORMAT = 'kerne raw';
+/** The raw JSON `version` written; the loaders refuse any other. */
 export const RAW_JSON_VERSION = 1;
 
 /** A document read from raw JSON. It is also a StepDocument, so it can be written as Part 21 directly. */
 export interface RawJsonDocument {
+  /** The header entities in the order written. */
   header: EntityRecord[];
+  /** The DATA sections in the order written, each with its edition 3 name and schemas where given. */
   data: { name?: string; schemas?: string[]; instances: Instance[] }[];
 }
 
@@ -52,8 +56,11 @@ export interface RawJsonParseData { code: JsonParseCode; data: JsonParseData[Jso
  * `line 4`); the message is for people.
  */
 export class RawJsonError extends Error {
+  /** What was wrong, for code to test. */
   readonly code: RawJsonErrorCode;
+  /** Where: a path into the document, or a line of NDJSON. */
   readonly where: string;
+  /** The JSON parser's error for code `json` (readJsonLines); undefined for every other code. */
   readonly data: RawJsonParseData | undefined;
   constructor(message: string, where: string, code: RawJsonErrorCode, data?: RawJsonParseData) {
     super(`${where}: ${message}`);
@@ -64,10 +71,7 @@ export class RawJsonError extends Error {
   }
 }
 
-/**
- * Write a document as raw JSON, in byte chunks (UTF-8). Instances given as source bytes are decoded first; a
- * malformed one throws its ParseError.
- */
+/** How raw JSON or NDJSON is written: the chunk size, and attribute names to annotate with. */
 export interface JsonWriteOptions extends WriteOptions {
   /**
    * Attribute names to annotate each instance with, one list per record (see StepModel.attributeNames), written as
@@ -76,6 +80,10 @@ export interface JsonWriteOptions extends WriteOptions {
   names?: (inst: Instance) => readonly (readonly string[])[] | undefined;
 }
 
+/**
+ * Write a document as raw JSON, in byte chunks (UTF-8). Instances given as source bytes are decoded first; a
+ * malformed one throws its ParseError.
+ */
 export function* jsonChunks(doc: StepDocument, opts: JsonWriteOptions = {}): Generator<Uint8Array> {
   const out = new Chunker(opts.chunkSize);
   let head = `{"format":${formatString(RAW_JSON_FORMAT)},"version":${RAW_JSON_VERSION},"source":"step",\n"header":[`;

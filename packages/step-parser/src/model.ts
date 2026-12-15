@@ -2,6 +2,10 @@
 
 import { STEP_DIAGNOSTIC_MESSAGES, type StepDiagnosticCode, type StepDiagnosticData } from './codes.ts';
 
+/**
+ * A Part 21 value exactly as written, tagged by its kind `k`. Lists are canonical (`makeList`): a non-empty list of
+ * reals, of ints (none a bigint) or of references only is `reals`, `ints` or `refs`, never `list`.
+ */
 export type Value =
   | { k: 'int'; v: number | bigint }
   | { k: 'real'; v: number }
@@ -69,17 +73,23 @@ export function listItems(v: ListValue): Value[] {
 
 /** One entity record: a simple instance's body, a partial of a complex instance, or a header entity. */
 export interface EntityRecord {
+  /** The entity's name, uppercase. */
   type: string;
+  /** Its parameters in the order written. */
   attrs: Value[];
 }
 
+/** A decoded data instance: simple, with one record's type and attributes, or complex, with its partial records. */
 export type Instance =
   | { id: number; type: string; attrs: Value[] } // simple: #1=TYPE(...)
   | { id: number; parts: EntityRecord[] }; // complex: #1=(A(...)B(...))
 
+/** A diagnostic's severity, from `error` down to `info`. */
 export type Severity = 'error' | 'warning' | 'info';
 
+/** A problem in the input, with a code and its data; problems in input are diagnostics, never throws. */
 export interface Diagnostic {
+  /** How bad it is. */
   severity: Severity;
   /** For people; logic tests `code` and reads `data`, never this. */
   message: string;
@@ -124,7 +134,9 @@ export type ParseErrorCode = 'emptyComplex' | 'textAfterList' | 'unterminatedCom
 
 /** A malformed instance: what was met (`code`) and where (`offset`, a byte); the message is for people. */
 export class ParseError extends Error {
+  /** Byte offset in the input where decoding failed. */
   readonly offset: number;
+  /** What was met, for code to test; the message is for people. */
   readonly code: ParseErrorCode;
   constructor(message: string, offset: number, code: ParseErrorCode) {
     super(`${message} at byte ${offset}`);

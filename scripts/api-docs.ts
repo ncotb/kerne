@@ -8,9 +8,14 @@
 // TypeDoc runs on a TypeScript of its own, pinned with it in scripts/api-docs/ (package.json and its lock; installed
 // there by this script with `npm ci` where it's missing): no TypeDoc release reads TypeScript 7, the repository's.
 // Its tsconfig (scripts/api-docs/tsconfig.json) is the repository's over the packages' sources.
+//
+// Then the C and C++ reference, by Doxygen (scripts/api-docs/Doxyfile; fetched, pinned, by scripts/fetch-doxygen.sh
+// where it's missing), into c/ beside it: cad-brep's C headers and cad-geom's and cad-oracle's C++ contracts, which
+// those packages' module pages link (NATIVE).
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -20,6 +25,13 @@ const tools = path.join(repo, 'scripts/api-docs');
 const SOURCE = 'https://github.com/ncotb/kerne/blob/main/';
 
 const LINK = /href="(https:\/\/github\.com\/ncotb\/kerne\/blob\/main\/[^"]*)"/g;
+
+/** The packages whose headers the C and C++ reference documents, and what they are. */
+export const NATIVE: Record<string, string> = {
+  'cad-brep': 'C headers, the B-rep and analysis buffers for native readers',
+  'cad-geom': 'C++ contracts, the interrogation core kerne\'s kernels share',
+  'cad-oracle': 'C++ contract, the oracle\'s',
+};
 
 /** Every source link in the pages under `dir`, and whether it names a line of a file in this checkout. */
 export function sourceLinks(dir: string, root = repo): { link: string; ok: boolean }[] {
@@ -107,7 +119,10 @@ if (import.meta.main) {
     if (!e) continue;
     m.name = e.name;
     const readme = `../../pdf/${path.relative(repo, path.dirname(path.dirname(e.file)))}/README.pdf`;
-    const link: Part = { kind: 'text', text: `The package's README: [README.pdf](${readme}).\n\n` };
+    const dir = path.basename(path.dirname(path.dirname(e.file)));
+    const native = NATIVE[dir] && e.name === `@ncotb/${dir}` ? ` Its ${NATIVE[dir]}: [the C and C++ reference]` +
+      '(../c/index.html).' : '';
+    const link: Part = { kind: 'text', text: `The package's README: [README.pdf](${readme}).${native}\n\n` };
     if (m.comment) m.comment.summary.unshift(link);
     else m.comment = new Comment([link]);
   }
@@ -121,6 +136,17 @@ if (import.meta.main) {
   if (missing.length) throw new Error(`no page for ${missing.map((e) => e.name)}: has TypeDoc named them otherwise?`);
   const bad = sourceLinks(out).filter((l) => !l.ok);
   if (bad.length) throw new Error(`source links naming no line of a file: ${bad.slice(0, 5).map((l) => l.link)}`);
+  if (!fs.existsSync(path.join(repo, 'third_party/doxygen/bin/doxygen'))) {
+    execFileSync(path.join(repo, 'scripts/fetch-doxygen.sh'), { stdio: 'inherit' });
+  }
+  const c = path.join(out, 'c');
+  const warnings = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'api-docs-')), 'doxygen.log');
+  fs.mkdirSync(c);
+  execFileSync(path.join(repo, 'third_party/doxygen/bin/doxygen'), [path.join(tools, 'Doxyfile')],
+    { stdio: 'inherit', env: { ...process.env, KERNE_ROOT: repo, KERNE_C_OUT: c, KERNE_C_WARNINGS: warnings } });
+  const said = fs.readFileSync(warnings, 'utf8').trim();
+  fs.rmSync(path.dirname(warnings), { recursive: true, force: true });
+  if (said) process.stderr.write(`${said}\n`);
   console.log(`${entries.length} entry points, ${project.children?.length ?? 0} modules, ${app.logger.warningCount} `
-    + `warnings: ${out}`);
+    + `warnings; C and C++: ${said ? said.split('\n').length : 0} warnings: ${out}`);
 }

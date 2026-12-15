@@ -19,8 +19,11 @@ export type HealProgress =
 
 /** Where healScene is: part `part` of the scene's `parts` as it starts, then where healing is in it (`at`). */
 export interface HealSceneProgress {
+  /** The part's index in the scene's `parts`, from 0. */
   part: number;
+  /** How many parts the scene has (with models or not). */
   parts: number;
+  /** Where healing is in the part; absent as the part starts. */
   at?: HealProgress;
 }
 

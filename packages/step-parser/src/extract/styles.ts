@@ -5,8 +5,10 @@
 
 import type { Reader } from './reader.ts';
 
+/** A colour's red, green and blue, each in [0, 1]. */
 export type Rgb = [number, number, number];
 
+/** The presentation one styled item states, every property absent where it says nothing. */
 export interface Style {
   /** Surface colour (from SURFACE_STYLE_RENDERING when present, else the fill area colour). */
   surface?: Rgb;
@@ -16,19 +18,23 @@ export interface Style {
   transparency?: number;
   /** The colour of a surface's boundary curves (SURFACE_STYLE_BOUNDARY): a curve colour, not the surface's. */
   boundary?: Rgb;
+  /** A CURVE_STYLE's colour, for curves and edges. */
   curve?: Rgb;
+  /** A POINT_STYLE's marker colour. */
   point?: Rgb;
   /** A null style: shown, with the receiving system's default appearance. */
   null?: true;
-  /** Hidden, by an INVISIBILITY of the styled item (or of a layer it belongs to). */
+  /** Hidden, by an INVISIBILITY of the styled item; a hidden layer is `Layer.invisible`, not set here. */
   invisible?: true;
 }
 
+/** A STYLED_ITEM as written: the item it styles and the style its assignments state. */
 export interface StyledItem {
   /** The STYLED_ITEM's instance id. */
   id: number;
   /** The styled item's instance id: a representation item, or a representation. */
   item: number;
+  /** Every style its PRESENTATION_STYLE_ASSIGNMENTs state, merged into one. */
   style: Style;
   /** For an OVER_RIDING_STYLED_ITEM, the styled item whose style it overrides. */
   overrides?: number;
@@ -44,21 +50,27 @@ export interface StyledItem {
   presentationContext?: number[];
 }
 
+/** A PRESENTATION_LAYER_ASSIGNMENT: a named group of items. */
 export interface Layer {
   /** The PRESENTATION_LAYER_ASSIGNMENT's instance id. */
   id: number;
+  /** The layer's name; `''` when it isn't a string. */
   name: string;
+  /** Its description, when not empty. */
   description?: string;
   /** Assigned item instance ids. */
   items: number[];
+  /** Hidden, by an INVISIBILITY of the layer. */
   invisible?: true;
 }
 
+/** The file's presentation as written: styled items and layers. `effectiveStyle` resolves an item's style. */
 export interface Styles {
   /** Every styled item, in file order. */
   styled: StyledItem[];
   /** Styled items by the id of the item they style. */
   byItem: Map<number, StyledItem[]>;
+  /** Every layer, in file order. */
   layers: Layer[];
 }
 
@@ -68,6 +80,7 @@ const PREDEFINED: Record<string, Rgb> = {
   yellow: [1, 1, 0], cyan: [0, 1, 1], magenta: [1, 0, 1],
 };
 
+/** Read every styled item and layer, with the INVISIBILITYs that hide them; problems are `step.style` diagnostics. */
 export function extractStyles(r: Reader): Styles {
   const m = r.model;
   const hidden = new Set<number>();

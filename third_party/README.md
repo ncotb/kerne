@@ -34,6 +34,10 @@ Licenses: OCCT is LGPL-2.1 with the Open CASCADE exception, which is why the arc
 
 They are build tools for documentation only; nothing ships with the packages. To move to new versions, change the pins (versions and digests) in `fetch-typst.sh`; the Typst release's digests are on its GitHub release page, the packages' are those of `https://packages.typst.org/preview/<name>-<version>.tar.gz`. cmarker and merman need Typst 0.15 or later.
 
+## Doxygen
+
+`../scripts/fetch-doxygen.sh` fetches Doxygen 1.18.0 (https://github.com/doxygen/doxygen, GPL-2.0; the official release binary for macOS, arm64 and x86_64, and Linux x86_64, which has no arm64 build), checked against its SHA-256, into `doxygen/bin/` here (git-ignored): `../scripts/api-docs.ts` runs it over the C and C++ headers (`../scripts/api-docs/Doxyfile`). A documentation tool only, like Typst; to move to a new version, change the pins in the script (the digests are on its GitHub release page).
+
 ## Emscripten
 
 `../scripts/fetch-emsdk.sh` installs the Emscripten SDK into `emsdk/` here (git-ignored, about 1.7 GB): emsdk (https://github.com/emscripten-core/emsdk, MIT) at a pinned commit, whose manifest pins the archives it downloads, and Emscripten 6.0.12 installed and activated inside it, its config naming its tools relative to the directory. `../env.sh` and the backends' build scripts put it first on PATH (`../scripts/emsdk-env.sh`), whatever `emcc` the shell has, and stop if it holds another version, so every host compiles OCCT with the same Emscripten, clang and binaryen. To move to a new version, change `COMMIT` and `VERSION` in `fetch-emsdk.sh` (an emsdk commit that knows the version) and run it again; OCCT then rebuilds afresh (`build-occt.sh` reconfigures a build directory made with another Emscripten).

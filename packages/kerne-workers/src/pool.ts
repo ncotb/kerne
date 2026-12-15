@@ -9,6 +9,7 @@ import { BackendError, PoolError, TessellationError, type TessellationProgress, 
   type TessellationResult, type Tessellator, type TessellatorInfo, type WorkMeter } from '@ncotb/cad-scene';
 import type { BackendSpec, FromWorker, JobSpec, KerneWorker, ToWorker } from './protocol.ts';
 
+/** A pool's options: its backend, workers, limits and recycling. */
 export interface KernePoolOptions {
   /** None: the pool only runs jobs (`run`), and its info is serve.ts's NO_BACKEND. */
   backend?: BackendSpec;
@@ -48,7 +49,9 @@ export interface KernePoolOptions {
 export interface RunOptions {
   /** Told the job's progress: its words, and its data where the job gives some (what a consumer reads). */
   onProgress?: (message: string, data?: unknown) => void;
+  /** The job's limit on wall time in ms, from its posting to a worker; 0 or absent: none. */
   timeoutMs?: number;
+  /** The job's limit on its worker thread's CPU time in ms; 0 or absent: none. */
   cpuTimeoutMs?: number;
   /** Told the job's time in a worker (cad-scene's WorkMeter), as a request's `meter` is. */
   meter?: WorkMeter;
@@ -76,7 +79,9 @@ interface Job {
  * the worker thread's CPU time, where the host gives it.
  */
 export interface RequestTimes {
+  /** Milliseconds from posting the request to the worker to its result arriving. */
   wallMs: number;
+  /** The worker thread's CPU time on the request, in milliseconds; absent where the host doesn't give it. */
   cpuMs?: number;
 }
 
@@ -100,6 +105,7 @@ export const DEFAULT_CPU_POLL_MS = 1000;
  */
 export const DEFAULT_TIMEOUT_MS = 120_000;
 
+/** One less than the hardware concurrency (2 where the host doesn't say), at least 1. */
 export function defaultWorkers(): number {
   const n = (globalThis as { navigator?: { hardwareConcurrency?: number } }).navigator?.hardwareConcurrency ?? 2;
   return Math.max(1, n - 1);
@@ -111,11 +117,15 @@ export function defaultWorkers(): number {
  * base, so the bundler doesn't keep the default's worker entry (its chunk) too.
  */
 export class KernePoolBase {
+  /** The most workers the pool runs at once (`workers`, floored, at least 1). */
   readonly workers: number;
   private readonly spawnWorker: () => KerneWorker;
   private readonly backend: BackendSpec | undefined;
+  /** Each request's limit on wall time in ms (the option, else DEFAULT_TIMEOUT_MS); 0: none. */
   readonly timeoutMs: number;
+  /** Each request's limit on its worker thread's CPU time in ms (the option, else 0); 0: none. */
   readonly cpuTimeoutMs: number;
+  /** How often, in ms, a busy worker's CPU time is read for the CPU limits (the option, else DEFAULT_CPU_POLL_MS). */
   readonly cpuPollMs: number;
   private readonly maxParts: number;
   private readonly times = new WeakMap<TessellationResult, RequestTimes>();
@@ -156,6 +166,11 @@ export class KernePoolBase {
     return this.initPromise;
   }
 
+  /**
+   * Meshes `req` in the next free worker, queued in order with jobs, under the pool's limits. Rejects before init with
+   * a BackendError 'notInitialized'; at a limit or a trap with a TessellationError; else with a PoolError ('disposed',
+   * 'workerLost', or 'jobFailed' where the backend threw).
+   */
   tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult> {
     if (this.disposed) return Promise.reject(disposedError());
     if (!this.infoValue) {
@@ -386,12 +401,14 @@ export class KernePoolBase {
  * Disposing it disposes its pool.
  */
 export class PooledTessellator implements Tessellator {
+  /** The pool its requests run on, whose `timesOf` gives a result's times. */
   readonly pool: KernePoolBase;
 
   constructor(pool: KernePoolBase) {
     this.pool = pool;
   }
 
+  /** The pool's backend's info; throws a BackendError 'notInitialized' before init. */
   get info(): TessellatorInfo { return this.pool.info; }
   get timeoutMs(): number { return this.pool.timeoutMs; }
   init(): Promise<void> { return this.pool.init(); }
@@ -400,6 +417,7 @@ export class PooledTessellator implements Tessellator {
     return this.pool.tessellate(req, onProgress);
   }
 
+  /** Disposes the pool. */
   dispose(): void { this.pool.dispose(); }
 }
 

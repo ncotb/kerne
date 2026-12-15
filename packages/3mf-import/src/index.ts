@@ -22,6 +22,7 @@ import { oursFromTree } from './ours.ts';
 import { XmlTokenizer } from './xml.ts';
 import { entryText, inflateEntry, partKey, readZip, type ZipEntry } from './zip.ts';
 
+/** How `import3mf` reads a package; every option has a default. */
 export interface ThreeMfImportOptions {
   /** Edges between triangles whose normals differ by more than this (radians) shade sharp. Default 30 degrees. */
   creaseAngle?: number;
@@ -32,11 +33,15 @@ export interface ThreeMfImportOptions {
   dropDegenerate?: boolean;
 }
 
+/** What `import3mf` read. */
 export interface ThreeMfImport {
+  /** The scene, in millimetres, with rigid placements; empty where the package can't be read. */
   scene: Scene;
+  /** The problems found, the scene's own `diagnostics` (the same array). */
   diagnostics: Diagnostic[];
 }
 
+/** The default `creaseAngle`: 30 degrees, in radians. */
 export const DEFAULT_CREASE_ANGLE = Math.PI / 6;
 const MODEL_RELATIONSHIP = 'http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel';
 const DEFAULT_ROOT = '3D/3dmodel.model';

@@ -74,6 +74,10 @@ function startWorker(): Worker {
   }
 }
 
+/**
+ * Starts a worker thread on this package's worker.node.ts: KernePool's spawn here for isolation 'thread'. Its
+ * exit is reported to onError, with its exit code, unless an error or terminate came first.
+ */
 export function spawnNodeWorker(): KerneWorker {
   const w = startWorker();
   let failed = false;
@@ -161,6 +165,7 @@ export function spawnProcessWorker(): KerneWorker {
 /** Where a Node pool's workers run: worker threads, child processes, or as the backend asks ('auto'). */
 export type Isolation = 'thread' | 'process' | 'auto';
 
+/** KernePool's options in Node: the platform's, and where its workers run. */
 export interface NodePoolOptions extends KernePoolOptions {
   /**
    * Where the workers run, unless `spawn` gives them: 'thread' (worker_threads), 'process' (child processes,

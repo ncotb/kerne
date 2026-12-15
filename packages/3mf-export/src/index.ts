@@ -27,6 +27,7 @@ import { assertRigid, coded, drain, identity, manifoldProblems, multiply, paced,
   type ManifoldProblem,
   type Mat4, type Mesh, type PropertyValue, type Scene, type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
+/** How `threemf` writes a scene; every option has a default. */
 export interface ThreeMfOptions {
   /** Colour of faces without a material (sRGB). Default light grey. */
   defaultColor?: Vec3;
@@ -53,9 +54,14 @@ export interface ThreeMfOptions {
   unit?: number;
 }
 
+/** A 3MF package, and what writing it left out or changed. */
 export interface ThreeMfResult {
   /** The zip, in pieces. */
   chunks: Uint8Array[];
+  /**
+   * Warnings and notes on the scene as written: parts left out as not manifold, hidden instances left out,
+   * transparency dropped, degenerate triangles dropped.
+   */
   diagnostics: Diagnostic[];
 }
 

@@ -51,7 +51,7 @@ site="$out/site"
 # The library packages' API reference beside it (scripts/api-docs.ts), at api/, and the Markdown documents as PDFs
 # (scripts/docs-pdf.ts), at pdf/, each linking the other: after the build, so the service worker doesn't precache them.
 node scripts/api-docs.ts --out "$site/api"
-node scripts/docs-pdf.ts --out "$site/pdf"
+node scripts/docs-pdf.ts --out "$site/pdf" --site https://ncotb.github.io/kerne/
 touch "$site/.nojekyll"
 git -C "$site" init --quiet -b "$branch"
 git -C "$site" add -A
