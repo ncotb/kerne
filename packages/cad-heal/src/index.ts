@@ -126,8 +126,10 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const moved = fixes.has('strayPole') ? movePoles(given, pre, diagnostics) : 0;
   let fixed = pre.finish();
   const geom = module ?? await init();
-  // A curve-bounded face's segments joined in the order and senses they meet in, first: the face API derives no range
-  // for an edge with a curve and no vertices, so every later fix needs the joins (rows change).
+  // A curve-bounded face's segments joined in the order and senses they meet in, first: as the source gives them they
+  // don't chain (no vertex at a join, a segment's sense against its loop's), so the topology fixes, which work on
+  // vertices and the uses meeting at them, and the curves' fixes, which take a segment's range by its sense, need the
+  // joins (rows change).
   let join: JoinResult | undefined;
   if (fixes.has('segmentJoin')) {
     progress({ fix: 'segmentJoin' });
