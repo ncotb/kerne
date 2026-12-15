@@ -5,23 +5,34 @@ import { ParseError, stepCoded, type Diagnostic, type EntityRecord, type Instanc
 import { scan, type InstanceIndex, type Section } from './scan.ts';
 import { detectTextEncoding, latin1, type RawText, rawText, type TextEncoding } from './strings.ts';
 
+/** A DATA section: its edition 3 parameters and the instances it holds. */
 export interface DataSection {
   /** Edition 3 `DATA('name', ('SCHEMA'));` parameters, when present. */
   name?: string;
+  /** The schema names in edition 3 `DATA(...)` parameters, when present. */
   schemas?: string[];
   /** Instance positions [first, last) in the index. */
   first: number;
+  /** The position just past the section's last instance (see `first`). */
   last: number;
 }
 
+/**
+ * A Part 21 file scanned into an index of every instance (pass 1), each instance decoded on demand and not kept.
+ * Make one with `parseStep` or `readStep`.
+ */
 export class StepFile {
+  /** The bytes parsed: offsets index into them and instances decode from them later, so they must not change. */
   readonly bytes: Uint8Array;
+  /** Every instance's id, byte range, type and references, by position in file order. */
   readonly index: InstanceIndex;
+  /** Every section in file order, as the scan found it. */
   readonly sections: readonly Section[];
   /** Diagnostics from pass 1 and from header decoding. Instance decoding errors are thrown, not recorded. */
   readonly diagnostics: Diagnostic[];
   /** Header entities in file order: FILE_DESCRIPTION, FILE_NAME, FILE_SCHEMA and any others. */
   readonly header: readonly EntityRecord[];
+  /** The DATA sections in file order (edition 3 allows several). */
   readonly dataSections: readonly DataSection[];
 
   /**
@@ -96,6 +107,7 @@ export class StepFile {
     return list?.k === 'list' ? list.v.flatMap((v: Value) => (v.k === 'str' ? [v.v] : [])) : [];
   }
 
+  /** The number of instances in the index. */
   get count(): number {
     return this.index.count;
   }
@@ -143,16 +155,16 @@ export class StepFile {
   }
 }
 
-/** Parse a Part 21 file from bytes. Only pass 1 runs here; instances decode on demand. */
 /** How a file is parsed. */
 export interface ParseOptions {
   /**
    * The text encoding raw non-ASCII bytes in strings are read in; `auto` (the default) guesses it per file
-   * (strings.ts's detectTextEncoding), saying so in a warning.
+   * (strings.ts's detectTextEncoding), saying so in a warning unless it guesses UTF-8.
    */
   encoding?: TextEncoding | 'auto';
 }
 
+/** Parse a Part 21 file from bytes. Only pass 1 runs here; instances decode on demand. */
 export function parseStep(bytes: Uint8Array, opts: ParseOptions = {}): StepFile {
   return new StepFile(bytes, opts);
 }

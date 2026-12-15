@@ -6,6 +6,7 @@ import type { CodedDiagnostic } from '@ncotb/cad-scene';
 import { makeHeader, type StepDocument, writeChunks, writeStep } from '@ncotb/step-parser';
 import { AP242_SCHEMA, largestId, stepGeometry, type StepGeometry } from './geometry.ts';
 
+/** A part's model as a Part 21 file of its shape representation alone. */
 export interface StepPart {
   /** The shape representation's id. */
   rootId: number;

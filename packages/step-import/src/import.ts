@@ -23,6 +23,7 @@ import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions, type HealSceneProgre
   from '@ncotb/cad-heal';
 import { moveMesh, readTessellated, tessellatedItems } from './tessellated.ts';
 
+/** How `importStep` and `sceneFromStep` read a file; step-parser's OpenOptions bind it to its schema. */
 export interface ImportOptions extends OpenOptions {
   /**
    * Drop triangles with two corners at one position from the file's meshes (cad-scene's dropSourceDegenerate), with
@@ -67,16 +68,25 @@ export interface ImportOptions extends OpenOptions {
  * ("part i of n: <step>", cad-heal's healSceneProgressWords)).
  */
 export interface ImportProgress {
+  /** The phase begun or under way. */
   phase: 'reading' | 'structure' | 'parts' | 'assembly' | 'healing';
+  /** In `parts`, the shape representations looked at so far; in `healing`, the parts healed so far. */
   done?: number;
+  /** In `parts`, every shape representation in the file; in `healing`, the parts to heal. */
   total?: number;
+  /** In `healing`, within a part: `healing` in words, for a status line. */
   detail?: string;
+  /** In `healing`, within a part: healScene's progress, what code should read rather than `detail`. */
   healing?: HealSceneProgress;
 }
 
+/** What an import gives: the scene, and the bound file and its semantics it was made from. */
 export interface ImportResult {
+  /** The imported scene, in millimetres; healed when `importStep` healed it. */
   scene: Scene;
+  /** The file bound to its schema (step-parser's Layer 2). */
   model: StepModel;
+  /** The file's products, representations, styles and layers (step-parser's Layer 3), the scene's source. */
   semantics: Semantics;
   /** Part index by shape representation id. */
   partOf: Map<number, number>;

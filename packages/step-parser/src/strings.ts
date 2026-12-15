@@ -31,6 +31,7 @@ const pageDecoders = new Map<number, TextDecoder | null>();
  */
 export const TEXT_ENCODINGS = ['utf-8', 'gbk', 'shift_jis', 'euc-kr', 'windows-1250', 'windows-1251', 'iso-8859-1'] as
   const;
+/** One of `TEXT_ENCODINGS`: an encoding raw non-ASCII bytes in strings can be read in. */
 export type TextEncoding = (typeof TEXT_ENCODINGS)[number];
 
 /** Each encoding in words, with what it's for. */

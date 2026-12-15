@@ -48,6 +48,7 @@ import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, pa
 /** A part's `closed` for extras, where the source says it (cad-scene's Part.closed). */
 const closedOf = (part: Part): { closed?: boolean } => (part.closed === undefined ? {} : { closed: part.closed });
 
+/** How `glb`, `gltfJson` and `gltfDocument` write a scene; every option has a default. */
 export interface GltfOptions {
   /** Colour of faces, curves and points without a material (sRGB). Default light grey. */
   defaultColor?: Vec3;
@@ -101,10 +102,17 @@ export interface GltfOptions {
   pause?: () => Promise<void>;
 }
 
+/** What GltfOptions' `exclude` can leave out: B-rep edges, wireframe curves, points. */
 export type LineKind = 'edges' | 'curves' | 'points';
+/**
+ * The geometry's compression: 'draco' (KHR_draco_mesh_compression, triangles only), 'meshopt'
+ * (EXT_meshopt_compression with KHR_mesh_quantization, every buffer) or 'none'. Both codecs are lossy.
+ */
 export type Compression = 'draco' | 'meshopt' | 'none';
 
+/** A glTF-Transform document of the scene, and what writing it left out. */
 export interface GltfResult {
+  /** The document, with the compression's extensions set but not yet applied: writing it with them compresses. */
   document: Document;
   /** Hidden instances left out, as a warning. */
   diagnostics: Diagnostic[];
@@ -119,6 +127,7 @@ export interface GltfErrorData {
   /** More faces in one of a part's primitives than Draco's `_FACE` attribute can number (with extras). */
   tooManyFaces: { part: string; faces: number; max: number };
 }
+/** A GltfError's kinds, GltfErrorData's keys. */
 export type GltfErrorCode = keyof GltfErrorData;
 
 /** Each code's words, from its data: the error's message, which nothing reads back. */
@@ -131,8 +140,11 @@ export const GLTF_ERROR_MESSAGES: { [C in GltfErrorCode]: (data: GltfErrorData[C
 
 /** Options refused, or output they can't give: what (`code`, `data`). */
 export class GltfError<C extends GltfErrorCode = GltfErrorCode> extends Error {
+  /** 'GltfError'. */
   override name = 'GltfError';
+  /** What was refused: callers test this, never the message. */
   readonly code: C;
+  /** The facts of the refusal, as GltfErrorData gives them for `code`. */
   readonly data: GltfErrorData[C];
   constructor(code: C, data: GltfErrorData[C]) {
     super(GLTF_ERROR_MESSAGES[code](data));

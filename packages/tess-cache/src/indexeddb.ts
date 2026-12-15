@@ -5,8 +5,10 @@
 import type { CacheStore } from './cache.ts';
 import { Gdsf, type Standing } from './evict.ts';
 
+/** An IndexedDbStore's default `maxBytes`: 256 MiB. */
 export const DEFAULT_INDEXEDDB_BYTES = 256 * 2 ** 20;
 
+/** An IndexedDbStore's database and size. */
 export interface IndexedDbStoreOptions {
   /** The database's name. Default 'kerne-tess-cache'. */
   name?: string;
@@ -36,6 +38,7 @@ const finished = (tx: IDBTransaction) => new Promise<void>(
 
 export class IndexedDbStore implements CacheStore {
   readonly maxBytes: number;
+  /** The database's name (the option, else 'kerne-tess-cache'). */
   readonly name: string;
   private lru: Gdsf;
   private db?: Promise<IDBDatabase>;
@@ -46,6 +49,7 @@ export class IndexedDbStore implements CacheStore {
     this.lru = new Gdsf(this.maxBytes);
   }
 
+  /** The entry's bytes, or undefined where it's missing (or the store disabled); marks it used in its record. */
   async get(key: string): Promise<Uint8Array | undefined> {
     if (this.maxBytes <= 0) return undefined;
     const db = await this.open();
@@ -91,6 +95,7 @@ export class IndexedDbStore implements CacheStore {
     }
   }
 
+  /** Removes the entry, if it's there. */
   async delete(key: string): Promise<void> {
     this.lru.remove(key);
     if (this.maxBytes <= 0) return;
@@ -108,6 +113,7 @@ export class IndexedDbStore implements CacheStore {
     for (const k of keys) this.lru.remove(k);
   }
 
+  /** Removes every entry in the database, other pages' too. */
   async clear(): Promise<void> {
     this.lru.clear();
     if (this.maxBytes <= 0) return;

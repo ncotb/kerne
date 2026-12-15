@@ -8,6 +8,7 @@ import { ParseError, type EntityRecord, type Instance, type Value } from './mode
 import type { StepFile } from './file.ts';
 import { Chunker, concatChunks } from './chunks.ts';
 
+/** What the writers write: header entities and DATA sections, from a parsed file (`fileDocument`) or built. */
 export interface StepDocument {
   /** Header entities, written in order: FILE_DESCRIPTION, FILE_NAME, FILE_SCHEMA and any others. */
   header: readonly EntityRecord[];
@@ -15,9 +16,11 @@ export interface StepDocument {
   data: readonly DocumentSection[];
 }
 
+/** One DATA section to write. */
 export interface DocumentSection {
   /** Edition 3 `DATA('name', ('SCHEMA'));` parameters. Written only when `name` is set. */
   name?: string;
+  /** The schema names in edition 3's `DATA(...)` parameters; ignored unless `name` is set, empty when absent. */
   schemas?: readonly string[];
   /**
    * Instances in output order. A Uint8Array is the complete text of one instance (`#1=...;`, as from
@@ -26,6 +29,7 @@ export interface DocumentSection {
   instances: Iterable<Instance | Uint8Array>;
 }
 
+/** How Part 21 (or raw JSON) is cut into chunks. */
 export interface WriteOptions {
   /** Output chunk size in bytes (default 64 KiB). Larger single instances get a chunk of their own. */
   chunkSize?: number;
@@ -33,6 +37,7 @@ export interface WriteOptions {
 
 /** A value the writer can't represent in Part 21: NaN, a non-integer int, a malformed name, and so on. */
 export class WriteError extends Error {
+  /** The `#` id of the instance being written, when the value was in an instance; undefined in a header record. */
   readonly id?: number;
   constructor(message: string, id?: number) {
     super(id === undefined ? message : `#${id}: ${message}`);
@@ -94,17 +99,27 @@ export function fileDocument(file: StepFile, onError?: (p: number, e: ParseError
   };
 }
 
+/** The values of a new file's header entities (`makeHeader`); a list left out is written as one empty string. */
 export interface HeaderFields {
+  /** FILE_DESCRIPTION's description. */
   description?: string[];
+  /** FILE_DESCRIPTION's implementation level; default `'2;1'`. */
   implementationLevel?: string;
+  /** FILE_NAME's name, usually the file's. */
   name?: string;
   /** ISO 8601; defaults to now. */
   timeStamp?: string;
+  /** FILE_NAME's authors. */
   author?: string[];
+  /** FILE_NAME's organizations. */
   organization?: string[];
+  /** FILE_NAME's preprocessor version: the system that wrote the file. */
   preprocessorVersion?: string;
+  /** FILE_NAME's originating system: the system the data came from. */
   originatingSystem?: string;
+  /** FILE_NAME's authorization. */
   authorization?: string;
+  /** FILE_SCHEMA's schema names, such as `'AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'`. */
   schemas: string[];
 }
 
@@ -152,6 +167,7 @@ function formatValues(vs: readonly Value[]): string {
   return s;
 }
 
+/** A value as Part 21 text. Throws WriteError for a value Part 21 can't hold (NaN, a fractional int, a bad name). */
 export function formatValue(v: Value): string {
   switch (v.k) {
     case 'ref': return formatRef(v.v);

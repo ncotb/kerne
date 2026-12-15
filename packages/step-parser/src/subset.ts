@@ -7,6 +7,7 @@ import type { EntityRecord, Instance, Value } from './model.ts';
 import type { StepFile } from './file.ts';
 import { writeStep } from './write.ts';
 
+/** What `buildSubset` leaves out and adds. */
 export interface SubsetOptions {
   /**
    * Positions to leave out: not copied, not followed, and removed from the roots' lists. For a representation whose
@@ -23,7 +24,9 @@ export interface SubsetOptions {
   header?: readonly EntityRecord[];
 }
 
+/** A subset as a Part 21 file of its own, with what it holds and what it lacks. */
 export interface Subset {
+  /** The Part 21 file: the closure's instances in file order, copied as written except roots that lost references. */
   bytes: Uint8Array;
   /** Positions of the source instances included, in file order. */
   positions: Uint32Array;

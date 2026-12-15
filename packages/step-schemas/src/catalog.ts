@@ -1,14 +1,18 @@
 // The dictionaries this package ships, and the mapping from Part 21 FILE_SCHEMA names to them.
 
+/** One dictionary this package ships: its id, the EXPRESS schema it holds, and where the generator read it from. */
 export interface DictionaryInfo {
+  /** The id `loadDictionary` and `loadSchema` take, also the name of its file in dict/ (`ap214e3`). */
   id: string;
   /** EXPRESS schema name, uppercase. */
   schema: string;
   /** Source file, relative to stepcode/data. */
   source: string;
+  /** The edition and source document, for people; copied into the dictionary's `source.title`. */
   title: string;
 }
 
+/** Every dictionary this package ships, one per supported AP edition. */
 export const DICTIONARIES: readonly DictionaryInfo[] = [
   {
     id: 'ap203',

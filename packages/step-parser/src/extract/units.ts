@@ -2,11 +2,17 @@
 
 import type { Reader } from './reader.ts';
 
+/** What a unit measures, from its entity (LENGTH_UNIT and so on) or its SI name; `other` when neither says. */
 export type UnitKind =
   | 'length' | 'plane angle' | 'solid angle' | 'area' | 'volume' | 'mass' | 'time' | 'ratio'
   | 'thermodynamic temperature' | 'electric current' | 'amount of substance' | 'luminous intensity' | 'other';
 
+/** A unit as read: what it measures, a name for people, and its size in SI base units where it has one. */
 export interface Unit {
+  /**
+   * What it measures: its declared kind where its entity declares one, else its SI name's; a length unit declared
+   * an area or volume unit is read as its square or cube (a `step.unit` diagnostic).
+   */
   kind: UnitKind;
   /** A readable name: 'millimetre', 'INCH', 'degree'... */
   name: string;
@@ -19,19 +25,25 @@ export interface Unit {
   id: number;
 }
 
+/** A representation context with its global units and uncertainty: what a representation's numbers mean. */
 export interface RepresentationContext {
+  /** The context's instance id. */
   id: number;
-  /** context_identifier and context_type. */
+  /** context_identifier, when not empty. */
   identifier?: string;
+  /** context_type, when not empty. */
   type?: string;
   /** coordinate_space_dimension of a geometric context. */
   dimension?: number;
+  /** The global length unit; the first when there are several (`step.unit`), undefined when none could be read. */
   lengthUnit?: Unit;
+  /** The global plane angle unit, chosen as `lengthUnit` is. */
   planeAngleUnit?: Unit;
+  /** The global solid angle unit, chosen as `lengthUnit` is. */
   solidAngleUnit?: Unit;
   /** Other global units (area, volume, mass...). */
   otherUnits: Unit[];
-  /** The global length uncertainty, in metres, if given. */
+  /** The global length uncertainty, in metres, if given; the smallest when several are. */
   uncertainty?: number;
 }
 
@@ -57,6 +69,7 @@ const KIND_ENTITY: [string, UnitKind][] = [
   ['THERMODYNAMIC_TEMPERATURE_UNIT', 'thermodynamic temperature'],
 ];
 
+/** The units and representation contexts of a model, each read once through a Reader and cached. */
 export class Units {
   private readonly r: Reader;
   private units = new Map<number, Unit | null>();

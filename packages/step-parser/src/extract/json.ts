@@ -9,9 +9,12 @@ import type { Semantics } from './index.ts';
 import { productInstances } from './products.ts';
 import type { RepresentationContext, Unit } from './units.ts';
 
+/** The `format` every semantic JSON document names. */
 export const SEMANTIC_JSON_FORMAT = 'kerne semantic';
+/** The semantic JSON `version` written. */
 export const SEMANTIC_JSON_VERSION = 1;
 
+/** What `semanticJson` writes beyond what it always does (the file, products, occurrences, representations). */
 export interface SemanticJsonOptions {
   /** Include every product instance (each use of a product, with its path and transform to the root). */
   instances?: boolean;

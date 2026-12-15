@@ -20,14 +20,22 @@ import { boundScene, closeTransforms, coded, dropEmptyAssemblies, dropSourceDege
   rigidPlacements, sceneFromTree, transformKinds, Y_UP_METRES, type Diagnostic, type Mat4, type Properties, type Scene,
   type TreeExtras, type TreeMaterial, type TreeMesh, type TreeNode, type Vec3 } from '@ncotb/cad-scene';
 
+/** What `importGltf` read. */
 export interface GltfImport {
+  /** The scene, in millimetres, with rigid placements; empty where the file can't be read. */
   scene: Scene;
+  /** The problems found, the scene's own `diagnostics` (the same array). */
   diagnostics: Diagnostic[];
 }
 
 /** A .gltf's JSON (text or parsed) and the files it names (`.bin`, by its URI); data URIs need none. */
 export interface GltfJsonInput {
+  /** The JSON as text, or already parsed. */
   json: string | object;
+  /**
+   * The buffers' bytes by their `uri` as the JSON writes it. A buffer neither here nor a data URI fails the import
+   * with an 'import.filesMissing' error.
+   */
   resources?: Record<string, Uint8Array>;
 }
 
@@ -136,6 +144,7 @@ function instancesOf(gi: { getAttribute(s: string): Accessor | null }): Mat4[] {
     : [0, 0, 0, 1], s ? s.getElement(k, []) : [1, 1, 1]));
 }
 
+/** How `importGltf` reads a file; every option has a default. */
 export interface GltfImportOptions {
   /**
    * Settings for Draco's decoder module (draco3dgltf's Emscripten module), as a bundled page needs: `wasmBinary`, the

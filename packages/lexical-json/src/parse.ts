@@ -2,22 +2,30 @@
 // fraction or exponent (`5`, `-12`) is an integer and parses as a bigint; any other number (`5.0`, `1e-7`) is a real
 // and parses as a double. JSON.parse can't do this: it reads both `5` and `5.0` as the number 5.
 
+/** A parsed JSON value: integers as bigints, reals as numbers. */
 export type JsonValue = null | boolean | string | number | bigint | JsonValue[] | JsonObject;
+/** A parsed JSON object: keys in the text's order, none repeated (a repeat is an error). */
 export interface JsonObject {
   [key: string]: JsonValue;
 }
 
 /** What's wrong with the text, by kind: JsonParseError's `code`, each with its `data`. */
 export interface JsonParseData {
+  /** The text ended where a value was expected. */
   endOfInput: Record<string, never>;
   /** A character no value starts with. */
   unexpected: { char: string };
   /** A literal misspelt. */
   expectedLiteral: { word: 'true' | 'false' | 'null' };
+  /** Something other than a string where an object's key belongs. */
   expectedKey: Record<string, never>;
+  /** No `:` after an object's key. */
   expectedColon: Record<string, never>;
+  /** A key that an object has already; the offset is the second's. */
   duplicateKey: { key: string };
+  /** Neither `,` nor `}` after an object's member. */
   expectedCommaOrBrace: Record<string, never>;
+  /** Neither `,` nor `]` after an array's element. */
   expectedCommaOrBracket: Record<string, never>;
   /** Text after the value. */
   trailingText: Record<string, never>;
@@ -25,12 +33,20 @@ export interface JsonParseData {
   expectedDigit: { at: 'start' | 'fraction' | 'exponent' };
   /** A real too large for a double. */
   realOutOfRange: { text: string };
+  /** The text ended inside a string. */
   unterminatedString: Record<string, never>;
+  /** A character below U+0020 inside a string, not escaped. */
   controlCharacter: Record<string, never>;
+  /** A backslash followed by a character JSON has no escape for. */
   invalidEscape: Record<string, never>;
+  /** A `\u` escape without four hex digits; the offset is the first that isn't one. */
   invalidUnicodeEscape: Record<string, never>;
+  /**
+   * Bytes inside a string that aren't UTF-8; the offset is where the run of unescaped characters holding them starts.
+   */
   invalidUtf8: Record<string, never>;
 }
+/** The kinds of invalid JSON, `JsonParseError`'s `code`. */
 export type JsonParseCode = keyof JsonParseData;
 
 /** Each code's words, from its data: the error's message, which nothing reads back. */
@@ -56,8 +72,11 @@ export const JSON_PARSE_MESSAGES: { [C in JsonParseCode]: (data: JsonParseData[C
 
 /** Invalid JSON: what's wrong (`code`, `data`) and where (`offset`, in bytes). */
 export class JsonParseError<C extends JsonParseCode = JsonParseCode> extends Error {
+  /** What's wrong, the key to `data` and the message. */
   readonly code: C;
+  /** The facts the message is made from, by `code`. */
   readonly data: JsonParseData[C];
+  /** Where, in bytes of the UTF-8 text (a string input's encoding, not its UTF-16 index). */
   readonly offset: number;
   constructor(code: C, data: JsonParseData[C], offset: number) {
     super(`${JSON_PARSE_MESSAGES[code](data)} at byte ${offset}`);

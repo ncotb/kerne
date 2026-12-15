@@ -82,6 +82,7 @@ const MODULES: { file: string; text: string }[] = [
 /** Where Vite writes its own list of the npm packages a build bundles (`build.license`), for `licenses()`. */
 export const VITE_LICENSES = '.vite/licenses.md';
 
+/** What `licenses()` adds of the app's own to the licenses.md it writes. */
 export interface LicensesOptions {
   /** The app's name, heading the file. */
   app: string;
