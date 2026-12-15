@@ -2,6 +2,7 @@
 
 import { type ParseOptions, parseStep, type StepFile } from './file.ts';
 
+/** What a file can be read from: bytes, a Blob or a stream, any of them plain or gzip-compressed. */
 export type StepSource = Uint8Array | ArrayBuffer | Blob | ReadableStream<Uint8Array>;
 
 /** Collect a source into bytes, decompressing gzip input. */

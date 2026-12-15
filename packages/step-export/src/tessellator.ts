@@ -16,6 +16,11 @@ export const STEP_WRITER_VERSION = 4;
 /** Bumped whenever this tessellator's results change otherwise, for the same reason. */
 export const STEP_ADAPTER = 1;
 
+/**
+ * Wraps a tessellator that reads STEP so it takes B-rep models: each `cad-brep` request written as STEP for it, the
+ * result's ids read back as the model's. Requests in other formats, and every request when `inner` takes `cad-brep`
+ * itself, go to `inner` as they are.
+ */
 export class StepTessellator implements Tessellator {
   readonly memoryBytes?: () => number;
   private readonly inner: Tessellator;
@@ -25,6 +30,10 @@ export class StepTessellator implements Tessellator {
     if (inner.memoryBytes) this.memoryBytes = () => inner.memoryBytes!();
   }
 
+  /**
+   * `inner`'s, with `cad-brep` added to its formats and the writer's and adapter's versions to its version (so a
+   * cache keyed on it misses when the writer changes); `inner`'s as it is when it takes `cad-brep` itself.
+   */
   get info(): TessellatorInfo {
     const i = this.inner.info;
     return i.formats.includes('cad-brep') ? i
@@ -57,6 +66,7 @@ export class StepTessellator implements Tessellator {
     return notes.length || open ? { ...r, diagnostics: [...notes, ...r.diagnostics, ...open ? [open] : []] } : r;
   }
 
+  /** Disposes `inner`. */
   dispose(): void {
     this.inner.dispose();
   }

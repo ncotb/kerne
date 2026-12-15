@@ -5,8 +5,14 @@ import type { BoundInstance, StepModel } from '../bind.ts';
 import type { StepDiagnosticCode, StepDiagnosticData } from '../codes.ts';
 import { listItems, ParseError, type Diagnostic, stepCoded, type Value } from '../model.ts';
 
+/**
+ * What the Layer 3 extractors read a model through: instances bound once and cached, attributes by name, references
+ * followed to positions, and the diagnostics they give. A position of -1 (nothing) reads as absent everywhere but `id`.
+ */
 export class Reader {
+  /** The bound model read. */
   readonly model: StepModel;
+  /** What the extractors reported (`warn`) and what binding repaired, in the order met. */
   readonly diagnostics: Diagnostic[] = [];
   private cache = new Map<number, BoundInstance | null>();
 
@@ -34,10 +40,12 @@ export class Reader {
     return b ?? undefined;
   }
 
+  /** The `#` id of the instance at position p, which must be a position in the file (not -1). */
   id(p: number): number {
     return this.model.file.index.ids[p]!;
   }
 
+  /** Whether the instance at p is an `entity` (StepModel.isInstanceOf); false for p < 0. */
   is(p: number, entity: string): boolean {
     return p >= 0 && this.model.isInstanceOf(p, entity);
   }
@@ -64,6 +72,7 @@ export class Reader {
     return out;
   }
 
+  /** A string attribute's value, or undefined when it isn't a string (`$`, unbound, no such attribute). */
   str(p: number, name: string): string | undefined {
     const v = this.attr(p, name);
     return v?.k === 'str' ? v.v : undefined;

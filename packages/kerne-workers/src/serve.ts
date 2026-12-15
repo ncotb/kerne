@@ -11,6 +11,9 @@ import { AREA_ORACLE_ID, areaOracle, init as initOracle, meshJudge } from '@ncot
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import type { WorkerPort } from './protocol.ts';
 
+// oracleHere's load, started once per thread.
+let oracle: Promise<string | undefined> | undefined;
+
 /**
  * cad-oracle as this thread's area oracle and mesh judge (cad-scene's setAreaOracle and setMeshJudge), so every
  * backend's adapter gives its areas in results with measures and records judge every backend's faces, about 1 MB of
@@ -20,7 +23,6 @@ import type { WorkerPort } from './protocol.ts';
  * cad-scene's area oracle stays and the judge is NO_MESH_JUDGE (the faces CHECK.noJudge); returns the error's words
  * then (a worker says them in each result: pool.oracleFailed), else undefined.
  */
-let oracle: Promise<string | undefined> | undefined;
 export const oracleHere = (): Promise<string | undefined> => oracle ??= initOracle().then((m) => {
   setAreaOracle(areaOracle(m));
   setMeshJudge(meshJudge(m));

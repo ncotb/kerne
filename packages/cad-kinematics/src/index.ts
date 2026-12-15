@@ -13,10 +13,19 @@
 // from atan2 (well conditioned everywhere) and, past a right angle, the axis from the rotation's symmetric part, as
 // the antisymmetric part vanishes towards pi.
 
+/** A vector or point: x, y, z. */
 export type Vec3 = [number, number, number];
 
 /** A twist: angular part `w` (a rotation vector) and linear part `v`, as exp(twist) takes them. */
-export interface Twist { w: Vec3; v: Vec3 }
+export interface Twist {
+  /** The rotation vector: the axis scaled by the angle in radians. */
+  w: Vec3;
+  /**
+   * The linear part, scaled by the angle as `w` is, in the poses' length unit; for a pure translation (`w` zero) the
+   * whole translation.
+   */
+  v: Vec3;
+}
 
 /** A screw's geometry (a twist's, in the frame its poses are expressed in). */
 export interface Screw {

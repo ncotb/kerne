@@ -9,6 +9,7 @@ import { ENCODING_NAMES, type TextEncoding } from './strings.ts';
 /** A value's kind as a problem names it: every list one kind; an enumeration's value or a typed value's type by
  * name. */
 export interface ValueKind {
+  /** The value's kind as `Value` tags it, except that `reals`, `ints` and `refs` are all `list`. */
   k: 'int' | 'real' | 'str' | 'enum' | 'ref' | 'bin' | 'unset' | 'derived' | 'list' | 'typed';
   /** An enumeration's value (without the dots), or a typed value's type. */
   name?: string;
@@ -16,7 +17,9 @@ export interface ValueKind {
 
 /** A type an attribute's value was expected to be: a type or entity by name, a SELECT, or a reference to an entity. */
 export interface Expected {
+  /** The name of the type, SELECT or entity expected (a base type such as `REAL`, or an aggregate kind). */
   type: string;
+  /** `select` when `type` is a SELECT, `reference` when a reference to an instance of entity `type` was expected. */
   as?: 'select' | 'reference';
 }
 
@@ -176,13 +179,19 @@ export interface StepDiagnosticData {
   'step.attributeCount': { type: string; count: number; expected: number };
   /** An attribute's value against the schema: the attribute `owner`.`name`. */
   'step.attribute': { owner: string; name: string; problem: AttributeProblem };
+  /** A placement or transformation (extract's placement.ts), by its kind. */
   'step.placement': PlacementProblem;
+  /** The product structure (extract's products.ts), by its kind. */
   'step.product': ProductProblem;
+  /** A unit (extract's units.ts), by its kind. */
   'step.unit': UnitProblem;
+  /** A style or colour (extract's styles.ts), by its kind. */
   'step.style': StyleProblem;
+  /** A validation property (extract's properties.ts), by its kind. */
   'step.validation': ValidationProblem;
 }
 
+/** A parser diagnostic's code: what logic tests, `stepHasCode` narrowing its `data` to `StepDiagnosticData[code]`. */
 export type StepDiagnosticCode = keyof StepDiagnosticData;
 
 /** A value's kind in words. */

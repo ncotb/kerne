@@ -33,8 +33,10 @@ import { stepMesh } from './tessellated.ts';
 /** AP214 edition 3's FILE_SCHEMA. */
 export const AP214_SCHEMA = 'AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }';
 
+/** The application protocol written: AP242 (`AP242_SCHEMA`) or AP214 edition 3 (`AP214_SCHEMA`). */
 export type StepSchema = 'ap242' | 'ap214';
 
+/** How `exportStep` writes a scene. */
 export interface StepExportOptions {
   /** Default 'ap242'. */
   schema?: StepSchema;
@@ -54,6 +56,7 @@ export interface StepExportOptions {
   unit?: number;
 }
 
+/** A scene being written as STEP: the file's bytes as they are pulled, and what couldn't be written as it is. */
 export interface StepExport {
   /** The file, in chunks, made as they are pulled; one pass. */
   chunks: Iterable<Uint8Array>;

@@ -45,14 +45,21 @@ export interface RefusalData {
   /** --subtree naming no node of the model's tree (cad-scene's tree paths). */
   subtree: { given: string };
   /**
-   * Failures: the input unreadable, the output unwritable, a backend not starting, healing failing (`said`: why;
-   * `nodeCode` the file system's error code where it gives one, such as ENOENT).
+   * A failure: the input unreadable (`said`: why; `nodeCode` the file system's error code where it gives one, such as
+   * ENOENT).
    */
   read: { input: string; said: string; nodeCode?: string };
+  /** A failure: the output unwritable (`said` and `nodeCode` as `read`'s). */
   write: { output: string; said: string; nodeCode?: string };
+  /**
+   * A failure: the backend, or the fallback backend where one was asked for (`fallback`), not starting (`said`: the
+   * error's message).
+   */
   backendStart: { backend: string; fallback?: string; said: string };
+  /** A failure: healing the imported models failing (`said`: the error's message). */
   heal: { said: string };
 }
+/** The kinds of refusal, `ConvertRefusal`'s `code`. */
 export type RefusalCode = keyof RefusalData;
 
 /** The failures (exit 2); the rest are usage refusals (exit 1). */
@@ -117,13 +124,16 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
   heal: (d) => `can't heal: ${d.said}`,
 };
 
+/** A refusal's words, as standard error says them, from its code and data (`REFUSAL_MESSAGES`). */
 export function refusalMessage<C extends RefusalCode>(code: C, data: RefusalData[C]): string {
   return (REFUSAL_MESSAGES[code] as (d: RefusalData[C]) => string)(data);
 }
 
 /** Why convert stopped before converting: its code and data, the exit code it returns, the message its words. */
 export class ConvertRefusal<C extends RefusalCode = RefusalCode> extends Error {
+  /** Why, the key to `data` and the message. */
   readonly code: C;
+  /** The facts the message is made from, by `code`. */
   readonly data: RefusalData[C];
   /** 1 for a usage refusal, 2 for a failure. */
   readonly exit: 1 | 2;

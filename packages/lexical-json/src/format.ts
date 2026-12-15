@@ -39,6 +39,7 @@ export type JsonInput =
   | readonly JsonInput[]
   | { readonly [key: string]: JsonInput | undefined };
 
+/** How `stringify` lays out its text. */
 export interface StringifyOptions {
   /** Pretty-print with this many spaces per level. Arrays of numbers stay on one line. */
   indent?: number;

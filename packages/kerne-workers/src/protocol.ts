@@ -8,8 +8,11 @@ import type { PoolErrorCode, TessellationProgress, TessellationRequest, Tessella
 /** The backend a worker loads: a module (an absolute URL, or a specifier the worker can import) and the name of the
  *  Tessellator class it exports, constructed without arguments; `options` go to its `init`. */
 export interface BackendSpec {
+  /** The module's URL or specifier, imported in the worker unless its entry passed it in `modules`. */
   module: string;
+  /** The name of the Tessellator class the module exports. */
   export: string;
+  /** Passed to the backend's `init`; structured-clonable, as it's posted to each worker. */
   options?: Record<string, unknown>;
 }
 
@@ -20,7 +23,9 @@ export interface BackendSpec {
  * transferred).
  */
 export interface JobSpec {
+  /** The module's specifier, imported in the worker unless its entry passed it in `modules`. */
   module: string;
+  /** The name of the job's function in the module. */
   export: string;
 }
 
@@ -48,16 +53,20 @@ export type FromWorker =
 
 /** One worker, as the pool sees it. */
 export interface KerneWorker {
+  /** Sends the worker a message. */
   post(msg: ToWorker): void;
+  /** Sets the one handler of the worker's messages; the pool calls it once, before its first post. */
   onMessage(cb: (msg: FromWorker) => void): void;
   /**
    * An uncaught error, or the worker exiting on its own: with the signal that ended its process or the code it exited
    * with, where the handle knows them.
    */
   onError(cb: (err: Error, exit?: { signal?: string; exitCode?: number }) => void): void;
+  /** Stops the worker at once, whatever it's running; onError isn't told of it. */
   terminate(): void;
   /** Node only: whether the worker keeps the process alive. The pool releases idle workers. */
   ref?(): void;
+  /** Node only: lets the process exit while the worker lives; the pool calls it as a worker goes idle. */
   unref?(): void;
   /**
    * Node only: the worker thread's CPU time since it started, in milliseconds, read from outside it (so it answers

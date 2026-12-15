@@ -66,6 +66,7 @@ const KINDS: EdgeKind[] = ['shared', 'seam', 'free', 'degenerate'];
  * 13 ***`, `**** ERR StepFile : Incorrect Syntax : ...`); see the package's docs/dev-notes.md.
  */
 export const MAX_MESSAGES = 10;
+/** The most characters of OCCT's messages kept per part, all messages together (MAX_MESSAGES). */
 export const MAX_MESSAGE_CHARS = 1000;
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
@@ -73,9 +74,13 @@ const ADAPTER = 8;
 
 /** Collects one tessellate call's messages, within the limits. Exported for the tests. */
 export class Messages {
+  /** The messages kept, each with the characters cut from its end to stay within MAX_MESSAGE_CHARS. */
   readonly kept: { text: string; charsLeftOut: number }[] = [];
+  /** The characters kept so far, over all of `kept`. */
   chars = 0;
+  /** The messages left out whole, past MAX_MESSAGES or once MAX_MESSAGE_CHARS is reached. */
   dropped = 0;
+  /** Takes one printed message, less the asterisks around it; one empty without them is ignored. */
   add(text: string): void {
     const t = text.replace(/^\*+\s*|\s*\*+$/g, '');
     if (!t) return;
@@ -84,6 +89,7 @@ export class Messages {
     this.kept.push({ text: kept, charsLeftOut: t.length - kept.length });
     this.chars += kept.length;
   }
+  /** An 'occt.printed' warning per message kept, and one 'occt.printedLeftOut' counting those dropped, if any. */
   diagnostics(): Diagnostic[] {
     const d: Diagnostic[] = this.kept.map((k) => coded('warning', 'occt.printed', k));
     if (this.dropped) d.push(coded('warning', 'occt.printedLeftOut', { count: this.dropped }));
@@ -144,16 +150,28 @@ async function wasmId(bytes: BufferSource): Promise<string> {
  */
 export type OcctRoute = 'step' | 'native';
 
+/** An OcctTessellator's options, fixed at construction. */
 export interface OcctOptions {
   /** Default 'native'. */
   route?: OcctRoute;
 }
 
+/**
+ * The OCCT backend: meshes a part's cad-brep buffer (the native route) or STEP text with OCCT built to WebAssembly
+ * (this package's build unless `init` is given a host's), reporting each triangle's face, edges, curves and OCCT's
+ * printed messages. Call `init` first.
+ */
 export class OcctTessellator implements Tessellator {
+  /**
+   * The backend's name, license and formats ('cad-brep' and 'step' on the native route, 'step' alone on the STEP
+   * route); `init` sets `version` to name the build, the module's hash (where it had its bytes), the adapter and the
+   * native route, so cache keys tell builds apart.
+   */
   readonly info: TessellatorInfo = {
     name: 'occt', version: 'OCCT 8.1 (3d097a0328)', license: 'LGPL-2.1-only WITH OCCT-exception-1.0',
     formats: ['step'], supportsFaceIds: true, supportsEdges: true, supportsCurves: true,
   };
+  /** How parts reach OCCT (the option, else 'native'). */
   readonly route: OcctRoute;
 
   constructor(opts: OcctOptions = {}) {
@@ -371,6 +389,7 @@ export class OcctTessellator implements Tessellator {
     return this.m?.HEAPU8.buffer.byteLength ?? 0;
   }
 
+  /** Drops the module; `init` loads it again. */
   dispose(): void {
     this.m = undefined;
     this.instantiate = undefined;

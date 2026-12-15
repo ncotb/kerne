@@ -6,17 +6,21 @@ import type { Vec3 } from './math.ts';
 import { numbersOf, type Reader } from './reader.ts';
 import type { Units } from './units.ts';
 
+/** A validation property (CAx-IF): values the writing system computed for a shape or an assembly. */
 export interface ValidationProperty {
   /** The PROPERTY_DEFINITION's instance id. */
   id: number;
+  /** From the PROPERTY_DEFINITION's name: 'geometric validation property' or 'assembly validation property'. */
   kind: 'geometric' | 'assembly';
   /** Its description, which often names the shape it applies to. */
   description?: string;
   /** What the property describes. */
   target: PropertyTarget;
+  /** The values its representations hold that could be read, in file order. */
   values: ValidationValue[];
 }
 
+/** What a validation property describes; `other` with id -1 when the property has no definition. */
 export type PropertyTarget =
   /** A product definition's whole shape: the PRODUCT_DEFINITION's instance id. */
   | { kind: 'product'; product: number }
@@ -24,6 +28,7 @@ export type PropertyTarget =
   | { kind: 'shape aspect'; aspect: number; items: number[] }
   | { kind: 'other'; id: number };
 
+/** One value of a validation property: exactly one of `measure`, `point` and `count` is set. */
 export interface ValidationValue {
   /** The item's name, which says what it is: 'volume measure', 'surface area measure', 'centre point'... */
   name: string;
@@ -31,15 +36,22 @@ export interface ValidationValue {
   representation: string;
   /** The representation item's instance id. */
   item: number;
-  /** A measure in SI units (m^3, m^2, m...), a point in metres, or a count. */
+  /** A measure in SI base units (m^3, m^2, m...). */
   measure?: number;
+  /** The measure's unit's kind ('volume', 'area', 'length'...), set with `measure`. */
   unit?: string;
+  /** A point (a centroid, say) in metres; as written when its representation has no length unit (a diagnostic). */
   point?: Vec3;
+  /** A count (of points, faces, children...): an integer or value representation item's value. */
   count?: number;
 }
 
 const normal = (s: string | undefined) => (s ?? '').toLowerCase().replace(/_/g, ' ').trim();
 
+/**
+ * Read every geometric and assembly validation property, its values converted to SI. Problems are `step.validation`
+ * diagnostics on `r`.
+ */
 export function extractValidationProperties(r: Reader, units: Units): ValidationProperty[] {
   const out: ValidationProperty[] = [];
   for (const p of r.model.instancesOf('PROPERTY_DEFINITION')) {
