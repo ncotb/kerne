@@ -42,7 +42,7 @@ Its WebAssembly module (`dist/cad_geom.{mjs,wasm}`) is built from the C++ in ker
 
 Shape interrogation on B-rep models, C++ compiled to WebAssembly (`build.sh module` builds `dist/cad_geom.{mjs,wasm}`; its design rules are in [`docs/dev-notes.md`](docs/dev-notes.md)): every curve kind evaluated to second derivatives, bounded, inverted globally and measured, surfaces at the level their lane has reached.
 
-**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-geom.html)** has every exported name with its signature and description, generated from the sources.
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_cad-geom.html)** has every exported name with its signature and description, generated from the sources. Its C++ contracts, `native/include/cad_geom/`, are in [the C and C++ reference](https://ncotb.github.io/kerne/api/c/index.html).
 
 **Where to start:** a host awaits [`init`](https://ncotb.github.io/kerne/api/functions/_ncotb_cad-geom.init.html) once at startup (or passes its own glue and module); a [`Geometry`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-geom.Geometry.html) opens one model's buffer ([`open`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-geom.Geometry.html#open)) and answers each query for a curve or surface row over a batch of parameters or points, results in typed arrays; [`dispose`](https://ncotb.github.io/kerne/api/classes/_ncotb_cad-geom.Geometry.html#dispose) (or `using`) frees it.
 
