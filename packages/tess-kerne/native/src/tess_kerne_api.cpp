@@ -135,6 +135,8 @@ thread_local double areaBalance = PartOptions{}.areaBalance;
 thread_local double thinTilt = Deflections{}.thinTilt;
 // PartOptions::thinTiltBudget for the next calls (0: no limit).
 thread_local double thinTiltBudget = PartOptions{}.thinTiltBudget;
+// PartOptions::thinTiltBudgetFloor for the next calls.
+thread_local double thinTiltBudgetFloor = PartOptions{}.thinTiltBudgetFloor;
 // PartOptions::collapseNeedles for the next calls.
 thread_local bool collapseNeedles = PartOptions{}.collapseNeedles;
 // PartOptions::stepOverTangles for the next calls.
@@ -233,6 +235,7 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.areaBalance = areaBalance;
   opts.d.thinTilt = thinTilt;
   opts.thinTiltBudget = thinTiltBudget;
+  opts.thinTiltBudgetFloor = thinTiltBudgetFloor;
   opts.collapseNeedles = collapseNeedles;
   opts.stepOverTangles = stepOverTangles;
   opts.fanUnderTolerance = fanUnderTolerance;
@@ -254,7 +257,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 35; }
+int tc_api_version() { return 36; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -378,6 +381,13 @@ void tc_set_thin_tilt(double k) { thinTilt = k >= 0 ? k : Deflections{}.thinTilt
  * (PartOptions::thinTiltBudget; default 2, 0 no limit); a negative value the default.
  */
 void tc_set_thin_tilt_budget(double k) { thinTiltBudget = k >= 0 ? k : PartOptions{}.thinTiltBudget; }
+/**
+ * The triangles past which a face's thin tilt budget applies, for the next calls (PartOptions::thinTiltBudgetFloor;
+ * default 0); a negative value the default.
+ */
+void tc_set_thin_tilt_budget_floor(double n) {
+  thinTiltBudgetFloor = n >= 0 ? n : PartOptions{}.thinTiltBudgetFloor;
+}
 /** Whether the next calls collapse their faces' needles (PartOptions::collapseNeedles); default 1. */
 void tc_set_collapse_needles(int on) { collapseNeedles = on != 0; }
 /** Whether the next calls step over edges whose curves cross themselves (PartOptions::stepOverTangles); default 1. */

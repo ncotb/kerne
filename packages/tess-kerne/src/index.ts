@@ -11,7 +11,7 @@ import { BrepFormatError } from '@ncotb/cad-brep';
 import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 35;
+const API_VERSION = 36;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -102,6 +102,7 @@ interface KerneExports {
   _tc_set_area_balance: Fn;
   _tc_set_thin_tilt: Fn;
   _tc_set_thin_tilt_budget: Fn;
+  _tc_set_thin_tilt_budget_floor: Fn;
   _tc_set_collapse_needles: Fn;
   _tc_set_step_over_tangles: Fn;
   _tc_set_fan_under_tolerance: Fn;
@@ -441,6 +442,8 @@ export interface KerneInitOptions {
    * a face past it is meshed without the bound, said in an info, `kerne.thinTiltDropped`); default 2, 0 for no limit.
    */
   thinTiltBudget?: number;
+  /** The triangles past which a face's thin tilt budget applies (PartOptions::thinTiltBudgetFloor); default 0. */
+  thinTiltBudgetFloor?: number;
   /**
    * Collapse each face's needles once meshed (part.h's PartOptions::collapseNeedles: thinner than the refinement
    * floor, the corners' normals agreeing, the facet against all three); default true.
@@ -566,6 +569,7 @@ export class KerneTessellator implements Tessellator {
   private areaBalance = -1;
   private thinTilt = -1;
   private thinTiltBudget = -1;
+  private thinTiltBudgetFloor = -1;
   private collapseNeedles = true;
   private stepOverTangles = true;
   private fanUnderTolerance = true;
@@ -613,6 +617,7 @@ export class KerneTessellator implements Tessellator {
     this.areaBalance = opts.areaBalance ?? -1;
     this.thinTilt = opts.thinTilt ?? -1;
     this.thinTiltBudget = opts.thinTiltBudget ?? -1;
+    this.thinTiltBudgetFloor = opts.thinTiltBudgetFloor ?? -1;
     this.collapseNeedles = opts.collapseNeedles ?? true;
     this.stepOverTangles = opts.stepOverTangles ?? true;
     this.fanUnderTolerance = opts.fanUnderTolerance ?? true;
@@ -984,6 +989,7 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_area_balance(this.areaBalance);
     m._tc_set_thin_tilt(req.thinTilt ?? this.thinTilt);
     m._tc_set_thin_tilt_budget(this.thinTiltBudget);
+    m._tc_set_thin_tilt_budget_floor(this.thinTiltBudgetFloor);
     m._tc_set_collapse_needles(this.collapseNeedles ? 1 : 0);
     m._tc_set_step_over_tangles(this.stepOverTangles ? 1 : 0);
     m._tc_set_fan_under_tolerance(this.fanUnderTolerance ? 1 : 0);

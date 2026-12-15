@@ -4244,7 +4244,7 @@ export const sitStandStretched = (): BrepBuilder => cut('sit-stand-stretched.cbr
 /**
  * wgehaeuse_surface #71291's cone #40785 alone, healed: at d 0.05 and 7.5 degrees (edges 3.75) its split rounds more
  * than double its triangles (25, then 57) with or without the thin tilt bound, so PartOptions::thinTiltBudget's count
- * measured again (its floor lowered to reach so small a face) keeps the bound.
+ * measured again keeps the bound.
  */
 export const wgehaeuseConeRounds = (): BrepBuilder => cut('wgehaeuse-cone-rounds.cbr');
 /**

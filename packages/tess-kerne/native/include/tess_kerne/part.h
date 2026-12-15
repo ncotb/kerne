@@ -390,11 +390,11 @@ struct PartOptions {
    */
   double thinTiltBudget = 2;
   /**
-   * thinTiltBudget applies to faces past this many triangles under the bound (default 10,000): below it a face costs
-   * little however the bound refines it, and a small face (a small torus's, 200 triangles) can double under the bound
-   * at the angle.
+   * thinTiltBudget applies to faces past this many triangles under the bound; default 0, every face. A floor would
+   * spare small faces the measuring (a small torus's 200 triangles can double under the bound at the angle, k = 1),
+   * but leaves small stretched faces refining under the bound to a worse area than without it.
    */
-  double thinTiltBudgetFloor = 10000;
+  double thinTiltBudgetFloor = 0;
 };
 
 /** FaceMesh::thinByAngle's bins: under 1, 2, 5, 8 and 10 degrees, and the rest. */

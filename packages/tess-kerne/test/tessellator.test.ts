@@ -1444,7 +1444,9 @@ test('init({thinTilt}): bug24383 #11\'s small tori, their thin triangles\' facet
   using o = new Oracle(await initOracle(), p.brep!.model.buffer);
   const exact = (id: number) => o.face(Array.from(d.face.id).indexOf(id)).area.value;
   const off = new KerneTessellator(), one = new KerneTessellator(), dflt = new KerneTessellator();
-  await off.init({ thinTilt: 0 }), await one.init({ thinTilt: 1 }), await dflt.init();
+  // (At the angle with a floor of its own: under the default budget the tori, about 200 triangles, double under the
+  // bound at k = 1 and are meshed without it; the floor keeps the bound on them.)
+  await off.init({ thinTilt: 0 }), await one.init({ thinTilt: 1, thinTiltBudgetFloor: 10_000 }), await dflt.init();
   const a = areas(await off.tessellate(rq)), b = areas(await one.tessellate(rq)), c = areas(await dflt.tessellate(rq));
   for (const id of [11519, 11258]) {
     const unbounded = a.get(id)! / exact(id) - 1, atAngle = b.get(id)! / exact(id) - 1;

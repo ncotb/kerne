@@ -811,12 +811,11 @@ TEST_CASE("retryStretch: a lantern the capped stretch doesn't mend, meshed with 
   CHECK(!fm.capped);
   CHECK(fm.rejected.empty());
   CHECK_EQ(fm.defectDeviation, 0.0);
-  // (The thin tilt budget measuring the face, its floor lowered to reach it, and keeping the bound: all the measuring
+  // (The thin tilt budget measuring the face and keeping the bound: all the measuring
   // changed put back, its patch ratio too, so not retried for it: as with no budget. At 3, not 2: its count under the
   // bound comes near twice its count without it, past it as WebAssembly, whose meshes of this face differ.)
   {
     PartOptions measured = o, none = o;
-    measured.thinTiltBudgetFloor = 0;
     measured.thinTiltBudget = 3;
     none.thinTiltBudget = 0;
     PartMesher a(m, measured), b(m, none);
@@ -1016,11 +1015,11 @@ TEST_CASE("Deflections::thinTilt (2 by default): a thin facet tilting past twice
   }
 }
 
-TEST_CASE("PartOptions::thinTiltBudget (2 by default, past 10,000 triangles): a face whose stretched metric keeps "
-  "refining under the thin tilt bound meshed without it, as unbounded; a face measured within it, or growing for other "
-  "reasons, keeps it, as with no budget; a face under the floor isn't measured") {
+TEST_CASE("PartOptions::thinTiltBudget (2 by default, no floor): a face whose stretched metric keeps refining under "
+  "the thin tilt bound meshed without it, as unbounded; a face measured within it, or growing for other reasons, keeps "
+  "it, as with no budget; a face under a floor given (thinTiltBudgetFloor) isn't measured") {
   CHECK(PartOptions{}.thinTiltBudget == 2);
-  CHECK(PartOptions{}.thinTiltBudgetFloor == 10000);
+  CHECK(PartOptions{}.thinTiltBudgetFloor == 0);
   // (sitStandStretched at d 0.1 and 15 degrees, edges 7.5: under the bound its count passes twice its count without
   // it, so the bound is dropped and its mesh is the unbounded one, bit for bit.)
   {
@@ -1062,18 +1061,18 @@ TEST_CASE("PartOptions::thinTiltBudget (2 by default, past 10,000 triangles): a 
     CHECK(sameMesh(a.face(0), b.face(0)));
     CHECK(!sameMesh(a.face(0), c.face(0)));
   }
-  // (wgehaeuseConeRounds at d 0.05 and 7.5 degrees, edges 3.75, the floor lowered to reach it: its rounds more than
-  // double its count with or without the bound, so its count without it is measured again on its boundary as it then
-  // is, and the bound kept. At the floor's default it is never measured: as with no budget too.)
+  // (wgehaeuseConeRounds at d 0.05 and 7.5 degrees, edges 3.75: its rounds more than double its count with or without
+  // the bound, so its count without it is measured again on its boundary as it then is, and the bound kept. Under a
+  // floor of 10,000 it is never measured: as with no budget too.)
   {
     cadgeom::Model m = load("wgehaeuseConeRounds");
     REQUIRE(m.ok());
     PartOptions o = options(0.05, 7.5 * M_PI / 180);
     o.edgeAngle = 3.75 * M_PI / 180;
-    PartOptions low = o, z = o;
-    low.thinTiltBudgetFloor = 0;
+    PartOptions high = o, z = o;
+    high.thinTiltBudgetFloor = 10000;
     z.thinTiltBudget = 0;
-    PartMesher a(m, low), b(m, z), c(m, o);
+    PartMesher a(m, o), b(m, z), c(m, high);
     REQUIRE(a.face(0).status == cadgeom::Status::ok);
     CHECK(a.face(0).thinTiltDropped == 0);
     CHECK(sameMesh(a.face(0), b.face(0)));
