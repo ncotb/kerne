@@ -812,10 +812,12 @@ TEST_CASE("retryStretch: a lantern the capped stretch doesn't mend, meshed with 
   CHECK(fm.rejected.empty());
   CHECK_EQ(fm.defectDeviation, 0.0);
   // (The thin tilt budget measuring the face, its floor lowered to reach it, and keeping the bound: all the measuring
-  // changed put back, its patch ratio too, so not retried for it: as with no budget.)
+  // changed put back, its patch ratio too, so not retried for it: as with no budget. At 3, not 2: its count under the
+  // bound comes near twice its count without it, past it as WebAssembly, whose meshes of this face differ.)
   {
     PartOptions measured = o, none = o;
     measured.thinTiltBudgetFloor = 0;
+    measured.thinTiltBudget = 3;
     none.thinTiltBudget = 0;
     PartMesher a(m, measured), b(m, none);
     CHECK(a.face(0).thinTiltDropped == 0);
