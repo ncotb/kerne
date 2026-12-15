@@ -1,0 +1,26 @@
+var searchData=
+[
+  ['samedirection_0',['sameDirection',['../structcadgeom_1_1_overlap.html#a5d92e8b24e08749de78506e153bebf79',1,'cadgeom::Overlap']]],
+  ['samples_1',['samples',['../structcadoracle_1_1_face_judgement.html#a021444f53e3dba40453958133a71dfc2',1,'cadoracle::FaceJudgement']]],
+  ['scale_2',['scale',['../structcadoracle_1_1_integrand.html#a77ece8bb68d013617709bbfac7dd6ab7',1,'cadoracle::Integrand']]],
+  ['seam_3',['seam',['../structcadgeom_1_1_sense_use.html#ae8f4d2068bc533b481327a017bf23165',1,'cadgeom::SenseUse']]],
+  ['seamtwin_4',['seamTwin',['../structcadgeom_1_1_pcurve.html#a3bbb43b9a8b24f7c5300fa453cbc9800',1,'cadgeom::Pcurve']]],
+  ['seamu_5',['seamU',['../structcadgeom_1_1_pcurve.html#a57d3507dbba9ed9c3ba1905fa6eee133',1,'cadgeom::Pcurve']]],
+  ['seamv_6',['seamV',['../structcadgeom_1_1_pcurve.html#aeed34b7a98b8ed0b68ba05a447b7f5cb',1,'cadgeom::Pcurve']]],
+  ['side_7',['side',['../structcadgeom_1_1_local_foot.html#a8c5e9895c68fb6b3e3e8ca17b856b8cc',1,'cadgeom::LocalFoot::side'],['../structcadoracle_1_1_point_class.html#af99dd16339457cfc857197707fb640b4',1,'cadoracle::PointClass::side'],['../structcadoracle_1_1_shell_side.html#a8c9a67363d7ff0f08009124a130fb8a5',1,'cadoracle::ShellSide::side']]],
+  ['skipdegenerate_8',['skipDegenerate',['../structcadoracle_1_1_face_judgement.html#aabac73cb4e309afe9509ef2cd11bc1f8',1,'cadoracle::FaceJudgement']]],
+  ['skipnonormal_9',['skipNoNormal',['../structcadoracle_1_1_face_judgement.html#ab37300544dd2ea7d679e5acb68483ce9',1,'cadoracle::FaceJudgement']]],
+  ['skipsingular_10',['skipSingular',['../structcadoracle_1_1_face_judgement.html#a38b1597e4b4a709bad1727e3a3f4e080',1,'cadoracle::FaceJudgement']]],
+  ['skipthin_11',['skipThin',['../structcadoracle_1_1_face_judgement.html#ac4610f64a73b170a6e0a9de948605f7a',1,'cadoracle::FaceJudgement']]],
+  ['skipuncertain_12',['skipUncertain',['../structcadoracle_1_1_face_judgement.html#ab32c9b8340140a0445a1e3dcd6917c16',1,'cadoracle::FaceJudgement']]],
+  ['span_13',['span',['../structcadgeom_1_1_sense_pole.html#aa705a4a61d67376fe02db8a67da6d6e7',1,'cadgeom::SensePole::span'],['../structcadgeom_1_1_line_hit.html#a6811c98301ebee5116c630810e8d9240',1,'cadgeom::LineHit::span'],['../structcadoracle_1_1_face_hit.html#ae0041b38f8903f3b0ad082b46829cc23',1,'cadoracle::FaceHit::span']]],
+  ['start_14',['start',['../structcadgeom_1_1_pcurve_ends.html#a2b7b15ff54864e3669d6b70e5a76e46f',1,'cadgeom::PcurveEnds']]],
+  ['startkey_15',['startKey',['../structcadgeom_1_1_pcurve_ends.html#a69dad1349e1eb43b1e8b65e9b9fed9a7',1,'cadgeom::PcurveEnds']]],
+  ['startpoint_16',['startPoint',['../structcadgeom_1_1_pcurve_ends.html#a72a72523a604a8ab6540f4504a7c2afd',1,'cadgeom::PcurveEnds']]],
+  ['status_17',['status',['../structcadgeom_1_1_curve_inversion.html#a59137deb50af7e07a2ad37c7f841fa20',1,'cadgeom::CurveInversion::status'],['../structcadgeom_1_1_intersections2.html#aac4432171767ebd9b2bc7ef7a307954b',1,'cadgeom::Intersections2::status'],['../structcadgeom_1_1_pcurve.html#a9a010805733c568ce577063d21b2273a',1,'cadgeom::Pcurve::status'],['../structcadgeom_1_1_estimate.html#a19bd85910f51f42b3f217d760c7f6c72',1,'cadgeom::Estimate::status'],['../structcadgeom_1_1_surface_inversion.html#ad85cf3515fe9cdbd61358e780f9b13af',1,'cadgeom::SurfaceInversion::status'],['../structcadgeom_1_1_local_foot.html#a65417632b9e3c9d2f7dcbf080b9031bc',1,'cadgeom::LocalFoot::status'],['../structcadgeom_1_1_line_intersection.html#aea8e1b3dc0ef9bf6f9a5c45d54f23452',1,'cadgeom::LineIntersection::status'],['../structcadoracle_1_1_ray_face.html#a4f4fa89e178553da9c1bfe084653042a',1,'cadoracle::RayFace::status'],['../structcadoracle_1_1_estimate.html#a19bd85910f51f42b3f217d760c7f6c72',1,'cadoracle::Estimate::status']]],
+  ['stopat_18',['stopAt',['../structcadgeom_1_1_pcurve.html#a0fe8b5077486b053a036c9ad232587da',1,'cadgeom::Pcurve']]],
+  ['stopdistance_19',['stopDistance',['../structcadgeom_1_1_pcurve.html#a46aaf2d95d8460abaadc56c59f7f6776',1,'cadgeom::Pcurve']]],
+  ['stopped_20',['stopped',['../structcadgeom_1_1_pcurve.html#a39298cd457c51d582e05fb9d970705c1',1,'cadgeom::Pcurve']]],
+  ['stopwhy_21',['stopWhy',['../structcadgeom_1_1_pcurve.html#a4f093e800ff99e50c2ebfd2caa1f4bbf',1,'cadgeom::Pcurve']]],
+  ['surface_22',['surface',['../structcadgeom_1_1_pcurve_source.html#a62a01bfdd4bf3176e712db745e0240fb',1,'cadgeom::PcurveSource']]]
+];
