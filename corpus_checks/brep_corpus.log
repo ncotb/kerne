@@ -1,6 +1,6 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 0.6; speed 6019 on 1 thread, 74720 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.1; speed 6055 on 1 thread, 76087 on 18
 517 files (0 over 1000 MB skipped), 3258 B-rep parts
-import 12.1 s (the models built); the subsets they replace 1.2 s to build
+import 13.2 s (the models built); the subsets they replace 1.3 s to build
 models 107.2 MB, subsets 323.5 MB
 
 ## rows by kind
@@ -54,7 +54,7 @@ models 107.2 MB, subsets 323.5 MB
    153500 vertices
 
 ## problems
-    14678 a vertex without an id  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245
+    14678 a vertex whose id isn't a vertex of the part's closure  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245 -> #250; gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245 -> #251; gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245 -> #252
      3182 validate warning brep.outerBounds  e.g. gkv311-opencascade-dataset/step/bug30790.step #2481: face 0 (#2575): 2 outer bounds (Part 42 allows one); gkv311-opencascade-dataset/step/bug30790.step #2481: face 3 (#2857): 2 outer bounds (Part 42 allows one); gkv311-opencascade-dataset/step/bug30790.step #2481: face 4 (#6955): 2 outer bounds (Part 42 allows one)
       154 import warning import.brep problem.kind=faceOuters  e.g. gkv311-opencascade-dataset/step/bug30790.step #2481: 86 x a face with more than one outer bound (kept: Part 42 allows one) (#2575, #2857, #6955, #5893, #4589, ...); gkv311-opencascade-dataset/step/bug30790.step #2478: 86 x a face with more than one outer bound (kept: Part 42 allows one) (#6547, #4897, #4687, #3093, #6475, ...); gkv311-opencascade-dataset/step/bug30790.step #2475: 86 x a face with more than one outer bound (kept: Part 42 allows one) (#2831, #3725, #5095, #5271, #5571, ...)
        41 import warning import.brep problem.kind=missing problem.what=curve  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10: a curve missing from the file; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525: a curve missing from the file; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485: a curve missing from the file
