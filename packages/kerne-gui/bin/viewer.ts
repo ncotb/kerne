@@ -12,6 +12,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { CONTENT_PREFIX, contentUrl } from '../server/content.ts';
 import { launchChrome, type Tab } from '../server/headless.ts';
+import { lanName } from '../server/lan-name.ts';
 import { DEFAULTS, envFromOptions, withLanHttps, type ServerOptions } from '../server/options.ts';
 import { type Divergence, divergenceText, replayed } from '../src/replay-report.ts';
 
@@ -168,10 +169,13 @@ const listening = async (port: number) => (await Promise.all(['127.0.0.1', '::1'
   })))).some((up) => up);
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function lanUrls(s: State): string[] {
+/** The server's LAN addresses: the host's `.local` name first, where it has one (server/lan-name.ts), then its IPs. */
+async function lanUrls(s: State): Promise<string[]> {
   if (!s.lan) return [];
-  return Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal)
-    .map((i) => `${s.https === 'none' ? 'http' : 'https'}://${i!.address}:${s.port}/`);
+  const name = await lanName();
+  return [...name ? [name] : [], ...Object.values(os.networkInterfaces()).flat()
+    .filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address)]
+    .map((h) => `${s.https === 'none' ? 'http' : 'https'}://${h}:${s.port}/`);
 }
 
 async function running(stateFile: string): Promise<State | undefined> {
@@ -374,12 +378,12 @@ export async function main(argv: string[], io: Io): Promise<number> {
     if (args.command === 'stop') await stop(runDir, io);
     else if (args.command === 'status') {
       const s = await running(path.join(runDir, 'server.json'));
-      io.out(s ? `running ${[s.url, ...lanUrls(s)].join(' ')} (content root ${s.contentRoot}; https ${s.https})\n`
+      io.out(s ? `running ${[s.url, ...await lanUrls(s)].join(' ')} (content root ${s.contentRoot}; https ${s.https})\n`
         : 'not running\n');
     } else {
       const s = await start(args.opts, runDir, io, args.given);
       if (args.command === 'start') {
-        for (const u of lanUrls(s)) io.out(`on the LAN: ${u}\n`);
+        for (const u of await lanUrls(s)) io.out(`on the LAN: ${u}\n`);
         return 0;
       }
       if (args.command === 'shot') {
