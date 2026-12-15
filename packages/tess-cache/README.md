@@ -61,6 +61,20 @@ tess.dispose();
 
 Failures are cached too (failed parts' results, an error and no triangles, as cad-scene's `failedPart` says; and backend traps), timeouts not: how long a part takes depends on the machine and its load; `retryFailures: true` sends them to the backend again. A cached failure comes back as the backend gave it, a failed part's result with a `cache.cachedFailure` note, a thrown one as a `TessellationError` with `cachedAt` (when it was stored). The cache's own errors are `CacheError`s, `code` `'notEntry'` (bytes that aren't an entry), `'truncated'` or `'badKey'` (a key a `FileStore` refuses). The first time a cache sees a backend version, it deletes that backend's entries for other versions, which would never be read again (`keepOtherVersions: true` keeps them); other backends' entries are kept. A store's failures never fail a request: the backend answers instead, and `stats().errors` counts them. A miss costs nothing measurable, a hit about 0.4 ms.
 
+### The API
+
+**[The API reference](https://ncotb.github.io/kerne/api/modules/_ncotb_tess-cache.html)** has every exported name with its signature and description, generated from the sources.
+
+The package has two entry points: [`@ncotb/tess-cache`](https://ncotb.github.io/kerne/api/modules/_ncotb_tess-cache.html) (Node's, with `FileStore`; in a browser this name resolves to the browser entry) and [`@ncotb/tess-cache/browser`](https://ncotb.github.io/kerne/api/modules/_ncotb_tess-cache_browser.html) (the browser's, with `IndexedDbStore`).
+
+**Where to start:** a [`CachedTessellator`](https://ncotb.github.io/kerne/api/classes/_ncotb_tess-cache.CachedTessellator.html) in front of a backend (usually `@ncotb/kerne-workers`' `PooledTessellator`) with a store ([`MemoryStore`](https://ncotb.github.io/kerne/api/classes/_ncotb_tess-cache.MemoryStore.html), [`FileStore`](https://ncotb.github.io/kerne/api/classes/_ncotb_tess-cache.FileStore.html) or [`IndexedDbStore`](https://ncotb.github.io/kerne/api/classes/_ncotb_tess-cache_browser.IndexedDbStore.html)) is itself the backend cad-scene's `tessellateScene` takes.
+
+What the package exports, by kind:
+
+- **The cache:** [`CachedTessellator`](https://ncotb.github.io/kerne/api/classes/_ncotb_tess-cache.CachedTessellator.html), its options and counts ([`CachedTessellatorOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_tess-cache.CachedTessellatorOptions.html), [`CacheStats`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_tess-cache.CacheStats.html)), and its errors by code ([`CacheError`](https://ncotb.github.io/kerne/api/classes/_ncotb_tess-cache.CacheError.html)).
+- **Stores:** what a store implements ([`CacheStore`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_tess-cache.CacheStore.html)), the three stores ([`MemoryStore`](https://ncotb.github.io/kerne/api/classes/_ncotb_tess-cache.MemoryStore.html), [`FileStore`](https://ncotb.github.io/kerne/api/classes/_ncotb_tess-cache.FileStore.html), [`IndexedDbStore`](https://ncotb.github.io/kerne/api/classes/_ncotb_tess-cache_browser.IndexedDbStore.html)), and their limits ([`storageLimit`](https://ncotb.github.io/kerne/api/functions/_ncotb_tess-cache.storageLimit.html), [`DEFAULT_MEMORY_BYTES`](https://ncotb.github.io/kerne/api/variables/_ncotb_tess-cache.DEFAULT_MEMORY_BYTES.html)) ([How it keeps entries](#how-it-keeps-entries)).
+- **Keys and entries:** a request's key ([`cacheKey`](https://ncotb.github.io/kerne/api/functions/_ncotb_tess-cache.cacheKey.html), [`keyPrefix`](https://ncotb.github.io/kerne/api/functions/_ncotb_tess-cache.keyPrefix.html)) and an entry as a store keeps it ([`packEntry`](https://ncotb.github.io/kerne/api/functions/_ncotb_tess-cache.packEntry.html), [`unpackEntry`](https://ncotb.github.io/kerne/api/functions/_ncotb_tess-cache.unpackEntry.html), [`isFailure`](https://ncotb.github.io/kerne/api/functions/_ncotb_tess-cache.isFailure.html)).
+
 ## How it keeps entries
 
 - **Keys** start with the cache format's tag (`FORMAT_TAG`): a store holding any key without it is cleared on first use, files and IndexedDB alike.

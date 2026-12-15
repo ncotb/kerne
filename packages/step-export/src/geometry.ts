@@ -108,7 +108,7 @@ const SI_LENGTH = new Map<number, string | null>([[1e6, 'KILO'], [1e3, null], [1
 const NAMED_LENGTH = new Map<number, string>([[25.4, 'INCH'], [304.8, 'FOOT']]);
 /** The length units STEP has a name for (SI prefixes, INCH, FOOT), in millimetres per unit. */
 export const NAMED_UNITS: readonly number[] = [...SI_LENGTH.keys(), ...NAMED_LENGTH.keys()];
-/** The FILE_SCHEMA of what `stepFile` writes. */
+/** AP242's FILE_SCHEMA: `stepPart`'s, and `exportStep`'s by default (`schema: 'ap242'`). */
 export const AP242_SCHEMA = 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }';
 
 // -- Values.
