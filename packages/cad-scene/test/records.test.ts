@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
+import { init as initGeom } from '@ncotb/cad-geom';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { TARGETS, AREA, CHECK, composeRecords, edgeUsers, EXPECTED, FallbackTessellator, faceRecords, joinResult,
@@ -424,7 +425,8 @@ test('crit-distance\'s tolerance: the part\'s (its uncertainty), widened by the 
 
 test('crit-area over judged by the boundary chords\' bulge where the model lets it be measured, as the fallback\'s '
   + 'judge',
-  () => {
+  async () => {
+  await initGeom();  // (The bulge's searches are cad-geom's.)
   const rec = (radius: number, n: number, d: number, lift = 0, withModel = true, uses = 1) => {
     const m = plateMesh([0, 0, 0], 10, n, radius);
     // (Used by several shells: meshed once in each.)

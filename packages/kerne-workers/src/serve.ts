@@ -8,6 +8,7 @@ import { coded, edgeAngle, faceRecords, NO_MESH_JUDGE, type RecordInputs, setAre
   TessellationError,
   type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle, meshJudge } from '@ncotb/cad-oracle';
+import { init as initGeom } from '@ncotb/cad-geom';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import type { WorkerPort } from './protocol.ts';
 
@@ -21,16 +22,17 @@ let oracle: Promise<string | undefined> | undefined;
  * (a tidy re-records the faces it fills); any other thread that records or tidies results (a pool's caller tidying
  * itself, a backend run without a pool) before it does, else those throw MeshJudgeError. Where it fails to load,
  * cad-scene's area oracle stays and the judge is NO_MESH_JUDGE (the faces CHECK.noJudge); returns the error's words
- * then (a worker says them in each result: pool.oracleFailed), else undefined.
+ * then (a worker says them in each result: pool.oracleFailed), else undefined. cad-geom's module is loaded with it
+ * (geomModule: judging areas measures faces' chord bulges by its searches); where that fails, its words are returned.
  */
-export const oracleHere = (): Promise<string | undefined> => oracle ??= initOracle().then((m) => {
+export const oracleHere = (): Promise<string | undefined> => oracle ??= Promise.all([initOracle().then((m) => {
   setAreaOracle(areaOracle(m));
   setMeshJudge(meshJudge(m));
   return undefined;
 }, (e: unknown) => {
   setMeshJudge(NO_MESH_JUDGE);
   return message(e);
-});
+}), initGeom().then(() => undefined, (e: unknown) => message(e))]).then(([a, b]) => a ?? b);
 
 /** A pool without a backend's info: it only runs jobs. */
 export const NO_BACKEND: TessellatorInfo = { name: 'none', version: '', license: '', formats: [],
