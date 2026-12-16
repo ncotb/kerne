@@ -47,7 +47,7 @@ Degrees are stored as the settings give them. The conversion to radians for the 
 - `facesFromFallback?: 'all' | number[]` (was `Lod.meshedBy`);
 - `withheldFaces?: number[]` (was `Lod.withheld`).
 
-A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, today `Lod.linearDeflection` and `angularDeflection` on a source level) has no place in these fields. Keep it as `Mesh.statedAccuracy`, or drop it now that every mesh is measured. To ask when building.
+A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, today `Lod.linearDeflection` and `angularDeflection` on a source level) has no place in these fields. **Decided (the user, 2026-12-16, M0):** it's kept as `Mesh.statedAccuracy` (chordal, angular) on file meshes, read and shown in Details only, never written and deciding nothing. STEP export writes each mesh's worst measured deviation and angle over its faces' records as its accuracy parameters, only where every face is measured or bounded (none where one is only sampled or unmeasured), for file meshes and ours alike: our tessellations write the measured worst, not the deflection asked. Alternatives: writing the file's claim back on a re-export of an unchanged file mesh (the source's statement kept, but written under our name unverified); dropping it altogether (as decided, without showing it).
 
 **`Part.lods`** gives way to:
 - `meshesFromFile?: Mesh[]`: every mesh the importer read for the part;
@@ -261,7 +261,7 @@ Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the
 
 **Order and merge points.**
 
-- **M0, the user's decisions** before any code: a file mesh's stated accuracy (`Mesh.statedAccuracy`, or dropped); `memoryBudget` and `capCeiling` in `TessellationParameters`, with a value for the backend's default (step 6's question; the cache's key left the budget); the mapping of today's seven `CHECK` values onto section 2's five; whether a closed part with shells touching at a vertex is an error under each target (2b); which side holds meshes at rest in the viewer (step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
+- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` in `TessellationParameters`, with a value for the backend's default (step 6's question; the cache's key left the budget); the mapping of today's seven `CHECK` values onto section 2's five; whether a closed part with shells touching at a vertex is an error under each target (2b); which side holds meshes at rest in the viewer (step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
 - **Phase A** (in parallel, from M0): 2b (its own `RECORDS_VERSION` bump); tess-kerne's reporting and `expectedCounts`.
 - **M1** (a gate): step 1 merged, additively.
 - **Phase B** (in parallel): step 2 (both halves); steps 3, 4 and 8.
