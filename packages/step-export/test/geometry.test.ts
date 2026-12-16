@@ -1061,8 +1061,8 @@ async () => {
   assert.match(render(ws, 30, new Set([0])), /^ADVANCED_FACE\(/);
 });
 
-test('a loose face\'s edges with vertices and no range trimmed at their vertices\' parameters on their curves (cad-geom\'s '
-  + 'edgeParams), from start to end, an edge against its curve from the larger', async () => {
+test('a loose face\'s edges with vertices and no range trimmed at their vertices\' parameters on their curves '
+  + '(cad-geom\'s edgeParams), from start to end, an edge against its curve from the larger', async () => {
   await init();
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const c = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]];
