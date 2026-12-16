@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { apiPage, entryPoints, NATIVE, sourceLinks } from '../scripts/api-docs.ts';
+import { apiPage, docGaps, DOCS_PENDING, entryPoints, NATIVE, packageOf, sourceLinks, undocumented }
+  from '../scripts/api-docs.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 
@@ -54,3 +55,37 @@ test('api-docs: the C and C++ reference reads the headers of exactly the package
       if (!dir.endsWith('.dox')) assert.ok(fs.readdirSync(dir).some((f) => f.endsWith('.h')), `${dir}: no headers`);
     }
   });
+
+// (TypeDoc over every entry point: about 15 s.)
+test('api-docs: every exported name and member has a doc comment, but in the packages DOCS_PENDING names, each '
+  + 'with gaps left', { timeout: 300_000 }, async () => {
+  const gaps = await docGaps();
+  const outside = gaps.filter((g) => !(packageOf(g.file) in DOCS_PENDING)).map((g) => `${g.file} ${g.name}`);
+  assert.deepEqual(outside, [], 'document them (CLAUDE.md, Comments)');
+  // (A package filled leaves the list, so its gaps can't come back unnoticed.)
+  for (const p of Object.keys(DOCS_PENDING)) {
+    assert.ok(gaps.some((g) => packageOf(g.file) === p), `${p} has no gaps left: take it out of DOCS_PENDING`);
+  }
+});
+
+test('api-docs: undocumented finds names, members and object types\' members without comments, each once, not '
+  + 'inherited ones or constructors', () => {
+  const c = { summary: [{ text: 'Says.' }] };
+  const at = (line: number) => [{ fileName: 'packages/p/src/a.ts', line }];
+  const project = { children: [{ name: 'm', kind: 2, children: [
+    { name: 'f', kind: 64, sources: at(1), signatures: [{ name: 'f', kind: 4096, comment: c }] },
+    { name: 'g', kind: 64, sources: at(2), signatures: [{ name: 'g', kind: 4096 }] },
+    { name: 'I', kind: 256, sources: at(3), comment: c, children: [
+      { name: 'a', kind: 1024, sources: at(4), comment: c }, { name: 'b', kind: 1024, sources: at(5) },
+      { name: 'c', kind: 1024, sources: at(6), inheritedFrom: {} }] },
+    { name: 'K', kind: 128, sources: at(7), comment: c, children: [{ name: 'constructor', kind: 512, sources: at(8) },
+      { name: 'get', kind: 262144, sources: at(9), getSignature: { name: 'get', kind: 524288, comment: c } },
+      { name: 'run', kind: 2048, sources: at(10), signatures: [{ name: 'run', kind: 4096 }] }] },
+    { name: 'T', kind: 2097152, sources: at(11), type: { type: 'reflection', declaration: { children: [
+      { name: 'x', kind: 1024, sources: at(12) }] } } },
+    { name: 'V', kind: 32, sources: at(13), comment: { summary: [{ text: ' ' }] } },
+  ] }, { name: 'm2', kind: 2, children: [{ name: 'g', kind: 64, sources: at(2), signatures: [] },
+    { name: 'f', kind: 4194304, sources: at(14) }] }] };
+  assert.deepEqual(undocumented(project).map((g) => g.name), ['g', 'I.b', 'K.run', 'T', 'T.x', 'V']);
+  assert.equal(packageOf('packages/p/src/a.ts'), 'p');
+});

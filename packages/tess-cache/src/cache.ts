@@ -14,6 +14,7 @@ import { coded, edgeAngle, failedPart, RECORDS_VERSION, recordsFromJson, records
 export interface CacheStore {
   /** The most bytes the store holds; 0 disables it. */
   readonly maxBytes: number;
+  /** The entry's bytes, or undefined where there's none; marks it used. */
   get(key: string): Promise<Uint8Array | undefined>;
   /** Whether it holds `key`, without reading the entry or marking it used (another writer's entries included). */
   has(key: string): Promise<boolean>;
@@ -22,9 +23,11 @@ export interface CacheStore {
    * meshing), which keeps it the longer; default its size.
    */
   set(key: string, value: Uint8Array, cost?: number): Promise<void>;
+  /** Deletes the entry, if there's one. */
   delete(key: string): Promise<void>;
   /** Deletes every entry whose key `drop` accepts, including those other processes or pages wrote. */
   deleteWhere(drop: (key: string) => boolean): Promise<void>;
+  /** Deletes every entry. */
   clear(): Promise<void>;
   /** The bytes held. */
   size(): Promise<number>;
@@ -186,6 +189,7 @@ const through = async (bytes: Uint8Array, t: CompressionStream | DecompressionSt
  * lengthened; `badKey`, a key a store refuses (FileStore's). Consumers read the code, never the words.
  */
 export class CacheError extends Error {
+  /** Which kind of error, as the class's comment says. */
   readonly code: 'notEntry' | 'truncated' | 'badKey';
 
   constructor(message: string, code: 'notEntry' | 'truncated' | 'badKey') {
@@ -259,6 +263,7 @@ const align = (n: number) => (n + 3) & ~3;
  */
 export const isFailure = (e: CacheEntry) => 'thrown' in e || failedPart(e.result);
 
+/** A CachedTessellator's options. */
 export interface CachedTessellatorOptions {
   /** Send requests whose cached entry is a failure to the backend again (and cache what it answers). Default false. */
   retryFailures?: boolean;
@@ -270,11 +275,13 @@ export interface CachedTessellatorOptions {
   keepOtherVersions?: boolean;
 }
 
+/** A CachedTessellator's counts since construction (`stats()`). */
 export interface CacheStats {
   /** Requests answered from the store, failures included. */
   hits: number;
   /** Of the hits, cached failures. */
   failureHits: number;
+  /** Requests the backend answered instead: every request that wasn't a hit. */
   misses: number;
   /**
    * Store failures (a read, a write, an entry that didn't decode, deleting other versions), each answered by the
@@ -308,6 +315,7 @@ export class CachedTessellator implements Tessellator {
     if (inner.memoryBytes) this.memoryBytes = () => inner.memoryBytes!();
   }
 
+  /** `inner`'s: the cache is keyed on it, so a new backend version never reads an old one's entries. */
   get info(): TessellatorInfo {
     return this.inner.info;
   }
@@ -385,6 +393,7 @@ export class CachedTessellator implements Tessellator {
     return { ...this.counts };
   }
 
+  /** Disposes `inner`; the store stays open, as other backends may share it. */
   dispose(): void {
     this.inner.dispose();
   }

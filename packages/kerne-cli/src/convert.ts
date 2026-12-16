@@ -851,9 +851,13 @@ export function notManifoldParts(scene: Scene, failing: readonly number[], targe
 
 /** A run's progress in healing and meshing: the parts done and the parts to do of each. */
 export interface ConvertProgress {
+  /** Parts healed so far. */
   healed: number;
+  /** Parts to heal; 0 where nothing is healed (--no-heal). */
   healing: number;
+  /** Parts meshed so far. */
   meshed: number;
+  /** Parts to mesh; 0 where nothing is meshed. */
   meshing: number;
 }
 
@@ -877,6 +881,7 @@ export interface ConvertOptions {
 export interface ConvertSummary {
   /** The exit code. */
   exit: number;
+  /** The scene's parts: how many, how many have a B-rep model, and what became of them. */
   parts: { total: number; brep: number;
     /** B-rep parts tessellated; absent when nothing was (STEP output without --step-meshes). */
     tessellated?: number;
@@ -895,12 +900,17 @@ export interface ConvertSummary {
      * a target that makes that an error (manufacturing, analysis), with or without a face withheld; empty without one.
      */
     notManifold: PartRef[] };
+  /** The triangles in the output, each placement of a part counted. */
   triangles: number;
+  /** The bytes written: the output and any files beside it (a .gltf's buffers). */
   bytesWritten: number;
-  /** The meshing profile (custom where the deflections are no profile's), the deflections, the target. */
+  /** The meshing profile; custom where the deflections are no profile's. */
   profile: string;
+  /** The deflections asked of the backends. */
   deflections: Deflections;
+  /** The target meshed for; absent where nothing was meshed. */
   target?: string;
+  /** Whether the parts' B-rep models were healed (--heal, the default). */
   healed: boolean;
   /**
    * import, export; meshed, `tessellate` (healing's wall time in it: they overlap) and `work` (each phase's parts'
@@ -929,7 +939,16 @@ export interface ConvertSummary {
  * thrown one's as `threw:` and its `errorCode`, else `threw`), and the parts with faces by it (`fallback.faces`) and
  * those faces.
  */
-export interface FallbackCounts { whole: number; wholeBy: Record<string, number>; parts: number; faces: number }
+export interface FallbackCounts {
+  /** The parts the fallback meshed whole. */
+  whole: number;
+  /** `whole` by why, keyed as this type's comment says. */
+  wholeBy: Record<string, number>;
+  /** The parts with some of their faces meshed by the fallback. */
+  parts: number;
+  /** Those faces, over all those parts. */
+  faces: number;
+}
 
 /** Where summaryJson puts the diagnostics' list: a value no summary has. */
 const LIST_HOLE = '\u0000list';
@@ -951,14 +970,22 @@ export function* summaryJson(s: ConvertSummary): Generator<string> {
 export type SaidDiagnostic = Pick<Diagnostic, 'severity' | 'code' | 'data' | 'source'>;
 
 /** A part in the summary: its index in the scene, and its source's id (a STEP part's representation). */
-export interface PartRef { part: number; id?: number | string }
+export interface PartRef {
+  /** Its index in the scene's parts. */
+  part: number;
+  /** Its source's id; absent where it has none. */
+  id?: number | string;
+}
 
 /**
  * A B-rep part without a mesh: its errors (severity error, the part their source), each its code and the whole of its
  * data (`mesh.partFailed`'s backend and kind; `tessellation.failed`'s and `fallback.failedToo`'s `errorCode`, a
  * pool's `cpuTimeout` or `timeout`), in the order said.
  */
-export interface FailedPart extends PartRef { errors: { code: string; data: unknown }[] }
+export interface FailedPart extends PartRef {
+  /** Its errors, as this type's comment says. */
+  errors: { code: string; data: unknown }[];
+}
 
 /** The B-rep parts without a mesh, by index, each with its errors (by its source: the part's first). */
 export function failedParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, diagnostics: readonly Diagnostic[]) {
