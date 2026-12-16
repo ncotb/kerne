@@ -31,11 +31,13 @@ Contents:
 - `target`: `rendering | manufacturing | analysis` (no `none`: the always-target plan comes first);
 - `deflectionLimitMillimeters`, `surfaceAngleLimitDegrees`, `edgeAngleLimitDegrees`, `minTriCornerLimitDegrees`;
 - `keepFailingFaces`;
-- `capCeiling`, `memoryBudget`: tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way. The memory budget covers SMLib too, which coarsens a part's faces to fit it, or refuses the part, rather than running out of memory.
+- not `capCeiling` or `memoryBudget` (decided by the user, 2026-12-16, M0; below).
 
 Not included:
 - what the target derives (`maxEdge`, the stretch caps and budgets), which stay functions of the target alone. Changing those functions is a redeploy, and a redeploy clears the cache;
 - the timeout, which decides nothing deterministically. Whether the fallback meshes a part depends on the machine's load, and the mesh says which faces it took (`facesFromFallback`).
+
+**The cap ceiling and the memory budget (decided by the user, 2026-12-16, M0).** tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way (SMLib coarsens a part's faces to fit it, or refuses the part). Neither is in a mesh's `tessParams`, so neither decides the keep rule, nor is either in a cache entry's key: a capped or coarsened mesh is cached and kept like any other, its diagnostics and records saying so (`kerne.memoryCapped`, `smlib.memoryCoarsened`). Instead the limits in effect are part of a cache store's parameters (section 6): where either effectively changes (its resolved value, an unset one compared as the backend's default actually used), the whole store is cleared, as on a redeploy. `capCeiling` therefore leaves tess-kerne's `meshOptions` (an entry's key) for the store's parameters. A phone's and a desktop's caches never meet (one browser's IndexedDB each). Alternatives: both recorded as asked in `tessParams`, unset meaning the default, compared by the keep rule and the store (a budget set by a caller separating meshes that are nearly always identical, reversing the cache's rule); the budget left out and the ceiling recorded as asked (a mesh capped under a small budget kept after it grows); each recorded only where it acted, a capped mesh remade when the limit in effect is larger (the backends reporting per part whether a limit acted, and a rule beyond equality).
 
 Degrees are stored as the settings give them. The conversion to radians for the backends rounds as `profileSettings` does today, so a setting read back compares equal.
 
@@ -47,7 +49,7 @@ Degrees are stored as the settings give them. The conversion to radians for the 
 - `facesFromFallback?: 'all' | number[]` (was `Lod.meshedBy`);
 - `withheldFaces?: number[]` (was `Lod.withheld`).
 
-A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, today `Lod.linearDeflection` and `angularDeflection` on a source level) has no place in these fields. Keep it as `Mesh.statedAccuracy`, or drop it now that every mesh is measured. To ask when building.
+A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, today `Lod.linearDeflection` and `angularDeflection` on a source level) has no place in these fields. **Decided (the user, 2026-12-16, M0):** it's kept as `Mesh.statedAccuracy` (chordal, angular) on file meshes, read and shown in Details only, never written and deciding nothing. STEP export writes each mesh's worst measured deviation and angle over its faces' records as its accuracy parameters, only where every face is measured or bounded (none where one is only sampled or unmeasured), for file meshes and ours alike: our tessellations write the measured worst, not the deflection asked. Alternatives: writing the file's claim back on a re-export of an unchanged file mesh (the source's statement kept, but written under our name unverified); dropping it altogether (as decided, without showing it).
 
 **`Part.lods`** gives way to:
 - `meshesFromFile?: Mesh[]`: every mesh the importer read for the part;
@@ -69,7 +71,13 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 - Judging moves out of the records into triage, which takes the limits of its calling context. Records hold measurements only. tess-kerne reports its worst value where it now reports "passed" without one (its acceptance test computes them anyway).
 - `belowMinAngle` is removed: triage counts triangles under the limit in effect, skipping the count where the records' `minAngle` (the face's smallest triangle angle; units to state in cad-scene's README) is already at or above it.
 - `expected` and `expectedSource` are removed: triage estimates each face's expected triangles under the profile and target in effect from tess-kerne's size metric (`expectedCounts`), memoized by model hash and parameters. Triage then runs where tess-kerne's module is: the pool's workers.
-- `CHECK` today (2026-12-16) has seven values: `unchecked`, `measured`, `lowerBound`, `passed`, `failedUnmeasured`, `sampled` and `noJudge` (no mesh judge on the thread: a host's choice, not a face's). How they map onto the five above is an M0 decision.
+- `CHECK` today (2026-12-16) has seven values: `unchecked`, `measured`, `lowerBound`, `passed`, `failedUnmeasured`, `sampled` and `noJudge` (no mesh judge on the thread: a host's choice, not a face's). How they map (decided by the user, 2026-12-16, M0): six values, `unmeasured` split from `unmeasurable`:
+  - **`unmeasured`**: nobody measured it, so it can be judged later without meshing again: a thread without a mesh judge (today's `noJudge`; the part-level diagnostic for such a host stays), and a check not run (a turned face's angle on an unhealed model, `orient.ts`'s `judgeTurned`, today `unchecked`).
+  - **`unmeasurable`**: a measurement was attempted and can't be made: the mesh judge's NaN for a face (no evaluable surface, every sample at a pole; `records.ts`'s `takeJudged`, today `unchecked`), or the judge refusing the face.
+  - `measured`, `bounded`, `sampled` and `not-applicable` as above. tess-kerne's `passed` and `failedUnmeasured` go (it reports its value), its `lowerBound` becomes `sampled`, and its `measured` splits into `measured` (exact) and `bounded` (a derivative bound) as it knows per face.
+  - A face without triangles (the user, 2026-12-16): its distance and angle checks are `not-applicable`; crit-complete reports the missing face.
+  - tess-kerne's angle (the user, 2026-12-16): tess-kerne keeps each face's worst facet angle and reports it, `bounded` or `measured` (today it says only passed or failed: the mesher didn't keep the angle). Part of step 2's tess-kerne half.
+  Alternatives: `noJudge` folded into one `unmeasured` with everything else that has no value (the records not telling a check never run from one that can't be made); `noJudge` kept as a value of its own beside `unmeasured` (one more value for every consumer).
 - cad-scene's README states each field's unit. `RECORDS_VERSION` (6 on 2026-12-16) is bumped; tess-cache's entries of older versions miss.
 
 ### 2b. Manifold checks: misoriented edges apart, and vertices (added 2026-12-11)
@@ -90,7 +98,7 @@ Changes, with section 2's record changes (one `RECORDS_VERSION` bump):
   - `crit-manifold` counts all three; triage and Details say which.
 - **Across faces, the sewn part:**
   - `unsewnEdges` stays.
-  - A vertex can also be non-manifold across faces, where shells touch at a point, so the part's joined mesh gets the same vertex check. Whether a part that's a closed solid with two shells touching at a vertex is an error under each target is a decision for the user.
+  - A vertex can also be non-manifold across faces, where shells touch at a point, so the part's joined mesh gets the same vertex check. Whether a part that's a closed solid with two shells touching at a vertex is an error under each target (decided by the user, 2026-12-16, M0): decided after measuring. 2b's vertex check is built and `manifold_corpus` counts such parts per backend; then error (crit-manifold under manufacturing and analysis) against warning goes to the user with the numbers. The targets' table waits for it; 2b's code doesn't. Alternatives: an error under manufacturing and analysis now (a part valid as designed failing with no repair); a warning there now (a non-manifold vertex in a mesh our records pass).
 - **`manifoldProblems`:**
   - the vertex check added;
   - its result as data (counts by kind), not text. Today it returns strings, which 3MF export puts in its message and `convert_corpus` counts. Data keeps the rule that nothing decides by text, and the message is built from it.
@@ -138,7 +146,7 @@ The CLI writes each part's `meshForExport`; the viewer draws each part's `meshFo
 
 ### 6. The mesh cache (tess-cache stays, reworked)
 
-- **Keys and metadata.** A store holds meshes made under one `TessellationParameters`, its top-level metadata. Its keys are the hashes of the models and their analyses (below).
+- **Keys and metadata.** A store holds meshes made under one `TessellationParameters` and one set of limits in effect (the resolved cap ceiling and memory budget, section 1), its top-level metadata. Its keys are the hashes of the models and their analyses (below).
 - **Clearing.** A store whose parameters differ from the request's is cleared whole. In the viewer, switching profiles clears it, which the user wants.
 - **Failures aren't cached:** a failure may be a transient timeout on a loaded machine. A usable mesh is cached whichever backend made it, whatever the timeout was.
 - **The corpus rounds** order their checks so those meshing at one set of parameters run together (the six at the coarse profile, then `convert_corpus` at medium), since a change of parameters clears the round's store.
@@ -188,7 +196,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
 7. **The exporters:**
    - `exportView` takes each part's `meshForExport` (no `chooseLod`);
    - our extras write `tessParams` and records;
-   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records (decided there: built here, writer and reader together). Its three open decisions are taken in this step: which of the standard containers to write (more accuracy parameters, the alternative-shape markers, tessellated validation properties, our records as one user-defined attribute per mesh); whether records in STEP are extras (off by default) or part of the mesh; several levels per part in STEP.
+   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records (decided there: built here, writer and reader together). Its three decisions were taken at M0 (the user, 2026-12-16; recorded in finish-meshDeviationJudge's section 6): all four containers; the accuracy parameters, markers and validation properties by default and our records only with extras; one mesh per part, `meshForExport`.
 8. **tess-cache** (section 6):
    - the store's parameters as metadata, keys by model hash, cleared on change;
    - no failures;
@@ -238,7 +246,12 @@ Read against viewer-refinement 1ea97790 (2026-12-13), before steps 1-4 exist. Wh
 
 ### Gaps and questions for when it's built
 
-1. **Who holds meshes at rest.** Today the page holds them: each mesh event transfers the buffers, the worker's level is left with detached arrays but its metadata, and the export lends the page's meshes back (`msg.meshes`). Models follow the same rule, with stand-ins that throw (`lentModel`). The simplest fit is to keep that rule: the page holds every slot's buffers and `meshesFromFile`'s; the worker keeps each mesh's metadata (`provenance`, `tessParams`, `sourceBrepHash`, records, `facesFromFallback`, `withheldFaces`) with lent stand-ins for its arrays. Mesh again's keep rule then needs only metadata, and the export takes the slot's buffers back as it does now. The plan asks this to be decided; this is the proposal to decide on.
+1. **Who holds meshes at rest.** Today the page holds them: each mesh event transfers the buffers, the worker's level is left with detached arrays but its metadata, and the export lends the page's meshes back (`msg.meshes`). Models follow the same rule, with stand-ins that throw (`lentModel`). The simplest fit is to keep that rule: the page holds every slot's buffers and `meshesFromFile`'s; the worker keeps each mesh's metadata (`provenance`, `tessParams`, `sourceBrepHash`, records, `facesFromFallback`, `withheldFaces`) with lent stand-ins for its arrays. Mesh again's keep rule then needs only metadata, and the export takes the slot's buffers back as it does now. **Decided (the user, 2026-12-16, M0):** this proposal. The page holds the buffers of every slot and of `meshesFromFile`; the worker keeps each mesh's metadata with lent stand-ins, borrowing a mesh back for its jobs. What the page keeps:
+   - always the drawn mesh (`meshForRendering`) and the file meshes (a file mesh can't be remade: the input's bytes are freed before meshing);
+   - under memory pressure, `meshForExport` dropped first (it's cleared after each export anyway), then `meshForManufacturing` and `meshForAnalysis` (remade on demand, mostly from the cache); what counts as pressure is step 6's to settle;
+   - Mesh again replaces `meshForRendering` only once the new mesh has arrived, so the part stays drawn; a part whose remesh fails falls back to section 4's step 1 (a file mesh), else its outlines, never the old tessellation; the other slots are kept only while their `tessParams` and `sourceBrepHash` match.
+
+   Alternatives: the worker holding every buffer and the page a copy of each drawn mesh (no borrowing, two copies of what's drawn); the page holding what it draws and the worker the rest (one copy and no borrowing, but two transfer paths as meshes change sides); for the remesh, clearing `meshForRendering` when it starts (lower peak memory, parts vanishing until their mesh comes).
 2. **Records on the page.** Details is to show each mesh's records, which today stay in the worker (the page gets only diagnostics). Either the mesh event carries the records (typed arrays, transferred), or Details asks the worker per part. The first is simpler; records are about as many numbers as faces, small beside the mesh.
 3. **A B-rep part's file mesh while it's judged** (the user, 2026-12-13): no placeholder. A mesh is shown only once it's been validated, so a B-rep part's file mesh stays hidden until the judge has run and triage has chosen it, as section 4 says. Today's viewer shows it at once; step 6 removes that.
 4. **The export's progress.** An export that tessellates (section 5, choice 3) needs meshing progress in the export dialog, which today shows only a beat each second.
@@ -261,7 +274,7 @@ Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the
 
 **Order and merge points.**
 
-- **M0, the user's decisions** before any code: a file mesh's stated accuracy (`Mesh.statedAccuracy`, or dropped); `memoryBudget` and `capCeiling` in `TessellationParameters`, with a value for the backend's default (step 6's question; the cache's key left the budget); the mapping of today's seven `CHECK` values onto section 2's five; whether a closed part with shells touching at a vertex is an error under each target (2b); which side holds meshes at rest in the viewer (step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
+- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's `CHECK` values (decided: six values, section 2); whether a closed part with shells touching at a vertex is an error under each target (decided: counted first, 2b); which side holds meshes at rest in the viewer (decided: the page, step 6's first gap); finish-meshDeviationJudge's three STEP decisions (decided: all four containers, records only with extras, one mesh per part). M0 is complete but for the touching vertex, which waits on 2b's count.
 - **Phase A** (in parallel, from M0): 2b (its own `RECORDS_VERSION` bump); tess-kerne's reporting and `expectedCounts`.
 - **M1** (a gate): step 1 merged, additively.
 - **Phase B** (in parallel): step 2 (both halves); steps 3, 4 and 8.

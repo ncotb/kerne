@@ -42,6 +42,7 @@ import { hasCode, LENGTH_UNITS, partInstances, placedName, type Mat4, type Scene
   from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
+import { init as initGeom } from '../packages/cad-geom/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
 import { differences, isIdDifference, modelSize, walk } from '../packages/step-export/test/compare.ts';
 import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
@@ -312,6 +313,9 @@ export const check: FileCheck<undefined, Result> = {
     maxMB = Number(args[1] ?? 1000);
     await loadOcct();
     await loadProbe();
+    // cad-geom for step-export's edge ranges (geomModule): the as-read file is written from a model no healing
+    // loaded it for.
+    await initGeom();
   },
   async file(file, _job, ctx) {
     const R = fresh();
