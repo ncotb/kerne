@@ -72,7 +72,7 @@ export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> exte
 }
 
 /** The module's C API version this layer speaks (cg_api_version). */
-const API_VERSION = 4;
+const API_VERSION = 5;
 
 type Fn = (...args: number[]) => number;
 interface GeomExports {
@@ -634,6 +634,17 @@ export class Geometry {
     const [s, out] = this.call('surface_info', row, { out: 'f64', n: 6 });
     const o = out as Float64Array;
     return { status: STATUS[s]!, u: [o[0]!, o[1]!], v: [o[2]!, o[3]!], uPeriod: o[4]!, vPeriod: o[5]! };
+  }
+
+  /**
+   * The surface's periods (u, v) as a consumer of a face at `tol` (mm) reads them, the face API's rule (closeInFact):
+   * its own, else its range where its two ends are one curve within `tol` and it's wide across that way, else 0.
+   * `tol` not positive means the part's.
+   */
+  surfaceClosed(row: number, tol: number): { status: Status; uPeriod: number; vPeriod: number } {
+    const [s, out] = this.call('surface_closed', row, tol, { out: 'f64', n: 2 });
+    const o = out as Float64Array;
+    return { status: STATUS[s]!, uPeriod: o[0]!, vPeriod: o[1]! };
   }
 
   /** S and its partials to `order` at each (u, v) pair. */

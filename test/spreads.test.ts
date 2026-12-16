@@ -27,8 +27,6 @@ const ALLOWED: [string, string, string, string][] = [
     'qs.map((q) => Math.hypot(q[0] - pt[0], q[1] - pt[1], q[2] - pt[2]))', 'a handful of points named by the caller'],
   ['packages/cad-heal/src/fix/coincident.ts', 'Math.min', 'B', 'a range\'s two ends'],
   ['packages/cad-heal/src/fix/coincident.ts', 'Math.max', 'B', 'a range\'s two ends'],
-  ['packages/cad-heal/src/fix/domain.ts', 'spaced', 'window(isU ? si.v : si.u)', 'a range\'s two ends'],
-  ['packages/cad-heal/src/fix/domain.ts', 'uv.push', 'isU ? [x, y] : [y, x]', 'a point in (u, v)'],
   ['packages/cad-heal/src/fix/plane.ts', 'reals.push', 'point(at + nk + 3 * j)', 'a point'],
   ['packages/cad-heal/src/fix/plane.ts', 'reals.push', 'point(at + 3 * j)', 'a point'],
   ['packages/cad-heal/src/fix/side.ts', 'pts.push', 'p', 'a point'],

@@ -1421,3 +1421,32 @@ test('faces: p-curves wholly off the surface\'s domain give way to their edges\'
     assert.equal(g.faceInfo(0).status, 'pcurveRangeOff', name);
   }
 });
+
+test('surfaceClosed: a direction closed in fact at the tolerance asked (the part\'s where it isn\'t positive), a '
+  + 'periodic one its own period, a row not made its status', async () => {
+  const module = await init();
+  // A linear B-spline tube round a 10 mm square in u (0 to 1), up z in v, its last pole row `gap` along x from its
+  // first; uncertainty 0.01; and a cylinder.
+  const tube = (gap: number) => {
+    const b = new BrepBuilder({ uncertainty: 0.01 }), ring = [[0, 0], [10, 0], [10, 10], [0, 10], [gap, 0]];
+    b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 0.25, 0.5, 0.75, 1], vKnots: [0, 1],
+      uMultiplicities: [2, 1, 1, 1, 2], vMultiplicities: [2, 2],
+      poles: ring.map(([x, y]) => [[x!, y!, 0], [x!, y!, 10]]), uClosed: false, vClosed: false,
+      selfIntersect: false, form: 'unspecified' });
+    b.addSurface({ kind: 'cylinder', radius: 2, position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+    return new Geometry(module, new Uint8Array(b.finish().buffer));
+  };
+  using g = tube(0.005);
+  const at = (row: number, tol: number) => {
+    const r = g.surfaceClosed(row, tol);
+    return [r.status, r.uPeriod, r.vPeriod];
+  };
+  assert.deepEqual(at(0, 0.01), ['ok', 1, 0]);
+  assert.deepEqual(at(0, 0.001), ['ok', 0, 0]);
+  assert.deepEqual(at(0, 0), ['ok', 1, 0]);
+  using apart = tube(0.02);
+  assert.deepEqual([apart.surfaceClosed(0, 0).uPeriod, apart.surfaceClosed(0, 0.03).uPeriod], [0, 1]);
+  const [s, pu, pv] = at(1, 0.01);
+  assert.ok(s === 'ok' && Math.abs(pu as number - 2 * Math.PI) < 1e-12 && pv === 0);
+  assert.equal(g.surfaceClosed(7, 0.01).status, 'invalidModel');
+});
