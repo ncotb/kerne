@@ -75,7 +75,8 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
   - **`unmeasured`**: nobody measured it, so it can be judged later without meshing again: a thread without a mesh judge (today's `noJudge`; the part-level diagnostic for such a host stays), and a check not run (a turned face's angle on an unhealed model, `orient.ts`'s `judgeTurned`, today `unchecked`).
   - **`unmeasurable`**: a measurement was attempted and can't be made: the mesh judge's NaN for a face (no evaluable surface, every sample at a pole; `records.ts`'s `takeJudged`, today `unchecked`), or the judge refusing the face.
   - `measured`, `bounded`, `sampled` and `not-applicable` as above. tess-kerne's `passed` and `failedUnmeasured` go (it reports its value), its `lowerBound` becomes `sampled`, and its `measured` splits into `measured` (exact) and `bounded` (a derivative bound) as it knows per face.
-  - A face without triangles is neither: nothing was meshed to measure (crit-complete says so); its checks are `unmeasurable` until the user says otherwise (the lead's question to the user).
+  - A face without triangles (the user, 2026-12-16): its distance and angle checks are `not-applicable`; crit-complete reports the missing face.
+  - tess-kerne's angle (the user, 2026-12-16): tess-kerne keeps each face's worst facet angle and reports it, `bounded` or `measured` (today it says only passed or failed: the mesher didn't keep the angle). Part of step 2's tess-kerne half.
   Alternatives: `noJudge` folded into one `unmeasured` with everything else that has no value (the records not telling a check never run from one that can't be made); `noJudge` kept as a value of its own beside `unmeasured` (one more value for every consumer).
 - cad-scene's README states each field's unit. `RECORDS_VERSION` (6 on 2026-12-16) is bumped; tess-cache's entries of older versions miss.
 
@@ -97,7 +98,7 @@ Changes, with section 2's record changes (one `RECORDS_VERSION` bump):
   - `crit-manifold` counts all three; triage and Details say which.
 - **Across faces, the sewn part:**
   - `unsewnEdges` stays.
-  - A vertex can also be non-manifold across faces, where shells touch at a point, so the part's joined mesh gets the same vertex check. Whether a part that's a closed solid with two shells touching at a vertex is an error under each target is a decision for the user.
+  - A vertex can also be non-manifold across faces, where shells touch at a point, so the part's joined mesh gets the same vertex check. Whether a part that's a closed solid with two shells touching at a vertex is an error under each target (decided by the user, 2026-12-16, M0): decided after measuring. 2b's vertex check is built and `manifold_corpus` counts such parts per backend; then error (crit-manifold under manufacturing and analysis) against warning goes to the user with the numbers. The targets' table waits for it; 2b's code doesn't. Alternatives: an error under manufacturing and analysis now (a part valid as designed failing with no repair); a warning there now (a non-manifold vertex in a mesh our records pass).
 - **`manifoldProblems`:**
   - the vertex check added;
   - its result as data (counts by kind), not text. Today it returns strings, which 3MF export puts in its message and `convert_corpus` counts. Data keeps the rule that nothing decides by text, and the message is built from it.
@@ -268,7 +269,7 @@ Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the
 
 **Order and merge points.**
 
-- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's `CHECK` values (decided: six values, section 2); whether a closed part with shells touching at a vertex is an error under each target (2b); which side holds meshes at rest in the viewer (step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
+- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's `CHECK` values (decided: six values, section 2); whether a closed part with shells touching at a vertex is an error under each target (decided: counted first, 2b); which side holds meshes at rest in the viewer (step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
 - **Phase A** (in parallel, from M0): 2b (its own `RECORDS_VERSION` bump); tess-kerne's reporting and `expectedCounts`.
 - **M1** (a gate): step 1 merged, additively.
 - **Phase B** (in parallel): step 2 (both halves); steps 3, 4 and 8.
