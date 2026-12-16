@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import { type Diagnostic, hasCode, messageOf, partInstances, sceneBounds, validate, type Mat4 } from '@ncotb/cad-scene';
-import { faceOutlines, rowCount } from '@ncotb/cad-brep';
+import { type Diagnostic, faceOutlines, hasCode, messageOf, partInstances, sceneBounds, validate, type Mat4 }
+  from '@ncotb/cad-scene';
+import { rowCount } from '@ncotb/cad-brep';
 import { parseStep } from '@ncotb/step-parser';
 import { importStep, type ImportProgress } from '../src/index.ts';
 

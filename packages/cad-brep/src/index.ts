@@ -25,4 +25,3 @@ export { BREP_NAMED, brepNamed, type Named, named, type NamedKind, tableKind } f
 export type * from './types.ts';
 export { curveEvaluator, curveEvaluatorOf, type CurveEvaluator, edgeParams, fullKnots, nearestParam, nearestParams,
   normalAt, type Patch, PATCH_TREE_MIN, surfaceEvaluator, type SurfaceEvaluator } from './geometry.ts';
-export { faceOutlines, type FaceOutlines, MAX_OUTLINE_POINTS, type OutlineOptions } from './outlines.ts';

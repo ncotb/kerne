@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { faceOutlines } from '@ncotb/cad-brep';
+import { faceOutlines } from '@ncotb/cad-scene';
 import { importStep } from '../src/index.ts';
 
 const enc = new TextEncoder();

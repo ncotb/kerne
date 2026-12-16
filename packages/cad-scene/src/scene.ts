@@ -332,7 +332,7 @@ export interface Mesh {
   pointSources?: (number | null)[];
   /**
    * Outlines of faces that failed to mesh (faceFailures), from the backend (a failed piece's edges) or else the
-   * B-rep model (cad-brep's faceOutlines): polylines, all concatenated, one or more a face (its edges).
+   * B-rep model (faceOutlines): polylines, all concatenated, one or more a face (its edges).
    */
   faceOutlinePositions?: Float32Array;
   faceOutlines?: { source: number; start: number; count: number }[];
