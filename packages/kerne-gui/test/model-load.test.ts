@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
+import '../../cad-scene/test/host-modules.ts';
 import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, TessellationResult, Tessellator }
   from '@ncotb/cad-scene';
 import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, LentError,
