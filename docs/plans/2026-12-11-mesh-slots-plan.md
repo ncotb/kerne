@@ -71,7 +71,12 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 - Judging moves out of the records into triage, which takes the limits of its calling context. Records hold measurements only. tess-kerne reports its worst value where it now reports "passed" without one (its acceptance test computes them anyway).
 - `belowMinAngle` is removed: triage counts triangles under the limit in effect, skipping the count where the records' `minAngle` (the face's smallest triangle angle; units to state in cad-scene's README) is already at or above it.
 - `expected` and `expectedSource` are removed: triage estimates each face's expected triangles under the profile and target in effect from tess-kerne's size metric (`expectedCounts`), memoized by model hash and parameters. Triage then runs where tess-kerne's module is: the pool's workers.
-- `CHECK` today (2026-12-16) has seven values: `unchecked`, `measured`, `lowerBound`, `passed`, `failedUnmeasured`, `sampled` and `noJudge` (no mesh judge on the thread: a host's choice, not a face's). How they map onto the five above is an M0 decision.
+- `CHECK` today (2026-12-16) has seven values: `unchecked`, `measured`, `lowerBound`, `passed`, `failedUnmeasured`, `sampled` and `noJudge` (no mesh judge on the thread: a host's choice, not a face's). How they map (decided by the user, 2026-12-16, M0): six values, `unmeasured` split from `unmeasurable`:
+  - **`unmeasured`**: nobody measured it, so it can be judged later without meshing again: a thread without a mesh judge (today's `noJudge`; the part-level diagnostic for such a host stays), and a check not run (a turned face's angle on an unhealed model, `orient.ts`'s `judgeTurned`, today `unchecked`).
+  - **`unmeasurable`**: a measurement was attempted and can't be made: the mesh judge's NaN for a face (no evaluable surface, every sample at a pole; `records.ts`'s `takeJudged`, today `unchecked`), or the judge refusing the face.
+  - `measured`, `bounded`, `sampled` and `not-applicable` as above. tess-kerne's `passed` and `failedUnmeasured` go (it reports its value), its `lowerBound` becomes `sampled`, and its `measured` splits into `measured` (exact) and `bounded` (a derivative bound) as it knows per face.
+  - A face without triangles is neither: nothing was meshed to measure (crit-complete says so); its checks are `unmeasurable` until the user says otherwise (the lead's question to the user).
+  Alternatives: `noJudge` folded into one `unmeasured` with everything else that has no value (the records not telling a check never run from one that can't be made); `noJudge` kept as a value of its own beside `unmeasured` (one more value for every consumer).
 - cad-scene's README states each field's unit. `RECORDS_VERSION` (6 on 2026-12-16) is bumped; tess-cache's entries of older versions miss.
 
 ### 2b. Manifold checks: misoriented edges apart, and vertices (added 2026-12-11)
@@ -263,7 +268,7 @@ Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the
 
 **Order and merge points.**
 
-- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's seven `CHECK` values onto section 2's five; whether a closed part with shells touching at a vertex is an error under each target (2b); which side holds meshes at rest in the viewer (step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
+- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's `CHECK` values (decided: six values, section 2); whether a closed part with shells touching at a vertex is an error under each target (2b); which side holds meshes at rest in the viewer (step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
 - **Phase A** (in parallel, from M0): 2b (its own `RECORDS_VERSION` bump); tess-kerne's reporting and `expectedCounts`.
 - **M1** (a gate): step 1 merged, additively.
 - **Phase B** (in parallel): step 2 (both halves); steps 3, 4 and 8.
