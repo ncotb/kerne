@@ -16,7 +16,8 @@
 // Usage: node --max-old-space-size=8192 corpus_checks/bake_occt.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { BrepBuilder, type BrepData, decode, ITEM_KIND, rowCount } from '../packages/cad-brep/src/index.ts';
-import { TARGETS, failedPart, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { NO_AREA_ORACLE, setAreaOracle, TARGETS, failedPart, type TessellationResult }
+  from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import {
@@ -214,6 +215,8 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ args }) {
     maxMB = Number(args[1] ?? 1000);
     occt = new OcctTessellator();
+    // (OCCT's own measures compared, never an oracle's: no area oracle on this thread, so none is computed.)
+    setAreaOracle(NO_AREA_ORACLE);
     await occt.init();
   },
   file: (f, _job, ctx) => bakeFile(f, ctx),

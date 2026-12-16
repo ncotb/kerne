@@ -9,6 +9,7 @@ import { FallbackTessellator } from '@ncotb/cad-scene';
 import { conformance } from '../../cad-scene/test/conformance.ts';
 import { KerneTessellator } from '../../tess-kerne/src/index.ts';
 import { SmlibTessellator } from '../src/index.ts';
+import '../../cad-scene/test/host-modules.ts';
 
 const built = fs.existsSync(path.join(import.meta.dirname, '../dist/kerne_smlib.wasm'))
   && fs.existsSync(path.join(import.meta.dirname, '../../tess-kerne/dist/tess_kerne.wasm'));

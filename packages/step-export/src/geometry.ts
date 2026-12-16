@@ -15,9 +15,10 @@
 // under its fresh id (the model has no instancing to write back).
 
 import {
-  BODY_KIND, type BrepData, type Curve, curveEvaluator, decode, edgeParams, type Face, ITEM_KIND, LOOP_KIND,
+  BODY_KIND, type BrepData, type Curve, curveEvaluator, decode, type Face, ITEM_KIND, LOOP_KIND,
   type Logical, type Placement, type Point, rowCount, type Surface, SURFACE_KIND,
 } from '@ncotb/cad-brep';
+import { Geometry, geomModule } from '@ncotb/cad-geom';
 import { coded, type CodedDiagnostic, type Diagnostic, type StepWriteProblem } from '@ncotb/cad-scene';
 import { type EntityRecord, type Instance, makeList, type Value } from '@ncotb/step-parser';
 
@@ -252,8 +253,26 @@ function reachable(d: BrepData) {
   return live;
 }
 
-/** The model as STEP: a shape representation with its items. */
+/**
+ * The model as STEP: a shape representation with its items. An edge with vertices and no range of its own is trimmed
+ * at cad-geom's parameters for it (Geometry.edgeParams), so the thread's cad-geom module must be loaded where a model
+ * has one (geomModule: GeometryError 'notReady' otherwise); the Geometry is opened for the first and closed after.
+ */
 export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepGeometry {
+  let g: Geometry | undefined;
+  try {
+    return writeGeometry(d, opts, (e) => {
+      const r = (g ??= new Geometry(geomModule(), new Uint8Array(d.buffer))).edgeParams(e);
+      return r.status === 'ok' ? [r.t0, r.t1] : undefined;
+    });
+  } finally {
+    g?.dispose();
+  }
+}
+
+/** stepGeometry, with each edge's parameters from start to end by `edgeParams`. */
+function writeGeometry(d: BrepData, opts: StepGeometryOptions,
+  edgeParams: (e: number) => [number, number] | undefined): StepGeometry {
   const live = reachable(d);
   const diagnostics: CodedDiagnostic<'export.stepWrite'>[] = [];
   // Problems said once each, in the order first met, with a count and their source ids.
@@ -695,7 +714,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
         let trimmed: [number, number] | undefined;
         if (e.curve !== undefined && e.start !== undefined && e.end !== undefined) {
           const ev = curveEvaluator(d, e.curve);
-          const r = e.range ?? (ev ? edgeParams(d, c.edge, ev) : undefined);
+          const r = e.range ?? (ev ? edgeParams(c.edge) : undefined);
           // (The range in the edge's direction: from the composite's end to its start where the edge runs against it.)
           if (r && ev && curveKinds[e.curve] === 'composite' && Math.min(...r) === ev.range[0]
             && Math.max(...r) === ev.range[1]) {

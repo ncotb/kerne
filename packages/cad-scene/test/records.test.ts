@@ -10,6 +10,7 @@ import { TARGETS, AREA, CHECK, composeRecords, edgeUsers, EXPECTED, FallbackTess
   type Tessellator } from '../src/index.ts';
 
 import { plate, plateMesh, R } from './plate.ts';
+import './host-modules.ts';
 
 // (No mesh judge on this thread but where a test sets one: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);

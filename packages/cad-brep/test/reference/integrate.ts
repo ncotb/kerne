@@ -8,7 +8,8 @@
 
 import type { BrepData } from '../../src/data.ts';
 import * as dec from '../../src/decode.ts';
-import { curveEvaluator, edgeParams, surfaceEvaluator, type SurfaceEvaluator } from '../../src/geometry.ts';
+import { curveEvaluator, surfaceEvaluator, type SurfaceEvaluator } from '../../src/geometry.ts';
+import { referenceEdgeParams as edgeParams } from '../../../cad-oracle/test/reference/area-model.ts';
 import { cross, dot, norm, type V } from './vec.ts';
 
 /** Gauss-Legendre nodes and weights on [-1, 1], n points (Newton on the Legendre polynomial). */

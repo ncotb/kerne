@@ -18,6 +18,7 @@ const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean 
   e instanceof BackendError && e.code === code && and(e);
 import { box, idsClearedAbove, MODELS } from '../../cad-brep/test/models.ts';
 import { SmlibTessellator } from '../src/index.ts';
+import '../../cad-scene/test/host-modules.ts';
 
 const built = fs.existsSync(path.join(import.meta.dirname, '../dist/kerne_smlib.wasm'));
 const corpus = path.resolve(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step');

@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
+import { init } from '@ncotb/cad-geom';
 import { tagged, tagOf } from './models.ts';
 import { coded, dispatchOrder, failedPart, faceRecords, hasCode, tessellateScene, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
 import { MeshJudgeError, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (Outlines ask cad-geom for edges' parameters.)
+await init();
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);

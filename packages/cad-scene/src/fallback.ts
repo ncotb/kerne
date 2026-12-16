@@ -4,7 +4,7 @@
 // judgeResult, a result's soundness by the B-rep (faces missing or off their area, open edges, shells not manifold).
 
 import { type BrepData, openBrep } from '@ncotb/cad-brep';
-import { type FaceArea, oracleAreas } from './area-oracle.ts';
+import { AreaOracleError, type FaceArea, oracleAreas } from './area-oracle.ts';
 import { chordBulge, newBulgeCache } from './bulge.ts';
 import { coded, type MeshProblem } from './codes.ts';
 import { failedPart, thrownData } from './errors.ts';
@@ -155,11 +155,11 @@ function facesMeshed(r: TessellationResult): number[] {
  * Both start at init (a worker pool starts one worker then, the rest as requests come).
  */
 /**
- * A backend's failure as a result to judge; a MeshJudgeError (no mesh judge on the thread recording it) rethrown, a
- * host's wiring bug that must stop the run, never read as the backend's failure.
+ * A backend's failure as a result to judge; a MeshJudgeError or AreaOracleError (no mesh judge or area oracle on the
+ * thread) rethrown, a host's wiring bug that must stop the run, never read as the backend's failure.
  */
 const failure = (e: unknown): Error => {
-  if (e instanceof MeshJudgeError) throw e;
+  if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
   return e instanceof Error ? e : new Error(String(e));
 };
 

@@ -12,11 +12,13 @@ import { openEdgesCount } from './open-edges.ts';
 import { failedPart, poolErrorIs, thrownData } from './errors.ts';
 import { addLod } from './lod.ts';
 import { meshBox, sceneBounds } from './bounds.ts';
-import { type BrepData, faceOutlines } from '@ncotb/cad-brep';
+import type { BrepData } from '@ncotb/cad-brep';
+import { GeometryError } from '@ncotb/cad-geom';
+import { faceOutlines } from './outlines.ts';
 import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene, TessellatedLod } from './scene.ts';
 import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
-import { ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
+import { AreaOracleError, ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
 import { faceRecords } from './records.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass, modelSize,
@@ -202,10 +204,11 @@ export function toMesh(r: TessellationResult): Mesh {
  * A part's mesh with the outlines of its faces that failed (faceFailures, against the part's own face list from its
  * model, the faces left out given a range of none, and by the part's measures where it has them): a
  * face that failed wholly by the backend's polylines where it gave them (a failed piece's own edges, meeting its
- * neighbours' meshes), else the model's (cad-brep's faceOutlines); one that failed otherwise (partly, excess,
+ * neighbours' meshes), else the model's (outlines.ts's faceOutlines); one that failed otherwise (partly, excess,
  * unverified) by the model's whole outline. For a part that failed (no mesh), a mesh of its faces with only their
  * outlines. As it was if nothing failed, less any backend outlines of faces that didn't. Outlining is approximate and
- * must never fail a part: its errors are diagnostics.
+ * must never fail a part: its errors are diagnostics. faceOutlines asks cad-geom, so the thread must have its module
+ * loaded (cad-geom's init; kerne-workers' oracleHere), else GeometryError 'notReady', thrown.
  */
 function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh | undefined, linearDeflection: number,
   edgeAngularDeflection: number, diagnostics: Diagnostic[], source: Diagnostic['source'],
@@ -246,6 +249,8 @@ function outlined(part: Part & { brep: NonNullable<Part['brep']> }, mesh: Mesh |
     return { ...bare, faces: [...base.faces, ...absent],
       ...(outlines.length ? { faceOutlinePositions: positions, faceOutlines: outlines } : {}) };
   } catch (e) {
+    // (Except cad-geom not loaded on this thread: the host's wiring bug, not the part's.)
+    if (e instanceof GeometryError && e.code === 'notReady') throw e;
     diagnostics.push({ ...coded('warning', 'mesh.outlineFailed', thrownData(e as Error)),
       ...(source ? { source } : {}) });
     return mesh;
@@ -481,7 +486,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         let replaced = 0;
         if (opts.oracle ?? true) for (const o of r.oracle ?? []) {
           const m = faces.get(o.entityId);
-          // (An area without an error estimate is one the oracle trusts at its own level, ORACLE_RELATIVE.)
+          // (An area without an error estimate is one the oracle trusts at its own level.)
           const sure = o.error === undefined || o.error <= ORACLE_REPLACE * o.area;
           const keep = m && m.valid && Number.isFinite(m.area)
             && (!sure || Math.abs(m.area - o.area) <= ORACLE_DISAGREE * o.area);
@@ -546,8 +551,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         if (opts.signal?.aborted) return;
         throw e;
       }
-      // (No mesh judge on this thread: the host's wiring bug, not this part's failure.)
-      if (e instanceof MeshJudgeError) throw e;
+      // (No mesh judge or area oracle on this thread: the host's wiring bug, not this part's failure.)
+      if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
       diagnostics.push({ ...coded('error', 'tessellation.failed', thrownData(e as Error)),
         ...(source ? { source } : {}) });
     }

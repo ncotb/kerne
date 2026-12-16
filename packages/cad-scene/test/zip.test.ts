@@ -12,6 +12,7 @@ import { coded, composeResults, type Diagnostic, edgeUsers, FallbackTessellator,
   ZIP_WIDTH, zipFaces, zipJoin, zipResult } from '../src/index.ts';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './host-modules.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);
