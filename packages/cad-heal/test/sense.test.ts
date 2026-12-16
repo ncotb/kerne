@@ -204,10 +204,14 @@ test('left: faces that bound a region, and a face two changes would each mend', 
  * both; `bottom`: the bottom disk turned whole (sense and loop: its own loop with its sense, the shell's edge used
  * twice the same way); `alone`: the side alone in a sheet. `dome`: the top a hemisphere (face 2, the sphere r 2 about
  * (0, 0, 5): the top circle forward, then the meridian in y = 0 (edge 14) up to the pole and back down, as
- * ec_turbine-A #11034's cap), its loop reversed where `dome` is 'loops'.
+ * ec_turbine-A #11034's cap), its loop reversed where `dome` is 'loops'. `twice`: in place of the disks one face (3,
+ * the plane z = 0) meeting the side at both circles, a loop each, both used back (the bottom circle as the bottom disk
+ * uses it, the top against the top disk's use): a neighbour sharing two edges, one each way where the side's loop is
+ * reversed.
  */
-function can({ side = 'none', bottom = false, alone = false, dome = 'none' }: { side?: 'none' | 'sense' | 'loops'
-  | 'both'; bottom?: boolean; alone?: boolean; dome?: 'none' | 'built' | 'loops' } = {}): BrepData {
+function can({ side = 'none', bottom = false, alone = false, dome = 'none', twice = false }: { side?: 'none' | 'sense'
+  | 'loops' | 'both'; bottom?: boolean; alone?: boolean; dome?: 'none' | 'built' | 'loops'; twice?: boolean } = {}):
+  BrepData {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const axis = (z: number) => ({ origin: [0, 0, z], axis: [0, 0, 1], xDir: [1, 0, 0] });
   const v0 = b.addVertex({ point: [2, 0, 0], id: 1 }), v1 = b.addVertex({ point: [2, 0, 5], id: 2 });
@@ -223,7 +227,11 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none' }: { 
   const faces = [{ face: b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: axis(0), radius: 2 }),
     sameSense: side !== 'sense' && side !== 'both', id: 1, loops: [{ kind: 'edge', bound: 'outer', coedges: uses }] }),
   sense: true }];
-  if (!alone && dome !== 'none') {
+  if (twice) {
+    faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: axis(0) }), sameSense: true,
+      id: 3, loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e11, 'reversed')] },
+        { kind: 'edge', bound: 'inner', coedges: [use(e12, 'reversed')] }] }), sense: true });
+  } else if (!alone && dome !== 'none') {
     const pole = b.addVertex({ point: [0, 0, 7], id: 3 });
     const meridian = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, 5], axis: [0, -1, 0],
       xDir: [1, 0, 0] }, radius: 2 }), start: v1, end: pole, sameSense: true, range: [0, Math.PI / 2], id: 14 });
@@ -235,7 +243,7 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none' }: { 
     faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: axis(5) }), sameSense: true, id: 2,
       loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e12, 'forward')] }] }), sense: true });
   }
-  if (!alone) {
+  if (!alone && !twice) {
     const down = { origin: [0, 0, 0], axis: [0, 0, -1], xDir: [1, 0, 0] };
     faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: down }), sameSense: !bottom, id: 3,
       loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e11, bottom ? 'forward' : 'reversed')] }] }),
@@ -297,6 +305,12 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
   const m = faceBounds(module, om, mixed, { measure: () => flagged })!;
   const ids = (xs: number[]) => xs.map((f) => mixed.face.id[f]!);
   assert.deepEqual([ids(m.turned), ids(m.reversed), ids(m.alone), ids(m.left)], [[], [1], [1], [2]]);
+  // So within one neighbour: the side's loop reversed, the one face beside it meeting it at both circles, the bottom
+  // used the same way as the side uses it, the top the other way. None counts (flagged): reversed as alone.
+  const one = can({ side: 'loops', twice: true });
+  const o = faceBounds(module, om, one, { measure: () => flagged })!;
+  const oids = (xs: number[]) => xs.map((f) => one.face.id[f]!);
+  assert.deepEqual([oids(o.turned), oids(o.reversed), oids(o.alone), oids(o.left)], [[], [1], [1], []]);
   // Gated: only the faces the gate passes are read (it's told which clash).
   const clashes: number[] = [];
   assert.equal(faceBounds(module, om, can({ side: 'sense' }), { gate: (f, c) => (c && clashes.push(f), false) }),
