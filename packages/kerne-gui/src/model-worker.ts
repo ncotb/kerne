@@ -7,8 +7,10 @@
 // number, and each export's files or error by its number. The page holds the B-rep models and their analyses between
 // operations (model-load.ts's handOver): a remesh and an export bring them back, and they go back to the page, each
 // with its part's mesh, or with the export's answer. It records the results that come without records itself
-// (cad-scene's tessellateScene), so cad-oracle is its mesh judge too (kerne-workers' oracleHere), loaded at its start;
-// where that fails, its faces are unchecked and each load and remesh says so (pool.oracleFailed).
+// (cad-scene's tessellateScene), so cad-oracle is its mesh judge too (kerne-workers' oracleHere), loaded at its start
+// with cad-geom, which meshing (outlines, chord bulges) and STEP export (edges' parameters) need on this thread: each
+// load, remesh and export waits for them. Where that fails, its faces are unchecked and each load and remesh says so
+// (pool.oracleFailed).
 
 import './dispose-symbols.ts';
 import dracoWasm from 'draco3dgltf/draco_decoder_gltf.wasm?url';
@@ -62,7 +64,7 @@ const scope = globalThis as unknown as {
 export const BEAT_MS = 1000;
 
 const tessellation = new Tessellation();
-/** cad-oracle as this thread's mesh judge and area oracle: undefined, or why it failed to load. */
+/** cad-oracle as this thread's mesh judge and area oracle, and cad-geom's module: undefined, or why either failed. */
 const oracle = oracleHere();
 /** A load's or remesh's events as they go to the page: the end's diagnostics with the judge's failure, if it failed. */
 const withOracle = (ev: ModelEvent, failed: string | undefined): ModelEvent => failed === undefined
@@ -91,6 +93,8 @@ scope.onmessage = async (e) => {
     scope.postMessage({ type: 'beat', id: msg.id });
     const beat = setInterval(() => scope.postMessage({ type: 'beat', id: msg.id }), BEAT_MS);
     try {
+      // (cad-geom's module, for STEP's edges: a load has waited for it already, unless the export came first.)
+      await oracle;
       if (!last) throw new Error('no model to export');
       takeBack(last.scene, msg.models);
       needModels(last.scene, meshable(last.scene));

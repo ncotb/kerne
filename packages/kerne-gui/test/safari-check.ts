@@ -20,6 +20,8 @@ import { glb } from '@ncotb/gltf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { KerneTessellator } from '@ncotb/tess-kerne';
+// (cad-oracle and cad-geom on this thread, for the reference meshed here: tessellateScene needs them.)
+import '../../cad-scene/test/host-modules.ts';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { hostLine } from '../../../scripts/host.ts';
 
