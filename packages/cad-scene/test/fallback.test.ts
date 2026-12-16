@@ -5,13 +5,16 @@ import { cube } from '../../cad-brep/test/models.ts';
 import { quads, withPoint } from './meshes.ts';
 import { areaOracle, coded, composeResults, failedError, FallbackTessellator, hasCode, judgeResult, type MeshProblem,
   openEdgesError, openEdgesMessage, oracleAreas, oracleMeasures, PoolError, type Scene, setAreaOracle, TARGETS,
-  tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator, TS_AREA_ORACLE }
-  from '../src/index.ts';
+  tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { areaOracle as cadOracle, init as initOracle } from '@ncotb/cad-oracle';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
-import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import { NO_AREA_ORACLE, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);
+// cad-oracle as this thread's area oracle, as every host that judges sets it (cad-scene has none of its own).
+const ORACLE = cadOracle(await initOracle());
+setAreaOracle(ORACLE);
 
 const model = cube().finish();
 /** One face without triangles, meshed only in part, or over its area: a verdict's problem. */
@@ -81,9 +84,10 @@ test('judge: a sound result passes; each problem is counted and said', () => {
   assert.ok(judgeResult(measured(0.5, false), model, 0.01, none).ok);
   // The oracle's areas (the cube's planes: 1 each) where it has them, over the measures: those wrong measures then
   // don't count, ...
-  assert.deepEqual(oracleAreas(model), new Map(FACES.map((id) => [id, { area: 1, perimeter: 4, error: 0 }])));
+  assert.deepEqual([...oracleAreas(model)].map(([id, a]) => [id, Math.round(a.area * 1e9) / 1e9,
+    Math.round(a.perimeter * 1e9) / 1e9]), FACES.map((id) => [id, 1, 4]));
   // Another area oracle set on this thread is what oracleAreas and oracleMeasures use (given the analysis), until
-  // reset.
+  // set back.
   const seen: (Uint8Array | undefined)[] = [];
   setAreaOracle({ name: 'other', areas: (_m, a) => (seen.push(a),
     new Map([[21, { area: 2, perimeter: 5, error: 0.1 }]])) });
@@ -92,9 +96,18 @@ test('judge: a sound result passes; each problem is counted and said', () => {
     assert.deepEqual(oracleMeasures(model, new Uint8Array([7])), [{ entityId: 21, area: 2, perimeter: 5, error: 0.1 }]);
     assert.deepEqual(seen, [new Uint8Array([7])]);
   } finally {
-    setAreaOracle(undefined);
+    setAreaOracle(ORACLE);
   }
-  assert.equal(areaOracle(), TS_AREA_ORACLE);
+  assert.equal(areaOracle(), ORACLE);
+  // None set: asking throws AreaOracleError (noAreaOracle), there being no fallback; NO_AREA_ORACLE, no areas.
+  setAreaOracle(undefined);
+  try {
+    assert.throws(() => oracleAreas(model), { name: 'AreaOracleError', code: 'noAreaOracle' });
+    setAreaOracle(NO_AREA_ORACLE);
+    assert.equal(oracleAreas(model).size, 0);
+  } finally {
+    setAreaOracle(ORACLE);
+  }
   assert.equal(oracleAreas(model).size, FACES.length);
   assert.ok(judgeResult(measured(2), model, 0.01).ok);
   // ... and a face meshed wrongly and measured as wrongly is told: face 24's first corner pulled out along the

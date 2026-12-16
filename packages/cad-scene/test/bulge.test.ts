@@ -7,6 +7,11 @@ import { badFaces } from '../src/fallback.ts';
 import { BULGE_FACTOR, EXCESS_FRACTION, faceFailures } from '../src/mesh.ts';
 import type { Mesh } from '../src/index.ts';
 import { N, plate, plateMesh, R, sheet, XY } from './plate.ts';
+import { areaOracle, init as initOracle } from '@ncotb/cad-oracle';
+import { setAreaOracle } from '../src/index.ts';
+
+// cad-oracle as this thread's area oracle (badFaces judges by it); cad-geom loaded by the first test, below.
+setAreaOracle(areaOracle(await initOracle()));
 
 /** The hole's segments between chords and circle: the circle's area less its polygon's. */
 const SEGMENTS = Math.PI * R * R - N / 2 * R * R * Math.sin(2 * Math.PI / N);

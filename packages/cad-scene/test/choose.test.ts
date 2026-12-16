@@ -10,6 +10,7 @@ import { CHECK, chooseLod, coded, type Diagnostic, faceRecords, FallbackTessella
   type Scene, TARGETS, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator }
   from '../src/index.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './host-modules.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);

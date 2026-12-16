@@ -13,9 +13,8 @@ export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type 
 export { badFaces, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';
 export { MESH_JUDGE_ERROR_WORDS, type MeshJudge, meshJudge, type MeshJudgement, MeshJudgeError,
   type MeshJudgeErrorCode, NO_MESH_JUDGE, requiredMeshJudge, setMeshJudge } from './mesh-judge.ts';
-export { areaOracle, type AreaOracle, type FaceArea, modelFaceArea, OFF_SURFACE, ORACLE_DENSITY, ORACLE_DISAGREE,
-  ORACLE_RELATIVE, ORACLE_REPLACE, oracleAreas, oracleMeasures, setAreaOracle, TS_AREA_ORACLE, type OracleArea,
-  type OracleFlag, type OracleOptions, type OracleResult, type OracleSurface, type OracleUnsupported, trustedArea }
+export { AREA_ORACLE_ERROR_WORDS, areaOracle, type AreaOracle, AreaOracleError, type AreaOracleErrorCode,
+  type FaceArea, NO_AREA_ORACLE, ORACLE_DISAGREE, ORACLE_REPLACE, oracleAreas, oracleMeasures, setAreaOracle }
   from './area-oracle.ts';
 export { edgeUsers, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesError, openEdgesMessage }
   from './open-edges.ts';

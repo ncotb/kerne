@@ -17,6 +17,7 @@ Contents:
 ## Status
 
 - The item is open. It hasn't changed since d86de86f, and cad-brep's dev notes still say "this layer stays sampled".
+- On t5-develop (2026-12-16): decision 5 built; cad-scene's `bulge.ts` and step-export's `geometry.ts` on cad-geom's `Geometry`; `faceOutlines` in cad-scene on `Geometry.edgeParams`; decision 4 built (cad-scene keeps the plumbing, `AreaOracleError` and `NO_AREA_ORACLE`; the reference in cad-oracle's `test/reference/`, `corpus_checks/area_oracle.ts` re-exporting it). Open: cad-brep's searches and `edgeParams` (the builder's and trims' runtime use waits on a decision), step-import's two judgements, the corpus checks' imports, step 8.
 - No lane has work in flight or planned on any of the code below (the Lead). A sphere-guard test merged on 2026-12-10 reads cad-scene's `area-oracle.ts` as a reference.
 - A failure is on record: off a surface, `nearestParams`'s Gauss-Newton can stop at its first sample (undamped steps). On a wavy bicubic surface it left a point 1.37 away 2e-4 farther than a dense search finds (cad-brep's dev notes).
 

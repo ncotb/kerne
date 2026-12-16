@@ -20,6 +20,7 @@ import { MAX_MESSAGE_CHARS, MAX_MESSAGES, Messages, OcctTessellator, type OcctFa
   type OcctInitOptions } from '../src/index.ts';
 import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
 import { setMeshJudge } from '@ncotb/cad-scene';
+import '../../cad-scene/test/host-modules.ts';
 
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
 setMeshJudge(oracleJudge(await initOracle()));

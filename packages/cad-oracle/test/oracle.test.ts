@@ -1,7 +1,7 @@
 // cad-oracle through its TypeScript layer and module: built faces with areas in closed form for what the reference
 // shapes leave out (edge loops through a sphere's poles and a cone's apex, a torus face across v = +/-pi, bounded
-// faces of revolution with and without a pole on their side), and the same areas as today's area oracle
-// (cad-scene's area-oracle.ts, an independent implementation) wherever that one trusts a face. Skipped where the
+// faces of revolution with and without a pole on their side), and the same areas as the reference area oracle
+// (test/reference/area-model.ts, an independent implementation) wherever that one trusts a face. Skipped where the
 // module isn't built (build.sh module).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, edgeParams, type Loop, openBrep,
   rowCount } from '@ncotb/cad-brep';
-import { modelFaceArea, trustedArea } from '../../cad-scene/src/area-oracle.ts';
+import { modelFaceArea, trustedArea } from './reference/area-model.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
 import { extrusionRectangle, sphereTriangle } from '../../cad-geom/test/off-domain.ts';
@@ -51,7 +51,7 @@ function near(m: FaceMeasure, expected: number, what: string, whole = 0) {
 
 /**
  * How far a face's perimeter by its edges' curves (the oracle's) may be from one between its vertices
- * (area-oracle.ts's, its lines from vertex to vertex): each edge's curve's ends' distances from its vertices.
+ * (area-model.ts's, its lines from vertex to vertex): each edge's curve's ends' distances from its vertices.
  */
 /**
  * FaceMeasure.boundary's vertex-gap part, independently: per use of an edge with a curve, the larger of its vertices'
@@ -622,8 +622,8 @@ test('the same areas as today\'s area oracle wherever it trusts a face', { skip 
       const t = modelFaceArea(d, f);
       if (!trustedArea(t)) continue;
       const m = o.face(f);
-      // (Not where its edges' curves miss their vertices: those gaps are in our error, not in area-oracle.ts's.)
-      assert.ok(trusted(m) || vertexGaps(d, f) > 0, `${name} face ${f}: trusted by area-oracle.ts, not here: `
+      // (Not where its edges' curves miss their vertices: those gaps are in our error, not in area-model.ts's.)
+      assert.ok(trusted(m) || vertexGaps(d, f) > 0, `${name} face ${f}: trusted by area-model.ts, not here: `
         + JSON.stringify(m));
       assert.ok(Math.abs(m.area.value - t.area) <= t.error + m.area.error + 1e-12 * t.area,
         `${name} face ${f}: ${m.area.value} vs ${t.area} (+/- ${t.error})`);
@@ -1003,8 +1003,8 @@ test('sphere faces whose edges pass through the axis where the engine finds no c
   // integral of H du sees only as a near-delta; found nowhere, its integrals don't converge, and integrateSplit's
   // bisections (on noConvergence) come near the area. A quadrature that called the whole span converged with the
   // jump's share missing gave 10145.9 +/- 1e-3 for #108 (21455.4) and 0.000689 for the hemisphere #1533 (628.3), as
-  // ok: never again, whatever rule integrate takes. The reference is today's area oracle (area-oracle.ts, an
-  // independent closed form), which must trust each face.
+  // ok: never again, whatever rule integrate takes. The reference is the reference area oracle
+  // (test/reference/area-model.ts, an independent closed form), which must trust each face.
   const module = await init();
   for (const [part, ids] of [['105', [108, 156]], ['1406', [1481, 1533]], ['13', [16, 53]]] as const) {
     const b = fs.readFileSync(path.join(import.meta.dirname, 'data', `trj3_s1-md-214-${part}.cbr`));
@@ -1015,7 +1015,7 @@ test('sphere faces whose edges pass through the axis where the engine finds no c
       for (let i = 0; i < rowCount(d, 'face'); i++) if (d.face.id[i] === id) f = i;
       assert.ok(f >= 0, `#${id} in part ${part}`);
       const ref = modelFaceArea(d, f);
-      assert.ok(trustedArea(ref), `today's oracle trusts #${id}: ${JSON.stringify(ref)}`);
+      assert.ok(trustedArea(ref), `the reference trusts #${id}: ${JSON.stringify(ref)}`);
       const m = o.face(f);
       if (m.area.status !== 'ok') continue;
       assert.ok(Math.abs(m.area.value - ref.area) <= m.area.error + ref.error,

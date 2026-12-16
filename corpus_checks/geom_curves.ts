@@ -32,7 +32,7 @@ import { curveEvaluator, type CurveEvaluator, edgeParams } from '../packages/cad
 import { CERTAINTY, Geometry, init, STATUS, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
-import { TARGETS, failedPart } from '../packages/cad-scene/src/index.ts';
+import { NO_AREA_ORACLE, setAreaOracle, TARGETS, failedPart } from '../packages/cad-scene/src/index.ts';
 import { checkHeader, corpusFiles, partFailedKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
@@ -145,6 +145,8 @@ export const check: FileCheck<undefined, Result> = {
     module = await init();
     if (withOcct) {
       occt = new OcctTessellator();
+      // (OCCT's own measures compared, never an oracle's: no area oracle on this thread, so none is computed.)
+      setAreaOracle(NO_AREA_ORACLE);
       await occt.init();
     }
   },

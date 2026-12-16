@@ -17,6 +17,7 @@ import { idsClearedAbove, MODELS } from '../../cad-brep/test/models.ts';
 import { judgeByTarget } from '../../cad-scene/src/tessellate.ts';
 import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
 import { areaOracle, init as initOracle } from '../../cad-oracle/src/index.ts';
+import { AREA_ORACLE } from '../../cad-scene/test/host-modules.ts';
 import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, openBrep }
   from '../../cad-brep/src/index.ts';
 import { type KerneFactory, KerneTessellator, INSERTED_KINDS,
@@ -179,7 +180,7 @@ test('measures: the uses it projected handed to the area oracle (one record each
     await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.01,
       angularDeflection: 0.26 });
   } finally {
-    setAreaOracle(undefined);
+    setAreaOracle(AREA_ORACLE);
   }
   assert.equal(seen.length, 2);
   assert.equal(seen[1], undefined);

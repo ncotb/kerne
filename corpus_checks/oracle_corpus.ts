@@ -34,7 +34,7 @@ import fs from 'node:fs';
 import { type BrepData, curveEvaluator, decode, edgeParams, rowCount, SURFACE_KIND } from
   '../packages/cad-brep/src/index.ts';
 import { TARGETS, failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
-import { modelFaceArea, trustedArea } from '../packages/cad-scene/src/area-oracle.ts';
+import { modelFaceArea, trusted as trustedArea } from './area_oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';

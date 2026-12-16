@@ -485,7 +485,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         let replaced = 0;
         if (opts.oracle ?? true) for (const o of r.oracle ?? []) {
           const m = faces.get(o.entityId);
-          // (An area without an error estimate is one the oracle trusts at its own level, ORACLE_RELATIVE.)
+          // (An area without an error estimate is one the oracle trusts at its own level.)
           const sure = o.error === undefined || o.error <= ORACLE_REPLACE * o.area;
           const keep = m && m.valid && Number.isFinite(m.area)
             && (!sure || Math.abs(m.area - o.area) <= ORACLE_DISAGREE * o.area);
