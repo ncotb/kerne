@@ -14,6 +14,7 @@ import type { SliverResult } from './fix/sliver.ts';
 import type { FlatResult } from './fix/flat.ts';
 import type { FinResult } from './fix/fin.ts';
 import type { RebuildResult } from './fix/rebuild.ts';
+import type { SewResult } from './fix/sew.ts';
 import type { SplitResult } from './fix/split.ts';
 import { MIN_FIT, type Tight } from './fix/tight.ts';
 import type { TouchResult } from './fix/touch.ts';
@@ -95,6 +96,17 @@ export function looseSaid(d: BrepData, r: SideResult, diagnostics: Diagnostic[])
 export function splitSaid(r: SplitResult, diagnostics: Diagnostic[]): void {
   diagnostics.push(coded('warning', 'heal.vertexSplit', { split: r.split.map((s) => ({ vertex: s.vertex,
     added: s.added, distance: s.distance, tolerance: s.tolerance, edges: [...s.edges] })) }));
+}
+
+/**
+ * edgeSew's diagnostic: a warning with the pairs sewn, the bodies joined and made, the shells re-formed, closed and the
+ * bodies made solids, and the edges left (several candidates, or vertices that would spread past their tolerances).
+ */
+export function sewSaid(r: SewResult, diagnostics: Diagnostic[]): void {
+  diagnostics.push(coded('warning', 'heal.edgeSew', { sewn: r.sewn.map((x) => ({ edge: x.edge, other: x.other,
+    gap: x.gap, tolerance: x.tolerance })), unsewn: [...r.unsewn], apart: r.apart.map((x) => [x[0], x[1]]),
+    joined: r.joined.map((x) => ({ body: x.body, bodies: [...x.bodies] })), made: r.made.map((x) => [...x]),
+    shells: r.shells, closed: r.closed, solids: r.solids }));
 }
 
 /** vertexOnEdge's diagnostic: a warning with the edges split and the vertices merged, each with its gap. */

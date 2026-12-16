@@ -56,14 +56,17 @@ import type { HealProgress } from './progress.ts';
  * both removed, the root's pairs merged so the shell closes where the fin stood (fix/fin.ts). `lineOnVertices` and
  * `curveFromFaces` run after loopSense, before the curves' fixes: an edge whose curve lies off its faces by more than
  * its tolerance while both its vertices lie on them given the line through its vertices (a line along its chord) or
- * the line or circle its two elementary faces meet in through them (fix/rebuild.ts).
+ * the line or circle its two elementary faces meet in through them (fix/rebuild.ts). `edgeSew` runs after
+ * vertexSplit, before poleClose: faces whose free edges lie on each other (ends and midpoints within their
+ * tolerances, each the other's only candidate) sewn, the bodies and loose faces that joins made one sheet body, its
+ * shells re-formed by connectivity, a body of one closed shell a solid (fix/sew.ts).
  * (The order is also the healing row's bit order: a fix added goes last.)
  */
 export const HEAL_FIXES = ['strayPole', 'pcurveMissingOnPlane', 'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm',
   'pcurveReparam', 'pcurveReplace', 'pcurveEnds', 'edgeTolerance', 'vertexTolerance', 'orientShells', 'pcurveTight',
   'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose',
   'shortEdgeCollapse', 'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop', 'lineOnVertices',
-  'curveFromFaces'] as const;
+  'curveFromFaces', 'edgeSew'] as const;
 /** A fix's name: one of HEAL_FIXES. */
 export type HealFix = (typeof HEAL_FIXES)[number];
 
@@ -134,7 +137,7 @@ export const PCURVE_FIT_TOLERANCE = 0.0025;
  * The version of what healing makes: bumped when the same model and options heal to other bytes, so a model healed by
  * another version is healed again rather than given back as healed (the analysis's healing row).
  */
-export const HEAL_VERSION = 35;
+export const HEAL_VERSION = 36;
 
 /** The fixes as the analysis's healing row holds them: a bit per fix, in HEAL_FIXES order. */
 export function fixesMask(fixes: Iterable<HealFix>): number {

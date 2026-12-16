@@ -1,0 +1,357 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BODY_KIND, BrepBuilder, type BrepData, ITEM_KIND, ORIENTATION, rowCount, SHELL_KIND } from '@ncotb/cad-brep';
+import { init } from '@ncotb/cad-geom';
+import { healFix } from '@ncotb/cad-scene';
+import { healPart } from '../src/index.ts';
+import { sewEdges } from '../src/fix/sew.ts';
+import { turnFaces } from '../src/fix/shells.ts';
+import { dataOf, fixErrors, healedAgain } from './util.ts';
+
+const module = await init();
+
+type P = [number, number, number];
+
+/** A planar face on the given corners (counter-clockwise about `normal`), each edge and vertex its own. */
+interface Quad {
+  corners: P[];
+  normal: P;
+}
+
+/** The six faces of the box [0, s]^3, each counter-clockwise seen from outside. */
+function boxFaces(s = 10): Quad[] {
+  return [
+    { corners: [[0, 0, 0], [0, s, 0], [s, s, 0], [s, 0, 0]], normal: [0, 0, -1] },
+    { corners: [[0, 0, s], [s, 0, s], [s, s, s], [0, s, s]], normal: [0, 0, 1] },
+    { corners: [[0, 0, 0], [s, 0, 0], [s, 0, s], [0, 0, s]], normal: [0, -1, 0] },
+    { corners: [[0, s, 0], [0, s, s], [s, s, s], [s, s, 0]], normal: [0, 1, 0] },
+    { corners: [[0, 0, 0], [0, 0, s], [0, s, s], [0, s, 0]], normal: [-1, 0, 0] },
+    { corners: [[s, 0, 0], [s, s, 0], [s, s, s], [s, 0, s]], normal: [1, 0, 0] },
+  ];
+}
+
+interface Opts {
+  /** How the faces are held: a sheet body each (the default), one sheet body of one shell per face, or loose. */
+  hold?: 'bodies' | 'loose';
+  /** Faces (indices) built inside out: their loop and normal both reversed. */
+  inside?: number[];
+  /** An item naming each body (`hold` 'bodies'). */
+  items?: boolean;
+  /** Each body a copy (the copy table: its id a copy of 5000 + k's). */
+  copies?: boolean;
+  uncertainty?: number;
+  /** Per face, a translation of its corners. */
+  shift?: (f: number) => P;
+}
+
+/**
+ * The faces as a part, each face's edges and vertices its own (ids: face k is 100 k, its edges 100 k + 1.., its body
+ * 1000 + k), the part's uncertainty 0.01 unless given, the rows' tolerances unset.
+ */
+function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copies = false, uncertainty = 0.01,
+  shift = () => [0, 0, 0] }: Opts = {}): BrepData {
+  const b = new BrepBuilder({ uncertainty });
+  quads.forEach((q, k) => {
+    const t = shift(k), turned = inside.includes(k);
+    const cs = q.corners.map((c) => [c[0] + t[0], c[1] + t[1], c[2] + t[2]] as P);
+    if (turned) cs.reverse();
+    const n = turned ? q.normal.map((x) => -x) as P : q.normal;
+    const x0 = cs[1]!.map((x, i) => x - cs[0]![i]!), l0 = Math.hypot(...x0);
+    const surface = b.addSurface({ kind: 'plane', position: { origin: cs[0]!, axis: n,
+      xDir: x0.map((x) => x / l0) as P } });
+    const vs = cs.map((point) => b.addVertex({ point }));
+    const coedges = cs.map((p, i) => {
+      const r = cs[(i + 1) % cs.length]!, d = r.map((x, j) => x - p[j]!), l = Math.hypot(...d);
+      const edge = b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: d.map((x) => x / l) as P,
+        magnitude: 1 }), range: [0, l], start: vs[i]!, end: vs[(i + 1) % vs.length]!, sameSense: true,
+      id: 100 * (k + 1) + i + 1 });
+      return { edge, orientation: 'forward' as const };
+    });
+    const face = b.addFace({ surface, sameSense: true, id: 100 * (k + 1),
+      loops: [{ kind: 'edge', bound: 'outer', coedges }] });
+    if (hold === 'bodies') {
+      const body = b.addBody({ kind: 'sheet', id: 1000 + k, members: [{ ref: b.addShell({ kind: 'open',
+        faces: [{ face, sense: true }] }), sense: true }] });
+      if (items) b.addItem({ kind: 'body', ref: body });
+      if (copies) b.addCopy({ id: 1000 + k, source: 5000 + k, path: [] });
+    }
+  });
+  return b.finish();
+}
+
+/** Each edge's uses (rows of d): how many, and whether two run opposite ways. */
+function uses(d: BrepData): { counts: number[]; opposite: boolean[] } {
+  const counts = new Array<number>(rowCount(d, 'edge')).fill(0), first = new Array<number>(counts.length).fill(-1);
+  const opposite = new Array<boolean>(counts.length).fill(false);
+  for (let c = 0; c < rowCount(d, 'coedge'); c++) {
+    const e = d.coedge.edge[c]!, o = d.coedge.orientation[c]!;
+    if (counts[e]!++ === 1) opposite[e] = o !== first[e];
+    else first[e] = o;
+  }
+  return { counts, opposite };
+}
+
+test('edgeSew: a box of six sheet bodies, one face each, sewn into one closed shell, a solid', () => {
+  const d = part(boxFaces());
+  assert.equal(rowCount(d, 'body'), 6);
+  const r = sewEdges(module, d)!;
+  assert.ok(r);
+  // Twelve box edges, each two faces' own edges lying on each other.
+  assert.equal(r.sewn.length, 12);
+  assert.deepEqual(r.unsewn, []);
+  assert.deepEqual(r.apart, []);
+  assert.deepEqual(r.joined, [{ body: 1000, bodies: [1001, 1002, 1003, 1004, 1005] }]);
+  assert.deepEqual(r.made, []);
+  assert.equal(r.shells, 1);
+  assert.equal(r.closed, 1);
+  assert.equal(r.solids, 1);
+  const m = r.model;
+  assert.deepEqual(fixErrors(m), []);
+  assert.equal(rowCount(m, 'edge'), 12);
+  assert.equal(rowCount(m, 'vertex'), 8);
+  assert.equal(rowCount(m, 'body'), 1);
+  assert.equal(m.body.kind[0], BODY_KIND.solid);
+  assert.equal(m.body.id[0], 1000);
+  assert.equal(rowCount(m, 'shell'), 1);
+  assert.equal(m.shell.kind[0], SHELL_KIND.closed);
+  assert.equal(m.shell.count[0], 6);
+  const u = uses(m);
+  assert.ok(u.counts.every((n) => n === 2));
+  assert.ok(u.opposite.every((x) => x));
+  // The kept edge of each pair is the lower row; the sewn ones' rows say they're gone.
+  for (const s of r.sewn) assert.ok(s.edge < s.other);
+  assert.equal(new Set(r.edgeFrom).size, 12);
+});
+
+test('edgeSew: loose faces it connects given a shell and a sheet body of their own, a solid where it closes', () => {
+  const r = sewEdges(module, part(boxFaces(), { hold: 'loose' }))!;
+  assert.equal(r.sewn.length, 12);
+  assert.deepEqual(r.joined, []);
+  assert.deepEqual(r.made, [[100, 200, 300, 400, 500, 600]]);
+  assert.equal(r.solids, 1);
+  assert.equal(rowCount(r.model, 'body'), 1);
+  assert.equal(r.model.body.kind[0], BODY_KIND.solid);
+  // Its new body and shell without ids, for healing's exit to give.
+  assert.equal(r.model.body.id[0], 0);
+  assert.equal(r.model.shell.id[0], 0);
+});
+
+test('edgeSew: a box missing a face sewn into one open sheet, not a solid', () => {
+  const r = sewEdges(module, part(boxFaces().slice(0, 5)))!;
+  assert.equal(r.sewn.length, 8);
+  assert.equal(r.shells, 1);
+  assert.equal(r.closed, 0);
+  assert.equal(r.solids, 0);
+  assert.equal(rowCount(r.model, 'body'), 1);
+  assert.equal(r.model.body.kind[0], BODY_KIND.sheet);
+  assert.equal(r.model.shell.kind[0], SHELL_KIND.open);
+});
+
+test('edgeSew: two separate boxes, two solids; faces only touching another box\'s at a vertex stay apart', () => {
+  const two = [...boxFaces(), ...boxFaces().map((q) => ({ ...q, corners: q.corners.map((c) => [c[0] + 10, c[1] + 10,
+    c[2] + 10] as P) }))];
+  const r = sewEdges(module, part(two))!;
+  assert.equal(r.sewn.length, 24);
+  assert.equal(r.joined.length, 2);
+  assert.equal(r.solids, 2);
+  assert.equal(rowCount(r.model, 'body'), 2);
+  assert.deepEqual(Array.from(r.model.body.kind), [BODY_KIND.solid, BODY_KIND.solid]);
+});
+
+test('edgeSew: ends matching but midpoints apart (a line and an arc on one chord) left unsewn', () => {
+  const b = new BrepBuilder({ uncertainty: 0.01 });
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const vx = (x: number, y: number) => b.addVertex({ point: [x, y, 0] });
+  const line = (s: number, e: number, p: P, q: P, id: number) => {
+    const d = q.map((x, i) => x - p[i]!), l = Math.hypot(...d);
+    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: d.map((x) => x / l) as P,
+      magnitude: 1 }), range: [0, l], start: s, end: e, sameSense: true, id });
+  };
+  // Face 1: the half disc above the chord (0, 0)-(10, 0), its arc from (10, 0) round to (0, 0) and its chord.
+  const a0 = vx(0, 0), a1 = vx(10, 0);
+  const arc = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [5, 0, 0], axis: [0, 0, 1],
+    xDir: [1, 0, 0] }, radius: 5 }), range: [0, Math.PI], start: a1, end: a0, sameSense: true, id: 11 });
+  b.addFace({ surface: plane, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer', coedges: [
+    { edge: line(a0, a1, [0, 0, 0], [10, 0, 0], 12), orientation: 'forward' },
+    { edge: arc, orientation: 'forward' }] }] });
+  // Face 2: the half disc below the chord, its arc (21) from (10, 0) round below to (0, 0), and its chord (22) from
+  // (10, 0) to (0, 0), both used reversed.
+  const b0 = vx(0, 0), b1 = vx(10, 0);
+  b.addFace({ surface: plane, sameSense: true, id: 2, loops: [{ kind: 'edge', bound: 'outer', coedges: [
+    { edge: b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [5, 0, 0], axis: [0, 0, -1],
+      xDir: [1, 0, 0] }, radius: 5 }), range: [0, Math.PI], start: b1, end: b0, sameSense: true, id: 21 }),
+    orientation: 'reversed' },
+    { edge: line(b1, b0, [10, 0, 0], [0, 0, 0], 22), orientation: 'reversed' }] }] });
+  const d = b.finish();
+  // Face 1's arc runs above the chord, face 2's below it: their ends meet but their midpoints are 10 apart. The two
+  // chords (12, 22) lie on each other and are sewn.
+  const r = sewEdges(module, d)!;
+  assert.deepEqual(r.sewn.map((s) => [s.edge, s.other]), [[12, 22]]);
+});
+
+test('edgeSew: an edge with two candidates (three faces at one edge) left unsewn and said', () => {
+  // The box's bottom and front, and a third face, a fin standing up from the bottom's front edge out of the box.
+  // The fin on z = 0 beside the bottom face: its edge (0, 0, 0)-(10, 0, 0) lies on the bottom's and the front's.
+  const fin: Quad = { corners: [[0, 0, 0], [10, 0, 0], [10, -10, 0], [0, -10, 0]], normal: [0, 0, -1] };
+  const [bottom, , front] = boxFaces();
+  const d = part([bottom!, front!, fin]);
+  const r = sewEdges(module, d)!;
+  assert.ok(r);
+  assert.deepEqual(r.sewn, []);
+  // The bottom's edge (104), the front's (201) and the fin's (301) along x at y = z = 0: each has the other two.
+  assert.deepEqual(r.unsewn, [104, 201, 301]);
+  // Nothing sewn: the model as given.
+  assert.equal(r.model, d);
+});
+
+test('edgeSew: an edge whose only candidate has another left unsewn: being near isn\'t transitive', () => {
+  // The bottom's edge 104 at y = 0, the front's 201 moved to y = 0.006, the fin's 301 to y = 0.012: 104 and 301 each
+  // have only 201 (0.006 away; 0.012 from each other, past the part's 0.01), 201 has both.
+  const fin: Quad = { corners: [[0, 0, 0], [10, 0, 0], [10, -10, 0], [0, -10, 0]], normal: [0, 0, -1] };
+  const [bottom, , front] = boxFaces();
+  const r = sewEdges(module, part([bottom!, front!, fin], { shift: (f) => [0, 0.006 * f, 0] }))!;
+  assert.deepEqual(r.sewn, []);
+  assert.deepEqual(r.unsewn, [201]);
+});
+
+test('edgeSew: a gap just over the tolerance left, just under it sewn', () => {
+  // The top face lifted: its edges lie the lift above the side faces' top edges. The part's uncertainty 0.01.
+  const lifted = (h: number) => part(boxFaces(), { shift: (f) => f === 1 ? [0, 0, h] : [0, 0, 0] });
+  const under = sewEdges(module, lifted(0.0099))!;
+  assert.equal(under.sewn.length, 12);
+  assert.equal(under.solids, 1);
+  const over = sewEdges(module, lifted(0.0101))!;
+  assert.equal(over.sewn.length, 8);
+  assert.equal(over.solids, 0);
+});
+
+test('edgeSew: the tolerance the larger of the two sides\', the kept rows\' grown to cover the other\'s', () => {
+  // The top face (face 1: vertex and edge rows 4 to 7) lifted 0.05, past the part's 0.01: only the other pairs sewn.
+  const d = part(boxFaces(), { shift: (f) => f === 1 ? [0, 0, 0.05] : [0, 0, 0] });
+  assert.equal(sewEdges(module, d)!.sewn.length, 8);
+  // The side faces' rows (8 to 15 of faces 2 and 3, ...) given tolerance 0.1: the top's own rows still the part's.
+  const t = Float64Array.from(d.vertex.tolerance), e = Float64Array.from(d.edge.tolerance);
+  for (let k = 8; k < 24; k++) t[k] = 0.1, e[k] = 0.1;
+  const withTol = { ...d, vertex: { ...d.vertex, tolerance: t }, edge: { ...d.edge, tolerance: e } } as BrepData;
+  const r = sewEdges(module, withTol)!;
+  assert.equal(r.sewn.length, 12);
+  // The top's edges kept (the lower rows), their tolerance grown to the sides' 0.1; its corners kept, grown to reach
+  // the side's corners 0.05 away and their tolerance 0.1.
+  for (let k = 4; k < 8; k++) {
+    const er = Array.from(r.edgeFrom).indexOf(k), vr = Array.from(r.vertexFrom).indexOf(k);
+    assert.ok(er >= 0 && r.model.edge.tolerance[er]! >= 0.1, `edge ${k}`);
+    assert.ok(vr >= 0 && Math.abs(r.model.vertex.tolerance[vr]! - 0.15) < 1e-9, `vertex ${k}`);
+  }
+});
+
+test('edgeSew: a pair whose merged vertex would spread past its tolerance left, said', () => {
+  // Three faces at the box's origin corner: the bottom, the front moved 0.009 along x, the left 0.009 along y. The
+  // bottom pairs with each (gaps 0.009, within the part's 0.01); the front's and the left's corners 0.0127 apart, so
+  // only the first pair sewn merges the origin's vertices, the second would put the front's and the left's in one.
+  const [bottom, , front, , left] = boxFaces();
+  const d = part([bottom!, front!, left!], { shift: (f) => f === 1 ? [0.009, 0, 0] : f === 2 ? [0, 0.009, 0]
+    : [0, 0, 0] });
+  const r = sewEdges(module, d)!;
+  assert.equal(r.sewn.length, 1);
+  assert.equal(r.apart.length, 1);
+  // Bottom's edges 101 (along y, the left's) and 104 (along x, the front's): the lower row sewn first.
+  assert.deepEqual(r.sewn.map((x) => [x.edge, x.other]), [[101, 304]]);
+  assert.deepEqual(r.apart, [[104, 201]]);
+});
+
+test('edgeSew: a pair whose merge would collapse an edge (its two vertices in one) left, said', () => {
+  // Face 1 the square [0, 10]^2 with its corner (10, 10) cut by an edge 0.005 long (under the part's 0.01): its right
+  // edge 102 ends at (10, 9.9965), its top 104 starts at (9.9965, 10). Face 2 the L round it, its edges 206 and 205
+  // meeting at (10, 10), each within 0.0035 of face 1's. Sewing both would merge both ends of the cut edge into one.
+  const a: Quad = { corners: [[0, 0, 0], [10, 0, 0], [10, 9.9965, 0], [9.9965, 10, 0], [0, 10, 0]], normal: [0, 0, 1] };
+  const l: Quad = { corners: [[10, 0, 0], [20, 0, 0], [20, 20, 0], [0, 20, 0], [0, 10, 0], [10, 10, 0]],
+    normal: [0, 0, 1] };
+  const r = sewEdges(module, part([a, l]))!;
+  assert.deepEqual(r.sewn.map((x) => [x.edge, x.other]), [[102, 206]]);
+  assert.deepEqual(r.apart, [[104, 205]]);
+});
+
+test('edgeSew: an item naming a body joined away names the kept body', () => {
+  const r = sewEdges(module, part(boxFaces(), { items: true }))!;
+  const m = r.model;
+  assert.deepEqual(fixErrors(m), []);
+  assert.equal(rowCount(m, 'item'), 6);
+  for (let i = 0; i < 6; i++) {
+    assert.equal(m.item.kind[i], ITEM_KIND.body);
+    assert.equal(m.item.ref[i], 0);
+  }
+});
+
+test('edgeSew: the copy table keeps only the rows still there (the kept body\'s, not those joined away)', () => {
+  const d = part(boxFaces(), { copies: true });
+  assert.deepEqual(Array.from(d.copy.id), [1000, 1001, 1002, 1003, 1004, 1005]);
+  const m = sewEdges(module, d)!.model;
+  assert.deepEqual(Array.from(m.copy.id), [1000]);
+  assert.deepEqual(Array.from(m.copy.source), [5000]);
+  assert.deepEqual(fixErrors(m), []);
+});
+
+test('edgeSew: a shell whose faces use an edge the same way stays open (rule 8: once each way), no solid', () => {
+  const r = sewEdges(module, part(boxFaces(), { inside: [3] }))!;
+  assert.equal(r.sewn.length, 12);
+  assert.deepEqual([r.shells, r.closed, r.solids], [1, 0, 0]);
+  assert.equal(r.model.shell.kind[0], SHELL_KIND.open);
+  assert.equal(r.model.body.kind[0], BODY_KIND.sheet);
+  assert.deepEqual(fixErrors(r.model), []);
+});
+
+test('turnFaces: the bodies of the shells whose kind it changes by their kind (rules 8 and 11)', () => {
+  // The sewn solid box: its top face turned, its shell open, its body a sheet; turned back, a solid again.
+  const solid = sewEdges(module, part(boxFaces()))!.model;
+  const top = Array.from(solid.face.id).indexOf(200);
+  const opened = turnFaces(solid, new Set([top])).model;
+  assert.deepEqual([opened.shell.kind[0], opened.body.kind[0]], [SHELL_KIND.open, BODY_KIND.sheet]);
+  assert.deepEqual(fixErrors(opened), []);
+  const back = turnFaces(opened, new Set([top])).model;
+  assert.deepEqual([back.shell.kind[0], back.body.kind[0]], [SHELL_KIND.closed, BODY_KIND.solid]);
+  assert.deepEqual(fixErrors(back), []);
+});
+
+test('edgeSew: nothing sewable, undefined', () => {
+  const [bottom] = boxFaces();
+  assert.equal(sewEdges(module, part([bottom!])), undefined);
+  assert.equal(sewEdges(module, part([bottom!, { ...bottom!, corners: bottom!.corners.map((c) => [c[0], c[1],
+    c[2] + 5] as P) }])), undefined);
+});
+
+test('edgeSew in healPart: a box with a face inside out sewn and turned, its diagnostic, its switch, healing again',
+  async () => {
+    const d = part(boxFaces(), { inside: [3] });
+    const r = await healPart(d, {}, module);
+    const said = dataOf(r.diagnostics.find((x) => healFix(x) === 'edgeSew'), 'heal.edgeSew');
+    assert.equal(said.sewn.length, 12);
+    // Sewn, the shell uses the inside-out face's edges the same way as its neighbours: open (rule 8: once each way),
+    // no solid yet; orientShells turns the face, closing the shell, and its body is a solid.
+    assert.deepEqual([said.shells, said.closed, said.solids], [1, 0, 0]);
+    const m = r.model;
+    assert.deepEqual(fixErrors(m), []);
+    assert.equal(rowCount(m, 'body'), 1);
+    assert.equal(m.body.kind[0], BODY_KIND.solid);
+    const u = uses(m);
+    // orientShells turned the inside-out face: every edge used once each way.
+    assert.ok(u.counts.every((n) => n === 2));
+    assert.ok(u.opposite.every((x) => x));
+    const off = await healPart(d, { fixes: { edgeSew: false } }, module);
+    assert.equal(off.diagnostics.find((x) => healFix(x) === 'edgeSew'), undefined);
+    assert.equal(rowCount(off.model, 'body'), 6);
+    await healedAgain(module, r, {});
+    // Healing the healed model sews nothing more, and never lowers the id counter.
+    const again = await healPart(r.model, {}, module);
+    assert.equal(again.diagnostics.find((x) => healFix(x) === 'edgeSew'), undefined);
+    assert.ok(again.model.part.nextId[0]! >= r.model.part.nextId[0]!);
+  });
+
+test('edgeSew in healPart: loose faces\' new body and shell given fresh ids above the part\'s', async () => {
+  const r = await healPart(part(boxFaces(), { hold: 'loose' }), {}, module);
+  const m = r.model;
+  assert.equal(rowCount(m, 'body'), 1);
+  assert.equal(m.body.kind[0], BODY_KIND.solid);
+  assert.ok(m.body.id[0]! > 607 && m.shell.id[0]! > 607);
+  assert.notEqual(m.body.id[0], m.shell.id[0]);
+  assert.equal(m.coedge.orientation.every((o) => o !== ORIENTATION.internal), true);
+});

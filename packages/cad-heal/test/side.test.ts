@@ -13,6 +13,8 @@ import { type Diagnostic, healFix } from '@ncotb/cad-scene';
 import { dataOf, healedAgain } from './util.ts';
 
 const module = await init(), oracle = await initOracle();
+/** Healing's options for loose faces: edgeSew off, since it would sew the ball's sphere and flat into a solid. */
+const LOOSE = { fixes: { edgeSew: false } };
 const model = (o: BallOpts = {}) => ballWithFlat(o).finish();
 const CAP = 3.2 * Math.PI, REST = 12.8 * Math.PI;
 const area = (d: BrepData, f = 0) => {
@@ -72,35 +74,35 @@ test('looseSide: neighbours on either side of the loop cancel, deciding nothing;
 
 test('looseSide in healPart: its diagnostics, its switch, healing again, and healing off leaving the loop turned',
   async () => {
-    const d = model({ cap: true }), r = await healPart(d, {}, module);
+    const d = model({ cap: true }), r = await healPart(d, LOOSE, module);
     const said = r.diagnostics.filter((x) => healFix(x) === 'looseSide');
     assert.deepEqual(said.map(loose), [['warning', 'byNeighbours', [1]]]);
     assert.ok(r.changed);
     assert.notEqual(sphereUse(r.model), sphereUse(d));
     assert.ok(Math.abs(area(r.model) - REST) < 1e-6 * REST);
-    const off = await healPart(d, { fixes: { looseSide: false } }, module);
+    const off = await healPart(d, { fixes: { edgeSew: false, looseSide: false } }, module);
     assert.equal(off.diagnostics.find((x) => healFix(x) === 'looseSide'), undefined);
     assert.equal(sphereUse(off.model), sphereUse(d));
     assert.ok(Math.abs(area(off.model) - CAP) < 1e-6 * CAP);
-    const again = await healPart(r.model, {}, module, undefined, r.analysis);
+    const again = await healPart(r.model, LOOSE, module, undefined, r.analysis);
     assert.equal(again.changed, false);
     // With the fix off, or healing off: the loop as the first healing turned it.
-    const back = await healedAgain(module, r, { fixes: { looseSide: false } });
+    const back = await healedAgain(module, r, { fixes: { edgeSew: false, looseSide: false } });
     assert.equal(sphereUse(back.model), sphereUse(r.model));
     const bare = await healPart(r.model, { heal: false }, module, undefined, r.analysis);
     assert.equal(bare.model, r.model);
     // A loop of two uses, one with a p-curve: its rows reversed, healing again with the fix off leaving them so.
-    const two = model({ cap: true, halves: true }), h2 = await healPart(two, {}, module);
+    const two = model({ cap: true, halves: true }), h2 = await healPart(two, LOOSE, module);
     assert.ok(Math.abs(area(h2.model) - REST) < 1e-6 * REST);
     const l = h2.model.face.firstLoop[0]!, c0 = h2.model.loop.first[l]!;
     assert.deepEqual([h2.model.coedge.id[c0], h2.model.coedge.id[c0 + 1]], [42, 41]);
-    const kept = await healedAgain(module, h2, { fixes: { looseSide: false } });
+    const kept = await healedAgain(module, h2, { fixes: { edgeSew: false, looseSide: false } });
     for (const col of ['id', 'pcurve', 'orientation', 'edge'] as const) {
       assert.deepEqual([...kept.model.coedge[col]], [...h2.model.coedge[col]], col);
     }
     assert.ok(Math.abs(area(kept.model) - REST) < 1e-6 * REST);
     // No neighbour: an info, the loop left.
-    const alone = await healPart(model({ cap: true, flat: 'none' }), {}, module);
+    const alone = await healPart(model({ cap: true, flat: 'none' }), LOOSE, module);
     assert.deepEqual(alone.diagnostics.filter((x) => healFix(x) === 'looseSide').map(loose),
       [['info', 'undecided', [1]]]);
   });
@@ -122,14 +124,14 @@ test('the oracle\'s loose flag: only a loose face on a closed surface whose side
   assert.deepEqual(flags(model({ cap: false }), 0).flags, ['sphereSide', 'loose']);
   // Healed: looseSide reversed its loop (cap) or confirmed it (turned bits 4, 8): settled, with the analysis.
   for (const [cap, bit] of [[true, 4], [false, 8]] as const) {
-    const r = await healPart(model({ cap }), {}, module), a = await analysisFor(r.model, r.analysis!);
+    const r = await healPart(model({ cap }), LOOSE, module), a = await analysisFor(r.model, r.analysis!);
     assert.equal(a.face.turned[0], bit);
     assert.equal(a.face.flags[0]! & FLAGS.loose, 0, 'healing\'s own measure says so too');
     assert.deepEqual(flags(r.model, 0, r.analysis!.buffer).flags, ['sphereSide']);
     assert.deepEqual(flags(r.model, 0).flags, ['sphereSide', 'loose'], 'without the analysis, not known');
   }
   // No neighbour decides: still flagged, with the analysis too.
-  const alone = await healPart(model({ cap: true, flat: 'none' }), {}, module);
+  const alone = await healPart(model({ cap: true, flat: 'none' }), LOOSE, module);
   assert.equal((await analysisFor(alone.model, alone.analysis!)).face.turned[0], 0);
   assert.deepEqual(flags(alone.model, 0, alone.analysis!.buffer).flags, ['loose']);
 });
@@ -146,7 +148,7 @@ test('looseSide against the sense: a loose face\'s loops reversed where they run
   const back = model({ flatBackwards: true });
   assert.deepEqual(measure(back, 1).flags, ['orientation']);
   assert.deepEqual(looseAgainstSense(oracle, back, looseFaces(back)), [1]);
-  const r = await healPart(back, {}, module);
+  const r = await healPart(back, LOOSE, module);
   assert.notEqual(flatUse(r.model), flatUse(back));
   const m = measure(r.model, 1);
   assert.deepEqual(m.flags, []);
@@ -157,33 +159,33 @@ test('looseSide against the sense: a loose face\'s loops reversed where they run
   // The sphere is still the neighbours' (the rest of the ball, its loop kept), the flat's turn not changing its vote.
   assert.equal(sphereUse(r.model), sphereUse(back));
   // Its switch, and healing again or off.
-  const off = await healPart(back, { fixes: { looseSide: false } }, module);
+  const off = await healPart(back, { fixes: { edgeSew: false, looseSide: false } }, module);
   assert.equal(flatUse(off.model), flatUse(back));
-  assert.equal((await healPart(r.model, {}, module, undefined, r.analysis)).changed, false);
+  assert.equal((await healPart(r.model, LOOSE, module, undefined, r.analysis)).changed, false);
   assert.equal(flatUse((await healPart(r.model, { heal: false }, module, undefined, r.analysis)).model),
     flatUse(r.model));
   // The flat in its sense: untouched.
   for (const o of [{}, { flat: 'bspline' }] as BallOpts[]) {
     const d = model(o);
     assert.deepEqual(looseAgainstSense(oracle, d, looseFaces(d)), [], JSON.stringify(o));
-    assert.equal(flatUse((await healPart(d, {}, module)).model), flatUse(d), JSON.stringify(o));
+    assert.equal(flatUse((await healPart(d, LOOSE, module)).model), flatUse(d), JSON.stringify(o));
   }
   // The sphere (closed both ways), its loop either way: the neighbours' rule's, not this one's.
   for (const cap of [true, false]) {
     const d = model({ cap, flat: 'none' });
     assert.deepEqual(looseAgainstSense(oracle, d, looseFaces(d)), [], `cap ${cap}`);
-    assert.equal(sphereUse((await healPart(d, {}, module)).model), sphereUse(d), `cap ${cap}`);
+    assert.equal(sphereUse((await healPart(d, LOOSE, module)).model), sphereUse(d), `cap ${cap}`);
   }
   // The flat alone loose (the sphere no item): the neighbours' rule has nothing, this one still turns it.
   const solo = model({ flatBackwards: true, noBallItem: true });
   assert.deepEqual(looseFaces(solo), [1]);
   assert.deepEqual(looseSides(module, solo, [1])!.reversed, [1]);
-  assert.notEqual(flatUse((await healPart(solo, {}, module)).model), flatUse(solo));
+  assert.notEqual(flatUse((await healPart(solo, LOOSE, module)).model), flatUse(solo));
   // The flat backwards and used by a sheet's shell as well: not loose, left (a shell's faces are orientShells').
   const shelled = model({ flatBackwards: true, flatInShell: true });
   assert.ok(measure(shelled, 1).flags.includes('orientation'));
   assert.deepEqual(looseFaces(shelled), [0]);
-  assert.equal(flatUse((await healPart(shelled, { fixes: { orientShells: false } }, module)).model),
+  assert.equal(flatUse((await healPart(shelled, { fixes: { edgeSew: false, orientShells: false } }, module)).model),
     flatUse(shelled));
   // A shelled face whose loop runs against its sense (a cube's face turned in place): not loose, not measured here.
   const cube = turnFaces(MODELS.cube().finish(), new Set([0]), false).model;

@@ -61,7 +61,7 @@ test('heal codes: each builder\'s message from its data', () => {
     + 'time (last: step): the model as imported');
   assert.equal(m('heal.failed', { timeoutMs: 8, cpu: false }), 'healing timed out after 8 ms: the model as imported');
   assert.equal(m('heal.loopsLeft', { faces: [{ id: 4, row: 0 }] }), 'loopSense: 1 face whose loops run against its '
-    + 'sense left as built (the neighbours disagree): #4');
+    + 'sense left as built (the neighbours disagree, or none can say and the shared edges agree): #4');
   assert.equal(m('heal.sensesLeft', { faces: [{ id: 1, row: 0 }, { id: 0, row: 5 }], why: 'unconfirmed' }),
     'orientShells: 2 faces whose loops\' signed sum runs against their sense left as built (their winding in 3D '
     + 'can\'t confirm it): #1, row 5');
@@ -155,6 +155,15 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.shellsTurned', { shells: [{ shell: { id: 0, row: 0 }, by: 'both', volume: -64 }] }),
     'orientShells: 1 shell of solids facing the wrong way turned (row 0: by its exact volume and point '
     + 'classification, volume -64.0000)');
+  assert.equal(m('heal.edgeSew', { sewn: [{ edge: 5, other: 6, gap: 0.002, tolerance: 0.01 }, { edge: 7, other: 8,
+    gap: 0.0041, tolerance: 0.01 }], unsewn: [9, 0], apart: [[10, 11]], joined: [{ body: 1, bodies: [2, 3] }],
+  made: [[20, 21]], shells: 3, closed: 2, solids: 1 }), 'edgeSew: 2 pairs of free edges sewn (the widest gap '
+    + '0.0041 mm), 2 sheet bodies joined into 1, 1 body made of loose faces; 3 shells re-formed, 2 closed, 1 body made '
+    + 'solids; 2 edges left with several candidates: #9, one without an id; 1 pair left whose vertices would spread '
+    + 'past their tolerances: #10');
+  assert.equal(m('heal.edgeSew', { sewn: [{ edge: 5, other: 6, gap: 0, tolerance: 0.01 }], unsewn: [], apart: [],
+    joined: [], made: [], shells: 1, closed: 0, solids: 0 }), 'edgeSew: 1 pair of free edges sewn (the widest gap '
+    + '0.0 mm); 1 shell re-formed, 0 closed, 0 bodies made solids');
   assert.equal(m('heal.shortEdgeCollapse', { collapsed: [{ edge: 16, length: 0.03 }, { edge: 17, length: 0.03 },
     { edge: 15, length: 0.04243 }], vertices: 2, removed: [2] }), 'shortEdgeCollapse: 3 edges shorter than the '
     + 'tolerance collapsed, 2 vertices merged, the longest 0.042 mm: #16 (0.030 mm), #17 (0.030 mm), #15 (0.042 mm); '

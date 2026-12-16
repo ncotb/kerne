@@ -285,10 +285,18 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
     assert.ok(Math.abs(v - 20 * Math.PI) < 1e-6, `${side}: ${v}`);
   }
   // The measures given (as orientShells' faces step made them) are the ones read: the disks flagged, so they don't
-  // count, and the side's loop is reversed as having no neighbour to tell.
+  // count. The side's edges already run the other way from the disks', so the topology says its loop agrees with
+  // them: left, not reversed (reversal, as for a face alone, only where the topology gives no evidence).
   const flagged = { area: { status: 'ok', value: 10, error: 0 }, flags: ['orientation'] } as unknown as FaceMeasure;
   const given = faceBounds(module, om, can({ side: 'sense' }), { measure: () => flagged })!;
-  assert.deepEqual([given.turned, given.reversed, given.alone], [[], [0], [0]]);
+  assert.deepEqual([given.turned, given.reversed, given.alone, given.left], [[], [], [], [0]]);
+  // Mixed evidence is none: the side and the dome both reversed, every face flagged. The side uses its edge with the
+  // bottom disk the same way and the circle with the dome the other way: reversed as alone; the dome's one shared
+  // edge runs the other way from the side's: left.
+  const mixed = can({ side: 'loops', dome: 'loops' });
+  const m = faceBounds(module, om, mixed, { measure: () => flagged })!;
+  const ids = (xs: number[]) => xs.map((f) => mixed.face.id[f]!);
+  assert.deepEqual([ids(m.turned), ids(m.reversed), ids(m.alone), ids(m.left)], [[], [1], [1], [2]]);
   // Gated: only the faces the gate passes are read (it's told which clash).
   const clashes: number[] = [];
   assert.equal(faceBounds(module, om, can({ side: 'sense' }), { gate: (f, c) => (c && clashes.push(f), false) }),
@@ -296,11 +304,12 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
   assert.deepEqual(clashes, []);
   assert.deepEqual(faceBounds(module, om, can({ side: 'loops' }), { gate: (f, c) => c })!.reversed, [0]);
   // A dome on the can, built right: nothing. The side's loop and the dome's both reversed (the circle between them
-  // still used once each way): one pass reverses the side (the bottom disk counts) and, with no neighbour that counts,
-  // the dome; healing's first pass sees only the side (its edge with the disk clashes), then again the dome, whose
-  // circle now clashes with the side's (which then counts): both reversed, the bits 4.
+  // still used once each way): one pass reverses the side (the bottom disk counts) and leaves the dome (no neighbour
+  // counts, but the circle runs the other way from the side's: its loop agrees with it); healing's first pass sees
+  // only the side (its edge with the disk clashes), then again the dome, whose circle now clashes with the side's
+  // (which then counts): both reversed, the bits 4.
   assert.deepEqual(bounds(can({ dome: 'built' })), none);
-  assert.deepEqual(bounds(can({ side: 'loops', dome: 'loops' })), { ...none, reversed: [1, 2], alone: [2] });
+  assert.deepEqual(bounds(can({ side: 'loops', dome: 'loops' })), { ...none, reversed: [1], left: [2] });
   const both = await healPart(can({ side: 'loops', dome: 'loops' }), on, module);
   assert.deepEqual(said(both).filter((x) => x.code === 'heal.loopsSettled')
     .flatMap((x) => (x.reversed as { id: number }[]).map((f) => f.id)), [1, 2]);

@@ -18,8 +18,9 @@
 // its own loops agree with its sense: by loopSense on a periodic surface, else by the oracle's measure (as judging
 // takes it: no orientation flag, its area's sign clear of its error). Where every one that counts uses the shared
 // edges the other way from the face (its loops agree with them), the face is turned (its sense flipped); where every
-// one uses them the same way, or none counts, its loops are reversed (its sense kept, the source's); where they
-// disagree, it is left, said.
+// one uses them the same way, or none counts and the topology gives no evidence, its loops are reversed (its sense
+// kept, the source's); where none counts but every edge it shares runs the other way from its neighbours' (its loops
+// agree with theirs, a shell sewn whole), or where they disagree, it is left, said.
 
 import { type BrepData, decode, LOOP_KIND, ORIENTATION, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
@@ -290,7 +291,10 @@ export function faceBounds(module: GeomModule, om: OracleModule, d: BrepData,
       }
       const said = new Set<boolean | undefined>();
       for (const [n, w] of ways) if (agrees(n)) said.add(w.size === 1 ? [...w][0] : undefined);
-      if (!said.size) reversed.push(f), alone.push(f);
+      // None counts: its loops reversed where the topology gives no evidence; left where every edge it shares runs
+      // the other way from its neighbours' (its loops agree with them, whatever their senses say).
+      if (!said.size && ways.size && [...ways.values()].every((w) => w.size === 1 && w.has(true))) left.push(f);
+      else if (!said.size) reversed.push(f), alone.push(f);
       else if (said.size > 1 || said.has(undefined)) left.push(f);
       else (said.has(true) ? turned : reversed).push(f);
     }

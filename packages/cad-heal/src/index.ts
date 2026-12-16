@@ -30,7 +30,7 @@ import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
 import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
   loopsTurnedSaid, flatSaid, overshootSaid, rebuildSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid,
-  splitSaid, tightSaid, touchSaid } from './said.ts';
+  sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -38,6 +38,7 @@ import { type Tight, tightFaces } from './fix/tight.ts';
 import { type CoincidentResult, mergeCoincident } from './fix/coincident.ts';
 import { type TrimResult, trimOvershoots } from './fix/overshoot.ts';
 import { settleEnds } from './fix/settle.ts';
+import { type SewResult, sewEdges } from './fix/sew.ts';
 import { type SplitResult, splitVertices } from './fix/split.ts';
 import { looseAgainstSense, looseFaces, looseSides, type SideResult } from './fix/side.ts';
 import { type JoinResult, joinSegments } from './fix/join.ts';
@@ -143,6 +144,16 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     progress({ fix: 'vertexSplit' });
     split = splitVertices(geom, fixed);
     if (split) splitSaid(split, diagnostics), fixed = split.model;
+  }
+  // Faces whose edges lie on each other's sewn, and the shells they join re-formed, on the source's edges before
+  // anything merges a free edge into a neighbour in its own face (coincidentEdges) or turns an open face alone (rows
+  // change).
+  let sew: SewResult | undefined;
+  if (fixes.has('edgeSew')) {
+    progress({ fix: 'edgeSew' });
+    const r = sewEdges(geom, fixed, opts.firstFreshId);
+    if (r) sewSaid(r, diagnostics);
+    if (r?.sewn.length) sew = r, fixed = r.model;
   }
   // Loops left open at a pole closed through it, before the curves' fixes so they measure the closing lines (rows
   // change).
@@ -429,8 +440,8 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // before the analysis, which is tied to the model's bytes.
   const ids = withFreshIds(healed, opts.firstFreshId);
   healed = ids.model;
-  const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
-    rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat)))))))));
+  const rows = rowsFrom(join, rowsFrom(split, rowsFrom(sew, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
+    rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat))))))))));
   const decided = [...loose?.reversed ?? [], ...loose?.kept ?? []];
   const carry = carried(analysis, given, healed, rows, new Set(decided), new Set([...bounds.flatMap((b) =>
     [...b.turned, ...b.reversed]), ...loose?.reversed ?? []]), !!shells);

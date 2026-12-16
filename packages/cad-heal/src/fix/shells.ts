@@ -19,7 +19,7 @@
 // rows reversed in place, each orientation flipped; a coedge's range is in its edge's order, so it stays), the same
 // operation undoing it, which healing again does before putting the source's values back.
 
-import { BODY_KIND, type BrepData, LOOP_KIND, ORIENTATION, rowCount, writeBrep } from '@ncotb/cad-brep';
+import { BODY_KIND, type BrepData, LOOP_KIND, ORIENTATION, rowCount, SHELL_KIND, writeBrep } from '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
 import { coded, type Diagnostic, type EdgeTwiceWhy, type Row } from '@ncotb/cad-scene';
 import { type Estimate, type FaceMeasure, Oracle, type OracleModule, shellVolumes, type ShellVolume }
@@ -399,9 +399,9 @@ export function shellKind(model: BrepData, s: number): number {
 /**
  * The model with the faces turned (each face's sense flipped, each edge loop's coedge rows reversed in place and their
  * orientations flipped; with `sense` false the senses kept, only the loops reversed: the face's other side), the kinds
- * of the shells using them by their topology again, and `perm`, the coedge rows' map (new row to old: its own
- * inverse), for what's indexed by coedge (the analysis's rows). The same call on the result with the same faces gives
- * the model back.
+ * of the shells using them by their topology again and their bodies' by those, and `perm`, the coedge rows' map (new
+ * row to old: its own inverse), for what's indexed by coedge (the analysis's rows). The same call on the result with
+ * the same faces gives the model back.
  */
 export function turnFaces(model: BrepData, faces: ReadonlySet<number>, sense = true):
   { model: BrepData; perm: Int32Array } {
@@ -442,6 +442,17 @@ export function turnFaces(model: BrepData, faces: ReadonlySet<number>, sense = t
     if (k !== kinds[s]) kinds[s] = k, changed = true;
   }
   if (!changed) return { model: out, perm };
+  // The bodies of those shells by their kinds now (cad-brep's rules 8 and 11): one that holds an open shell a sheet
+  // (a solid's shells are closed), a sheet of one closed shell a solid.
+  const bodies = Uint8Array.from(out.body.kind);
+  for (let b = 0; b < rowCount(out, 'body'); b++) {
+    if (bodies[b] === BODY_KIND.wire) continue;
+    const ms = Array.from(out.member.ref.subarray(out.body.first[b]!, out.body.first[b]! + out.body.count[b]!));
+    if (!ms.some((x) => shells.has(x))) continue;
+    if (ms.some((x) => kinds[x] !== SHELL_KIND.closed)) bodies[b] = BODY_KIND.sheet;
+    else if (ms.length === 1) bodies[b] = BODY_KIND.solid;
+  }
   return { model: writeBrep((c) => c.table === 'shell' && c.column === 'kind' ? kinds
+    : c.table === 'body' && c.column === 'kind' ? bodies
     : (out as unknown as Record<string, Record<string, ArrayLike<number>>>)[c.table]![c.column]!), perm };
 }
