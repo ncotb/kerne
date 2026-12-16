@@ -2490,7 +2490,7 @@ struct PartMesher::Impl {
     if (!creaseLines[f].empty()) c->setCreases(creaseLines[f]);
     std::unique_ptr<SurfaceCriteria> own = std::move(criteria[f]);
     criteria[f] = std::move(c);
-    if (thinDropped[f] > 0) criteria[f]->setThinTilt(false);
+    if (thinDropped[f] > 0 && !thinRestored[f]) criteria[f]->setThinTilt(false);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
     meshFace(f);
     const bool better = faces[f].status == Status::ok && patchRatio[f] < ratioBefore;
@@ -2575,6 +2575,28 @@ struct PartMesher::Impl {
    * bound that passed the budget, the bound then dropped for it (else 0).
    */
   std::vector<double> thinFree, thinDropped;
+  /** Per face: whether restoreThinTilt gave it the bound back, its thinDropped kept (not measured again). */
+  std::vector<char> thinRestored;
+
+  /**
+   * PartOptions::thinTiltRestore after the split rounds: each face the budget left without the bound, ok and not
+   * frozen, past 1 + thinTiltRestore over its patch, meshed again under the bound, its verdicts made without the bound
+   * dropped (the memo's: else they'd give the same mesh). Whether any was.
+   */
+  bool restoreThinTilt() {
+    if (!(o.thinTiltRestore > 0)) return false;
+    bool any = false;
+    for (int f = 0; f < static_cast<int>(faces.size()); f++) {
+      if (!(thinDropped[f] > 0) || thinRestored[f] || !criteria[f] || faces[f].status != Status::ok || isFrozen(f)
+          || !(patchRatio[f] > 1 + o.thinTiltRestore))
+        continue;
+      thinRestored[f] = 1;
+      criteria[f]->setThinTilt(true);
+      if (f < static_cast<int>(memos.size())) memos[f].reset();
+      meshFace(f), capCheck(f), any = true;
+    }
+    return any;
+  }
 
   /** Per face, whether its meshing threw (meshFace): failed, and not meshed again. */
   std::vector<char> thrown;
@@ -2836,6 +2858,7 @@ struct PartMesher::Impl {
     out.capExpected = domainExpected(d, *criteria[f]);
     out.gradedStretch = graded[f];
     out.thinTiltDropped = thinDropped[f], out.thinTiltFree = thinDropped[f] > 0 ? thinFree[f] : 0;
+    out.thinTiltRestored = thinRestored[f] != 0;
     out.overBudget = overBudget[f];
     const int surfaceKind = m.faceSurface(f) >= 0 ? m.surfaceKind(m.faceSurface(f)) : 0;
     const double multiple = o.freeFormStretchCap > 0 && !(overBudget[f] > 0) && !(surfaceKind >= CBR_SURFACE_PLANE &&
@@ -3556,7 +3579,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.criteria.resize(nf);
   I.creaseLines.assign(nf, {}), I.critBox.assign(nf, {}), I.retried.assign(nf, 0), I.retriedKept.assign(nf, 0);
   I.graded.assign(nf, 0), I.firstStretch.assign(nf, 0), I.overBudget.assign(nf, 0);
-  I.thinFree.assign(nf, 0), I.thinDropped.assign(nf, 0);
+  I.thinFree.assign(nf, 0), I.thinDropped.assign(nf, 0), I.thinRestored.assign(nf, 0);
   I.loosened.assign(nf, 0);
   I.lantern.assign(nf, 0), I.sliver.assign(nf, 0), I.crossingsBefore.assign(nf, SIZE_MAX), I.crossingRuns.assign(nf, 0);
   I.curls.assign(nf, {});
@@ -3773,6 +3796,8 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     }
     if (any) runRounds(I.rounds + kRetryRounds);
   }
+  // (PartOptions::thinTiltRestore: before the retries, which judge the face as the bound leaves it.)
+  if (I.restoreThinTilt()) runRounds(I.rounds + kRetryRounds);
   {
     bool any = false;
     for (int f = 0; f < nf; f++)
