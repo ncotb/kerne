@@ -34,7 +34,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { stepPartBytes } from '../packages/step-export/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
-import { runFiles, type FileCheck } from './runner.ts';
+import { importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -283,7 +283,7 @@ export const check: FileCheck<undefined, Result> = {
       probe = await ((await import(PROBE)) as { default: () => Promise<ProbeModule> }).default();
     }
   },
-  async file(file) {
+  async file(file, _job, ctx) {
     const R = fresh();
     const note = (k: string, ex: string, n = 1) => {
       const t = R.tally.get(k) ?? { n: 0, ex: [] };
@@ -295,8 +295,9 @@ export const check: FileCheck<undefined, Result> = {
     if (bytes.length > maxBytes) return R;
     R.files++;
     const name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(bytes), { heal: { heal: true } });
-    for (const part of scene.parts) {
+    const { scene } = await importStep(new Uint8Array(bytes), { heal: { heal: true }, ...importProgress(ctx) });
+    for (const [k, part] of scene.parts.entries()) {
+      ctx.progress(`part ${k + 1}/${scene.parts.length}`);
       const m0 = part.brep?.model;
       if (!m0) continue;
       R.parts++;
