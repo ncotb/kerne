@@ -199,3 +199,20 @@ test('a face without triangles isn\'t an area error (the target says it has none
   assert.deepEqual(diagnostics.filter((d) => d.severity === 'error').map((d) => [d.code, d.source]),
     [['face.noTriangles', { format: 'step', id: 23 }]]);
 });
+
+test('no area oracle on the thread: tessellateScene and FallbackTessellator throw AreaOracleError (the host\'s '
+  + 'wiring), never a part\'s tessellation.failed nor a fallback', async () => {
+  const set = areaOracle(await initOracle());
+  setAreaOracle(undefined);
+  try {
+    await assert.rejects(run(fake()), { name: 'AreaOracleError', code: 'noAreaOracle' });
+    // The primary failing so: thrown, the fallback never asked.
+    const second = fake();
+    const t = new FallbackTessellator(fake(), second);
+    await t.init();
+    await assert.rejects(run(t), { name: 'AreaOracleError', code: 'noAreaOracle' });
+    assert.deepEqual(second.asked, []);
+  } finally {
+    setAreaOracle(set);
+  }
+});

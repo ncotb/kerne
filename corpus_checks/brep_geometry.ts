@@ -8,12 +8,16 @@
 // sideways, PLANT=vertex moves its first vertex by 0.01 (each must show; those that don't are listed). Several files
 // at once (runner.ts: CHILDREN).
 // The models as read (heal: false), not healed: what's measured is the file's geometry as the importer builds it.
+// Points without a closed-form parameter are placed by the tests' sampled searches (cad-brep's and cad-oracle's
+// test/reference/), the files judged, not cad-geom.
 // Usage: node --max-old-space-size=12000 corpus_checks/brep_geometry.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, CURVE_KIND, decode, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from
   '../packages/cad-brep/src/index.ts';
-import { curveEvaluator, type CurveEvaluator, edgeParams, nearestParam, nearestParams, surfaceEvaluator,
-  type SurfaceEvaluator, type Vec } from '../packages/cad-brep/src/geometry.ts';
+import { curveEvaluator, type CurveEvaluator, type SurfaceEvaluator, type Vec } from
+  '../packages/cad-brep/src/geometry.ts';
+import { nearestParams, type SearchSurface, searchSurface } from '../packages/cad-brep/test/reference/nearest.ts';
+import { referenceEdgeParams as edgeParams, sampledParam } from '../packages/cad-oracle/test/reference/area-model.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
@@ -97,8 +101,12 @@ export const check: FileCheck<undefined, Result> = {
       if (isPlanted) { R.planted++; R.plantedAt.push(where); }
       const curves = new Map<number, CurveEvaluator | undefined>(), surfaces = new Map<number, SurfaceEvaluator |
         undefined>();
-      const cur = (i: number) => curveEvaluator(d, i, curves), surf = (i: number) => surfaceEvaluator(d, i, surfaces,
-        curves);
+      const cur = (i: number) => curveEvaluator(d, i, curves), surf = (i: number): SearchSurface | undefined =>
+        searchSurface(d, i, surfaces, curves);
+      // A point's parameter on a curve: its closed form, else the sampled search over its finite range.
+      const paramOn = (c: CurveEvaluator, q: Vec, samples = Math.max(256, 32 * (c.spans ?? 0))) => c.param(q)
+        ?? (Number.isFinite(c.range[0]) && Number.isFinite(c.range[1]) ? sampledParam(c, q, c.range, samples)
+          : undefined);
       const vtx = (v: number) => Array.from(d.vertex.point.subarray(3 * v, 3 * v + 3));
       const off = (h: Hist, x: number, at: string) => {
         record(h, x, at);
@@ -114,7 +122,7 @@ export const check: FileCheck<undefined, Result> = {
         if (!c) { skip(H.vertexCurve, 'curve not evaluated'); continue; }
         for (const v of [d.edge.start[e]!, d.edge.end[e]!]) {
           if (v < 0) continue;
-          const t = c.param(vtx(v));
+          const t = paramOn(c, vtx(v));
           if (t === undefined) { skip(H.vertexCurve, 'no parameter (unbounded curve, no closed form)'); continue; }
           off(H.vertexCurve, dist(c.point(t), vtx(v)), `${where} edge #${d.edge.id[e]}`);
         }
@@ -188,8 +196,8 @@ export const check: FileCheck<undefined, Result> = {
               for (const uv of branches(q, uv0)) for (const du of shifts(uv[0], 0, s.uPeriod))
               for (const dv of shifts(uv[1], 1, vPeriod)) {
                 const w = [uv[0] + du * (s.uPeriod ?? 0), uv[1] + dv * (vPeriod ?? 0)];
-                const t = Number.isFinite(p.range[0]) && Number.isFinite(p.range[1]) ? nearestParam(p, w, p.range)
-                  : p.param(w);
+                const t = Number.isFinite(p.range[0]) && Number.isFinite(p.range[1])
+                  ? sampledParam(p, w, p.range, 256) : p.param(w);
                 if (t === undefined) continue;
                 const x = p.point(t);
                 best = Math.min(best, dist(s.point(x[0]!, x[1]!), q));

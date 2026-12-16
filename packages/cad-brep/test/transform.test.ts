@@ -11,7 +11,7 @@ import { BrepBuilder } from '../src/builder.ts';
 import type { BrepData } from '../src/data.ts';
 import { rowCount } from '../src/data.ts';
 import * as dec from '../src/decode.ts';
-import { curveEvaluator, nearestParams, normalAt, surfaceEvaluator } from '../src/geometry.ts';
+import { curveEvaluator, normalAt, surfaceEvaluator } from '../src/geometry.ts';
 import { ITEM_KIND } from '../src/layout.ts';
 import { curve2 } from '../src/transform.ts';
 import { brepHasCode } from '../src/validate-codes.ts';
@@ -141,11 +141,11 @@ function checkBaked(a: BrepData, b: BrepData, t: Transform, where: string): numb
     const sb = surfaceEvaluator(b, r)!;
     for (const u of samples(sa.u)) {
       for (const v of samples(sa.v)) {
-        // (No closed form, an offset's say: the nearest point, in a window holding every sample's image.)
-        const q = apply(t, sa.point(u, v)), w = (r: [number, number]): [number, number] =>
-          [Math.max(r[0], -20), Math.min(r[1], 20)];
+        // (No closed form, an offset's say: the same parameters scaled by +/-1 or +/-s each, as a similarity can map
+        // them.)
+        const q = apply(t, sa.point(u, v)), f = [1, -1, s, -s, 1 / s, -1 / s];
         const on = (uv: [number, number] | undefined) => !!uv && near(sb.point(uv[0], uv[1]), q, tol);
-        assert.ok(on(sb.params?.(q)) || on([u, v]) || on(nearestParams({ ...sb, u: w(sb.u), v: w(sb.v) }, q)),
+        assert.ok(on(sb.params?.(q)) || f.some((fu) => f.some((fv) => on([u * fu, v * fv]))),
           `${where}: surface ${k} (${dec.surface(a, k).kind}) at ${u}, ${v}`);
         n++;
       }

@@ -462,8 +462,9 @@ function closesAt(c: CurveEvaluator, given: readonly number[]): { a: P3; b: P3; 
 /**
  * An edge's parameters on its 3D curve at its start and end, in that order: its range where it has one, else its
  * vertices' (`param`: the curve's closed form, or sampledParam where it has none), a closed curve's period added or
- * taken away so the edge runs the way its sense says (a whole turn where start and end are one vertex), a vertex at a
- * closed B-spline's junction taking the end its sense needs. Undefined without vertices.
+ * taken away so the edge runs the way its sense says (a whole turn where start and end are one vertex; on a curve
+ * without a period, its whole range by its sense, whether or not its ends meet), a vertex at a closed B-spline's
+ * junction taking the end its sense needs. Undefined without vertices.
  */
 export function sampledEdgeParams(d: BrepData, e: number, c: CurveEvaluator, param: (p: P3) => number | undefined):
   [number, number] | undefined {
@@ -480,11 +481,13 @@ export function sampledEdgeParams(d: BrepData, e: number, c: CurveEvaluator, par
     if (s === t) te = ts + (same ? P : -P);
     else if (same && te <= ts) te += P;
     else if (!same && te >= ts) te -= P;
+  } else if (s === t) {
+    const [lo, hi] = c.range;
+    return Number.isFinite(lo) && Number.isFinite(hi) ? (same ? [lo, hi] : [hi, lo]) : undefined;
   } else {
     const closed = closesAt(c, [d.part.uncertainty[0]!, d.vertex.tolerance[s]!, d.vertex.tolerance[t]!]);
     if (closed) {
       const [lo, hi] = c.range, { a, b, tol } = closed;
-      if (s === t) return same ? [lo, hi] : [hi, lo];
       const end = (v: number) => {
         const q = Array.from(d.vertex.point.subarray(3 * v, 3 * v + 3));
         return vlen(vsub(q, a)) <= tol || vlen(vsub(q, b)) <= tol;
@@ -499,4 +502,15 @@ export function sampledEdgeParams(d: BrepData, e: number, c: CurveEvaluator, par
     }
   }
   return [ts, te];
+}
+
+/**
+ * An edge's parameters on its curve, start then end, the reference's own: sampledEdgeParams with the curve's closed
+ * form where it has one, else sampledParam over its finite range (32 samples a knot span, at least 256); an edge
+ * without vertices its curve's range by its sense. Never cad-geom's, which the reference judges.
+ */
+export function referenceEdgeParams(d: BrepData, e: number, c: CurveEvaluator): [number, number] | undefined {
+  if (d.edge.start[e]! < 0 || d.edge.end[e]! < 0) return d.edge.sameSense[e] === 1 ? c.range : [c.range[1], c.range[0]];
+  return sampledEdgeParams(d, e, c, (p) => c.param(p) ?? (Number.isFinite(c.range[0]) && Number.isFinite(c.range[1])
+    ? sampledParam(c, p, c.range, Math.max(256, 32 * (c.spans ?? 0))) : undefined));
 }

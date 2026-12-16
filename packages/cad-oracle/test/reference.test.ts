@@ -217,3 +217,20 @@ test('sampledEdgeParams: a closed B-spline\'s junction at a vertex taken at the 
   });
   assert.deepEqual(got, [[2, 4], [4, 2], [0, 2], [2, 0], [0, 4], [4, 0]]);
 });
+
+test('sampledEdgeParams: an edge from a vertex to itself on an open curve is its whole range by its sense', () => {
+  // A degree 1 B-spline from (0, 0) round three sides of the unit square to (0, 1), t from 0 to 3, its ends a unit
+  // apart; one vertex at (1, 0) (t = 1).
+  const b = new BrepBuilder();
+  const c = b.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1, 2, 3], multiplicities: [2, 1, 1, 2],
+    poles: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], closed: false, selfIntersect: false, form: 'unspecified' });
+  const v = b.addVertex({ point: [1, 0, 0] });
+  b.addEdge({ curve: c, start: v, end: v, sameSense: true, id: 1 });
+  b.addEdge({ curve: c, start: v, end: v, sameSense: false, id: 2 });
+  const d = b.finish();
+  const got = [0, 1].map((e) => {
+    const ev = curveEvaluator(d, d.edge.curve[e]!)!;
+    return sampledEdgeParams(d, e, ev, (q) => sampledParam(ev, q, [ev.range[0], ev.range[1]]));
+  });
+  assert.deepEqual(got, [[0, 3], [3, 0]]);
+});

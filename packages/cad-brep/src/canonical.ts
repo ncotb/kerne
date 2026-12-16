@@ -78,10 +78,11 @@ export interface CanonicalInput {
   joinTolerance: number;
   /**
    * An edge with vertices on a curve that closes without a period (geometry.ts's acrossJunction): its range
-   * written the way it runs, and where it runs across the curve's junction, the parameters there and the point.
+   * written the way it runs, and where it runs across the curve's junction, the parameters there and the point; or
+   * `ambiguous` where the curve passes a vertex (`at`) twice.
    */
   junction: (e: Edge) => { range: [number, number]; split?: { at: [number, number]; point: Point; gap: number } }
-    | undefined;
+    | { ambiguous: [number, number]; at: Point } | undefined;
   /** A problem with the source, said (with the face's id). */
   note: (d: BrepDiagnostic) => void;
 }
@@ -220,6 +221,10 @@ export function canonical(x: CanonicalInput): Canonical {
     if (e.curve === undefined || e.start === undefined || e.end === undefined) continue;
     const j = x.junction(e);
     if (!j) continue;
+    if ('ambiguous' in j) {
+      x.note(brepDiagnostic('warning', 'brep.edgeEndAmbiguous', { id: e.id ?? 0, point: j.at, params: j.ambiguous }));
+      continue;
+    }
     if (!j.split) {
       if (e.range && (e.range[0] !== j.range[0] || e.range[1] !== j.range[1])) edges[k] = { ...e, range: j.range };
       continue;

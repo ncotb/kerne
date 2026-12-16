@@ -17,6 +17,7 @@ import { idsClearedAbove, MODELS } from '../../cad-brep/test/models.ts';
 import { judgeByTarget } from '../../cad-scene/src/tessellate.ts';
 import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad-heal/test/models.ts';
 import { areaOracle, init as initOracle } from '../../cad-oracle/src/index.ts';
+import { sampledParam } from '../../cad-oracle/test/reference/area-model.ts';
 import { AREA_ORACLE } from '../../cad-scene/test/host-modules.ts';
 import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, openBrep }
   from '../../cad-brep/src/index.ts';
@@ -275,11 +276,13 @@ test('a model without ids: faces and edges with null entityIds, still meshed', {
 test('loose items as the other backends give them: curve items and wire edges as polylines within the deflection, '
   + 'composites by segment, unbounded curves left out and said, points with their ids', { skip }, async () => {
   const t = await tessellator();
-  // Distance from p to curve row `row` of the model (cad-brep's own evaluator, independent of cad-geom's).
+  // Distance from p to curve row `row` of the model (cad-brep's evaluator, else the sampled search of cad-oracle's
+  // test reference: independent of cad-geom's).
   const off = (d: BrepData, row: number) => {
     const c = curveEvaluator(d, row)!;
     return (p: number[]) => {
-      const u = c.param(p);
+      const u = c.param(p) ?? (Number.isFinite(c.range[0]) && Number.isFinite(c.range[1])
+        ? sampledParam(c, p, c.range, Math.max(256, 32 * (c.spans ?? 0))) : undefined);
       return u === undefined ? Infinity : Math.hypot(...c.point(u).map((x, j) => x - p[j]!));
     };
   };

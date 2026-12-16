@@ -281,6 +281,10 @@ const PINS: [BrepDiagnosticCode, unknown, string][] = [
       'a curve-bounded face with a segment of no ends of its own (an unbounded curve, untrimmed: left as segments)'],
     ['brep.edgeSplitAtJunction', { id: 20 },
       'an edge running across its closed curve\'s junction, split there into two edges (#20)'],
+    ['brep.edgeEndAmbiguous', { id: 20, point: [1, 2, 0], params: [0.5, 2.5] }, 'an edge whose vertex at (1, 2, 0) '
+      + 'its closed curve passes twice, at 0.5 and 2.5: left as it is (#20)'],
+    ['brep.trimAmbiguous', { row: 3, id: 0, trim: 2, point: [1, 2, 0], params: [0.5, 2.5] }, 'curve 3: trim 2 at '
+      + '(1, 2, 0), which its basis passes twice, at 0.5 and 2.5: read as its basis untrimmed'],
     ['brep.copiesWithoutIds', {}, 'copies past id 2^32 - 1 left without ids'],
     ['brep.itemNotSimilarity', { id: 9, kind: 'point' }, 'item #9 (point): a transform that isn\'t a similarity (a '
       + 'non-uniform scale or a shear, which a B-rep can\'t hold exactly), left out'],

@@ -9,7 +9,7 @@ import { CONIC_SAMPLES, cross, dist, dot, elementarySurf, faceIntegral, MAX_EDGE
   SAME_POINT, scale, SPLINE_SPAN_SAMPLES, sub, type Surf, TWO_PI, type V3 } from './area-model.ts';
 
 export { modelFaceArea, OFF_SURFACE, type OracleArea, type OracleFlag, type OracleResult, type OracleSurface,
-  type OracleUnsupported, trustedArea as trusted } from './area-model.ts';
+  type OracleUnsupported, referenceEdgeParams, trustedArea as trusted } from './area-model.ts';
 
 type Record = { type: string; attrs: Value[] };
 

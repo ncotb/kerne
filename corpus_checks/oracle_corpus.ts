@@ -31,10 +31,9 @@
 // Its log's IDLE_MS=0, runner.ts's watchdog off: a part's healing says nothing to the runner for minutes.
 // Usage: node --max-old-space-size=8192 corpus_checks/oracle_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
-import { type BrepData, curveEvaluator, decode, edgeParams, rowCount, SURFACE_KIND } from
-  '../packages/cad-brep/src/index.ts';
+import { type BrepData, curveEvaluator, decode, rowCount, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
 import { TARGETS, failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
-import { modelFaceArea, trusted as trustedArea } from './area_oracle.ts';
+import { modelFaceArea, referenceEdgeParams as edgeParams, trusted as trustedArea } from './area_oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';

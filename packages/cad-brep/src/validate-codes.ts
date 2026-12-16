@@ -126,6 +126,12 @@ export interface BrepDiagnosticData {
   'brep.faceSegmentNoEnds': { id: number };
   /** The builder's: an edge (its source id) running across its closed curve's junction, split there into two. */
   'brep.edgeSplitAtJunction': { id: number };
+  /** The builder's: an edge (its source id) on a closed curve whose vertex (`point`) the curve passes within the
+   * closing distance at two parameters (`params`), left as it is (not placed at the junction nor split there). */
+  'brep.edgeEndAmbiguous': { id: number; point: number[]; params: [number, number] };
+  /** The builder's: a trimmed curve whose trim (1 or 2) is a point (`point`) its basis passes within the uncertainty
+   * at two parameters (`params`), read as its basis untrimmed. */
+  'brep.trimAmbiguous': At & { trim: 1 | 2; point: number[]; params: [number, number] };
   /** The builder's: copies past id 2^32 - 1 left without ids. */
   'brep.copiesWithoutIds': Record<string, never>;
   /** The builder's: an item (its source id and kind) placed by a transform that isn't a similarity (a non-uniform
@@ -235,6 +241,10 @@ export const BREP_MESSAGES: { [C in BrepDiagnosticCode]: (data: BrepDiagnosticDa
     + `untrimmed: left as segments)${sid(x.id)}`,
   'brep.edgeSplitAtJunction': (x) => 'an edge running across its closed curve\'s junction, split there into two edges'
     + sid(x.id),
+  'brep.edgeEndAmbiguous': (x) => `an edge whose vertex at (${x.point.join(', ')}) its closed curve passes twice, `
+    + `at ${x.params[0]} and ${x.params[1]}: left as it is${sid(x.id)}`,
+  'brep.trimAmbiguous': (x) => `${source('curve', x)}: trim ${x.trim} at (${x.point.join(', ')}), which its basis `
+    + `passes twice, at ${x.params[0]} and ${x.params[1]}: read as its basis untrimmed`,
   'brep.copiesWithoutIds': () => 'copies past id 2^32 - 1 left without ids',
   'brep.itemNotSimilarity': (x) => `${item(x)}: a transform that isn't a similarity (a non-uniform scale or a shear, `
     + 'which a B-rep can\'t hold exactly), left out',

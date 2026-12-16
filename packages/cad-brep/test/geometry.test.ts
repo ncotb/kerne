@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, type Curve, rowCount, type Surface } from '../src/index.ts';
-import { curveEvaluator, fullKnots, nearestParam, normalAt, surfaceEvaluator, type Vec } from '../src/geometry.ts';
+import { curveEvaluator, fullKnots, normalAt, surfaceEvaluator, type Vec } from '../src/geometry.ts';
 import { cone, everyKind, keepCurves, seamCylinder } from './models.ts';
 
 const dist = (a: Vec, b: Vec) => Math.hypot(...a.map((x, i) => x - b[i]!));
@@ -204,8 +204,8 @@ test('B-splines: Bernstein, knot insertion, a rational circle, a rational surfac
     assert.ok(Math.abs(Math.hypot(...p) - 1) < 1e-15, `radius at ${k / 20}`);
     assert.ok(Math.abs(p[0]! * q.d1(k / 20)[0]! + p[1]! * q.d1(k / 20)[1]!) < 1e-14);
   }
-  // Nearest-point search finds a sample's parameter.
-  for (const t of [0.13, 0.5, 0.81]) assert.ok(Math.abs(nearestParam(q, q.point(t), q.range) - t) < 1e-10);
+  // No closed form, so no parameter from the evaluator (cad-geom's Geometry inverts it).
+  assert.equal(q.param(q.point(0.5)), undefined);
 
   // A rational patch: the quarter circle swept along z, every point at radius 2 from the z axis.
   const ring = [[2, 0], [2, 2], [0, 2]];
@@ -261,195 +261,11 @@ test('polylines, composites, trims, offsets, sweeps', () => {
   near(s(3).point(0, 0), [1.25, 0, 0]);
 });
 
-test('nearest parameters on a B-spline surface, and none on an unbounded one', async () => {
-  const { nearestParams } = await import('../src/geometry.ts');
-  const d = one([], [{ kind: 'bspline', uDegree: 2, vDegree: 2, uKnots: [0, 1], vKnots: [0, 1],
-    uMultiplicities: [3, 3], vMultiplicities: [3, 3],
-    poles: [[[0, 0, 0], [0, 1, 1], [0, 2, 0]], [[1, 0, 1], [1, 1, 3], [1, 2, 1]], [[2, 0, 0], [2, 1, 1], [2, 2, 0]]],
-    uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' },
-  { kind: 'cylinder', position: P3, radius: 1 }]);
-  const s = surfaceEvaluator(d, 0)!;
-  for (const [u, v] of [[0.2, 0.7], [0.5, 0.5], [0.93, 0.11], [0, 1]]) {
-    const [pu, pv] = nearestParams(s, s.point(u!, v!))!;
-    near([pu, pv], [u!, v!], 1e-9, `${u}, ${v}`);
-  }
-  assert.equal(nearestParams(surfaceEvaluator(d, 1)!, [1, 2, 3]), undefined);
-});
-
-/** A wavy bicubic B-spline surface of `n` x `m` knot spans (uniform knots, clamped), rational with `weights`. */
-function wavy(n: number, m: number, weights?: (i: number, j: number) => number): Surface {
-  const poles = Array.from({ length: n + 3 }, (_, i) => Array.from({ length: m + 3 },
-    (_, j): Vec => [i, j, Math.sin(i * 1.3) * Math.cos(j * 0.7) + 0.3 * Math.sin(i * j)]));
-  return { kind: 'bspline', uDegree: 3, vDegree: 3, uKnots: Array.from({ length: n + 1 }, (_, k) => k),
-    vKnots: Array.from({ length: m + 1 }, (_, k) => k / 2), uMultiplicities: [4, ...new Array(n - 1).fill(1), 4],
-    vMultiplicities: [4, ...new Array(m - 1).fill(1), 4], poles,
-    ...(weights ? { weights: poles.map((r, i) => r.map((_, j) => weights(i, j))) } : {}),
-    uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' };
-}
-
-/** The distance the grid over the whole ranges finds (an evaluator without patches): what patches must match. */
-async function gridNearest(s: import('../src/geometry.ts').SurfaceEvaluator, p: Vec): Promise<number> {
-  const { nearestParams } = await import('../src/geometry.ts');
-  const [u, v] = nearestParams({ ...s, patches: undefined }, p)!;
-  return dist(s.point(u, v), p);
-}
-
-test('nearest parameters by patches: as near as the grid over the whole ranges, tree or not; pruned, samples kept',
-  async () => {
-  const { nearestParams } = await import('../src/geometry.ts');
-  const d = one([], [wavy(12, 10)]);
-  const s = surfaceEvaluator(d, 0)!;
-  assert.equal(s.patches!().length, 120);
-  // Points on the surface: found again (its own point), linear search and tree alike.
-  for (let k = 0; k < 20; k++) {
-    const [u, v] = [rand() * 12, rand() * 5];
-    const p = s.point(u, v);
-    for (const treeMin of [Infinity, 0]) {
-      const [pu, pv] = nearestParams(surfaceEvaluator(d, 0)!, p, 24, treeMin)!;
-      near(s.point(pu, pv), p, 1e-9, `${u}, ${v} (tree past ${treeMin})`);
-    }
-  }
-  // Points off it: as near as the grid over the whole ranges finds, or nearer, tree or not. (Not as near as a dense
-  // search everywhere: off the surface, Gauss-Newton can stop at its first sample, as the grid's does:
-  // the package's docs/dev-notes.md.)
-  for (let k = 0; k < 12; k++) {
-    const p = [rand() * 14 - 1, rand() * 12 - 1, rand() * 4 - 2];
-    const grid = await gridNearest(s, p);
-    for (const treeMin of [Infinity, 0]) {
-      const [pu, pv] = nearestParams(surfaceEvaluator(d, 0)!, p, 24, treeMin)!;
-      assert.ok(dist(s.point(pu, pv), p) <= grid + 1e-9, `${p}: ${dist(s.point(pu, pv), p)} vs ${grid}`);
-    }
-  }
-  // Pruned: a point on the surface costs a few patches' samples, not the 120 patches' (81 each); kept: again, fewer.
-  for (const treeMin of [Infinity, 0]) {
-    const e = surfaceEvaluator(d, 0)!;
-    let calls = 0;
-    const counted = { ...e, point: (u: number, v: number) => { calls++; return e.point(u, v); } };
-    const p = e.point(6.3, 2.1);
-    nearestParams(counted, p, 24, treeMin);
-    const first = calls;
-    assert.ok(first < 15 * 81, `${first} evaluations (tree past ${treeMin})`);
-    calls = 0;
-    nearestParams(counted, p, 24, treeMin);
-    assert.ok(calls < first / 2, `again: ${calls} against ${first}`);
-    // At least one patch sampled in full (8 a span each way).
-    assert.ok(first >= 81, `${first} evaluations`);
-    // A point far beyond the surface's end in u: boxes at their distances, all but the near end's pruned.
-    calls = 0;
-    nearestParams({ ...surfaceEvaluator(d, 0)!, point: (u: number, v: number) => { calls++; return e.point(u, v); } },
-      [30, 2.5, 0], 24, treeMin);
-    assert.ok(calls < 30 * 81, `far beyond: ${calls} evaluations (tree past ${treeMin})`);
-  }
-  // A doubled interior knot: no empty span among the patches.
-  const doubled = { ...wavy(4, 3), uKnots: [0, 1, 2, 3], uMultiplicities: [4, 2, 1, 4] } as Surface;
-  (doubled as { poles: Vec[][] }).poles = (doubled as { poles: Vec[][] }).poles.slice(0, 7);
-  const ps = surfaceEvaluator(one([], [doubled]), 0)!.patches!();
-  assert.equal(ps.length, 3 * 3);
-  assert.ok(ps.every((q) => q.u[1] > q.u[0] && q.v[1] > q.v[0]));
-});
-
-test('nearest parameters by patches: rational, trimmed; not for weights below zero nor an offset', async () => {
-  const { nearestParams } = await import('../src/geometry.ts');
-  const d = one([], [wavy(4, 4, (i, j) => 1 + 0.5 * Math.sin(i + j)),
-    wavy(4, 4, (i, j) => (i === 2 && j === 2 ? -1 : 1)),
-    { kind: 'offset', basis: 0, distance: 0.5, selfIntersect: false },
-    { kind: 'rectangularTrimmed', basis: 0, u1: 1.5, u2: 3.2, v1: 0.6, v2: 1.4, uSense: true, vSense: true }]);
-  const ev = (i: number) => surfaceEvaluator(d, i)!;
-  const rational = ev(0), negative = ev(1), offset = ev(2), trimmed = ev(3);
-  // Every rational patch inside its box (sampled densely).
-  for (const q of rational.patches!()) {
-    for (let i = 0; i <= 6; i++) for (let j = 0; j <= 6; j++) {
-      const x = rational.point(q.u[0] + (q.u[1] - q.u[0]) * i / 6, q.v[0] + (q.v[1] - q.v[0]) * j / 6);
-      assert.ok(x.every((c, k) => c >= q.lo[k]! - 1e-12 && c <= q.hi[k]! + 1e-12), `${x} outside its box`);
-    }
-  }
-  const p = rational.point(2.3, 1.1);
-  near(rational.point(...nearestParams(rational, p)!), p, 1e-9, 'rational');
-  assert.equal(negative.patches, undefined);
-  assert.equal(offset.patches, undefined);
-  // Trimmed: within its ranges, a point outside them gives a boundary foot.
-  const t = nearestParams(trimmed, rational.point(2, 1))!;
-  near(trimmed.point(...t), rational.point(2, 1), 1e-9, 'trimmed, inside');
-  const out = nearestParams(trimmed, rational.point(0.5, 0.2))!;
-  assert.ok(out[0] >= 1.5 && out[0] <= 3.2 && out[1] >= 0.6 && out[1] <= 1.4, `${out} outside the trim`);
-});
-
-test('edge parameters: stored ranges, periods by sense, whole turns, closed B-splines', async () => {
-  const { edgeParams } = await import('../src/geometry.ts');
-  const b = new BrepBuilder();
-  const P = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
-  const circle = b.addCurve({ kind: 'circle', position: P, radius: 1 });
-  const at = (a: number) => b.addVertex({ point: [Math.cos(a), Math.sin(a), 0] });
-  const v3 = at(3), v1 = at(1);
-  const ring = [[1, 0, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0], [1, 0, 0]];
-  const closedSpline = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1, 2, 3, 4], multiplicities: [3, 1, 1, 1, 3],
-    poles: ring, closed: true, selfIntersect: false, form: 'unspecified' });
-  const vs = b.addVertex({ point: [1, 0, 0] });
-  const e = [
-    b.addEdge({ curve: circle, start: v3, end: v1, sameSense: true }),
-    b.addEdge({ curve: circle, start: v1, end: v3, sameSense: false }),
-    b.addEdge({ curve: circle, start: v1, end: v1, sameSense: true }),
-    b.addEdge({ curve: circle, start: v1, end: v1, sameSense: false }),
-    b.addEdge({ curve: circle, start: v1, end: v3, sameSense: true, range: [7, 9] }),
-    b.addEdge({ curve: closedSpline, start: vs, end: vs, sameSense: true }),
-    b.addEdge({ curve: closedSpline, start: vs, end: vs, sameSense: false }),
-  ];
-  const d = b.finish();
-  const c = curveEvaluator(d, circle)!, s = curveEvaluator(d, closedSpline)!;
-  const r = (k: number, ev = c) => edgeParams(d, e[k]!, ev)!.map((x) => Math.round(x * 1e9) / 1e9);
-  const two = Math.round(2 * Math.PI * 1e9) / 1e9;
-  // From 3 with the sense to 1: past 2 pi, to 1 + 2 pi.
-  assert.deepEqual(r(0), [3, Math.round((1 + 2 * Math.PI) * 1e9) / 1e9]);
-  // From 1 against the sense to 3: down past 0, to 3 - 2 pi.
-  assert.deepEqual(r(1), [1, Math.round((3 - 2 * Math.PI) * 1e9) / 1e9]);
-  assert.deepEqual(r(2), [1, Math.round((1 + 2 * Math.PI) * 1e9) / 1e9]);
-  assert.deepEqual(r(3), [1, Math.round((1 - 2 * Math.PI) * 1e9) / 1e9]);
-  assert.deepEqual(r(4), [7, 9]);
-  assert.deepEqual(r(5, s), [0, 4]);
-  assert.deepEqual(r(6, s), [4, 0]);
-  void two;
-});
-
 test('a rectangular trim restricts its basis\'s ranges', () => {
   const d = one([], [{ kind: 'cylinder', position: P3, radius: 1 },
     { kind: 'rectangularTrimmed', basis: 0, u1: 2, u2: 1, v1: -3, v2: 4, uSense: true, vSense: true }]);
   const s = surfaceEvaluator(d, 1)!;
   assert.deepEqual([s.u, s.v], [[1, 2], [-3, 4]]);
-});
-
-test('nearest-point search over a curve with many near approaches finds the nearest', () => {
-  // A zigzag of 12 crests 10 high, a point just above the 9th: every crest is a local minimum of the distance, the
-  // troughs far below, so the nearest is one minimum among many.
-  const poles = Array.from({ length: 25 }, (_, k) => [k, k % 2 ? 10 : 0, 0]);
-  const d = one([{ kind: 'polyline', points: poles }]);
-  const c = curveEvaluator(d, 0)!;
-  const t = nearestParam(c, [17, 11, 0], c.range, 50);
-  assert.ok(Math.abs(t - 17) < 1e-9, `${t}`);
-});
-
-test('a vertex at a closed B-spline\'s junction takes the end the edge\'s sense needs', async () => {
-  const { edgeParams } = await import('../src/geometry.ts');
-  const b = new BrepBuilder();
-  const ring = [[1, 0, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0], [1, 0, 0]];
-  const c = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1, 2, 3, 4], multiplicities: [3, 1, 1, 1, 3],
-    poles: ring, closed: true, selfIntersect: false, form: 'unspecified' });
-  b.addItem({ kind: 'curve', ref: c });
-  const d0 = b.finish();
-  const ev0 = curveEvaluator(d0, 0)!;
-  const mid = b.addVertex({ point: ev0.point(2.5) }), junction = b.addVertex({ point: [1, 0, 0] });
-  const e = [
-    b.addEdge({ curve: c, start: mid, end: junction, sameSense: true }),
-    b.addEdge({ curve: c, start: junction, end: mid, sameSense: true }),
-    b.addEdge({ curve: c, start: mid, end: junction, sameSense: false }),
-    b.addEdge({ curve: c, start: junction, end: mid, sameSense: false }),
-  ];
-  const d = b.finish(), ev = curveEvaluator(d, c)!;
-  const r = (k: number) => edgeParams(d, e[k]!, ev)!.map((x) => Math.round(x * 1e6) / 1e6);
-  assert.deepEqual([r(0), r(1), r(2), r(3)], [[2.5, 4], [0, 2.5], [2.5, 0], [4, 2.5]]);
-  // The same where the search gives the junction the other end (4, not 0): corrected the same way.
-  const other = { ...ev, param: (p: number[]) => Math.hypot(p[0]! - 1, p[1]!, p[2]!) < 1e-12 ? 4 : ev.param(p) };
-  const r2 = (k: number) => edgeParams(d, e[k]!, other)!.map((x) => Math.round(x * 1e6) / 1e6);
-  assert.deepEqual([r2(0), r2(1), r2(2), r2(3)], [[2.5, 4], [0, 2.5], [2.5, 0], [4, 2.5]]);
 });
 
 test('a spindle torus\'s inverse takes the branch its point is on', () => {
@@ -470,84 +286,66 @@ test('past a cone\'s apex the inverse comes from across the axis', () => {
   }
 });
 
-test('an edge from a vertex to itself on a curve whose ends meet within the part\'s uncertainty is the whole curve',
-  async () => {
-    // bug25166_piston.stp's case: a cubic B-spline whose ends are 6.6e-4 apart, uncertainty 1e-3, its edge's one
-    // vertex between them; and the same just outside (ends 1.2e-3 apart: the edge stays a point, the source's), and
-    // with no uncertainty but the vertex's own tolerance.
-    const { edgeParams } = await import('../src/geometry.ts');
-    const make = (gap: number, uncertainty?: number, tolerance?: number) => {
-      const b = new BrepBuilder(uncertainty === undefined ? {} : { uncertainty });
-      const ring = [[1, 0, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0], [1, gap, 0]];
-      const c = b.addCurve({ kind: 'bspline', degree: 3, knots: [0, 1, 2, 6], multiplicities: [4, 1, 1, 4], poles: ring,
-        closed: false, selfIntersect: false, form: 'unspecified' });
-      const v = b.addVertex({ point: [1, gap / 2, 0], ...(tolerance === undefined ? {} : { tolerance }) });
-      const e = [b.addEdge({ curve: c, start: v, end: v, sameSense: true }),
-        b.addEdge({ curve: c, start: v, end: v, sameSense: false })];
-      const d = b.finish();
-      return e.map((k) => edgeParams(d, k, curveEvaluator(d, c)!)!.map((x) => Math.round(x * 1e9) / 1e9));
-    };
-    assert.deepEqual(make(6.6e-4, 1e-3), [[0, 6], [6, 0]]);
-    assert.deepEqual(make(9.9e-4, 1e-3), [[0, 6], [6, 0]]);
-    // Just outside: the ends 1.01e-3 apart, the vertex's foot its parameter at both ends of the edge.
-    const out = make(1.01e-3, 1e-3);
-    assert.equal(out[0]![0], out[0]![1]);
-    // No uncertainty: the vertex's tolerance closes it; neither, CLOSED of the size doesn't.
-    assert.deepEqual(make(6.6e-4, undefined, 1e-3), [[0, 6], [6, 0]]);
-    const none = make(6.6e-4);
-    assert.equal(none[0]![0], none[0]![1]);
-  });
+/**
+ * A curve that passes (1, 0, 0) twice, by its construction: degree 1 through (0, 0), (2, 0), (1 + shift, 1),
+ * (1 + shift, -1), its first segment there at t = 0.5, its third (t from 2 to 3) at 2.5, `shift` off it; closed back
+ * to (0, 0) at t = 4 if `closed`.
+ */
+/** A diagnostic's data, its `params` (a search's, to its last bits) to 9 decimals. */
+const rounded = (x: object) => ('params' in x && Array.isArray(x.params)
+  ? { ...x, params: x.params.map((t: number) => Math.round(t * 1e9) / 1e9) } : x);
 
-test('a vertex within the uncertainty of a nearly closed B-spline\'s junction takes the end the sense needs',
-  async () => {
-    const { edgeParams } = await import('../src/geometry.ts');
-    const gap = 5e-4, b = new BrepBuilder({ uncertainty: 1e-3 });
-    const ring = [[1, 0, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0], [1, gap, 0]];
-    const c = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1, 2, 3, 4], multiplicities: [3, 1, 1, 1, 3],
-      poles: ring, closed: false, selfIntersect: false, form: 'unspecified' });
-    b.addItem({ kind: 'curve', ref: c });
-    const ev0 = curveEvaluator(b.finish(), 0)!;
-    const mid = b.addVertex({ point: ev0.point(2.5) }), junction = b.addVertex({ point: [1, gap / 2, 0] });
-    const e = [b.addEdge({ curve: c, start: mid, end: junction, sameSense: true }),
-      b.addEdge({ curve: c, start: junction, end: mid, sameSense: true })];
-    const d = b.finish(), ev = curveEvaluator(d, c)!;
-    const r = (k: number) => edgeParams(d, e[k]!, ev)!;
-    // The junction vertex is nearer one end than the other; the edge's sense decides which it takes.
-    assert.ok(Math.abs(r(0)[1] - 4) < 1e-3 && Math.abs(r(0)[0] - 2.5) < 1e-6, `${r(0)}`);
-    assert.ok(Math.abs(r(1)[0]) < 1e-3 && Math.abs(r(1)[1] - 2.5) < 1e-6, `${r(1)}`);
-  });
+const twice = (shift: number, closed: boolean): Curve => ({ kind: 'bspline', degree: 1,
+  knots: closed ? [0, 1, 2, 3, 4] : [0, 1, 2, 3], multiplicities: closed ? [2, 1, 1, 1, 2] : [2, 1, 1, 2],
+  poles: [[0, 0, 0], [2, 0, 0], [1 + shift, 1, 0], [1 + shift, -1, 0], ...closed ? [[0, 0, 0]] : []],
+  closed, selfIntersect: false, form: 'unspecified' });
 
-test('closedness: a vertex near one end only, and ends a rounding apart with no tolerance given', async () => {
-  const { edgeParams } = await import('../src/geometry.ts');
-  const ringWith = (gap: number) => [[1, 0, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0], [1, gap, 0]];
-  {
-    // Ends 9e-4 apart along x within 1e-3 (the last end at (1 - 9e-4, 0)); the vertex 9e-4 beyond it, 1.8e-3 from
-    // the first end: its foot at the last end, at the junction by that end alone, so the edge from it round to the
-    // middle starts at the first end.
-    const b = new BrepBuilder({ uncertainty: 1e-3 });
-    const poles = [[1, 0, 0], [1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1 - 9e-4, -1, 0], [1 - 9e-4, 0, 0]];
-    const c = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1, 2, 3, 4], multiplicities: [3, 1, 1, 1, 3],
-      poles, closed: false, selfIntersect: false, form: 'unspecified' });
-    b.addItem({ kind: 'curve', ref: c });
-    const mid = b.addVertex({ point: curveEvaluator(b.finish(), 0)!.point(2.5) });
-    const junction = b.addVertex({ point: [1 - 1.8e-3, 0, 0] });
-    // And one 9e-4 before the first end, 1.8e-3 from the last: its foot at the first end, so the edge from the
-    // middle round to it ends at the last.
-    const before = b.addVertex({ point: [1 + 9e-4, 0, 0] });
-    const e = b.addEdge({ curve: c, start: junction, end: mid, sameSense: true });
-    const f = b.addEdge({ curve: c, start: mid, end: before, sameSense: true });
-    const d = b.finish(), ev = curveEvaluator(d, c)!, r = edgeParams(d, e, ev)!, q = edgeParams(d, f, ev)!;
-    assert.ok(Math.abs(r[0]) < 1e-12 && Math.abs(r[1] - 2.5) < 1e-6, `${r}`);
-    assert.ok(Math.abs(q[0] - 2.5) < 1e-6 && Math.abs(q[1] - 4) < 1e-12, `${q}`);
-  }
-  {
-    // No tolerance anywhere: ends 1e-12 apart (of a size about 2) still close it, by CLOSED of the size.
-    const b = new BrepBuilder();
-    const c = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1, 2, 3, 4], multiplicities: [3, 1, 1, 1, 3],
-      poles: ringWith(1e-12), closed: false, selfIntersect: false, form: 'unspecified' });
-    const v = b.addVertex({ point: [1, 0, 0] });
-    const e = b.addEdge({ curve: c, start: v, end: v, sameSense: true });
+test('the builder\'s parameters: a vertex its closed B-spline passes twice within tolerance left as it is, said; '
+  + 'once, placed', () => {
+  // The edge from (1, 0, 0) against the curve's sense to the point at t = 1.5: across the junction, so split there
+  // where both vertices are placed.
+  const run = (shift: number, uncertainty?: number) => {
+    const b = new BrepBuilder(uncertainty === undefined ? {} : { uncertainty });
+    const c = b.addCurve(twice(shift, true));
+    const a = b.addVertex({ point: [1, 0, 0] }), m = b.addVertex({ point: [1.5 + shift / 2, 0.5, 0] });
+    b.addEdge({ curve: c, start: a, end: m, sameSense: false, id: 7 });
     const d = b.finish();
-    assert.deepEqual(edgeParams(d, e, curveEvaluator(d, c)!), [0, 4]);
-  }
+    return { ranges: [...d.edge.range].map((x) => Math.round(x * 1e9) / 1e9),
+      said: b.diagnostics.map((x) => [x.code, rounded(x.data)]) };
+  };
+  // On both passes: no parameter for it, the edge as given (no range, not split).
+  assert.deepEqual(run(0), { ranges: [NaN, NaN], said: [['brep.edgeEndAmbiguous',
+    { id: 7, point: [1, 0, 0], params: [0.5, 2.5] }]] });
+  // The second pass 1e-3 off: one pass within tolerance, the vertex at 0.5, the edge split at the junction.
+  assert.deepEqual(run(1e-3), { ranges: [0.5, 0, 4, 1.5], said: [['brep.edgeSplitAtJunction', { id: 7 }]] });
+  // The same within an uncertainty of 2e-3: both passes again.
+  assert.deepEqual(run(1e-3, 2e-3).said.map(([code]) => code), ['brep.edgeEndAmbiguous']);
+  // An edge from (1, 0, 0) to itself runs a whole turn from it: on both passes left as it is, said; on one, split at
+  // the junction.
+  const turn = (shift: number) => {
+    const b = new BrepBuilder();
+    const c = b.addCurve(twice(shift, true)), a = b.addVertex({ point: [1, 0, 0] });
+    b.addEdge({ curve: c, start: a, end: a, sameSense: true, id: 8 });
+    const d = b.finish();
+    return { edges: rowCount(d, 'edge'), said: b.diagnostics.map((x) => [x.code, rounded(x.data)]) };
+  };
+  assert.deepEqual(turn(0), { edges: 1, said: [['brep.edgeEndAmbiguous',
+    { id: 8, point: [1, 0, 0], params: [0.5, 2.5] }]] });
+  assert.deepEqual(turn(1e-3), { edges: 2, said: [['brep.edgeSplitAtJunction', { id: 8 }]] });
+});
+
+test('the builder\'s parameters: a trim at a point its basis passes twice read as the basis untrimmed, said; '
+  + 'once, trimmed', () => {
+  const run = (trim1: number[]) => {
+    const b = new BrepBuilder();
+    const basis = b.addCurve(twice(0, false));
+    const c = b.addCurve({ kind: 'trimmed', basis, trim1: { point: trim1 }, trim2: { point: [1, -1, 0] },
+      sense: true, preference: 'cartesian' });
+    b.addItem({ kind: 'curve', ref: c });
+    const d = b.finish(), k = [...d.curve.kind].lastIndexOf(d.curve.kind[d.curve.kind.length - 1]!);
+    return { range: curveEvaluator(d, k)!.range, said: b.diagnostics.map((x) => [x.code, rounded(x.data)]) };
+  };
+  assert.deepEqual(run([1, 0, 0]), { range: [0, 3], said: [['brep.trimAmbiguous',
+    { row: 1, id: 0, trim: 1, point: [1, 0, 0], params: [0.5, 2.5] }]] });
+  assert.deepEqual(run([2, 0, 0]), { range: [1, 3], said: [] });
 });

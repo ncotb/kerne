@@ -17,7 +17,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { TARGETS, faceFailures, failedPart, MESH_PROFILES } from '../packages/cad-scene/src/index.ts';
-import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packages/cad-brep/src/index.ts';
+import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
+import { nearestParams, searchSurface } from '../packages/cad-brep/test/reference/nearest.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
@@ -152,7 +153,7 @@ const bins = (): Bins => ({ '0.1%': 0, '1%': 0, '5%': 0, worse: 0 });
 function alongModel(d: BrepData, row: number, r: R, id: number, origin: readonly number[]): boolean | undefined {
   const f = r.faces.find((x) => x.entityId === id && x.count > 0);
   if (!f) return undefined;
-  const face = decode.face(d, row), ev = surfaceEvaluator(d, face.surface);
+  const face = decode.face(d, row), ev = searchSurface(d, face.surface);
   if (!ev) return undefined;
   const k = f.start + 3 * Math.floor(f.count / 6);
   const P = [0, 1, 2].map((j) => [0, 1, 2].map((c) => r.positions[3 * r.indices[k + j]! + c]! + origin[c]!));

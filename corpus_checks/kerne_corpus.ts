@@ -22,7 +22,8 @@
 import fs from 'node:fs';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { TARGETS, edgeUsers, MESH_PROFILES, openEdges } from '../packages/cad-scene/src/index.ts';
-import { type BrepData, decode, nearestParams, surfaceEvaluator } from '../packages/cad-brep/src/index.ts';
+import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
+import { nearestParams, searchSurface } from '../packages/cad-brep/test/reference/nearest.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
@@ -80,8 +81,8 @@ function cause(d: BrepData, row: number, why: string | undefined): string {
 
 /**
  * The largest distance from a face's sampled triangles (centroid and sides' middles) to its surface, over the
- * deflection: per face id, by cad-brep's evaluator (its closed-form params, else nearestParams); undefined where no
- * point could be placed.
+ * deflection: per face id, by cad-brep's evaluator (its closed-form params, else the sampled nearestParams of
+ * cad-brep's test/reference/nearest.ts); undefined where no point could be placed.
  */
 function deflections(d: BrepData, r: R, origin: readonly number[], rowOf: Map<number, number>):
   Map<number, number | undefined> {
@@ -91,7 +92,7 @@ function deflections(d: BrepData, r: R, origin: readonly number[], rowOf: Map<nu
     if (f.entityId === null || f.count === 0) continue;
     const row = rowOf.get(f.entityId);
     if (row === undefined) continue;
-    const ev = surfaceEvaluator(d, decode.face(d, row).surface, evals, curves);
+    const ev = searchSurface(d, decode.face(d, row).surface, evals, curves);
     let worst: number | undefined = out.get(f.entityId);
     const n = Math.min(SAMPLES, f.count / 3);
     for (let s = 0; s < n && ev; s++) {

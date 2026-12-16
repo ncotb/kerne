@@ -23,5 +23,5 @@ export { BREP_MESSAGES, brepDiagnostic, type BrepDiagnosticCode, type BrepDiagno
   type CodedBrepDiagnostic, type Curve2Refusal, type GeometryField, type GeometryProblem } from './validate-codes.ts';
 export { BREP_NAMED, brepNamed, type Named, named, type NamedKind, tableKind } from './named.ts';
 export type * from './types.ts';
-export { curveEvaluator, curveEvaluatorOf, type CurveEvaluator, edgeParams, fullKnots, nearestParam, nearestParams,
-  normalAt, type Patch, PATCH_TREE_MIN, surfaceEvaluator, type SurfaceEvaluator } from './geometry.ts';
+export { curveEvaluator, curveEvaluatorOf, type CurveEvaluator, fullKnots, normalAt, surfaceEvaluator,
+  type SurfaceEvaluator } from './geometry.ts';

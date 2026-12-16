@@ -149,3 +149,22 @@ test('nearestParam: a circle in closed form, a B-spline curve as near as a dense
   assert.ok(Math.abs(g.nearestParam(2, [1, 1, 1], 1e-9, [-10, 10])! - 1) < 1e-12);
   assert.equal(g.nearestParam(9, [1, 1, 1], 1e-9), undefined);
 });
+
+test('nearestParam: many near approaches (the nearest one minimum among many), and a rational circle', { skip },
+  async () => {
+  // A zigzag polyline of 12 crests 10 high, a point just above the 9th (at t = 17): every crest is a local minimum of
+  // the distance, the troughs far below. A rational quarter circle (weights 1, sqrt(2)/2, 1): its own points found
+  // again.
+  const w = Math.SQRT1_2;
+  const b = new BrepBuilder();
+  b.addCurve({ kind: 'polyline', points: Array.from({ length: 25 }, (_, k) => [k, k % 2 ? 10 : 0, 0]) });
+  b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1], multiplicities: [3, 3], poles: [[1, 0, 0], [1, 1, 0],
+    [0, 1, 0]], weights: [1, w, 1], closed: false, selfIntersect: false, form: 'circular_arc' } as Curve);
+  keepCurves(b, [{ row: 0, dim: 3 }, { row: 1, dim: 3 }]);
+  const d = b.finish();
+  using g = new Geometry(await init(), new Uint8Array(d.buffer));
+  assert.ok(Math.abs(g.nearestParam(0, [17, 11, 0], 1e-9)! - 17) < 1e-9);
+  const { curveEvaluator } = await import('../../cad-brep/src/geometry.ts');
+  const q = curveEvaluator(d, 1)!;
+  for (const t of [0.13, 0.5, 0.81]) assert.ok(Math.abs(g.nearestParam(1, q.point(t), 1e-12)! - t) < 1e-10, `${t}`);
+});

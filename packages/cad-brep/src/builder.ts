@@ -7,7 +7,7 @@
 import { withFreshIds } from './ids.ts';
 import { canonical } from './canonical.ts';
 import { clampCurve, clampSurface } from './clamp.ts';
-import { acrossJunction, curveEvaluator, surfaceEvaluator } from './geometry.ts';
+import { acrossJunction, curveEvaluator, PARAM_TOLERANCE, paramOf, surfaceEvaluator } from './geometry.ts';
 import { NotAddedError, writeColumns } from './columns.ts';
 import { Copier, type Draw } from './copy.ts';
 import { COLUMNS, type BrepData, MODEL_LAYOUT, openBrep, rowCount } from './data.ts';
@@ -514,6 +514,20 @@ export class BrepBuilder {
       const out = [point(r[0]), point(r[1])] as [Point, Point];
       return out.every((q) => q.every(Number.isFinite)) ? { points: out, range: [r[0], r[1]] } : undefined;
     };
+    // A trim given by a point its basis passes twice within the uncertainty: the evaluators read the curve as its basis
+    // untrimmed (geometry.ts's curveEvaluatorOf), said here.
+    const trimTol = Number.isFinite(this.part.uncertainty) ? this.part.uncertainty! : PARAM_TOLERANCE;
+    for (const [k, c] of this.givenCurves.entries()) {
+      if (c.kind !== 'trimmed') continue;
+      for (const [trim, x] of [[1, c.trim1], [2, c.trim2]] as const) {
+        if (x.parameter !== undefined || !x.point) continue;
+        const b = curveEvaluator(geometry(), c.basis), t = b && paramOf(b, x.point, trimTol);
+        if (typeof t === 'object') {
+          this.diagnostics.push(brepDiagnostic('warning', 'brep.trimAmbiguous', { row: k, id: c.id ?? 0, trim,
+            point: [...x.point], params: t.ambiguous }));
+        }
+      }
+    }
     const itemFaces = this.items.flatMap((x) => {
       if ('pending' in x) return x.pending.kind === 'face' ? [x.pending.ref] : [];
       return this.col('item', 'kind').a[x.row] === ITEM_KIND.face ? [this.col('item', 'ref').a[x.row]!] : [];
