@@ -1402,10 +1402,22 @@ int32_t cg_face_nest(int32_t h, int32_t face, double tol3d, int32_t* parents, ui
   return 0;
 }
 
+/** A face's surface as geom2d's Lift, at the face's 3D tolerance. */
+struct SurfaceLift : Lift {
+  const Surface* surface = nullptr;
+  bool at(Vec2 uv, Vec3& p) const override {
+    SurfacePoint q;
+    if (surface->eval(uv.x, uv.y, 0, q) != Status::ok || !std::isfinite(q.p.x)) return false;
+    p = q.p;
+    return true;
+  }
+};
+
 /**
  * selfIntersect2 on the face's loop `loop` (its index among the face's loops; a vertex loop has none): counts[0]
  * crossings, counts[1] tangencies (touches), counts[2] overlaps; the crossings' (ta, tb, u, v, tangent) into the
- * scratch, 5 each.
+ * scratch, 5 each. Its contacts judged in 3D through the surface (geom2d's Lift), at the face's tolerance: the (u, v)
+ * tolerance, the 3D one over the surface's greatest stretch at one point, only finds them.
  */
 int32_t cg_face_self(int32_t h, int32_t face, int32_t loop, double tol3d, int32_t* counts, uint8_t* status) {
   FaceLoops f = faceLoops(h, face, tol3d);
@@ -1415,7 +1427,9 @@ int32_t cg_face_self(int32_t h, int32_t face, int32_t loop, double tol3d, int32_
   status[0] = 0;
   for (size_t i = 0; i < f.loops.size(); i++) {
     if (f.loopIndex[i] != loop) continue;
-    Intersections2 x = selfIntersect2(f.loops[i], uvTolerance(f, somePoint(f)));
+    SurfaceLift lift;
+    lift.surface = f.surface, lift.tol = f.tol3;
+    Intersections2 x = selfIntersect2(f.loops[i], uvTolerance(f, somePoint(f)), &lift);
     for (const Crossing& c : x.crossings) {
       counts[c.tangent ? 1 : 0]++;
       scratch.insert(scratch.end(), {c.ta, c.tb, c.p.x, c.p.y, c.tangent ? 1.0 : 0.0});
