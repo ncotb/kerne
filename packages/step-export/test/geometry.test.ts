@@ -10,6 +10,7 @@ import { cone, cube, everyKind, facetedAndWire, idsClearedAbove, reversedUses, s
   from '../../cad-brep/test/models.ts';
 import type { CodedDiagnostic } from '@ncotb/cad-scene';
 import { stepPartBytes } from '../src/index.ts';
+import { init } from '@ncotb/cad-geom';
 import { differences, isIdDifference, modelSize, walk } from './compare.ts';
 import { readBack } from './readback.ts';
 
@@ -1058,6 +1059,40 @@ async () => {
   s.addItem({ kind: 'face', ref: g });
   const ws = written(s.finish());
   assert.match(render(ws, 30, new Set([0])), /^ADVANCED_FACE\(/);
+});
+
+test('a loose face\'s edges with vertices and no range trimmed at their vertices\' parameters on their curves (cad-geom\'s '
+  + 'edgeParams), from start to end, an edge against its curve from the larger', async () => {
+  await init();
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const c = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]];
+  const vs = c.map((point) => b.addVertex({ point }));
+  // Each side's line through its far corner backwards for the third (so its edge runs against it), parameterized by
+  // length, no range: the vertices' parameters are the sides' lengths from the line's point.
+  const es = c.map((p, k) => {
+    const q = c[(k + 1) % 4]!, against = k === 2, [a, z] = against ? [q, p] : [p, q];
+    const v = z.map((x, j) => x - a[j]!), n = Math.hypot(...v);
+    const line = b.addCurve({ kind: 'line', point: a, direction: v.map((x) => x / n), magnitude: 1 });
+    return b.addEdge({ curve: line, start: vs[k]!, end: vs[(k + 1) % 4]!, sameSense: !against, id: 10 + k });
+  });
+  const f = b.addFace({ surface: b.addSurface({ kind: 'plane', position: P }), sameSense: true, id: 20,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true,
+      coedges: es.map((edge) => ({ edge, orientation: 'forward' as const })) }] });
+  b.addItem({ kind: 'face', ref: f });
+  const d = b.finish();
+  assert.ok(es.every((e) => decode.edge(d, e).range === undefined));
+  const w = written(d);
+  const trim = new RegExp(String.raw`TRIMMED_CURVE\('',#\d+,\(#\d+,PARAMETER_VALUE\(([^)]*)\)\),`
+    + String.raw`\(#\d+,PARAMETER_VALUE\(([^)]*)\)\),\.([TF])\.`, 'g');
+  const trims = [...w.text.matchAll(trim)].map((m) => [Number(m[1]), Number(m[2]), m[3]]);
+  assert.equal(trims.length, 4, w.text);
+  const want = [[0, 2, 'T'], [0, 1, 'T'], [2, 0, 'F'], [0, 1, 'T']];
+  for (let k = 0; k < 4; k++) {
+    assert.ok(Math.abs(Number(trims[k]![0]) - Number(want[k]![0])) < 1e-9
+      && Math.abs(Number(trims[k]![1]) - Number(want[k]![1])) < 1e-9 && trims[k]![2] === want[k]![2],
+    `${k}: ${trims[k]} against ${want[k]}`);
+  }
+  assert.ok(!w.diagnostics.some((x) => x.code === 'export.stepWrite' && x.data.problem === 'looseEdgeRange'));
 });
 
 test('a loose face\'s segments on composites over their whole ranges written untrimmed (nested ones too), run as their '

@@ -33,6 +33,7 @@ import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser'
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
 import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
+import { init as initGeom } from '@ncotb/cad-geom';
 import type { Io } from './step2json.ts';
 import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
 
@@ -593,6 +594,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('read', { input, ...said(e) });
   }
   lap('import');
+  // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges).
+  await initGeom();
   // (A sub-tree right after the import, so only it is healed and meshed.)
   if (o.subtree !== undefined) {
     const node = new TreePaths(scene).find(o.subtree), sub = node && subScene(scene, node);
