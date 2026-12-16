@@ -53,10 +53,22 @@ export function meshJudge(module: OracleModule): {
 }
 
 /** A face's area and perimeter (the model's units) and the area's error estimate, as cad-scene's FaceArea. */
-export interface JudgedArea { area: number; perimeter: number; error: number }
+export interface JudgedArea {
+  /** The face's area (mm^2). */
+  area: number;
+  /** Its perimeter (mm), a seam counted twice. */
+  perimeter: number;
+  /** The area's error estimate (mm^2). */
+  error: number;
+}
 
 /** What the area oracle reads of a model: its buffer and its faces' ids (cad-brep's BrepData has both). */
-export interface ModelLike { buffer: ArrayBuffer; face: { id: ArrayLike<number> } }
+export interface ModelLike {
+  /** The model's buffer (cad-brep's format). */
+  buffer: ArrayBuffer;
+  /** Its faces' ids, by row. */
+  face: { id: ArrayLike<number> };
+}
 
 /**
  * Whether judging projects, itself, the coedges without p-curves of the faces it can't trust otherwise (no projection

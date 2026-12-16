@@ -60,14 +60,15 @@ export interface Target {
    * the smallest angle (f's true limit too), the longest edge as a fraction of the part's size (g's; absent: none),
    * elementary faces' size metric's stretch capped from the start and their size held to a multiple of their width,
    * free-form faces' stretch capped from the start, the budgets past which those caps give way, shape flips after
-   * meshing; sent in each request (TessellationRequest's minAngle, maxEdge, elementaryStretchCap,
-   * elementaryWidthSize, freeFormStretchCap, elementaryStretchBudget, freeFormStretchBudget, flipShape), which
+   * meshing, the thin facets' tilt bound; sent in each request (TessellationRequest's minAngle, maxEdge,
+   * elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, elementaryStretchBudget, freeFormStretchBudget,
+   * flipShape, thinTilt), which
    * backends that can't aim at one ignore. `deflectionFloor`: the linear deflection's floor as a fraction of the
    * part's size (deflectionFor), so a very large part meshes coarser; absent: none.
    */
   meshing: { minAngle: number; maxEdge?: number; elementaryStretchCap?: number; elementaryWidthSize?: number;
     freeFormStretchCap?: number; elementaryStretchBudget?: number; freeFormStretchBudget?: number;
-    flipShape?: boolean; deflectionFloor?: number };
+    flipShape?: boolean; thinTilt?: number; deflectionFloor?: number };
   /**
    * Where FallbackTessellator asks the fallback for a part: wherever a primary face is in error under the target
    * (`error`), or wherever one misses any true limit, warned of or in error (`warn`); and wherever the part failed.
@@ -90,25 +91,26 @@ export const H_FLOOR = 200_000;
 export const H_MULTIPLE = 64;
 
 // (Rendering: crit-smallest-angle neither warned of nor an error, as thin triangles draw as well as any; its minAngle
-// still asked.)
+// still asked. Its thinTilt 0: no bound on thin facets' tilt, whose refinement can take many times a face's time
+// for a few percent of its area; manufacturing and analysis ask 2, tess-kerne's per-face budget limiting its cost.)
 const common = { 'crit-complete': { error: 1 }, 'crit-oriented': { warn: 1 }, 'crit-turned': { warn: 1 },
   'crit-triangles': { error: 1 }, 'crit-degenerate': { warn: 1 }, 'crit-self-intersection': {} };
 export const TARGETS: Readonly<Record<TargetName, Target>> = {
   rendering: { name: 'rendering', ceiling: DESKTOP_CEILING, fallbackOn: 'error',
-    meshing: { minAngle: deg(10), deflectionFloor: 1e-5 },
+    meshing: { minAngle: deg(10), thinTilt: 0, deflectionFloor: 1e-5 },
     levels: { ...common, 'crit-manifold': { warn: 1 }, 'crit-area': { warn: 1, errorFraction: 0.25 },
       'crit-distance': { warn: 1, error: 10 }, 'crit-angle': { warn: 1 },
       'crit-folds': { warn: 1, warnFraction: 0.001, errorFraction: 0.05 }, 'crit-smallest-angle': {},
       'crit-longest-edge': { warn: 1 } } },
   manufacturing: { name: 'manufacturing', ceiling: DESKTOP_CEILING, fallbackOn: 'error',
-    meshing: { minAngle: deg(10), elementaryStretchCap: 16 },
+    meshing: { minAngle: deg(10), elementaryStretchCap: 16, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { warn: 1, errorFraction: 0.15 },
       'crit-distance': { warn: 1, error: 2 }, 'crit-angle': { warn: 1, error: 2 },
       'crit-folds': { warn: 1, errorFraction: 0.01 }, 'crit-smallest-angle': { warn: 1 },
       'crit-longest-edge': { warn: 1 } } },
   analysis: { name: 'analysis', ceiling: DESKTOP_CEILING, fallbackOn: 'warn', limits: { timeoutMs: 900_000 },
     meshing: { minAngle: deg(10), maxEdge: 0.05, elementaryStretchCap: 1, elementaryWidthSize: 1, freeFormStretchCap: 1,
-      elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000, flipShape: true },
+      elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000, flipShape: true, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { error: 1 },
       'crit-distance': { warn: 1, error: 2 }, 'crit-angle': { warn: 1, error: 2 },
       'crit-folds': { warn: 1, errorFraction: 0.001 }, 'crit-smallest-angle': { warn: 1, error: 1.5 },
@@ -346,7 +348,9 @@ export function describeTarget(t: Target): string {
     + `${m.freeFormStretchCap !== undefined ? `, free-form faces' stretch capped at ${m.freeFormStretchCap}` : ''}`
     + `${m.freeFormStretchBudget ? ` (their own where an even mesh would take over ${m.freeFormStretchBudget} `
       + 'triangles)' : ''}`
-    + `${m.flipShape ? ', shape flips' : ''}`);
+    + `${m.flipShape ? ', shape flips' : ''}`
+    + `${m.thinTilt === undefined ? '' : `, thin facets' tilt ${m.thinTilt
+      ? `at most ${m.thinTilt} x the angle` : 'unbounded'}`}`);
   lines.push(`  fallback: asked where a face ${t.fallbackOn === 'error' ? 'is in error'
     : 'misses a true limit (warned of or in error)'}, or the part failed`);
   return lines.join('\n') + '\n';

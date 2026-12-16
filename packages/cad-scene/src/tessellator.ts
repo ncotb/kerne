@@ -103,6 +103,12 @@ export interface TessellationRequest {
    */
   flipShape?: boolean;
   /**
+   * How far a facet thinner than the refinement floor may tilt against the surface, as a multiple of the angular
+   * deflection, before it's refused, for a backend that bounds it (tess-kerne's thinTilt); 0 no bound, so the faces
+   * that would refine under it mesh in a fraction of the time. Others ignore it. Absent: the backend's default.
+   */
+  thinTilt?: number;
+  /**
    * The part's memory budget in bytes, for a backend that counts it (tess-kerne's memoryBudget: each face's point cap
    * lowered to fit what the part holds and its meshing takes, with a warning; kerne-smlib's: the part's linear
    * deflection coarsened to fit its estimate, or the part refused); 0: none; absent: the backend's default (both
@@ -342,12 +348,15 @@ export interface KerneStats {
   /** Elementary faces meshed at a larger stretch cap past elementaryStretchBudget, and that cap. */
   graded?: { entityId: number; stretch: number }[];
   /**
-   * Record only: the faces the thin-tilt pass judged at a patch ratio (mesh area over its patch's) of at least 1 + half
-   * its limit, so those near its trigger: the ratio, whether it held their thin triangles (0 no, 1 held and put back,
-   * 2 held and kept), their triangles as the pass found them, and those given (0 where the face failed after).
+   * Faces meshed without the thin facets' tilt bound past thinTiltBudget: their triangles under the bound, and without
+   * it; `restored` where the bound was given back after the rounds, the face still over its patch without it.
    */
-  thinTrigger?: { entityId: number; ratio: number; held: 0 | 1 | 2; trianglesBefore: number;
-    trianglesAfter: number }[];
+  thinTiltDropped?: { entityId: number; bounded: number; unbounded: number; restored: boolean }[];
+  /**
+   * Record only: the faces whose mesh is over its patch (its triangles' area over the surface's under them) by 1 % or
+   * more, with that ratio and their triangles.
+   */
+  overPatch?: { entityId: number; ratio: number; triangles: number }[];
   /**
    * With countAngles: per face with triangles under the minimum angle, how many, by degrees (under 1, 1-2, 2-5, 5-8,
    * 8-10, 10 and up), every corner on the boundary, an edge frozen, within the floor, refused beside a segment within

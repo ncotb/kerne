@@ -129,6 +129,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'kerne.analysisRefused': none,
   'kerne.memoryCapped': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.graded': (x) => many('face', x.faces.map((f) => f.face)),
+  'kerne.thinTiltDropped': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.splitsDropped': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.sampled': (x) => many('face', x.faces),
   'kerne.fanned': (x) => many('face', x.faces),

@@ -11,12 +11,15 @@ import { type FaceSide, init, Oracle, type OracleModule, type OracleWhy, type Po
 export interface ShellSideEvidence {
   /** The point well inside the face, and the point moved eps off it along its normal. */
   from: Vec3;
+  /** `from` moved `eps` along the face's normal. */
   point: Vec3;
+  /** How far `point` is moved off the face. */
   eps: number;
   /** The point's classification (its deciding ray, the rays tried and set aside). */
   classified: PointClass;
 }
 
+/** A ShellSide's answer for one face of a closed shell. */
 export interface ShellSideResult {
   /**
    * outside: the face's normal (its sense applied) points out of the shell, so the shell faces out; inside: into it
@@ -25,9 +28,11 @@ export interface ShellSideResult {
   side: 'outside' | 'inside' | 'unknown';
   /** Why unknown, where it is (ORACLE_WHY_WORDS its words). */
   why?: OracleWhy;
+  /** What the answer rests on, where there's any. */
   evidence?: ShellSideEvidence;
 }
 
+/** A way to tell which side of a closed shell a face's outside lies on (RayShellSide: by rays). */
 export interface ShellSide {
   /**
    * For closed shell row `shell` of the model: which side of it a point just outside face row `face` lies on, the
@@ -66,10 +71,12 @@ export class RayShellSide implements ShellSide {
       : { side: s.side, evidence };
   }
 
+  /** Frees every model's Oracle; a later `side` makes them again. */
   dispose(): void {
     for (const o of this.oracles.values()) o.dispose();
     this.oracles.clear();
   }
+  /** dispose, for `using`. */
   [Symbol.dispose](): void { this.dispose(); }
   // WebKit (Safari, every iOS browser) has no Symbol.dispose: bundlers lower `using` to a helper that falls back to
   // Symbol.for('Symbol.dispose') there, where the method above is keyed "undefined" and every `using` would throw

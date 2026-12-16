@@ -19,7 +19,7 @@ import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad
 import { areaOracle, init as initOracle } from '../../cad-oracle/src/index.ts';
 import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, openBrep }
   from '../../cad-brep/src/index.ts';
-import { type KerneFactory, KerneTessellator, INSERTED_KINDS,
+import { type KerneFactory, type KerneInitOptions, KerneTessellator, INSERTED_KINDS,
   progressReporter, STRETCH_BUDGET, VERSION } from '../src/index.ts';
 import { failedCauses, failedKinds, keptDefects } from '../src/causes.ts';
 import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, bentApex, bsplineApexHole, bsplineDome, bumpPatch, cap,
@@ -64,6 +64,10 @@ function kerneSaid(r: TessellationResult): [string, string, unknown][] {
   if (k.memoryCapped?.length) {
     w('warning', 'kerne.memoryCapped', { faces: k.memoryCapped.map((x) => ({ face: x.entityId, from: x.from,
       to: x.to })), budget: k.memoryBudget });
+  }
+  if (k.thinTiltDropped?.length) {
+    w('info', 'kerne.thinTiltDropped', { faces: k.thinTiltDropped.map((x) => ({ face: x.entityId, bounded: x.bounded,
+      unbounded: x.unbounded, restored: x.restored })) });
   }
   if (k.graded?.length) {
     w('info', 'kerne.graded', { faces: k.graded.map((x) => ({ face: x.entityId, stretch: x.stretch })) });
@@ -1426,8 +1430,9 @@ test('expectedCounts with the edges\' angle: a boundary sampled finer than the f
 
 const B24383 = path.join(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step/'
   + 'bug24383_224013.stp');
-test('init({thinTiltLimit}): bug24383 #11\'s small tori, their thin triangles\' facets tilting past the angle, a few '
-  + 'percent over their areas off, within half a percent at 1% and by default (2%)', { timeout: 600_000,
+test('init({thinTilt}): bug24383 #11\'s small tori, their thin triangles\' facets tilting past the angle, a few '
+  + 'percent over their areas unbounded (0), under 2% and two thirds of that by default (twice the angle), within '
+  + 'half a percent at the angle (1)', { timeout: 600_000,
   skip: skip || (!fs.existsSync(B24383) ? 'corpus not pulled' : false) }, async () => {
   const { importStep } = await import('../../step-import/src/index.ts');
   const { init: initOracle, Oracle } = await import('../../cad-oracle/src/index.ts');
@@ -1438,48 +1443,150 @@ test('init({thinTiltLimit}): bug24383 #11\'s small tori, their thin triangles\' 
     angularDeflection: 15 * Math.PI / 180 };
   using o = new Oracle(await initOracle(), p.brep!.model.buffer);
   const exact = (id: number) => o.face(Array.from(d.face.id).indexOf(id)).area.value;
-  const off = new KerneTessellator(), on = new KerneTessellator(), dflt = new KerneTessellator();
-  await off.init({ thinTiltLimit: 0 }), await on.init({ thinTiltLimit: 0.01 }), await dflt.init();
-  const a = areas(await off.tessellate(rq)), b = areas(await on.tessellate(rq)), c = areas(await dflt.tessellate(rq));
+  const off = new KerneTessellator(), one = new KerneTessellator(), dflt = new KerneTessellator();
+  // (At the angle with a floor of its own: under the default budget the tori, about 200 triangles, double under the
+  // bound at k = 1 and are meshed without it; the floor keeps the bound on them.)
+  await off.init({ thinTilt: 0 }), await one.init({ thinTilt: 1, thinTiltBudgetFloor: 10_000 }), await dflt.init();
+  const a = areas(await off.tessellate(rq)), b = areas(await one.tessellate(rq)), c = areas(await dflt.tessellate(rq));
   for (const id of [11519, 11258]) {
-    const before = a.get(id)! / exact(id) - 1, after = b.get(id)! / exact(id) - 1;
+    const unbounded = a.get(id)! / exact(id) - 1, atAngle = b.get(id)! / exact(id) - 1;
     const byDefault = c.get(id)! / exact(id) - 1;
-    assert.ok(before > 0.02, `#${id} off: ${before}`);
-    assert.ok(Math.abs(after) <= 0.005, `#${id} at 1%: ${after}`);
-    assert.ok(Math.abs(byDefault) <= 0.005, `#${id} by default: ${byDefault}`);
+    assert.ok(unbounded > 0.03, `#${id} unbounded: ${unbounded}`);
+    assert.ok(byDefault > 0 && byDefault < 0.02 && byDefault < unbounded / 1.5, `#${id} by default: ${byDefault}`);
+    assert.ok(Math.abs(atAngle) <= 0.005, `#${id} at the angle: ${atAngle}`);
   }
 });
 
-test('kerne.thinTrigger, record only: smallTorusPatch\'s face, over its patch, judged and held at any limit under its '
-  + 'excess, with its triangles given; listed not held at a limit past it; none with the limit off, nor past 1 + half '
-  + 'a limit over its ratio',
-{ skip }, async () => {
-  const rq = { ...req('cube'), data: new Uint8Array(TESS_MODELS.smallTorusPatch().finish().buffer),
-    linearDeflection: 0.1, angularDeflection: 15 * Math.PI / 180 };
-  const at = async (thinTiltLimit: number) => {
+test('init({thinTiltBudget}): sitStandStretched, refining under the thin tilt bound past twice its triangles without '
+  + 'it, meshed as unbounded and said in kerne.thinTiltDropped with both counts (each build); smallTorusPatch, within '
+  + 'the budget, keeps the bound; unbounded or with no budget, nothing said; wgehaeuseTorusKept dropped past 1.5 '
+  + 'times, kept at 2', { timeout: 600_000, skip }, async () => {
+  const rq = (name: 'sitStandStretched' | 'smallTorusPatch') => ({ ...req('cube'),
+    data: new Uint8Array(TESS_MODELS[name]().finish().buffer), linearDeflection: 0.1,
+    angularDeflection: 15 * Math.PI / 180, edgeAngularDeflection: 7.5 * Math.PI / 180 });
+  const run = async (options: KerneInitOptions, name: 'sitStandStretched' | 'smallTorusPatch') => {
     const t = new KerneTessellator();
-    await t.init({ thinTiltLimit });
-    return t.tessellate(rq);
+    await t.init(options);
+    return t.tessellate(rq(name));
   };
-  const off = await at(0);
-  assert.equal(off.kerne!.thinTrigger, undefined);
-  const r = await at(1e-9);
-  const face = r.faces[0]!;
-  assert.equal(r.faces.length, 1);
-  assert.equal(r.kerne!.thinTrigger!.length, 1);
-  const x = r.kerne!.thinTrigger![0]!;
-  assert.equal(x.entityId, face.entityId ?? 0);
-  assert.ok(x.ratio > 1 && x.ratio < 1.1, `${x.ratio}`);
-  assert.ok(x.held === 1 || x.held === 2, `${x.held}`);
-  assert.equal(x.trianglesBefore, off.faces[0]!.count / 3);
-  assert.equal(x.trianglesAfter, face.count / 3);
-  // (A limit past its excess but whose half isn't: listed, judged and not held, its triangles as they were; one
-  // whose half is past it: not listed.)
-  const below = await at(1.5 * (x.ratio - 1));
-  assert.equal(below.kerne!.thinTrigger!.length, 1);
-  assert.equal(below.kerne!.thinTrigger![0]!.held, 0);
-  assert.equal(below.kerne!.thinTrigger![0]!.trianglesAfter, below.kerne!.thinTrigger![0]!.trianglesBefore);
-  assert.equal((await at(2.5 * (x.ratio - 1))).kerne!.thinTrigger, undefined);
+  const unbounded = await run({ thinTilt: 0 }, 'sitStandStretched');
+  assert.ok(!unbounded.diagnostics.some((x) => hasCode(x, 'kerne.thinTiltDropped')));
+  assert.equal(unbounded.kerne!.thinTiltDropped, undefined);
+  for (const runAs of ['wasm', undefined] as const) {
+    const r = await run(runAs ? { runAs } : {}, 'sitStandStretched');
+    const face = r.faces[0]!.entityId!;
+    const said = r.diagnostics.filter((x) => hasCode(x, 'kerne.thinTiltDropped'));
+    assert.equal(said.length, 1);
+    assert.equal(said[0]!.severity, 'info');
+    const [f] = (said[0]!.data as { faces: { face: number; bounded: number; unbounded: number; restored: boolean }[] })
+      .faces;
+    assert.equal(f!.restored, false);
+    assert.equal(f!.face, face);
+    assert.ok(f!.unbounded > 0 && f!.bounded > 2 * f!.unbounded, JSON.stringify(f));
+    assert.deepEqual(r.kerne!.thinTiltDropped, [{ entityId: face, bounded: f!.bounded, unbounded: f!.unbounded,
+      restored: false }]);
+    // (Its mesh the unbounded one.)
+    assert.deepEqual(r.indices, unbounded.indices);
+    assert.deepEqual(r.positions, unbounded.positions);
+  }
+  for (const options of [{}, { thinTiltBudget: 0 }]) {
+    const r = await run(options, 'smallTorusPatch');
+    assert.ok(!r.diagnostics.some((x) => hasCode(x, 'kerne.thinTiltDropped')));
+    assert.equal(r.kerne!.thinTiltDropped, undefined);
+  }
+  const bounded = await run({}, 'smallTorusPatch'), none = await run({ thinTiltBudget: 0 }, 'smallTorusPatch');
+  assert.deepEqual(bounded.indices, none.indices);
+  assert.deepEqual(bounded.positions, none.positions);
+  // (wgehaeuseTorusKept at d 0.05 and 7.5 degrees: 16,456 triangles under the bound against 9,610 without, within
+  // twice, so kept by default and with no budget; past 1.5 times, dropped.)
+  const torus = async (thinTiltBudget?: number) => {
+    const t = new KerneTessellator();
+    await t.init(thinTiltBudget === undefined ? {} : { thinTiltBudget });
+    return t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS.wgehaeuseTorusKept().finish().buffer),
+      linearDeflection: 0.05, angularDeflection: 7.5 * Math.PI / 180, edgeAngularDeflection: 3.75 * Math.PI / 180 });
+  };
+  for (const b of [undefined, 0]) assert.equal((await torus(b)).kerne!.thinTiltDropped, undefined);
+  const tight = (await torus(1.5)).kerne!.thinTiltDropped!;
+  assert.equal(tight.length, 1);
+  assert.ok(tight[0]!.bounded > 1.5 * tight[0]!.unbounded && tight[0]!.bounded < 2 * tight[0]!.unbounded,
+    JSON.stringify(tight));
+});
+
+test('init({thinTiltRestore}): raceCarRestored, its bound dropped and the face still over its patch without it after '
+  + 'the rounds, given the bound back and said restored in kerne.thinTiltDropped (each build), its mesh as with no '
+  + 'budget nearly; at 0, left without it, said not restored', { timeout: 600_000, skip }, async () => {
+  const run = async (options: KerneInitOptions) => {
+    const t = new KerneTessellator();
+    await t.init(options);
+    return t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS.raceCarRestored().finish().buffer),
+      linearDeflection: 0.1, angularDeflection: 15 * Math.PI / 180, edgeAngularDeflection: 7.5 * Math.PI / 180 });
+  };
+  const said = (r: TessellationResult) => {
+    const d = r.diagnostics.filter((x) => hasCode(x, 'kerne.thinTiltDropped'));
+    assert.equal(d.length, 1);
+    return (d[0]!.data as { faces: { face: number; bounded: number; unbounded: number; restored: boolean }[] }).faces;
+  };
+  const none = await run({ thinTiltBudget: 0 });
+  assert.ok(!none.diagnostics.some((x) => hasCode(x, 'kerne.thinTiltDropped')));
+  for (const runAs of ['wasm', undefined] as const) {
+    const r = await run(runAs ? { runAs } : {}), left = await run(runAs ? { runAs, thinTiltRestore: 0 } : {
+      thinTiltRestore: 0 });
+    const [f] = said(r), [g] = said(left);
+    assert.equal(f!.restored, true);
+    assert.equal(g!.restored, false);
+    assert.ok(f!.bounded > 2 * f!.unbounded, JSON.stringify(f));
+    assert.deepEqual(r.kerne!.thinTiltDropped, [{ entityId: f!.face, bounded: f!.bounded, unbounded: f!.unbounded,
+      restored: true }]);
+    // (Its count back near the bounded mesh's, not the unbounded one's: the face's own 3,438, 3,718 and 1,088.)
+    const n = r.indices.length / 3, m = none.indices.length / 3, l = left.indices.length / 3;
+    assert.ok(n > 2 * l && Math.abs(n / m - 1) < 0.2, `${n} ${m} ${l}`);
+  }
+});
+
+test('a request\'s thinTilt takes init\'s place for that request (a target\'s: rendering 0, the others 2): '
+  + 'smallTorusPatch, whose thin facets the bound refines', { timeout: 120_000, skip }, async () => {
+  const rq = (thinTilt?: number) => ({ ...req('cube'),
+    data: new Uint8Array(TESS_MODELS.smallTorusPatch().finish().buffer), linearDeflection: 0.1,
+    angularDeflection: 15 * Math.PI / 180, edgeAngularDeflection: 7.5 * Math.PI / 180,
+    ...(thinTilt === undefined ? {} : { thinTilt }) });
+  const bounded = new KerneTessellator(), unbounded = new KerneTessellator();
+  await bounded.init();
+  await unbounded.init({ thinTilt: 0 });
+  const a = await bounded.tessellate(rq()), b = await unbounded.tessellate(rq());
+  assert.notDeepEqual(a.indices, b.indices);
+  for (const [t, thinTilt, want] of [[bounded, 0, b], [unbounded, 2, a], [bounded, undefined, a]] as const) {
+    const r = await t.tessellate(rq(thinTilt));
+    assert.deepEqual(r.indices, want.indices, String(thinTilt));
+    assert.deepEqual(r.positions, want.positions, String(thinTilt));
+  }
+});
+
+test('kerne.overPatch, record only: a face 1% or more over its patch listed with its ratio and triangles '
+  + '(smallTorusPatch unbounded, lanternSliver both ways), none under it (smallTorusPatch by default, the cube)',
+{ skip }, async () => {
+  const at = async (name: 'smallTorusPatch' | 'lanternSliver', thinTilt?: number) => {
+    const t = new KerneTessellator();
+    await t.init(thinTilt === undefined ? {} : { thinTilt });
+    return t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS[name]().finish().buffer),
+      linearDeflection: 0.1, angularDeflection: 0.26 });
+  };
+  const listed = (r: Awaited<ReturnType<typeof at>>, lo: number, hi: number) => {
+    assert.equal(r.faces.length, 1);
+    assert.equal(r.kerne!.overPatch!.length, 1);
+    const x = r.kerne!.overPatch![0]!;
+    assert.equal(x.entityId, r.faces[0]!.entityId ?? 0);
+    assert.equal(x.triangles, r.faces[0]!.count / 3);
+    assert.ok(x.ratio >= lo && x.ratio < hi, `${x.ratio}`);
+    return x.ratio;
+  };
+  listed(await at('smallTorusPatch', 0), 1.01, 1.05);
+  assert.equal((await at('smallTorusPatch')).kerne!.overPatch, undefined);
+  // (lanternSliver's boundary sags past its surface: over its patch by far more than its thin facets account for.)
+  const unbounded = listed(await at('lanternSliver', 0), 1.1, 1.3);
+  assert.ok(listed(await at('lanternSliver'), 1.01, unbounded) < 1.1);
+  const t = new KerneTessellator();
+  await t.init();
+  assert.equal((await t.tessellate(req('cube'))).kerne!.overPatch, undefined);
 });
 
 const GKV = path.join(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step/');

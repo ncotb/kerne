@@ -662,7 +662,8 @@ test('convert: --describe-target prints a target\'s levels, meshing limits and f
   const d = await run(['--describe-target', 'manufacturing']);
   assert.equal(d.code, 0);
   assert.match(d.stdout, /^target manufacturing:\n {2}crit-complete /);
-  assert.match(d.stdout, /\n {2}meshing limits: smallest angle 10 deg, elementary faces' stretch capped at 16\n/);
+  assert.match(d.stdout, new RegExp('\n {2}meshing limits: smallest angle 10 deg, elementary faces\' stretch capped at '
+    + '16, thin facets\' tilt at most 2 x the angle\n'));
   assert.match(d.stdout, /\n {2}fallback: asked where a face is in error, or the part failed\n$/);
   const targets = ['rendering', 'manufacturing', 'analysis'];
   for (const given of ['cad', 'manifold', 'none']) {

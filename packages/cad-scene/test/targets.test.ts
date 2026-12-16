@@ -197,11 +197,11 @@ test('a face\'s overall class its worst criterion\'s; unverified and unchecked d
 
 test('the targets as tess-kerne\'s README has them; describeTarget names each criterion\'s limit, the meshing '
   + 'limits and the fallback\'s trigger', () => {
-  assert.deepEqual(TARGETS.rendering.meshing, { minAngle: deg(10), deflectionFloor: 1e-5 });
-  assert.deepEqual(TARGETS.manufacturing.meshing, { minAngle: deg(10), elementaryStretchCap: 16 });
+  assert.deepEqual(TARGETS.rendering.meshing, { minAngle: deg(10), thinTilt: 0, deflectionFloor: 1e-5 });
+  assert.deepEqual(TARGETS.manufacturing.meshing, { minAngle: deg(10), elementaryStretchCap: 16, thinTilt: 2 });
   assert.deepEqual(TARGETS.analysis.meshing, { minAngle: deg(10), maxEdge: 0.05, elementaryStretchCap: 1,
     elementaryWidthSize: 1, freeFormStretchCap: 1, elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000,
-    flipShape: true });
+    flipShape: true, thinTilt: 2 });
   assert.equal(TARGETS.rendering.ceiling, 10_000_000);
   // Each criterion's levels under each target (rendering, manufacturing, analysis), as the README's table has them.
   const levels: [Criterion, Level, Level, Level][] = [
@@ -241,7 +241,11 @@ test('the targets as tess-kerne\'s README has them; describeTarget names each cr
   assert.match(text,
     new RegExp('meshing limits: .*, elementary faces\' stretch capped at 1, their size at most 1 x their width, '
       + 'free-form faces\' stretch capped at 1 \\(their own where an even mesh would take over 200000 triangles\\), '
-      + 'shape flips$', 'm'));
+      + 'shape flips, thin facets\' tilt at most 2 x the angle$', 'm'));
+  assert.match(describeTarget(TARGETS.rendering),
+    /meshing limits: smallest angle 10 deg, thin facets' tilt unbounded$/m);
+  assert.match(describeTarget(TARGETS.manufacturing),
+    /stretch capped at 16, thin facets' tilt at most 2 x the angle$/m);
   assert.doesNotMatch(describeTarget(TARGETS.manufacturing), /their width/);
   assert.doesNotMatch(describeTarget(TARGETS.manufacturing), /shape flips/);
   assert.deepEqual(TARGET_NAMES.map((t) => TARGETS[t].fallbackOn), ['error', 'error', 'warn']);
