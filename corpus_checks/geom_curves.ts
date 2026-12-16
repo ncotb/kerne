@@ -5,9 +5,10 @@
 //     differences relative to max(1, |value|) by bucket and curve kind; derivatives at a break skipped and counted (a
 //     one-sided derivative there, geometry.ts's an average), offsets' derivatives apart (geometry.ts's a difference);
 //   - every edge's vertices inverted onto its curve: cad-geom's invertCurve over the curve's domain within the part's
-//     uncertainty against geometry.ts's param() (closed form or sampled), classified by which found the nearer foot;
+//     uncertainty against the reference's (cad-oracle's test/reference/: geometry.ts's closed form, else its own
+//     sampled search), classified by which found the nearer foot;
 //     distances by bucket (the model's own vertex gaps), certainties, alternatives, seams flagged, statuses;
-//   - every edge's range by edgeParams's rules from cad-geom's vertex parameters, against geometry.ts's own;
+//   - every edge's range by the reference's edge rules from cad-geom's vertex parameters, against the reference's;
 //   - every edge's length by arcLength over that range, statuses and estimated errors by
 //     bucket; in about one edge in 20 (by a hash of where it is) the estimate's honesty against chord sums
 //     (Richardson-extrapolated over 2^10, 2^11 and 2^12 chords a span);
@@ -28,11 +29,16 @@
 import fs from 'node:fs';
 import { type BrepData, BOUND, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND } from
   '../packages/cad-brep/src/index.ts';
-import { curveEvaluator, type CurveEvaluator, edgeParams } from '../packages/cad-brep/src/geometry.ts';
+import { curveEvaluator, type CurveEvaluator } from '../packages/cad-brep/src/geometry.ts';
+import { referenceEdgeParams as edgeParams, sampledParam } from '../packages/cad-oracle/test/reference/area-model.ts';
+
+/** A point's parameter by the reference: the curve's closed form, else its sampled search over a finite range. */
+const refParam = (c: CurveEvaluator, p: number[]) => c.param(p) ?? (Number.isFinite(c.range[0])
+  && Number.isFinite(c.range[1]) ? sampledParam(c, p, c.range, Math.max(256, 32 * (c.spans ?? 0))) : undefined);
 import { CERTAINTY, Geometry, init, STATUS, type GeomModule } from '../packages/cad-geom/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
-import { TARGETS, failedPart } from '../packages/cad-scene/src/index.ts';
+import { NO_AREA_ORACLE, setAreaOracle, TARGETS, failedPart } from '../packages/cad-scene/src/index.ts';
 import { checkHeader, corpusFiles, partFailedKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
@@ -145,6 +151,8 @@ export const check: FileCheck<undefined, Result> = {
     module = await init();
     if (withOcct) {
       occt = new OcctTessellator();
+      // (OCCT's own measures compared, never an oracle's: no area oracle on this thread, so none is computed.)
+      setAreaOracle(NO_AREA_ORACLE);
       await occt.init();
     }
   },
@@ -242,18 +250,19 @@ export const check: FileCheck<undefined, Result> = {
             const dg = inv.distance[k]!, p = Array.from(pts.slice(3 * k, 3 * k + 3));
             record(R.vertexDistance, ABS, dg, at);
             if (isPlanted && plant === 'vertex' && dg > 1e-3) seen = true;
-            const t = e?.param(p), dt = t === undefined ? undefined : mag(vec3(e!.point(t)).map((x, i) => x - p[i]!));
+            const t = e && refParam(e, p);
+            const dt = t === undefined ? undefined : mag(vec3(e!.point(t)).map((x, i) => x - p[i]!));
             const slack = 1e-9 + 1e-13 * mag(p);
             tally(R.vertexClass, !e ? 'geometry.ts doesn\'t evaluate the curve'
-              : dt === undefined ? 'geometry.ts has no parameter (unbounded, no closed form)'
+              : dt === undefined ? 'the reference has no parameter (unbounded, no closed form)'
               : Math.abs(dg - dt) <= slack ? 'the same foot'
-              : dg < dt ? 'cad-geom nearer (geometry.ts\'s search missed)' : 'geometry.ts nearer',
+              : dg < dt ? 'cad-geom nearer (the reference\'s search missed)' : 'the reference nearer',
               dt !== undefined && dg > dt + slack ? `${at}: ${dg} vs ${dt}` : undefined);
           });
         }
         if (!e) { tally(R.lengthStatus, 'no range: geometry.ts doesn\'t evaluate the curve'); continue; }
-        // Edges' ranges by edgeParams's rules (the given range, else the vertices' parameters, a period added for the
-        // edge's sense), the parameters cad-geom's; geometry.ts's own (its sampled search) compared.
+        // Edges' ranges by the reference's rules (the given range, else the vertices' parameters, a period added for
+        // the edge's sense), the parameters cad-geom's; the reference's own (its sampled search) compared.
         const ours = { ...e, range: [info.lo, info.hi] as [number, number], period: info.period || undefined,
           param: (p: number[]) => paramAt.get(p.join()) };
         const ranges: number[] = [], kept: number[] = [];
@@ -469,13 +478,13 @@ if (import.meta.main) {
   console.log('\n## First derivatives against geometry.ts, relative to max(1, |d1|), by kind');
   for (const [k, h] of Object.entries(all.d1).sort()) printHist(k, h, REL, '');
   printTally('First derivatives not compared', all.d1Skipped);
-  printTally('Vertices inverted: cad-geom against geometry.ts', all.vertexClass);
+  printTally('Vertices inverted: cad-geom against the reference', all.vertexClass);
   console.log('\n## Vertices\' distances from their curves (cad-geom)');
   printHist('measured', all.vertexDistance, ABS, ' mm');
   printTally('Inversion statuses', all.invertStatus);
   printTally('Inversion certainties', all.certainty);
   console.log(`  on a seam: ${all.onSeam}; alternatives given: ${all.alternatives}`);
-  printTally('Edge ranges: cad-geom\'s vertex parameters against geometry.ts\'s', all.rangeAgreement);
+  printTally('Edge ranges: cad-geom\'s vertex parameters against the reference\'s', all.rangeAgreement);
   printTally('Edge lengths: statuses', all.lengthStatus);
   console.log('\n## Edge lengths: estimated errors, relative');
   printHist('estimated', all.lengthError, REL, '');

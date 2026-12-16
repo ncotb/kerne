@@ -114,7 +114,7 @@ function tube({ side = 10, gap = 0, tol = 0.01, heights = [10, 10, 10, 10, 10], 
   const g = new Geometry(module, new Uint8Array(b.finish().buffer));
   return { g, surface, cylinder, plane, extrusion, tol };
 }
-const closes = (t: ReturnType<typeof tube>, row = t.surface) => closesInFact(t.g, row, t.g.surfaceInfo(row), t.tol);
+const closes = (t: ReturnType<typeof tube>, row = t.surface) => closesInFact(t.g, row, t.tol);
 
 test('closesInFact: a direction whose ends are one curve within the tolerance, on a surface wide across it, closes; '
   + 'its range its period', () => {
@@ -135,10 +135,8 @@ test('closesInFact: a direction whose ends are one curve within the tolerance, o
   assert.deepEqual(closes(t, t.extrusion), [1, 0]);
   const open = tube({ gap: 0.011 });
   assert.deepEqual(closes(open, open.extrusion), [0, 0]);
-  // Not evaluated: not told.
-  const refused = { evalSurface: () => ({ status: 'ok', statuses: [0, 3], values: new Float64Array(6) }) };
-  const info = t.g.surfaceInfo(t.surface);
-  assert.deepEqual(closesInFact(refused as unknown as Geometry, t.surface, info, 0.01), [NaN, NaN]);
+  // A surface not made: not told.
+  assert.deepEqual(closesInFact(t.g, 99, 0.01), [NaN, NaN]);
 });
 
 test('placeOn: a curve past a side a consumer reads as periodic is left there; one past a side not periodic is '

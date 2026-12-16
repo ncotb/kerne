@@ -120,7 +120,7 @@ void put(double* out, const Box3& b) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t cg_api_version() { return 4; }
+int32_t cg_api_version() { return 5; }
 
 /**
  * A model from `size` bytes at `buffer` (from malloc; owned by the model from now on, freed by cg_model_free or
@@ -299,6 +299,21 @@ int32_t cg_surface_info(int32_t h, int32_t row, double* out) {
 }
 
 /**
+ * The surface's periods (u, v) into out[0..1] as a consumer of a face at tol reads them (closeInFact at tol, the part's
+ * where tol isn't positive): its own, else its range where it closes in fact, else 0; makeSurface's status.
+ */
+int32_t cg_surface_closed(int32_t h, int32_t row, double tol, double* out) {
+  Status s;
+  Entry* e = entry(h);
+  if (!e || row < 0 || row >= e->model.surfaces()) return static_cast<int32_t>(Status::invalidModel);
+  std::unique_ptr<Surface> made = makeSurface(e->model, row, s);
+  if (!made) return static_cast<int32_t>(s);
+  SurfaceDomain d = closeInFact(std::move(made), tol > 0 ? tol : e->tols.part())->domain();
+  out[0] = d.uPeriod, out[1] = d.vPeriod;
+  return 0;
+}
+
+/**
  * S(u, v) and partials to `order` at n (u, v) pairs: out n x w x 3, w 1, 3 or 6 by order (p; du, dv; duu, duv, dvv),
  * status n.
  */
@@ -415,9 +430,10 @@ int32_t cg_surface_invert(int32_t h, int32_t row, const double* points, int32_t 
 // never does), it's derived as the p-curve's parameter is defined, the edge's 3D curve's (Part 42's SURFACE_CURVE;
 // cad-brep's README.md): the edge's range, or its vertices inverted onto its curve (a closed or periodic curve's range
 // a whole period apart where its vertices meet, else the way its sense runs, a vertex at a closed non-periodic
-// curve's junction taking the end its sense needs), then checked: the surface at the
-// p-curve's ends must reach the vertices. Past the 3D tolerance (a p-curve parameterized otherwise than its curve,
-// against Part 42: a B-spline fitted to a circle, say), the vertices' (u, v) are inverted onto the p-curve for its
+// curve's junction taking the end its sense needs), or without a vertex at an end its curve's whole domain the way
+// its sense runs; then checked: the surface at the p-curve's ends must reach the vertices. Past the 3D tolerance (a
+// p-curve parameterized otherwise than its curve, against Part 42: a B-spline fitted to a circle, say), the
+// vertices' (u, v) are inverted onto the p-curve for its
 // own parameters, taken where they land nearer (counted: cg_face_info); else the curve's, within 100 x the tolerance.
 // A coedge without a p-curve gets its edge's 3D curve projected onto the face's surface (projectCurve, at the edge's
 // tolerance, over the edge's parameters as above, the seam side its use takes by seamUseTakesTwin; made once per
@@ -503,7 +519,8 @@ void around(CurveDomain d, bool closed, bool forward, double t0, double& t1) {
 
 /**
  * The edge's curve parameters at its start and end (the file's comment): the edge's range, or its vertices inverted
- * onto its curve; NaN both where it has no 3D curve but has vertices. 0, or a face status.
+ * onto its curve, or without a vertex at an end its curve's domain (finite) by its sense; NaN both where it has no 3D
+ * curve but has vertices. 0, or a face status.
  */
 int32_t computeEdgeParams(int32_t h, int e, double& t0, double& t1);
 
@@ -528,6 +545,16 @@ int32_t computeEdgeParams(int32_t h, int e, double& t0, double& t1) {
   } else if (ci < 0 && vs >= 0 && ve >= 0) {
     // No 3D curve (trims in parameter space only): useRange takes the p-curve's own parameters at the vertices.
     t0 = t1 = NAN;
+  } else if (ci >= 0 && (vs < 0 || ve < 0)) {
+    // A curve and no vertex at an end (a face bounded by curve segments): the curve's whole domain, the way the edge
+    // runs, as tess-kerne's edges.cpp and cad-brep take it; none where the domain is unbounded.
+    Status s;
+    const Curve* c3 = curve(h, ci, s);
+    if (!c3) return static_cast<int32_t>(s);
+    const Range r = c3->domain().range;
+    if (!std::isfinite(r.lo) || !std::isfinite(r.hi)) return FACE_NO_RANGE;
+    const bool forward = m.edgeSameSense(e);
+    t0 = forward ? r.lo : r.hi, t1 = forward ? r.hi : r.lo;
   } else {
     if (ci < 0 || vs < 0 || ve < 0) return FACE_NO_RANGE;
     Status s;
@@ -1277,8 +1304,9 @@ int32_t cg_face_sense(int32_t h, int32_t face, int32_t* out) {
 /**
  * The edge's curve parameters at its start and end as the face API takes them (edgeParams: its range where the
  * model gives one, else its vertices inverted onto its curve, by its sense, a vertex at a closed non-periodic curve's
- * junction taking the end its sense needs) into out[0..1], NaN both for an edge without a 3D curve (its uses'
- * p-curves give their own); 0, or why not (makeCurve's status, a face status).
+ * junction taking the end its sense needs; without a vertex at an end, its curve's domain by its sense) into
+ * out[0..1], NaN both for an edge without a 3D curve (its uses' p-curves give their own); 0, or why not (makeCurve's
+ * status, a face status).
  */
 int32_t cg_edge_params(int32_t h, int32_t edge, double* out) {
   Entry* e = entry(h);

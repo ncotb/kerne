@@ -35,21 +35,48 @@ export interface Tight {
 }
 
 /**
- * The signed (u, v) area of a closed sequence of (u, v), unwrapped across the periods (0: none); NaN where, unwrapped,
- * it doesn't close (a loop winding a period, whose area means nothing here).
+ * The signed (u, v) area of a closed sequence of (u, v), unwrapped across the periods (0: none), and the sum of its
+ * terms' magnitudes (what its rounding scales with); the area NaN where, unwrapped, it doesn't close (a loop winding a
+ * period, whose area means nothing here).
  */
-function uvArea(uv: Float64Array | number[], pu: number, pv: number): number {
+function uvArea(uv: Float64Array | number[], pu: number, pv: number): { area: number; magnitude: number } {
   const n = uv.length / 2;
-  let a = 0, pu0 = uv[0]!, pv0 = uv[1]!;
+  let a = 0, mag = 0, pu0 = uv[0]!, pv0 = uv[1]!;
   const unwrap = (x: number, prev: number, p: number) => p > 0 ? x - p * Math.round((x - prev) / p) : x;
   for (let i = 1; i < n; i++) {
     const u = unwrap(uv[2 * i]!, pu0, pu), v = unwrap(uv[2 * i + 1]!, pv0, pv);
-    a += pu0 * v - u * pv0, pu0 = u, pv0 = v;
+    a += pu0 * v - u * pv0, mag += Math.abs(pu0 * v) + Math.abs(u * pv0), pu0 = u, pv0 = v;
   }
   // Back to the start: the same point, not a period away.
-  if ((pu > 0 && Math.abs(pu0 - uv[0]!) > pu / 2) || (pv > 0 && Math.abs(pv0 - uv[1]!) > pv / 2)) return NaN;
-  a += pu0 * uv[1]! - uv[0]! * pv0;
-  return a / 2;
+  if ((pu > 0 && Math.abs(pu0 - uv[0]!) > pu / 2) || (pv > 0 && Math.abs(pv0 - uv[1]!) > pv / 2)) {
+    return { area: NaN, magnitude: mag / 2 };
+  }
+  a += pu0 * uv[1]! - uv[0]! * pv0, mag += Math.abs(pu0 * uv[1]!) + Math.abs(uv[0]! * pv0);
+  return { area: a / 2, magnitude: mag / 2 };
+}
+
+/**
+ * Loops' (u, v) area (each a closed sequence of (u, v), unwrapped across the periods (0: none); NaN where one winds a
+ * period) and its rounding's bound: the shoelace sum's, its points times the unit roundoff, a margin of 4 on that,
+ * times its terms' magnitudes.
+ */
+export function loopsArea(loops: (Float64Array | number[])[], pu: number, pv: number):
+  { area: number; noise: number } {
+  let a = 0, mag = 0, n = 0;
+  for (const uv of loops) {
+    const r = uvArea(uv, pu, pv);
+    a += r.area, mag += r.magnitude, n += uv.length / 2;
+  }
+  return { area: Math.abs(a), noise: 4 * n * Number.EPSILON * mag };
+}
+
+/**
+ * Whether a face's loose image (its area `loose`) has collapsed what its exact feet bound: under COLLAPSED_SHARE of
+ * their area, where that area is past its rounding. Exact feet bounding nothing past rounding (loops that are lines in
+ * (u, v), a band round a surface that doesn't close) collapse nothing, whatever the loose image's own rounding gives.
+ */
+export function collapsed(loose: number, exact: { area: number; noise: number }): boolean {
+  return exact.area > exact.noise && loose < COLLAPSED_SHARE * exact.area;
 }
 
 /**
@@ -116,13 +143,10 @@ export function tightFaces(g: Geometry, d: BrepData, fitTolerance: number): Tigh
       xyz.set(c, Array.from({ length: N }, (_, i) => [p[3 * i]!, p[3 * i + 1]!, p[3 * i + 2]!] as V));
     }
     if (!ok) continue;
-    const imageArea = (uvOf: (c: number) => ArrayLike<number>) => {
-      let a = 0;
-      for (const cs of loops) a += uvArea(cs.flatMap((c) => Array.from(uvOf(c))), si.uPeriod, si.vPeriod);
-      return Math.abs(a);
-    };
+    const imageArea = (uvOf: (c: number) => ArrayLike<number>) =>
+      loopsArea(loops.map((cs) => cs.flatMap((c) => Array.from(uvOf(c)))), si.uPeriod, si.vPeriod);
     // The loose image's area against the domain's (each direction's span where finite, else the image's own).
-    const looseArea = imageArea((c) => loose.get(c)!);
+    const looseArea = imageArea((c) => loose.get(c)!).area;
     const all = loops.flat().flatMap((c) => Array.from(loose.get(c)!));
     const extent = (k: number, lo: number, hi: number) => {
       if (Number.isFinite(lo) && Number.isFinite(hi)) return hi - lo;
@@ -139,8 +163,8 @@ export function tightFaces(g: Geometry, d: BrepData, fitTolerance: number): Tigh
       const inv = g.invertSurface(surface, xyz.get(c)!.flat(), box, 1e-12);
       exact.set(c, Float64Array.from(inv.params));
     }
-    const exactArea = imageArea((c) => exact.get(c)!);
-    if (!(looseArea < COLLAPSED_SHARE * exactArea)) continue;
+    const exactImage = imageArea((c) => exact.get(c)!), exactArea = exactImage.area;
+    if (!collapsed(looseArea, exactImage)) continue;
     // The loosest fit, from the curves' fit tolerance down, whose image keeps the area: its bare uses projected at it
     // (the given p-curves' images as they are).
     let found = NaN;
@@ -153,7 +177,7 @@ export function tightFaces(g: Geometry, d: BrepData, fitTolerance: number): Tigh
         if (!('uv' in p) || p.uv.some((x) => Number.isNaN(x))) { made = false; break; }
         at.set(c, p.uv);
       }
-      if (made && imageArea((c) => at.get(c)!) >= KEPT_SHARE * exactArea) found = tol;
+      if (made && imageArea((c) => at.get(c)!).area >= KEPT_SHARE * exactArea) found = tol;
     }
     if (Number.isNaN(found)) out.left.push(f);
     else out.fit.set(f, found);

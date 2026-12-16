@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
+import '../../cad-scene/test/host-modules.ts';
 import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, TessellationResult, Tessellator }
   from '@ncotb/cad-scene';
 import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, LentError,
@@ -18,7 +19,8 @@ import { glb, gltfJson } from '@ncotb/gltf-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
 import { MESH_PROFILES } from '@ncotb/cad-scene';
 import { defaultSettings } from '../src/tessellation.ts';
-import { analysisFor, BrepBuilder, faceOutlines, openBrep, rowCount } from '@ncotb/cad-brep';
+import { analysisFor, BrepBuilder, openBrep, rowCount } from '@ncotb/cad-brep';
+import { faceOutlines } from '@ncotb/cad-scene';
 
 // (The fake pools' results come without records, so this thread records them, as the model worker does with
 // cad-oracle as its judge: model-worker.ts. No test here reads a face's verdict, so no judge.)

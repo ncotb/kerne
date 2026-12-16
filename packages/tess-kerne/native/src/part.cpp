@@ -287,7 +287,6 @@ struct PartMesher::Impl {
   static constexpr double kCrossingGrowth = 1.5;
   static constexpr int kCrossingRuns = 3;
   std::vector<double> capKeep, patchRatio;
-  std::vector<ThinRecord> thinRecords;
   /** The memos' bytes together (estimated; declared first, as their destructors count it down). */
   size_t memoBytes = 0, memoPeak = 0;
   /** Per face, its criteria's verdicts kept across its meshings (PartOptions::reuseVerdicts), made as first meshed. */
@@ -392,7 +391,7 @@ struct PartMesher::Impl {
   /** In the rounds: the poles whose rings were shrunk for a split asked inside them, the faces meshed again for it. */
   int ringsShrunk = 0, ringFacesRemeshed = 0;
   /** Faces meshed again by balanceArea, over its passes. */
-  int areaBalanced = 0, areaUndone = 0, thinRemeshed = 0, thinKept = 0;
+  int areaBalanced = 0, areaUndone = 0;
   /** The progress of the pass under way (PartOptions::progress). */
   PartProgress at;
   void report(const PartProgress& p) const {
@@ -1247,34 +1246,6 @@ struct PartMesher::Impl {
     stateTo(lantern, f, x.lantern), stateTo(sliver, f, x.sliver), stateTo(meshedAt, f, x.meshedAt);
     stateTo(faceBox, f, x.faceBox), stateTo(collapseInfo, f, x.collapse);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
-  }
-
-  /** PartOptions::thinTiltLimit's pass: each face far enough over its patch meshed again holding thin triangles. */
-  void holdThin() {
-    if (!(o.thinTiltLimit > 0)) return;
-    const int nf = m.faces();
-    for (int f = 0; f < nf; f++) {
-      const FaceMesh& fm = faces[f];
-      if (fm.status != Status::ok || isFrozen(f) || !criteria[f] || !surfaces[f] || fm.triangles.empty()) continue;
-      const double before = patchRatio[f];
-      ThinRecord& rec = thinRecords[f];
-      rec.ratio = before, rec.trianglesBefore = fm.triangles.size() / 3;
-      if (!(before > 1 + o.thinTiltLimit)) continue;
-      rec.held = 1;
-      const bool cappedBefore = fm.capped;
-      const FaceState was = saveFace(f);
-      criteria[f]->setHoldThin(true);
-      if (f < static_cast<int>(memos.size())) memos[f].reset();
-      meshFace(f), thinRemeshed++;
-      const FaceMesh& n = faces[f];
-      if (n.status == Status::ok && (!n.capped || cappedBefore) && patchRatio[f] - 1 <= 0.5 * (before - 1)) {
-        capCheck(f), thinKept++;
-        rec.held = 2;
-        continue;
-      }
-      criteria[f]->setHoldThin(false);
-      restoreFace(f, was);
-    }
   }
 
   void checkDeviation() {
@@ -2519,6 +2490,7 @@ struct PartMesher::Impl {
     if (!creaseLines[f].empty()) c->setCreases(creaseLines[f]);
     std::unique_ptr<SurfaceCriteria> own = std::move(criteria[f]);
     criteria[f] = std::move(c);
+    if (thinDropped[f] > 0 && !thinRestored[f]) criteria[f]->setThinTilt(false);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
     meshFace(f);
     const bool better = faces[f].status == Status::ok && patchRatio[f] < ratioBefore;
@@ -2556,12 +2528,74 @@ struct PartMesher::Impl {
       // where the face's domain then isn't one (projected, such a use can run the pole line there and back, crossing
       // the loop), it is meshed again without them, from then on (EdgeMesh::dropPoleUses).
       if (faces[f].status == Status::invalidModel && em->dropPoleUses(f)) meshOnce(f);
-      if (!lantern[f] || !faces[f].capped) return;
-      lantern[f] = 0;
-      meshOnce(f);
+      if (lantern[f] && faces[f].capped) lantern[f] = 0, meshOnce(f);
+      thinTiltBudget(f);
     } catch (const std::exception& e) {
       failThrown(f, e);
     }
+  }
+
+  /**
+   * PartOptions::thinTiltBudget after face f's meshing: where its count under the bound passes the budget's multiple
+   * of its count without the bound (measured on an earlier boundary; before any, of its expected count), that count
+   * is measured again on its boundary as it is (a meshing without the bound, on a memo of its own). Past the multiple
+   * of it, the bound is dropped for the face, its mesh without it kept; else everything the measuring meshing changed
+   * is put back (saveFace's state, its counters of blocked rounds and dropped splits among them; the strip, the curl,
+   * the memo), so the face's meshings go on as without the budget.
+   */
+  void thinTiltBudget(int f) {
+    const double k = o.thinTiltBudget;
+    if (!(k > 0) || !(o.d.thinTilt > 0) || !(o.d.angular > 0) || o.expectedOnly || !criteria[f] || thinDropped[f])
+      return;
+    const double n = faces[f].triangles.size() / 3.0;
+    const double base = thinFree[f] > 0 ? thinFree[f] : std::max(faces[f].capExpected, 1.0);
+    if (!(n > o.thinTiltBudgetFloor) || !(n > k * base))
+      return;
+    // (Everything a meshing leaves for the face's next ones, saveFace's and the strip's and curl's: kept, the face is
+    // as if never measured.)
+    const FaceState saved = saveFace(f);
+    const char strip = strippable[f];
+    const Curl curl = curls[f];
+    std::unique_ptr<VerdictMemo> memo = f < static_cast<int>(memos.size()) ? std::move(memos[f]) : nullptr;
+    criteria[f]->setThinTilt(false);
+    meshOnce(f);
+    thinFree[f] = std::max(faces[f].triangles.size() / 3.0, 1.0);
+    if (n > k * thinFree[f]) {
+      thinDropped[f] = n;
+      faces[f].thinTiltDropped = n, faces[f].thinTiltFree = thinFree[f];
+      return;
+    }
+    criteria[f]->setThinTilt(true);
+    restoreFace(f, saved);
+    strippable[f] = strip, curls[f] = curl;
+    if (f < static_cast<int>(memos.size())) memos[f] = std::move(memo);
+  }
+  /**
+   * Per face (thinTiltBudget): its count without the thin tilt bound, as last measured (else 0); its count under the
+   * bound that passed the budget, the bound then dropped for it (else 0).
+   */
+  std::vector<double> thinFree, thinDropped;
+  /** Per face: whether restoreThinTilt gave it the bound back, its thinDropped kept (not measured again). */
+  std::vector<char> thinRestored;
+
+  /**
+   * PartOptions::thinTiltRestore after the split rounds: each face the budget left without the bound, ok and not
+   * frozen, past 1 + thinTiltRestore over its patch, meshed again under the bound, its verdicts made without the bound
+   * dropped (the memo's: else they'd give the same mesh). Whether any was.
+   */
+  bool restoreThinTilt() {
+    if (!(o.thinTiltRestore > 0)) return false;
+    bool any = false;
+    for (int f = 0; f < static_cast<int>(faces.size()); f++) {
+      if (!(thinDropped[f] > 0) || thinRestored[f] || !criteria[f] || faces[f].status != Status::ok || isFrozen(f)
+          || !(patchRatio[f] > 1 + o.thinTiltRestore))
+        continue;
+      thinRestored[f] = 1;
+      criteria[f]->setThinTilt(true);
+      if (f < static_cast<int>(memos.size())) memos[f].reset();
+      meshFace(f), capCheck(f), any = true;
+    }
+    return any;
   }
 
   /** Per face, whether its meshing threw (meshFace): failed, and not meshed again. */
@@ -2823,6 +2857,8 @@ struct PartMesher::Impl {
     // half as many; maxPointsPerFace, given, instead.
     out.capExpected = domainExpected(d, *criteria[f]);
     out.gradedStretch = graded[f];
+    out.thinTiltDropped = thinDropped[f], out.thinTiltFree = thinDropped[f] > 0 ? thinFree[f] : 0;
+    out.thinTiltRestored = thinRestored[f] != 0;
     out.overBudget = overBudget[f];
     const int surfaceKind = m.faceSurface(f) >= 0 ? m.surfaceKind(m.faceSurface(f)) : 0;
     const double multiple = o.freeFormStretchCap > 0 && !(overBudget[f] > 0) && !(surfaceKind >= CBR_SURFACE_PLANE &&
@@ -3543,11 +3579,11 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.criteria.resize(nf);
   I.creaseLines.assign(nf, {}), I.critBox.assign(nf, {}), I.retried.assign(nf, 0), I.retriedKept.assign(nf, 0);
   I.graded.assign(nf, 0), I.firstStretch.assign(nf, 0), I.overBudget.assign(nf, 0);
+  I.thinFree.assign(nf, 0), I.thinDropped.assign(nf, 0), I.thinRestored.assign(nf, 0);
   I.loosened.assign(nf, 0);
   I.lantern.assign(nf, 0), I.sliver.assign(nf, 0), I.crossingsBefore.assign(nf, SIZE_MAX), I.crossingRuns.assign(nf, 0);
   I.curls.assign(nf, {});
   I.capKeep.assign(nf, 0), I.patchRatio.assign(nf, 0);
-  I.thinRecords.assign(nf, ThinRecord{});
   I.memos.resize(nf);
   I.meshedAt.assign(nf, 0);
   I.criteriaStatus.assign(nf, Status::unsupported);
@@ -3760,6 +3796,8 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     }
     if (any) runRounds(I.rounds + kRetryRounds);
   }
+  // (PartOptions::thinTiltRestore: before the retries, which judge the face as the bound leaves it.)
+  if (I.restoreThinTilt()) runRounds(I.rounds + kRetryRounds);
   {
     bool any = false;
     for (int f = 0; f < nf; f++)
@@ -3769,20 +3807,12 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   // (The faces balanceArea meshed again may want splits of their own: the rounds once more.)
   I.balanceArea();
   if (I.areaBalanced) runRounds(I.rounds + kRetryRounds);
-  I.holdThin();
-  if (I.thinKept) {
-    // (The faces kept ask splits of their neighbours, whose boundaries change: balanced once more.)
-    runRounds(I.rounds + kRetryRounds);
-    const int balanced = I.areaBalanced;
-    I.balanceArea();
-    if (I.areaBalanced > balanced) runRounds(I.rounds + kRetryRounds);
-  }
   I.meshFrozenAgain();
   I.stripFailed();
   I.memos.clear();
   for (int f = 0; f < nf; f++) I.dropCaches(f);
   if (I.o.collapseTurned) I.collapseTurned();
-  // (Once, on the meshes as the rounds, areaBalance, thinTiltLimit and collapseTurned leave them: inside every
+  // (Once, on the meshes as the rounds, areaBalance and collapseTurned leave them: inside every
   // meshing, collapsing changes the refused triangles and so the rounds' splits, and the meshes after can hold needles
   // it can't mend; before collapseTurned, a needle's collapse can take away the move that mends a turned triangle.)
   if (I.o.collapseNeedles)
@@ -3802,8 +3832,6 @@ const EdgeMesh& PartMesher::edges() const { return *impl_->em; }
 int PartMesher::rounds() const { return impl_->rounds; }
 int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
-int PartMesher::thinRemeshed() const { return impl_->thinRemeshed; }
-int PartMesher::thinKept() const { return impl_->thinKept; }
 void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
   const Impl& I = *impl_;
   const Model& m = I.m;
@@ -3838,7 +3866,6 @@ void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
     if (it != at.end() && it->first == b) keys[k] = it->second;
   }
 }
-const ThinRecord& PartMesher::thinRecord(int f) const { return impl_->thinRecords[f]; }
 size_t PartMesher::verdictPeak() const { return impl_->memoPeak; }
 
 } // namespace tesskerne

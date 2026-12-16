@@ -62,9 +62,10 @@ export async function keyPrefix(info: TessellatorInfo): Promise<{ backend: strin
  * The key for a request to a backend: the backend's prefix (`keyPrefix`), then SHA-256 (hex) over the cache format, the
  * backend's name and version, the request's deflections (both angles: the edges' as edgeAngle resolves it, so a request
  * without one keys as one naming its default), its options (its minAngle, maxEdge, elementaryStretchCap,
- * elementaryWidthSize, freeFormStretchCap, the stretch budgets and flipShape where given; not its target, which no
- * backend reads, nor its memory budget or the counts a budget is judged by, expectedTriangles: the package's README
- * says why), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions),
+ * elementaryWidthSize, freeFormStretchCap, the stretch budgets, flipShape and thinTilt where given; not its target,
+ * which no backend reads, nor its memory budget or the counts a budget is judged by, expectedTriangles: the
+ * package's README says why), the options the backend's init was given that change meshes
+ * (TessellatorInfo.meshOptions),
  * its payload, and its analysis where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's
  * meshes don't change). Not whether it asks for edges or measures: a backend's triangles don't depend on them
  * (`Tessellator`), so one entry serves requests with and without.
@@ -83,6 +84,7 @@ export async function cacheKey(info: TessellatorInfo, req: TessellationRequest):
     ...(req.elementaryStretchBudget !== undefined ? [['elementaryStretchBudget', req.elementaryStretchBudget]] : []),
     ...(req.freeFormStretchBudget !== undefined ? [['freeFormStretchBudget', req.freeFormStretchBudget]] : []),
     ...(req.flipShape !== undefined ? [['flipShape', req.flipShape]] : []),
+    ...(req.thinTilt !== undefined ? [['thinTilt', req.thinTilt]] : []),
     // (The options the backend's init was given that change meshes, sorted by name: TessellatorInfo.meshOptions.)
     ...(info.meshOptions && Object.keys(info.meshOptions).length
       ? [['meshOptions', Object.keys(info.meshOptions).sort().map((k) => [k, info.meshOptions![k]])]] : []),

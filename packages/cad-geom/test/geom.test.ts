@@ -655,6 +655,42 @@ test('faces: edges on a closed B-spline split at its junction run the way their 
   }
 });
 
+test('edgeParams: an edge with a curve and no vertex at an end takes its curve\'s domain by its sense, as tess-kerne '
+  + 'and cad-brep do; none where that\'s unbounded', { skip }, async () => {
+  // A disc of radius 2 on z = 0 bounded by one circle edge without vertices, its sense either way (the loop's use
+  // turned to match, so the face is the disc both times): [0, 2 pi] or [2 pi, 0], and the face API meshes from it.
+  const module = await init();
+  const XY = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
+  for (const sameSense of [true, false]) {
+    const b = new BrepBuilder();
+    const plane = b.addSurface({ kind: 'plane', position: XY });
+    const rim = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: XY, radius: 2 }), sameSense });
+    const f = b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+      coedges: [{ edge: rim, orientation: sameSense ? 'forward' : 'reversed' }] }] });
+    b.addItem({ kind: 'face', ref: f });
+    using g = new Geometry(module, new Uint8Array(b.finish().buffer));
+    const ep = g.edgeParams(0);
+    assert.deepEqual([ep.status, ep.t0, ep.t1], sameSense ? ['ok', 0, 2 * Math.PI] : ['ok', 2 * Math.PI, 0]);
+    assert.equal(g.faceInfo(0).status, 'ok', `sameSense ${sameSense}`);
+    const r = g.classifyOnFace(0, [0.5, 0.5, 1.9, 0, 2.1, 0, 0, -3]);
+    assert.deepEqual([...r.sides].map((x) => ['in', 'out', 'on'][x]), ['in', 'in', 'out', 'out'],
+      `sameSense ${sameSense}`);
+  }
+  // An open B-spline (t 0 to 3) with a vertex at its start only, against its sense: [3, 0]; an unbounded line with
+  // none: noPcurveRange.
+  const b = new BrepBuilder();
+  const v = b.addVertex({ point: [0, 0, 0] });
+  const spline = b.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1, 2, 3], multiplicities: [2, 1, 1, 2],
+    poles: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], closed: false, selfIntersect: false, form: 'polyline_form' });
+  const line = b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [1, 0, 0], magnitude: 1 });
+  const edges = [b.addEdge({ curve: spline, start: v, sameSense: false }), b.addEdge({ curve: line, sameSense: true })];
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'wire', members: edges.map((ref) => ({ ref })) }) });
+  using g = new Geometry(module, new Uint8Array(b.finish().buffer));
+  const s = g.edgeParams(0), l = g.edgeParams(1);
+  assert.deepEqual([s.status, s.t0, s.t1], ['ok', 3, 0]);
+  assert.equal(l.status, 'noPcurveRange');
+});
+
 test('faces: a B-spline\'s collapsed side is a pole line; a surface closed in fact gets a period', { skip },
   async () => {
   const module = await init();
@@ -1384,4 +1420,33 @@ test('faces: p-curves wholly off the surface\'s domain give way to their edges\'
     g.setProjectMissingPcurves(false);
     assert.equal(g.faceInfo(0).status, 'pcurveRangeOff', name);
   }
+});
+
+test('surfaceClosed: a direction closed in fact at the tolerance asked (the part\'s where it isn\'t positive), a '
+  + 'periodic one its own period, a row not made its status', async () => {
+  const module = await init();
+  // A linear B-spline tube round a 10 mm square in u (0 to 1), up z in v, its last pole row `gap` along x from its
+  // first; uncertainty 0.01; and a cylinder.
+  const tube = (gap: number) => {
+    const b = new BrepBuilder({ uncertainty: 0.01 }), ring = [[0, 0], [10, 0], [10, 10], [0, 10], [gap, 0]];
+    b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 0.25, 0.5, 0.75, 1], vKnots: [0, 1],
+      uMultiplicities: [2, 1, 1, 1, 2], vMultiplicities: [2, 2],
+      poles: ring.map(([x, y]) => [[x!, y!, 0], [x!, y!, 10]]), uClosed: false, vClosed: false,
+      selfIntersect: false, form: 'unspecified' });
+    b.addSurface({ kind: 'cylinder', radius: 2, position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+    return new Geometry(module, new Uint8Array(b.finish().buffer));
+  };
+  using g = tube(0.005);
+  const at = (row: number, tol: number) => {
+    const r = g.surfaceClosed(row, tol);
+    return [r.status, r.uPeriod, r.vPeriod];
+  };
+  assert.deepEqual(at(0, 0.01), ['ok', 1, 0]);
+  assert.deepEqual(at(0, 0.001), ['ok', 0, 0]);
+  assert.deepEqual(at(0, 0), ['ok', 1, 0]);
+  using apart = tube(0.02);
+  assert.deepEqual([apart.surfaceClosed(0, 0).uPeriod, apart.surfaceClosed(0, 0.03).uPeriod], [0, 1]);
+  const [s, pu, pv] = at(1, 0.01);
+  assert.ok(s === 'ok' && Math.abs(pu as number - 2 * Math.PI) < 1e-12 && pv === 0);
+  assert.equal(g.surfaceClosed(7, 0.01).status, 'invalidModel');
 });

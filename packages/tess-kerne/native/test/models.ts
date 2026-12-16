@@ -4234,6 +4234,33 @@ function cut(file: string): BrepBuilder {
  */
 export const lmp1NeedleOrder = (): BrepBuilder => cut('lmp1-needle-order.cbr');
 /**
+ * sit-stand's (the mcad-step demo's sit-stand-ap214.stpZ) #1628 face #38974 alone, healed: a rational B-spline,
+ * degree 3 by 2 over 124 conic spans joined smoothly, whose stretched metric meshes it in triangles thinner than the
+ * floor almost everywhere (0.37 long, 0.0085 across); at d 0.1 and 15 degrees some tilt 33-35 degrees, and refining
+ * those under the thin tilt bound makes more such, the face growing round after round (231k triangles, 41 rounds,
+ * against 36k unbounded): past PartOptions::thinTiltBudget, meshed without the bound.
+ */
+export const sitStandStretched = (): BrepBuilder => cut('sit-stand-stretched.cbr');
+/**
+ * wgehaeuse_surface #71291's cone #40785 alone, healed: at d 0.05 and 7.5 degrees (edges 3.75) its split rounds more
+ * than double its triangles (25, then 57) with or without the thin tilt bound, so PartOptions::thinTiltBudget's count
+ * measured again keeps the bound.
+ */
+export const wgehaeuseConeRounds = (): BrepBuilder => cut('wgehaeuse-cone-rounds.cbr');
+/**
+ * wgehaeuse_surface #71291's torus #30106 alone, healed: at d 0.05 and 7.5 degrees (edges 3.75) its mesh under the
+ * thin tilt bound (16,456 triangles at its first meshing) passes twice its expected count, and its count without the
+ * bound (9,610) is within half of it: PartOptions::thinTiltBudget measures it and keeps the bound.
+ */
+export const wgehaeuseTorusKept = (): BrepBuilder => cut('wgehaeuse-torus-kept.cbr');
+/**
+ * race-car (the mcad-step demo's race-car.stpZ) #173452's B-spline #1090905 alone, healed: at d 0.1 and 15 degrees
+ * (edges 7.5) its first meshing under the thin tilt bound (3,671 triangles) passes twice its count without it (1,105),
+ * so PartOptions::thinTiltBudget drops the bound; without it the face ends the rounds past 5 % over its patch, so
+ * PartOptions::thinTiltRestore gives it back (3,438 triangles, as under the bound with no budget, 3,718).
+ */
+export const raceCarRestored = (): BrepBuilder => cut('race-car-restored.cbr');
+/**
  * aquarium's (the mcad-step demo's aquarium.stpZ) #216030 alone, healed: a thread's ribbon, a ruled B-spline 131.9 long
  * and 0.004 wide under an uncertainty of 0.02, one edge off its surface by up to 0.0023 and across the other in (u, v)
  * about 15 times, which no split mends: zipped (fanUnderTolerance), else failed.
@@ -4448,7 +4475,8 @@ export function underToleranceTriangles(): BrepBuilder {
 export const distortedNarrow = (): BrepBuilder => distortedStrip(0.013);
 
 export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(),
-  curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder,
+  curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder, sitStandStretched,
+  wgehaeuseConeRounds, wgehaeuseTorusKept, raceCarRestored,
   lmp1FewerTurned, lmp1FewerLeft,
   longBand, bands64: () => bands(64), bandZ, longSweep,
   torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),

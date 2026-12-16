@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { faceOutlines } from '@ncotb/cad-brep';
+import { init } from '@ncotb/cad-geom';
 import { seamCylinder } from '../../cad-brep/test/models.ts';
 import { tagged } from './models.ts';
-import { addLod, chooseLod, dropSourceDegenerate, exportView, identity, levelFrom, levelJson, tessellateScene,
-  type Lod, type Mesh, type Part, type Scene } from '../src/index.ts';
+import { addLod, chooseLod, dropSourceDegenerate, exportView, faceOutlines, identity, levelFrom, levelJson,
+  tessellateScene, type Lod, type Mesh, type Part, type Scene } from '../src/index.ts';
+
+// (Outlines ask cad-geom for edges' parameters.)
+await init();
 
 const mesh = (n: number): Mesh => ({ origin: [0, 0, 0], positions: new Float32Array(9 * n),
   indices: Uint32Array.from({ length: 3 * n }, (_, i) => i), faces: [] });

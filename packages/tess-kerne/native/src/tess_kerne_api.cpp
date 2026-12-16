@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "cad_analysis.h"
 #include "cad_geom/project.h"
 #include "cad_geom/surface.h"
 #include "tess_kerne/expected_counts.h"
@@ -72,6 +73,8 @@ struct Result {
   std::string diag;
 };
 thread_local Result result;
+/** The diag's overPatch record: the faces whose mesh is over its patch (FaceMesh::patchRatio) by this or more. */
+constexpr double kOverPatch = 0.01;
 /** tc_expected_counts' last answer: face id, expected count (0: none), 2 numbers each. */
 thread_local std::vector<double> expectedOut;
 /** records.ts's CHECK codes. */
@@ -128,8 +131,14 @@ thread_local bool keepDefects = PartOptions{}.keepDefects;
 thread_local bool develop = PartOptions{}.develop;
 // PartOptions::areaBalance for the next calls (0: none).
 thread_local double areaBalance = PartOptions{}.areaBalance;
-// PartOptions::thinTiltLimit for the next calls (0: never).
-thread_local double thinTiltLimit = PartOptions{}.thinTiltLimit;
+// Deflections::thinTilt for the next calls (0: thin facets exempt whatever their tilt).
+thread_local double thinTilt = Deflections{}.thinTilt;
+// PartOptions::thinTiltBudget for the next calls (0: no limit).
+thread_local double thinTiltBudget = PartOptions{}.thinTiltBudget;
+// PartOptions::thinTiltBudgetFloor for the next calls.
+thread_local double thinTiltBudgetFloor = PartOptions{}.thinTiltBudgetFloor;
+// PartOptions::thinTiltRestore for the next calls.
+thread_local double thinTiltRestore = PartOptions{}.thinTiltRestore;
 // PartOptions::collapseNeedles for the next calls.
 thread_local bool collapseNeedles = PartOptions{}.collapseNeedles;
 // PartOptions::stepOverTangles for the next calls.
@@ -142,9 +151,12 @@ thread_local bool meshCurls = PartOptions{}.meshCurls;
 thread_local bool failFoldedFans = PartOptions{}.failFoldedFans;
 // PartOptions::consistentFans and apexCorners for the next calls.
 thread_local bool consistentFans = true, apexCorners = true;
-// PartOptions::analysis for the next calls: the caller's buffer, kept alive by it until set again.
+// PartOptions::analysis for the next calls: the caller's buffer, kept alive by it until set again, or analysisCopy.
 thread_local const uint8_t* analysis = nullptr;
 thread_local size_t analysisSize = 0;
+// (An analysis given at an address not 8-byte aligned, copied: cba_open refuses such a buffer, and a binding's
+// caller may hand any view, one deserialized from a worker's message at any offset.)
+thread_local std::vector<uint64_t> analysisCopy;
 
 void put(std::vector<float>& out, Vec3 p, const double* o) {
   out.insert(out.end(), {static_cast<float>(p.x - o[0]), static_cast<float>(p.y - o[1]),
@@ -223,7 +235,10 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.keepDefects = keepDefects;
   opts.develop = develop;
   opts.areaBalance = areaBalance;
-  opts.thinTiltLimit = thinTiltLimit;
+  opts.d.thinTilt = thinTilt;
+  opts.thinTiltBudget = thinTiltBudget;
+  opts.thinTiltBudgetFloor = thinTiltBudgetFloor;
+  opts.thinTiltRestore = thinTiltRestore;
   opts.collapseNeedles = collapseNeedles;
   opts.stepOverTangles = stepOverTangles;
   opts.fanUnderTolerance = fanUnderTolerance;
@@ -245,7 +260,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 32; }
+int tc_api_version() { return 37; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -360,10 +375,27 @@ void tc_set_develop(int on) { develop = on != 0; }
  */
 void tc_set_area_balance(double limit) { areaBalance = limit >= 0 ? limit : PartOptions{}.areaBalance; }
 /**
- * How far over its patch a face's mesh may be before it's meshed again holding its thin triangles to the angle, for
- * the next calls (PartOptions::thinTiltLimit; default 0.02, 0 never); a negative value the default.
+ * How far a triangle thinner than the refinement floor may tilt against its corners' normals, as a multiple of the
+ * angle, for the next calls (Deflections::thinTilt; default 2, 0 no bound); a negative value the default.
  */
-void tc_set_thin_tilt_limit(double limit) { thinTiltLimit = limit >= 0 ? limit : PartOptions{}.thinTiltLimit; }
+void tc_set_thin_tilt(double k) { thinTilt = k >= 0 ? k : Deflections{}.thinTilt; }
+/**
+ * The thin tilt bound's budget per face, a multiple of its triangles without the bound, for the next calls
+ * (PartOptions::thinTiltBudget; default 2, 0 no limit); a negative value the default.
+ */
+void tc_set_thin_tilt_budget(double k) { thinTiltBudget = k >= 0 ? k : PartOptions{}.thinTiltBudget; }
+/**
+ * The triangles past which a face's thin tilt budget applies, for the next calls (PartOptions::thinTiltBudgetFloor;
+ * default 0); a negative value the default.
+ */
+void tc_set_thin_tilt_budget_floor(double n) {
+  thinTiltBudgetFloor = n >= 0 ? n : PartOptions{}.thinTiltBudgetFloor;
+}
+/**
+ * How far over its patch a face left without the thin tilt bound may end the rounds before it gets the bound back, for
+ * the next calls (PartOptions::thinTiltRestore; default 0.05, 0 never); a negative value the default.
+ */
+void tc_set_thin_tilt_restore(double r) { thinTiltRestore = r >= 0 ? r : PartOptions{}.thinTiltRestore; }
 /** Whether the next calls collapse their faces' needles (PartOptions::collapseNeedles); default 1. */
 void tc_set_collapse_needles(int on) { collapseNeedles = on != 0; }
 /** Whether the next calls step over edges whose curves cross themselves (PartOptions::stepOverTangles); default 1. */
@@ -386,12 +418,20 @@ void tc_set_fail_folded_fans(int on) { failFoldedFans = on != 0; }
 void tc_set_fan_rules(int consistent, int corners) { consistentFans = consistent != 0, apexCorners = corners != 0; }
 
 /**
- * The model's analysis buffer for the next calls (PartOptions::analysis: 8-byte aligned, held by the caller until
- * set again), or none (size 0).
+ * The model's analysis buffer for the next calls (PartOptions::analysis), or none (size 0): held by the caller until
+ * set again where it's 8-byte aligned, else copied. One that isn't an analysis buffer is reported by the next
+ * tc_tessellate's "analysisRefused" and not used.
  */
 void tc_set_analysis(const uint8_t* data, int size) {
-  analysis = size > 0 ? data : nullptr;
   analysisSize = size > 0 ? static_cast<size_t>(size) : 0;
+  analysis = size > 0 ? data : nullptr;
+  if (analysis && (reinterpret_cast<uintptr_t>(analysis) & 7) != 0) {
+    analysisCopy.assign((analysisSize + 7) / 8, 0);
+    std::memcpy(analysisCopy.data(), data, analysisSize);
+    analysis = reinterpret_cast<const uint8_t*>(analysisCopy.data());
+  } else {
+    std::vector<uint64_t>().swap(analysisCopy);
+  }
 }
 
 /** tc_tessellate's meshing, which may throw (std::bad_alloc). */
@@ -468,6 +508,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     return -1;
   }
   const SurfaceFaces surfaceFaces(m);
+  cba_view analysisViews[CBA_COLUMN_COUNT];
+  const bool analysisRefused = analysis && cba_open(analysis, analysisSize, analysisViews) != 0;
   const double o[3] = {ox, oy, oz};
   double partLength = 0;
   PartOptions opts = partOptions(m, linear, angular, partLength);
@@ -482,6 +524,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   std::vector<uint32_t> ringBlocked, ringBlockedRounds, capped, dropped, droppedCount, graded, overBudget, memoryCapped;
   std::vector<uint32_t> stripped;
   std::string strippedWidth = "[";
+  std::vector<uint32_t> thinDropped;
+  std::string thinDroppedCounts = "[";
   std::string gradedStretch = "[", overBudgetExpected = "[", memoryCappedFrom = "[", memoryCappedTo = "[";
   // (Each face kept with a defect, PartOptions::keepDefects: [id, turned, deviation over max(d, tol), capped 0/1, past
   // the limits 0/1, its edges off its surface past max(d, tol): 1 an edge, 2 a vertex, else 0, its id, the distance
@@ -541,6 +585,10 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   std::unordered_map<uint64_t, uint32_t> splitAt;
   for (int f = 0; f < m.faces(); f++) {
     const FaceMesh& fm = pm.face(f);
+    if (fm.thinTiltDropped > 0)
+      thinDroppedCounts += (thinDropped.empty() ? "" : ",") + num(fm.thinTiltDropped) + "," + num(fm.thinTiltFree)
+        + (fm.thinTiltRestored ? ",1" : ",0"),
+        thinDropped.push_back(faceId[f]);
     if (fm.gradedStretch > 0)
       gradedStretch += (graded.empty() ? "" : ",") + num(fm.gradedStretch), graded.push_back(faceId[f]);
     if (fm.overBudget > 0)
@@ -807,18 +855,17 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       "\"]";
   }
   fallbacks += "]";
-  // (PartMesher::thinRecord, at half thinTiltLimit's trigger or past it: the faces near it, for the record.)
-  std::string thinTrigger = "[";
+  // (Record only: the faces given whose mesh is over its patch by kOverPatch or more, FaceMesh::patchRatio.)
+  std::string overPatch = "[";
   for (int f = 0; f < m.faces(); f++) {
-    const ThinRecord& r = pm.thinRecord(f);
-    if (!(opts.thinTiltLimit > 0) || !(r.ratio >= 1 + 0.5 * opts.thinTiltLimit)) continue;
     const FaceMesh& fm = pm.face(f);
-    char b[128];
-    std::snprintf(b, sizeof b, "%s%u,%.9g,%d,%zu,%zu", thinTrigger.size() > 1 ? "," : "", faceId[f], r.ratio, r.held,
-      r.trianglesBefore, fm.status == Status::ok ? fm.triangles.size() / 3 : size_t{0});
-    thinTrigger += b;
+    if (fm.status != Status::ok || fm.triangles.empty() || !(fm.patchRatio >= 1 + kOverPatch)) continue;
+    char b[96];
+    std::snprintf(b, sizeof b, "%s%u,%.9g,%zu", overPatch.size() > 1 ? "," : "", faceId[f], fm.patchRatio,
+      fm.triangles.size() / 3);
+    overPatch += b;
   }
-  thinTrigger += "]";
+  overPatch += "]";
   // Each tangle stepped over: [edge id, lo, hi, reach, face ids...].
   std::string tangles = "[";
   for (const Tangle& g : pm.edges().tangles()) {
@@ -829,7 +876,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     tangles += "]";
   }
   tangles += "]";
-  result.diag = "{\"failed\":" + ids(failed) + ",\"failedRows\":" + ids(failedRows) + ",\"failedStatus\":" +
+  result.diag = std::string("{\"analysisRefused\":") + (analysisRefused ? "true" : "false") +
+    ",\"failed\":" + ids(failed) + ",\"failedRows\":" + ids(failedRows) + ",\"failedStatus\":" +
     ids(failedStatus) + ",\"failedCause\":" + causes + ",\"failedCode\":" + codes + ",\"failedFigures\":" + figures +
     ",\"refused\":" + ids(refused) +
     ",\"unsplit\":" + ids(unsplit) + ",\"unsettled\":" + ids(unsettled) + ",\"fanned\":" + ids(fanned) +
@@ -839,10 +887,11 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     ",\"ringBlocked\":" + ids(ringBlocked) + ",\"ringBlockedRounds\":" + ids(ringBlockedRounds) +
     ",\"splitsDropped\":" + ids(dropped) + ",\"splitsDroppedCount\":" + ids(droppedCount) + ",\"capped\":" +
     ids(capped) + ",\"graded\":" + ids(graded) + ",\"gradedStretch\":" + gradedStretch + "]" +
+    ",\"thinTiltDropped\":" + ids(thinDropped) + ",\"thinTiltDroppedCounts\":" + thinDroppedCounts + "]" +
     ",\"overBudget\":" + ids(overBudget) + ",\"overBudgetExpected\":" + overBudgetExpected + "]" +
     ",\"memoryCapped\":" + ids(memoryCapped) + ",\"memoryCappedFrom\":" + memoryCappedFrom + "]" +
     ",\"memoryCappedTo\":" + memoryCappedTo + "]" + ",\"memoryBudget\":" + num(opts.memoryBudget) +
-    ",\"tangles\":" + tangles + ",\"thinTrigger\":" + thinTrigger +
+    ",\"tangles\":" + tangles + ",\"overPatch\":" + overPatch +
     ",\"kept\":" + kept +
     "]" +
     ",\"refusedBy\":" + ids(refusedBy) + ",\"inserted\":" + ids(inserted) + ",\"thin\":" + ids(thin) +
@@ -990,7 +1039,10 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * refinement asked for a split of a segment that is no edge's, crease's or ring's, and how many requests:
  * FaceMesh::splitsDropped; none expected), "capped" (the faces failed for refinement stopped at the
  * point cap: FaceMesh::capped), "graded" and "gradedStretch" (the faces whose stretch cap
- * PartOptions::elementaryStretchBudget raised, and the cap each took: FaceMesh::gradedStretch), "overBudget" and
+ * PartOptions::elementaryStretchBudget raised, and the cap each took: FaceMesh::gradedStretch), "thinTiltDropped"
+ * and "thinTiltDroppedCounts" (the faces PartOptions::thinTiltBudget left without the thin tilt bound, and for each
+ * its count under the bound, its count without it, and 1 where the bound was given back after the rounds, else 0:
+ * FaceMesh::thinTiltDropped, thinTiltFree and thinTiltRestored), "overBudget" and
  * "overBudgetExpected" (the free-form faces PartOptions::freeFormStretchBudget left their own stretch, and the
  * triangles their capped metric expected: FaceMesh::overBudget), "memoryCapped", "memoryCappedFrom" and
  * "memoryCappedTo" (the faces stopped at a point cap PartOptions::memoryBudget lowered, from what to what:
@@ -1005,9 +1057,8 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * cad-geom's Singularity::kind, x, y, z], absolute), "expected" (with
  * tc_set_count_expected, each face's [face id, triangles its size metric expects: FaceMesh::expectedTriangles,
  * triangles meshed], for every face its mesher meshed, 0 meshed where it failed after: at its point cap, say),
- * "thinTrigger" (record only: the faces PartOptions::thinTiltLimit's pass judged at a patch ratio of at least 1 +
- * half the limit, 5 numbers each [face id, the ratio, 0 not held, 1 held and put back, 2 held and kept, its triangles
- * as the pass found it, its triangles given (0 where it failed after)]: PartMesher::thinRecord), "curvesLeftOut"
+ * "overPatch" (record only: the faces given whose mesh is over its patch by at least kOverPatch, 3 numbers each
+ * [face id, FaceMesh::patchRatio, triangles]), "curvesLeftOut"
  * (the loose curves not given, or a composite's segments not: not made, unbounded, an edge not sampled) and
  * "curvesUnconverged" (those given whose sampling ran out of refinement), by id}.
  */

@@ -291,23 +291,28 @@ function judgeAreas(out: FaceRecords, r: TessellationResult, model: BrepData | u
   }
   const oracle = new Map((r.oracle ?? []).map((o) => [o.entityId, o]));
   const unsound = new Set((r.measures ?? []).filter((m) => !m.valid).map((m) => m.entityId));
+  // (The bulge's cache opened on the first face that needs it, and disposed of below: it holds the model's Geometry.)
   let cache: BulgeCache | undefined, meshOf: Mesh | undefined;
-  for (let k = 0; k < out.entityId.length; k++) {
-    const id = out.entityId[k]!, o = oracle.get(id);
-    if (!o || !Number.isFinite(o.area) || o.area < 0 || o.area > MAX_PLAUSIBLE_AREA || !(o.perimeter >= 0)) {
-      out.areaClass[k] = unsound.has(id) ? AREA.unmeasurable : AREA.unverified;
-      continue;
+  try {
+    for (let k = 0; k < out.entityId.length; k++) {
+      const id = out.entityId[k]!, o = oracle.get(id);
+      if (!o || !Number.isFinite(o.area) || o.area < 0 || o.area > MAX_PLAUSIBLE_AREA || !(o.perimeter >= 0)) {
+        out.areaClass[k] = unsound.has(id) ? AREA.unmeasurable : AREA.unverified;
+        continue;
+      }
+      const m = uses.get(id) ?? 1, a = o.area * m, perimeter = o.perimeter * m, mesh = out.area[k]!;
+      out.oracleArea[k] = a;
+      const slack = BOUNDARY_SLACK * d * perimeter;
+      // (Over by more than 10 % but within d x P, a face one shell uses: against its boundary chords' bulge where it
+      // can be measured, as faceFailures judges it, since on a narrow face d x P can exceed its whole area.)
+      const bulge = mesh - a > EXCESS_FRACTION * a && mesh - a <= slack && m === 1 && model
+        ? chordBulge(model, meshOf ??= asMesh(r), id, cache ??= newBulgeCache(model)) : undefined;
+      out.areaClass[k] = a < d * d ? AREA.pass : a - mesh > Math.max(MISSING_FRACTION * a, slack) ? AREA.short
+        : mesh - a > Math.max(EXCESS_FRACTION * a, bulge === undefined ? slack : BULGE_FACTOR * bulge) ? AREA.over
+          : AREA.pass;
     }
-    const m = uses.get(id) ?? 1, a = o.area * m, perimeter = o.perimeter * m, mesh = out.area[k]!;
-    out.oracleArea[k] = a;
-    const slack = BOUNDARY_SLACK * d * perimeter;
-    // (Over by more than 10 % but within d x P, a face one shell uses: against its boundary chords' bulge where it
-    // can be measured, as faceFailures judges it, since on a narrow face d x P can exceed its whole area.)
-    const bulge = mesh - a > EXCESS_FRACTION * a && mesh - a <= slack && m === 1 && model
-      ? chordBulge(model, meshOf ??= asMesh(r), id, cache ??= newBulgeCache(model)) : undefined;
-    out.areaClass[k] = a < d * d ? AREA.pass : a - mesh > Math.max(MISSING_FRACTION * a, slack) ? AREA.short
-      : mesh - a > Math.max(EXCESS_FRACTION * a, bulge === undefined ? slack : BULGE_FACTOR * bulge) ? AREA.over
-        : AREA.pass;
+  } finally {
+    cache?.[Symbol.dispose]();
   }
 }
 

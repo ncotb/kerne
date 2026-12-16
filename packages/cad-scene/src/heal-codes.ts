@@ -22,6 +22,15 @@ export interface HealGrowth {
   error: boolean;
 }
 
+/** An edge given a new curve through its vertices (lineOnVertices, curveFromFaces): its kind, how far the old curve
+ * was off the edge's faces (mm, sampled) and the edge's tolerance that was past. */
+export interface RebuiltEdge {
+  edge: Row;
+  kind: 'line' | 'circle';
+  off: number;
+  tolerance: number;
+}
+
 /** A coedge by its id and its edge's id. */
 export interface CoedgeRef {
   coedge: number;
@@ -118,6 +127,13 @@ export interface HealDiagnosticData {
   /** poleClose: faces closed through their pole by two lines. */
   'heal.poleClose': { closed: { face: number; edge: number; distances: [number, number]; offSurface: number[];
     tolerance: number }[] };
+  /**
+   * lineOnVertices: edges whose line lay off their faces given the line through their vertices; `off` how far the old
+   * line was from the faces' surfaces (mm, sampled), `tolerance` the edge's it was past.
+   */
+  'heal.lineOnVertices': { edges: RebuiltEdge[] };
+  /** curveFromFaces: edges whose curve lay off their faces given the line or circle the two faces meet in. */
+  'heal.curveFromFaces': { edges: RebuiltEdge[] };
   /** shortEdgeCollapse: edges shorter than the tolerance collapsed, `vertices` merged, faces `removed`. */
   'heal.shortEdgeCollapse': { collapsed: { edge: number; length: number }[]; vertices: number; removed: number[] };
   /** loopSense: faces settled by their neighbours: turned, or their loops reversed (`alone`: none to tell). */
@@ -211,6 +227,10 @@ const tenOf = (rs: readonly Row[]) => `${rs.slice(0, 10).map(ref).join(', ')}${r
 /** "edge #5", or "edge without an id" for a row without one. */
 const kindId = (kind: string, id: number) => (id ? `${kind} #${id}` : `${kind} without an id`);
 const coedgeOf = (x: CoedgeRef) => `${kindId('coedge', x.coedge)} (${kindId('edge', x.edge)})`;
+/** Rebuilt edges, the first five with how far each old curve was off, then how many more. */
+const rebuiltList = (edges: readonly RebuiltEdge[]) => `${edges.slice(0, 5).map((x) => `${ref(x.edge)} (a ${x.kind}, `
+  + `${p2(x.off)} mm off at a tolerance of ${p2(x.tolerance)} mm)`).join(', ')}${edges.length > 5
+  ? `; ${edges.length - 5} more` : ''}`;
 /** The examples, then how many more. */
 const said = <E>(c: Counted<E>, word: (x: E) => string = coedgeOf as never) => `${c.examples.map(word).join(', ')}${
   c.count > c.examples.length ? `, ${c.count - c.examples.length} more` : ''}`;
@@ -371,6 +391,10 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     return `poleClose: ${counted(n, 'face', 'faces')} whose one loop was left open at a pole closed through it by `
       + `two lines: ${list}${n > 5 ? `; ${n - 5} more` : ''}`;
   },
+  'heal.lineOnVertices': ({ edges }) => `lineOnVertices: ${counted(edges.length, 'edge', 'edges')} whose line lay `
+    + `off its faces while its vertices lay on them given the line through its vertices: ${rebuiltList(edges)}`,
+  'heal.curveFromFaces': ({ edges }) => `curveFromFaces: ${counted(edges.length, 'edge', 'edges')} whose curve lay `
+    + `off its faces while its vertices lay on them given the curve its two faces meet in: ${rebuiltList(edges)}`,
   'heal.shortEdgeCollapse': ({ collapsed, vertices, removed }) => {
     const n = collapsed.length, longest = collapsed.reduce((a, c) => Math.max(a, c.length), -Infinity);
     const list = collapsed.slice(0, 10).map((c) => `${idOr(c.edge)} (${p2(c.length)} mm)`).join(', ');
@@ -494,6 +518,7 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.tightLeft': 'pcurveTight', 'heal.strayPoles': 'strayPole',
   'heal.trimOvershoot': 'trimOvershoot', 'heal.looseSide': 'looseSide', 'heal.vertexSplit': 'vertexSplit',
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
+  'heal.lineOnVertices': 'lineOnVertices', 'heal.curveFromFaces': 'curveFromFaces',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
   'heal.segmentJoin': 'segmentJoin', 'heal.sliverRemoved': 'sliverCollapse', 'heal.coincidentEdges': 'coincidentEdges',
   'heal.flatPieceDropped': 'flatPieceDrop', 'heal.finDropped': 'finDrop', 'heal.finLeft': 'finDrop',

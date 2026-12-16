@@ -9,6 +9,7 @@ import { parseStep } from '@ncotb/step-parser';
 import { cube, idsClearedAbove, spheres, withoutIds } from '../../cad-brep/test/models.ts';
 import { quads } from '../../cad-scene/test/meshes.ts';
 import { STEP_ADAPTER, STEP_WRITER_VERSION, StepTessellator, stepPartBytes } from '../src/index.ts';
+import '../../cad-scene/test/host-modules.ts';
 
 /** The fake backend's note (a neutral code). */
 const MESHED = coded('info', 'occt.printed', { text: 'meshed', charsLeftOut: 0 });

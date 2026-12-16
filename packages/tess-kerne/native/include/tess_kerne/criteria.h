@@ -44,6 +44,14 @@ struct Deflections {
    * PartOptions::elementaryWidthSize.
    */
   double widthSize = 0;
+  /**
+   * A triangle thinner than the refinement floor (its height across its longest edge), exempt from the angle between
+   * its facet and its corners' normals (refining it would go below the floor), stays exempt only while its facet
+   * tilts against each corner's normal by at most this times `angular`: past it, refused as any facet tilted past the
+   * angle. A tilted facet adds area by 1 / cos of its tilt; bounding the thin ones keeps a face's mesh near its patch's
+   * area, triangle by triangle. 0: exempt whatever its tilt.
+   */
+  double thinTilt = 2;
 };
 
 /**
@@ -111,11 +119,6 @@ public:
   };
   /** The face's creases, for the normals: a triangle's corner on one takes its normal from the triangle's side. */
   virtual void setCreases(std::vector<Crease> lines) = 0;
-  /**
-   * Hold a triangle thinner than the refinement floor to the angle too (PartOptions::thinTiltLimit's second
-   * meshing), not to its corners' side alone.
-   */
-  virtual void setHoldThin(bool hold) { (void)hold; }
   /** A boundary point the output has: its (u, v), its own 3D point, and how far off the surface its model allows. */
   struct OwnPoint {
     cadgeom::Vec2 uv;
@@ -148,6 +151,11 @@ public:
    * holds every face's criteria through its rounds, and each face's memos (up to a million points each) add up.
    */
   virtual void dropMemos() const {}
+  /**
+   * Deflections::thinTilt's bound on (the default) or off for this face's later judgements (PartOptions::
+   * thinTiltBudget); its memos dropped, verdicts made under the other setting not reused.
+   */
+  virtual void setThinTilt(bool on) { (void)on; }
   /** A boundary point in a loop's order: its (u, v), its own 3D point, whether a model edge's sample. */
   struct LoopPoint {
     cadgeom::Vec2 uv;

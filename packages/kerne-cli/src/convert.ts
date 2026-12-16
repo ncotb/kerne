@@ -33,6 +33,7 @@ import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser'
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
 import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
+import { init as initGeom } from '@ncotb/cad-geom';
 import type { Io } from './step2json.ts';
 import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
 
@@ -255,7 +256,8 @@ ${PROFILE_LINES}
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
-                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop (all on by default but
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
+                           curveFromFaces (all on by default but
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -277,7 +279,9 @@ ${PROFILE_LINES}
                            no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
                            other, facing opposite ways, within the tolerance, enclosing no volume; finDrop drops a
                            fin, two faces back to back within the tolerance still joined to the shell, closing
-                           the shell along its root)
+                           the shell along its root; lineOnVertices gives an edge whose line lies off its faces
+                           while its vertices lie on them the line through its vertices, curveFromFaces the line
+                           or circle its two elementary faces meet in through them)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:
@@ -590,6 +594,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('read', { input, ...said(e) });
   }
   lap('import');
+  // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges).
+  await initGeom();
   // (A sub-tree right after the import, so only it is healed and meshed.)
   if (o.subtree !== undefined) {
     const node = new TreePaths(scene).find(o.subtree), sub = node && subScene(scene, node);

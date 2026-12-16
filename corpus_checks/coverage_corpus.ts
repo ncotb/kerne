@@ -42,6 +42,8 @@
 //                what the face itself strays) and the tilted triangle judged past 30 degrees
 //   HEAL=1       each file's parts healed at import (cad-heal's default fixes, step-import's ImportOptions.heal)
 //                before any backend meshes them, as the viewer's Heal B-reps does; the alone reruns too
+//   HEAL_OFF=<fixes> with HEAL=1, these fixes off (comma-separated, cad-heal's names): a case they would repair
+//                kept as it is
 //   DENSITY=<prefix> with SURVEY, a line per face all three mesh into <prefix>.<pid>.tsv (one file per process, for
 //                face_density.ts): the part, face id, surface kind, the deflection, its smallest radius of curvature
 //                at ours's vertices' feet (shape_survey.ts's minRadius; Infinity if flat), and per backend (ours, OCCT,
@@ -78,6 +80,7 @@ import { coded, MESH_PROFILES, type Part, PoolError, TARGETS,
   TessellationError } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
+import { HEAL_FIXES, type HealFix } from '../packages/cad-heal/src/index.ts';
 import { type RequestTimes, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { BEYOND_REPAIR, beyondRepair, defectsOf, failedCauseKeys, failedCauses, failedKinds, thrownClass }
   from './kerne_causes.ts';
@@ -113,8 +116,13 @@ const ALONE = process.env.ALONE !== '0';
 const PLANTS = ['fail', 'part', 'occt', 'smlib', 'cause', 'beyond', 'survey', 'insertions', 'alone'];
 const SURVEY = process.env.SURVEY === '1';
 const HEAL = process.env.HEAL === '1';
-/** The import's options: healing on with HEAL, else off whatever step-import's default. */
-const IMPORT = { heal: { heal: HEAL } };
+const HEAL_OFF = (process.env.HEAL_OFF ?? '').split(',').filter((x) => x);
+for (const f of HEAL_OFF) {
+  if (!(HEAL_FIXES as readonly string[]).includes(f)) throw new Error(`HEAL_OFF: no fix named ${f}`);
+}
+/** The import's options: healing on with HEAL (HEAL_OFF's fixes off), else off whatever step-import's default. */
+const IMPORT = { heal: { heal: HEAL, ...HEAL_OFF.length
+  ? { fixes: Object.fromEntries(HEAL_OFF.map((f) => [f, false])) as Partial<Record<HealFix, boolean>> } : {} } };
 /** A file imported as the run asks (both the run's and the alone reruns' imports). */
 const imported = (f: string) => importStep(readStep(f), IMPORT);
 /** A healed part's analysis for its request, as tessellateScene passes it (none for a part as imported). */
@@ -936,7 +944,7 @@ if (import.meta.main) {
   console.log(`coverage: tess-kerne against OCCT (native route) and SMLib, ${PROFILE} profile (${LIN} mm, ${ANG} rad), `
     + `ours's limit ${CPU_MS / 1000} s of CPU (${BACKSTOP_MS / 1000} s of wall the backstop), the references' `
     + `${TIMEOUT_MS / 1000} s of wall, slow over ${SLOW_MS / 1000} s of CPU; healing ${HEAL ? 'on (cad-heal\'s default '
-      + 'fixes)' : 'off'}; `
+      + `fixes${HEAL_OFF.length ? ` but ${HEAL_OFF.join(', ')}` : ''})` : 'off'}; `
     + `${((performance.now() - t0) / 1000).toFixed(0)} s, ${children || 1} processes x ${workers} workers per backend`);
   console.log();
   for (const [l, T] of per) report(l, T);

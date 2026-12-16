@@ -10,8 +10,8 @@
 //       routes' shapes (kerne-occt's probe, build-probe.sh, skipped unbuilt: the written part read without shape
 //       processing, the model built by the builder), apart by bucket relative to the part's size, over 1e-9 listed;
 //       each face's orientation in the two shapes (in its shell and solid), unfixed, faces apart listed; faces and
-//       edges in one shape only listed, but for edges written only as a curve-bounded face's segments and rows
-//       without an id (healing's), whose ids the writer made: each on its own line.
+//       edges in one shape only listed, but for edges written only as a curve-bounded face's segments, on a line of
+//       their own. Points under ids the writer made (for rows without an id) fail the check: every row has one.
 //       The parameters are the STEP route's (each face's box from its vertices, each edge's range); the builder takes
 //       OCCT's parameterizations, so equal geometry gives equal points.
 // (a) differing with (b) the same points to the builder's topology or tolerances, or to healing; (b) differing to its
@@ -20,8 +20,9 @@
 // the part's first elementary surface along its axis by 1e-7 of the part's size (its faces must show in (b));
 // PLANT=sense turns over the part's first face (it must show in (b), oriented apart; in (a), as inverted, only where
 // OCCT's fixing doesn't turn it back to agree with its closed shell); PLANT=unid clears the part's first face's id (its
-// points must show in (b) as the STEP route's only, not as a row's without an id). Several files at once (runner.ts:
-// CHILDREN, MESH_WORKERS).
+// points must show in (b) as the STEP route's only, not as a row's without an id); PLANT=noid clears the first face's
+// id in the model the STEP route writes (its points must show under an id the writer made, which fails an unplanted
+// run). Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 // Healed (heal: true, cad-heal's default fixes), as importers give a model: what's compared is what a user gets.
 // Usage: node --max-old-space-size=12000 corpus_checks/native_route.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
@@ -33,7 +34,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { stepPartBytes } from '../packages/step-export/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
-import { runFiles, type FileCheck } from './runner.ts';
+import { importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -44,8 +45,8 @@ export const logs: CheckLogs = {
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
 const PLANT_EVERY = 10;
 const plant = process.env.PLANT;
-if (plant && !['angle', 'nudge', 'sense', 'unid'].includes(plant)) {
-  throw new Error(`PLANT=${plant}: expected angle, nudge, sense or unid`);
+if (plant && !['angle', 'nudge', 'sense', 'unid', 'noid'].includes(plant)) {
+  throw new Error(`PLANT=${plant}: expected angle, nudge, sense, unid or noid`);
 }
 /** (b)'s buckets: the farthest apart of a point's two positions, relative to the part's size. */
 const PROBE_BINS = [0, 1e-15, 1e-12, 1e-9, 1e-6, 1e-3, Infinity];
@@ -111,6 +112,8 @@ interface Result {
   files: number; parts: number; built: number; facesBoth: number; facesSame: number; curvesBoth: number;
   curvesSame: number; pointParts: number; pointPartsSame: number; timeStep: number; timeNative: number;
   probeParts: number; probePoints: number; probeHist: number[]; probeFarthest: string[];
+  /** Points under ids the writer made (rows without an id), and the parts they're in. */
+  madeUp: number; madeUpAt: string[];
   tally: Map<string, { n: number; ex: string[] }>;
   /** Faces differing in (a), by file: every one, for classifying. */
   byFile: Map<string, string[]>;
@@ -118,12 +121,13 @@ interface Result {
 }
 const fresh = (): Result => ({ files: 0, parts: 0, built: 0, facesBoth: 0, facesSame: 0, curvesBoth: 0,
   curvesSame: 0, pointParts: 0, pointPartsSame: 0, timeStep: 0, timeNative: 0, probeParts: 0, probePoints: 0,
-  probeHist: PROBE_BINS.map(() => 0), probeFarthest: [], tally: new Map(), byFile: new Map(),
+  probeHist: PROBE_BINS.map(() => 0), probeFarthest: [], madeUp: 0, madeUpAt: [], tally: new Map(), byFile: new Map(),
   planted: { parts: 0, faces: new Set(), seenA: new Set(), seenB: new Set() } });
 
 function merge(all: Result, r: Result): void {
   for (const k of ['files', 'parts', 'built', 'facesBoth', 'facesSame', 'curvesBoth', 'curvesSame', 'pointParts',
-    'pointPartsSame', 'timeStep', 'timeNative', 'probeParts', 'probePoints'] as const) all[k] += r[k];
+    'pointPartsSame', 'timeStep', 'timeNative', 'probeParts', 'probePoints', 'madeUp'] as const) all[k] += r[k];
+  for (const x of r.madeUpAt) all.madeUpAt.push(x);
   r.probeHist.forEach((n, k) => (all.probeHist[k]! += n));
   for (const x of r.probeFarthest) all.probeFarthest.push(x);
   for (const [k, t] of r.tally) {
@@ -155,9 +159,17 @@ function writtenSegments(data: Uint8Array): Set<number> {
   return out;
 }
 
+/** The model the STEP route writes, with PLANT=noid's bug planted: its first face without an id. */
+function plantWritten(m: BrepData, pick: boolean): { m: BrepData; faces: number[] } {
+  if (plant !== 'noid' || !pick || !rowCount(m, 'face') || !m.face.id[0]) return { m, faces: [] };
+  const c = openBrep(m.buffer.slice(0)), id = c.face.id[0]!;
+  c.face.id[0] = 0;
+  return { m: c, faces: [id] };
+}
+
 /** The native route's model with a bug planted, and the face ids it should show at. */
 function plantModel(m: BrepData, pick: boolean): { m: BrepData; faces: number[] } {
-  if (!plant || !pick) return { m, faces: [] };
+  if (!plant || plant === 'noid' || !pick) return { m, faces: [] };
   const c = openBrep(m.buffer.slice(0));
   const surfaces = new Set<number>();
   if (plant === 'unid' && rowCount(c, 'face') && c.face.id[0]) {
@@ -271,7 +283,7 @@ export const check: FileCheck<undefined, Result> = {
       probe = await ((await import(PROBE)) as { default: () => Promise<ProbeModule> }).default();
     }
   },
-  async file(file) {
+  async file(file, _job, ctx) {
     const R = fresh();
     const note = (k: string, ex: string, n = 1) => {
       const t = R.tally.get(k) ?? { n: 0, ex: [] };
@@ -283,16 +295,18 @@ export const check: FileCheck<undefined, Result> = {
     if (bytes.length > maxBytes) return R;
     R.files++;
     const name = shortName(file);
-    const { scene } = await importStep(new Uint8Array(bytes), { heal: { heal: true } });
-    for (const part of scene.parts) {
+    const { scene } = await importStep(new Uint8Array(bytes), { heal: { heal: true }, ...importProgress(ctx) });
+    for (const [k, part] of scene.parts.entries()) {
+      ctx.progress(`part ${k + 1}/${scene.parts.length}`);
       const m0 = part.brep?.model;
       if (!m0) continue;
       R.parts++;
       const where = `${name} #${part.sources[0]!.id}`;
-      const { m, faces: plantedFaces } = plantModel(m0, plantedPart(where, PLANT_EVERY));
-      if (plantedFaces.length) R.planted.parts++;
-      for (const f of plantedFaces) R.planted.faces.add(`${where} #${f}`);
-      const w = stepPartBytes(m0);
+      const pick = plantedPart(where, PLANT_EVERY), { m, faces: plantedFaces } = plantModel(m0, pick);
+      const { m: written, faces: unnamed } = plantWritten(m0, pick);
+      if (plantedFaces.length || unnamed.length) R.planted.parts++;
+      for (const f of [...plantedFaces, ...unnamed]) R.planted.faces.add(`${where} #${f}`);
+      const w = stepPartBytes(written);
       const native = new Uint8Array(m.buffer);
 
       // (a) Both meshed.
@@ -455,8 +469,10 @@ export const check: FileCheck<undefined, Result> = {
         + `(the farthest ${worst.toExponential(1)} on ${worstAt})`);
       if (missing) note('(b) faces or edges the STEP route\'s shape has that the native route\'s hasn\'t (points)',
         `${where}: ${missing}`, missing);
-      if (madeUp) note('(b) faces or edges of rows without an id, by ids the writer made (points; the STEP route\'s '
-        + 'only)', `${where}: ${madeUp}`, madeUp);
+      if (madeUp) {
+        R.madeUp += madeUp, R.madeUpAt.push(`${where}: ${madeUp}`);
+        for (const f of unnamed) R.planted.seenB.add(`${where} #${f}`);
+      }
       // An edge written only as a segment of a curve-bounded face's boundary (all its faces written so: vertexless, or
       // loose) has the segment's id natively; OCCT's reader binds no shape to a segment. Which they are is read from
       // the written file, only where the native route has ids the STEP route's hasn't.
@@ -503,13 +519,20 @@ if (import.meta.main) {
       + `(relative to the part's size) ${hist}; the farthest ${r.probeFarthest.sort((x, y) => parseFloat(y)
         - parseFloat(x)).slice(0, 5).join('; ') || 'none'}`);
   } else console.log('(b) skipped: the probe isn\'t built (packages/kerne-occt/build-probe.sh)');
+  // Every row has an id, so the writer makes none: points under one are a row without its id (a builder's or a fix's).
+  console.log(`(b) points under ids the writer made (rows without an id): ${r.madeUp}${r.madeUp ? ` (in `
+    + `${r.madeUpAt.slice(0, EXAMPLES).join('; ')}${r.madeUpAt.length > EXAMPLES ? '; ...' : ''})` : ''}`);
+  if (r.madeUp && plant !== 'noid') {
+    process.stderr.write(`rows without an id: ${r.madeUp} points under ids the writer made\n`);
+    process.exitCode = 1;
+  }
   if (plant) {
     const { parts, faces: fs_, seenA, seenB } = r.planted;
     console.log(`PLANT=${plant}: ${parts} parts, ${fs_.size} faces planted; seen by (a) at ${seenA.size} faces, by (b) `
       + `at ${seenB.size}, by either at ${[...fs_].filter((x) => seenA.has(x) || seenB.has(x)).length}`);
     console.log(`  not seen by (a): ${[...fs_].filter((x) => !seenA.has(x)).slice(0, 10).join('; ') || 'none'}`);
     console.log(`  not seen by (b): ${[...fs_].filter((x) => !seenB.has(x)).slice(0, 10).join('; ') || 'none'}`);
-    // Seen where the plant must show: nudge, sense and unid in (b), angle in both.
+    // Seen where the plant must show: nudge, sense, unid and noid in (b), angle in both.
     plantVerdict(fs_.size, [...fs_].filter((x) => (plant === 'angle' ? seenA.has(x) && seenB.has(x)
       : seenB.has(x))).length);
   }

@@ -379,14 +379,30 @@ struct PartOptions {
    */
   double areaBalance = 0.02;
   /**
-   * A face whose mesh is over its patch (patchRatio's: its triangles' 3D area over their (u, v) area times |S_u x S_v|
-   * at each centroid) past 1 + this, after the rounds and areaBalance, meshed again with its triangles thinner than
-   * the refinement floor held to the angle too (SurfaceCriteria::setHoldThin): their facets, waived, tilt by up to
-   * the angle, each adding area by up to 1 / cos of its tilt. Kept where it's ok, not capped where it wasn't, and at
-   * most half as far over its patch (the triangles it still refuses judged as any face's); else put back as it was.
-   * Where any is kept, the rounds once more and areaBalance again (the neighbours whose edges they split). 0: never.
+   * Deflections::thinTilt's bound per face, at most this times its triangles without it (default 2); 0 or less: no
+   * limit. Where a stretched metric gives a face triangles thinner than the floor everywhere, refining those the bound
+   * refuses makes more of them, some tilted again, and the face's count and rounds grow without settling. Where a
+   * face's mesh under the bound, past thinTiltBudgetFloor triangles, passes this times its count without it (as last
+   * measured; before any, its expected count, FaceMesh::capExpected), that count is measured again on the face's
+   * boundary as it is: past this times it, the face is meshed without the bound for the rest of the part
+   * (FaceMesh::thinTiltDropped, an info), else under it again. A face whose count grows for other reasons (its edges
+   * split by its neighbours) keeps the bound.
    */
-  double thinTiltLimit = 0.02;
+  double thinTiltBudget = 2;
+  /**
+   * thinTiltBudget applies to faces past this many triangles under the bound; default 0, every face. A floor would
+   * spare small faces the measuring (a small torus's 200 triangles can double under the bound at the angle, k = 1),
+   * but leaves small stretched faces refining under the bound to a worse area than without it.
+   */
+  double thinTiltBudgetFloor = 0;
+  /**
+   * After the split rounds, a face thinTiltBudget left without the bound whose mesh is past 1 + this over its patch
+   * (its 3D area against its (u, v) area times |S_u x S_v|) gets the bound back, meshed again under it and the rounds
+   * run once more (FaceMesh::thinTiltRestored); default 0.05, half retryRatio; 0 or less, never. At the measure, a
+   * face's mesh without the bound is over its patch whether the bound would have run away on it or not; only after
+   * the rounds does a face that needed the bound stay over.
+   */
+  double thinTiltRestore = 0.05;
 };
 
 /** FaceMesh::thinByAngle's bins: under 1, 2, 5, 8 and 10 degrees, and the rest. */
@@ -541,6 +557,13 @@ struct FaceMesh {
   double cap = 0, capExpected = 0;
   /** The cap PartOptions::memoryBudget lowered its last meshing's from, else 0. */
   double capBeforeMemory = 0;
+  /**
+   * Where PartOptions::thinTiltBudget left it without the thin facets' tilt bound: its count under the bound that
+   * passed the budget, and its count without it that the budget is a multiple of; else 0 and 0.
+   */
+  double thinTiltDropped = 0, thinTiltFree = 0;
+  /** Left without the bound, then given it back after the rounds (PartOptions::thinTiltRestore). */
+  bool thinTiltRestored = false;
   /** The stretch cap PartOptions::elementaryStretchBudget raised its first criteria's to, else 0. */
   double gradedStretch = 0;
   /** Where PartOptions::freeFormStretchBudget left it its own stretch: its capped metric's expected count; else 0. */
@@ -558,17 +581,6 @@ struct FaceMesh {
   bool holesOnly = false;
   /** Its boundary's FaceBoundary::foldsRepaired. */
   int foldsRepaired = 0;
-};
-
-/**
- * What PartOptions::thinTiltLimit's pass saw of a face (record only): the patch ratio it judged (0: not judged, the
- * face not ok, frozen or without triangles), whether it held the face's thin triangles (0 no, 1 held and put back, 2
- * held and kept), and the face's triangles as the pass found it (the rounds after it may mesh the face again).
- */
-struct ThinRecord {
-  double ratio = 0;
-  int held = 0;
-  size_t trianglesBefore = 0;
 };
 
 class PartMesher {
@@ -589,13 +601,8 @@ public:
    */
   int ringsShrunk() const;
   int ringFacesRemeshed() const;
-  /** PartOptions::thinTiltLimit's faces meshed again, and those kept so. */
-  int thinRemeshed() const;
-  int thinKept() const;
   /** The most bytes the kept verdicts took at once, as estimated (PartOptions::verdictBudget): for tests. */
   size_t verdictPeak() const;
-  /** Face f's ThinRecord. */
-  const ThinRecord& thinRecord(int f) const;
   /**
    * Face f's points' topological keys, in FaceMesh::points' order, for the classes of output vertices that are one
    * point (the C API's tc_split_of): a point at a model vertex's point that ends an edge the face uses, that vertex's

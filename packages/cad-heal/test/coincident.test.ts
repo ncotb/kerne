@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, BrepBuilder, type BrepData, brepFromJson, brepSourceOf, brepToJson, validateBrep, writeBrep }
-  from '@ncotb/cad-brep';
+import { analysisFor, BrepBuilder, type BrepData, brepFromJson, brepSourceOf, brepToJson, PROVENANCE, validateBrep,
+  writeBrep } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { AT_VERTEX, FOLD_ANGLE, LENGTH, measure, MIN_LENGTH, mergeCoincident, PART, RETRACE, Topo }
@@ -10,7 +10,7 @@ import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { healFix, type Scene } from '@ncotb/cad-scene';
-import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
+import { dataOf, fixErrors, freshIdsApart, healedAgain, rounded } from './util.ts';
 
 const module = await init();
 
@@ -331,6 +331,19 @@ test('coincidentEdges in healPart: said, switched off by name, healed again as i
     const same = await healPart(on.model, {}, module, undefined, on.analysis);
     assert.equal(same.changed, false);
   });
+
+test('coincidentEdges in healPart with pcurveMissingOnPlane on: the uses the merge leaves bare made in the same '
+  + 'healing, so healing again has nothing to make', async () => {
+  const d = cusp(0.01, 0.01), opts = { fixes: { pcurveMissingOnPlane: true } };
+  const once = await healPart(d, opts, module);
+  assert.ok(once.diagnostics.some((x) => healFix(x) === 'coincidentEdges'), 'merged');
+  const bare = [...once.model.coedge.pcurve].filter((x) => x < 0).length;
+  assert.equal(bare, 0, 'every use on the plane has its p-curve');
+  const a = await analysisFor(once.model, once.analysis!);
+  assert.ok([...a.coedge.pcurveFrom].every((x) => x !== PROVENANCE.none), 'the analysis says whose each is');
+  const again = await healPart(once.model, opts, module);
+  assert.deepEqual(freshIdsApart({ model: again.model }, { model: once.model }, d.part.nextId[0]!).problems, []);
+});
 
 test('coincidentEdges in healPart: a split\'s fresh ids from HealOptions.firstFreshId where above the model\'s; '
   + 'healScene gives the scene\'s where the options don\'t', async () => {
