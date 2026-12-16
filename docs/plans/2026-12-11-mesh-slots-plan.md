@@ -31,11 +31,13 @@ Contents:
 - `target`: `rendering | manufacturing | analysis` (no `none`: the always-target plan comes first);
 - `deflectionLimitMillimeters`, `surfaceAngleLimitDegrees`, `edgeAngleLimitDegrees`, `minTriCornerLimitDegrees`;
 - `keepFailingFaces`;
-- `capCeiling`, `memoryBudget`: tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way. The memory budget covers SMLib too, which coarsens a part's faces to fit it, or refuses the part, rather than running out of memory.
+- not `capCeiling` or `memoryBudget` (decided by the user, 2026-12-16, M0; below).
 
 Not included:
 - what the target derives (`maxEdge`, the stretch caps and budgets), which stay functions of the target alone. Changing those functions is a redeploy, and a redeploy clears the cache;
 - the timeout, which decides nothing deterministically. Whether the fallback meshes a part depends on the machine's load, and the mesh says which faces it took (`facesFromFallback`).
+
+**The cap ceiling and the memory budget (decided by the user, 2026-12-16, M0).** tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way (SMLib coarsens a part's faces to fit it, or refuses the part). Neither is in a mesh's `tessParams`, so neither decides the keep rule, nor is either in a cache entry's key: a capped or coarsened mesh is cached and kept like any other, its diagnostics and records saying so (`kerne.memoryCapped`, `smlib.memoryCoarsened`). Instead the limits in effect are part of a cache store's parameters (section 6): where either effectively changes (its resolved value, an unset one compared as the backend's default actually used), the whole store is cleared, as on a redeploy. `capCeiling` therefore leaves tess-kerne's `meshOptions` (an entry's key) for the store's parameters. A phone's and a desktop's caches never meet (one browser's IndexedDB each). Alternatives: both recorded as asked in `tessParams`, unset meaning the default, compared by the keep rule and the store (a budget set by a caller separating meshes that are nearly always identical, reversing the cache's rule); the budget left out and the ceiling recorded as asked (a mesh capped under a small budget kept after it grows); each recorded only where it acted, a capped mesh remade when the limit in effect is larger (the backends reporting per part whether a limit acted, and a rule beyond equality).
 
 Degrees are stored as the settings give them. The conversion to radians for the backends rounds as `profileSettings` does today, so a setting read back compares equal.
 
@@ -138,7 +140,7 @@ The CLI writes each part's `meshForExport`; the viewer draws each part's `meshFo
 
 ### 6. The mesh cache (tess-cache stays, reworked)
 
-- **Keys and metadata.** A store holds meshes made under one `TessellationParameters`, its top-level metadata. Its keys are the hashes of the models and their analyses (below).
+- **Keys and metadata.** A store holds meshes made under one `TessellationParameters` and one set of limits in effect (the resolved cap ceiling and memory budget, section 1), its top-level metadata. Its keys are the hashes of the models and their analyses (below).
 - **Clearing.** A store whose parameters differ from the request's is cleared whole. In the viewer, switching profiles clears it, which the user wants.
 - **Failures aren't cached:** a failure may be a transient timeout on a loaded machine. A usable mesh is cached whichever backend made it, whatever the timeout was.
 - **The corpus rounds** order their checks so those meshing at one set of parameters run together (the six at the coarse profile, then `convert_corpus` at medium), since a change of parameters clears the round's store.
@@ -261,7 +263,7 @@ Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the
 
 **Order and merge points.**
 
-- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` in `TessellationParameters`, with a value for the backend's default (step 6's question; the cache's key left the budget); the mapping of today's seven `CHECK` values onto section 2's five; whether a closed part with shells touching at a vertex is an error under each target (2b); which side holds meshes at rest in the viewer (step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
+- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's seven `CHECK` values onto section 2's five; whether a closed part with shells touching at a vertex is an error under each target (2b); which side holds meshes at rest in the viewer (step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
 - **Phase A** (in parallel, from M0): 2b (its own `RECORDS_VERSION` bump); tess-kerne's reporting and `expectedCounts`.
 - **M1** (a gate): step 1 merged, additively.
 - **Phase B** (in parallel): step 2 (both halves); steps 3, 4 and 8.
