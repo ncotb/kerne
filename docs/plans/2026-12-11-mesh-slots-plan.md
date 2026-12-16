@@ -98,7 +98,14 @@ Changes, with section 2's record changes (one `RECORDS_VERSION` bump):
   - `crit-manifold` counts all three; triage and Details say which.
 - **Across faces, the sewn part:**
   - `unsewnEdges` stays.
-  - A vertex can also be non-manifold across faces, where shells touch at a point, so the part's joined mesh gets the same vertex check. Whether a part that's a closed solid with two shells touching at a vertex is an error under each target (decided by the user, 2026-12-16, M0): decided after measuring. 2b's vertex check is built and `manifold_corpus` counts such parts per backend; then error (crit-manifold under manufacturing and analysis) against warning goes to the user with the numbers. The targets' table waits for it; 2b's code doesn't. Alternatives: an error under manufacturing and analysis now (a part valid as designed failing with no repair); a warning there now (a non-manifold vertex in a mesh our records pass).
+  - **Touching shells (decided by the user, 2026-12-16, M0).** Two things apart:
+  - A vertex that's non-manifold in the mesh's index topology (one vertex class, by `splitOf`, whose triangles form more than one fan) is a defect: crit-manifold, an error under manufacturing and analysis, nothing under rendering. A mesh we call topologically manifold must be so, for slicers and kernels.
+  - Two shells touching at a point is geometric incidence (one position, separate vertex classes), like self-intersection: not checked, not a criterion.
+  - So every producer gives each fan at a B-rep vertex shared by two shells its own vertex class: tess-kerne, the join, zip and fill, and the fallback, our SMLib and OCCT wrappers by the same rule. The mesh is then topologically manifold with coincident positions, which 3MF and glTF's `EXT_mesh_manifold` can carry as our model does.
+  - Classes made by position (`splitOfBy` 'position': imports without a model, and the unknown state where consumers weld) are split into one class per fan, so coincidence without a shared edge always reads as touching; a true non-manifold vertex in such a source goes unreported, accepted.
+  - 2b's count in `manifold_corpus` measures how often the producers merge such vertices today.
+  - What STEP can say of either case is open, a question for step 7.
+  - Alternatives: an error under manufacturing and analysis for touching shells (a part valid as designed failing with no repair); a warning for them; decided after counting them. For position-made classes: their multi-fan vertices reported as a weaker kind of their own, or counted as defects.
 - **`manifoldProblems`:**
   - the vertex check added;
   - its result as data (counts by kind), not text. Today it returns strings, which 3MF export puts in its message and `convert_corpus` counts. Data keeps the rule that nothing decides by text, and the message is built from it.
@@ -274,7 +281,7 @@ Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the
 
 **Order and merge points.**
 
-- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's `CHECK` values (decided: six values, section 2); whether a closed part with shells touching at a vertex is an error under each target (decided: counted first, 2b); which side holds meshes at rest in the viewer (decided: the page, step 6's first gap); finish-meshDeviationJudge's three STEP decisions (decided: all four containers, records only with extras, one mesh per part). M0 is complete but for the touching vertex, which waits on 2b's count.
+- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's `CHECK` values (decided: six values, section 2); whether a closed part with shells touching at a vertex is an error under each target (decided: touching isn't a criterion, a topologically non-manifold vertex is, 2b); which side holds meshes at rest in the viewer (decided: the page, step 6's first gap); finish-meshDeviationJudge's three STEP decisions (decided: all four containers, records only with extras, one mesh per part). M0 is complete.
 - **Phase A** (in parallel, from M0): 2b (its own `RECORDS_VERSION` bump); tess-kerne's reporting and `expectedCounts`.
 - **M1** (a gate): step 1 merged, additively.
 - **Phase B** (in parallel): step 2 (both halves); steps 3, 4 and 8.
