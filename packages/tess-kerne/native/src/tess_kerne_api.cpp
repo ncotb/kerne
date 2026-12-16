@@ -137,6 +137,8 @@ thread_local double thinTilt = Deflections{}.thinTilt;
 thread_local double thinTiltBudget = PartOptions{}.thinTiltBudget;
 // PartOptions::thinTiltBudgetFloor for the next calls.
 thread_local double thinTiltBudgetFloor = PartOptions{}.thinTiltBudgetFloor;
+// PartOptions::thinTiltRestore for the next calls.
+thread_local double thinTiltRestore = PartOptions{}.thinTiltRestore;
 // PartOptions::collapseNeedles for the next calls.
 thread_local bool collapseNeedles = PartOptions{}.collapseNeedles;
 // PartOptions::stepOverTangles for the next calls.
@@ -236,6 +238,7 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.d.thinTilt = thinTilt;
   opts.thinTiltBudget = thinTiltBudget;
   opts.thinTiltBudgetFloor = thinTiltBudgetFloor;
+  opts.thinTiltRestore = thinTiltRestore;
   opts.collapseNeedles = collapseNeedles;
   opts.stepOverTangles = stepOverTangles;
   opts.fanUnderTolerance = fanUnderTolerance;
@@ -257,7 +260,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 36; }
+int tc_api_version() { return 37; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -388,6 +391,11 @@ void tc_set_thin_tilt_budget(double k) { thinTiltBudget = k >= 0 ? k : PartOptio
 void tc_set_thin_tilt_budget_floor(double n) {
   thinTiltBudgetFloor = n >= 0 ? n : PartOptions{}.thinTiltBudgetFloor;
 }
+/**
+ * How far over its patch a face left without the thin tilt bound may end the rounds before it gets the bound back, for
+ * the next calls (PartOptions::thinTiltRestore; default 0.05, 0 never); a negative value the default.
+ */
+void tc_set_thin_tilt_restore(double r) { thinTiltRestore = r >= 0 ? r : PartOptions{}.thinTiltRestore; }
 /** Whether the next calls collapse their faces' needles (PartOptions::collapseNeedles); default 1. */
 void tc_set_collapse_needles(int on) { collapseNeedles = on != 0; }
 /** Whether the next calls step over edges whose curves cross themselves (PartOptions::stepOverTangles); default 1. */
@@ -578,7 +586,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   for (int f = 0; f < m.faces(); f++) {
     const FaceMesh& fm = pm.face(f);
     if (fm.thinTiltDropped > 0)
-      thinDroppedCounts += (thinDropped.empty() ? "" : ",") + num(fm.thinTiltDropped) + "," + num(fm.thinTiltFree),
+      thinDroppedCounts += (thinDropped.empty() ? "" : ",") + num(fm.thinTiltDropped) + "," + num(fm.thinTiltFree)
+        + (fm.thinTiltRestored ? ",1" : ",0"),
         thinDropped.push_back(faceId[f]);
     if (fm.gradedStretch > 0)
       gradedStretch += (graded.empty() ? "" : ",") + num(fm.gradedStretch), graded.push_back(faceId[f]);
@@ -1032,7 +1041,8 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * point cap: FaceMesh::capped), "graded" and "gradedStretch" (the faces whose stretch cap
  * PartOptions::elementaryStretchBudget raised, and the cap each took: FaceMesh::gradedStretch), "thinTiltDropped"
  * and "thinTiltDroppedCounts" (the faces PartOptions::thinTiltBudget left without the thin tilt bound, and for each
- * its count under the bound and its count without it: FaceMesh::thinTiltDropped and thinTiltFree), "overBudget" and
+ * its count under the bound, its count without it, and 1 where the bound was given back after the rounds, else 0:
+ * FaceMesh::thinTiltDropped, thinTiltFree and thinTiltRestored), "overBudget" and
  * "overBudgetExpected" (the free-form faces PartOptions::freeFormStretchBudget left their own stretch, and the
  * triangles their capped metric expected: FaceMesh::overBudget), "memoryCapped", "memoryCappedFrom" and
  * "memoryCappedTo" (the faces stopped at a point cap PartOptions::memoryBudget lowered, from what to what:

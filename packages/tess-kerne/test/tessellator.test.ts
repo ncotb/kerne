@@ -67,7 +67,7 @@ function kerneSaid(r: TessellationResult): [string, string, unknown][] {
   }
   if (k.thinTiltDropped?.length) {
     w('info', 'kerne.thinTiltDropped', { faces: k.thinTiltDropped.map((x) => ({ face: x.entityId, bounded: x.bounded,
-      unbounded: x.unbounded })) });
+      unbounded: x.unbounded, restored: x.restored })) });
   }
   if (k.graded?.length) {
     w('info', 'kerne.graded', { faces: k.graded.map((x) => ({ face: x.entityId, stretch: x.stretch })) });
@@ -1478,10 +1478,13 @@ test('init({thinTiltBudget}): sitStandStretched, refining under the thin tilt bo
     const said = r.diagnostics.filter((x) => hasCode(x, 'kerne.thinTiltDropped'));
     assert.equal(said.length, 1);
     assert.equal(said[0]!.severity, 'info');
-    const [f] = (said[0]!.data as { faces: { face: number; bounded: number; unbounded: number }[] }).faces;
+    const [f] = (said[0]!.data as { faces: { face: number; bounded: number; unbounded: number; restored: boolean }[] })
+      .faces;
+    assert.equal(f!.restored, false);
     assert.equal(f!.face, face);
     assert.ok(f!.unbounded > 0 && f!.bounded > 2 * f!.unbounded, JSON.stringify(f));
-    assert.deepEqual(r.kerne!.thinTiltDropped, [{ entityId: face, bounded: f!.bounded, unbounded: f!.unbounded }]);
+    assert.deepEqual(r.kerne!.thinTiltDropped, [{ entityId: face, bounded: f!.bounded, unbounded: f!.unbounded,
+      restored: false }]);
     // (Its mesh the unbounded one.)
     assert.deepEqual(r.indices, unbounded.indices);
     assert.deepEqual(r.positions, unbounded.positions);
@@ -1507,6 +1510,37 @@ test('init({thinTiltBudget}): sitStandStretched, refining under the thin tilt bo
   assert.equal(tight.length, 1);
   assert.ok(tight[0]!.bounded > 1.5 * tight[0]!.unbounded && tight[0]!.bounded < 2 * tight[0]!.unbounded,
     JSON.stringify(tight));
+});
+
+test('init({thinTiltRestore}): raceCarRestored, its bound dropped and the face still over its patch without it after '
+  + 'the rounds, given the bound back and said restored in kerne.thinTiltDropped (each build), its mesh as with no '
+  + 'budget nearly; at 0, left without it, said not restored', { timeout: 600_000, skip }, async () => {
+  const run = async (options: KerneInitOptions) => {
+    const t = new KerneTessellator();
+    await t.init(options);
+    return t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS.raceCarRestored().finish().buffer),
+      linearDeflection: 0.1, angularDeflection: 15 * Math.PI / 180, edgeAngularDeflection: 7.5 * Math.PI / 180 });
+  };
+  const said = (r: TessellationResult) => {
+    const d = r.diagnostics.filter((x) => hasCode(x, 'kerne.thinTiltDropped'));
+    assert.equal(d.length, 1);
+    return (d[0]!.data as { faces: { face: number; bounded: number; unbounded: number; restored: boolean }[] }).faces;
+  };
+  const none = await run({ thinTiltBudget: 0 });
+  assert.ok(!none.diagnostics.some((x) => hasCode(x, 'kerne.thinTiltDropped')));
+  for (const runAs of ['wasm', undefined] as const) {
+    const r = await run(runAs ? { runAs } : {}), left = await run(runAs ? { runAs, thinTiltRestore: 0 } : {
+      thinTiltRestore: 0 });
+    const [f] = said(r), [g] = said(left);
+    assert.equal(f!.restored, true);
+    assert.equal(g!.restored, false);
+    assert.ok(f!.bounded > 2 * f!.unbounded, JSON.stringify(f));
+    assert.deepEqual(r.kerne!.thinTiltDropped, [{ entityId: f!.face, bounded: f!.bounded, unbounded: f!.unbounded,
+      restored: true }]);
+    // (Its count back near the bounded mesh's, not the unbounded one's: the face's own 3,438, 3,718 and 1,088.)
+    const n = r.indices.length / 3, m = none.indices.length / 3, l = left.indices.length / 3;
+    assert.ok(n > 2 * l && Math.abs(n / m - 1) < 0.2, `${n} ${m} ${l}`);
+  }
 });
 
 test('a request\'s thinTilt takes init\'s place for that request (a target\'s: rendering 0, the others 2): '

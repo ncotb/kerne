@@ -4254,6 +4254,13 @@ export const wgehaeuseConeRounds = (): BrepBuilder => cut('wgehaeuse-cone-rounds
  */
 export const wgehaeuseTorusKept = (): BrepBuilder => cut('wgehaeuse-torus-kept.cbr');
 /**
+ * race-car (the mcad-step demo's race-car.stpZ) #173452's B-spline #1090905 alone, healed: at d 0.1 and 15 degrees
+ * (edges 7.5) its first meshing under the thin tilt bound (3,671 triangles) passes twice its count without it (1,105),
+ * so PartOptions::thinTiltBudget drops the bound; without it the face ends the rounds past 5 % over its patch, so
+ * PartOptions::thinTiltRestore gives it back (3,438 triangles, as under the bound with no budget, 3,718).
+ */
+export const raceCarRestored = (): BrepBuilder => cut('race-car-restored.cbr');
+/**
  * aquarium's (the mcad-step demo's aquarium.stpZ) #216030 alone, healed: a thread's ribbon, a ruled B-spline 131.9 long
  * and 0.004 wide under an uncertainty of 0.02, one edge off its surface by up to 0.0023 and across the other in (u, v)
  * about 15 times, which no split mends: zipped (fanUnderTolerance), else failed.
@@ -4469,7 +4476,7 @@ export const distortedNarrow = (): BrepBuilder => distortedStrip(0.013);
 
 export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(),
   curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder, sitStandStretched,
-  wgehaeuseConeRounds, wgehaeuseTorusKept,
+  wgehaeuseConeRounds, wgehaeuseTorusKept, raceCarRestored,
   lmp1FewerTurned, lmp1FewerLeft,
   longBand, bands64: () => bands(64), bandZ, longSweep,
   torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),

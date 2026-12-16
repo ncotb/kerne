@@ -1035,6 +1035,7 @@ TEST_CASE("PartOptions::thinTiltBudget (2 by default, no floor): a face whose st
     CHECK(a.face(0).thinTiltFree > 0);
     CHECK(a.face(0).thinTiltDropped > 2 * a.face(0).thinTiltFree);
     CHECK(a.face(0).thinTiltDropped > o.thinTiltBudgetFloor);
+    CHECK(!a.face(0).thinTiltRestored);
     CHECK(sameMesh(a.face(0), b.face(0)));
     CHECK(b.face(0).thinTiltDropped == 0);
     CHECK(b.face(0).thinTiltFree == 0);
@@ -1078,6 +1079,44 @@ TEST_CASE("PartOptions::thinTiltBudget (2 by default, no floor): a face whose st
     CHECK(sameMesh(a.face(0), b.face(0)));
     CHECK(sameMesh(c.face(0), b.face(0)));
   }
+}
+
+TEST_CASE("PartOptions::thinTiltRestore (0.05 by default): a face the budget left without the thin tilt bound that "
+  "ends the rounds past 1 + it over its patch given the bound back, its area within 1 % of its mesh under the bound "
+  "with no budget; at 0, or at a limit it doesn't pass, left without it, more than 5 % over that area") {
+  CHECK(PartOptions{}.thinTiltRestore == 0.05);
+  // (raceCarRestored at d 0.1 and 15 degrees, edges 7.5: its bound dropped at its first meshing, and the face, meshed
+  // without it, ends the rounds about 8 % over its patch.)
+  cadgeom::Model m = load("raceCarRestored");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  PartOptions never = o, loose = o, bounded = o, unbounded = o;
+  never.thinTiltRestore = 0;
+  loose.thinTiltRestore = 0.5;
+  bounded.thinTiltBudget = 0;
+  unbounded.d.thinTilt = 0;
+  PartMesher a(m, o), b(m, never), c(m, loose), z(m, bounded), u(m, unbounded);
+  for (const PartMesher* p : {&a, &b, &c, &z, &u}) REQUIRE(p->face(0).status == cadgeom::Status::ok);
+  const double ref = meshArea(z.face(0));
+  CHECK(a.face(0).thinTiltDropped > 2 * a.face(0).thinTiltFree);
+  CHECK(a.face(0).thinTiltRestored);
+  CHECK(std::fabs(meshArea(a.face(0)) / ref - 1) < 0.01);
+  // (Meshed again under the bound it asks for its edges' splits (14), which only rounds run after it carry out.)
+  CHECK(a.face(0).splitsWanted == z.face(0).splitsWanted);
+  CHECK(a.rounds() > b.rounds());
+  CHECK(b.face(0).thinTiltDropped > 2 * b.face(0).thinTiltFree);
+  CHECK(!b.face(0).thinTiltRestored);
+  CHECK(meshArea(b.face(0)) / ref - 1 > 0.05);
+  CHECK(c.face(0).thinTiltDropped > 0);
+  CHECK(!c.face(0).thinTiltRestored);
+  CHECK(sameMesh(c.face(0), b.face(0)));
+  CHECK(z.face(0).thinTiltDropped == 0);
+  CHECK(!z.face(0).thinTiltRestored);
+  // (Without the bound from the start, over its patch as b is, but never dropped: nothing given back.)
+  CHECK(meshArea(u.face(0)) / ref - 1 > 0.05);
+  CHECK(u.face(0).thinTiltDropped == 0);
+  CHECK(!u.face(0).thinTiltRestored);
 }
 
 TEST_CASE("collapseTurned's sweeps taking fewer turned: lmp1FewerTurned's #1082378, its turned triangles at the "

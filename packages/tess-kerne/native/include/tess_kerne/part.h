@@ -395,6 +395,14 @@ struct PartOptions {
    * but leaves small stretched faces refining under the bound to a worse area than without it.
    */
   double thinTiltBudgetFloor = 0;
+  /**
+   * After the split rounds, a face thinTiltBudget left without the bound whose mesh is past 1 + this over its patch
+   * (its 3D area against its (u, v) area times |S_u x S_v|) gets the bound back, meshed again under it and the rounds
+   * run once more (FaceMesh::thinTiltRestored); default 0.05, half retryRatio; 0 or less, never. At the measure, a
+   * face's mesh without the bound is over its patch whether the bound would have run away on it or not; only after
+   * the rounds does a face that needed the bound stay over.
+   */
+  double thinTiltRestore = 0.05;
 };
 
 /** FaceMesh::thinByAngle's bins: under 1, 2, 5, 8 and 10 degrees, and the rest. */
@@ -554,6 +562,8 @@ struct FaceMesh {
    * passed the budget, and its count without it that the budget is a multiple of; else 0 and 0.
    */
   double thinTiltDropped = 0, thinTiltFree = 0;
+  /** Left without the bound, then given it back after the rounds (PartOptions::thinTiltRestore). */
+  bool thinTiltRestored = false;
   /** The stretch cap PartOptions::elementaryStretchBudget raised its first criteria's to, else 0. */
   double gradedStretch = 0;
   /** Where PartOptions::freeFormStretchBudget left it its own stretch: its capped metric's expected count; else 0. */

@@ -349,9 +349,9 @@ export interface KerneStats {
   graded?: { entityId: number; stretch: number }[];
   /**
    * Faces meshed without the thin facets' tilt bound past thinTiltBudget: their triangles under the bound, and without
-   * it.
+   * it; `restored` where the bound was given back after the rounds, the face still over its patch without it.
    */
-  thinTiltDropped?: { entityId: number; bounded: number; unbounded: number }[];
+  thinTiltDropped?: { entityId: number; bounded: number; unbounded: number; restored: boolean }[];
   /**
    * Record only: the faces whose mesh is over its patch (its triangles' area over the surface's under them) by 1 % or
    * more, with that ratio and their triangles.
