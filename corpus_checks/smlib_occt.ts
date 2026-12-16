@@ -28,9 +28,12 @@ import { addInto, division, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
-/** What its logs were made with (log-args.ts): its defaults. */
+/**
+ * What its logs were made with (log-args.ts): its defaults. IDLE_MS=0, runner.ts's watchdog off: a large part's
+ * meshing by both backends tells the runner nothing for minutes (bug30790.step, bug29979_firetherm_12.step).
+ */
 export const logs: CheckLogs = {
-  smlib_occt: { args: FULL },
+  smlib_occt: { args: FULL, env: { IDLE_MS: '0' } },
 };
 
 const EXAMPLES = 4;
