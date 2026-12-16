@@ -196,7 +196,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
 7. **The exporters:**
    - `exportView` takes each part's `meshForExport` (no `chooseLod`);
    - our extras write `tessParams` and records;
-   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records (decided there: built here, writer and reader together). Its three open decisions are taken in this step: which of the standard containers to write (more accuracy parameters, the alternative-shape markers, tessellated validation properties, our records as one user-defined attribute per mesh); whether records in STEP are extras (off by default) or part of the mesh; several levels per part in STEP.
+   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records (decided there: built here, writer and reader together). Its three decisions were taken at M0 (the user, 2026-12-16; recorded in finish-meshDeviationJudge's section 6): all four containers; the accuracy parameters, markers and validation properties by default and our records only with extras; one mesh per part, `meshForExport`.
 8. **tess-cache** (section 6):
    - the store's parameters as metadata, keys by model hash, cleared on change;
    - no failures;
@@ -274,7 +274,7 @@ Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the
 
 **Order and merge points.**
 
-- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's `CHECK` values (decided: six values, section 2); whether a closed part with shells touching at a vertex is an error under each target (decided: counted first, 2b); which side holds meshes at rest in the viewer (decided: the page, step 6's first gap); finish-meshDeviationJudge's three STEP decisions (which containers, records as extras or not, several meshes per part).
+- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's `CHECK` values (decided: six values, section 2); whether a closed part with shells touching at a vertex is an error under each target (decided: counted first, 2b); which side holds meshes at rest in the viewer (decided: the page, step 6's first gap); finish-meshDeviationJudge's three STEP decisions (decided: all four containers, records only with extras, one mesh per part). M0 is complete but for the touching vertex, which waits on 2b's count.
 - **Phase A** (in parallel, from M0): 2b (its own `RECORDS_VERSION` bump); tess-kerne's reporting and `expectedCounts`.
 - **M1** (a gate): step 1 merged, additively.
 - **Phase B** (in parallel): step 2 (both halves); steps 3, 4 and 8.

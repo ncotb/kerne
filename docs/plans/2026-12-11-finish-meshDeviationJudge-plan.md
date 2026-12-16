@@ -126,6 +126,13 @@ From the AP242 schema and the CAx-IF recommended practices in `third_party/mbx-i
 
 ### Decisions for the user (taken with the mesh-slots plan, wave 2)
 
+**Decided (the user, 2026-12-16, M0):**
+- **Containers:** all four: 1, the accuracy parameters (measured values, as section 1's stated-accuracy decision says: the worst deviation and angle, `MAXIMUM_EDGE_LENGTH` the measured longest edge); 2, the alternative-shape markers; 3, the tessellated validation properties; 4(b), our records per mesh as one text attribute, rows keyed by each face's position in its shell, with the digest of the mesh and model they were measured on. Alternative: 4(a), an attribute per face and criterion (fully standard, the file several times larger).
+- **Extras:** containers 1-3 written by default as standard metadata; 4 only with extras on, so a default export's re-import judges its meshes again. Alternatives: all four only with extras (the rule uniform, the standard containers lost by default); all four by default (re-imports of our files skip judging, an exception to the extras rule).
+- **Meshes per part:** one, `meshForExport` (the export target's); the re-import puts it in `meshesFromFile`. Alternative: every distinct filled slot, each its own representation marked by 2 (triage picking per target on re-import without meshing; the file larger, several alternatives shown by other systems).
+
+As they were put:
+
 - Which of 1-4 to write: 1-3 are plain standard practice and cheap; 4(b) is the one that carries the records.
 - **The "extras off by default in every exporter" decision** (CLAUDE.md): records in STEP are extras, so a re-import has them only where the export turned extras on. Alternatives: keep the rule (re-imports judge again unless extras were on); or treat measured quality as part of the mesh, not an extra.
 - Several levels per part in STEP (today one), which the LOD redesign may want: each its own representation, marked by 2, carrying 1, 3 and 4(b).
