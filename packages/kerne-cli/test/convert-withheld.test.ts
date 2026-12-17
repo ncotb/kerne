@@ -26,8 +26,8 @@ test('withheldOf: a 140 m part\'s withheld face 4 mm off its surface is in error
   const oracle = oracleMeasures(model).map((o) => (o.entityId === face ? { ...o, area: o.area * 1.5 } : o));
   const result = (): TessellationResult => ({ ...quads(model), oracle,
     measures: oracle.map((o) => ({ entityId: o.entityId, area: o.area, perimeter: o.perimeter, valid: true })),
-    reported: [{ entityId: face, deviationCheck: CHECK.measured, deviation: 4, normalCheck: CHECK.passed,
-      normalAngle: NaN, expected: 2 }] });
+    reported: [{ entityId: face, deflectionCheck: CHECK.measured, maxSurfaceDeflectionMillimeters: 4,
+      surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01, expected: 2 }] });
   const backend: Tessellator = { info: { name: 'fake', version: '1', license: 'A', formats: ['cad-brep'],
     supportsFaceIds: true, supportsEdges: true, supportsCurves: true },
   init: async () => {}, tessellate: async () => result(), dispose: () => {} };

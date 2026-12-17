@@ -8,10 +8,20 @@
 import type { Diagnostic, EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest,
   TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
-import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 37;
+const API_VERSION = 38;
+
+/**
+ * How tess-kerne knows a face's worst distance or angle (tess_kerne_api.cpp's codes, part.h's Measure): exact, an
+ * upper bound within the limit the face was meshed to, the worst at samples (a lower bound), or not measurable (no
+ * triangle with a facet and normals, a surface not evaluated).
+ */
+const MEASURE = { exact: 1, bounded: 2, sampled: 3, unmeasured: 4 } as const;
+/** A MEASURE code as records.ts's CHECK: tess-kerne tried each face it meshed, so its unmeasured is unmeasurable. */
+const check = (code: number): number => code === MEASURE.exact ? CHECK.measured : code === MEASURE.bounded
+  ? CHECK.bounded : code === MEASURE.sampled ? CHECK.sampled : CHECK.unmeasurable;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -784,12 +794,14 @@ export class KerneTessellator implements Tessellator {
     for (let v = 0; v < splitOf.length && !split; v++) split = splitOf[v] !== v;
     const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
       ...(split ? { splitOf } : {}), splitOfBy: 'topology', ranAs: this.ranAs };
-    // What the meshing measured of each meshed face, for its triage record (records.ts): 6 numbers each.
+    // What the meshing measured of each meshed face, for its triage record (records.ts): 6 numbers each, its checks
+    // in tess-kerne's codes (MEASURE).
     const x = m.array('reported'), nr = x.length / 6;
     if (nr) {
       result.reported = [];
-      for (let i = 0; i < nr; i++) result.reported.push({ entityId: x[6 * i]!, deviationCheck: x[6 * i + 1]!,
-        deviation: x[6 * i + 2]!, normalCheck: x[6 * i + 3]!, normalAngle: x[6 * i + 4]!, expected: x[6 * i + 5]! });
+      for (let i = 0; i < nr; i++) result.reported.push({ entityId: x[6 * i]!, deflectionCheck: check(x[6 * i + 1]!),
+        maxSurfaceDeflectionMillimeters: x[6 * i + 2]!, surfaceAngleCheck: check(x[6 * i + 3]!),
+        maxSurfaceAngleDeviationRadians: x[6 * i + 4]!, expected: x[6 * i + 5]! });
     }
     // With measures, the area oracle's areas (cad-scene's oracleMeasures; this backend measures none of its own),
     // through the projections this mesh made of the uses without p-curves where it made them (tc_projections),
@@ -1088,4 +1100,55 @@ export class KerneTessellator implements Tessellator {
   dispose(): void {
     this.m = undefined;
   }
+}
+
+/** What triage asks expectedCountsJob: a part's model and the meshing parameters its counts depend on. */
+export type ExpectedCountsRequest = Pick<TessellationRequest, 'data' | 'linearDeflection' | 'angularDeflection'
+  | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize'
+  | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'analysis'>;
+
+/** expectedCountsJob's answer: each counted face's id and expected triangles, in the same order. */
+export interface ExpectedCounts {
+  /** The counted faces' entity ids (faces that fail before the count left out). */
+  entityId: Float64Array;
+  /** Each face's expected triangle count, in step with `entityId`. */
+  count: Float64Array;
+}
+
+/** expectedCountsJob as kerne-workers' pool runs it: `pool.run(EXPECTED_COUNTS_JOB, req)`. */
+export const EXPECTED_COUNTS_JOB = { module: '@ncotb/tess-kerne', export: 'expectedCountsJob' } as const;
+
+/** This thread's tess-kerne for expectedCountsJob, with its defaults, made on the first call. */
+let counter: Promise<KerneTessellator> | undefined;
+/** expectedCountsJob's last answers by its request's key (the model's and analysis's SHA-256 and the parameters). */
+const countsKept = new Map<string, ExpectedCounts>();
+const COUNTS_KEPT = 16;
+
+/**
+ * Each face's expected triangles for `req` (KerneTessellator.expectedCounts, with tess-kerne's defaults), for triage
+ * wherever it runs: a pool's worker runs it as EXPECTED_COUNTS_JOB. Answers are kept by the request's key, the last
+ * COUNTS_KEPT, so a part judged again under the same parameters isn't counted again. Faces that fail before the count
+ * are left out.
+ */
+export async function expectedCountsJob(req: ExpectedCountsRequest): Promise<ExpectedCounts> {
+  const hex = async (u: Uint8Array) => Array.from(await sha256(new Uint8Array(u) as BufferSource),
+    (x) => x.toString(16).padStart(2, '0')).join('');
+  const key = [req.linearDeflection, req.angularDeflection, edgeAngle(req), req.minAngle, req.maxEdge,
+    req.elementaryStretchCap, req.elementaryWidthSize, req.freeFormStretchCap, req.elementaryStretchBudget,
+    req.freeFormStretchBudget].map((x) => x ?? '').join(',')
+    + `:${await hex(req.data)}:${req.analysis ? await hex(req.analysis) : ''}`;
+  const kept = countsKept.get(key);
+  if (kept) return { entityId: kept.entityId.slice(), count: kept.count.slice() };
+  const t = await (counter ??= (async () => {
+    const k = new KerneTessellator();
+    await k.init();
+    return k;
+  })());
+  const m = t.expectedCounts(req);
+  const out: ExpectedCounts = { entityId: new Float64Array(m.size), count: new Float64Array(m.size) };
+  let i = 0;
+  for (const [id, n] of m) out.entityId[i] = id, out.count[i++] = n;
+  countsKept.set(key, { entityId: out.entityId.slice(), count: out.count.slice() });
+  if (countsKept.size > COUNTS_KEPT) countsKept.delete(countsKept.keys().next().value!);
+  return out;
 }

@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AREA, CHECK, EXPECTED, TARGETS } from '@ncotb/cad-scene';
-import { KerneTessellator } from '@ncotb/tess-kerne';
-import { cube, seamCylinder } from '../../cad-brep/test/models.ts';
+import { type ExpectedCounts, KerneTessellator } from '@ncotb/tess-kerne';
+import { cube, MODELS, seamCylinder } from '../../cad-brep/test/models.ts';
 import { bsplineTrough } from '../../tess-kerne/native/test/models.ts';
 import { KernePool, PooledTessellator } from '../src/node.ts';
 
@@ -95,10 +95,12 @@ test('a foreign backend\'s results: crit-distance and crit-angle by cad-oracle\'
     for (const measures of [false, true]) {
       const rec = (await pool.tessellate({ ...req, measures, records: true })).records!;
       // (The cube's quads lie on its planes, wound outward.)
-      assert.deepEqual([...rec.deviationCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled), `measures ${measures}`);
-      assert.deepEqual([...rec.normalCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled));
-      assert.ok(rec.deviation.every((d) => d < 1e-6) && rec.normalAngle.every((a) => a < 1e-6),
-        `${[...rec.deviation]} ${[...rec.normalAngle]}`);
+      assert.deepEqual([...rec.deflectionCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled),
+        `measures ${measures}`);
+      assert.deepEqual([...rec.surfaceAngleCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled));
+      assert.ok(rec.maxSurfaceDeflectionMillimeters.every((d) => d < 1e-6)
+        && rec.maxSurfaceAngleDeviationDegrees.every((a) => a < 1e-4),
+      `${[...rec.maxSurfaceDeflectionMillimeters]} ${[...rec.maxSurfaceAngleDeviationDegrees]}`);
     }
   } finally {
     pool.dispose();
@@ -108,8 +110,8 @@ test('a foreign backend\'s results: crit-distance and crit-angle by cad-oracle\'
   await own.init();
   try {
     const r = await own.tessellate({ ...req, records: true });
-    assert.deepEqual([...r.records!.deviationCheck], [...r.records!.entityId].map((id) => r.reported!
-      .find((x) => x.entityId === id)!.deviationCheck));
+    assert.deepEqual([...r.records!.deflectionCheck], [...r.records!.entityId].map((id) => r.reported!
+      .find((x) => x.entityId === id)!.deflectionCheck));
   } finally {
     own.dispose();
   }
@@ -126,6 +128,28 @@ test('tess-kerne\'s results: its own checks and the counts it capped by', { skip
     assert.deepEqual([...rec.expected], [...rec.entityId].map((id) => r.reported!.find((x) => x.entityId === id)!
       .expected));
     assert.ok(rec.partSize > 0);
+  } finally {
+    pool.dispose();
+  }
+});
+
+test('tess-kerne\'s expectedCountsJob in a pool\'s worker gives what its tessellator counts in this thread, asked '
+  + 'three times (the answers after the first the kept one\'s copies: the pool transfers each answer\'s buffers)',
+async () => {
+  const req = { data: new Uint8Array(MODELS.spheres().finish().buffer), linearDeflection: 0.01,
+    angularDeflection: 0.26 };
+  const here = new KerneTessellator();
+  await here.init();
+  const want = here.expectedCounts(req);
+  assert.ok(want.size === 2 && [...want.values()].every((n) => n > 0));
+  const job = { module: new URL('../../tess-kerne/src/index.ts', import.meta.url).href, export: 'expectedCountsJob' };
+  const pool = new KernePool({ workers: 1 });
+  await pool.init();
+  try {
+    for (let k = 0; k < 3; k++) {
+      const got = await pool.run<ExpectedCounts>(job, req);
+      assert.deepEqual(new Map([...got.entityId].map((id, i) => [id, got.count[i]!])), want);
+    }
   } finally {
     pool.dispose();
   }
