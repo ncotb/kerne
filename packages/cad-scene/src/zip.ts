@@ -670,5 +670,5 @@ export function zipJoin(d: BrepData, r: TessellationResult, deflection: number, 
     ...r.diagnostics.filter((x) => !openEdgesCount([x]))];
   if (z.open.length) diagnostics.push(openEdgesError(z.open));
   const out = { ...z.result, diagnostics };
-  return { result: out.records ? { ...out, records: recordSewn(out.records, d, z.open, true) } : out };
+  return { result: out.records ? { ...out, records: recordSewn(out.records, d, z.open, true, out) } : out };
 }

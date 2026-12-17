@@ -255,9 +255,9 @@ export class SmlibTessellator implements Tessellator {
       faces.push({ entityId: id(faceData[i]!), start: faceData[i + 1]!,
         count: faceData[i + 2]! });
     }
-    // (Classes by position until the backend reports its own: split.ts.)
+    // (Classes by position, each fan of a point its own, until the backend reports its own: split.ts.)
     const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
-      ...splitByPosition(positions), splitOfBy: 'position' };
+      ...splitByPosition(positions, indices), splitOfBy: 'position' };
     const nm = req.measures ? m._smlib_num_measures() : 0;
     if (nm) {
       const at = m._smlib_measures() >>> 3;

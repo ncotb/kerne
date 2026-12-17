@@ -7,6 +7,7 @@
 import type { Measures, Mesh, Part } from './scene.ts';
 import { messageOf } from './codes.ts';
 import type { ManifoldProblem } from './export-codes.ts';
+import { fansOf } from './split.ts';
 
 /** A mesh scaled by `k` (millimetres per its unit): positions, origin and box; normals as they are. */
 export function scaleMesh(mesh: Mesh, k: number): Mesh {
@@ -77,6 +78,8 @@ export function weld(positions: Float32Array): { remap: Uint32Array; positions: 
 
 /**
  * What keeps a welded mesh from being a closed, oriented manifold of positive volume (a 3MF `model`); none if it is.
+ * `triangles` by vertex class (split.ts' mergedIndices), so a vertex whose triangles form more than one fan (fansOf)
+ * is non-manifold, and two shells touching at a point with a class per fan are not.
  */
 export function manifoldProblems(positions: Float32Array, triangles: Uint32Array): ManifoldProblem[] {
   const nv = positions.length / 3;
@@ -109,6 +112,8 @@ export function manifoldProblems(positions: Float32Array, triangles: Uint32Array
   if (boundary) problems.push({ kind: 'boundary', edges: boundary });
   if (nonManifold) problems.push({ kind: 'nonManifold', edges: nonManifold });
   if (misoriented) problems.push({ kind: 'misoriented', edges: misoriented });
+  const vertices = fansOf(triangles, nv).multiFan.length;
+  if (vertices) problems.push({ kind: 'nonManifoldVertices', vertices });
   if (n / 3 < 4) problems.push({ kind: 'fewTriangles', triangles: n / 3 });
   else if (!problems.length && !(volume > 0)) problems.push({ kind: 'insideOut' });
   return problems;

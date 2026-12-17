@@ -181,12 +181,18 @@ export interface FaceRecords {
   degenerate: Uint32Array;
   /**
    * crit-manifold (within the face), its mesh edges welded by position, degenerate triangles left out: edges used three
-   * times or more, or twice the same way; edges used once (its boundary, or holes); of those, the ones on no B-rep
-   * edge's polyline (a hole; -1 where the result has no edges).
+   * times or more; edges used twice the same way; edges used once (its boundary, or holes); of those, the ones on no
+   * B-rep edge's polyline (a hole; -1 where the result has no edges).
    */
-  nonManifoldEdges: Uint32Array;
+  overusedEdges: Uint32Array;
+  misorientedEdges: Uint32Array;
   openEdges: Uint32Array;
   holeEdges: Int32Array;
+  /**
+   * crit-manifold (within the face), by the result's vertex classes (`splitOf`; split by position and fan where it has
+   * none): the face's vertices whose triangles in the face form more than one fan (split.ts' fansOf).
+   */
+  nonManifoldVertices: Uint32Array;
   /**
    * crit-area: its mesh's area, the area oracle's (times its shells' uses; NaN where it trusts none), records.ts's
    * AREA.
@@ -226,6 +232,12 @@ export interface FaceRecords {
    * (-1: not joined); crit-oriented: records.ts's ORIENTATION, written where the result is joined and oriented.
    */
   unsewnEdges: Int32Array;
+  /**
+   * crit-manifold (across faces): the face's vertices at which the part's whole mesh, by its vertex classes, forms more
+   * than one fan where the face's own triangles form one (a shell pinched there, or two touching shells' fans in one
+   * class); measured on the result as shipped, again once joined.
+   */
+  pinchedVertices: Uint32Array;
   orientation: Uint8Array;
   /**
    * crit-complete: 1 where only the sliver fill meshed the face (fill.ts's fillResult: no backend did), its row then

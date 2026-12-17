@@ -347,9 +347,11 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `partSize` | `number` | `crit-longest-edge`'s reference: the part's size (tess-kerne's `partSize`); NaN where unknown |
 | `triangles` | `Uint32Array` | `crit-complete`, `crit-triangles`: its triangles, degenerate ones included |
 | `degenerate` | `Uint32Array` | `crit-degenerate`: its triangles with two corners at one position |
-| `nonManifoldEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges, welded by position, used three times or more, or twice the same way |
+| `overusedEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges, welded by position, used three times or more |
+| `misorientedEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges, welded by position, used twice the same way |
 | `openEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges used once (its boundary, or holes) |
 | `holeEdges` | `Int32Array` | `crit-manifold` (within the face): of those, the ones on no B-rep edge's polyline (a hole); -1 where the result has no edges |
+| `nonManifoldVertices` | `Uint32Array` | `crit-manifold` (within the face, where it's an error): its vertices, by the mesh's vertex classes (`splitOf`; by position and fan where it has none), whose triangles in the face form more than one fan (`fansOf`: corners at a vertex are one fan where their triangles share an edge there) |
 | `area` | `Float64Array` | `crit-area`: its mesh's area |
 | `oracleArea` | `Float64Array` | `crit-area`: the area oracle's area, times its shells' uses; NaN where it trusts none |
 | `areaClass` | `Uint8Array` | `crit-area`: an [`AREA`](#area) class |
@@ -367,6 +369,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `expected` | `Float64Array` | `crit-triangles`: its expected triangles |
 | `expectedSource` | `Uint8Array` | `crit-triangles`: an [`EXPECTED`](#expected): where that count came from |
 | `unsewnEdges` | `Int32Array` | `crit-manifold` (sewn): its mesh edges on a model edge not shared exactly with that edge's other uses once joined; -1 where not joined |
+| `pinchedVertices` | `Uint32Array` | `crit-manifold` (across faces, where it's an error): its vertices at which the part's whole mesh, by its vertex classes, forms more than one fan where the face's own triangles form one (a shell pinched at a point, or touching shells' fans in one class); measured as shipped, again once joined |
 | `orientation` | `Uint8Array` | `crit-oriented`: an [`ORIENTATION`](#orientation), where the result is joined and oriented |
 | `filled` | `Uint8Array` | `crit-complete`: 1 where only the sliver fill meshed the face (no backend did), its row then measured on the filled mesh; 0 otherwise |
 
@@ -429,7 +432,7 @@ A triangle mesh, with any wireframe edges, curves and points, in the [part](#par
 | `positions` | `Float32Array` | 3 numbers a vertex |
 | `normals?` | `Float32Array` | 3 numbers a vertex: its normal |
 | `indices` | `Uint32Array` | 3 a triangle |
-| `splitOf?` | `Uint32Array` | which vertices are one point: vertex i is a split of `splitOf[i]`, its class's smallest index; every vertex of a class has the same position (float32 bits, -0 and 0 one) and may differ in every other attribute; absent where `splitOfBy` is present and no vertex is a split of another |
+| `splitOf?` | `Uint32Array` | which vertices are one point: vertex i is a split of `splitOf[i]`, its class's smallest index; every vertex of a class has the same position (float32 bits, -0 and 0 one) and may differ in every other attribute; absent where `splitOfBy` is present and no vertex is a split of another. Where shells touch at a point (or a shell is pinched there), each fan of triangles at it is its own class: the mesh topologically manifold with coincident positions, the touching geometric incidence (`fansOf` finds a merged mesh's vertices of more than one fan) |
 | `splitOfBy?` | `'topology' \| 'position'` | how the classes were made: from the model's topology (its edges' and vertices' samples), or by welding exact positions; absent (with `splitOf`): unknown. `topologyProblems(mesh)` judges closure on the merged indices (`mergedIndices`), and `checkSplitOf` the classes themselves (split.ts) |
 | `faces` | `{ source: number \| null; start: number; count: number }[]` | index ranges per face, partitioning `indices`; a face may repeat |
 | `edgePositions?` | `Float32Array` | the B-rep's edges' polylines, all concatenated |
@@ -876,7 +879,7 @@ How each backend works: [tess-kerne](https://github.com/ncotb/kerne/blob/main/pa
 ### The result (`TessellationResult`)
 
 - **The mesh:** `origin` (echoed), `positions` (minus `origin`) and `indices`, optional `normals`; `faces`, index ranges partitioning `indices`, each with `entityId`, the face's id (null where it has none; a face split into pieces may have several ranges).
-- **Which vertices are one point (required of every Tessellator):** `splitOfBy`, always, and `splitOf` unless no vertex is a split of another, as on [`Mesh`](#mesh): by `'topology'` where the backend knows which boundary points are one model edge's or vertex's samples, else by `'position'` (`splitByPosition(positions)`). The fallback's composites, orientation's copies and the cache and pool keep them; the join, zip and fill, which move and add points, keep classes by topology, each point they move or add made one with the points at its position in its own face and the faces sharing a model edge with it (so two shells touching at a point stay apart), and make classes by position again by position. A backend outside this repository checks itself with cad-scene's `test/conformance.ts`.
+- **Which vertices are one point (required of every Tessellator):** `splitOfBy`, always, and `splitOf` unless no vertex is a split of another, as on [`Mesh`](#mesh): by `'topology'` where the backend knows which boundary points are one model edge's or vertex's samples, else by `'position'` (`splitByPosition(positions, indices)`: the vertices at one position, one class per fan, so points that coincide without a shared edge stay apart). Either way each fan at a point where shells touch is its own class. The fallback's composites, orientation's copies and the cache and pool keep them; the join, zip and fill, which move and add points, keep classes by topology, each point they move or add made one with the points at its position in its own face and the faces sharing a model edge with it, then any class whose fans are of different faces split per fan (`splitPerFan`: faces that share an edge elsewhere can meet again at a point), and make classes by position again by position. A backend outside this repository checks itself with cad-scene's `test/conformance.ts` (`conformance`, and `touchingConformance` on shells touching at a point).
 - **Lines and points:** `edges` and `edgePositions` when asked (each edge's id or null, its `kind`, and for shared edges the largest `dihedral` angle along it; points on mesh vertices); `curves` and `curvePositions` for wireframe curves (curve items and wire bodies' edges: edges in no face), whenever the part has them; `points` and `pointIds` for loose points (point items); `outlines` and `outlinePositions`, the edges of faces (or pieces of faces) with no triangles, where the backend can give them.
 - **Measures:** `measures` when asked and the backend can (`{ entityId, area, perimeter, valid }`, summed over a face's pieces), and with them `oracle`, the thread's area oracle's areas where it trusts them (`oracleMeasures(data)`, each with its `error`), which the judge and the fallback go by.
 - **What the backend says of its faces:** `defects` (faces kept with a defect rather than failed, each with `pastLimits` where it's past the backend's own limits, so a fallback's mesh of it is to replace it), `reported` (its own deviation and normal checks and expected counts, for the records), `records` (with `request.records`).
@@ -996,7 +999,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | Criterion | What it measures | True limit | For OCCT and SMLib |
 |---|---|---|---|
 | `crit-complete` | Complete: the face has triangles (warned of where only the sliver fill meshed it, judged on the filled mesh) | | measured |
-| `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join | | measured |
+| `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join; under a target where it's an error (manufacturing, analysis), no vertex of more than one fan, within the face or across faces (two shells touching at a point, each fan its own vertex class, pass: geometric incidence isn't checked) | | measured |
 | `crit-oriented` | Oriented: a closed shell's mesh faces out (turned over and warned of where it doesn't) | | measured |
 | `crit-area` | Area against the area oracle's, where it trusts one (its error within 1% of it, `JUDGE_RELATIVE`) | short by more than max(3% of A, d x P), over by more than max(10% of A, d x P); a face one shell uses, over by more than 10% but within d x P, over by more than 1.5 x its boundary chords' bulge where that can be measured (`MISSING_FRACTION`, `EXCESS_FRACTION`, `BULGE_FACTOR`) | measured |
 | `crit-distance` | Distance from the surface | max(d, the face's tolerance) | tess-kerne's own; others' by the mesh judge |

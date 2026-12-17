@@ -185,7 +185,8 @@ test('zip: a face\'s corner off its edges\' end by more than JOIN_CORNER, within
   // Classes made again by position over the points it added: the cube closed over them.
   assert.deepEqual([checkSplitOf(z.result), topologyProblems(z.result)], [[], { by: 'position', problems: [] }]);
   // By topology: kept so, each point added made one with its neighbours' there; the cube closed over them.
-  const zt = zipFaces(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, D, new Set([21])).result;
+  const zt = zipFaces(d, { ...r, ...splitByPosition(r.positions, r.indices), splitOfBy: 'topology' }, D,
+    new Set([21])).result;
   assert.deepEqual([checkSplitOf(zt), topologyProblems(zt)], [[], { by: 'topology', problems: [] }]);
 });
 

@@ -3,12 +3,13 @@
 // no two vertices at one position; the cube and the box with a void closed and oriented over the merged indices;
 // the cylinder's side open only along its two circles (its seam paired); the whole sphere closed (its seam and poles
 // paired) and the hemisphere open only along its equator. A backend's test runs `conformance` on its tessellator
-// and expects no failures.
+// and expects no failures; and `touchingConformance`: shells touching at a point (two cubes sharing a corner, two
+// cones tip to tip, each as two shells and as one pinched shell), every fan at the point its own class.
 import type { BrepData } from '@ncotb/cad-brep';
-import { checkSplitOf, mergedIndices, splitByPosition, TARGETS, topologyProblems } from '../src/index.ts';
+import { checkSplitOf, fansOf, mergedIndices, splitByPosition, TARGETS, topologyProblems } from '../src/index.ts';
 import type { SplitOfProblem, TessellationRequest, TessellationResult, Tessellator } from '../src/index.ts';
 import type { ManifoldProblem } from '../src/export-codes.ts';
-import { cube, seamCylinder, spheres, withVoid } from '../../cad-brep/test/models.ts';
+import { cornerCubes, cube, seamCylinder, spheres, tipCones, withVoid } from '../../cad-brep/test/models.ts';
 
 /** A model a backend failed on, and how. */
 export type ConformanceFailure = { model: string } & (
@@ -17,6 +18,7 @@ export type ConformanceFailure = { model: string } & (
   | { kind: 'unpairedCoincident'; vertices: number }
   | { kind: 'notClosed'; problems: ManifoldProblem[] }
   | { kind: 'openElsewhere'; edges: number }
+  | { kind: 'fansJoined'; vertices: number }
   | { kind: 'nothingMeshed' });
 
 const request = (d: BrepData): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
@@ -49,7 +51,7 @@ function classesOf(model: string, r: TessellationResult, out: ConformanceFailure
   const problems = checkSplitOf(r);
   if (problems.length) return out.push({ model, kind: 'invalid', problems }), false;
   if (!r.splitOf) {
-    const coincident = splitByPosition(r.positions).splitOf;
+    const coincident = splitByPosition(r.positions, r.indices).splitOf;
     let vertices = 0;
     if (coincident) for (let v = 0; v < coincident.length; v++) if (coincident[v] !== v) vertices++;
     if (vertices) return out.push({ model, kind: 'unpairedCoincident', vertices }), false;
@@ -83,5 +85,24 @@ export async function conformance(t: Tessellator): Promise<ConformanceFailure[]>
   const bottom = circle(0, 0, 2), top = circle(5, 0, 2), equator = circle(0, 10, 1);
   await openOnly('seamCylinder', seamCylinder().finish(), (p, q) => (bottom(p) && bottom(q)) || (top(p) && top(q)));
   await openOnly('spheres', spheres().finish(), (p, q) => equator(p) && equator(q));
+  return out;
+}
+
+/**
+ * Shells touching at a point (cad-brep's cornerCubes and tipCones, each as two shells and as one pinched shell): the
+ * classes given and valid, and no vertex of the merged mesh in two fans (fansOf), the point's fans each their own
+ * class, as the mesh-slots plan's section 2b asks of every producer.
+ */
+export async function touchingConformance(t: Tessellator): Promise<ConformanceFailure[]> {
+  const out: ConformanceFailure[] = [];
+  for (const pinched of [false, true]) {
+    for (const [name, make] of [['cornerCubes', cornerCubes], ['tipCones', tipCones]] as const) {
+      const model = `${name}${pinched ? ' pinched' : ''}`;
+      const r = await t.tessellate(request(make(pinched).finish()));
+      if (!classesOf(model, r, out)) continue;
+      const joined = fansOf(mergedIndices(r), r.positions.length / 3).multiFan.length;
+      if (joined) out.push({ model, kind: 'fansJoined', vertices: joined });
+    }
+  }
   return out;
 }

@@ -82,14 +82,14 @@ test('orient: a void facing into the material, and an outer shell facing in, tur
     assert.deepEqual(o.diagnostics, [coded('warning', 'mesh.turned', { shells: w.map((x) => x.id) })]);
     assert.deepEqual(wrongShells(d, o, 0.1), []);
     // Classes by topology kept through the turn: still closed over them.
-    const t = orientResult(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, 0.1);
+    const t = orientResult(d, { ...r, ...splitByPosition(r.positions, r.indices), splitOfBy: 'topology' }, 0.1);
     assert.deepEqual([t.splitOfBy, checkSplitOf(t), topologyProblems(t).problems], ['topology', [], []]);
     if (wrong.length === 1 && wrong[0] === 1) {
       // A vertex of the void's (turned) used by an outer face too: copied for the void, the copy a split of it.
       const inner = r.faces.find((x) => x.entityId! >= 1000)!, outer = r.faces.find((x) => x.entityId! < 1000)!;
       const shared = r.indices[inner.start]!, ix = Uint32Array.from(r.indices);
       ix[outer.start] = shared;
-      const u = orientResult(d, { ...r, indices: ix, ...splitByPosition(r.positions), splitOfBy: 'topology' }, 0.1);
+      const u = orientResult(d, { ...r, indices: ix, ...splitByPosition(r.positions, ix), splitOfBy: 'topology' }, 0.1);
       const n = r.positions.length / 3;
       assert.equal(u.positions.length / 3, n + 1);
       assert.deepEqual([u.splitOf![n], checkSplitOf(u)], [shared, []]);
