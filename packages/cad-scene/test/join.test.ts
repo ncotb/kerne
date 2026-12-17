@@ -73,7 +73,7 @@ test('join: a T-junction (one face with a point of its own along a side) split i
   assert.equal(s[last], s[r.positions.length / 3 - 1]);
   assert.deepEqual([checkSplitOf(j.result), topologyProblems(j.result)], [[], { by: 'position', problems: [] }]);
   // By topology: kept so, the new point made one with face 21's along the side; the cube closed over them.
-  const jt = joinEdges(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, D).result;
+  const jt = joinEdges(d, { ...r, ...splitByPosition(r.positions, r.indices), splitOfBy: 'topology' }, D).result;
   assert.equal(jt.splitOf![last], jt.splitOf![r.positions.length / 3 - 1]);
   assert.deepEqual([checkSplitOf(jt), topologyProblems(jt)], [[], { by: 'topology', problems: [] }]);
 });
@@ -135,7 +135,8 @@ test('join: a corner within the snap distance or JOIN_CORNER moved onto the edge
   assert.deepEqual([j.joined.sort((a, b) => a - b), j.open], [at, []]);
   assert.deepEqual(openEdges(d, j.result).open, []);
   // By topology (the corner apart from its copies as given): the moved point made one with those it was moved to.
-  const jt = joinEdges(d, { ...small, ...splitByPosition(small.positions), splitOfBy: 'topology' }, D).result;
+  const jt = joinEdges(d, { ...small, ...splitByPosition(small.positions, small.indices), splitOfBy: 'topology' },
+    D).result;
   assert.deepEqual([checkSplitOf(jt), topologyProblems(jt)], [[], { by: 'topology', problems: [] }]);
   // Beyond it, within JOIN_CORNER of the deflection: the corner moved onto the edge's end (everywhere), joined.
   const near = quads(d, { face: 21, corner: 0, by: [0, 0, 0.9 * JOIN_CORNER * D] });

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { BackendError, type BackendErrorCode, CHECK, coded, faceRecords, hasCode, KERNE_MESSAGES, openEdges,
   oracleMeasures, setAreaOracle, TARGETS, type TessellationProgress, type TessellationResult, checkSplitOf,
-  splitByPosition, topologyProblems } from '@ncotb/cad-scene';
+  splitByPosition, topologyProblems, weld } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
 const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
@@ -1842,7 +1842,7 @@ test('splitOf by topology: a cube\'s corners three faces\' each, a void\'s box a
   assert.equal(seam, 2 * pairs.length);
   // The spheres: no two points coincide but by topology (a pole's, a cut's two sides), so as a weld would say.
   const sp = await of('spheres');
-  assert.deepEqual(sp.splitOf, splitByPosition(sp.positions).splitOf);
+  assert.deepEqual(sp.splitOf, splitByPosition(sp.positions, sp.indices).splitOf);
   // Two squares on z = 0, (0, 0)-(1, 1) and (1, 0)-(2, 1) along x = 1, or (1, 1)-(2, 2) at the corner (1, 1): their
   // own vertices and edges there, so apart by topology, though a weld joins the side's two ends or the corner; given
   // the one edge, its two ends one.
@@ -1870,7 +1870,7 @@ test('splitOf by topology: a cube\'s corners three faces\' each, a void\'s box a
     const r = await squares(dx, dy, false);
     assert.equal(r.positions.length / 3, 8);
     assert.deepEqual(classes(r), []);
-    assert.equal(splitByPosition(r.positions).splitOf!.filter((x, v) => x !== v).length, welded);
+    assert.equal(8 - weld(r.positions).positions.length / 3, welded);
   }
   const joined = await squares(1, 0, true);
   assert.deepEqual(classes(joined).map((c) => c.length), [2, 2]);
@@ -1881,7 +1881,7 @@ test('splitOf by topology: a cube\'s corners three faces\' each, a void\'s box a
   assert.equal(roof.faces.length, 1);
   assert.ok(classes(roof).length >= 3);
   assert.ok(classes(roof).some((c) => c.length === 4));
-  assert.deepEqual(roof.splitOf, splitByPosition(roof.positions).splitOf);
+  assert.deepEqual(roof.splitOf, splitByPosition(roof.positions, roof.indices).splitOf);
 });
 
 test('splitOf by topology, a class per fan at a model vertex: two cubes meeting at a corner and two cones tip to tip, '

@@ -2,8 +2,8 @@
 // concatenation; expectations worked out by hand on a cube of 24 split vertices.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkSplitOf, faceNeighbours, manifoldProblems, mergedIndices, mergePairs, splitAfterCopies,
-  splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, toMesh, topologyProblems, withSplit }
+import { checkSplitOf, faceNeighbours, fansOf, manifoldProblems, mergedIndices, mergePairs, splitAfterCopies,
+  splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, toMesh, topologyProblems, withSplit }
   from '../src/index.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 
@@ -17,13 +17,13 @@ const indices = Uint32Array.from(FACES.flatMap((_, f) => [4 * f, 4 * f + 1, 4 * 
 const EXPECTED = [0, 1, 2, 3, 4, 5, 6, 7, 0, 3, 5, 4, 3, 2, 6, 5, 2, 1, 7, 6, 1, 0, 4, 7];
 
 test('splitByPosition: each vertex a split of the first at its position; none stored where none is shared', () => {
-  const c = splitByPosition(positions);
+  const c = splitByPosition(positions, indices);
   assert.equal(c.splitOfBy, 'position');
   assert.deepEqual(Array.from(c.splitOf!), EXPECTED);
-  const one = splitByPosition(Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0));
+  const one = splitByPosition(Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0), Uint32Array.of(0, 1, 2));
   assert.deepEqual(one, { splitOfBy: 'position' });
   // -0 and 0 one position.
-  assert.deepEqual(Array.from(splitByPosition(Float32Array.of(0, 0, 0, -0, 0, 0)).splitOf!), [0, 0]);
+  assert.deepEqual(Array.from(splitByPosition(Float32Array.of(0, 0, 0, -0, 0, 0), new Uint32Array()).splitOf!), [0, 0]);
 });
 
 test('mergedIndices and topologyProblems: the split cube closed by its classes, open without them', () => {
@@ -93,17 +93,19 @@ test('splitAfterRenumber: a class whose representative is dropped takes its smal
 
 test('splitConcat: by topology each part keeps its own; by position welded again; unknown if any part is', () => {
   const p = Float32Array.of(0, 0, 0, 0, 0, 0, 0, 0, 0);
+  const none = new Uint32Array();
   const a = { splitOf: Uint32Array.of(0, 0), splitOfBy: 'topology' as const, vertices: 2 };
-  assert.deepEqual(splitConcat([a, { splitOfBy: 'topology', vertices: 1 }], p),
+  assert.deepEqual(splitConcat([a, { splitOfBy: 'topology', vertices: 1 }], p, none),
     { splitOf: Uint32Array.of(0, 0, 2), splitOfBy: 'topology' });
-  assert.deepEqual(splitConcat([{ splitOfBy: 'topology', vertices: 2 }, { splitOfBy: 'topology', vertices: 1 }], p),
+  assert.deepEqual(splitConcat([{ splitOfBy: 'topology', vertices: 2 }, { splitOfBy: 'topology', vertices: 1 }], p,
+    none),
     { splitOfBy: 'topology' });
   // A later part's classes after the earlier parts' vertices.
-  assert.deepEqual(splitConcat([{ splitOfBy: 'topology', vertices: 1 }, a], p),
+  assert.deepEqual(splitConcat([{ splitOfBy: 'topology', vertices: 1 }, a], p, none),
     { splitOf: Uint32Array.of(0, 1, 1), splitOfBy: 'topology' });
-  assert.deepEqual(splitConcat([a, { splitOfBy: 'position', vertices: 1 }], p),
+  assert.deepEqual(splitConcat([a, { splitOfBy: 'position', vertices: 1 }], p, none),
     { splitOf: Uint32Array.of(0, 0, 0), splitOfBy: 'position' });
-  assert.deepEqual(splitConcat([a, { vertices: 1 }], p), {});
+  assert.deepEqual(splitConcat([a, { vertices: 1 }], p, none), {});
 });
 
 test('withSplit: both fields replaced, set or removed as the classes say', () => {
@@ -145,4 +147,69 @@ test('faceNeighbours: each of a cube\'s faces itself and the 4 it shares an edge
     assert.equal(ids.filter((b) => b !== a && near(a, b)).length, 4, `face ${a}`);
     assert.ok(near(a, a) && !near(a, null) && !near(null, null));
   }
+});
+
+test('fansOf: corners joined through the edges they share at their vertex, overused ones too; only multi-fan vertices',
+  () => {
+  const fans = (m: number[], n = 8) => {
+    const r = fansOf(Uint32Array.from(m), n);
+    return [Array.from(r.fanOfCorner), Array.from(r.multiFan)];
+  };
+  // Two triangles meeting only at vertex 0: every corner its own fan, vertex 0 two.
+  assert.deepEqual(fans([0, 1, 2, 0, 3, 4]), [[0, 1, 2, 3, 4, 5], [0]]);
+  // A quad's two triangles: their corners at 0 and at 2 joined through the diagonal (0, 2).
+  assert.deepEqual(fans([0, 1, 2, 0, 2, 3]), [[0, 1, 2, 0, 2, 3], []]);
+  // An edge used three times (two of them the same way) joins all three at both its ends.
+  assert.deepEqual(fans([0, 1, 2, 0, 1, 3, 1, 0, 4]), [[0, 1, 2, 0, 1, 3, 1, 0, 4], []]);
+  // A triangle with all three corners at vertex 0 is no fan of it; one with two there joins them, and its edge (0, 1)
+  // nothing at 0 beyond itself.
+  assert.deepEqual(fans([0, 0, 0, 0, 1, 2]), [[0, 0, 0, 1, 2, 3], []]);
+  assert.deepEqual(fans([0, 0, 1, 0, 2, 3]), [[0, 0, 1, 2, 3, 4], [0]]);
+  // A ring of four triangles around 0, and a fifth meeting it only there: two fans at 0.
+  assert.deepEqual(fans([0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1, 0, 5, 6])[1], [0]);
+  // A few corners of many vertices (a face's range of a large mesh): the same fans, by the vertices' own numbers.
+  assert.deepEqual(fans([1000, 1001, 1002, 1000, 1003, 1004], 1e6), [[0, 1, 2, 3, 4, 5], [1000]]);
+  assert.deepEqual(fans([1000, 1001, 1002, 1000, 1002, 1003], 1e6), [[0, 1, 2, 0, 2, 3], []]);
+});
+
+// Two triangles meeting only at the origin (vertices 0 and 3), and a third sharing the first's edge from the origin to
+// (0, 1, 0) through vertices of its own (6 and 7).
+const bow = Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, -1, 1, 0);
+const bowIx = Uint32Array.of(0, 1, 2, 3, 4, 5, 6, 8, 7);
+
+test('splitByPosition: points that coincide without an edge stay apart, one class per fan', () => {
+  // By position alone 3 and 6 would be splits of 0, 7 of 2; 3's triangle shares no edge with 0's: its own.
+  assert.deepEqual(Array.from(splitByPosition(bow, bowIx).splitOf!), [0, 1, 2, 3, 4, 5, 0, 2, 8]);
+  // Without the third triangle nothing is shared: no array.
+  assert.deepEqual(splitByPosition(bow.slice(0, 18), bowIx.slice(0, 6)), { splitOfBy: 'position' });
+  // The unknown state's weld (topologyProblems) the same: two triangles touching at a point are two open sheets.
+  const t = topologyProblems({ positions: bow.slice(0, 18), indices: bowIx.slice(0, 6) });
+  assert.equal(t.by, 'position');
+  assert.deepEqual(fansOf(mergedIndices({ ...splitByPosition(bow, bowIx), indices: bowIx }), 9).multiFan.length, 0);
+});
+
+test('splitPerFan: fans of different faces apart, of one face or one vertex index kept one', () => {
+  const merged = { splitOf: Uint32Array.of(0, 1, 2, 0, 4, 5, 0, 2, 8), splitOfBy: 'topology' as const };
+  // Faces 7 (triangles 1 and 3) and 8 (triangle 2): the class at the origin split, 3 its own.
+  const byFace = Float64Array.of(7, 7, 7, 8, 8, 8, 7, 7, 7);
+  assert.deepEqual(Array.from(splitPerFan(merged, bowIx, byFace).splitOf!), [0, 1, 2, 3, 4, 5, 0, 2, 8]);
+  // All three of face 7: a face's mesh meeting itself at a point, kept for the checks to report.
+  assert.deepEqual(Array.from(splitPerFan(merged, bowIx, new Float64Array(9).fill(7)).splitOf!),
+    Array.from(merged.splitOf));
+  // A vertex without a face (-1) joins by nothing but its fan.
+  assert.deepEqual(Array.from(splitPerFan(merged, bowIx, Float64Array.of(7, 7, 7, -1, -1, -1, 7, 7, 7)).splitOf!),
+    [0, 1, 2, 3, 4, 5, 0, 2, 8]);
+  // Two fans through one vertex index (0 in triangles 1 and 2) stay one; the third, 3's, comes apart.
+  const shared = { splitOf: Uint32Array.of(0, 1, 2, 0, 4, 5, 6, 7), splitOfBy: 'position' as const };
+  assert.deepEqual(splitPerFan(shared, Uint32Array.of(0, 1, 2, 0, 4, 5, 3, 6, 7)), { splitOfBy: 'position' });
+  // A fan reaching the class through two vertex indices (triangles 2 and 4 through 0 and 8) is one with the fan it
+  // shares index 0 with (triangle 1's): 8 stays a split of 0.
+  const two = { splitOf: Uint32Array.of(0, 1, 2, 0, 4, 5, 6, 7, 0), splitOfBy: 'position' as const };
+  assert.deepEqual(Array.from(splitPerFan(two, Uint32Array.of(0, 1, 2, 0, 4, 5, 3, 6, 7, 8, 5, 4)).splitOf!),
+    [0, 1, 2, 3, 4, 5, 6, 7, 0]);
+  // Unused members of a split class are their own; unknown and identity classes pass through.
+  assert.deepEqual(Array.from(splitPerFan({ splitOf: Uint32Array.of(0, 1, 2, 0, 4, 5, 0), splitOfBy: 'position' },
+    Uint32Array.of(0, 1, 2, 3, 4, 5)).splitOf ?? []), []);
+  assert.deepEqual(splitPerFan({}, bowIx), {});
+  assert.deepEqual(splitPerFan({ splitOfBy: 'topology' }, bowIx), { splitOfBy: 'topology' });
 });
