@@ -246,6 +246,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'export.partNotWritten': [[{ part: 2, name: 'mesh', ap214Mesh: true }, []]],
   'export.meshesAp214': [[{}, []]],
   'export.partNoMesh': [[{ part: 1, name: 'b' }, []]],
+  'export.recordsUnkeyed': [[{ part: 1, name: 'b' }, []]],
   'export.topWrapped': [[{ moved: true }, []]],
   'export.faceMaterialMissing': [[{ part: 1, face: 30 }, face(30)]],
   'export.overrideUnplaced': [[{ path: [0, 2], ref: 1 }, []]],

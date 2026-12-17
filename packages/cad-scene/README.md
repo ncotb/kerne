@@ -376,6 +376,8 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `orientation` | `Uint8Array` | `crit-oriented`: an [`ORIENTATION`](#orientation), where the result is joined and oriented |
 | `filled` | `Uint8Array` | `crit-complete`: 1 where only the sliver fill meshed the face (no backend did), its row then measured on the filled mesh; 0 otherwise |
 
+**In files** (`mesh-records.ts`), a mesh's records (`MeshRecords`: its `tessParams`, `statedAccuracy`, `faceTriageRecords`, `facesFromFallback` and `withheldFaces`) go two ways, each read back whole or not at all. As JSON (`meshRecordsJson`, `meshRecordsFromJson`), faces by id, for our glTF and 3MF extras. As text (`meshRecordsText`, `meshRecordsFromText`), for STEP, where ids change with every write: a line at a time (`kerne-mesh-records`, the text's version, `RECORDS_VERSION`, a digest, then the parameters, the columns and a row per face), faces by a key the writer gives (their place in the file's shells), so no one string is large; the reader gives the digest it computed and how to find each key's face, and a refusal says why (`MeshRecordsRefusal`: another format or records version, another digest, a key with no face or given twice, a malformed line, the text cut short). In a STEP file the digest is of the mesh's and its B-rep's instances, so an edit to either by another system leaves the records unread and the mesh unmeasured (step-export's and step-import's `records.ts`).
+
 #### `AREA`
 
 [`FaceRecords`](#facerecords)`.areaClass`: the `crit-area` criterion's classes.
@@ -679,6 +681,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `export.partNotWritten` | `{ part: number; name: string; ap214Mesh: boolean }` | A part placed but not written: no B-rep, and no mesh or (`ap214Mesh`) a mesh AP214 can't hold. |
 | `export.meshesAp214` | `Record<string, never>` | Meshes asked for beside B-reps, in AP214 (none written). |
 | `export.partNoMesh` | `{ part: number; name: string }` | Meshes asked for beside B-reps, and a part without one. |
+| `export.recordsUnkeyed` | `{ part: number; name: string }` | Records asked for (extras) with a face they name that has no place in the file's shells: none written. |
 | `export.topWrapped` | `{ moved: boolean }` | The top of the tree placed (`moved`) or styled per placement, written inside one assembly. |
 | `export.faceMaterialMissing` | `{ part: number; face: number }` | A face material for a face the part doesn't have (left out). |
 | `export.overrideUnplaced` | `{ path: number[]; ref?: number }` | An override at `path` (and part reference `ref`) STEP can't place (left out). |

@@ -91,6 +91,8 @@ test('meshRecordsFromText: whole or nothing, each refusal by why', () => {
     [whole.slice(0, whole.indexOf('end')), 'truncated'],
     [whole.slice(0, whole.indexOf('end') + 4), 'truncated'],
     [`${whole}face 0.3\n`, 'line'],
+    [`${whole}${whole.match(/face 0\.63 .*\n/)![0].replace('0.63', '0.3')}`, 'line'],
+    [whole.replace(/(face 0\.63 .*)\n/, '$1 0\n'), 'line'],
     [whole.replace('end 3', 'end 2'), 'line'],
     [whole.replace(/face 0\.63 12 /, 'face 0.63 1.5 '), 'line'],
     [whole.replace(/face 0\.63 12 /, 'face 0.63 NaN '), 'line'],

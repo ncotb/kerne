@@ -21,3 +21,4 @@ export { openModel, StepModel, BoundInstance, AmbiguousAttributeError, type Boun
 export * from './extract/index.ts';
 export { closure, buildSubset, danglingRefs, type Subset, type SubsetOptions } from './subset.ts';
 export { graphDigest, type GraphDigestWork, Sha256 } from './digest.ts';
+export { faceKeys } from './face-keys.ts';

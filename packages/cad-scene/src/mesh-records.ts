@@ -19,6 +19,12 @@ export const MESH_RECORDS_TEXT_VERSION = 1;
 /** The first word of the text form, which a reader looks for. */
 export const MESH_RECORDS_TAG = 'kerne-mesh-records';
 
+/**
+ * The name of the user defined attribute (a GENERAL_PROPERTY) that holds the text form in a STEP file, on the mesh's
+ * tessellated solid or shell (step-export's records.ts).
+ */
+export const MESH_RECORDS_ATTRIBUTE = 'kerne mesh records';
+
 /** Why a text form didn't decode (meshRecordsFromText). */
 export type MeshRecordsRefusal =
   /** Not this text form, or of another version of it. */

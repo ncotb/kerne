@@ -252,6 +252,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'export.partNotWritten': none,
   'export.meshesAp214': none,
   'export.partNoMesh': none,
+  'export.recordsUnkeyed': none,
   'export.topWrapped': none,
   'export.faceMaterialMissing': (x) => named('face', x.face),
   'export.overrideUnplaced': none,

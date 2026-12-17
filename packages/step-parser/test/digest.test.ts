@@ -74,6 +74,10 @@ test('graphDigest: the same with other ids in another order; different for a cha
   }
   assert.notEqual(digestOf(BASE, [20]), d);
   assert.notEqual(digestOf(BASE, [10, 60]), d);
+  // (Where a list ends, and which reached instance is missing: not only the values in order.)
+  assert.notEqual(digestOf('#5=P(((1,2),3));', [5]), digestOf('#5=P(((1,2,3)));', [5]));
+  assert.notEqual(digestOf("#5=P(((1,'a'),2));", [5]), digestOf("#5=P(((1,'a',2)));", [5]));
+  assert.notEqual(digestOf('#5=P((#9,#8));\n#8=Q();', [5]), digestOf('#5=P((#9,#8));\n#9=Q();', [5]));
   // (A reference to an instance the file lacks: counted, by its number, so the same either way it's numbered.)
   assert.equal(digestOf(BASE.replace("'a',#40", "'a',#70"), [10]),
     digestOf(BASE.replace("'a',#40", "'a',#71"), [10]));
@@ -98,7 +102,7 @@ test('graphDigest: the bytes its doc comment says', () => {
 test('graphDigest: the instances written, then read back, digest the same', () => {
   const reals = Array.from({ length: 40 }, (_, i) => Math.sqrt(i + 0.1) * 1e-7 * (i % 2 ? -1 : 1));
   const insts: Instance[] = [
-    { id: 3, type: 'SHELL', attrs: [{ k: 'str', v: 'café 中' }, { k: 'refs', v: [7, 9] }] },
+    { id: 3, type: 'SHELL', attrs: [{ k: 'str', v: 'caf\u00e9 \u4e2d' }, { k: 'refs', v: [7, 9] }] },
     { id: 7, type: 'FACE', attrs: [{ k: 'reals', v: Float64Array.from(reals) }, { k: 'int', v: 2n ** 70n },
       { k: 'real', v: -0 }, { k: 'real', v: 0.1 + 0.2 }] },
     { id: 9, parts: [{ type: 'A', attrs: [{ k: 'ref', v: 7 }] }, { type: 'B', attrs: [{ k: 'enum', v: 'T' }] }] },
@@ -122,8 +126,11 @@ test('graphDigest: work linear in the instances reached (a chain twice as long, 
     graphDigest((x) => insts.get(x), [id(0)], w);
     return w;
   };
-  const a = work(20_000), b = work(40_000);
-  assert.deepEqual([a.instances, b.instances], [20_000, 40_000]);
+  // (Sizes just under a power of two, where a table let fill up would show it.)
+  const a = work(30_000), b = work(60_000);
+  assert.deepEqual([a.instances, b.instances], [30_000, 60_000]);
+  // (Each reference looked up in a table kept at most half full: a probe or two each, two references an instance.)
+  assert.ok(b.probes <= 3 * b.instances, `${b.probes}`);
   for (const k of ['values', 'probes', 'bytes'] as const) {
     assert.ok(b[k] >= 1.9 * a[k] && b[k] <= 2.2 * a[k], `${k}: ${a[k]} then ${b[k]}`);
   }
