@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
-import { type Diagnostic, exportView, identity, leafParts, type Mat4, type Mesh, NotRigidError, type Scene }
-  from '@ncotb/cad-scene';
+import { emptyRecords } from '../../cad-scene/src/records.ts';
+import { type Diagnostic, exportView, identity, leafParts, type Mat4, type Mesh, meshRecordsFromJson, NotRigidError,
+  type Scene } from '@ncotb/cad-scene';
 
 /** A NotRigidError naming `where`. */
 const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
@@ -407,4 +408,26 @@ test('placed products (leafParts): the object\'s part number its product\'s; in 
   const asm = modelXml(write(s, { build: 'assembly' }).chunks);
   assert.match(asm, /<object id="\d+" name="left"><components>\n<component objectid="\d+"\/>\n<\/components>/);
   assert.match(asm, /<object id="\d+" name="loose"><components>/);
+});
+
+test('extras: a part\'s meshForExport written with its records as `mesh` in the tree (read back whole)', () => {
+  const s = scene();
+  const r = emptyRecords([10, 15], 2);
+  r.triangles.set([2, 2]), r.area.set([1, NaN]);
+  const slot: Mesh = { ...cube(), provenance: 'tessellated', faceTriageRecords: r, withheldFaces: [11] };
+  s.parts[0]!.meshForExport = slot;
+  const xml = modelXml(write(s, { extras: true }).chunks);
+  const text = xml.match(/<metadata name="kerne:tree">(.*?)<\/metadata>/)![1]!.replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const found: unknown[] = [];
+  const walk = (x: unknown): void => {
+    if (Array.isArray(x)) { x.forEach(walk); return; }
+    if (!x || typeof x !== 'object') return;
+    const o = x as Record<string, unknown>;
+    if (o.part === 0 && 'mesh' in o) found.push(o.mesh);
+    Object.values(o).forEach(walk);
+  };
+  walk(JSON.parse(text));
+  assert.ok(found.length > 0);
+  for (const m of found) assert.deepEqual(meshRecordsFromJson(m), { faceTriageRecords: r, withheldFaces: [11] });
 });

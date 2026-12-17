@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tagged } from './models.ts';
-import { exportView, identity, pruneView, type ExportNode, type Mat4, type Mesh,
+import { exportView, identity, partExtras, pruneView, RECORDS_VERSION, type ExportNode, type Mat4, type Mesh,
   type Scene } from '../src/index.ts';
 
 const translation = (x: number, y: number, z: number): Mat4 => {
@@ -204,4 +204,36 @@ test('pruneView: nodes with nothing kept beneath them left out; kept nodes keep 
   assert.deepEqual(pruneView(view, () => false).roots, []);
   // Everything with something to draw: unchanged.
   assert.deepEqual(summary(pruneView(viewOf(s, meshes())).roots), summary(viewOf(s, meshes()).roots));
+});
+
+test('exportView: a part\'s meshForExport over its levels; an empty one draws nothing, whatever its levels', () => {
+  const s = scene();
+  // Plate: a level and an export mesh of one triangle, on face 7; bolt: a level and an empty export mesh.
+  const one: Mesh = { origin: [2, 0, 0], positions: new Float32Array(9), indices: Uint32Array.of(0, 1, 2),
+    faces: [{ source: 7, start: 0, count: 3 }] };
+  const empty: Mesh = { origin: [0, 0, 0], positions: new Float32Array(0), indices: new Uint32Array(0), faces: [] };
+  s.parts[0] = { ...s.parts[0]!, lods: [{ from: 'tessellated', mesh: plate() }], meshForExport: one };
+  s.parts[1] = { ...s.parts[1]!, lods: [{ from: 'tessellated', mesh: bolt() }], meshForExport: empty };
+  const v = exportView(s, { bare: true });
+  assert.equal(v.looks.length, 1);
+  assert.equal(v.looks[0]!.mesh, one);
+  assert.equal(v.looks[0]!.lod, undefined);
+  assert.deepEqual(v.looks[0]!.groups, [{ material: 2, start: 0, count: 3 }]);
+  // (Its origin, turned with the part: x to y.)
+  assert.deepEqual(at(flat(v.roots)[1]!.parts[0]!.transform), [0, 2, 0]);
+  assert.ok(flat(v.roots).filter((n) => n.name === 'bolt').every((n) => n.parts.length === 0
+    && n.bare?.some((b) => b.part === 1)));
+});
+
+test('partExtras: records only for the part\'s meshForExport, and only where it has some', () => {
+  const slot: Mesh = { ...plate(), withheldFaces: [7] };
+  const part = { ...scene().parts[0]!, meshForExport: slot };
+  assert.deepEqual(partExtras(part, undefined, { mesh: slot }).mesh, { recordsVersion: RECORDS_VERSION,
+    withheldFaces: [7] });
+  // Another mesh written (a level, or none): none.
+  assert.equal(partExtras(part, { from: 'tessellated', mesh: plate() }, { mesh: plate() }).mesh, undefined);
+  assert.equal(partExtras(part, undefined).mesh, undefined);
+  // An export mesh without records: none.
+  const bare = { ...part, meshForExport: plate() };
+  assert.equal(partExtras(bare, undefined, { mesh: bare.meshForExport }).mesh, undefined);
 });

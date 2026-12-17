@@ -22,7 +22,8 @@
 //
 // so a level read back is judged as it was made (faceFailures needs its deflection).
 
-import type { Lod, Measures, Part, PartRef, Properties, Scene, SceneBounds, SourceId } from './scene.ts';
+import { meshRecordsJson } from './mesh-records.ts';
+import type { Lod, Measures, Mesh, Part, PartRef, Properties, Scene, SceneBounds, SourceId } from './scene.ts';
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? v as Json
@@ -75,13 +76,17 @@ export function levelFrom(j: unknown): Pick<Lod, 'linearDeflection' | 'angularDe
 }
 
 /**
- * What our extras say of a part beyond its node's own: its measures and its level's settings, where it has them (the
- * importers read them back with measuresFrom and levelFrom).
+ * What our extras say of a part beyond its node's own: its measures, and its level's settings where it has them (the
+ * importers read them back with measuresFrom and levelFrom); where the mesh written (`opts.mesh`) is the part's
+ * `meshForExport`, its records instead, as `mesh` (meshRecordsJson; meshRecordsFromJson reads them).
  */
-export function partExtras(part: Part, lod: Lod | undefined, opts: { box?: boolean } = {}): Json {
-  const box = (opts.box ?? true) ? lod?.mesh.box : undefined;
+export function partExtras(part: Part, lod: Lod | undefined, opts: { box?: boolean; mesh?: Mesh } = {}): Json {
+  const box = (opts.box ?? true) ? lod?.mesh.box ?? opts.mesh?.box : undefined;
+  const slot = opts.mesh !== undefined && opts.mesh === part.meshForExport ? opts.mesh : undefined;
+  const records = slot && meshRecordsJson(slot);
   return { ...(part.measures ? { measures: measuresJson(part.measures) } : {}),
     ...(box ? { box: [box.min, box.max] } : {}),
+    ...(records && Object.keys(records).length > 1 ? { mesh: records } : {}),
     ...(lod && Object.keys(levelJson(lod)).length ? { level: levelJson(lod) } : {}) };
 }
 
