@@ -27,6 +27,7 @@ import { assertRigid, coded, instances as componentInstances, type Component, ty
 import { decode, rowCount } from '@ncotb/cad-brep';
 import { type EntityRecord, type Instance, makeHeader, makeList, type StepDocument, type Value,
   writeChunks } from '@ncotb/step-parser';
+import { measuredAccuracy, type MeshAccuracy } from './accuracy.ts';
 import { AP242_SCHEMA, largestId, NAMED_UNITS, stepContext, stepGeometry, stepIds } from './geometry.ts';
 import { instanceLookup, type RecordsAttribute, recordsChunks, recordsInstances } from './records.ts';
 import { stepMesh, type TessellatedValidation, tessellatedValidation } from './tessellated.ts';
@@ -93,20 +94,22 @@ const stepSource = (sources: readonly { format: string; id: number }[] | undefin
   sources?.filter((x) => x.format === 'step')[k]?.id;
 
 /**
- * A part's level written as tessellated geometry, one with something to draw: its first (finest), or with
- * `tessellatedFirst` one made by a tessellator before any other.
+ * A part's mesh written as tessellated geometry, one with something to draw: its meshForExport, else its first
+ * (finest) level, or with `tessellatedFirst` one made by a tessellator before any other. A meshForExport has no
+ * deflections of its own: what it states is what its records prove (stepAccuracy).
  */
 function meshLevel(part: Part, tessellatedFirst = false): Lod | undefined {
-  const m = part.meshForExport, t = m?.tessParams;
-  if (m && (m.indices.length > 0 || (m.curves?.length ?? 0) > 0)) {
-    return { mesh: m, from: 'tessellated', linearDeflection: t?.deflectionLimitMillimeters,
-      angularDeflection: t === undefined ? undefined : t.surfaceAngleLimitDegrees * Math.PI / 180 };
-  }
+  const m = part.meshForExport;
+  if (m && (m.indices.length > 0 || (m.curves?.length ?? 0) > 0)) return { mesh: m, from: 'tessellated' };
   const draws = (l: Lod) => l.mesh.indices.length > 0 || (l.mesh.curves?.length ?? 0) > 0
     || (l.mesh.points?.length ?? 0) > 0;
   return (tessellatedFirst ? part.lods.find((l) => l.from === 'tessellated' && draws(l)) : undefined)
     ?? part.lods.find(draws);
 }
+
+/** The accuracy a part's mesh states: for its meshForExport what its records prove, else its level's deflections. */
+const stepAccuracy = (part: Part, lod: Lod): MeshAccuracy | undefined => lod.mesh === part.meshForExport
+  ? measuredAccuracy(lod.mesh) : undefined;
 
 /** A style to write per placement: an instance override, the scene's or made from a part reference. */
 type Override = Omit<InstanceOverride, 'sources'> & { sources?: InstanceOverride['sources'] };
@@ -330,7 +333,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       if (!written(i)) continue;
       if (!part.brep) {
         const lod = meshLevel(part)!;
-        const m = stepMesh(part, lod, { ids, id: stepSource(part.sources), unit });
+        const m = stepMesh(part, lod, { ids, id: stepSource(part.sources), unit, accuracy: stepAccuracy(part, lod) });
         for (const x of m.instances) out.push(x);
         recordsFor(i, lod, m.rootId, m.items, () => instanceLookup([m.instances]), m.rootId, m.faceIds);
         meshShapes.push({ rep: m.rootId, shape: m.rootId, validation: m.validation, context: m.contextId,
@@ -368,7 +371,8 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       // Its mesh beside it, related to it (so a product with either shape has both), its faces linked to the B-rep's.
       if (lod) {
         // (In the B-rep's context: an alternative shape positioned as the main one, Alternative Shapes' 5.1.)
-        const m = stepMesh(part, lod, { ids, links: faces, unit, context: g.contextId });
+        const m = stepMesh(part, lod, { ids, links: faces, unit, context: g.contextId,
+          accuracy: stepAccuracy(part, lod) });
         for (const x of m.instances) out.push(x);
         recordsFor(i, lod, m.rootId, m.items, () => instanceLookup([kept, m.instances]), g.rootId, g.faceIds);
         meshShapes.push({ rep: m.rootId, shape: g.rootId, validation: m.validation, context: g.contextId, length,

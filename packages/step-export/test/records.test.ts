@@ -229,7 +229,7 @@ test('the mesh beside a B-rep: in its context, marked an alternative shape of it
   for (const unit of [1, 25.4]) {
     const { text } = write(scene(), { meshes: true, unit });
     const tsr = text.match(
-      /\n#(\d+)=TESSELLATED_SHAPE_REPRESENTATION_WITH_ACCURACY_PARAMETERS\('a',\(([^)]*)\),#(\d+),/)!;
+      /\n#(\d+)=TESSELLATED_SHAPE_REPRESENTATION\('a',\(([^)]*)\),#(\d+)\)/)!;
     const brep = text.match(/\n#(\d+)=ADVANCED_BREP_SHAPE_REPRESENTATION\('a',\([^)]*\),#(\d+)\)/)!;
     assert.equal(tsr[3], brep[2], 'one context');
     const pds = text.match(new RegExp(`\\n#\\d+=SHAPE_DEFINITION_REPRESENTATION\\(#(\\d+),#${brep[1]}\\);`))![1];
@@ -267,6 +267,38 @@ test('a mesh part\'s validation properties on its product; no marker: it is the 
   assert.equal(v.size, 1);
   assert.deepEqual([...v.values()][0]!['number of facets'], [2]);
   assert.deepEqual(await bindProblems(text), []);
+});
+
+test('the export mesh\'s accuracy parameters: what its records prove, in the unit written; none where unproven',
+  async () => {
+  const proven = (m: Mesh) => {
+    const r = m.faceTriageRecords!;
+    // Face 21 measured, 22 passed (the 0.05 mm limit: its tolerance not a number); the angles measured.
+    r.deviationCheck[1] = CHECK.passed, r.normalCheck.set([CHECK.measured, CHECK.measured]);
+    r.normalAngle.set([0.1, 0.2]), r.longestEdge.set([1, Math.SQRT2]);
+    return m;
+  };
+  for (const unit of [1, 25.4]) {
+    const s = scene();
+    proven(s.parts[0]!.meshForExport!);
+    // A mesh part: its export mesh the same.
+    const p = s.parts[1]!;
+    delete p.brep;
+    proven(p.meshForExport!);
+    const { text } = write(s, { meshes: true, unit });
+    for (const name of ['a', 'b']) {
+      const m = text.match(new RegExp(`\\n#\\d+=TESSELLATED_SHAPE_REPRESENTATION_WITH_ACCURACY_PARAMETERS\\('${name}',`
+        + '\\([^)]*\\),#\\d+,\\((.*)\\)\\);'))!;
+      const got = [...m[1]!.matchAll(/([A-Z_]+)\(([^)]*)\)/g)].map((x) => [x[1], Number(x[2])] as const);
+      assert.deepEqual(got.map((x) => x[0]), ['CHORDAL_DEVIATION', 'ANGULAR_DEVIATION', 'MAXIMUM_EDGE_LENGTH'], name);
+      assert.ok(near(got.map((x) => x[1]), [0.05 / unit, 0.2, Math.SQRT2 / unit]), `${name} ${unit}: ${m[1]}`);
+    }
+    assert.deepEqual(await bindProblems(text), []);
+  }
+  // The fixture as it is: face 22's deviation sampled, no angles or edges: nothing stated.
+  const { text } = write(scene(), { meshes: true });
+  assert.ok(!text.includes('ACCURACY_PARAMETERS'));
+  assert.equal(text.split('=TESSELLATED_SHAPE_REPRESENTATION(').length - 1, 2);
 });
 
 /** What step-parser's binding finds wrong in a file, checking every value. */
