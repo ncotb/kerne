@@ -36,9 +36,11 @@ function stored(splitOf: Uint32Array, by: SplitOfBy): SplitClasses {
  * are edge problems, not vertex ones). An edge whose ends are one vertex joins nothing; a triangle's own corners at
  * one vertex are one fan, and a triangle with all three there is no fan of it (`multiFan` doesn't count it). Fans are
  * numbered in the order of their first corners; `multiFan` ascending. Linear: a counting sort of the corners by
- * vertex, a stamp per vertex.
+ * vertex, a stamp per vertex. `work` counts the elements of the arrays it made and the corners it walked, for tests
+ * of growth (a call per face of a part must cost the part's size, not faces x vertices).
  */
-export function fansOf(merged: Uint32Array, vertexCount: number): { fanOfCorner: Uint32Array; multiFan: Uint32Array } {
+export function fansOf(merged: Uint32Array, vertexCount: number):
+  { fanOfCorner: Uint32Array; multiFan: Uint32Array; work: number } {
   const nc = merged.length - merged.length % 3;
   // (A few corners of many vertices, as a face's range: its vertices numbered densely in ascending order first, by a
   // sort of its corners, so nothing here is sized by the whole mesh's vertices.)
@@ -56,11 +58,14 @@ export function fansOf(merged: Uint32Array, vertexCount: number): { fanOfCorner:
     const r = fansOf(local, n);
     const multiFan = new Uint32Array(r.multiFan.length);
     for (let j = 0; j < multiFan.length; j++) multiFan[j] = ids[r.multiFan[j]!]!;
-    return { fanOfCorner: r.fanOfCorner, multiFan };
+    // (The sort's comparisons counted as nc log nc.)
+    return { fanOfCorner: r.fanOfCorner, multiFan,
+      work: r.work + 3 * nc + Math.ceil(nc * Math.log2(nc + 1)) + multiFan.length };
   }
   // Union-find over corners, each root its component's smallest corner.
   const parent = new Uint32Array(nc);
   for (let k = 0; k < nc; k++) parent[k] = k;
+  let work = nc;
   const find = (x: number): number => {
     while (parent[x] !== x) x = parent[x] = parent[parent[x]!]!;
     return x;
@@ -71,12 +76,15 @@ export function fansOf(merged: Uint32Array, vertexCount: number): { fanOfCorner:
   };
   // The corners by vertex (a counting sort: from[v] to from[v + 1] in byVertex).
   const from = new Uint32Array(vertexCount + 1);
+  work += vertexCount + 1;
   for (let k = 0; k < nc; k++) from[merged[k]! + 1]!++;
   for (let v = 1; v <= vertexCount; v++) from[v]! += from[v - 1]!;
   const at = from.slice(0, vertexCount), byVertex = new Uint32Array(nc);
+  work += vertexCount + nc;
   for (let k = 0; k < nc; k++) byVertex[at[merged[k]!]!++] = k;
   // Per vertex, each edge's other end's first corner seen there (stamped with the vertex + 1: no clearing).
   const stamp = new Uint32Array(vertexCount), firstAt = new Uint32Array(vertexCount);
+  work += 2 * vertexCount + nc;
   for (let v = 0; v < vertexCount; v++) {
     for (let j = from[v]!; j < from[v + 1]!; j++) {
       const k = byVertex[j]!, t = k - k % 3;
@@ -90,6 +98,7 @@ export function fansOf(merged: Uint32Array, vertexCount: number): { fanOfCorner:
     }
   }
   const fanOfCorner = new Uint32Array(nc), number = new Uint32Array(nc).fill(0xffffffff);
+  work += 2 * nc;
   let fans = 0;
   for (let k = 0; k < nc; k++) {
     const r = find(k);
@@ -98,6 +107,7 @@ export function fansOf(merged: Uint32Array, vertexCount: number): { fanOfCorner:
   }
   // The vertices with two fans or more (a triangle with all three corners at one vertex not counted).
   const seen = new Uint32Array(fans), multi = new Uint32Array(vertexCount);
+  work += fans + vertexCount + nc;
   let count = 0;
   for (let v = 0; v < vertexCount; v++) {
     let n = 0;
@@ -109,7 +119,7 @@ export function fansOf(merged: Uint32Array, vertexCount: number): { fanOfCorner:
     }
     if (n > 1) multi[count++] = v;
   }
-  return { fanOfCorner, multiFan: multi.slice(0, count) };
+  return { fanOfCorner, multiFan: multi.slice(0, count), work: work + count };
 }
 
 /**

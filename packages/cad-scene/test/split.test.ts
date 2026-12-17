@@ -172,6 +172,30 @@ test('fansOf: corners joined through the edges they share at their vertex, overu
   assert.deepEqual(fans([1000, 1001, 1002, 1000, 1002, 1003], 1e6), [[0, 1, 2, 0, 2, 3], []]);
 });
 
+test('fansOf: a call per face over a part costs the part\'s size, not faces x vertices', () => {
+  // A part of n faces, each a quad of four vertices of its own (two triangles), fansOf called on each face's range
+  // with the part's vertex count: the work summed over the faces doubles with the faces, not quadruples.
+  const perFace = (n: number) => {
+    const merged = new Uint32Array(6 * n);
+    for (let f = 0; f < n; f++) merged.set([4 * f, 4 * f + 1, 4 * f + 2, 4 * f, 4 * f + 2, 4 * f + 3], 6 * f);
+    let work = 0;
+    for (let f = 0; f < n; f++) {
+      const r = fansOf(merged.subarray(6 * f, 6 * f + 6), 4 * n);
+      assert.deepEqual(Array.from(r.fanOfCorner), [0, 1, 2, 0, 2, 3]);
+      work += r.work;
+    }
+    return work;
+  };
+  const w1 = perFace(1000), w2 = perFace(2000);
+  // (Every corner is walked at least once: a count below that counts nothing.)
+  assert.ok(w1 >= 6000 && w2 <= 2.2 * w1, `work ${w1} for 1000 faces, ${w2} for 2000`);
+  // The whole part in one call the same: linear in its corners and vertices.
+  const whole = (n: number) => fansOf(new Uint32Array(6 * n).map((_, k) => 4 * Math.floor(k / 6)
+    + [0, 1, 2, 0, 2, 3][k % 6]!), 4 * n).work;
+  // (At least each corner and each vertex once.)
+  assert.ok(whole(1000) >= 10000 && whole(2000) <= 2.2 * whole(1000), `work ${whole(1000)}, ${whole(2000)}`);
+});
+
 // Two triangles meeting only at the origin (vertices 0 and 3), and a third sharing the first's edge from the origin to
 // (0, 1, 0) through vertices of its own (6 and 7).
 const bow = Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, -1, 1, 0);
