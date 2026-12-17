@@ -1,11 +1,11 @@
-// convert's summary of the faces withheld (withheldOf): their criteria classed at the deflection the target floors
-// the part's to, as tessellateScene judged them, not the one asked.
+// convert's summary of the faces withheld (withheldOf): their criteria as tessellateScene's triage classed them, at
+// the deflection the target floors the part's to, not the one asked.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '../../cad-brep/src/builder.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { quads } from '../../cad-scene/test/meshes.ts';
-import { CHECK, oracleMeasures, type Scene, TARGETS, type TessellationResult, type Tessellator, tessellateScene }
+import { CHECK, coded, oracleMeasures, type Scene, TARGETS, type TessellationResult, type Tessellator, tessellateScene }
   from '@ncotb/cad-scene';
 import { withheldOf } from '../src/convert.ts';
 import { oracleHere } from '@ncotb/kerne-workers';
@@ -35,10 +35,24 @@ test('withheldOf: a 140 m part\'s withheld face 4 mm off its surface is in error
   const summary = async (target: 'rendering' | 'manufacturing') => {
     const scene = { roots: [], parts: [{ name: 'box', sources: [{ id: 7 }], origin: [0, 0, 0], lods: [],
       brep: { model } }], diagnostics: [], materials: [] } as unknown as Scene;
-    await tessellateScene(scene, backend, { ...d, target, join: false, fill: false });
-    return withheldOf(scene, target, d, TARGETS[target].meshing.minAngle);
+    const { diagnostics } = await tessellateScene(scene, backend, { ...d, target, join: false, fill: false });
+    return withheldOf(diagnostics);
   };
   assert.deepEqual(await summary('rendering'), { faces: 1, byCriterion: { 'crit-area': 1 } });
   assert.deepEqual(await summary('manufacturing'), { faces: 1,
     byCriterion: { 'crit-area': 1, 'crit-distance': 1 } });
+});
+
+test('withheldOf: every part\'s target.summary summed, its faces withheld and in error by criterion; a part whose '
+  + 'faces in error were kept (keepFailingFaces) counts none', () => {
+  const words = { name: 'manufacturing' as const, minAngle: 0.17 };
+  const summary = (withheld: number[], errors: { criterion: 'crit-area' | 'crit-distance'; faces: number[] }[],
+    kept?: number[]) => coded('warning', 'target.summary', { target: words, withheld, ...(kept ? { kept } : {}),
+    warned: [], errors, warnings: [] });
+  assert.deepEqual(withheldOf([
+    summary([3, 5], [{ criterion: 'crit-area', faces: [3, 5] }, { criterion: 'crit-distance', faces: [5] }]),
+    coded('info', 'fallback.noBetter', { primary: 'a', fallback: 'b', problems: [], target: 'manufacturing' }),
+    summary([8], [{ criterion: 'crit-distance', faces: [8] }]),
+    summary([], [{ criterion: 'crit-area', faces: [9] }], [9]),
+  ]), { faces: 3, byCriterion: { 'crit-area': 2, 'crit-distance': 2 } });
 });

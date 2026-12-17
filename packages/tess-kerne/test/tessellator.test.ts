@@ -24,6 +24,7 @@ import { type BrepData, BrepBuilder, BrepFormatError, brepToJson, curveEvaluator
 import { type KerneFactory, type KerneInitOptions, KerneTessellator, INSERTED_KINDS,
   progressReporter, STRETCH_BUDGET, VERSION } from '../src/index.ts';
 import { failedCauses, failedKinds, keptDefects } from '../src/causes.ts';
+import { Geometry } from '../../cad-geom/src/index.ts';
 import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, bentApex, bsplineApexHole, bsplineDome, bumpPatch, cap,
   poleRowFan, spikeCut,
   cuspPocket_, fold, halfCap, knotAtEnd,
@@ -985,6 +986,27 @@ test('surface items meshed as faces over their natural extent, by their item\'s 
       for (const id of [901, 902, 903, 905]) assert.ok(ids.includes(id), `${id} in ${ids}`);
     }
   });
+
+test('partSize is cad-geom\'s (Geometry.partSize), to its last bits, natively and as WebAssembly: on every test '
+  + 'model, cad-brep\'s, and with surface items, alone and beside a solid', { skip }, async () => {
+  const builds = [await tessellator(), new KerneTessellator()];
+  await builds[1]!.init({ runAs: 'wasm' });
+  const builders: [string, () => BrepBuilder][] = [
+    ...Object.entries(TESS_MODELS).map(([n, f]): [string, () => BrepBuilder] => [n, () => (f as () => BrepBuilder)()]),
+    ...Object.entries(MODELS).map(([n, f]): [string, () => BrepBuilder] => [`cad-brep ${n}`, f]),
+    ['surfaceItems', () => surfaceItems()], ['surfaceItems beside a cube', () => surfaceItems(true)]];
+  for (const [name, make] of builders) {
+    const data = new Uint8Array(make().finish().buffer);
+    using g = await Geometry.open(data);
+    // (One definition, compiled into tess-kerne's builds (native, and WebAssembly at -O3 -flto) and cad-geom's module
+    // (-Os): their last bits can differ. A definition that differs, as surface items left out, is far past this.)
+    const b = g.partSize();
+    for (const [k, t] of builds.entries()) {
+      const a = t.partSize(data);
+      assert.ok(Math.abs(a - b) <= 1e-12 * b, `${name}, ${k ? 'wasm' : 'default build'}: ${a} against ${b}`);
+    }
+  }
+});
 
 test('failedCauses, failedKinds and keptDefects read data, never words: each mesh.causes entry\'s face to its '
   + '"status: cause" (a cause holding "; ", colons, digits and brackets kept whole; none given, said so), each kept '

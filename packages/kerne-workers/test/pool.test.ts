@@ -13,6 +13,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { cube } from '../../cad-brep/test/models.ts';
 import { KernePool, PooledTessellator, spawnNodeWorker, type KernePoolOptions } from '../src/node.ts';
+import { init as initGeom } from '@ncotb/cad-geom';
+
+// (cad-geom on this thread, as every host that meshes loads it: tessellateScene measures here the records of a result
+// that comes without them, a part the pools failed, taking the part's size from it.)
+await initGeom();
 
 const backend = { module: new URL('./fake-backend.ts', import.meta.url).href, export: 'FakeTessellator' };
 const req = (...data: number[]): TessellationRequest => (

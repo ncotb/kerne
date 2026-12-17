@@ -10,6 +10,7 @@ import { coded, FallbackTessellator, type Mesh, NO_MESH_JUDGE, oracleMeasures, t
   type Scene, sceneProblems, scalePart, setAreaOracle, setMeshJudge, tessellateScene, type TessellationResult,
   type Tessellator } from '../src/index.ts';
 import { areaOracle as cadOracle, init as initOracle } from '@ncotb/cad-oracle';
+import './geom-module.ts';
 
 setMeshJudge(NO_MESH_JUDGE);
 setAreaOracle(cadOracle(await initOracle()));

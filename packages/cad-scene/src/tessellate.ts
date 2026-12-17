@@ -13,7 +13,7 @@ import { failedPart, poolErrorIs, thrownData } from './errors.ts';
 import { addLod } from './lod.ts';
 import { meshBox, sceneBounds } from './bounds.ts';
 import type { BrepData } from '@ncotb/cad-brep';
-import { GeometryError } from '@ncotb/cad-geom';
+import { Geometry, GeometryError, geomModule } from '@ncotb/cad-geom';
 import { faceOutlines } from './outlines.ts';
 import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene, TessellatedLod,
   TessellationParameters } from './scene.ts';
@@ -22,8 +22,9 @@ import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Te
 import { AreaOracleError, ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
 import { faceRecords } from './records.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
-import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass, modelSize,
-  resolveTarget, type Target, type TargetName } from './targets.ts';
+import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass,
+  type FaceClasses, modelSize, resolveTarget, type Target, type TargetName } from './targets.ts';
+import { type ExpectedFrom, reportedCounts, type Triage, triagePart, triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
@@ -107,6 +108,12 @@ export interface TessellateOptions {
    * Default false.
    */
   keepFailingFaces?: boolean;
+  /**
+   * Where each part's mesh is triaged under `target` (triage.ts): a pool's triage job, which counts crit-triangles'
+   * expected triangles in its worker where the backend didn't report them; default triagePart on this thread, which
+   * can't count (tess-kerne isn't loaded here) and reads the records' own counts instead.
+   */
+  triage?: Triage;
   /**
    * Also make each part's mesh its `meshForExport` (besides its target's slot), cleared where the part fails. Default
    * false.
@@ -281,21 +288,22 @@ function finding(x: Criterion, c: CriterionClass): CriterionFinding {
 }
 
 /**
- * A result judged by a target (tessellateScene's `target`): each face classed by its record (classifyAll), the faces in
- * error withheld (their triangles left out, their ranges kept with none). Each face in error gets an error and each
- * face warned of a warning of its own, but for crit-smallest-angle and crit-longest-edge (smallest angles and longest
- * edges, warned of on most faces of most meshes: counted in the part's warning alone), its source the face (`format`'s
- * id), saying why and whose mesh it is (TessellationResult.meshedBy, else `backend`) and, where the fallback meshed a
- * withheld face too, how its mesh fails; and the part a warning counting the faces withheld and warned of by criterion.
- * The backend's own errors that faces failed to mesh leave out the faces judged here (one diagnostic per face: a face
- * without triangles is in error under every target). The records stay the meshes' as judged, the withheld faces'
- * included.
+ * A result judged by a target (tessellateScene's `target`): each face classed by its record (`faces`, the part's
+ * triage, triagePart's; classifyAll here where not given), the faces in error withheld (their triangles left out, their
+ * ranges kept with none). Each face in error gets an error and each face warned of a warning of its own, but for
+ * crit-smallest-angle and crit-longest-edge (smallest angles and longest edges, warned of on most faces of most meshes:
+ * counted in the part's warning alone), its source the face (`format`'s id), saying why and whose mesh it is
+ * (TessellationResult.meshedBy, else `backend`) and, where the fallback meshed a withheld face too, how its mesh fails;
+ * and the part a warning counting the faces withheld and warned of by criterion. The backend's own errors that faces
+ * failed to mesh leave out the faces judged here (one diagnostic per face: a face without triangles is in error under
+ * every target). The records stay the meshes' as judged, the withheld faces' included.
  */
 export function judgeByTarget(r: TessellationResult, target: Target, ctx: { linearDeflection: number;
-  angularDeflection: number; backend?: string; format?: string; keepFailingFaces?: boolean }): {
+  angularDeflection: number; backend?: string; format?: string; keepFailingFaces?: boolean;
+  faces?: readonly FaceClasses[] }): {
   result: TessellationResult; withheld: number[]; diagnostics: Diagnostic[] } {
   if (!r.records) return { result: r, withheld: [], diagnostics: [] };
-  const { faces } = classifyAll(r.records, target, ctx);
+  const faces = ctx.faces ?? classifyAll(r.records, target, ctx).faces;
   const errors = faces.filter((f) => f.overall === 'error'), warned = faces.filter((f) => f.overall === 'warn');
   const words: TargetWords = { name: target.name, minAngle: target.meshing.minAngle,
     ...(target.meshing.maxEdge !== undefined ? { maxEdge: target.meshing.maxEdge } : {}) };
@@ -386,6 +394,24 @@ export function faceUses(d: BrepData): Map<number, number> {
 }
 
 /**
+ * A part's size for records measured on this thread: cad-geom's partSize, the module a pool's worker takes it from
+ * (kerne-workers' serve.ts), so records made here and in a pool agree to the bit; undefined, with a warning, where
+ * cad-geom can't give it. The host loads cad-geom (as for outlines): not loaded, GeometryError 'notReady', thrown.
+ */
+function partSizeHere(model: BrepData, diagnostics: Diagnostic[], source: Part['sources'][number] | undefined):
+  number | undefined {
+  try {
+    using g = new Geometry(geomModule(), new Uint8Array(model.buffer));
+    return g.partSize();
+  } catch (e) {
+    if (e instanceof GeometryError && e.code === 'notReady') throw e;
+    diagnostics.push({ ...coded('warning', 'pool.recordInputsFailed', { error: e instanceof Error ? e.message
+      : String(e) }), ...(source ? { source } : {}) });
+    return undefined;
+  }
+}
+
+/**
  * Tessellate a scene's B-rep parts, `concurrency` at a time; their meshes added as levels. Requests carry each part's
  * B-rep model (`cad-brep`): a backend that reads another format goes behind a tessellator that writes it (step-export's
  * StepTessellator, for STEP); one that takes none of them meshes nothing, with an error saying so.
@@ -415,6 +441,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   const whose: (MeshedBy | undefined)[] = [];
   const recordsOf: (FaceRecords | undefined)[] = [];
   const withheldOf: (number[] | undefined)[] = [];
+  const expectedFromOf: (ExpectedFrom | undefined)[] = [];
   // (A result may name another: FallbackTessellator's say which of its backends made them.)
   const backend = `${tess.info.name} ${tess.info.version}`;
   let done = 0;
@@ -453,11 +480,16 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     const meter = partMeter(), t0 = performance.now();
     let back: number | undefined;
     try {
-      let r = await tess.tessellate({ ...requestOf(part as Part & { brep: Brep }), meter });
+      const asked = requestOf(part as Part & { brep: Brep });
+      let r = await tess.tessellate({ ...asked, meter });
       back = performance.now();
-      // (A tessellator that didn't measure them, run on this thread: measured here, before the join.)
-      if (!r.records) r = { ...r, records: faceRecords({ linearDeflection: lin,
-        ...(minAngle !== undefined ? { minAngle } : {}) }, r, brep.model) };
+      // (A tessellator that didn't measure them, run on this thread: measured here, before the join, with the part's
+      // size as a pool's worker takes it.)
+      if (!r.records) {
+        const partSize = partSizeHere(brep.model, diagnostics, source);
+        r = { ...r, records: faceRecords({ linearDeflection: lin, ...(minAngle !== undefined ? { minAngle } : {}) }, r,
+          brep.model, partSize !== undefined ? { partSize } : {}) };
+      }
       // Joined, filled and oriented: by the tidier where there is one (its failure the part's, caught below).
       if (join || fill || (opts.orient ?? true)) {
         const tr: TidyRequest = { model: new Uint8Array(brep.model.buffer), result: r, options: {
@@ -472,7 +504,13 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       recordsOf[k] = r.records;
       // (A part that failed whole already says so, its error the part's: no face of it judged, nor counted.)
       if (!failedPart(r)) {
-        const judged = judgeByTarget(r, target, { linearDeflection: lin, angularDeflection, backend: tess.info.name,
+        const context = { linearDeflection: lin, angularDeflection };
+        const reported = reportedCounts(r);
+        const triaged = r.records ? await (opts.triage ?? triagePart)({ request: triageRequestOf(asked),
+          records: r.records, target, context, ...(reported ? { reported } : {}) }) : undefined;
+        const faces = triaged?.faces;
+        if (triaged) expectedFromOf[k] = triaged.expectedFrom;
+        const judged = judgeByTarget(r, target, { ...context, backend: tess.info.name, ...(faces ? { faces } : {}),
           ...(source ? { format: source.format } : {}), ...(opts.keepFailingFaces ? { keepFailingFaces: true } : {}) });
         r = judged.result;
         withheldOf[k] = judged.withheld;
@@ -564,8 +602,9 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         if (opts.signal?.aborted) return;
         throw e;
       }
-      // (No mesh judge or area oracle on this thread: the host's wiring bug, not this part's failure.)
+      // (No mesh judge, area oracle or cad-geom on this thread: the host's wiring bug, not this part's failure.)
       if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
+      if (e instanceof GeometryError && e.code === 'notReady') throw e;
       diagnostics.push({ ...coded('error', 'tessellation.failed', thrownData(e as Error)),
         ...(source ? { source } : {}) });
     }
@@ -672,7 +711,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       edgeAngularDeflection,
       ...(minAngle !== undefined ? { minAngle } : {}), backend: madeBy[k]!, ...(whose[k] ? { meshedBy: whose[k] } : {}),
       target: target.name, ...(recordsOf[k] ? { records: recordsOf[k] } : {}),
-      ...(withheldOf[k]?.length ? { withheld: withheldOf[k] } : {}) };
+      ...(withheldOf[k]?.length ? { withheld: withheldOf[k] } : {}),
+      ...(expectedFromOf[k] ? { expectedFrom: expectedFromOf[k] } : {}) };
     const slot = SLOT_OF[target.name];
     if (found[k]) {
       const mesh = found[k];

@@ -52,7 +52,7 @@ import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_causes.ts';
-import { checkHeader, corpusFiles, shortName, judgeHere } from './corpus.ts';
+import { checkHeader, corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -187,8 +187,9 @@ if (import.meta.main) {
     workers: WORKERS, timeoutMs: 4 * 3600e3, ...(cpu ? { cpuTimeoutMs: cpu } : {}) }));
   const kernePool = pool('tess-kerne', 'KerneTessellator', CPU_MS);
   const ours = new Recorder(kernePool);
+  const triage = triageIn(kernePool);
   const chain = new FallbackTessellator(ours, new FallbackTessellator(pool('kerne-smlib', 'SmlibTessellator'),
-    pool('kerne-occt', 'OcctTessellator')));
+    pool('kerne-occt', 'OcctTessellator'), { triage }), { triage });
   await judgeHere();
   await chain.init();
 
@@ -237,6 +238,7 @@ if (import.meta.main) {
     ours.results.clear();
     planted.clear();
     const res = await tessellateScene(scene, chain, { target: TARGET.name, profile: 'medium', concurrency: WORKERS,
+      triage,
       onPart: (_i, _m, done, n) => {
         if (done % 50 === 0 || done === n) process.stderr.write(`  ${name}: ${done}/${n}\n`);
       } });

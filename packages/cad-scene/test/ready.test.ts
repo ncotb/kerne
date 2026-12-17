@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { tagged, tagOf } from './models.ts';
 import { coded, dispatchFirst, dispatchOrder, partFeed, type PartOrder, PoolError, type Scene, tessellateScene,
   type TessellationRequest, type TessellationResult, type Tessellator, workTimes } from '../src/index.ts';
+import './geom-module.ts';
+
 /** A fake backend's note (a neutral code). */
 const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOut: 0 });
 

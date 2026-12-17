@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
-  partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
+  partFeed, tessellateScene, type Criterion, type Deflections,
   type Lod, type Diagnostic,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
@@ -31,7 +31,9 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
+import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriage, RecordedHere }
+  from '@ncotb/kerne-workers';
+import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
 import { init as initGeom } from '@ncotb/cad-geom';
 import type { Io } from './step2json.ts';
@@ -632,6 +634,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // The first backend's pool, which heals too, and tidies the results (the fallback's and tessellateScene's).
   let pool: KernePool | undefined;
   let tidier: Tidier | undefined;
+  // Where each part's mesh is triaged: the first backend's pool, else (--workers 0) here, tess-kerne counting either
+  // way.
+  let triage: typeof triageJob = triageJob;
   // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
   // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
   // are CHECK.noJudge, said once.)
@@ -651,8 +656,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         pool ??= p;
       } else {
         const mod = (await import(b.module)) as Record<string, new () => Tessellator>;
-        t = new mod[b.export]!();
-        if (options) t = new WithOptions(t, options);
+        const own = new mod[b.export]!();
+        // (Its records measured here as a pool's worker measures them, so the target judges alike either way.)
+        t = new RecordedHere(options ? new WithOptions(own, options) : own, own);
       }
       // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
       // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
@@ -667,8 +673,14 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     tess = await make(o.backend, backend);
     // (Results tidied in the primary's pool, the fallback's and tessellateScene's, so a large part's tidy doesn't
     // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
-    if (pool) tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
-    if (fallback) tess = new FallbackTessellator(tess, await make(fallbackName, fallback), tidier ? { tidier } : {});
+    if (pool) {
+      tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
+      triage = poolTriage(pool, import.meta.resolve('@ncotb/kerne-workers/triage-job'));
+    }
+    if (fallback) {
+      tess = new FallbackTessellator(tess, await make(fallbackName, fallback),
+        { triage, ...(tidier ? { tidier } : {}) });
+    }
     await tess.init();
   } catch (e) {
     abandon();
@@ -713,7 +725,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
     concurrency: Math.max(1, workers), target: target!, keepFailingFaces, ...(feed ? { ready: feed } : {}),
-    ...(tidier ? { tidier } : {}),
+    ...(tidier ? { tidier } : {}), triage,
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
       tell();
@@ -751,7 +763,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // the faces withheld by criterion and the parts failing for their mesh, for the summary.)
   const withheldParts = target ? scene.parts.flatMap((p, i) =>
     (levelOf(p, target.name, deflections, asked)?.withheld?.length ? [i] : [])) : [];
-  const withheldFaces = target ? withheldOf(scene, target.name, deflections, asked) : undefined;
+  const withheldFaces = target ? withheldOf(diagnostics) : undefined;
   const notManifold = target ? notManifoldParts(scene, failing, target.name, deflections, asked) : [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
@@ -1081,28 +1093,17 @@ function levelOf(part: Scene['parts'][number], target: string, d: Deflections, m
 }
 
 /**
- * The faces withheld under the target (each level's Lod.withheld), and how many are in error by each criterion: their
- * records classed again as the target's judge classed them (cad-scene's classifyAll, at the level's deflections, the
- * linear one floored as the target floors it).
+ * The faces withheld under the target, and how many are in error by each criterion, as tessellateScene's triage
+ * classed them: each part's `target.summary` (its withheld faces, and its faces in error by criterion: the same faces
+ * wherever any are withheld, none being kept).
  */
-export function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
-  ConvertSummary['withheld']> {
-  const t = TARGETS[target as TargetName]!;
+export function withheldOf(diagnostics: readonly Diagnostic[]): NonNullable<ConvertSummary['withheld']> {
   const by: Partial<Record<Criterion, number>> = {};
   let faces = 0;
-  for (const part of scene.parts) {
-    const lod = levelOf(part, target, d, minAngle);
-    if (!lod?.withheld?.length || !lod.records) continue;
-    const withheld = new Set(lod.withheld);
-    faces += withheld.size;
-    // (Judged as tessellateScene judged it: at the deflection the target floors the part's to.)
-    const lin = part.brep ? deflectionFor(t, lod.linearDeflection!, modelSize(part.brep.model)) : lod.linearDeflection!;
-    const { faces: classed } = classifyAll(lod.records, t, { linearDeflection: lin,
-      angularDeflection: lod.angularDeflection! });
-    for (const f of classed) {
-      if (!withheld.has(f.entityId)) continue;
-      for (const x of CRITERIA) if (f.criteria[x].class === 'error') by[x] = (by[x] ?? 0) + 1;
-    }
+  for (const d of diagnostics) {
+    if (!hasCode(d, 'target.summary') || !d.data.withheld.length) continue;
+    faces += d.data.withheld.length;
+    for (const e of d.data.errors) if (e.faces.length) by[e.criterion] = (by[e.criterion] ?? 0) + e.faces.length;
   }
   return { faces, byCriterion: by };
 }
