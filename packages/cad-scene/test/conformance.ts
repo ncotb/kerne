@@ -4,12 +4,14 @@
 // the cylinder's side open only along its two circles (its seam paired); the whole sphere closed (its seam and poles
 // paired) and the hemisphere open only along its equator. A backend's test runs `conformance` on its tessellator
 // and expects no failures; and `touchingConformance`: shells touching at a point (two cubes sharing a corner, two
-// cones tip to tip, each as two shells and as one pinched shell), every fan at the point its own class.
+// cones tip to tip, each as two shells and as one pinched shell; two squares of one open shell touching at a corner),
+// every fan at the point its own class.
 import type { BrepData } from '@ncotb/cad-brep';
 import { checkSplitOf, fansOf, mergedIndices, splitByPosition, TARGETS, topologyProblems } from '../src/index.ts';
 import type { SplitOfProblem, TessellationRequest, TessellationResult, Tessellator } from '../src/index.ts';
 import type { ManifoldProblem } from '../src/export-codes.ts';
-import { cornerCubes, cube, seamCylinder, spheres, tipCones, withVoid } from '../../cad-brep/test/models.ts';
+import { cornerCubes, cornerSquares, cube, seamCylinder, spheres, tipCones, withVoid }
+  from '../../cad-brep/test/models.ts';
 
 /** A model a backend failed on, and how. */
 export type ConformanceFailure = { model: string } & (
@@ -89,15 +91,17 @@ export async function conformance(t: Tessellator): Promise<ConformanceFailure[]>
 }
 
 /**
- * Shells touching at a point (cad-brep's cornerCubes and tipCones, each as two shells and as one pinched shell): the
+ * Shells touching at a point (cad-brep's cornerCubes and tipCones, each as two shells and as one pinched shell; and
+ * cornerSquares, two faces of one open shell touching at a corner, of their own vertices or one shared): the
  * classes given and valid, and no vertex of the merged mesh in two fans (fansOf), the point's fans each their own
  * class, as the mesh-slots plan's section 2b asks of every producer.
  */
 export async function touchingConformance(t: Tessellator): Promise<ConformanceFailure[]> {
   const out: ConformanceFailure[] = [];
   for (const pinched of [false, true]) {
-    for (const [name, make] of [['cornerCubes', cornerCubes], ['tipCones', tipCones]] as const) {
-      const model = `${name}${pinched ? ' pinched' : ''}`;
+    for (const [name, make] of [['cornerCubes', cornerCubes], ['tipCones', tipCones], ['cornerSquares',
+      cornerSquares]] as const) {
+      const model = `${name}${pinched ? (name === 'cornerSquares' ? ' shared' : ' pinched') : ''}`;
       const r = await t.tessellate(request(make(pinched).finish()));
       if (!classesOf(model, r, out)) continue;
       const joined = fansOf(mergedIndices(r), r.positions.length / 3).multiFan.length;

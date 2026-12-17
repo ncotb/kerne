@@ -431,5 +431,30 @@ export function tipCones(pinched = false): BrepBuilder {
   return b;
 }
 
+/**
+ * Two unit squares on z = 0, (0, 0)-(1, 1) (face 10) and (1, 1)-(2, 2) (face 20), touching at the corner (1, 1): one
+ * open shell of both, one sheet, the part's one item, so a backend meshes them together; each square its own edges,
+ * and its own vertices, or with `shared` the corner one vertex of both. Either way the corner's faces are two fans.
+ */
+export function cornerSquares(shared = false): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  let corner: number | undefined;
+  const faces = [[0, 0], [1, 1]].map(([x, y], k) => {
+    const ps: V3[] = [[x!, y!, 0], [x! + 1, y!, 0], [x! + 1, y! + 1, 0], [x!, y! + 1, 0]];
+    // (The first square's corner 2 is the second's corner 0.)
+    const vs = ps.map((point, i) => (shared && k === 1 && i === 0 ? corner! : b.addVertex({ point })));
+    if (k === 0) corner = vs[2];
+    const coedges = ps.map((p, i) => ({ edge: b.addEdge({ curve: b.addCurve({ kind: 'line', point: p,
+      direction: sub(ps[(i + 1) % 4]!, p), magnitude: 1 }), start: vs[i]!, end: vs[(i + 1) % 4]!, sameSense: true,
+      range: [0, 1] }), orientation: 'forward' as const }));
+    return b.addFace({ surface: b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1],
+      xDir: [1, 0, 0] } }), sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges }],
+      id: 10 * (k + 1) });
+  });
+  const shell = b.addShell({ kind: 'open', faces: faces.map((face) => ({ face, sense: true })) });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
+  return b;
+}
+
 export const MODELS = { cube, withVoid, seamCylinder, spheres, facetedAndWire, everyKind, cone, reversedUses,
   withoutIds };
