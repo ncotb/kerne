@@ -26,3 +26,20 @@ test('convert: --workers 0 judges a foreign backend\'s faces as a pool does, cri
       && e.faces.length > 0)), JSON.stringify(pooled!.summaries));
     assert.deepEqual(here, pooled);
   });
+
+// Triage in the pool's workers (-j 1) and on this thread (-j 0): tess-kerne counts crit-triangles' expected triangles
+// for a backend that reports none (SMLib), and tess-kerne's own are taken as reported; never none.
+for (const workers of ['1', '0']) {
+  test(`convert -j ${workers}: triage counts by tess-kerne where the backend reported none, else takes its own`,
+    { skip }, async () => {
+      const froms = [];
+      for (const backend of ['smlib', 'kerne']) {
+        const r = await run([assembly, '-o', path.join(tmp, `from-${workers}-${backend}.glb`), '-b', backend,
+          '--fallback', 'none', '-j', workers]);
+        assert.equal(r.code, 0, r.stderr);
+        froms.push(r.summary!.expectedFrom);
+      }
+      const parts = 5;  // (the assembly's B-rep parts, all meshed)
+      assert.deepEqual(froms, [{ reported: 0, counted: parts, none: 0 }, { reported: parts, counted: 0, none: 0 }]);
+    });
+}
