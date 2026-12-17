@@ -131,6 +131,39 @@ async function withRecords(tess: Tessellator, req: TessellationRequest, r: Tesse
   r.records = faceRecords(req, r, model, inputs);
 }
 
+/**
+ * A backend run on the calling thread (no pool) whose results' triage records are measured as a pool's worker measures
+ * them (crit-longest-edge's part size and crit-triangles' counts by tess-kerne), so a part is judged alike here and in
+ * a pool; without it, tessellateScene records here without the part's size, and crit-longest-edge goes unchecked. The
+ * thread needs its mesh judge (oracleHere) first. `own`, where `inner` wraps the backend (to pass it init options):
+ * the backend itself, so a tess-kerne backend measures with its own instance rather than this thread loading a second
+ * (the records are the same either way).
+ */
+export class RecordedHere implements Tessellator {
+  private readonly inner: Tessellator;
+  private readonly own: Tessellator;
+  constructor(inner: Tessellator, own: Tessellator = inner) {
+    this.inner = inner;
+    this.own = own;
+  }
+
+  /** The backend's info. */
+  get info(): TessellatorInfo { return this.inner.info; }
+  /** The backend's init. */
+  init(options?: Record<string, unknown>): Promise<void> { return this.inner.init(options); }
+
+  /** The backend's result, with its records measured where the request asks for them. */
+  async tessellate(req: TessellationRequest, onProgress?: Parameters<Tessellator['tessellate']>[1]):
+    Promise<TessellationResult> {
+    const r = await this.inner.tessellate(req, onProgress);
+    if (req.records) await withRecords(this.own, req, r);
+    return r;
+  }
+
+  /** The backend's dispose. */
+  dispose(): void { this.inner.dispose(); }
+}
+
 /** The buffers of the typed arrays in a job's output (plain objects and arrays, walked), once each. */
 export function outputBuffers(output: unknown): ArrayBuffer[] {
   const out = new Set<ArrayBuffer>(), seen = new Set<object>();
