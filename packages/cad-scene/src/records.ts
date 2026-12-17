@@ -269,7 +269,7 @@ function takeJudged(out: FaceRecords, model: BrepData, r: TessellationResult, ro
 }
 
 /** Records with a row per id and every value absent or zero. */
-function emptyRecords(ids: number[], partSize: number | undefined): FaceRecords {
+export function emptyRecords(ids: number[], partSize: number | undefined): FaceRecords {
   const n = ids.length;
   const f64 = (x: number) => new Float64Array(n).fill(x);
   return { entityId: Uint32Array.from(ids), partSize: partSize ?? NaN, triangles: new Uint32Array(n),

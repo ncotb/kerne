@@ -39,6 +39,8 @@ export { failedError, failedMessage, FILL_SKIP_WORDS, type FillSkip, faceToleran
 export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECTED, faceRecords, ORIENTATION,
   type RecordInputs, hasValue, recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected }
   from './records.ts';
+export { MESH_RECORDS_TAG, MESH_RECORDS_TEXT_VERSION, type MeshRecords, type MeshRecordsRefusal, meshRecordsFromJson,
+  meshRecordsFromText, meshRecordsJson, meshRecordsText, statedAccuracyFrom, tessParamsFrom } from './mesh-records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
   type CriterionClass, deflectionFor, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
   modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }

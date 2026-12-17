@@ -20,3 +20,4 @@ export { openModel, StepModel, BoundInstance, AmbiguousAttributeError, type Boun
   type OpenOptions } from './bind.ts';
 export * from './extract/index.ts';
 export { closure, buildSubset, danglingRefs, type Subset, type SubsetOptions } from './subset.ts';
+export { graphDigest, type GraphDigestWork, Sha256 } from './digest.ts';
