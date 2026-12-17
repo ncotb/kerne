@@ -1322,9 +1322,15 @@ struct PartMesher::Impl {
           const double period = g.isoU ? D.vPeriod : D.uPeriod;
           const double x = g.isoU ? a.y : a.x;
           double y = g.isoU ? b.y : b.x;
+          // (The mesher cuts a periodic face at a seam, so its facets' corners are never a period apart: this is for
+          // (u, v) given otherwise.)
           if (period > 0) y = x + std::remainder(y - x, period);
           uv[i] = g.isoU ? Vec2{g.at, 0.5 * (x + y)} : Vec2{0.5 * (x + y), g.at};
-          if (!facetUnitNormal(s, uv[i], sense, n[i])) return false;
+          // (Where the surface gives no limit there (a B-spline's collapsed row), the normal just inside the facet.)
+          if (!facetUnitNormal(s, uv[i], sense, n[i])) {
+            const Vec2 in = g.isoU ? Vec2{0.5 * (a.x + b.x), 0.5 * (x + y)} : Vec2{0.5 * (x + y), 0.5 * (a.y + b.y)};
+            if (!facetUnitNormal(s, uv[i] + 1e-6 * (in - uv[i]), sense, n[i])) return false;
+          }
         } else if (!(std::fabs(norm(n[i]) - 1) < 1e-9) && !facetUnitNormal(s, uv[i], sense, n[i])) {
           return false;
         }
