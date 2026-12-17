@@ -14,13 +14,13 @@
 //     triangle of the shell whose box overlaps its own and that shares no welded vertex with it, by a triangle-triangle
 //     interval test in double; a crossing counted only where the interiors cross by more than 1e-9 of the triangle's
 //     size (touching and coplanar pairs aren't), so a crossing between triangles the sample misses goes unseen.
-// Beside those, per part meshed, its whole mesh's non-manifold vertices by its own vertex classes (its splitOf; by
-// position and fan where it has none, split.ts' splitByPosition): vertices whose triangles form more than one fan
-// (split.ts' fansOf), the records' crit-manifold count, which a weld by position can't tell from touching shells. A
-// part with a face without triangles (one its backend didn't mesh, or one the target withheld) is out of the check:
-// counted apart, not checked; a part without a closed shell (sheets, wires) too. Ours's parts that aren't manifold are
-// listed in full, each with the faces whose triangles hold most of its defects; the other backends' worst, and every
-// backend's worst crossing rates.
+// Beside those, per part meshed with every face's triangles, its whole mesh's non-manifold vertices by its own vertex
+// classes (its splitOf; by position and fan where it has none, split.ts' splitByPosition): vertices whose triangles
+// form more than one fan (split.ts' fansOf), the records' crit-manifold count, which a weld by position can't tell from
+// touching shells. A part with a face without triangles (one its backend didn't mesh, or one the target withheld) is
+// out of the check: counted apart, not checked; a part without a closed shell (sheets, wires) too. Ours's parts that
+// aren't manifold are listed in full, each with the faces whose triangles hold most of its defects; the other backends'
+// worst, and every backend's worst crossing rates.
 // Usage: node corpus_checks/manufacturing_corpus.ts [list[,list...]] [max MB, default 1000]  (progress on stderr)
 //   lists: comma-separated, each reported apart, then together (default test_corpus/third_party.txt and
 //          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
@@ -131,7 +131,10 @@ interface PerBackend {
   /** Not manifold, crossing: "where\tdefects or rate\t...". */
   bad: { where: string; score: number; line: string }[];
   crossers: { where: string; rate: number; line: string }[];
-  /** Parts meshed with a vertex of more than one fan by their vertex classes, their total, and the parts. */
+  /**
+   * Parts meshed with every face's triangles and a vertex of more than one fan by their vertex classes, their total,
+   * and the parts.
+   */
   classParts: number;
   classVertices: number;
   classWorst: { where: string; score: number; line: string }[];
@@ -616,6 +619,10 @@ export const check: FileCheck<string, Tallies> = {
           return;
         }
         B.meshed++;
+        // (A face without triangles puts the part out of every count below: the faces left meet only at its corners,
+        // their fans apart there, which the classes rightly keep.)
+        const tris = faceTriangles(r);
+        if ([...d.face.id].some((f) => !tris.get(f)?.length)) { B.withFailed++; return; }
         const merged = mergedOf(r);
         const nv = classVertices(r, false, merged);
         if (nv) {
@@ -627,8 +634,6 @@ export const check: FileCheck<string, Tallies> = {
           if (classVertices(r, true, merged) > nv) T.plantedCaught++;
           else T.plantedMissed.push(`${where}: pinch not seen (${nv} before)`);
         }
-        const tris = faceTriangles(r);
-        if ([...d.face.id].some((f) => !tris.get(f)?.length)) { B.withFailed++; return; }
         const { shells, faceOf, at } = welded(r, d, tris);
         if (!shells.length) { B.noClosedShell++; return; }
         topologySection(T, B, where, r, d, tris, merged, b === 'kerne' && plantedPart(where));
@@ -692,7 +697,7 @@ function report(label: string, T: Tallies): void {
     for (const [w, n] of whys) console.log(`      ${n} ${w}  e.g. ${B.whyExamples[w]!.toSorted()[0]}`);
     console.log(`    parts with (total): ${DEFECTS.map((k) => `${DEFECT_LABEL[k]} ${B.partsWith[k] ?? 0} `
       + `(${B.totals[k] ?? 0})`).join(', ')}`);
-    console.log(`    parts meshed with vertices of more than one fan by their vertex classes (total): `
+    console.log(`    parts with every face meshed and vertices of more than one fan by their vertex classes (total): `
       + `${B.classParts} (${B.classVertices})`);
     const cl = B.closed, withClasses = cl.both + cl.positionOnly + cl.topologyOnly + cl.neither;
     console.log(`    by its classes: parts meshed by how their classes were made: ${Object.entries(B.splitBy)
