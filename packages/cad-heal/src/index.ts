@@ -145,6 +145,20 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     split = splitVertices(geom, fixed);
     if (split) splitSaid(split, diagnostics), fixed = split.model;
   }
+  // looseSide's neighbours' rule: loose faces on spheres and tori given the side their neighbours say, on the faces
+  // loose as the part is given, before edgeSew: a face sewing puts in a shell is no longer loose, and orientShells,
+  // which turns it with its shell, keeps whichever side its loop has (no rows change: the loops reversed in place,
+  // before the curves' record is taken). Its rule for loops against their sense runs last, below.
+  let loose: SideResult | undefined;
+  if (fixes.has('looseSide')) {
+    progress({ fix: 'looseSide' });
+    loose = looseSides(geom, fixed);
+    if (loose) {
+      looseSaid(fixed, loose, diagnostics);
+      // (Kept where none was reversed too: the faces it settled go in the analysis.)
+      if (loose.reversed.length) fixed = loose.model;
+    }
+  }
   // Faces whose edges lie on each other's sewn, and the shells they join re-formed, on the source's edges before
   // anything merges a free edge into a neighbour in its own face (coincidentEdges) or turns an open face alone (rows
   // change).
@@ -447,18 +461,20 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       shellsTurnedSaid(healed, wrong, diagnostics);
     }
   }
-  // Loose faces on spheres and tori given the side their neighbours say, and loose faces elsewhere whose loops run
-  // against their sense reversed, last: on the faces as healed (no shell uses them, so no other fix turns them). A part
-  // without loose faces measures nothing here.
-  let loose: SideResult | undefined;
+  // looseSide's rule for loops against their sense, last: on the faces still loose (no shell uses them, so no other fix
+  // turns them). Not before edgeSew with the neighbours' rule: such a face sewn with its loops reversed runs against
+  // its shell, which orientShells then turns whole, and the fixes between (coincidentEdges' folds) see it so; sewn as
+  // it is given, orientShells' faces step flips its sense to its loops, the same region. A part without loose faces
+  // measures nothing here.
+  let against: SideResult | undefined;
   if (fixes.has('looseSide')) {
-    progress({ fix: 'looseSide' });
     const lf = looseFaces(healed);
-    loose = looseSides(geom, healed, lf.length ? looseAgainstSense(await initOracle(), healed, lf) : []);
-    if (loose) {
-      looseSaid(healed, loose, diagnostics);
-      // (Kept where none was reversed too: the faces it settled go in the analysis.)
-      if (loose.reversed.length) healed = loose.model;
+    if (lf.length) progress({ fix: 'looseSide' });
+    const af = lf.length ? looseAgainstSense(await initOracle(), healed, lf) : [];
+    if (af.length) {
+      against = looseSides(geom, healed, af, false)!;
+      looseSaid(healed, against, diagnostics);
+      healed = against.model;
     }
   }
   // Rule 4 where healing gave an edge the range its use's trims are, so a rebuild (from JSON) gives the model back
@@ -470,11 +486,15 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // before the analysis, which is tied to the model's bytes.
   const ids = withFreshIds(healed, opts.firstFreshId);
   healed = ids.model;
-  const rows = rowsFrom(join, rowsFrom(split, rowsFrom(sew, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
-    rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, rowsFrom(resew, flat)))))))))));
-  const decided = [...loose?.reversed ?? [], ...loose?.kept ?? []];
+  const onward = rowsFrom(sew, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers, rowsFrom(fins, rowsFrom(sense,
+    rowsFrom(merge, rowsFrom(touch, rowsFrom(resew, flat)))))))));
+  const rows = rowsFrom(join, rowsFrom(split, onward));
+  // (looseSide's faces on the healed model's rows: the faces each became, sewn into a shell or still loose.)
+  const sided = { reversed: [...facesOnto(onward, loose?.reversed ?? []), ...against?.reversed ?? []],
+    kept: facesOnto(onward, loose?.kept ?? []), perm: against?.perm };
+  const decided = [...sided.reversed, ...sided.kept];
   const carry = carried(analysis, given, healed, rows, new Set(decided), new Set([...bounds.flatMap((b) =>
-    [...b.turned, ...b.reversed]), ...loose?.reversed ?? []]), !!shells);
+    [...b.turned, ...b.reversed]), ...sided.reversed]), !!shells);
   // The oracle's measure of every face as judging takes it (its relTol and projection, the model alone), kept in the
   // analysis so a judge of the healed model's meshes reads it rather than measuring again.
   progress({ stage: 'judging' });
@@ -482,7 +502,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   progress({ stage: 'finishing' });
   const changed = !sameBytes(healed, model);
   const out = await analysisOf(healed, givenRows(given, rows), curves, { fixes: fixesMask(fixes), fit,
-    strayPoles: moved }, judged, shells, loose, bounds, lateBounds, carry);
+    strayPoles: moved }, judged, shells, sided, bounds, lateBounds, carry);
   if (source) for (const x of diagnostics) x.source = source;
   return { model: changed ? healed : model, changed, analysis: out, state: 'healed', diagnostics };
 }
@@ -503,6 +523,17 @@ function bareProjections(g: Geometry, d: BrepData): Float64Array {
   return out;
 }
 
+
+/**
+ * The healed model's faces that faces `fs` of an earlier model became, by `rows` (healed to earlier; none: the same
+ * rows), in row order.
+ */
+function facesOnto(rows: RowsFrom | undefined, fs: number[]): number[] {
+  if (!rows || !fs.length) return fs;
+  const of = new Set(fs), out: number[] = [];
+  for (let f = 0; f < rows.faceFrom.length; f++) if (of.has(rows.faceFrom[f]!)) out.push(f);
+  return out;
+}
 
 /** Whether two models' buffers hold the same bytes. */
 function sameBytes(x: BrepData, y: BrepData): boolean {
@@ -526,14 +557,16 @@ function movePoles(model: BrepData, edit: ModelEdit, diagnostics: Diagnostic[]):
 async function analysisOf(healed: BrepData, source: GivenRows, curves: CurvesRecord,
   how: { fixes: number; fit: number; strayPoles: number }, judged: JudgedRows,
   shells: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] } | undefined,
-  loose: SideResult | undefined, bounds: BoundsResult[], late: BoundsResult | undefined, carry: Carried):
+  loose: { reversed: number[]; kept: number[]; perm?: Int32Array | undefined }, bounds: BoundsResult[],
+  late: BoundsResult | undefined, carry: Carried):
   Promise<BrepAnalysis> {
   const nv = rowCount(healed, 'vertex'), ne = rowCount(healed, 'edge'), nc = rowCount(healed, 'coedge');
   // What's indexed by coedge, in the healed model's rows: loopSense's reversed faces' loops' rows are reversed, then
-  // turned shells', then looseSide's faces' (each perm new to old, its own inverse: each reverses loops in place).
+  // turned shells', then the faces looseSide reversed against their sense (each perm new to old, its own inverse: each
+  // reverses loops in place). Its neighbours' rule ran before the curves' record was taken, on its rows already.
   // (New to old, latest first: looseSide's, the late face bounds', loopTurns', the early face bounds' from the last.)
   const early = bounds.filter((b) => b !== late).reverse();
-  const maps = [loose?.perm, late?.perm, shells?.perm, ...early.map((b) => b.perm)].filter((x) => x !== undefined);
+  const maps = [loose.perm, late?.perm, shells?.perm, ...early.map((b) => b.perm)].filter((x) => x !== undefined);
   const perm = maps.length ? maps.reduce((x, y) => x.map((r) => y[r]!)) : undefined;
   const byRow = <T extends Float64Array | Int32Array | Uint8Array>(x: T, width = 1): T => {
     if (!perm) return x;
@@ -584,8 +617,8 @@ async function analysisOf(healed: BrepData, source: GivenRows, curves: CurvesRec
     trace: traceRows(perm ? curves.traces.map((t) => ({ ...t, coedge: perm[t.coedge]! })) : curves.traces),
     ...(shells ? { shell: shellRows(healed, shells.verdicts) } : carry.shell ? { shell: carry.shell } : {}),
     face: { ...faceRows(healed, [...bounds.flatMap((b) => b.turned), ...shells?.flipped ?? []],
-      shells?.turnedFaces ?? [], [...bounds.flatMap((b) => b.reversed), ...loose?.reversed ?? []],
-      [...loose?.kept ?? [], ...carry.settled]),
+      shells?.turnedFaces ?? [], [...bounds.flatMap((b) => b.reversed), ...loose.reversed],
+      [...loose.kept, ...carry.settled]),
     ...judged },
     healing: { fixes: [how.fixes], pcurveFitTolerance: [how.fit], version: [HEAL_VERSION],
       strayPoles: [how.strayPoles] },

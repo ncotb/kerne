@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type BrepData, validateBrep } from '@ncotb/cad-brep';
+import { BrepBuilder, type BrepData, validateBrep } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { init as initOracle, FLAGS, Oracle, trusted } from '@ncotb/cad-oracle';
-import { analysisFor } from '@ncotb/cad-brep';
+import { analysisFor, PROVENANCE } from '@ncotb/cad-brep';
 import { healPart } from '../src/index.ts';
 import { looseAgainstSense, looseFaces, looseSides, openPatch } from '../src/fix/side.ts';
 import { turnFaces } from '../src/fix/shells.ts';
-import { MODELS } from '../../cad-brep/test/models.ts';
+import { box, MODELS } from '../../cad-brep/test/models.ts';
 import { type BallOpts, ballWithFlat } from './models.ts';
 import { type Diagnostic, healFix } from '@ncotb/cad-scene';
 import { dataOf, healedAgain } from './util.ts';
@@ -192,4 +192,80 @@ test('looseSide against the sense: a loose face\'s loops reversed where they run
   assert.ok(measure(cube, 0).flags.includes('orientation'));
   assert.deepEqual(looseFaces(cube), []);
   assert.equal(looseSides(module, cube, looseAgainstSense(oracle, cube, looseFaces(cube))), undefined);
+});
+
+test('looseSide\'s neighbours\' rule before edgeSew: a loose cap sewing joins to its flat given the neighbours\' side '
+  + 'first, the solid the ball less the cap; its rule against the sense after the shells', async () => {
+  const byId = (d: BrepData, id: number) => d.face.id.indexOf(id);
+  // (A box 1e-8 thick before the ball: sliverCollapse removes its sides, so the ball's rows move after looseSide.)
+  const thinBox = (b: BrepBuilder) => {
+    const s = box(b, [1, 1, 1e-8], [100, 0, 0], 100);
+    b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: s, sense: true }] }) });
+  };
+  for (const o of [{ cap: true }, { cap: false }, { cap: true, flatBackwards: true }, { cap: true, before: thinBox },
+    { cap: false, before: thinBox }]) {
+    const what = JSON.stringify({ ...o, before: !!o.before }), d = model(o), r = await healPart(d, {}, module);
+    const sewn = r.diagnostics.filter((x) => healFix(x) === 'edgeSew').map((x) => dataOf(x, 'heal.edgeSew'));
+    assert.equal(sewn.length, 1, what);
+    assert.ok(sewn[0]!.sewn.length > 0, what);
+    assert.deepEqual(looseFaces(r.model), [], `${what}: sewn into a shell`);
+    const said = r.diagnostics.filter((x) => healFix(x) === 'looseSide').map(loose);
+    assert.deepEqual(said.filter(([, how]) => how === 'byNeighbours'), o.cap ? [['warning', 'byNeighbours', [1]]] : [],
+      what);
+    // (The flat backwards, sewn: orientShells flips its sense to its loops; the rule against the sense takes only faces
+    // still loose after the shells, so the shell isn't sewn with the flat's loop reversed against the ball's.)
+    assert.deepEqual(said.filter(([, how]) => how === 'againstSense'), [], what);
+    const ball = byId(r.model, 1), m = (() => {
+      using x = new Oracle(oracle, r.model.buffer);
+      return x.face(ball);
+    })();
+    assert.ok(Math.abs(m.area.value - REST) < 1e-6 * REST, `${what}: ${m.area.value}`);
+    const disk = (() => {
+      using x = new Oracle(oracle, r.model.buffer);
+      return x.face(byId(r.model, 2));
+    })(), DISK = Math.PI * 1.6 * 1.6;
+    assert.ok(Math.abs(disk.area.value - DISK) < 1e-6 * DISK && !disk.flags.includes('orientation'),
+      `${what}: the flat ${disk.area.value} ${disk.flags}`);
+    // (Bit 4 where looseSide reversed it, 8 where it confirmed it, on the face as the healed model numbers it; 2 or 1
+    // too where orientShells then turned it with its shell.)
+    const turned = (await analysisFor(r.model, r.analysis!)).face.turned[ball]! & 12;
+    assert.equal(turned, o.cap ? 4 : 8, what);
+    // Healed again: as it is.
+    assert.equal((await healPart(r.model, {}, module, undefined, r.analysis)).changed, false, what);
+    await healedAgain(module, r, {}, what);
+  }
+});
+
+test('looseSide against the sense, after the shells: the analysis\'s coedge rows follow the reversed loop; the '
+  + 'neighbours\' rule said once', async () => {
+  // A loose unit square on z = 0 whose loop runs clockwise seen from +z (against its sense), the use along x = 0 with
+  // a p-curve (u = x, v = y on the plane), the others bare.
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const P = [[0, 0], [0, 1], [1, 1], [1, 0]].map(([x, y]) => b.addVertex({ point: [x!, y!, 0] }));
+  const at = [[0, 0], [0, 1], [1, 1], [1, 0]];
+  const uses = [0, 1, 2, 3].map((k) => {
+    const [x0, y0] = at[k]!, [x1, y1] = at[(k + 1) % 4]!;
+    const curve = b.addCurve({ kind: 'line', point: [x0!, y0!, 0], direction: [x1! - x0!, y1! - y0!, 0],
+      magnitude: 1 });
+    const edge = b.addEdge({ curve, start: P[k]!, end: P[(k + 1) % 4]!, sameSense: true, range: [0, 1] });
+    const pcurve = k === 0 ? b.addCurve({ kind: 'line', point: [0, 0], direction: [0, 1], magnitude: 1 }) : undefined;
+    return { edge, orientation: 'forward' as const, id: 70 + k, ...(pcurve !== undefined ? { pcurve } : {}) };
+  });
+  const sq = b.addFace({ surface: plane, sameSense: true, id: 7, loops: [{ kind: 'edge', bound: 'outer',
+    coedges: uses }] });
+  b.addItem({ kind: 'face', ref: sq, id: 7 });
+  const d = b.finish(), r = await healPart(d, LOOSE, module), m = r.model;
+  assert.deepEqual(r.diagnostics.filter((x) => healFix(x) === 'looseSide').map(loose),
+    [['warning', 'againstSense', [7]]]);
+  const a = await analysisFor(m, r.analysis!);
+  const rowOf = (id: number) => [...m.coedge.id].indexOf(id);
+  assert.notEqual(rowOf(70), d.coedge.id.indexOf(70), 'the loop\'s rows reversed');
+  for (let c = 0; c < m.coedge.id.length; c++) {
+    assert.equal(a.coedge.pcurveFrom[c] === PROVENANCE.given, m.coedge.id[c] === 70, `coedge ${m.coedge.id[c]}`);
+  }
+  // The ball undecided (its flat lifted off it), the flat backwards: each rule's diagnostic once.
+  const both = await healPart(model({ cap: true, lift: 0.01, flatBackwards: true }), LOOSE, module);
+  assert.deepEqual(both.diagnostics.filter((x) => healFix(x) === 'looseSide').map(loose),
+    [['info', 'undecided', [1]], ['warning', 'againstSense', [2]]]);
 });

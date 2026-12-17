@@ -257,6 +257,8 @@ export interface BallOpts {
   flatInShell?: boolean;
   /** The sphere's face no item (its row kept, used by nothing): the flat the only loose face. */
   noBallItem?: boolean;
+  /** Rows added before the ball's (another body's), so the ball's faces follow theirs. */
+  before?: (b: BrepBuilder) => void;
 }
 
 /**
@@ -267,8 +269,9 @@ export interface BallOpts {
  * 3.2 pi = 10.05.
  */
 export function ballWithFlat({ cap = false, flat = 'plane', flatBackwards = false, lift = 0, halves = false,
-  flatInShell = false, noBallItem = false }: BallOpts = {}): BrepBuilder {
+  flatInShell = false, noBallItem = false, before }: BallOpts = {}): BrepBuilder {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
+  before?.(b);
   const h = 1.2, r = 1.6, up = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
   const sphere = b.addSurface({ kind: 'sphere', position: up, radius: 2 });
   const circle = (z: number) => b.addCurve({ kind: 'circle', position: { ...up, origin: [0, 0, z] }, radius: r });
