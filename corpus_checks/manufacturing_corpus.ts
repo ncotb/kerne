@@ -18,9 +18,10 @@
 // classes (its splitOf; by position and fan where it has none, split.ts' splitByPosition): vertices whose triangles
 // form more than one fan (split.ts' fansOf), the records' crit-manifold count, which a weld by position can't tell from
 // touching shells. A part with a face without triangles (one its backend didn't mesh, or one the target withheld) is
-// out of the check: counted apart, not checked; a part without a closed shell (sheets, wires) too. Ours's parts that
-// aren't manifold are listed in full, each with the faces whose triangles hold most of its defects; the other backends'
-// worst, and every backend's worst crossing rates.
+// out of the check, counted apart: those with a face not meshed, and those with every face meshed and some withheld,
+// by the criteria their withheld faces are in error by (target.summary's); a part without a closed shell (sheets,
+// wires) too. Ours's parts that aren't manifold are listed in full, each with the faces whose triangles hold most of
+// its defects; the other backends' worst, and every backend's worst crossing rates.
 // Usage: node corpus_checks/manufacturing_corpus.ts [list[,list...]] [max MB, default 1000]  (progress on stderr)
 //   lists: comma-separated, each reported apart, then together (default test_corpus/third_party.txt and
 //          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
@@ -52,7 +53,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import type { Mesh, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
+import type { DiagnosticData, Mesh, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { TARGETS, checkSplitOf, faceNeighbours, fansOf, hasCode, KeyIndex, mergedIndices, MESH_PROFILES,
   splitByPosition, tessellateScene, weld } from '../packages/cad-scene/src/index.ts';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
@@ -108,7 +109,8 @@ const DEFECT_LABEL: Record<typeof DEFECTS[number], string> = { open: 'edges used
   degenerate: 'degenerate triangles', vertices: 'non-manifold vertices' };
 const manifold = (c: Defects) => DEFECTS.every((k) => c[k] === 0);
 
-interface PerBackend {
+/** One backend's tallies over the parts. */
+export interface PerBackend {
   /** Parts: meshed (a result), failed whole (thrown, timed out), with a face without triangles, without a closed
    * shell. */
   /** Parts whose model has no faces (curves or points only): nothing to mesh. */
@@ -119,7 +121,14 @@ interface PerBackend {
   whyWhole: Record<string, number>;
   /** Each why's examples: the part and the error's words (for people, never a key). */
   whyExamples: Record<string, string[]>;
-  withFailed: number;
+  /** Parts with a face its backend didn't mesh (no triangles, withheld or not). */
+  withUnmeshed: number;
+  /** Parts with every face meshed by their backend, some withheld by the target. */
+  withWithheld: number;
+  /** Those parts and their withheld faces by criterion in error (target.summary's), each with the parts' names. */
+  withheldParts: Record<string, number>;
+  withheldFaces: Record<string, number>;
+  withheldWhere: Record<string, string[]>;
   noClosedShell: number;
   checked: number;
   manifold: number;
@@ -156,8 +165,9 @@ interface PerBackend {
   /** Closed by position only, most unpaired edges first. */
   positionOnly: { where: string; score: number; line: string }[];
 }
-const freshBackend = (): PerBackend => ({ noFaces: 0, meshed: 0, failedWhole: 0, whyWhole: {}, whyExamples: {},
-  withFailed: 0,
+/** A backend's tallies, all zero. */
+export const freshBackend = (): PerBackend => ({ noFaces: 0, meshed: 0, failedWhole: 0, whyWhole: {}, whyExamples: {},
+  withUnmeshed: 0, withWithheld: 0, withheldParts: {}, withheldFaces: {}, withheldWhere: {},
   noClosedShell: 0, checked: 0,
   manifold: 0, crossing: 0, fit: 0, partsWith: {}, totals: {}, bad: [], crossers: [], classParts: 0, classVertices: 0,
   classWorst: [], splitBy: {}, closed: { both: 0, positionOnly: 0, topologyOnly: 0, neither: 0 }, unpaired: {},
@@ -572,6 +582,8 @@ export const check: FileCheck<string, Tallies> = {
     const why: Map<number, { key: string; words: string }>[] = BACKENDS.map(() => new Map());
     // (The parts, per backend by part index, with an error that faces failed to mesh: mesh.facesFailed.)
     const facesFailed: Set<number>[] = BACKENDS.map(() => new Set());
+    // (Each part's faces in error under the target, per backend by part index: target.summary's, absent in RAW.)
+    const summary: Map<number, DiagnosticData['target.summary']>[] = BACKENDS.map(() => new Map());
     if (RAW) results = await Promise.all(parts.map((p) => {
       const req: TessellationRequest = { target: TARGETS.manufacturing, format: 'cad-brep',
         data: new Uint8Array(p.brep!.model.buffer),
@@ -599,6 +611,7 @@ export const check: FileCheck<string, Tallies> = {
             why[bi]!.set(k, { key: diagnosticKey(d), words: d.message });
           }
           if (k !== undefined && d.severity === 'error' && hasCode(d, 'mesh.facesFailed')) facesFailed[bi]!.add(k);
+          if (k !== undefined && hasCode(d, 'target.summary')) summary[bi]!.set(k, d.data);
         }
       });
     }
@@ -610,7 +623,7 @@ export const check: FileCheck<string, Tallies> = {
         const r = results[k]![bi], B = T.by[b];
         if (!d.face.id.length) { B.noFaces++; return; }
         // (No mesh because every face failed or was withheld: out of the check, as a part with some.)
-        if (!r && facesFailed[bi]!.has(k)) { B.withFailed++; return; }
+        if (!r && facesFailed[bi]!.has(k)) { withoutTriangles(B, where, d, undefined, summary[bi]!.get(k)); return; }
         if (!r) {
           B.failedWhole++;
           const w = why[bi]!.get(k) ?? { key: 'no error said', words: '' };
@@ -622,7 +635,10 @@ export const check: FileCheck<string, Tallies> = {
         // (A face without triangles puts the part out of every count below: the faces left meet only at its corners,
         // their fans apart there, which the classes rightly keep.)
         const tris = faceTriangles(r);
-        if ([...d.face.id].some((f) => !tris.get(f)?.length)) { B.withFailed++; return; }
+        if ([...d.face.id].some((f) => !tris.get(f)?.length)) {
+          withoutTriangles(B, where, d, tris, summary[bi]!.get(k));
+          return;
+        }
         const merged = mergedOf(r);
         const nv = classVertices(r, false, merged);
         if (nv) {
@@ -674,6 +690,28 @@ function lists(arg: string | undefined): string[] {
   return (arg ? arg.split(',') : DEFAULT_LISTS).map((l) => path.resolve(repoDir, l));
 }
 
+/**
+ * A part with a face without triangles, counted apart: not meshed where a face its backend didn't mesh is among them
+ * (crit-complete in error, or not withheld at all), else withheld, its withheld faces tallied by each criterion they're
+ * in error by. `tris` its mesh's triangles by face (undefined: no mesh), `said` the part's target.summary (none in
+ * RAW, where nothing is withheld).
+ */
+export function withoutTriangles(B: PerBackend, where: string, d: BrepData, tris: Map<number, number[]> | undefined,
+  said: DiagnosticData['target.summary'] | undefined): void {
+  const empty = said?.errors.find((e) => e.criterion === 'crit-complete')?.faces ?? [];
+  const held = new Set(said?.withheld ?? []);
+  for (const f of empty) held.delete(f);
+  if ([...d.face.id].some((f) => !tris?.get(f)?.length && !held.has(f))) { B.withUnmeshed++; return; }
+  B.withWithheld++;
+  for (const e of said!.errors) {
+    const n = e.faces.filter((f) => held.has(f)).length;
+    if (!n) continue;
+    B.withheldParts[e.criterion] = (B.withheldParts[e.criterion] ?? 0) + 1;
+    B.withheldFaces[e.criterion] = (B.withheldFaces[e.criterion] ?? 0) + n;
+    (B.withheldWhere[e.criterion] ??= []).push(`${where} (${n})`);
+  }
+}
+
 /** A file's (or a list's) tallies into another's: addInto's rules (counts summed, lists appended). */
 function merge(into: Tallies, r: Tallies): void {
   addInto(into, r);
@@ -687,11 +725,17 @@ function report(label: string, T: Tallies): void {
   for (const b of BACKENDS) {
     const B = T.by[b];
     console.log(`  ${LABEL[b]}: parts without faces ${B.noFaces}; meshed ${B.meshed}, failed whole ${B.failedWhole}; `
-      + `with a face without triangles `
-      + `(not meshed or withheld: not checked) ${B.withFailed}; without a closed shell ${B.noClosedShell}; `
+      + `with a face without triangles (not checked): not meshed ${B.withUnmeshed}, every face meshed and some `
+      + `withheld ${B.withWithheld}; without a closed shell ${B.noClosedShell}; `
       + `checked ${B.checked}: `
       + `manifold ${pct(B.manifold, B.checked)}, crossing (sampled) ${B.crossing}, manifold and no crossing `
       + `${pct(B.fit, B.checked)}`);
+    const held = Object.entries(B.withheldParts).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1));
+    if (held.length) console.log('    withheld with every face meshed, parts (faces) by criterion in error:');
+    for (const [c, n] of held) {
+      console.log(`      ${c} ${n} (${B.withheldFaces[c]})  e.g. ${B.withheldWhere[c]!.toSorted().slice(0, 3)
+        .join('; ')}`);
+    }
     const whys = Object.entries(B.whyWhole).sort((x, y) => y[1] - x[1]);
     if (whys.length) console.log('    failed whole, by why:');
     for (const [w, n] of whys) console.log(`      ${n} ${w}  e.g. ${B.whyExamples[w]!.toSorted()[0]}`);
