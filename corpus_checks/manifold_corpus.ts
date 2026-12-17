@@ -43,8 +43,9 @@
 // closed (every edge used twice, once each way) by both, by position only, by topology only, or by neither; the edges
 // paired by position whose two uses are apart by the classes, by where they lie (within one face; between faces that
 // share a model edge, a pairing the producer missed; between faces that don't, points that only coincide); vertices
-// whose class's positions differ (checkSplitOf: must be none); the parts by how their classes were made (splitOfBy);
-// and the bytes splitOf adds to the meshes' positions, normals and indices.
+// whose class's positions differ, and parts whose classes are otherwise invalid (checkSplitOf: must be none); the
+// parts by how their classes were made (splitOfBy); and the bytes splitOf adds to the meshes' positions, normals and
+// indices.
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -142,6 +143,8 @@ interface PerBackend {
   /** Parts with a class whose positions differ, and those vertices. */
   differParts: number;
   differVertices: number;
+  /** Parts whose classes are otherwise invalid (checkSplitOf's other kinds), by kind. */
+  invalid: Record<string, number>;
   /** splitOf's bytes, and the meshes' positions', normals' and indices'. */
   splitBytes: number;
   meshBytes: number;
@@ -153,7 +156,7 @@ const freshBackend = (): PerBackend => ({ noFaces: 0, meshed: 0, failedWhole: 0,
   noClosedShell: 0, checked: 0,
   manifold: 0, crossing: 0, fit: 0, partsWith: {}, totals: {}, bad: [], crossers: [], classParts: 0, classVertices: 0,
   classWorst: [], splitBy: {}, closed: { both: 0, positionOnly: 0, topologyOnly: 0, neither: 0 }, unpaired: {},
-  unpairedParts: {}, differParts: 0, differVertices: 0, splitBytes: 0, meshBytes: 0, positionOnly: [] });
+  unpairedParts: {}, differParts: 0, differVertices: 0, invalid: {}, splitBytes: 0, meshBytes: 0, positionOnly: [] });
 function fresh() {
   return { files: 0, skippedBig: 0, failedFiles: 0, parts: 0,
     by: Object.fromEntries(BACKENDS.map((b) => [b, freshBackend()])) as Record<Backend, PerBackend>,
@@ -481,6 +484,8 @@ function topologySection(T: Tallies, B: PerBackend, where: string, r: Tessellati
     splitOfBy: r.splitOfBy, positions }).reduce((a, p) => a + (p.kind === 'positionDiffers' ? p.count : 0), 0);
   const nd = differ(r.splitOf, r.positions);
   if (nd) B.differParts++, B.differVertices += nd;
+  const kinds = new Set(checkSplitOf(r).filter((p) => p.kind !== 'positionDiffers').map((p) => p.kind));
+  for (const k of kinds) B.invalid[k] = (B.invalid[k] ?? 0) + 1;
   const kind = c.closedByTopology ? (c.closedByPosition ? 'both' : 'topologyOnly')
     : c.closedByPosition ? 'positionOnly' : 'neither';
   B.closed[kind]++;
@@ -695,6 +700,8 @@ function report(label: string, T: Tallies): void {
     console.log(`      edges paired by position, apart by the classes, parts (edges): ${UNPAIRED.map((k) =>
       `${UNPAIRED_LABEL[k]} ${B.unpairedParts[k] ?? 0} (${B.unpaired[k] ?? 0})`).join(', ')}`);
     console.log(`      classes whose positions differ, parts (vertices): ${B.differParts} (${B.differVertices}); `
+      + `parts with classes otherwise invalid: ${Object.entries(B.invalid).sort((x, y) => (x[0] < y[0] ? -1 : 1))
+        .map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}; `
       + `splitOf ${(B.splitBytes / 1e6).toFixed(1)} MB beside the meshes' ${(B.meshBytes / 1e6).toFixed(1)} MB `
       + `(${B.meshBytes ? ((100 * B.splitBytes) / B.meshBytes).toFixed(1) : '0'}%)`);
   }
