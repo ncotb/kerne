@@ -326,6 +326,7 @@ One level of detail of a [part](#part): a mesh, where it came from and how fine 
 | `records?` | [`FaceRecords`](#facerecords) | its faces' triage records, where `tessellateScene` was asked for them ([Targets](#targets-judging-meshes-and-the-fallback-triage)) |
 | `target?` | `string` | the target it was made for, by name: its meshing limits asked and its faces in error withheld. `chooseLod` takes it as an exact match only for that target |
 | `withheld?` | `number[]` | the faces withheld from `mesh` as errors under `target` (their records still in `records`), by id |
+| `expectedFrom?` | `'reported' \| 'counted' \| 'none'` | where the expected counts its faces were triaged by (crit-triangles) came from: the backend's reported counts, counted for triage (a pool's triage job), or none (the records' own); absent where it wasn't triaged |
 
 `addLod(part, lod)` adds a level finest first: before the first level whose linear deflection is coarser or unstated, a level without one after all those with one. A tessellated level replaces one from the same backend at the same deflections, smallest angle and target (equal to 1e-9 relative). `chooseLod(part, wanted)` picks the level to use: one tessellated at the wanted deflections, smallest angle and target (the last added, of several backends); else, of the levels with a linear deflection, the coarsest not coarser than wanted, or if all are coarser the finest of them; else the first. The viewer and the exporters use one level at a time.
 

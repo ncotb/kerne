@@ -548,9 +548,20 @@ test('triage: tessellateScene and FallbackTessellator class faces by their `tria
     maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
     expected: 5 }] });
   // tessellateScene: face 22 withheld by it, the request the part's.
-  const one = fake('a', reported);
-  const out = await tessellateScene(scene(), one, { target: 'rendering', linearDeflection: 0.01,
+  const one = fake('a', reported), s1 = scene();
+  const out = await tessellateScene(s1, one, { target: 'rendering', linearDeflection: 0.01,
     angularDeflection: 0.5, triage });
+  // The level says where its counts came from: the backend's reported counts here; counted by a triage that counts
+  // (as a pool's job does where the backend reports none); none where neither.
+  assert.equal(s1.parts[0]!.lods[0]!.expectedFrom, 'reported');
+  const counts = { entityId: Float64Array.of(22), count: Float64Array.of(5) };
+  for (const [t, from] of [[(x: TriageInput) => triagePart(x, async () => counts), 'counted'],
+    [undefined, 'none']] as const) {
+    const s2 = scene();
+    await tessellateScene(s2, fake('a', sound), { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5,
+      ...(t ? { triage: t } : {}) });
+    assert.equal(s2.parts[0]!.lods[0]!.expectedFrom, from);
+  }
   const summary = out.diagnostics.find((d) => hasCode(d, 'target.summary'));
   assert.ok(summary && hasCode(summary, 'target.summary'));
   assert.deepEqual(summary.data.withheld, [22]);

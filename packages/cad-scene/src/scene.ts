@@ -16,6 +16,7 @@ import type { DiagnosticCode, DiagnosticData } from './codes.ts';
 import type { SplitOfBy } from './split.ts';
 import type { TargetName } from './targets.ts';
 import type { FaceRecords, MeshedBy } from './tessellator.ts';
+import type { ExpectedFrom } from './triage.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
 export type Mat4 = Float64Array;
@@ -315,6 +316,8 @@ export interface Lod {
   target?: string;
   /** The faces withheld from `mesh`, in error under `target` (their records still in `records`), by id. */
   withheld?: number[];
+  /** Where the expected counts its faces were triaged by came from (TriageOutput's), where it was triaged. */
+  expectedFrom?: ExpectedFrom;
 }
 
 /** A level tessellateScene made: always for a target. */

@@ -24,7 +24,7 @@ import { faceRecords } from './records.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass,
   type FaceClasses, modelSize, resolveTarget, type Target, type TargetName } from './targets.ts';
-import { reportedCounts, type Triage, triagePart, triageRequestOf } from './triage.ts';
+import { type ExpectedFrom, reportedCounts, type Triage, triagePart, triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
@@ -423,6 +423,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   const whose: (MeshedBy | undefined)[] = [];
   const recordsOf: (FaceRecords | undefined)[] = [];
   const withheldOf: (number[] | undefined)[] = [];
+  const expectedFromOf: (ExpectedFrom | undefined)[] = [];
   // (A result may name another: FallbackTessellator's say which of its backends made them.)
   const backend = `${tess.info.name} ${tess.info.version}`;
   let done = 0;
@@ -483,8 +484,10 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       if (!failedPart(r)) {
         const context = { linearDeflection: lin, angularDeflection };
         const reported = reportedCounts(r);
-        const { faces } = r.records ? await (opts.triage ?? triagePart)({ request: triageRequestOf(asked),
-          records: r.records, target, context, ...(reported ? { reported } : {}) }) : { faces: undefined };
+        const triaged = r.records ? await (opts.triage ?? triagePart)({ request: triageRequestOf(asked),
+          records: r.records, target, context, ...(reported ? { reported } : {}) }) : undefined;
+        const faces = triaged?.faces;
+        if (triaged) expectedFromOf[k] = triaged.expectedFrom;
         const judged = judgeByTarget(r, target, { ...context, backend: tess.info.name, ...(faces ? { faces } : {}),
           ...(source ? { format: source.format } : {}), ...(opts.keepFailingFaces ? { keepFailingFaces: true } : {}) });
         r = judged.result;
@@ -685,7 +688,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       edgeAngularDeflection,
       ...(minAngle !== undefined ? { minAngle } : {}), backend: madeBy[k]!, ...(whose[k] ? { meshedBy: whose[k] } : {}),
       target: target.name, ...(recordsOf[k] ? { records: recordsOf[k] } : {}),
-      ...(withheldOf[k]?.length ? { withheld: withheldOf[k] } : {}) };
+      ...(withheldOf[k]?.length ? { withheld: withheldOf[k] } : {}),
+      ...(expectedFromOf[k] ? { expectedFrom: expectedFromOf[k] } : {}) };
     const slot = SLOT_OF[target.name];
     if (found[k]) {
       const mesh = found[k];

@@ -36,12 +36,14 @@ test('triagePart: crit-triangles by the counts it is given or counts, before the
   assert.equal(asked, request);
   assert.deepEqual(cls(counted), [[7, 'error'], [9, 'pass']]);
   assert.equal(counted.expected, counts);
+  assert.equal(counted.expectedFrom, 'counted');
   assert.equal(counted.counts['crit-triangles'].error, 1);
   // Reported counts are taken without counting.
   asked = undefined;
   const reported = await triagePart({ request, records, target, context, reported: counts }, count);
   assert.equal(asked, undefined);
   assert.deepEqual(cls(reported), [[7, 'error'], [9, 'pass']]);
+  assert.equal(reported.expectedFrom, 'reported');
   // A face the counts leave out has none: unverified between the floor and the ceiling, whatever the records say.
   const only9 = { entityId: Float64Array.of(9), count: Float64Array.of(10_000) };
   assert.deepEqual(cls(await triagePart({ request, records, target, context, reported: only9 })),
@@ -54,6 +56,7 @@ test('triagePart: crit-triangles by the counts it is given or counts, before the
   const own = await triagePart({ request, records: two([many, many], [1000, 10_000]), target, context });
   assert.deepEqual(cls(own), [[7, 'error'], [9, 'pass']]);
   assert.equal(own.expected, undefined);
+  assert.equal(own.expectedFrom, 'none');
 });
 
 test('triageRequestOf: the fields counts are made under, the rest left out; reportedCounts: the reported counts '

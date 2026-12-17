@@ -41,7 +41,16 @@ export interface TriageOutput {
   counts: Record<Criterion, Record<FaceClass, number>>;
   /** The expected counts the faces were classed by (none where nothing counted them). */
   expected?: TriageCounts;
+  /** Where `expected` came from. */
+  expectedFrom: ExpectedFrom;
 }
+
+/**
+ * Where triage's expected counts came from: the backend's reported counts (those it capped its mesh by),
+ * counted for triage (a pool's triage job, tess-kerne's expectedCountsJob), or none (crit-triangles then by the
+ * records' own).
+ */
+export type ExpectedFrom = 'reported' | 'counted' | 'none';
 
 /** Counts a part's faces' expected triangles: tess-kerne's expectedCountsJob where a worker has it. */
 export type CountExpected = (req: TriageRequest) => Promise<TriageCounts>;
@@ -82,5 +91,6 @@ export async function triagePart(input: TriageInput, count?: CountExpected): Pro
   }
   const { faces, counts } = classifyAll(input.records, input.target,
     { ...input.context, ...(byId ? { expected: byId } : {}) });
-  return { faces, counts, ...(expected ? { expected } : {}) };
+  const expectedFrom: ExpectedFrom = input.reported ? 'reported' : expected ? 'counted' : 'none';
+  return { faces, counts, ...(expected ? { expected } : {}), expectedFrom };
 }
