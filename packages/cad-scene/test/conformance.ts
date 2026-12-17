@@ -1,16 +1,17 @@
-// What every Tessellator must do with a mesh's classes (cad-scene's split.ts), checked on cad-brep's test models
-// whose topology is known by hand: the classes given (splitOfBy) and valid (checkSplitOf); where the array is absent,
-// no two vertices at one position; the cube and the box with a void closed and oriented over the merged indices;
-// the cylinder's side open only along its two circles (its seam paired); the whole sphere closed (its seam and poles
-// paired) and the hemisphere open only along its equator. A backend's test runs `conformance` on its tessellator
-// and expects no failures; and `touchingConformance`: shells touching at a point (two cubes sharing a corner, two
-// cones tip to tip, each as two shells and as one pinched shell; two squares of one open shell touching at a corner),
-// every fan at the point its own class.
+// What every Tessellator must do with a mesh's classes (cad-scene's split.ts), checked on cad-brep's test models whose
+// topology is known by hand: the classes given (splitOfBy) and valid (checkSplitOf); where the array is absent, no two
+// vertices at one position; the cube, the box with a void and the hexagonal pyramid (whose apex's copies a union-find
+// joins as two groups before one) closed and oriented over the merged indices; the cylinder's side open only along its
+// two circles (its seam paired); the whole sphere closed (its seam and poles paired) and the hemisphere open only along
+// its equator. A backend's test runs `conformance` on its tessellator and expects no failures; and
+// `touchingConformance`: shells touching at a point (two cubes sharing a corner, two cones tip to tip, each as two
+// shells and as one pinched shell; two squares of one open shell touching at a corner), every fan at the point its own
+// class.
 import type { BrepData } from '@ncotb/cad-brep';
 import { checkSplitOf, fansOf, mergedIndices, splitByPosition, TARGETS, topologyProblems } from '../src/index.ts';
 import type { SplitOfProblem, TessellationRequest, TessellationResult, Tessellator } from '../src/index.ts';
 import type { ManifoldProblem } from '../src/export-codes.ts';
-import { cornerCubes, cornerSquares, cube, seamCylinder, spheres, tipCones, withVoid }
+import { cornerCubes, cornerSquares, cube, hexPyramid, seamCylinder, spheres, tipCones, withVoid }
   from '../../cad-brep/test/models.ts';
 
 /** A model a backend failed on, and how. */
@@ -64,7 +65,7 @@ function classesOf(model: string, r: TessellationResult, out: ConformanceFailure
 /** The failures of a tessellator on the models (none if it conforms). */
 export async function conformance(t: Tessellator): Promise<ConformanceFailure[]> {
   const out: ConformanceFailure[] = [];
-  for (const [model, make] of [['cube', cube], ['withVoid', withVoid]] as const) {
+  for (const [model, make] of [['cube', cube], ['withVoid', withVoid], ['hexPyramid', hexPyramid]] as const) {
     const r = await t.tessellate(request(make().finish()));
     if (!classesOf(model, r, out)) continue;
     const { problems } = topologyProblems(r);

@@ -28,7 +28,7 @@ test('tess-kerne conforms; results without classes, with invalid ones or with to
     await t.init();
     try {
       assert.deepEqual(await conformance(t), []);
-      const all = ['cube', 'withVoid', 'seamCylinder', 'spheres'];
+      const all = ['cube', 'withVoid', 'hexPyramid', 'seamCylinder', 'spheres'];
       // No splitOfBy: each model.
       assert.deepEqual(kinds(await conformance(tampered(t, (r) => {
         const { splitOfBy: _, ...rest } = r;
@@ -45,10 +45,12 @@ test('tess-kerne conforms; results without classes, with invalid ones or with to
       // Every vertex its own, stored (valid, but nothing paired): the solids open, the sheets along their seams.
       assert.deepEqual(kinds(await conformance(tampered(t, (r) => ({ ...r, splitOfBy: 'topology',
         splitOf: Uint32Array.from({ length: r.positions.length / 3 }, (_, v) => v) })))),
-      ['cube:notClosed', 'withVoid:notClosed', 'seamCylinder:openElsewhere', 'spheres:openElsewhere']);
+      ['cube:notClosed', 'withVoid:notClosed', 'hexPyramid:notClosed', 'seamCylinder:openElsewhere',
+        'spheres:openElsewhere']);
       // A triangle left out: a hole in each.
       assert.deepEqual(kinds(await conformance(tampered(t, (r) => ({ ...r, indices: r.indices.slice(3) })))),
-        ['cube:notClosed', 'withVoid:notClosed', 'seamCylinder:openElsewhere', 'spheres:openElsewhere']);
+        ['cube:notClosed', 'withVoid:notClosed', 'hexPyramid:notClosed', 'seamCylinder:openElsewhere',
+        'spheres:openElsewhere']);
       // Nothing meshed.
       assert.deepEqual(kinds(await conformance(tampered(t, (r) => ({ ...r, indices: new Uint32Array() })))),
         all.map((m) => `${m}:nothingMeshed`));

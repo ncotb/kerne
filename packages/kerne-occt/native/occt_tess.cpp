@@ -389,7 +389,9 @@ void meshShape(const TopoDS_Shape& shape, const IdMap& faceIds, const IdMap& edg
         for (const OnFace& o : on)
           for (int k = 1; k <= o.poly->NbNodes(); ++k)
             link(o.face, output(o.tri->Node(o.poly->Node(k)).Transformed(o.loc.Transformation())));
-        // (A degenerate edge without a polygon: its vertex, a pole, on each of its faces.)
+        // (A degenerate edge without a polygon: its vertex, a pole, on each of its faces. OCCT's mesher gives a
+        // meshed face's degenerate edges a polygon, so this serves only a triangulation that comes without one,
+        // which no test makes: dropping it changes no test's result.)
         if (kind == 3 && on.empty())
         {
           const TopoDS_Vertex v = TopExp::FirstVertex(edge);

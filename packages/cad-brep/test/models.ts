@@ -456,5 +456,41 @@ export function cornerSquares(shared = false): BrepBuilder {
   return b;
 }
 
+/**
+ * A pyramid on a regular hexagon (radius 1 at z = 0, apex (0, 0, 1)) as a solid, its faces in the shell in the order
+ * side 0, 3, 1, 5, 2, 4 (side k from corner k to k + 1 counter-clockwise seen from above), then the base. The apex's
+ * six copies then join, edge by edge in the faces' order, as two groups before one: a union-find that links roots
+ * leaves side 2's copy two steps from its class's smallest unless it flattens after.
+ */
+export function hexPyramid(): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const at = (k: number): V3 => [Math.cos(k * Math.PI / 3), Math.sin(k * Math.PI / 3), 0];
+  const apex: V3 = [0, 0, 1];
+  const vs = [0, 1, 2, 3, 4, 5].map((k) => b.addVertex({ point: at(k) }));
+  const top = b.addVertex({ point: apex });
+  const line = (p: V3, q: V3, start: number, end: number) => {
+    const d = sub(q, p);
+    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: unit(d), magnitude: Math.hypot(...d) }),
+      start, end, sameSense: true, range: [0, 1] });
+  };
+  // (Base edge k from corner k to k + 1; side edge k from corner k to the apex.)
+  const base = [0, 1, 2, 3, 4, 5].map((k) => line(at(k), at((k + 1) % 6), vs[k]!, vs[(k + 1) % 6]!));
+  const side = [0, 1, 2, 3, 4, 5].map((k) => line(at(k), apex, vs[k]!, top));
+  const plane = (origin: V3, axis: V3, xDir: V3) => b.addSurface({ kind: 'plane',
+    position: { origin, axis: axis.map((c) => c + 0), xDir: xDir.map((c) => c + 0) } });
+  const face = (surface: number, coedges: { edge: number; orientation: 'forward' | 'reversed' }[], id: number) =>
+    b.addFace({ surface, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges }], id });
+  const faces = [0, 3, 1, 5, 2, 4].map((k) => {
+    const p = at(k), x = unit(sub(at((k + 1) % 6), p));
+    return face(plane(p, unit(cross(x, sub(apex, p))), x), [{ edge: base[k]!, orientation: 'forward' },
+      { edge: side[(k + 1) % 6]!, orientation: 'forward' }, { edge: side[k]!, orientation: 'reversed' }], 10 + k);
+  });
+  faces.push(face(plane([0, 0, 0], [0, 0, -1], [1, 0, 0]),
+    [5, 4, 3, 2, 1, 0].map((k) => ({ edge: base[k]!, orientation: 'reversed' as const })), 20));
+  const shell = b.addShell({ kind: 'closed', faces: faces.map((f) => ({ face: f, sense: true })) });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }] }) });
+  return b;
+}
+
 export const MODELS = { cube, withVoid, seamCylinder, spheres, facetedAndWire, everyKind, cone, reversedUses,
   withoutIds };
