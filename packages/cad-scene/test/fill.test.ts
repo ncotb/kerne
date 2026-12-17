@@ -55,7 +55,7 @@ test('fill: a sliver no backend meshed made of triangles between its rim\'s poin
   const s = f.result.splitOf!, base = r.positions.length / 3;
   for (let v = base; v < s.length; v++) assert.ok(s[v]! < base, `vertex ${v}`);
   // By topology: kept so, each point added made one with its neighbours' at it.
-  const ft = fillFaces(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, 0.1).result;
+  const ft = fillFaces(d, { ...r, ...splitByPosition(r.positions, r.indices), splitOfBy: 'topology' }, 0.1).result;
   assert.deepEqual([ft.splitOfBy, checkSplitOf(ft)], ['topology', []]);
   for (let v = base; v < ft.splitOf!.length; v++) assert.ok(ft.splitOf![v]! < base, `vertex ${v}`);
   assert.ok(judgeResult(f.result, d, 0.1).ok, JSON.stringify(judgeResult(f.result, d, 0.1)));

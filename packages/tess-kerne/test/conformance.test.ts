@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { MESH_PROFILES, TARGETS, type TessellationRequest, type TessellationResult, type Tessellator }
   from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
-import { conformance } from '../../cad-scene/test/conformance.ts';
+import { conformance, touchingConformance } from '../../cad-scene/test/conformance.ts';
 import { KerneTessellator } from '../src/index.ts';
 
 const dist = path.join(import.meta.dirname, '..', 'dist', 'tess_kerne.wasm');
@@ -64,4 +64,13 @@ test('tess-kerne\'s native binding conforms (build.sh native; skipped without it
     data: new Uint8Array(MODELS.cube().finish().buffer) });
   assert.equal(r.ranAs, 'native');
   assert.deepEqual(await conformance(k), []);
+});
+
+// (Its classes join the fans at a pinched shell's point today: its split per fan turns this on.)
+test('tess-kerne keeps touching shells\' fans apart', { skip, todo: 'tess-kerne\'s split per fan' }, async () => {
+  const k = new KerneTessellator();
+  await k.init();
+  try {
+    assert.deepEqual(await touchingConformance(k), []);
+  } finally { k.dispose(); }
 });
