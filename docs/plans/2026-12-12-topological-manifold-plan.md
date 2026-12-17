@@ -105,6 +105,7 @@ Each step with tests written independently of the code (expected classes worked 
   - classes with differing positions (must be 0);
   - the time and memory the field adds.
   The log is committed, with planted bugs proving the check.
+- **As built:** a section of `manifold_corpus` (one run for both, no second pass over the corpus), at its medium profile and the manufacturing target, each backend alone (no fallback, so no fallback seams), per part checked: closed by the classes, by position, both or neither; the edges paired by position that the classes keep apart, by where (within a face; between faces sharing a model edge, a pairing missed; between faces sharing none, points that only coincide); T-junctions are open both ways and not told apart from other open edges; classes whose positions differ; `splitOf`'s bytes beside the meshes' (its time isn't separable from the producer's and isn't measured). Planted bugs `unpair` and `move`, and `topologyCounts` tested on hand-worked triangles (test/manifold_corpus.test.ts). Fine, the other targets and the fallback's seams are further runs of it when the counts ask for them.
 - **From its counts,** the fixes that close the gaps (most likely in the join, the fallback's seams and the fill), each its own step.
 
 ### 7. The classes in files
