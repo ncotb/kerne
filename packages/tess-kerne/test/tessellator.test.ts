@@ -19,13 +19,14 @@ import { ballWithFlat, bsplineCylinder, line2, looseTorusPatch } from '../../cad
 import { areaOracle, init as initOracle } from '../../cad-oracle/src/index.ts';
 import { sampledParam } from '../../cad-oracle/test/reference/area-model.ts';
 import { AREA_ORACLE } from '../../cad-scene/test/host-modules.ts';
-import { type BrepData, BrepBuilder, BrepFormatError, curveEvaluator, decode, openBrep }
+import { type BrepData, BrepBuilder, BrepFormatError, brepToJson, curveEvaluator, decode, openBrep }
   from '../../cad-brep/src/index.ts';
 import { type KerneFactory, type KerneInitOptions, KerneTessellator, INSERTED_KINDS,
   progressReporter, STRETCH_BUDGET, VERSION } from '../src/index.ts';
 import { failedCauses, failedKinds, keptDefects } from '../src/causes.ts';
+import { Geometry } from '../../cad-geom/src/index.ts';
 import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, bentApex, bsplineApexHole, bsplineDome, bumpPatch, cap,
-  poleRowFan, spikeCut,
+  coneApexLoop, poleRowFan, spikeCut,
   cuspPocket_, fold, halfCap, knotAtEnd,
   loopless, luneOnSeam, luneQuarter, meridianHemisphere, seamByInversion, seamFlipped, torusOuterHalf, uFold }
   from '../native/test/models.ts';
@@ -865,21 +866,22 @@ test('faces with deviations sampled, said: a B-spline dome\'s at its pole; a tor
     assert.equal(await sampled(new Uint8Array(MODELS.spheres().finish().buffer)), 0);
   });
 
-test('reported: a face whose deviation was sampled reports its measured worst as sampled (a lower bound); a face '
-  + 'bounded, as measured or passed', { skip }, async () => {
-  // bsplineApexHole at a cap of 20 points: kept with triangles refused for their deviation, then measured within the
-  // limit, its deviation sampled at its apex.
+test('reported: a face whose distance can\'t be bounded within its deflection reports its worst at samples, '
+  + 'sampled (a lower bound); the cube\'s planes exactly 0', { skip }, async () => {
+  // bsplineApexHole at a cap of 20 points: kept with triangles refused for their deviation; its apex unbounded.
   const t = new KerneTessellator();
   await t.init({ maxPointsPerFace: 20, failCapped: false });
   const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(bsplineApexHole().finish().buffer),
     linearDeflection: 0.002 });
   const [x] = r.reported!;
-  assert.deepEqual(r.kerne!.sampled, [x!.entityId]);
-  assert.equal(x!.deviationCheck, CHECK.sampled);
-  assert.ok(x!.deviation > 0 && x!.deviation <= 0.002, `${x!.deviation}`);
-  // The cube's planes, bounded: passed.
+  assert.equal(x!.deflectionCheck, CHECK.sampled);
+  assert.ok(x!.maxSurfaceDeflectionMillimeters > 0, `${x!.maxSurfaceDeflectionMillimeters}`);
   const cube = await (await tessellator()).tessellate(req('cube'));
-  assert.ok(cube.reported!.every((y) => y.deviationCheck === CHECK.passed));
+  for (const y of cube.reported!) {
+    assert.deepEqual([y.deflectionCheck, y.maxSurfaceDeflectionMillimeters], [CHECK.measured, 0]);
+    assert.equal(y.surfaceAngleCheck, CHECK.measured);
+    assert.ok(y.maxSurfaceAngleDeviationRadians < 1e-6, `${y.maxSurfaceAngleDeviationRadians}`);
+  }
 });
 
 test('faces failed to mesh, each by status and cause: a plane with no loops (no natural extent); its sphere meshed',
@@ -984,6 +986,27 @@ test('surface items meshed as faces over their natural extent, by their item\'s 
       for (const id of [901, 902, 903, 905]) assert.ok(ids.includes(id), `${id} in ${ids}`);
     }
   });
+
+test('partSize is cad-geom\'s (Geometry.partSize), to its last bits, natively and as WebAssembly: on every test '
+  + 'model, cad-brep\'s, and with surface items, alone and beside a solid', { skip }, async () => {
+  const builds = [await tessellator(), new KerneTessellator()];
+  await builds[1]!.init({ runAs: 'wasm' });
+  const builders: [string, () => BrepBuilder][] = [
+    ...Object.entries(TESS_MODELS).map(([n, f]): [string, () => BrepBuilder] => [n, () => (f as () => BrepBuilder)()]),
+    ...Object.entries(MODELS).map(([n, f]): [string, () => BrepBuilder] => [`cad-brep ${n}`, f]),
+    ['surfaceItems', () => surfaceItems()], ['surfaceItems beside a cube', () => surfaceItems(true)]];
+  for (const [name, make] of builders) {
+    const data = new Uint8Array(make().finish().buffer);
+    using g = await Geometry.open(data);
+    // (One definition, compiled into tess-kerne's builds (native, and WebAssembly at -O3 -flto) and cad-geom's module
+    // (-Os): their last bits can differ. A definition that differs, as surface items left out, is far past this.)
+    const b = g.partSize();
+    for (const [k, t] of builds.entries()) {
+      const a = t.partSize(data);
+      assert.ok(Math.abs(a - b) <= 1e-12 * b, `${name}, ${k ? 'wasm' : 'default build'}: ${a} against ${b}`);
+    }
+  }
+});
 
 test('failedCauses, failedKinds and keptDefects read data, never words: each mesh.causes entry\'s face to its '
   + '"status: cause" (a cause holding "; ", colons, digits and brackets kept whole; none given, said so), each kept '
@@ -1323,8 +1346,8 @@ test('init({capFloor, capMultiple, capCeiling}): a face past max(floor, multiple
   assert.equal(failedCauses(await run({ capFloor: 1000, capMultiple: 1, capCeiling: 500 })).size, 1);
 });
 
-test('reported: each meshed face\'s deviation and normal checks and point cap count, as its triage record takes '
-  + 'them; its turned triangles as the record measures them', { skip }, async () => {
+test('reported: each meshed face\'s worst distance and angle, how each is known, and its point cap count, as its '
+  + 'triage record takes them; its turned triangles as the record measures them', { skip }, async () => {
   // (Ids of the test's own for the fixtures' faces: records are by id.)
   const withIds = (d: BrepData) => {
     d.face.id.forEach((_, k) => { d.face.id[k] = 100 + k; });
@@ -1337,34 +1360,54 @@ test('reported: each meshed face\'s deviation and normal checks and point cap co
   const tr = { ...req('cube'), data: new Uint8Array(torus.buffer), linearDeflection: 0.1 };
   const r = await t.tessellate(tr);
   const [x] = r.reported!;
-  assert.equal(x!.deviationCheck, CHECK.lowerBound);
-  // (The kept defect's "at least k x the larger of d and tol": its deviation over d.)
+  // Past its deflection, so sampled: at least the kept defect's measured worst ("at least k x the larger of d and
+  // tol": its deviation over d); some triangles turned, so its angle at least a right angle.
   const def = r.defects![0]!;
-  assert.ok(Math.abs(x!.deviation / 0.1 - def.deviation!) < 1e-3, `${x!.deviation} ${def.what}`);
-  assert.equal(x!.normalCheck, CHECK.failedUnmeasured);
+  assert.equal(x!.deflectionCheck, CHECK.sampled);
+  assert.ok(x!.maxSurfaceDeflectionMillimeters / 0.1 >= def.deviation! - 1e-3,
+    `${x!.maxSurfaceDeflectionMillimeters} ${def.what}`);
+  assert.ok(def.turned! > 0);
+  assert.equal(x!.surfaceAngleCheck, CHECK.sampled);
+  assert.ok(x!.maxSurfaceAngleDeviationRadians > Math.PI / 2, `${x!.maxSurfaceAngleDeviationRadians}`);
   const rec = faceRecords(tr, r, torus);
   assert.equal(rec.turned[0], def.turned, def.what);
-  assert.equal(rec.deviationCheck[0], CHECK.lowerBound);
-  // An edge off its face's surface (0.5 mm): at least its distance.
+  assert.equal(rec.deflectionCheck[0], CHECK.sampled);
+  // An edge off its face's surface (0.5 mm): sampled, at least its distance.
   const bulge = withIds(TESS_MODELS.edgeBulge().finish());
   const u = await tessellator();
   const b = (await u.tessellate({ ...req('cube'), data: new Uint8Array(bulge.buffer), linearDeflection: 0.01 }))
     .reported![0]!;
-  assert.deepEqual([b.deviationCheck, Math.round(b.deviation * 1e4) / 1e4], [CHECK.lowerBound, 0.5]);
-  // A plane's vertex 3 off it (liftedVertex): its facets there tilted past the angle, its normal check failed
-  // unmeasured; within the vertex's tolerance (3.01) passed.
-  const lifted = async (vertexTolerance: number) => {
+  assert.equal(b.deflectionCheck, CHECK.sampled);
+  assert.ok(b.maxSurfaceDeflectionMillimeters >= 0.5 - 1e-6, `${b.maxSurfaceDeflectionMillimeters}`);
+  // The same at a deflection of 1 mm, the bulge within it: bounded, the plane's own bound 0 and its corners' distance
+  // off it, so the most any of the mesh's points stands off z = 0.
+  const within = await u.tessellate({ ...req('cube'), data: new Uint8Array(bulge.buffer), linearDeflection: 1 });
+  let high = 0;
+  for (let v = 0; v < within.positions.length / 3; v++)
+    high = Math.max(high, Math.abs(within.positions[3 * v + 2]! + (within.origin?.[2] ?? 0)));
+  const w = within.reported![0]!;
+  assert.equal(w.deflectionCheck, CHECK.bounded);
+  assert.ok(high > 0.4 && Math.abs(w.maxSurfaceDeflectionMillimeters - high) < 1e-5,
+    `${w.maxSurfaceDeflectionMillimeters} ${high}`);
+  // A plane's vertex 3 off it (liftedVertex): its facets there tilted, the angle exact on a plane, the most any
+  // facet of the mesh turns from the plane's normal (its sense the face's), whatever the vertex's tolerance.
+  for (const vertexTolerance of [NaN, 3.01]) {
     const d = withIds(TESS_MODELS.liftedVertex().finish());
     d.vertex.tolerance[0] = vertexTolerance;
-    return (await u.tessellate({ ...req('cube'), data: new Uint8Array(d.buffer) })).reported![0]!.normalCheck;
-  };
-  assert.deepEqual([await lifted(NaN), await lifted(3.01)], [CHECK.failedUnmeasured, CHECK.passed]);
-  // The cube's planes: every check passed, each face's count its first meshing's (no split rounds on planes).
+    const l = await u.tessellate({ ...req('cube'), data: new Uint8Array(d.buffer) });
+    const y = l.reported![0]!;
+    const sense = d.face.sameSense[0] ? 1 : -1, n = planeNormal(d, 0).map((c) => sense * c);
+    assert.equal(y.surfaceAngleCheck, CHECK.measured);
+    assert.ok(Math.abs(y.maxSurfaceAngleDeviationRadians - worstFacetAngle(l, () => n)) < 1e-5,
+      `${y.maxSurfaceAngleDeviationRadians} ${worstFacetAngle(l, () => n)}`);
+    assert.ok(y.maxSurfaceAngleDeviationRadians > 0.26);
+  }
+  // The cube's planes: exact, 0, each face's count its first meshing's (no split rounds on planes).
   const cube = await u.tessellate(req('cube'));
   const counts = u.expectedCounts(req('cube'));
   assert.equal(cube.reported!.length, 6);
   for (const y of cube.reported!) {
-    assert.deepEqual([y.deviationCheck, y.normalCheck], [CHECK.passed, CHECK.passed]);
+    assert.deepEqual([y.deflectionCheck, y.surfaceAngleCheck], [CHECK.measured, CHECK.measured]);
     assert.ok(y.expected > 0);
     assert.equal(y.expected, counts.get(y.entityId));
   }
@@ -1694,7 +1737,7 @@ test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, 
     const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.1,
       angularDeflection: 0.26,
       ...TARGETS.analysis.meshing, ...(budget !== undefined ? { freeFormStretchBudget: budget } : {}) });
-    const records = faceRecords({ linearDeflection: 0.1, minAngle: TARGETS.analysis.meshing.minAngle }, r, model,
+    const records = faceRecords({ linearDeflection: 0.1 }, r, model,
       { partSize: t.partSize(data) });
     return judgeByTarget({ ...r, records }, TARGETS.analysis, { linearDeflection: 0.1, angularDeflection: 0.26,
       backend: 'kerne' });
@@ -1803,6 +1846,239 @@ test('kerne.* diagnostics: every code said by a tessellation above, agreeing wit
   // runas.test.ts's, in both builds.)
   assert.deepEqual([...kerneCodesSaid].sort(), Object.keys(KERNE_MESSAGES).filter((c) =>
     c !== 'kerne.nativeUnavailable' && c !== 'kerne.analysisRefused').sort());
+});
+
+/** Face `f`'s plane's normal (its surface's axis), as the model states it. */
+function planeNormal(d: BrepData, f: number): number[] {
+  const surface = d.face.surface[f]!;
+  const json = brepToJson(d) as { surfaces: { kind: string; position?: { axis: number[] } }[] };
+  return json.surfaces[surface]!.position!.axis.map((c) => c / Math.hypot(...json.surfaces[surface]!.position!.axis));
+}
+
+/**
+ * The most a facet of `r` (its shipped positions, plus its origin) turns from the surface's unit normal `normal` at
+ * its corners, radians: max over triangles and corners of the angle between the facet's normal and normal(corner).
+ */
+function worstFacetAngle(r: TessellationResult, normal: (p: number[]) => number[], faceIndex?: number): number {
+  const at = (v: number) => [0, 1, 2].map((i) => r.positions[3 * v + i]! + (r.origin?.[i] ?? 0));
+  let worst = 0;
+  r.faces.forEach((f, j) => {
+    if (faceIndex !== undefined && j !== faceIndex) return;
+    for (let k = f.start; k < f.start + f.count; k += 3) {
+      const [a, b, c] = [0, 1, 2].map((i) => at(r.indices[k + i]!)) as [number[], number[], number[]];
+      const e = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!], h = [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!];
+      const g = [e[1]! * h[2]! - e[2]! * h[1]!, e[2]! * h[0]! - e[0]! * h[2]!, e[0]! * h[1]! - e[1]! * h[0]!];
+      const gl = Math.hypot(g[0]!, g[1]!, g[2]!);
+      if (!(gl > 0)) continue;
+      for (const p of [a, b, c]) {
+        const n = normal(p);
+        const cos = (g[0]! * n[0]! + g[1]! * n[1]! + g[2]! * n[2]!) / gl;
+        worst = Math.max(worst, Math.acos(Math.min(1, Math.max(-1, cos))));
+      }
+    }
+  });
+  return worst;
+}
+
+/** The distance from point c to the triangle a, b, d. */
+function pointTriangle(c: number[], a: number[], b: number[], d: number[]): number {
+  const sub = (x: number[], y: number[]) => [x[0]! - y[0]!, x[1]! - y[1]!, x[2]! - y[2]!];
+  const dot = (x: number[], y: number[]) => x[0]! * y[0]! + x[1]! * y[1]! + x[2]! * y[2]!;
+  const seg = (p: number[], q: number[]) => {
+    const e = sub(q, p), t = Math.min(1, Math.max(0, dot(sub(c, p), e) / dot(e, e)));
+    return Math.hypot(...sub(c, [p[0]! + t * e[0]!, p[1]! + t * e[1]!, p[2]! + t * e[2]!]));
+  };
+  // Inside the triangle's prism: the plane's distance; else the nearest side's.
+  const e1 = sub(b, a), e2 = sub(d, a), n = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!,
+    e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+  const side = (p: number[], q: number[]) => {
+    const e = sub(q, p), w = sub(c, p);
+    return dot([e[1]! * w[2]! - e[2]! * w[1]!, e[2]! * w[0]! - e[0]! * w[2]!, e[0]! * w[1]! - e[1]! * w[0]!], n);
+  };
+  if (side(a, b) >= 0 && side(b, d) >= 0 && side(d, a) >= 0) return Math.abs(dot(sub(c, a), n)) / Math.hypot(...n);
+  return Math.min(seg(a, b), seg(b, d), seg(d, a));
+}
+
+test('reported, against geometry worked out apart from tess-kerne: spheres\' distance and angle exact (the radius '
+  + 'less the nearest a facet comes to the centre; the facets\' corners\' angle), a cylinder\'s bounded within the '
+  + 'deflection and the angle, and at least its corners\' angle', { skip }, async () => {
+  const t = await tessellator();
+  const r = await t.tessellate(req('spheres'));
+  assert.equal(r.reported!.length, 2);
+  const at = (v: number) => [0, 1, 2].map((i) => r.positions[3 * v + i]! + (r.origin?.[i] ?? 0));
+  r.faces.forEach((f, j) => {
+    const y = r.reported!.find((x) => x.entityId === f.entityId)!;
+    // (The whole sphere's centre the origin, the hemisphere's (10, 0, 0); radius 1.)
+    const c = at(r.indices[f.start]!)[0]! > 5 ? [10, 0, 0] : [0, 0, 0];
+    let dist = 0;
+    for (let k = f.start; k < f.start + f.count; k += 3)
+      dist = Math.max(dist, 1 - pointTriangle(c, at(r.indices[k]!), at(r.indices[k + 1]!), at(r.indices[k + 2]!)));
+    // (The hemisphere's equator samples lie on its circle only to rounding: bounded there, at most a rounding more.)
+    assert.ok([CHECK.measured, CHECK.bounded].includes(y.deflectionCheck as 1 | 2), `${y.deflectionCheck}`);
+    assert.ok(Math.abs(y.maxSurfaceDeflectionMillimeters - dist) < 1e-5,
+      `${y.maxSurfaceDeflectionMillimeters} ${dist}`);
+    assert.equal(y.surfaceAngleCheck, CHECK.measured);
+    const ang = worstFacetAngle(r, (p) => [p[0]! - c[0]!, p[1]! - c[1]!, p[2]! - c[2]!], j);
+    assert.ok(Math.abs(y.maxSurfaceAngleDeviationRadians - ang) < 1e-4, `${y.maxSurfaceAngleDeviationRadians} ${ang}`);
+  });
+  assert.equal(r.reported!.find((x) => x.entityId === r.faces[0]!.entityId)!.deflectionCheck, CHECK.measured);
+  // The cylinder (radius 2 about z): bounded, within the deflection and the angle, at least what its corners show.
+  const cyl = await t.tessellate(req('seamCylinder'));
+  const [y] = cyl.reported!;
+  assert.deepEqual([y!.deflectionCheck, y!.surfaceAngleCheck], [CHECK.bounded, CHECK.bounded]);
+  assert.ok(y!.maxSurfaceDeflectionMillimeters > 0 && y!.maxSurfaceDeflectionMillimeters <= 0.01);
+  const corners = worstFacetAngle(cyl, (p) => [p[0]!, p[1]!, 0]);
+  assert.ok(y!.maxSurfaceAngleDeviationRadians >= corners - 1e-6 && y!.maxSurfaceAngleDeviationRadians <= 0.26,
+    `${y!.maxSurfaceAngleDeviationRadians} ${corners}`);
+});
+
+test('reported: a cone\'s apex fan judged against the surface\'s normal along each facet (its generator\'s), not '
+  + 'the apex point\'s one normal: the worst at the corners, within the angle; natively and as WebAssembly',
+{ skip }, async () => {
+  // (coneApexLoop: apex (0, 0, -1), semi-angle 45 deg, opening up to its base circle of radius 1 at z = 0. The normal
+  // at azimuth phi, along its generator and so at the apex too along it: (cos phi, sin phi, -1) / sqrt 2, reversed
+  // where the face runs against the surface.)
+  const builds = [await tessellator(), new KerneTessellator()];
+  await builds[1]!.init({ runAs: 'wasm' });
+  for (const [k, t] of builds.entries())
+    for (const turned of [false, true])
+      for (const angularDeflection of [0.26, 0.5]) {
+        const what = `${k ? 'wasm' : 'default build'}, turned ${turned}, ${angularDeflection}`;
+        const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(coneApexLoop(turned).finish().buffer),
+          linearDeflection: 0.01, angularDeflection });
+        const y = r.reported![0]!, f = r.faces[0]!;
+        const at = (v: number) => [0, 1, 2].map((i) => r.positions[3 * v + i]! + (r.origin?.[i] ?? 0));
+        const s = turned ? -1 : 1;
+        const normalAt = (phi: number) => [s * Math.cos(phi) / Math.SQRT2, s * Math.sin(phi) / Math.SQRT2,
+          -s / Math.SQRT2];
+        let worst = 0, fan = 0;
+        for (let i = f.start; i < f.start + f.count; i += 3) {
+          const p = [0, 1, 2].map((j) => at(r.indices[i + j]!));
+          const e = p[1]!.map((x, j) => x - p[0]![j]!), h = p[2]!.map((x, j) => x - p[0]![j]!);
+          const g = [e[1]! * h[2]! - e[2]! * h[1]!, e[2]! * h[0]! - e[0]! * h[2]!, e[0]! * h[1]! - e[1]! * h[0]!];
+          const gl = Math.hypot(g[0]!, g[1]!, g[2]!);
+          if (!(gl > 0)) continue;
+          for (let j = 0; j < 3; j++) {
+            const q = p[j]!, apex = Math.hypot(q[0]!, q[1]!) < 1e-9;
+            // (At the apex, the facet's way in: the middle of its other corners' azimuths.)
+            const o1 = p[(j + 1) % 3]!, o2 = p[(j + 2) % 3]!;
+            const phi = apex ? Math.atan2(Math.sin(Math.atan2(o1[1]!, o1[0]!)) + Math.sin(Math.atan2(o2[1]!, o2[0]!)),
+              Math.cos(Math.atan2(o1[1]!, o1[0]!)) + Math.cos(Math.atan2(o2[1]!, o2[0]!))) : Math.atan2(q[1]!, q[0]!);
+            if (apex) fan++;
+            const n = normalAt(phi);
+            worst = Math.max(worst, Math.acos(Math.min(1, Math.max(-1, (g[0]! * n[0]! + g[1]! * n[1]!
+              + g[2]! * n[2]!) / gl))));
+          }
+        }
+        assert.ok(fan >= 3, `${what}: ${fan} facets at the apex`);
+        assert.ok(worst < angularDeflection, `${what}: the mesh's worst ${worst}`);
+        assert.ok(y.surfaceAngleCheck === CHECK.sampled || y.surfaceAngleCheck === CHECK.bounded, what);
+        if (y.surfaceAngleCheck === CHECK.sampled) {
+          assert.ok(Math.abs(y.maxSurfaceAngleDeviationRadians - worst) < 1e-6,
+            `${what}: ${y.maxSurfaceAngleDeviationRadians} against ${worst}`);
+        } else {
+          assert.ok(y.maxSurfaceAngleDeviationRadians >= worst - 1e-6
+            && y.maxSurfaceAngleDeviationRadians <= angularDeflection, `${what}: ${y.maxSurfaceAngleDeviationRadians}`);
+        }
+      }
+});
+
+test('reported: a pole\'s fan where the normal varies along its generators (a B-spline apex, its rows bent) judged '
+  + 'along each facet, the middle of its other corners\' directions; a sphere\'s pole, whose normal is one, measured '
+  + 'exactly; both natively and as WebAssembly', { skip }, async () => {
+  const builds = [await tessellator(), new KerneTessellator()];
+  await builds[1]!.init({ runAs: 'wasm' });
+  /** The worst angle over the face's facets' corners, `normal` giving a corner's (j of triangle p) unit normal. */
+  const worstOf = (r: TessellationResult, normal: (p: number[][], j: number) => number[]) => {
+    const f = r.faces[0]!;
+    const at = (v: number) => [0, 1, 2].map((i) => r.positions[3 * v + i]! + (r.origin?.[i] ?? 0));
+    let worst = 0;
+    for (let i = f.start; i < f.start + f.count; i += 3) {
+      const p = [0, 1, 2].map((j) => at(r.indices[i + j]!));
+      const e = p[1]!.map((x, j) => x - p[0]![j]!), h = p[2]!.map((x, j) => x - p[0]![j]!);
+      const g = [e[1]! * h[2]! - e[2]! * h[1]!, e[2]! * h[0]! - e[0]! * h[2]!, e[0]! * h[1]! - e[1]! * h[0]!];
+      const gl = Math.hypot(g[0]!, g[1]!, g[2]!);
+      if (!(gl > 0)) continue;
+      for (let j = 0; j < 3; j++) {
+        const n = normal(p, j);
+        worst = Math.max(worst, Math.acos(Math.min(1, Math.max(-1, (g[0]! * n[0]! + g[1]! * n[1]! + g[2]! * n[2]!)
+          / gl))));
+      }
+    }
+    return worst;
+  };
+  // A sphere's cap round its pole and the rest past the other pole (radius 1 about the origin): the normal p, or -p
+  // where the face runs against the surface; at a pole one normal whichever way in.
+  for (const [k, t] of builds.entries())
+    for (const rest of [false, true]) {
+      const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(cap(false, rest).finish().buffer),
+        linearDeflection: 0.01, angularDeflection: 0.26 });
+      const y = r.reported![0]!, s = rest ? -1 : 1;
+      const want = worstOf(r, (p, j) => p[j]!.map((x) => s * x / Math.hypot(...p[j]!)));
+      assert.equal(y.surfaceAngleCheck, CHECK.measured);
+      assert.ok(Math.abs(y.maxSurfaceAngleDeviationRadians - want) < 1e-6,
+        `${k ? 'wasm' : 'default build'}, rest ${rest}: ${y.maxSurfaceAngleDeviationRadians} against ${want}`);
+    }
+  // A quarter apex: v from the apex (the row of poles at the origin) out to a quarter circle of radius 1 at z = 1, its
+  // middle row lifted 0.8, so the normal turns along each generator. A surface item, meshed over its whole domain.
+  const b = new BrepBuilder();
+  const arc = [[1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  b.addItem({ kind: 'surface', ref: b.addSurface({ kind: 'bspline', uDegree: 2, vDegree: 3, uKnots: [0, 1],
+    vKnots: [0, 1], uMultiplicities: [3, 3], vMultiplicities: [4, 4],
+    poles: arc.map((q) => [[0, 0, 0], [0, 0, 0.6], q.map((x) => 0.67 * x), q]), uClosed: false, vClosed: false,
+    selfIntersect: false, form: 'unspecified' }) });
+  const data = new Uint8Array(b.finish().buffer);
+  using g = await Geometry.open(data);
+  // (A corner's (u, v) by inversion; its normal S_u x S_v there, at the apex (v = 0, where it vanishes) just off it
+  // along the facet: at the middle of its other corners' u.)
+  const uvOf = (q: number[]) => { const inv = g.invertSurface(0, q, [0, 1, 0, 1], 1e-12);
+    return [inv.params[0]!, inv.params[1]!]; };
+  const normalAt = (u: number, v: number) => {
+    const e = g.evalSurface(0, [u, v], 1).values;
+    const a = [e[3]!, e[4]!, e[5]!], c = [e[6]!, e[7]!, e[8]!];
+    const n = [a[1]! * c[2]! - a[2]! * c[1]!, a[2]! * c[0]! - a[0]! * c[2]!, a[0]! * c[1]! - a[1]! * c[0]!];
+    const l = Math.hypot(n[0]!, n[1]!, n[2]!);
+    return n.map((x) => x / l);
+  };
+  const apexNormal = (p: number[][], j: number, side: 'middle' | 'one') => {
+    if (Math.hypot(...p[j]!) > 1e-9) { const [u, v] = uvOf(p[j]!); return normalAt(u!, v!); }
+    const u1 = uvOf(p[(j + 1) % 3]!)[0]!, u2 = uvOf(p[(j + 2) % 3]!)[0]!;
+    return normalAt(side === 'middle' ? 0.5 * (u1 + u2) : u1, 1e-7);
+  };
+  for (const [k, t] of builds.entries())
+    for (const [linearDeflection, angularDeflection] of [[0.01, 0.26], [0.3, 1]] as const) {
+      const what = `${k ? 'wasm' : 'default build'}, ${linearDeflection} mm, ${angularDeflection} rad`;
+      const r = await t.tessellate({ ...req('cube'), data, linearDeflection, angularDeflection });
+      const y = r.reported![0]!;
+      const want = worstOf(r, (p, j) => apexNormal(p, j, 'middle'));
+      // (Coarse, the apex's fan holds the face's worst, and a facet's other corners' one direction gives another.)
+      if (linearDeflection === 0.3) {
+        const oneSide = worstOf(r, (p, j) => apexNormal(p, j, 'one'));
+        assert.ok(Math.abs(oneSide - want) > 0.05, `${what}: ${oneSide} ${want}`);
+      }
+      assert.equal(y.surfaceAngleCheck, CHECK.sampled, what);
+      assert.ok(Math.abs(y.maxSurfaceAngleDeviationRadians - want) < 1e-5,
+        `${what}: ${y.maxSurfaceAngleDeviationRadians} against ${want}`);
+    }
+});
+
+test('reported: a check bounded only within the limit the face was meshed to (its distance within the deflection, its '
+  + 'angle within the angle); B-spline faces whose samples are within it but whose bound isn\'t, sampled',
+{ skip }, async () => {
+  const t = await tessellator();
+  let within = 0;
+  for (const name of ['bumpPatch', 'bsplineDome', 'torusOuterHalf', 'bsplineTrough', 'smallTorusPatch'] as const)
+    for (const angularDeflection of [0.26, 0.1]) {
+      const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS[name]().finish().buffer),
+        linearDeflection: 0.01, angularDeflection });
+      for (const y of r.reported!) {
+        if (y.deflectionCheck === CHECK.bounded) assert.ok(y.maxSurfaceDeflectionMillimeters <= 0.01, name);
+        if (y.surfaceAngleCheck === CHECK.bounded) assert.ok(y.maxSurfaceAngleDeviationRadians <= angularDeflection,
+          `${name} ${angularDeflection}: ${y.maxSurfaceAngleDeviationRadians}`);
+        if (y.surfaceAngleCheck === CHECK.sampled && y.maxSurfaceAngleDeviationRadians < angularDeflection) within++;
+      }
+    }
+  assert.ok(within >= 3, `${within}`);
 });
 
 /** A result's classes of more than one vertex, each its members ascending. */

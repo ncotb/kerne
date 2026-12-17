@@ -63,7 +63,7 @@ import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, judgeHere, plantedPart, plantVerdict, repoDir,
-  shortName } from './corpus.ts';
+  shortName, triageIn } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -611,7 +611,7 @@ export const check: FileCheck<string, Tallies> = {
       const byBackend = await Promise.all(BACKENDS.map((b) => tessellateScene(scene, pools[b],
         { target: 'manufacturing',
         linearDeflection: LIN, angularDeflection: ANG, parts: [...index.keys()], concurrency: 4 * workers,
-        measures: false,
+        measures: false, triage: triageIn(pools[b]),
         onPart: (i) => ctx.progress(`${LABEL[b]} ${name} #${scene.parts[i]!.sources[0]!.id}`) })));
       results = parts.map((p) => byBackend.map((r) => r.meshes.get(scene.parts.indexOf(p))));
       const bySource = new Map(parts.map((p, k) => [p.sources[0], k]));

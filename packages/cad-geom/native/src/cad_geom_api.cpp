@@ -24,6 +24,7 @@
 #include "cad_geom/creases.h"
 #include "cad_geom/curve.h"
 #include "cad_geom/geom2d.h"
+#include "cad_geom/part_size.h"
 #include "cad_geom/project.h"
 #include "cad_geom/sense.h"
 #include "cad_geom/surface.h"
@@ -120,7 +121,7 @@ void put(double* out, const Box3& b) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t cg_api_version() { return 5; }
+int32_t cg_api_version() { return 6; }
 
 /**
  * A model from `size` bytes at `buffer` (from malloc; owned by the model from now on, freed by cg_model_free or
@@ -160,6 +161,11 @@ void cg_model_free(int32_t h) {
 
 int32_t cg_model_curves(int32_t h) { return entry(h) ? entry(h)->model.curves() : -1; }
 int32_t cg_model_surfaces(int32_t h) { return entry(h) ? entry(h)->model.surfaces() : -1; }
+/**
+ * The part's size (part_size.h's partSize, about its box's diagonal): the length tess-kerne's maxEdge is a fraction
+ * of, and judging a mesh by it takes. -1 for a handle that isn't a model's.
+ */
+double cg_model_part_size(int32_t h) { return entry(h) ? partSize(entry(h)->model) : -1; }
 
 double* cg_scratch() { return scratch.data(); }
 int32_t cg_scratch_size() { return static_cast<int32_t>(scratch.size()); }

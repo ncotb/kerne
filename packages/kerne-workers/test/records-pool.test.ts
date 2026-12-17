@@ -1,15 +1,17 @@
-// The triage records a worker measures with TessellationRequest.records: every face's, crit-longest-edge and
-// crit-triangles by tess-kerne (loaded for a foreign backend; the backend's own where it's tess-kerne), the columns
-// transferred.
+// The triage records a worker measures with TessellationRequest.records: every face's, crit-longest-edge by
+// cad-geom's partSize and crit-triangles by tess-kerne (loaded for a foreign backend; the backend's own where it's
+// tess-kerne), the columns transferred; and tessellateScene's own, for a backend on its thread, the same.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { AREA, CHECK, EXPECTED, TARGETS } from '@ncotb/cad-scene';
-import { KerneTessellator } from '@ncotb/tess-kerne';
-import { cube, seamCylinder } from '../../cad-brep/test/models.ts';
-import { bsplineTrough } from '../../tess-kerne/native/test/models.ts';
-import { KernePool, PooledTessellator } from '../src/node.ts';
+import { Geometry } from '@ncotb/cad-geom';
+import { AREA, CHECK, EXPECTED, hasCode, type Scene, TARGETS, tessellateScene } from '@ncotb/cad-scene';
+import { type ExpectedCounts, KerneTessellator } from '@ncotb/tess-kerne';
+import { cube, MODELS, seamCylinder } from '../../cad-brep/test/models.ts';
+import { bsplineTrough, sectorWall } from '../../tess-kerne/native/test/models.ts';
+import { KernePool, oracleHere, PooledTessellator } from '../src/node.ts';
+import { QuadsTessellator } from './quads-backend.ts';
 
 const skip = fs.existsSync(path.join(import.meta.dirname, '..', '..', 'tess-kerne', 'dist', 'tess_kerne.wasm')) ? false
   : 'tess-kerne\'s module not built';
@@ -22,7 +24,8 @@ test('a foreign backend\'s results: each face\'s record, its part size, and its 
   + 'recordExpected tess-kerne\'s first meshing\'s', { skip }, async () => {
   const local = new KerneTessellator();
   await local.init();
-  const counts = local.expectedCounts(req), size = local.partSize(req.data);
+  using g = await Geometry.open(req.data);
+  const counts = local.expectedCounts(req), size = g.partSize();
   const pool = new PooledTessellator(new KernePool({
     backend: { module: new URL('./quads-backend.ts', import.meta.url).href,
       export: 'QuadsTessellator' }, workers: 1 }));
@@ -95,10 +98,12 @@ test('a foreign backend\'s results: crit-distance and crit-angle by cad-oracle\'
     for (const measures of [false, true]) {
       const rec = (await pool.tessellate({ ...req, measures, records: true })).records!;
       // (The cube's quads lie on its planes, wound outward.)
-      assert.deepEqual([...rec.deviationCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled), `measures ${measures}`);
-      assert.deepEqual([...rec.normalCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled));
-      assert.ok(rec.deviation.every((d) => d < 1e-6) && rec.normalAngle.every((a) => a < 1e-6),
-        `${[...rec.deviation]} ${[...rec.normalAngle]}`);
+      assert.deepEqual([...rec.deflectionCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled),
+        `measures ${measures}`);
+      assert.deepEqual([...rec.surfaceAngleCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled));
+      assert.ok(rec.maxSurfaceDeflectionMillimeters.every((d) => d < 1e-6)
+        && rec.maxSurfaceAngleDeviationDegrees.every((a) => a < 1e-4),
+      `${[...rec.maxSurfaceDeflectionMillimeters]} ${[...rec.maxSurfaceAngleDeviationDegrees]}`);
     }
   } finally {
     pool.dispose();
@@ -108,10 +113,32 @@ test('a foreign backend\'s results: crit-distance and crit-angle by cad-oracle\'
   await own.init();
   try {
     const r = await own.tessellate({ ...req, records: true });
-    assert.deepEqual([...r.records!.deviationCheck], [...r.records!.entityId].map((id) => r.reported!
-      .find((x) => x.entityId === id)!.deviationCheck));
+    assert.deepEqual([...r.records!.deflectionCheck], [...r.records!.entityId].map((id) => r.reported!
+      .find((x) => x.entityId === id)!.deflectionCheck));
   } finally {
     own.dispose();
+  }
+});
+
+test('the records\' part size is cad-geom\'s to the bit, a foreign backend\'s and tess-kerne\'s alike, on a part '
+  + 'whose size tess-kerne\'s module gives otherwise in its last bits', { skip }, async () => {
+  const data = new Uint8Array(sectorWall().finish().buffer);
+  const local = new KerneTessellator();
+  await local.init();
+  using g = await Geometry.open(data);
+  const size = g.partSize();
+  assert.notEqual(local.partSize(data), size);
+  assert.ok(Math.abs(local.partSize(data) - size) <= 1e-12 * size);
+  for (const backend of [{ module: new URL('./quads-backend.ts', import.meta.url).href, export: 'QuadsTessellator' },
+    { module: '@ncotb/tess-kerne', export: 'KerneTessellator' }]) {
+    const pool = new PooledTessellator(new KernePool({ backend, workers: 1 }));
+    await pool.init();
+    try {
+      const r = await pool.tessellate({ ...req, data, records: true });
+      assert.equal(r.records!.partSize, size, backend.export);
+    } finally {
+      pool.dispose();
+    }
   }
 });
 
@@ -126,6 +153,54 @@ test('tess-kerne\'s results: its own checks and the counts it capped by', { skip
     assert.deepEqual([...rec.expected], [...rec.entityId].map((id) => r.reported!.find((x) => x.entityId === id)!
       .expected));
     assert.ok(rec.partSize > 0);
+  } finally {
+    pool.dispose();
+  }
+});
+
+test('tess-kerne\'s expectedCountsJob in a pool\'s worker gives what its tessellator counts in this thread, asked '
+  + 'three times (the answers after the first the kept one\'s copies: the pool transfers each answer\'s buffers)',
+async () => {
+  const req = { data: new Uint8Array(MODELS.spheres().finish().buffer), linearDeflection: 0.01,
+    angularDeflection: 0.26 };
+  const here = new KerneTessellator();
+  await here.init();
+  const want = here.expectedCounts(req);
+  assert.ok(want.size === 2 && [...want.values()].every((n) => n > 0));
+  const job = { module: new URL('../../tess-kerne/src/index.ts', import.meta.url).href, export: 'expectedCountsJob' };
+  const pool = new KernePool({ workers: 1 });
+  await pool.init();
+  try {
+    for (let k = 0; k < 3; k++) {
+      const got = await pool.run<ExpectedCounts>(job, req);
+      assert.deepEqual(new Map([...got.entityId].map((id, i) => [id, got.count[i]!])), want);
+    }
+  } finally {
+    pool.dispose();
+  }
+});
+
+test('tessellateScene\'s records for a backend on this thread (no pool) are a pool\'s, the part\'s size cad-geom\'s to '
+  + 'the bit', async () => {
+  const sceneOf = () => ({ roots: [], parts: [{ name: 'p', sources: [{ id: 5 }], origin: [0, 0, 0], lods: [],
+    brep: { model: cube().finish() } }], diagnostics: [], materials: [] }) as unknown as Scene;
+  const opts = { target: 'rendering' as const, records: true, join: false, fill: false, orient: false };
+  using g = await Geometry.open(req.data);
+  // (The area oracle a host that records on its thread sets, as a worker does.)
+  await oracleHere();
+  const pool = new PooledTessellator(new KernePool({
+    backend: { module: new URL('./quads-backend.ts', import.meta.url).href, export: 'QuadsTessellator' },
+    workers: 1 }));
+  await pool.init();
+  try {
+    const here = sceneOf(), there = sceneOf();
+    const a = await tessellateScene(here, new QuadsTessellator(), opts);
+    const b = await tessellateScene(there, pool, opts);
+    const ra = here.parts[0]!.lods[0]!.records!, rb = there.parts[0]!.lods[0]!.records!;
+    assert.equal(ra.partSize, g.partSize());
+    assert.deepEqual(ra, rb);
+    assert.ok(!a.diagnostics.some((d) => hasCode(d, 'pool.recordInputsFailed')), JSON.stringify(a.diagnostics));
+    assert.ok(!b.diagnostics.some((d) => hasCode(d, 'pool.recordInputsFailed')), JSON.stringify(b.diagnostics));
   } finally {
     pool.dispose();
   }

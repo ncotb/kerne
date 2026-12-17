@@ -8,8 +8,9 @@ import { TARGETS, coded, FallbackTessellator, hasCode, orientResult, shellsOrien
 import { unworded } from './diagnostics.ts';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './geom-module.ts';
 
-// (No mesh judge on this thread but where a test sets one: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread but where a test sets one: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 
 /**
@@ -284,28 +285,28 @@ test('orient: a turned face\'s crit-angle the turned mesh\'s, judged against its
     const r = { ...shipped, records: faceRecords({ linearDeflection: 0.1 }, shipped, d) };
     const at = (x: TessellationResult, id: number) => {
       const k = x.records!.entityId.indexOf(id);
-      return [x.records!.deviationCheck[k], x.records!.deviation[k], x.records!.normalCheck[k],
-        x.records!.normalAngle[k]];
+      return [x.records!.deflectionCheck[k], x.records!.maxSurfaceDeflectionMillimeters[k],
+        x.records!.surfaceAngleCheck[k], x.records!.maxSurfaceAngleDeviationDegrees[k]];
     };
-    // As shipped: the void's facets against their faces' senses, pi; the outer faces' 0.
-    assert.ok(Math.abs(at(r, 1021)[3]! - Math.PI) < 1e-6 && at(r, 21)[3]! < 1e-6, `${at(r, 1021)} ${at(r, 21)}`);
+    // As shipped: the void's facets against their faces' senses, 180 degrees; the outer faces' 0.
+    assert.ok(Math.abs(at(r, 1021)[3]! - 180) < 1e-4 && at(r, 21)[3]! < 1e-4, `${at(r, 1021)} ${at(r, 21)}`);
     asked.length = 0;
     const healed = orientResult(d, r, 0.1, { backend: 'fake' });
     // (Only the turned faces judged again.)
     assert.deepEqual(asked, [[1021, 1022, 1023, 1024, 1025, 1026]]);
     assert.deepEqual(at(healed, 1021).slice(0, 3), [CHECK.sampled, at(r, 1021)[1], CHECK.sampled]);
-    assert.ok(at(healed, 1021)[3]! < 1e-6, `${at(healed, 1021)}`);
+    assert.ok(at(healed, 1021)[3]! < 1e-4, `${at(healed, 1021)}`);
     assert.deepEqual(at(healed, 21), at(r, 21));
     const unhealed = orientResult(d, r, 0.1);
-    assert.deepEqual(at(unhealed, 1021), [CHECK.sampled, at(r, 1021)[1], CHECK.unchecked, NaN]);
+    assert.deepEqual(at(unhealed, 1021), [CHECK.sampled, at(r, 1021)[1], CHECK.unmeasured, NaN]);
     assert.deepEqual(at(unhealed, 21), at(r, 21));
-    // Healed on a thread with NO_MESH_JUDGE: no judge's; none set: thrown; unhealed, unchecked either way.
+    // Healed on a thread with NO_MESH_JUDGE: unmeasured; none set: thrown; unhealed, unmeasured either way.
     setMeshJudge(NO_MESH_JUDGE);
-    assert.deepEqual(at(orientResult(d, r, 0.1, { backend: 'fake' }), 1021).slice(2), [CHECK.noJudge, NaN]);
+    assert.deepEqual(at(orientResult(d, r, 0.1, { backend: 'fake' }), 1021).slice(2), [CHECK.unmeasured, NaN]);
     setMeshJudge(undefined);
     assert.throws(() => orientResult(d, r, 0.1, { backend: 'fake' }),
       (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
-    assert.deepEqual(at(orientResult(d, r, 0.1), 1021).slice(2), [CHECK.unchecked, NaN]);
+    assert.deepEqual(at(orientResult(d, r, 0.1), 1021).slice(2), [CHECK.unmeasured, NaN]);
   } finally {
     setMeshJudge(before);
   }

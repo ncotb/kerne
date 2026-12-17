@@ -417,6 +417,13 @@ bool failedForCrossing(FaceCause c);
 /** FaceMesh::inserted's kinds: size, thinness, mesh2d's refusal kinds 0 to 7, and kept from the last mesh. */
 constexpr int kInsertionKinds = 11;
 
+/**
+ * How a face's worst distance or angle is known (FaceMesh::deviationMeasure, angleMeasure): exact; bounded (an upper
+ * bound, within the limit the face was meshed to, so it proves the face within it); sampled (the worst at samples, a
+ * lower bound: past the limit, the face is past it; within it, within unproven); unmeasured (no value).
+ */
+enum class Measure : uint8_t { unmeasured, exact, bounded, sampled };
+
 struct FaceMesh {
   /**
    * ok; or why the face has no mesh: unsupported (a surface kind cad-geom lacks, a face with no loops),
@@ -448,6 +455,26 @@ struct FaceMesh {
   std::vector<Vec3> points;
   /** Unit normals, the face's (the surface's, turned where the face's sense is false); at a pole, the limit. */
   std::vector<Vec3> normals;
+  /**
+   * Each point's (u, v) on the face's surface: the mesher's own, the boundary's domain points (where an edge sample
+   * can lie off the surface: FaceMesh::offSurface), a pole's at its fan's middle.
+   */
+  std::vector<cadgeom::Vec2> uv;
+  /**
+   * Of `points`, the boundary's (edge samples, first) and those lifted from the mesher's (u, v) (after them, each
+   * exactly the surface's point there); past liftedPoints the copies and fans' poles.
+   */
+  size_t boundaryPoints = 0, liftedPoints = 0;
+  /**
+   * Its triangles' worst distance from its surface (mm) and worst angle between a facet's normal and its surface's
+   * (radians, the face's sense), each with how it's known (Measure; PartMesher's measureFaces): the distance between
+   * a point of a triangle and the surface's point at the same barycentric (u, v), and the angle between the facet's
+   * normal and the surface's normal there (the mesh judge's, at the nearest point, differs by about the distance times
+   * the curvature). Bounded only where every triangle's bound is within the limit the face was meshed to (max(d, tol);
+   * the angular deflection), else sampled; NaN where unmeasured.
+   */
+  Measure deviationMeasure = Measure::unmeasured, angleMeasure = Measure::unmeasured;
+  double deviationValue = NAN, angleValue = NAN;
   /** Counterclockwise about the normal, 3 indices each; none with two corners at one point (a pole line's). */
   std::vector<int32_t> triangles;
   /**

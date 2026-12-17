@@ -326,6 +326,7 @@ One level of detail of a [part](#part): a mesh, where it came from and how fine 
 | `records?` | [`FaceRecords`](#facerecords) | its faces' triage records, where `tessellateScene` was asked for them ([Targets](#targets-judging-meshes-and-the-fallback-triage)) |
 | `target?` | `string` | the target it was made for, by name: its meshing limits asked and its faces in error withheld. `chooseLod` takes it as an exact match only for that target |
 | `withheld?` | `number[]` | the faces withheld from `mesh` as errors under `target` (their records still in `records`), by id |
+| `expectedFrom?` | `'reported' \| 'counted' \| 'none'` | where the expected counts its faces were triaged by (crit-triangles) came from: the backend's reported counts, counted for triage (a pool's triage job), or none (the records' own); absent where it wasn't triaged |
 
 `addLod(part, lod)` adds a level finest first: before the first level whose linear deflection is coarser or unstated, a level without one after all those with one. A tessellated level replaces one from the same backend at the same deflections, smallest angle and target (equal to 1e-9 relative). `chooseLod(part, wanted)` picks the level to use: one tessellated at the wanted deflections, smallest angle and target (the last added, of several backends); else, of the levels with a linear deflection, the coarsest not coarser than wanted, or if all are coarser the finest of them; else the first. The viewer and the exporters use one level at a time.
 
@@ -347,7 +348,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | Field | Type | What |
 |---|---|---|
 | `entityId` | `Uint32Array` | each row's face id |
-| `partSize` | `number` | `crit-longest-edge`'s reference: the part's size (tess-kerne's `partSize`); NaN where unknown |
+| `partSize` | `number` | `crit-longest-edge`'s reference: the part's size (cad-geom's `partSize`); NaN where unknown |
 | `triangles` | `Uint32Array` | `crit-complete`, `crit-triangles`: its triangles, degenerate ones included |
 | `degenerate` | `Uint32Array` | `crit-degenerate`: its triangles with two corners at one position |
 | `overusedEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges, welded by position, used three times or more |
@@ -359,15 +360,14 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `oracleArea` | `Float64Array` | `crit-area`: the area oracle's area, times its shells' uses; NaN where it trusts none |
 | `areaClass` | `Uint8Array` | `crit-area`: an [`AREA`](#area) class |
 | `tolerance` | `Float64Array` | `crit-distance`'s face tolerance (tess-kerne's: the part's uncertainty, else 1e-5, at least 1e-9 x its vertices' box, widened by the face's own); NaN without the model |
-| `deviation` | `Float64Array` | `crit-distance`: its largest distance from the surface, as `deviationCheck` says |
-| `deviationCheck` | `Uint8Array` | `crit-distance`: a [`CHECK`](#check): how `deviation` was found |
-| `normalAngle` | `Float64Array` | `crit-angle`: its largest angle between facet and surface normals, as `normalCheck` says |
-| `normalCheck` | `Uint8Array` | `crit-angle`: a [`CHECK`](#check) |
+| `maxSurfaceDeflectionMillimeters` | `Float64Array` | `crit-distance`: its largest distance from the surface, millimetres, as `deflectionCheck` says (NaN where it has no value) |
+| `deflectionCheck` | `Uint8Array` | `crit-distance`: a [`CHECK`](#check): how `maxSurfaceDeflectionMillimeters` was found |
+| `maxSurfaceAngleDeviationDegrees` | `Float64Array` | `crit-angle`: its largest angle between facet and surface normals, degrees, as `surfaceAngleCheck` says (NaN where it has no value) |
+| `surfaceAngleCheck` | `Uint8Array` | `crit-angle`: a [`CHECK`](#check) |
 | `turned` | `Int32Array` | `crit-turned`: facets turned against the mean of their corners' shipped normals; -1 without normals |
 | `folds` | `Uint32Array` | `crit-folds`: pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from each other (normals more than 90 degrees apart) |
 | `foldArea` | `Float64Array` | `crit-folds`: the area of the smaller triangle of each fold (each triangle once) |
-| `minAngle` | `Float64Array` | `crit-smallest-angle`: its smallest triangle angle |
-| `belowMinAngle` | `Uint32Array` | `crit-smallest-angle`: its triangles under the request's `minAngle` |
+| `minAngle` | `Float64Array` | `crit-smallest-angle`: its smallest triangle angle, radians (triage compares it with the limit in effect) |
 | `longestEdge` | `Float64Array` | `crit-longest-edge`: its longest edge |
 | `expected` | `Float64Array` | `crit-triangles`: its expected triangles |
 | `expectedSource` | `Uint8Array` | `crit-triangles`: an [`EXPECTED`](#expected): where that count came from |
@@ -390,19 +390,18 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 
 #### `CHECK`
 
-[`FaceRecords`](#facerecords)`.deviationCheck` and `.normalCheck`: how a `crit-distance` or `crit-angle` value was found.
+[`FaceRecords`](#facerecords)`.deflectionCheck` and `.surfaceAngleCheck`: how a `crit-distance` or `crit-angle` value was found.
 
 | Value | Name | What |
 |---|---|---|
-| 0 | `unchecked` | not checked (the face couldn't be judged) |
-| 1 | `measured` | the worst value found, so the face passes where it's within the limit |
-| 2 | `lowerBound` | a lower bound: the measuring stopped at the first point past the limit |
-| 3 | `passed` | passed with no value (nothing was past the limit, nothing measured) |
-| 4 | `failedUnmeasured` | failed with no value |
-| 5 | `sampled` | the worst at samples, a lower bound on the face's worst: past the limit it fails, within it passes unproven (the mesh judge's values; tess-kerne's where it sampled a face's deviation) |
-| 6 | `noJudge` | not checked, since the thread set `NO_MESH_JUDGE` (it can have no mesh judge: cad-oracle failed to load); the targets class it as unchecked |
+| 0 | `unmeasured` | nobody measured it, so it can be judged later without meshing again: a thread without a mesh judge (`NO_MESH_JUDGE`), or a check not run (a turned face's angle on an unhealed model); classed unchecked |
+| 1 | `measured` | the face's worst, exactly |
+| 2 | `bounded` | an upper bound on the face's worst (tess-kerne's derivative bounds): within the limit it proves a pass; classed by its value |
+| 3 | `sampled` | the worst at samples, a lower bound on the face's worst: past the limit it proves a failure (the mesh judge's values; tess-kerne's where it sampled a face) |
+| 4 | `unmeasurable` | a measurement was tried and can't be made (no evaluable surface, every sample at a pole; the judge refusing the face); classed unchecked |
+| 5 | `notApplicable` | no triangles (`crit-complete` judges the face), or no B-rep (the mesh is the shape: the value 0 by definition, not measured); classed passed |
 
-Read whether a check carries its value with `hasValue(check)` (measured, lower bound or sampled), never by one code.
+Read whether a check carries its value with `hasValue(check)` (measured, bounded, sampled or not applicable), never by one code.
 
 #### `EXPECTED`
 
@@ -558,7 +557,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `tessellation.brepRefused` | `{ count: number; backend: string; formats: string[] }` | B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. |
 | `target.partsFailing` | `{ target: string; parts: { part: number; id?: number }[]; written: boolean }` | Parts failing a target, so nothing written (kerne-cli convert): each part and its source id where it has one. |
 | `pool.oracleFailed` | `{ error: string }` | The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. |
-| `pool.recordInputsFailed` | `{ error: string }` | The triage records' inputs (part size, expected counts) couldn't be measured in a worker (kerne-workers). |
+| `pool.recordInputsFailed` | `{ error: string }` | The triage records' inputs (part size, expected counts) couldn't be measured, in a worker (kerne-workers) or, for records tessellateScene measures itself, on the calling thread. |
 | `face.verdict` | `{ face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[]; fallback?: { by: string; criteria: Criterion[] }; kept?: true }` | A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. |
 | `face.noTriangles` | `{ face: number; by: string[]; fallback?: { by: string; criteria: Criterion[] }; target: TargetWords }` | A face without triangles under a target: who didn't mesh it, and how the fallback's mesh of it fails. |
 | `target.summary` | `{ target: TargetWords; withheld: number[]; kept?: number[]; warned: number[]; errors: CriterionFaces[]; warnings: CriterionFaces[] }` | A part's faces in error under a target (withheld, or with keepFailingFaces `kept` in the mesh) and warned of, counted by criterion. |
@@ -1036,7 +1035,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | `crit-degenerate` | Degenerate triangles (two corners at one position) | none | measured; dropped and counted |
 | `crit-self-intersection` | Geometric self-intersection | not checked | |
 
-`crit-distance` and `crit-angle` of a backend other than tess-kerne (and of faces tess-kerne didn't mesh itself) are the thread's mesh judge's (`setMeshJudge`, `meshJudge`: kerne-workers' workers set cad-oracle's, and its `oracleHere` sets it on any other thread that records or tidies results), sampled, never "passed"; a thread with faces to judge and no judge set throws `MeshJudgeError` (`noMeshJudge`: a host's wiring bug, whose records would differ from a worker's), and one that sets `NO_MESH_JUDGE` (it can have none) gets `CHECK.noJudge`, "unchecked"; a face whose shell `orientResult` turned is judged again on the turned mesh where healing oriented the shells, else its `crit-angle` is unchecked; `crit-area`'s bulge (its boundary chords' nearest points on the face's edges) is cad-geom's search (`invertCurve` over each edge's parameters), so a thread that records results with their models must have cad-geom's module loaded (cad-geom's `init`; kerne-workers' workers load it, and its `oracleHere` with the judge), else `GeometryError` `notReady`; where the oracle trusts no area, `crit-area` is "unverified", and "unmeasurable" (an error in every target) where besides the backend's own measure finds the face unsound (OCCT's `valid`). The expected count (`crit-triangles`) is tess-kerne's size metric's (`expectedCounts`), computable for any backend's face; tess-kerne's own faces carry the count their cap meshed to, so they can't fail `crit-triangles`.
+`crit-distance` and `crit-angle` of a backend other than tess-kerne (and of faces tess-kerne didn't mesh itself) are the thread's mesh judge's (`setMeshJudge`, `meshJudge`: kerne-workers' workers set cad-oracle's, and its `oracleHere` sets it on any other thread that records or tidies results), sampled, never "passed"; a thread with faces to judge and no judge set throws `MeshJudgeError` (`noMeshJudge`: a host's wiring bug, whose records would differ from a worker's), and one that sets `NO_MESH_JUDGE` (it can have none) gets `CHECK.noJudge`, "unchecked"; a face whose shell `orientResult` turned is judged again on the turned mesh where healing oriented the shells, else its `crit-angle` is unchecked; `crit-area`'s bulge (its boundary chords' nearest points on the face's edges) is cad-geom's search (`invertCurve` over each edge's parameters), so a thread that records results with their models must have cad-geom's module loaded (cad-geom's `init`; kerne-workers' workers load it, and its `oracleHere` with the judge), else `GeometryError` `notReady`; the part's size (`crit-longest-edge`'s reference) is cad-geom's `partSize` wherever records are made, on a pool's workers or by `tessellateScene` on its own thread for a backend that gives none, so the two agree to the bit (from the same module, which needs loading on that thread just as for the bulge, else `notReady` thrown; any other failure leaves it NaN with a `pool.recordInputsFailed` warning); where the oracle trusts no area, `crit-area` is "unverified", and "unmeasurable" (an error in every target) where besides the backend's own measure finds the face unsound (OCCT's `valid`). The expected count (`crit-triangles`) is tess-kerne's size metric's (`expectedCounts`), computable for any backend's face; tess-kerne's own faces carry the count their cap meshed to, so they can't fail `crit-triangles`.
 
 ### How targets disposition criteria
 
