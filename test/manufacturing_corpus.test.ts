@@ -86,21 +86,21 @@ test('withoutTriangles: a face its backend didn\'t mesh, withheld or not: not me
   assert.deepEqual([B.withheldParts, B.withheldFaces, B.withheldWhere], [{}, {}, {}]);
 });
 
-// Records of faces 7, 8 and 9 (only the check columns read): 7 measured, 8 a lower bound for distance and sampled for
-// angle, 9 sampled for distance.
+// Records of faces 7, 8 and 9 (only the check columns read): 7 measured, 8 bounded for distance and sampled for
+// angle, 9 sampled for distance and unmeasurable for angle.
 const records = { entityId: Uint32Array.from([7, 8, 9]),
-  deviationCheck: Uint8Array.from([CHECK.measured, CHECK.lowerBound, CHECK.sampled]),
-  normalCheck: Uint8Array.from([CHECK.measured, CHECK.sampled, CHECK.passed]) } as unknown as FaceRecords;
+  deflectionCheck: Uint8Array.from([CHECK.measured, CHECK.bounded, CHECK.sampled]),
+  surfaceAngleCheck: Uint8Array.from([CHECK.measured, CHECK.sampled, CHECK.unmeasurable]) } as unknown as FaceRecords;
 const finding = (criterion: 'crit-distance' | 'crit-angle', ratio?: number): CriterionFinding =>
   ({ criterion, ...(ratio !== undefined ? { ratio } : {}) });
 
 test('withheldHow: the check\'s kind from the face\'s row, the ratio\'s band, each criterion its own column', () => {
   assert.equal(withheldHow('crit-distance', finding('crit-distance', 2.5), records, 0), 'measured <=3x');
-  assert.equal(withheldHow('crit-distance', finding('crit-distance', 3), records, 1), 'lowerBound <=3x');
+  assert.equal(withheldHow('crit-distance', finding('crit-distance', 3), records, 1), 'bounded <=3x');
   assert.equal(withheldHow('crit-angle', finding('crit-angle', 3.01), records, 1), 'sampled <=5x');
   assert.equal(withheldHow('crit-distance', finding('crit-distance', 10), records, 2), 'sampled <=10x');
   assert.equal(withheldHow('crit-angle', finding('crit-angle', 10.5), records, 0), 'measured >10x');
-  assert.equal(withheldHow('crit-angle', finding('crit-angle', 5), records, 2), 'passed <=5x');
+  assert.equal(withheldHow('crit-angle', finding('crit-angle', 5), records, 2), 'unmeasurable <=5x');
   assert.equal(withheldHow('crit-distance', undefined, records, undefined), 'no row no ratio');
   assert.equal(withheldHow('crit-angle', finding('crit-angle', 4), undefined, undefined), 'no records <=5x');
 });

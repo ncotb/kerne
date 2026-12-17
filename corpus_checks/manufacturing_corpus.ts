@@ -20,10 +20,10 @@
 // touching shells. A part with a face without triangles (one its backend didn't mesh, or one the target withheld) is
 // out of the check, counted apart: those with a face not meshed, and those with every face meshed and some withheld,
 // by the criteria their withheld faces are in error by (target.summary's), those by crit-distance and crit-angle by
-// their check's kind (the records': measured, a lower bound, sampled) and their ratio to the limit (face.verdict's);
-// a part without a closed shell (sheets, wires) too. Ours's parts that aren't manifold are listed in full, each with
-// the faces whose triangles hold most of its defects; the other backends' worst, and every backend's worst crossing
-// rates.
+// their check's kind (the records' CHECK: measured, bounded, sampled, ...) and their ratio to the limit
+// (face.verdict's); a part without a closed shell (sheets, wires) too. Ours's parts that aren't manifold are listed
+// in full, each with the faces whose triangles hold most of its defects; the other backends' worst, and every
+// backend's worst crossing rates.
 // Usage: node corpus_checks/manufacturing_corpus.ts [list[,list...]] [max MB, default 1000]  (progress on stderr)
 //   lists: comma-separated, each reported apart, then together (default test_corpus/third_party.txt and
 //          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
@@ -747,7 +747,7 @@ const CHECK_NAME = new Map<number, string>(Object.entries(CHECK).map(([k, v]) =>
 
 /**
  * How a face withheld by crit-distance or crit-angle got its value, and the value's ratio to the limit: the check's
- * kind from its row `k` of the part's records (CHECK's names: measured, lowerBound, sampled; 'no records' without
+ * kind from its row `k` of the part's records (CHECK's names: measured, bounded, sampled, ...; 'no records' without
  * them, 'no row' where the face has none), and its ratio band ('<=3x', '<=5x', '<=10x', '>10x'; 'no ratio' where its
  * finding has none).
  */
@@ -756,7 +756,7 @@ export function withheldHow(criterion: 'crit-distance' | 'crit-angle', finding: 
   let kind = 'no records';
   if (records) {
     const code = k === undefined ? undefined
-      : (criterion === 'crit-distance' ? records.deviationCheck : records.normalCheck)[k];
+      : (criterion === 'crit-distance' ? records.deflectionCheck : records.surfaceAngleCheck)[k];
     kind = code === undefined ? 'no row' : CHECK_NAME.get(code) ?? `check ${code}`;
   }
   const r = finding?.ratio, top = RATIO_BANDS[RATIO_BANDS.length - 1]!;
