@@ -4474,7 +4474,87 @@ export function underToleranceTriangles(): BrepBuilder {
 /** distortedStrip 0.013 wide, #125217's widest. */
 export const distortedNarrow = (): BrepBuilder => distortedStrip(0.013);
 
+/**
+ * Two unit cubes, [0, 1]^3 and [1, 2]^3, meeting only at the corner (1, 1, 1), one model vertex: as two solids (a
+ * closed shell each), or with `oneShell` one closed shell of their 12 faces, pinched there. Each cube's edges made in
+ * its faces' reverse order, so at a corner the later faces are joined before the first (at the first cube's (1, 1, 1):
+ * faces 3 and 5, then 1 and 5): a union-find over a fan's faces deeper than one step.
+ */
+export function cornerCubes(oneShell: boolean): BrepBuilder {
+  const b = new BrepBuilder();
+  const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+  let shared = -1;
+  const sub = (x: number[], y: number[]) => x.map((xi, i) => xi - y[i]!);
+  const cube = (o: number): number[] => {
+    const corner = (k: number) => [o + (k & 1 ? 1 : 0), o + (k & 2 ? 1 : 0), o + (k & 4 ? 1 : 0)];
+    const vs = Array.from({ length: 8 }, (_, k) => o === 1 && k === 0 ? shared : b.addVertex({ point: corner(k) }));
+    if (o === 0) shared = vs[7]!;
+    const edges = new Map<string, { edge: number; from: number }>();
+    const edgeOf = (a: number, c: number) => {
+      const key = `${Math.min(a, c)},${Math.max(a, c)}`;
+      let e = edges.get(key);
+      if (!e) {
+        const d = sub(corner(c), corner(a));
+        const line = b.addCurve({ kind: 'line', point: corner(a), direction: d, magnitude: 1 });
+        e = { edge: b.addEdge({ curve: line, start: vs[a]!, end: vs[c]!, sameSense: true, range: [0, 1] }), from: a };
+        edges.set(key, e);
+      }
+      return e;
+    };
+    for (const q of [...quads].reverse()) for (let j = 0; j < 4; j++) edgeOf(q[j]!, q[(j + 1) % 4]!);
+    return quads.map((q) => {
+      const p0 = corner(q[0]!), x = sub(corner(q[1]!), p0), n = cross3(x, sub(corner(q[3]!), p0));
+      const coedges = q.map((a, j) => {
+        const e = edgeOf(a, q[(j + 1) % 4]!);
+        return { edge: e.edge, orientation: e.from === a ? 'forward' as const : 'reversed' as const };
+      });
+      return b.addFace({ surface: b.addSurface({ kind: 'plane', position: { origin: p0, axis: n.map((c) => c + 0),
+        xDir: x.map((c) => c + 0) } }), sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+        coedges }] });
+    });
+  };
+  const a = cube(0), c = cube(1);
+  const solid = (faces: number[]) => b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{
+    ref: b.addShell({ kind: 'closed', faces: faces.map((face) => ({ face, sense: true })) }), sense: true }] }) });
+  if (oneShell) solid([...a, ...c]);
+  else solid(a), solid(c);
+  return b;
+}
+
+/**
+ * Two cones' sides tip to tip, their apexes one model vertex at the origin: radius 1 at z = 1 and z = -1, half-angle
+ * 45 degrees, each with its own seam and its own degenerate edge at the apex (as cad-brep's test model `cone`); as two
+ * open shells, or with `oneShell` one open shell of both, pinched there.
+ */
+export function apexCones(oneShell: boolean): BrepBuilder {
+  const b = new BrepBuilder();
+  const apex = b.addVertex({ point: [0, 0, 0] });
+  const pApex = b.addCurve({ kind: 'line', point: [0, -1], direction: [1, 0], magnitude: 1 });
+  const side = (up: number): number => {
+    const position = { origin: [0, 0, up], axis: [0, 0, up], xDir: [1, 0, 0] };
+    const surface = b.addSurface({ kind: 'cone', position, radius: 1, semiAngle: Math.PI / 4 });
+    const vb = b.addVertex({ point: [1, 0, up] });
+    const eBase = b.addEdge({ curve: b.addCurve({ kind: 'circle', position, radius: 1 }), start: vb, end: vb,
+      sameSense: true });
+    const eSeam = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [Math.SQRT1_2, 0,
+      up * Math.SQRT1_2], magnitude: Math.SQRT2 }), start: apex, end: vb, sameSense: true });
+    const eApex = b.addEdge({ start: apex, end: apex, sameSense: true, degenerate: true, tolerance: 1e-7 });
+    return b.addFace({ surface, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [
+      { edge: eApex, orientation: 'forward', pcurve: pApex, range: [0, 2 * Math.PI] },
+      { edge: eSeam, orientation: 'forward' }, { edge: eBase, orientation: 'reversed' },
+      { edge: eSeam, orientation: 'reversed' }] }] });
+  };
+  const faces = [side(1), side(-1)];
+  const sheet = (fs: number[]) => b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{
+    ref: b.addShell({ kind: 'open', faces: fs.map((face) => ({ face, sense: true })) }), sense: true }] }) });
+  if (oneShell) sheet(faces);
+  else sheet([faces[0]!]), sheet([faces[1]!]);
+  return b;
+}
+
 export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(),
+  cornerCubes: () => cornerCubes(false), cornerCubesOneShell: () => cornerCubes(true),
+  apexCones: () => apexCones(false), apexConesOneShell: () => apexCones(true),
   curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder, sitStandStretched,
   wgehaeuseConeRounds, wgehaeuseTorusKept, raceCarRestored,
   lmp1FewerTurned, lmp1FewerLeft,

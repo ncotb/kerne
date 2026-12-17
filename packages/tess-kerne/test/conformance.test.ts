@@ -67,7 +67,7 @@ test('tess-kerne\'s native binding conforms (build.sh native; skipped without it
 });
 
 // (Its classes join the fans at a pinched shell's point today: its split per fan turns this on.)
-test('tess-kerne keeps touching shells\' fans apart', { skip, todo: 'tess-kerne\'s split per fan' }, async () => {
+test('tess-kerne keeps touching shells\' fans apart', { skip }, async () => {
   const k = new KerneTessellator();
   await k.init();
   try {

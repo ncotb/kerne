@@ -28,7 +28,7 @@ test('SMLib conforms, alone and as the fallback', { skip }, async () => {
 
 // (tess-kerne's own classes join the fans at a pinched shell's point, which the fallback passes on: its split per fan
 // turns this on.)
-test('SMLib as the fallback keeps touching shells\' fans apart', { skip, todo: 'tess-kerne\'s split per fan' },
+test('SMLib as the fallback keeps touching shells\' fans apart', { skip },
   async () => {
   const s = new SmlibTessellator(), k = new KerneTessellator();
   await s.init();
