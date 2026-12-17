@@ -55,8 +55,9 @@ struct Result {
   std::vector<uint32_t> indices, faces, edges, curves, pointIds;
   /**
    * Each vertex's class, the vertices that are one point (cad-scene's split.ts): the smallest index of its class, by
-   * topology (PartMesher::boundaryKeys: across faces by the edge sample or vertex they share, within a face by exact
-   * position). During the faces' loop a union-find's parents, each root its class's smallest index.
+   * topology (PartMesher::boundaryKeys: across faces by the edge sample they share or the vertex's fan they're in,
+   * within a face by exact position). During the faces' loop a union-find's parents, each root its class's smallest
+   * index.
    */
   std::vector<uint32_t> splitOf;
   /**

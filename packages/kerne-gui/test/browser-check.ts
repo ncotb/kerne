@@ -29,6 +29,8 @@ import { importGltf } from '@ncotb/gltf-import';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { KerneTessellator } from '@ncotb/tess-kerne';
+// (cad-oracle and cad-geom on this thread, for the reference meshed here: tessellateScene needs them.)
+import '../../cad-scene/test/host-modules.ts';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import { HEAL_BY_DEFAULT, HEAL_FIXES } from '@ncotb/cad-heal/options';
@@ -1298,9 +1300,9 @@ await check('override appearance', async () => {
   const j = JSON.stringify({ ...a, rec: undefined });
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
-  expect(JSON.stringify(ownItems(a.items as string[])) === '["Expand all","Collapse all","Hide","Show","Reveal",' +
-      '"Hide others","Show others","Show all","Make transparent","Restore opacity","Override Appearance...",' +
-      '"Copy Tree Path","Export..."]' &&
+  expect(JSON.stringify(ownItems(a.items as string[])) === '["Copy Tree Path","Export...",' +
+      '"Expand all","Collapse all","Hide","Show","Reveal","Hide others","Show others","Show all",' +
+      '"Make transparent","Restore opacity","Override Appearance..."]' &&
     !!a.closed, `the menu (an assembly's: its subtree's folding first): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
@@ -1328,9 +1330,9 @@ await check('override appearance', async () => {
   expect(!!a.xClosed && !!a.escKeptPanel && !!a.escKept, `closed by its x and a press elsewhere, not Escape: ${j}`);
   // (The child has an override of its own by then.)
   expect(JSON.stringify(ownItems(a.pressed as string[])) ===
-    '["Hide","Show","Reveal","Hide others",' +
+    '["Copy Tree Path","Export...","Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance...","Copy Tree Path","Export..."]',
+        '"Override Appearance..."]',
     `a long press: ${j}`);
   // Recorded once each change was made (the box's input not, its change yes), Hide and Show selected as buttons.
   expect(a.rec.events.filter((e) => e.type === 'appearance').length === 7, `recorded: ${JSON.stringify(
@@ -1479,9 +1481,11 @@ await check('reveal', async () => {
     // A node's menu (the tree's): its items, greyed or not; one chosen.
     const menu = async (id, choose) => {
       ui.panel().onContextMenu(id, 100, 100);
-      // (The node's own items: Details, an assembly's Expand all and Collapse all, and the groups' buttons left out.)
+      // (The node's visibility items: Details, Copy Tree Path, Export..., an assembly's Expand all and Collapse all,
+      // and the groups' buttons left out.)
       const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].filter((b) => !['details',
-        'pick', 'expandAll', 'collapseAll', 'appearanceGroup', 'selectionGroup'].includes(b.dataset.action))
+        'pick', 'copyTreePath', 'exportNode', 'expandAll', 'collapseAll', 'appearanceGroup', 'selectionGroup']
+        .includes(b.dataset.action))
         .map((b) => (b.disabled ? '-' : '')
         + b.textContent);
       if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === choose).click();
@@ -1800,23 +1804,22 @@ await check('tree menu hide and show', async () => {
     drawn: boolean; panel?: string }> & { overrides: unknown; rec: { events: { type: string }[] }; multi: unknown } };
   const a = r.after;
   const j = JSON.stringify({ ...a, rec: undefined });
-  expect(JSON.stringify(ownItems(a.plain!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
-      '"Export..."]' && !a.plain!.open &&
+  expect(JSON.stringify(ownItems(a.plain!.items)) === '["Copy Tree Path","Export...",' +
+      '"Hide","Show","Reveal","Hide others","Show others","Show all","Make transparent","Restore opacity",' +
+      '"Override Appearance..."]' && !a.plain!.open &&
     JSON.stringify(a.plain!.own) === '{"hidden":true}' && a.plain!.hidden && !a.plain!.drawn, `Hide: ${j}`);
   expect(JSON.stringify(ownItems(a.shown!.items)) ===
-    '["Hide","Show","Reveal","Hide others",' +
+    '["Copy Tree Path","Export...","Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance...","Copy Tree Path",' +
-      '"Export..."]' &&
+        '"Override Appearance..."]' &&
     JSON.stringify(a.shown!.own) === '{"hidden":false}' && !a.shown!.hidden && a.shown!.drawn, `Show: ${j}`);
   expect(JSON.stringify(a.hidden!.own) === '{"transparent":true,"alpha":0.5,"triangleEdges":true,"hidden":true}' &&
     a.hidden!.panel === 'hide', `Hide keeping the rest, the panel following: ${j}`);
   expect(a.removed!.own === null && !a.removed!.hidden && a.removed!.drawn && a.removed!.panel === 'inherit',
     `removed: ${j}`);
-  expect(JSON.stringify(ownItems(a.after!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
-      '"Export..."]',
+  expect(JSON.stringify(ownItems(a.after!.items)) === '["Copy Tree Path","Export...",' +
+      '"Hide","Show","Reveal","Hide others","Show others","Show all","Make transparent","Restore opacity",' +
+      '"Override Appearance..."]',
     `no Remove without: ${j}`);
   type Several = { items: string[]; open: boolean; owns: unknown[]; selected: number[]; focused: number };
   const mu = a.multi as unknown as { hide: Several; show: Several; remove: Several; outside: Several; opened: Several;
@@ -1836,9 +1839,9 @@ await check('tree menu hide and show', async () => {
       '"Show others","Show all","Make transparent 2","Restore opacity 2",' +
     '"Remove Appearance Override 2","Override Appearance..."]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
     `Remove on the selection: ${j}`);
-  expect(JSON.stringify(ownItems(mu.outside.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
-      '"Export..."]' &&
+  expect(JSON.stringify(ownItems(mu.outside.items)) === '["Copy Tree Path","Export...",' +
+      '"Hide","Show","Reveal","Hide others","Show others","Show all","Make transparent","Restore opacity",' +
+      '"Override Appearance..."]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
   // The focus (the outlined row) moved to each row right-clicked.
@@ -2297,11 +2300,12 @@ await check('view context menu', async () => {
     'left' | 'leftEmpty' | 'detail', { menu: string[]; focused: number | null; selected: number[]; lit: number }> };
   const a = r.after, j = JSON.stringify(a);
   const other = JSON.stringify([a.other]);
-  expect(a.right?.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance'
+  expect(a.right?.menu.slice(0, 5).join() === 'Pick...,Details,Copy Tree Path,Export...,Visibility and appearance'
     && a.right.menu.includes('Select children') && a.right.focused === a.part &&
     JSON.stringify(a.right.selected) === other, `a right-click on a part: ${j}`);
   expect(JSON.stringify(a.hid) === '{"part":true,"other":false}', `its Hide: ${j}`);
-  expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.slice(0, 2).join() === 'Details,Visibility and appearance' &&
+  expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.slice(0, 4).join() ===
+    'Details,Copy Tree Path,Export...,Visibility and appearance' &&
     !a.rightEmpty.menu.includes('Pick...') && a.rightEmpty.focused === a.part && a.rightEmpty.lit === 0,
   `a right-click on nothing, something selected: the selection's menu, the cursor where it was, no highlight: ${j}`);
   const made = (x: unknown) => JSON.stringify(x);
@@ -2312,14 +2316,16 @@ await check('view context menu', async () => {
   expect(a.viewMenu.menu.join() === 'Show all,Select all,Select by ID...,Zoom all' &&
     a.viewPress.menu.join() === a.viewMenu.menu.join(), `on nothing, nothing selected: the view's menu: ${j}`);
   expect(a.drag.menu.length === 0, `a right-drag: ${j}`);
-  expect(a.press.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance' && a.press.focused === a.part
+  expect(a.press.menu.slice(0, 5).join() === 'Pick...,Details,Copy Tree Path,Export...,Visibility and appearance'
+    && a.press.focused === a.part
     && JSON.stringify(a.lifted.selected) === other &&
     (a.liftedAfter as number) < 600,
     `a long press: ${j}`);
   expect(a.turned.menu.length === 0, `a finger that moves: ${j}`);
   expect(a.left.focused === a.part && JSON.stringify(a.left.selected) === JSON.stringify([a.part]) &&
     a.leftEmpty.focused === a.part && a.leftEmpty.selected.length === 0, `left clicks: ${j}`);
-  expect(a.detail.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance'
+  // (A detail's menu has Copy Tree Path but no Export..., which is a part's or an assembly's.)
+  expect(a.detail.menu.slice(0, 4).join() === 'Pick...,Details,Copy Tree Path,Visibility and appearance'
     && ['face', 'edge', 'curve', 'vertex', 'point'].includes(a.detailKind as string) &&
     a.detail.selected.length === 0, `at the detail level: ${j}`);
   return undefined;
@@ -2610,9 +2616,10 @@ await check('pick list', async () => {
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined });
   const ids = (x: number[]) => JSON.stringify(x);
   const menu = a.viewMenu as { text: string; divider: boolean }[];
-  // (Pick... first in the view's, Details after it, then Visibility and appearance, no lines between; Details first
-  // in the tree's.)
-  expect(menu.slice(0, 3).map((i) => i.text).join() === 'Pick...,Details,Visibility and appearance'
+  // (Pick... first in the view's, Details after it, then Copy Tree Path, Export... and Visibility and appearance, no
+  // lines between; Details first in the tree's.)
+  expect(menu.slice(0, 5).map((i) => i.text).join() === 'Pick...,Details,Copy Tree Path,Export...,'
+    + 'Visibility and appearance'
     && menu.every((i) => !i.divider) && !(a.treeMenu as string[]).includes('Pick...') &&
     (a.treeMenu as string[])[0] === 'Details',
   `the menus: ${j}`);

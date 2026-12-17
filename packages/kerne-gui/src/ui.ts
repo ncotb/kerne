@@ -1467,10 +1467,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const looks = targets.map((t) => nodes.look(t));
     const kind = nodes.nodes[id]!.kind, whole = kind === 'assembly' || kind === 'part';
     showMenu(x, y, [
-      // What it's for first: everything along the line of sight (the view's), its details.
+      // What it's for first: everything along the line of sight (the view's), its details, its path and export.
       ...(pick ? [{ key: 'pick', label: 'Pick...', action: pick }] : []),
       { key: 'details', label: 'Details', action: () => selection ? showDetailsOf(targets, 'Selected')
         : showDetailsOf([id], 'Details') },
+      // This node's path, and an export of it alone (an assembly or a part): on one node, not several.
+      ...(targets.length > 1 ? [] : [{ key: 'copyTreePath', label: 'Copy Tree Path',
+        action: () => void copyTreePath(id) },
+        ...(whole ? [{ key: 'exportNode', label: 'Export...', action: () => void exportFile(nodes.pathOf(id),
+          nodes.nodes[id]!.name) }] : [])]),
       // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
       ...(!header && nodes.hasChildren(id) ? [
         { key: 'expandAll', label: 'Expand all', action: () => panel?.expandAll(id) },
@@ -1502,11 +1507,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         ...(selection && targets.length > 1 ? [] : [{ key: 'overrideAppearance', label: 'Override Appearance...',
           action: () => editAppearance(id) }]),
       ] },
-      // This node's path, and an export of it alone (an assembly or a part): on one node, not several.
-      ...(targets.length > 1 ? [] : [{ key: 'copyTreePath', label: 'Copy Tree Path',
-        action: () => void copyTreePath(id) },
-        ...(whole ? [{ key: 'exportNode', label: 'Export...', action: () => void exportFile(nodes.pathOf(id),
-          nodes.nodes[id]!.name) }] : [])]),
       // What acts on the selection, folded. (Those acting on it greyed while nothing is selected, as their buttons
       // are; Exit reveal not.)
       { key: 'selectionGroup', label: 'Selection', items: [

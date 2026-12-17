@@ -50,8 +50,9 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
   for (const id of FACES) {
     const x = of(rec, id);
     assert.deepEqual({ ...x, minAngle: Math.round(x.minAngle! * 1e9) / 1e9, longestEdge: Math.round(
-      x.longestEdge! * 1e6) / 1e6 }, { entityId: id, triangles: 2, degenerate: 0, nonManifoldEdges: 0, openEdges: 4,
-      holeEdges: 0, tolerance: 1e-6, area: 1, oracleArea: 1, areaClass: AREA.pass, deviation: NaN,
+      x.longestEdge! * 1e6) / 1e6 }, { entityId: id, triangles: 2, degenerate: 0, overusedEdges: 0, misorientedEdges: 0,
+      openEdges: 4, holeEdges: 0, nonManifoldVertices: 0, pinchedVertices: 0, tolerance: 1e-6, area: 1, oracleArea: 1,
+      areaClass: AREA.pass, deviation: NaN,
       deviationCheck: CHECK.noJudge, normalAngle: NaN, normalCheck: CHECK.noJudge, turned: 0, folds: 0, foldArea: 0,
       minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, belowMinAngle: 0, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
       expected: NaN, expectedSource: EXPECTED.none, unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
@@ -174,7 +175,8 @@ test('crit-folds: a fold, its facets wound consistently and more than 90 degrees
   // The folded triangle's area: |(1,-1,0) x (0.2,-0.8,0.1)| / 2, the smaller.
   assert.ok(Math.abs(of(rec, 1).foldArea! - Math.hypot(0.1, 0.1, 0.6) / 2) < 1e-6);
   assert.deepEqual([of(rec, 2).foldArea, of(rec, 3).foldArea], [0, 0]);
-  assert.equal(of(rec, 3).nonManifoldEdges, 1);
+  // (Its two triangles wound against each other: their shared edge used twice one way, not three times.)
+  assert.deepEqual([of(rec, 3).misorientedEdges, of(rec, 3).overusedEdges], [1, 0]);
   // The folded (smaller) one first: still its area.
   const swapped = Uint32Array.from(indices);
   swapped.set(indices.slice(3, 6), 0), swapped.set(indices.slice(0, 3), 3);
@@ -238,9 +240,11 @@ test('crit-degenerate and crit-manifold (within the face): a degenerate triangle
     return { ...f, start, count: indices.length - start };
   });
   const rec = faceRecords(req, { ...r, positions, normals, indices: Uint32Array.from(indices), faces }, model);
-  assert.deepEqual([of(rec, 21).triangles, of(rec, 21).degenerate, of(rec, 21).nonManifoldEdges,
-    of(rec, 21).openEdges], [3, 1, 0, 4]);
-  assert.deepEqual([of(rec, 22).triangles, of(rec, 22).degenerate, of(rec, 22).nonManifoldEdges], [3, 0, 3]);
+  assert.deepEqual([of(rec, 21).triangles, of(rec, 21).degenerate, of(rec, 21).overusedEdges,
+    of(rec, 21).misorientedEdges, of(rec, 21).openEdges], [3, 1, 0, 0, 4]);
+  // (Its diagonal then used three times, its two sides twice the same way.)
+  assert.deepEqual([of(rec, 22).triangles, of(rec, 22).degenerate, of(rec, 22).overusedEdges,
+    of(rec, 22).misorientedEdges], [3, 0, 1, 2]);
   // A hole: an edge of the face's mesh used once that's on no edge's polyline (edge 9's taken away).
   const holed = { ...sound(), edges: sound().edges!.filter((e) => e.entityId !== 9) };
   const h = faceRecords(req, holed, model);
@@ -305,7 +309,7 @@ test('crit-manifold (sewn) and crit-oriented: written by joinResult and orientRe
   assert.deepEqual([...joinResult(model, bare, D).records!.unsewnEdges], [-1, -1, -1, -1, -1, -1]);
   // Edges left open: each face using one counts it.
   const users = edgeUsers(model);
-  const s = recordSewn(rec, model, [9, 10], true);
+  const s = recordSewn(rec, model, [9, 10], true, sound());
   for (const id of FACES) assert.equal(of(s, id).unsewnEdges,
     Number(users.get(9)!.includes(id)) + Number(users.get(10)!.includes(id)), `#${id}`);
   // A solid's shell meshed inside out: orientResult turns it, every face said turned; a sound one, none.

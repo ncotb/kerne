@@ -29,8 +29,164 @@ function stored(splitOf: Uint32Array, by: SplitOfBy): SplitClasses {
   return { splitOfBy: by };
 }
 
-/** Classes by exact position (-0 and 0 one): each vertex a split of the first vertex at its position. */
-export function splitByPosition(positions: Float32Array): SplitClasses {
+/**
+ * Each corner's fan, and the vertices with more than one: over a triangle list of `vertexCount` vertices (a mesh's
+ * merged indices, or a face's range of them), corners at one vertex are one fan where their triangles share an edge
+ * at it, whatever its other uses (an edge used three times, or twice the same way, joins every triangle on it: those
+ * are edge problems, not vertex ones). An edge whose ends are one vertex joins nothing; a triangle's own corners at
+ * one vertex are one fan, and a triangle with all three there is no fan of it (`multiFan` doesn't count it). Fans are
+ * numbered in the order of their first corners; `multiFan` ascending. Linear: a counting sort of the corners by
+ * vertex, a stamp per vertex. `work` counts the elements of the arrays it made and the corners it walked, for tests
+ * of growth (a call per face of a part must cost the part's size, not faces x vertices).
+ */
+export function fansOf(merged: Uint32Array, vertexCount: number):
+  { fanOfCorner: Uint32Array; multiFan: Uint32Array; work: number } {
+  const nc = merged.length - merged.length % 3;
+  // (A few corners of many vertices, as a face's range: its vertices numbered densely in ascending order first, by a
+  // sort of its corners, so nothing here is sized by the whole mesh's vertices.)
+  if (vertexCount > 2 * nc + 64) {
+    const order = new Uint32Array(nc);
+    for (let k = 0; k < nc; k++) order[k] = k;
+    order.sort((x, y) => merged[x]! - merged[y]!);
+    const local = new Uint32Array(nc), ids = new Uint32Array(nc);
+    let n = 0;
+    for (let j = 0; j < nc; j++) {
+      const k = order[j]!;
+      if (j === 0 || merged[k] !== merged[order[j - 1]!]) ids[n++] = merged[k]!;
+      local[k] = n - 1;
+    }
+    const r = fansOf(local, n);
+    const multiFan = new Uint32Array(r.multiFan.length);
+    for (let j = 0; j < multiFan.length; j++) multiFan[j] = ids[r.multiFan[j]!]!;
+    // (The sort's comparisons counted as nc log nc.)
+    return { fanOfCorner: r.fanOfCorner, multiFan,
+      work: r.work + 3 * nc + Math.ceil(nc * Math.log2(nc + 1)) + multiFan.length };
+  }
+  // Union-find over corners, each root its component's smallest corner.
+  const parent = new Uint32Array(nc);
+  for (let k = 0; k < nc; k++) parent[k] = k;
+  let work = nc;
+  const find = (x: number): number => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]!]!;
+    return x;
+  };
+  const join = (a: number, b: number) => {
+    const x = find(a), y = find(b);
+    if (x < y) parent[y] = x; else if (y < x) parent[x] = y;
+  };
+  // The corners by vertex (a counting sort: from[v] to from[v + 1] in byVertex).
+  const from = new Uint32Array(vertexCount + 1);
+  work += vertexCount + 1;
+  for (let k = 0; k < nc; k++) from[merged[k]! + 1]!++;
+  for (let v = 1; v <= vertexCount; v++) from[v]! += from[v - 1]!;
+  const at = from.slice(0, vertexCount), byVertex = new Uint32Array(nc);
+  work += vertexCount + nc;
+  for (let k = 0; k < nc; k++) byVertex[at[merged[k]!]!++] = k;
+  // Per vertex, each edge's other end's first corner seen there (stamped with the vertex + 1: no clearing).
+  const stamp = new Uint32Array(vertexCount), firstAt = new Uint32Array(vertexCount);
+  work += 2 * vertexCount + nc;
+  for (let v = 0; v < vertexCount; v++) {
+    for (let j = from[v]!; j < from[v + 1]!; j++) {
+      const k = byVertex[j]!, t = k - k % 3;
+      for (let c = t; c < t + 3; c++) {
+        if (c === k) continue;
+        const w = merged[c]!;
+        if (w === v) join(k, c);
+        else if (stamp[w] === v + 1) join(k, firstAt[w]!);
+        else stamp[w] = v + 1, firstAt[w] = k;
+      }
+    }
+  }
+  const fanOfCorner = new Uint32Array(nc), number = new Uint32Array(nc).fill(0xffffffff);
+  work += 2 * nc;
+  let fans = 0;
+  for (let k = 0; k < nc; k++) {
+    const r = find(k);
+    if (number[r] === 0xffffffff) number[r] = fans++;
+    fanOfCorner[k] = number[r]!;
+  }
+  // The vertices with two fans or more (a triangle with all three corners at one vertex not counted).
+  const seen = new Uint32Array(fans), multi = new Uint32Array(vertexCount);
+  work += fans + vertexCount + nc;
+  let count = 0;
+  for (let v = 0; v < vertexCount; v++) {
+    let n = 0;
+    for (let j = from[v]!; j < from[v + 1]!; j++) {
+      const k = byVertex[j]!, t = k - k % 3;
+      if (merged[t] === v && merged[t + 1] === v && merged[t + 2] === v) continue;
+      const f = fanOfCorner[k]!;
+      if (seen[f] !== v + 1) seen[f] = v + 1, n++;
+    }
+    if (n > 1) multi[count++] = v;
+  }
+  return { fanOfCorner, multiFan: multi.slice(0, count), work: work + count };
+}
+
+/**
+ * The classes with each one whose vertices form more than one fan (fansOf's, on the merged indices) split into one
+ * class per fan: a point where shells touch, or a shell is pinched, one class for each side. Fans that share a vertex
+ * index stay one (no new vertex is made), and so do fans that share a face where `faceOf` gives each vertex's face (-1
+ * for none): by topology, a class only fans of different faces meet in comes apart, one a face's own mesh meets
+ * itself in stays a defect to report. A vertex of a split class no triangle uses becomes its own.
+ */
+export function splitPerFan(m: SplitClasses, indices: Uint32Array, faceOf?: Float64Array): SplitClasses {
+  const s = m.splitOf;
+  if (!s || !m.splitOfBy) return m;
+  const n = s.length, merged = mergedIndices({ splitOf: s, indices });
+  const { fanOfCorner, multiFan } = fansOf(merged, n);
+  if (!multiFan.length) return m;
+  const multi = new Uint8Array(n);
+  for (let j = 0; j < multiFan.length; j++) multi[multiFan[j]!] = 1;
+  let fans = 0;
+  for (let k = 0; k < fanOfCorner.length; k++) fans = Math.max(fans, fanOfCorner[k]! + 1);
+  const parent = new Uint32Array(fans);
+  for (let f = 0; f < fans; f++) parent[f] = f;
+  const find = (x: number): number => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]!]!;
+    return x;
+  };
+  const join = (a: number, b: number) => {
+    const x = find(a), y = find(b);
+    if (x < y) parent[y] = x; else if (y < x) parent[x] = y;
+  };
+  const NONE = 0xffffffff, fanOfVertex = new Uint32Array(n).fill(NONE);
+  const byFace = new KeyIndex(2);
+  let firstOfFace = new Uint32Array(16);
+  for (let k = 0; k < fanOfCorner.length; k++) {
+    if (!multi[merged[k]!]) continue;
+    const v = indices[k]!, f = fanOfCorner[k]!;
+    if (fanOfVertex[v] === NONE) fanOfVertex[v] = f; else join(f, fanOfVertex[v]!);
+    const face = faceOf ? faceOf[v]! : -1;
+    if (face < 0) continue;
+    const key = byFace.size, id = byFace.add(merged[k]!, face);
+    if (id === key) {
+      if (id >= firstOfFace.length) {
+        const g = new Uint32Array(2 * firstOfFace.length);
+        g.set(firstOfFace), firstOfFace = g;
+      }
+      firstOfFace[id] = f;
+    } else join(f, firstOfFace[id]!);
+  }
+  const least = new Uint32Array(fans).fill(NONE);
+  for (let v = 0; v < n; v++) {
+    if (fanOfVertex[v] === NONE) continue;
+    const g = find(fanOfVertex[v]!);
+    if (v < least[g]!) least[g] = v;
+  }
+  const out = s.slice();
+  for (let v = 0; v < n; v++) {
+    if (!multi[s[v]!]) continue;
+    out[v] = fanOfVertex[v] === NONE ? v : least[find(fanOfVertex[v]!)]!;
+  }
+  return stored(out, m.splitOfBy);
+}
+
+/**
+ * Classes by exact position (-0 and 0 one), split per fan (splitPerFan, every fan apart): each vertex a split of the
+ * first vertex at its position whose triangles share an edge with its own there. Coincidence without a shared edge
+ * so reads as shells touching, never as a vertex joining them.
+ */
+export function splitByPosition(positions: Float32Array, indices: Uint32Array): SplitClasses {
   const { remap, positions: distinct } = weld(positions);
   const n = remap.length, first = new Uint32Array(distinct.length / 3).fill(0xffffffff);
   const splitOf = new Uint32Array(n);
@@ -39,7 +195,7 @@ export function splitByPosition(positions: Float32Array): SplitClasses {
     if (first[w] === 0xffffffff) first[w] = v;
     splitOf[v] = first[w]!;
   }
-  return stored(splitOf, 'position');
+  return splitPerFan(stored(splitOf, 'position'), indices);
 }
 
 /** Each vertex's representative: `splitOf[v]`, or v itself where the classes are the identity or unknown. */
@@ -69,15 +225,13 @@ export function mergePairs(m: SplitClasses): Uint32Array {
 
 /**
  * What keeps the mesh from being a closed, oriented manifold of positive volume (manifoldProblems' kinds), judged on
- * its merged indices where its classes are known, else on a weld by position; `by` says which.
+ * its merged indices where its classes are known, else on classes by position and fan; `by` says which.
  */
 export function topologyProblems(m: SplitClasses & { positions: Float32Array; indices: Uint32Array }):
   { by: SplitOfBy; problems: ManifoldProblem[] } {
   if (m.splitOfBy) return { by: m.splitOfBy, problems: manifoldProblems(m.positions, mergedIndices(m)) };
-  const { remap, positions } = weld(m.positions);
-  const ix = new Uint32Array(m.indices.length);
-  for (let k = 0; k < ix.length; k++) ix[k] = remap[m.indices[k]!]!;
-  return { by: 'position', problems: manifoldProblems(positions, ix) };
+  const c = splitByPosition(m.positions, m.indices);
+  return { by: 'position', problems: manifoldProblems(m.positions, mergedIndices({ ...c, indices: m.indices })) };
 }
 
 /** What keeps `splitOf` from being valid for `positions` (none if it is, or is absent). */
@@ -141,10 +295,10 @@ export function splitAfterRenumber(m: SplitClasses, renum: Int32Array, count: nu
  * known only where every one's are. Where all are by topology, each keeps its own (points shared across them are the
  * join's to pair); else they're welded again by position, since a weld's classes span the whole mesh.
  */
-export function splitConcat(parts: readonly (SplitClasses & { vertices: number })[], positions: Float32Array):
-  SplitClasses {
+export function splitConcat(parts: readonly (SplitClasses & { vertices: number })[], positions: Float32Array,
+  indices: Uint32Array): SplitClasses {
   if (!parts.every((p) => p.splitOfBy)) return {};
-  if (!parts.every((p) => p.splitOfBy === 'topology')) return splitByPosition(positions);
+  if (!parts.every((p) => p.splitOfBy === 'topology')) return splitByPosition(positions, indices);
   const by: SplitOfBy = 'topology';
   if (!parts.some((p) => p.splitOf)) return { splitOfBy: by };
   const out = new Uint32Array(parts.reduce((n, p) => n + p.vertices, 0));
@@ -178,6 +332,19 @@ export function faceNeighbours(d: BrepData): (a: number | null, b: number | null
 }
 
 /**
+ * Each vertex's face (its id; -1 for none, or no face uses it): a vertex several faces use takes the last's, as a
+ * backend's vertices are its face's own.
+ */
+export function vertexFaces(r: { positions: Float32Array; indices: Uint32Array;
+  faces: readonly { entityId: number | null; start: number; count: number }[] }): Float64Array {
+  const faceOf = new Float64Array(r.positions.length / 3).fill(-1);
+  for (const f of r.faces) if (f.entityId !== null) {
+    for (let k = f.start; k < f.start + f.count; k++) faceOf[r.indices[k]!] = f.entityId;
+  }
+  return faceOf;
+}
+
+/**
  * The classes after a repair moved or added the vertices `touched` (the first `n` vertices numbered as before, every
  * vertex of a class moved with it). By topology: each touched vertex made one with the vertices at its exact position
  * in its face or one sharing a model edge with it (`neighbours`, faceNeighbours'), as the repair made them one along
@@ -187,16 +354,11 @@ export function splitAfterTouch(m: SplitClasses, n: number,
   r: { positions: Float32Array; indices: Uint32Array; faces: readonly { entityId: number | null; start: number;
     count: number }[] }, touched: ArrayLike<number>,
   neighbours: (a: number | null, b: number | null) => boolean): SplitClasses {
-  if (m.splitOfBy !== 'topology') return splitByPosition(r.positions);
+  if (m.splitOfBy !== 'topology') return splitByPosition(r.positions, r.indices);
   const nv = r.positions.length / 3;
   const parent = new Uint32Array(nv);
   for (let v = 0; v < nv; v++) parent[v] = v < n && m.splitOf ? m.splitOf[v]! : v;
-  // (Each vertex's face, -1 for none; a vertex several faces use takes the last's: a backend's vertices are its
-  // face's own.)
-  const faceOf = new Float64Array(nv).fill(-1);
-  for (const f of r.faces) if (f.entityId !== null) {
-    for (let k = f.start; k < f.start + f.count; k++) faceOf[r.indices[k]!] = f.entityId;
-  }
+  const faceOf = vertexFaces(r);
   // The vertices at each position, by the weld's numbering (a counting sort: from[p] to from[p + 1] in list).
   const { remap, positions: distinct } = weld(r.positions);
   const from = new Uint32Array(distinct.length / 3 + 1), list = new Uint32Array(nv);
@@ -221,5 +383,6 @@ export function splitAfterTouch(m: SplitClasses, n: number,
   }
   const out = new Uint32Array(nv);
   for (let v = 0; v < nv; v++) out[v] = find(v);
-  return stored(out, 'topology');
+  // (A face sharing a model edge with another can meet it again at a point no edge joins there: split again per fan.)
+  return splitPerFan(stored(out, 'topology'), r.indices, faceOf);
 }

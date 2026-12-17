@@ -1,9 +1,10 @@
-// Whether each backend's meshes are fit for mesh booleans (Manifold) and slicers: every B-rep part's model through
-// our own tessellator (tess-kerne), OCCT (its native route) and SMLib, each in a kerne-workers pool at the medium
-// profile (PROFILE), healing off, each by cad-scene's tessellateScene with its defaults (the meshes as consumers get
-// them: joined, filled, oriented, degenerate triangles dropped; measures not asked, which changes no mesh), each alone
-// (no fallback). Per part and backend, its mesh welded at exactly equal positions (float32 minus the part's origin,
-// as the scene holds them), then per closed shell of the model (cad-brep's SHELL_KIND closed:
+// Whether each backend's meshes for manufacturing are fit for mesh booleans (Manifold) and slicers: every B-rep part's
+// model through our own tessellator (tess-kerne), OCCT (its native route) and SMLib, each in a kerne-workers pool at
+// the medium profile (PROFILE), healing off, each by cad-scene's tessellateScene under the manufacturing target with
+// its defaults (the meshes as consumers get them: joined, filled, oriented, degenerate triangles dropped, the faces in
+// error under the target withheld; measures not asked, which changes no mesh), each alone (no fallback). So it judges
+// the meshes the manufacturing target keeps. Per part and backend, its mesh welded at exactly equal positions (float32
+// minus the part's origin, as the scene holds them), then per closed shell of the model (cad-brep's SHELL_KIND closed:
 // every edge its faces bound used twice, once each way), that shell's faces' triangles:
 //   - an oriented 2-manifold: every edge used exactly twice, once each way; its defects counted as edges used once
 //     (open), twice the same way (a face or triangle wound against its neighbours), more than twice; triangles with two
@@ -13,10 +14,14 @@
 //     triangle of the shell whose box overlaps its own and that shares no welded vertex with it, by a triangle-triangle
 //     interval test in double; a crossing counted only where the interiors cross by more than 1e-9 of the triangle's
 //     size (touching and coplanar pairs aren't), so a crossing between triangles the sample misses goes unseen.
-// A part with a face its backend gave no triangles is open by design: counted apart, not checked; a part without a
-// closed shell (sheets, wires) too. Ours's parts that aren't manifold are listed in full, each with the faces whose
-// triangles hold most of its defects; the other backends' worst, and every backend's worst crossing rates.
-// Usage: node corpus_checks/manifold_corpus.ts [list[,list...]] [max MB, default 1000]   (progress on standard error)
+// Beside those, per part meshed, its whole mesh's non-manifold vertices by its own vertex classes (its splitOf; by
+// position and fan where it has none, split.ts' splitByPosition): vertices whose triangles form more than one fan
+// (split.ts' fansOf), the records' crit-manifold count, which a weld by position can't tell from touching shells. A
+// part with a face without triangles (one its backend didn't mesh, or one the target withheld) is out of the check:
+// counted apart, not checked; a part without a closed shell (sheets, wires) too. Ours's parts that aren't manifold are
+// listed in full, each with the faces whose triangles hold most of its defects; the other backends' worst, and every
+// backend's worst crossing rates.
+// Usage: node corpus_checks/manufacturing_corpus.ts [list[,list...]] [max MB, default 1000]  (progress on stderr)
 //   lists: comma-separated, each reported apart, then together (default test_corpus/third_party.txt and
 //          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
 //   RAW=1       the backends' own results (Tessellator.tessellate) in place of tessellateScene's meshes, for
@@ -31,13 +36,25 @@
 //               shell), each planted part checked for the verdict it must get, the missed ones listed: flip (the
 //               shell's first triangle's winding reversed: not manifold, an edge twice the same way), drop (that
 //               triangle left out: not manifold, an edge open), cross (a small triangle added through the middle of
-//               that triangle, across its plane, its corners new points: crossing)
+//               that triangle, across its plane, its corners new points: crossing), pinch (in about one meshed
+//               part in 10, a triangle added at the first triangle's first corner, its other corners new vertices:
+//               one more vertex of two fans by the classes), unpair (a vertex of a class on a closed shell's edge
+//               made its own: one more edge paired by position only), move (a split vertex's position moved by one
+//               float step: one more vertex whose class's positions differ)
+// Then, per part checked (its closed shells' triangles), its own classes against the weld by position (topologyCounts):
+// closed (every edge used twice, once each way) by both, by position only, by topology only, or by neither; the edges
+// paired by position whose two uses are apart by the classes, by where they lie (within one face; between faces that
+// share a model edge, a pairing the producer missed; between faces that don't, points that only coincide); vertices
+// whose class's positions differ, and parts whose classes are otherwise invalid (checkSplitOf: must be none); the
+// parts by how their classes were made (splitOfBy); and the bytes splitOf adds to the meshes' positions, normals and
+// indices.
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { Mesh, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { TARGETS, hasCode, MESH_PROFILES, tessellateScene } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, checkSplitOf, faceNeighbours, fansOf, hasCode, KeyIndex, mergedIndices, MESH_PROFILES,
+  splitByPosition, tessellateScene, weld } from '../packages/cad-scene/src/index.ts';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -49,7 +66,7 @@ import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  manifold_corpus: { args: FULL, env: { CHILDREN: '2', IDLE_MS: '0' } },
+  manufacturing_corpus: { args: FULL, env: { CHILDREN: '2', IDLE_MS: '0' } },
 };
 
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -60,7 +77,7 @@ const CPU_MS = Number(process.env.CPU_MS ?? 120_000);
 const TIMEOUT_MS = Number(process.env.TIMEOUT_MS ?? 600_000);
 const RAW = process.env.RAW === '1';
 const PLANT = process.env.PLANT ?? '';
-const PLANTS = ['flip', 'drop', 'cross'];
+const PLANTS = ['flip', 'drop', 'cross', 'pinch', 'unpair', 'move'];
 if (PLANT && !PLANTS.includes(PLANT)) throw new Error(`PLANT=${PLANT}: one of ${PLANTS.join(', ')}`);
 const DEFAULT_LISTS = ['test_corpus/third_party.txt', 'test_corpus/demos.txt'];
 /** cad-brep's SHELL_KIND.closed. */
@@ -114,11 +131,34 @@ interface PerBackend {
   /** Not manifold, crossing: "where\tdefects or rate\t...". */
   bad: { where: string; score: number; line: string }[];
   crossers: { where: string; rate: number; line: string }[];
+  /** Parts meshed with a vertex of more than one fan by their vertex classes, their total, and the parts. */
+  classParts: number;
+  classVertices: number;
+  classWorst: { where: string; score: number; line: string }[];
+  /** Parts meshed by how their classes were made (splitOfBy, 'unknown' where absent). */
+  splitBy: Record<string, number>;
+  /** Parts checked with classes, by closure: by both, by position only, by topology only, by neither. */
+  closed: Record<'both' | 'positionOnly' | 'topologyOnly' | 'neither', number>;
+  /** Edges paired by position and apart by the classes, by where (UNPAIRED), and the parts with any. */
+  unpaired: Record<string, number>;
+  unpairedParts: Record<string, number>;
+  /** Parts with a class whose positions differ, and those vertices. */
+  differParts: number;
+  differVertices: number;
+  /** Parts whose classes are otherwise invalid (checkSplitOf's other kinds), by kind. */
+  invalid: Record<string, number>;
+  /** splitOf's bytes, and the meshes' positions', normals' and indices'. */
+  splitBytes: number;
+  meshBytes: number;
+  /** Closed by position only, most unpaired edges first. */
+  positionOnly: { where: string; score: number; line: string }[];
 }
 const freshBackend = (): PerBackend => ({ noFaces: 0, meshed: 0, failedWhole: 0, whyWhole: {}, whyExamples: {},
   withFailed: 0,
   noClosedShell: 0, checked: 0,
-  manifold: 0, crossing: 0, fit: 0, partsWith: {}, totals: {}, bad: [], crossers: [] });
+  manifold: 0, crossing: 0, fit: 0, partsWith: {}, totals: {}, bad: [], crossers: [], classParts: 0, classVertices: 0,
+  classWorst: [], splitBy: {}, closed: { both: 0, positionOnly: 0, topologyOnly: 0, neither: 0 }, unpaired: {},
+  unpairedParts: {}, differParts: 0, differVertices: 0, invalid: {}, splitBytes: 0, meshBytes: 0, positionOnly: [] });
 function fresh() {
   return { files: 0, skippedBig: 0, failedFiles: 0, parts: 0,
     by: Object.fromEntries(BACKENDS.map((b) => [b, freshBackend()])) as Record<Backend, PerBackend>,
@@ -286,6 +326,76 @@ function faceTriangles(m: TessellationResult | Mesh): Map<number, number[]> {
   return out;
 }
 
+/**
+ * A mesh's vertices of more than one fan by its vertex classes (by position and fan where it has none); with `pinch`,
+ * a triangle added at its first triangle's first corner, its other corners two new vertices (PLANT=pinch).
+ */
+function classVertices(r: TessellationResult | Mesh, pinch = false, merged = mergedOf(r)): number {
+  let nv = r.positions.length / 3, ix = merged;
+  if (pinch && merged.length >= 3) {
+    ix = new Uint32Array(merged.length + 3);
+    ix.set(merged), ix[merged.length] = merged[0]!, ix[merged.length + 1] = nv, ix[merged.length + 2] = nv + 1;
+    nv += 2;
+  }
+  return fansOf(ix, nv).multiFan.length;
+}
+
+/** A mesh's merged indices by its classes (by position and fan where it has none). */
+function mergedOf(r: TessellationResult | Mesh): Uint32Array {
+  return mergedIndices(r.splitOfBy ? r : { ...splitByPosition(r.positions, r.indices), indices: r.indices });
+}
+
+/** Where an edge paired by position lies when the classes keep its two uses apart. */
+export const UNPAIRED = ['inFace', 'sharedEdge', 'noSharedEdge'] as const;
+const UNPAIRED_LABEL: Record<typeof UNPAIRED[number], string> = { inFace: 'within one face',
+  sharedEdge: 'between faces sharing a model edge', noSharedEdge: 'between faces sharing none' };
+
+/**
+ * Triangles (`starts`: each one's first corner, `faces` its face) closed by two vertex numberings of their corners,
+ * `topo` (the classes' merged indices) and `pos` (a weld by exact position, which joins at least what the classes
+ * do): closed where every edge, its degenerate triangles left out, is used twice, once each way. And the edges closed
+ * by position whose two uses are different edges by the classes, by where they lie (`near`: whether two faces share
+ * a model edge). Linear: each numbering's edges in a KeyIndex.
+ */
+export function topologyCounts(topo: Uint32Array, pos: Uint32Array, starts: Uint32Array, faces: Float64Array,
+  near: (a: number | null, b: number | null) => boolean) {
+  const edges = (ids: Uint32Array) => {
+    const index = new KeyIndex(2), n = starts.length;
+    let uses = new Uint32Array(3 * n + 1), net = new Int32Array(3 * n + 1);
+    // (Per triangle and side, its edge's number, -1 where the triangle is degenerate.)
+    const of = new Int32Array(3 * n).fill(-1);
+    for (let t = 0; t < n; t++) {
+      const k = starts[t]!, a = ids[k]!, b = ids[k + 1]!, c = ids[k + 2]!;
+      if (a === b || b === c || a === c) continue;
+      for (let i = 0; i < 3; i++) {
+        const p = ids[k + i]!, q = ids[k + (i + 1) % 3]!;
+        const e = index.add(Math.min(p, q), Math.max(p, q));
+        if (e >= uses.length) {
+          const u = new Uint32Array(2 * uses.length), m = new Int32Array(2 * net.length);
+          u.set(uses), m.set(net), uses = u, net = m;
+        }
+        uses[e]!++, net[e]! += p < q ? 1 : -1, of[3 * t + i] = e;
+      }
+    }
+    let closed = true;
+    for (let e = 0; e < index.size; e++) if (uses[e] !== 2 || net[e] !== 0) { closed = false; break; }
+    return { closed, uses, net, of, size: index.size };
+  };
+  const T = edges(topo), P = edges(pos);
+  const unpaired: Record<typeof UNPAIRED[number], number> = { inFace: 0, sharedEdge: 0, noSharedEdge: 0 };
+  // (Per edge by position, its first use's edge by the classes and face.)
+  const firstTopo = new Int32Array(P.size).fill(-1), firstFace = new Float64Array(P.size);
+  for (let j = 0; j < P.of.length; j++) {
+    const e = P.of[j]!;
+    if (e < 0 || P.uses[e] !== 2 || P.net[e] !== 0) continue;
+    const f = faces[Math.floor(j / 3)]!;
+    if (firstTopo[e] === -1) { firstTopo[e] = T.of[j]!; firstFace[e] = f; continue; }
+    if (T.of[j] === firstTopo[e]) continue;
+    unpaired[f === firstFace[e] ? 'inFace' : near(f, firstFace[e]!) ? 'sharedEdge' : 'noSharedEdge']++;
+  }
+  return { closedByTopology: T.closed, closedByPosition: P.closed, unpaired };
+}
+
 /** A mesh's closed shells, welded: their triangles, each one's face, and the welded vertices' positions. */
 function welded(r: TessellationResult | Mesh, d: BrepData, tris: Map<number, number[]>) {
   const pos = r.positions, idx = r.indices;
@@ -310,8 +420,12 @@ function welded(r: TessellationResult | Mesh, d: BrepData, tris: Map<number, num
   return { shells, faceOf, at };
 }
 
-/** PLANT's bug in a part's welded shells (ours), on the first closed shell with a triangle; false if none. */
+/**
+ * PLANT's bug in a part's welded shells (ours), on the first closed shell with a triangle; false if none (pinch: not
+ * a shell's bug, planted in classVertices).
+ */
 function plant(shells: [number, number, number][][], faceOf: number[][], at: V3[]): boolean {
+  if (PLANT === 'pinch' || PLANT === 'unpair' || PLANT === 'move') return false;
   const s = shells.findIndex((t) => t.length > 0);
   if (s < 0) return false;
   const t = shells[s]![0]!;
@@ -334,6 +448,85 @@ function plant(shells: [number, number, number][][], faceOf: number[][], at: V3[
     faceOf[s]!.unshift(faceOf[s]![0]!);
   }
   return true;
+}
+
+/**
+ * The topology section's counts for a part checked: its closed shells' triangles by its classes and by position, its
+ * classes' positions, its bytes; with PLANT unpair or move on a planted part, the bug planted in a copy and the counts
+ * that must rise compared.
+ */
+function topologySection(T: Tallies, B: PerBackend, where: string, r: TessellationResult | Mesh, d: BrepData,
+  tris: Map<number, number[]>, merged: Uint32Array, planted: boolean): void {
+  const by = r.splitOfBy ?? 'unknown';
+  B.splitBy[by] = (B.splitBy[by] ?? 0) + 1;
+  B.splitBytes += r.splitOf?.byteLength ?? 0;
+  B.meshBytes += r.positions.byteLength + (r.normals?.byteLength ?? 0) + r.indices.byteLength;
+  if (!r.splitOfBy) return;
+  // (The closed shells' triangles: each one's first corner and face.)
+  let n = 0;
+  const shellFaces: number[] = [];
+  for (let s = 0; s < d.shell.kind.length; s++) {
+    if (d.shell.kind[s] !== CLOSED) continue;
+    for (let i = 0; i < d.shell.count[s]!; i++) {
+      const f = d.face.id[d.faceUse.face[d.shell.first[s]! + i]!]!;
+      shellFaces.push(f), n += tris.get(f)?.length ?? 0;
+    }
+  }
+  const starts = new Uint32Array(n), faces = new Float64Array(n);
+  n = 0;
+  for (const f of shellFaces) for (const t of tris.get(f) ?? []) starts[n] = t, faces[n++] = f;
+  const near = faceNeighbours(d);
+  const counts = (m: Uint32Array, positions: Float32Array) => {
+    const { remap } = weld(positions), pos = new Uint32Array(r.indices.length);
+    for (let k = 0; k < pos.length; k++) pos[k] = remap[r.indices[k]!]!;
+    return topologyCounts(m, pos, starts, faces, near);
+  };
+  const c = counts(merged, r.positions);
+  const differ = (splitOf: Uint32Array | undefined, positions: Float32Array) => checkSplitOf({ splitOf,
+    splitOfBy: r.splitOfBy, positions }).reduce((a, p) => a + (p.kind === 'positionDiffers' ? p.count : 0), 0);
+  const nd = differ(r.splitOf, r.positions);
+  if (nd) B.differParts++, B.differVertices += nd;
+  const kinds = new Set(checkSplitOf(r).filter((p) => p.kind !== 'positionDiffers').map((p) => p.kind));
+  for (const k of kinds) B.invalid[k] = (B.invalid[k] ?? 0) + 1;
+  const kind = c.closedByTopology ? (c.closedByPosition ? 'both' : 'topologyOnly')
+    : c.closedByPosition ? 'positionOnly' : 'neither';
+  B.closed[kind]++;
+  let total = 0;
+  for (const k of UNPAIRED) if (c.unpaired[k]) {
+    B.unpaired[k] = (B.unpaired[k] ?? 0) + c.unpaired[k], B.unpairedParts[k] = (B.unpairedParts[k] ?? 0) + 1;
+    total += c.unpaired[k];
+  }
+  if (kind === 'positionOnly') B.positionOnly.push({ where, score: total, line: `${where}: by ${r.splitOfBy}; `
+    + UNPAIRED.filter((k) => c.unpaired[k]).map((k) => `${UNPAIRED_LABEL[k]} ${c.unpaired[k]}`).join(', ') });
+  if (!planted || !r.splitOf || (PLANT !== 'unpair' && PLANT !== 'move')) return;
+  // (A split vertex on a closed shell's triangle: the first by corner.)
+  let v = -1;
+  for (let t = 0; t < starts.length && v < 0; t++) {
+    for (let i = 0; i < 3; i++) {
+      const w = r.indices[starts[t]! + i]!;
+      if (r.splitOf[w] !== w) { v = w; break; }
+    }
+  }
+  if (v < 0) return;
+  T.planted++;
+  let caught: boolean;
+  if (PLANT === 'unpair') {
+    // (v is no class's smallest: its own, the rest of its class as it was.)
+    const s = r.splitOf.slice(), rep0 = s[v]!;
+    s[v] = v;
+    const m = new Uint32Array(r.indices.length);
+    for (let k = 0; k < m.length; k++) m[k] = s[r.indices[k]!]!;
+    const p = counts(m, r.positions);
+    const sum = (x: typeof c) => UNPAIRED.reduce((a, k) => a + x.unpaired[k], 0);
+    caught = sum(p) > total;
+    if (!caught) T.plantedMissed.push(`${where}: unpair of ${v} (class ${rep0}) not seen`);
+  } else {
+    const positions = r.positions.slice(), bits = new Uint32Array(positions.buffer);
+    bits[3 * v]!++;
+    caught = differ(r.splitOf, positions) > nd;
+    if (!caught) T.plantedMissed.push(`${where}: move of ${v} not seen`);
+  }
+  if (caught) T.plantedCaught++;
 }
 
 let maxBytes = 1000e6;
@@ -413,7 +606,7 @@ export const check: FileCheck<string, Tallies> = {
       BACKENDS.forEach((b, bi) => {
         const r = results[k]![bi], B = T.by[b];
         if (!d.face.id.length) { B.noFaces++; return; }
-        // (No mesh because every face failed: open by design, as a part with some faces failed.)
+        // (No mesh because every face failed or was withheld: out of the check, as a part with some.)
         if (!r && facesFailed[bi]!.has(k)) { B.withFailed++; return; }
         if (!r) {
           B.failedWhole++;
@@ -423,10 +616,22 @@ export const check: FileCheck<string, Tallies> = {
           return;
         }
         B.meshed++;
+        const merged = mergedOf(r);
+        const nv = classVertices(r, false, merged);
+        if (nv) {
+          B.classParts++, B.classVertices += nv;
+          B.classWorst.push({ where, score: nv, line: `${where}: ${nv} vertices of more than one fan` });
+        }
+        if (PLANT === 'pinch' && b === 'kerne' && plantedPart(where)) {
+          T.planted++;
+          if (classVertices(r, true, merged) > nv) T.plantedCaught++;
+          else T.plantedMissed.push(`${where}: pinch not seen (${nv} before)`);
+        }
         const tris = faceTriangles(r);
         if ([...d.face.id].some((f) => !tris.get(f)?.length)) { B.withFailed++; return; }
         const { shells, faceOf, at } = welded(r, d, tris);
         if (!shells.length) { B.noClosedShell++; return; }
+        topologySection(T, B, where, r, d, tris, merged, b === 'kerne' && plantedPart(where));
         const planted = b === 'kerne' && PLANT !== '' && plantedPart(where) && plant(shells, faceOf, at);
         const byFace = new Map<number, number>();
         const c = shellDefects(shells, at, faceOf, byFace);
@@ -478,7 +683,7 @@ function report(label: string, T: Tallies): void {
     const B = T.by[b];
     console.log(`  ${LABEL[b]}: parts without faces ${B.noFaces}; meshed ${B.meshed}, failed whole ${B.failedWhole}; `
       + `with a face without triangles `
-      + `(open by design, not checked) ${B.withFailed}; without a closed shell ${B.noClosedShell}; `
+      + `(not meshed or withheld: not checked) ${B.withFailed}; without a closed shell ${B.noClosedShell}; `
       + `checked ${B.checked}: `
       + `manifold ${pct(B.manifold, B.checked)}, crossing (sampled) ${B.crossing}, manifold and no crossing `
       + `${pct(B.fit, B.checked)}`);
@@ -487,6 +692,20 @@ function report(label: string, T: Tallies): void {
     for (const [w, n] of whys) console.log(`      ${n} ${w}  e.g. ${B.whyExamples[w]!.toSorted()[0]}`);
     console.log(`    parts with (total): ${DEFECTS.map((k) => `${DEFECT_LABEL[k]} ${B.partsWith[k] ?? 0} `
       + `(${B.totals[k] ?? 0})`).join(', ')}`);
+    console.log(`    parts meshed with vertices of more than one fan by their vertex classes (total): `
+      + `${B.classParts} (${B.classVertices})`);
+    const cl = B.closed, withClasses = cl.both + cl.positionOnly + cl.topologyOnly + cl.neither;
+    console.log(`    by its classes: parts meshed by how their classes were made: ${Object.entries(B.splitBy)
+      .sort((x, y) => (x[0] < y[0] ? -1 : 1)).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}; parts checked `
+      + `with classes ${withClasses}, closed by both ${cl.both}, by position only ${cl.positionOnly}, by topology `
+      + `only ${cl.topologyOnly}, by neither ${cl.neither}`);
+    console.log(`      edges paired by position, apart by the classes, parts (edges): ${UNPAIRED.map((k) =>
+      `${UNPAIRED_LABEL[k]} ${B.unpairedParts[k] ?? 0} (${B.unpaired[k] ?? 0})`).join(', ')}`);
+    console.log(`      classes whose positions differ, parts (vertices): ${B.differParts} (${B.differVertices}); `
+      + `parts with classes otherwise invalid: ${Object.entries(B.invalid).sort((x, y) => (x[0] < y[0] ? -1 : 1))
+        .map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}; `
+      + `splitOf ${(B.splitBytes / 1e6).toFixed(1)} MB beside the meshes' ${(B.meshBytes / 1e6).toFixed(1)} MB `
+      + `(${B.meshBytes ? ((100 * B.splitBytes) / B.meshBytes).toFixed(1) : '0'}%)`);
   }
   if (PLANT) console.log(`  PLANT=${PLANT}: planted ${T.planted}, caught ${T.plantedCaught}, missed `
     + `${T.planted - T.plantedCaught}${T.plantedMissed.length ? `: ${T.plantedMissed.join('; ')}` : ''}`);
@@ -506,6 +725,18 @@ function listed(T: Tallies): void {
   for (const b of BACKENDS) {
     console.log(`\n### ${LABEL[b]}'s ${WORST} worst crossing rates (of ${T.by[b].crossers.length} parts crossing)`);
     const worst = [...T.by[b].crossers].sort((p, q) => q.rate - p.rate || (p.where < q.where ? -1 : 1));
+    for (const x of worst.slice(0, WORST)) console.log(`  ${x.line}`);
+  }
+  for (const b of BACKENDS) {
+    console.log(`\n### ${LABEL[b]}'s ${WORST} parts with most vertices of more than one fan by their vertex classes `
+      + `(of ${T.by[b].classWorst.length})`);
+    const worst = [...T.by[b].classWorst].sort((p, q) => q.score - p.score || (p.where < q.where ? -1 : 1));
+    for (const x of worst.slice(0, WORST)) console.log(`  ${x.line}`);
+  }
+  for (const b of BACKENDS) {
+    console.log(`\n### ${LABEL[b]}'s ${WORST} parts closed by position only with most edges apart by their classes `
+      + `(of ${T.by[b].positionOnly.length})`);
+    const worst = [...T.by[b].positionOnly].sort((p, q) => q.score - p.score || (p.where < q.where ? -1 : 1));
     for (const x of worst.slice(0, WORST)) console.log(`  ${x.line}`);
   }
 }
@@ -531,10 +762,10 @@ if (import.meta.main) {
     merge(into, out.result);
   });
   const checked = [...per.values()].reduce((a, T) => a + T.files, 0);
-  if (!checked) throw new Error(`manifold: no file ran: ${files.length} listed, ${errors.length} failed`);
+  if (!checked) throw new Error(`manufacturing: no file ran: ${files.length} listed, ${errors.length} failed`);
   const { children, meshWorkers } = division();
   const perBackend = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
-  console.log(`manifold: tess-kerne, OCCT (native route) and SMLib, ${RAW ? 'their own results (RAW)'
+  console.log(`manufacturing: tess-kerne, OCCT (native route) and SMLib, ${RAW ? 'their own results (RAW)'
     : 'tessellateScene\'s meshes'}, ${PROFILE} profile (${LIN} mm, ${ANG} rad), healing off, welded at the meshes' `
     + `positions, per closed shell; crossing sampled at ${SAMPLE} triangles a shell; ours's limit ${CPU_MS / 1000} s `
     + `of CPU, the references' ${TIMEOUT_MS / 1000} s of wall; ${((performance.now() - t0) / 1000).toFixed(0)} s, `

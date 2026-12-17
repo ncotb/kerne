@@ -10,6 +10,7 @@ import { IdMap, KeyIndex } from './coincident.ts';
 import { BOUNDARY_SLACK, BULGE_FACTOR, EXCESS_FRACTION, MAX_PLAUSIBLE_AREA, MISSING_FRACTION, weld } from './mesh.ts';
 import { requiredMeshJudge } from './mesh-judge.ts';
 import { edgeUsers } from './open-edges.ts';
+import { fansOf, mergedIndices, splitByPosition } from './split.ts';
 import type { Mesh } from './scene.ts';
 import type { FaceRecords, TessellationRequest, TessellationResult } from './tessellator.ts';
 
@@ -17,7 +18,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 6;
+export const RECORDS_VERSION = 7;
 
 /**
  * tess-kerne's smallest angle by default (its minAngle), the true limit of crit-smallest-angle where a request gives
@@ -161,9 +162,10 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
         }
       }
     }
-    let nonManifold = 0, open = 0, holes = 0;
+    let overused = 0, misoriented = 0, open = 0, holes = 0;
     for (const { x, y, uses, net } of edges) {
-      if (uses > 2 || (uses === 2 && net !== 0)) nonManifold++;
+      if (uses > 2) overused++;
+      else if (uses === 2 && net !== 0) misoriented++;
       else if (uses === 1) {
         open++;
         if (onPolylines && !found(onPolylines, x, y)) holes++;
@@ -171,7 +173,8 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
     }
     out.triangles[k] = triangles;
     out.degenerate[k] = degenerate;
-    out.nonManifoldEdges[k] = nonManifold;
+    out.overusedEdges[k] = overused;
+    out.misorientedEdges[k] = misoriented;
     out.openEdges[k] = open;
     out.holeEdges[k] = onPolylines ? holes : -1;
     out.area[k] = area;
@@ -186,11 +189,48 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
     const e = inputs.expected?.get(ids[k]!);
     if (e !== undefined && e > 0) out.expected[k] = e, out.expectedSource[k] = EXPECTED.firstMeshing;
   }
+  recordFans(out, r, ranges);
   if (model) faceTolerances(out, model);
   judgeAreas(out, r, model, req.linearDeflection);
   takeReported(out, r, rowOf);
   if (model) takeJudged(out, model, r, rowOf, req.linearDeflection);
   return out;
+}
+
+/**
+ * crit-manifold's vertices (nonManifoldVertices, pinchedVertices) written into `out` from `r`'s mesh by its vertex
+ * classes (by position and fan where it has none, so coincidence alone never joins fans): per face, the vertices of
+ * more than one fan among its own triangles (`ranges`, row k's index ranges), and those of more than one fan in the
+ * whole mesh where the face's own triangles form one. Linear: a fan pass over the mesh and one per face's corners.
+ */
+function recordFans(out: FaceRecords, r: TessellationResult, ranges: readonly { start: number; count: number }[][]):
+  void {
+  const merged = mergedIndices(r.splitOfBy ? r : { ...splitByPosition(r.positions, r.indices), indices: r.indices });
+  const nv = r.positions.length / 3;
+  const whole = new Uint8Array(nv);
+  for (const v of fansOf(merged, nv).multiFan) whole[v] = 1;
+  // (Each vertex counted once per face: stamped with the face's row + 1.)
+  const seen = new Int32Array(nv);
+  for (let k = 0; k < ranges.length; k++) {
+    let corners = 0;
+    for (const x of ranges[k]!) corners += x.count - x.count % 3;
+    if (!corners) continue;
+    const own = new Uint32Array(corners);
+    let at = 0;
+    for (const x of ranges[k]!) {
+      const end = x.start + x.count - x.count % 3;
+      for (let c = x.start; c < end; c++) own[at++] = merged[c]!;
+    }
+    const multi = fansOf(own, nv).multiFan;
+    out.nonManifoldVertices[k] = multi.length;
+    for (const v of multi) seen[v] = k + 1;
+    let pinched = 0;
+    for (let c = 0; c < corners; c++) {
+      const v = own[c]!;
+      if (whole[v] && seen[v] !== k + 1) seen[v] = k + 1, pinched++;
+    }
+    out.pinchedVertices[k] = pinched;
+  }
 }
 
 /**
@@ -233,7 +273,8 @@ function emptyRecords(ids: number[], partSize: number | undefined): FaceRecords 
   const n = ids.length;
   const f64 = (x: number) => new Float64Array(n).fill(x);
   return { entityId: Uint32Array.from(ids), partSize: partSize ?? NaN, triangles: new Uint32Array(n),
-    degenerate: new Uint32Array(n), nonManifoldEdges: new Uint32Array(n), openEdges: new Uint32Array(n),
+    degenerate: new Uint32Array(n), overusedEdges: new Uint32Array(n), misorientedEdges: new Uint32Array(n),
+    openEdges: new Uint32Array(n), nonManifoldVertices: new Uint32Array(n), pinchedVertices: new Uint32Array(n),
     holeEdges: new Int32Array(n).fill(-1), tolerance: f64(NaN), area: f64(0), oracleArea: f64(NaN),
     areaClass: new Uint8Array(n),
     deviation: f64(NaN), deviationCheck: new Uint8Array(n), normalAngle: f64(NaN), normalCheck: new Uint8Array(n),
@@ -336,12 +377,22 @@ function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMa
 
 /**
  * The records with crit-manifold (sewn) written: each face's model edges along which the joined result's mesh is still
- * open (`open`, edge ids: openEdges'), 0 for the rest; unchanged (-1) where the result has no edge polylines to judge
- * by.
+ * open (`open`, edge ids: openEdges'), 0 for the rest, left -1 where the result has no edge polylines to judge by; and
+ * its vertices measured again on `joined`, the joined result (recordFans).
  */
-export function recordSewn(records: FaceRecords, model: BrepData, open: readonly number[], hasEdges: boolean):
-  FaceRecords {
-  if (!hasEdges) return records;
+export function recordSewn(records: FaceRecords, model: BrepData, open: readonly number[], hasEdges: boolean,
+  joined: TessellationResult): FaceRecords {
+  const fans = { ...records, nonManifoldVertices: new Uint32Array(records.entityId.length),
+    pinchedVertices: new Uint32Array(records.entityId.length) };
+  const rowOf = new Map<number, number>();
+  records.entityId.forEach((id, k) => rowOf.set(id, k));
+  const ranges: { start: number; count: number }[][] = Array.from({ length: records.entityId.length }, () => []);
+  for (const f of joined.faces) {
+    const k = f.entityId === null ? undefined : rowOf.get(f.entityId);
+    if (k !== undefined) ranges[k]!.push(f);
+  }
+  recordFans(fans, joined, ranges);
+  if (!hasEdges) return fans;
   const unsewn = new Int32Array(records.entityId.length);
   if (open.length) {
     const users = edgeUsers(model), rowOf = new Map<number, number>();
@@ -351,7 +402,7 @@ export function recordSewn(records: FaceRecords, model: BrepData, open: readonly
       if (k !== undefined) unsewn[k]!++;
     }
   }
-  return { ...records, unsewnEdges: unsewn };
+  return { ...fans, unsewnEdges: unsewn };
 }
 
 /**

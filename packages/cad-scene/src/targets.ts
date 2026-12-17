@@ -204,8 +204,12 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
   // crit-complete: a warning where only the sliver fill meshed it.
   c['crit-complete'] = { class: triangles > 0 ? (r('filled') ? 'warn' : 'pass') : past(L['crit-complete']),
     value: triangles };
-  // crit-manifold: within the face (holes where known) and sewn into its shell (where joined).
-  const within = r('nonManifoldEdges') + Math.max(0, r('holeEdges')), unsewn = r('unsewnEdges');
+  // crit-manifold: within the face (holes where known) and sewn into its shell (where joined); its non-manifold
+  // vertices, within the face and across faces, only where crit-manifold is an error (a mesh we call manifold must be
+  // so in its topology for slicers and kernels; a touching vertex doesn't spoil a rendering).
+  const vertices = L['crit-manifold'].error !== undefined ? r('nonManifoldVertices') + r('pinchedVertices') : 0;
+  const within = r('overusedEdges') + r('misorientedEdges') + Math.max(0, r('holeEdges')) + vertices;
+  const unsewn = r('unsewnEdges');
   c['crit-manifold'] = within > 0 || unsewn > 0
     ? { class: past(L['crit-manifold']), value: within + Math.max(0, unsewn) }
     : unsewn < 0 ? { class: 'unverified', value: 0 } : { class: 'pass', value: 0 };
@@ -302,7 +306,7 @@ export function classifyAll(records: FaceRecords, target: Target, ctx: ClassifyC
 const FORMULAS: Readonly<Record<Criterion, string>> = {
   'crit-complete': 'complete: the face has triangles (warned of where only the sliver fill meshed it)',
   'crit-manifold': 'manifold: within the face (no edge used 3+ times or twice one way, no hole) and sewn into its '
-    + 'shell',
+    + 'shell; where it is an error, no vertex of more than one fan (within the face or across faces)',
   'crit-oriented': 'oriented: a closed shell\'s mesh faces out (turned over where it faces in)',
   'crit-area': 'area: short by more than max(3 % of A, d x P), over by more than max(10 % of A, d x P) (within '
     + 'd x P, 1.5 x its boundary chords\' bulge where measured), A the oracle\'s; an error in every target where '

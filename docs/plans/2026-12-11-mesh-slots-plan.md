@@ -1,6 +1,6 @@
 # Plan: meshes by purpose, replacing levels of detail
 
-The user's redesign of a part's meshes (2026-12-11): a part's levels (`Part.lods`, `Lod`, `MeshedBy`, `addLod`, `chooseLod`) give way to the meshes read from the file and one mesh per purpose (rendering, manufacturing, analysis, export), each mesh carrying the parameters it was made with and the model it was made from. Chosen by triage on full face records, tessellated only where nothing read from the file will do. The current implementation and its problems are audited in the appendix. The findings below are from viewer-refinement f76e9e38 (2026-12-11). Check them against the branch the work starts from.
+The user's redesign of a part's meshes (2026-12-11): a part's levels (`Part.lods`, `Lod`, `MeshedBy`, `addLod`, `chooseLod`) give way to the meshes read from the file and one mesh per purpose (rendering, manufacturing, analysis, export), each mesh carrying the parameters it was made with and the model it was made from. Chosen by triage on full face records, tessellated only where nothing read from the file will do. The current implementation and its problems are audited in the appendix. The findings below are from viewer-refinement f76e9e38 (2026-12-11), brought up to own-tessellator 27fb276d (2026-12-16; the appendix stays as it was audited). The user approved the split of the work, its order and its merge points on 2026-12-16 ("Who does it").
 
 <!--typst-begin-exclude-->
 Contents:
@@ -18,8 +18,8 @@ Contents:
 ## Order
 
 1. [`2026-12-10-target-always-plan.md`](2026-12-10-target-always-plan.md) first: every tessellation has a target, so every tessellated mesh has a slot.
-2. [`2026-12-11-finish-meshDeviationJudge-plan.md`](2026-12-11-finish-meshDeviationJudge-plan.md): full face records for every mesh, the file's and the foreign backends' included. This plan's record changes (section 2) and that plan's sampled flag are one change. Its "sampled" becomes a value of the check enum here, not a separate column.
-3. This plan.
+2. [`2026-12-11-finish-meshDeviationJudge-plan.md`](2026-12-11-finish-meshDeviationJudge-plan.md): full face records for every mesh, the file's and the foreign backends' included. Mostly built by 2026-12-16: cad-oracle's mesh judge measures every backend's faces in the records (`setMeshJudge`; `CHECK.sampled`, `CHECK.noJudge`). What remains of it is done within this plan: records for file meshes (none today: records are made only for tessellateScene's results) in steps 2 and 4, and its section 6 (records in our STEP exports) in step 7.
+3. This plan, by the merge points in "Who does it".
 
 ## Decided (the user, 2026-12-11)
 
@@ -31,11 +31,13 @@ Contents:
 - `target`: `rendering | manufacturing | analysis` (no `none`: the always-target plan comes first);
 - `deflectionLimitMillimeters`, `surfaceAngleLimitDegrees`, `edgeAngleLimitDegrees`, `minTriCornerLimitDegrees`;
 - `keepFailingFaces`;
-- `capCeiling`, `memoryBudget`: tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way. The memory budget covers SMLib too, which coarsens a part's faces to fit it, or refuses the part, rather than running out of memory.
+- not `capCeiling` or `memoryBudget` (decided by the user, 2026-12-16, M0; below).
 
 Not included:
 - what the target derives (`maxEdge`, the stretch caps and budgets), which stay functions of the target alone. Changing those functions is a redeploy, and a redeploy clears the cache;
 - the timeout, which decides nothing deterministically. Whether the fallback meshes a part depends on the machine's load, and the mesh says which faces it took (`facesFromFallback`).
+
+**The cap ceiling and the memory budget (decided by the user, 2026-12-16, M0).** tess-kerne keeps a face that reaches its point cap, coarser, rather than failing it; the ceiling depends on the device (2M triangles a face on phones and tablets, 10M on desktops), and the memory budget lowers caps the same way (SMLib coarsens a part's faces to fit it, or refuses the part). Neither is in a mesh's `tessParams`, so neither decides the keep rule, nor is either in a cache entry's key: a capped or coarsened mesh is cached and kept like any other, its diagnostics and records saying so (`kerne.memoryCapped`, `smlib.memoryCoarsened`). Instead the limits in effect are part of a cache store's parameters (section 6): where either effectively changes (its resolved value, an unset one compared as the backend's default actually used), the whole store is cleared, as on a redeploy. `capCeiling` therefore leaves tess-kerne's `meshOptions` (an entry's key) for the store's parameters. A phone's and a desktop's caches never meet (one browser's IndexedDB each). Alternatives: both recorded as asked in `tessParams`, unset meaning the default, compared by the keep rule and the store (a budget set by a caller separating meshes that are nearly always identical, reversing the cache's rule); the budget left out and the ceiling recorded as asked (a mesh capped under a small budget kept after it grows); each recorded only where it acted, a capped mesh remade when the limit in effect is larger (the backends reporting per part whether a limit acted, and a rule beyond equality).
 
 Degrees are stored as the settings give them. The conversion to radians for the backends rounds as `profileSettings` does today, so a setting read back compares equal.
 
@@ -47,7 +49,7 @@ Degrees are stored as the settings give them. The conversion to radians for the 
 - `facesFromFallback?: 'all' | number[]` (was `Lod.meshedBy`);
 - `withheldFaces?: number[]` (was `Lod.withheld`).
 
-A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, today `Lod.linearDeflection` and `angularDeflection` on a source level) has no place in these fields. Keep it as `Mesh.statedAccuracy`, or drop it now that every mesh is measured. To ask when building.
+A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, today `Lod.linearDeflection` and `angularDeflection` on a source level) has no place in these fields. **Decided (the user, 2026-12-16, M0):** it's kept as `Mesh.statedAccuracy` (chordal, angular) on file meshes, read and shown in Details only, never written and deciding nothing. STEP export writes each mesh's worst measured deviation and angle over its faces' records as its accuracy parameters, only where every face is measured or bounded (none where one is only sampled or unmeasured), for file meshes and ours alike: our tessellations write the measured worst, not the deflection asked. Alternatives: writing the file's claim back on a re-export of an unchanged file mesh (the source's statement kept, but written under our name unverified); dropping it altogether (as decided, without showing it).
 
 **`Part.lods`** gives way to:
 - `meshesFromFile?: Mesh[]`: every mesh the importer read for the part;
@@ -69,7 +71,14 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 - Judging moves out of the records into triage, which takes the limits of its calling context. Records hold measurements only. tess-kerne reports its worst value where it now reports "passed" without one (its acceptance test computes them anyway).
 - `belowMinAngle` is removed: triage counts triangles under the limit in effect, skipping the count where the records' `minAngle` (the face's smallest triangle angle; units to state in cad-scene's README) is already at or above it.
 - `expected` and `expectedSource` are removed: triage estimates each face's expected triangles under the profile and target in effect from tess-kerne's size metric (`expectedCounts`), memoized by model hash and parameters. Triage then runs where tess-kerne's module is: the pool's workers.
-- cad-scene's README states each field's unit. `RECORDS_VERSION` is bumped; tess-cache's entries of older versions miss.
+- `CHECK` today (2026-12-16) has seven values: `unchecked`, `measured`, `lowerBound`, `passed`, `failedUnmeasured`, `sampled` and `noJudge` (no mesh judge on the thread: a host's choice, not a face's). How they map (decided by the user, 2026-12-16, M0): six values, `unmeasured` split from `unmeasurable`:
+  - **`unmeasured`**: nobody measured it, so it can be judged later without meshing again: a thread without a mesh judge (today's `noJudge`; the part-level diagnostic for such a host stays), and a check not run (a turned face's angle on an unhealed model, `orient.ts`'s `judgeTurned`, today `unchecked`).
+  - **`unmeasurable`**: a measurement was attempted and can't be made: the mesh judge's NaN for a face (no evaluable surface, every sample at a pole; `records.ts`'s `takeJudged`, today `unchecked`), or the judge refusing the face.
+  - `measured`, `bounded`, `sampled` and `not-applicable` as above. tess-kerne's `passed` and `failedUnmeasured` go (it reports its value), its `lowerBound` becomes `sampled`, and its `measured` splits into `measured` (exact) and `bounded` (a derivative bound) as it knows per face.
+  - A face without triangles (the user, 2026-12-16): its distance and angle checks are `not-applicable`; crit-complete reports the missing face.
+  - tess-kerne's angle (the user, 2026-12-16): tess-kerne keeps each face's worst facet angle and reports it, `bounded` or `measured` (today it says only passed or failed: the mesher didn't keep the angle). Part of step 2's tess-kerne half.
+  Alternatives: `noJudge` folded into one `unmeasured` with everything else that has no value (the records not telling a check never run from one that can't be made); `noJudge` kept as a value of its own beside `unmeasured` (one more value for every consumer).
+- cad-scene's README states each field's unit. `RECORDS_VERSION` (6 on 2026-12-16) is bumped; tess-cache's entries of older versions miss.
 
 ### 2b. Manifold checks: misoriented edges apart, and vertices (added 2026-12-11)
 
@@ -89,24 +98,33 @@ Changes, with section 2's record changes (one `RECORDS_VERSION` bump):
   - `crit-manifold` counts all three; triage and Details say which.
 - **Across faces, the sewn part:**
   - `unsewnEdges` stays.
-  - A vertex can also be non-manifold across faces, where shells touch at a point, so the part's joined mesh gets the same vertex check. Whether a part that's a closed solid with two shells touching at a vertex is an error under each target is a decision for the user.
+  - **Touching shells (decided by the user, 2026-12-16, M0).** Two things apart:
+  - A vertex that's non-manifold in the mesh's index topology (one vertex class, by `splitOf`, whose triangles form more than one fan) is a defect: crit-manifold, an error under manufacturing and analysis, nothing under rendering. A mesh we call topologically manifold must be so, for slicers and kernels.
+  - Two shells touching at a point is geometric incidence (one position, separate vertex classes), like self-intersection: not checked, not a criterion.
+  - So every producer gives each fan at a B-rep vertex shared by two shells its own vertex class: tess-kerne, the join, zip and fill, and the fallback, our SMLib and OCCT wrappers by the same rule. The mesh is then topologically manifold with coincident positions, which 3MF and glTF's `EXT_mesh_manifold` can carry as our model does.
+  - Classes made by position (`splitOfBy` 'position': imports without a model, and the unknown state where consumers weld) are split into one class per fan, so coincidence without a shared edge always reads as touching; a true non-manifold vertex in such a source goes unreported, accepted.
+  - 2b's count in `manufacturing_corpus` measures how often the producers merge such vertices today.
+  - **As built, the producers outside tess-kerne** (cad-scene's split.ts): `fansOf(merged, vertexCount)` numbers each corner's fan (corners at a vertex joined through an undirected edge they share there, an overused or misoriented one too, an edge with both ends at the vertex joining nothing) and lists the vertices of more than one; linear, by a counting sort of the corners and a stamp per vertex, and on a face's range by a sort of its corners, so nothing is sized by the whole mesh (its `work` counts the elements made and corners walked, and a test holds a call per face over a part linear). The vertex check is to count with it. `splitPerFan` splits a class of several fans into one per fan, fans through one vertex index kept one (no vertex is made), and by topology fans of one face kept one (a face's own mesh meeting itself at a point stays a defect). `splitByPosition(positions, indices)` splits every class per fan, so OCCT's and SMLib's wrappers (their classes by position until the topology plan's step 5), the fallback's mixed composites and the weld where classes are unknown give touching shells' fans apart; the join, zip and fill split per fan after making the points they moved one with their neighbours'. Tested on cad-brep's `cornerCubes` and `tipCones` (two shells, and one pinched shell) through the repairs, the composite and tessellateScene (cad-scene's `test/fans.test.ts`) and through SMLib and OCCT (`touchingConformance`); tess-kerne's own classes still join the pinched shell's fans (its tests' todo, and SMLib's as its fallback).
+  - **Found on the way:** with both shells' copies of a shared corner off it within the snap distance, the join moves one shell's back and then skips the other's edges there (`cornersApartSnap`), comparing the corners by position across the shells; in cad-scene's dev notes' backlog.
+  - What STEP can say of either case is open, a question for step 7.
+  - Alternatives: an error under manufacturing and analysis for touching shells (a part valid as designed failing with no repair); a warning for them; decided after counting them. For position-made classes: their multi-fan vertices reported as a weaker kind of their own, or counted as defects.
 - **`manifoldProblems`:**
   - the vertex check added;
   - its result as data (counts by kind), not text. Today it returns strings, which 3MF export puts in its message and `convert_corpus` counts. Data keeps the rule that nothing decides by text, and the message is built from it.
 - **`closesUp`:** the vertex check for caps (a section through a touching vertex) only if a case shows it matters. Its job is whether a mesh closes up, which edges already decide.
-- **`corpus_checks/manifold_corpus.ts`:** counts the new kinds per backend; how many corpus meshes have non-manifold vertices measured before deciding the targets' levels.
+- **`corpus_checks/manufacturing_corpus.ts`:** counts the new kinds per backend; how many corpus meshes have non-manifold vertices measured before deciding the targets' levels.
 - **Tests:** two tetrahedra sharing a vertex (passes the edge checks today, must fail the vertex check); a fan split at a vertex within one face; a Moebius strip (misoriented, not overused); a cube with one triangle turned (misoriented, orientable). Planted bugs: the fan walk stopping at the first fan, misoriented counted as overused, a shared vertex across faces missed.
 
-This part doesn't depend on the slots, so it can be built ahead of the rest of this plan, with its own `RECORDS_VERSION` bump.
+This part doesn't depend on the slots, so it can be built ahead of the rest of this plan, with its own `RECORDS_VERSION` bump. It overlaps [`2026-12-12-topological-manifold-plan.md`](2026-12-12-topological-manifold-plan.md), whose `splitOf` (which vertices of a mesh are one point) is built: these checks count by `splitOf` where a mesh has it, and weld by position only where it hasn't, as that plan's consumers do. **As built (the checks):** the records' `overusedEdges`, `misorientedEdges`, `nonManifoldVertices` (within the face, by `fansOf` on its triangles' merged indices) and `pinchedVertices` (across faces: the whole mesh's multi-fan vertices where the face's own triangles form one fan), measured again on the joined result by `recordSewn`, `RECORDS_VERSION` 7; crit-manifold counts the vertices only where it's an error; `manifoldProblems` gains `nonManifoldVertices` (it already returned data); `manufacturing_corpus` counts each backend's parts with such vertices by their classes (`PLANT=pinch`). Tests in cad-scene's `test/manifold-records.test.ts`.
 
 ### 3. Triage's choice
 
 - The best mesh under a target and the limits in effect: the coarsest that meets them (fewest triangles), not the finest; then today's order of criteria.
-- **A part without a B-rep** (glTF, three.js, 3MF, STEP tessellations alone) keeps the best of its file meshes even where it fails, with diagnostics saying what it fails. There's nothing else to draw or write. This must agree with the always-target plan's `--exclude-failing-parts` and `--exclude-failing-faces`.
+- **A part without a B-rep** (glTF, 3MF, STEP tessellations alone) keeps the best of its file meshes even where it fails, with diagnostics saying what it fails. There's nothing else to draw or write. This must agree with kerne-cli convert's `--all-or-nothing` and `--keep-failing-faces` (the always-target plan's flags as built).
 
 ### 4. Loading (the viewer and the CLI) and Mesh again (the viewer)
 
-0. The importers put every mesh read into `meshesFromFile`. glTF, GLB and three.js give exactly one a part, 3MF at most one, STEP zero or more beside at most one B-rep.
+0. The importers put every mesh read into `meshesFromFile`. glTF and GLB give exactly one a part, 3MF at most one, STEP zero or more beside at most one B-rep.
 1. **Choosing from the file's meshes.** For each part, triage picks from `meshesFromFile`, by their records and the profile in effect (the settings' or the arguments' deflection and surface angle; for rendering, the deflection after its floor, 1e-5 x the diagonal of the B-rep's vertex box, so a mesh from the file isn't refused for missing a deflection no backend would be asked for), at most one for each of `meshForRendering`, `meshForManufacturing` and `meshForAnalysis`.
    - Records for a B-rep part's file meshes need the judge and the oracle against its model (pool jobs), so such parts show nothing until judged. The user accepts that: STEP files with both are uncommon, and our own exports will carry their records (finish-meshDeviationJudge, section 6).
    - A part without a B-rep is drawn at once. Its diagnostics follow when its records are made.
@@ -123,7 +141,7 @@ The CLI writes each part's `meshForExport`; the viewer draws each part's `meshFo
 ### 5. The viewer's exports
 
 - **The modal.** The export dialog gets a **B-rep meshing...** button below the format selector. It opens a dialog with a copy of the B-Rep Meshing settings, started from the viewer's own, with the target set as the CLI's default sets it:
-  - rendering for glTF, GLB and three.js JSON;
+  - rendering for glTF and GLB;
   - manufacturing otherwise (3MF; STEP with meshes).
 
   The button is disabled for STEP without meshes, which tessellates nothing. Its overrides don't change the viewer's settings. They're kept for the session (later exports start from them), never across sessions.
@@ -137,7 +155,7 @@ The CLI writes each part's `meshForExport`; the viewer draws each part's `meshFo
 
 ### 6. The mesh cache (tess-cache stays, reworked)
 
-- **Keys and metadata.** A store holds meshes made under one `TessellationParameters`, its top-level metadata. Its keys are the hashes of the models and their analyses (below).
+- **Keys and metadata.** A store holds meshes made under one `TessellationParameters` and one set of limits in effect (the resolved cap ceiling and memory budget, section 1), its top-level metadata. Its keys are the hashes of the models and their analyses (below).
 - **Clearing.** A store whose parameters differ from the request's is cleared whole. In the viewer, switching profiles clears it, which the user wants.
 - **Failures aren't cached:** a failure may be a transient timeout on a loaded machine. A usable mesh is cached whichever backend made it, whatever the timeout was.
 - **The corpus rounds** order their checks so those meshing at one set of parameters run together (the six at the coarse profile, then `convert_corpus` at medium), since a change of parameters clears the round's store.
@@ -170,13 +188,13 @@ The alternative, moving the history into the model buffer, was not taken: it wou
    - the coarsest-first choice;
    - the rule for parts without a B-rep.
    - the manifold checks (section 2b), unless built ahead.
-3. **The importers:** step-import, 3mf-import, cad-scene's `tree-import.ts` (glTF, three.js) fill `meshesFromFile` and stop making levels. Our extras' level metadata (glTF, three.js, 3MF's `ours.ts`) is read into `tessParams` and records.
+3. **The importers:** step-import, 3mf-import, cad-scene's `tree-import.ts` (glTF) fill `meshesFromFile` and stop making levels. Our extras' level metadata (glTF's, read by `measures.ts`'s `levelFrom`; 3MF's `ours.ts`) is read into `tessParams` and records.
    - step-import reads back the records our STEP export writes (finish-meshDeviationJudge section 6, with step 5's writer): rows tied to faces by reference, checked by the digest of the mesh and model they were measured on, so a file another system edited reads as unmeasured.
 4. **The pool:**
    - the judge-and-records job for file meshes (cad-oracle's judge entry takes any mesh and model, ready for it: finish-meshDeviationJudge, decision 6);
    - the heal-and-measure job (no meshing);
    - healing by `healingOf` against the settings.
-5. **The CLI** (stepconv): steps 1-4 of section 4; `--json` and the summary name each part's export mesh and where it came from.
+5. **The CLI** (`kerne-cli convert`): steps 1-4 of section 4; `--json` and the summary name each part's export mesh and where it came from.
 6. **The viewer:**
    - loading and Mesh again (section 4);
    - the B-rep meshing export dialog and its session overrides (section 5);
@@ -187,7 +205,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
 7. **The exporters:**
    - `exportView` takes each part's `meshForExport` (no `chooseLod`);
    - our extras write `tessParams` and records;
-   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records (decided there: built here, writer and reader together). Its three open decisions are taken in this step: which of the standard containers to write (more accuracy parameters, the alternative-shape markers, tessellated validation properties, our records as one user-defined attribute per mesh); whether records in STEP are extras (off by default) or part of the mesh; several levels per part in STEP.
+   - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records (decided there: built here, writer and reader together). Its three decisions were taken at M0 (the user, 2026-12-16; recorded in finish-meshDeviationJudge's section 6): all four containers; the accuracy parameters, markers and validation properties by default and our records only with extras; one mesh per part, `meshForExport`.
 8. **tess-cache** (section 6):
    - the store's parameters as metadata, keys by model hash, cleared on change;
    - no failures;
@@ -205,9 +223,11 @@ The alternative, moving the history into the model buffer, was not taken: it wou
      - a failure cached;
    - the browser check's cases (Mesh again, export with and without the dialog);
    - the corpus checks that read levels (`export_view`, `roundtrip_corpus`, `step_roundtrip`, `convert_corpus`, `unit_scale`) and their logs.
-10. **Docs:** cad-scene's README (Part, Mesh, the slots, records, triage, tessellating), kerne-cli's, kerne-gui's README and dev notes, tess-cache's, step-import's and the 3MF, glTF and three.js packages' (what they read into `meshesFromFile`). CLAUDE.md's Decisions where they name levels.
+10. **Docs:** cad-scene's README (Part, Mesh, the slots, records, triage, tessellating), kerne-cli's, kerne-gui's README and dev notes, tess-cache's, step-import's and the 3MF and glTF packages' (what they read into `meshesFromFile`). CLAUDE.md's Decisions where they name levels.
 
-**What reads levels today** (files using `lods`, `Lod`, `addLod`, `chooseLod` or `MeshedBy`): cad-scene 12, kerne-gui 5, step-export 2, step-import 1, kerne-cli 1, 3mf-import 1, corpus checks 5.
+**What reads levels** (files using `lods`, `Lod`, `addLod`, `chooseLod` or `MeshedBy`; own-tessellator 27fb276d, 2026-12-16): cad-scene 13, corpus checks 7, kerne-gui 5, step-export 2, step-import 1, kerne-cli 1, 3mf-import 1. `chooseLod` also reads a part's model, under a target with a deflection floor, where the part's B-rep has one.
+
+**Since the plan was written** (to 2026-12-16): three.js import and export are gone; `stepconv` is `kerne-cli convert`; the pool is kerne-workers'; the memory budget left tess-cache's key (a budget that coarsens nothing doesn't separate meshes), which `TessellationParameters.memoryBudget` would put back in a store's parameters (an M0 decision); a part's failed faces are outlined by cad-scene's `faceOutlines` on cad-geom, which step 6's failure path uses; healing works on the current model and `healingOf` (cad-brep) says how a model is healed, which section 4's step 3 needs.
 
 ## Step 6 against today's viewer
 
@@ -235,7 +255,12 @@ Read against viewer-refinement 1ea97790 (2026-12-13), before steps 1-4 exist. Wh
 
 ### Gaps and questions for when it's built
 
-1. **Who holds meshes at rest.** Today the page holds them: each mesh event transfers the buffers, the worker's level is left with detached arrays but its metadata, and the export lends the page's meshes back (`msg.meshes`). Models follow the same rule, with stand-ins that throw (`lentModel`). The simplest fit is to keep that rule: the page holds every slot's buffers and `meshesFromFile`'s; the worker keeps each mesh's metadata (`provenance`, `tessParams`, `sourceBrepHash`, records, `facesFromFallback`, `withheldFaces`) with lent stand-ins for its arrays. Mesh again's keep rule then needs only metadata, and the export takes the slot's buffers back as it does now. The plan asks this to be decided; this is the proposal to decide on.
+1. **Who holds meshes at rest.** Today the page holds them: each mesh event transfers the buffers, the worker's level is left with detached arrays but its metadata, and the export lends the page's meshes back (`msg.meshes`). Models follow the same rule, with stand-ins that throw (`lentModel`). The simplest fit is to keep that rule: the page holds every slot's buffers and `meshesFromFile`'s; the worker keeps each mesh's metadata (`provenance`, `tessParams`, `sourceBrepHash`, records, `facesFromFallback`, `withheldFaces`) with lent stand-ins for its arrays. Mesh again's keep rule then needs only metadata, and the export takes the slot's buffers back as it does now. **Decided (the user, 2026-12-16, M0):** this proposal. The page holds the buffers of every slot and of `meshesFromFile`; the worker keeps each mesh's metadata with lent stand-ins, borrowing a mesh back for its jobs. What the page keeps:
+   - always the drawn mesh (`meshForRendering`) and the file meshes (a file mesh can't be remade: the input's bytes are freed before meshing);
+   - under memory pressure, `meshForExport` dropped first (it's cleared after each export anyway), then `meshForManufacturing` and `meshForAnalysis` (remade on demand, mostly from the cache); what counts as pressure is step 6's to settle;
+   - Mesh again replaces `meshForRendering` only once the new mesh has arrived, so the part stays drawn; a part whose remesh fails falls back to section 4's step 1 (a file mesh), else its outlines, never the old tessellation; the other slots are kept only while their `tessParams` and `sourceBrepHash` match.
+
+   Alternatives: the worker holding every buffer and the page a copy of each drawn mesh (no borrowing, two copies of what's drawn); the page holding what it draws and the worker the rest (one copy and no borrowing, but two transfer paths as meshes change sides); for the remesh, clearing `meshForRendering` when it starts (lower peak memory, parts vanishing until their mesh comes).
 2. **Records on the page.** Details is to show each mesh's records, which today stay in the worker (the page gets only diagnostics). Either the mesh event carries the records (typed arrays, transferred), or Details asks the worker per part. The first is simpler; records are about as many numbers as faces, small beside the mesh.
 3. **A B-rep part's file mesh while it's judged** (the user, 2026-12-13): no placeholder. A mesh is shown only once it's been validated, so a B-rep part's file mesh stays hidden until the judge has run and triage has chosen it, as section 4 says. Today's viewer shows it at once; step 6 removes that.
 4. **The export's progress.** An export that tessellates (section 5, choice 3) needs meshing progress in the export dialog, which today shows only a beat each second.
@@ -244,7 +269,28 @@ Read against viewer-refinement 1ea97790 (2026-12-13), before steps 1-4 exist. Wh
 
 ## Who does it
 
-The work overlaps the Lead's own-tessellator lanes (cad-scene's tessellation, the pool, the corpus checks, tess-kerne's reporting) without being theirs. To be organized when it starts: the Lead's lanes the library and tess-kerne, this session the viewer, or another arrangement.
+Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the additive route below.
+
+| Who | Steps |
+|---|---|
+| cad-scene's healing and tessellation lane, and cad-brep | 1 (the types, `validate`); 2's cad-scene half (the records' fields and units, the `CHECK` mapping, judging moved into triage, coarsest-first, parts without a B-rep); 2b, by `splitOf`; cad-scene's README in 10 |
+| tess-kerne, cad-geom and cad-oracle lane | 2's tess-kerne half (its worst values reported where it says "passed" today; `expectedCounts` callable by triage in the workers); the judge entry for file meshes (cad-oracle) |
+| Integration, pool and corpus lane | 3 (the importers, our extras into `tessParams` and records); 4 (the pool's judge-and-records and heal-and-measure jobs, healing by `healingOf`); 8 (tess-cache); 7 (`exportView` without `chooseLod`, the extras, STEP's writer with its reader in step-import); 9's tests, corpus checks and logs; removing levels at M4 |
+| kerne-cli (the parity plan's lane) | 5 |
+| The viewer's lane | 6 |
+
+**The additive route.** Step 1 adds the slots, `meshesFromFile`, `TessellationParameters` and the `Mesh` fields beside `Part.lods`, and `tessellateScene` fills both; every reader moves to the slots in its own step; `Lod`, `MeshedBy`, `addLod` and `chooseLod` are removed last, at M4, in one commit. Every merge point is then a tree that builds and passes, at the cost of both representations living together until M4. The alternative, the plan as first written (levels removed in step 1), is one breaking merge across every file that reads levels, with no passing tree between M1 and M3.
+
+**Order and merge points.**
+
+- **M0, the user's decisions** before any code: a file mesh's stated accuracy (decided: shown only, section 1); `memoryBudget` and `capCeiling` (decided: a store's parameters, section 1); the mapping of today's `CHECK` values (decided: six values, section 2); whether a closed part with shells touching at a vertex is an error under each target (decided: touching isn't a criterion, a topologically non-manifold vertex is, 2b); which side holds meshes at rest in the viewer (decided: the page, step 6's first gap); finish-meshDeviationJudge's three STEP decisions (decided: all four containers, records only with extras, one mesh per part). M0 is complete.
+- **Phase A** (in parallel, from M0): 2b (its own `RECORDS_VERSION` bump); tess-kerne's reporting and `expectedCounts`.
+- **M1** (a gate): step 1 merged, additively.
+- **Phase B** (in parallel): step 2 (both halves); steps 3, 4 and 8.
+- **M2** (a gate, and the logs of the corpus checks that read levels): the library complete, levels still present.
+- **Phase C** (in parallel): steps 5, 6 and 7.
+- **M3** (a gate and the viewer's browser check).
+- **M4:** levels removed (one commit across packages); step 9's corpus logs regenerated; step 10's docs, each by its lane; CLAUDE.md's Decisions where they name levels.
 
 ## Backlog from this plan
 

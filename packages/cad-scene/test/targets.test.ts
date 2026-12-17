@@ -13,7 +13,8 @@ const deg = (d: number) => (d * Math.PI) / 180;
  * both).
  */
 function one(x: Partial<Record<keyof FaceRecords, number>> = {}): FaceRecords {
-  const v = { triangles: 100, degenerate: 0, nonManifoldEdges: 0, openEdges: 4, holeEdges: 0, tolerance: 1e-5,
+  const v = { triangles: 100, degenerate: 0, overusedEdges: 0, misorientedEdges: 0, nonManifoldVertices: 0,
+    pinchedVertices: 0, openEdges: 4, holeEdges: 0, tolerance: 1e-5,
     area: 1, oracleArea: 1, areaClass: AREA.pass, deviation: NaN, deviationCheck: CHECK.passed, normalAngle: NaN,
     normalCheck: CHECK.passed, turned: 0, folds: 0, foldArea: 0, minAngle: deg(30), belowMinAngle: 0, longestEdge: 1,
     expected: 50, expectedSource: EXPECTED.firstMeshing, unsewnEdges: 0, orientation: ORIENTATION.asShipped, filled: 0,
@@ -43,7 +44,14 @@ test('crit-complete, crit-manifold, crit-oriented, crit-turned, crit-degenerate:
   assert.deepEqual(classes(one({ triangles: 0 }), 'crit-complete'), all('error'));
   // (Only the sliver fill meshed it: a warning under every target.)
   assert.deepEqual(classes(one({ filled: 1 }), 'crit-complete'), all('warn'));
-  assert.deepEqual(classes(one({ nonManifoldEdges: 1 }), 'crit-manifold'), ['warn', 'error', 'error']);
+  assert.deepEqual(classes(one({ overusedEdges: 1 }), 'crit-manifold'), ['warn', 'error', 'error']);
+  assert.deepEqual(classes(one({ misorientedEdges: 1 }), 'crit-manifold'), ['warn', 'error', 'error']);
+  // A non-manifold vertex, within the face or across faces: an error under manufacturing and analysis, nothing under
+  // rendering (whose crit-manifold only warns).
+  assert.deepEqual(classes(one({ nonManifoldVertices: 1 }), 'crit-manifold'), ['pass', 'error', 'error']);
+  assert.deepEqual(classes(one({ pinchedVertices: 2 }), 'crit-manifold'), ['pass', 'error', 'error']);
+  assert.equal(classify(one({ pinchedVertices: 2, misorientedEdges: 1 }), 0, TARGETS.analysis, ctx)
+    .criteria['crit-manifold'].value, 3);
   assert.deepEqual(classes(one({ holeEdges: 2 }), 'crit-manifold'), ['warn', 'error', 'error']);
   assert.deepEqual(classes(one({ unsewnEdges: 1 }), 'crit-manifold'), ['warn', 'error', 'error']);
   // (Holes unknown: not counted; not joined: unverified.)
@@ -56,7 +64,7 @@ test('crit-complete, crit-manifold, crit-oriented, crit-turned, crit-degenerate:
   // A target warning of a criterion and failing it too: the error.
   const both = { ...TARGETS.rendering, levels: { ...TARGETS.rendering.levels,
     'crit-manifold': { warn: 1, error: 1 } } };
-  assert.equal(classify(one({ nonManifoldEdges: 1 }), 0, both, ctx).criteria['crit-manifold'].class, 'error');
+  assert.equal(classify(one({ overusedEdges: 1 }), 0, both, ctx).criteria['crit-manifold'].class, 'error');
   // Each criterion by its own level: a target failing a turned-over shell but only warning of turned triangles.
   const strict = { ...TARGETS.rendering, levels: { ...TARGETS.rendering.levels, 'crit-oriented': { error: 1 } } };
   assert.equal(classify(one({ orientation: ORIENTATION.turned }), 0, strict, ctx).criteria['crit-oriented'].class,

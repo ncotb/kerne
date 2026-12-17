@@ -645,7 +645,7 @@ export const joinedMessage = (edges: number[]): string => messageOf('mesh.joined
 export function joinResult(d: BrepData, r: TessellationResult, deflection: number, joined?: Joined):
   TessellationResult {
   const sewn = (x: TessellationResult, open: readonly number[]): TessellationResult => (x.records
-    ? { ...x, records: recordSewn(x.records, d, open, !!(x.edges && x.edgePositions)) } : x);
+    ? { ...x, records: recordSewn(x.records, d, open, !!(x.edges && x.edgePositions), x) } : x);
   if (!openEdgesCount(r.diagnostics)) return sewn(r, []);
   const j = joined ?? joinEdges(d, r, deflection);
   if (!j.joined.length) return sewn(r, j.open);

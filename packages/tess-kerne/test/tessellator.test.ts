@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { BackendError, type BackendErrorCode, CHECK, coded, faceRecords, hasCode, KERNE_MESSAGES, openEdges,
   oracleMeasures, setAreaOracle, TARGETS, type TessellationProgress, type TessellationResult, checkSplitOf,
-  splitByPosition, topologyProblems } from '@ncotb/cad-scene';
+  splitByPosition, topologyProblems, weld } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
 const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
@@ -1842,7 +1842,7 @@ test('splitOf by topology: a cube\'s corners three faces\' each, a void\'s box a
   assert.equal(seam, 2 * pairs.length);
   // The spheres: no two points coincide but by topology (a pole's, a cut's two sides), so as a weld would say.
   const sp = await of('spheres');
-  assert.deepEqual(sp.splitOf, splitByPosition(sp.positions).splitOf);
+  assert.deepEqual(sp.splitOf, splitByPosition(sp.positions, sp.indices).splitOf);
   // Two squares on z = 0, (0, 0)-(1, 1) and (1, 0)-(2, 1) along x = 1, or (1, 1)-(2, 2) at the corner (1, 1): their
   // own vertices and edges there, so apart by topology, though a weld joins the side's two ends or the corner; given
   // the one edge, its two ends one.
@@ -1870,7 +1870,7 @@ test('splitOf by topology: a cube\'s corners three faces\' each, a void\'s box a
     const r = await squares(dx, dy, false);
     assert.equal(r.positions.length / 3, 8);
     assert.deepEqual(classes(r), []);
-    assert.equal(splitByPosition(r.positions).splitOf!.filter((x, v) => x !== v).length, welded);
+    assert.equal(8 - weld(r.positions).positions.length / 3, welded);
   }
   const joined = await squares(1, 0, true);
   assert.deepEqual(classes(joined).map((c) => c.length), [2, 2]);
@@ -1881,6 +1881,51 @@ test('splitOf by topology: a cube\'s corners three faces\' each, a void\'s box a
   assert.equal(roof.faces.length, 1);
   assert.ok(classes(roof).length >= 3);
   assert.ok(classes(roof).some((c) => c.length === 4));
-  assert.deepEqual(roof.splitOf, splitByPosition(roof.positions).splitOf);
+  assert.deepEqual(roof.splitOf, splitByPosition(roof.positions, roof.indices).splitOf);
+});
+
+test('splitOf by topology, a class per fan at a model vertex: two cubes meeting at a corner and two cones tip to tip, '
+  + 'as two shells or one pinched there, leave each fan\'s points at the vertex a class of their own', { skip },
+async () => {
+  const t = await tessellator();
+  const run = (name: 'cornerCubes' | 'cornerCubesOneShell' | 'apexCones' | 'apexConesOneShell') =>
+    t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS[name]().finish().buffer) });
+  const at = (r: TessellationResult, v: number, p: number[]) => [0, 1, 2].every((i) => r.positions[3 * v + i] === p[i]);
+  // Each vertex's face: the range of `faces` its triangles are in.
+  const faceOf = (r: TessellationResult) => {
+    const f = new Int32Array(r.positions.length / 3).fill(-1);
+    r.faces.forEach((g, j) => { for (let k = g.start; k < g.start + g.count; k++) f[r.indices[k]!] = j; });
+    return f;
+  };
+  // The cubes' planes meshed on their corners alone: 12 faces of 4 points, 16 corners of 3 faces each, two of them at
+  // (1, 1, 1), one cube's three faces each.
+  for (const name of ['cornerCubes', 'cornerCubesOneShell'] as const) {
+    const r = await run(name);
+    assert.equal(r.splitOfBy, 'topology', name);
+    assert.deepEqual(checkSplitOf(r), [], name);
+    assert.equal(r.positions.length / 3, 48, name);
+    const cs = classes(r);
+    assert.deepEqual(cs.map((c) => c.length), new Array(16).fill(3), name);
+    const f = faceOf(r);
+    const shared = cs.filter((c) => at(r, c[0]!, [1, 1, 1]));
+    assert.equal(shared.length, 2, name);
+    // (The first cube's faces are the first six: the builder's order, which tess-kerne keeps.)
+    assert.deepEqual(shared.map((c) => c.map((v) => f[v]! < 6 ? 0 : 1)).sort(), [[0, 0, 0], [1, 1, 1]], name);
+    assert.deepEqual(topologyProblems(r), { by: 'topology', problems: [] }, name);
+  }
+  // The cones: every point at the apex in a class of its face's alone (a pole's fans one point within the face), one
+  // class per cone.
+  for (const name of ['apexCones', 'apexConesOneShell'] as const) {
+    const r = await run(name);
+    assert.equal(r.splitOfBy, 'topology', name);
+    assert.deepEqual(checkSplitOf(r), [], name);
+    assert.equal(r.faces.length, 2, name);
+    const f = faceOf(r), s = r.splitOf!;
+    const apex = [...Array(r.positions.length / 3).keys()].filter((v) => at(r, v, [0, 0, 0]));
+    assert.ok(apex.some((v) => f[v] === 0) && apex.some((v) => f[v] === 1), name);
+    const roots = new Set(apex.map((v) => s[v]!));
+    assert.equal(roots.size, 2, name);
+    for (const root of roots) assert.equal(new Set(apex.filter((v) => s[v] === root).map((v) => f[v])).size, 1, name);
+  }
 });
 

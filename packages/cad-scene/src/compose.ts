@@ -76,10 +76,11 @@ export function composeResults(d: BrepData, a: TessellationResult, b: Tessellati
   const measures = [...(a.measures ?? []).filter((m) => !faces.has(m.entityId)),
     ...(b.measures ?? []).filter((m) => faces.has(m.entityId))];
   // Classes: each side's kept where both are by topology (the points the two share are the join's and zip's to
-  // pair), else made again by position over the whole.
+  // pair), else made again by position over the whole (splitByPosition: a point's fans apart).
   const classes = a.splitOfBy === 'topology' && b.splitOfBy === 'topology'
-    ? splitAfterRenumber(splitConcat([{ ...a, vertices: na }, { ...b, vertices: nb }], positions), renum, used)
-    : splitByPosition(positions);
+    ? splitAfterRenumber(splitConcat([{ ...a, vertices: na }, { ...b, vertices: nb }], positions, indices), renum,
+      used)
+    : splitByPosition(positions, indices);
   const { normals: _, ...rest } = withSplit(a, classes);
   const out: TessellationResult = { ...rest, positions, indices, faces: outFaces,
     ...(normals ? { normals } : {}),

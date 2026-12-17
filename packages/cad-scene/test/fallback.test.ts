@@ -193,7 +193,8 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   const a = fake('a', failedPart), b = fake('b', sound);
   const t = new FallbackTessellator(a, b);
   await t.init();
-  assert.deepEqual(t.info, { name: 'a+b', backends: { primary: 'a', fallback: 'b' }, version: '1; fallback b 1',
+  assert.deepEqual(t.info, { name: 'a+b', backends: { primary: 'a', fallback: 'b',
+    primaryVersion: '1', fallbackVersion: '1' }, version: '1; fallback b 1',
     license: 'A; B', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true, supportsCurves: false });
   assert.equal(t.timeoutMs, 1000);
   assert.equal(new FallbackTessellator(fake('a', sound), fake('a', sound)).info.license, 'A');
@@ -282,14 +283,14 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
     ['error', 'mesh.facesFailed', { count: 1, faces: [24] }]]);
   assert.equal(c.faces.reduce((n, f) => n + f.count, 0), c.indices.length);
   // Classes: both by topology, each side's kept (renumbered; the seam between them the join's); else by position.
-  const topo = (r: TessellationResult): TessellationResult => ({ ...r, ...splitByPosition(r.positions),
+  const topo = (r: TessellationResult): TessellationResult => ({ ...r, ...splitByPosition(r.positions, r.indices),
     splitOfBy: 'topology' });
   const ct = composeResults(model, topo(a), topo(b), new Set([21, across]));
   assert.deepEqual([ct.splitOfBy, checkSplitOf(ct)], ['topology', []]);
   const seam = topologyProblems(ct).problems;
   assert.ok(seam.length === 1 && seam[0]!.kind === 'boundary', JSON.stringify(seam));
   const cp = composeResults(model, topo(a), b, new Set([21, across]));
-  assert.deepEqual([cp.splitOfBy, cp.splitOf], ['position', splitByPosition(cp.positions).splitOf]);
+  assert.deepEqual([cp.splitOfBy, cp.splitOf], ['position', splitByPosition(cp.positions, cp.indices).splitOf]);
   // The second's coarsening (smlib.memoryCoarsened: its whole part meshed coarser) kept where its faces are taken,
   // after the first's; none taken, not.
   const coarsened = coded('warning', 'smlib.memoryCoarsened', { budget: 1, estimate: 1, from: 0.1, to: 0.2 });
