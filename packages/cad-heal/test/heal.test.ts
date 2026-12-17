@@ -59,13 +59,13 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
     diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(scene, { progress: (p) => said.push(p) }, await (await import('@ncotb/cad-geom')).init());
   const at: (HealProgress | undefined)[] = [undefined, { fix: 'strayPole' }, { fix: 'segmentJoin' },
-    { fix: 'vertexSplit' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' }, { fix: 'finDrop' },
-    { fix: 'loopSense' }, { fix: 'lineOnVertices' },
+    { fix: 'vertexSplit' }, { fix: 'looseSide' }, { fix: 'edgeSew' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' },
+    { fix: 'finDrop' }, { fix: 'loopSense' }, { fix: 'lineOnVertices' },
     { fix: 'pcurveTight' }, { stage: 'ranges' }, { fix: 'coincidentEdges' }, { fix: 'trimOvershoot' },
     { fix: 'vertexOnEdge' }, { fix: 'flatPieceDrop' }, { fix: 'loopSense', stage: 'faceBounds', flagged: false },
     { fix: 'orientShells' }, { fix: 'orientShells', stage: 'faces' },
     { fix: 'loopSense', stage: 'faceBounds', flagged: true }, { fix: 'orientShells', stage: 'shells' },
-    { fix: 'looseSide' }, { stage: 'judging' }, { stage: 'finishing' }];
+    { stage: 'judging' }, { stage: 'finishing' }];
   assert.deepEqual(said, at.map((a) => ({ part: 0, parts: 1, ...(a ? { at: a } : {}) })),
     `fewer than ${PROGRESS_EVERY} coedges: no coedge line`);
 });

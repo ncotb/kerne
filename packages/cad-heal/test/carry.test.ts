@@ -30,7 +30,8 @@ const measured = (d: BrepData, analysis?: ArrayBuffer) => {
   const m = o.face(sphere(d));
   return { flags: m.flags, area: m.area.value };
 };
-const A = {}, B = { fixes: { orientShells: false, looseSide: false } };
+// (edgeSew off throughout: it would sew the ball's sphere and flat into a solid, leaving no loose face.)
+const A = { fixes: { edgeSew: false } }, B = { fixes: { edgeSew: false, orientShells: false, looseSide: false } };
 
 test('a turns, b doesn\'t: the shell\'s facing and volume, and the loose face settled, carried into b\'s analysis',
   async () => {
@@ -60,10 +61,10 @@ test('a turns, b doesn\'t: the shell\'s facing and volume, and the loose face se
 
 test('b\'s own looseSide decides the face: its decision, not a\'s, in b\'s analysis', async () => {
   // a without looseSide (the face as given), its analysis said to have settled the face; b with looseSide reverses it.
-  const m = fixture(), a = await healPart(m, { fixes: { looseSide: false } }, module);
+  const m = fixture(), a = await healPart(m, { fixes: { edgeSew: false, looseSide: false } }, module);
   const said = openAnalysis(a.analysis!.buffer.slice(0));
   said.face.turned[sphere(a.model)] = 8;
-  const ab = await healedAgain(module, { model: a.model, analysis: said }, {});
+  const ab = await healedAgain(module, { model: a.model, analysis: said }, A);
   const x = await analysisFor(ab.model, ab.analysis!);
   assert.equal(x.face.turned[sphere(ab.model)], 4, 'reversed by b, and only that');
   // b ran orientShells: its own shell rows, nothing turned.

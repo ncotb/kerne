@@ -73,7 +73,8 @@ const DATA = `
 `;
 
 const outline = async (faces?: number[]) => {
-  const { scene } = await importStep(file(DATA));
+  // (edgeSew off: it would sew #200's arc onto #100's, its outline then the kept edge's, from its start.)
+  const { scene } = await importStep(file(DATA), { heal: { fixes: { edgeSew: false } } });
   const part = scene.parts[0]!;
   const o = faceOutlines(part.brep!.model, part.origin, { linearDeflection: 0.01, angularDeflection: 0.1 },
     faces ? new Set(faces) : undefined);
