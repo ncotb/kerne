@@ -505,7 +505,7 @@ test('edgeSew in healPart: pairs the fixes after it bring within reach sewn in t
   const shifts = [['in its plane', out, [0, 0, 0]], ['along its normal', () => [0, 0, -0.015] as P, [0, 0, 0]],
     ['in its plane, the face lifted', out, [0, 0, 0.004]]] as const;
   // The bottom a B-spline patch, pcurveMissingOnFreeForm on: its sewn uses given projected p-curves after the second
-  // sewing, whose ends are settled after.
+  // sewing, their ends within the tolerances it grew (nothing settled after it).
   const optss = [[{}, -1], [{ fixes: { pcurveMissingOnPlane: true } }, -1],
     [{ fixes: { pcurveMissingOnFreeForm: true } }, 0]] as const;
   for (const [how0, lineShift, corners] of shifts) for (const [opts, spline] of optss) {

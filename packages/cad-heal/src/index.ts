@@ -291,8 +291,9 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     curves = madeRecord(curves, made);
   }
   // The ends' gaps measured again where those fixes split or moved things (fix/settle.ts): tolerances grown to cover
-  // them, as the curves' fixes would on the result.
-  if (merge || trim || touch || resew) {
+  // them, as the curves' fixes would on the result. Not after the second sewing: sewing grows the edge it keeps and the
+  // vertices it merges over every gap it makes, so the ends it leaves are within them already.
+  if (merge || trim || touch) {
     const s = settleEnds(geom, healed, fixes);
     if (s) {
       for (const x of s.growth.diagnostics(true)) diagnostics.push(x);
