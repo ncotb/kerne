@@ -55,6 +55,8 @@ interface OcctModule {
   /** The native route: a part's cad-brep buffer built by the builder (builds before phase 7 lack it). */
   _occt_tessellate_model?(data: number, len: number, lin: number, ang: number, ox: number, oy: number,
     oz: number): number;
+  /** Per vertex, its class's smallest vertex, by the model's edges (builds before classes by topology lack it). */
+  _occt_split_of?(): number;
   _occt_free(): void;
 }
 
@@ -70,7 +72,7 @@ export const MAX_MESSAGES = 10;
 export const MAX_MESSAGE_CHARS = 1000;
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 8;
+const ADAPTER = 9;
 
 /** Collects one tessellate call's messages, within the limits. Exported for the tests. */
 export class Messages {
@@ -312,9 +314,13 @@ export class OcctTessellator implements Tessellator {
       faces.push({ entityId: id(faceData[i]!), start: faceData[i + 1]!,
         count: faceData[i + 2]! });
     }
-    // (Classes by position, each fan of a point its own, until the backend reports its own: split.ts.)
-    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
-      ...splitByPosition(positions, indices), splitOfBy: 'position' };
+    // (Classes by topology: the wrapper's, from the model's edges, native/occt_tess.cpp; the array only where some
+    // vertex is a split of another. A module built before has none: by position then, each fan of a point its own.)
+    const splitOf = m._occt_split_of ? u32(m._occt_split_of(), nv) : undefined;
+    const classes: Pick<TessellationResult, 'splitOf' | 'splitOfBy'> = splitOf
+      ? { ...(splitOf.some((x, v) => x !== v) ? { splitOf } : {}), splitOfBy: 'topology' }
+      : { ...splitByPosition(positions, indices), splitOfBy: 'position' };
+    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics, ...classes };
     const nm = req.measures ? m._occt_num_measures?.() ?? 0 : 0;
     if (nm) {
       const at = m._occt_measures!() >> 3;

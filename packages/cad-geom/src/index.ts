@@ -98,7 +98,7 @@ export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> exte
 }
 
 /** The module's C API version this layer speaks (cg_api_version). */
-const API_VERSION = 5;
+const API_VERSION = 6;
 
 type Fn = (...args: number[]) => number;
 interface GeomExports {
@@ -604,6 +604,15 @@ export class Geometry {
       Object.defineProperty(this.prototype, Symbol.for('Symbol.dispose'), { configurable: true, writable: true,
         value(this: Geometry) { this.dispose(); } });
     }
+  }
+
+  /**
+   * The part's size, about its box's diagonal (part_size.h's partSize: vertices, edges' curves and faces' surfaces
+   * sampled, surface items over their domains): the length tess-kerne's maxEdge is a fraction of, the one definition
+   * judging any backend's mesh by that limit takes. 0 for a part with no geometry it samples.
+   */
+  partSize(): number {
+    return this.fn('model_part_size')(this.live());
   }
 
   // -- Curves.
