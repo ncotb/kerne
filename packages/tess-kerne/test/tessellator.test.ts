@@ -1715,7 +1715,7 @@ test('freeFormStretchBudget: bsplineTrough under the analysis target\'s limits, 
     const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.1,
       angularDeflection: 0.26,
       ...TARGETS.analysis.meshing, ...(budget !== undefined ? { freeFormStretchBudget: budget } : {}) });
-    const records = faceRecords({ linearDeflection: 0.1, minAngle: TARGETS.analysis.meshing.minAngle }, r, model,
+    const records = faceRecords({ linearDeflection: 0.1 }, r, model,
       { partSize: t.partSize(data) });
     return judgeByTarget({ ...r, records }, TARGETS.analysis, { linearDeflection: 0.1, angularDeflection: 0.26,
       backend: 'kerne' });

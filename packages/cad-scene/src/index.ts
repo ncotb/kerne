@@ -36,13 +36,15 @@ export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMe
 export { composeResults } from './compose.ts';
 export { failedError, failedMessage, FILL_SKIP_WORDS, type FillSkip, faceTolerance, FILL_WIDTH, filledMessage,
   fillFaces, fillResult, type Filled, isFailedError } from './fill.ts';
-export { AREA, CHECK, RECORDS_VERSION, composeRecords, DEFAULT_MIN_ANGLE, EXPECTED, faceRecords, ORIENTATION,
+export { AREA, CHECK, RECORDS_VERSION, composeRecords, EXPECTED, faceRecords, ORIENTATION,
   type RecordInputs, hasValue, recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected }
   from './records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
   type CriterionClass, deflectionFor, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
   modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
+export { type CountExpected, type TriageCounts, type TriageInput, type TriageOutput, triagePart, type TriageRequest }
+  from './triage.ts';
 export { earsOf, JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult,
   type Joined, POLYGON_MOST, type SplitFlipsWhy } from './join.ts';
 export { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';

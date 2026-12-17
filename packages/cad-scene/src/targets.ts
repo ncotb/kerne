@@ -185,8 +185,16 @@ export interface FaceClasses {
   overall: 'pass' | 'warn' | 'error';
 }
 
-/** What classify needs besides the record: the request's deflections (crit-distance's and crit-angle's true limits). */
-export interface ClassifyContext { linearDeflection: number; angularDeflection: number }
+/**
+ * What classify needs besides the record: the request's deflections (crit-distance's and crit-angle's true limits),
+ * and crit-triangles' expected counts by face id where triage counted them (triagePart); where `expected` is absent
+ * the records' own count is read.
+ */
+export interface ClassifyContext {
+  linearDeflection: number;
+  angularDeflection: number;
+  expected?: ReadonlyMap<number, number>;
+}
 
 /** A magnitude's class by its ratio to the true limit: past error, past warn, else passed. */
 function byRatio(level: Level, ratio: number): FaceClass {
@@ -274,7 +282,9 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
       ratio: longest / (frac * size) };
   // crit-triangles: min(ceiling, max(floor, multiple x expected)); without a count, passed to the floor, an error past
   // the ceiling, unverified between.
-  const expected = r('expectedSource') === EXPECTED.none ? NaN : r('expected');
+  const counted = ctx.expected?.get(records.entityId[k]!);
+  const expected = ctx.expected ? (counted !== undefined && counted > 0 ? counted : NaN)
+    : r('expectedSource') === EXPECTED.none ? NaN : r('expected');
   if (Number.isFinite(expected)) {
     const limit = Math.min(target.ceiling, Math.max(H_FLOOR, H_MULTIPLE * expected));
     c['crit-triangles'] = { class: byRatio(L['crit-triangles'], triangles / limit), value: triangles, limit,

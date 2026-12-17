@@ -225,9 +225,8 @@ export interface FaceRecords {
    */
   folds: Uint32Array;
   foldArea: Float64Array;
-  /** crit-smallest-angle: its smallest angle, and its triangles under the request's minAngle. */
+  /** crit-smallest-angle: its smallest triangle angle (radians). */
   minAngle: Float64Array;
-  belowMinAngle: Uint32Array;
   /** crit-longest-edge: its longest edge. */
   longestEdge: Float64Array;
   /** crit-triangles: its expected triangles and where the count came from (records.ts's EXPECTED). */
