@@ -2639,6 +2639,52 @@ struct PartMesher::Impl {
   /** Per model edge, the faces whose loops use it (shippedBeside's neighbours). */
   std::vector<std::vector<int>> facesOfEdge;
   /**
+   * The fans at the model's vertices (fanOf), made when boundaryKeys first asks: each use of a vertex by a face (the
+   * vertex ends an edge the face's loops use), keyed vertex << 32 | face and sorted, and its parent in a union-find
+   * whose roots are each the least index among the uses joined with it (fanRootOf). Two uses of a vertex are one fan
+   * where an edge ending at the vertex is used by both faces, or through a chain of such: faces meeting at the vertex
+   * only (two shells touching at a point, one shell pinched there) are separate fans.
+   */
+  std::vector<uint64_t> fanUse;
+  std::vector<uint32_t> fanRoot;
+  bool fansMade = false;
+  void makeFans() {
+    fansMade = true;
+    auto use = [](int v, int f) { return static_cast<uint64_t>(v) << 32 | static_cast<uint32_t>(f); };
+    for (int e = 0; e < m.edges(); e++)
+      for (const int f : facesOfEdge[e])
+        for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+          if (v >= 0) fanUse.push_back(use(v, f));
+    std::sort(fanUse.begin(), fanUse.end());
+    fanUse.erase(std::unique(fanUse.begin(), fanUse.end()), fanUse.end());
+    fanRoot.resize(fanUse.size());
+    for (uint32_t k = 0; k < fanRoot.size(); k++) fanRoot[k] = k;
+    auto index = [&](uint64_t u) {
+      return static_cast<uint32_t>(std::lower_bound(fanUse.begin(), fanUse.end(), u) - fanUse.begin());
+    };
+    for (int e = 0; e < m.edges(); e++) {
+      const std::vector<int>& fs = facesOfEdge[e];
+      for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+        for (size_t i = 1; v >= 0 && i < fs.size(); i++) {
+          const uint32_t a = fanRootOf(index(use(v, fs[0]))), b = fanRootOf(index(use(v, fs[i])));
+          if (a != b) fanRoot[std::max(a, b)] = std::min(a, b);
+        }
+    }
+  }
+  uint32_t fanRootOf(uint32_t k) {
+    while (fanRoot[k] != k) k = fanRoot[k] = fanRoot[fanRoot[k]];
+    return k;
+  }
+  /**
+   * Face f's fan at vertex v (makeFans): the same number for the faces of one fan, unique to it. Asked only of a vertex
+   * ending a model edge in edgesOf[f], whose model edges are its loops', a use makeFans listed from facesOfEdge.
+   */
+  uint32_t fanOf(int v, int f) {
+    if (!fansMade) makeFans();
+    const uint64_t u = static_cast<uint64_t>(v) << 32 | static_cast<uint32_t>(f);
+    return fanRootOf(static_cast<uint32_t>(std::lower_bound(fanUse.begin(), fanUse.end(), u) - fanUse.begin()));
+  }
+  /**
    * Into `out`, as shipped (float32 minus PartOptions::outputOrigin where it's known, as the criteria's shippedAt):
    * the corners of each neighbour's current triangles with a corner exactly on one of face f's boundary points, the
    * neighbours (faces sharing a model edge with f) in order. A point of f's beside an edge can weld in the output only
@@ -3833,7 +3879,7 @@ int PartMesher::rounds() const { return impl_->rounds; }
 int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
 void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
-  const Impl& I = *impl_;
+  Impl& I = *impl_;
   const Model& m = I.m;
   const FaceMesh& fm = I.faces[f];
   // (A point's exact position, -0 as 0, as three words.)
@@ -3852,7 +3898,8 @@ void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
       uint64_t key = kEdgeKey | static_cast<uint64_t>(e) << 32 | i;
       if (e < m.edges() && (i == 0 || i + 1 == P.size()))
         for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
-          if (v >= 0 && bitsOf(m.vertexPoint(v)) == bitsOf(P[i])) key = std::min(key, static_cast<uint64_t>(v));
+          if (v >= 0 && bitsOf(m.vertexPoint(v)) == bitsOf(P[i]))
+            key = std::min(key, static_cast<uint64_t>(I.fanOf(v, f)));
       at.push_back({bitsOf(P[i]), key});
     }
   }
