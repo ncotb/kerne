@@ -1,11 +1,13 @@
 // manufacturing_corpus's topology section (topologyCounts) on hand-worked triangles: closure by a mesh's classes and by
 // position, and the edges paired by position that the classes keep apart, by where they lie. And its parts with a
-// face without triangles (withoutTriangles): not meshed against withheld, the withheld by criterion.
+// face without triangles (withoutTriangles): not meshed against withheld, the withheld by criterion, and those by
+// crit-distance and crit-angle by their check's kind and ratio to the limit (withheldHow).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
-import type { DiagnosticData } from '../packages/cad-scene/src/index.ts';
-import { freshBackend, topologyCounts, withoutTriangles } from '../corpus_checks/manufacturing_corpus.ts';
+import { CHECK, type CriterionFinding, type DiagnosticData, type FaceRecords }
+  from '../packages/cad-scene/src/index.ts';
+import { freshBackend, topologyCounts, withheldHow, withoutTriangles } from '../corpus_checks/manufacturing_corpus.ts';
 
 // A tetrahedron, outward: every edge once each way. Faces 10 apart share a model edge (and a face with itself, as
 // faceNeighbours says).
@@ -82,4 +84,36 @@ test('withoutTriangles: a face its backend didn\'t mesh, withheld or not: not me
   withoutTriangles(B, 'e #5', faces([1, 2, 3]), tris({ 1: 3 }), said([2], [['crit-area', [2]]]));
   assert.deepEqual([B.withWithheld, B.withUnmeshed], [0, 3]);
   assert.deepEqual([B.withheldParts, B.withheldFaces, B.withheldWhere], [{}, {}, {}]);
+});
+
+// Records of faces 7, 8 and 9 (only the check columns read): 7 measured, 8 a lower bound for distance and sampled for
+// angle, 9 sampled for distance.
+const records = { entityId: Uint32Array.from([7, 8, 9]),
+  deviationCheck: Uint8Array.from([CHECK.measured, CHECK.lowerBound, CHECK.sampled]),
+  normalCheck: Uint8Array.from([CHECK.measured, CHECK.sampled, CHECK.passed]) } as unknown as FaceRecords;
+const finding = (criterion: 'crit-distance' | 'crit-angle', ratio?: number): CriterionFinding =>
+  ({ criterion, ...(ratio !== undefined ? { ratio } : {}) });
+
+test('withheldHow: the check\'s kind from the face\'s row, the ratio\'s band, each criterion its own column', () => {
+  assert.equal(withheldHow('crit-distance', finding('crit-distance', 2.5), records, 0), 'measured <=3x');
+  assert.equal(withheldHow('crit-distance', finding('crit-distance', 3), records, 1), 'lowerBound <=3x');
+  assert.equal(withheldHow('crit-angle', finding('crit-angle', 3.01), records, 1), 'sampled <=5x');
+  assert.equal(withheldHow('crit-distance', finding('crit-distance', 10), records, 2), 'sampled <=10x');
+  assert.equal(withheldHow('crit-angle', finding('crit-angle', 10.5), records, 0), 'measured >10x');
+  assert.equal(withheldHow('crit-angle', finding('crit-angle', 5), records, 2), 'passed <=5x');
+  assert.equal(withheldHow('crit-distance', undefined, records, undefined), 'no row no ratio');
+  assert.equal(withheldHow('crit-angle', finding('crit-angle', 4), undefined, undefined), 'no records <=5x');
+});
+
+// (Face 6 meshed and in crit-angle's list but not withheld: left out.)
+test('withoutTriangles: withheld faces by distance and angle tallied by check and ratio, each face by its own', () => {
+  const B = freshBackend();
+  const found = new Map([[7, [finding('crit-distance', 2.5), finding('crit-angle', 12)]],
+    [8, [finding('crit-angle', 4)]], [9, [finding('crit-distance', 6)]]]);
+  withoutTriangles(B, 'g #7', faces([6, 7, 8, 9]), tris({ 6: 2 }),
+    said([7, 8, 9], [['crit-distance', [7, 9]], ['crit-angle', [6, 7, 8]], ['crit-area', [8]]]), found, records);
+  assert.deepEqual(B.withheldHow, {
+    'crit-distance': { 'measured <=3x': 1, 'sampled <=10x': 1 },
+    'crit-angle': { 'measured >10x': 1, 'sampled <=5x': 1 } });
+  assert.deepEqual(B.withheldFaces, { 'crit-distance': 2, 'crit-angle': 2, 'crit-area': 1 });
 });
