@@ -992,38 +992,33 @@ test('fallbackOf: parts whole by why, and the parts and faces with faces by the 
   assert.deepEqual(fallbackOf([]), { whole: 0, wholeBy: {}, parts: 0, faces: 0 });
 });
 
-test('failingParts: a part withholding faces at these deflections, not at another edges\' angle; not under '
-  + 'rendering', () => {
-  const lod = (edge: number) => ({ mesh: { origin: [0, 0, 0] as [number, number, number],
-    positions: new Float32Array(), indices: new Uint32Array(), faces: [] }, from: 'tessellated' as const,
-    linearDeflection: 0.1, angularDeflection: 0.4, edgeAngularDeflection: edge, target: 'analysis', withheld: [7] });
-  const part = (edge: number) => ({ name: 'p', sources: [], properties: {}, origin: [0, 0, 0] as [number, number,
-    number], lods: [lod(edge)], brep: { model: new DataView(new ArrayBuffer(8)) } });
-  const scene = { parts: [part(0.2), part(0.3)] } as unknown as Parameters<typeof failingParts>[0];
-  const meshes = new Map([[0, 1], [1, 1]]);
-  assert.deepEqual(failingParts(scene, meshes, 'analysis', { linearDeflection: 0.1, angularDeflection: 0.4 }), [0]);
-  assert.deepEqual(failingParts(scene, meshes, 'analysis', { linearDeflection: 0.1, angularDeflection: 0.4,
-    edgeAngularDeflection: 0.3 }), [1]);
+// A part's export mesh decides, not its levels: a level withholding a face or not a manifold, its export mesh clean,
+// doesn't fail it; its export mesh absent (tessellateScene clears it where a part fails) does; a part without a B-rep
+// never does.
+const slotPart = (slot: object | undefined, level: object = {}, brep = true) => ({ name: 'p', sources: [],
+  properties: {}, origin: [0, 0, 0], ...(brep ? { brep: { model: new DataView(new ArrayBuffer(8)) } } : {}),
+  lods: [{ from: 'tessellated', linearDeflection: 0.1, angularDeflection: 0.4, target: 'analysis',
+    mesh: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [], ...level } }],
+  ...(slot ? { meshForExport: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(),
+    faces: [], ...slot } } : {}) });
+
+test('failingParts: a part whose export mesh withholds a face, or is absent; not under rendering but where absent',
+  () => {
+  const scene = { parts: [slotPart({ withheldFaces: [7] }), slotPart({}, { withheld: [7] }), slotPart(undefined),
+    slotPart(undefined, {}, false), slotPart({})] } as unknown as Scene;
+  assert.deepEqual(failingParts(scene, 'analysis'), [0, 2]);
   // (Under rendering, written with its hole; a part without a mesh fails it all the same.)
-  for (const p of scene.parts) p.lods[0] = { ...p.lods[0]!, target: 'rendering' };
-  const d = { linearDeflection: 0.1, angularDeflection: 0.4 };
-  assert.deepEqual(failingParts(scene, meshes, 'rendering', d), []);
-  assert.deepEqual(failingParts(scene, new Map([[0, 1]]), 'rendering', d), [1]);
+  assert.deepEqual(failingParts(scene, 'rendering'), [2]);
 });
 
-test('failingParts: a mesh not a closed manifold (Mesh.defectFaces) fails manufacturing and analysis, not rendering',
-  () => {
-  const d = { linearDeflection: 0.1, angularDeflection: 0.4, edgeAngularDeflection: 0.2 };
-  const part = (target: string, defectFaces?: number[]) => ({ name: 'p', sources: [], properties: {},
-    origin: [0, 0, 0], brep: { model: new DataView(new ArrayBuffer(8)) }, lods: [{ from: 'tessellated',
-      ...d, target, mesh: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
-        ...(defectFaces ? { defectFaces } : {}) } }] });
-  const meshes = new Map([[0, 1], [1, 1]]);
+test('failingParts: an export mesh not a closed manifold (Mesh.defectFaces) fails manufacturing and analysis, not '
+  + 'rendering', () => {
+  const scene = { parts: [slotPart({ defectFaces: [21] }), slotPart({}), slotPart({}, { defectFaces: [21] })] } as
+    unknown as Scene;
   for (const [target, failing] of [['rendering', []], ['manufacturing', [0]], ['analysis', [0]]] as const) {
-    const scene = { parts: [part(target, [21]), part(target)] } as unknown as Parameters<typeof failingParts>[0];
-    assert.deepEqual(failingParts(scene, meshes, target, d), failing, target);
-    // The summary's reason: of the parts failing, those for the mesh (part 1, failing as given, has none).
-    assert.deepEqual(notManifoldParts(scene, [0, 1], target, d), target === 'rendering' ? [] : [0], target);
+    assert.deepEqual(failingParts(scene, target), failing, target);
+    // The summary's reason: of the parts failing, those for the mesh (parts 1 and 2, failing as given, have none).
+    assert.deepEqual(notManifoldParts(scene, [0, 1, 2], target), target === 'rendering' ? [] : [0], target);
   }
 });
 

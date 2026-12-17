@@ -19,7 +19,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
   partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
-  type Lod, type Diagnostic, type Mesh,
+  type Diagnostic, type Mesh,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
@@ -748,13 +748,13 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'],
     // (glTF writes a part failing its target as a node without a mesh.)
     bare: format.gltf === true };
-  const failing = target ? failingParts(scene, meshes, target.name, deflections, asked) : [];
-  // (Before the failing parts' levels go, read from them: those with faces withheld, for the summary and --strict;
-  // the faces withheld by criterion and the parts failing for their mesh, for the summary.)
-  const withheldParts = target ? scene.parts.flatMap((p, i) =>
-    (levelOf(p, target.name, deflections, asked)?.withheld?.length ? [i] : [])) : [];
-  const withheldFaces = target ? withheldOf(scene, target.name, deflections, asked) : undefined;
-  const notManifold = target ? notManifoldParts(scene, failing, target.name, deflections, asked) : [];
+  const failing = target ? failingParts(scene, target.name) : [];
+  // (Before the failing parts' export meshes go, read from them: those with faces withheld, for the summary and
+  // --strict; the faces withheld by criterion and the parts failing for their mesh, for the summary.)
+  const withheldParts = target ? scene.parts.flatMap((p, i) => (p.meshForExport?.withheldFaces?.length ? [i] : []))
+    : [];
+  const withheldFaces = target ? withheldOf(scene, target.name) : undefined;
+  const notManifold = target ? notManifoldParts(scene, failing, target.name) : [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
@@ -785,6 +785,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     diagnostics.unshift(coded('warning', 'target.partsFailing', { target: target!.name, parts: failingRefs,
       written: true }));
   }
+  // (A failing part written without a mesh: its levels, which exportView chooses from, and its export mesh gone.)
   for (const i of failing) {
     const p = scene.parts[i]!;
     p.lods = [];
@@ -827,32 +828,29 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
 }
 
 /**
- * The brep parts failing the target named: not meshed at all, or, under a target whose crit-manifold is an error
- * (manufacturing, analysis), meshed at these deflections, smallest angle and target with a face withheld
- * (Lod.withheld: a hole) or not a closed, oriented manifold over its closed shells (Mesh.defectFaces); by index. Under
- * rendering a face withheld leaves its part written with a hole.
+ * The brep parts failing the target named, by their export mesh (`meshForExport`, which tessellateScene clears where a
+ * part fails): none, or, under a target whose crit-manifold is an error (manufacturing, analysis), one with a face
+ * withheld (`withheldFaces`: a hole) or not a closed, oriented manifold over its closed shells (`defectFaces`); by
+ * index. Under rendering a face withheld leaves its part written with a hole.
  */
-export function failingParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, target: string, d: Deflections,
-  minAngle?: number): number[] {
+export function failingParts(scene: Scene, target: string): number[] {
   const out: number[] = [];
   const manifold = TARGETS[target as TargetName]?.levels['crit-manifold'].error !== undefined;
   scene.parts.forEach((part, i) => {
     if (!part.brep) return;
-    if (!meshes.has(i)) { out.push(i); return; }
-    const lod = levelOf(part, target, d, minAngle);
-    if (manifold && (lod?.withheld?.length || lod?.mesh.defectFaces?.length)) out.push(i);
+    const m = part.meshForExport;
+    if (!m || (manifold && (m.withheldFaces?.length || m.defectFaces?.length))) out.push(i);
   });
   return out;
 }
 
 /**
- * Of the parts failing the target (failingParts), those failing it for a mesh not a closed, oriented manifold over its
- * closed shells (Mesh.defectFaces), under a target that makes that an error; by index.
+ * Of the parts failing the target (failingParts), those failing it for an export mesh not a closed, oriented manifold
+ * over its closed shells (Mesh.defectFaces), under a target that makes that an error; by index.
  */
-export function notManifoldParts(scene: Scene, failing: readonly number[], target: string, d: Deflections,
-  minAngle?: number): number[] {
+export function notManifoldParts(scene: Scene, failing: readonly number[], target: string): number[] {
   if (TARGETS[target as TargetName]?.levels['crit-manifold'].error === undefined) return [];
-  return failing.filter((i) => levelOf(scene.parts[i]!, target, d, minAngle)?.mesh.defectFaces?.length);
+  return failing.filter((i) => scene.parts[i]!.meshForExport?.defectFaces?.length);
 }
 
 /** A run's progress in healing and meshing: the parts done and the parts to do of each. */
@@ -1078,7 +1076,7 @@ export function fallbackOf(diagnostics: readonly Diagnostic[]): FallbackCounts {
   return out;
 }
 
-/** The summary's facts, from the run; what it reads from the parts' levels read before the failing parts' go. */
+/** The summary's facts, from the run; what it reads of the export meshes read before the failing parts' go. */
 export function summaryOf(scene: Scene, r: { exit: number; meshed: number | undefined;
   meshes: ReadonlyMap<number, unknown>; view: ExportView;
   written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
@@ -1131,32 +1129,25 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   };
 }
 
-/** The level a part was meshed at for these deflections, smallest angle and target (failingParts', the summary's). */
-function levelOf(part: Scene['parts'][number], target: string, d: Deflections, minAngle?: number): Lod | undefined {
-  return part.lods.find((l) => l.from === 'tessellated' && l.target === target
-    && l.linearDeflection === d.linearDeflection && l.angularDeflection === d.angularDeflection
-    && l.edgeAngularDeflection === edgeAngle(d) && l.minAngle === minAngle);
-}
-
 /**
- * The faces withheld under the target (each level's Lod.withheld), and how many are in error by each criterion: their
- * records classed again as the target's judge classed them (cad-scene's classifyAll, at the level's deflections, the
- * linear one floored as the target floors it).
+ * The faces withheld from the export meshes (`Mesh.withheldFaces`), and how many are in error by each criterion: their
+ * records classed again as the target's judge classed them (cad-scene's classifyAll, at the deflections the mesh was
+ * made with, the linear one floored as the target floors it).
  */
-export function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
-  ConvertSummary['withheld']> {
+export function withheldOf(scene: Scene, target: string): NonNullable<ConvertSummary['withheld']> {
   const t = TARGETS[target as TargetName]!;
   const by: Partial<Record<Criterion, number>> = {};
   let faces = 0;
   for (const part of scene.parts) {
-    const lod = levelOf(part, target, d, minAngle);
-    if (!lod?.withheld?.length || !lod.records) continue;
-    const withheld = new Set(lod.withheld);
+    const m = part.meshForExport, asked = m?.tessParams;
+    if (!m?.withheldFaces?.length || !m.faceTriageRecords || !asked) continue;
+    const withheld = new Set(m.withheldFaces);
     faces += withheld.size;
     // (Judged as tessellateScene judged it: at the deflection the target floors the part's to.)
-    const lin = part.brep ? deflectionFor(t, lod.linearDeflection!, modelSize(part.brep.model)) : lod.linearDeflection!;
-    const { faces: classed } = classifyAll(lod.records, t, { linearDeflection: lin,
-      angularDeflection: lod.angularDeflection! });
+    const d = asked.deflectionLimitMillimeters;
+    const lin = part.brep ? deflectionFor(t, d, modelSize(part.brep.model)) : d;
+    const { faces: classed } = classifyAll(m.faceTriageRecords, t, { linearDeflection: lin,
+      angularDeflection: asked.surfaceAngleLimitDegrees * Math.PI / 180 });
     for (const f of classed) {
       if (!withheld.has(f.entityId)) continue;
       for (const x of CRITERIA) if (f.criteria[x].class === 'error') by[x] = (by[x] ?? 0) + 1;
