@@ -682,7 +682,8 @@ interface Carried {
  *   decided it, so it runs as settled), unless this healing's looseSide decided it (`decided`): it's settled, as bit 8
  *   says. A face no given face maps to, or that shares its given face with another, keeps nothing;
  * - where orientShells didn't run (`oriented` false) and `a` has shell rows, each shell's facing and how it was found,
- *   from the given shell holding every face it has from one, and its volume where its faces are exactly that shell's
+ *   from the given shell holding every face it has from one (none where it holds a face of no given shell: a loose
+ *   face this healing sewed in, which may run against it), and its volume where its faces are exactly that shell's
  *   and none was turned by this healing (`turned`), else NaN; both the other way where `a`'s healing turned the shell.
  *   `turned` stays 0: nothing turned the shell.
  * Nothing where there's no analysis or its tables aren't the given model's rows (not analysed).
@@ -717,8 +718,9 @@ function carried(a: BrepAnalysis | undefined, given: BrepData, healed: BrepData,
     }
     const mapped = faces.map((f) => from[f]!).filter((g) => g >= 0);
     if (!mapped.length) continue;
-    // (The first given shell holding every mapped face: a face of two shells names both.)
-    const g = (shellsOf.get(mapped[0]!) ?? []).find((x) => mapped.every((f) => shellsOf.get(f)!.includes(x)));
+    // (The first given shell holding every mapped face: a face of two shells names both; a face of none (a loose face
+    // this healing sewed in) leaves none, since this healing didn't orient the shell it joined.)
+    const g = (shellsOf.get(mapped[0]!) ?? []).find((x) => mapped.every((f) => shellsOf.get(f)?.includes(x)));
     if (g === undefined) continue;
     // (a's row is of the shell as its healing was given it: one it turned faces and measures the other way now.)
     const flip = a.shell.turned[g] === 1, was = a.shell.facing[g]!;

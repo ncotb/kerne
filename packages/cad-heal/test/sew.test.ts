@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BODY_KIND, BrepBuilder, type BrepData, ITEM_KIND, ORIENTATION, rowCount, SHELL_KIND } from '@ncotb/cad-brep';
+import { analysisFor, BODY_KIND, BrepBuilder, type BrepData, FACING, FACING_FROM, ITEM_KIND, openAnalysis,
+  ORIENTATION, rowCount, SHELL_KIND } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healFix } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
@@ -76,6 +77,46 @@ function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copi
       if (copies) b.addCopy({ id: 1000 + k, source: 5000 + k, path: [] });
     }
   });
+  return b.finish();
+}
+
+/**
+ * The box [0, s]^3 with its first five faces (boxFaces' order) in one sheet body's open shell, sharing their edges and
+ * vertices, and its sixth loose on edges and vertices of its own, lying on the shell's open rim (face ids as part's).
+ */
+function openBoxAndLid(s = 10): BrepData {
+  const b = new BrepBuilder({ uncertainty: 0.01 }), quads = boxFaces(s);
+  const vertices = new Map<string, number>(), edges = new Map<string, { edge: number; from: string }>();
+  const key = (p: P) => p.join(',');
+  const lid = new Map<string, number>();
+  const vertex = (p: P, own: boolean) => {
+    const m = own ? lid : vertices;
+    if (!m.has(key(p))) m.set(key(p), b.addVertex({ point: p }));
+    return m.get(key(p))!;
+  };
+  const faces = quads.map((q, k) => {
+    const own = k === 5, cs = q.corners;
+    const x0 = cs[1]!.map((x, i) => x - cs[0]![i]!), l0 = Math.hypot(...x0);
+    const surface = b.addSurface({ kind: 'plane', position: { origin: cs[0]!, axis: q.normal,
+      xDir: x0.map((x) => x / l0) as P } });
+    const coedges = cs.map((p, i) => {
+      const r = cs[(i + 1) % cs.length]!, pair = [key(p), key(r)].sort().join('|');
+      const shared = own ? undefined : edges.get(pair);
+      if (shared) {
+        return { edge: shared.edge, orientation: shared.from === key(p) ? 'forward' as const : 'reversed' as const };
+      }
+      const d = r.map((x, j) => x - p[j]!), l = Math.hypot(...d);
+      const edge = b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: d.map((x) => x / l) as P,
+        magnitude: 1 }), range: [0, l], start: vertex(p, own), end: vertex(r, own), sameSense: true,
+      id: 100 * (k + 1) + i + 1 });
+      if (!own) edges.set(pair, { edge, from: key(p) });
+      return { edge, orientation: 'forward' as const };
+    });
+    return b.addFace({ surface, sameSense: true, id: 100 * (k + 1),
+      loops: [{ kind: 'edge', bound: 'outer', coedges }] });
+  });
+  b.addBody({ kind: 'sheet', id: 1000, members: [{ ref: b.addShell({ kind: 'open',
+    faces: faces.slice(0, 5).map((face) => ({ face, sense: true })) }), sense: true }] });
   return b.finish();
 }
 
@@ -344,6 +385,32 @@ test('edgeSew in healPart: a box with a face inside out sewn and turned, its dia
     const again = await healPart(r.model, {}, module);
     assert.equal(again.diagnostics.find((x) => healFix(x) === 'edgeSew'), undefined);
     assert.ok(again.model.part.nextId[0]! >= r.model.part.nextId[0]!);
+  });
+
+test('edgeSew in healPart, healed again: a loose face sewn into a shell of the given model, orientShells off',
+  async () => {
+    // (a orients without sewing, so its analysis has the open shell's rows and the lid stays loose; b sews the lid
+    // into that shell and doesn't orient, so what a said of the given shell meets a shell holding a face no given
+    // shell held.)
+    const d = openBoxAndLid();
+    assert.deepEqual(fixErrors(d), []);
+    const a = await healPart(d, { fixes: { edgeSew: false } }, module);
+    assert.deepEqual([rowCount(a.model, 'shell'), a.model.shell.count[0]], [1, 5]);
+    // (An open shell's facing is unknown to a: its analysis said to have found it, so carrying it would show.)
+    const said = openAnalysis(a.analysis!.buffer.slice(0));
+    said.shell.facing[0] = FACING.out, said.shell.facingFrom[0] = FACING_FROM.classification;
+    const b = await healedAgain(module, { model: a.model, analysis: said }, { fixes: { orientShells: false } },
+      'sewn');
+    assert.deepEqual([rowCount(b.model, 'shell'), b.model.shell.count[0]], [1, 6]);
+    assert.equal(dataOf(b.diagnostics.find((x) => healFix(x) === 'edgeSew'), 'heal.edgeSew').sewn.length, 4);
+    // Nothing of a's carried to the shell holding the lid: b didn't orient it, so the lid may run against it.
+    const x = await analysisFor(b.model, b.analysis!);
+    assert.deepEqual([x.shell.facing[0], x.shell.facingFrom[0], x.shell.volume[0]], [FACING.unknown, 0, NaN]);
+    // (The control: b not sewing, the open shell's facing carried as a's analysis says.)
+    const c = await healedAgain(module, { model: a.model, analysis: said },
+      { fixes: { orientShells: false, edgeSew: false } }, 'unsewn');
+    const y = await analysisFor(c.model, c.analysis!);
+    assert.deepEqual([y.shell.facing[0], y.shell.facingFrom[0]], [FACING.out, FACING_FROM.classification]);
   });
 
 test('edgeSew in healPart: loose faces\' new body and shell given fresh ids above the part\'s', async () => {
