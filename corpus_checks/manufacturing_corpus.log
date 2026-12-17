@@ -1,130 +1,80 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 19.8; speed 4674 on 1 thread, 41926 on 18
-manifold: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, medium profile (0.1 mm, 0.2617993877991494 rad), healing off, welded at the meshes' positions, per closed shell; crossing sampled at 4000 triangles a shell; ours's limit 120 s of CPU, the references' 600 s of wall; 2107 s, 2 processes x 2 workers per backend
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 9.9; speed 5759 on 1 thread, 72187 on 18
+runner: IDLE_MS=0, the watchdog off
+tess-kerne: native (RUN_AS unset, its default)
+manufacturing: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, medium profile (0.1 mm, 0.2617993877991494 rad), healing off, welded at the meshes' positions, per closed shell; crossing sampled at 4000 triangles a shell; ours's limit 120 s of CPU, the references' 600 s of wall; 1290 s, 2 processes x 2 workers per backend
 
 ## test_corpus/third_party.txt
 517 files (0 over 1000 MB skipped, 0 failed), 3258 B-rep parts
-  ours: parts without faces 142; meshed 3107, failed whole 3; with a face without triangles (open by design, not checked) 19; without a closed shell 1933; checked 1161: manifold 1154 of 1161 (99.4%), crossing (sampled) 31, manifold and no crossing 1126 of 1161 (97.0%)
+  ours: parts without faces 142; meshed 3107, failed whole 3; with a face without triangles (not meshed or withheld: not checked) 217; without a closed shell 1863; checked 1033: manifold 1030 of 1033 (99.7%), crossing (sampled) 25, manifold and no crossing 1006 of 1033 (97.4%)
     failed whole, by why:
-      3 error tessellation.failed errorCode=cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: tessellation timed out after 120000 ms of CPU time (last: face #2767 (row 8), split round 6, 5 of 1
-    parts with (total): edges used once 0 (0), edges used twice the same way 4 (828), edges used more than twice 2 (348), degenerate triangles 0 (0), non-manifold vertices 7 (1150)
-  OCCT: parts without faces 142; meshed 3113, failed whole 2; with a face without triangles (open by design, not checked) 17; without a closed shell 1943; checked 1154: manifold 1143 of 1154 (99.0%), crossing (sampled) 45, manifold and no crossing 1103 of 1154 (95.6%)
-    failed whole, by why:
-      1 error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
-      1 error mesh.partFailed kind=aborted  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
-    parts with (total): edges used once 6 (375), edges used twice the same way 1 (2), edges used more than twice 6 (465), degenerate triangles 0 (0), non-manifold vertices 11 (746)
-  SMLib: parts without faces 142; meshed 3108, failed whole 4; with a face without triangles (open by design, not checked) 34; without a closed shell 1929; checked 1149: manifold 1128 of 1149 (98.2%), crossing (sampled) 56, manifold and no crossing 1085 of 1149 (94.4%)
-    failed whole, by why:
-      2 error tessellation.failed errorCode=trap  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: RuntimeError: memory access out of bounds
-      2 error mesh.partFailed kind=outOfMemory  e.g. gkv311-opencascade-dataset/step/as1_motor.step #6322: SMLib: out of memory
-    parts with (total): edges used once 10 (1425), edges used twice the same way 1 (6), edges used more than twice 15 (1792), degenerate triangles 0 (0), non-manifold vertices 21 (2279)
-
-## test_corpus/demos.txt
-29 files (0 over 1000 MB skipped, 0 failed), 3408 B-rep parts
-  ours: parts without faces 13; meshed 3395, failed whole 0; with a face without triangles (open by design, not checked) 33; without a closed shell 1; checked 3361: manifold 3355 of 3361 (99.8%), crossing (sampled) 26, manifold and no crossing 3331 of 3361 (99.1%)
-    parts with (total): edges used once 2 (18), edges used twice the same way 0 (0), edges used more than twice 4 (6), degenerate triangles 0 (0), non-manifold vertices 6 (27)
-  OCCT: parts without faces 13; meshed 3395, failed whole 0; with a face without triangles (open by design, not checked) 31; without a closed shell 1; checked 3363: manifold 3328 of 3363 (99.0%), crossing (sampled) 79, manifold and no crossing 3266 of 3363 (97.1%)
-    parts with (total): edges used once 24 (431), edges used twice the same way 3 (10), edges used more than twice 24 (107), degenerate triangles 0 (0), non-manifold vertices 35 (562)
-  SMLib: parts without faces 13; meshed 3395, failed whole 0; with a face without triangles (open by design, not checked) 38; without a closed shell 1; checked 3356: manifold 3272 of 3356 (97.5%), crossing (sampled) 143, manifold and no crossing 3182 of 3356 (94.8%)
-    parts with (total): edges used once 60 (38644), edges used twice the same way 1 (6), edges used more than twice 51 (883), degenerate triangles 0 (0), non-manifold vertices 84 (38763)
-
-## all lists
-546 files (0 over 1000 MB skipped, 0 failed), 6666 B-rep parts
-  ours: parts without faces 155; meshed 6502, failed whole 3; with a face without triangles (open by design, not checked) 52; without a closed shell 1934; checked 4522: manifold 4509 of 4522 (99.7%), crossing (sampled) 57, manifold and no crossing 4457 of 4522 (98.6%)
-    failed whole, by why:
-      3 error tessellation.failed errorCode=cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: tessellation timed out after 120000 ms of CPU time (last: face #2767 (row 8), split round 6, 5 of 1
-    parts with (total): edges used once 2 (18), edges used twice the same way 4 (828), edges used more than twice 6 (354), degenerate triangles 0 (0), non-manifold vertices 13 (1177)
-  OCCT: parts without faces 155; meshed 6508, failed whole 2; with a face without triangles (open by design, not checked) 48; without a closed shell 1944; checked 4517: manifold 4471 of 4517 (99.0%), crossing (sampled) 124, manifold and no crossing 4369 of 4517 (96.7%)
+      3 error tessellation.failed errorCode=cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 9, 3 of 6
+    parts with (total): edges used once 0 (0), edges used twice the same way 2 (8), edges used more than twice 1 (337), degenerate triangles 0 (0), non-manifold vertices 3 (326)
+    parts with every face meshed and vertices of more than one fan by their vertex classes (total): 0 (0)
+    by its classes: parts meshed by how their classes were made: topology 1033; parts checked with classes 1033, closed by both 1026, by position only 1, by topology only 4, by neither 2
+      edges paired by position, apart by the classes, parts (edges): within one face 1 (8), between faces sharing a model edge 0 (0), between faces sharing none 0 (0)
+      classes whose positions differ, parts (vertices): 0 (0); parts with classes otherwise invalid: none; splitOf 32.6 MB beside the meshes' 343.2 MB (9.5%)
+  OCCT: parts without faces 142; meshed 3113, failed whole 2; with a face without triangles (not meshed or withheld: not checked) 321; without a closed shell 1818; checked 975: manifold 974 of 975 (99.9%), crossing (sampled) 2, manifold and no crossing 973 of 975 (99.8%)
     failed whole, by why:
       1 error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
       1 error mesh.partFailed kind=aborted  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
-    parts with (total): edges used once 30 (806), edges used twice the same way 4 (12), edges used more than twice 30 (572), degenerate triangles 0 (0), non-manifold vertices 46 (1308)
-  SMLib: parts without faces 155; meshed 6503, failed whole 4; with a face without triangles (open by design, not checked) 72; without a closed shell 1930; checked 4505: manifold 4400 of 4505 (97.7%), crossing (sampled) 199, manifold and no crossing 4267 of 4505 (94.7%)
+    parts with (total): edges used once 0 (0), edges used twice the same way 0 (0), edges used more than twice 1 (389), degenerate triangles 0 (0), non-manifold vertices 1 (288)
+    parts with every face meshed and vertices of more than one fan by their vertex classes (total): 0 (0)
+    by its classes: parts meshed by how their classes were made: topology 975; parts checked with classes 975, closed by both 969, by position only 0, by topology only 6, by neither 0
+      edges paired by position, apart by the classes, parts (edges): within one face 0 (0), between faces sharing a model edge 0 (0), between faces sharing none 0 (0)
+      classes whose positions differ, parts (vertices): 0 (0); parts with classes otherwise invalid: none; splitOf 21.4 MB beside the meshes' 234.6 MB (9.1%)
+  SMLib: parts without faces 142; meshed 3110, failed whole 2; with a face without triangles (not meshed or withheld: not checked) 365; without a closed shell 1797; checked 952: manifold 950 of 952 (99.8%), crossing (sampled) 2, manifold and no crossing 949 of 952 (99.7%)
     failed whole, by why:
-      2 error tessellation.failed errorCode=trap  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: RuntimeError: memory access out of bounds
-      2 error mesh.partFailed kind=outOfMemory  e.g. gkv311-opencascade-dataset/step/as1_motor.step #6322: SMLib: out of memory
-    parts with (total): edges used once 70 (40069), edges used twice the same way 2 (12), edges used more than twice 66 (2675), degenerate triangles 0 (0), non-manifold vertices 105 (41042)
+      1 error tessellation.failed errorCode=trap  e.g. gkv311-opencascade-dataset/step/as1_motor.step #7316: tessellation failed: RuntimeError: memory access out of bounds
+      1 error mesh.partFailed kind=outOfMemory  e.g. gkv311-opencascade-dataset/step/as1_motor.step #6322: SMLib: out of memory
+    parts with (total): edges used once 0 (0), edges used twice the same way 0 (0), edges used more than twice 2 (430), degenerate triangles 0 (0), non-manifold vertices 2 (386)
+    parts with every face meshed and vertices of more than one fan by their vertex classes (total): 0 (0)
+    by its classes: parts meshed by how their classes were made: topology 952; parts checked with classes 952, closed by both 945, by position only 0, by topology only 6, by neither 1
+      edges paired by position, apart by the classes, parts (edges): within one face 0 (0), between faces sharing a model edge 0 (0), between faces sharing none 0 (0)
+      classes whose positions differ, parts (vertices): 0 (0); parts with classes otherwise invalid: none; splitOf 16.3 MB beside the meshes' 163.4 MB (10.0%)
 
-### Ours's parts not manifold (13), with the faces holding most of their edge defects
-  ../demos/automotive-engine.stpZ #2408: edges used more than twice 2, non-manifold vertices 4; 39540 triangles in 1 closed shell; faces with most: #294353 (2), #294354 (2), #294356 (2), #294358 (2)
-  ../demos/ftc-23511-decode.stpZ #154181: edges used once 12, non-manifold vertices 10; 136018 triangles in 1 closed shell; faces with most: #840263 (2), #840264 (2), #841185 (2), #841194 (2)
-  ../demos/ftc-23511-decode.stpZ #154195: edges used more than twice 1, non-manifold vertices 2; 342104 triangles in 1 closed shell; faces with most: #843592 (2), #843593 (1), #843882 (1)
-  ../demos/race-car.stpZ #172392: edges used more than twice 2, non-manifold vertices 3; 16788 triangles in 1 closed shell; faces with most: #1038061 (4), #1038074 (4); crossing 8 of 4197 tested
-  ../demos/race-car.stpZ #172397: edges used more than twice 1, non-manifold vertices 2; 16684 triangles in 1 closed shell; faces with most: #1038379 (2), #1038392 (2); crossing 9 of 4171 tested
-  ../demos/race-car.stpZ #172440: edges used once 6, non-manifold vertices 6; 390684 triangles in 1 closed shell; faces with most: #1040228 (1), #1041642 (1), #1041644 (1), #1041680 (1)
-  gkv311-opencascade-dataset/step/PRO7071.stp #403: edges used twice the same way 50, non-manifold vertices 50; 13700 triangles in 4 closed shells; faces with most: #349 (50), #370 (25), #382 (25)
-  gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827: edges used more than twice 347, non-manifold vertices 319; 10982 triangles in 1 closed shell; faces with most: #2350 (246), #5029 (246), #4945 (148), #7403 (148); crossing 143 of 5491 tested
-  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704: non-manifold vertices 2; 1908 triangles in 5 closed shells; crossing 14 of 1908 tested
-  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10: edges used twice the same way 770, non-manifold vertices 769; 25914 triangles in 1 closed shell; faces with most: #9410 (185), #1936 (155), #6225 (151), #4761 (108); crossing 62 of 4319 tested
-  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: edges used more than twice 1, non-manifold vertices 2; 24786 triangles in 1 closed shell; faces with most: #16311 (2), #18168 (2)
+### Ours's parts not manifold (3), with the faces holding most of their edge defects
+  gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827: edges used more than twice 337, non-manifold vertices 318; 14478 triangles in 1 closed shell; faces with most: #2350 (240), #5029 (240), #4945 (134), #7403 (134); crossing 122 of 4826 tested
   gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #462: edges used twice the same way 4, non-manifold vertices 4; 24 triangles in 2 closed shells; faces with most: #304 (4), #402 (1), #420 (1), #438 (1)
   gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #463: edges used twice the same way 4, non-manifold vertices 4; 24 triangles in 2 closed shells; faces with most: #304 (4), #402 (1), #420 (1), #438 (1)
 
-### OCCT's 12 worst parts by defects (of 46 not manifold)
+### OCCT's 12 worst parts by defects (of 1 not manifold)
   gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827: edges used more than twice 389, non-manifold vertices 288; 6698 triangles in 1 closed shell; faces with most: #2350 (348), #5029 (348), #4945 (142), #7403 (142); crossing 169 of 6698 tested
-  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2022: edges used once 163, non-manifold vertices 163; 98879 triangles in 1 closed shell; faces with most: #15871 (48), #18789 (48), #16315 (34), #17467 (28)
-  ../demos/race-car.stpZ #172434: edges used once 148, non-manifold vertices 148; 12796 triangles in 1 closed shell; faces with most: #1039903 (17), #1039896 (16), #1039906 (16), #1039904 (15); crossing 263 of 4266 tested
-  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10: edges used once 95, non-manifold vertices 94; 18527 triangles in 1 closed shell; faces with most: #11086 (82), #9226 (10), #4069 (3); crossing 98 of 4632 tested
-  gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10: edges used once 64, non-manifold vertices 64; 22990 triangles in 1 closed shell; faces with most: #10695 (48), #6159 (3), #7421 (3), #100 (2)
-  ../demos/ftc-23511-decode.stpZ #153954: edges used once 44, non-manifold vertices 44; 8682 triangles in 1 closed shell; faces with most: #818550 (24), #818549 (10), #818490 (4), #818493 (2)
-  gkv311-opencascade-dataset/step/bug31711.stp #11: edges used once 33, edges used twice the same way 2, edges used more than twice 3, non-manifold vertices 36; 234430 triangles in 1 closed shell; faces with most: #21679 (6), #21680 (6), #22112 (4), #22125 (4)
-  ../demos/race-car.stpZ #173380: edges used once 8, edges used more than twice 26, non-manifold vertices 31; 25800 triangles in 1 closed shell; faces with most: #1087368 (55), #1087441 (30), #1087378 (1)
-  ../demos/ohmm.stpZ #1199: edges used once 6, edges used more than twice 26, non-manifold vertices 27; 3048 triangles in 1 closed shell; faces with most: #50994 (56), #50997 (50)
-  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: edges used more than twice 24, non-manifold vertices 35; 139804 triangles in 1 closed shell; faces with most: #155424 (8), #245917 (8), #357683 (8), #496517 (8)
-  ../demos/race-car.stpZ #173136: edges used once 26, edges used more than twice 2, non-manifold vertices 27; 3025 triangles in 1 closed shell; faces with most: #1078928 (5), #1078962 (5), #1078930 (4), #1078920 (3); crossing 4 of 3025 tested
-  ../demos/race-car.stpZ #173318: edges used once 26, edges used more than twice 2, non-manifold vertices 27; 2975 triangles in 1 closed shell; faces with most: #1085293 (5), #1085327 (5), #1085295 (4), #1085285 (3); crossing 10 of 2975 tested
 
-### SMLib's 12 worst parts by defects (of 105 not manifold)
-  ../demos/sit-stand-ap203.stpZ #1628: edges used once 9548, non-manifold vertices 9268; 49946 triangles in 1 closed shell; faces with most: #38975 (2492), #38991 (2492), #38972 (2282), #38988 (2282); crossing 600 of 4163 tested
-  ../demos/sit-stand-ap214.stpZ #1628: edges used once 9548, non-manifold vertices 9268; 49946 triangles in 1 closed shell; faces with most: #38975 (2492), #38991 (2492), #38972 (2282), #38988 (2282); crossing 600 of 4163 tested
-  ../demos/sit-stand-ap242.stpZ #1620: edges used once 9548, non-manifold vertices 9268; 49946 triangles in 1 closed shell; faces with most: #38967 (2492), #38983 (2492), #38964 (2282), #38980 (2282); crossing 600 of 4163 tested
-  ../demos/neutron.stpZ #1633: edges used once 4623, non-manifold vertices 4620; 20257 triangles in 1 closed shell; faces with most: #77819 (2449), #77821 (2174); crossing 1534 of 4052 tested
-  gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #2536: edges used more than twice 1319, non-manifold vertices 481; 4382 triangles in 1 closed shell; faces with most: #2429 (2638), #2501 (2638)
-  gkv311-opencascade-dataset/step/OCC8228.stp #10: edges used once 602, non-manifold vertices 537; 111884 triangles in 1 closed shell; faces with most: #64818 (602); crossing 13 of 4144 tested
-  ../demos/automotive-engine.stpZ #2468: edges used once 502, non-manifold vertices 489; 6924 triangles in 1 closed shell; faces with most: #299857 (310), #299855 (192); crossing 8 of 6924 tested
-  ../demos/race-car.stpZ #172463: edges used once 417, edges used more than twice 3, non-manifold vertices 419; 101785 triangles in 1 closed shell; faces with most: #1044004 (265), #1044005 (152), #1044006 (4), #1044011 (4)
+### SMLib's 12 worst parts by defects (of 2 not manifold)
   gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827: edges used more than twice 429, non-manifold vertices 384; 8972 triangles in 1 closed shell; faces with most: #2350 (346), #5029 (346), #4945 (128), #7403 (128); crossing 178 of 4486 tested
-  ../demos/ftc-23511-decode.stpZ #154161: edges used once 378, non-manifold vertices 377; 54690 triangles in 1 closed shell; faces with most: #836284 (305), #836234 (73); crossing 32 of 4207 tested
-  ../demos/automotive-engine.stpZ #2474: edges used once 332, non-manifold vertices 330; 4878 triangles in 1 closed shell; faces with most: #301689 (259), #301690 (73)
-  ../demos/race-car.stpZ #172427: edges used once 268, edges used twice the same way 6, edges used more than twice 9, non-manifold vertices 278; 6847 triangles in 1 closed shell; faces with most: #1039664 (136), #1039663 (128), #1039657 (15), #1039658 (9); crossing 1535 of 6847 tested
+  gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1374: edges used more than twice 1, non-manifold vertices 2; 368 triangles in 1 closed shell; faces with most: #6268 (2), #6296 (2)
 
-### ours's 12 worst crossing rates (of 57 parts crossing)
-  gkv311-opencascade-dataset/step/bug26889_export.step #33: 1362 of 4098 sampled triangles crossing
-  ../demos/cr10-printer.stpZ #160948: 409 of 5192 sampled triangles crossing
-  ../demos/cr10-printer.stpZ #375347: 407 of 5605 sampled triangles crossing
-  ../demos/ender3-printer.stpZ #191426: 329 of 5693 sampled triangles crossing
-  ../demos/ender3-printer.stpZ #469562: 329 of 5693 sampled triangles crossing
-  ../demos/lightarm.stpZ #3776: 40 of 1092 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2418: 137 of 4191 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2442: 130 of 4185 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2445: 129 of 4204 sampled triangles crossing
-  ../demos/ftc-23511-decode.stpZ #154243: 124 of 4142 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2409: 123 of 4167 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2448: 123 of 4183 sampled triangles crossing
+### ours's 12 worst crossing rates (of 25 parts crossing)
+  gkv311-opencascade-dataset/step/bug30790.step #2442: 139 of 4025 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2439: 132 of 4056 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2433: 119 of 4018 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2436: 119 of 4032 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2418: 115 of 4043 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2430: 114 of 4036 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2463: 119 of 4266 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2445: 112 of 4059 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2409: 109 of 4027 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2478: 115 of 4253 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2427: 109 of 4053 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2448: 108 of 4055 sampled triangles crossing
 
-### OCCT's 12 worst crossing rates (of 124 parts crossing)
-  gkv311-opencascade-dataset/step/trj5_s1-in-214.stp #1106: 1582 of 4909 sampled triangles crossing
-  gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp #593: 1148 of 4121 sampled triangles crossing
-  gkv311-opencascade-dataset/step/trj3_s1-ct-203.stp #2255: 1112 of 4017 sampled triangles crossing
-  gkv311-opencascade-dataset/step/trj3_s1-ct-214.stp #2221: 1112 of 4017 sampled triangles crossing
-  gkv311-opencascade-dataset/step/trj3_s1-db-214.stp #4045: 668 of 2456 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug26889_export.step #33: 657 of 4188 sampled triangles crossing; not manifold (edges used more than twice 9, non-manifold vertices 14)
-  ../demos/aquarium.stpZ #30896: 628 of 4127 sampled triangles crossing
-  ../demos/race-car.stpZ #172434: 263 of 4266 sampled triangles crossing; not manifold (edges used once 148, non-manifold vertices 148)
-  ../demos/lightarm.stpZ #3776: 49 of 834 sampled triangles crossing
-  ../demos/cr10-printer.stpZ #160948: 312 of 5862 sampled triangles crossing
-  ../demos/ender3-printer.stpZ #191426: 357 of 6962 sampled triangles crossing
-  ../demos/ender3-printer.stpZ #469562: 357 of 6962 sampled triangles crossing
+### OCCT's 12 worst crossing rates (of 2 parts crossing)
+  gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827: 169 of 6698 sampled triangles crossing; not manifold (edges used more than twice 389, non-manifold vertices 288)
+  gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #5416: 2 of 5843 sampled triangles crossing
 
-### SMLib's 12 worst crossing rates (of 199 parts crossing)
-  gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418: 17 of 44 sampled triangles crossing; not manifold (edges used once 46, non-manifold vertices 40)
-  ../demos/neutron.stpZ #1633: 1534 of 4052 sampled triangles crossing; not manifold (edges used once 4623, non-manifold vertices 4620)
-  ../demos/race-car.stpZ #172427: 1535 of 6847 sampled triangles crossing; not manifold (edges used once 268, edges used twice the same way 6, edges used more than twice 9, non-manifold vertices 278)
-  ../demos/sit-stand-ap203.stpZ #1628: 600 of 4163 sampled triangles crossing; not manifold (edges used once 9548, non-manifold vertices 9268)
-  ../demos/sit-stand-ap214.stpZ #1628: 600 of 4163 sampled triangles crossing; not manifold (edges used once 9548, non-manifold vertices 9268)
-  ../demos/sit-stand-ap242.stpZ #1620: 600 of 4163 sampled triangles crossing; not manifold (edges used once 9548, non-manifold vertices 9268)
-  gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp #913: 449 of 3294 sampled triangles crossing
-  gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp #835: 449 of 3294 sampled triangles crossing
-  gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #1519: 449 of 3294 sampled triangles crossing
-  ../demos/lightarm.stpZ #3776: 111 of 825 sampled triangles crossing; not manifold (edges used once 65, non-manifold vertices 65)
-  ../demos/aquarium.stpZ #30942: 508 of 5911 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug26889_export.step #33: 245 of 4133 sampled triangles crossing; not manifold (edges used once 31, edges used more than twice 5, non-manifold vertices 36)
+### SMLib's 12 worst crossing rates (of 2 parts crossing)
+  gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827: 178 of 4486 sampled triangles crossing; not manifold (edges used more than twice 429, non-manifold vertices 384)
+  gkv311-opencascade-dataset/step/bug32239.STEP #72569: 2 of 6458 sampled triangles crossing
+
+### ours's 12 parts with most vertices of more than one fan by their vertex classes (of 0)
+
+### OCCT's 12 parts with most vertices of more than one fan by their vertex classes (of 0)
+
+### SMLib's 12 parts with most vertices of more than one fan by their vertex classes (of 0)
+
+### ours's 12 parts closed by position only with most edges apart by their classes (of 1)
+  gkv311-opencascade-dataset/step/OCC22962-dm1-oc-214.stp #1231: by topology; within one face 8
+
+### OCCT's 12 parts closed by position only with most edges apart by their classes (of 0)
+
+### SMLib's 12 parts closed by position only with most edges apart by their classes (of 0)
