@@ -21,7 +21,7 @@
 #include "cad_geom/surface.h"
 #include "tess_kerne/expected_counts.h"
 #include "tess_kerne/part.h"
-#include "tess_kerne/part_size.h"
+#include "cad_geom/part_size.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -934,15 +934,14 @@ int tc_tessellate(const uint8_t* data, int size, double linear, double angular, 
 }
 
 /**
- * The model's partSize (part_size.h), the length tc_set_max_edge's fraction is of: what judging another backend's
- * mesh by the same limit takes as the part's size. -1 if the buffer isn't a model.
+ * The model's partSize (cad-geom's part_size.h, its surface items included), the length tc_set_max_edge's fraction is
+ * of: what judging another backend's mesh by the same limit takes as the part's size. -1 if the buffer isn't a model.
  */
 double tc_part_size(const uint8_t* data, int size) {
   std::vector<uint64_t> buf((static_cast<size_t>(size) + 7) / 8);
   std::memcpy(buf.data(), data, static_cast<size_t>(size));
   Model m(reinterpret_cast<const uint8_t*>(buf.data()), static_cast<size_t>(size));
   if (!m.ok()) return -1;
-  const SurfaceFaces surfaceFaces(m);
   return partSize(m);
 }
 

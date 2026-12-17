@@ -539,7 +539,7 @@ export interface KerneInitOptions {
   minAngle?: number;
   /**
    * The longest a triangle's edge may be, as a fraction of each part's size (criteria.h's Deflections::maxEdge,
-   * part_size.h's partSize: its box's diagonal, faces' surfaces included); 0 or absent: no limit. A request's maxEdge
+   * cad-geom's partSize: its box's diagonal, faces' surfaces included); 0 or absent: no limit. A request's maxEdge
    * takes its place for that request.
    */
   maxEdge?: number;
@@ -1081,7 +1081,7 @@ export class KerneTessellator implements Tessellator {
   }
 
   /**
-   * The part's size as tess-kerne estimates it from the model (part_size.h's partSize, about its box's diagonal): the
+   * The part's size as tess-kerne estimates it from the model (cad-geom's partSize, about its box's diagonal): the
    * length init's maxEdge is a fraction of, to judge any backend's mesh of the part by the same limit.
    */
   partSize(data: Uint8Array): number {
