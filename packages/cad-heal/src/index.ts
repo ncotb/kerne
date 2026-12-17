@@ -332,7 +332,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // Two passes, each gated by what's cheap where it runs (loopSense on every face costs a tenth of healing): the
   // faces with an edge a neighbour uses the same way before orientShells' loopTurns (which would turn such a face
   // whole, sense and loops, where its loops alone ran backwards), and after its faces step, those the oracle measures
-  // it made flag. Without orientShells, one pass over every face.
+  // it made flag. Without orientShells, every face, again while it acts.
   const bounds: BoundsResult[] = [];
   let lateBounds: BoundsResult | undefined;  // (the pass after the faces step: its coedge map after loopTurns')
   const boundsOm = fixes.has('loopSense') ? await initOracle() : undefined;
@@ -345,9 +345,11 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     return r;
   };
   // (Again while it acts: a face whose loops it reversed may now clash with a neighbour that ran against its sense
-  // too, ec_turbine-A #11034's cap beside #10986. Each face acts at most once: after, its loops agree with its sense.)
+  // too, ec_turbine-A #11034's cap beside #10986, and a face settled makes a neighbour it left count, so healing the
+  // result would settle that one: wgehaeuse_surface #95602's faces sewn by edgeSew. Each face acts at most once:
+  // after, its loops agree with its sense.)
   if (boundsOm && fixes.has('orientShells')) while (faceBoundsStep(false, { gate: (_, clash) => clash }));
-  else if (boundsOm) faceBoundsStep(false);
+  else if (boundsOm) while (faceBoundsStep(false));
   // Shells facing into their material turned, last: the curves' fixes made on the faces as the source oriented them.
   let shells: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] } | undefined;
   if (fixes.has('orientShells')) {
