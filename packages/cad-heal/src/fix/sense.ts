@@ -18,8 +18,9 @@
 // its own loops agree with its sense: by loopSense on a periodic surface, else by the oracle's measure (as judging
 // takes it: no orientation flag, its area's sign clear of its error). Where every one that counts uses the shared
 // edges the other way from the face (its loops agree with them), the face is turned (its sense flipped); where every
-// one uses them the same way, or none counts, its loops are reversed (its sense kept, the source's); where they
-// disagree, it is left, said.
+// one uses them the same way, or none counts and the topology gives no evidence, its loops are reversed (its sense
+// kept, the source's); where none counts but every edge it shares runs the other way from its neighbours' (its loops
+// agree with theirs, a shell sewn whole), or where they disagree, it is left, said.
 
 import { type BrepData, decode, LOOP_KIND, ORIENTATION, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
@@ -206,6 +207,47 @@ export interface BoundsResult {
   left: number[];
 }
 
+/**
+ * The most passes of faceBounds one healing makes (index.ts: again while a pass acts, each reading the faces beside
+ * those the last settled). A pass reads the whole model, so the cap keeps healing linear where faces settle one after
+ * another along a chain (said, heal.boundsCapped).
+ */
+export const BOUNDS_PASSES = 8;
+
+/** The faces that share an edge with any of `faces` (rows), not those faces themselves, as a mark per face row. */
+export function facesBeside(d: BrepData, faces: readonly number[]): Uint8Array {
+  const nf = rowCount(d, 'face'), edge = new Uint8Array(rowCount(d, 'edge')), self = new Uint8Array(nf);
+  const each = (f: number, at: (e: number) => void) => {
+    for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
+      if (d.loop.kind[l] !== LOOP_KIND.edge) continue;
+      for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++) at(d.coedge.edge[c]!);
+    }
+  };
+  for (const f of faces) self[f] = 1, each(f, (e) => { edge[e] = 1; });
+  const out = new Uint8Array(nf);
+  for (let f = 0; f < nf; f++) if (!self[f]) each(f, (e) => { if (edge[e]) out[f] = 1; });
+  return out;
+}
+
+/**
+ * faceBounds again while a pass acts (`pass` runs one on the model `model` gives, its result taken as the next model):
+ * the first pass gated by `first` (none: every face), each later one also to the faces beside those the last settled
+ * (no other face's neighbours changed), at most BOUNDS_PASSES. Returns the faces the next pass would have read where
+ * the last still acted (healing the result may settle them), else undefined.
+ */
+export function boundsPasses(pass: (opts?: BoundsOptions) => BoundsResult | undefined, model: () => BrepData,
+  first?: (face: number, clash: boolean) => boolean): Uint8Array | undefined {
+  let beside: Uint8Array | undefined;
+  for (let k = 0; k < BOUNDS_PASSES; k++) {
+    const near = beside;
+    const gate = near ? (f: number, clash: boolean) => near[f] === 1 && (!first || first(f, clash)) : first;
+    const r = pass(gate ? { gate } : undefined);
+    if (!r) return undefined;
+    beside = facesBeside(model(), [...r.turned, ...r.reversed]);
+  }
+  return beside;
+}
+
 /** faceBounds' options: where the faces' oracle measures are already made, and the cheap test that gates it. */
 export interface BoundsOptions {
   /** A face's oracle measure (as JUDGE_REL_TOL and JUDGE_PROJECT make it), where one is made; else faceBounds's own. */
@@ -290,7 +332,10 @@ export function faceBounds(module: GeomModule, om: OracleModule, d: BrepData,
       }
       const said = new Set<boolean | undefined>();
       for (const [n, w] of ways) if (agrees(n)) said.add(w.size === 1 ? [...w][0] : undefined);
-      if (!said.size) reversed.push(f), alone.push(f);
+      // None counts: its loops reversed where the topology gives no evidence; left where every edge it shares runs
+      // the other way from its neighbours' (its loops agree with them, whatever their senses say).
+      if (!said.size && ways.size && [...ways.values()].every((w) => w.size === 1 && w.has(true))) left.push(f);
+      else if (!said.size) reversed.push(f), alone.push(f);
       else if (said.size > 1 || said.has(undefined)) left.push(f);
       else (said.has(true) ? turned : reversed).push(f);
     }

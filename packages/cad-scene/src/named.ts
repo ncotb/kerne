@@ -163,9 +163,13 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'heal.vertexOnEdge': (x) => x.touched.flatMap((t) => [...named('face', t.face),
     ...named(t.kind === 'split' ? 'edge' : 'vertex', t.other), ...named('vertex', t.vertex)]),
   'heal.poleClose': (x) => x.closed.flatMap((c) => [...named('face', c.face), ...named('edge', c.edge)]),
+  'heal.edgeSew': (x) => [...many('edge', x.sewn.flatMap((p) => [p.edge, p.other])), ...many('edge', x.unsewn),
+    ...many('edge', x.apart.flatMap((p) => [p[0], p[1]])), ...many('body', x.joined.flatMap((j) => [j.body,
+      ...j.bodies])), ...many('face', x.made.flat())],
   'heal.shortEdgeCollapse': (x) => [...many('edge', x.collapsed.map((c) => c.edge)), ...many('face', x.removed)],
   'heal.loopsSettled': (x) => [...rows('face', x.turned), ...rows('face', x.reversed), ...rows('face', x.alone)],
   'heal.loopsLeft': (x) => rows('face', x.faces),
+  'heal.boundsCapped': (x) => rows('face', x.faces),
   'heal.loopWound': (x) => [...named('face', x.face), ...named('edge', x.edge)],
   'heal.faceLeft': (x) => [...named('face', x.face), ...(x.why.kind === 'edgeMovedFar' ? named('edge', x.why.edge)
     : x.why.kind === 'crossesInUv' ? named('face', x.why.face) : [])],
