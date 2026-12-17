@@ -60,9 +60,10 @@ export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, 
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';
 export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, scaleMesh, scalePart, weld, type FaceFailure } from './mesh.ts';
-export { checkSplitOf, faceNeighbours, mergedIndices, mergePairs, representative, splitAfterCopies,
-  splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, topologyProblems, withSplit, type SplitClasses,
-  type SplitOfBy, type SplitOfProblem } from './split.ts';
+export { checkSplitOf, faceNeighbours, fansOf, mergedIndices, mergePairs, representative, splitAfterCopies,
+  splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, topologyProblems, vertexFaces,
+  withSplit,
+  type SplitClasses, type SplitOfBy, type SplitOfProblem } from './split.ts';
 export { exportView, placedName, pruneView, type ExportBare, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
 export { addLod, chooseLod, dropSourceDegenerate, type LodWanted } from './lod.ts';
