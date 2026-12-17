@@ -13,7 +13,7 @@ import { failedPart, poolErrorIs, thrownData } from './errors.ts';
 import { addLod } from './lod.ts';
 import { meshBox, sceneBounds } from './bounds.ts';
 import type { BrepData } from '@ncotb/cad-brep';
-import { GeometryError } from '@ncotb/cad-geom';
+import { Geometry, GeometryError, geomModule } from '@ncotb/cad-geom';
 import { faceOutlines } from './outlines.ts';
 import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene, TessellatedLod,
   TessellationParameters } from './scene.ts';
@@ -394,6 +394,24 @@ export function faceUses(d: BrepData): Map<number, number> {
 }
 
 /**
+ * A part's size for records measured on this thread: cad-geom's partSize, the module a pool's worker takes it from
+ * (kerne-workers' serve.ts), so records made here and in a pool agree to the bit; undefined, with a warning, where
+ * cad-geom can't give it. The host loads cad-geom (as for outlines): not loaded, GeometryError 'notReady', thrown.
+ */
+function partSizeHere(model: BrepData, diagnostics: Diagnostic[], source: Part['sources'][number] | undefined):
+  number | undefined {
+  try {
+    using g = new Geometry(geomModule(), new Uint8Array(model.buffer));
+    return g.partSize();
+  } catch (e) {
+    if (e instanceof GeometryError && e.code === 'notReady') throw e;
+    diagnostics.push({ ...coded('warning', 'pool.recordInputsFailed', { error: e instanceof Error ? e.message
+      : String(e) }), ...(source ? { source } : {}) });
+    return undefined;
+  }
+}
+
+/**
  * Tessellate a scene's B-rep parts, `concurrency` at a time; their meshes added as levels. Requests carry each part's
  * B-rep model (`cad-brep`): a backend that reads another format goes behind a tessellator that writes it (step-export's
  * StepTessellator, for STEP); one that takes none of them meshes nothing, with an error saying so.
@@ -465,9 +483,13 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       const asked = requestOf(part as Part & { brep: Brep });
       let r = await tess.tessellate({ ...asked, meter });
       back = performance.now();
-      // (A tessellator that didn't measure them, run on this thread: measured here, before the join.)
-      if (!r.records) r = { ...r, records: faceRecords({ linearDeflection: lin,
-        ...(minAngle !== undefined ? { minAngle } : {}) }, r, brep.model) };
+      // (A tessellator that didn't measure them, run on this thread: measured here, before the join, with the part's
+      // size as a pool's worker takes it.)
+      if (!r.records) {
+        const partSize = partSizeHere(brep.model, diagnostics, source);
+        r = { ...r, records: faceRecords({ linearDeflection: lin, ...(minAngle !== undefined ? { minAngle } : {}) }, r,
+          brep.model, partSize !== undefined ? { partSize } : {}) };
+      }
       // Joined, filled and oriented: by the tidier where there is one (its failure the part's, caught below).
       if (join || fill || (opts.orient ?? true)) {
         const tr: TidyRequest = { model: new Uint8Array(brep.model.buffer), result: r, options: {
@@ -580,8 +602,9 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         if (opts.signal?.aborted) return;
         throw e;
       }
-      // (No mesh judge or area oracle on this thread: the host's wiring bug, not this part's failure.)
+      // (No mesh judge, area oracle or cad-geom on this thread: the host's wiring bug, not this part's failure.)
       if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
+      if (e instanceof GeometryError && e.code === 'notReady') throw e;
       diagnostics.push({ ...coded('error', 'tessellation.failed', thrownData(e as Error)),
         ...(source ? { source } : {}) });
     }

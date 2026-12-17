@@ -445,25 +445,42 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   assert.equal(req.records, true);
   const lod = s.parts[0]!.lods[0]!;
   assert.equal(lod.target, 'analysis');
-  assert.deepEqual(lod.withheld, [23]);
-  // An error of the face's own, its source the face; a warning of each face's warned of, the degenerate triangle's
-  // face's among them; the part's summary, its source the part.
-  const errors = out.diagnostics.filter((d) => d.severity === 'error');
+  // The records measured here carry the part's size (the unit cube's diagonal, sqrt 3), so analysis's longest edge
+  // (0.05 of it, an error past 1.5 x) holds each meshed face's two triangles, their diagonal sqrt 2, in error too.
+  assert.equal(lod.records!.partSize, Math.sqrt(3));
+  assert.deepEqual(lod.withheld, [21, 22, 23, 24, 25, 26]);
+  const longest = out.diagnostics.filter((d) => hasCode(d, 'face.verdict') && d.data.error);
+  assert.deepEqual(longest.map((d) => d.source?.id), [21, 22, 24, 25, 26]);
+  for (const d of longest) {
+    assert.ok(hasCode(d, 'face.verdict'));
+    assert.deepEqual(d.data.findings.map((f) => f.criterion), ['crit-longest-edge']);
+    assert.ok(Math.abs(d.data.findings[0]!.ratio! - Math.SQRT2 / (0.05 * Math.sqrt(3))) < 1e-12);
+  }
+  const all = out.diagnostics.find((d) => hasCode(d, 'target.summary'))!;
+  assert.deepEqual(hasCode(all, 'target.summary') && all.data.errors, [{ criterion: 'crit-complete', faces: [23] },
+    { criterion: 'crit-area', faces: [23] }, { criterion: 'crit-longest-edge', faces: [21, 22, 24, 25, 26] }]);
+  // Under rendering (no longest edge asked): an error of the face's own, its source the face; a warning of each
+  // face's warned of, the degenerate triangle's face's among them; the part's summary, its source the part.
+  const r = scene(), rb = fake('a', () => degenerate(without(sound(), 23), 22));
+  const ro = await tessellateScene(r, rb, { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5 });
+  const rl = r.parts[0]!.lods[0]!;
+  assert.deepEqual(rl.withheld, [23]);
+  const errors = ro.diagnostics.filter((d) => d.severity === 'error');
   assert.equal(errors.length, 1);
   assert.deepEqual(brief(errors[0]!), ['noTriangles', 23, ['a']]);
   assert.deepEqual(errors[0]!.source, { format: 'step', id: 23 });
-  const w22 = out.diagnostics.find((d) => d.severity === 'warning' && d.source?.id === 22)!;
+  const w22 = ro.diagnostics.find((d) => d.severity === 'warning' && d.source?.id === 22)!;
   assert.deepEqual(brief(w22).slice(0, 4), ['verdict', 22, 'a', 'warning']);
   assert.ok(hasCode(w22, 'face.verdict')
     && w22.data.findings.some((f) => f.criterion === 'crit-degenerate' && f.value === 1));
-  const summary = out.diagnostics.filter((d) => d.code === 'target.summary');
+  const summary = ro.diagnostics.filter((d) => d.code === 'target.summary');
   assert.equal(summary.length, 1);
   assert.deepEqual(hasCode(summary[0]!, 'target.summary') && [summary[0].data.withheld, summary[0].data.errors,
     summary[0].data.warnings], [[23], [{ criterion: 'crit-complete', faces: [23] },
     { criterion: 'crit-area', faces: [23] }], [{ criterion: 'crit-degenerate', faces: [22] }]]);
   assert.deepEqual(summary[0]!.source, { id: 7 });
   // (Face 22's degenerate triangle dropped by tessellateScene after: 2 a face.)
-  assert.equal(lod.mesh.indices.length / 3, 10);
+  assert.equal(rl.mesh.indices.length / 3, 10);
   // A minAngle given: its own; another target: its own level beside it; chooseLod by target.
   const c = fake('a', () => degenerate(sound(), 22));
   await tessellateScene(s, c, { target: 'rendering', minAngle: 0.1, linearDeflection: 0.01, angularDeflection: 0.5 });

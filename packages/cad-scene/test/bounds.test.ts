@@ -4,6 +4,7 @@ import { tagged, tagOf } from './models.ts';
 import { around, boundScene, boundsFrom, boxesSphere, grow, identity, meshBox, sceneBounds, tessellateScene,
   type Mat4, type Mesh, type Part, type Scene, type Sphere, type TessellationRequest, type TessellationResult,
   type Tessellator, type Vec3 } from '../src/index.ts';
+import './geom-module.ts';
 
 const translate = (x: number, y: number, z: number, s = 1): Mat4 => {
   const m = identity();

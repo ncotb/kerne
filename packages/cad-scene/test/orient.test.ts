@@ -8,6 +8,7 @@ import { TARGETS, coded, FallbackTessellator, hasCode, orientResult, shellsOrien
 import { unworded } from './diagnostics.ts';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './geom-module.ts';
 
 // (No mesh judge on this thread but where a test sets one: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
