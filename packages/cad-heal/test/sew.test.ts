@@ -188,6 +188,55 @@ test('edgeSew in healPart: its shells in the order their bodies use them, as the
   assert.ok(Buffer.from(brepFromJson(brepToJson(m)).buffer).equals(Buffer.from(m.buffer)));
 });
 
+test('edgeSew: a closed edge sewn to one running either way: the moved use runs as it ran (its ends say nothing)',
+  () => {
+    // A cylinder's wall (r 5, z 0 to 10; its circles about +z from (5, 0, 0)) and a disc closing its bottom, its loop
+    // running clockwise seen from +z: on a circle about +z used reversed, or about -z used forward. Sewn, the disc's
+    // use moves onto the wall's circle (the lower row), against it either way. (0: an ellipse about +z, 6 along y,
+    // its ends and midpoint the circle's but a quarter along 1 mm off: left.)
+    const r = 5;
+    for (const axis of [1, -1, 0]) {
+      const b = new BrepBuilder({ uncertainty: 0.01 });
+      const circle = (z: number, a: number) => b.addCurve({ kind: 'circle', position: { origin: [0, 0, z],
+        axis: [0, 0, a], xDir: [1, 0, 0] }, radius: r });
+      const closed = (z: number, a: number, id: number) => {
+        const v = b.addVertex({ point: [r, 0, z] });
+        return b.addEdge({ curve: circle(z, a), range: [0, 2 * Math.PI], start: v, end: v, sameSense: true, id });
+      };
+      const bottom = closed(0, 1, 11), top = closed(10, 1, 12);
+      const wall = b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: { origin: [0, 0, 0],
+        axis: [0, 0, 1], xDir: [1, 0, 0] }, radius: r }), sameSense: true, id: 10, loops: [
+        { kind: 'edge', bound: 'outer', coedges: [{ edge: bottom, orientation: 'forward' }] },
+        { kind: 'edge', bound: 'outer', coedges: [{ edge: top, orientation: 'reversed' }] }] });
+      const ellipse = () => {
+        const v = b.addVertex({ point: [r, 0, 0] });
+        return b.addEdge({ curve: b.addCurve({ kind: 'ellipse', position: { origin: [0, 0, 0], axis: [0, 0, 1],
+          xDir: [1, 0, 0] }, semiAxis1: r, semiAxis2: r + 1 }), range: [0, 2 * Math.PI], start: v, end: v,
+        sameSense: true, id: 21 });
+      };
+      const rim = axis ? closed(0, axis, 21) : ellipse();
+      const disc = b.addFace({ surface: b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, -1],
+        xDir: [1, 0, 0] } }), sameSense: true, id: 20, loops: [{ kind: 'edge', bound: 'outer',
+        coedges: [{ edge: rim, orientation: axis === -1 ? 'forward' : 'reversed' }] }] });
+      for (const [k, face] of [wall, disc].entries()) {
+        b.addBody({ kind: 'sheet', id: 100 + k, members: [{ ref: b.addShell({ kind: 'open',
+          faces: [{ face, sense: true }] }), sense: true }] });
+      }
+      const d = b.finish(), x = sewEdges(module, d);
+      if (!axis) {
+        assert.deepEqual(x?.sewn ?? [], [], 'the ellipse left');
+        continue;
+      }
+      assert.deepEqual(x!.sewn.map((s) => [s.edge, s.other]), [[11, 21]], `axis ${axis}`);
+      const m = x!.model, f = [...m.face.id].indexOf(20), c = m.loop.first[m.face.firstLoop[f]!]!;
+      assert.deepEqual([m.edge.id[m.coedge.edge[c]!], m.coedge.orientation[c]], [11, ORIENTATION.reversed],
+        `axis ${axis}`);
+      // (The wall's use as it was.)
+      const w = [...m.face.id].indexOf(10), cw = m.loop.first[m.face.firstLoop[w]!]!;
+      assert.deepEqual([m.edge.id[m.coedge.edge[cw]!], m.coedge.orientation[cw]], [11, ORIENTATION.forward]);
+    }
+  });
+
 test('edgeSew: a box missing a face sewn into one open sheet, not a solid', () => {
   const r = sewEdges(module, part(boxFaces().slice(0, 5)))!;
   assert.equal(r.sewn.length, 8);

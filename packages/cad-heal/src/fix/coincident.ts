@@ -263,14 +263,19 @@ export class Topo {
     return { hi, dropped };
   }
 
-  /** Every use of edge `from` made a use of edge `to` (same vertices), bare, running the way it ran. */
-  replace(from: number, to: number): void {
+  /**
+   * Every use of edge `from` made a use of edge `to` (same vertices), bare, running the way it ran: by the vertices it
+   * starts at, or where `same` is given, by it (whether the two edges run the same way), which a closed edge needs (its
+   * start is its end, so its vertices say nothing).
+   */
+  replace(from: number, to: number, same?: boolean): void {
     const F0 = this.e[from]!, T = this.e[to]!;
     for (const x of this.c) {
       if (x.edge !== from) continue;
       const [s] = x.orientation === ORIENTATION.reversed ? [F0.end, F0.start] : [F0.start, F0.end];
+      const forward = same === undefined ? s === T.start : same === (x.orientation !== ORIENTATION.reversed);
       x.edge = to, x.pcurve = -1, x.range = [NaN, NaN];
-      x.orientation = s === T.start ? ORIENTATION.forward : ORIENTATION.reversed;
+      x.orientation = forward ? ORIENTATION.forward : ORIENTATION.reversed;
     }
     this.deadEdges.add(from);
   }

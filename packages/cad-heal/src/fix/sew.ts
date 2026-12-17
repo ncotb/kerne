@@ -105,13 +105,15 @@ function candidates(g: Geometry, d: BrepData, free: number[], faceOf: Int32Array
     return lo;
   };
   const near = (a: number, b: number) => a === b || dist(P, 3 * a, P, 3 * b) <= Math.max(tol.vertex(a), tol.vertex(b));
+  // The point a fraction f along an edge (from its start: edgeParams' t0 is at the start whatever the edge's sense).
+  const along = (e: number, f: number) => {
+    const r = edgeRange(g, e), c = d.edge.curve[e]!;
+    const q = r && c >= 0 ? g.evalCurve(c, [r[0] + f * (r[1] - r[0])], 0) : undefined;
+    return q && q.status === 'ok' && q.statuses[0] === 0 ? q.values : undefined;
+  };
   const mids = new Map<number, Float64Array | undefined>();
   const mid = (e: number) => {
-    if (!mids.has(e)) {
-      const r = edgeRange(g, e), c = d.edge.curve[e]!;
-      const q = r && c >= 0 ? g.evalCurve(c, [(r[0] + r[1]) / 2], 0) : undefined;
-      mids.set(e, q && q.status === 'ok' && q.statuses[0] === 0 ? q.values : undefined);
-    }
+    if (!mids.has(e)) mids.set(e, along(e, 0.5));
     return mids.get(e);
   };
   const out = new Map<number, Pair[]>();
@@ -124,12 +126,23 @@ function candidates(g: Geometry, d: BrepData, free: number[], faceOf: Int32Array
         if (o === e || seen.has(o) || faceOf[o] === faceOf[e]) continue;
         seen.add(o);
         const os = d.edge.start[o]!, ot = d.edge.end[o]!;
-        const fwd = near(s, os) && near(t, ot), rev = near(s, ot) && near(t, os);
+        let fwd = near(s, os) && near(t, ot);
+        const rev = near(s, ot) && near(t, os);
         if (!fwd && !rev) continue;
         const a = mid(e), b = mid(o), tm = Math.max(tol.edge(e), tol.edge(o));
         if (!a || !b) continue;
-        const gm = dist(a, 0, b, 0);
+        let gm = dist(a, 0, b, 0);
         if (gm > tm) continue;
+        if (fwd && rev) {
+          // (Ends that match either way round (closed edges: a full circle's start is its end) can't say which way
+          // o runs against e, and nor can a midpoint (a full circle's is opposite its start either way): the points a
+          // quarter along say, e's against o's a quarter and three quarters along, the nearer taken.)
+          const qa = along(e, 0.25), q1 = along(o, 0.25), q3 = along(o, 0.75);
+          if (!qa || !q1 || !q3) continue;
+          const d1 = dist(qa, 0, q1, 0), d3 = dist(qa, 0, q3, 0);
+          if (Math.min(d1, d3) > tm) continue;
+          fwd = d1 <= d3, gm = Math.max(gm, Math.min(d1, d3));
+        }
         const [vs, vt] = fwd ? [os, ot] : [ot, os];
         const gap = Math.max(gm, dist(P, 3 * s, P, 3 * vs), dist(P, 3 * t, P, 3 * vt));
         const tv = Math.max(tol.vertex(s), tol.vertex(t), tol.vertex(os), tol.vertex(ot));
@@ -248,7 +261,7 @@ export function sewEdges(module: GeomModule, d: BrepData, firstFreshId?: number)
   for (const p of taken) {
     const need = Math.max(tol.edge(p.e), tol.edge(p.o), p.gap);
     if (need > tol.edge(p.e)) t.e[p.e]!.tol = need;
-    t.replace(p.o, p.e);
+    t.replace(p.o, p.e, p.fwd);
   }
   const w = t.write();
   said.sewn = taken.map((p) => ({ edge: d.edge.id[p.e]!, other: d.edge.id[p.o]!, gap: p.gap, tolerance: p.tol }));
