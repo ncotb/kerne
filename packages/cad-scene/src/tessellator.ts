@@ -208,11 +208,14 @@ export interface FaceRecords {
    * 1e-9 x its vertices' box) widened by the face's own; NaN without the model.
    */
   tolerance: Float64Array;
-  /** crit-distance and crit-angle: the backend's own values where it reports them, as records.ts's CHECK says. */
-  deviation: Float64Array;
-  deviationCheck: Uint8Array;
-  normalAngle: Float64Array;
-  normalCheck: Uint8Array;
+  /**
+   * crit-distance and crit-angle: the face's worst distance from its surface (millimetres) and worst angle between a
+   * facet's normal and the surface's (degrees), each found as records.ts's CHECK says (NaN where it has no value).
+   */
+  maxSurfaceDeflectionMillimeters: Float64Array;
+  deflectionCheck: Uint8Array;
+  maxSurfaceAngleDeviationDegrees: Float64Array;
+  surfaceAngleCheck: Uint8Array;
   /** crit-turned: facets against the mean of their corners' shipped normals (-1: no normals). */
   turned: Int32Array;
   /**
@@ -449,11 +452,12 @@ export interface TessellationResult {
   defects?: FaceDefect[];
   /**
    * What the backend measured of its own faces' meshes (tess-kerne's), for their triage records (records.ts): its
-   * deviation (crit-distance) and normal (crit-angle) checks, each records.ts's CHECK with its value (NaN where none),
-   * and the expected count its point cap meshed the face to (0: none).
+   * worst distance from the surface (crit-distance, millimetres) and worst normal angle (crit-angle, radians, as every
+   * angle backends take and give), each with records.ts's CHECK by name (NaN only beside unmeasured), and the expected
+   * count its point cap meshed the face to (0: none).
    */
-  reported?: { entityId: number; deviationCheck: number; deviation: number; normalCheck: number; normalAngle: number;
-    expected: number }[];
+  reported?: { entityId: number; deflectionCheck: number; maxSurfaceDeflectionMillimeters: number;
+    surfaceAngleCheck: number; maxSurfaceAngleDeviationRadians: number; expected: number }[];
   /** Each face's triage record, with TessellationRequest.records. */
   records?: FaceRecords;
   /**

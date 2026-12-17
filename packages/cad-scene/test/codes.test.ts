@@ -167,12 +167,8 @@ test('codes: the verdicts\' and the fallback\'s messages from their data', () =>
     'face #3: up to 0.5 mm off its surface, past 0.1; 1 edge not manifold or not sewn; its mesh\'s area 0.9 '
     + 'against 1 (10 % short) (a\'s mesh; an error under the rendering target\'s limits, so withheld); the '
     + 'fallback\'s (b) mesh of it is in error too (no triangles, its area off the measured area)');
-  assert.equal(m('face.verdict', { face: 3, target, error: false, by: 'a', findings: [{ criterion: 'crit-distance',
-    limit: 0.1, unmeasured: true }] }),
-    'face #3: off its surface past 0.1 mm (by how much not measured) (a\'s mesh; a warning under the rendering '
-    + 'target\'s limits)');
   assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'crit-distance',
-    value: 0.5, limit: 0.1, sampled: true }, { criterion: 'crit-angle', value: Math.PI / 4, limit: Math.PI / 12,
+    value: 0.5, limit: 0.1, sampled: true }, { criterion: 'crit-angle', value: 45, limit: 15,
     sampled: true }] }),
     'face #3: up to 0.5 mm off its surface where sampled, past 0.1; its normals up to 45 deg off where sampled, '
     + 'past 15 (a\'s mesh; an error under the rendering target\'s limits, so withheld)');

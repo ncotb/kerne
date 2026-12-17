@@ -95,10 +95,12 @@ test('a foreign backend\'s results: crit-distance and crit-angle by cad-oracle\'
     for (const measures of [false, true]) {
       const rec = (await pool.tessellate({ ...req, measures, records: true })).records!;
       // (The cube's quads lie on its planes, wound outward.)
-      assert.deepEqual([...rec.deviationCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled), `measures ${measures}`);
-      assert.deepEqual([...rec.normalCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled));
-      assert.ok(rec.deviation.every((d) => d < 1e-6) && rec.normalAngle.every((a) => a < 1e-6),
-        `${[...rec.deviation]} ${[...rec.normalAngle]}`);
+      assert.deepEqual([...rec.deflectionCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled),
+        `measures ${measures}`);
+      assert.deepEqual([...rec.surfaceAngleCheck], [0, 1, 2, 3, 4, 5].map(() => CHECK.sampled));
+      assert.ok(rec.maxSurfaceDeflectionMillimeters.every((d) => d < 1e-6)
+        && rec.maxSurfaceAngleDeviationDegrees.every((a) => a < 1e-4),
+      `${[...rec.maxSurfaceDeflectionMillimeters]} ${[...rec.maxSurfaceAngleDeviationDegrees]}`);
     }
   } finally {
     pool.dispose();
@@ -108,8 +110,8 @@ test('a foreign backend\'s results: crit-distance and crit-angle by cad-oracle\'
   await own.init();
   try {
     const r = await own.tessellate({ ...req, records: true });
-    assert.deepEqual([...r.records!.deviationCheck], [...r.records!.entityId].map((id) => r.reported!
-      .find((x) => x.entityId === id)!.deviationCheck));
+    assert.deepEqual([...r.records!.deflectionCheck], [...r.records!.entityId].map((id) => r.reported!
+      .find((x) => x.entityId === id)!.deflectionCheck));
   } finally {
     own.dispose();
   }

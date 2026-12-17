@@ -2,10 +2,10 @@
 // (docs/plans/2026-12-11-finish-meshDeviationJudge-plan.md, sections 3 and 5). Every B-rep part meshed at the medium
 // profile in kerne-workers pools, each file's parts healed at import as importStep's defaults do (HEAL=0 off):
 //   MODE=kerne (default): tess-kerne's results judged here, in the check's own process, against tess-kerne's own
-//     reported crit-distance and crit-angle (its records): where tess-kerne passed a face it bounded (not in its
-//     sampled list) the judge's distance must be within the limit, max(d, the face's tolerance), up to float32's
-//     rounding (every such face past it listed); where tess-kerne sampled or measured, the two side by side (the
-//     judge over the limit where tess-kerne passed by samples: a tess-kerne finding). The judge's angle past 1.1 x
+//     reported crit-distance and crit-angle (its records): where tess-kerne bounded or measured a face's distance the
+//     judge's must be within tess-kerne's value, up to float32's rounding (every such face past it listed); where it
+//     sampled, the two side by side (the judge over the limit, max(d, the face's tolerance), where tess-kerne's samples
+//     were within it: a tess-kerne finding). The judge's angle past 1.1 x
 //     where tess-kerne passed it, by surface kind and by whether tess-kerne's record counts turned triangles on the
 //     face (a real turn, else to look at); faces the judge can't judge counted, the angle's by why (the judge's skips
 //     on the face alone: no area, a pole or apex, thin, the normal refused, the side of 90 deg uncertain), and the
@@ -25,7 +25,8 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { FaceRecords, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { CHECK, classify, failedPart, MESH_PROFILES, TARGET_NAMES, TARGETS } from '../packages/cad-scene/src/index.ts';
+import { CHECK, classify, failedPart, hasValue, MESH_PROFILES, TARGET_NAMES, TARGETS }
+  from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -190,7 +191,8 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
     const id = rec.entityId[k]!;
     T.faces++;
     const limit = Math.max(D, Number.isFinite(rec.tolerance[k]!) ? rec.tolerance[k]! : 0);
-    const dc = rec.deviationCheck[k]!, nc = rec.normalCheck[k]!;
+    const dc = rec.deflectionCheck[k]!, nc = rec.surfaceAngleCheck[k]!;
+    const v = rec.maxSurfaceDeflectionMillimeters[k]!, va = rec.maxSurfaceAngleDeviationDegrees[k]! * Math.PI / 180;
     const d = dev.get(id), a = ang.get(id);
     const key = (c: number, s: boolean) => `${Object.keys(CHECK).find((n) => CHECK[n as keyof typeof CHECK] === c)}`
       + (s ? ' (sampled face)' : ' (bounded face)');
@@ -200,17 +202,16 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
     } else {
       const kk = key(dc, sampled.has(id));
       bump(T.distanceBy[kk] ??= {}, ratioBin(d / limit));
-      if (dc === CHECK.passed && !sampled.has(id) && d > limit + slack) {
+      if ((dc === CHECK.bounded || dc === CHECK.measured) && d > v + slack) {
         T.pastBound++;
-        note('the judge past a limit tess-kerne bounded', `${where} face #${id}: ${d.toPrecision(4)} > `
-          + `${limit.toPrecision(4)}`);
+        note('the judge past tess-kerne\'s bound', `${where} face #${id}: ${d.toPrecision(4)} > `
+          + `${v.toPrecision(4)}`);
       }
-      if (dc === CHECK.passed && sampled.has(id) && d > limit + slack) {
+      if (dc === CHECK.sampled && v <= limit && d > limit + slack) {
         T.pastSampledPass++;
         note('the judge past the limit where tess-kerne passed by samples', `${where} face #${id}: `
           + `${d.toPrecision(4)} > ${limit.toPrecision(4)}`);
       }
-      const v = rec.deviation[k]!;
       if (Number.isFinite(v) && v > 0) bump(T.ratioToKerne, ratioBin(d / v));
     }
     if (a === undefined) {
@@ -223,7 +224,7 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
       note(`angle not judged: ${why}`, `${where} face #${id} (${kindOf(model, rows, id)})`);
     } else {
       bump(T.angleBy[key(nc, sampled.has(id))] ??= {}, ratioBin(a / ANG));
-      if (nc === CHECK.passed && a > ANG * 1.1) {
+      if (hasValue(nc) && va <= ANG && a > ANG * 1.1) {
         const turned = rec.turned[k]! > 0 ? 'counts turned' : 'no turned';
         const k2 = `${kindOf(model, rows, id)}, tess-kerne's record ${turned}`;
         bump(T.highBy, k2);
@@ -237,12 +238,12 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
 function foreign(T: Tallies, note: Note, where: string, who: string, rec: FaceRecords) {
   const F = T.foreign[who] ??= { faces: 0, judged: 0, byTarget: {} };
   const ctx = { linearDeflection: D, angularDeflection: ANG };
-  const without = { ...rec, deviationCheck: new Uint8Array(rec.entityId.length),
-    normalCheck: new Uint8Array(rec.entityId.length) };
+  const without = { ...rec, deflectionCheck: new Uint8Array(rec.entityId.length),
+    surfaceAngleCheck: new Uint8Array(rec.entityId.length) };
   for (let k = 0; k < rec.entityId.length; k++) {
     if (!rec.triangles[k]) continue;
     F.faces++;
-    if (rec.deviationCheck[k] === CHECK.sampled || rec.normalCheck[k] === CHECK.sampled) F.judged++;
+    if (rec.deflectionCheck[k] === CHECK.sampled || rec.surfaceAngleCheck[k] === CHECK.sampled) F.judged++;
     for (const t of TARGET_NAMES) {
       const now = classify(rec, k, TARGETS[t], ctx), before = classify(without, k, TARGETS[t], ctx);
       const B = F.byTarget[t] ??= {};
@@ -291,7 +292,7 @@ if (import.meta.main) {
     console.log(`  not judged: distance ${T.unjudged.distance}, angle ${T.unjudged.angle}`);
     console.log('  the judge\'s distance over the limit max(d, tol), by tess-kerne\'s check:');
     for (const [k, b] of Object.entries(T.distanceBy).sort()) console.log(`    ${k}: ${bins(b)}`);
-    console.log(`  past a limit tess-kerne bounded: ${T.pastBound}; past where it passed by samples: `
+    console.log(`  past tess-kerne's bound or measure: ${T.pastBound}; past where it passed by samples: `
       + `${T.pastSampledPass}`);
     console.log(`  the judge's distance over tess-kerne's value where it has one: ${bins(T.ratioToKerne)}`);
     console.log('  the judge\'s angle over the angular deflection, by tess-kerne\'s normal check:');

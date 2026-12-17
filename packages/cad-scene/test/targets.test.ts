@@ -7,6 +7,8 @@ import { AREA, CHECK, chooseFace, classify, classifyAll, compareFaces, CRITERIA,
 const D = 0.1, ANGLE = 0.26;
 const ctx = { linearDeflection: D, angularDeflection: ANGLE };
 const deg = (d: number) => (d * Math.PI) / 180;
+/** Radians as the records' degrees. */
+const toDeg = (r: number) => r * 180 / Math.PI;
 
 /**
  * One face's record, sound unless `x` says otherwise (a backend measuring crit-distance and crit-angle, passing
@@ -15,8 +17,9 @@ const deg = (d: number) => (d * Math.PI) / 180;
 function one(x: Partial<Record<keyof FaceRecords, number>> = {}): FaceRecords {
   const v = { triangles: 100, degenerate: 0, overusedEdges: 0, misorientedEdges: 0, nonManifoldVertices: 0,
     pinchedVertices: 0, openEdges: 4, holeEdges: 0, tolerance: 1e-5,
-    area: 1, oracleArea: 1, areaClass: AREA.pass, deviation: NaN, deviationCheck: CHECK.passed, normalAngle: NaN,
-    normalCheck: CHECK.passed, turned: 0, folds: 0, foldArea: 0, minAngle: deg(30), belowMinAngle: 0, longestEdge: 1,
+    area: 1, oracleArea: 1, areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: 0.05,
+    deflectionCheck: CHECK.bounded, maxSurfaceAngleDeviationDegrees: 5, surfaceAngleCheck: CHECK.bounded, turned: 0,
+    folds: 0, foldArea: 0, minAngle: deg(30), belowMinAngle: 0, longestEdge: 1,
     expected: 50, expectedSource: EXPECTED.firstMeshing, unsewnEdges: 0, orientation: ORIENTATION.asShipped, filled: 0,
     ...x };
   const { partSize = 100, ...cols } = v as Record<string, number>;
@@ -109,9 +112,10 @@ test('crit-folds: folds by the folded triangles\' share of the face\'s mesh area
   assert.equal(classify(one({ folds: 51, foldArea: 0.9 }), 0, lax, ctx).criteria['crit-folds'].class, 'warn');
 });
 
-test('crit-distance and crit-angle: by their ratio to max(d, the face\'s tolerance) and the angle; unmeasured a '
-  + 'warning; foreign backends\' unchecked', () => {
-  const dev = (deviation: number, tolerance = 1e-5) => one({ deviationCheck: CHECK.lowerBound, deviation, tolerance });
+test('crit-distance and crit-angle: by their ratio to max(d, the face\'s tolerance) and the angle (degrees); '
+  + 'unmeasured and unmeasurable unchecked; not applicable passed', () => {
+  const dev = (d: number, tolerance = 1e-5) => one({ deflectionCheck: CHECK.measured,
+    maxSurfaceDeflectionMillimeters: d, tolerance });
   assert.deepEqual(classes(dev(0.15), 'crit-distance'), all('warn'));
   assert.deepEqual(classes(dev(0.25), 'crit-distance'), ['warn', 'error', 'error']);
   assert.deepEqual(classes(dev(1.1), 'crit-distance'), all('error'));
@@ -119,45 +123,59 @@ test('crit-distance and crit-angle: by their ratio to max(d, the face\'s toleran
   // The face's tolerance above d: its limit.
   assert.deepEqual(classes(dev(0.25, 0.2), 'crit-distance'), all('warn'));
   assert.equal(classify(dev(0.25, 0.2), 0, TARGETS.manufacturing, ctx).criteria['crit-distance'].limit, 0.2);
-  const unmeasured = one({ deviationCheck: CHECK.failedUnmeasured });
-  assert.deepEqual(classes(unmeasured, 'crit-distance'), all('warn'));
-  assert.equal(classify(unmeasured, 0, TARGETS.analysis, ctx).criteria['crit-distance'].unmeasured, true);
-  assert.deepEqual(classes(one({ deviationCheck: CHECK.unchecked }), 'crit-distance'), all('unchecked'));
-  assert.deepEqual(classes(one({ normalCheck: CHECK.measured, normalAngle: 0.4 }), 'crit-angle'), all('warn'));
-  assert.deepEqual(classes(one({ normalCheck: CHECK.measured, normalAngle: 0.6 }), 'crit-angle'),
-    ['warn', 'error', 'error']);
-  assert.deepEqual(classes(one({ normalCheck: CHECK.failedUnmeasured }), 'crit-angle'), all('warn'));
-  assert.deepEqual(classes(one({ normalCheck: CHECK.unchecked }), 'crit-angle'), all('unchecked'));
-  // No judge on the thread (NO_MESH_JUDGE): unchecked, for that reason, whatever value the record holds.
-  assert.deepEqual(classes(one({ deviationCheck: CHECK.noJudge, deviation: 5 }), 'crit-distance'), all('unchecked'));
-  assert.deepEqual(classes(one({ normalCheck: CHECK.noJudge, normalAngle: 3 }), 'crit-angle'), all('unchecked'));
+  // A bound: classed by its value, said bounded.
+  const bound = one({ deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.25 });
+  assert.deepEqual(classes(bound, 'crit-distance'), ['warn', 'error', 'error']);
+  assert.equal(classify(bound, 0, TARGETS.analysis, ctx).criteria['crit-distance'].bounded, true);
+  for (const c of [CHECK.unmeasured, CHECK.unmeasurable]) {
+    assert.deepEqual(classes(one({ deflectionCheck: c, maxSurfaceDeflectionMillimeters: 5 }), 'crit-distance'),
+      all('unchecked'));
+    assert.deepEqual(classes(one({ surfaceAngleCheck: c, maxSurfaceAngleDeviationDegrees: 90 }), 'crit-angle'),
+      all('unchecked'));
+  }
+  // Not applicable (no triangles, or no B-rep): passed, said so.
+  const na = one({ deflectionCheck: CHECK.notApplicable, maxSurfaceDeflectionMillimeters: 0 });
+  assert.deepEqual(classes(na, 'crit-distance'), all('pass'));
+  assert.equal(classify(na, 0, TARGETS.analysis, ctx).criteria['crit-distance'].notApplicable, true);
+  // A value NaN beside a code with one: unchecked, never a pass.
+  assert.deepEqual(classes(one({ deflectionCheck: CHECK.measured, maxSurfaceDeflectionMillimeters: NaN }),
+    'crit-distance'), all('unchecked'));
+  const angle = (radians: number) => one({ surfaceAngleCheck: CHECK.measured,
+    maxSurfaceAngleDeviationDegrees: toDeg(radians) });
+  assert.deepEqual(classes(angle(0.4), 'crit-angle'), all('warn'));
+  assert.deepEqual(classes(angle(0.6), 'crit-angle'), ['warn', 'error', 'error']);
+  assert.deepEqual(classes(angle(0.2), 'crit-angle'), all('pass'));
 });
 
 test('crit-distance and crit-angle sampled (a lower bound): classed by their ratio as measured ones, said sampled; '
   + 'hasValue for every code', () => {
-  const dev = (deviation: number) => one({ deviationCheck: CHECK.sampled, deviation });
+  const dev = (d: number) => one({ deflectionCheck: CHECK.sampled, maxSurfaceDeflectionMillimeters: d });
   assert.deepEqual(classes(dev(0.09), 'crit-distance'), all('pass'));
   assert.deepEqual(classes(dev(0.15), 'crit-distance'), all('warn'));
   assert.deepEqual(classes(dev(0.25), 'crit-distance'), ['warn', 'error', 'error']);
   const c = classify(dev(0.25), 0, TARGETS.analysis, ctx).criteria['crit-distance'];
   assert.deepEqual(c, { class: 'error', value: 0.25, limit: D, ratio: 0.25 / D, sampled: true });
-  const ang = classify(one({ normalCheck: CHECK.sampled, normalAngle: 0.6 }), 0, TARGETS.analysis, ctx)
-    .criteria['crit-angle'];
-  assert.deepEqual(ang, { class: 'error', value: 0.6, limit: ANGLE, ratio: 0.6 / ANGLE, sampled: true });
-  assert.deepEqual(classes(one({ normalCheck: CHECK.sampled, normalAngle: 0.1 }), 'crit-angle'), all('pass'));
-  // Measured and lower bounds aren't said sampled.
-  for (const check of [CHECK.measured, CHECK.lowerBound]) {
-    assert.equal(classify(one({ deviationCheck: check, deviation: 0.25 }), 0, TARGETS.analysis, ctx)
-      .criteria['crit-distance'].sampled, undefined);
+  const ang = classify(one({ surfaceAngleCheck: CHECK.sampled, maxSurfaceAngleDeviationDegrees: toDeg(0.6) }), 0,
+    TARGETS.analysis, ctx).criteria['crit-angle'];
+  assert.deepEqual(ang, { class: 'error', value: toDeg(0.6), limit: toDeg(ANGLE), ratio: toDeg(0.6) / toDeg(ANGLE),
+    sampled: true });
+  assert.deepEqual(classes(one({ surfaceAngleCheck: CHECK.sampled, maxSurfaceAngleDeviationDegrees: toDeg(0.1) }),
+    'crit-angle'), all('pass'));
+  // Measured and bounded values aren't said sampled; measured ones not bounded.
+  for (const check of [CHECK.measured, CHECK.bounded]) {
+    const x = classify(one({ deflectionCheck: check, maxSurfaceDeflectionMillimeters: 0.25 }), 0, TARGETS.analysis,
+      ctx).criteria['crit-distance'];
+    assert.deepEqual([x.sampled, x.bounded], [undefined, check === CHECK.bounded ? true : undefined]);
   }
   // Two sampled meshes of a face compared by their values, as measured ones are.
   const cl = (deviation: number) => classify(dev(deviation), 0, TARGETS.rendering, ctx);
   assert.ok(compareFaces(cl(0.12), cl(0.15)) < 0);
   assert.ok(compareFaces(cl(0.15), cl(0.12)) > 0);
   // A code it doesn't know reads as unchecked, not as a value.
-  assert.deepEqual(classes(one({ deviationCheck: 99, deviation: 5 }), 'crit-distance'), all('unchecked'));
+  assert.deepEqual(classes(one({ deflectionCheck: 99, maxSurfaceDeflectionMillimeters: 5 }), 'crit-distance'),
+    all('unchecked'));
   assert.deepEqual(Object.entries(CHECK).filter(([, v]) => hasValue(v)).map(([k]) => k),
-    ['measured', 'lowerBound', 'sampled']);
+    ['measured', 'bounded', 'sampled', 'notApplicable']);
 });
 
 test('crit-smallest-angle, crit-longest-edge and crit-triangles: the smallest angle, the longest edge, the '
@@ -194,7 +212,7 @@ test('a face\'s overall class its worst criterion\'s; unverified and unchecked d
     const f = (x: Parameters<typeof one>[0], t: TargetName) => classify(one(x), 0, TARGETS[t], ctx).overall;
     assert.equal(f({ minAngle: deg(8) }, 'analysis'), 'warn');
     assert.equal(f({ minAngle: deg(8), triangles: 0 }, 'rendering'), 'error');
-    assert.equal(f({ areaClass: AREA.unverified, deviationCheck: CHECK.unchecked, turned: -1 }, 'analysis'), 'pass');
+    assert.equal(f({ areaClass: AREA.unverified, deflectionCheck: CHECK.unmeasured, turned: -1 }, 'analysis'), 'pass');
     const two = one({ minAngle: deg(8) });
     const { faces, counts } = classifyAll(two, TARGETS.analysis, ctx);
     assert.equal(faces.length, 1);
@@ -308,12 +326,9 @@ test('compareFaces: criterion by criterion in order, by class then by the amount
   assert.equal(compareFaces(cl({ triangles: 10 }), cl({ triangles: 1000 })), 0);
   assert.equal(compareFaces(cl({ longestEdge: 1 }, A), cl({ longestEdge: 2 }, A)), 0);
   assert.equal(compareFaces(cl({ areaClass: AREA.unverified }), cl({})), 0);
-  assert.equal(compareFaces(cl({ deviationCheck: CHECK.unchecked }), cl({})), 0);
-  // c measured, unmeasured: no amount to compare, a tie on it.
-  assert.equal(compareFaces(cl({ deviationCheck: CHECK.failedUnmeasured }), cl({ deviationCheck: CHECK.lowerBound,
-    deviation: 0.15 })), 0);
-  assert.ok(compareFaces(cl({ deviationCheck: CHECK.lowerBound, deviation: 0.12 }), cl({ deviationCheck:
-    CHECK.lowerBound, deviation: 0.15 })) < 0);
+  assert.equal(compareFaces(cl({ deflectionCheck: CHECK.unmeasured }), cl({})), 0);
+  assert.ok(compareFaces(cl({ deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.12 }),
+    cl({ deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.15 })) < 0);
 });
 
 test('wantsFallback: an error under every target; a warning only where the target asks on warnings (analysis)', () => {

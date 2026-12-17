@@ -12,7 +12,7 @@ import { TARGETS, AREA, CHECK, composeRecords, edgeUsers, EXPECTED, FallbackTess
 import { plate, plateMesh, R } from './plate.ts';
 import './host-modules.ts';
 
-// (No mesh judge on this thread but where a test sets one: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread but where a test sets one: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 
 const model = cube().finish();
@@ -52,8 +52,8 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
     assert.deepEqual({ ...x, minAngle: Math.round(x.minAngle! * 1e9) / 1e9, longestEdge: Math.round(
       x.longestEdge! * 1e6) / 1e6 }, { entityId: id, triangles: 2, degenerate: 0, overusedEdges: 0, misorientedEdges: 0,
       openEdges: 4, holeEdges: 0, nonManifoldVertices: 0, pinchedVertices: 0, tolerance: 1e-6, area: 1, oracleArea: 1,
-      areaClass: AREA.pass, deviation: NaN,
-      deviationCheck: CHECK.noJudge, normalAngle: NaN, normalCheck: CHECK.noJudge, turned: 0, folds: 0, foldArea: 0,
+      areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: NaN, deflectionCheck: CHECK.unmeasured,
+      maxSurfaceAngleDeviationDegrees: NaN, surfaceAngleCheck: CHECK.unmeasured, turned: 0, folds: 0, foldArea: 0,
       minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, belowMinAngle: 0, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
       expected: NaN, expectedSource: EXPECTED.none, unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
       `#${id}`);
@@ -70,14 +70,16 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
 });
 
 test('crit-distance and crit-angle by the thread\'s mesh judge: the faces the backend doesn\'t report, sampled, a '
-  + 'face in pieces its pieces\' worst, NaN left unchecked; NO_MESH_JUDGE, no judge\'s; none set, thrown', () => {
+  + 'face in pieces its pieces\' worst, degrees, NaN unmeasurable; NO_MESH_JUDGE, unmeasured; none set, thrown', () => {
   const base = sound();
   const f22 = base.faces.find((f) => f.entityId === 22)!;
   // Face 22 in two pieces (a triangle each); 21 reported by the backend; 23's values NaN.
   const faces = [...base.faces.filter((f) => f.entityId !== 22), { ...f22, count: 3 },
     { ...f22, start: f22.start + 3, count: 3 }];
-  const r: TessellationResult = { ...base, faces, reported: [{ entityId: 21, deviationCheck: CHECK.measured,
-    deviation: 0.002, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 }] };
+  const r: TessellationResult = { ...base, faces, reported: [{ entityId: 21, deflectionCheck: CHECK.measured,
+    maxSurfaceDeflectionMillimeters: 0.002, surfaceAngleCheck: CHECK.bounded,
+    maxSurfaceAngleDeviationRadians: Math.PI / 36,
+    expected: 2 }] };
   const asked: { ids: (number | null)[]; deflection: number }[] = [];
   setMeshJudge({ name: 'test', judge: (m, x, deflection) => {
     assert.equal(m, model);
@@ -88,30 +90,35 @@ test('crit-distance and crit-angle by the thread\'s mesh judge: the faces the ba
   try {
     const rec = faceRecords(req, r, model);
     assert.deepEqual(asked, [{ ids: [23, 24, 25, 26, 22, 22], deflection: D }]);
-    const at = (id: number) => [of(rec, id).deviationCheck, of(rec, id).deviation, of(rec, id).normalCheck,
-      of(rec, id).normalAngle];
-    assert.deepEqual(at(21), [CHECK.measured, 0.002, CHECK.passed, NaN]);
-    assert.deepEqual(at(22), [CHECK.sampled, 0.003, CHECK.sampled, 0.03]);
-    assert.deepEqual(at(23), [CHECK.unchecked, NaN, CHECK.unchecked, NaN]);
-    assert.deepEqual(at(24), [CHECK.sampled, 0.0005, CHECK.sampled, 0.005]);
+    const at = (id: number) => [of(rec, id).deflectionCheck, of(rec, id).maxSurfaceDeflectionMillimeters,
+      of(rec, id).surfaceAngleCheck, of(rec, id).maxSurfaceAngleDeviationDegrees];
+    // (The judge's and the backend's angles radians, the records' degrees: pi / 36 is 5 degrees.)
+    const near = (x: (number | undefined)[], y: number[]) => assert.ok(x.every((v, i) => Object.is(v, y[i])
+      || Math.abs(v! - y[i]!) < 1e-12), `${x} ${y}`);
+    near(at(21), [CHECK.measured, 0.002, CHECK.bounded, 5]);
+    near(at(22), [CHECK.sampled, 0.003, CHECK.sampled, 0.03 * 180 / Math.PI]);
+    assert.deepEqual(at(23), [CHECK.unmeasurable, NaN, CHECK.unmeasurable, NaN]);
+    near(at(24), [CHECK.sampled, 0.0005, CHECK.sampled, 0.005 * 180 / Math.PI]);
     // Every face reported: the judge not asked.
     asked.length = 0;
-    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deviationCheck: CHECK.passed,
-      deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 })) }, model);
+    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deflectionCheck: CHECK.bounded,
+      maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
+      expected: 2 })) }, model);
     assert.deepEqual(asked, []);
   } finally {
     setMeshJudge(NO_MESH_JUDGE);
   }
-  // NO_MESH_JUDGE: the faces a judge would take no judge's, the reported one as reported.
+  // NO_MESH_JUDGE: the faces a judge would take unmeasured, the reported one as reported.
   const none = faceRecords(req, r, model);
-  assert.deepEqual([of(none, 22).deviationCheck, of(none, 24).normalCheck, of(none, 21).deviationCheck],
-    [CHECK.noJudge, CHECK.noJudge, CHECK.measured]);
+  assert.deepEqual([of(none, 22).deflectionCheck, of(none, 24).surfaceAngleCheck, of(none, 21).deflectionCheck],
+    [CHECK.unmeasured, CHECK.unmeasured, CHECK.measured]);
   // None set: a host's wiring bug, thrown; not where every face is reported (nothing to judge).
   setMeshJudge(undefined);
   try {
     assert.throws(() => faceRecords(req, r, model), (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
-    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deviationCheck: CHECK.passed,
-      deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 })) }, model);
+    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deflectionCheck: CHECK.bounded,
+      maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
+      expected: 2 })) }, model);
   } finally {
     setMeshJudge(NO_MESH_JUDGE);
   }
@@ -282,20 +289,24 @@ test('crit-turned, crit-smallest-angle and crit-longest-edge: turned facets agai
 test('crit-distance, crit-angle and crit-triangles: the backend\'s own checks and expected counts where it reports '
   + 'them, else the first meshing\'s',
   () => {
-    const r = { ...sound(), reported: [{ entityId: 21, deviationCheck: CHECK.lowerBound, deviation: 0.3,
-      normalCheck: CHECK.failedUnmeasured, normalAngle: NaN, expected: 12 },
-    { entityId: 22, deviationCheck: CHECK.passed, deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN,
-      expected: 0 }] };
+    const r = { ...sound(), reported: [{ entityId: 21, deflectionCheck: CHECK.sampled,
+      maxSurfaceDeflectionMillimeters: 0.3, surfaceAngleCheck: CHECK.unmeasured, maxSurfaceAngleDeviationRadians: NaN,
+      expected: 12 },
+    { entityId: 22, deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.001,
+      surfaceAngleCheck: CHECK.measured, maxSurfaceAngleDeviationRadians: Math.PI / 2, expected: 0 }] };
     const rec = faceRecords(req, r, model, { expected: new Map([[21, 10], [22, 5], [23, 0]]) });
-    assert.deepEqual([of(rec, 21).deviationCheck, of(rec, 21).deviation, of(rec, 21).normalCheck],
-      [CHECK.lowerBound, 0.3, CHECK.failedUnmeasured]);
+    assert.deepEqual([of(rec, 21).deflectionCheck, of(rec, 21).maxSurfaceDeflectionMillimeters,
+      of(rec, 21).surfaceAngleCheck, of(rec, 21).maxSurfaceAngleDeviationDegrees], [CHECK.sampled, 0.3,
+      CHECK.unmeasured, NaN]);
     assert.deepEqual([of(rec, 21).expected, of(rec, 21).expectedSource], [12, EXPECTED.backend]);
     // (The backend's count 0: none of its own, the first meshing's kept.)
     assert.deepEqual([of(rec, 22).expected, of(rec, 22).expectedSource], [5, EXPECTED.firstMeshing]);
-    assert.deepEqual([of(rec, 22).deviationCheck, of(rec, 22).normalCheck], [CHECK.passed, CHECK.passed]);
+    assert.deepEqual([of(rec, 22).deflectionCheck, of(rec, 22).maxSurfaceDeflectionMillimeters,
+      of(rec, 22).surfaceAngleCheck, of(rec, 22).maxSurfaceAngleDeviationDegrees], [CHECK.bounded, 0.001,
+      CHECK.measured, 90]);
     // A count of 0 is no count.
     assert.deepEqual([of(rec, 23).expected, of(rec, 23).expectedSource], [NaN, EXPECTED.none]);
-    assert.equal(of(rec, 24).deviationCheck, CHECK.noJudge);  // (no judge on this thread)
+    assert.equal(of(rec, 24).deflectionCheck, CHECK.unmeasured);  // (no judge on this thread)
   });
 
 test('crit-manifold (sewn) and crit-oriented: written by joinResult and orientResult where the result has records',
@@ -341,8 +352,9 @@ test('records compose as their meshes do, and survive JSON (NaN as null)', () =>
 
 test('crit-triangles shared: a face without a count of its own takes the other backend\'s cap where it has one, as the '
   + 'fallback composes the part', async () => {
-  const reported = (expected: number) => FACES.map((entityId) => ({ entityId, deviationCheck: CHECK.passed,
-    deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected }));
+  const reported = (expected: number) => FACES.map((entityId) => ({ entityId, deflectionCheck: CHECK.bounded,
+    maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
+    expected }));
   const own = faceRecords(req, { ...sound(), reported: reported(7) }, model);
   const foreign = faceRecords(req, sound(), model, { expected: new Map([[21, 3]]) });
   const s = shareExpected(foreign, own);

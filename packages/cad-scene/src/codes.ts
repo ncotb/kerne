@@ -54,9 +54,14 @@ export interface DefectEdgeUse {
 /** A criterion a face's mesh is past, and by how much (targets.ts's CriterionClass, as a message needs it). */
 export interface CriterionFinding {
   criterion: Criterion;
+  /**
+   * The face's value and its limit, in the records' units: millimetres (crit-distance), degrees (crit-angle), radians
+   * (crit-smallest-angle), square millimetres (crit-area), counts otherwise.
+   */
   value?: number;
   limit?: number;
   ratio?: number;
+  /** crit-area unmeasurable: past by an amount not measured. */
   unmeasured?: boolean;
   /** The value the worst at samples, a lower bound on the face's worst. */
   sampled?: boolean;
@@ -334,12 +339,9 @@ function reason(c: CriterionFinding, who: string): string {
     case 'crit-area': return c.unmeasured
       ? `its mesh can't be checked against its area (${who} finds its geometry unsound)`
       : `its mesh's area ${num(v)} against ${num(l)} (${pct(c.ratio ?? 0)} ${v < l ? 'short' : 'over'})`;
-    case 'crit-distance': return c.unmeasured ? `off its surface past ${num(l)} mm (by how much not measured)`
-      : `up to ${num(v)} mm off its surface${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
-    case 'crit-angle': return c.unmeasured
-      ? `its normals off past ${num(l * 180 / Math.PI)} deg (by how much not measured)`
-      : `its normals up to ${num(v * 180 / Math.PI)} deg off${c.sampled ? ' where sampled' : ''}, past `
-        + `${num(l * 180 / Math.PI)}`;
+    case 'crit-distance': return `up to ${num(v)} mm off its surface${c.sampled ? ' where sampled' : ''}, past `
+      + `${num(l)}`;
+    case 'crit-angle': return `its normals up to ${num(v)} deg off${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
     case 'crit-turned': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
     case 'crit-folds': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
     case 'crit-smallest-angle': return `smallest angle ${num(v * 180 / Math.PI)} deg, under ${num(l * 180 / Math.PI)}`;
