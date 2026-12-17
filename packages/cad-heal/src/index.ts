@@ -28,7 +28,7 @@ import { bareOnGrown, type CurvesRecord, grewFrom, healCurves } from './curves.t
 import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
-import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
+import { boundsCappedSaid, boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
   loopsTurnedSaid, flatSaid, overshootSaid, rebuildSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid,
   sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
@@ -42,7 +42,8 @@ import { type SewResult, sewEdges } from './fix/sew.ts';
 import { type SplitResult, splitVertices } from './fix/split.ts';
 import { looseAgainstSense, looseFaces, looseSides, type SideResult } from './fix/side.ts';
 import { type JoinResult, joinSegments } from './fix/join.ts';
-import { type BoundsOptions, type BoundsResult, faceBounds, type SenseResult, senseLoops } from './fix/sense.ts';
+import { BOUNDS_PASSES, type BoundsOptions, boundsPasses, type BoundsResult, faceBounds, type SenseResult, senseLoops }
+  from './fix/sense.ts';
 import { mendTouches, type RowsFrom, rowsFrom, type TouchResult } from './fix/touch.ts';
 import { type CloseResult, closeAtPoles } from './fix/close.ts';
 import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
@@ -346,10 +347,14 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   };
   // (Again while it acts: a face whose loops it reversed may now clash with a neighbour that ran against its sense
   // too, ec_turbine-A #11034's cap beside #10986, and a face settled makes a neighbour it left count, so healing the
-  // result would settle that one: wgehaeuse_surface #95602's faces sewn by edgeSew. Each face acts at most once:
-  // after, its loops agree with its sense.)
-  if (boundsOm && fixes.has('orientShells')) while (faceBoundsStep(false, { gate: (_, clash) => clash }));
-  else if (boundsOm) while (faceBoundsStep(false));
+  // result would settle that one: wgehaeuse_surface #95602's faces sewn by edgeSew. Only the faces beside those the
+  // last pass settled are read again (no other face's neighbours changed), and at most BOUNDS_PASSES passes, so a
+  // chain of faces each settling the next can't make it quadratic: past them the faces it would read next are said.)
+  if (boundsOm) {
+    const capped = boundsPasses((opts) => faceBoundsStep(false, opts), () => healed,
+      fixes.has('orientShells') ? (_, clash) => clash : undefined);
+    if (capped) boundsCappedSaid(healed, capped, BOUNDS_PASSES, diagnostics);
+  }
   // Shells facing into their material turned, last: the curves' fixes made on the faces as the source oriented them.
   let shells: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] } | undefined;
   if (fixes.has('orientShells')) {

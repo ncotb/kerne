@@ -600,6 +600,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `heal.shortEdgeCollapse` | `{ collapsed: { edge: number; length: number }[]; vertices: number; removed: number[] }` | shortEdgeCollapse: edges shorter than the tolerance collapsed, `vertices` merged, faces `removed`. |
 | `heal.loopsSettled` | `{ turned: Row[]; reversed: Row[]; alone: Row[] }` | loopSense: faces settled by their neighbours: turned, or their loops reversed (`alone`: none to tell). |
 | `heal.loopsLeft` | `{ faces: Row[] }` | loopSense: faces left as built: their neighbours disagree, or none counts but every edge they share already runs the other way from the neighbours'. |
+| `heal.boundsCapped` | `{ passes: number; faces: Row[] }` | loopSense: the face bounds stopped at their cap of `passes` while still settling faces; `faces` the ones beside the last settled, which the next pass would have read (healing the result may settle them). |
 | `heal.loopWound` | `{ face: number; winding: number; edge: number }` | loopSense: a face whose loops wound round its surface's period, an edge taken the other way. |
 | `heal.faceLeft` | `{ fix: string; face: number; why: FaceLeftWhy }` | loopSense or sliverCollapse: a face left, and why. |
 | `heal.segmentJoin` | `{ face: number; loops: number; turned: number; moved: number; gap: number; tolerance: number }` | segmentJoin: a face's boundary segments joined. |

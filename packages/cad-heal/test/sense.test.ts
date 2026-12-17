@@ -3,7 +3,8 @@ import test from 'node:test';
 import { BrepBuilder, type BrepData, openAnalysis, rowCount, validateBrep } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { faceBounds, faceWinding, senseLoops } from '../src/fix/sense.ts';
+import { type BoundsOptions, boundsPasses, BOUNDS_PASSES, faceBounds, faceWinding, facesBeside, senseLoops }
+  from '../src/fix/sense.ts';
 import { type FaceMeasure, init as initOracle } from '@ncotb/cad-oracle';
 import { cylinderSide, line2 } from './models.ts';
 import { type Diagnostic, healFix } from '@ncotb/cad-scene';
@@ -276,6 +277,42 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none', twic
   return b.finish();
 }
 
+/**
+ * A tower: `n` cylinder bands r 2 about z, band k (face id 100 + k) from z = k to k + 1 with its own seam, each loop
+ * reversed (against its sense), closed by a disk below (face 1, facing -z) and above (face 2, facing +z), their loops
+ * with their senses: a solid's closed shell. Only the bands beside a disk have a neighbour that counts; the next ones
+ * in count once those are settled, so faceBounds settles the bands from both ends inwards, two a pass.
+ */
+function tower(n: number): BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const axis = (z: number) => ({ origin: [0, 0, z], axis: [0, 0, 1], xDir: [1, 0, 0] });
+  const use = (edge: number, o: 'forward' | 'reversed') => ({ edge, orientation: o });
+  const vs: number[] = [], circles: number[] = [];
+  for (let z = 0; z <= n; z++) {
+    vs.push(b.addVertex({ point: [2, 0, z], id: 1000 + z }));
+    circles.push(b.addEdge({ curve: b.addCurve({ kind: 'circle', position: axis(z), radius: 2 }), start: vs[z]!,
+      end: vs[z]!, sameSense: true, range: [0, 2 * Math.PI], id: 2000 + z }));
+  }
+  const faces = [];
+  for (let k = 0; k < n; k++) {
+    const seam = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [2, 0, k], direction: [0, 0, 1], magnitude: 1 }),
+      start: vs[k]!, end: vs[k + 1]!, sameSense: true, range: [0, 1], id: 3000 + k });
+    // (As built: the lower circle forward, the seam up, the upper circle back, the seam down; here reversed.)
+    const uses = [use(seam, 'forward'), use(circles[k + 1]!, 'forward'), use(seam, 'reversed'),
+      use(circles[k]!, 'reversed')];
+    faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: axis(0), radius: 2 }),
+      sameSense: true, id: 100 + k, loops: [{ kind: 'edge', bound: 'outer', coedges: uses }] }), sense: true });
+  }
+  faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane',
+    position: { origin: [0, 0, 0], axis: [0, 0, -1], xDir: [1, 0, 0] } }), sameSense: true, id: 1,
+  loops: [{ kind: 'edge', bound: 'outer', coedges: [use(circles[0]!, 'reversed')] }] }), sense: true });
+  faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: axis(n) }), sameSense: true, id: 2,
+    loops: [{ kind: 'edge', bound: 'outer', coedges: [use(circles[n]!, 'forward')] }] }), sense: true });
+  const shell = b.addShell({ kind: 'closed', faces });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }] }) });
+  return b.finish();
+}
+
 const om = await initOracle();
 /** faceBounds' sets as face ids. */
 const bounds = (d: BrepData) => {
@@ -379,6 +416,55 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
     [{ loopSense: false, orientShells: false }, 0]] as const) {
     const off = await healPart(can({ side: 'sense' }), { fixes }, module);
     assert.equal(off.model.face.sameSense[[...off.model.face.id].indexOf(1)], sense, JSON.stringify(fixes));
+  }
+});
+
+test('the face bounds read again only beside the faces the last pass settled, and stop at BOUNDS_PASSES, said',
+  async () => {
+  // Built as it should be (every loop with its sense), nothing; one pass settles the bands beside the disks.
+  const ids = (d: BrepData, xs: number[]) => xs.map((f) => d.face.id[f]!).sort((x, y) => x - y);
+  const t4 = tower(4), r = faceBounds(module, om, t4)!;
+  assert.deepEqual([ids(t4, r.reversed), ids(t4, r.left)], [[100, 103], [101, 102]]);
+  assert.deepEqual(ids(t4, [...facesBeside(t4, r.reversed)].flatMap((x, f) => x ? [f] : [])), [1, 2, 101, 102]);
+  // The passes: the first reads every face, each later one only the four bands beside the two the last settled (the
+  // others' neighbours unchanged), so the faces read grow with the bands, not bands x passes.
+  let cur = tower(2 * BOUNDS_PASSES), reads = 0;
+  const counted = (o?: BoundsOptions) => {
+    const r = faceBounds(module, om, cur, { gate: (f, c) => (o?.gate ? o.gate(f, c) : true) && ++reads > 0 });
+    if (!r || (!r.turned.length && !r.reversed.length)) return undefined;
+    cur = r.model;
+    return r;
+  };
+  const next = boundsPasses(counted, () => cur);
+  assert.equal(reads, 2 * BOUNDS_PASSES + 2 + 4 * (BOUNDS_PASSES - 1));
+  assert.deepEqual(ids(cur, [...next!].flatMap((x, f) => x ? [f] : [])), [100 + BOUNDS_PASSES - 2,
+    100 + BOUNDS_PASSES + 1]);
+  assert.deepEqual(faceBounds(module, om, cur), undefined);
+  // Gated first as with orientShells (an edge a neighbour uses the same way): the disks and the bands beside them,
+  // then the one band each pass brings to clash (beside a settled one; the settled bands clash no more).
+  cur = tower(2 * BOUNDS_PASSES), reads = 0;
+  boundsPasses(counted, () => cur, (_, clash) => clash);
+  assert.equal(reads, 4 + 2 * (BOUNDS_PASSES - 1));
+  // Healed, with and without orientShells: 2 n bands settle in n passes, said once a pass, each band reversed back;
+  // past BOUNDS_PASSES passes, stopped and said: the bands beside the two the last pass settled, two of them left
+  // (for healing the result; orientShells' own steps then take them up, as they take a source's).
+  for (const opts of [on, { fixes: { orientShells: false } }]) {
+    for (const n of [2 * BOUNDS_PASSES, 2 * BOUNDS_PASSES + 2]) {
+      const h = await healPart(tower(n), opts, module), what = `${JSON.stringify(opts)} ${n}`;
+      const settled = said(h).filter((x) => x.code === 'heal.loopsSettled');
+      const back = settled.slice(0, BOUNDS_PASSES).flatMap((x) => (x.reversed as { id: number }[]).map((f) => f.id))
+        .sort((x, y) => x - y);
+      const capped = h.diagnostics.filter((x) => x.code === 'heal.boundsCapped')
+        .map((x) => x.data as { passes: number; faces: { id: number }[] });
+      const bands = (k: number) => Array.from({ length: k }, (_, i) => 100 + i);
+      const last = [100 + BOUNDS_PASSES - 1, 100 + n - BOUNDS_PASSES];
+      assert.deepEqual(back, bands(n).filter((x) => x < 100 + BOUNDS_PASSES || x >= 100 + n - BOUNDS_PASSES), what);
+      assert.deepEqual(capped.map((x) => [x.passes, x.faces.map((f) => f.id)]), [[BOUNDS_PASSES,
+        [last[0]! - 1, last[0]! + 1, last[1]! - 1, last[1]! + 1].filter((x, k, a) => a.indexOf(x) === k
+          && !last.includes(x)).sort((x, y) => x - y)]], what);
+      if (opts === on) continue;
+      assert.equal(settled.length, BOUNDS_PASSES, what);
+    }
   }
 });
 

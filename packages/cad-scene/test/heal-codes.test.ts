@@ -62,6 +62,9 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.failed', { timeoutMs: 8, cpu: false }), 'healing timed out after 8 ms: the model as imported');
   assert.equal(m('heal.loopsLeft', { faces: [{ id: 4, row: 0 }] }), 'loopSense: 1 face whose loops run against its '
     + 'sense left as built (the neighbours disagree, or none can say and the shared edges agree): #4');
+  assert.equal(m('heal.boundsCapped', { passes: 8, faces: [{ id: 4, row: 0 }, { id: 0, row: 2 }] }), 'loopSense: still '
+    + 'settling faces against their sense after 8 passes, stopped; 2 faces beside the last settled not read again, '
+    + 'which healing the result may settle: #4, row 2');
   assert.equal(m('heal.sensesLeft', { faces: [{ id: 1, row: 0 }, { id: 0, row: 5 }], why: 'unconfirmed' }),
     'orientShells: 2 faces whose loops\' signed sum runs against their sense left as built (their winding in 3D '
     + 'can\'t confirm it): #1, row 5');

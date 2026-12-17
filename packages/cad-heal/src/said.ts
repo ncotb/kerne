@@ -140,6 +140,16 @@ export function boundsSaid(d: BrepData, r: BoundsResult, diagnostics: Diagnostic
   if (r.left.length) diagnostics.push(coded('info', 'heal.loopsLeft', { faces: r.left.map(fid) }));
 }
 
+/**
+ * loopSense's face bounds stopped at their passes' cap while still acting: a warning naming the faces the next pass
+ * would have read (marked per row of `d`), which healing the result may settle.
+ */
+export function boundsCappedSaid(d: BrepData, next: Uint8Array, passes: number, diagnostics: Diagnostic[]): void {
+  const faces: Row[] = [];
+  for (let f = 0; f < next.length; f++) if (next[f]) faces.push({ id: d.face.id[f]!, row: f });
+  diagnostics.push(coded('warning', 'heal.boundsCapped', { passes, faces }));
+}
+
 /** loopSense's diagnostics: a warning per face whose loop wound, and an info per face left, with why. */
 export function senseSaid(r: SenseResult, diagnostics: Diagnostic[]): void {
   for (const s of r.sensed) {

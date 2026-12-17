@@ -152,6 +152,11 @@ export interface HealDiagnosticData {
    * the other way from the neighbours'.
    */
   'heal.loopsLeft': { faces: Row[] };
+  /**
+   * loopSense: the face bounds stopped at their cap of `passes` while still settling faces; `faces` the ones beside
+   * the last settled, which the next pass would have read (healing the result may settle them).
+   */
+  'heal.boundsCapped': { passes: number; faces: Row[] };
   /** loopSense: a face whose loops wound round its surface's period, an edge taken the other way. */
   'heal.loopWound': { face: number; winding: number; edge: number };
   /** loopSense or sliverCollapse: a face left, and why. */
@@ -441,6 +446,9 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
   'heal.loopsLeft': ({ faces }) => `loopSense: ${counted(faces.length, 'face', 'faces')} whose loops run against `
     + `${pl(faces.length, 'its', 'their')} sense left as built (the neighbours disagree, or none can say and `
     + `the shared edges agree): ${tenOf(faces)}`,
+  'heal.boundsCapped': ({ passes, faces }) => `loopSense: still settling faces against their sense after `
+    + `${counted(passes, 'pass', 'passes')}, stopped; ${counted(faces.length, 'face', 'faces')} beside the last `
+    + `settled not read again, which healing the result may settle: ${tenOf(faces)}`,
   'heal.loopWound': ({ face, winding, edge }) => `loopSense: face ${idOr(face)}'s loops wound ${winding.toFixed(2)} `
     + `times round its surface's period, bounding no region: edge ${idOr(edge)} taken the other way round its curve`,
   'heal.faceLeft': ({ fix, face, why }) => `${fix}: face ${idOr(face)} left (${faceLeftWhy(why)})`,
@@ -548,6 +556,7 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.edgeSew': 'edgeSew',
   'heal.lineOnVertices': 'lineOnVertices', 'heal.curveFromFaces': 'curveFromFaces',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
+  'heal.boundsCapped': 'loopSense',
   'heal.segmentJoin': 'segmentJoin', 'heal.sliverRemoved': 'sliverCollapse', 'heal.coincidentEdges': 'coincidentEdges',
   'heal.flatPieceDropped': 'flatPieceDrop', 'heal.finDropped': 'finDrop', 'heal.finLeft': 'finDrop',
   'heal.tracesKept': 'edgeTolerance', 'heal.tracesBare': 'edgeTolerance', 'heal.tracesStopped': 'edgeTolerance',
