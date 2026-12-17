@@ -64,11 +64,12 @@ function edgeUses(model: BrepData, faces: Iterable<number>): Map<number, { face:
  * The faces step: the faces of shells whose loops run against their senses (`against`, the oracle's orientation
  * flag), split into those to flip (`inClosed`, `inSheets`: every edge they share with another face of their shell
  * used once each way, so the neighbours agree with the loops, and `confirm` agreeing that the loops run against the
- * sense) and those left (`alone`: no neighbour shares an edge; `disputed`: a shared edge used twice the same way;
- * `refused`: `confirm` finds the loops with the sense; `unconfirmed`: `confirm` can't tell).
+ * sense, given the faces sharing its edges) and those left (`alone`: no neighbour shares an edge; `disputed`: a shared
+ * edge used twice the same way; `refused`: `confirm` finds the loops with the sense; `unconfirmed`: `confirm` can't
+ * tell).
  */
 export function faceSenses(model: BrepData, against: (face: number) => boolean,
-  confirm: (face: number) => boolean | undefined = () => true) {
+  confirm: (face: number, neighbours: readonly number[]) => boolean | undefined = () => true) {
   const inClosed: number[] = [], inSheets: number[] = [], alone: number[] = [], disputed: number[] = [];
   const refused: number[] = [], unconfirmed: number[] = [];
   const seen = new Set<number>();
@@ -78,6 +79,7 @@ export function faceSenses(model: BrepData, against: (face: number) => boolean,
       if (seen.has(f) || !against(f)) continue;
       seen.add(f);
       let shared = 0, agree = true;
+      const neighbours = new Set<number>();
       // (The face's own edges, each once: not every edge of the shell per face flagged.)
       const own = new Set<number>();
       for (let l = model.face.firstLoop[f]!; l < model.face.firstLoop[f]! + model.face.loopCount[f]!; l++) {
@@ -91,6 +93,7 @@ export function faceSenses(model: BrepData, against: (face: number) => boolean,
         const mine = u.filter((x) => x.face === f), others = u.filter((x) => x.face !== f);
         if (!mine.length || !others.length) continue;
         shared++;
+        for (const x of others) neighbours.add(x.face);
         // (Used once each way across the pair: a forward and a reversed use.)
         const dir = (x: { c: number }) => model.coedge.orientation[x.c];
         if (!(u.length === 2 && dir(u[0]!) !== dir(u[1]!))) agree = false;
@@ -98,12 +101,60 @@ export function faceSenses(model: BrepData, against: (face: number) => boolean,
       if (!shared) alone.push(f);
       else if (!agree) disputed.push(f);
       else {
-        const c = confirm(f);
+        const c = confirm(f, [...neighbours]);
         (c === undefined ? unconfirmed : !c ? refused : model.shell.kind[s] === 1 ? inClosed : inSheets).push(f);
       }
     }
   }
   return { inClosed, inSheets, alone, disputed, refused, unconfirmed };
+}
+
+/**
+ * Whether a face's surface closes round what its loops leave out too: closed both ways (a torus), or one way with a
+ * pole at each end of the other (a sphere), or not told (faceInfo or the singularities failing). Its loops may then
+ * run against its sense rightly (the face the surface less what they bound: tess-kerne's edges.cpp meshes a sphere's
+ * or torus's face with one loop so where its neighbours confirm it, LMP1 #172535's tori among them), and the
+ * oracle's orientation flag has been wrong on such tori (their loops integrated a period off).
+ */
+export function closedRound(g: Geometry, model: BrepData, f: number): boolean {
+  const info = g.faceInfo(f);
+  if (info.status !== 'ok') return true;
+  if (info.uPeriod > 0 && info.vPeriod > 0) return true;
+  const sing = g.surfaceSingularities(model.face.surface[f]!);
+  return sing.status !== 'ok' || sing.singularities.length >= 2;
+}
+
+/**
+ * The faces step's confirmation that a face's loops run against its sense (faceSenses' `confirm`): its loops' 3D
+ * winding (loopWinding) where that tells; else, on a surface that doesn't close round (closedRound), its neighbours
+ * (the faces sharing its edges, each used once each way, so its loops run with theirs): more of them whose loops run
+ * with their senses than against. A neighbour's side: its winding, a neighbour this step flips (`flagged`, its winding
+ * against) counted with; where its winding can't tell, the oracle's measure (`measure`) where its area is more than
+ * 4 x its error and it has no flag but orientation or a projected boundary; else, or on a surface closing round, none.
+ * Undefined (left) where neither tells.
+ */
+export function confirmAgainst(g: Geometry, model: BrepData, f: number, neighbours: readonly number[],
+  flagged: (face: number) => boolean, measure: (face: number) => FaceMeasure): boolean | undefined {
+  const w = loopWinding(g, model, f);
+  if (w !== undefined) return w === -1;
+  if (closedRound(g, model, f)) return undefined;
+  const side = (n: number): 1 | -1 | undefined => {
+    const v = loopWinding(g, model, n);
+    if (v === -1 && flagged(n)) return 1;
+    if (v !== undefined) return v;
+    if (closedRound(g, model, n)) return undefined;
+    const m = measure(n);
+    if (m.area.status !== 'ok' || !(m.area.value > 4 * m.area.error)) return undefined;
+    if (!m.flags.every((x) => x === 'orientation' || x === 'projectedBoundary')) return undefined;
+    return m.flags.includes('orientation') ? -1 : 1;
+  };
+  let with_ = 0, against = 0;
+  for (const n of neighbours) {
+    const s = side(n);
+    if (s === 1) with_++;
+    else if (s === -1) against++;
+  }
+  return with_ > against ? true : undefined;
 }
 
 /** loopWinding's samples per edge, and its grid's points across the face's (u, v) box each way. */
@@ -126,12 +177,7 @@ export function loopWinding(g: Geometry, model: BrepData, f: number): 1 | -1 | u
   const info = g.faceInfo(f);
   if (info.status !== 'ok') return undefined;
   const P2 = [info.uPeriod, info.vPeriod];
-  // (Closed both ways, as a torus, or one way with a pole at each end of the other, as a sphere: tess-kerne's
-  // edges.cpp meshes a sphere's or torus's face with one loop as the surface less it where its neighbours confirm
-  // that, LMP1 #172535's tori among them.)
-  if (P2[0]! > 0 && P2[1]! > 0) return undefined;
-  const sing = g.surfaceSingularities(model.face.surface[f]!);
-  if (sing.status !== 'ok' || sing.singularities.length >= 2) return undefined;
+  if (closedRound(g, model, f)) return undefined;
   const samples = (t0: number, t1: number) => spaced(t0, t1, WINDING_SAMPLES + 1);
   const p = g.facePieces(f);
   if (p.status !== 'ok' || !p.coedge.length) return undefined;

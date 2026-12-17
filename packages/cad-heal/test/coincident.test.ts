@@ -735,10 +735,11 @@ test('Topo.split: the second piece and each use\'s second copies with fresh ids,
  * opposite, the two faces tangent along the cusp facing opposite ways where tilt is 0). Untilted, F_a and F_b share
  * their edge down from V. Edges A, B, C ids 11, 12, 13, tolerance tol. `flip`: every loop reversed (F's then has B
  * before A at V). `back`: B's edge from Q to V, against its circle (its sameSense false), so F uses it reversed and
- * F_b forward: the same face.
+ * F_b forward: the same face. `round`: F_a on a sphere of radius 1e5 tangent to its plane at V (within 1e-3 of it
+ * over the face: a surface closing round, whose loops' winding can't be told), its sense `round`'s.
  */
 function graze(r: number, tol: number, sense: boolean, tilt = 0, dip = 2e-10, L = 10, H = 10, flip = false,
-  back = false): BrepData {
+  back = false, round?: boolean): BrepData {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const xq = L, yq = r - dip - Math.sqrt(r * r - L * L);
   const down = [0, -Math.sin(tilt), -Math.cos(tilt)].map((x) => x * H);
@@ -767,12 +768,14 @@ function graze(r: number, tol: number, sense: boolean, tilt = 0, dip = 2e-10, L 
     face: b.addFace({ surface, sameSense, id, loops: [{ kind: 'edge', bound: 'outer', coedges: !flip ? coedges
       : coedges.reverse().map((u) => u.orientation === 'forward' ? rev(u.edge) : fwd(u.edge)) }] }), sense: true });
   const cap = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
-  const side = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0],
-    axis: [0, -Math.cos(tilt), Math.sin(tilt)], xDir: [1, 0, 0] } });
+  const R = 1e5, normal = [0, -Math.cos(tilt), Math.sin(tilt)];
+  const side = round === undefined ? b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: normal,
+    xDir: [1, 0, 0] } }) : b.addSurface({ kind: 'sphere', position: { origin: normal.map((x) => -R * x),
+    axis: [0, 0, 1], xDir: [1, 0, 0] }, radius: R });
   const wall = b.addSurface({ kind: 'cylinder', position: around(0), radius: r });
   const onB = back ? rev : fwd, wallB = back ? fwd : rev;
   const faces = [face(1, cap, true, [fwd(A), onB(B), fwd(C)]),
-    face(2, side, true, [rev(A), fwd(aDown), fwd(aBottom), rev(sideA)]),
+    face(2, side, round ?? true, [rev(A), fwd(aDown), fwd(aBottom), rev(sideA)]),
     face(3, wall, sense, [wallB(B), fwd(sideB), fwd(bottomB), fwd(upB)])];
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
     sense: true }] }) });
@@ -871,4 +874,20 @@ test('coincidentEdges: neighbours folded only where back to back along the whole
   const r = mergeCoincident(module, d);
   assert.ok(r, 'merged');
   assert.deepEqual(r.merged.map((m) => [m.face, ...m.edges]), [[1, 11, 12]]);
+});
+
+test('coincidentEdges: a neighbour whose loops\' winding can\'t be told read either way, a fold if either folds, so '
+  + 'its sense, which orientShells may flip later, doesn\'t change the verdict', () => {
+  // F_a on a sphere nearly its plane (a surface closing round: loopWinding can't tell). Turned up through pi, F_a
+  // and F_b side by side (a continuation, merged on the plane) or back to back, as its sense would say: refused, its
+  // sense either way. Tangent, F_a down (tilt 0): a fold either way. Past FOLD_ANGLE: not tangent, merged.
+  for (const round of [true, false]) {
+    for (const [tilt, merged] of [[Math.PI, false], [0, false], [1.5 * FOLD_ANGLE, true]] as const) {
+      const d = graze(50, 0.01, false, tilt, 2e-10, 10, 10, false, false, round);
+      assert.deepEqual(errors(d), []);
+      assert.equal(!!mergeCoincident(module, d), merged, `tilt ${tilt}, F_a's sense ${round}`);
+    }
+  }
+  // (On the plane, its winding told: the continuation merged.)
+  assert.ok(mergeCoincident(module, graze(50, 0.01, false, Math.PI)));
 });

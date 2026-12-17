@@ -1079,7 +1079,8 @@ const FOLD_SAMPLES = 9;
  * between it and their other shared edges over the other (bm2_ec_lever-A #0's cylinder #559 and plane #784, meshed
  * non-manifold by every backend). The side is the face's whatever its sense says and whichever way it's turned (its
  * sense and its loops' direction flipped together), so faces orientShells turns or flips later (loose faces sewn into a
- * shell) are judged as they will be (a healed model healed again then merges nothing more). Faces lying on each other
+ * shell) are judged as they will be (a healed model healed again then merges nothing more); where its loops' winding
+ * can't be told, read either way, a fold if either folds. Faces lying on each other
  * whole are a slit narrower than the tolerance, which the merge closes and flatPieceDrop then removes whole, as it
  * judges them (onOpposites; bug27453_165-174_piattello's 17): merged. A side that can't be had isn't judged.
  */
@@ -1088,8 +1089,9 @@ function folds(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
   const A = fromVertex(params, d, ea, p.v), B = fromVertex(params, d, eb, p.v);
   if (!A || !B) return false;
   // Each face using the edge outside p's face, with its unit inward directions from the edge along its stretch.
-  const sides = (e: number, t0: number, t1: number): { f: number; n: Float64Array; m: Float64Array }[] => {
-    const out: { f: number; n: Float64Array; m: Float64Array }[] = [], ts = spaced(t0, t1, FOLD_SAMPLES);
+  type Side = { f: number; n: Float64Array; m: Float64Array; told: boolean };
+  const sides = (e: number, t0: number, t1: number): Side[] => {
+    const out: Side[] = [], ts = spaced(t0, t1, FOLD_SAMPLES);
     for (let c = 0; c < rowCount(d, 'coedge'); c++) {
       if (d.coedge.edge[c] !== e) continue;
       const f = faceOfCoedge(d, c), o = d.coedge.orientation[c];
@@ -1104,8 +1106,9 @@ function folds(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
       // curve's parameter, turned where the edge runs against its curve or the use against its edge).
       // (The sense as the face's loops wind about its normal, where they say: a face whose loops run against its
       // sense is flipped later, by orientShells' faces step.)
+      const w = loopWinding(g, d, f);
       const k = (d.face.sameSense[f] ? 1 : -1) * (o === ORIENTATION.reversed ? -1 : 1) * (d.edge.sameSense[e] ? 1 : -1)
-        * (loopWinding(g, d, f) === -1 ? -1 : 1);
+        * (w === -1 ? -1 : 1);
       const n = new Float64Array(3 * FOLD_SAMPLES), m = new Float64Array(3 * FOLD_SAMPLES);
       let ok = true;
       for (let i = 0; i < FOLD_SAMPLES && ok; i++) {
@@ -1120,17 +1123,20 @@ function folds(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
         if (!(l > 0) || !(ln > 0)) ok = false;
         else for (let j = 0; j < 3; j++) m[3 * i + j] = k * x[j]! / l, n[3 * i + j] = N[j]! / ln;
       }
-      if (ok) out.push({ f, n, m });
+      if (ok) out.push({ f, n, m, told: w !== undefined });
     }
     return out;
   };
   const ma = sides(ea, A[0], s.tA), mb = sides(eb, B[0], s.tB), tangent = Math.cos(FOLD_ANGLE);
   const dot = (x: Float64Array, y: Float64Array, i: number) =>
     x[3 * i]! * y[3 * i]! + x[3 * i + 1]! * y[3 * i + 1]! + x[3 * i + 2]! * y[3 * i + 2]!;
-  // (Tangent: their surfaces' normals, either way, within FOLD_ANGLE; on one side: their inward directions agree.)
-  const onEach = (x: { n: Float64Array; m: Float64Array }, y: { n: Float64Array; m: Float64Array }) =>
-    Array.from({ length: FOLD_SAMPLES }, (_, i) => i).every((i) => Math.abs(dot(x.n, y.n, i)) >= tangent
-      && dot(x.m, y.m, i) > 0);
+  // (Tangent: their surfaces' normals, either way, within FOLD_ANGLE; on one side: their inward directions agree.
+  // Where a face's loops don't say which way they wind (loopWinding), its side is read either way, a fold if either
+  // folds: its sense may be flipped later, by orientShells' faces step on its neighbours' word, and the verdict
+  // mustn't change with it.)
+  const all = (p: (i: number) => boolean) => Array.from({ length: FOLD_SAMPLES }, (_, i) => i).every(p);
+  const onEach = (x: Side, y: Side) => all((i) => Math.abs(dot(x.n, y.n, i)) >= tangent)
+    && (all((i) => dot(x.m, y.m, i) > 0) || (!(x.told && y.told) && all((i) => dot(x.m, y.m, i) < 0)));
   return ma.some((x) => mb.some((y) => x.f !== y.f && onEach(x, y) && !onOpposites(g, d, [x.f, y.f], part)));
 }
 

@@ -208,11 +208,13 @@ test('left: faces that bound a region, and a face two changes would each mend', 
  * the plane z = 0) meeting the side at both circles, a loop each, both used back (the bottom circle as the bottom disk
  * uses it, the top against the top disk's use): a neighbour sharing two edges, one each way where the side's loop is
  * reversed. `disks`: both disks' senses flipped (their loops against them); 'spline' too, each disk on a flat bilinear
- * B-spline patch (4 x 4 about the axis, its normal as the plane's).
+ * B-spline patch (4 x 4 about the axis, its normal as the plane's). `split`: the side two bands (face 1 below, face 4
+ * above, each with its own seam), parted by the circle z = 2.5 (edge 15), `side` applied to both.
  */
-function can({ side = 'none', bottom = false, alone = false, dome = 'none', twice = false, disks = false }: {
+function can({ side = 'none', bottom = false, alone = false, dome = 'none', twice = false, disks = false,
+  split = false }: {
   side?: 'none' | 'sense' | 'loops' | 'both'; bottom?: boolean; alone?: boolean; dome?: 'none' | 'built' | 'loops';
-  twice?: boolean; disks?: boolean | 'spline' } = {}): BrepData {
+  twice?: boolean; disks?: boolean | 'spline'; split?: boolean } = {}): BrepData {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const axis = (z: number) => ({ origin: [0, 0, z], axis: [0, 0, 1], xDir: [1, 0, 0] });
   const v0 = b.addVertex({ point: [2, 0, 0], id: 1 }), v1 = b.addVertex({ point: [2, 0, 5], id: 2 });
@@ -230,11 +232,22 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none', twic
     : b.addSurface({ kind: 'plane',
       position: up ? axis(z) : { origin: [0, 0, z], axis: [0, 0, -1], xDir: [1, 0, 0] } });
   const flip = (o: 'forward' | 'reversed') => o === 'forward' ? 'reversed' as const : 'forward' as const;
-  let uses = [use(e11, 'forward'), use(e13, 'forward'), use(e12, 'reversed'), use(e13, 'reversed')];
-  if (side === 'loops' || side === 'both') uses = uses.reverse().map((u) => use(u.edge, flip(u.orientation)));
-  const faces = [{ face: b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: axis(0), radius: 2 }),
-    sameSense: side !== 'sense' && side !== 'both', id: 1, loops: [{ kind: 'edge', bound: 'outer', coedges: uses }] }),
-  sense: true }];
+  const band = (lo: number, up: number, seam: number, id: number) => {
+    let uses = [use(lo, 'forward'), use(seam, 'forward'), use(up, 'reversed'), use(seam, 'reversed')];
+    if (side === 'loops' || side === 'both') uses = uses.reverse().map((u) => use(u.edge, flip(u.orientation)));
+    return { face: b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: axis(0), radius: 2 }),
+      sameSense: side !== 'sense' && side !== 'both', id, loops: [{ kind: 'edge', bound: 'outer', coedges: uses }] }),
+    sense: true };
+  };
+  const faces = [];
+  if (split) {
+    const vm = b.addVertex({ point: [2, 0, 2.5], id: 4 });
+    const e15 = b.addEdge({ curve: circle(2.5), start: vm, end: vm, sameSense: true, range: [0, 2 * Math.PI], id: 15 });
+    const seam = (s: number, e: number, z: number, id: number) => b.addEdge({ curve: b.addCurve({ kind: 'line',
+      point: [2, 0, z], direction: [0, 0, 1], magnitude: 1 }), start: s, end: e, sameSense: true, range: [0, 2.5],
+    id });
+    faces.push(band(e11, e15, seam(v0, vm, 0, 16), 1), band(e15, e12, seam(vm, v1, 2.5, 17), 4));
+  } else faces.push(band(e11, e12, e13, 1));
   if (twice) {
     faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: axis(0) }), sameSense: true,
       id: 3, loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e11, 'reversed')] },
@@ -286,15 +299,18 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
   // top disk says turn the side, the bottom its loop: left.
   assert.deepEqual(bounds(can({ side: 'sense', bottom: true })), { ...none, left: [1] });
   // A neighbour whose own loop runs against its sense doesn't count: the bottom disk's sense alone flipped.
-  // Healed: as built, the analysis's bits saying which, and the source given back by healing again from it.
+  // Healed: as built, the analysis's bits saying which, and the source given back by healing again from it. The side's
+  // sense flipped is turned back by orientShells' faces step already (its winding can't tell, seen edge-on, but the
+  // disks confirm), so loopSense says nothing; its loop reversed, loopSense reverses it back.
   for (const [side, bit] of [['sense', 1], ['loops', 4]] as const) {
     const r = await healPart(can({ side }), on, module);
     const f = [...r.model.face.id].indexOf(1);
     assert.equal(r.model.face.sameSense[f], 1);
     assert.equal(r.analysis!.face.turned[f], bit);
-    assert.deepEqual(said(r).filter((x) => x.code === 'heal.loopsSettled'), [side === 'sense'
-      ? { code: 'heal.loopsSettled', turned: [face1], reversed: [], alone: [] }
-      : { code: 'heal.loopsSettled', turned: [], reversed: [face1], alone: [] }], side);
+    assert.deepEqual(said(r).filter((x) => x.code === 'heal.loopsSettled'), side === 'sense' ? []
+      : [{ code: 'heal.loopsSettled', turned: [], reversed: [face1], alone: [] }], side);
+    assert.deepEqual(r.diagnostics.filter((x) => x.code === 'heal.sensesFlipped').map((x) => x.data), side === 'sense'
+      ? [{ faces: [face1], inClosed: 1, inSheets: 0 }] : [], side);
     assert.deepEqual(validateBrep(r.model).filter((x) => x.severity === 'error'), []);
     // The shell's volume as built (pi 2^2 5): the turned side's measures not the ones made before it turned.
     const v = openAnalysis(new Uint8Array(r.analysis!.buffer)).shell.volume[0]!;
@@ -345,24 +361,32 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
     assert.deepEqual([1, 2].map((id) => again.analysis!.face.turned[[...again.model.face.id].indexOf(id)]), [0, 0],
       JSON.stringify(opts));
   }
-  // Off with loopSense.
-  const off = await healPart(can({ side: 'sense' }), { fixes: { loopSense: false } }, module);
-  assert.equal(off.model.face.sameSense[[...off.model.face.id].indexOf(1)], 0);
+  // Off with loopSense, the side's sense flipped back by orientShells' faces step all the same (the disks confirm);
+  // off with both, left.
+  for (const [fixes, sense] of [[{ loopSense: false }, 1], [{ loopSense: false, orientShells: false }, 0]] as const) {
+    const off = await healPart(can({ side: 'sense' }), { fixes }, module);
+    assert.equal(off.model.face.sameSense[[...off.model.face.id].indexOf(1)], sense, JSON.stringify(fixes));
+  }
 });
 
 test('the late face bounds count the faces orientShells\' faces step flipped by its own measures of them: a can whose '
   + 'every sense runs against its loops settled in one healing', async () => {
-  // The disks' circles bare on their B-spline patches (no p-curve made): judging's oracle, which doesn't project bare
-  // uses, gives them no area,
-  // so measured again they wouldn't count, and the side (its band's winding no confirmation) would be left until
-  // healing the result settles it.
+  // The side two bands, every face's sense flipped. The disks' windings tell: the faces step flips them. Each band's
+  // can't (seen edge-on), and its neighbours tie (the disk with, the other band against), so it's left there; the
+  // face bounds turn each (its seam side against its sense), the disk counting by the faces step's measure of it.
+  // Its circle is bare on its B-spline patch (no p-curve made), and judging's oracle, which doesn't project bare uses,
+  // would give it no area measured again: the disk wouldn't count, and the bands would be left until healing the
+  // result settles them.
   const opts = { fixes: { pcurveMissingOnFreeForm: false } };
-  const d = can({ side: 'sense', disks: 'spline' });
+  const d = can({ side: 'sense', disks: 'spline', split: true });
   assert.deepEqual(validateBrep(d).filter((x) => x.severity === 'error'), []);
   const r = await healPart(d, opts, module);
-  assert.deepEqual([1, 2, 3].map((id) => r.model.face.sameSense[[...r.model.face.id].indexOf(id)]), [1, 1, 1]);
+  assert.deepEqual([1, 4, 2, 3].map((id) => r.model.face.sameSense[[...r.model.face.id].indexOf(id)]), [1, 1, 1, 1]);
+  const row = (id: number) => ({ id, row: [...r.model.face.id].indexOf(id) });
+  assert.deepEqual(r.diagnostics.filter((x) => x.code === 'heal.sensesFlipped').map((x) => x.data),
+    [{ faces: [row(2), row(3)], inClosed: 2, inSheets: 0 }]);
   assert.deepEqual(r.diagnostics.filter((x) => x.code === 'heal.loopsSettled').map((x) => x.data),
-    [{ turned: [face1], reversed: [], alone: [] }]);
+    [{ turned: [row(1), row(4)], reversed: [], alone: [] }]);
   const again = await healPart(r.model, opts, module);
   assert.ok(Buffer.from(again.model.buffer).equals(Buffer.from(r.model.buffer)), 'healed again: the same');
 });

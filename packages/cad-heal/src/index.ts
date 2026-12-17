@@ -50,8 +50,8 @@ import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
 import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { dropFins, type FinResult } from './fix/fin.ts';
 import { rebuildCurves, type RebuildResult } from './fix/rebuild.ts';
-import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shellVerdicts, turnFaces, turnShells } from
-  './fix/shells.ts';
+import { confirmAgainst, faceSenses, flipSenses, loopTurns, type ShellVerdict, shellVerdicts, turnFaces,
+  turnShells } from './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
 import { type HealProgress, healProgressWords, type HealSceneProgress } from './progress.ts';
 
@@ -377,24 +377,31 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       // than its perimeter times the part's tolerance. A sliver's signed sum is rounding: the bicycle's #2757 has
       // tori of 1e-14 mm^2 flagged, and flipping them turned OCCT's mesh of the whole shell inside out.)
       const tol = tolerances(healed).part;
+      const measure = (f: number) => {
+        let m = measured.get(f);
+        if (m) return m;
+        const c = centre.get(f);
+        const both = c ? o.faceAndFlux(f, c) : undefined;
+        m = both ? both.measure : o.face(f);
+        measured.set(f, m);
+        if (both?.flux) fluxes.set(f, { c: c!, flux: both.flux });
+        return m;
+      };
+      // (Its only flag, but for a projected boundary: where its loops wind a torus's minor circle (`winds`), or the
+      // face has another caveat, the loops' signed sum doesn't say which way they run. LMP1 #172807's three such
+      // tori flipped turned every backend's mesh of the shell inside out.)
+      const flagged = (f: number) => {
+        const m = measure(f);
+        return m.flags.includes('orientation') && m.flags.every((x) => x === 'orientation' || x === 'projectedBoundary')
+          && m.area.status === 'ok' && m.area.value > 4 * m.area.error && m.area.value > m.perimeter.value * tol;
+      };
+      // (Confirmed by the loops' 3D winding, independent of the oracle's sum: its flag has been false, on tori whose
+      // loops it integrated a period off; where that can't tell, off such surfaces, by the neighbours: confirmAgainst.)
       return faceSenses(healed, (f) => {
         tickFaces(() => ({ fix: 'orientShells', stage: 'faces', done: sensed, total: nf }));
         sensed++;
-        const c = centre.get(f);
-        const both = c ? o.faceAndFlux(f, c) : undefined, m = both ? both.measure : o.face(f);
-        measured.set(f, m);
-        if (both?.flux) fluxes.set(f, { c: c!, flux: both.flux });
-        // (Its only flag, but for a projected boundary: where its loops wind a torus's minor circle (`winds`), or the
-        // face has another caveat, the loops' signed sum doesn't say which way they run. LMP1 #172807's three such
-        // tori flipped turned every backend's mesh of the shell inside out.)
-        return m.flags.includes('orientation') && m.flags.every((x) => x === 'orientation' || x === 'projectedBoundary')
-          && m.area.status === 'ok' && m.area.value > 4 * m.area.error && m.area.value > m.perimeter.value * tol;
-        // (Confirmed by the loops' 3D winding, independent of the oracle's sum: its flag has been false, on tori whose
-        // loops it integrated a period off.)
-      }, (f) => {
-        const w = loopWinding(g2, healed, f);
-        return w === undefined ? undefined : w === -1;
-      });
+        return flagged(f);
+      }, (f, neighbours) => confirmAgainst(g2, healed, f, neighbours, flagged, measure));
     })();
     const flipped = [...fs.inClosed, ...fs.inSheets];
     sensesSaid(healed, fs, diagnostics, 'flipped');
