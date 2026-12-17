@@ -14,6 +14,7 @@
 import type { BrepAnalysis, BrepData } from '@ncotb/cad-brep';
 import type { DiagnosticCode, DiagnosticData } from './codes.ts';
 import type { SplitOfBy } from './split.ts';
+import type { TargetName } from './targets.ts';
 import type { FaceRecords, MeshedBy } from './tessellator.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
@@ -179,6 +180,17 @@ export interface Part {
   brep?: Brep;
   /** Meshes, finest first (chooseLod picks one). */
   lods: Lod[];
+  /** Every mesh the importer read for the part (each `provenance` 'file'). */
+  meshesFromFile?: Mesh[];
+  /**
+   * The part's mesh for each purpose: one of `meshesFromFile`, or one a tessellator made (`provenance` 'tessellated').
+   * tessellateScene writes its target's slot (and `meshForExport` where asked), and clears it where the part fails, so
+   * no older mesh stands for this run's. Absent: none for that purpose.
+   */
+  meshForRendering?: Mesh;
+  meshForManufacturing?: Mesh;
+  meshForAnalysis?: Mesh;
+  meshForExport?: Mesh;
   /**
    * Its faces' measures on the exact geometry, which meshes are judged by (faceFailures): from a backend that meshed
    * the B-rep, or read from one of our exports; kept when the B-rep isn't.
@@ -216,6 +228,11 @@ export interface Measures {
   by: string;
   /** By the face's source id, as `Mesh.faces` and `faceMaterials` are keyed. */
   faces: Map<number, FaceMeasures>;
+  /**
+   * The model the measures are of, with its analysis (`Mesh.sourceBrepHash`'s hash): a part's file meshes are judged
+   * against its unhealed model and a tessellation is made from the healed one. Absent: not known.
+   */
+  sourceBrepHash?: string;
 }
 
 /** One face's measures, in millimetres: summed over the pieces a backend's shape healing split it into. */
@@ -303,9 +320,55 @@ export interface Lod {
 /** A level tessellateScene made: always for a target. */
 export type TessellatedLod = Lod & { from: 'tessellated'; target: string };
 
+/**
+ * What a tessellated mesh was made with: the backends (each by its TessellatorInfo name, as `tess-kerne`, `occt`,
+ * `smlib`, and version; no fallback: none), the target, the limits asked (the linear deflection in millimetres, the
+ * angles in degrees, as a setting gives them: from radians rounded to 12 significant digits, so 15 reads back as 15)
+ * and whether faces in error were kept. Not what the target derives (its longest edge, stretch caps and budgets: a
+ * function of the target alone), the timeout (it decides nothing deterministically), nor the cap ceiling and memory
+ * budget (a mesh cache store's parameters).
+ */
+export interface TessellationParameters {
+  primaryBackend: string;
+  fallbackBackend?: string;
+  primaryBackendVersion: string;
+  fallbackBackendVersion?: string;
+  target: TargetName;
+  deflectionLimitMillimeters: number;
+  surfaceAngleLimitDegrees: number;
+  edgeAngleLimitDegrees: number;
+  minTriCornerLimitDegrees: number;
+  keepFailingFaces: boolean;
+}
+
+/** A file mesh's accuracy as its source states it (STEP's chordal and angular deviation): shown, never deciding. */
+export interface StatedAccuracy {
+  /** Millimetres. */
+  chordal?: number;
+  /** Degrees. */
+  angular?: number;
+}
+
 /** A triangle mesh, with any wireframe curves and points, in the part's coordinates minus `origin`. */
 export interface Mesh {
   origin: Vec3;
+  /** Read from the part's file, or made from its B-rep by a tessellator; absent: not said (a mesh made by hand). */
+  provenance?: 'file' | 'tessellated';
+  /** What it was made with: present exactly where `provenance` is 'tessellated'. */
+  tessParams?: TessellationParameters;
+  /**
+   * The B-rep model and analysis it was made from (a file mesh judged against a model: those), as a hash of both, the
+   * way tess-cache keys them; absent where there's no B-rep, or it isn't known.
+   */
+  sourceBrepHash?: string;
+  /** Its faces' triage records (as `Lod.records`), where they were made. */
+  faceTriageRecords?: FaceRecords;
+  /** The faces whose triangles the fallback made, by id ascending, or 'all' for its whole result; absent: none. */
+  facesFromFallback?: 'all' | number[];
+  /** The faces withheld from it, in error under its target (their records still kept), by id; absent: none. */
+  withheldFaces?: number[];
+  /** A file mesh's accuracy as its source states it; absent: none stated, or a tessellated mesh. */
+  statedAccuracy?: StatedAccuracy;
   /** The box of everything it draws, in its coordinates (positions' frame); none if it draws nothing (meshBox). */
   box?: Box;
   positions: Float32Array;

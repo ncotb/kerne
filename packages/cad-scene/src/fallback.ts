@@ -203,7 +203,8 @@ export class FallbackTessellator implements Tessellator {
   get info(): TessellatorInfo {
     const p = this.primary.info, f = this.fallback.info;
     return {
-      name: `${p.name}+${f.name}`, backends: { primary: p.name, fallback: f.name },
+      name: `${p.name}+${f.name}`, backends: { primary: p.name, fallback: f.name,
+        primaryVersion: p.version, fallbackVersion: f.version },
       version: `${p.version}; fallback ${f.name} ${f.version}`,
       license: p.license === f.license ? p.license : `${p.license}; ${f.license}`,
       formats: p.formats.filter((x) => f.formats.includes(x)),

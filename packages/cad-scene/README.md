@@ -260,6 +260,8 @@ One shape representation with geometry: the unit of tessellation and caching. A 
 | `closed?` | `boolean` | whether its faces bound solids as the source states it (STEP: every face in a closed shell; false if any is in an open shell); absent where the source doesn't say (faces in no shell, tessellated faces, meshes). What a section can be capped on |
 | `brep?` | [`Brep`](#brep) | its exact geometry |
 | `lods` | [`Lod`](#lod)`[]` | its meshes, finest first (`addLod`, `chooseLod`: [`Lod`](#lod)) |
+| `meshesFromFile?` | [`Mesh`](#mesh)`[]` | every mesh the importer read for it (each `provenance` `'file'`) |
+| `meshForRendering?`, `meshForManufacturing?`, `meshForAnalysis?`, `meshForExport?` | [`Mesh`](#mesh) | its mesh for each purpose: one of `meshesFromFile`, or one a tessellator made (`provenance` `'tessellated'`, with `tessParams`); `tessellateScene` writes its target's slot (and `meshForExport` with `forExport`), the same mesh as the level it adds, and clears it where the part fails, so no older mesh stands for the run's; `sceneProblems` checks each is a tessellated mesh or one of `meshesFromFile` (`slotMesh`) |
 | `measures?` | [`Measures`](#measures) | its faces' areas and perimeters on the exact geometry, which its meshes are judged by; kept when the B-rep isn't (read back from our extras) |
 | `stretched?` | `{ stretch: Mat4; of?: number }` | a placement's mirror, scale or shear baked into it (`rigid.ts`): `stretch` the [`Mat4`](#mat4) applied about the part's coordinates' origin (no translation), `of` the index of the part it's a copy of where that one is placed too; absent where the part was only scaled evenly (a conversion, such as a file's unit). `stretchWords` names it (mirrored, scaled, scaled unevenly, sheared); `describeStretched(scene)` counts a scene's (`1 mirrored, 1 sheared`) |
 | `work?` | `{ heal?: WorkSpan; mesh?: WorkSpan }` | the last healing's and meshing's time on it ([`WorkSpan`](#workspan)s, summed by `workTimes`); not part of any output (it changes with the host's load) |
@@ -283,6 +285,7 @@ A [part](#part)'s measures on its exact geometry.
 |---|---|---|
 | `by` | `string` | who measured: a backend's name and version, with `the area oracle's for N faces` where the oracle replaced some, or `source` for a file that stated them |
 | `faces` | `Map<number, FaceMeasures>` | each face's [`FaceMeasures`](#facemeasures), by face id (as `Mesh.faces` and `faceMaterials` are keyed) |
+| `sourceBrepHash?` | `string` | the model (with its analysis) the measures are of: a part's file meshes are judged against its unhealed model, a tessellation made from the healed one; absent where not known |
 
 #### `FaceMeasures`
 
@@ -421,6 +424,20 @@ Read whether a check carries its value with `hasValue(check)` (measured, lower b
 | 0 | `asShipped` | as the backend shipped it (judged right, or not judged) |
 | 1 | `turned` | turned over by the host's orientation pass (`orientResult`) |
 
+#### `TessellationParameters`
+
+What a tessellated [mesh](#mesh) was made with (`Mesh.tessParams`). Degrees as a setting gives them: radians rounded to 12 significant digits, so 15 reads back as 15. Not what the target derives (its longest edge, stretch caps and budgets), the timeout, nor the cap ceiling and memory budget (a mesh cache store's parameters).
+
+| Field | Type | What |
+|---|---|---|
+| `primaryBackend`, `fallbackBackend?` | `string` | the backends by their `TessellatorInfo` name (`tess-kerne`, `occt`, `smlib`); no fallback: none |
+| `primaryBackendVersion`, `fallbackBackendVersion?` | `string` | their versions (`TessellatorInfo.version`, a fallback's from `TessellatorInfo.backends`) |
+| `target` | `TargetName` | the target it was made for |
+| `deflectionLimitMillimeters` | `number` | the linear deflection asked (before the target's floor) |
+| `surfaceAngleLimitDegrees`, `edgeAngleLimitDegrees` | `number` | the angular deflections asked, of faces and of edges |
+| `minTriCornerLimitDegrees` | `number` | the smallest triangle angle asked (the target's, unless given) |
+| `keepFailingFaces` | `boolean` | whether faces in error were kept rather than withheld |
+
 #### `Mesh`
 
 A triangle mesh, with any wireframe edges, curves and points, in the [part](#part)'s coordinates minus `origin`. Ranges (`start`, `count`) count indices into `indices` for faces, and points (3 numbers each) into their position array for the rest; a range's `source` is a face's or edge's id, null where unknown.
@@ -428,6 +445,13 @@ A triangle mesh, with any wireframe edges, curves and points, in the [part](#par
 | Field | Type | What |
 |---|---|---|
 | `origin` | [`Vec3`](#vec3) | subtracted from every position |
+| `provenance?` | `'file' \| 'tessellated'` | read from the part's file, or made from its B-rep by a tessellator; absent where not said (a mesh made by hand) |
+| `tessParams?` | [`TessellationParameters`](#tessellationparameters) | what it was made with: present exactly where `provenance` is `'tessellated'` (`sceneProblems`' `tessParams`) |
+| `sourceBrepHash?` | `string` | the B-rep model and analysis it was made from (a file mesh judged against a model: those), hashed together as tess-cache keys them; absent where there's no B-rep or it isn't known |
+| `faceTriageRecords?` | [`FaceRecords`](#facerecords) | its faces' triage records, where they were made (the same as its level's `records`) |
+| `facesFromFallback?` | `'all' \| number[]` | the faces whose triangles the fallback made, by id ascending, or `'all'` for its whole result; absent: none |
+| `withheldFaces?` | `number[]` | the faces withheld from it, in error under its target (their records kept), by id |
+| `statedAccuracy?` | `{ chordal?: number; angular?: number }` | a file mesh's accuracy as its source states it (STEP's chordal deviation, millimetres, and angular deviation, degrees): shown, never deciding anything |
 | `box?` | [`Box`](#box) | the box of everything it draws, in its own coordinates (the positions' frame); none if it draws nothing |
 | `positions` | `Float32Array` | 3 numbers a vertex |
 | `normals?` | `Float32Array` | 3 numbers a vertex: its normal |

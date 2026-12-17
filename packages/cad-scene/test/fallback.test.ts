@@ -193,7 +193,8 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   const a = fake('a', failedPart), b = fake('b', sound);
   const t = new FallbackTessellator(a, b);
   await t.init();
-  assert.deepEqual(t.info, { name: 'a+b', backends: { primary: 'a', fallback: 'b' }, version: '1; fallback b 1',
+  assert.deepEqual(t.info, { name: 'a+b', backends: { primary: 'a', fallback: 'b',
+    primaryVersion: '1', fallbackVersion: '1' }, version: '1; fallback b 1',
     license: 'A; B', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true, supportsCurves: false });
   assert.equal(t.timeoutMs, 1000);
   assert.equal(new FallbackTessellator(fake('a', sound), fake('a', sound)).info.license, 'A');

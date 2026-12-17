@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AREA_ORACLE_ID } from '@ncotb/cad-oracle';
-import { tessellateScene } from '@ncotb/cad-scene';
+import { type Mesh, tessellateScene } from '@ncotb/cad-scene';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
@@ -41,7 +41,17 @@ test('an assembly tessellated by OCCT in two workers, a fresh one per part, equa
       onPart: (i) => done.push(i) });
     assert.ok(expected.meshes.size >= 5, `${expected.meshes.size} meshes`);
     assert.deepEqual([...got.meshes.keys()], [...expected.meshes.keys()]);
-    assert.deepEqual(got.meshes, expected.meshes);
+    // (The meshes the same; what made them differs only in the version, which names the workers' oracle, and their
+    // records, measured in a worker with the part's size, on this thread without.)
+    const bare = (m: Map<number, Mesh>) => new Map([...m].map(([k, x]) => {
+      const { tessParams: _p, faceTriageRecords: _r, ...rest } = x;
+      return [k, rest];
+    }));
+    assert.deepEqual(bare(got.meshes), bare(expected.meshes));
+    for (const [k, m] of got.meshes) {
+      assert.deepEqual(m.tessParams, { ...expected.meshes.get(k)!.tessParams,
+        primaryBackendVersion: pool.info.version });
+    }
     assert.deepEqual(got.diagnostics, expected.diagnostics);
     assert.deepEqual(done.sort((a, b) => a - b), [...expected.meshes.keys()].sort((a, b) => a - b));
   } finally {
