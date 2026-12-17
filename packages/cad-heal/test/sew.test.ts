@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analysisFor, BODY_KIND, BrepBuilder, type BrepData, brepFromJson, brepToJson, FACING, FACING_FROM, ITEM_KIND,
-  openAnalysis, ORIENTATION, rowCount, SHELL_KIND } from '@ncotb/cad-brep';
+  openAnalysis, ORIENTATION, rowCount, SHELL_KIND, writeBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healFix } from '@ncotb/cad-scene';
+import { grewFrom } from '../src/curves.ts';
 import { healPart } from '../src/index.ts';
 import { sewEdges } from '../src/fix/sew.ts';
 import { turnFaces } from '../src/fix/shells.ts';
-import { dataOf, fixErrors, healedAgain } from './util.ts';
+import { dataOf, fixErrors, freshIdsApart, healedAgain } from './util.ts';
 
 const module = await init();
 
@@ -43,6 +44,8 @@ interface Opts {
   uncertainty?: number;
   /** Per face, a translation of its corners. */
   shift?: (f: number) => P;
+  /** Per face and edge (its index in the loop), a translation of the edge's line alone (its vertices kept). */
+  lineShift?: (f: number, i: number) => P;
 }
 
 /**
@@ -50,7 +53,7 @@ interface Opts {
  * 1000 + k), the part's uncertainty 0.01 unless given, the rows' tolerances unset.
  */
 function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copies = false, uncertainty = 0.01,
-  shift = () => [0, 0, 0] }: Opts = {}): BrepData {
+  shift = () => [0, 0, 0], lineShift = () => [0, 0, 0] }: Opts = {}): BrepData {
   const b = new BrepBuilder({ uncertainty });
   quads.forEach((q, k) => {
     const t = shift(k), turned = inside.includes(k);
@@ -62,8 +65,9 @@ function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copi
       xDir: x0.map((x) => x / l0) as P } });
     const vs = cs.map((point) => b.addVertex({ point }));
     const coedges = cs.map((p, i) => {
-      const r = cs[(i + 1) % cs.length]!, d = r.map((x, j) => x - p[j]!), l = Math.hypot(...d);
-      const edge = b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: d.map((x) => x / l) as P,
+      const r = cs[(i + 1) % cs.length]!, d = r.map((x, j) => x - p[j]!), l = Math.hypot(...d), o = lineShift(k, i);
+      const edge = b.addEdge({ curve: b.addCurve({ kind: 'line', point: p.map((x, j) => x + o[j]!) as P,
+        direction: d.map((x) => x / l) as P,
         magnitude: 1 }), range: [0, l], start: vs[i]!, end: vs[(i + 1) % vs.length]!, sameSense: true,
       id: 100 * (k + 1) + i + 1 });
       return { edge, orientation: 'forward' as const };
@@ -481,4 +485,61 @@ test('edgeSew in healPart: loose faces\' new body and shell given fresh ids abov
   assert.ok(m.body.id[0]! > 607 && m.shell.id[0]! > 607);
   assert.notEqual(m.body.id[0], m.shell.id[0]);
   assert.equal(m.coedge.orientation.every((o) => o !== ORIENTATION.internal), true);
+});
+
+test('edgeSew in healPart: pairs the fixes after it bring within reach sewn in the same healing (a tolerance grown, '
+  + 'lines rebuilt through their vertices): healing again changes nothing', async () => {
+  // The box's bottom (face 100, its edges 101-104) with its lines 0.015 off its vertices, past the part's 0.01: each
+  // midpoint 0.015 from its neighbour's, so the first sewing leaves them. Moved outward in its plane, vertexTolerance
+  // grows its vertices to the gap; moved along its normal (off the plane), lineOnVertices rebuilds them through the
+  // vertices. Either way the bottom's four edges are sewn after, and the box closes.
+  // With pcurveMissingOnPlane too, the sewn uses (moved bare) are given p-curves after the second sewing as well.
+  const s = 10, out = (i: number): P => [[-1, 0, 0], [0, 1, 0], [1, 0, 0], [0, -1, 0]][i]!.map((x) => 0.015 * x) as P;
+  // Its lines moved in its plane and the whole face lifted 0.004 off its neighbours' corners (within the tolerance):
+  // the sewing moves its vertices, whose ends are measured again after.
+  const shifts = [['in its plane', out, [0, 0, 0]], ['along its normal', () => [0, 0, -0.015] as P, [0, 0, 0]],
+    ['in its plane, the face lifted', out, [0, 0, 0.004]]] as const;
+  for (const [how0, lineShift, corners] of shifts) for (const opts of [{}, { fixes: { pcurveMissingOnPlane: true } }]) {
+    const how = `${how0}, ${JSON.stringify(opts)}`;
+    const d = part(boxFaces(s), { lineShift: (f, i) => f === 0 ? lineShift(i) : [0, 0, 0],
+      shift: (f) => f === 0 ? [...corners] as P : [0, 0, 0] });
+    const bottom = (xs: { edge: number; other: number }[]) => xs.flatMap((x) => [x.edge, x.other])
+      .filter((e) => e >= 101 && e <= 104).sort();
+    const first = bottom(sewEdges(module, d)!.sewn);
+    assert.ok(first.length < 4, how);
+    const r = await healPart(d, opts, module);
+    const sewn = r.diagnostics.filter((x) => x.code === 'heal.edgeSew').map((x) => dataOf(x, 'heal.edgeSew').sewn);
+    assert.equal(sewn.length, 2, how);
+    assert.deepEqual(bottom(sewn[0]!), first, how);
+    assert.deepEqual([...first, ...bottom(sewn[1]!)].sort(), [101, 102, 103, 104], how);
+    assert.deepEqual([...r.model.shell.kind], [SHELL_KIND.closed], how);
+    assert.deepEqual([...r.model.body.kind], [BODY_KIND.solid], how);
+    assert.deepEqual(fixErrors(r.model), [], how);
+    await healedAgain(module, r, opts, how);
+    const again = await healPart(r.model, opts, module);
+    assert.deepEqual(freshIdsApart({ model: again.model }, { model: r.model }, d.part.nextId[0]!).problems, [],
+      `${how}: healed again`);
+  }
+});
+
+test('grewFrom: an edge\'s or a vertex\'s tolerance past the one the model before judges it by (the part\'s where it '
+  + 'gives none)', () => {
+  // The box's tolerances unset: the part's 0.01 judges each.
+  const d = part(boxFaces());
+  const with_ = (table: 'edge' | 'vertex', row: number, t: number) => writeBrep((c) => {
+    const col = (d as unknown as Record<string, Record<string, ArrayLike<number>>>)[c.table]![c.column]!;
+    if (c.table !== table || c.column !== 'tolerance') return col;
+    const x = Float64Array.from(col);
+    x[row] = t;
+    return x;
+  });
+  assert.equal(grewFrom(d, d), false);
+  assert.equal(grewFrom(d, with_('edge', 3, 0.02)), true);
+  assert.equal(grewFrom(d, with_('vertex', 5, 0.02)), true);
+  assert.equal(grewFrom(d, with_('edge', 3, 0.01)), false, 'the part\'s: none grew');
+  assert.equal(grewFrom(d, with_('vertex', 5, 0.005)), false);
+  // Judged by the model before's own where it gives one.
+  const given = with_('edge', 3, 0.05);
+  assert.equal(grewFrom(given, given), false);
+  assert.equal(grewFrom(with_('edge', 3, 0.02), given), true);
 });

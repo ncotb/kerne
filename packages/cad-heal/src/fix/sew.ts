@@ -17,8 +17,10 @@
 //
 // Runs early, after segmentJoin and vertexSplit, on the source's edges: coincidentEdges merges a free edge into its
 // neighbour in its own face, leaving its partner none (trj4_k1_top-tc-214 #5699's #4962), and the orientation fixes
-// turn each open face alone; orientShells then orients the shells it makes. Rows change; the result carries each row's
-// given row, as coincidentEdges' does.
+// turn each open face alone; orientShells then orients the shells it makes. Again after coincidentEdges, trimOvershoot
+// and vertexOnEdge where the fixes since grew tolerances or gave edges new curves (index.ts), so the pairs they bring
+// within reach are sewn in the same healing. Rows change; the result carries each row's given row, as coincidentEdges'
+// does.
 
 import { BODY_KIND, type BrepData, ITEM_KIND, LOOP_KIND, ORIENTATION, rowCount, SHELL_KIND, writeBrep }
   from '@ncotb/cad-brep';

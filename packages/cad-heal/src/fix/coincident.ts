@@ -17,7 +17,7 @@
 // face's (u, v) away from its vertex: a crossing within AT_VERTEX x the tolerance of it is the two meeting there, to
 // rounding): elsewhere a merge gains nothing and can break the face or a neighbour. A merge that makes another face
 // using either edge cross itself in (u, v) more than before is left (crossesMore), and so is one whose neighbours, a
-// face using one edge and a face using the other, lie on each other along the stretch facing opposite ways but not
+// face using one edge and a face using the other, lie on each other along the stretch on its same side but not
 // whole (folds: the cusp is then the solid's own, two faces tangent along it, and merged they would each cover the
 // other there; faces on each other whole are a slit, which the merge closes for flatPieceDrop). Only pairs that leave
 // their vertex at under MAX_ANGLE and stay within the tolerance for over LENGTH times it (at any corner two edges are
@@ -40,6 +40,7 @@ import { BODY_KIND, BOUND, type BrepData, ITEM_KIND, LOOP_KIND, ORIENTATION, row
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
 import { spaced, tolerances } from '../measure.ts';
 import { onOpposites } from './flat.ts';
+import { loopWinding } from './shells.ts';
 import { GROWTH } from './tolerance.ts';
 
 /** The largest angle (radians) between two edges leaving their vertex that this fix considers. */
@@ -1059,8 +1060,9 @@ function offFaces(g: Geometry, d: BrepData, ca: number, [a0, a1]: [number, numbe
 }
 
 /**
- * Neighbours within this angle (radians) of back to back at every sample along a pair's stretch are tangent there:
- * merging the pair would fold them onto each other, unless they lie on each other whole (folds). As MAX_ANGLE.
+ * Neighbours whose normals are within this angle (radians), either way, at every sample along a pair's stretch, and
+ * which lie on its same side, are tangent there: merging the pair would fold them onto each other, unless they lie on
+ * each other whole (folds). As MAX_ANGLE.
  */
 export const FOLD_ANGLE = 0.1;
 /** Samples along a pair's stretch, for whether its neighbours fold. */
@@ -1068,40 +1070,68 @@ const FOLD_SAMPLES = 9;
 
 /**
  * Whether merging pair p over its stretch s would fold its neighbours onto each other: a face using one edge (not p's
- * face) and a face using the other face opposite ways within FOLD_ANGLE at every one of FOLD_SAMPLES points along the
- * stretch (each face's normal with its sense, the two edges' points matched by their fraction along their stretches),
- * and don't lie on each other whole within the part's tolerance (`part`). Two such faces are tangent along the stretch
- * only (a hole's wall grazing a side face, the cusp at their tangency the solid's own): merged, the stretch would be
- * bounded by both from one side, and each would cover the strip between it and their other shared edges over the other
- * (bm2_ec_lever-A #0's cylinder #559 and plane #784, meshed non-manifold by every backend). Faces lying on each other
+ * face) and a face using the other are tangent (their surfaces' normals within FOLD_ANGLE, either way) and lie on the
+ * same side of the stretch at every one of FOLD_SAMPLES points along it (each face's side its inward direction from the
+ * edge: its normal, turned as its loops wind about it, across its use's direction of travel; the two edges' points
+ * matched by their fraction along their stretches), and don't lie on each other whole within the part's tolerance
+ * (`part`). Two such faces are tangent along the stretch only (a hole's wall grazing a side face, the cusp at their
+ * tangency the solid's own): merged, the stretch would be bounded by both from one side, and each would cover the strip
+ * between it and their other shared edges over the other (bm2_ec_lever-A #0's cylinder #559 and plane #784, meshed
+ * non-manifold by every backend). The side is the face's whatever its sense says and whichever way it's turned (its
+ * sense and its loops' direction flipped together), so faces orientShells turns or flips later (loose faces sewn into a
+ * shell) are judged as they will be (a healed model healed again then merges nothing more). Faces lying on each other
  * whole are a slit narrower than the tolerance, which the merge closes and flatPieceDrop then removes whole, as it
- * judges them (onOpposites; bug27453_165-174_piattello's 17): merged. A normal that can't be had isn't judged.
+ * judges them (onOpposites; bug27453_165-174_piattello's 17): merged. A side that can't be had isn't judged.
  */
 function folds(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, part: number): boolean {
   const ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!;
   const A = fromVertex(params, d, ea, p.v), B = fromVertex(params, d, eb, p.v);
   if (!A || !B) return false;
-  // Each face using the edge outside p's face, with its unit normals along the edge's stretch.
-  const normals = (e: number, t0: number, t1: number): { f: number; n: Float64Array }[] => {
-    const out: { f: number; n: Float64Array }[] = [], ts = spaced(t0, t1, FOLD_SAMPLES);
+  // Each face using the edge outside p's face, with its unit inward directions from the edge along its stretch.
+  const sides = (e: number, t0: number, t1: number): { f: number; n: Float64Array; m: Float64Array }[] => {
+    const out: { f: number; n: Float64Array; m: Float64Array }[] = [], ts = spaced(t0, t1, FOLD_SAMPLES);
     for (let c = 0; c < rowCount(d, 'coedge'); c++) {
       if (d.coedge.edge[c] !== e) continue;
-      const f = faceOfCoedge(d, c);
-      if (f < 0 || f === p.f) continue;
-      const uv = g.evalCoedge(c, ts, 0);
+      const f = faceOfCoedge(d, c), o = d.coedge.orientation[c];
+      if (f < 0 || f === p.f || o! > ORIENTATION.reversed) continue;
+      const uv = g.evalCoedge(c, ts, 1);
       if (uv.status !== 'ok' || uv.statuses.some((x) => x !== 0)) continue;
       const at: number[] = [];
-      for (let i = 0; i < FOLD_SAMPLES; i++) at.push(uv.values[3 * i]!, uv.values[3 * i + 1]!);
-      const n = g.surfaceNormal(d.face.surface[f]!, at);
-      if (n.status !== 'ok' || n.statuses.some((x) => x !== 0)) continue;
-      out.push({ f, n: d.face.sameSense[f] ? n.values : n.values.map((x) => -x) });
+      for (let i = 0; i < FOLD_SAMPLES; i++) at.push(uv.values[6 * i]!, uv.values[6 * i + 1]!);
+      const S = g.evalSurface(d.face.surface[f]!, at, 1);
+      if (S.status !== 'ok' || S.statuses.some((x) => x !== 0)) continue;
+      // m = n x T: the normal with the face's sense, T the tangent the way the use travels (Su du + Sv dv along the
+      // curve's parameter, turned where the edge runs against its curve or the use against its edge).
+      // (The sense as the face's loops wind about its normal, where they say: a face whose loops run against its
+      // sense is flipped later, by orientShells' faces step.)
+      const k = (d.face.sameSense[f] ? 1 : -1) * (o === ORIENTATION.reversed ? -1 : 1) * (d.edge.sameSense[e] ? 1 : -1)
+        * (loopWinding(g, d, f) === -1 ? -1 : 1);
+      const n = new Float64Array(3 * FOLD_SAMPLES), m = new Float64Array(3 * FOLD_SAMPLES);
+      let ok = true;
+      for (let i = 0; i < FOLD_SAMPLES && ok; i++) {
+        const du = uv.values[6 * i + 3]!, dv = uv.values[6 * i + 4]!, q = 9 * i;
+        const su = [S.values[q + 3]!, S.values[q + 4]!, S.values[q + 5]!];
+        const sv = [S.values[q + 6]!, S.values[q + 7]!, S.values[q + 8]!];
+        const T = [0, 1, 2].map((j) => su[j]! * du + sv[j]! * dv);
+        const N = [su[1]! * sv[2]! - su[2]! * sv[1]!, su[2]! * sv[0]! - su[0]! * sv[2]!,
+          su[0]! * sv[1]! - su[1]! * sv[0]!];
+        const x = [N[1]! * T[2]! - N[2]! * T[1]!, N[2]! * T[0]! - N[0]! * T[2]!, N[0]! * T[1]! - N[1]! * T[0]!];
+        const l = Math.hypot(x[0]!, x[1]!, x[2]!), ln = Math.hypot(N[0]!, N[1]!, N[2]!);
+        if (!(l > 0) || !(ln > 0)) ok = false;
+        else for (let j = 0; j < 3; j++) m[3 * i + j] = k * x[j]! / l, n[3 * i + j] = N[j]! / ln;
+      }
+      if (ok) out.push({ f, n, m });
     }
     return out;
   };
-  const na = normals(ea, A[0], s.tA), nb = normals(eb, B[0], s.tB), back = -Math.cos(FOLD_ANGLE);
-  const opposite = (x: Float64Array, y: Float64Array) => Array.from({ length: FOLD_SAMPLES }, (_, i) => i).every((i) =>
-    x[3 * i]! * y[3 * i]! + x[3 * i + 1]! * y[3 * i + 1]! + x[3 * i + 2]! * y[3 * i + 2]! <= back);
-  return na.some((x) => nb.some((y) => x.f !== y.f && opposite(x.n, y.n) && !onOpposites(g, d, [x.f, y.f], part)));
+  const ma = sides(ea, A[0], s.tA), mb = sides(eb, B[0], s.tB), tangent = Math.cos(FOLD_ANGLE);
+  const dot = (x: Float64Array, y: Float64Array, i: number) =>
+    x[3 * i]! * y[3 * i]! + x[3 * i + 1]! * y[3 * i + 1]! + x[3 * i + 2]! * y[3 * i + 2]!;
+  // (Tangent: their surfaces' normals, either way, within FOLD_ANGLE; on one side: their inward directions agree.)
+  const onEach = (x: { n: Float64Array; m: Float64Array }, y: { n: Float64Array; m: Float64Array }) =>
+    Array.from({ length: FOLD_SAMPLES }, (_, i) => i).every((i) => Math.abs(dot(x.n, y.n, i)) >= tangent
+      && dot(x.m, y.m, i) > 0);
+  return ma.some((x) => mb.some((y) => x.f !== y.f && onEach(x, y) && !onOpposites(g, d, [x.f, y.f], part)));
 }
 
 /** The face whose loops hold coedge c (-1: none). */

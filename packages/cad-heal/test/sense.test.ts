@@ -207,11 +207,12 @@ test('left: faces that bound a region, and a face two changes would each mend', 
  * ec_turbine-A #11034's cap), its loop reversed where `dome` is 'loops'. `twice`: in place of the disks one face (3,
  * the plane z = 0) meeting the side at both circles, a loop each, both used back (the bottom circle as the bottom disk
  * uses it, the top against the top disk's use): a neighbour sharing two edges, one each way where the side's loop is
- * reversed.
+ * reversed. `disks`: both disks' senses flipped (their loops against them); 'spline' too, each disk on a flat bilinear
+ * B-spline patch (4 x 4 about the axis, its normal as the plane's).
  */
-function can({ side = 'none', bottom = false, alone = false, dome = 'none', twice = false }: { side?: 'none' | 'sense'
-  | 'loops' | 'both'; bottom?: boolean; alone?: boolean; dome?: 'none' | 'built' | 'loops'; twice?: boolean } = {}):
-  BrepData {
+function can({ side = 'none', bottom = false, alone = false, dome = 'none', twice = false, disks = false }: {
+  side?: 'none' | 'sense' | 'loops' | 'both'; bottom?: boolean; alone?: boolean; dome?: 'none' | 'built' | 'loops';
+  twice?: boolean; disks?: boolean | 'spline' } = {}): BrepData {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const axis = (z: number) => ({ origin: [0, 0, z], axis: [0, 0, 1], xDir: [1, 0, 0] });
   const v0 = b.addVertex({ point: [2, 0, 0], id: 1 }), v1 = b.addVertex({ point: [2, 0, 5], id: 2 });
@@ -221,6 +222,13 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none', twic
   const e13 = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [2, 0, 0], direction: [0, 0, 1], magnitude: 1 }),
     start: v0, end: v1, sameSense: true, range: [0, 5], id: 13 });
   const use = (edge: number, o: 'forward' | 'reversed') => ({ edge, orientation: o });
+  // (The patch's u along x, v along y; at z = 0 facing -z, v along -y.)
+  const flat = (z: number, up: boolean) => disks === 'spline' ? b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1,
+    uKnots: [-2, 2], vKnots: [-2, 2], uMultiplicities: [2, 2], vMultiplicities: [2, 2], uClosed: false,
+    vClosed: false, selfIntersect: false, form: 'unspecified',
+    poles: [-2, 2].map((x) => [-2, 2].map((y) => [x, up ? y : -y, z])) })
+    : b.addSurface({ kind: 'plane',
+      position: up ? axis(z) : { origin: [0, 0, z], axis: [0, 0, -1], xDir: [1, 0, 0] } });
   const flip = (o: 'forward' | 'reversed') => o === 'forward' ? 'reversed' as const : 'forward' as const;
   let uses = [use(e11, 'forward'), use(e13, 'forward'), use(e12, 'reversed'), use(e13, 'reversed')];
   if (side === 'loops' || side === 'both') uses = uses.reverse().map((u) => use(u.edge, flip(u.orientation)));
@@ -240,12 +248,12 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none', twic
     faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'sphere', position: axis(5), radius: 2 }),
       sameSense: true, id: 2, loops: [{ kind: 'edge', bound: 'outer', coedges: cap }] }), sense: true });
   } else if (!alone) {
-    faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: axis(5) }), sameSense: true, id: 2,
+    faces.push({ face: b.addFace({ surface: flat(5, true), sameSense: !disks, id: 2,
       loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e12, 'forward')] }] }), sense: true });
   }
   if (!alone && !twice) {
-    const down = { origin: [0, 0, 0], axis: [0, 0, -1], xDir: [1, 0, 0] };
-    faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: down }), sameSense: !bottom, id: 3,
+    faces.push({ face: b.addFace({ surface: flat(0, false), sameSense: !bottom !== !!disks,
+      id: 3,
       loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e11, bottom ? 'forward' : 'reversed')] }] }),
       sense: true });
   }
@@ -340,4 +348,21 @@ test('faceBounds: a face whose loop runs against its sense turned where its neig
   // Off with loopSense.
   const off = await healPart(can({ side: 'sense' }), { fixes: { loopSense: false } }, module);
   assert.equal(off.model.face.sameSense[[...off.model.face.id].indexOf(1)], 0);
+});
+
+test('the late face bounds count the faces orientShells\' faces step flipped by its own measures of them: a can whose '
+  + 'every sense runs against its loops settled in one healing', async () => {
+  // The disks' circles bare on their B-spline patches (no p-curve made): judging's oracle, which doesn't project bare
+  // uses, gives them no area,
+  // so measured again they wouldn't count, and the side (its band's winding no confirmation) would be left until
+  // healing the result settles it.
+  const opts = { fixes: { pcurveMissingOnFreeForm: false } };
+  const d = can({ side: 'sense', disks: 'spline' });
+  assert.deepEqual(validateBrep(d).filter((x) => x.severity === 'error'), []);
+  const r = await healPart(d, opts, module);
+  assert.deepEqual([1, 2, 3].map((id) => r.model.face.sameSense[[...r.model.face.id].indexOf(id)]), [1, 1, 1]);
+  assert.deepEqual(r.diagnostics.filter((x) => x.code === 'heal.loopsSettled').map((x) => x.data),
+    [{ turned: [face1], reversed: [], alone: [] }]);
+  const again = await healPart(r.model, opts, module);
+  assert.ok(Buffer.from(again.model.buffer).equals(Buffer.from(r.model.buffer)), 'healed again: the same');
 });

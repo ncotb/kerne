@@ -24,7 +24,7 @@ import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJE
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
 import { coded, type Diagnostic, dispatchOrder, partMeter, type PartOrder, PoolError, poolErrorIs,
   type Scene, type SourceId, spanOf, type WorkMeter } from '@ncotb/cad-scene';
-import { bareOnGrown, type CurvesRecord, healCurves } from './curves.ts';
+import { bareOnGrown, type CurvesRecord, grewFrom, healCurves } from './curves.ts';
 import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
@@ -228,7 +228,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // (A rebuilt edge's range is healing's, whatever the source gave.)
   for (const r of rebuilt?.rebuilt ?? []) curves.edgeRangeFrom[r.row] = PROVENANCE.healed;
   healed = compactCurves(edit.finish());
-  const grownBare = bareOnGrown(fixed, healed, fixes);
+  const grownBare = bareOnGrown(fixed, healed, fixes), grew = grewFrom(fixed, healed);
   if (fixes.has('coincidentEdges')) {
     progress({ fix: 'coincidentEdges' });
     merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed }, opts.firstFreshId);
@@ -260,6 +260,20 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       healed = touch.model;
     }
   }
+  // edgeSew once more where the fixes since grew tolerances (the curves' fixes, a merge, a touch) or gave edges new
+  // curves (lineOnVertices, curveFromFaces): pairs they bring within reach are sewn now, else healing the result sews
+  // them. Before the bare uses are given p-curves and the ends settled, which take its sewn uses too, and before the
+  // face bounds and the shells (rows change).
+  let resew: SewResult | undefined;
+  if (fixes.has('edgeSew') && (merge || touch || grew || rebuilt?.rebuilt.length)) {
+    progress({ fix: 'edgeSew' });
+    const r = sewEdges(geom, healed, opts.firstFreshId);
+    if (r?.sewn.length) {
+      sewSaid(r, diagnostics);
+      curves = mergedRecord(curves, healed, r);
+      resew = r, healed = r.model;
+    }
+  }
   // The uses those fixes left bare (a merged edge's uses from its second edge's faces, a split or trimmed use whose
   // p-curve couldn't be cut) given p-curves where their surface's pcurveMissing fix is on, as the curves' fixes give
   // every bare use, before the ends are measured again: else healing the result makes them. So too a use whose
@@ -267,7 +281,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // one at the grown). Only those fixes (and pcurveReparam, whose range clamp takes the written p-curves' domains), on
   // the rows as they are now.
   const missing = MISSING_FIXES.filter((x) => fixes.has(x));
-  if ((merge || trim || touch || grownBare) && missing.length) {
+  if ((merge || trim || touch || resew || grownBare) && missing.length) {
     progress({ fix: missing[0]! });
     const only = new Set<HealFix>(fixes.has('pcurveReparam') ? [...missing, 'pcurveReparam'] : missing);
     const after = new ModelEdit(healed);
@@ -278,7 +292,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   }
   // The ends' gaps measured again where those fixes split or moved things (fix/settle.ts): tolerances grown to cover
   // them, as the curves' fixes would on the result.
-  if (merge || trim || touch) {
+  if (merge || trim || touch || resew) {
     const s = settleEnds(geom, healed, fixes);
     if (s) {
       for (const x of s.growth.diagnostics(true)) diagnostics.push(x);
@@ -383,12 +397,20 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     })();
     const flipped = [...fs.inClosed, ...fs.inSheets];
     sensesSaid(healed, fs, diagnostics, 'flipped');
+    // (A flipped face's measure as the late face bounds read it: its own, its loops now with its sense. Measured
+    // again there, by faceBounds' own oracle, which doesn't project bare uses, a face with one has no area and
+    // doesn't count as a neighbour, so a face it would settle is left, and healing the result settles it.)
+    const settled = new Map<number, FaceMeasure>();
     if (flipped.length) {
       healed = flipSenses(healed, flipped);
-      for (const f of flipped) measured.delete(f), fluxes.delete(f);
+      for (const f of flipped) {
+        const m = measured.get(f);
+        if (m) settled.set(f, { ...m, flags: m.flags.filter((x) => x !== 'orientation') });
+        measured.delete(f), fluxes.delete(f);
+      }
     }
     if (boundsOm) {
-      const b = faceBoundsStep(true, { measure: (f) => measured.get(f),
+      const b = faceBoundsStep(true, { measure: (f) => measured.get(f) ?? settled.get(f),
         gate: (f) => measured.get(f)?.flags.includes('orientation') ?? false });
       if (b) lateBounds = b;
       for (const f of [...b?.turned ?? [], ...b?.reversed ?? []]) measured.delete(f), fluxes.delete(f);
@@ -441,7 +463,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const ids = withFreshIds(healed, opts.firstFreshId);
   healed = ids.model;
   const rows = rowsFrom(join, rowsFrom(split, rowsFrom(sew, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
-    rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat))))))))));
+    rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, rowsFrom(resew, flat)))))))))));
   const decided = [...loose?.reversed ?? [], ...loose?.kept ?? []];
   const carry = carried(analysis, given, healed, rows, new Set(decided), new Set([...bounds.flatMap((b) =>
     [...b.turned, ...b.reversed]), ...loose?.reversed ?? []]), !!shells);
