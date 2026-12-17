@@ -19,7 +19,9 @@ const skip = !kerneBuilt || !smlibBuilt ? 'tess-kerne or kerne-smlib not built'
   : !fs.existsSync(offSurface) ? 'corpus not fetched' : false;
 
 test('convert: --workers 0 judges as a worker pool does: the same file and summary where the mesh judge decides '
-  + 'what\'s withheld', { skip }, async () => {
+  + 'what\'s withheld', { skip, todo: 'tess-kerne measures its mesh, not the model\'s edges off the surface, so '
+    + 'this file doesn\'t take the fallback: a fake backend whose face lies off its surface to replace it' },
+async () => {
   // (Nothing here set a judge: the run's on this thread is convert's own.)
   assert.equal(meshJudge(), undefined);
   // (The WebAssembly build: its analysis read the same in a worker and here, whatever the bytes' alignment.)

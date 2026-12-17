@@ -28,6 +28,7 @@
 #include "develop.h"
 #include "deviation.h"
 #include "flip.h"
+#include "measure.h"
 #include "poles.h"
 #include "strip.h"
 
@@ -1246,6 +1247,140 @@ struct PartMesher::Impl {
     stateTo(lantern, f, x.lantern), stateTo(sliver, f, x.sliver), stateTo(meshedAt, f, x.meshedAt);
     stateTo(faceBox, f, x.faceBox), stateTo(collapseInfo, f, x.collapse);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
+  }
+
+  /** The most of a face's triangles whose distance is sampled where it can't be bounded (measureFace). */
+  static constexpr size_t kSamples = 256;
+  /**
+   * Each meshed face's worst distance and angle (FaceMesh::deviationMeasure and the rest), over its triangles as they
+   * stand after the rounds and the checks. Distance: the criteria's bound (deviationBound, the box's, then its pieces'
+   * where that's past the limit) on the triangle of the surface's points at its corners' (u, v), plus how far its
+   * actual corners lie from those (an edge's samples can lie off the surface), exact on a plane or a sphere where
+   * that's rounding. Past the limit or unbounded, the face's distance is sampled: from that triangle on, at kSamples
+   * of its triangles at most, the point at the centroid inverted onto the surface, with the refused triangles'
+   * measured worst (checkDeviation) and its points' own distances, inverted. The mesh's distance only: the model's
+   * edges or vertices off the surface (offSurface) are left to their diagnostics. Angle: facetAngle (measure.h), exact
+   * on a plane and on a sphere whose facets are within a right angle of their corners' normals (the angle from the
+   * facet's normal then greatest at a corner); sampled at the corners alone where a corner is past the angle or a
+   * triangle can't be bounded within it. A degenerate facet, no normal, not judged.
+   */
+  void measureFaces() {
+    const cadgeom::Tolerances tols(m);
+    for (int f = 0; f < static_cast<int>(faces.size()); f++) {
+      FaceMesh& fm = faces[f];
+      fm.deviationMeasure = fm.angleMeasure = Measure::unmeasured, fm.deviationValue = fm.angleValue = NAN;
+      if (fm.status != Status::ok || fm.triangles.empty() || !surfaces[f] || !criteria[f] ||
+        fm.uv.size() != fm.points.size())
+        continue;
+      measureFace(f, std::fmax(o.d.linear, tols.face(f)), o.d.angular > 0 ? o.d.angular : INFINITY);
+    }
+  }
+  void measureFace(int f, double within, double angLimit) {
+    FaceMesh& fm = faces[f];
+    const Surface& s = *surfaces[f];
+    const SurfaceCriteria& c = *criteria[f];
+    const SurfaceDomain D = s.domain();
+    const int kind = m.surfaceKind(m.faceSurface(f));
+    const double sense = m.faceSameSense(f) ? 1 : -1;
+    const size_t np = fm.points.size();
+    std::vector<double> gap(np, 0);
+    for (size_t v = 0; v < np; v++)
+      if (v < fm.boundaryPoints || v >= fm.liftedPoints) {
+        SurfacePoint q;
+        gap[v] = s.eval(fm.uv[v].x, fm.uv[v].y, 0, q) == Status::ok ? norm(fm.points[v] - q.p) : INFINITY;
+      }
+    double devUpper = 0, devLower = fm.worstDeviation > 0 ? fm.worstDeviation : 0;
+    double angUpper = 0, angLower = 0;
+    bool devBounded = true, devExact = kind == CBR_SURFACE_PLANE || kind == CBR_SURFACE_SPHERE;
+    bool angBounded = true, angExact = kind == CBR_SURFACE_PLANE || kind == CBR_SURFACE_SPHERE, judged = false;
+    const size_t nt = fm.triangles.size() / 3;
+    long budget = 4 * static_cast<long>(nt) + 1000;
+    // (Once the face can't be bounded, its distance is sampled at every stride'th triangle from there, kSamples at
+    // most, and its angle at its triangles' corners alone.)
+    const size_t stride = std::max<size_t>(1, nt / kSamples);
+    size_t sampleFrom = 0;
+    // The corners first (their normals at hand): one past the angle puts the face past it, sampled, unbounded.
+    for (size_t t = 0; t < nt && angBounded; t++) {
+      const Vec3* q = &fm.points[0];
+      const int32_t a = fm.triangles[3 * t], b = fm.triangles[3 * t + 1], e = fm.triangles[3 * t + 2];
+      const Vec3 g = cross(q[b] - q[a], q[e] - q[a]);
+      if (!(norm(g) > 0)) continue;
+      for (const int32_t v : {a, b, e})
+        if (std::fabs(norm(fm.normals[v]) - 1) < 1e-9 &&
+          std::acos(std::clamp(dot(g, fm.normals[v]) / norm(g), -1.0, 1.0)) >= angLimit)
+          angBounded = false;
+    }
+    for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+      const int32_t ix[3] = {fm.triangles[t], fm.triangles[t + 1], fm.triangles[t + 2]};
+      const Vec2 uv[3] = {fm.uv[ix[0]], fm.uv[ix[1]], fm.uv[ix[2]]};
+      const Vec3 p[3] = {fm.points[ix[0]], fm.points[ix[1]], fm.points[ix[2]]};
+      // Distance.
+      const double off = std::max({gap[ix[0]], gap[ix[1]], gap[ix[2]]});
+      double b = INFINITY, tighter;
+      if (devBounded && std::isfinite(off) && c.deviationBound(uv, b, false) && b + off > within &&
+        c.deviationBound(uv, tighter, true))
+        b = std::fmin(b, tighter);
+      if (devBounded && std::isfinite(b) && std::isfinite(off) && b + off <= within) {
+        devUpper = std::fmax(devUpper, b + off);
+        // (A corner off by rounding is on the surface: within 1e-12 of its size.)
+        for (int i = 0; i < 3 && devExact; i++) devExact = gap[ix[i]] <= 1e-12 * (1 + norm(p[i]));
+      } else {
+        if (devBounded) devBounded = devExact = false, sampleFrom = t / 3;
+        if ((t / 3 - sampleFrom) % stride == 0) {
+          const Vec3 x = (1.0 / 3) * (p[0] + p[1] + p[2]);
+          const Vec2 seed = (1.0 / 3) * (uv[0] + uv[1] + uv[2]);
+          const SurfaceInversion inv = invertSurface(s, x, D.u, D.v, o.d.linear, &seed, nullptr, true);
+          if (inv.status == Status::ok) devLower = std::fmax(devLower, inv.distance);
+        }
+      }
+      // Angle.
+      const Vec3 g = cross(p[1] - p[0], p[2] - p[0]);
+      if (!(norm(g) > 0)) continue;
+      Vec3 n[3];
+      bool normals = true;
+      for (int i = 0; i < 3 && normals; i++) {
+        n[i] = fm.normals[ix[i]];
+        normals = std::fabs(norm(n[i]) - 1) < 1e-9 || facetUnitNormal(s, uv[i], sense, n[i]);
+      }
+      if (!normals) {
+        angBounded = angExact = false;
+        continue;
+      }
+      judged = true;
+      double upper = 0, lower = 0;
+      const Vec3 unit = (1 / norm(g)) * g;
+      if (angExact) {
+        for (int i = 0; i < 3; i++) lower = std::fmax(lower, std::acos(std::clamp(dot(unit, n[i]), -1.0, 1.0)));
+        angExact = kind == CBR_SURFACE_PLANE || lower < 0.5 * M_PI;
+        upper = lower;
+      }
+      if (!angExact && !angBounded)
+        for (int i = 0; i < 3; i++) lower = std::fmax(lower, std::acos(std::clamp(dot(unit, n[i]), -1.0, 1.0)));
+      else if (!angExact && !facetAngle(s, sense, uv, n, unit, 0, angLimit, budget, upper, lower)) angBounded = false;
+      angLower = std::fmax(angLower, lower);
+      if (upper > angLimit) angBounded = false;
+      angUpper = std::fmax(angUpper, upper);
+    }
+    if (devBounded) fm.deviationMeasure = devExact ? Measure::exact : Measure::bounded, fm.deviationValue = devUpper;
+    else {
+      // The mesh's points off the surface (an edge's samples) measured too, inverted, from the farthest at their
+      // (u, v) down (that's the most each can be off, so the first within the worst so far ends it), kSamples at most.
+      std::vector<uint32_t> far;
+      for (size_t v = 0; v < np; v++)
+        if (std::isfinite(gap[v]) && gap[v] > devLower) far.push_back(static_cast<uint32_t>(v));
+      std::sort(far.begin(), far.end(),
+        [&](uint32_t a, uint32_t b) { return gap[a] > gap[b] || (gap[a] == gap[b] && a < b); });
+      for (size_t k = 0; k < far.size() && k < kSamples && gap[far[k]] > devLower; k++) {
+        const SurfaceInversion inv = invertSurface(s, fm.points[far[k]], D.u, D.v, o.d.linear, &fm.uv[far[k]],
+          nullptr, true);
+        if (inv.status == Status::ok) devLower = std::fmax(devLower, inv.distance);
+      }
+      fm.deviationMeasure = Measure::sampled, fm.deviationValue = devLower;
+    }
+    if (!judged) return;
+    if (angExact) fm.angleMeasure = Measure::exact, fm.angleValue = angLower;
+    else if (angBounded) fm.angleMeasure = Measure::bounded, fm.angleValue = angUpper;
+    else fm.angleMeasure = Measure::sampled, fm.angleValue = angLower;
   }
 
   void checkDeviation() {
@@ -3387,6 +3522,8 @@ struct PartMesher::Impl {
     double sense = m.faceSameSense(f) ? 1 : -1;
     size_t n = mesh.points.size();
     out.points.resize(n);
+    out.uv.assign(mesh.points.begin(), mesh.points.begin() + static_cast<long>(n));
+    out.boundaryPoints = bp.size(), out.liftedPoints = n;
     out.normals.assign(n, Vec3{0, 0, 0});
     std::vector<char> regular(n, 0);
     std::vector<Vec2> ats(n);
@@ -3499,6 +3636,7 @@ struct PartMesher::Impl {
         if (!first) {
           c->second = static_cast<int32_t>(out.points.size());
           out.points.push_back(out.points[v]);
+          out.uv.push_back(out.uv[v]);
           out.normals.push_back(Vec3{0, 0, 0});
           regular.push_back(0);
         }
@@ -3552,6 +3690,7 @@ struct PartMesher::Impl {
       Vec3 nn{0, 0, 0};
       double q0 = freeOf(fan.first.uv, fan.isoU), q1 = freeOf(fan.last.uv, fan.isoU);
       Vec2 puv = uvOf(fan.at, 0.5 * (q0 + q1), fan.isoU);
+      out.uv.push_back(puv);
       Status ns = s.normal(puv.x, puv.y, nn);
       bool reg = (ns == Status::ok || ns == Status::singular) && std::isfinite(norm(nn)) &&
         std::fabs(norm(nn) - 1) < 1e-9;
@@ -3866,6 +4005,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
       if (I.faces[f].status == Status::ok && !I.isFrozen(f)) I.collapseNeedles(f);
   I.failCapped();
   I.checkDeviation();
+  I.measureFaces();
   I.checkOffSurface();
   I.checkFacing();
   I.checkFoldedFans();

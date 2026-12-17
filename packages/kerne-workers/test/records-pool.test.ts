@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { AREA, CHECK, EXPECTED, TARGETS } from '@ncotb/cad-scene';
-import { KerneTessellator } from '@ncotb/tess-kerne';
-import { cube, seamCylinder } from '../../cad-brep/test/models.ts';
+import { type ExpectedCounts, KerneTessellator } from '@ncotb/tess-kerne';
+import { cube, MODELS, seamCylinder } from '../../cad-brep/test/models.ts';
 import { bsplineTrough } from '../../tess-kerne/native/test/models.ts';
 import { KernePool, PooledTessellator } from '../src/node.ts';
 
@@ -128,6 +128,28 @@ test('tess-kerne\'s results: its own checks and the counts it capped by', { skip
     assert.deepEqual([...rec.expected], [...rec.entityId].map((id) => r.reported!.find((x) => x.entityId === id)!
       .expected));
     assert.ok(rec.partSize > 0);
+  } finally {
+    pool.dispose();
+  }
+});
+
+test('tess-kerne\'s expectedCountsJob in a pool\'s worker gives what its tessellator counts in this thread, asked '
+  + 'three times (the answers after the first the kept one\'s copies: the pool transfers each answer\'s buffers)',
+async () => {
+  const req = { data: new Uint8Array(MODELS.spheres().finish().buffer), linearDeflection: 0.01,
+    angularDeflection: 0.26 };
+  const here = new KerneTessellator();
+  await here.init();
+  const want = here.expectedCounts(req);
+  assert.ok(want.size === 2 && [...want.values()].every((n) => n > 0));
+  const job = { module: new URL('../../tess-kerne/src/index.ts', import.meta.url).href, export: 'expectedCountsJob' };
+  const pool = new KernePool({ workers: 1 });
+  await pool.init();
+  try {
+    for (let k = 0; k < 3; k++) {
+      const got = await pool.run<ExpectedCounts>(job, req);
+      assert.deepEqual(new Map([...got.entityId].map((id, i) => [id, got.count[i]!])), want);
+    }
   } finally {
     pool.dispose();
   }

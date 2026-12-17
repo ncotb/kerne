@@ -61,9 +61,9 @@ struct Result {
    */
   std::vector<uint32_t> splitOf;
   /**
-   * What the meshing measured of each meshed face, for its triage record (cad-scene's records.ts): face id, its
-   * deviation check (records.ts's CHECK) and value, its normal check and value, its point cap's expected count on its
-   * last meshing (FaceMesh::capExpected): 6 numbers each.
+   * What the meshing measured of each meshed face, for its triage record (cad-scene's records.ts): face id, how its
+   * worst distance is known (kExact and the rest) and the distance, the same of its worst angle, its point cap's
+   * expected count on its last meshing (FaceMesh::capExpected): 6 numbers each.
    */
   std::vector<double> reported;
   /**
@@ -78,8 +78,8 @@ thread_local Result result;
 constexpr double kOverPatch = 0.01;
 /** tc_expected_counts' last answer: face id, expected count (0: none), 2 numbers each. */
 thread_local std::vector<double> expectedOut;
-/** records.ts's CHECK codes. */
-enum : int { kUnchecked = 0, kMeasured = 1, kLowerBound = 2, kPassed = 3, kFailedUnmeasured = 4, kSampled = 5 };
+/** How a reported value is known (FaceMesh's Measure), src/index.ts's MEASURE: mapped there to records.ts's CHECK. */
+enum : int { kExact = 1, kBounded = 2, kSampled = 3, kUnmeasured = 4 };
 thread_local bool project = true;
 // PartOptions::checkDeviation and maxPointsPerFace for the next calls.
 thread_local bool checkDeviation = PartOptions{}.checkDeviation;
@@ -261,7 +261,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 37; }
+int tc_api_version() { return 38; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -638,27 +638,16 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
           poleSlivers += pole;
         }
       }
-      // (Its triage values: crit-distance passed where nothing it kept was refused for deviation, else its measured
-      // worst (sampled where the face's deviation was sampled rather than bounded, FaceMesh::sampled: a lower bound on
-      // its worst), a lower bound where past the check's limit, failed unmeasured where not measured; and where its
-      // edges lie off its surface past max(d, tol), at least that far (the mesh's points on them are); crit-angle
-      // passed where nothing was refused for its normals nor tilted past the angle by a boundary point off its surface
-      // past its tolerance (FaceMesh::tiltedPastTolerance), else failed unmeasured: the mesher doesn't keep the angle.)
+      // (Its triage values: its worst distance and angle as measured (FaceMesh::deviationMeasure and the rest), each
+      // with how it's known.)
       {
-        const int byDeviation = fm.refusedBy[static_cast<int>(Refusal::deviationClosedForm)]
-          + fm.refusedBy[static_cast<int>(Refusal::deviationSampled)]
-          + fm.refusedBy[static_cast<int>(Refusal::deviationBounded)]
-          + fm.refusedBy[static_cast<int>(Refusal::deviationNearPole)];
-        const int byNormal = fm.refusedBy[static_cast<int>(Refusal::normalFacet)]
-          + fm.refusedBy[static_cast<int>(Refusal::normalSpread)];
-        int dev = !byDeviation ? kPassed : fm.worstDeviation > 0 ? (fm.defectDeviation > 0 ? kLowerBound
-          : fm.sampled ? kSampled : kMeasured) : kFailedUnmeasured;
-        double value = dev == kMeasured || dev == kLowerBound || dev == kSampled ? fm.worstDeviation : NAN;
-        if (fm.offSurfaceWithin > 0 && fm.offSurface > fm.offSurfaceWithin)
-          dev = kLowerBound, value = std::isnan(value) ? fm.offSurface : std::fmax(value, fm.offSurface);
-        result.reported.insert(result.reported.end(), {static_cast<double>(faceId[f]), static_cast<double>(dev),
-          value,
-          static_cast<double>(byNormal || fm.tiltedPastTolerance ? kFailedUnmeasured : kPassed), NAN, fm.capExpected});
+        auto code = [](Measure x) {
+          return x == Measure::exact ? kExact : x == Measure::bounded ? kBounded : x == Measure::sampled ? kSampled
+            : kUnmeasured;
+        };
+        result.reported.insert(result.reported.end(), {static_cast<double>(faceId[f]),
+          static_cast<double>(code(fm.deviationMeasure)), fm.deviationValue, static_cast<double>(code(fm.angleMeasure)),
+          fm.angleValue, fm.capExpected});
       }
       if (fm.splitsWanted) unsplit.push_back(faceId[f]);
       if (fm.ringBlocked) ringBlocked.push_back(faceId[f]), ringBlockedRounds.push_back(fm.ringBlocked);
