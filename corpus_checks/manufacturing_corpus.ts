@@ -1,9 +1,10 @@
-// Whether each backend's meshes are fit for mesh booleans (Manifold) and slicers: every B-rep part's model through
-// our own tessellator (tess-kerne), OCCT (its native route) and SMLib, each in a kerne-workers pool at the medium
-// profile (PROFILE), healing off, each by cad-scene's tessellateScene with its defaults (the meshes as consumers get
-// them: joined, filled, oriented, degenerate triangles dropped; measures not asked, which changes no mesh), each alone
-// (no fallback). Per part and backend, its mesh welded at exactly equal positions (float32 minus the part's origin,
-// as the scene holds them), then per closed shell of the model (cad-brep's SHELL_KIND closed:
+// Whether each backend's meshes for manufacturing are fit for mesh booleans (Manifold) and slicers: every B-rep part's
+// model through our own tessellator (tess-kerne), OCCT (its native route) and SMLib, each in a kerne-workers pool at
+// the medium profile (PROFILE), healing off, each by cad-scene's tessellateScene under the manufacturing target with
+// its defaults (the meshes as consumers get them: joined, filled, oriented, degenerate triangles dropped, the faces in
+// error under the target withheld; measures not asked, which changes no mesh), each alone (no fallback). So it judges
+// the meshes the manufacturing target keeps. Per part and backend, its mesh welded at exactly equal positions (float32
+// minus the part's origin, as the scene holds them), then per closed shell of the model (cad-brep's SHELL_KIND closed:
 // every edge its faces bound used twice, once each way), that shell's faces' triangles:
 //   - an oriented 2-manifold: every edge used exactly twice, once each way; its defects counted as edges used once
 //     (open), twice the same way (a face or triangle wound against its neighbours), more than twice; triangles with two
@@ -15,11 +16,12 @@
 //     size (touching and coplanar pairs aren't), so a crossing between triangles the sample misses goes unseen.
 // Beside those, per part meshed, its whole mesh's non-manifold vertices by its own vertex classes (its splitOf; by
 // position and fan where it has none, split.ts' splitByPosition): vertices whose triangles form more than one fan
-// (split.ts' fansOf), the records' crit-manifold count, which a weld by position can't tell from touching shells.
-// A part with a face its backend gave no triangles is open by design: counted apart, not checked; a part without a
-// closed shell (sheets, wires) too. Ours's parts that aren't manifold are listed in full, each with the faces whose
-// triangles hold most of its defects; the other backends' worst, and every backend's worst crossing rates.
-// Usage: node corpus_checks/manifold_corpus.ts [list[,list...]] [max MB, default 1000]   (progress on standard error)
+// (split.ts' fansOf), the records' crit-manifold count, which a weld by position can't tell from touching shells. A
+// part with a face without triangles (one its backend didn't mesh, or one the target withheld) is out of the check:
+// counted apart, not checked; a part without a closed shell (sheets, wires) too. Ours's parts that aren't manifold are
+// listed in full, each with the faces whose triangles hold most of its defects; the other backends' worst, and every
+// backend's worst crossing rates.
+// Usage: node corpus_checks/manufacturing_corpus.ts [list[,list...]] [max MB, default 1000]  (progress on stderr)
 //   lists: comma-separated, each reported apart, then together (default test_corpus/third_party.txt and
 //          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
 //   RAW=1       the backends' own results (Tessellator.tessellate) in place of tessellateScene's meshes, for
@@ -43,8 +45,9 @@
 // closed (every edge used twice, once each way) by both, by position only, by topology only, or by neither; the edges
 // paired by position whose two uses are apart by the classes, by where they lie (within one face; between faces that
 // share a model edge, a pairing the producer missed; between faces that don't, points that only coincide); vertices
-// whose class's positions differ (checkSplitOf: must be none); the parts by how their classes were made (splitOfBy);
-// and the bytes splitOf adds to the meshes' positions, normals and indices.
+// whose class's positions differ, and parts whose classes are otherwise invalid (checkSplitOf: must be none); the
+// parts by how their classes were made (splitOfBy); and the bytes splitOf adds to the meshes' positions, normals and
+// indices.
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -63,7 +66,7 @@ import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  manifold_corpus: { args: FULL, env: { CHILDREN: '2', IDLE_MS: '0' } },
+  manufacturing_corpus: { args: FULL, env: { CHILDREN: '2', IDLE_MS: '0' } },
 };
 
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -142,6 +145,8 @@ interface PerBackend {
   /** Parts with a class whose positions differ, and those vertices. */
   differParts: number;
   differVertices: number;
+  /** Parts whose classes are otherwise invalid (checkSplitOf's other kinds), by kind. */
+  invalid: Record<string, number>;
   /** splitOf's bytes, and the meshes' positions', normals' and indices'. */
   splitBytes: number;
   meshBytes: number;
@@ -153,7 +158,7 @@ const freshBackend = (): PerBackend => ({ noFaces: 0, meshed: 0, failedWhole: 0,
   noClosedShell: 0, checked: 0,
   manifold: 0, crossing: 0, fit: 0, partsWith: {}, totals: {}, bad: [], crossers: [], classParts: 0, classVertices: 0,
   classWorst: [], splitBy: {}, closed: { both: 0, positionOnly: 0, topologyOnly: 0, neither: 0 }, unpaired: {},
-  unpairedParts: {}, differParts: 0, differVertices: 0, splitBytes: 0, meshBytes: 0, positionOnly: [] });
+  unpairedParts: {}, differParts: 0, differVertices: 0, invalid: {}, splitBytes: 0, meshBytes: 0, positionOnly: [] });
 function fresh() {
   return { files: 0, skippedBig: 0, failedFiles: 0, parts: 0,
     by: Object.fromEntries(BACKENDS.map((b) => [b, freshBackend()])) as Record<Backend, PerBackend>,
@@ -481,6 +486,8 @@ function topologySection(T: Tallies, B: PerBackend, where: string, r: Tessellati
     splitOfBy: r.splitOfBy, positions }).reduce((a, p) => a + (p.kind === 'positionDiffers' ? p.count : 0), 0);
   const nd = differ(r.splitOf, r.positions);
   if (nd) B.differParts++, B.differVertices += nd;
+  const kinds = new Set(checkSplitOf(r).filter((p) => p.kind !== 'positionDiffers').map((p) => p.kind));
+  for (const k of kinds) B.invalid[k] = (B.invalid[k] ?? 0) + 1;
   const kind = c.closedByTopology ? (c.closedByPosition ? 'both' : 'topologyOnly')
     : c.closedByPosition ? 'positionOnly' : 'neither';
   B.closed[kind]++;
@@ -599,7 +606,7 @@ export const check: FileCheck<string, Tallies> = {
       BACKENDS.forEach((b, bi) => {
         const r = results[k]![bi], B = T.by[b];
         if (!d.face.id.length) { B.noFaces++; return; }
-        // (No mesh because every face failed: open by design, as a part with some faces failed.)
+        // (No mesh because every face failed or was withheld: out of the check, as a part with some.)
         if (!r && facesFailed[bi]!.has(k)) { B.withFailed++; return; }
         if (!r) {
           B.failedWhole++;
@@ -676,7 +683,7 @@ function report(label: string, T: Tallies): void {
     const B = T.by[b];
     console.log(`  ${LABEL[b]}: parts without faces ${B.noFaces}; meshed ${B.meshed}, failed whole ${B.failedWhole}; `
       + `with a face without triangles `
-      + `(open by design, not checked) ${B.withFailed}; without a closed shell ${B.noClosedShell}; `
+      + `(not meshed or withheld: not checked) ${B.withFailed}; without a closed shell ${B.noClosedShell}; `
       + `checked ${B.checked}: `
       + `manifold ${pct(B.manifold, B.checked)}, crossing (sampled) ${B.crossing}, manifold and no crossing `
       + `${pct(B.fit, B.checked)}`);
@@ -695,6 +702,8 @@ function report(label: string, T: Tallies): void {
     console.log(`      edges paired by position, apart by the classes, parts (edges): ${UNPAIRED.map((k) =>
       `${UNPAIRED_LABEL[k]} ${B.unpairedParts[k] ?? 0} (${B.unpaired[k] ?? 0})`).join(', ')}`);
     console.log(`      classes whose positions differ, parts (vertices): ${B.differParts} (${B.differVertices}); `
+      + `parts with classes otherwise invalid: ${Object.entries(B.invalid).sort((x, y) => (x[0] < y[0] ? -1 : 1))
+        .map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}; `
       + `splitOf ${(B.splitBytes / 1e6).toFixed(1)} MB beside the meshes' ${(B.meshBytes / 1e6).toFixed(1)} MB `
       + `(${B.meshBytes ? ((100 * B.splitBytes) / B.meshBytes).toFixed(1) : '0'}%)`);
   }
@@ -753,10 +762,10 @@ if (import.meta.main) {
     merge(into, out.result);
   });
   const checked = [...per.values()].reduce((a, T) => a + T.files, 0);
-  if (!checked) throw new Error(`manifold: no file ran: ${files.length} listed, ${errors.length} failed`);
+  if (!checked) throw new Error(`manufacturing: no file ran: ${files.length} listed, ${errors.length} failed`);
   const { children, meshWorkers } = division();
   const perBackend = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
-  console.log(`manifold: tess-kerne, OCCT (native route) and SMLib, ${RAW ? 'their own results (RAW)'
+  console.log(`manufacturing: tess-kerne, OCCT (native route) and SMLib, ${RAW ? 'their own results (RAW)'
     : 'tessellateScene\'s meshes'}, ${PROFILE} profile (${LIN} mm, ${ANG} rad), healing off, welded at the meshes' `
     + `positions, per closed shell; crossing sampled at ${SAMPLE} triangles a shell; ours's limit ${CPU_MS / 1000} s `
     + `of CPU, the references' ${TIMEOUT_MS / 1000} s of wall; ${((performance.now() - t0) / 1000).toFixed(0)} s, `

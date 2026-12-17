@@ -1,8 +1,8 @@
-// manifold_corpus's topology section (topologyCounts) on hand-worked triangles: closure by a mesh's classes and by
+// manufacturing_corpus's topology section (topologyCounts) on hand-worked triangles: closure by a mesh's classes and by
 // position, and the edges paired by position that the classes keep apart, by where they lie.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { topologyCounts } from '../corpus_checks/manifold_corpus.ts';
+import { topologyCounts } from '../corpus_checks/manufacturing_corpus.ts';
 
 // A tetrahedron, outward: every edge once each way. Faces 10 apart share a model edge (and a face with itself, as
 // faceNeighbours says).
