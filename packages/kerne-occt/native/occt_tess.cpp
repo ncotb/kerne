@@ -52,6 +52,7 @@
 
 #include "occt_build.h"
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <cmath>
@@ -92,6 +93,7 @@ struct Result
   // Each source face's measures on the exact geometry, when asked for (occt_set_measures): quads of entityId, area,
   // perimeter, valid (1 or 0), summed over the pieces shape healing split the face into.
   std::vector<double>   measures;
+  std::vector<uint32_t> splitOf; // per vertex, its class's smallest vertex (cad-scene's split.ts)
   std::string           diag;  // JSON object text
 };
 Result g;
@@ -171,6 +173,8 @@ void meshShape(const TopoDS_Shape& shape, const IdMap& faceIds, const IdMap& edg
 
     int nFaces = 0, unmapped = 0, noTri = 0;
     std::vector<std::pair<TopoDS_Face, uint32_t>> failedFaces;
+    // Each face's meshes (a face in two shells is met twice): their first vertex and node count, for the classes.
+    std::unordered_map<const TopoDS_TShape*, std::vector<std::pair<uint32_t, uint32_t>>> faceMeshes;
     for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next())
     {
       const TopoDS_Face& face = TopoDS::Face(ex.Current());
@@ -194,6 +198,7 @@ void meshShape(const TopoDS_Shape& shape, const IdMap& faceIds, const IdMap& edg
       const gp_Trsf  trsf     = loc.Transformation();
       const bool     reversed = face.Orientation() == TopAbs_REVERSED;
       const uint32_t base     = (uint32_t)(g.positions.size() / 3);
+      faceMeshes[face.TShape().get()].push_back({base, (uint32_t)tri->NbNodes()});
       for (int n = 1; n <= tri->NbNodes(); ++n)
       {
         gp_Pnt p = tri->Node(n).Transformed(trsf);
@@ -273,6 +278,31 @@ void meshShape(const TopoDS_Shape& shape, const IdMap& faceIds, const IdMap& edg
       g.pointIds.push_back(it == pointIds.end() ? 0 : it->second);
     }
 
+    // The classes (splitOf): each edge's points, on every adjacent face's triangulation, and the vertices of those
+    // faces' meshes at one of them (as output: single precision, minus the origin) one point, a seam's two sides and a
+    // pole's copies among them. Positions are compared only among an edge's faces, never across the part, so shells
+    // touching at a point, or faces meeting at a point no edge joins, stay apart; a model vertex's copies join
+    // through the edges at it.
+    using F3 = std::array<float, 3>;
+    std::vector<std::pair<uint32_t, uint32_t>> links;
+    // (Per face, its meshes' vertices sorted by position: made when an edge first asks.)
+    std::unordered_map<const TopoDS_TShape*, std::vector<std::pair<F3, uint32_t>>> byPosition;
+    auto byPos = [](const std::pair<F3, uint32_t>& a, const std::pair<F3, uint32_t>& b) { return a.first < b.first; };
+    auto vertices = [&](const TopoDS_TShape* f) -> const std::vector<std::pair<F3, uint32_t>>& {
+      auto it = byPosition.find(f);
+      if (it != byPosition.end())
+        return it->second;
+      std::vector<std::pair<F3, uint32_t>>& out = byPosition[f];
+      auto m = faceMeshes.find(f);
+      if (m != faceMeshes.end())
+        for (const auto& [base, n] : m->second)
+          for (uint32_t v = base; v < base + n; ++v)
+            out.push_back({F3{g.positions[3 * v], g.positions[3 * v + 1], g.positions[3 * v + 2]}, v});
+      std::sort(out.begin(), out.end(), byPos);
+      return out;
+    };
+    auto output = [&](const gp_Pnt& p) { return F3{(float)(p.X() - ox), (float)(p.Y() - oy), (float)(p.Z() - oz)}; };
+
     // edges: one polyline per topological edge, taken from a face triangulation so points coincide with mesh vertices
     int edgesUnmapped = 0, edgesNoPolygon = 0, curvesUnmapped = 0, curvesNoPolygon = 0;
     for (int ie = 1; ie <= edgeFaces.Extent(); ++ie)
@@ -322,6 +352,7 @@ void meshShape(const TopoDS_Shape& shape, const IdMap& faceIds, const IdMap& edg
       // per adjacent face: its polygon on the face triangulation (node indices) + triangulation
       struct OnFace
       {
+        const TopoDS_TShape*                     face;
         occ::handle<Poly_Triangulation>          tri;
         occ::handle<Poly_PolygonOnTriangulation> poly;
         TopLoc_Location                          loc;
@@ -332,6 +363,7 @@ void meshShape(const TopoDS_Shape& shape, const IdMap& faceIds, const IdMap& edg
       {
         const TopoDS_Face& f = TopoDS::Face(fs);
         OnFace             o;
+        o.face = f.TShape().get();
         o.tri = BRep_Tool::Triangulation(f, o.loc);
         if (o.tri.IsNull())
           continue;
@@ -340,6 +372,31 @@ void meshShape(const TopoDS_Shape& shape, const IdMap& faceIds, const IdMap& edg
           continue;
         o.reversed = f.Orientation() == TopAbs_REVERSED;
         on.push_back(o);
+      }
+      {
+        // (Each of the edge's points: the first vertex found there, every other one there linked to it.)
+        std::map<F3, uint32_t> at;
+        auto link = [&](const TopoDS_TShape* f, const F3& p) {
+          const auto& vs = vertices(f);
+          auto        r  = std::equal_range(vs.begin(), vs.end(), std::make_pair(p, 0u), byPos);
+          for (auto it = r.first; it != r.second; ++it)
+          {
+            auto [a, fresh] = at.emplace(p, it->second);
+            if (!fresh && a->second != it->second)
+              links.push_back({a->second, it->second});
+          }
+        };
+        for (const OnFace& o : on)
+          for (int k = 1; k <= o.poly->NbNodes(); ++k)
+            link(o.face, output(o.tri->Node(o.poly->Node(k)).Transformed(o.loc.Transformation())));
+        // (A degenerate edge without a polygon: its vertex, a pole, on each of its faces.)
+        if (kind == 3 && on.empty())
+        {
+          const TopoDS_Vertex v = TopExp::FirstVertex(edge);
+          if (!v.IsNull())
+            for (const TopoDS_Shape& fs : adj)
+              link(fs.TShape().get(), output(BRep_Tool::Pnt(v)));
+        }
       }
       const uint32_t first = (uint32_t)(g.edgePositions.size() / 3);
       float          angle = -1.f;
@@ -403,6 +460,26 @@ void meshShape(const TopoDS_Shape& shape, const IdMap& faceIds, const IdMap& edg
       g.edges.insert(g.edges.end(), {id, first, count, kind});
       g.edgeAngles.push_back(angle);
     }
+
+    // Each vertex's class's smallest vertex: a union-find over the links, each root its class's smallest.
+    g.splitOf.resize(g.positions.size() / 3);
+    for (uint32_t v = 0; v < (uint32_t)g.splitOf.size(); ++v)
+      g.splitOf[v] = v;
+    auto find = [&](uint32_t x) {
+      while (g.splitOf[x] != x)
+        x = g.splitOf[x] = g.splitOf[g.splitOf[x]];
+      return x;
+    };
+    for (const auto& [a, b] : links)
+    {
+      const uint32_t x = find(a), y = find(b);
+      if (x < y)
+        g.splitOf[y] = x;
+      else if (y < x)
+        g.splitOf[x] = y;
+    }
+    for (uint32_t v = 0; v < (uint32_t)g.splitOf.size(); ++v)
+      g.splitOf[v] = find(v);
 
     // The failed pieces' outlines: each edge (once; degenerate ones left out) from a neighbouring face's
     // triangulation where it has one (so it meets that face's mesh), else its 3D polygon, else discretized from its
@@ -769,6 +846,8 @@ const uint32_t* occt_outlines() { return g.outlines.data(); }
 int             occt_num_outlines() { return (int)(g.outlines.size() / 3); }
 // (The id arrays' type: an adapter checks for it, and refuses modules whose ids were int32 with -1 for none.)
 int             occt_ids_u32() { return 1; }
+// Per vertex (occt_num_vertices of them), its class's smallest vertex: the vertices that are one point.
+const uint32_t* occt_split_of() { return g.splitOf.data(); }
 const char*     occt_diag() { return g.diag.c_str(); }
 // For tests: the diag a failure with OCCT's text `what` gives, no input being known to make OCCT say any quote.
 void            occt_test_failure_diag(const char* what) { g.diag = failureDiag(what); }
