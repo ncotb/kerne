@@ -24,13 +24,30 @@ export function scaleMesh(mesh: Mesh, k: number): Mesh {
 }
 
 /**
+ * A part's meshes (its levels', `meshesFromFile` and slots) each replaced by `f` of it, a mesh held in several places
+ * mapped once, so the slots still refer to the meshes the part holds.
+ */
+export function partMeshesMapped(part: Part, f: (m: Mesh) => Mesh): Pick<Part, 'lods' | 'meshesFromFile'
+  | 'meshForRendering' | 'meshForManufacturing' | 'meshForAnalysis' | 'meshForExport'> {
+  const done = new Map<Mesh, Mesh>();
+  const g = (m: Mesh) => done.get(m) ?? done.set(m, f(m)).get(m)!;
+  const out: ReturnType<typeof partMeshesMapped> = { lods: part.lods.map((l) => ({ ...l, mesh: g(l.mesh) })) };
+  if (part.meshesFromFile) out.meshesFromFile = part.meshesFromFile.map(g);
+  for (const slot of ['meshForRendering', 'meshForManufacturing', 'meshForAnalysis', 'meshForExport'] as const) {
+    const m = part[slot];
+    if (m) out[slot] = g(m);
+  }
+  return out;
+}
+
+/**
  * A part read in another unit made millimetres (`k` millimetres per that unit): its levels' meshes and its measures;
  * its placements are the caller's (each transform times scaling(1 / k)). Levels' deflections are millimetres already.
  */
 export function scalePart(part: Part, k: number): void {
   if (k === 1) return;
   part.origin = part.origin.map((x) => x * k) as Part['origin'];
-  for (const lod of part.lods) lod.mesh = scaleMesh(lod.mesh, k);
+  Object.assign(part, partMeshesMapped(part, (m) => scaleMesh(m, k)));
   if (part.measures) part.measures = { ...part.measures, faces: new Map([...part.measures.faces].map(([f, x]) =>
     [f, { ...x, area: x.area * k * k, perimeter: x.perimeter * k }])) };
 }

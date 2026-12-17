@@ -15,7 +15,8 @@ import { meshBox, sceneBounds } from './bounds.ts';
 import type { BrepData } from '@ncotb/cad-brep';
 import { GeometryError } from '@ncotb/cad-geom';
 import { faceOutlines } from './outlines.ts';
-import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene, TessellatedLod } from './scene.ts';
+import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene, TessellatedLod,
+  TessellationParameters } from './scene.ts';
 import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
 import { AreaOracleError, ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
@@ -106,6 +107,11 @@ export interface TessellateOptions {
    * Default false.
    */
   keepFailingFaces?: boolean;
+  /**
+   * Also make each part's mesh its `meshForExport` (besides its target's slot), cleared where the part fails. Default
+   * false.
+   */
+  forExport?: boolean;
   /**
    * In the measures kept, a face's area and perimeter by the area oracle (the result's `oracle`, where it trusts
    * them) in place of the backend's where the backend's are unsound or missing, or more than ORACLE_DISAGREE off an
@@ -199,6 +205,13 @@ export function toMesh(r: TessellationResult): Mesh {
   }
   return mesh;
 }
+
+/** Each target's slot on a part (Part.meshForRendering, ...). */
+const SLOT_OF = { rendering: 'meshForRendering', manufacturing: 'meshForManufacturing',
+  analysis: 'meshForAnalysis' } as const satisfies Record<TargetName, keyof Part>;
+
+/** Radians as degrees the way a setting gives them: rounded to 12 significant digits (15, not 14.999999999999998). */
+const degrees = (r: number): number => Number((r * 180 / Math.PI).toPrecision(12));
 
 /**
  * A part's mesh with the outlines of its faces that failed (faceFailures, against the part's own face list from its
@@ -641,6 +654,15 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     await Promise.all(Array.from({ length: lanes }, lane));
   } else await fed(opts.ready, lanes);
   if (signal?.aborted) throw signal.reason;
+  const info = tess.info;
+  const params: TessellationParameters = { primaryBackend: info.backends?.primary ?? info.name,
+    ...(info.backends ? { fallbackBackend: info.backends.fallback } : {}),
+    primaryBackendVersion: info.backends?.primaryVersion ?? info.version,
+    ...(info.backends?.fallbackVersion !== undefined ? { fallbackBackendVersion: info.backends.fallbackVersion } : {}),
+    target: target.name, deflectionLimitMillimeters: linearDeflection,
+    surfaceAngleLimitDegrees: degrees(angularDeflection), edgeAngleLimitDegrees: degrees(edgeAngularDeflection),
+    minTriCornerLimitDegrees: degrees(minAngle),
+    keepFailingFaces: opts.keepFailingFaces ?? false };
   // Both in part order, whatever order the parts finished in. Each mesh a level of its part; a part that failed loses
   // an earlier level of the same backend and settings (it would stand for this run's).
   const meshes = new Map<number, Mesh>();
@@ -651,10 +673,24 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       ...(minAngle !== undefined ? { minAngle } : {}), backend: madeBy[k]!, ...(whose[k] ? { meshedBy: whose[k] } : {}),
       target: target.name, ...(recordsOf[k] ? { records: recordsOf[k] } : {}),
       ...(withheldOf[k]?.length ? { withheld: withheldOf[k] } : {}) };
+    const slot = SLOT_OF[target.name];
     if (found[k]) {
-      meshes.set(i, found[k]);
-      addLod(part, { mesh: found[k], ...lod });
-    } else part.lods = part.lods.filter((l) => !(l.from === 'tessellated' && l.backend === madeBy[k] &&
+      const mesh = found[k];
+      mesh.provenance = 'tessellated', mesh.tessParams = params;
+      if (recordsOf[k]) mesh.faceTriageRecords = recordsOf[k];
+      const by = whose[k];
+      if (by?.whole) mesh.facesFromFallback = 'all';
+      else if (by?.faces.length) mesh.facesFromFallback = by.faces;
+      if (withheldOf[k]?.length) mesh.withheldFaces = withheldOf[k];
+      meshes.set(i, mesh);
+      addLod(part, { mesh, ...lod });
+      part[slot] = mesh;
+      if (opts.forExport) part.meshForExport = mesh;
+    } else {
+      delete part[slot];
+      if (opts.forExport) delete part.meshForExport;
+    }
+    if (!found[k]) part.lods = part.lods.filter((l) => !(l.from === 'tessellated' && l.backend === madeBy[k] &&
       l.linearDeflection === linearDeflection && l.angularDeflection === angularDeflection &&
       l.edgeAngularDeflection === edgeAngularDeflection && l.minAngle === minAngle && l.target === target.name));
   });

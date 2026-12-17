@@ -22,8 +22,11 @@ export interface MeshedBy {
 
 export interface TessellatorInfo {
   name: string;
-  /** A FallbackTessellator's two backends, by name (its `name` joins them for people). */
-  backends?: { primary: string; fallback: string };
+  /**
+   * A FallbackTessellator's two backends, by name and version (its `name` and `version` join them for people; the
+   * versions absent from an info that doesn't say them).
+   */
+  backends?: { primary: string; fallback: string; primaryVersion?: string; fallbackVersion?: string };
   version: string;
   license: string;
   formats: PayloadFormat[];

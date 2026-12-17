@@ -7,6 +7,7 @@
 
 import { rowCount, transformBrep } from '@ncotb/cad-brep';
 import { meshBox } from './bounds.ts';
+import { partMeshesMapped } from './mesh.ts';
 import { coded } from './codes.ts';
 import type { Box, Diagnostic, Mat4, Mesh, Occurrence, Part, PartRef, Scene, Vec3 } from './scene.ts';
 import { TRANSFORM_TOLERANCE } from './transforms.ts';
@@ -108,7 +109,7 @@ export function stretchMesh(mesh: Mesh, k: M3): Mesh {
 function stretchPart(part: Part, of: number, k: M3, keepMeasures: boolean): { part: Part; notes: Diagnostic[] } {
   const notes: Diagnostic[] = [];
   const origin = apply3(k, part.origin);
-  const out: Part = { ...part, origin, lods: part.lods.map((l) => ({ ...l, mesh: stretchMesh(l.mesh, k) })),
+  const out: Part = { ...part, origin, ...partMeshesMapped(part, (m) => stretchMesh(m, k)),
     properties: { ...part.properties }, stretched: { stretch: mat4(k, [0, 0, 0]), of } };
   delete out.brep;
   if (!keepMeasures) delete out.measures;
