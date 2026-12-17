@@ -366,8 +366,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `turned` | `Int32Array` | `crit-turned`: facets turned against the mean of their corners' shipped normals; -1 without normals |
 | `folds` | `Uint32Array` | `crit-folds`: pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from each other (normals more than 90 degrees apart) |
 | `foldArea` | `Float64Array` | `crit-folds`: the area of the smaller triangle of each fold (each triangle once) |
-| `minAngle` | `Float64Array` | `crit-smallest-angle`: its smallest triangle angle |
-| `belowMinAngle` | `Uint32Array` | `crit-smallest-angle`: its triangles under the request's `minAngle` |
+| `minAngle` | `Float64Array` | `crit-smallest-angle`: its smallest triangle angle, radians (triage compares it with the limit in effect) |
 | `longestEdge` | `Float64Array` | `crit-longest-edge`: its longest edge |
 | `expected` | `Float64Array` | `crit-triangles`: its expected triangles |
 | `expectedSource` | `Uint8Array` | `crit-triangles`: an [`EXPECTED`](#expected): where that count came from |

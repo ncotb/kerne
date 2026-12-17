@@ -18,13 +18,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 8;
-
-/**
- * tess-kerne's smallest angle by default (its minAngle), the true limit of crit-smallest-angle where a request gives
- * none.
- */
-export const DEFAULT_MIN_ANGLE = 10 * Math.PI / 180;
+export const RECORDS_VERSION = 9;
 
 /**
  * crit-area's classes, as FaceRecords stores them: unverified where the oracle trusts no area; unmeasurable where it
@@ -86,7 +80,7 @@ export interface RecordInputs {
  * are Float32 minus the origin, compared exactly: a degenerate triangle has two corners at one position, and mesh
  * edges are welded by position.
  */
-export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 'minAngle'>, r: TessellationResult,
+export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection'>, r: TessellationResult,
   model: BrepData | undefined, inputs: RecordInputs = {}): FaceRecords {
   const ids: number[] = [];
   const rowOf = new Map<number, number>();
@@ -108,7 +102,6 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
   // (A welded edge's number in `x`, either way round; numbered, not keyed by a Map: a part's, past a Map's limit.)
   const key = (x: KeyIndex, a: number, b: number) => (a < b ? x.add(a, b) : x.add(b, a));
   const found = (x: KeyIndex, a: number, b: number) => (a < b ? x.get(a, b) : x.get(b, a)) >= 0;
-  const minAngle = req.minAngle ?? DEFAULT_MIN_ANGLE;
   // The mesh edges along a B-rep edge's polyline, where the result has them: a once-used edge off them is a hole in
   // its face.
   let onPolylines: KeyIndex | undefined;
@@ -127,7 +120,7 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
     const edgeIds = new KeyIndex(2);
     const edges: { x: number; y: number; uses: number; net: number; n: number[]; t: number; a: number }[] = [];
     const folded = new IdMap<number>();  // crit-folds: the smaller triangle of each fold, by triangle, its area
-    let triangles = 0, degenerate = 0, area = 0, turned = 0, below = 0, smallest = Infinity, longest = 0, folds = 0;
+    let triangles = 0, degenerate = 0, area = 0, turned = 0, smallest = Infinity, longest = 0, folds = 0;
     for (const { start, count } of ranges[k]!) {
       for (let t = start; t < start + count; t += 3) {
         const a = ix[t]!, b = ix[t + 1]!, c = ix[t + 2]!;
@@ -148,7 +141,6 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
         const lmin = Math.min(la, lb, lc), lmax = Math.max(la, lb, lc), lmid = la + lb + lc - lmin - lmax;
         const angle = Math.asin(Math.min(1, twice / (lmid * lmax)));
         smallest = Math.min(smallest, angle);
-        if (angle < minAngle) below++;
         if (nm) {
           const s = [0, 1, 2].map((q) => nm[3 * a + q]! + nm[3 * b + q]! + nm[3 * c + q]!);
           if (cr[0]! * s[0]! + cr[1]! * s[1]! + cr[2]! * s[2]! < 0) turned++;
@@ -191,7 +183,6 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
     for (const a of folded.values()) foldArea += a;
     out.foldArea[k] = foldArea;
     out.minAngle[k] = smallest === Infinity ? NaN : smallest;
-    out.belowMinAngle[k] = below;
     out.longestEdge[k] = longest;
     const e = inputs.expected?.get(ids[k]!);
     if (e !== undefined && e > 0) out.expected[k] = e, out.expectedSource[k] = EXPECTED.firstMeshing;
@@ -297,7 +288,7 @@ function emptyRecords(ids: number[], partSize: number | undefined): FaceRecords 
     maxSurfaceDeflectionMillimeters: f64(NaN), deflectionCheck: new Uint8Array(n),
     maxSurfaceAngleDeviationDegrees: f64(NaN), surfaceAngleCheck: new Uint8Array(n),
     turned: new Int32Array(n).fill(-1), folds: new Uint32Array(n), foldArea: f64(0), minAngle: f64(NaN),
-    belowMinAngle: new Uint32Array(n), longestEdge: f64(0),
+    longestEdge: f64(0),
     expected: f64(NaN), expectedSource: new Uint8Array(n), unsewnEdges: new Int32Array(n).fill(-1),
     orientation: new Uint8Array(n), filled: new Uint8Array(n) };
 }

@@ -19,7 +19,7 @@ function one(x: Partial<Record<keyof FaceRecords, number>> = {}): FaceRecords {
     pinchedVertices: 0, openEdges: 4, holeEdges: 0, tolerance: 1e-5,
     area: 1, oracleArea: 1, areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: 0.05,
     deflectionCheck: CHECK.bounded, maxSurfaceAngleDeviationDegrees: 5, surfaceAngleCheck: CHECK.bounded, turned: 0,
-    folds: 0, foldArea: 0, minAngle: deg(30), belowMinAngle: 0, longestEdge: 1,
+    folds: 0, foldArea: 0, minAngle: deg(30), longestEdge: 1,
     expected: 50, expectedSource: EXPECTED.firstMeshing, unsewnEdges: 0, orientation: ORIENTATION.asShipped, filled: 0,
     ...x };
   const { partSize = 100, ...cols } = v as Record<string, number>;

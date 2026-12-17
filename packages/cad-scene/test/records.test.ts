@@ -54,7 +54,7 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
       openEdges: 4, holeEdges: 0, nonManifoldVertices: 0, pinchedVertices: 0, tolerance: 1e-6, area: 1, oracleArea: 1,
       areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: NaN, deflectionCheck: CHECK.unmeasured,
       maxSurfaceAngleDeviationDegrees: NaN, surfaceAngleCheck: CHECK.unmeasured, turned: 0, folds: 0, foldArea: 0,
-      minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, belowMinAngle: 0, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
+      minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
       expected: NaN, expectedSource: EXPECTED.none, unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
       `#${id}`);
   }
@@ -274,8 +274,6 @@ test('crit-turned, crit-smallest-angle and crit-longest-edge: turned facets agai
       splitOfBy: 'position', diagnostics: [] };
   const n = faceRecords(req, needle, undefined);
   assert.ok(Math.abs(n.minAngle[0]! - Math.atan(0.1)) < 1e-7);
-  assert.equal(n.belowMinAngle[0], 1);
-  assert.equal(faceRecords({ ...req, minAngle: 0.05 }, needle, undefined).belowMinAngle[0], 0);
   assert.ok(Math.abs(n.longestEdge[0]! - Math.hypot(10, 1)) < 1e-6);
   // Its corners in each order: the longest edge whichever side it is.
   for (const ix of [[1, 2, 0], [2, 0, 1], [0, 2, 1]]) assert.ok(Math.abs(faceRecords(req, { ...needle,
