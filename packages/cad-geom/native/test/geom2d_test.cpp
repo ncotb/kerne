@@ -917,6 +917,88 @@ TEST_CASE("selfIntersect2: a piece crossing or folding back on itself within its
   CHECK_NEAR(x.crossings[0].p.x, 0.1 / 1.1, 0, 1e-9);
 }
 
+/** (u, v) to (a u, b v, 0): a surface stretched a in u and b in v, as geom2d's Lift at tol. */
+struct ScaleLift : Lift {
+  double a = 1, b = 1;
+  ScaleLift(double a_, double b_, double t) : a(a_), b(b_) { tol = t; }
+  bool at(Vec2 uv, Vec3& p) const override {
+    p = {a * uv.x, b * uv.y, 0};
+    return true;
+  }
+};
+
+TEST_CASE("selfIntersect2 with a Lift: a crossing whose arc strays past twice the 3D tolerance kept, within it "
+  "(the surface shrinking the loop) dropped; an overlap alike; a contact whose passages lie beyond the 3D tolerance "
+  "dropped, one piece or two; without a lift, all kept") {
+  // The cubic loop of the case above (its crossing at x = 1, its arc out to y = 3/4 and x from about 0.15 to 1.85):
+  // through (u, v) -> (u, v) at a 3D tolerance of 1e-4 its arc strays far past 2e-4; shrunk 1e-4 times, within 1e-4.
+  BSpline q;
+  q.degree = 3;
+  q.dim = 2;
+  q.knots = {0, 0, 0, 0, 1, 1, 1, 1};
+  q.poles = {0, 0, 3, 1, -1, 1, 2, 0};
+  keep.push_back(std::make_unique<Spline2>(q));
+  Loop2 l;
+  l.pieces = {{keep.back().get(), {0, 1}, false}, {line({2, 0}, {0, 0}), {0, 1}, false}};
+  ScaleLift same(1, 1, 1e-4), small(1e-4, 1e-4, 1e-4);
+  CHECK(selfIntersect2(l, 1e-9).crossings.size() == 1);
+  CHECK(selfIntersect2(l, 1e-9, &same).crossings.size() == 1);
+  CHECK(selfIntersect2(l, 1e-9, &small).crossings.empty());
+  // A lift that can't evaluate past y = 0.5 (off its surface's domain): the arc's stray can't be measured in 3D, so the
+  // contact is judged in (u, v), as without one, though its passages (on y = 3 t (1 - t), about 0.43) lift.
+  struct Partial : ScaleLift {
+    Partial() : ScaleLift(1e-4, 1e-4, 1e-4) {}
+    bool at(Vec2 uv, Vec3& p) const override { return uv.y <= 0.5 && ScaleLift::at(uv, p); }
+  } partial;
+  CHECK(selfIntersect2(l, 1e-9, &partial).crossings.size() == 1);
+  // The zigzag within its blur (the blur case above: no contact in (u, v)) through a lift that can't evaluate past
+  // y = 1e-3, below the zigzag's top and the rest of its square: judged in (u, v), still none (not a contact because
+  // its arcs couldn't be measured).
+  {
+    const double t = 1e-3;
+    Loop2 z;
+    z.pieces = {{polyPiece({{0, 0}, {0.5, 0}, {0.5 - 0.6 * t, 1.8 * t}, {0.5 + 0.2 * t, -1.8 * t}, {1, -1.8 * t},
+      {1, 1}, {0, 1}, {0, 0}}), {0, 7}, false}};
+    struct Low : ScaleLift {
+      Low() : ScaleLift(1, 1, 1e-3) {}
+      bool at(Vec2 uv, Vec3& p) const override { return uv.y <= 1e-3 && ScaleLift::at(uv, p); }
+    } low;
+    CHECK(selfIntersect2(z, t).crossings.empty());
+    Intersections2 x = selfIntersect2(z, t, &low);
+    CHECK(x.crossings.empty() && x.overlaps.empty());
+  }
+  // The hairpin retracing [1, 2] of its first side (the next case's): its overlap's run strays 1 from where it began;
+  // shrunk 1e-3 times at a 3D tolerance of 1e-3, within 2e-3.
+  Loop2 h;
+  h.pieces = {{polyPiece({{0, 0}, {2, 0}, {1, 0}, {1, 1}, {0, 1}}), {0, 4}, false},
+    {line({0, 1}, {0, 0}), {0, 1}, false}};
+  ScaleLift sameH(1, 1, 1e-3), smallH(1e-3, 1e-3, 1e-3);
+  CHECK(selfIntersect2(h, 1e-9, &sameH).overlaps.size() == 1);
+  CHECK(selfIntersect2(h, 1e-9, &smallH).overlaps.empty());
+  // The notch of the case below, its tip within h = tol / 2 of the first side in (u, v): through x stretched 10 times,
+  // 5 tol apart in 3D, no contact; as it is, one. As six lines (two pieces meeting) and as one piece (a piece meeting
+  // itself).
+  const double tol = 1e-3, hh = 0.5 * tol;
+  const std::vector<Vec2> pts = {{1, 0}, {1, 2}, {3, 2}, {3, 1.5}, {1 + hh, 1}, {3, 0}, {1, 0}};
+  ScaleLift asIs(1, 1, tol), stretched(10, 1, tol);
+  for (bool one : {false, true}) {
+    Loop2 n;
+    if (one) n.pieces = {{polyPiece(pts), {0, 6}, false}};
+    else
+      for (int i = 0; i < 6; i++) n.pieces.push_back({line(pts[i], pts[i + 1]), {0, 1}, false});
+    CHECK(!selfIntersect2(n, tol).crossings.empty());
+    CHECK(!selfIntersect2(n, tol, &asIs).crossings.empty());
+    CHECK(selfIntersect2(n, tol, &stretched).crossings.empty());
+  }
+  // A square in one piece, its end past its start within 1.5 tol (the blur case above): the arc through its ends within
+  // 2 tol of the crossing in 3D as in (u, v), so no contact through a lift either; its end well past, one.
+  Loop2 sq;
+  sq.pieces = {{polyPiece({{0, 0}, {1, 0}, {1, 1}, {0, 1}, {1.5 * tol, -0.1 * tol}}), {0, 4}, false}};
+  CHECK(selfIntersect2(sq, tol, &asIs).crossings.empty());
+  sq.pieces = {{polyPiece({{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0.1, -0.1}}), {0, 4}, false}};
+  CHECK(selfIntersect2(sq, tol, &asIs).crossings.size() == 1);
+}
+
 TEST_CASE("selfIntersect2: a hairpin, one piece folding back along itself at a corner: an overlap") {
   // (0, 0) to (2, 0), back to (1, 0), up to (1, 1) and (0, 1): [1, 2] along the first side retraced, the piece's
   // t in [0.5, 1] and [1, 2] (where it turns off the side, the overlap's end, not a crossing). The corner at t = 2 is

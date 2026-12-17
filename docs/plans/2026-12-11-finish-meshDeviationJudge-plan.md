@@ -20,7 +20,7 @@ Contents:
 
 ## Status today
 
-- **The criteria** (cad-scene's README, "Target criteria"): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection`. cad-scene's `faceRecords` (`cad-scene/src/records.ts`) measures all but `crit-distance`, `crit-angle` and `crit-self-intersection` on any backend's result. `crit-self-intersection` is checked nowhere (`corpus_checks/manifold_corpus.ts` samples it, a corpus check only).
+- **The criteria** (cad-scene's README, "Target criteria"): `crit-complete`, `crit-manifold`, `crit-oriented`, `crit-area`, `crit-distance`, `crit-angle`, `crit-turned`, `crit-folds`, `crit-smallest-angle`, `crit-longest-edge`, `crit-triangles`, `crit-degenerate`, `crit-self-intersection`. cad-scene's `faceRecords` (`cad-scene/src/records.ts`) measures all but `crit-distance`, `crit-angle` and `crit-self-intersection` on any backend's result. `crit-self-intersection` is checked nowhere (`corpus_checks/manufacturing_corpus.ts` samples it, a corpus check only).
 - **tess-kerne** reports its own `crit-distance` and `crit-angle` (`TessellationResult.reported`, taken by `records.ts`'s `takeReported`). Its acceptance test computes them anyway, so they cost nothing extra:
   - Distance is sampled (centroid, sides' middles), then bounded where a bound is tight. Some faces are sampled only, counted by its "sampled" diagnostic, not in the records.
   - Normals are always sampled (tess-kerne's dev notes, "accept(): the deviation", "The normals stay sampled").

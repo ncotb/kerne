@@ -75,20 +75,35 @@ struct Intersections2 {
 Intersections2 intersect2(const Curve& a, Range ra, const Curve& b, Range rb, double tol);
 
 /**
+ * A map from (u, v) to 3D (a face's surface) and the tolerance there, through which selfIntersectCurve and
+ * selfIntersect2 judge their contacts: a surface's stretch can differ by orders of magnitude between directions (a
+ * B-spline parameterized unevenly, beside a pole), so a (u, v) tolerance taken at one stretch calls an arc that never
+ * leaves the tolerance in 3D a crossing. `at` false where the surface can't be evaluated (the contact then judged in
+ * (u, v) alone).
+ */
+struct Lift {
+  double tol = 0;
+  virtual bool at(Vec2 uv, Vec3& p) const = 0;
+  virtual ~Lift() = default;
+};
+
+/**
  * Where c over r meets itself, within tol (as selfIntersect2 judges a loop's piece against itself): pieces of under a
  * quarter turn intersected pairwise, neighbours only across a corner (where they may fold back), their shared end not a
  * contact. A contact is one only where the arc between its two passages strays more than 2 tol from it (an overlap:
  * the run from its start round to its end), and, where `whole` (c over r is a loop of its own, its ends one point), so
  * does the arc the other way, through its ends: else the curve never left the point but by its own blur (a turn back
- * within the tolerance, a closure's ends passing each other within it). ta and tb are c's parameters.
+ * within the tolerance, a closure's ends passing each other within it). ta and tb are c's parameters. With a `lift`,
+ * the two passages must also lie within its tolerance in 3D, and the strays are measured in 3D against twice it.
  */
-Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whole);
+Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whole, const Lift* lift = nullptr);
 
 /**
  * Where a loop meets itself away from its pieces' shared ends (ta, tb as piece index + parameter fraction), a piece
- * crossing, touching or folding back onto itself included.
+ * crossing, touching or folding back onto itself included. With a `lift`, each contact's passages must lie within its
+ * tolerance in 3D, and a piece's contacts with itself are judged as selfIntersectCurve's.
  */
-Intersections2 selfIntersect2(const Loop2& loop, double tol);
+Intersections2 selfIntersect2(const Loop2& loop, double tol, const Lift* lift = nullptr);
 
 /** The signed area a loop encloses (positive counterclockwise), with its error estimate. */
 Estimate signedArea2(const Loop2& loop);
