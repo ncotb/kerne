@@ -31,7 +31,8 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
+import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriage } from '@ncotb/kerne-workers';
+import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
 import { init as initGeom } from '@ncotb/cad-geom';
 import type { Io } from './step2json.ts';
@@ -632,6 +633,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // The first backend's pool, which heals too, and tidies the results (the fallback's and tessellateScene's).
   let pool: KernePool | undefined;
   let tidier: Tidier | undefined;
+  // Where each part's mesh is triaged: the first backend's pool, else (--workers 0) here, tess-kerne counting either
+  // way.
+  let triage: typeof triageJob = triageJob;
   // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
   // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
   // are CHECK.noJudge, said once.)
@@ -667,8 +671,14 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     tess = await make(o.backend, backend);
     // (Results tidied in the primary's pool, the fallback's and tessellateScene's, so a large part's tidy doesn't
     // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
-    if (pool) tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
-    if (fallback) tess = new FallbackTessellator(tess, await make(fallbackName, fallback), tidier ? { tidier } : {});
+    if (pool) {
+      tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
+      triage = poolTriage(pool, import.meta.resolve('@ncotb/kerne-workers/triage-job'));
+    }
+    if (fallback) {
+      tess = new FallbackTessellator(tess, await make(fallbackName, fallback),
+        { triage, ...(tidier ? { tidier } : {}) });
+    }
     await tess.init();
   } catch (e) {
     abandon();
@@ -713,7 +723,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
     concurrency: Math.max(1, workers), target: target!, keepFailingFaces, ...(feed ? { ready: feed } : {}),
-    ...(tidier ? { tidier } : {}),
+    ...(tidier ? { tidier } : {}), triage,
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
       tell();

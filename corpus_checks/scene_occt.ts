@@ -16,6 +16,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { corpusDir, corpusFiles, shortName, judgeHere } from './corpus.ts';
+import { triageJob } from '../packages/kerne-workers/src/triage-job.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
@@ -160,7 +161,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const deflection = RATIO * Math.hypot(...sub(hi, lo));
     const { scene } = await importStep(bytes, { ...importProgress(ctx), heal: { heal: true } });
     const { meshes } = await tessellateScene(scene, new StepTessellator(tess),
-      { target: 'rendering', linearDeflection: deflection, angularDeflection: 0.5 });
+      { target: 'rendering', linearDeflection: deflection, angularDeflection: 0.5, triage: triageJob });
     totals.parts += scene.parts.length;
     totals.meshes += meshes.size;
     const tol = 4 * deflection + size * 1e-6;
