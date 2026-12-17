@@ -120,6 +120,15 @@ export function bareOnGrown(before: BrepData, after: BrepData, fixes: ReadonlySe
   return false;
 }
 
+/** Whether the curves' fixes grew a tolerance: `after` their result on `before` (the same rows), an edge's or a
+ * vertex's past the one `before` judges it by (the part's where it gives none). */
+export function grewFrom(before: BrepData, after: BrepData): boolean {
+  const tol = tolerances(before);
+  for (let e = 0; e < rowCount(after, 'edge'); e++) if (after.edge.tolerance[e]! > tol.edge(e)) return true;
+  for (let v = 0; v < rowCount(after, 'vertex'); v++) if (after.vertex.tolerance[v]! > tol.vertex(v)) return true;
+  return false;
+}
+
 /**
  * A 2D curve's domain as the face API gives it for the curve's row (curveInfo): a B-spline's [U[p], U[n]] of its knots
  * expanded by their multiplicities, a circle's or ellipse's one turn from 0, every other kind unbounded.

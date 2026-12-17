@@ -318,11 +318,12 @@ function vote(g: Geometry, d: BrepData, f: number, bound: { x: number; f: number
 }
 
 /**
- * looseSide over the model, `against` the faces looseAgainstSense found (reversed with the neighbours' reversals):
- * undefined where no face is one either rule takes.
+ * looseSide over the model, `against` the faces looseAgainstSense found (reversed with the neighbours' reversals), the
+ * neighbours' rule left out where `neighbours` is false: undefined where no face is one either rule takes.
  */
-export function looseSides(module: GeomModule, d: BrepData, against: number[] = []): SideResult | undefined {
-  const faces = looseSingleLoops(d);
+export function looseSides(module: GeomModule, d: BrepData, against: number[] = [], neighbours = true):
+  SideResult | undefined {
+  const faces = neighbours ? looseSingleLoops(d) : [];
   if (!faces.length && !against.length) return;
   const { reversed, undecided, kept } = faces.length ? byNeighbours(module, d, faces)
     : { reversed: [], undecided: [], kept: [] };

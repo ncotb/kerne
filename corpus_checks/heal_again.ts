@@ -8,15 +8,17 @@
 //   it without the analysis gives (the analysis carries forward facts of its own, never changes the model: not
 //   compared here, as that doubles the run; cad-heal's unit tests do), and where the second set runs neither
 //   orientShells nor looseSide, the facts carried forward as the first healing left them: whether its shells were
-//   oriented (cad-scene's shellsOriented) and which loose faces' sides were settled (turned bits 4 and 8).
+//   oriented (cad-scene's shellsOriented) and which loose faces' sides were settled (turned bits 4 and 8), among the
+//   faces loose after both healings (one the second sews into a shell, its tolerances grown, carries nothing).
 // Per set and pair: parts compared, parts differing, and per difference its count and examples. Parts whose first
 // healing takes over CAP_S seconds of CPU time (default 30) are skipped and counted, so the run stays bounded (each
 // part heals 2 x SETS + SETS x (SETS - 1) times). NAMED parts' idempotence is said apart, part by part.
 // Usage: node --max-old-space-size=8192 corpus_checks/heal_again.ts [file-list.txt] [max MB] (its log's IDLE_MS=0)
 //   PLANT=1 (on by default, as its log was made: PLANT=0 off): in every tenth part, its defaults' healed model with a
-//   curve row nothing references appended (a non-canonical result), compared with its healing again with a vertex
-//   moved (an idempotence failure), and healed again by a set running neither fix from an analysis whose shells say
-//   nothing of their facing (a carried fact lost); and its defaults' healed model, where it has two shells or more,
+//   curve row nothing references appended (a non-canonical result), compared with its healing again with a vertex moved
+//   (an idempotence failure), and healed again by a set running neither fix from an analysis whose shells say nothing
+//   of their facing (a carried fact lost), and a loose face's settling turned over in that healing's analysis (a
+//   settled face unsettled, or one unsettled settled); and its defaults' healed model, where it has two shells or more,
 //   with a face use swapped between two shells (a shell in pieces). Each must show, each counted only as planted and
 //   seen, never in the per-set and per-pair counts. The run exits 1 if nothing was planted or a plant went unseen
 //   (corpus.ts' plantVerdict).
@@ -51,6 +53,9 @@ const SETS: Record<string, HealOptions> = {
 const NAMED = ['gkv311-opencascade-dataset/step/trj8_k1-pe-214.stp #2265',
   'gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2781'];
 const CAP_S = Number(process.env.CAP_S ?? 30), EXAMPLES = 4;
+/** The kinds of plant PLANT=1 makes (seen's names), each of which a planted run must make. */
+const PLANTS = ['a curve nothing references', 'a vertex moved', 'shells\' facing lost', 'shells swapped',
+  'a loose face\'s settling turned over'];
 const plant = logEnv(import.meta.filename, logs)('PLANT') === '1';
 /** This thread's CPU time, in seconds. */
 const cpuS = () => { const u = process.threadCpuUsage(); return (u.user + u.system) / 1e6; };
@@ -121,10 +126,26 @@ function roundTrips(m: BrepData): boolean {
   return Buffer.compare(Buffer.from(brepFromJson(brepToJson(m)).buffer), Buffer.from(m.buffer)) === 0;
 }
 
-/** The loose faces whose side the analysis says healing settled (turned bits 4 or 8), as their ids. */
-function settled(m: BrepData, a: BrepAnalysis | undefined): string {
+/** The ids of a model's loose faces. */
+const looseIds = (m: BrepData) => new Set(looseFaces(m).map((f) => m.face.id[f]!));
+
+/** The loose faces among `among` (ids) whose side the analysis says healing settled (turned bits 4 or 8), as ids. */
+function settled(m: BrepData, a: BrepAnalysis | undefined, among: ReadonlySet<number>): string {
   if (!a || analysisRowCount(a, 'face') !== rowCount(m, 'face')) return '';
-  return looseFaces(m).filter((f) => a.face.turned[f]! & 12).map((f) => m.face.id[f]!).sort((x, y) => x - y).join();
+  return looseFaces(m).filter((f) => among.has(m.face.id[f]!) && a.face.turned[f]! & 12).map((f) => m.face.id[f]!)
+    .sort((x, y) => x - y).join();
+}
+
+/** The analysis with the first loose face among `among` (ids) settled the other way (bits 4 and 8 cleared where
+ * either is set, else bit 8 set), or none without such a face. */
+function plantedSettled(m: BrepData, a: BrepAnalysis | undefined, among: ReadonlySet<number>):
+  BrepAnalysis | undefined {
+  if (!a || analysisRowCount(a, 'face') !== rowCount(m, 'face')) return undefined;
+  const f = looseFaces(m).find((x) => among.has(m.face.id[x]!));
+  if (f === undefined) return undefined;
+  const b = openAnalysis(new Uint8Array(a.buffer.slice(0)));
+  b.face.turned[f] = b.face.turned[f]! & 12 ? b.face.turned[f]! & ~12 : b.face.turned[f]! | 8;
+  return b;
 }
 
 /**
@@ -278,8 +299,13 @@ export const check: FileCheck<undefined, Result> = {
           if (!on.has('orientShells') && shellsOriented(twice.analysis) !== shellsOriented(a.analysis)) {
             w.push({ kind: 'oriented' });
           }
-          if (!on.has('looseSide') && settled(twice.model, twice.analysis) !== settled(a.model, a.analysis)) {
-            w.push({ kind: 'settled' });
+          if (!on.has('looseSide')) {
+            const both = looseIds(twice.model), first = looseIds(a.model);
+            for (const id of both) if (!first.has(id)) both.delete(id);
+            const was = settled(a.model, a.analysis, both);
+            if (settled(twice.model, twice.analysis, both) !== was) w.push({ kind: 'settled' });
+            const turned = planting && A === 'defaults' ? plantedSettled(twice.model, twice.analysis, both) : undefined;
+            if (turned) seen('a loose face\'s settling turned over', settled(twice.model, turned, both) !== was);
           }
           count(R.pairs[`h(h(m, ${A}), ${B})`] ??= { parts: 0, differ: 0, why: {} }, w);
           const lost = planting && A === 'defaults' && !on.has('orientShells') && a.analysis
@@ -316,7 +342,7 @@ if (import.meta.main) {
     console.log(`PLANT=1: ${kinds.map(([k, p]) => `${k} ${p.made} planted, ${p.seen} seen`).join('; ')} (each checked `
       + 'apart: the counts below are of the unplanted healings alone)');
     // (Every kind planted at least once, or the run fails as one with nothing planted.)
-    plantVerdict(kinds.length < 4 ? 0 : kinds.reduce((s, [, p]) => s + p.made, 0),
+    plantVerdict(PLANTS.some((k) => !all.planted[k]?.made) ? 0 : kinds.reduce((s, [, p]) => s + p.made, 0),
       kinds.reduce((s, [, p]) => s + p.seen, 0));
   }
   console.log('Healed models invalid (more of a validateBrep code than the source has, or a JSON round trip changing '
