@@ -1109,7 +1109,9 @@ export type ExpectedCountsRequest = Pick<TessellationRequest, 'data' | 'linearDe
 
 /** expectedCountsJob's answer: each counted face's id and expected triangles, in the same order. */
 export interface ExpectedCounts {
+  /** The counted faces' entity ids (faces that fail before the count left out). */
   entityId: Float64Array;
+  /** Each face's expected triangle count, in step with `entityId`. */
   count: Float64Array;
 }
 
