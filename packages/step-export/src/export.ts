@@ -29,7 +29,7 @@ import { type EntityRecord, type Instance, makeHeader, makeList, type StepDocume
   writeChunks } from '@ncotb/step-parser';
 import { AP242_SCHEMA, largestId, NAMED_UNITS, stepContext, stepGeometry, stepIds } from './geometry.ts';
 import { instanceLookup, type RecordsAttribute, recordsChunks, recordsInstances } from './records.ts';
-import { stepMesh } from './tessellated.ts';
+import { stepMesh, type TessellatedValidation, tessellatedValidation } from './tessellated.ts';
 
 /** AP214 edition 3's FILE_SCHEMA. */
 export const AP214_SCHEMA = 'AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 }';
@@ -294,6 +294,19 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
     // shape of each representation.
     const pendingRecords = new Map<number, RecordsAttribute>();
     const shapeOf = new Map<number, number>();
+    // Each representation's own product's shape (none for a component's own parts); and each mesh written, for its
+    // validation properties and, beside a B-rep, its alternative-shape marker, once the products are.
+    const productShape = new Map<number, number>();
+    const meshShapes: { rep: number; shape: number; validation: TessellatedValidation; context: number;
+      length: number | undefined; alternative: boolean }[] = [];
+    /** A context's length unit: the first of its GLOBAL_UNIT_ASSIGNED_CONTEXT's units. */
+    const lengthOf = (x: Instance | undefined) => {
+      const units = x && 'parts' in x ? x.parts.find((q) => q.type === 'GLOBAL_UNIT_ASSIGNED_CONTEXT')?.attrs[0]
+        : undefined;
+      const first = units?.k === 'list' ? units.v[0] : units?.k === 'refs' ? { k: 'ref' as const, v: units.v[0]! }
+        : undefined;
+      return first?.k === 'ref' ? first.v : undefined;
+    };
     const wantsRecords = (part: Part, lod: Lod | undefined) => opts.extras === true && lod !== undefined
       && lod.mesh === part.meshForExport && (part.meshForExport.faceTriageRecords !== undefined
         || part.meshForExport.withheldFaces !== undefined || part.meshForExport.facesFromFallback !== undefined
@@ -320,6 +333,8 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
         const m = stepMesh(part, lod, { ids, id: stepSource(part.sources), unit });
         for (const x of m.instances) out.push(x);
         recordsFor(i, lod, m.rootId, m.items, () => instanceLookup([m.instances]), m.rootId, m.faceIds);
+        meshShapes.push({ rep: m.rootId, shape: m.rootId, validation: m.validation, context: m.contextId,
+          length: lengthOf(m.instances.find((x) => x.id === m.contextId)), alternative: false });
         partRep.set(i, { rep: m.rootId, origin: m.items.at(-1)!, items: m.items.slice(0, -1),
           faces: m.faceIds, context: m.contextId, styled: m.items.slice(0, -1), faceRows: [...m.faceIds.values()],
           solid: part.closed === true });
@@ -330,9 +345,13 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
         derivedDimensions: schemaName === 'ap214', unit });
       // (The B-rep's instances kept only where the records' digest will need them.)
       const lod = opts.meshes && schemaName === 'ap242' ? meshLevel(part, true) : undefined;
-      const kept: Instance[] = [];
-      if (wantsRecords(part, lod)) for (const x of g.instances) { kept.push(x); yield x; }
-      else yield* g.instances;
+      const kept: Instance[] = [], keep = wantsRecords(part, lod);
+      let length: number | undefined;
+      for (const x of g.instances) {
+        if (keep) kept.push(x);
+        if (x.id === g.contextId) length = lengthOf(x);
+        yield x;
+      }
       for (const d of g.diagnostics) {
         warn('export.stepWrite', { ...d.data, part: i, partName: part.name }, stepSource(part.sources), d.severity);
       }
@@ -348,9 +367,12 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
         copies: g.faceCopies });
       // Its mesh beside it, related to it (so a product with either shape has both), its faces linked to the B-rep's.
       if (lod) {
-        const m = stepMesh(part, lod, { ids, links: faces, unit });
+        // (In the B-rep's context: an alternative shape positioned as the main one, Alternative Shapes' 5.1.)
+        const m = stepMesh(part, lod, { ids, links: faces, unit, context: g.contextId });
         for (const x of m.instances) out.push(x);
         recordsFor(i, lod, m.rootId, m.items, () => instanceLookup([kept, m.instances]), g.rootId, g.faceIds);
+        meshShapes.push({ rep: m.rootId, shape: g.rootId, validation: m.validation, context: g.contextId, length,
+          alternative: true });
         emit(fresh(), 'SHAPE_REPRESENTATION_RELATIONSHIP', [str(), str(), ref(m.rootId), ref(g.rootId)]);
         yield* flush();
       } else if (opts.meshes && schemaName === 'ap242') {
@@ -383,6 +405,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
     const shape = (pd: number, rep: number) => {
       const pds = emit(fresh(), 'PRODUCT_DEFINITION_SHAPE', [str(), str(), ref(pd)]);
       shapeOf.set(rep, pds);
+      if (!productShape.has(rep)) productShape.set(rep, pds);
       return emit(fresh(), 'SHAPE_DEFINITION_REPRESENTATION', [ref(pds), ref(rep)]);
     };
 
@@ -510,6 +533,20 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
     }
     if (products.length) emit(fresh(), 'PRODUCT_RELATED_PRODUCT_CATEGORY', [str('part'), UNSET, refs(products)]);
     yield* flush();
+    // Each mesh's validation properties on its own product's shape; beside a B-rep, the mesh as an alternative
+    // shape of it (Alternative Shapes, section 5: the main shape's definition unnamed, the other's so named).
+    for (const s of meshShapes) {
+      const pds = productShape.get(s.shape);
+      if (pds === undefined) continue;
+      if (s.alternative) {
+        const sdr = emit(fresh(), 'SHAPE_DEFINITION_REPRESENTATION', [ref(pds), ref(s.rep)]);
+        emit(fresh(), 'NAME_ATTRIBUTE', [str('alternative shape representation'), ref(sdr)]);
+      }
+      if (s.length !== undefined) for (const x of tessellatedValidation(ids, s.validation, pds, s.context, s.length)) {
+        out.push(x);
+      }
+      yield* flush();
+    }
     for (const [i, a] of pendingRecords) {
       const rep = partRep.get(i)!, pds = shapeOf.get(rep.rep);
       if (pds === undefined) continue;

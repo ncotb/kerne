@@ -1,6 +1,7 @@
 // Mesh records through a STEP file (records.ts, and step-import's records.ts reading them): written only with
 // extras, beside the B-rep, on a part with a product and on one without; read back as written whatever the file's
-// ids; refused once either representation is edited; not written where a face has no place.
+// ids; refused once either representation is edited; not written where a face has no place. And the standard
+// containers every mesh gets: the alternative-shape marker and the tessellated validation properties.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
@@ -199,3 +200,79 @@ test('an attribute under another name: not the records', async () => {
   assert.notEqual(other, text);
   for (const v of (await readBack(other)).values()) assert.deepEqual(v, { found: false });
 });
+
+/** A value as plain data: a number, a list of them, a typed value's own. */
+const plain = (v: Value | undefined): unknown => !v || !('v' in v) ? undefined : v.k === 'typed' ? plain(v.v)
+  : v.k === 'list' ? v.v.map(plain) : typeof v.v === 'object' ? Array.from(v.v as ArrayLike<number>) : v.v;
+
+/** Each tessellated validation property on a product's shape, by its description: its items' values. */
+async function validationOf(text: string) {
+  const model = await openModel(parseStep(Buffer.from(text, 'latin1')));
+  const r = new Reader(model);
+  const out = new Map<number, Record<string, unknown[]>>();
+  for (let p = 0; p < model.file.count; p++) {
+    if (!r.is(p, 'PROPERTY_DEFINITION') || r.str(p, 'name') !== 'tessellated validation property') continue;
+    const shape = r.id(r.ref(p, 'definition'));
+    const values = r.referrers(p, 'PROPERTY_DEFINITION_REPRESENTATION').flatMap((q) => r.refs(r.ref(q,
+      'used_representation'), 'items')).map((x) => {
+      return plain(r.attr(x, 'coordinates') ?? r.attr(x, 'value_component') ?? r.attr(x, 'the_value'));
+    });
+    (out.get(shape) ?? out.set(shape, {}).get(shape)!)[r.str(p, 'description')!] = values;
+  }
+  return out;
+}
+const near = (a: unknown, b: number[], eps = 1e-12) => Array.isArray(a) && a.length === b.length
+  && a.every((x, k) => Math.abs(Number(x) - b[k]!) <= eps * Math.max(1, Math.abs(b[k]!)));
+
+test('the mesh beside a B-rep: in its context, marked an alternative shape of its product, with validation '
+  + 'properties; none on a part without a product of its own', async () => {
+  for (const unit of [1, 25.4]) {
+    const { text } = write(scene(), { meshes: true, unit });
+    const tsr = text.match(
+      /\n#(\d+)=TESSELLATED_SHAPE_REPRESENTATION_WITH_ACCURACY_PARAMETERS\('a',\(([^)]*)\),#(\d+),/)!;
+    const brep = text.match(/\n#(\d+)=ADVANCED_BREP_SHAPE_REPRESENTATION\('a',\([^)]*\),#(\d+)\)/)!;
+    assert.equal(tsr[3], brep[2], 'one context');
+    const pds = text.match(new RegExp(`\\n#\\d+=SHAPE_DEFINITION_REPRESENTATION\\(#(\\d+),#${brep[1]}\\);`))![1];
+    const alt = text.match(new RegExp(`\\n#(\\d+)=SHAPE_DEFINITION_REPRESENTATION\\(#${pds},#${tsr[1]}\\);`))!;
+    assert.match(text, new RegExp(`\\n#\\d+=NAME_ATTRIBUTE\\('alternative shape representation',#${alt[1]}\\);`));
+    assert.equal(text.split("NAME_ATTRIBUTE('alternative shape representation'").length - 1, 1);
+    const v = await validationOf(text);
+    assert.deepEqual([...v.keys()], [Number(pds)]);
+    const a = v.get(Number(pds))!;
+    // Two right triangles of area 1/2 (in the unit written): centres (1/3,1/3,0) and (1/3,0,1/3).
+    assert.deepEqual(a['number of facets'], [2]);
+    assert.ok(near(a['tessellated surface area'], [1 / unit ** 2]), `${a['tessellated surface area']}`);
+    assert.ok(near(a.centroid![0], [1 / 3 / unit, 1 / 6 / unit, 1 / 6 / unit]), `${a.centroid}`);
+    assert.ok(near(a['bounding box']![0], [0, 0, 0]) && near(a['bounding box']![1], [1 / unit, 1 / unit, 1 / unit]));
+    // The area's unit: the context's length unit squared.
+    const ctx = text.match(new RegExp(`\\n#${brep[2]}=\\(GEOMETRIC_REPRESENTATION_CONTEXT.*?`
+      + 'GLOBAL_UNIT_ASSIGNED_CONTEXT'
+      + '\\(\\(#(\\d+),'))!;
+    const area = text.match(/MEASURE_REPRESENTATION_ITEM\('tessellated surface area',AREA_MEASURE\([^)]*\),#(\d+)\)/)!;
+    const derived = text.match(new RegExp(`\\n#${area[1]}=\\(AREA_UNIT\\(\\)DERIVED_UNIT\\(\\(#(\\d+)\\)\\)\\);`))!;
+    assert.match(text, new RegExp(`\\n#${derived[1]}=DERIVED_UNIT_ELEMENT\\(#${ctx[1]},2\\.\\);`));
+    assert.deepEqual(await bindProblems(text), []);
+  }
+});
+
+test('a mesh part\'s validation properties on its product; no marker: it is the main shape', async () => {
+  const s = scene();
+  const p = s.parts[0]!;
+  delete p.brep;
+  p.lods = [{ from: 'source', mesh: p.meshForExport! }];
+  delete p.meshForExport;
+  const { text } = write(s, { meshes: true });
+  assert.ok(!text.includes('alternative shape representation'));
+  const v = await validationOf(text);
+  assert.equal(v.size, 1);
+  assert.deepEqual([...v.values()][0]!['number of facets'], [2]);
+  assert.deepEqual(await bindProblems(text), []);
+});
+
+/** What step-parser's binding finds wrong in a file, checking every value. */
+async function bindProblems(text: string): Promise<string[]> {
+  const m = await openModel(parseStep(Buffer.from(text, 'latin1')));
+  const out = m.diagnostics.map((d) => d.message);
+  for (let p = 0; p < m.file.count; p++) for (const d of m.bind(p, { check: true }).diagnostics) out.push(d.message);
+  return out;
+}
