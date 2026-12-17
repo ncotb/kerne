@@ -347,9 +347,11 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `partSize` | `number` | `crit-longest-edge`'s reference: the part's size (tess-kerne's `partSize`); NaN where unknown |
 | `triangles` | `Uint32Array` | `crit-complete`, `crit-triangles`: its triangles, degenerate ones included |
 | `degenerate` | `Uint32Array` | `crit-degenerate`: its triangles with two corners at one position |
-| `nonManifoldEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges, welded by position, used three times or more, or twice the same way |
+| `overusedEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges, welded by position, used three times or more |
+| `misorientedEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges, welded by position, used twice the same way |
 | `openEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges used once (its boundary, or holes) |
 | `holeEdges` | `Int32Array` | `crit-manifold` (within the face): of those, the ones on no B-rep edge's polyline (a hole); -1 where the result has no edges |
+| `nonManifoldVertices` | `Uint32Array` | `crit-manifold` (within the face, where it's an error): its vertices, by the mesh's vertex classes (`splitOf`; by position and fan where it has none), whose triangles in the face form more than one fan (`fansOf`: corners at a vertex are one fan where their triangles share an edge there) |
 | `area` | `Float64Array` | `crit-area`: its mesh's area |
 | `oracleArea` | `Float64Array` | `crit-area`: the area oracle's area, times its shells' uses; NaN where it trusts none |
 | `areaClass` | `Uint8Array` | `crit-area`: an [`AREA`](#area) class |
@@ -367,6 +369,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `expected` | `Float64Array` | `crit-triangles`: its expected triangles |
 | `expectedSource` | `Uint8Array` | `crit-triangles`: an [`EXPECTED`](#expected): where that count came from |
 | `unsewnEdges` | `Int32Array` | `crit-manifold` (sewn): its mesh edges on a model edge not shared exactly with that edge's other uses once joined; -1 where not joined |
+| `pinchedVertices` | `Uint32Array` | `crit-manifold` (across faces, where it's an error): its vertices at which the part's whole mesh, by its vertex classes, forms more than one fan where the face's own triangles form one (a shell pinched at a point, or touching shells' fans in one class); measured as shipped, again once joined |
 | `orientation` | `Uint8Array` | `crit-oriented`: an [`ORIENTATION`](#orientation), where the result is joined and oriented |
 | `filled` | `Uint8Array` | `crit-complete`: 1 where only the sliver fill meshed the face (no backend did), its row then measured on the filled mesh; 0 otherwise |
 
@@ -996,7 +999,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | Criterion | What it measures | True limit | For OCCT and SMLib |
 |---|---|---|---|
 | `crit-complete` | Complete: the face has triangles (warned of where only the sliver fill meshed it, judged on the filled mesh) | | measured |
-| `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join | | measured |
+| `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join; under a target where it's an error (manufacturing, analysis), no vertex of more than one fan, within the face or across faces (two shells touching at a point, each fan its own vertex class, pass: geometric incidence isn't checked) | | measured |
 | `crit-oriented` | Oriented: a closed shell's mesh faces out (turned over and warned of where it doesn't) | | measured |
 | `crit-area` | Area against the area oracle's, where it trusts one (its error within 1% of it, `JUDGE_RELATIVE`) | short by more than max(3% of A, d x P), over by more than max(10% of A, d x P); a face one shell uses, over by more than 10% but within d x P, over by more than 1.5 x its boundary chords' bulge where that can be measured (`MISSING_FRACTION`, `EXCESS_FRACTION`, `BULGE_FACTOR`) | measured |
 | `crit-distance` | Distance from the surface | max(d, the face's tolerance) | tess-kerne's own; others' by the mesh judge |

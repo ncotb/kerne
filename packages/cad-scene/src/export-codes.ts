@@ -40,7 +40,8 @@ export const WRITE_IDS_NAMED = 5;
  * than 4 triangles; or, closed and oriented, a negative volume (`insideOut`).
  */
 export type ManifoldProblem = { kind: 'boundary' | 'nonManifold' | 'misoriented'; edges: number }
-  | { kind: 'fewTriangles'; triangles: number } | { kind: 'insideOut' };
+  | { kind: 'nonManifoldVertices'; vertices: number } | { kind: 'fewTriangles'; triangles: number }
+  | { kind: 'insideOut' };
 
 const EDGE_KIND_WORDS = { boundary: 'boundary', nonManifold: 'non-manifold', misoriented: 'misoriented' } as const;
 
@@ -48,6 +49,9 @@ const EDGE_KIND_WORDS = { boundary: 'boundary', nonManifold: 'non-manifold', mis
 export function manifoldWords(p: ManifoldProblem): string {
   if (p.kind === 'fewTriangles') return `${p.triangles} triangles (a solid needs 4)`;
   if (p.kind === 'insideOut') return 'inside out (negative volume)';
+  if (p.kind === 'nonManifoldVertices') {
+    return `${p.vertices} non-manifold ${p.vertices === 1 ? 'vertex' : 'vertices'} (more than one fan)`;
+  }
   return `${p.edges} ${EDGE_KIND_WORDS[p.kind]} ${p.edges === 1 ? 'edge' : 'edges'}`;
 }
 

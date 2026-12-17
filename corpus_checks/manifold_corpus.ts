@@ -13,6 +13,9 @@
 //     triangle of the shell whose box overlaps its own and that shares no welded vertex with it, by a triangle-triangle
 //     interval test in double; a crossing counted only where the interiors cross by more than 1e-9 of the triangle's
 //     size (touching and coplanar pairs aren't), so a crossing between triangles the sample misses goes unseen.
+// Beside those, per part meshed, its whole mesh's non-manifold vertices by its own vertex classes (its splitOf; by
+// position and fan where it has none, split.ts' splitByPosition): vertices whose triangles form more than one fan
+// (split.ts' fansOf), the records' crit-manifold count, which a weld by position can't tell from touching shells.
 // A part with a face its backend gave no triangles is open by design: counted apart, not checked; a part without a
 // closed shell (sheets, wires) too. Ours's parts that aren't manifold are listed in full, each with the faces whose
 // triangles hold most of its defects; the other backends' worst, and every backend's worst crossing rates.
@@ -31,13 +34,16 @@
 //               shell), each planted part checked for the verdict it must get, the missed ones listed: flip (the
 //               shell's first triangle's winding reversed: not manifold, an edge twice the same way), drop (that
 //               triangle left out: not manifold, an edge open), cross (a small triangle added through the middle of
-//               that triangle, across its plane, its corners new points: crossing)
+//               that triangle, across its plane, its corners new points: crossing), pinch (in about one meshed
+//               part in 10, a triangle added at the first triangle's first corner, its other corners new vertices:
+//               one more vertex of two fans by the classes)
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { Mesh, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { TARGETS, hasCode, MESH_PROFILES, tessellateScene } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, fansOf, hasCode, mergedIndices, MESH_PROFILES, splitByPosition, tessellateScene }
+  from '../packages/cad-scene/src/index.ts';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -60,7 +66,7 @@ const CPU_MS = Number(process.env.CPU_MS ?? 120_000);
 const TIMEOUT_MS = Number(process.env.TIMEOUT_MS ?? 600_000);
 const RAW = process.env.RAW === '1';
 const PLANT = process.env.PLANT ?? '';
-const PLANTS = ['flip', 'drop', 'cross'];
+const PLANTS = ['flip', 'drop', 'cross', 'pinch'];
 if (PLANT && !PLANTS.includes(PLANT)) throw new Error(`PLANT=${PLANT}: one of ${PLANTS.join(', ')}`);
 const DEFAULT_LISTS = ['test_corpus/third_party.txt', 'test_corpus/demos.txt'];
 /** cad-brep's SHELL_KIND.closed. */
@@ -114,11 +120,16 @@ interface PerBackend {
   /** Not manifold, crossing: "where\tdefects or rate\t...". */
   bad: { where: string; score: number; line: string }[];
   crossers: { where: string; rate: number; line: string }[];
+  /** Parts meshed with a vertex of more than one fan by their vertex classes, their total, and the parts. */
+  classParts: number;
+  classVertices: number;
+  classWorst: { where: string; score: number; line: string }[];
 }
 const freshBackend = (): PerBackend => ({ noFaces: 0, meshed: 0, failedWhole: 0, whyWhole: {}, whyExamples: {},
   withFailed: 0,
   noClosedShell: 0, checked: 0,
-  manifold: 0, crossing: 0, fit: 0, partsWith: {}, totals: {}, bad: [], crossers: [] });
+  manifold: 0, crossing: 0, fit: 0, partsWith: {}, totals: {}, bad: [], crossers: [], classParts: 0, classVertices: 0,
+  classWorst: [] });
 function fresh() {
   return { files: 0, skippedBig: 0, failedFiles: 0, parts: 0,
     by: Object.fromEntries(BACKENDS.map((b) => [b, freshBackend()])) as Record<Backend, PerBackend>,
@@ -286,6 +297,21 @@ function faceTriangles(m: TessellationResult | Mesh): Map<number, number[]> {
   return out;
 }
 
+/**
+ * A mesh's vertices of more than one fan by its vertex classes (by position and fan where it has none); with `pinch`,
+ * a triangle added at its first triangle's first corner, its other corners two new vertices (PLANT=pinch).
+ */
+function classVertices(r: TessellationResult | Mesh, pinch = false): number {
+  const merged = mergedIndices(r.splitOfBy ? r : { ...splitByPosition(r.positions, r.indices), indices: r.indices });
+  let nv = r.positions.length / 3, ix = merged;
+  if (pinch && merged.length >= 3) {
+    ix = new Uint32Array(merged.length + 3);
+    ix.set(merged), ix[merged.length] = merged[0]!, ix[merged.length + 1] = nv, ix[merged.length + 2] = nv + 1;
+    nv += 2;
+  }
+  return fansOf(ix, nv).multiFan.length;
+}
+
 /** A mesh's closed shells, welded: their triangles, each one's face, and the welded vertices' positions. */
 function welded(r: TessellationResult | Mesh, d: BrepData, tris: Map<number, number[]>) {
   const pos = r.positions, idx = r.indices;
@@ -310,8 +336,12 @@ function welded(r: TessellationResult | Mesh, d: BrepData, tris: Map<number, num
   return { shells, faceOf, at };
 }
 
-/** PLANT's bug in a part's welded shells (ours), on the first closed shell with a triangle; false if none. */
+/**
+ * PLANT's bug in a part's welded shells (ours), on the first closed shell with a triangle; false if none (pinch: not
+ * a shell's bug, planted in classVertices).
+ */
 function plant(shells: [number, number, number][][], faceOf: number[][], at: V3[]): boolean {
+  if (PLANT === 'pinch') return false;
   const s = shells.findIndex((t) => t.length > 0);
   if (s < 0) return false;
   const t = shells[s]![0]!;
@@ -423,6 +453,16 @@ export const check: FileCheck<string, Tallies> = {
           return;
         }
         B.meshed++;
+        const nv = classVertices(r);
+        if (nv) {
+          B.classParts++, B.classVertices += nv;
+          B.classWorst.push({ where, score: nv, line: `${where}: ${nv} vertices of more than one fan` });
+        }
+        if (PLANT === 'pinch' && b === 'kerne' && plantedPart(where)) {
+          T.planted++;
+          if (classVertices(r, true) > nv) T.plantedCaught++;
+          else T.plantedMissed.push(`${where}: pinch not seen (${nv} before)`);
+        }
         const tris = faceTriangles(r);
         if ([...d.face.id].some((f) => !tris.get(f)?.length)) { B.withFailed++; return; }
         const { shells, faceOf, at } = welded(r, d, tris);
@@ -487,6 +527,8 @@ function report(label: string, T: Tallies): void {
     for (const [w, n] of whys) console.log(`      ${n} ${w}  e.g. ${B.whyExamples[w]!.toSorted()[0]}`);
     console.log(`    parts with (total): ${DEFECTS.map((k) => `${DEFECT_LABEL[k]} ${B.partsWith[k] ?? 0} `
       + `(${B.totals[k] ?? 0})`).join(', ')}`);
+    console.log(`    parts meshed with vertices of more than one fan by their vertex classes (total): `
+      + `${B.classParts} (${B.classVertices})`);
   }
   if (PLANT) console.log(`  PLANT=${PLANT}: planted ${T.planted}, caught ${T.plantedCaught}, missed `
     + `${T.planted - T.plantedCaught}${T.plantedMissed.length ? `: ${T.plantedMissed.join('; ')}` : ''}`);
@@ -506,6 +548,12 @@ function listed(T: Tallies): void {
   for (const b of BACKENDS) {
     console.log(`\n### ${LABEL[b]}'s ${WORST} worst crossing rates (of ${T.by[b].crossers.length} parts crossing)`);
     const worst = [...T.by[b].crossers].sort((p, q) => q.rate - p.rate || (p.where < q.where ? -1 : 1));
+    for (const x of worst.slice(0, WORST)) console.log(`  ${x.line}`);
+  }
+  for (const b of BACKENDS) {
+    console.log(`\n### ${LABEL[b]}'s ${WORST} parts with most vertices of more than one fan by their vertex classes `
+      + `(of ${T.by[b].classWorst.length})`);
+    const worst = [...T.by[b].classWorst].sort((p, q) => q.score - p.score || (p.where < q.where ? -1 : 1));
     for (const x of worst.slice(0, WORST)) console.log(`  ${x.line}`);
   }
 }

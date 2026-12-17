@@ -225,7 +225,7 @@ export function mergePairs(m: SplitClasses): Uint32Array {
 
 /**
  * What keeps the mesh from being a closed, oriented manifold of positive volume (manifoldProblems' kinds), judged on
- * its merged indices where its classes are known, else on a weld by position; `by` says which.
+ * its merged indices where its classes are known, else on classes by position and fan; `by` says which.
  */
 export function topologyProblems(m: SplitClasses & { positions: Float32Array; indices: Uint32Array }):
   { by: SplitOfBy; problems: ManifoldProblem[] } {
