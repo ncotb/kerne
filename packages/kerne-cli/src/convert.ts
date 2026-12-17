@@ -19,7 +19,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
   partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
-  type Lod, type Diagnostic,
+  type Lod, type Diagnostic, type Mesh,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
@@ -310,7 +310,8 @@ ${PROFILE_LINES}
   -q, --quiet              no summary on standard error
       --summary-json <file>
                            also write the summary as JSON to this file (the counts, times, failing parts and faces
-                           withheld by criterion: ConvertSummary), with --quiet too
+                           withheld by criterion, each part's mesh written and where it came from: ConvertSummary),
+                           with --quiet too
   -h, --help               show this help
 `;
 
@@ -712,7 +713,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   })();
   const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
-    concurrency: Math.max(1, workers), target: target!, keepFailingFaces, ...(feed ? { ready: feed } : {}),
+    concurrency: Math.max(1, workers), target: target!, keepFailingFaces, forExport: true,
+    ...(feed ? { ready: feed } : {}),
     ...(tidier ? { tidier } : {}),
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
@@ -783,7 +785,11 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     diagnostics.unshift(coded('warning', 'target.partsFailing', { target: target!.name, parts: failingRefs,
       written: true }));
   }
-  for (const i of failing) scene.parts[i]!.lods = [];
+  for (const i of failing) {
+    const p = scene.parts[i]!;
+    p.lods = [];
+    delete p.meshForExport;
+  }
   // Each part's level made at these deflections and target (the scene holds them, its parts' levels).
   const view = exportView(scene, wanted);
   let written = 0;
@@ -932,6 +938,46 @@ export interface ConvertSummary {
   timeoutMs?: number;
   /** Meshed (a FallbackTessellator), what its fallback backend meshed: fallbackOf. */
   fallback?: FallbackCounts;
+  /** Under a target, each part's mesh in the output and where it came from (exportMeshesOf), in part order. */
+  exportMeshes?: ExportMeshRef[];
+}
+
+/** A part's mesh in the output (ConvertSummary.exportMeshes): where it came from, and how it was made. */
+export interface ExportMeshRef extends PartRef {
+  /** Meshed by this run, read from the input file, or none (the part written without a mesh, or not placed). */
+  from: 'tessellated' | 'file' | 'none';
+  /** Tessellated: the backend that meshed it (TessellationParameters.primaryBackend). */
+  backend?: string;
+  /** Tessellated: that backend's version. */
+  backendVersion?: string;
+  /** Tessellated with a fallback backend: its name; absent: none. */
+  fallbackBackend?: string;
+  /** Tessellated: how many of its faces the fallback made, or 'all' for the whole part; absent: none. */
+  fromFallback?: number | 'all';
+  /** How many faces were withheld from it (in error under the target); absent: none. */
+  withheld?: number;
+}
+
+/**
+ * Each part's mesh in the output, as the view writes it, and where it came from: a mesh tessellateScene made
+ * (`provenance` 'tessellated', its `tessParams`), else the file's (the only other meshes convert writes), else none.
+ */
+export function exportMeshesOf(scene: Scene, view: ExportView): ExportMeshRef[] {
+  const written = new Map<number, Mesh>();
+  for (const l of view.looks) written.set(l.part, l.mesh);
+  return scene.parts.map((p, i) => {
+    const id = p.sources[0]?.id, m = written.get(i);
+    const ref: PartRef = { part: i, ...(id !== undefined ? { id } : {}) };
+    if (!m) return { ...ref, from: 'none' };
+    const withheld = m.withheldFaces?.length ? { withheld: m.withheldFaces.length } : {};
+    const t = m.provenance === 'tessellated' ? m.tessParams : undefined;
+    if (!t) return { ...ref, from: 'file', ...withheld };
+    const fb = m.facesFromFallback;
+    return { ...ref, from: 'tessellated', backend: t.primaryBackend, backendVersion: t.primaryBackendVersion,
+      ...(t.fallbackBackend !== undefined ? { fallbackBackend: t.fallbackBackend } : {}),
+      ...(fb === 'all' ? { fromFallback: 'all' as const } : fb?.length ? { fromFallback: fb.length } : {}),
+      ...withheld };
+  });
 }
 
 /**
@@ -950,20 +996,31 @@ export interface FallbackCounts {
   faces: number;
 }
 
-/** Where summaryJson puts the diagnostics' list: a value no summary has. */
-const LIST_HOLE = '\u0000list';
+/** Where summaryJson puts the diagnostics' list and the export meshes: values no summary has. */
+const LIST_HOLE = '\u0000list', MESHES_HOLE = '\u0000exportMeshes';
 
 /**
- * --summary-json's text in pieces: the summary as JSON, indented, its diagnostics' list one entry a line, so a
- * long list never makes one string.
+ * --summary-json's text in pieces: the summary as JSON, indented, its diagnostics' list and its export meshes one
+ * entry a line, so a long list never makes one string.
  */
 export function* summaryJson(s: ConvertSummary): Generator<string> {
   const { list, ...counts } = s.diagnostics;
-  const text = JSON.stringify({ ...s, diagnostics: { ...counts, list: LIST_HOLE } }, null, 2);
-  const hole = `"list": ${JSON.stringify(LIST_HOLE)}`, at = text.indexOf(hole);
-  yield `${text.slice(0, at)}"list": [`;
-  for (let i = 0; i < list.length; i++) yield `${i ? ',' : ''}\n      ${JSON.stringify(list[i])}`;
-  yield `${list.length ? '\n    ' : ''}]${text.slice(at + hole.length)}\n`;
+  const text = JSON.stringify({ ...s, diagnostics: { ...counts, list: LIST_HOLE },
+    ...(s.exportMeshes ? { exportMeshes: MESHES_HOLE } : {}) }, null, 2);
+  // (Each list where its hole is, in the text's order, entries indented one level below the key's.)
+  const holes = [{ key: 'list', hole: LIST_HOLE, items: list as readonly unknown[], pad: '    ' },
+    ...(s.exportMeshes ? [{ key: 'exportMeshes', hole: MESHES_HOLE, items: s.exportMeshes, pad: '  ' }] : [])]
+    .map((h) => ({ ...h, text: `"${h.key}": ${JSON.stringify(h.hole)}` }))
+    .map((h) => ({ ...h, at: text.indexOf(h.text) })).sort((a, b) => a.at - b.at);
+  let from = 0;
+  for (const h of holes) {
+    const key = h.text, at = h.at;
+    yield `${text.slice(from, at)}"${h.key}": [`;
+    for (let i = 0; i < h.items.length; i++) yield `${i ? ',' : ''}\n${h.pad}  ${JSON.stringify(h.items[i])}`;
+    yield `${h.items.length ? `\n${h.pad}` : ''}]`;
+    from = at + key.length;
+  }
+  yield `${text.slice(from)}\n`;
 }
 
 /** A diagnostic in the summary: what code reads of it (its message is for people: the text's). */
@@ -1070,6 +1127,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     keptFailing: r.keptFailing,
     ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
     ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
+    ...(r.target ? { exportMeshes: exportMeshesOf(scene, r.view) } : {}),
   };
 }
 
@@ -1133,6 +1191,16 @@ export function summaryText(d: ConvertSummary, diagnostics: readonly Diagnostic[
       text += `by part: healing ${s(t.work.healMs)} (${pc(t.work.healShare)}), tessellation ${s(t.work.meshMs)} `
         + `(${pc(1 - t.work.healShare)})\n`;
     }
+  }
+  if (d.exportMeshes) {
+    const n = { tessellated: 0, file: 0, none: 0 };
+    let fallback = 0;
+    for (const m of d.exportMeshes) {
+      n[m.from]++;
+      if (m.fromFallback !== undefined) fallback++;
+    }
+    text += `meshes written: ${n.tessellated} tessellated (${fallback} with faces by the fallback), ${n.file} from `
+      + `the file; parts without one: ${n.none}\n`;
   }
   for (const c of d.caches) {
     text += `cache${d.caches.length > 1 ? ` (${c.name})` : ''}: ${c.hits} hits (${c.failureHits} failures), `

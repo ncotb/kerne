@@ -195,6 +195,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
    - the heal-and-measure job (no meshing);
    - healing by `healingOf` against the settings.
 5. **The CLI** (`kerne-cli convert`): steps 1-4 of section 4; `--json` and the summary name each part's export mesh and where it came from.
+   - **As built, the summary:** `ConvertSummary.exportMeshes` (`ExportMeshRef`, `exportMeshesOf`), under a target, each part's mesh as the export view writes it: tessellated (its backend and version, the fallback backend and how many faces it made, or `all`), from the file, or none; faces withheld counted. `--summary-json` writes it an entry a line; the text counts them. Read from the written meshes, not the slot, so it says what the output holds while `exportView` still chooses levels (step 7). convert asks `tessellateScene` for `meshForExport` and clears it on failing parts, which nothing reads until the readers move to the slot (part A).
 6. **The viewer:**
    - loading and Mesh again (section 4);
    - the B-rep meshing export dialog and its session overrides (section 5);

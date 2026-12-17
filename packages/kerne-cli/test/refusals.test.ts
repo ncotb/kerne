@@ -111,6 +111,15 @@ test('convert summaryText: the summary\'s words from its data', () => {
     + 'debugging (--keep-failing): kerne kept the faces it would fail for their mesh\n'
     + 'time per part in a worker: 120 s\n0 errors, 1 warnings, 1 notes\n  warning: w\n  info: n\n');
   assert.match(summaryText(summary({ timeoutMs: 0 }), [], true), /\ntime per part in a worker: none\n/);
+  // The meshes written, under a target: by where they came from, those with faces by the fallback among the
+  // tessellated.
+  const t = (fromFallback?: number | 'all') => ({ part: 0, from: 'tessellated' as const, backend: 'kerne',
+    backendVersion: 'v', ...(fromFallback !== undefined ? { fromFallback } : {}) });
+  assert.equal(summaryText(summary({ target: 'rendering', exportMeshes: [t(), t(3), t('all'),
+    { part: 3, from: 'file' }, { part: 4, from: 'none' }] }), [], false), '5 parts (3 of 4 brep parts tessellated), '
+    + '18 placed; 8048 triangles; 0.2 MB written\nimport 1.2 s, tessellation 3.4 s (medium: 0.1 mm, 15 deg, edges '
+    + '7.5 deg), export 0.1 s\nmeshes written: 3 tessellated (2 with faces by the fallback), 1 from the file; parts '
+    + 'without one: 1\n0 errors, 1 warnings, 1 notes\n');
   // Not meshed (STEP output), healed.
   const { tessellated: _, ...parts } = summary().parts;
   assert.equal(summaryText(summary({ parts, healed: true, times: { import: 1200, heal: 800, export: 50 },
@@ -119,19 +128,27 @@ test('convert summaryText: the summary\'s words from its data', () => {
     + '0 errors, 0 warnings, 0 notes\n');
 });
 
-test('convert summaryJson: the summary as JSON, indented, in pieces: its list one entry a piece', () => {
+test('convert summaryJson: the summary as JSON, indented, in pieces: its lists one entry a piece', () => {
   const list = Array.from({ length: 1000 }, (_, i) => ({ severity: 'info' as const, code: 'mesh.joined' as const,
     data: { edges: [i] }, ...(i % 2 ? { source: { format: 'step' as const, id: i } } : {}) }));
-  for (const s of [summary(), summary({ diagnostics: { errors: 0, warnings: 0, notes: 1000, list } })]) {
+  const exportMeshes = Array.from({ length: 1000 }, (_, i) => ({ part: i, from: i % 2 ? 'file' as const
+    : 'tessellated' as const, ...(i % 2 ? {} : { backend: 'kerne', backendVersion: 'v', fromFallback: i }) }));
+  const many = { diagnostics: { errors: 0, warnings: 0, notes: 1000, list } };
+  // (The export meshes also before the diagnostics, in a summary not made by convert.)
+  const { diagnostics, ...rest } = summary(many);
+  for (const s of [summary(), summary(many), summary({ exportMeshes: [] }), summary({ ...many, exportMeshes }),
+    { exportMeshes, ...rest, diagnostics }]) {
     const pieces = [...summaryJson(s)], text = pieces.join('');
     assert.deepEqual(JSON.parse(text), s);
-    // (Indented as JSON.stringify indents, but for the list's entries, one a line.)
+    // (Indented as JSON.stringify indents, but for the lists' entries, one a line.)
     const { list: _, ...counts } = s.diagnostics;
-    assert.equal(text.replace(/"list": \[(\n {6}.*)*\n? *\]/, '"list": []'),
-      `${JSON.stringify({ ...s, diagnostics: { ...counts, list: [] } }, null, 2)}\n`);
+    assert.equal(text.replace(/"list": \[(\n {6}\{.*)*\n? *\]/, '"list": []')
+      .replace(/"exportMeshes": \[(\n {4}\{.*)*\n? *\]/, '"exportMeshes": []'),
+    `${JSON.stringify({ ...s, diagnostics: { ...counts, list: [] }, ...(s.exportMeshes ? { exportMeshes: [] } : {}) },
+      null, 2)}\n`);
     assert.ok(text.endsWith('}\n') && !text.includes('\u0000'));
     // (No piece holds more than one entry.)
-    assert.ok(pieces.length >= s.diagnostics.list.length + 2);
+    assert.ok(pieces.length >= s.diagnostics.list.length + (s.exportMeshes?.length ?? 0) + 2);
     assert.ok(pieces.reduce((m, p) => Math.max(m, p.length), 0) < 2000);
   }
 });
