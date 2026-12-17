@@ -366,16 +366,13 @@ function reshell(m: BrepData, sewnRows: Set<number>): Pick<SewResult, 'model' | 
     if (body < 0) made.push(faces.map((f) => m.face.id[f]!));
     groupBody.push({ body, shells, kept, units });
   }
-  // Shell rows: the kept ones in order, then the re-formed ones.
+  // Shells, numbered here: the kept ones in order, then the re-formed ones; their rows are written below in the order
+  // the bodies' members first use them (then any no body uses), as BrepBuilder.finish orders shells, so the result is
+  // canonical (a rebuild from JSON gives it back).
   const shellTo = new Int32Array(ns).fill(-1);
-  const sh = { kind: [] as number[], declared: [] as number[], first: [] as number[], count: [] as number[],
-    id: [] as number[] }, faceUse: number[] = [];
-  const pushShell = (kind: number, declared: number, faces: ArrayLike<number>, id: number) => {
-    sh.kind.push(kind), sh.declared.push(declared), sh.first.push(faceUse.length), sh.count.push(faces.length);
-    sh.id.push(id);
-    for (let i = 0; i < faces.length; i++) faceUse.push(faces[i]!);
-    return sh.kind.length - 1;
-  };
+  const sh: { kind: number; declared: number; faces: ArrayLike<number>; id: number }[] = [];
+  const pushShell = (kind: number, declared: number, faces: ArrayLike<number>, id: number) =>
+    sh.push({ kind, declared, faces, id }) - 1;
   for (let s = 0; s < ns; s++) {
     if (!keepShell[s]) continue;
     shellTo[s] = pushShell(m.shell.kind[s]!, m.shell.declared[s]!,
@@ -390,7 +387,7 @@ function reshell(m: BrepData, sewnRows: Set<number>): Pick<SewResult, 'model' | 
   const byBody = new Map(groupBody.filter((x) => x.body >= 0).map((x) => [x.body, x]));
   let solids = 0;
   const pushBody = (kind: number, declared: number, members: number[], id: number, was: number) => {
-    const k = kind !== BODY_KIND.wire && members.length === 1 && sh.kind[members[0]!] === SHELL_KIND.closed
+    const k = kind !== BODY_KIND.wire && members.length === 1 && sh[members[0]!]!.kind === SHELL_KIND.closed
       ? BODY_KIND.solid : kind;
     if (k === BODY_KIND.solid && was !== BODY_KIND.solid) solids++;
     bd.kind.push(k), bd.declared.push(declared), bd.first.push(member.length), bd.count.push(members.length);
@@ -415,13 +412,32 @@ function reshell(m: BrepData, sewnRows: Set<number>): Pick<SewResult, 'model' | 
     pushBody(BODY_KIND.sheet, BODY_KIND.sheet, gb.shells.map((i) => newTo[i]!), 0, 0);
   }
   for (let b = 0; b < nb; b++) if (bodyGone[b]! >= 0) bodyTo[b] = bodyTo[bodyGone[b]!]!;
+  // The shell rows in order of first use (a wire body's members are edges, not shells).
+  const row = new Int32Array(sh.length).fill(-1), order: number[] = [];
+  for (let b = 0; b < bd.kind.length; b++) {
+    if (bd.kind[b] === BODY_KIND.wire) continue;
+    for (let k = bd.first[b]!; k < bd.first[b]! + bd.count[b]!; k++) {
+      if (row[member[k]!]! < 0) row[member[k]!] = order.push(member[k]!) - 1;
+      member[k] = row[member[k]!]!;
+    }
+  }
+  for (let i = 0; i < sh.length; i++) if (row[i]! < 0) row[i] = order.push(i) - 1;
+  const shell = { kind: [] as number[], declared: [] as number[], first: [] as number[], count: [] as number[],
+    id: [] as number[] }, faceUse: number[] = [];
+  for (const i of order) {
+    const x = sh[i]!;
+    shell.kind.push(x.kind), shell.declared.push(x.declared), shell.first.push(faceUse.length);
+    shell.count.push(x.faces.length), shell.id.push(x.id);
+    for (let j = 0; j < x.faces.length; j++) faceUse.push(x.faces[j]!);
+  }
   const itemRef = Int32Array.from(m.item.ref);
   for (let i = 0; i < itemRef.length; i++) {
     if (m.item.kind[i] === ITEM_KIND.body && itemRef[i]! >= 0) itemRef[i] = bodyTo[itemRef[i]!]!;
   }
   const columns: Record<string, ArrayLike<number>> = {
-    'shell.kind': sh.kind, 'shell.declared': sh.declared, 'shell.first': sh.first, 'shell.count': sh.count,
-    'shell.id': sh.id, 'faceUse.face': faceUse, 'body.kind': bd.kind, 'body.declared': bd.declared,
+    'shell.kind': shell.kind, 'shell.declared': shell.declared, 'shell.first': shell.first,
+    'shell.count': shell.count, 'shell.id': shell.id, 'faceUse.face': faceUse, 'body.kind': bd.kind,
+    'body.declared': bd.declared,
     'body.first': bd.first, 'body.count': bd.count, 'body.id': bd.id, 'member.ref': member, 'item.ref': itemRef,
   };
   // The copy table without the rows of ids the joins and re-formed shells dropped (validateBrep's copyWithoutRow).
@@ -429,7 +445,7 @@ function reshell(m: BrepData, sewnRows: Set<number>): Pick<SewResult, 'model' | 
   for (const t of ['curve', 'surface', 'vertex', 'edge', 'coedge', 'loop', 'face', 'item'] as const) {
     for (const x of m[t].id) if (x) held.add(x);
   }
-  for (const x of [...sh.id, ...bd.id]) if (x) held.add(x);
+  for (const x of [...shell.id, ...bd.id]) if (x) held.add(x);
   const copies: number[] = [];
   for (let k = 0; k < rowCount(m, 'copy'); k++) if (held.has(m.copy.id[k]!)) copies.push(k);
   if (copies.length !== rowCount(m, 'copy')) {

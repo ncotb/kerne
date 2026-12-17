@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, BODY_KIND, BrepBuilder, type BrepData, FACING, FACING_FROM, ITEM_KIND, openAnalysis,
-  ORIENTATION, rowCount, SHELL_KIND } from '@ncotb/cad-brep';
+import { analysisFor, BODY_KIND, BrepBuilder, type BrepData, brepFromJson, brepToJson, FACING, FACING_FROM, ITEM_KIND,
+  openAnalysis, ORIENTATION, rowCount, SHELL_KIND } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healFix } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
@@ -175,6 +175,17 @@ test('edgeSew: loose faces it connects given a shell and a sheet body of their o
   // Its new body and shell without ids, for healing's exit to give.
   assert.equal(r.model.body.id[0], 0);
   assert.equal(r.model.shell.id[0], 0);
+});
+
+test('edgeSew in healPart: its shells in the order their bodies use them, as the builder writes them (canonical: a '
+  + 'JSON round trip gives the healed model back)', async () => {
+  // (The box's six sheet bodies joined into the first; a seventh face far off, its body after them, left as it is.)
+  const far: Quad = { corners: [[50, 0, 0], [60, 0, 0], [60, 10, 0], [50, 10, 0]], normal: [0, 0, 1] };
+  const m = (await healPart(part([...boxFaces(), far]), {}, module)).model;
+  assert.deepEqual([rowCount(m, 'body'), rowCount(m, 'shell')], [2, 2]);
+  assert.deepEqual([...m.member.ref], [0, 1]);
+  assert.deepEqual([m.shell.count[0], m.shell.count[1]], [6, 1]);
+  assert.ok(Buffer.from(brepFromJson(brepToJson(m)).buffer).equals(Buffer.from(m.buffer)));
 });
 
 test('edgeSew: a box missing a face sewn into one open sheet, not a solid', () => {
