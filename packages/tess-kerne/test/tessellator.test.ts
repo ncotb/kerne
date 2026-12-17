@@ -26,7 +26,7 @@ import { type KerneFactory, type KerneInitOptions, KerneTessellator, INSERTED_KI
 import { failedCauses, failedKinds, keptDefects } from '../src/causes.ts';
 import { Geometry } from '../../cad-geom/src/index.ts';
 import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, bentApex, bsplineApexHole, bsplineDome, bumpPatch, cap,
-  poleRowFan, spikeCut,
+  coneApexLoop, poleRowFan, spikeCut,
   cuspPocket_, fold, halfCap, knotAtEnd,
   loopless, luneOnSeam, luneQuarter, meridianHemisphere, seamByInversion, seamFlipped, torusOuterHalf, uFold }
   from '../native/test/models.ts';
@@ -1930,6 +1930,57 @@ test('reported, against geometry worked out apart from tess-kerne: spheres\' dis
   const corners = worstFacetAngle(cyl, (p) => [p[0]!, p[1]!, 0]);
   assert.ok(y!.maxSurfaceAngleDeviationRadians >= corners - 1e-6 && y!.maxSurfaceAngleDeviationRadians <= 0.26,
     `${y!.maxSurfaceAngleDeviationRadians} ${corners}`);
+});
+
+test('reported: a cone\'s apex fan judged against the surface\'s normal along each facet (its generator\'s), not '
+  + 'the apex point\'s one normal: the worst at the corners, within the angle; natively and as WebAssembly',
+{ skip }, async () => {
+  // (coneApexLoop: apex (0, 0, -1), semi-angle 45 deg, opening up to its base circle of radius 1 at z = 0. The normal
+  // at azimuth phi, along its generator and so at the apex too along it: (cos phi, sin phi, -1) / sqrt 2, reversed
+  // where the face runs against the surface.)
+  const builds = [await tessellator(), new KerneTessellator()];
+  await builds[1]!.init({ runAs: 'wasm' });
+  for (const [k, t] of builds.entries())
+    for (const turned of [false, true])
+      for (const angularDeflection of [0.26, 0.5]) {
+        const what = `${k ? 'wasm' : 'default build'}, turned ${turned}, ${angularDeflection}`;
+        const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(coneApexLoop(turned).finish().buffer),
+          linearDeflection: 0.01, angularDeflection });
+        const y = r.reported![0]!, f = r.faces[0]!;
+        const at = (v: number) => [0, 1, 2].map((i) => r.positions[3 * v + i]! + (r.origin?.[i] ?? 0));
+        const s = turned ? -1 : 1;
+        const normalAt = (phi: number) => [s * Math.cos(phi) / Math.SQRT2, s * Math.sin(phi) / Math.SQRT2,
+          -s / Math.SQRT2];
+        let worst = 0, fan = 0;
+        for (let i = f.start; i < f.start + f.count; i += 3) {
+          const p = [0, 1, 2].map((j) => at(r.indices[i + j]!));
+          const e = p[1]!.map((x, j) => x - p[0]![j]!), h = p[2]!.map((x, j) => x - p[0]![j]!);
+          const g = [e[1]! * h[2]! - e[2]! * h[1]!, e[2]! * h[0]! - e[0]! * h[2]!, e[0]! * h[1]! - e[1]! * h[0]!];
+          const gl = Math.hypot(g[0]!, g[1]!, g[2]!);
+          if (!(gl > 0)) continue;
+          for (let j = 0; j < 3; j++) {
+            const q = p[j]!, apex = Math.hypot(q[0]!, q[1]!) < 1e-9;
+            // (At the apex, the facet's way in: the middle of its other corners' azimuths.)
+            const o1 = p[(j + 1) % 3]!, o2 = p[(j + 2) % 3]!;
+            const phi = apex ? Math.atan2(Math.sin(Math.atan2(o1[1]!, o1[0]!)) + Math.sin(Math.atan2(o2[1]!, o2[0]!)),
+              Math.cos(Math.atan2(o1[1]!, o1[0]!)) + Math.cos(Math.atan2(o2[1]!, o2[0]!))) : Math.atan2(q[1]!, q[0]!);
+            if (apex) fan++;
+            const n = normalAt(phi);
+            worst = Math.max(worst, Math.acos(Math.min(1, Math.max(-1, (g[0]! * n[0]! + g[1]! * n[1]!
+              + g[2]! * n[2]!) / gl))));
+          }
+        }
+        assert.ok(fan >= 3, `${what}: ${fan} facets at the apex`);
+        assert.ok(worst < angularDeflection, `${what}: the mesh's worst ${worst}`);
+        assert.ok(y.surfaceAngleCheck === CHECK.sampled || y.surfaceAngleCheck === CHECK.bounded, what);
+        if (y.surfaceAngleCheck === CHECK.sampled) {
+          assert.ok(Math.abs(y.maxSurfaceAngleDeviationRadians - worst) < 1e-6,
+            `${what}: ${y.maxSurfaceAngleDeviationRadians} against ${worst}`);
+        } else {
+          assert.ok(y.maxSurfaceAngleDeviationRadians >= worst - 1e-6
+            && y.maxSurfaceAngleDeviationRadians <= angularDeflection, `${what}: ${y.maxSurfaceAngleDeviationRadians}`);
+        }
+      }
 });
 
 test('reported: a check bounded only within the limit the face was meshed to (its distance within the deflection, its '
