@@ -1450,3 +1450,26 @@ test('surfaceClosed: a direction closed in fact at the tolerance asked (the part
   assert.ok(s === 'ok' && Math.abs(pu as number - 2 * Math.PI) < 1e-12 && pv === 0);
   assert.equal(g.surfaceClosed(7, 0.01).status, 'invalidModel');
 });
+
+test('selfIntersectFace judges contacts in 3D through the surface: neutron\'s hairpin (the mcad-step demo '
+  + 'neutron.stpZ #1623\'s face #77379 alone, healed: its edge #43605, straight in 3D, a U in (u, v) on a surface '
+  + 'stretched about 900 times more in u than in v) none; bug25166_piston #30604\'s face #18023 alone, healed, its '
+  + 'edge\'s real touch (its arc out 5 x the tolerance between passages 6e-5 apart) kept', { skip }, async () => {
+  const module = await init();
+  const read = (name: string) =>
+    new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, 'data', name)));
+  {
+    // (At the (u, v) tolerance alone, two crossings at 0.469 / 0.531 and 0.488 / 0.512 of the edge: points 0.0099 and
+    // 0.0025 mm apart along a curve 0.159 long, within the face's tolerance, 0.02.)
+    using g = new Geometry(module, read('neutron-hairpin.cbr'));
+    const self = g.selfIntersectFace(0, 0);
+    assert.deepEqual([self.self, self.crossings, self.touches, self.overlaps], ['ok', 0, 0, 0]);
+  }
+  {
+    using g = new Geometry(module, read('piston-touch.cbr'));
+    const self = g.selfIntersectFace(0, 0);
+    assert.deepEqual([self.self, self.crossings, self.touches], ['ok', 0, 1]);
+    assert.ok(Math.abs(self.points[0]!.ta - 0.6248) < 1e-3 && Math.abs(self.points[0]!.tb - 0.6265) < 1e-3,
+      JSON.stringify(self.points));
+  }
+});

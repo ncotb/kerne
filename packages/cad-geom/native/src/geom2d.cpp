@@ -59,6 +59,7 @@ double onPolylineDelta(double tol) {
 namespace {
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 Vec2 xy(Vec3 v) { return {v.x, v.y}; }
 double len(Vec2 v) { return std::hypot(v.x, v.y); }
@@ -1239,9 +1240,30 @@ double strays(const Curve& c, double a, double b, Vec2 p) {
   return far;
 }
 
+/**
+ * How far c over [a, b] strays from p in 3D through the lift, by 64 steps (an estimate); NaN where a step can't be
+ * lifted (off the surface's domain), the contact then judged in (u, v) as without a lift.
+ */
+double strays3(const Lift& L, const Curve& c, double a, double b, Vec3 p) {
+  double far = 0;
+  for (int k = 0; k <= 64; k++) {
+    Vec3 q;
+    if (!L.at(at(c, a + (b - a) * k / 64).p, q)) return kNaN;
+    far = std::max(far, norm(q - p));
+  }
+  return far;
+}
+
+/**
+ * The 3D points of a contact's two passages (a's at ta, b's at tb) through the lift, and whether both could be lifted.
+ */
+bool passages3(const Lift& L, const Curve& a, double ta, const Curve& b, double tb, Vec3& pa, Vec3& pb) {
+  return L.at(at(a, ta).p, pa) && L.at(at(b, tb).p, pb);
+}
+
 } // namespace
 
-Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whole) {
+Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whole, const Lift* lift) {
   Intersections2 out;
   out.status = Status::ok;
   std::vector<double> cuts, corners;
@@ -1252,6 +1274,15 @@ Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whol
     if (c.bound({cuts[k], cuts[k + 1]}, boxes[k]) != Status::ok) boxes[k] = {{-kInf, kInf}, {-kInf, kInf}, {0, 0}};
   auto apart = [&](const Crossing& k) {
     const double lo = std::min(k.ta, k.tb), hi = std::max(k.ta, k.tb);
+    Vec3 pa, pb;
+    if (lift && passages3(*lift, c, k.ta, c, k.tb, pa, pb)) {
+      // (In 3D: the passages within the lift's tolerance, the arcs straying past twice it from their midpoint.)
+      if (norm(pa - pb) > lift->tol) return false;
+      const Vec3 m = 0.5 * (pa + pb);
+      const double in = strays3(*lift, c, lo, hi, m);
+      const double out = whole ? std::max(strays3(*lift, c, hi, r.hi, m), strays3(*lift, c, r.lo, lo, m)) : 0;
+      if (!std::isnan(in) && !std::isnan(out)) return in > 2 * lift->tol && (!whole || out > 2 * lift->tol);
+    }
     return strays(c, lo, hi, k.p) > 2 * tol
       && (!whole || std::max(strays(c, hi, r.hi, k.p), strays(c, r.lo, lo, k.p)) > 2 * tol);
   };
@@ -1306,7 +1337,10 @@ Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whol
   out.overlaps.clear();
   for (const Overlap& o : merged) {
     const double lo = std::min(o.a.lo, o.b.lo), hi = std::max(o.a.hi, o.b.hi);
-    if (strays(c, lo, hi, at(c, lo).p) > 2 * tol) out.overlaps.push_back(o);
+    Vec3 p;
+    const double s3 = lift && lift->at(at(c, lo).p, p) ? strays3(*lift, c, lo, hi, p) : kNaN;
+    const bool far = !std::isnan(s3) ? s3 > 2 * lift->tol : strays(c, lo, hi, at(c, lo).p) > 2 * tol;
+    if (far) out.overlaps.push_back(o);
   }
   auto within = [&](double t, Range q) { return meet(t, q.lo) && meet(q.hi, t); };
   out.crossings.erase(std::remove_if(out.crossings.begin(), out.crossings.end(), [&](const Crossing& k) {
@@ -1318,7 +1352,7 @@ Intersections2 selfIntersectCurve(const Curve& c, Range r, double tol, bool whol
 }
 
 
-Intersections2 selfIntersect2(const Loop2& loop, double tol) {
+Intersections2 selfIntersect2(const Loop2& loop, double tol, const Lift* lift) {
   Intersections2 out;
   out.status = Status::ok;
   const int n = static_cast<int>(loop.pieces.size());
@@ -1364,10 +1398,13 @@ Intersections2 selfIntersect2(const Loop2& loop, double tol) {
   for (auto [i, j] : pairs) {
     const LoopPiece &A = loop.pieces[i], &B = loop.pieces[j];
     bool neighbours = j == i + 1 || (i == 0 && j == n - 1);
-    Intersections2 x = i == j ? selfIntersectCurve(*A.curve, A.range, tol, n == 1)
+    Intersections2 x = i == j ? selfIntersectCurve(*A.curve, A.range, tol, n == 1, lift)
                               : intersect2(*A.curve, A.range, *B.curve, B.range, tol);
     if (x.status != Status::ok) out.status = x.status;
     for (const Crossing& c : x.crossings) {
+      Vec3 pa, pb;
+      if (i != j && lift && passages3(*lift, *A.curve, c.ta, *B.curve, c.tb, pa, pb) && norm(pa - pb) > lift->tol)
+        continue;
       double sa = snap(i, c.ta), sb = snap(j, c.tb);
       // Neighbours' shared end isn't a self-intersection.
       if (neighbours && near(sa, sb)) continue;
