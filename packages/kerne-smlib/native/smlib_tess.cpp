@@ -48,6 +48,7 @@ struct Result
   std::vector<uint32_t> curves;    // triples: entityId (0 = unknown), first point, point count
   std::vector<float> points;
   std::vector<uint32_t> pointIds;  // 0 = unknown
+  std::vector<uint32_t> splitOf;   // per vertex, its class's smallest vertex (cad-scene's split.ts)
   std::string diag;                // JSON object text
 };
 Result g;
@@ -888,6 +889,8 @@ void meshPart(const uint8_t* buf, size_t len, BuiltPart& part, double linDefl, d
   double oz, std::string& diag)
 {
   std::map<long, FaceMesh> meshes; // by face row (-1: a face SMLib made without one)
+  // Vertices that are one point, as (face row, index in meshes[row]) pairs: classes by topology (splitOf).
+  std::vector<std::pair<std::pair<long, uint32_t>, std::pair<long, uint32_t>>> links;
   std::set<long> measured, seen;
   Stats st;
   // A placed item's B-reps (each shell of a body) at a time: their face meshes (by face row) and the faces' uses of
@@ -1154,13 +1157,40 @@ void meshPart(const uint8_t* buf, size_t len, BuiltPart& part, double linDefl, d
     for (auto& [row, fm] : local) st.folded += unfold(fm);
     st.unjoined += openRows(part, sides, local, st.unjoinedRows);
     if (gEdges) emitEdges(part, sides);
+    std::map<const FaceMesh*, std::pair<long, uint32_t>> where; // each face's meshing: its row and base there
     for (auto& [row, fm] : local)
     {
       FaceMesh& to = meshes[row];
       uint32_t base = (uint32_t)(to.pos.size() / 3);
+      where[&fm] = {row, base};
       to.pos.insert(to.pos.end(), fm.pos.begin(), fm.pos.end());
       to.nrm.insert(to.nrm.end(), fm.nrm.begin(), fm.nrm.end());
       for (uint32_t i : fm.tri) to.tri.push_back(base + i);
+    }
+    // The classes: the vertices of one model edge's sides at one position as output (single precision, minus the
+    // origin) one point; positions are never compared but along an edge, so shells touching at a point, or faces
+    // meeting at a point no edge joins, stay apart. (A model vertex's copies join through the edges at it: a face's
+    // vertex there is on both its edges. A face's own points repeated off its edges stay apart: manifold_corpus
+    // counts the edges they leave open as apart within one face.)
+    using F3 = std::array<float, 3>;
+    auto f3 = [](const FaceMesh& fm, uint32_t i) {
+      return F3{(float)fm.pos[3 * i], (float)fm.pos[3 * i + 1], (float)fm.pos[3 * i + 2]};
+    };
+    for (auto& [row, of] : sides)
+    {
+      std::map<F3, std::pair<long, uint32_t>> first;
+      for (Side& s : of)
+      {
+        auto w = where.find(s.fm);
+        if (w == where.end()) continue;
+        for (auto& seg : s.segs)
+          for (uint32_t i : seg)
+          {
+            std::pair<long, uint32_t> v{w->second.first, w->second.second + i};
+            auto [it, fresh] = first.emplace(f3(*s.fm, i), v);
+            if (!fresh && it->second != v) links.push_back({it->second, v});
+          }
+      }
     }
     if (gMeasures)
     {
@@ -1191,16 +1221,32 @@ void meshPart(const uint8_t* buf, size_t len, BuiltPart& part, double linDefl, d
     }
   }
   int failed = 0;
+  std::map<long, uint32_t> rowBase;
   for (auto& [row, fm] : meshes)
   {
     // (Again over the groups' meshes together: a face in two shells meshed in each.)
     st.folded += unfold(fm);
     uint32_t base = (uint32_t)(g.positions.size() / 3);
+    rowBase[row] = base;
     for (double x : fm.pos) g.positions.push_back((float)x);
     for (double x : fm.nrm) g.normals.push_back((float)x);
     g.faces.insert(g.faces.end(), {idOf(part.faceIds, row), (uint32_t)g.indices.size(), (uint32_t)fm.tri.size()});
     for (uint32_t i : fm.tri) g.indices.push_back(base + i);
   }
+  // Each vertex's class's smallest vertex: a union-find over the links, each root its class's smallest.
+  g.splitOf.resize(g.positions.size() / 3);
+  for (uint32_t v = 0; v < (uint32_t)g.splitOf.size(); v++) g.splitOf[v] = v;
+  auto find = [&](uint32_t x) {
+    while (g.splitOf[x] != x) x = g.splitOf[x] = g.splitOf[g.splitOf[x]];
+    return x;
+  };
+  for (auto& [a, b] : links)
+  {
+    uint32_t x = find(rowBase[a.first] + a.second), y = find(rowBase[b.first] + b.second);
+    if (x < y) g.splitOf[y] = x;
+    else if (y < x) g.splitOf[x] = y;
+  }
+  for (uint32_t v = 0; v < (uint32_t)g.splitOf.size(); v++) g.splitOf[v] = find(v);
   std::string failedIds;
   for (long row : seen)
     if (!meshes.count(row) || meshes[row].tri.empty())
@@ -1354,6 +1400,8 @@ int smlib_num_curves() { return (int)(g.curves.size() / 3); }
 const float* smlib_points() { return g.points.data(); }
 const uint32_t* smlib_point_ids() { return g.pointIds.data(); }
 int smlib_num_points() { return (int)g.pointIds.size(); }
+// Per vertex (smlib_num_vertices of them), its class's smallest vertex: the vertices that are one point.
+const uint32_t* smlib_split_of() { return g.splitOf.data(); }
 const char* smlib_diag() { return g.diag.c_str(); }
 void smlib_free() { g = Result(); }
 }
