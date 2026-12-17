@@ -189,7 +189,7 @@ test('logs: a log whose entry sets IDLE_MS gets it from logDefaults, so its head
       if (idleMs(env) === 0) off++;
     }
   }
-  // (The logs made with the watchdog off: heal_again, named, heal_effect's two, oracle, classify, coverage, manifold,
-  // smlib_occt.)
+  // (The logs made with the watchdog off: heal_again, named, heal_effect's two, oracle, classify, coverage,
+  // manufacturing, smlib_occt.)
   assert.equal(off, 9);
 });
