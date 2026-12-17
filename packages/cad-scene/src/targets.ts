@@ -166,12 +166,16 @@ export interface CriterionClass {
   limit?: number;
   ratio?: number;
   /**
-   * Past the limit by an amount not measured: crit-distance, crit-angle tess-kerne's "failed, unmeasured"; crit-area
-   * unmeasurable (no value, so the choice between two such meshes goes to the next criterion).
+   * crit-area unmeasurable: past the limit by an amount not measured (no value, so the choice between two such meshes
+   * goes to the next criterion).
    */
   unmeasured?: boolean;
   /** The value the worst at samples (CHECK.sampled): a lower bound on the face's worst. */
   sampled?: boolean;
+  /** The value an upper bound on the face's worst (CHECK.bounded). */
+  bounded?: boolean;
+  /** crit-distance, crit-angle: not applicable (CHECK.notApplicable: no triangles, or no B-rep), so passed. */
+  notApplicable?: boolean;
 }
 
 export interface FaceClasses {
@@ -181,8 +185,16 @@ export interface FaceClasses {
   overall: 'pass' | 'warn' | 'error';
 }
 
-/** What classify needs besides the record: the request's deflections (crit-distance's and crit-angle's true limits). */
-export interface ClassifyContext { linearDeflection: number; angularDeflection: number }
+/**
+ * What classify needs besides the record: the request's deflections (crit-distance's and crit-angle's true limits),
+ * and crit-triangles' expected counts by face id where triage counted them (triagePart); where `expected` is absent
+ * the records' own count is read.
+ */
+export interface ClassifyContext {
+  linearDeflection: number;
+  angularDeflection: number;
+  expected?: ReadonlyMap<number, number>;
+}
 
 /** A magnitude's class by its ratio to the true limit: past error, past warn, else passed. */
 function byRatio(level: Level, ratio: number): FaceClass {
@@ -228,21 +240,21 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
       ? 'warn' : 'pass') : past(lb);
     c['crit-area'] = { class: cl, value: m, limit: a, ratio: off };
   }
-  // crit-distance, crit-angle: the backend's own checks (tess-kerne's) or the mesh judge's, else unchecked (no judge
-  // among the reasons).
+  // crit-distance, crit-angle: the backend's own values (tess-kerne's) or the mesh judge's; unchecked where unmeasured
+  // or unmeasurable; passed where not applicable (no triangles, which crit-complete judges, or no B-rep). A bound is
+  // classed by its value as a measure is (within the limit it proves a pass; past it, conservatively, as if exact).
   const check = (which: 'crit-distance' | 'crit-angle', code: number, value: number, limit: number): CriterionClass => {
-    if (code === CHECK.unchecked || code === CHECK.noJudge) return { class: 'unchecked' };
-    if (code === CHECK.passed) return { class: 'pass', limit };
-    // (Past the limit by an amount not measured: a warning, whatever the error level, which is a multiple we lack.)
-    if (code === CHECK.failedUnmeasured) return { class: 'warn', limit, unmeasured: true };
-    if (!hasValue(code)) return { class: 'unchecked' };
+    if (code === CHECK.notApplicable) return { class: 'pass', limit, notApplicable: true };
+    if (!hasValue(code) || Number.isNaN(value)) return { class: 'unchecked' };
     return { class: byRatio(L[which], value / limit), value, limit, ratio: value / limit,
-      ...(code === CHECK.sampled ? { sampled: true } : {}) };
+      ...(code === CHECK.sampled ? { sampled: true } : {}), ...(code === CHECK.bounded ? { bounded: true } : {}) };
   };
   const tol = r('tolerance');
-  c['crit-distance'] = check('crit-distance', r('deviationCheck'), r('deviation'),
+  c['crit-distance'] = check('crit-distance', r('deflectionCheck'), r('maxSurfaceDeflectionMillimeters'),
     Math.max(ctx.linearDeflection, Number.isFinite(tol) ? tol : 0));
-  c['crit-angle'] = check('crit-angle', r('normalCheck'), r('normalAngle'), ctx.angularDeflection);
+  // (In degrees, the records' unit; the context's deflection in radians.)
+  c['crit-angle'] = check('crit-angle', r('surfaceAngleCheck'), r('maxSurfaceAngleDeviationDegrees'),
+    ctx.angularDeflection * 180 / Math.PI);
   // crit-turned: turned against the shipped normals.
   const turned = r('turned');
   c['crit-turned'] = turned < 0 ? { class: 'unchecked' }
@@ -270,7 +282,9 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
       ratio: longest / (frac * size) };
   // crit-triangles: min(ceiling, max(floor, multiple x expected)); without a count, passed to the floor, an error past
   // the ceiling, unverified between.
-  const expected = r('expectedSource') === EXPECTED.none ? NaN : r('expected');
+  const counted = ctx.expected?.get(records.entityId[k]!);
+  const expected = ctx.expected ? (counted !== undefined && counted > 0 ? counted : NaN)
+    : r('expectedSource') === EXPECTED.none ? NaN : r('expected');
   if (Number.isFinite(expected)) {
     const limit = Math.min(target.ceiling, Math.max(H_FLOOR, H_MULTIPLE * expected));
     c['crit-triangles'] = { class: byRatio(L['crit-triangles'], triangles / limit), value: triangles, limit,

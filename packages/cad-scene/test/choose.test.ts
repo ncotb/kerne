@@ -12,7 +12,7 @@ import { CHECK, chooseLod, coded, type Diagnostic, faceRecords, FallbackTessella
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 import './host-modules.ts';
 
-// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 
 const model = cube().finish();
@@ -240,7 +240,8 @@ test('by target: each side\'s crit-triangles the other\'s backend cap where it h
   // triangles, 1,280 unsewn), the fallback's 200 x 503 (201,200, 1,406). The fallback reports its cap's count, as
   // tess-kerne does: 3,157, so crit-triangles' limit is 64 x 3,157 = 202,048 on both once shared.
   const capped = (): TessellationResult => ({ ...grid(sound(), 21, 200, 503), reported: FACES.map((entityId) => ({
-    entityId, deviationCheck: 3, deviation: NaN, normalCheck: 3, normalAngle: NaN, expected: 3157 })) });
+    entityId, deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded,
+    maxSurfaceAngleDeviationRadians: 0.01, expected: 3157 })) });
   const { t } = await both(() => without(grid(sound(), 21, 320, 320), 23), capped);
   assert.equal((await t.tessellate(request())).backend, 'a 1, with 2 faces by b 1');
   // (Without a count, the primary's face 21 unverified by crit-triangles between the floor and the ceiling, and the
@@ -253,7 +254,8 @@ test('by target: the fallback given the primary\'s expected counts from its reco
   + 'primary none; not where the primary failed the part', async () => {
   const counts = [100, 101, 102, 103, 104, 105];
   const reported = (r: TessellationResult): TessellationResult => ({ ...r, reported: FACES.map((entityId, k) => ({
-    entityId, deviationCheck: 3, deviation: NaN, normalCheck: 3, normalAngle: NaN, expected: counts[k]! })) });
+    entityId, deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded,
+    maxSurfaceAngleDeviationRadians: 0.01, expected: counts[k]! })) });
   // (Face 26 not reported: no count, NaN.)
   const partly = (r: TessellationResult): TessellationResult => ({ ...r, reported: r.reported!.slice(0, 5) });
   const { t, pa, pb } = await both(() => partly(reported(without(sound(), 23))), sound);
@@ -517,8 +519,8 @@ test('tessellateScene\'s target judges a face\'s normals crit-angle against the 
     const r = sound();
     const records = faceRecords({ linearDeflection: 0.01 }, r, model);
     const k = Array.from(records.entityId).indexOf(22);
-    records.normalCheck[k] = CHECK.measured;
-    records.normalAngle[k] = 0.3;
+    records.surfaceAngleCheck[k] = CHECK.measured;
+    records.maxSurfaceAngleDeviationDegrees[k] = 0.3 * 180 / Math.PI;
     return { ...r, records };
   };
   const s = scene();

@@ -12,7 +12,7 @@ import { CHECK, chooseLod, deflectionFor, hasCode, type Lod, type Mesh, modelSiz
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 import './host-modules.ts';
 
-// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 
 type V3 = [number, number, number];
@@ -92,8 +92,9 @@ test('tessellateScene: a 140 m part\'s request floored under rendering alone, a 
 test('tessellateScene: crit-distance judged against the floored deflection: 2 mm off on a 140 m part a warning '
   + 'under rendering (1.4 mm the limit), an error under manufacturing (0.1 mm)', async () => {
   const face = quads(big).faces[0]!.entityId!;
-  const off = (): TessellationResult => ({ ...sound(big), reported: [{ entityId: face, deviationCheck: CHECK.measured,
-    deviation: 2, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 }] });
+  const off = (): TessellationResult => ({ ...sound(big), reported: [{ entityId: face, deflectionCheck: CHECK.measured,
+    maxSurfaceDeflectionMillimeters: 2, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
+    expected: 2 }] });
   const judged = async (target: 'rendering' | 'manufacturing') => {
     const s = sceneOf(big);
     const out = await tessellateScene(s, fake(off), { target, linearDeflection: 0.1, angularDeflection: 0.5 });
@@ -111,9 +112,9 @@ test('tessellateScene: crit-distance judged against the floored deflection: 2 mm
 test('tessellateScene: a sampled crit-distance or crit-angle (a lower bound) judged as a measured one, its verdict\'s '
   + 'finding said sampled; a measured one not', async () => {
   const face = quads(big).faces[0]!.entityId!;
-  const findings = async (deviationCheck: number, normalCheck: number) => {
-    const off = (): TessellationResult => ({ ...sound(big), reported: [{ entityId: face, deviationCheck,
-      deviation: 2, normalCheck, normalAngle: 1.5, expected: 2 }] });
+  const findings = async (deflectionCheck: number, surfaceAngleCheck: number) => {
+    const off = (): TessellationResult => ({ ...sound(big), reported: [{ entityId: face, deflectionCheck,
+      maxSurfaceDeflectionMillimeters: 2, surfaceAngleCheck, maxSurfaceAngleDeviationRadians: 1.5, expected: 2 }] });
     const s = sceneOf(big);
     const out = await tessellateScene(s, fake(off), { target: 'manufacturing', linearDeflection: 0.1,
       angularDeflection: 0.5 });
@@ -122,10 +123,12 @@ test('tessellateScene: a sampled crit-distance or crit-angle (a lower bound) jud
       ? verdict.data.findings.filter((f) => f.criterion === 'crit-distance' || f.criterion === 'crit-angle')
         .map((f) => [f.criterion, f.value, f.sampled]) : [] };
   };
+  // (The angle reported in radians, judged and said in degrees.)
+  const deg = 1.5 * 180 / Math.PI;
   assert.deepEqual(await findings(CHECK.sampled, CHECK.sampled), { withheld: [face],
-    findings: [['crit-distance', 2, true], ['crit-angle', 1.5, true]] });
-  assert.deepEqual(await findings(CHECK.measured, CHECK.lowerBound), { withheld: [face],
-    findings: [['crit-distance', 2, undefined], ['crit-angle', 1.5, undefined]] });
+    findings: [['crit-distance', 2, true], ['crit-angle', deg, true]] });
+  assert.deepEqual(await findings(CHECK.measured, CHECK.bounded), { withheld: [face],
+    findings: [['crit-distance', 2, undefined], ['crit-angle', deg, undefined]] });
 });
 
 test('chooseLod: under rendering a large part\'s level coarser than asked but within its floor is chosen; '

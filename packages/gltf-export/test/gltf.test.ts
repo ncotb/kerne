@@ -900,7 +900,8 @@ test('extras: a part\'s meshForExport written with its records as `mesh` (read b
   const s = scene();
   const m = meshes().get(0)!;
   const r = emptyRecords([8, 7], 3);
-  r.triangles.set([1, 1]), r.deviation.set([0.01, NaN]), r.deviationCheck.set([CHECK.measured, CHECK.unchecked]);
+  r.triangles.set([1, 1]), r.maxSurfaceDeflectionMillimeters.set([0.01, NaN]);
+  r.deflectionCheck.set([CHECK.measured, CHECK.unmeasured]);
   const slot: Mesh = { ...m, provenance: 'tessellated', faceTriageRecords: r, withheldFaces: [9],
     facesFromFallback: [7], tessParams: { primaryBackend: 'kerne', primaryBackendVersion: '1', target: 'rendering',
       deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 10,

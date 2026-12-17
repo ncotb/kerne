@@ -200,31 +200,32 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
  * The records with the turned faces' (`ids`) crit-angle measured on the turned mesh `r`, which the shipped mesh's
  * value doesn't give (the worst of pi less each angle isn't pi less the worst): where healing oriented the model's
  * shells (`healed`), its faces' senses are right, so the turned faces are judged against them by the thread's mesh
- * judge (CHECK.noJudge with NO_MESH_JUDGE; none set throws MeshJudgeError); elsewhere the source's senses may be what
- * was wrong, and a judge set or not, their crit-angle is unchecked.
+ * judge (unmeasured with NO_MESH_JUDGE, unmeasurable where it gives none; none set throws MeshJudgeError); elsewhere
+ * the source's senses may be what was wrong, and a judge set or not, their crit-angle is unmeasured (a check not run).
  * crit-distance doesn't depend on the winding: kept.
  */
 function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: ReadonlySet<number>,
   deflection: number, healed: boolean): FaceRecords {
-  const normalCheck = rec.normalCheck.slice(), normalAngle = rec.normalAngle.slice();
+  const check = rec.surfaceAngleCheck.slice(), angle = rec.maxSurfaceAngleDeviationDegrees.slice();
   const rowOf = new Map<number, number>();
-  rec.entityId.forEach((id, k) => { if (ids.has(id)) rowOf.set(id, k), normalCheck[k] = CHECK.unchecked,
-    normalAngle[k] = NaN; });
+  rec.entityId.forEach((id, k) => {
+    // (A face without triangles stays not applicable.)
+    if (ids.has(id) && check[k] !== CHECK.notApplicable) rowOf.set(id, k), check[k] = CHECK.unmeasured, angle[k] = NaN;
+  });
   const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && ids.has(f.entityId));
   const judge = healed && faces.length ? requiredMeshJudge() : undefined;
-  if (judge === null) {
-    for (const f of faces) {
-      const k = rowOf.get(f.entityId!);
-      if (k !== undefined) normalCheck[k] = CHECK.noJudge;
-    }
-  } else if (judge) {
+  if (judge) {
     const j = judge.judge(d, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection);
     for (let i = 0; i < faces.length; i++) {
-      const k = rowOf.get(faces[i]!.entityId!), a = j.normalAngle[i]!;
-      if (k === undefined || Number.isNaN(a)) continue;
-      normalAngle[k] = normalCheck[k] === CHECK.sampled ? Math.max(normalAngle[k]!, a) : a;
-      normalCheck[k] = CHECK.sampled;
+      const k = rowOf.get(faces[i]!.entityId!), a = j.normalAngle[i]! * 180 / Math.PI;
+      if (k === undefined) continue;
+      if (Number.isNaN(a)) {
+        if (check[k] !== CHECK.sampled) check[k] = CHECK.unmeasurable;
+        continue;
+      }
+      angle[k] = check[k] === CHECK.sampled ? Math.max(angle[k]!, a) : a;
+      check[k] = CHECK.sampled;
     }
   }
-  return { ...rec, normalCheck, normalAngle };
+  return { ...rec, surfaceAngleCheck: check, maxSurfaceAngleDeviationDegrees: angle };
 }

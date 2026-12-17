@@ -18,13 +18,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 7;
-
-/**
- * tess-kerne's smallest angle by default (its minAngle), the true limit of crit-smallest-angle where a request gives
- * none.
- */
-export const DEFAULT_MIN_ANGLE = 10 * Math.PI / 180;
+export const RECORDS_VERSION = 9;
 
 /**
  * crit-area's classes, as FaceRecords stores them: unverified where the oracle trusts no area; unmeasurable where it
@@ -32,19 +26,26 @@ export const DEFAULT_MIN_ANGLE = 10 * Math.PI / 180;
  */
 export const AREA = { pass: 0, short: 1, over: 2, unverified: 3, unmeasurable: 4 } as const;
 /**
- * crit-distance and crit-angle: unchecked (no measure: a face that couldn't be judged); measured (the value the worst
- * found, so the face passes where it's within the limit); a lower bound (the measuring stopped at the first point past
- * the limit); passed with no value (nothing was past the limit, nothing measured); failed with no value; sampled (the
- * worst at samples, so a lower bound on the face's worst: past the limit it fails, within it it passes unproven); no
- * judge (a face to judge on a thread that set NO_MESH_JUDGE: unchecked, for that reason). Read whether a check carries
- * its value with hasValue, never by comparing to one code.
+ * How a face's worst distance from its surface and worst normal angle were found (crit-distance, crit-angle):
+ * - unmeasured: nobody measured it, so it can be judged later without meshing again (a thread without a mesh judge,
+ *   NO_MESH_JUDGE; a check not run);
+ * - measured: the face's worst, exactly;
+ * - bounded: an upper bound on the face's worst (tess-kerne's derivative bounds): within the limit it proves a pass;
+ * - sampled: the worst at samples, a lower bound on the face's worst: past the limit it proves a failure;
+ * - unmeasurable: a measurement was tried and can't be made (no evaluable surface, every sample at a pole; the judge
+ *   refusing the face);
+ * - notApplicable: no triangles, or no B-rep (the mesh is the shape: its value 0 by definition, not measured).
+ * Read whether a check carries its value with hasValue, never by comparing to one code. 0, the default of a fresh
+ * record, is unmeasured.
  */
-export const CHECK = { unchecked: 0, measured: 1, lowerBound: 2, passed: 3, failedUnmeasured: 4, sampled: 5,
-  noJudge: 6 } as const;
+export const CHECK = { unmeasured: 0, measured: 1, bounded: 2, sampled: 3, unmeasurable: 4, notApplicable: 5 } as const;
 
-/** Whether a crit-distance or crit-angle check carries its value: measured, a lower bound or sampled. */
-export const hasValue = (check: number): boolean => check === CHECK.measured || check === CHECK.lowerBound
-  || check === CHECK.sampled;
+/** Whether a crit-distance or crit-angle check carries its value: measured, bounded, sampled or not applicable. */
+export const hasValue = (check: number): boolean => check === CHECK.measured || check === CHECK.bounded
+  || check === CHECK.sampled || check === CHECK.notApplicable;
+
+/** Radians as the records' degrees. */
+const toDegrees = (r: number): number => r * 180 / Math.PI;
 
 /**
  * crit-triangles' expected count: none (unmeasured: no count asked, or the face failed before tess-kerne's count);
@@ -79,7 +80,7 @@ export interface RecordInputs {
  * are Float32 minus the origin, compared exactly: a degenerate triangle has two corners at one position, and mesh
  * edges are welded by position.
  */
-export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 'minAngle'>, r: TessellationResult,
+export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection'>, r: TessellationResult,
   model: BrepData | undefined, inputs: RecordInputs = {}): FaceRecords {
   const ids: number[] = [];
   const rowOf = new Map<number, number>();
@@ -101,7 +102,6 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
   // (A welded edge's number in `x`, either way round; numbered, not keyed by a Map: a part's, past a Map's limit.)
   const key = (x: KeyIndex, a: number, b: number) => (a < b ? x.add(a, b) : x.add(b, a));
   const found = (x: KeyIndex, a: number, b: number) => (a < b ? x.get(a, b) : x.get(b, a)) >= 0;
-  const minAngle = req.minAngle ?? DEFAULT_MIN_ANGLE;
   // The mesh edges along a B-rep edge's polyline, where the result has them: a once-used edge off them is a hole in
   // its face.
   let onPolylines: KeyIndex | undefined;
@@ -120,7 +120,7 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
     const edgeIds = new KeyIndex(2);
     const edges: { x: number; y: number; uses: number; net: number; n: number[]; t: number; a: number }[] = [];
     const folded = new IdMap<number>();  // crit-folds: the smaller triangle of each fold, by triangle, its area
-    let triangles = 0, degenerate = 0, area = 0, turned = 0, below = 0, smallest = Infinity, longest = 0, folds = 0;
+    let triangles = 0, degenerate = 0, area = 0, turned = 0, smallest = Infinity, longest = 0, folds = 0;
     for (const { start, count } of ranges[k]!) {
       for (let t = start; t < start + count; t += 3) {
         const a = ix[t]!, b = ix[t + 1]!, c = ix[t + 2]!;
@@ -141,7 +141,6 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
         const lmin = Math.min(la, lb, lc), lmax = Math.max(la, lb, lc), lmid = la + lb + lc - lmin - lmax;
         const angle = Math.asin(Math.min(1, twice / (lmid * lmax)));
         smallest = Math.min(smallest, angle);
-        if (angle < minAngle) below++;
         if (nm) {
           const s = [0, 1, 2].map((q) => nm[3 * a + q]! + nm[3 * b + q]! + nm[3 * c + q]!);
           if (cr[0]! * s[0]! + cr[1]! * s[1]! + cr[2]! * s[2]! < 0) turned++;
@@ -184,7 +183,6 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
     for (const a of folded.values()) foldArea += a;
     out.foldArea[k] = foldArea;
     out.minAngle[k] = smallest === Infinity ? NaN : smallest;
-    out.belowMinAngle[k] = below;
     out.longestEdge[k] = longest;
     const e = inputs.expected?.get(ids[k]!);
     if (e !== undefined && e > 0) out.expected[k] = e, out.expectedSource[k] = EXPECTED.firstMeshing;
@@ -194,7 +192,20 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection' | 
   judgeAreas(out, r, model, req.linearDeflection);
   takeReported(out, r, rowOf);
   if (model) takeJudged(out, model, r, rowOf, req.linearDeflection);
+  notApplicable(out, model === undefined);
   return out;
+}
+
+/**
+ * crit-distance and crit-angle not applicable: for the faces without triangles, and for every face where there's no
+ * B-rep (`all`: the mesh is the shape, its distance and angle 0 by definition).
+ */
+function notApplicable(out: FaceRecords, all: boolean): void {
+  for (let k = 0; k < out.entityId.length; k++) {
+    if (!all && out.triangles[k]! > 0) continue;
+    out.deflectionCheck[k] = CHECK.notApplicable, out.surfaceAngleCheck[k] = CHECK.notApplicable;
+    out.maxSurfaceDeflectionMillimeters[k] = 0, out.maxSurfaceAngleDeviationDegrees[k] = 0;
+  }
 }
 
 /**
@@ -235,8 +246,8 @@ function recordFans(out: FaceRecords, r: TessellationResult, ranges: readonly { 
 
 /**
  * crit-distance and crit-angle by this thread's mesh judge (setMeshJudge) for the faces with triangles the backend
- * doesn't report, sampled (a face in several pieces its pieces' worst); with NO_MESH_JUDGE they're CHECK.noJudge,
- * and with none set (a host's wiring bug) this throws MeshJudgeError.
+ * doesn't report, sampled (a face in several pieces its pieces' worst), unmeasurable where the judge gives NaN; with
+ * NO_MESH_JUDGE they stay unmeasured, and with none set (a host's wiring bug) this throws MeshJudgeError.
  */
 function takeJudged(out: FaceRecords, model: BrepData, r: TessellationResult, rowOf: ReadonlyMap<number, number>,
   deflection: number): void {
@@ -245,26 +256,23 @@ function takeJudged(out: FaceRecords, model: BrepData, r: TessellationResult, ro
   const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && !reported.has(f.entityId));
   if (!faces.length) return;
   const judge = requiredMeshJudge();
-  if (!judge) {
-    for (const f of faces) {
-      const k = rowOf.get(f.entityId!);
-      if (k !== undefined) out.deviationCheck[k] = CHECK.noJudge, out.normalCheck[k] = CHECK.noJudge;
-    }
-    return;
-  }
+  if (!judge) return;
   const j = judge.judge(model, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection);
   for (let i = 0; i < faces.length; i++) {
     const k = rowOf.get(faces[i]!.entityId!);
     if (k === undefined) continue;
-    const d = j.deviation[i]!, a = j.normalAngle[i]!;
+    const d = j.deviation[i]!, a = toDegrees(j.normalAngle[i]!);
+    // (A face in several pieces: sampled where any piece was, its pieces' worst; unmeasurable only where none was.)
     if (!Number.isNaN(d)) {
-      out.deviation[k] = out.deviationCheck[k] === CHECK.sampled ? Math.max(out.deviation[k]!, d) : d;
-      out.deviationCheck[k] = CHECK.sampled;
-    }
+      out.maxSurfaceDeflectionMillimeters[k] = out.deflectionCheck[k] === CHECK.sampled
+        ? Math.max(out.maxSurfaceDeflectionMillimeters[k]!, d) : d;
+      out.deflectionCheck[k] = CHECK.sampled;
+    } else if (out.deflectionCheck[k] !== CHECK.sampled) out.deflectionCheck[k] = CHECK.unmeasurable;
     if (!Number.isNaN(a)) {
-      out.normalAngle[k] = out.normalCheck[k] === CHECK.sampled ? Math.max(out.normalAngle[k]!, a) : a;
-      out.normalCheck[k] = CHECK.sampled;
-    }
+      out.maxSurfaceAngleDeviationDegrees[k] = out.surfaceAngleCheck[k] === CHECK.sampled
+        ? Math.max(out.maxSurfaceAngleDeviationDegrees[k]!, a) : a;
+      out.surfaceAngleCheck[k] = CHECK.sampled;
+    } else if (out.surfaceAngleCheck[k] !== CHECK.sampled) out.surfaceAngleCheck[k] = CHECK.unmeasurable;
   }
 }
 
@@ -277,9 +285,10 @@ export function emptyRecords(ids: number[], partSize: number | undefined): FaceR
     openEdges: new Uint32Array(n), nonManifoldVertices: new Uint32Array(n), pinchedVertices: new Uint32Array(n),
     holeEdges: new Int32Array(n).fill(-1), tolerance: f64(NaN), area: f64(0), oracleArea: f64(NaN),
     areaClass: new Uint8Array(n),
-    deviation: f64(NaN), deviationCheck: new Uint8Array(n), normalAngle: f64(NaN), normalCheck: new Uint8Array(n),
+    maxSurfaceDeflectionMillimeters: f64(NaN), deflectionCheck: new Uint8Array(n),
+    maxSurfaceAngleDeviationDegrees: f64(NaN), surfaceAngleCheck: new Uint8Array(n),
     turned: new Int32Array(n).fill(-1), folds: new Uint32Array(n), foldArea: f64(0), minAngle: f64(NaN),
-    belowMinAngle: new Uint32Array(n), longestEdge: f64(0),
+    longestEdge: f64(0),
     expected: f64(NaN), expectedSource: new Uint8Array(n), unsewnEdges: new Int32Array(n).fill(-1),
     orientation: new Uint8Array(n), filled: new Uint8Array(n) };
 }
@@ -359,7 +368,8 @@ function judgeAreas(out: FaceRecords, r: TessellationResult, model: BrepData | u
 
 /**
  * crit-distance, crit-angle and crit-triangles where the backend reports its own (TessellationResult.reported:
- * tess-kerne's): its deviation and normal checks as CHECK says, and the expected count its point cap meshed the face to
+ * tess-kerne's): its distance and angle checks as CHECK says, the angle made degrees, and the expected count its point
+ * cap meshed the face to
  * (its last meshing's), so it can't fail crit-triangles against a slightly different number; other backends'
  * crit-triangles the first meshing's (RecordInputs).
  */
@@ -367,10 +377,10 @@ function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMa
   for (const x of r.reported ?? []) {
     const k = rowOf.get(x.entityId);
     if (k === undefined) continue;
-    out.deviationCheck[k] = x.deviationCheck;
-    out.deviation[k] = x.deviation;
-    out.normalCheck[k] = x.normalCheck;
-    out.normalAngle[k] = x.normalAngle;
+    out.deflectionCheck[k] = x.deflectionCheck;
+    out.maxSurfaceDeflectionMillimeters[k] = x.maxSurfaceDeflectionMillimeters;
+    out.surfaceAngleCheck[k] = x.surfaceAngleCheck;
+    out.maxSurfaceAngleDeviationDegrees[k] = toDegrees(x.maxSurfaceAngleDeviationRadians);
     if (x.expected > 0) out.expected[k] = x.expected, out.expectedSource[k] = EXPECTED.backend;
   }
 }

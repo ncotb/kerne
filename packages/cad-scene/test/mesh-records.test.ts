@@ -14,8 +14,10 @@ const params: TessellationParameters = { primaryBackend: 'kerne', fallbackBacken
 function records() {
   const r = emptyRecords([21, 7, 400], 123.25);
   r.triangles.set([12, 0, 4_000_000_000]), r.holeEdges.set([-1, 3, 0]), r.area.set([0.1 + 0.2, NaN, 1e300]);
-  r.deviation.set([1e-9, NaN, 2.5]), r.deviationCheck.set([CHECK.measured, CHECK.unchecked, CHECK.sampled]);
-  r.normalAngle.set([0.25, 0, Math.PI]), r.turned.set([-1, 2, 0]), r.minAngle.set([Number.MIN_VALUE, NaN, 1]);
+  r.maxSurfaceDeflectionMillimeters.set([1e-9, NaN, 2.5]);
+  r.deflectionCheck.set([CHECK.measured, CHECK.unmeasured, CHECK.sampled]);
+  r.maxSurfaceAngleDeviationDegrees.set([0.25, 0, 180]), r.turned.set([-1, 2, 0]);
+  r.minAngle.set([Number.MIN_VALUE, NaN, 1]);
   r.expected.set([NaN, 5, 6]), r.expectedSource.set([0, 1, 255]);
   return r;
 }
@@ -35,7 +37,7 @@ test('meshRecordsJson: read back as written, through JSON text; of another versi
   const { faceTriageRecords: _, ...rest } = full;
   for (const bad of [{ triangles: [1, 2] }, { triangles: [1, -2, 3] }, { expectedSource: [0, 1, 256] },
     { holeEdges: [0, 0.5, 0] }, { area: [1, '2', 3] }, { turned: [0, null, 0] }, { entityId: [21, 0, 400] },
-    { partSize: 'big' }, { deviation: undefined }]) {
+    { partSize: 'big' }, { maxSurfaceDeflectionMillimeters: undefined }]) {
     assert.deepEqual(meshRecordsFromJson({ ...j, records: { ...j.records, ...bad } }), rest, JSON.stringify(bad));
   }
   // (Parameters of the wrong kind, or missing one: left out.)

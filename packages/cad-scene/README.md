@@ -359,15 +359,14 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `oracleArea` | `Float64Array` | `crit-area`: the area oracle's area, times its shells' uses; NaN where it trusts none |
 | `areaClass` | `Uint8Array` | `crit-area`: an [`AREA`](#area) class |
 | `tolerance` | `Float64Array` | `crit-distance`'s face tolerance (tess-kerne's: the part's uncertainty, else 1e-5, at least 1e-9 x its vertices' box, widened by the face's own); NaN without the model |
-| `deviation` | `Float64Array` | `crit-distance`: its largest distance from the surface, as `deviationCheck` says |
-| `deviationCheck` | `Uint8Array` | `crit-distance`: a [`CHECK`](#check): how `deviation` was found |
-| `normalAngle` | `Float64Array` | `crit-angle`: its largest angle between facet and surface normals, as `normalCheck` says |
-| `normalCheck` | `Uint8Array` | `crit-angle`: a [`CHECK`](#check) |
+| `maxSurfaceDeflectionMillimeters` | `Float64Array` | `crit-distance`: its largest distance from the surface, millimetres, as `deflectionCheck` says (NaN where it has no value) |
+| `deflectionCheck` | `Uint8Array` | `crit-distance`: a [`CHECK`](#check): how `maxSurfaceDeflectionMillimeters` was found |
+| `maxSurfaceAngleDeviationDegrees` | `Float64Array` | `crit-angle`: its largest angle between facet and surface normals, degrees, as `surfaceAngleCheck` says (NaN where it has no value) |
+| `surfaceAngleCheck` | `Uint8Array` | `crit-angle`: a [`CHECK`](#check) |
 | `turned` | `Int32Array` | `crit-turned`: facets turned against the mean of their corners' shipped normals; -1 without normals |
 | `folds` | `Uint32Array` | `crit-folds`: pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from each other (normals more than 90 degrees apart) |
 | `foldArea` | `Float64Array` | `crit-folds`: the area of the smaller triangle of each fold (each triangle once) |
-| `minAngle` | `Float64Array` | `crit-smallest-angle`: its smallest triangle angle |
-| `belowMinAngle` | `Uint32Array` | `crit-smallest-angle`: its triangles under the request's `minAngle` |
+| `minAngle` | `Float64Array` | `crit-smallest-angle`: its smallest triangle angle, radians (triage compares it with the limit in effect) |
 | `longestEdge` | `Float64Array` | `crit-longest-edge`: its longest edge |
 | `expected` | `Float64Array` | `crit-triangles`: its expected triangles |
 | `expectedSource` | `Uint8Array` | `crit-triangles`: an [`EXPECTED`](#expected): where that count came from |
@@ -392,19 +391,18 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 
 #### `CHECK`
 
-[`FaceRecords`](#facerecords)`.deviationCheck` and `.normalCheck`: how a `crit-distance` or `crit-angle` value was found.
+[`FaceRecords`](#facerecords)`.deflectionCheck` and `.surfaceAngleCheck`: how a `crit-distance` or `crit-angle` value was found.
 
 | Value | Name | What |
 |---|---|---|
-| 0 | `unchecked` | not checked (the face couldn't be judged) |
-| 1 | `measured` | the worst value found, so the face passes where it's within the limit |
-| 2 | `lowerBound` | a lower bound: the measuring stopped at the first point past the limit |
-| 3 | `passed` | passed with no value (nothing was past the limit, nothing measured) |
-| 4 | `failedUnmeasured` | failed with no value |
-| 5 | `sampled` | the worst at samples, a lower bound on the face's worst: past the limit it fails, within it passes unproven (the mesh judge's values; tess-kerne's where it sampled a face's deviation) |
-| 6 | `noJudge` | not checked, since the thread set `NO_MESH_JUDGE` (it can have no mesh judge: cad-oracle failed to load); the targets class it as unchecked |
+| 0 | `unmeasured` | nobody measured it, so it can be judged later without meshing again: a thread without a mesh judge (`NO_MESH_JUDGE`), or a check not run (a turned face's angle on an unhealed model); classed unchecked |
+| 1 | `measured` | the face's worst, exactly |
+| 2 | `bounded` | an upper bound on the face's worst (tess-kerne's derivative bounds): within the limit it proves a pass; classed by its value |
+| 3 | `sampled` | the worst at samples, a lower bound on the face's worst: past the limit it proves a failure (the mesh judge's values; tess-kerne's where it sampled a face) |
+| 4 | `unmeasurable` | a measurement was tried and can't be made (no evaluable surface, every sample at a pole; the judge refusing the face); classed unchecked |
+| 5 | `notApplicable` | no triangles (`crit-complete` judges the face), or no B-rep (the mesh is the shape: the value 0 by definition, not measured); classed passed |
 
-Read whether a check carries its value with `hasValue(check)` (measured, lower bound or sampled), never by one code.
+Read whether a check carries its value with `hasValue(check)` (measured, bounded, sampled or not applicable), never by one code.
 
 #### `EXPECTED`
 

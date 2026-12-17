@@ -30,8 +30,8 @@ const params: TessellationParameters = { primaryBackend: 'kerne', primaryBackend
 function slot(idBase: number): Mesh & MeshRecords {
   const f = [idBase + 21, idBase + 22, idBase + 23];
   const r = emptyRecords(f, 1.75);
-  r.triangles.set([1, 1, 0]), r.area.set([0.5, 0.5, NaN]), r.deviation.set([1e-3, 2e-3, NaN]);
-  r.deviationCheck.set([CHECK.measured, CHECK.sampled, CHECK.unchecked]), r.holeEdges.set([0, 0, 4]);
+  r.triangles.set([1, 1, 0]), r.area.set([0.5, 0.5, NaN]), r.maxSurfaceDeflectionMillimeters.set([1e-3, 2e-3, NaN]);
+  r.deflectionCheck.set([CHECK.measured, CHECK.sampled, CHECK.unmeasured]), r.holeEdges.set([0, 0, 4]);
   return { origin: [0, 0, 0], provenance: 'tessellated', tessParams: params, faceTriageRecords: r,
     facesFromFallback: [f[1]!], withheldFaces: [f[2]!],
     positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]), indices: new Uint32Array([0, 1, 2, 0, 1, 3]),
@@ -273,9 +273,10 @@ test('the export mesh\'s accuracy parameters: what its records prove, in the uni
   async () => {
   const proven = (m: Mesh) => {
     const r = m.faceTriageRecords!;
-    // Face 21 measured, 22 passed (the 0.05 mm limit: its tolerance not a number); the angles measured.
-    r.deviationCheck[1] = CHECK.passed, r.normalCheck.set([CHECK.measured, CHECK.measured]);
-    r.normalAngle.set([0.1, 0.2]), r.longestEdge.set([1, Math.SQRT2]);
+    // Face 21 measured, 22 bounded at 0.05 mm; the angles measured (degrees).
+    r.deflectionCheck[1] = CHECK.bounded, r.maxSurfaceDeflectionMillimeters[1] = 0.05;
+    r.surfaceAngleCheck.set([CHECK.measured, CHECK.measured]);
+    r.maxSurfaceAngleDeviationDegrees.set([6, 12]), r.longestEdge.set([1, Math.SQRT2]);
     return m;
   };
   for (const unit of [1, 25.4]) {
@@ -291,11 +292,12 @@ test('the export mesh\'s accuracy parameters: what its records prove, in the uni
         + '\\([^)]*\\),#\\d+,\\((.*)\\)\\);'))!;
       const got = [...m[1]!.matchAll(/([A-Z_]+)\(([^)]*)\)/g)].map((x) => [x[1], Number(x[2])] as const);
       assert.deepEqual(got.map((x) => x[0]), ['CHORDAL_DEVIATION', 'ANGULAR_DEVIATION', 'MAXIMUM_EDGE_LENGTH'], name);
-      assert.ok(near(got.map((x) => x[1]), [0.05 / unit, 0.2, Math.SQRT2 / unit]), `${name} ${unit}: ${m[1]}`);
+      assert.ok(near(got.map((x) => x[1]), [0.05 / unit, 12 * Math.PI / 180, Math.SQRT2 / unit]),
+        `${name} ${unit}: ${m[1]}`);
     }
     assert.deepEqual(await bindProblems(text), []);
   }
-  // The fixture as it is: face 22's deviation sampled, no angles or edges: nothing stated.
+  // The fixture as it is: face 22's distance sampled, no angles or edges: nothing stated.
   const { text } = write(scene(), { meshes: true });
   assert.ok(!text.includes('ACCURACY_PARAMETERS'));
   assert.equal(text.split('=TESSELLATED_SHAPE_REPRESENTATION(').length - 1, 2);
