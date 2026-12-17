@@ -46,6 +46,8 @@ interface Opts {
   shift?: (f: number) => P;
   /** Per face and edge (its index in the loop), a translation of the edge's line alone (its vertices kept). */
   lineShift?: (f: number, i: number) => P;
+  /** A face (index) built on a bilinear B-spline patch through its corners in place of its plane. */
+  spline?: number;
 }
 
 /**
@@ -53,7 +55,7 @@ interface Opts {
  * 1000 + k), the part's uncertainty 0.01 unless given, the rows' tolerances unset.
  */
 function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copies = false, uncertainty = 0.01,
-  shift = () => [0, 0, 0], lineShift = () => [0, 0, 0] }: Opts = {}): BrepData {
+  shift = () => [0, 0, 0], lineShift = () => [0, 0, 0], spline = -1 }: Opts = {}): BrepData {
   const b = new BrepBuilder({ uncertainty });
   quads.forEach((q, k) => {
     const t = shift(k), turned = inside.includes(k);
@@ -61,8 +63,11 @@ function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copi
     if (turned) cs.reverse();
     const n = turned ? q.normal.map((x) => -x) as P : q.normal;
     const x0 = cs[1]!.map((x, i) => x - cs[0]![i]!), l0 = Math.hypot(...x0);
-    const surface = b.addSurface({ kind: 'plane', position: { origin: cs[0]!, axis: n,
-      xDir: x0.map((x) => x / l0) as P } });
+    // (The patch's u from corner 0 to 1, v from 0 to 3: its normal u x v, the face's.)
+    const surface = k === spline ? b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 1],
+      vKnots: [0, 1], uMultiplicities: [2, 2], vMultiplicities: [2, 2], uClosed: false, vClosed: false,
+      selfIntersect: false, form: 'unspecified', poles: [[cs[0]!, cs[3]!], [cs[1]!, cs[2]!]] })
+      : b.addSurface({ kind: 'plane', position: { origin: cs[0]!, axis: n, xDir: x0.map((x) => x / l0) as P } });
     const vs = cs.map((point) => b.addVertex({ point }));
     const coedges = cs.map((p, i) => {
       const r = cs[(i + 1) % cs.length]!, d = r.map((x, j) => x - p[j]!), l = Math.hypot(...d), o = lineShift(k, i);
@@ -499,10 +504,14 @@ test('edgeSew in healPart: pairs the fixes after it bring within reach sewn in t
   // the sewing moves its vertices, whose ends are measured again after.
   const shifts = [['in its plane', out, [0, 0, 0]], ['along its normal', () => [0, 0, -0.015] as P, [0, 0, 0]],
     ['in its plane, the face lifted', out, [0, 0, 0.004]]] as const;
-  for (const [how0, lineShift, corners] of shifts) for (const opts of [{}, { fixes: { pcurveMissingOnPlane: true } }]) {
+  // The bottom a B-spline patch, pcurveMissingOnFreeForm on: its sewn uses given projected p-curves after the second
+  // sewing, whose ends are settled after.
+  const optss = [[{}, -1], [{ fixes: { pcurveMissingOnPlane: true } }, -1],
+    [{ fixes: { pcurveMissingOnFreeForm: true } }, 0]] as const;
+  for (const [how0, lineShift, corners] of shifts) for (const [opts, spline] of optss) {
     const how = `${how0}, ${JSON.stringify(opts)}`;
     const d = part(boxFaces(s), { lineShift: (f, i) => f === 0 ? lineShift(i) : [0, 0, 0],
-      shift: (f) => f === 0 ? [...corners] as P : [0, 0, 0] });
+      shift: (f) => f === 0 ? [...corners] as P : [0, 0, 0], spline });
     const bottom = (xs: { edge: number; other: number }[]) => xs.flatMap((x) => [x.edge, x.other])
       .filter((e) => e >= 101 && e <= 104).sort();
     const first = bottom(sewEdges(module, d)!.sewn);
