@@ -22,8 +22,9 @@ import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Te
 import { AreaOracleError, ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
 import { faceRecords } from './records.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
-import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass, modelSize,
-  resolveTarget, type Target, type TargetName } from './targets.ts';
+import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass,
+  type FaceClasses, modelSize, resolveTarget, type Target, type TargetName } from './targets.ts';
+import { reportedCounts, type Triage, triagePart, triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
@@ -107,6 +108,12 @@ export interface TessellateOptions {
    * Default false.
    */
   keepFailingFaces?: boolean;
+  /**
+   * Where each part's mesh is triaged under `target` (triage.ts): a pool's triage job, which counts crit-triangles'
+   * expected triangles in its worker where the backend didn't report them; default triagePart on this thread, which
+   * can't count (tess-kerne isn't loaded here) and reads the records' own counts instead.
+   */
+  triage?: Triage;
   /**
    * Also make each part's mesh its `meshForExport` (besides its target's slot), cleared where the part fails. Default
    * false.
@@ -281,21 +288,22 @@ function finding(x: Criterion, c: CriterionClass): CriterionFinding {
 }
 
 /**
- * A result judged by a target (tessellateScene's `target`): each face classed by its record (classifyAll), the faces in
- * error withheld (their triangles left out, their ranges kept with none). Each face in error gets an error and each
- * face warned of a warning of its own, but for crit-smallest-angle and crit-longest-edge (smallest angles and longest
- * edges, warned of on most faces of most meshes: counted in the part's warning alone), its source the face (`format`'s
- * id), saying why and whose mesh it is (TessellationResult.meshedBy, else `backend`) and, where the fallback meshed a
- * withheld face too, how its mesh fails; and the part a warning counting the faces withheld and warned of by criterion.
- * The backend's own errors that faces failed to mesh leave out the faces judged here (one diagnostic per face: a face
- * without triangles is in error under every target). The records stay the meshes' as judged, the withheld faces'
- * included.
+ * A result judged by a target (tessellateScene's `target`): each face classed by its record (`faces`, the part's
+ * triage, triagePart's; classifyAll here where not given), the faces in error withheld (their triangles left out, their
+ * ranges kept with none). Each face in error gets an error and each face warned of a warning of its own, but for
+ * crit-smallest-angle and crit-longest-edge (smallest angles and longest edges, warned of on most faces of most meshes:
+ * counted in the part's warning alone), its source the face (`format`'s id), saying why and whose mesh it is
+ * (TessellationResult.meshedBy, else `backend`) and, where the fallback meshed a withheld face too, how its mesh fails;
+ * and the part a warning counting the faces withheld and warned of by criterion. The backend's own errors that faces
+ * failed to mesh leave out the faces judged here (one diagnostic per face: a face without triangles is in error under
+ * every target). The records stay the meshes' as judged, the withheld faces' included.
  */
 export function judgeByTarget(r: TessellationResult, target: Target, ctx: { linearDeflection: number;
-  angularDeflection: number; backend?: string; format?: string; keepFailingFaces?: boolean }): {
+  angularDeflection: number; backend?: string; format?: string; keepFailingFaces?: boolean;
+  faces?: readonly FaceClasses[] }): {
   result: TessellationResult; withheld: number[]; diagnostics: Diagnostic[] } {
   if (!r.records) return { result: r, withheld: [], diagnostics: [] };
-  const { faces } = classifyAll(r.records, target, ctx);
+  const faces = ctx.faces ?? classifyAll(r.records, target, ctx).faces;
   const errors = faces.filter((f) => f.overall === 'error'), warned = faces.filter((f) => f.overall === 'warn');
   const words: TargetWords = { name: target.name, minAngle: target.meshing.minAngle,
     ...(target.meshing.maxEdge !== undefined ? { maxEdge: target.meshing.maxEdge } : {}) };
@@ -453,7 +461,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     const meter = partMeter(), t0 = performance.now();
     let back: number | undefined;
     try {
-      let r = await tess.tessellate({ ...requestOf(part as Part & { brep: Brep }), meter });
+      const asked = requestOf(part as Part & { brep: Brep });
+      let r = await tess.tessellate({ ...asked, meter });
       back = performance.now();
       // (A tessellator that didn't measure them, run on this thread: measured here, before the join.)
       if (!r.records) r = { ...r, records: faceRecords({ linearDeflection: lin,
@@ -472,7 +481,11 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       recordsOf[k] = r.records;
       // (A part that failed whole already says so, its error the part's: no face of it judged, nor counted.)
       if (!failedPart(r)) {
-        const judged = judgeByTarget(r, target, { linearDeflection: lin, angularDeflection, backend: tess.info.name,
+        const context = { linearDeflection: lin, angularDeflection };
+        const reported = reportedCounts(r);
+        const { faces } = r.records ? await (opts.triage ?? triagePart)({ request: triageRequestOf(asked),
+          records: r.records, target, context, ...(reported ? { reported } : {}) }) : { faces: undefined };
+        const judged = judgeByTarget(r, target, { ...context, backend: tess.info.name, ...(faces ? { faces } : {}),
           ...(source ? { format: source.format } : {}), ...(opts.keepFailingFaces ? { keepFailingFaces: true } : {}) });
         r = judged.result;
         withheldOf[k] = judged.withheld;

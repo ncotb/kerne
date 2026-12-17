@@ -12,8 +12,8 @@ import { isFailedError } from './fill.ts';
 import { faceFailures } from './mesh.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { faceRecords, shareExpected } from './records.ts';
-import { chooseFace, classifyAll, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback }
-  from './targets.ts';
+import { chooseFace, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback } from './targets.ts';
+import { reportedCounts, type Triage, triagePart, triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidied, type Tidier, tidyHere, type TidyOptions, type TidyRequest } from './tidy.ts';
 import { openEdgesCount } from './open-edges.ts';
@@ -186,10 +186,15 @@ export class FallbackTessellator implements Tessellator {
    * instead); none, on the calling thread, which holds up every other part's dispatch while a large part's tidy runs.
    */
   readonly tidier: Tidier | undefined;
+  /**
+   * Where each mesh is triaged when choosing between the two (triage.ts): a pool's triage job; none, triagePart on the
+   * calling thread (tessellateScene's `triage`).
+   */
+  readonly triage: Triage | undefined;
 
   constructor(primary: Tessellator, fallback: Tessellator,
     opts: { join?: boolean; fill?: boolean; fillTolerance?: boolean; zip?: boolean; orient?: boolean;
-      tidier?: Tidier } = {}) {
+      tidier?: Tidier; triage?: Triage } = {}) {
     this.primary = primary;
     this.fallback = fallback;
     this.join = opts.join ?? true;
@@ -198,6 +203,7 @@ export class FallbackTessellator implements Tessellator {
     this.zip = opts.zip ?? true;
     this.orient = opts.orient ?? true;
     this.tidier = opts.tidier;
+    this.triage = opts.triage;
   }
 
   get info(): TessellatorInfo {
@@ -314,12 +320,18 @@ export class FallbackTessellator implements Tessellator {
       more?: { compose?: TidyRequest['compose'] }) => Promise<Tidied>,
     held: Held): Promise<TessellationResult> {
     const ctx = { linearDeflection: req.linearDeflection, angularDeflection: req.angularDeflection };
-    const classes = (r: TessellationResult) => new Map<number, FaceClasses>(r.records
-      ? classifyAll(r.records, target, ctx).faces.map((f) => [f.entityId, f]) : []);
+    // (Every mesh of the part triaged by the primary's reported counts, the ones its mesh was capped by: the
+    // fallback's meshes and the composite are of the same part under the same parameters.)
+    let reported: ReturnType<typeof reportedCounts>;
+    const triage = this.triage ?? triagePart;
+    const classes = async (r: TessellationResult) => new Map<number, FaceClasses>(r.records
+      ? (await triage({ request: triageRequestOf(req), records: r.records, target, context: ctx,
+        ...(reported ? { reported } : {}) })).faces.map((x) => [x.entityId, x]) : []);
     const p = this.primary.info.name, f = this.fallback.info.name;
     let a = await run(this.primary);
     const aFailed = a instanceof Error || failedPart(a);
-    const wanting = aFailed ? [] : [...classes(a as TessellationResult).values()].filter((x) =>
+    if (!aFailed) reported = reportedCounts(a as TessellationResult);
+    const wanting = aFailed ? [] : [...(await classes(a as TessellationResult)).values()].filter((x) =>
       wantsFallback(x, target));
     if (!aFailed && !wanting.length) return this.finish(a as TessellationResult, this.primary, req, []);
     const why: MeshProblem[] = [aFailed ? (a instanceof Error ? threw(a) : { kind: 'noTriangles' })
@@ -355,7 +367,7 @@ export class FallbackTessellator implements Tessellator {
       fallback: f, problems: why, target: target.name })]);
     if (b instanceof Error || failedPart(b)) return kept();
     const rb = b;
-    const ca = classes(ra), cb = classes(rb);
+    const ca = await classes(ra), cb = await classes(rb);
     for (const x of ca.values()) {
       const y = cb.get(x.entityId);
       if (y && wantsFallback(x, target) && chooseFace(x, y) === 'withheld') fallbackErrors.set(x.entityId, inError(y));
@@ -368,7 +380,7 @@ export class FallbackTessellator implements Tessellator {
       faces: taken } })).result : undefined);
     let c = await compose();
     if (c) {
-      const cc = classes(c);
+      const cc = await classes(c);
       // (A face is taken only where its own mesh isn't in error.)
       const broken = taken.filter((x) => cc.get(x)?.overall === 'error');
       if (broken.length) {

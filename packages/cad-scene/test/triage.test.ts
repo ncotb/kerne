@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AREA, CHECK, EXPECTED, type FaceRecords, H_FLOOR, H_MULTIPLE, ORIENTATION, TARGETS, type TriageRequest,
   triagePart } from '../src/index.ts';
+import { reportedCounts, triageRequestOf } from '../src/triage.ts';
 
 const context = { linearDeflection: 0.1, angularDeflection: 0.26 };
 const request: TriageRequest = { data: new Uint8Array(8), linearDeflection: 0.1, angularDeflection: 0.26 };
@@ -53,4 +54,27 @@ test('triagePart: crit-triangles by the counts it is given or counts, before the
   const own = await triagePart({ request, records: two([many, many], [1000, 10_000]), target, context });
   assert.deepEqual(cls(own), [[7, 'error'], [9, 'pass']]);
   assert.equal(own.expected, undefined);
+});
+
+test('triageRequestOf: the fields counts are made under, the rest left out; reportedCounts: the reported counts '
+  + 'above 0', () => {
+  const data = new Uint8Array(4), analysis = new Uint8Array(2);
+  const t = TARGETS.rendering;
+  assert.deepEqual(triageRequestOf({ format: 'cad-brep', target: t, data, analysis, linearDeflection: 0.1,
+    angularDeflection: 0.2, edgeAngularDeflection: 0.3, minAngle: 0.4, maxEdge: 0.5, elementaryStretchCap: 6,
+    elementaryWidthSize: 7, freeFormStretchCap: 8, elementaryStretchBudget: 9, freeFormStretchBudget: 10,
+    records: true, edges: true, origin: [1, 2, 3] }), { data, analysis, linearDeflection: 0.1,
+    angularDeflection: 0.2, edgeAngularDeflection: 0.3,
+    minAngle: 0.4, maxEdge: 0.5, elementaryStretchCap: 6, elementaryWidthSize: 7, freeFormStretchCap: 8,
+    elementaryStretchBudget: 9, freeFormStretchBudget: 10 });
+  assert.deepEqual(triageRequestOf({ format: 'cad-brep', target: t, data, linearDeflection: 0.1,
+    angularDeflection: 0.2 }),
+    { data, linearDeflection: 0.1, angularDeflection: 0.2 });
+  const row = (entityId: number, expected: number) => ({ entityId, deflectionCheck: CHECK.bounded,
+    maxSurfaceDeflectionMillimeters: 0, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0,
+    expected });
+  const c = reportedCounts({ reported: [row(4, 12), row(5, 0), row(6, 3)] })!;
+  assert.deepEqual([[...c.entityId], [...c.count]], [[4, 6], [12, 3]]);
+  assert.equal(reportedCounts({ reported: [row(5, 0)] }), undefined);
+  assert.equal(reportedCounts({}), undefined);
 });

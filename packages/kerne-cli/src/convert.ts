@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
-  partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
+  partFeed, tessellateScene, type Criterion, type Deflections,
   type Lod, type Diagnostic,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
@@ -751,7 +751,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // the faces withheld by criterion and the parts failing for their mesh, for the summary.)
   const withheldParts = target ? scene.parts.flatMap((p, i) =>
     (levelOf(p, target.name, deflections, asked)?.withheld?.length ? [i] : [])) : [];
-  const withheldFaces = target ? withheldOf(scene, target.name, deflections, asked) : undefined;
+  const withheldFaces = target ? withheldOf(diagnostics) : undefined;
   const notManifold = target ? notManifoldParts(scene, failing, target.name, deflections, asked) : [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
@@ -1081,28 +1081,17 @@ function levelOf(part: Scene['parts'][number], target: string, d: Deflections, m
 }
 
 /**
- * The faces withheld under the target (each level's Lod.withheld), and how many are in error by each criterion: their
- * records classed again as the target's judge classed them (cad-scene's classifyAll, at the level's deflections, the
- * linear one floored as the target floors it).
+ * The faces withheld under the target, and how many are in error by each criterion, as tessellateScene's triage
+ * classed them: each part's `target.summary` (its withheld faces, and its faces in error by criterion: the same faces
+ * wherever any are withheld, none being kept).
  */
-export function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
-  ConvertSummary['withheld']> {
-  const t = TARGETS[target as TargetName]!;
+export function withheldOf(diagnostics: readonly Diagnostic[]): NonNullable<ConvertSummary['withheld']> {
   const by: Partial<Record<Criterion, number>> = {};
   let faces = 0;
-  for (const part of scene.parts) {
-    const lod = levelOf(part, target, d, minAngle);
-    if (!lod?.withheld?.length || !lod.records) continue;
-    const withheld = new Set(lod.withheld);
-    faces += withheld.size;
-    // (Judged as tessellateScene judged it: at the deflection the target floors the part's to.)
-    const lin = part.brep ? deflectionFor(t, lod.linearDeflection!, modelSize(part.brep.model)) : lod.linearDeflection!;
-    const { faces: classed } = classifyAll(lod.records, t, { linearDeflection: lin,
-      angularDeflection: lod.angularDeflection! });
-    for (const f of classed) {
-      if (!withheld.has(f.entityId)) continue;
-      for (const x of CRITERIA) if (f.criteria[x].class === 'error') by[x] = (by[x] ?? 0) + 1;
-    }
+  for (const d of diagnostics) {
+    if (!hasCode(d, 'target.summary') || !d.data.withheld.length) continue;
+    faces += d.data.withheld.length;
+    for (const e of d.data.errors) if (e.faces.length) by[e.criterion] = (by[e.criterion] ?? 0) + e.faces.length;
   }
   return { faces, byCriterion: by };
 }

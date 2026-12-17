@@ -7,8 +7,8 @@ import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { judgeByTarget } from '../src/tessellate.ts';
 import { CHECK, chooseLod, coded, type Diagnostic, faceRecords, FallbackTessellator, hasCode, oracleMeasures,
-  type Scene, TARGETS, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator }
-  from '../src/index.ts';
+  type Scene, TARGETS, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator,
+  type TriageInput, triagePart } from '../src/index.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 import './host-modules.ts';
 
@@ -532,4 +532,48 @@ test('tessellateScene\'s target judges a face\'s normals crit-angle against the 
     angularDeflection: 0.25, edgeAngularDeflection: 0.25 });
   assert.deepEqual(tight.diagnostics.filter((d) => d.source?.id === 22).map(brief), [['verdict', 22, 'a', 'warning',
     ['crit-angle']]]);
+});
+
+test('triage: tessellateScene and FallbackTessellator class faces by their `triage` (a pool\'s job), given the '
+  + 'part\'s request and the primary\'s reported counts', async () => {
+  // A triage that finds face 22 in error by crit-triangles, whatever its record; the rest as triagePart classes them.
+  const seen: TriageInput[] = [];
+  const triage = async (input: TriageInput) => {
+    seen.push(input);
+    const out = await triagePart(input);
+    return { ...out, faces: out.faces.map((f) => (f.entityId !== 22 ? f : { ...f, overall: 'error' as const,
+      criteria: { ...f.criteria, 'crit-triangles': { class: 'error' as const, value: 2 } } })) };
+  };
+  const reported = (): TessellationResult => ({ ...sound(), reported: [{ entityId: 22, deflectionCheck: CHECK.bounded,
+    maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
+    expected: 5 }] });
+  // tessellateScene: face 22 withheld by it, the request the part's.
+  const one = fake('a', reported);
+  const out = await tessellateScene(scene(), one, { target: 'rendering', linearDeflection: 0.01,
+    angularDeflection: 0.5, triage });
+  const summary = out.diagnostics.find((d) => hasCode(d, 'target.summary'));
+  assert.ok(summary && hasCode(summary, 'target.summary'));
+  assert.deepEqual(summary.data.withheld, [22]);
+  assert.equal(seen.length, 1);
+  assert.deepEqual(seen[0]!.request.data, one.seen[0]!.data);
+  assert.equal(seen[0]!.request.linearDeflection, one.seen[0]!.linearDeflection);
+  assert.deepEqual([...seen[0]!.reported!.entityId], [22]);
+  assert.deepEqual([...seen[0]!.reported!.count], [5]);
+  assert.equal(seen[0]!.target.name, 'rendering');
+  // FallbackTessellator: face 22 sent to the fallback by it, the fallback's mesh and the composite triaged by the
+  // primary's counts too (the fallback reports none).
+  seen.length = 0;
+  const pa = fake('a', reported), pb = fake('b', sound);
+  const t = new FallbackTessellator(pa, pb, { triage });
+  await t.init();
+  await t.tessellate(request());
+  assert.equal(pb.seen.length, 1);
+  assert.ok(seen.length >= 2);
+  for (const x of seen) assert.deepEqual([...x.reported!.entityId], [22]);
+  // Without one, triagePart here: face 22 passes, the fallback not asked.
+  const pc = fake('b', sound);
+  const plain = new FallbackTessellator(fake('a', reported), pc);
+  await plain.init();
+  await plain.tessellate(request());
+  assert.equal(pc.seen.length, 0);
 });

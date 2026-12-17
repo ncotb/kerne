@@ -4,7 +4,7 @@
 
 import { type Criterion, classifyAll, type ClassifyContext, type FaceClass, type FaceClasses, type Target }
   from './targets.ts';
-import type { FaceRecords, TessellationRequest } from './tessellator.ts';
+import type { FaceRecords, TessellationRequest, TessellationResult } from './tessellator.ts';
 
 /** The part's model and the parameters its mesh was made under: what its expected counts are counted for. */
 export type TriageRequest = Pick<TessellationRequest, 'data' | 'analysis' | 'linearDeflection' | 'angularDeflection'
@@ -45,6 +45,29 @@ export interface TriageOutput {
 
 /** Counts a part's faces' expected triangles: tess-kerne's expectedCountsJob where a worker has it. */
 export type CountExpected = (req: TriageRequest) => Promise<TriageCounts>;
+
+/**
+ * Where a part is triaged: a pool's triage job (triagePart in a worker, counting there), or triagePart on this thread
+ * without a count (the backend's reported counts, else the records' own).
+ */
+export type Triage = (input: TriageInput) => Promise<TriageOutput>;
+
+/** A request's fields triage counts under. */
+export function triageRequestOf(req: TessellationRequest): TriageRequest {
+  const out: TriageRequest = { data: req.data, linearDeflection: req.linearDeflection,
+    angularDeflection: req.angularDeflection };
+  const keys = ['analysis', 'edgeAngularDeflection', 'minAngle', 'maxEdge', 'elementaryStretchCap',
+    'elementaryWidthSize', 'freeFormStretchCap', 'elementaryStretchBudget', 'freeFormStretchBudget'] as const;
+  for (const k of keys) if (req[k] !== undefined) (out as Record<string, unknown>)[k] = req[k];
+  return out;
+}
+
+/** The expected counts a result's backend reported (TessellationResult.reported's, 0 meaning none); none: undefined. */
+export function reportedCounts(r: Pick<TessellationResult, 'reported'>): TriageCounts | undefined {
+  const had = (r.reported ?? []).filter((x) => x.expected > 0);
+  if (!had.length) return undefined;
+  return { entityId: Float64Array.from(had, (x) => x.entityId), count: Float64Array.from(had, (x) => x.expected) };
+}
 
 /**
  * One part's faces classed under `input.target`, crit-triangles by expected counts: the backend's reported ones where
