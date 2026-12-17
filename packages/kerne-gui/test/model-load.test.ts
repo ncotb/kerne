@@ -191,20 +191,19 @@ test('the order parts go out in: healed largest first, meshed largest first afte
 
 test("cacheRunOf: each cache's counts between two readings, by its place and backend; a cache new since, all its own",
   () => {
-    const st = (hits: number, failureHits: number, misses: number) => ({ hits, failureHits, misses, errors: 0 });
-    const run = (backend: string, hits: number, failures: number, misses: number) => ({ backend, hits, failures,
-      misses });
-    assert.deepEqual(cacheRunOf([{ backend: 'tess-kerne', stats: st(3, 0, 1) }, { backend: 'smlib',
-      stats: st(1, 1, 0) }], [{ backend: 'tess-kerne', stats: st(5, 1, 4) }, { backend: 'smlib', stats: st(1, 1, 2) }]),
-    [run('tess-kerne', 2, 1, 3), run('smlib', 0, 0, 2)]);
-    assert.deepEqual(cacheRunOf([{ backend: 'occt', stats: st(3, 0, 1) }], [{ backend: 'tess-kerne',
-      stats: st(2, 0, 7) }, { backend: 'smlib', stats: st(1, 0, 1) }]),
-    [run('tess-kerne', 2, 0, 7), run('smlib', 1, 0, 1)]);
+    const st = (hits: number, misses: number) => ({ hits, misses, errors: 0 });
+    const run = (backend: string, hits: number, misses: number) => ({ backend, hits, misses });
+    assert.deepEqual(cacheRunOf([{ backend: 'tess-kerne', stats: st(3, 1) }, { backend: 'smlib',
+      stats: st(1, 0) }], [{ backend: 'tess-kerne', stats: st(5, 4) }, { backend: 'smlib', stats: st(1, 2) }]),
+    [run('tess-kerne', 2, 3), run('smlib', 0, 2)]);
+    assert.deepEqual(cacheRunOf([{ backend: 'occt', stats: st(3, 1) }], [{ backend: 'tess-kerne',
+      stats: st(2, 7) }, { backend: 'smlib', stats: st(1, 1) }]),
+    [run('tess-kerne', 2, 7), run('smlib', 1, 1)]);
   });
 
 test("meshModelIn: the end's meshing has the caches' counts over this run alone (none without caches)", { skip },
   async () => {
-    const st = (hits: number, misses: number) => ({ hits, failureHits: 0, misses, errors: 0 });
+    const st = (hits: number, misses: number) => ({ hits, misses, errors: 0 });
     let readings = 0;
     const base = fake().tessellation;
     const tessellation = { ...base, describe: () => ({ backend: 'fake 1', pools: 1, cache: st(0, 0),
@@ -214,7 +213,7 @@ test("meshModelIn: the end's meshing has the caches' counts over this run alone 
       () => false);
     const done = events.at(-1) as Extract<ModelEvent, { type: 'done' }>;
     assert.equal(readings, 2);
-    assert.deepEqual(done.meshing?.cacheRun, [{ backend: 'fake', hits: 2, failures: 0, misses: 3 }]);
+    assert.deepEqual(done.meshing?.cacheRun, [{ backend: 'fake', hits: 2, misses: 3 }]);
     assert.ok(!('caches' in done.meshing!), 'the readings themselves not sent');
   });
 

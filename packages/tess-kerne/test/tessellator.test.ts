@@ -4,6 +4,7 @@
 // twice in one instance and in fresh ones.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { BackendError, type BackendErrorCode, CHECK, coded, faceRecords, hasCode, KERNE_MESSAGES, openEdges,
@@ -1757,6 +1758,24 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   assert.deepEqual(fromInit.indices, tight.indices);
   // (Never in its info, nor its mesh options: a cache doesn't key on the budget.)
   assert.deepEqual(['memoryBudget' in u.info, 'meshOptions' in u.info], [false, false]);
+  // (Its limits instead, as resolved, the cap ceiling too: given, else the defaults, 10M triangles and the build's
+  // budget, the native build's half the machine's memory and the module's 3.5 GiB; 0 no budget, not the default.)
+  assert.deepEqual(u.info.limits, { capCeiling: 1e7, memoryBudget: budget });
+  // (Each build: the module asked for, and the default, native where its binding loads.)
+  for (const runAs of ['wasm', undefined] as const) {
+    const w = new KerneTessellator();
+    await w.init(runAs ? { runAs } : {});
+    const ran = (await w.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data, linearDeflection: 0.5,
+      angularDeflection: 0.5 })).ranAs;
+    assert.ok(runAs === undefined || ran === runAs);
+    const buildBudget = ran === 'native' ? os.totalmem() / 2 : 3.5 * 2 ** 30;
+    for (const [given, limits] of [[{}, { capCeiling: 1e7, memoryBudget: buildBudget }],
+      [{ capCeiling: 2e6, memoryBudget: 0 }, { capCeiling: 2e6, memoryBudget: 0 }],
+      [{ capCeiling: 0, memoryBudget: -1 }, { capCeiling: 1e7, memoryBudget: buildBudget }]] as const) {
+      await w.init({ ...given, ...(runAs ? { runAs } : {}) });
+      assert.deepEqual([w.info.limits, 'meshOptions' in w.info], [limits, false], `${runAs} ${JSON.stringify(given)}`);
+    }
+  }
   // (The other options init was given that change meshes in its info too, by name in order; not the module, its
   // name, the counts or the budget; one given as undefined not given; a value not a scalar a caller's bug.)
   await u.init({ stepOverTangles: false, collapseNeedles: false, develop: false, minAngle: 0.1, failCapped: undefined,

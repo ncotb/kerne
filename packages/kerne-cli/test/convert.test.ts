@@ -281,15 +281,15 @@ test('convert says the pool\'s time per part: the analysis target\'s 900 s, else
 test('convert: the cache answers a second run', { skip }, async () => {
   // (kerne's cache: the fallback's, smlib's, asked nothing.)
   const cached = (r: Run) => r.summary!.caches.filter((c) => c.name === 'kerne').map((c) => [c.name, c.hits,
-    c.failureHits, c.misses, c.errors]);
-  const misses = (n: number) => [['kerne', 0, 0, n, 0]];
+    c.misses, c.errors]);
+  const misses = (n: number) => [['kerne', 0, n, 0]];
   const cache = path.join(tmp, 'cache');
   const out = path.join(tmp, 'cached.glb');
   const first = await run([assembly, '-o', out, '--cache', cache, '-j', '1']);
   assert.deepEqual(cached(first), misses(5));
   const bytes = fs.readFileSync(out);
   const second = await run([assembly, '-o', out, '--cache', cache, '--cache-size', '64', '-j', '1']);
-  assert.deepEqual(cached(second), [['kerne', 5, 0, 0, 0]]);
+  assert.deepEqual(cached(second), [['kerne', 5, 0, 0]]);
   assert.deepEqual(fs.readFileSync(out), bytes);
   // A different deflection, linear or either angle, is a different request.
   for (const flags of [['-d', '0.05'], ['--angular-deflection', '20'],

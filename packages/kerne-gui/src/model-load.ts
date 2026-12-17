@@ -71,17 +71,16 @@ export function countingFaces(tess: Tessellator): { tess: Tessellator; tally: { 
 
 /**
  * A backend's mesh cache over one load or Mesh again: its requests (a part's, or the fallback's for a part or some of
- * its faces) answered from the cache (`hits`, `failures` of them cached failures) and meshed anew (`misses`).
+ * its faces) answered from the cache (`hits`) and meshed anew (`misses`).
  */
-export interface CacheRun { backend: string; hits: number; failures: number; misses: number }
+export interface CacheRun { backend: string; hits: number; misses: number }
 
 /** Each cache's counts between two of `Tessellation.describe`'s readings of the same caches (primary first). */
 export function cacheRunOf(before: readonly { backend: string; stats: CacheStats }[],
   after: readonly { backend: string; stats: CacheStats }[]): CacheRun[] {
   return after.map(({ backend, stats }, i) => {
-    const b = before[i]?.backend === backend ? before[i]!.stats : { hits: 0, failureHits: 0, misses: 0, errors: 0 };
-    return { backend, hits: stats.hits - b.hits, failures: stats.failureHits - b.failureHits,
-      misses: stats.misses - b.misses };
+    const b = before[i]?.backend === backend ? before[i]!.stats : { hits: 0, misses: 0, errors: 0 };
+    return { backend, hits: stats.hits - b.hits, misses: stats.misses - b.misses };
   });
 }
 

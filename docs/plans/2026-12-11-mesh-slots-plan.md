@@ -155,10 +155,10 @@ The CLI writes each part's `meshForExport`; the viewer draws each part's `meshFo
 
 ### 6. The mesh cache (tess-cache stays, reworked)
 
-- **Keys and metadata.** A store holds meshes made under one `TessellationParameters` and one set of limits in effect (the resolved cap ceiling and memory budget, section 1), its top-level metadata. Its keys are the hashes of the models and their analyses (below).
-- **Clearing.** A store whose parameters differ from the request's is cleared whole. In the viewer, switching profiles clears it, which the user wants.
+- **Keys and metadata.** Only the limits in effect (the resolved cap ceiling and memory budget, section 1) are a store's metadata, one record per backend (a primary and its fallback share a store, each behind its own cache). Everything else that makes a mesh (the backend's name and version, the deflections and the target's limits, the init options that change meshes, the cache format) stays in the entry's key, with the hash of the model and its analysis (below), so switching profiles or targets clears nothing.
+- **Clearing.** Where a backend's limits in effect differ from its record's (or there's no record), its entries are deleted, every version's; other backends' are kept.
 - **Failures aren't cached:** a failure may be a transient timeout on a loaded machine. A usable mesh is cached whichever backend made it, whatever the timeout was.
-- **The corpus rounds** order their checks so those meshing at one set of parameters run together (the six at the coarse profile, then `convert_corpus` at medium), since a change of parameters clears the round's store.
+- **The corpus rounds** need no order: a change of parameters clears nothing, so the checks at the coarse profile and `convert_corpus` at medium keep their entries side by side (the round's limits are the same throughout).
 
 ## `sourceBrepHash` covers the model and its analysis (the user, 2026-12-11)
 
@@ -207,10 +207,10 @@ The alternative, moving the history into the model buffer, was not taken: it wou
    - our extras write `tessParams` and records;
    - STEP export writes `meshForExport`, and with section 6 of finish-meshDeviationJudge its records (decided there: built here, writer and reader together). Its three decisions were taken at M0 (the user, 2026-12-16; recorded in finish-meshDeviationJudge's section 6): all four containers; the accuracy parameters, markers and validation properties by default and our records only with extras; one mesh per part, `meshForExport`.
 8. **tess-cache** (section 6):
-   - the store's parameters as metadata, keys by model hash, cleared on change;
+   - the limits in effect as each backend's record in the store, its entries deleted where they change; the keys as before (the model and analysis hash, the request's other parameters);
    - no failures;
    - the format tag bumped;
-   - the corpus rounds ordered.
+   - the corpus rounds: no order needed (section 6).
 9. **Tests and checks:**
    - every test of levels rewritten, expectations derived independently;
    - planted bugs:

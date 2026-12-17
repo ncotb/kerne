@@ -4,9 +4,8 @@
 // single-threaded, at 0.05 file units (0.5 rad) with edges: every result through a file store (written, then read by a
 // new store) and the memory store must equal the backend's own; and the time of the backend alone, of a first run
 // through the file store (key, encoding, write), and of a second (key, read, decoding). Failed parts' results
-// (failedPart) are cached too, and read back with a note saying so, which the comparison ignores (timeouts in a pool,
-// cached and answered from the store, are tess-cache's backends.test.ts). Times are only meaningful with the CPU
-// otherwise idle and not in low power mode. Usage: node corpus_checks/cache_check.ts
+// (failedPart) aren't cached: each run meshes them again, a miss. Times are only meaningful with the CPU otherwise
+// idle and not in low power mode. Usage: node corpus_checks/cache_check.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -68,9 +67,6 @@ if (import.meta.main) {
   const chosen = corpusFiles().filter((f) => FILES.some((re) => re.test(f)));
   assert.equal(chosen.length, 31, `${chosen.length} files chosen, not 31`);
   const reqs = (await Promise.all(chosen.map(requests))).flat();
-  /** A result read back from the cache, without the note a cached failure carries. */
-  const unnoted = (r: TessellationResult): TessellationResult => (
-    { ...r, diagnostics: r.diagnostics.filter((d) => d.code !== 'cache.cachedFailure') });
   const payload = reqs.reduce((n, r) => n + r.data.length, 0);
 
   async function run(t: Tessellator): Promise<{ ms: number; results: TessellationResult[] }> {
@@ -99,14 +95,12 @@ if (import.meta.main) {
       const errors = direct.results.filter(failedPart).length;
       for (const [i, r] of direct.results.entries()) {
         assert.deepEqual(miss.results[i], r, `part ${i}`);
-        assert.deepEqual(unnoted(hit.results[i]!), r, `part ${i}`);
-        assert.deepEqual(unnoted(memHit.results[i]!), r, `part ${i}`);
-        assert.equal(hit.results[i]!.diagnostics.length - r.diagnostics.length,
-          failedPart(r) ? 1 : 0);
+        assert.deepEqual(hit.results[i], r, `part ${i}`);
+        assert.deepEqual(memHit.results[i], r, `part ${i}`);
       }
       const s = second.stats();
-      assert.deepEqual(s, { hits: reqs.length, failureHits: errors, misses: 0, errors: 0 });
-      console.log(`${backend.info.version}: results equal; ${errors} failed parts (cached too); `
+      assert.deepEqual(s, { hits: reqs.length - errors, misses: errors, errors: 0 });
+      console.log(`${backend.info.version}: results equal; ${errors} failed parts (not cached); `
         + `${((await store.size()) / 2 ** 20).toFixed(1)} MB stored`);
       console.log(`  backend ${(direct.ms / 1000).toFixed(2)} s; file store, first run `
         + `${(miss.ms / 1000).toFixed(2)} s, `

@@ -77,8 +77,6 @@ test('codes: each builder\'s message from its data', () => {
     'the area oracle (cad-oracle) failed to load, cad-scene\'s used: E: x');
   assert.equal(messageOf('pool.recordInputsFailed', { error: 'E: y' }),
     'triage records without part size and expected counts: E: y');
-  assert.equal(messageOf('cache.cachedFailure', { at: '2026-12-07T00:00:00.000Z' }),
-    'a cached failure from 2026-12-07T00:00:00.000Z; retryFailures retries it');
 });
 
 test('codes: coded gives the code, its data and the builder\'s message; hasCode tells the code', () => {
@@ -99,7 +97,7 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   // Every code has a builder (healing's: heal-codes.test.ts; the importers': import-codes.test.ts; the exporters':
   // export-codes.test.ts; tess-kerne's: kerne-codes.test.ts).
   assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !/^(heal|import|export|kerne)\./.test(k))
-    .sort(), ['build.warning', 'cache.cachedFailure', 'face.noTriangles', 'face.verdict', 'fallback.faces',
+    .sort(), ['build.warning', 'face.noTriangles', 'face.verdict', 'fallback.faces',
     'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',

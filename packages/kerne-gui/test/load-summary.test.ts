@@ -11,8 +11,7 @@ test('duration: tenths under 10 s, seconds under a minute, then minutes and seco
 const base: LoadFacts = { ms: 370_000, triangles: 2_123_929, parts: { total: 120, failed: 0 },
   meshing: { meshedBy: { primary: 'tess-kerne', fallback: 'smlib', parts: { primary: 117, fallback: 1, mixed: 2 } },
     faces: 5432, fallbackFaces: 41, healMs: 62_000, meshMs: 296_000,
-    cacheRun: [{ backend: 'tess-kerne', hits: 1500, failures: 3, misses: 620 }, { backend: 'smlib', hits: 2,
-      failures: 0, misses: 178 }] },
+    cacheRun: [{ backend: 'tess-kerne', hits: 1500, misses: 620 }, { backend: 'smlib', hits: 2, misses: 178 }] },
   profile: 'medium', target: 'rendering', errors: 2, warnings: 15 };
 
 test('loadSummary: everything, compact', () => {
@@ -25,7 +24,7 @@ test('loadSummary: what says nothing left out: no errors or warnings, the fallba
   const quiet = { ...base, errors: 0, warnings: 0, parts: { total: 1, failed: 1 },
     meshing: { ...base.meshing!, meshedBy: { ...base.meshing!.meshedBy!, parts: { primary: 1, fallback: 0,
       mixed: 0 } }, fallbackFaces: 0, faces: 1, healMs: 5, meshMs: 360_000,
-    cacheRun: [{ backend: 'tess-kerne', hits: 0, failures: 0, misses: 1 }] } };
+    cacheRun: [{ backend: 'tess-kerne', hits: 0, misses: 1 }] } };
   assert.equal(loadSummary(quiet), '6m10s (import 10s, mesh 6m0s); medium/rendering tess-kerne/smlib; '
     + '1 part (1 failed), 1 face; 1 mesh, 2.1M tris');
   // (The cache off: no meshes said.)

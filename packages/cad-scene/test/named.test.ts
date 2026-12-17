@@ -98,7 +98,6 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     entity(41)]],
   'pool.oracleFailed': [[{ error: 'x' }, []]],
   'pool.recordInputsFailed': [[{ error: 'x' }, []]],
-  'cache.cachedFailure': [[{ at: 'a' }, []]],
   'heal.facesTurned': [[{ faces: 3, shells: [row(4), row(0, 2)] }, shell(4)]],
   'heal.edgeTwiceLeft': [[{ shell: row(5), why: 'noTurning' }, shell(5)]],
   'heal.sensesFlipped': [[{ faces: [row(6), row(7)], inClosed: 1, inSheets: 1 }, face(6, 7)]],

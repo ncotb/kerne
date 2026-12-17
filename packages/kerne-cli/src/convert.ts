@@ -918,7 +918,7 @@ export interface ConvertSummary {
    */
   times: { import: number; heal?: number; tessellate?: number; export?: number; work?: WorkTimes };
   /** Each mesh cache's counts (its name where there are several). */
-  caches: { name: string; hits: number; failureHits: number; misses: number; errors: number }[];
+  caches: { name: string; hits: number; misses: number; errors: number }[];
   /** The counts by severity, and every diagnostic said (the text's, all of them), as codes and data. */
   diagnostics: { errors: number; warnings: number; notes: number; list: SaidDiagnostic[] };
   /**
@@ -1061,7 +1061,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
       ...(r.exit === 4 ? {} : { export: t.export! }), ...(meshed && r.healed && r.work ? { work: r.work } : {}) },
     caches: [...r.cached].map(([name, c]) => {
       const s = c.stats();
-      return { name, hits: s.hits, failureHits: s.failureHits, misses: s.misses, errors: s.errors };
+      return { name, hits: s.hits, misses: s.misses, errors: s.errors };
     }),
     diagnostics: { errors: count('error'), warnings: count('warning'), notes: count('info'),
       list: r.diagnostics.map((d) => ({ severity: d.severity, code: d.code, data: d.data,
@@ -1135,7 +1135,7 @@ export function summaryText(d: ConvertSummary, diagnostics: readonly Diagnostic[
     }
   }
   for (const c of d.caches) {
-    text += `cache${d.caches.length > 1 ? ` (${c.name})` : ''}: ${c.hits} hits (${c.failureHits} failures), `
+    text += `cache${d.caches.length > 1 ? ` (${c.name})` : ''}: ${c.hits} hits, `
       + `${c.misses} misses${c.errors ? `, ${c.errors} errors` : ''}\n`;
   }
   if (d.keptFailing) text += 'debugging (--keep-failing): kerne kept the faces it would fail for their mesh\n';

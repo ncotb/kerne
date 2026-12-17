@@ -102,12 +102,12 @@ test('convert summaryText: the summary\'s words from its data', () => {
   // Healed and meshed, caches, kept faces, the pool's time per part (with -v, which lists the notes too).
   const work = { wallMs: 3400, healMs: 1000, meshMs: 3000, healShare: 0.25, healed: 4, meshed: 4 };
   assert.equal(summaryText(summary({ healed: true, times: { import: 1200, tessellate: 3400, export: 50, work },
-    caches: [{ name: 'kerne', hits: 2, failureHits: 1, misses: 3, errors: 0 },
-      { name: 'smlib', hits: 0, failureHits: 0, misses: 1, errors: 2 }], keptFailing: true, timeoutMs: 120_000 }),
+    caches: [{ name: 'kerne', hits: 2, misses: 3, errors: 0 },
+      { name: 'smlib', hits: 0, misses: 1, errors: 2 }], keptFailing: true, timeoutMs: 120_000 }),
   said, true), '5 parts (3 of 4 brep parts tessellated), 18 placed; 8048 triangles; 0.2 MB written\n'
     + 'import 1.2 s, healing and tessellation 3.4 s (medium: 0.1 mm, 15 deg, edges 7.5 deg), export 0.1 s\n'
     + 'by part: healing 1.0 s (25%), tessellation 3.0 s (75%)\n'
-    + 'cache (kerne): 2 hits (1 failures), 3 misses\ncache (smlib): 0 hits (0 failures), 1 misses, 2 errors\n'
+    + 'cache (kerne): 2 hits, 3 misses\ncache (smlib): 0 hits, 1 misses, 2 errors\n'
     + 'debugging (--keep-failing): kerne kept the faces it would fail for their mesh\n'
     + 'time per part in a worker: 120 s\n0 errors, 1 warnings, 1 notes\n  warning: w\n  info: n\n');
   assert.match(summaryText(summary({ timeoutMs: 0 }), [], true), /\ntime per part in a worker: none\n/);

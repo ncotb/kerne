@@ -4647,7 +4647,7 @@ await check('problems dialog', async () => {
   type Read = { title: string | null; error: boolean; first: string | null; errors: List; warnings: List; targets: List;
     copyErrors: boolean | null; copyWarnings: boolean | null; meshed: string | null };
   type Seen = { open: boolean; auto: Read | null; warnings: number; targets: number; errors: number; status: string;
-    meshedParts: number; total: number; cache: { hits: number; failureHits: number; misses: number } | null;
+    meshedParts: number; total: number; cache: { hits: number; misses: number } | null;
     fallbackWhole: number; fallbackFaces: number;
     closed: boolean;
     link: boolean; fromAbout: Read | null; fromAboutClosed?: boolean; aboutStill: boolean; console: string[] };
@@ -4688,13 +4688,13 @@ await check('problems dialog', async () => {
   const meshedOk = (s: Seen, text: string | null, name: string) => {
     const each = '\\((?:(\\d+) tess-kerne, (\\d+) smlib|tess-kerne)\\)';
     const m = new RegExp(`^${meshedText(s, name).replace(/[.()]/g, '\\$&')} The last meshing's (\\d+) mesh `
-      + `requests?: (\\d+) answered by the mesh cache ${each}(?:, (\\d+) of them cached failures)?, (\\d+) meshed `
+      + `requests?: (\\d+) answered by the mesh cache ${each}, (\\d+) meshed `
       + `anew ${each}\\.$`).exec(text ?? '');
     if (!m || !s.cache) return false;
-    const [all, hits, hitsP, hitsF, failures, misses, newP, newF] = [m[1], m[2], m[3] ?? m[2], m[4] ?? '0',
-      m[5] ?? '0', m[6], m[7] ?? m[6], m[8] ?? '0'].map(Number) as number[];
+    const [all, hits, hitsP, hitsF, misses, newP, newF] = [m[1], m[2], m[3] ?? m[2], m[4] ?? '0',
+      m[5], m[6] ?? m[5], m[7] ?? '0'].map(Number) as number[];
     return all === hits! + misses! && hits === s.cache.hits && misses === s.cache.misses
-      && failures === s.cache.failureHits && hitsP! + hitsF! === hits && newP! + newF! === misses
+      && hitsP! + hitsF! === hits && newP! + newF! === misses
       && hitsP! + newP! === s.total;
   };
   const said = (s: Seen) => counts(s) ? s.status.endsWith(`; ${counts(s)} (details from the About box)`)
