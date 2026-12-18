@@ -440,6 +440,7 @@ A triangle mesh, with any wireframe edges, curves and points, in the [part](#par
 | `faceTriageRecords?` | [`FaceRecords`](#facerecords) | its faces' triage records, where they were made (the same as its level's `records`) |
 | `facesFromFallback?` | `'all' \| number[]` | the faces whose triangles the fallback made, by id ascending, or `'all'` for its whole result; absent: none |
 | `withheldFaces?` | `number[]` | the faces withheld from it, in error under its target (their records kept), by id |
+| `expectedFrom?` | `'reported' \| 'counted' \| 'none'` | where the expected counts its faces were triaged by came from (`TriageOutput`'s: the backend's reported counts, counted for triage, or none): set by `tessellateScene` on a mesh it triaged; absent where it wasn't |
 | `statedAccuracy?` | `{ chordal?: number; angular?: number }` | a file mesh's accuracy as its source states it (STEP's chordal deviation, millimetres, and angular deviation, degrees): shown, never deciding anything |
 | `box?` | [`Box`](#box) | the box of everything it draws, in its own coordinates (the positions' frame); none if it draws nothing |
 | `positions` | `Float32Array` | 3 numbers a vertex |

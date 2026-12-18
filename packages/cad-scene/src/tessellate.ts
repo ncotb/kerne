@@ -715,6 +715,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       if (by?.whole) mesh.facesFromFallback = 'all';
       else if (by?.faces.length) mesh.facesFromFallback = by.faces;
       if (withheldOf[k]?.length) mesh.withheldFaces = withheldOf[k];
+      if (expectedFromOf[k]) mesh.expectedFrom = expectedFromOf[k];
       meshes.set(i, mesh);
       addLod(part, { mesh, ...lod });
       part[slot] = mesh;

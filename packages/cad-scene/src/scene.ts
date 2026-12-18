@@ -374,6 +374,11 @@ export interface Mesh {
   facesFromFallback?: 'all' | number[];
   /** The faces withheld from it, in error under its target (their records still kept), by id; absent: none. */
   withheldFaces?: number[];
+  /**
+   * Where the expected counts its faces were triaged by came from (TriageOutput's): set by tessellateScene on a mesh
+   * it triaged; absent where it wasn't.
+   */
+  expectedFrom?: ExpectedFrom;
   /** A file mesh's accuracy as its source states it; absent: none stated, or a tessellated mesh. */
   statedAccuracy?: StatedAccuracy;
   /** The box of everything it draws, in its coordinates (positions' frame); none if it draws nothing (meshBox). */
