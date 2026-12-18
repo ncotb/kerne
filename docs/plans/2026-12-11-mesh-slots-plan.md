@@ -57,6 +57,8 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 
 **`Measures`** gains `sourceBrepHash`: the model the measures are of. Every B-rep part is healed before its file meshes are judged or chosen (the user's decision, 2026-12-18), so a file mesh is judged against the healed model a tessellation is made from; the measures still name theirs, as a part healed again names another model.
 
+**A file mesh's faces that healing dropped.** Healing adds no faces but drops some (sliverCollapse, finDrop, flatPieceDrop), so a file mesh may have triangles on a face the healed model lacks. They stay in the mesh, a row of their own in its records, unjudged (area unverified, distance and angle unmeasurable) and failing nothing (the user's decision, 2026-12-18; `judge-mesh.test.ts`). The alternatives: drop them from the mesh with a diagnostic (the mesh matches the healed model, but no longer shows what the file holds); or disqualify the mesh (no file mesh with such faces fills a slot, so the part is tessellated). Faces of the healed model the file mesh doesn't cover are holes (crit-complete), as for any face without triangles.
+
 `Lod`, `addLod` and `chooseLod` are removed. `MeshedBy` stays as the tessellation result's (the fallback gives it on every result); only its use on `Lod` goes.
 
 ### 2. Face records
