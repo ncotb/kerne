@@ -84,14 +84,18 @@ const concat = (cs: Iterable<Uint8Array>) => {
   return out;
 };
 
-/** Each placed part: path, names, world transform, and how it's drawn (visibility, each face's colour in order). */
+/**
+ * Each placed part: path, names, world transform, and how it's drawn (visibility, each face's colour by its id: a
+ * model's rows may come back in another order, its items reordered).
+ */
 function placements(s: Scene) {
   const colour = (m: number | undefined) => m === undefined ? '-'
     : `${s.materials[m]!.color.map((c) => c.toFixed(6))}@${s.materials[m]!.opacity.toFixed(6)}`;
   return [...partInstances(s)].map((i) => {
     const p = s.parts[i.part]!;
-    const ids = p.brep ? Array.from({ length: rowCount(p.brep.model, 'face') }, (_, k) => decode.face(p.brep!.model,
-      k).id) : [...new Set(p.meshesFromFile?.[0]?.faces.map((f) => f.source) ?? [])];
+    const ids = (p.brep ? Array.from({ length: rowCount(p.brep.model, 'face') }, (_, k) => decode.face(p.brep!.model,
+      k).id) : [...new Set(p.meshesFromFile?.[0]?.faces.map((f) => f.source) ?? [])])
+      .sort((x, y) => (x ?? -1) - (y ?? -1));
     return { path: i.path.join('/'), names: `${p.name}|${placedName(s, i.ref)}`, transform: Array.from(i.transform),
       look: `${i.visible ? 'shown' : 'hidden'} ${ids.map((f) => colour(i.faceMaterials.get(f ?? NaN) ?? i.material))
         .join(' ')}` };
