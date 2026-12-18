@@ -26,7 +26,8 @@ test('meshLines: a tessellated mesh, its backends and the fallback\'s share, its
   const m: Mesh = { ...tris(), provenance: 'tessellated', tessParams: params, facesFromFallback: [8],
     withheldFaces: [9], faceTriageRecords: records(), sourceBrepHash: 'h1' };
   assert.deepEqual(meshLines(m, [], { by: 'x', faces: new Map(), sourceBrepHash: 'h1' }), [
-    'Mesh: tessellated by tess-kerne 0.5.0, smlib 0.5.0 the fallback, which made 1 face, 2 triangles',
+    'Mesh: tessellated by tess-kerne, smlib the fallback, which made 1 face, 2 triangles',
+    'Versions: tess-kerne 0.5.0; smlib 0.5.0',
     'Made for manufacturing: deflection 0.05 mm, surface angle 15 deg, edge angle 7.5 deg, smallest corner 0 deg',
     'Withheld: 1 face in error under manufacturing',
     'Off the surfaces: worst 0.125 mm (1 measured, 1 bounded, 1 unmeasurable)',
@@ -35,13 +36,13 @@ test('meshLines: a tessellated mesh, its backends and the fallback\'s share, its
   // The fallback's whole, none of it, no fallback; faces in error kept; measures of another model.
   const whole = meshLines({ ...m, facesFromFallback: 'all', tessParams: { ...params, keepFailingFaces: true } }, [],
     { by: 'x', faces: new Map(), sourceBrepHash: 'h2' });
-  assert.equal(whole[0], 'Mesh: tessellated by tess-kerne 0.5.0, smlib 0.5.0 the fallback, which made it all, '
-    + '2 triangles');
-  assert.ok(whole[1]!.endsWith(', faces in error kept'));
+  assert.equal(whole[0], 'Mesh: tessellated by tess-kerne, smlib the fallback, which made it all, 2 triangles');
+  assert.ok(whole[2]!.endsWith(', faces in error kept'));
   assert.equal(whole.at(-1), 'Measures: of another model than this mesh\'s (healed since, or not yet)');
   assert.match(meshLines({ ...m, facesFromFallback: undefined })[0]!, /which made none of it/);
   const { fallbackBackend: _, fallbackBackendVersion: __, ...alone } = params;
-  assert.equal(meshLines({ ...m, tessParams: alone })[0], 'Mesh: tessellated by tess-kerne 0.5.0, 2 triangles');
+  assert.deepEqual(meshLines({ ...m, tessParams: alone }).slice(0, 2), ['Mesh: tessellated by tess-kerne, 2 triangles',
+    'Versions: tess-kerne 0.5.0']);
   // (Measures without a model named, or a mesh without one: nothing said of it.)
   assert.ok(!meshLines(m, [], { by: 'x', faces: new Map() }).some((l) => l.startsWith('Measures')));
 });
@@ -54,6 +55,7 @@ test('meshLines: a file\'s mesh, which of them, the accuracy it states; not judg
   assert.equal(meshLines(b, [a, b])[0], 'Mesh: the file\'s (2 of 2), 2 triangles');
   assert.equal(meshLines(b, [b])[0], 'Mesh: the file\'s, 2 triangles');
   // Its parameters where the file recorded them (our own export read back).
+  // (No versions line for it: the file's.)
   assert.equal(meshLines({ ...b, tessParams: params }, [b])[1]!.startsWith('Made for manufacturing'), true);
   // Judged, but its faces named nothing to record (a glTF file's without our extras).
   const none = { ...records(), entityId: new Uint32Array() } as FaceRecords;

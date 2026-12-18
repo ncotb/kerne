@@ -454,6 +454,8 @@ export class Viewer {
   onModel?: (nodes: NodeModel) => void;
   /** Meshes arrived: parts' detail in the node model changed. */
   onMeshes?: () => void;
+  /** Meshes' facts arrived (what they were made with, their records): what Details says of them changed. */
+  onMeshFacts?: () => void;
   /** `loadPhase` changed (the status line's spinner). Not onMeshes: nothing meshed has changed. */
   onPhase?: () => void;
   /** A click or tap on the view (where, in client coordinates), and what's under it. */
@@ -1918,6 +1920,7 @@ export class Viewer {
       const m = graph.scene.parts[part]?.[slot];
       if (m) Object.assign(m, facts);
     }
+    this.onMeshFacts?.();
   }
 
     /** Mesh again's start (model-load.ts's slots event): each part's slots not kept dropped (what's drawn stays). */

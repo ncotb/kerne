@@ -109,8 +109,11 @@ export interface Ui {
    * faces through the tree's detail, turned on when an id is a face's. Says what wasn't found.
    */
   selectByIds(text: string): { selected: number; found: number[]; missing: number[]; bad: string[] };
-  /** The details panel's lines. */
-  details(): string[];
+  /**
+   * The selection's details as the details panel shows them; `meshes`, as the context menu's Details shows them (a
+   * part's mesh and a face's records too).
+   */
+  details(meshes?: boolean): string[];
   /**
    * Loads a model by URL, resolving with what the browser check's report has (`error` if it failed); `fetched`: its
    * bytes already fetched (from `fromUrl`), not fetched again; `subtree`: a node of its tree loaded alone (a tree
@@ -1370,8 +1373,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (Nothing selected: what's highlighted, kept shown while it is.)
     const lit = !asked && !selected.length && hoveredNode !== undefined;
     const ids = asked?.ids ?? (lit ? [hoveredNode!] : selected);
+    // (A part's mesh and a face's records only where Details was asked for: several lines.)
     const text = details(viewer.nodes, ids, causes(), viewer.graph?.sources, asked?.heading ?? (lit ? 'Highlighted'
-      : 'Selected')).join('\n');
+      : 'Selected'), !!asked).join('\n');
     if (text !== detailsText.textContent || was) detailsShown(ids.length > 0);
     detailsText.textContent = text;
   };
@@ -1734,6 +1738,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       anchorTree();
     });
   };
+  viewer.onMeshFacts = () => describe();
   // Scrolling or clicking in the tree while meshing again ends keeping its top row.
   for (const e of ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const) {
     treeElement.addEventListener(e, () => { if (restore) delete restore.top; }, { passive: true });
@@ -1932,7 +1937,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       record({ op: 'selectById', found: [...hit], missing, bad });
       return { selected: found.length, found: [...hit], missing, bad };
     },
-    details: () => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources) : []),
+    details: (meshes = false) => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources,
+      'Selected', meshes) : []),
     openUrl,
     openFiles: async (files, read, subtree) => (await openFiles(files, read, subtree)) ?? { error: 'no files' },
     currentUrl: () => last?.url,

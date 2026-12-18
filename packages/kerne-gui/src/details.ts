@@ -45,9 +45,13 @@ export interface DetailSources {
   measuresOf(part: number): Measures | undefined;
 }
 
-/** `heading`: the first line's word (Highlighted for what's under the mouse while nothing is selected). */
+/**
+ * `heading`: the first line's word (Highlighted for what's under the mouse while nothing is selected); `meshes`: a
+ * part's mesh and a face's records too (mesh-info.ts: several lines, so only where Details is asked for, not in the
+ * panel that follows the selection).
+ */
 export function details(model: NodeModel, ids: readonly number[], causes?: ReadonlyMap<number, string>,
-  sources?: DetailSources, heading = 'Selected'): string[] {
+  sources?: DetailSources, heading = 'Selected', meshes = false): string[] {
   if (!ids.length) return ['Nothing selected.'];
   const out: string[] = [];
   const counts = new Map<Kind, number>();
@@ -74,7 +78,7 @@ export function details(model: NodeModel, ids: readonly number[], causes?: Reado
       // Its mesh: where it came from, what it was made with, what its records say (mesh-info.ts).
       const index = n.object?.userData.part as number | undefined, mesh = index === undefined ? undefined
         : sources?.meshOf(index);
-      if (mesh) pushAll(out, meshLines(mesh, sources!.fileMeshesOf(index!), sources!.measuresOf(index!)));
+      if (mesh && meshes) pushAll(out, meshLines(mesh, sources!.fileMeshesOf(index!), sources!.measuresOf(index!)));
     }
     // Meshing failures (model.ts's failure, the kinds from the mesh's faceReport: scene-graph.ts): what failed, and
     // where it's drawn instead; a face's area on the exact geometry, where its part was measured.
@@ -117,7 +121,7 @@ export function details(model: NodeModel, ids: readonly number[], causes?: Reado
       if (g) out.push(g);
     }
     // A face's row of its part's mesh's records.
-    if (n.kind === 'face' && source !== null && partIndex !== undefined) {
+    if (meshes && n.kind === 'face' && source !== null && partIndex !== undefined) {
       pushAll(out, faceRecordLines(sources?.meshOf(partIndex), source));
     }
     if (n.kind === 'vertex' && brep && source !== null) {

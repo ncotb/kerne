@@ -2041,6 +2041,9 @@ await check('menu details and groups', async () => {
   // (The details' Name line names the node: Details', the one right-clicked; Selected details', the selection's.)
   expect(a.details.shown && a.details.text.includes(`Name: ${a.names[1]} `) && JSON.stringify(a.details.selected)
     === JSON.stringify([a.ids[0]]), `Details: the node right-clicked's, with Selected details off: ${j}`);
+  // (Asked for from the menu: a part's mesh too, mesh-info.ts's lines.)
+  expect(a.details.text.includes('Mesh: tessellated by ') && a.selectedDetails.text.includes('Mesh: tessellated by '),
+    `Details and Selected details asked for: the part's mesh: ${j}`);
   expect(a.selectedDetails.shown && a.selectedDetails.text.includes(`Name: ${a.names[0]} `),
     `Selected details: the selection's: ${j}`);
   expect(a.afterSelecting, `gone (Selected details off) once the selection changes: ${j}`);
@@ -10899,19 +10902,23 @@ await check('mesh in details', async () => {
     const m = viewer.nodes;
     const part = m.nodes.find((n) => n.kind === 'part' && n.object?.userData.part !== undefined);
     const face = m.children(part.id).flatMap((g) => m.children(g)).find((id) => m.nodes[id].kind === 'face');
-    const d = (ids) => { ui.select(ids); return ui.details(); };
-    return { part: d([part.id]), face: face === undefined ? [] : d([face]) };
+    // (As the context menu's Details shows them; the panel that follows the selection, without them.)
+    const d = (ids) => { ui.select(ids); return ui.details(true); };
+    const plain = (ui.select([part.id]), ui.details());
+    return { part: d([part.id]), face: face === undefined ? [] : d([face]), plain };
   })()`;
   const step = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, lines) as
-    { after: { part: string[]; face: string[] } };
+    { after: { part: string[]; face: string[]; plain: string[] } };
   const gltf = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, lines) as
-    { after: { part: string[]; face: string[] } };
+    { after: { part: string[]; face: string[]; plain: string[] } };
   const has = (ls: string[], start: string) => ls.some((l) => l.startsWith(start));
   const j = JSON.stringify({ step: step.after, gltf: gltf.after });
-  expect(has(step.after.part, 'Mesh: tessellated by tess-kerne ')
+  expect(has(step.after.part, 'Mesh: tessellated by tess-kerne')
     && has(step.after.part, 'Made for rendering: deflection ') && has(step.after.part, 'Off the surfaces: worst ')
     && has(step.after.part, 'Normals off the surfaces: worst '),
   `a STEP part's mesh: ${j}`);
+  expect(!step.after.plain.some((l) => l.startsWith('Mesh: ')) && step.after.plain.length > 0,
+    `the panel that follows the selection without them: ${j}`);
   expect(has(step.after.face, 'Off its surface: ') && has(step.after.face, 'Normals off its surface: '),
     `a face's record: ${j}`);
   // (as1.glb names no faces: its records have no rows.)

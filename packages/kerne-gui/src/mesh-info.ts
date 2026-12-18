@@ -1,8 +1,8 @@
-// What Details says of a part's mesh (details.ts): where it came from (the file's, or which backends made it), what
-// it was made with (its tessParams), the faces withheld, the accuracy the file states, what its records measured
-// over its faces (the worst distance and angle off the exact surfaces, and how each was found), and whether the
-// part's measures are of the model it was made from; for one face, its own row of the records. Millimetres and
-// degrees; ASCII only.
+// What Details says of a part's mesh (details.ts): where it came from (the file's, or which backends made it, their
+// versions on a line of their own: a version names its modules too), what it was made with (its tessParams), the faces
+// withheld, the accuracy the file states, what its records measured over its faces (the worst distance and angle off
+// the exact surfaces, and how each was found), and whether the part's measures are of the model it was made from; for
+// one face, its own row of the records. Millimetres and degrees; ASCII only.
 
 import { CHECK, type Measures, type Mesh } from '@ncotb/cad-scene';
 
@@ -33,12 +33,15 @@ export function meshLines(mesh: Mesh, files: readonly Mesh[] = [], measures?: Me
     out.push(`Mesh: the file's${files.length > 1 && k >= 0 ? ` (${num(k + 1)} of ${num(files.length)})` : ''}, `
       + triangles);
   } else if (p) {
-    const fallback = p.fallbackBackend ? `, ${p.fallbackBackend} ${p.fallbackBackendVersion ?? ''}`.trimEnd()
-      + (mesh.facesFromFallback === 'all' ? ' the fallback, which made it all'
-        : mesh.facesFromFallback?.length ? ` the fallback, which made ${plural(mesh.facesFromFallback.length, 'face')}`
-          : ' the fallback, which made none of it') : '';
-    out.push(`Mesh: tessellated by ${p.primaryBackend} ${p.primaryBackendVersion}${fallback}, ${triangles}`);
+    const fallback = p.fallbackBackend ? `, ${p.fallbackBackend} the fallback, which made `
+      + (mesh.facesFromFallback === 'all' ? 'it all' : mesh.facesFromFallback?.length
+        ? plural(mesh.facesFromFallback.length, 'face') : 'none of it') : '';
+    out.push(`Mesh: tessellated by ${p.primaryBackend}${fallback}, ${triangles}`);
   } else out.push(`Mesh: ${triangles}`);
+  if (p && mesh.provenance !== 'file' && k < 0) {
+    out.push(`Versions: ${p.primaryBackend} ${p.primaryBackendVersion}${p.fallbackBackend ? `; ${p.fallbackBackend} `
+      + (p.fallbackBackendVersion ?? '') : ''}`.trimEnd());
+  }
   if (p) {
     out.push(`Made for ${p.target}: deflection ${mm(p.deflectionLimitMillimeters)} mm, surface angle `
       + `${deg(p.surfaceAngleLimitDegrees)} deg, edge angle ${deg(p.edgeAngleLimitDegrees)} deg, smallest corner `
