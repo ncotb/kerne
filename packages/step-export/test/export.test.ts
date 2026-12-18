@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, rowCount } from '@ncotb/cad-brep';
 import { exportView, hasCode, identity, multiply, NotRigidError, partInstances, placedName, scaling, viewDifferences,
-  type Component, type Mat4, type Mesh, type Part, type Scene } from '@ncotb/cad-scene';
+  type Component, type Mat4, type Mesh, type Part, type Scene, type TargetName } from '@ncotb/cad-scene';
 
 /** A NotRigidError naming `where`. */
 const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
@@ -295,6 +295,8 @@ function meshPart(): Part {
   return { name: 'mesh', sources: [{ format: 'step', id: 50 }], properties: {}, origin: [100, 0, 0],
     lods: [], meshesFromFile: [mesh], meshForExport: mesh };
 }
+/** Meshes asked for, as a mesh-only part needs to be written. */
+const MESHES = { meshes: { target: 'rendering' } } as const;
 /** A scene read back with each part without a B-rep exported from its file's first mesh, as the export had it. */
 function exported(s: Scene): Scene {
   for (const p of s.parts) if (!p.brep && p.meshesFromFile?.[0]) p.meshForExport = p.meshesFromFile[0];
@@ -303,7 +305,7 @@ function exported(s: Scene): Scene {
 
 test('a part without a B-rep: AP242 tessellated geometry, its faces by id, curves and points, accuracy', async () => {
   const s = sceneOf({ parts: [meshPart()], rootParts: [{ part: 0, transform: identity() }] });
-  const { back, text, bytes, diagnostics } = await roundTrip(s);
+  const { back, text, bytes, diagnostics } = await roundTrip(s, MESHES);
   assert.deepEqual(diagnostics, []);
   assert.match(text, /#7=TRIANGULATED_FACE\(/);
   assert.match(text, /#8=TRIANGULATED_FACE\(/);
@@ -331,7 +333,7 @@ test('a part without a B-rep: AP242 tessellated geometry, its faces by id, curve
 test('a part without a B-rep in another unit: its positions and chordal deviation in it, read back the same',
   async () => {
   const s = sceneOf({ parts: [meshPart()], rootParts: [{ part: 0, transform: identity() }] });
-  const { back, text, diagnostics } = await roundTrip(s, { unit: 25.4 });
+  const { back, text, diagnostics } = await roundTrip(s, { unit: 25.4, ...MESHES });
   assert.deepEqual(diagnostics, []);
   // The tessellated representation's context (the file's only: a root part unmoved has no assembly) in inches, its
   // corner (102, 0, 0) mm and its deviation in them.
@@ -352,7 +354,7 @@ test('a closed mesh part as a TESSELLATED_SOLID; a mesh without face ranges as o
   p.closed = true;
   p.meshForExport!.faces = [];
   const s = sceneOf({ parts: [p], rootParts: [{ part: 0, transform: identity() }] });
-  const { back, text } = await roundTrip(s);
+  const { back, text } = await roundTrip(s, MESHES);
   assert.match(text, /TESSELLATED_SOLID\('mesh',\(#\d+\),\$\)/);
   assert.equal(back.parts[0]!.closed, true);
   assert.equal(back.parts[0]!.meshesFromFile![0]!.indices.length, 12);
@@ -385,11 +387,15 @@ test('AP214: its schema; a component\'s colour as overrides; mesh-only parts lef
   s.parts.push(meshPart());
   s.components[0]!.parts.push({ part: 2, transform: identity() });
   s.parts[1] = { ...part('plate', cubeModel(1000, 25.4), 301), material: 2 };
-  const { text, back, bytes, diagnostics } = await roundTrip(s, { schema: 'ap214' });
+  const { text, back, bytes, diagnostics } = await roundTrip(s, { schema: 'ap214', ...MESHES });
   assert.match(text, new RegExp(`FILE_SCHEMA\\(\\('${AP214_SCHEMA.replace(/[{}]/g, '\\$&')}'\\)\\)`));
   assert.match(text, /APPLICATION_PROTOCOL_DEFINITION\('international standard','automotive_design'/);
-  assert.ok(diagnostics.some((d) => hasCode(d, 'export.partNotWritten') && d.data.part === 2 && d.data.name === 'mesh'
-    && d.data.ap214Mesh));
+  const notWritten = (ds: typeof diagnostics) => ds.flatMap((d) => (hasCode(d, 'export.partNotWritten')
+    ? [[d.data.part, d.data.name, d.data.why]] : []));
+  assert.deepEqual(notWritten(diagnostics), [[2, 'mesh', 'ap214']]);
+  assert.ok(diagnostics.some((d) => hasCode(d, 'export.meshesAp214')));
+  // Meshes not asked for: left out all the same, for that reason.
+  assert.deepEqual(notWritten((await roundTrip(s, { schema: 'ap214' })).diagnostics), [[2, 'mesh', 'meshesNotAsked']]);
   assert.doesNotMatch(text, /TRIANGULATED_FACE/);
   assert.deepEqual(await bindProblems(bytes), []);
   // What the AP242 file shows, without the mesh part.
@@ -406,12 +412,29 @@ test('AP242: a component\'s colour on its representation', async () => {
   assert.deepEqual(await bindProblems(bytes), []);
 });
 
+test('meshes only when asked, for a target: a mesh-only part left out without them, or without its export mesh; a '
+  + 'target not one of TARGETS\' throws', async () => {
+  const s = sceneOf({ parts: [meshPart()], rootParts: [{ part: 0, transform: identity() }] });
+  const notWritten = (r: Awaited<ReturnType<typeof roundTrip>>) => r.diagnostics.flatMap((d) =>
+    (hasCode(d, 'export.partNotWritten') ? [[d.data.part, d.data.why]] : []));
+  const none = await roundTrip(s);
+  assert.deepEqual([notWritten(none), /TRIANGULATED_FACE/.test(none.text)], [[[0, 'meshesNotAsked']], false]);
+  assert.equal((await roundTrip(s, { meshes: false })).text, none.text);
+  // (Asked without a target, as the viewer still does: written.)
+  assert.match((await roundTrip(s, { meshes: true })).text, /TRIANGULATED_FACE/);
+  const bare = sceneOf({ parts: [{ ...meshPart(), meshForExport: undefined }], rootParts: [{ part: 0,
+    transform: identity() }] });
+  const noMesh = await roundTrip(bare, MESHES);
+  assert.deepEqual([notWritten(noMesh), /TRIANGULATED_FACE/.test(noMesh.text)], [[[0, 'nothingToDraw']], false]);
+  assert.throws(() => exportStep(s, { meshes: { target: 'printing' as TargetName } }), TypeError);
+});
+
 test('a scene from a mesh format: named references, a part placed twice in a component, as placed products',
   async () => {
     const s = sceneOf({ parts: [meshPart()], components: [component('asm', { parts: [
       { part: 0, transform: identity(), name: 'm_1' }, { part: 0, transform: translate(10, 0, 0), name: 'm_2' }] })],
     roots: [{ component: 0, transform: identity(), sources: [], properties: {} }] });
-    const { back } = await roundTrip(s);
+    const { back } = await roundTrip(s, MESHES);
     assert.deepEqual([...partInstances(back)].map((i) => i.ref.name), ['m_1', 'm_2']);
     assert.ok(near([...partInstances(back)][1]!.transform, translate(10, 0, 0)));
   });
@@ -565,7 +588,7 @@ test('a mesh\'s edges as the tessellation practice has them: connecting edges be
   mesh.edges = runs.map(([source, kind], k) => ({ source, kind, start: 2 * k, count: 2,
     ...(kind === 'shared' ? { dihedral: 0.5 } : {}) }));
   const s = sceneOf({ parts: [p], rootParts: [{ part: 0, transform: identity() }] });
-  const { back, text, bytes, diagnostics } = await roundTrip(s);
+  const { back, text, bytes, diagnostics } = await roundTrip(s, MESHES);
   assert.deepEqual(diagnostics, []);
   for (const id of [21, 22, 24]) assert.match(text, new RegExp(`#${id}=TESSELLATED_CONNECTING_EDGE\\('',#\\d+,\\$,`));
   for (const id of [23, 25, 26]) assert.match(text, new RegExp(`#${id}=TESSELLATED_EDGE\\('',#\\d+,\\$,`));

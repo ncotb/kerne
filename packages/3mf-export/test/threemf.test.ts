@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
-import { type Diagnostic, exportView, identity, leafParts, type Mat4, type Mesh, meshRecordsFromJson, NotRigidError,
-  type Scene } from '@ncotb/cad-scene';
+import { type Diagnostic, exportView, hasCode, identity, leafParts, type Mat4, type Mesh, meshRecordsFromJson,
+  NotRigidError, type Scene } from '@ncotb/cad-scene';
 
 /** A NotRigidError naming `where`. */
 const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
@@ -86,10 +86,9 @@ function scene({ override = true } = {}): Scene {
   };
 }
 const meshes = () => new Map([[0, cube()], [1, sheet()]]);
-/** The export view of a copy of the scene with these meshes as its parts' levels (as tessellateScene adds them). */
+/** The export view of a copy of the scene with these meshes as its parts' export meshes. */
 const viewOf = (s: Scene, m: ReadonlyMap<number, Mesh>, o?: Parameters<typeof exportView>[1]) => exportView({ ...s,
-  parts: s.parts.map((p, i) => (m.has(i) ? { ...p, lods: [{ from: 'tessellated' as const, mesh: m.get(i)! }] } : p)) },
-o);
+  parts: s.parts.map((p, i) => (m.has(i) ? { ...p, meshForExport: m.get(i)! } : p)) }, o);
 const write = (s: Scene, opts: ThreeMfOptions = {}, m = meshes()) => threemf(s, viewOf(s, m), opts);
 const bytes = (chunks: Uint8Array[]) => Uint8Array.from(Buffer.concat(chunks));
 const modelXml = (chunks: Uint8Array[]) => strFromU8(unzipSync(bytes(chunks))['3D/3dmodel.model']!);
@@ -410,13 +409,24 @@ test('placed products (leafParts): the object\'s part number its product\'s; in 
   assert.match(asm, /<object id="\d+" name="loose"><components>/);
 });
 
+test('a placed part without an export mesh left out, said once (export.partNotWritten); none said where each has one',
+  () => {
+  const s = scene();
+  const said = (ds: readonly Diagnostic[]) => ds.flatMap((d) => (hasCode(d, 'export.partNotWritten')
+    ? [[d.data.part, d.data.name, d.data.why]] : []));
+  assert.deepEqual(said(write(s).diagnostics), []);
+  const without = write(s, {}, new Map([[0, cube()]]));
+  assert.deepEqual(said(without.diagnostics), [[1, s.parts[1]!.name, 'nothingToDraw']]);
+});
+
 test('extras: a part\'s meshForExport written with its records as `mesh` in the tree (read back whole)', () => {
   const s = scene();
   const r = emptyRecords([10, 15], 2);
   r.triangles.set([2, 2]), r.area.set([1, NaN]);
   const slot: Mesh = { ...cube(), provenance: 'tessellated', faceTriageRecords: r, withheldFaces: [11] };
   s.parts[0]!.meshForExport = slot;
-  const xml = modelXml(write(s, { extras: true }).chunks);
+  // (Part 0's export mesh the slot, not the test's cube.)
+  const xml = modelXml(write(s, { extras: true }, new Map([[1, sheet()]])).chunks);
   const text = xml.match(/<metadata name="kerne:tree">(.*?)<\/metadata>/)![1]!.replace(/&quot;/g, '"')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
   const found: unknown[] = [];

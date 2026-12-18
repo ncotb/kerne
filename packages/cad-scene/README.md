@@ -670,7 +670,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `import.buildEmpty` | `Record<string, never>` | A 3MF build without items: nothing to show. |
 | `export.stepWrite` | `{ problem: StepWriteProblem; count: number; ids: number[]; part?: number; partName?: string; writing?: true }` | A problem met writing a part's B-rep model as STEP, said once for all its `count` occurrences: `ids` the model's ids where it has them (all of them; fewer than `count` where some have none). Where an export says it of one of the scene's parts, `part` and `partName`; where a tessellator wrapping the writer says it, `writing`. |
 | `export.rootMissing` | `{ component: number }` | A root placing a component the scene doesn't have (left out). |
-| `export.partNotWritten` | `{ part: number; name: string; ap214Mesh: boolean }` | A part placed but not written: no B-rep, and no mesh or (`ap214Mesh`) a mesh AP214 can't hold. |
+| `export.partNotWritten` | `{ part: number; name: string; why: PartNotWrittenWhy }` | A part placed but left out of the output, by `why`: `nothingToDraw`, no export mesh (meshForExport) where the format writes one, or one with nothing of what the options write (curves only, curves not asked); `meshesNotAsked`, no B-rep and the STEP export not asked for meshes; `ap214`, no B-rep and a mesh AP214 can't hold. |
 | `export.meshesAp214` | `Record<string, never>` | Meshes asked for beside B-reps, in AP214 (none written). |
 | `export.partNoMesh` | `{ part: number; name: string }` | Meshes asked for beside B-reps, and a part without one. |
 | `export.recordsUnkeyed` | `{ part: number; name: string }` | Records asked for (extras) with a face they name that has no place in the file's shells: none written. |

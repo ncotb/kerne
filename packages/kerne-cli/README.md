@@ -147,7 +147,7 @@ reads standard input; '-o -' writes standard output (with --format).
 Formats:
   glb        .glb         glTF 2.0, binary
   gltf       .gltf        glTF 2.0, JSON with its buffer in a .bin beside it (or embedded: --gltf-embed)
-  step       .stp, .step  STEP AP242 (AP214: --step-schema), exact geometry; parts without it tessellated
+  step       .stp, .step  STEP AP242 (AP214: --step-schema), exact geometry; meshes with --step-meshes
   3mf        .3mf         3MF core, closed meshes (an item per placed part; colours as basematerials)
 
 Options:
@@ -210,8 +210,9 @@ Options:
                            surface objects instead of left out
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
-      --step-meshes        STEP: B-rep parts meshed, and their meshes written as tessellated geometry beside their
-                           exact geometry, for readers that can't mesh it (AP242)
+      --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
+                           a B-rep part's beside its exact geometry, for readers that can't mesh it, a part without
+                           a B-rep's as its shape; without it, no meshes, and a part without a B-rep isn't written
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1

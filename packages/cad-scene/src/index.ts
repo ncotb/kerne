@@ -28,8 +28,8 @@ export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, type FinLeftWhy, H
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
   type NestedRepaired, type StyleByContext, type TessellatedProblem, type ThreeMfElement,
   type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';
-export { EXPORT_MESSAGES, type ExportDiagnosticData, type ManifoldProblem, manifoldWords, type StepWriteProblem,
-  WRITE_IDS_NAMED } from './export-codes.ts';
+export { EXPORT_MESSAGES, type ExportDiagnosticData, type ManifoldProblem, manifoldWords, type PartNotWrittenWhy,
+  type StepWriteProblem, WRITE_IDS_NAMED } from './export-codes.ts';
 export { KERNE_MESSAGES, KERNE_REFUSAL_WORDS, type KerneDiagnosticData, type KerneRefusal } from './kerne-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';

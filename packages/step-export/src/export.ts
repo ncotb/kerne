@@ -23,7 +23,7 @@
 
 import { assertRigid, coded, instances as componentInstances, type Component, type Diagnostic,
   type DiagnosticCode, type DiagnosticData, type InstanceOverride, type Mat4, type Mesh, type Occurrence, type Part,
-  type PartRef, type Scene } from '@ncotb/cad-scene';
+  type PartRef, type Scene, TARGETS, type TargetName } from '@ncotb/cad-scene';
 import { decode, rowCount } from '@ncotb/cad-brep';
 import { type EntityRecord, type Instance, makeHeader, makeList, type StepDocument, type Value,
   writeChunks } from '@ncotb/step-parser';
@@ -47,10 +47,13 @@ export interface StepExportOptions {
   /** FILE_NAME's time stamp; default '' (so the same scene gives the same bytes). */
   timeStamp?: string;
   /**
-   * Also each B-rep part's mesh (its meshForExport) as tessellated geometry beside its B-rep, its faces linked to the
-   * B-rep's, for readers that can't mesh B-reps. AP242 only. Default false.
+   * Meshes written, made for this target: each part's meshForExport as tessellated geometry, a B-rep part's beside
+   * its B-rep (its faces linked to the B-rep's, for readers that can't mesh B-reps), a part without a B-rep's as its
+   * shape. AP242 only. Without it no mesh is written, and a part without a B-rep isn't written (export.partNotWritten).
+   * `true` asks for them without a target, until the viewer gives one (`false`: none). A target not one of TARGETS'
+   * names throws.
    */
-  meshes?: boolean;
+  meshes?: boolean | { target: TargetName };
   /**
    * Also each mesh's records (its tessellation parameters, faces' triage records, faces from the fallback and
    * withheld: cad-scene's mesh-records.ts), where the mesh written is the part's `meshForExport` and has them, as a
@@ -124,6 +127,10 @@ type Override = Omit<InstanceOverride, 'sources'> & { sources?: InstanceOverride
 /** The scene as a STEP file. Throws unless the scene's placements are rigid. */
 export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExport {
   assertRigid(scene);
+  if (typeof opts.meshes === 'object' && !Object.hasOwn(TARGETS, opts.meshes.target)) {
+    throw new TypeError(`exportStep: meshes for target ${String(opts.meshes.target)}, not one of TARGETS' names`);
+  }
+  const meshes = opts.meshes !== undefined && opts.meshes !== false;
   const diagnostics: Diagnostic[] = [];
   const schemaName = opts.schema ?? 'ap242';
   const schema = SCHEMAS[schemaName];
@@ -164,19 +171,19 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
     });
     for (const o of roots) visit(o.component);
     for (const r of scene.rootParts ?? []) placedParts.add(r.part);
-    // Parts written: those with a B-rep, and in AP242 those with a mesh to draw (tessellated geometry).
+    // Parts written: those with a B-rep, and with meshes asked in AP242 those with a mesh to draw (tessellated
+    // geometry).
     const written = (i: number) => {
       const part = scene.parts[i];
-      return part !== undefined && (part.brep !== undefined || (schemaName === 'ap242'
+      return part !== undefined && (part.brep !== undefined || (meshes && schemaName === 'ap242'
         && exportMesh(part) !== undefined));
     };
     for (const i of [...placedParts].sort((a, b) => a - b)) {
-      if (!written(i)) {
-        warn('export.partNotWritten', { part: i, name: scene.parts[i]!.name,
-          ap214Mesh: schemaName === 'ap214' && exportMesh(scene.parts[i]!) !== undefined });
-      }
+      if (written(i) || !scene.parts[i]) continue;
+      const why = !meshes ? 'meshesNotAsked' : exportMesh(scene.parts[i]!) === undefined ? 'nothingToDraw' : 'ap214';
+      warn('export.partNotWritten', { part: i, name: scene.parts[i]!.name, why });
     }
-    if (opts.meshes && schemaName === 'ap214') warn('export.meshesAp214', {});
+    if (meshes && schemaName === 'ap214') warn('export.meshesAp214', {});
     const rootParts = (scene.rootParts ?? []).filter((r) => written(r.part));
 
     // -- What's styled per placement. A part's own style is what all its placements show (a reference's material,
@@ -353,7 +360,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       const g = stepGeometry(part.brep.model, { ids, name: part.name, id: stepSource(part.sources), origin: true,
         derivedDimensions: schemaName === 'ap214', unit });
       // (The B-rep's instances kept only where the records' digest will need them.)
-      const mesh = opts.meshes && schemaName === 'ap242' ? exportMesh(part) : undefined;
+      const mesh = meshes && schemaName === 'ap242' ? exportMesh(part) : undefined;
       const kept: Instance[] = [], keep = wantsRecords(mesh);
       let length: number | undefined;
       for (const x of g.instances) {

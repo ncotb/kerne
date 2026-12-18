@@ -9,8 +9,8 @@ import { PassThrough, Readable } from 'node:stream';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { CHECK, coded, type Diagnostic, type ExportView, exportView, type Mesh, meshDeflections, type Scene, TARGETS,
-  tessellateScene } from '@ncotb/cad-scene';
+import { CHECK, coded, type Diagnostic, type ExportView, exportView, hasCode, type Mesh, meshDeflections, type Scene,
+  TARGETS, tessellateScene } from '@ncotb/cad-scene';
 import { glb } from '@ncotb/gltf-export';
 import { exportStep, StepTessellator } from '@ncotb/step-export';
 import { importStep, readMeshRecords } from '@ncotb/step-import';
@@ -879,6 +879,16 @@ test('convert: the target by format (glTF rendering, 3MF and STEP with --step-me
   assert.deepEqual(all.summary!.parts.failing.map((p) => p.part), [0]);
   // Under rendering the sliver is no error: written either way.
   assert.equal((await run([sliver, '-o', sliverOut, '-j', '0', '--all-or-nothing'])).code, 0);
+  // STEP: a part without a B-rep written as its mesh only with --step-meshes; without, left out, said.
+  const sliverStp = path.join(tmp, 'sliver-out.stp');
+  const notWritten = (r: Run) => r.summary!.diagnostics.list.flatMap((d) => (hasCode(d, 'export.partNotWritten')
+    ? [[d.data.part, d.data.why]] : []));
+  const bare = await run([sliver, '-o', sliverStp, '-j', '0']);
+  assert.deepEqual([bare.code, notWritten(bare), /TRIANGULATED_FACE/.test(fs.readFileSync(sliverStp, 'latin1'))],
+    [0, [[0, 'meshesNotAsked']], false]);
+  const meshed = await run([sliver, '-o', sliverStp, '--step-meshes', '-j', '0']);
+  assert.deepEqual([meshed.code, notWritten(meshed), /TRIANGULATED_FACE/.test(fs.readFileSync(sliverStp, 'latin1'))],
+    [0, [], true]);
   // STEP with --step-meshes: manufacturing by default.
   const sm = await run([cube, '-o', path.join(tmp, 'target.stp'), '--step-meshes', '-j', '0']);
   assert.deepEqual([sm.code, sm.summary!.target], [0, 'manufacturing']);

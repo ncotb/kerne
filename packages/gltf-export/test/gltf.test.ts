@@ -7,8 +7,8 @@ import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, K
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
-import { CHECK, exportView, identity, meshRecordsFromJson, multiply, type ExportView, type Mat4, type Mesh,
-  NotRigidError, type Scene } from '@ncotb/cad-scene';
+import { CHECK, type Diagnostic, exportView, hasCode, identity, meshRecordsFromJson, multiply, type ExportView,
+  type Mat4, type Mesh, NotRigidError, type Scene } from '@ncotb/cad-scene';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
 
 /** A NotRigidError naming `where`. */
@@ -81,10 +81,12 @@ function scene(): Scene {
   };
 }
 const meshes = () => new Map([[0, plate()], [1, wire()]]);
-/** The export view of a copy of the scene with these meshes as its parts' levels (as tessellateScene adds them). */
+/** The export view of a copy of the scene with these meshes as its parts' export meshes. */
 const viewOf = (s: Scene, m: ReadonlyMap<number, Mesh>, o?: Parameters<typeof exportView>[1]) => exportView({ ...s,
-  parts: s.parts.map((p, i) => (m.has(i) ? { ...p, lods: [{ from: 'tessellated' as const, mesh: m.get(i)! }] } : p)) },
-o);
+  parts: s.parts.map((p, i) => (m.has(i) ? { ...p, meshForExport: m.get(i)! } : p)) }, o);
+/** The parts said left out, by index and why. */
+const leftOut = (ds: readonly Diagnostic[]) => ds.flatMap((d) => (hasCode(d, 'export.partNotWritten')
+  ? [[d.data.part, d.data.why]] : []));
 const io = new WebIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, EXTMeshGPUInstancing]);
 
 /** The validator's issues, as code and pointer, for a GLB (or .gltf JSON with its resources). */
@@ -104,7 +106,9 @@ const close = (a: ArrayLike<number>, b: ArrayLike<number>, eps = 1e-9) => a.leng
 test('GLB: valid; the tree, transforms to metres and Y up, shared accessors, materials, extras', async () => {
   const s = scene();
   const out = await glb(s, viewOf(s, meshes()), { name: 'model' });
-  assert.deepEqual(out.diagnostics, []);
+  // (The wireframe, with no curves asked for, draws nothing: left out, said.)
+  assert.deepEqual(out.diagnostics.map((d) => d.code), ['export.partNotWritten']);
+  assert.deepEqual(leftOut(out.diagnostics), [[1, 'nothingToDraw']]);
   assert.deepEqual(await issues(out.bytes), []);
   const doc = await io.readBinary(out.bytes);
   const root = doc.getRoot();
@@ -384,6 +388,8 @@ test('bare parts (a view with bare): a node each, named and placed, without a me
     const r = await glb(s, view, o);
     // (The validator doesn't know KHR_node_visibility.)
     assert.deepEqual(await issues(r.bytes), o.hidden ? ['UNSUPPORTED_EXTENSION /extensionsUsed/0'] : []);
+    // (A part written as a node without a mesh isn't said left out.)
+    assert.deepEqual(leftOut(r.diagnostics), []);
     return (await io.readBinary(r.bytes)).getRoot().listNodes();
   };
   const left = await nodes({});
@@ -746,7 +752,8 @@ test('instancing: a look placed twice is one node with EXT_mesh_gpu_instancing, 
   const s = twice();
   const view = viewOf(s, meshes());
   const out = await glb(s, view, { instancing: true });
-  assert.deepEqual(out.diagnostics, []);
+  assert.deepEqual(leftOut(out.diagnostics), [[1, 'nothingToDraw']]);
+  assert.equal(out.diagnostics.length, 1);
   // The validator knows no instancing: it says so, and sees the instances' accessors as unused.
   assert.deepEqual(await issues(out.bytes), ['UNSUPPORTED_EXTENSION /extensionsUsed/0',
     'UNUSED_OBJECT /accessors/4', 'UNUSED_OBJECT /accessors/5', 'UNUSED_OBJECT /accessors/6']);
@@ -906,8 +913,7 @@ test('extras: a part\'s meshForExport written with its records as `mesh` (read b
     facesFromFallback: [7], tessParams: { primaryBackend: 'kerne', primaryBackendVersion: '1', target: 'rendering',
       deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 10,
       minTriCornerLimitDegrees: 0, keepFailingFaces: false } };
-  s.parts[0] = { ...s.parts[0]!, lods: [{ from: 'tessellated', mesh: m, linearDeflection: 0.5 }],
-    meshForExport: slot };
+  s.parts[0] = { ...s.parts[0]!, meshForExport: slot };
   const doc = await io.readBinary((await glb(s, exportView(s))).bytes);
   const plates = byName(doc.getRoot().listNodes(), 'plate');
   assert.ok(plates.length > 0);
@@ -917,11 +923,9 @@ test('extras: a part\'s meshForExport written with its records as `mesh` (read b
     assert.deepEqual(meshRecordsFromJson(x.mesh), { tessParams: slot.tessParams, faceTriageRecords: r,
       withheldFaces: [9], facesFromFallback: [7] });
   }
-  // The level written instead (no export mesh): its settings, no records.
+  // No export mesh: the plate left out, said.
   delete s.parts[0]!.meshForExport;
-  const level = byName((await io.readBinary((await glb(s, exportView(s))).bytes)).getRoot().listNodes(), 'plate');
-  for (const p of level) {
-    assert.deepEqual([(p.getExtras() as Record<string, unknown>).level, p.getExtras().mesh],
-      [{ linearDeflection: 0.5 }, undefined]);
-  }
+  const without = await glb(s, exportView(s));
+  assert.deepEqual(byName((await io.readBinary(without.bytes)).getRoot().listNodes(), 'plate'), []);
+  assert.deepEqual(leftOut(without.diagnostics), [[0, 'nothingToDraw'], [1, 'nothingToDraw']]);
 });

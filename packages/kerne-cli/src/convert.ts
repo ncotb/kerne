@@ -8,8 +8,8 @@
 //   the first fails: cad-scene's FallbackTessellator, its results tidied in the first's pool)
 //   -> the export view (cad-scene)
 //   -> an exporter, chosen by the output's extension or --format. STEP output writes the exact geometry, so nothing
-//   is meshed unless --step-meshes asks for B-rep parts' meshes beside it. A summary and the diagnostics go to
-//   standard error.
+//   is meshed or written as a mesh unless --step-meshes asks for meshes (without, a part without a B-rep isn't
+//   written). A summary and the diagnostics go to standard error.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -74,7 +74,8 @@ interface FormatOptions {
   instancing: boolean;
   keepEmpty: boolean;
   stepSchema: StepSchema;
-  stepMeshes: boolean;
+  /** STEP: the target its meshes are for, with --step-meshes; absent: no meshes written. */
+  stepMeshes?: TargetName;
   /** Millimetres per unit written; absent: the format's default. */
   unit?: number;
 }
@@ -111,12 +112,13 @@ const FORMATS: Record<string, Format> = {
   },
   step: {
     extensions: ['.stp', '.step'],
-    description: 'STEP AP242 (AP214: --step-schema), exact geometry; parts without it tessellated',
+    description: 'STEP AP242 (AP214: --step-schema), exact geometry; meshes with --step-meshes',
     step: true,
     // (With --step-meshes; without, nothing is meshed.)
     target: 'manufacturing',
     write: (scene, _view, o) => {
-      const x = exportStep(scene, { name: o.name, schema: o.stepSchema, meshes: o.stepMeshes, extras: o.extras,
+      const x = exportStep(scene, { name: o.name, schema: o.stepSchema, extras: o.extras,
+        ...(o.stepMeshes ? { meshes: { target: o.stepMeshes } } : {}),
         ...(o.unit !== undefined ? { unit: o.unit } : {}) });
       return { chunks: x.chunks, diagnostics: x.diagnostics };
     },
@@ -246,8 +248,9 @@ ${PROFILE_LINES}
                            surface objects instead of left out
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
-      --step-meshes        STEP: B-rep parts meshed, and their meshes written as tessellated geometry beside their
-                           exact geometry, for readers that can't mesh it (AP242)
+      --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
+                           a B-rep part's beside its exact geometry, for readers that can't mesh it, a part without
+                           a B-rep's as its shape; without it, no meshes, and a part without a B-rep isn't written
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
@@ -832,7 +835,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       name, doubleSided: o['double-sided'], keepHidden: o['keep-hidden'], sidecar, unlitLines: o['unlit-lines'],
       colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
       compression, dracoBits, instancing: o['gltf-instancing'], keepEmpty: o['keep-empty'], stepSchema,
-      stepMeshes: o['step-meshes'], ...(unit !== undefined ? { unit } : {}),
+      // (STEP has a target only with --step-meshes.)
+      ...(target ? { stepMeshes: target.name } : {}), ...(unit !== undefined ? { unit } : {}),
     });
     // (None when embedded, or when there's no buffer: a scene with nothing to draw.)
     if (sidecar && w.sidecar?.length) {

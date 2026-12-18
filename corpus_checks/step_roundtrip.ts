@@ -38,7 +38,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { CURVE_KIND, decode, openBrep, rowCount, SURFACE_KIND, type BrepData } from '../packages/cad-brep/src/index.ts';
-import { hasCode, LENGTH_UNITS, partInstances, placedName, type Mat4, type Scene }
+import { hasCode, LENGTH_UNITS, meshDeflections, partInstances, placedName, type Mat4, type Scene }
   from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
@@ -46,8 +46,8 @@ import { init as initGeom } from '../packages/cad-geom/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
 import { differences, isIdDifference, modelSize, walk } from '../packages/step-export/test/compare.ts';
 import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
-import { checkHeader, corpusDir, corpusFiles, diagnosticKey, dropLevels, partSubset, plantedPart, plantVerdict,
-  shortName, withoutLevels } from './corpus.ts';
+import { checkHeader, corpusDir, corpusFiles, diagnosticKey, dropLevels, fileMeshesForExport, partSubset, plantedPart,
+  plantVerdict, shortName, withoutLevels } from './corpus.ts';
 import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -84,14 +84,18 @@ const concat = (cs: Iterable<Uint8Array>) => {
   return out;
 };
 
-/** Each placed part: path, names, world transform, and how it's drawn (visibility, each face's colour in order). */
+/**
+ * Each placed part: path, names, world transform, and how it's drawn (visibility, each face's colour by its id: a
+ * model's rows may come back in another order, its items reordered).
+ */
 function placements(s: Scene) {
   const colour = (m: number | undefined) => m === undefined ? '-'
     : `${s.materials[m]!.color.map((c) => c.toFixed(6))}@${s.materials[m]!.opacity.toFixed(6)}`;
   return [...partInstances(s)].map((i) => {
     const p = s.parts[i.part]!;
-    const ids = p.brep ? Array.from({ length: rowCount(p.brep.model, 'face') }, (_, k) => decode.face(p.brep!.model,
-      k).id) : [...new Set(p.meshesFromFile?.[0]?.faces.map((f) => f.source) ?? [])];
+    const ids = (p.brep ? Array.from({ length: rowCount(p.brep.model, 'face') }, (_, k) => decode.face(p.brep!.model,
+      k).id) : [...new Set(p.meshesFromFile?.[0]?.faces.map((f) => f.source) ?? [])])
+      .sort((x, y) => (x ?? -1) - (y ?? -1));
     return { path: i.path.join('/'), names: `${p.name}|${placedName(s, i.ref)}`, transform: Array.from(i.transform),
       look: `${i.visible ? 'shown' : 'hidden'} ${ids.map((f) => colour(i.faceMaterials.get(f ?? NaN) ?? i.material))
         .join(' ')}` };
@@ -163,6 +167,17 @@ function angled(m: BrepData): BrepData {
 
 /** export.stepWrite's problems only a healed model has, which STEP has no place for. */
 const HEALED_ONLY = new Set(['edgeTolerance', 'vertexTolerance', 'edgeRange']);
+
+// A part without a B-rep written as its file mesh, chosen as kerne-cli convert chooses it; meshes asked for its sake
+// only (a B-rep part is written without one: what's checked is the B-rep's round trip).
+const MESHES = { meshes: { target: 'rendering' } } as const;
+const MESHING = meshDeflections({ profile: 'coarse' });
+
+/** Each part without a B-rep given its file mesh to write (meshForExport); B-rep parts none. */
+async function meshOnlyForExport(s: Scene): Promise<void> {
+  await fileMeshesForExport(s, { target: MESHES.meshes.target, ...MESHING });
+  for (const p of s.parts) if (p.brep) delete p.meshForExport;
+}
 
 /**
  * The file written from the model as read (not healed), the same bug planted where the healed one's was, for the area
@@ -346,7 +361,8 @@ export const check: FileCheck<undefined, Result> = {
     const seen = [false, false, false];
 
     const t0 = performance.now();
-    const x = exportStep(a, { schema, ...(unit !== undefined ? { unit } : {}) });
+    await meshOnlyForExport(a);
+    const x = exportStep(a, { schema, ...MESHES, ...(unit !== undefined ? { unit } : {}) });
     const written = concat(x.chunks);
     R.exportMs += performance.now() - t0;
     R.bytes += written.length;

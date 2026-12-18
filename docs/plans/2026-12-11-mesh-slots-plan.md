@@ -330,6 +330,11 @@ Every place outside kerne-gui and the corpus checks (a9's) that writes or reads 
 | kerne-cli `convert.ts` | clears a failing part's `lods`; the summary's `expectedFrom` from the level holding the export mesh | clears `meshForExport` alone (already); `expectedFrom` from the mesh (the gap above) |
 | cad-heal | none | unchanged |
 
+**What the exporters write without levels (the user, 2026-12-18):**
+- **STEP:** no meshes unless the caller asks, every caller alike: `exportStep`'s `meshes: { target }`, the target the meshes are for (a name not one of `TARGETS`' throws: a caller's bug); kerne-cli's `--step-meshes`, which passes the target in effect. With it, each part's `meshForExport` (a B-rep part's beside its B-rep, a part without one's as its shape); without it, a part without a B-rep isn't written (`export.partNotWritten`, `why: 'meshesNotAsked'`). The target does nothing else (on the user's list: a stricter check of `meshForExport`'s `tessParams` against it is the alternative). `meshes: true` stays until the viewer passes its export's target.
+- **glTF and 3MF:** only `meshForExport`; a placed part without one is left out with `export.partNotWritten` (`why: 'nothingToDraw'`), no fallback to its file meshes (glTF's bare node for a part failing its target stays, said by `target.partsFailing`).
+- Alternatives: (a) the caller sets `meshForExport` (convert choosing for a mesh-only part with no target), the exporters as planned; (b) the exporters falling back to a part's first file mesh that draws where it has no `meshForExport`; (c) the exporters strictly on the slot, mesh-only parts dropped from STEP without a fallback. The decision is (c) for glTF and 3MF, and for STEP an opt-in that requires a target.
+
 Order within the one M4 commit: the `Mesh.expectedFrom` gap first (its own commit before M4, with its test, since the summary must not lose it); then the readers (exportView, the exporters, bounds, convert), then the writers (the importers, tessellateScene), then the types and exports, so typecheck names anything missed.
 
 ## Backlog from this plan
