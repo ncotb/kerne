@@ -5,6 +5,7 @@ import { dropDegenerate, faceFailures, manifoldProblems, type ManifoldProblem, m
   scalePart, tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './geom-module.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);

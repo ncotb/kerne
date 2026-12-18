@@ -1262,7 +1262,10 @@ struct PartMesher::Impl {
    * edges or vertices off the surface (offSurface) are left to their diagnostics. Angle: facetAngle (measure.h), exact
    * on a plane and on a sphere whose facets are within a right angle of their corners' normals (the angle from the
    * facet's normal then greatest at a corner); sampled at the corners alone where a corner is past the angle or a
-   * triangle can't be bounded within it. A degenerate facet, no normal, not judged.
+   * triangle can't be bounded within it. A corner at a pole or an apex (within the face's tolerance of one, as
+   * turnedAsShipped takes it) has one shipped normal, but the surface's normal there can depend on the way in (a
+   * cone's apex: each generator's own): a facet takes it as the limit along itself, on the pole's line at the middle of
+   * its other corners' coordinates along it. A degenerate facet, no normal, not judged.
    */
   void measureFaces() {
     const cadgeom::Tolerances tols(m);
@@ -1272,10 +1275,10 @@ struct PartMesher::Impl {
       if (fm.status != Status::ok || fm.triangles.empty() || !surfaces[f] || !criteria[f] ||
         fm.uv.size() != fm.points.size())
         continue;
-      measureFace(f, std::fmax(o.d.linear, tols.face(f)), o.d.angular > 0 ? o.d.angular : INFINITY);
+      measureFace(f, std::fmax(o.d.linear, tols.face(f)), o.d.angular > 0 ? o.d.angular : INFINITY, tols.face(f));
     }
   }
-  void measureFace(int f, double within, double angLimit) {
+  void measureFace(int f, double within, double angLimit, double near) {
     FaceMesh& fm = faces[f];
     const Surface& s = *surfaces[f];
     const SurfaceCriteria& c = *criteria[f];
@@ -1299,16 +1302,50 @@ struct PartMesher::Impl {
     // most, and its angle at its triangles' corners alone.)
     const size_t stride = std::max<size_t>(1, nt / kSamples);
     size_t sampleFrom = 0;
+    // (Each point at a pole or an apex: its singularity's index, else -1.)
+    std::vector<Singularity> sing;
+    s.singularities(sing);
+    std::erase_if(sing, [](const Singularity& g) { return g.kind == Singularity::normalVanishes; });
+    std::vector<int> pole(np, -1);
+    if (!sing.empty())
+      for (size_t v = 0; v < np; v++)
+        for (size_t k = 0; k < sing.size() && pole[v] < 0; k++)
+          if (norm(fm.points[v] - sing[k].point) <= near) pole[v] = static_cast<int>(k);
+    // The corners' (u, v) and unit normals as facet ix takes them (a pole's corner on its line, along the facet);
+    // false where a normal can't be had.
+    auto corners = [&](const int32_t ix[3], Vec2 uv[3], Vec3 n[3]) {
+      for (int i = 0; i < 3; i++) {
+        uv[i] = fm.uv[ix[i]], n[i] = fm.normals[ix[i]];
+        if (pole[ix[i]] >= 0) {
+          const Singularity& g = sing[static_cast<size_t>(pole[ix[i]])];
+          const Vec2 a = fm.uv[ix[(i + 1) % 3]], b = fm.uv[ix[(i + 2) % 3]];
+          const double period = g.isoU ? D.vPeriod : D.uPeriod;
+          const double x = g.isoU ? a.y : a.x;
+          double y = g.isoU ? b.y : b.x;
+          // (The mesher cuts a periodic face at a seam, so its facets' corners are never a period apart: this is for
+          // (u, v) given otherwise.)
+          if (period > 0) y = x + std::remainder(y - x, period);
+          uv[i] = g.isoU ? Vec2{g.at, 0.5 * (x + y)} : Vec2{0.5 * (x + y), g.at};
+          // (Where the surface gives no limit there (a B-spline's collapsed row), the normal just inside the facet.)
+          if (!facetUnitNormal(s, uv[i], sense, n[i])) {
+            const Vec2 in = g.isoU ? Vec2{0.5 * (a.x + b.x), 0.5 * (x + y)} : Vec2{0.5 * (x + y), 0.5 * (a.y + b.y)};
+            if (!facetUnitNormal(s, uv[i] + 1e-6 * (in - uv[i]), sense, n[i])) return false;
+          }
+        } else if (!(std::fabs(norm(n[i]) - 1) < 1e-9) && !facetUnitNormal(s, uv[i], sense, n[i])) {
+          return false;
+        }
+      }
+      return true;
+    };
     // The corners first (their normals at hand): one past the angle puts the face past it, sampled, unbounded.
     for (size_t t = 0; t < nt && angBounded; t++) {
-      const Vec3* q = &fm.points[0];
-      const int32_t a = fm.triangles[3 * t], b = fm.triangles[3 * t + 1], e = fm.triangles[3 * t + 2];
-      const Vec3 g = cross(q[b] - q[a], q[e] - q[a]);
-      if (!(norm(g) > 0)) continue;
-      for (const int32_t v : {a, b, e})
-        if (std::fabs(norm(fm.normals[v]) - 1) < 1e-9 &&
-          std::acos(std::clamp(dot(g, fm.normals[v]) / norm(g), -1.0, 1.0)) >= angLimit)
-          angBounded = false;
+      const int32_t* ix = &fm.triangles[3 * t];
+      const Vec3 g = cross(fm.points[ix[1]] - fm.points[ix[0]], fm.points[ix[2]] - fm.points[ix[0]]);
+      Vec2 cuv[3];
+      Vec3 n[3];
+      if (!(norm(g) > 0) || !corners(ix, cuv, n)) continue;
+      for (int i = 0; i < 3; i++)
+        if (std::acos(std::clamp(dot(g, n[i]) / norm(g), -1.0, 1.0)) >= angLimit) angBounded = false;
     }
     for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
       const int32_t ix[3] = {fm.triangles[t], fm.triangles[t + 1], fm.triangles[t + 2]};
@@ -1336,13 +1373,9 @@ struct PartMesher::Impl {
       // Angle.
       const Vec3 g = cross(p[1] - p[0], p[2] - p[0]);
       if (!(norm(g) > 0)) continue;
+      Vec2 auv[3];
       Vec3 n[3];
-      bool normals = true;
-      for (int i = 0; i < 3 && normals; i++) {
-        n[i] = fm.normals[ix[i]];
-        normals = std::fabs(norm(n[i]) - 1) < 1e-9 || facetUnitNormal(s, uv[i], sense, n[i]);
-      }
-      if (!normals) {
+      if (!corners(ix, auv, n)) {
         angBounded = angExact = false;
         continue;
       }
@@ -1356,7 +1389,7 @@ struct PartMesher::Impl {
       }
       if (!angExact && !angBounded)
         for (int i = 0; i < 3; i++) lower = std::fmax(lower, std::acos(std::clamp(dot(unit, n[i]), -1.0, 1.0)));
-      else if (!angExact && !facetAngle(s, sense, uv, n, unit, 0, angLimit, budget, upper, lower)) angBounded = false;
+      else if (!angExact && !facetAngle(s, sense, auv, n, unit, 0, angLimit, budget, upper, lower)) angBounded = false;
       angLower = std::fmax(angLower, lower);
       if (upper > angLimit) angBounded = false;
       angUpper = std::fmax(angUpper, upper);

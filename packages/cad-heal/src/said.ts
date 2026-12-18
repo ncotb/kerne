@@ -14,6 +14,7 @@ import type { SliverResult } from './fix/sliver.ts';
 import type { FlatResult } from './fix/flat.ts';
 import type { FinResult } from './fix/fin.ts';
 import type { RebuildResult } from './fix/rebuild.ts';
+import type { SewResult } from './fix/sew.ts';
 import type { SplitResult } from './fix/split.ts';
 import { MIN_FIT, type Tight } from './fix/tight.ts';
 import type { TouchResult } from './fix/touch.ts';
@@ -97,6 +98,17 @@ export function splitSaid(r: SplitResult, diagnostics: Diagnostic[]): void {
     added: s.added, distance: s.distance, tolerance: s.tolerance, edges: [...s.edges] })) }));
 }
 
+/**
+ * edgeSew's diagnostic: a warning with the pairs sewn, the bodies joined and made, the shells re-formed, closed and the
+ * bodies made solids, and the edges left (several candidates, or vertices that would spread past their tolerances).
+ */
+export function sewSaid(r: SewResult, diagnostics: Diagnostic[]): void {
+  diagnostics.push(coded('warning', 'heal.edgeSew', { sewn: r.sewn.map((x) => ({ edge: x.edge, other: x.other,
+    gap: x.gap, tolerance: x.tolerance })), unsewn: [...r.unsewn], apart: r.apart.map((x) => [x[0], x[1]]),
+    joined: r.joined.map((x) => ({ body: x.body, bodies: [...x.bodies] })), made: r.made.map((x) => [...x]),
+    shells: r.shells, closed: r.closed, solids: r.solids }));
+}
+
 /** vertexOnEdge's diagnostic: a warning with the edges split and the vertices merged, each with its gap. */
 export function touchSaid(r: TouchResult, diagnostics: Diagnostic[]): void {
   diagnostics.push(coded('warning', 'heal.vertexOnEdge', { touched: r.touched.map((t) => ({ kind: t.kind,
@@ -126,6 +138,16 @@ export function boundsSaid(d: BrepData, r: BoundsResult, diagnostics: Diagnostic
       alone: r.alone.map(fid) }));
   }
   if (r.left.length) diagnostics.push(coded('info', 'heal.loopsLeft', { faces: r.left.map(fid) }));
+}
+
+/**
+ * loopSense's face bounds stopped at their passes' cap while still acting: a warning naming the faces the next pass
+ * would have read (marked per row of `d`), which healing the result may settle.
+ */
+export function boundsCappedSaid(d: BrepData, next: Uint8Array, passes: number, diagnostics: Diagnostic[]): void {
+  const faces: Row[] = [];
+  for (let f = 0; f < next.length; f++) if (next[f]) faces.push({ id: d.face.id[f]!, row: f });
+  diagnostics.push(coded('warning', 'heal.boundsCapped', { passes, faces }));
 }
 
 /** loopSense's diagnostics: a warning per face whose loop wound, and an info per face left, with why. */

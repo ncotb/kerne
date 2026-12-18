@@ -8,7 +8,7 @@ import { coded, edgeAngle, faceRecords, NO_AREA_ORACLE, NO_MESH_JUDGE, type Reco
   setMeshJudge, sha256, TessellationError, type TessellationRequest, type TessellationResult, type Tessellator,
   type TessellatorInfo } from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle, meshJudge } from '@ncotb/cad-oracle';
-import { init as initGeom } from '@ncotb/cad-geom';
+import { Geometry, geomModule, init as initGeom } from '@ncotb/cad-geom';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import type { WorkerPort } from './protocol.ts';
 
@@ -65,27 +65,26 @@ function buffers(r: TessellationResult): ArrayBuffer[] {
   return [...out];
 }
 
-/** What tess-kerne gives a face's record (g, h): its part size and each face's expected count, for a request. */
+/** What tess-kerne gives a face's record (h): each face's expected count, for a request. */
 interface RecordHelper {
-  partSize(data: Uint8Array): number;
   expectedCounts(req: Pick<TessellationRequest, 'data' | 'linearDeflection' | 'angularDeflection'
     | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize'
     | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'analysis'>): Map<number, number>;
 }
 const isHelper = (t: unknown): t is RecordHelper => typeof (t as RecordHelper | undefined)?.expectedCounts
-  === 'function' && typeof (t as RecordHelper).partSize === 'function';
+  === 'function';
 
 /**
- * tess-kerne with its defaults, for the records of another backend's results: its module instantiated on the first
- * request asking for records (only then: it's a few MB of WebAssembly; importing the package loads none), unless
- * the backend is tess-kerne, whose own instance gives the part's size (its crit-triangles is what it reports). Imported
+ * tess-kerne with its defaults, for the expected counts in another backend's records: its module instantiated on the
+ * first request asking for them (recordExpected; only then: it's a few MB of WebAssembly; importing the package loads
+ * none). tess-kerne's own results report theirs. Imported
  * statically: the viewer's worker bundles tess-kerne anyway, and a dynamic import there is a build warning.
  */
 let helper: Promise<RecordHelper> | undefined;
 const recordHelper = (tess: Tessellator) => isHelper(tess) ? Promise.resolve(tess) : helper ??= (async () => {
   const t: Tessellator = new KerneTessellator();
   await t.init();
-  if (!isHelper(t)) throw new Error('tess-kerne has no partSize and expectedCounts');
+  if (!isHelper(t)) throw new Error('tess-kerne has no expectedCounts');
   return t;
 })();
 
@@ -99,8 +98,9 @@ const inputsCache = new Map<string, RecordInputs>();
 const INPUTS_KEPT = 8;
 
 /**
- * The result's triage records (cad-scene's records.ts) for its request, crit-longest-edge and crit-triangles by
- * tess-kerne.
+ * The result's triage records (cad-scene's records.ts) for its request: crit-longest-edge by cad-geom's partSize (the
+ * one module every thread takes it from, so records made here and on a pool's calling thread agree to the bit),
+ * crit-triangles by tess-kerne.
  */
 async function withRecords(tess: Tessellator, req: TessellationRequest, r: TessellationResult): Promise<void> {
   if (req.format !== 'cad-brep') return;
@@ -118,9 +118,14 @@ async function withRecords(tess: Tessellator, req: TessellationRequest, r: Tesse
     try {
       // (tess-kerne's own results: crit-triangles the counts it capped by, which it reports; another backend's only
       // where the request pays for tess-kerne's first meshing, recordExpected, else unmeasured here.)
-      const h = await recordHelper(tess);
-      inputs = isHelper(tess) || !req.recordExpected ? { partSize: h.partSize(req.data) }
-        : { partSize: h.partSize(req.data), expected: h.expectedCounts(req) };
+      await initGeom();
+      let partSize: number;
+      {
+        using g = new Geometry(geomModule(), data);
+        partSize = g.partSize();
+      }
+      inputs = isHelper(tess) || !req.recordExpected ? { partSize }
+        : { partSize, expected: (await recordHelper(tess)).expectedCounts(req) };
     } catch (e) {
       r.diagnostics.push(coded('warning', 'pool.recordInputsFailed', { error: message(e) }));
       inputs = {};
@@ -129,6 +134,39 @@ async function withRecords(tess: Tessellator, req: TessellationRequest, r: Tesse
     if (inputsCache.size > INPUTS_KEPT) inputsCache.delete(inputsCache.keys().next().value!);
   }
   r.records = faceRecords(req, r, model, inputs);
+}
+
+/**
+ * A backend run on the calling thread (no pool) whose results' triage records are measured as a pool's worker measures
+ * them (crit-longest-edge's part size and crit-triangles' counts by tess-kerne), so a part is judged alike here and in
+ * a pool; without it, tessellateScene records here without the part's size, and crit-longest-edge goes unchecked. The
+ * thread needs its mesh judge (oracleHere) first. `own`, where `inner` wraps the backend (to pass it init options):
+ * the backend itself, so a tess-kerne backend measures with its own instance rather than this thread loading a second
+ * (the records are the same either way).
+ */
+export class RecordedHere implements Tessellator {
+  private readonly inner: Tessellator;
+  private readonly own: Tessellator;
+  constructor(inner: Tessellator, own: Tessellator = inner) {
+    this.inner = inner;
+    this.own = own;
+  }
+
+  /** The backend's info. */
+  get info(): TessellatorInfo { return this.inner.info; }
+  /** The backend's init. */
+  init(options?: Record<string, unknown>): Promise<void> { return this.inner.init(options); }
+
+  /** The backend's result, with its records measured where the request asks for them. */
+  async tessellate(req: TessellationRequest, onProgress?: Parameters<Tessellator['tessellate']>[1]):
+    Promise<TessellationResult> {
+    const r = await this.inner.tessellate(req, onProgress);
+    if (req.records) await withRecords(this.own, req, r);
+    return r;
+  }
+
+  /** The backend's dispose. */
+  dispose(): void { this.inner.dispose(); }
 }
 
 /** The buffers of the typed arrays in a job's output (plain objects and arrays, walked), once each. */

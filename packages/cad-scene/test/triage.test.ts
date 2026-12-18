@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AREA, CHECK, EXPECTED, type FaceRecords, H_FLOOR, H_MULTIPLE, ORIENTATION, TARGETS, type TriageRequest,
   triagePart } from '../src/index.ts';
+import { reportedCounts, triageRequestOf } from '../src/triage.ts';
 
 const context = { linearDeflection: 0.1, angularDeflection: 0.26 };
 const request: TriageRequest = { data: new Uint8Array(8), linearDeflection: 0.1, angularDeflection: 0.26 };
@@ -35,12 +36,14 @@ test('triagePart: crit-triangles by the counts it is given or counts, before the
   assert.equal(asked, request);
   assert.deepEqual(cls(counted), [[7, 'error'], [9, 'pass']]);
   assert.equal(counted.expected, counts);
+  assert.equal(counted.expectedFrom, 'counted');
   assert.equal(counted.counts['crit-triangles'].error, 1);
   // Reported counts are taken without counting.
   asked = undefined;
   const reported = await triagePart({ request, records, target, context, reported: counts }, count);
   assert.equal(asked, undefined);
   assert.deepEqual(cls(reported), [[7, 'error'], [9, 'pass']]);
+  assert.equal(reported.expectedFrom, 'reported');
   // A face the counts leave out has none: unverified between the floor and the ceiling, whatever the records say.
   const only9 = { entityId: Float64Array.of(9), count: Float64Array.of(10_000) };
   assert.deepEqual(cls(await triagePart({ request, records, target, context, reported: only9 })),
@@ -53,4 +56,28 @@ test('triagePart: crit-triangles by the counts it is given or counts, before the
   const own = await triagePart({ request, records: two([many, many], [1000, 10_000]), target, context });
   assert.deepEqual(cls(own), [[7, 'error'], [9, 'pass']]);
   assert.equal(own.expected, undefined);
+  assert.equal(own.expectedFrom, 'none');
+});
+
+test('triageRequestOf: the fields counts are made under, the rest left out; reportedCounts: the reported counts '
+  + 'above 0', () => {
+  const data = new Uint8Array(4), analysis = new Uint8Array(2);
+  const t = TARGETS.rendering;
+  assert.deepEqual(triageRequestOf({ format: 'cad-brep', target: t, data, analysis, linearDeflection: 0.1,
+    angularDeflection: 0.2, edgeAngularDeflection: 0.3, minAngle: 0.4, maxEdge: 0.5, elementaryStretchCap: 6,
+    elementaryWidthSize: 7, freeFormStretchCap: 8, elementaryStretchBudget: 9, freeFormStretchBudget: 10,
+    records: true, edges: true, origin: [1, 2, 3] }), { data, analysis, linearDeflection: 0.1,
+    angularDeflection: 0.2, edgeAngularDeflection: 0.3,
+    minAngle: 0.4, maxEdge: 0.5, elementaryStretchCap: 6, elementaryWidthSize: 7, freeFormStretchCap: 8,
+    elementaryStretchBudget: 9, freeFormStretchBudget: 10 });
+  assert.deepEqual(triageRequestOf({ format: 'cad-brep', target: t, data, linearDeflection: 0.1,
+    angularDeflection: 0.2 }),
+    { data, linearDeflection: 0.1, angularDeflection: 0.2 });
+  const row = (entityId: number, expected: number) => ({ entityId, deflectionCheck: CHECK.bounded,
+    maxSurfaceDeflectionMillimeters: 0, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0,
+    expected });
+  const c = reportedCounts({ reported: [row(4, 12), row(5, 0), row(6, 3)] })!;
+  assert.deepEqual([[...c.entityId], [...c.count]], [[4, 6], [12, 3]]);
+  assert.equal(reportedCounts({ reported: [row(5, 0)] }), undefined);
+  assert.equal(reportedCounts({}), undefined);
 });

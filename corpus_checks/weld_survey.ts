@@ -16,7 +16,7 @@ import { meshDeflections, tessellateScene, type Mesh } from '../packages/cad-sce
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, shortName, judgeHere } from './corpus.ts';
+import { corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -157,7 +157,7 @@ export const check: FileCheck<undefined, Result> = {
     const { scene } = await importStep(bytes);
     const { meshes } = await tessellateScene(scene, cachedMesher(tess),
       { target: 'manufacturing', ...MESHING, edges: true, concurrency: workers, orient: false,
-      dropDegenerate: false });
+      dropDegenerate: false, triage: triageIn(tess) });
     for (const [part, mesh] of meshes) {
       if (!mesh.indices.length) continue;
       R.parts++;

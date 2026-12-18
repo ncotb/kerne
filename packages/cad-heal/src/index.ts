@@ -24,13 +24,13 @@ import { type Estimate, FLAGS, type FaceMeasure, init as initOracle, JUDGE_PROJE
 import { RayShellSide } from '@ncotb/cad-oracle/shell-side';
 import { coded, type Diagnostic, dispatchOrder, partMeter, type PartOrder, PoolError, poolErrorIs,
   type Scene, type SourceId, spanOf, type WorkMeter } from '@ncotb/cad-scene';
-import { bareOnGrown, type CurvesRecord, healCurves } from './curves.ts';
+import { bareOnGrown, type CurvesRecord, grewFrom, healCurves } from './curves.ts';
 import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
-import { boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
+import { boundsCappedSaid, boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
   loopsTurnedSaid, flatSaid, overshootSaid, rebuildSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid,
-  splitSaid, tightSaid, touchSaid } from './said.ts';
+  sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -38,10 +38,12 @@ import { type Tight, tightFaces } from './fix/tight.ts';
 import { type CoincidentResult, mergeCoincident } from './fix/coincident.ts';
 import { type TrimResult, trimOvershoots } from './fix/overshoot.ts';
 import { settleEnds } from './fix/settle.ts';
+import { type SewResult, sewEdges } from './fix/sew.ts';
 import { type SplitResult, splitVertices } from './fix/split.ts';
 import { looseAgainstSense, looseFaces, looseSides, type SideResult } from './fix/side.ts';
 import { type JoinResult, joinSegments } from './fix/join.ts';
-import { type BoundsOptions, type BoundsResult, faceBounds, type SenseResult, senseLoops } from './fix/sense.ts';
+import { BOUNDS_PASSES, type BoundsOptions, boundsPasses, type BoundsResult, faceBounds, type SenseResult, senseLoops }
+  from './fix/sense.ts';
 import { mendTouches, type RowsFrom, rowsFrom, type TouchResult } from './fix/touch.ts';
 import { type CloseResult, closeAtPoles } from './fix/close.ts';
 import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
@@ -49,8 +51,8 @@ import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
 import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { dropFins, type FinResult } from './fix/fin.ts';
 import { rebuildCurves, type RebuildResult } from './fix/rebuild.ts';
-import { faceSenses, flipSenses, loopTurns, loopWinding, type ShellVerdict, shellVerdicts, turnFaces, turnShells } from
-  './fix/shells.ts';
+import { confirmAgainst, faceSenses, flipSenses, loopTurns, type ShellVerdict, shellVerdicts, turnFaces,
+  turnShells } from './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
 import { type HealProgress, healProgressWords, type HealSceneProgress } from './progress.ts';
 
@@ -144,6 +146,30 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     split = splitVertices(geom, fixed);
     if (split) splitSaid(split, diagnostics), fixed = split.model;
   }
+  // looseSide's neighbours' rule: loose faces on spheres and tori given the side their neighbours say, on the faces
+  // loose as the part is given, before edgeSew: a face sewing puts in a shell is no longer loose, and orientShells,
+  // which turns it with its shell, keeps whichever side its loop has (no rows change: the loops reversed in place,
+  // before the curves' record is taken). Its rule for loops against their sense runs last, below.
+  let loose: SideResult | undefined;
+  if (fixes.has('looseSide')) {
+    progress({ fix: 'looseSide' });
+    loose = looseSides(geom, fixed);
+    if (loose) {
+      looseSaid(fixed, loose, diagnostics);
+      // (Kept where none was reversed too: the faces it settled go in the analysis.)
+      if (loose.reversed.length) fixed = loose.model;
+    }
+  }
+  // Faces whose edges lie on each other's sewn, and the shells they join re-formed, on the source's edges before
+  // anything merges a free edge into a neighbour in its own face (coincidentEdges) or turns an open face alone (rows
+  // change).
+  let sew: SewResult | undefined;
+  if (fixes.has('edgeSew')) {
+    progress({ fix: 'edgeSew' });
+    const r = sewEdges(geom, fixed, opts.firstFreshId);
+    if (r) sewSaid(r, diagnostics);
+    if (r?.sewn.length) sew = r, fixed = r.model;
+  }
   // Loops left open at a pole closed through it, before the curves' fixes so they measure the closing lines (rows
   // change).
   let close: CloseResult | undefined;
@@ -217,7 +243,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // (A rebuilt edge's range is healing's, whatever the source gave.)
   for (const r of rebuilt?.rebuilt ?? []) curves.edgeRangeFrom[r.row] = PROVENANCE.healed;
   healed = compactCurves(edit.finish());
-  const grownBare = bareOnGrown(fixed, healed, fixes);
+  const grownBare = bareOnGrown(fixed, healed, fixes), grew = grewFrom(fixed, healed);
   if (fixes.has('coincidentEdges')) {
     progress({ fix: 'coincidentEdges' });
     merge = mergeCoincident(geom, healed, curves.ranges, { geometry: g, model: fixed }, opts.firstFreshId);
@@ -249,6 +275,20 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       healed = touch.model;
     }
   }
+  // edgeSew once more where the fixes since grew tolerances (the curves' fixes, a merge, a touch) or gave edges new
+  // curves (lineOnVertices, curveFromFaces): pairs they bring within reach are sewn now, else healing the result sews
+  // them. Before the bare uses are given p-curves and the ends settled, which take its sewn uses too, and before the
+  // face bounds and the shells (rows change).
+  let resew: SewResult | undefined;
+  if (fixes.has('edgeSew') && (merge || touch || grew || rebuilt?.rebuilt.length)) {
+    progress({ fix: 'edgeSew' });
+    const r = sewEdges(geom, healed, opts.firstFreshId);
+    if (r?.sewn.length) {
+      sewSaid(r, diagnostics);
+      curves = mergedRecord(curves, healed, r);
+      resew = r, healed = r.model;
+    }
+  }
   // The uses those fixes left bare (a merged edge's uses from its second edge's faces, a split or trimmed use whose
   // p-curve couldn't be cut) given p-curves where their surface's pcurveMissing fix is on, as the curves' fixes give
   // every bare use, before the ends are measured again: else healing the result makes them. So too a use whose
@@ -256,7 +296,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // one at the grown). Only those fixes (and pcurveReparam, whose range clamp takes the written p-curves' domains), on
   // the rows as they are now.
   const missing = MISSING_FIXES.filter((x) => fixes.has(x));
-  if ((merge || trim || touch || grownBare) && missing.length) {
+  if ((merge || trim || touch || resew || grownBare) && missing.length) {
     progress({ fix: missing[0]! });
     const only = new Set<HealFix>(fixes.has('pcurveReparam') ? [...missing, 'pcurveReparam'] : missing);
     const after = new ModelEdit(healed);
@@ -266,7 +306,8 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     curves = madeRecord(curves, made);
   }
   // The ends' gaps measured again where those fixes split or moved things (fix/settle.ts): tolerances grown to cover
-  // them, as the curves' fixes would on the result.
+  // them, as the curves' fixes would on the result. Not after the second sewing: sewing grows the edge it keeps and the
+  // vertices it merges over every gap it makes, so the ends it leaves are within them already.
   if (merge || trim || touch) {
     const s = settleEnds(geom, healed, fixes);
     if (s) {
@@ -292,7 +333,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // Two passes, each gated by what's cheap where it runs (loopSense on every face costs a tenth of healing): the
   // faces with an edge a neighbour uses the same way before orientShells' loopTurns (which would turn such a face
   // whole, sense and loops, where its loops alone ran backwards), and after its faces step, those the oracle measures
-  // it made flag. Without orientShells, one pass over every face.
+  // it made flag. Without orientShells, every face, again while it acts.
   const bounds: BoundsResult[] = [];
   let lateBounds: BoundsResult | undefined;  // (the pass after the faces step: its coedge map after loopTurns')
   const boundsOm = fixes.has('loopSense') ? await initOracle() : undefined;
@@ -305,9 +346,15 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     return r;
   };
   // (Again while it acts: a face whose loops it reversed may now clash with a neighbour that ran against its sense
-  // too, ec_turbine-A #11034's cap beside #10986. Each face acts at most once: after, its loops agree with its sense.)
-  if (boundsOm && fixes.has('orientShells')) while (faceBoundsStep(false, { gate: (_, clash) => clash }));
-  else if (boundsOm) faceBoundsStep(false);
+  // too, ec_turbine-A #11034's cap beside #10986, and a face settled makes a neighbour it left count, so healing the
+  // result would settle that one: wgehaeuse_surface #95602's faces sewn by edgeSew. Only the faces beside those the
+  // last pass settled are read again (no other face's neighbours changed), and at most BOUNDS_PASSES passes, so a
+  // chain of faces each settling the next can't make it quadratic: past them the faces it would read next are said.)
+  if (boundsOm) {
+    const capped = boundsPasses((opts) => faceBoundsStep(false, opts), () => healed,
+      fixes.has('orientShells') ? (_, clash) => clash : undefined);
+    if (capped) boundsCappedSaid(healed, capped, BOUNDS_PASSES, diagnostics);
+  }
   // Shells facing into their material turned, last: the curves' fixes made on the faces as the source oriented them.
   let shells: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] } | undefined;
   if (fixes.has('orientShells')) {
@@ -351,33 +398,48 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       // than its perimeter times the part's tolerance. A sliver's signed sum is rounding: the bicycle's #2757 has
       // tori of 1e-14 mm^2 flagged, and flipping them turned OCCT's mesh of the whole shell inside out.)
       const tol = tolerances(healed).part;
+      const measure = (f: number) => {
+        let m = measured.get(f);
+        if (m) return m;
+        const c = centre.get(f);
+        const both = c ? o.faceAndFlux(f, c) : undefined;
+        m = both ? both.measure : o.face(f);
+        measured.set(f, m);
+        if (both?.flux) fluxes.set(f, { c: c!, flux: both.flux });
+        return m;
+      };
+      // (Its only flag, but for a projected boundary: where its loops wind a torus's minor circle (`winds`), or the
+      // face has another caveat, the loops' signed sum doesn't say which way they run. LMP1 #172807's three such
+      // tori flipped turned every backend's mesh of the shell inside out.)
+      const flagged = (f: number) => {
+        const m = measure(f);
+        return m.flags.includes('orientation') && m.flags.every((x) => x === 'orientation' || x === 'projectedBoundary')
+          && m.area.status === 'ok' && m.area.value > 4 * m.area.error && m.area.value > m.perimeter.value * tol;
+      };
+      // (Confirmed by the loops' 3D winding, independent of the oracle's sum: its flag has been false, on tori whose
+      // loops it integrated a period off; where that can't tell, off such surfaces, by the neighbours: confirmAgainst.)
       return faceSenses(healed, (f) => {
         tickFaces(() => ({ fix: 'orientShells', stage: 'faces', done: sensed, total: nf }));
         sensed++;
-        const c = centre.get(f);
-        const both = c ? o.faceAndFlux(f, c) : undefined, m = both ? both.measure : o.face(f);
-        measured.set(f, m);
-        if (both?.flux) fluxes.set(f, { c: c!, flux: both.flux });
-        // (Its only flag, but for a projected boundary: where its loops wind a torus's minor circle (`winds`), or the
-        // face has another caveat, the loops' signed sum doesn't say which way they run. LMP1 #172807's three such
-        // tori flipped turned every backend's mesh of the shell inside out.)
-        return m.flags.includes('orientation') && m.flags.every((x) => x === 'orientation' || x === 'projectedBoundary')
-          && m.area.status === 'ok' && m.area.value > 4 * m.area.error && m.area.value > m.perimeter.value * tol;
-        // (Confirmed by the loops' 3D winding, independent of the oracle's sum: its flag has been false, on tori whose
-        // loops it integrated a period off.)
-      }, (f) => {
-        const w = loopWinding(g2, healed, f);
-        return w === undefined ? undefined : w === -1;
-      });
+        return flagged(f);
+      }, (f, neighbours) => confirmAgainst(g2, healed, f, neighbours, flagged, measure));
     })();
     const flipped = [...fs.inClosed, ...fs.inSheets];
     sensesSaid(healed, fs, diagnostics, 'flipped');
+    // (A flipped face's measure as the late face bounds read it: its own, its loops now with its sense. Measured
+    // again there, by faceBounds' own oracle, which doesn't project bare uses, a face with one has no area and
+    // doesn't count as a neighbour, so a face it would settle is left, and healing the result settles it.)
+    const settled = new Map<number, FaceMeasure>();
     if (flipped.length) {
       healed = flipSenses(healed, flipped);
-      for (const f of flipped) measured.delete(f), fluxes.delete(f);
+      for (const f of flipped) {
+        const m = measured.get(f);
+        if (m) settled.set(f, { ...m, flags: m.flags.filter((x) => x !== 'orientation') });
+        measured.delete(f), fluxes.delete(f);
+      }
     }
     if (boundsOm) {
-      const b = faceBoundsStep(true, { measure: (f) => measured.get(f),
+      const b = faceBoundsStep(true, { measure: (f) => measured.get(f) ?? settled.get(f),
         gate: (f) => measured.get(f)?.flags.includes('orientation') ?? false });
       if (b) lateBounds = b;
       for (const f of [...b?.turned ?? [], ...b?.reversed ?? []]) measured.delete(f), fluxes.delete(f);
@@ -406,18 +468,20 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       shellsTurnedSaid(healed, wrong, diagnostics);
     }
   }
-  // Loose faces on spheres and tori given the side their neighbours say, and loose faces elsewhere whose loops run
-  // against their sense reversed, last: on the faces as healed (no shell uses them, so no other fix turns them). A part
-  // without loose faces measures nothing here.
-  let loose: SideResult | undefined;
+  // looseSide's rule for loops against their sense, last: on the faces still loose (no shell uses them, so no other fix
+  // turns them). Not before edgeSew with the neighbours' rule: such a face sewn with its loops reversed runs against
+  // its shell, which orientShells then turns whole, and the fixes between (coincidentEdges' folds) see it so; sewn as
+  // it is given, orientShells' faces step flips its sense to its loops, the same region. A part without loose faces
+  // measures nothing here.
+  let against: SideResult | undefined;
   if (fixes.has('looseSide')) {
-    progress({ fix: 'looseSide' });
     const lf = looseFaces(healed);
-    loose = looseSides(geom, healed, lf.length ? looseAgainstSense(await initOracle(), healed, lf) : []);
-    if (loose) {
-      looseSaid(healed, loose, diagnostics);
-      // (Kept where none was reversed too: the faces it settled go in the analysis.)
-      if (loose.reversed.length) healed = loose.model;
+    if (lf.length) progress({ fix: 'looseSide' });
+    const af = lf.length ? looseAgainstSense(await initOracle(), healed, lf) : [];
+    if (af.length) {
+      against = looseSides(geom, healed, af, false)!;
+      looseSaid(healed, against, diagnostics);
+      healed = against.model;
     }
   }
   // Rule 4 where healing gave an edge the range its use's trims are, so a rebuild (from JSON) gives the model back
@@ -429,11 +493,15 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // before the analysis, which is tied to the model's bytes.
   const ids = withFreshIds(healed, opts.firstFreshId);
   healed = ids.model;
-  const rows = rowsFrom(join, rowsFrom(split, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers,
-    rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(touch, flat)))))))));
-  const decided = [...loose?.reversed ?? [], ...loose?.kept ?? []];
+  const onward = rowsFrom(sew, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers, rowsFrom(fins, rowsFrom(sense,
+    rowsFrom(merge, rowsFrom(touch, rowsFrom(resew, flat)))))))));
+  const rows = rowsFrom(join, rowsFrom(split, onward));
+  // (looseSide's faces on the healed model's rows: the faces each became, sewn into a shell or still loose.)
+  const sided = { reversed: [...facesOnto(onward, loose?.reversed ?? []), ...against?.reversed ?? []],
+    kept: facesOnto(onward, loose?.kept ?? []), perm: against?.perm };
+  const decided = [...sided.reversed, ...sided.kept];
   const carry = carried(analysis, given, healed, rows, new Set(decided), new Set([...bounds.flatMap((b) =>
-    [...b.turned, ...b.reversed]), ...loose?.reversed ?? []]), !!shells);
+    [...b.turned, ...b.reversed]), ...sided.reversed]), !!shells);
   // The oracle's measure of every face as judging takes it (its relTol and projection, the model alone), kept in the
   // analysis so a judge of the healed model's meshes reads it rather than measuring again.
   progress({ stage: 'judging' });
@@ -441,7 +509,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   progress({ stage: 'finishing' });
   const changed = !sameBytes(healed, model);
   const out = await analysisOf(healed, givenRows(given, rows), curves, { fixes: fixesMask(fixes), fit,
-    strayPoles: moved }, judged, shells, loose, bounds, lateBounds, carry);
+    strayPoles: moved }, judged, shells, sided, bounds, lateBounds, carry);
   if (source) for (const x of diagnostics) x.source = source;
   return { model: changed ? healed : model, changed, analysis: out, state: 'healed', diagnostics };
 }
@@ -462,6 +530,17 @@ function bareProjections(g: Geometry, d: BrepData): Float64Array {
   return out;
 }
 
+
+/**
+ * The healed model's faces that faces `fs` of an earlier model became, by `rows` (healed to earlier; none: the same
+ * rows), in row order.
+ */
+function facesOnto(rows: RowsFrom | undefined, fs: number[]): number[] {
+  if (!rows || !fs.length) return fs;
+  const of = new Set(fs), out: number[] = [];
+  for (let f = 0; f < rows.faceFrom.length; f++) if (of.has(rows.faceFrom[f]!)) out.push(f);
+  return out;
+}
 
 /** Whether two models' buffers hold the same bytes. */
 function sameBytes(x: BrepData, y: BrepData): boolean {
@@ -485,14 +564,16 @@ function movePoles(model: BrepData, edit: ModelEdit, diagnostics: Diagnostic[]):
 async function analysisOf(healed: BrepData, source: GivenRows, curves: CurvesRecord,
   how: { fixes: number; fit: number; strayPoles: number }, judged: JudgedRows,
   shells: { verdicts: ShellVerdict[]; perm?: Int32Array; flipped: number[]; turnedFaces: number[] } | undefined,
-  loose: SideResult | undefined, bounds: BoundsResult[], late: BoundsResult | undefined, carry: Carried):
+  loose: { reversed: number[]; kept: number[]; perm?: Int32Array | undefined }, bounds: BoundsResult[],
+  late: BoundsResult | undefined, carry: Carried):
   Promise<BrepAnalysis> {
   const nv = rowCount(healed, 'vertex'), ne = rowCount(healed, 'edge'), nc = rowCount(healed, 'coedge');
   // What's indexed by coedge, in the healed model's rows: loopSense's reversed faces' loops' rows are reversed, then
-  // turned shells', then looseSide's faces' (each perm new to old, its own inverse: each reverses loops in place).
+  // turned shells', then the faces looseSide reversed against their sense (each perm new to old, its own inverse: each
+  // reverses loops in place). Its neighbours' rule ran before the curves' record was taken, on its rows already.
   // (New to old, latest first: looseSide's, the late face bounds', loopTurns', the early face bounds' from the last.)
   const early = bounds.filter((b) => b !== late).reverse();
-  const maps = [loose?.perm, late?.perm, shells?.perm, ...early.map((b) => b.perm)].filter((x) => x !== undefined);
+  const maps = [loose.perm, late?.perm, shells?.perm, ...early.map((b) => b.perm)].filter((x) => x !== undefined);
   const perm = maps.length ? maps.reduce((x, y) => x.map((r) => y[r]!)) : undefined;
   const byRow = <T extends Float64Array | Int32Array | Uint8Array>(x: T, width = 1): T => {
     if (!perm) return x;
@@ -543,8 +624,8 @@ async function analysisOf(healed: BrepData, source: GivenRows, curves: CurvesRec
     trace: traceRows(perm ? curves.traces.map((t) => ({ ...t, coedge: perm[t.coedge]! })) : curves.traces),
     ...(shells ? { shell: shellRows(healed, shells.verdicts) } : carry.shell ? { shell: carry.shell } : {}),
     face: { ...faceRows(healed, [...bounds.flatMap((b) => b.turned), ...shells?.flipped ?? []],
-      shells?.turnedFaces ?? [], [...bounds.flatMap((b) => b.reversed), ...loose?.reversed ?? []],
-      [...loose?.kept ?? [], ...carry.settled]),
+      shells?.turnedFaces ?? [], [...bounds.flatMap((b) => b.reversed), ...loose.reversed],
+      [...loose.kept, ...carry.settled]),
     ...judged },
     healing: { fixes: [how.fixes], pcurveFitTolerance: [how.fit], version: [HEAL_VERSION],
       strayPoles: [how.strayPoles] },
@@ -671,7 +752,8 @@ interface Carried {
  *   decided it, so it runs as settled), unless this healing's looseSide decided it (`decided`): it's settled, as bit 8
  *   says. A face no given face maps to, or that shares its given face with another, keeps nothing;
  * - where orientShells didn't run (`oriented` false) and `a` has shell rows, each shell's facing and how it was found,
- *   from the given shell holding every face it has from one, and its volume where its faces are exactly that shell's
+ *   from the given shell holding every face it has from one (none where it holds a face of no given shell: a loose
+ *   face this healing sewed in, which may run against it), and its volume where its faces are exactly that shell's
  *   and none was turned by this healing (`turned`), else NaN; both the other way where `a`'s healing turned the shell.
  *   `turned` stays 0: nothing turned the shell.
  * Nothing where there's no analysis or its tables aren't the given model's rows (not analysed).
@@ -706,8 +788,9 @@ function carried(a: BrepAnalysis | undefined, given: BrepData, healed: BrepData,
     }
     const mapped = faces.map((f) => from[f]!).filter((g) => g >= 0);
     if (!mapped.length) continue;
-    // (The first given shell holding every mapped face: a face of two shells names both.)
-    const g = (shellsOf.get(mapped[0]!) ?? []).find((x) => mapped.every((f) => shellsOf.get(f)!.includes(x)));
+    // (The first given shell holding every mapped face: a face of two shells names both; a face of none (a loose face
+    // this healing sewed in) leaves none, since this healing didn't orient the shell it joined.)
+    const g = (shellsOf.get(mapped[0]!) ?? []).find((x) => mapped.every((f) => shellsOf.get(f)?.includes(x)));
     if (g === undefined) continue;
     // (a's row is of the shell as its healing was given it: one it turned faces and measures the other way now.)
     const flip = a.shell.turned[g] === 1, was = a.shell.facing[g]!;

@@ -62,7 +62,7 @@ export const EXPECTED = { none: 0, firstMeshing: 1, backend: 2, otherCap: 3 } as
 export const ORIENTATION = { asShipped: 0, turned: 1 } as const;
 
 /**
- * What faceRecords takes besides the result: the part's size (tess-kerne's partSize, for g) and each face's expected
+ * What faceRecords takes besides the result: the part's size (cad-geom's partSize, for g) and each face's expected
  * triangles (tess-kerne's point cap's on the face's first meshing, for h), by face id, where known (0: no count).
  */
 export interface RecordInputs {

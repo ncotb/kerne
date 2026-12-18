@@ -134,12 +134,29 @@ export interface HealDiagnosticData {
   'heal.lineOnVertices': { edges: RebuiltEdge[] };
   /** curveFromFaces: edges whose curve lay off their faces given the line or circle the two faces meet in. */
   'heal.curveFromFaces': { edges: RebuiltEdge[] };
+  /**
+   * edgeSew: free edges sewn in pairs (`edge` kept, `other` sewn onto it, their widest gap and the tolerance it's
+   * within); edges left with several candidates (`unsewn`), pairs left whose vertices would spread past their
+   * tolerances (`apart`); sheet bodies joined (`body` kept, `bodies` joined into it), loose faces made bodies
+   * (`made`, each body's faces); how many shells re-formed, how many of them closed, how many bodies made solids.
+   */
+  'heal.edgeSew': { sewn: { edge: number; other: number; gap: number; tolerance: number }[]; unsewn: number[];
+    apart: [number, number][]; joined: { body: number; bodies: number[] }[]; made: number[][]; shells: number;
+    closed: number; solids: number };
   /** shortEdgeCollapse: edges shorter than the tolerance collapsed, `vertices` merged, faces `removed`. */
   'heal.shortEdgeCollapse': { collapsed: { edge: number; length: number }[]; vertices: number; removed: number[] };
   /** loopSense: faces settled by their neighbours: turned, or their loops reversed (`alone`: none to tell). */
   'heal.loopsSettled': { turned: Row[]; reversed: Row[]; alone: Row[] };
-  /** loopSense: faces whose neighbours disagree, left as built. */
+  /**
+   * loopSense: faces left as built: their neighbours disagree, or none counts but every edge they share already runs
+   * the other way from the neighbours'.
+   */
   'heal.loopsLeft': { faces: Row[] };
+  /**
+   * loopSense: the face bounds stopped at their cap of `passes` while still settling faces; `faces` the ones beside
+   * the last settled, which the next pass would have read (healing the result may settle them).
+   */
+  'heal.boundsCapped': { passes: number; faces: Row[] };
   /** loopSense: a face whose loops wound round its surface's period, an edge taken the other way. */
   'heal.loopWound': { face: number; winding: number; edge: number };
   /** loopSense or sliverCollapse: a face left, and why. */
@@ -395,6 +412,20 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     + `off its faces while its vertices lay on them given the line through its vertices: ${rebuiltList(edges)}`,
   'heal.curveFromFaces': ({ edges }) => `curveFromFaces: ${counted(edges.length, 'edge', 'edges')} whose curve lay `
     + `off its faces while its vertices lay on them given the curve its two faces meet in: ${rebuiltList(edges)}`,
+  'heal.edgeSew': ({ sewn, unsewn, apart, joined, made, shells, closed, solids }) => {
+    const widest = sewn.reduce((a, x) => Math.max(a, x.gap), 0);
+    const ids = (xs: readonly number[]) => `${xs.slice(0, 10).map(idOr).join(', ')}${xs.length > 10 ? ', ...' : ''}`;
+    const into = joined.reduce((a, x) => a + x.bodies.length, 0);
+    return `edgeSew: ${counted(sewn.length, 'pair', 'pairs')} of free edges sewn (the widest gap ${p2(widest)} mm)`
+      + (into ? `, ${counted(into, 'sheet body', 'sheet bodies')} joined into ${joined.length}` : '')
+      + (made.length ? `, ${counted(made.length, 'body', 'bodies')} made of loose faces` : '')
+      + `; ${counted(shells, 'shell', 'shells')} re-formed, ${closed} closed, ${counted(solids, 'body', 'bodies')} `
+      + 'made solids'
+      + (unsewn.length ? `; ${counted(unsewn.length, 'edge', 'edges')} left with several candidates: ${ids(unsewn)}`
+        : '')
+      + (apart.length ? `; ${counted(apart.length, 'pair', 'pairs')} left whose vertices would spread past their `
+        + `tolerances: ${ids(apart.map((x) => x[0]))}` : '');
+  },
   'heal.shortEdgeCollapse': ({ collapsed, vertices, removed }) => {
     const n = collapsed.length, longest = collapsed.reduce((a, c) => Math.max(a, c.length), -Infinity);
     const list = collapsed.slice(0, 10).map((c) => `${idOr(c.edge)} (${p2(c.length)} mm)`).join(', ');
@@ -413,7 +444,11 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
         ? `, or none to tell: ${tenOf(alone)}` : ''}): ${tenOf(reversed)}` : '');
   },
   'heal.loopsLeft': ({ faces }) => `loopSense: ${counted(faces.length, 'face', 'faces')} whose loops run against `
-    + `${pl(faces.length, 'its', 'their')} sense left as built (the neighbours disagree): ${tenOf(faces)}`,
+    + `${pl(faces.length, 'its', 'their')} sense left as built (the neighbours disagree, or none can say and `
+    + `the shared edges agree): ${tenOf(faces)}`,
+  'heal.boundsCapped': ({ passes, faces }) => `loopSense: still settling faces against their sense after `
+    + `${counted(passes, 'pass', 'passes')}, stopped; ${counted(faces.length, 'face', 'faces')} beside the last `
+    + `settled not read again, which healing the result may settle: ${tenOf(faces)}`,
   'heal.loopWound': ({ face, winding, edge }) => `loopSense: face ${idOr(face)}'s loops wound ${winding.toFixed(2)} `
     + `times round its surface's period, bounding no region: edge ${idOr(edge)} taken the other way round its curve`,
   'heal.faceLeft': ({ fix, face, why }) => `${fix}: face ${idOr(face)} left (${faceLeftWhy(why)})`,
@@ -518,8 +553,10 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.tightLeft': 'pcurveTight', 'heal.strayPoles': 'strayPole',
   'heal.trimOvershoot': 'trimOvershoot', 'heal.looseSide': 'looseSide', 'heal.vertexSplit': 'vertexSplit',
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
+  'heal.edgeSew': 'edgeSew',
   'heal.lineOnVertices': 'lineOnVertices', 'heal.curveFromFaces': 'curveFromFaces',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
+  'heal.boundsCapped': 'loopSense',
   'heal.segmentJoin': 'segmentJoin', 'heal.sliverRemoved': 'sliverCollapse', 'heal.coincidentEdges': 'coincidentEdges',
   'heal.flatPieceDropped': 'flatPieceDrop', 'heal.finDropped': 'finDrop', 'heal.finLeft': 'finDrop',
   'heal.tracesKept': 'edgeTolerance', 'heal.tracesBare': 'edgeTolerance', 'heal.tracesStopped': 'edgeTolerance',

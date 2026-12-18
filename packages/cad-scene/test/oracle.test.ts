@@ -12,6 +12,7 @@ import { coded, FallbackTessellator, ORACLE_DISAGREE, ORACLE_REPLACE, oracleArea
 import { unworded } from './diagnostics.ts';
 import { NO_MESH_JUDGE, setAreaOracle, setMeshJudge } from '../src/index.ts';
 import { areaOracle, init as initOracle } from '@ncotb/cad-oracle';
+import './geom-module.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);

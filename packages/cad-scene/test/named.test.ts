@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { coded, type DiagnosticCode, type DiagnosticData, idsNamed, type Named, type NamedKind } from '../src/index.ts';
 
 const of = (kind: NamedKind) => (...ids: number[]): Named[] => ids.map((id) => ({ kind, id }));
-const face = of('face'), edge = of('edge'), vertex = of('vertex'), shell = of('shell'), curve = of('curve');
+const face = of('face'), edge = of('edge'), vertex = of('vertex'), shell = of('shell'), curve = of('curve'),
+  body = of('body');
 const coedge = of('coedge'), point = of('point'), entity = of('entity');
 const row = (id: number, r = 0) => ({ id, row: r });
 const ce = (c: number, e: number) => ({ coedge: c, edge: e });
@@ -123,10 +124,14 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'heal.lineOnVertices': [[{ edges: [{ edge: row(31), kind: 'line', off: 0.5, tolerance: 0.01 }] }, edge(31)]],
   'heal.curveFromFaces': [[{ edges: [{ edge: row(32), kind: 'circle', off: 0.5, tolerance: 0.01 },
     { edge: { id: 0, row: 4 }, kind: 'line', off: 0.5, tolerance: 0.01 }] }, edge(32)]],
+  'heal.edgeSew': [[{ sewn: [{ edge: 40, other: 41, gap: 0, tolerance: 0.01 }], unsewn: [42], apart: [[43, 44]],
+    joined: [{ body: 45, bodies: [46] }], made: [[47, 48]], shells: 2, closed: 1, solids: 1 },
+  [...edge(40, 41, 42, 43, 44), ...body(45, 46), ...face(47, 48)]]],
   'heal.shortEdgeCollapse': [[{ collapsed: [{ edge: 26, length: 0.001 }], vertices: 1, removed: [27] },
     [...edge(26), ...face(27)]]],
   'heal.loopsSettled': [[{ turned: [row(28)], reversed: [row(29)], alone: [row(30)] }, face(28, 29, 30)]],
   'heal.loopsLeft': [[{ faces: [row(31)] }, face(31)]],
+  'heal.boundsCapped': [[{ passes: 8, faces: [row(32)] }, face(32)]],
   'heal.loopWound': [[{ face: 32, winding: 2, edge: 33 }, [...face(32), ...edge(33)]]],
   'heal.faceLeft': [[{ fix: 'f', face: 34, why: { kind: 'noEdgeAlone' } }, face(34)],
     [{ fix: 'f', face: 34, why: { kind: 'edgeMovedFar', edge: 35, length: 1, moved: 2 } }, [...face(34), ...edge(35)]],

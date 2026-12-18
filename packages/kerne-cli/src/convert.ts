@@ -18,8 +18,8 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
-  partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
-  type Diagnostic, type Mesh,
+  partFeed, tessellateScene, type Criterion, type Deflections,
+  type Diagnostic, type ExpectedFrom, type Mesh,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
@@ -31,7 +31,9 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
+import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriage, RecordedHere }
+  from '@ncotb/kerne-workers';
+import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
 import { init as initGeom } from '@ncotb/cad-geom';
 import type { Io } from './step2json.ts';
@@ -258,7 +260,7 @@ ${PROFILE_LINES}
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
                            sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
-                           curveFromFaces (all on by default but
+                           curveFromFaces, edgeSew (all on by default but
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -282,7 +284,9 @@ ${PROFILE_LINES}
                            fin, two faces back to back within the tolerance still joined to the shell, closing
                            the shell along its root; lineOnVertices gives an edge whose line lies off its faces
                            while its vertices lie on them the line through its vertices, curveFromFaces the line
-                           or circle its two elementary faces meet in through them)
+                           or circle its two elementary faces meet in through them; edgeSew sews faces whose free
+                           edges lie on each other, joining the bodies and loose faces that connects, a closed
+                           shell a solid)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:
@@ -633,6 +637,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // The first backend's pool, which heals too, and tidies the results (the fallback's and tessellateScene's).
   let pool: KernePool | undefined;
   let tidier: Tidier | undefined;
+  // Where each part's mesh is triaged: the first backend's pool, else (--workers 0) here, tess-kerne counting either
+  // way.
+  let triage: typeof triageJob = triageJob;
   // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
   // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
   // are CHECK.noJudge, said once.)
@@ -652,8 +659,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         pool ??= p;
       } else {
         const mod = (await import(b.module)) as Record<string, new () => Tessellator>;
-        t = new mod[b.export]!();
-        if (options) t = new WithOptions(t, options);
+        const own = new mod[b.export]!();
+        // (Its records measured here as a pool's worker measures them, so the target judges alike either way.)
+        t = new RecordedHere(options ? new WithOptions(own, options) : own, own);
       }
       // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
       // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
@@ -668,8 +676,14 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     tess = await make(o.backend, backend);
     // (Results tidied in the primary's pool, the fallback's and tessellateScene's, so a large part's tidy doesn't
     // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
-    if (pool) tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
-    if (fallback) tess = new FallbackTessellator(tess, await make(fallbackName, fallback), tidier ? { tidier } : {});
+    if (pool) {
+      tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
+      triage = poolTriage(pool, import.meta.resolve('@ncotb/kerne-workers/triage-job'));
+    }
+    if (fallback) {
+      tess = new FallbackTessellator(tess, await make(fallbackName, fallback),
+        { triage, ...(tidier ? { tidier } : {}) });
+    }
     await tess.init();
   } catch (e) {
     abandon();
@@ -715,7 +729,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
     concurrency: Math.max(1, workers), target: target!, keepFailingFaces, forExport: true,
     ...(feed ? { ready: feed } : {}),
-    ...(tidier ? { tidier } : {}),
+    ...(tidier ? { tidier } : {}), triage,
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
       tell();
@@ -750,15 +764,17 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     bare: format.gltf === true };
   const failing = target ? failingParts(scene, target.name) : [];
   // (Before the failing parts' export meshes go, read from them: those with faces withheld, for the summary and
-  // --strict; the faces withheld by criterion and the parts failing for their mesh, for the summary.)
+  // --strict; where their triage's expected counts came from, and the parts failing for their mesh, for the summary.)
   const withheldParts = target ? scene.parts.flatMap((p, i) => (p.meshForExport?.withheldFaces?.length ? [i] : []))
     : [];
-  const withheldFaces = target ? withheldOf(scene, target.name) : undefined;
+  const withheldFaces = target ? withheldOf(diagnostics) : undefined;
+  const expectedFrom = target ? expectedFromOf(scene) : undefined;
   const notManifold = target ? notManifoldParts(scene, failing, target.name) : [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
       deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
+      ...(expectedFrom ? { expectedFrom } : {}),
       ...(target ? { target: target.name } : {}),
       ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
       ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined });
@@ -930,6 +946,11 @@ export interface ConvertSummary {
    * counted under each).
    */
   withheld?: { faces: number; byCriterion: Partial<Record<Criterion, number>> };
+  /**
+   * Under a target: the parts meshed, by where triage took crit-triangles' expected counts from (Lod.expectedFrom):
+   * the backend's reported ones, counted by tess-kerne (the triage job, in the pool or here), or none.
+   */
+  expectedFrom?: Record<ExpectedFrom, number>;
   /** --keep-failing: kerne kept the faces it would fail, for debugging. */
   keptFailing: boolean;
   /** The backend's pool's time per part in ms (0: none); absent without a pool. */
@@ -1082,7 +1103,8 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
   cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
   failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
-  withheldFaces?: ConvertSummary['withheld']; target?: string; minAngle?: number;
+  withheldFaces?: ConvertSummary['withheld']; expectedFrom?: ConvertSummary['expectedFrom']; target?: string;
+  minAngle?: number;
   keptFailing: boolean; timeoutMs?: number; fallback?: boolean }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
@@ -1122,6 +1144,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
       list: r.diagnostics.map((d) => ({ severity: d.severity, code: d.code, data: d.data,
         ...(d.source ? { source: d.source } : {}) })) },
     ...(r.withheldFaces ? { withheld: r.withheldFaces } : {}),
+    ...(r.expectedFrom ? { expectedFrom: r.expectedFrom } : {}),
     keptFailing: r.keptFailing,
     ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
     ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
@@ -1129,29 +1152,29 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   };
 }
 
+/** The parts with an export mesh, by where its triage took its expected counts from (its level's expectedFrom). */
+function expectedFromOf(scene: Scene): Record<ExpectedFrom, number> {
+  const out: Record<ExpectedFrom, number> = { reported: 0, counted: 0, none: 0 };
+  for (const p of scene.parts) {
+    const m = p.meshForExport;
+    const from = m ? p.lods.find((l) => l.mesh === m)?.expectedFrom : undefined;
+    if (from) out[from]++;
+  }
+  return out;
+}
+
 /**
- * The faces withheld from the export meshes (`Mesh.withheldFaces`), and how many are in error by each criterion: their
- * records classed again as the target's judge classed them (cad-scene's classifyAll, at the deflections the mesh was
- * made with, the linear one floored as the target floors it).
+ * The faces withheld under the target, and how many are in error by each criterion, as tessellateScene's triage
+ * classed them: each part's `target.summary` (its withheld faces, and its faces in error by criterion: the same faces
+ * wherever any are withheld, none being kept).
  */
-export function withheldOf(scene: Scene, target: string): NonNullable<ConvertSummary['withheld']> {
-  const t = TARGETS[target as TargetName]!;
+export function withheldOf(diagnostics: readonly Diagnostic[]): NonNullable<ConvertSummary['withheld']> {
   const by: Partial<Record<Criterion, number>> = {};
   let faces = 0;
-  for (const part of scene.parts) {
-    const m = part.meshForExport, asked = m?.tessParams;
-    if (!m?.withheldFaces?.length || !m.faceTriageRecords || !asked) continue;
-    const withheld = new Set(m.withheldFaces);
-    faces += withheld.size;
-    // (Judged as tessellateScene judged it: at the deflection the target floors the part's to.)
-    const d = asked.deflectionLimitMillimeters;
-    const lin = part.brep ? deflectionFor(t, d, modelSize(part.brep.model)) : d;
-    const { faces: classed } = classifyAll(m.faceTriageRecords, t, { linearDeflection: lin,
-      angularDeflection: asked.surfaceAngleLimitDegrees * Math.PI / 180 });
-    for (const f of classed) {
-      if (!withheld.has(f.entityId)) continue;
-      for (const x of CRITERIA) if (f.criteria[x].class === 'error') by[x] = (by[x] ?? 0) + 1;
-    }
+  for (const d of diagnostics) {
+    if (!hasCode(d, 'target.summary') || !d.data.withheld.length) continue;
+    faces += d.data.withheld.length;
+    for (const e of d.data.errors) if (e.faces.length) by[e.criterion] = (by[e.criterion] ?? 0) + e.faces.length;
   }
   return { faces, byCriterion: by };
 }
