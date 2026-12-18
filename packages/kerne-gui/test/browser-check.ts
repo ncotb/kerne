@@ -4804,6 +4804,8 @@ await check('model ownership', async () => {
     // hand every model over afresh).
     const before = graph();
     let again = viewer.nextLoad();
+    // (Another profile each time: Mesh again's keep rule keeps meshes made with the settings' own.)
+    ui.setMeshing({ profile: 'fine' });
     void ui.meshAgain();
     await until(() => viewer.nextLoad() !== again);
     await ui.opened();
@@ -4814,9 +4816,11 @@ await check('model ownership', async () => {
     holding = true;
     again = viewer.nextLoad();
     const t0 = performance.now();
+    ui.setMeshing({ profile: 'coarse' });
     void ui.meshAgain();
     await until(() => kept.filter((e) => e.data.type === 'mesh').length >= 2);
     out.stale = kept.filter((e) => e.data.type === 'mesh').length;
+    ui.setMeshing({ profile: 'medium' });
     void ui.meshAgain();
     // (Released once the second has begun: the first's run is over, its listener gone.)
     await until(() => viewer.nextLoad() > again + 1);
@@ -5500,7 +5504,8 @@ await check('failed faces', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     await viewer.clearCache();
-    ui.setMeshing({ timeout: 0.001 });
+    // (Another profile too: Mesh again's keep rule keeps meshes made with the settings' own, the timeout not one.)
+    ui.setMeshing({ timeout: 0.001, profile: 'fine' });
     const before = viewer.nextLoad();
     void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
@@ -5688,6 +5693,8 @@ await check('meshing timeout', async () => {
     // (The cache emptied first: it answers with the meshes made at startup, and pages share it.)
     await viewer.clearCache();
     control.setValue(0.001);
+    // (Another profile too: Mesh again's keep rule keeps meshes made with the settings' own, the timeout not one.)
+    ui.setMeshing({ profile: 'fine' });
     const short = await again();
     control.setValue(60);
     const long = await again();
@@ -7166,7 +7173,8 @@ await check('mesh again in place', async () => {
     const fine = { same: viewer.nodes === nodes && viewer.graph === graph, least, meshed: graph.meshes.size,
       triangles: viewer.stats().triangles, parts: viewer.model.parts,
       importing: phases.includes('importing'), again: phases.includes('meshingAgain') };
-    ui.setMeshing({ timeout: 0.001 });
+    // (Another profile too: Mesh again's keep rule keeps meshes made with the settings' own, the timeout not one.)
+    ui.setMeshing({ timeout: 0.001, profile: 'medium' });
     await again();
     const failed = { same: viewer.nodes === nodes, parts: viewer.model.parts, meshed: graph.meshes.size,
       outlined: [...graph.meshes.values()].filter((m) => !m.indices.length && m.faceOutlines?.length).length,
@@ -9134,6 +9142,8 @@ await check('status kept while loading', async () => {
       // (Its classes alone: a load not through the controls has no busy spinner once Mesh again's ends.)
       if (p.phase === 'importing') reading.push(kind().split(' ')[0]);
     };
+    // (Another profile: Mesh again's keep rule keeps meshes made with the settings' own, and would end at once.)
+    ui.setMeshing({ profile: 'fine' });
     void ui.meshAgain();
     await wait(30);
     out.meshingThen = viewer.loading;
