@@ -14385,6 +14385,91 @@ await check('export', async () => {
 // swallowed, its meshes handed away all the same (as a dead worker keeps them), the silence allowed 1.5 s: the watchdog
 // says so, an error dialog, the worker stopped, and the model loaded and meshed again as it was, its view and overrides
 // kept, its meshes back (no detached attributes), the controls' meshing as they were.
+// Export's B-rep meshing...: without it, the viewer's meshing (the format's target); with it, the session's choice
+// (here the fine profile: finer than every part's drawn mesh, so each placed B-rep part meshed for the export, told
+// in the busy dialog), the viewer's own settings untouched, later exports starting from it, The viewer's setting it
+// back; disabled where no meshes are written (STEP without them).
+/** One export in the export meshes check: its dialog's meshing note before and after B-rep meshing..., the file. */
+type ExportRun = { before: string; disabled: boolean; after?: string; size?: number; lines?: string[];
+  profileShown?: string };
+await check('export meshes', async () => {
+  const r = await page(`?check`, `(async () => {
+    await cadViewer.ready;
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    await ui.openUrl('/content/as1.stp');
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    const files = [];
+    window.showSaveFilePicker = async (o) => {
+      const f = { name: o.suggestedName };
+      files.push(f);
+      return { createWritable: async () => ({ write: async (d) => { f.bytes = new Uint8Array(await d.arrayBuffer()); },
+        close: async () => {} }) };
+    };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    // The busy dialog's lines while it's open.
+    const lines = [];
+    const watch = new MutationObserver(() => { const b = dialog('exporting');
+      const t = b?.querySelector('p')?.textContent; if (t && lines.at(-1) !== t) lines.push(t); });
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    const choose = (d, key, value) => { const s = d.querySelector('select[data-key=' + key + ']'); s.value = value;
+      s.dispatchEvent(new Event('change')); };
+    // Export... as GLB: with \`meshing\` set, B-rep meshing... opened first and its profile chosen (or The viewer's).
+    const run = async (format, meshing, peek) => {
+      files.length = 0;
+      lines.length = 0;
+      const done = exp.getValue().call(exp.object);
+      const d = await waitFor(() => dialog('export'));
+      choose(d, 'format', format);
+      const note = () => d.querySelector('[data-key=meshingNote]').textContent;
+      const out = { before: note(), disabled: d.querySelector('button[data-key=meshing]').disabled };
+      if (meshing) {
+        d.querySelector('button[data-key=meshing]').click();
+        const m = await waitFor(() => dialog('exportMeshing'));
+        out.opened = m.querySelector('select')?.value;
+        const profile = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+          === 'Profile');
+        out.profileShown = profile?.querySelector('select')?.selectedOptions[0]?.textContent;
+        if (meshing === 'viewers') [...m.querySelectorAll('button')].find((b) => b.textContent.trim()
+          === "The viewer's").click();
+        else { const s = profile.querySelector('select');
+          s.value = [...s.options].find((o) => o.textContent === meshing).value; s.dispatchEvent(new Event('change')); }
+        m.querySelector('button.primary').click();
+        await waitFor(() => !dialog('exportMeshing'));
+        out.after = note();
+      }
+      if (peek) { d.querySelector('button[value=cancel]').click(); await done; return out; }
+      d.querySelector('button.primary').click();
+      await done;
+      return { ...out, size: files[0]?.bytes?.length ?? 0, lines: [...lines] };
+    };
+    const settings = { ...viewer.settings };
+    const plain = await run('glb');
+    const fine = await run('glb', 'Fine');
+    const again = await run('glb', undefined, true);
+    const back = await run('glb', 'viewers');
+    const step = await run('step', undefined, true);
+    watch.disconnect();
+    return { plain, fine, again, back, step, parts: viewer.model.parts.total,
+      same: JSON.stringify(settings) === JSON.stringify(viewer.settings) };
+  })()`) as { after: Record<'plain' | 'fine' | 'again' | 'back' | 'step', ExportRun> & { parts: number;
+    same: boolean } };
+  const a = r.after, j = JSON.stringify(r.after);
+  expect(a.plain.before === 'meshes for rendering, medium (the viewer\'s)' && !a.plain.disabled,
+    `the viewer's meshing by default: ${j}`);
+  expect(a.fine.after === 'meshes for rendering, fine (chosen here)' && a.fine.profileShown === 'Medium',
+    `B-rep meshing... from the viewer's, fine chosen: ${j}`);
+  expect((a.fine.lines ?? []).includes(`Meshing ${a.parts} of ${a.parts} parts for the export; the view is paused `
+    + 'until the file is made.'), `every part meshed for the fine export, told: ${j}`);
+  expect(a.fine.size! > a.plain.size! && a.plain.size! > 0, `the fine export larger: ${j}`);
+  expect(a.again.before === 'meshes for rendering, fine (chosen here)', `the next export starts from it: ${j}`);
+  expect(a.back.after === 'meshes for rendering, medium (the viewer\'s)' || a.back.after
+    === 'meshes for rendering, medium (chosen here)', `The viewer's sets it back: ${j}`);
+  expect(a.step.disabled && a.step.before === 'no meshes written', `STEP without meshes: none: ${j}`);
+  expect(a.same, `the viewer's settings untouched: ${j}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

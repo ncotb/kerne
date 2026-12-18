@@ -1,13 +1,21 @@
 // Export...: a modal with the format and its options, kerne-cli convert's (export-model.ts), shown for the format
-// chosen, and whether to apply the viewer's hiding and opacity (export-shown.ts); the choices kept for next time in
-// this page.
+// chosen, and whether to apply the viewer's hiding and opacity (export-shown.ts); below the format, B-rep meshing...,
+// a modal of its own with a copy of B-Rep Meshing's settings the export's meshes meet (export-formats.ts's
+// ExportMeshing: the viewer's, the format's target, unless chosen here); the choices kept for next time in this page,
+// never across sessions.
 
+import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
+import { LENGTH_UNITS, TARGET_NAMES } from '@ncotb/cad-scene';
+import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { showDialog } from './dialog.ts';
-import { LENGTH_UNITS } from '@ncotb/cad-scene';
-import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportRequest }
+import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest, writesMeshes }
   from './export-formats.ts';
+import { BACKEND_NAMES, profileSettings } from './tessellation.ts';
 
-/** The dialog's choices: the request's options, and the viewer's hiding and opacity applied or not. */
+/**
+ * The dialog's choices: the request's options, and the viewer's hiding and opacity applied or not; `meshing` the
+ * B-rep meshing chosen in it (absent: the viewer's, the format's target: exportMeshingOf).
+ */
 export type ExportChoice = Omit<ExportRequest, 'name' | 'bin' | 'shown'> & { shown: boolean };
 
 /** The last choices made in this page (not remembered across reloads: settings-store.ts). */
@@ -40,8 +48,12 @@ const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' 
   ['shown', "Apply the viewer's hiding and opacity", 'all'],
 ];
 
-/** Asks for a format and its options, starting from `start`; undefined if cancelled. */
-export async function askExport(start: ExportChoice): Promise<ExportChoice | undefined> {
+/**
+ * Asks for a format and its options, starting from `start`; undefined if cancelled. `viewers` is the meshing an
+ * export of a format meets unless B-rep meshing... chooses one (exportMeshingOf with the viewer's settings).
+ */
+export async function askExport(start: ExportChoice, viewers: (format: ExportFormat) => ExportMeshing):
+  Promise<ExportChoice | undefined> {
   const c: ExportChoice = { ...start };
   const box = document.createElement('div');
   const format = document.createElement('select');
@@ -52,6 +64,22 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   fl.textContent = 'Format';
   fl.append(format);
   box.append(fl);
+  // B-rep meshing...: the meshing the export's meshes meet, chosen for this page's exports (disabled where the export
+  // writes no meshes: STEP without them); what it is said beside it.
+  const meshingRow = document.createElement('div');
+  meshingRow.className = 'meshing';
+  const meshingButton = Object.assign(document.createElement('button'), { type: 'button',
+    textContent: 'B-rep meshing...' });
+  meshingButton.dataset.key = 'meshing';
+  const meshingNote = document.createElement('span');
+  meshingNote.dataset.key = 'meshingNote';
+  meshingRow.append(meshingButton, ' ', meshingNote);
+  box.append(meshingRow);
+  meshingButton.addEventListener('click', async () => {
+    const m = await askExportMeshing(c.meshing ?? viewers(c.format), () => viewers(c.format));
+    if (m) c.meshing = m;
+    show();
+  });
   // The node exported alone (a node's Export... fills it in; File's leaves it empty, the whole model).
   const sl = document.createElement('label');
   sl.textContent = 'Sub-tree';
@@ -115,6 +143,11 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   box.append(comp, bitsRow);
   const show = () => {
     const f = EXPORT_FORMATS[c.format];
+    meshingButton.disabled = !writesMeshes(c);
+    const m = c.meshing ?? viewers(c.format);
+    meshingNote.textContent = !writesMeshes(c) ? 'no meshes written' : `meshes for ${m.target}, ${m.profile === 'custom'
+      ? `${m.linearDeflection} mm, ${m.angularDeflection} deg` : m.profile}${c.meshing ? ' (chosen here)'
+      : ' (the viewer\'s)'}`;
     for (const { row, when } of rows) row.hidden = !(when === 'all' || (when === 'lines' && f.lines) ||
       (when === 'gltf' && f.gltf) || (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf)
       || (when === 'meshes' && !f.step) || (when === 'stepMeshes' && f.step && c.stepSchema === 'ap242'));
@@ -157,4 +190,47 @@ export async function askExport(start: ExportChoice): Promise<ExportChoice | und
   const { subtree: _, ...kept } = c;
   last = kept;
   return c;
+}
+
+/**
+ * B-rep meshing...: a copy of B-Rep Meshing's settings (Settings' folder, its names and ranges) for an export,
+ * starting from `start`; The viewer's sets them back to `viewers()`. Undefined if cancelled; the viewer's own settings
+ * never changed.
+ */
+export async function askExportMeshing(start: ExportMeshing, viewers: () => ExportMeshing):
+  Promise<ExportMeshing | undefined> {
+  const m: ExportMeshing = { ...start };
+  const gui = new GUI({ title: 'B-rep meshing', autoPlace: false });
+  gui.domElement.classList.add('cv-settings');
+  gui.add(m, 'backend', [...BACKEND_NAMES]).name('Backend');
+  gui.add(m, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
+  gui.add(m, 'target', Object.fromEntries(TARGET_NAMES.map((t) => [t[0]!.toUpperCase() + t.slice(1), t])))
+    .name('Target');
+  const refresh = () => { for (const c of gui.controllersRecursive()) c.updateDisplay(); };
+  gui.add(m, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' }).name('Profile')
+    .onChange((p: ExportMeshing['profile']) => {
+      if (p !== 'custom') Object.assign(m, profileSettings(p));
+      refresh();
+    });
+  // (Any deflection moved: custom, as in Settings.)
+  const custom = () => {
+    m.profile = 'custom';
+    refresh();
+  };
+  gui.add(m, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom);
+  gui.add(m, 'angularDeflection', 1, 90).name('Surface angle (degrees)').onChange(custom);
+  gui.add(m, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom);
+  gui.add(m, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
+  gui.add(m, 'timeout', 0, 600, 1).name('Timeout (s, 0: none)');
+  gui.add(m, 'keepFailing').name('Keep faces that would fail');
+  gui.add({ viewers: () => {
+    Object.assign(m, viewers());
+    refresh();
+  } }, 'viewers').name('The viewer\'s');
+  const r = await showDialog({ key: 'exportMeshing', title: 'B-rep meshing for the export', body: ['The meshes '
+    + 'written meet these: each part\'s own where one does, else one made so. The viewer\'s settings stay as they '
+    + 'are.'], content: gui.domElement,
+  buttons: [{ label: 'OK', value: 'ok', primary: true }, { label: 'Cancel', value: 'cancel' }] });
+  gui.destroy();
+  return r.button === 'ok' ? m : undefined;
 }

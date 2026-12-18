@@ -7,14 +7,13 @@ import vm from 'node:vm';
 import '../../cad-scene/test/host-modules.ts';
 import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, TessellationResult, Tessellator }
   from '@ncotb/cad-scene';
-import { cacheRunOf, countingFaces, defectsInError, edgesOf, facesOf, handOver, importModel, isLent, LentError,
-  fileBuffers, loadModelIn, meshable, meshBuffers, meshModelIn, remeshModelIn, needModels, needsEdges, edgeJobs,
-  ownBuffers, postable,
-  takeBack, type ModelEvent, type ModelInput } from '../src/model-load.ts';
+import { cacheRunOf, chooseExportMeshes, countingFaces, defectsInError, edgeJobs, edgesOf, facesOf, fileBuffers,
+  handOver, importModel, isLent, LentError, loadModelIn, meshable, meshBuffers, meshModelIn, needModels, needsEdges,
+  ownBuffers, postable, remeshModelIn, takeBack, type ModelEvent, type ModelInput } from '../src/model-load.ts';
 import { OpenError } from '../src/outcomes.ts';
 import { isLentMesh, lendMesh } from '../src/mesh-lending.ts';
 import type { PartModel } from '../src/part-model.ts';
-import { exportView, healFix, leafParts, NO_MESH_JUDGE, pruneView, setMeshJudge, viewDifferences }
+import { CHECK, exportView, healFix, leafParts, NO_MESH_JUDGE, pruneView, setMeshJudge, viewDifferences }
   from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
@@ -783,6 +782,62 @@ test('meshModelIn: a B-rep part drawing a mesh already (its file\'s, chosen) nei
   await meshModelIn(s, { ...DEFAULT_SETTINGS, heal: true }, 3, g.tessellation, (e) => more.push(e), () => false);
   assert.deepEqual(g.runs.filter((r) => r === 'measureJob').length, 0);
   assert.deepEqual(more.filter((e) => e.type === 'held').map((e) => (e as { part: number }).part), [stray]);
+});
+
+test('chooseExportMeshes: a slot\'s mesh that meets the export\'s meshing, else one tessellated so for the export '
+  + 'alone (the part\'s slot, levels, measures and the scene\'s bounds as they were), progress told', { skip },
+async () => {
+  let kept: Scene | undefined;
+  const loaded: ModelEvent[] = [];
+  await loadModelIn({ input: stepInput() }, DEFAULT_SETTINGS, 3, fake().tessellation, (e) => loaded.push(e),
+    () => false, {}, (sc) => { kept = sc; });
+  takeBack(kept!, handed(loaded));
+  const s = kept!, brep = meshable(s);
+  // (The worker's meshes' arrays borrowed back, as an export does.)
+  const drawn = brep.map((i) => s.parts[i]!.meshForRendering!);
+  const before = brep.map((i) => ({ lods: [...s.parts[i]!.lods], measures: s.parts[i]!.measures }));
+  const bounds = s.bounds;
+  // The fake's records measure nothing (no judge here): no slot's mesh proves it meets a target, so every part is
+  // meshed for the export, under its meshing (another target and deflection).
+  const f = fake(), told: [number, number][] = [];
+  const settings = { ...DEFAULT_SETTINGS, target: 'manufacturing' as const, profile: 'custom' as const,
+    linearDeflection: 0.02 };
+  const r = await chooseExportMeshes(s, settings, 3, f.tessellation, (d, t) => told.push([d, t]));
+  assert.equal(f.requests.length, brep.length);
+  assert.ok(f.requests.every((q) => q.linearDeflection === 0.02));
+  assert.deepEqual(told.map(([d]) => d), brep.map((_, k) => k + 1));
+  assert.ok(told.every(([, t]) => t === brep.length));
+  assert.deepEqual([...r.meshes.keys()].sort(), [...brep].sort());
+  assert.ok([...r.meshes.values()].every((m) => m.tessParams?.target === 'manufacturing'
+    && m.tessParams.deflectionLimitMillimeters === 0.02));
+  // Only the export holds them: each part's slots, levels, measures and the bounds as they were.
+  brep.forEach((i, k) => {
+    const p = s.parts[i]!;
+    assert.equal(p.meshForRendering, drawn[k]);
+    assert.ok(!p.meshForManufacturing && !p.meshForExport);
+    assert.deepEqual(p.lods.map((l) => l.mesh), before[k]!.lods.map((l) => l.mesh));
+    assert.equal(p.measures, before[k]!.measures);
+  });
+  assert.equal(s.bounds, bounds);
+  // A slot's mesh whose records prove it meets the meshing (every face meshed and measured, within it), made no
+  // looser: taken, nothing meshed.
+  for (const m of drawn) {
+    const rec = m.faceTriageRecords!;
+    // (The fake meshes one face a part: the others' rows as if each had triangles too.)
+    rec.triangles.fill(1);
+    rec.deflectionCheck.fill(CHECK.measured);
+    rec.surfaceAngleCheck.fill(CHECK.measured);
+    rec.maxSurfaceDeflectionMillimeters.fill(0.001);
+    rec.maxSurfaceAngleDeviationDegrees.fill(1);
+  }
+  const g = fake();
+  const same = await chooseExportMeshes(s, DEFAULT_SETTINGS, 3, g.tessellation);
+  assert.equal(g.requests.length, 0);
+  assert.deepEqual(brep.map((i) => same.meshes.get(i)), drawn);
+  // Finer asked than the slot's meshes were made with: meshed again.
+  const h = fake();
+  await chooseExportMeshes(s, { ...DEFAULT_SETTINGS, profile: 'fine' }, 3, h.tessellation);
+  assert.equal(h.requests.length, brep.length);
 });
 
 test('healing keeps no models as imported: once healed, the imported ones are free to be collected', async () => {

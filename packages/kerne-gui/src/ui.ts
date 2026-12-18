@@ -44,7 +44,7 @@ import { gnomonShown } from './gnomon.ts';
 import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
 import { askExport, rememberedExport } from './export-dialog.ts';
-import { EXPORT_FORMATS } from './export-formats.ts';
+import { EXPORT_FORMATS, exportMeshingOf, writesMeshes } from './export-formats.ts';
 import { shownEdits } from './export-shown.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
@@ -616,9 +616,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!src || !nodes || !graph) return;
     if (viewer.loading) return say(`${src.name}: still loading; export once it's meshed`, true);
-    const choice = await askExport({ ...rememberedExport(), subtree });
+    const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f));
     if (!choice) return;
-    const { shown, ...options } = choice;
+    const { shown, meshing, ...options } = choice;
     const f = EXPORT_FORMATS[choice.format];
     // The model's name without its extension (.stpZ, .glb, ...), or the node's.
     const base = (nodeName && choice.subtree ? nodeName.replace(/[\\/:*?"<>|]/g, '_') : src.name.replace(/\.[^.]*$/,
@@ -640,8 +640,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const done = showBusy('exporting', `Exporting ${name}`, 'The view is paused until the file is made.');
       let r;
       try {
+        // (Its meshes meet the meshing chosen for it, else the viewer's with the format's target; parts with none
+        // that do are meshed for it, told as they are.)
         r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`,
-          ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}) });
+          ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}),
+          ...(writesMeshes(options) ? { meshing: meshing ?? exportMeshingOf(viewer.settings, options.format) } : {}) },
+        (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
+          + 'is made.'));
       } finally {
         done();
       }

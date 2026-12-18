@@ -22,11 +22,12 @@ import type { TextEncoding } from '@ncotb/step-import';
 import type { EdgeDetection } from './edges.ts';
 import type { ExportRequest } from './export-formats.ts';
 import { exportModel, type Exported, withExportMeshes } from './export-model.ts';
-import { handOver, isLent, loadModelIn, meshable, needModels, remeshModelIn, takeBack, type ModelEvent,
+import { chooseExportMeshes, handOver, isLent, loadModelIn, meshable, needModels, remeshModelIn, takeBack,
+  type ModelEvent,
   type ModelInput } from './model-load.ts';
 import { arrayBuffers, lendMesh, type LentMeshes, meshByKey, restoreMesh } from './mesh-lending.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
-import { slotOf, Tessellation, type TessellationSettings } from './tessellation.ts';
+import { Tessellation, type TessellationSettings } from './tessellation.ts';
 
 export type ToModelWorker =
   | { type: 'load'; load: number; input?: ModelInput; settings: TessellationSettings; workers: number;
@@ -43,7 +44,9 @@ export type ToModelWorker =
    * The page's meshes' arrays lent, by part and key (Viewer.exportModel; mesh-lending.ts): the worker holds only their
    * metadata; and the B-rep models (and analyses) the page holds.
    */
-  | { type: 'export'; id: number; request: ExportRequest; meshes: LentMeshes; models: [number, PartModel][] };
+  | { type: 'export'; id: number; request: ExportRequest; meshes: LentMeshes; models: [number, PartModel][];
+    /** The pool's workers, where parts are meshed for the export (its meshing: chooseExportMeshes). */
+    workers: number };
 
 /** Each export's answer, with the lent meshes and models handed back. */
 export type FromModelWorker = ((ModelEvent | { type: 'error'; message: string; code?: OpenErrorCode })
@@ -51,6 +54,8 @@ export type FromModelWorker = ((ModelEvent | { type: 'error'; message: string; c
   | { type: 'exported'; id: number; result: Exported; meshes: LentMeshes; models: [number, PartModel][] }
   /** The export still going (Viewer.exportModel's watchdog: none for a while, the worker's lost). */
   | { type: 'beat'; id: number }
+  /** Parts meshed for an export (those none of whose meshes meet its meshing), of how many. */
+  | { type: 'export-progress'; id: number; done: number; total: number }
   /** A cancel taken: every model the cancelled run handed over was sent before this. */
   | { type: 'cancelled'; id: number }
   | { type: 'export-error'; id: number; message: string; meshes: LentMeshes; models: [number, PartModel][] };
@@ -110,11 +115,16 @@ scope.onmessage = async (e) => {
       }
       takeBack(last.scene, msg.models);
       needModels(last.scene, meshable(last.scene));
-      // Each part's export mesh the one it draws, cleared once written. (A pause lets the beat's timer run between the
+      // Each part's export mesh: one it has that meets the export's meshing, else one made so (none written without
+      // a meshing: STEP without meshes); cleared once written. (A pause lets the beat's timer run between the
       // exporters' steps.)
-      const scene = last.scene;
-      const result = await withExportMeshes(scene, slotOf(last.settings), () => exportModel(scene, msg.request,
+      const scene = last.scene, meshing = msg.request.meshing;
+      const chosen = meshing ? await chooseExportMeshes(scene, { ...last.settings, ...meshing }, msg.workers,
+        tessellation, (done, total) => scope.postMessage({ type: 'export-progress', id: msg.id, done, total }))
+        : { meshes: new Map<number, Mesh>(), diagnostics: [] };
+      const made = await withExportMeshes(scene, chosen.meshes, () => exportModel(scene, msg.request,
         { locateFile: () => dracoEncoderWasm }, () => new Promise((r) => setTimeout(r, 0))));
+      const result = { ...made, diagnostics: [...chosen.diagnostics, ...made.diagnostics] };
       const buffers = [...result.chunks, ...(result.bin ? [result.bin] : [])].flatMap((c) =>
         typeof c === 'string' ? [] : [c.buffer as ArrayBuffer]);
       const models = giveBack(), meshes = giveMeshes();

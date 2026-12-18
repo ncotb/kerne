@@ -73,7 +73,8 @@ export class WorkerLost extends Error {
 export const EXPORT_SILENCE_MS = 60_000;
 
 /** The model worker's messages about a load. */
-type LoadMessage = Exclude<FromModelWorker, { type: 'exported' | 'export-error' | 'beat' | 'cancelled' }>;
+type LoadMessage = Exclude<FromModelWorker, { type: 'exported' | 'export-error' | 'beat' | 'cancelled'
+  | 'export-progress' }>;
 
 /** How long to wait for the model worker to take a cancel before going on without (ms): it may be lost. */
 const CANCEL_WAIT_MS = 10_000;
@@ -1495,14 +1496,18 @@ export class Viewer {
    * page has no meshes on the CPU (picking, caps and the like would find none), so the caller blocks the page
    * (showBusy). Rejects when nothing's loaded there, or the exporter fails; the meshes come back either way.
    */
-  async exportModel(request: ExportRequest): Promise<Exported> {
+  async exportModel(request: ExportRequest, progress?: (done: number, total: number) => void): Promise<Exported> {
     // (A cancelled run's models all come first, as for Mesh again.)
     await this.quiet;
-    return this.exportNow(request);
+    return this.exportNow(request, progress);
   }
 
-  private exportNow(request: ExportRequest): Promise<Exported> {
+  /** Each export's progress listener (its parts meshed for it: the model worker's export-progress), by its number. */
+  private readonly exportProgress = new Map<number, (done: number, total: number) => void>();
+
+  private exportNow(request: ExportRequest, progress?: (done: number, total: number) => void): Promise<Exported> {
     const id = ++this.exportCount;
+    if (progress) this.exportProgress.set(id, progress);
     const graph = this.graph;
     // Every mesh's arrays the page holds (each part's file meshes and slots, by key: mesh-lending.ts), lent.
     const meshes: LentMeshes = (graph?.scene.parts ?? []).flatMap((p, part) => meshKeys(p).map(([key, m]) =>
@@ -1525,6 +1530,7 @@ export class Viewer {
         clearInterval(watch);
         this.exports.delete(id);
         this.beats.delete(id);
+        this.exportProgress.delete(id);
       };
       const worker = this.modelWorker();
       this.exports.set(id, (m) => {
@@ -1540,8 +1546,8 @@ export class Viewer {
         if (m.type === 'exported') resolve(m.result);
         else reject(new Error(m.message));
       });
-      worker.postMessage({ type: 'export', id, request, meshes, models } satisfies ToModelWorker,
-        [...buffers, ...models.flatMap(([, b]) => partModelBuffers(b))]);
+      const msg: ToModelWorker = { type: 'export', id, request, meshes, models, workers: workerCount(this.device) };
+      worker.postMessage(msg, [...buffers, ...models.flatMap(([, b]) => partModelBuffers(b))]);
     });
   }
 
@@ -1674,6 +1680,10 @@ export class Viewer {
       w.onmessage = (e: MessageEvent<FromModelWorker>) => {
         const m = e.data;
         if (m.type === 'beat') return this.beat(m.id);
+        if (m.type === 'export-progress') {
+          this.beat(m.id);
+          return this.exportProgress.get(m.id)?.(m.done, m.total);
+        }
         if (m.type === 'cancelled') return this.cancels.get(m.id)?.();
         if (m.type === 'exported' || m.type === 'export-error') return this.exports.get(m.id)?.(m);
         if (m.type === 'mesh' || m.type === 'held') {

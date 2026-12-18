@@ -139,19 +139,30 @@ test('exportModel: a sub-tree alone, in its own frame, its look kept', async () 
   await assert.rejects(exportModel(meshed(), ask({ format: 'glb', subtree: 'asm/nowhere' })), Error);
 });
 
-test('withExportMeshes: each part\'s export mesh its drawn slot\'s (none drawn: an empty one) while writing, every '
+test('withExportMeshes: each part\'s export mesh the one given it (none given: an empty one) while writing, every '
   + 'one cleared after, a failed write too', async () => {
-  const s = scene(), drawn = plate();
-  s.parts[0]!.meshForRendering = drawn;
-  const other = plate();
-  s.parts[1]!.meshForAnalysis = other;
-  const seen = await withExportMeshes(s, 'meshForRendering', async () => s.parts.map((p) => p.meshForExport));
-  assert.equal(seen[0], drawn);
+  const s = scene(), given = plate();
+  const seen = await withExportMeshes(s, new Map([[0, given]]), async () => s.parts.map((p) => p.meshForExport));
+  assert.equal(seen[0], given);
   assert.deepEqual([seen[1]!.indices.length, seen[1]!.positions.length, seen[1]!.faces.length], [0, 0, 0]);
   assert.ok(s.parts.every((p) => !('meshForExport' in p)));
-  // Another slot: the second part's mesh, nothing of the first.
-  const other2 = await withExportMeshes(s, 'meshForAnalysis', async () => s.parts.map((p) => p.meshForExport));
-  assert.deepEqual([other2[0]!.indices.length, other2[1]], [0, other]);
-  await assert.rejects(withExportMeshes(s, 'meshForRendering', async () => { throw new RangeError('x'); }), RangeError);
+  await assert.rejects(withExportMeshes(s, new Map(), async () => { throw new RangeError('x'); }), RangeError);
   assert.ok(s.parts.every((p) => !('meshForExport' in p)));
+});
+
+test('exportMeshingOf: the viewer\'s meshing, the format\'s target (as kerne-cli convert\'s: glTF rendering, 3MF and '
+  + 'STEP manufacturing); writesMeshes: all but STEP without meshes', async () => {
+  const { exportMeshingOf, writesMeshes, EXPORT_MESHING } = await import('../src/export-formats.ts');
+  const { defaultSettings } = await import('../src/tessellation.ts');
+  const s = { ...defaultSettings('fine'), target: 'analysis' as const, minAngle: 12 };
+  const glb = exportMeshingOf(s, 'glb');
+  assert.deepEqual(Object.keys(glb).sort(), [...EXPORT_MESHING].sort());
+  assert.deepEqual({ ...glb, target: s.target }, Object.fromEntries(EXPORT_MESHING.map((k) => [k, s[k]])));
+  assert.deepEqual(['glb', 'gltf', '3mf', 'step'].map((f) => exportMeshingOf(s, f as 'glb').target),
+    ['rendering', 'rendering', 'manufacturing', 'manufacturing']);
+  assert.ok(writesMeshes({ format: 'glb', stepMeshes: false, stepSchema: 'ap242' }));
+  assert.ok(writesMeshes({ format: '3mf', stepMeshes: false, stepSchema: 'ap214' }));
+  assert.ok(writesMeshes({ format: 'step', stepMeshes: true, stepSchema: 'ap242' }));
+  assert.ok(!writesMeshes({ format: 'step', stepMeshes: false, stepSchema: 'ap242' }));
+  assert.ok(!writesMeshes({ format: 'step', stepMeshes: true, stepSchema: 'ap214' }));
 });

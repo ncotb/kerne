@@ -6,7 +6,6 @@
 // them).
 
 import { drain, exportView, LENGTH_UNITS, type Mesh, paced, type Diagnostic, type Scene } from '@ncotb/cad-scene';
-import type { Slot } from './mesh-lending.ts';
 import { threemf, threemfAsync } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { exportStep } from '@ncotb/step-export';
@@ -67,15 +66,16 @@ export async function exportModel(scene: Scene, r: ExportRequest,
 }
 
 /**
- * `write` with each part's export mesh (Part.meshForExport) the one it draws (its `slot`), or an empty one where it
- * draws none (the export view then writes nothing of it, not a level), every one cleared once `write` ends, however
- * it ends: an export mesh lives only as long as its export.
+ * `write` with each part's export mesh (Part.meshForExport) the one `meshes` gives it (the model worker's
+ * chooseExportMeshes), or an empty one where it gives none (the export view then writes nothing of it, not a level),
+ * every one cleared once `write` ends, however it ends: an export mesh lives only as long as its export.
  */
-export async function withExportMeshes<T>(scene: Scene, slot: Slot, write: () => Promise<T>): Promise<T> {
+export async function withExportMeshes<T>(scene: Scene, meshes: ReadonlyMap<number, Mesh>, write: () => Promise<T>):
+  Promise<T> {
   const none = (): Mesh => ({ origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(),
     faces: [] });
   try {
-    for (const p of scene.parts) p.meshForExport = p[slot] ?? none();
+    scene.parts.forEach((p, i) => { p.meshForExport = meshes.get(i) ?? none(); });
     return await write();
   } finally {
     for (const p of scene.parts) delete p.meshForExport;

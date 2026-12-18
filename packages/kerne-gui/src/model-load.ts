@@ -27,7 +27,8 @@ import { partModelBuffers, type PartModel } from './part-model.ts';
 import { arrayBuffers, lendMesh, MESH_ARRAYS, type MeshArrays, type Slot, SLOTS } from './mesh-lending.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
-import { deflectionsOf, healingOf, keepsFailing, limitsOf, minAngleOf, slotOf, targetOf, TIDY_MODULE,
+import { pushAll } from './arrays.ts';
+import { deflectionsOf, healingOf, keepsFailing, limitsOf, minAngleOf, SLOT_OF, slotOf, targetOf, TIDY_MODULE,
   TRIAGE_MODULE, type Tessellation, type TessellationSettings } from './tessellation.ts';
 
 /**
@@ -650,6 +651,68 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   }
   emit({ type: 'done', diagnostics: [...said, ...healed.diagnostics, ...measuring, ...diagnostics],
     ...(meshing ? { meshing } : {}), ...(scene.bounds ? { bounds: scene.bounds } : {}) });
+}
+
+/**
+ * Each placed part's export mesh under `settings` (an export's meshing over the viewer's: export-formats.ts's
+ * ExportMeshing): the coarsest of the meshes in its slots that meets them (by triage, as a file's meshes are chosen:
+ * chooseFileMeshes), else of its file's meshes not in its slots, else one tessellated so, in `tessellation`'s pool
+ * (its target's slot, its levels and measures and the scene's bounds put back as they were: only the export holds
+ * that mesh); none where that fails. `progress` told as each part is tessellated. The meshes' arrays must be here
+ * (borrowed: mesh-lending.ts), and the models. Returns the meshes by part, and the choice's and meshing's diagnostics.
+ */
+export async function chooseExportMeshes(scene: Scene, settings: TessellationSettings, workers: number,
+  tessellation: Pick<Tessellation, 'get'>, progress?: (done: number, total: number) => void):
+  Promise<{ meshes: Map<number, Mesh>; diagnostics: Diagnostic[] }> {
+  const placed = placedParts(scene), limits = limitsOf(settings);
+  const { tess, workers: n, pool } = await tessellation.get(settings, workers);
+  const triage = poolTriage(pool, TRIAGE_MODULE);
+  const meshes = new Map<number, Mesh>(), said: Diagnostic[] = [];
+  // (Through a copy of the scene whose parts' file meshes are the candidates: chooseFileMeshes writes the copies.)
+  const pick = async (candidates: (p: Part) => Mesh[]) => {
+    const shadow = { ...scene, parts: scene.parts.map((p, i) => ({ ...p,
+      meshesFromFile: placed.has(i) && !meshes.has(i) ? candidates(p) : [] })) };
+    const c = await chooseFileMeshes(shadow, { ...limits, triage });
+    for (const [i, m] of c.chosen) meshes.set(i, m);
+    pushAll(said, c.diagnostics);
+  };
+  const slotted = (p: Part) => [...new Set([p.meshForRendering, p.meshForManufacturing, p.meshForAnalysis]
+    .filter((m): m is Mesh => !!m))];
+  await pick(slotted);
+  await pick((p) => (p.meshesFromFile ?? []).filter((m) => !slotted(p).includes(m)));
+  const rest = meshable(scene).filter((i) => !meshes.has(i));
+  if (!rest.length) return { meshes, diagnostics: said };
+  const slot = SLOT_OF[limits.target], bounds = scene.bounds;
+  const was = rest.map((i) => {
+    const p = scene.parts[i]!;
+    // (The levels copied: tessellateScene adds to the array itself.)
+    return { mesh: p[slot], lods: [...p.lods], measures: p.measures };
+  });
+  const min = minAngleOf(settings);
+  let done = 0;
+  try {
+    const r = await tessellateScene(scene, tess, { ...deflectionsOf(settings), ...(min !== undefined
+      ? { minAngle: min } : {}), target: limits.target, keepFailingFaces: keepsFailing(settings), edges: true,
+    concurrency: n, parts: rest, order: 'cached', forExport: true, tidier: poolTidier(pool, TIDY_MODULE), triage,
+    onPart: () => progress?.(++done, rest.length) });
+    pushAll(said, r.diagnostics);
+    for (const i of rest) {
+      const m = scene.parts[i]!.meshForExport;
+      if (m) meshes.set(i, m);
+    }
+  } finally {
+    rest.forEach((i, k) => {
+      const p = scene.parts[i]!, w = was[k]!;
+      delete p.meshForExport;
+      if (w.mesh) p[slot] = w.mesh;
+      else delete p[slot];
+      p.lods = w.lods;
+      if (w.measures) p.measures = w.measures;
+      else delete p.measures;
+    });
+    scene.bounds = bounds;
+  }
+  return { meshes, diagnostics: said };
 }
 
 /** cad-heal's module in the pool's workers: the key the viewer's tess-worker.ts gives it. */
