@@ -402,6 +402,12 @@ ENDSEC;END-ISO-10303-21;`;
   assert.equal(requests.length, 0);
 });
 
+/** A scene read back, each part's export mesh its first file mesh: the export view draws export meshes only. */
+function exportable(s: Scene): Scene {
+  for (const p of s.parts) if (p.meshesFromFile?.[0]) p.meshForExport = p.meshesFromFile[0];
+  return s;
+}
+
 test('importModel and loadModelIn: GLB, .gltf with its .bin, 3MF, the scene they were written from',
   async () => {
     // The fixture with meshes instead of B-rep (as the exporters take it), written with our extras.
@@ -416,7 +422,7 @@ test('importModel and loadModelIn: GLB, .gltf with its .bin, 3MF, the scene they
     for (const input of inputs) {
       const back = await importModel(input);
       assert.deepEqual(viewDifferences({ scene: s, view: pruneView(view) }, { scene: back,
-        view: exportView(back, lines) }, { tolerance: 1e-3 }), [], input.format);
+        view: exportView(exportable(back), lines) }, { tolerance: 1e-3 }), [], input.format);
       // Nothing to mesh: the scene, each part drawing its file's mesh at once; each mesh judged (the file has no
       // records: its buffers copied to the page, not transferred, as they're judged here), each part told; the end;
       // no tessellation asked for. The worker's meshes lent once judged.
@@ -455,7 +461,7 @@ test('importModel and loadModelIn: GLB, .gltf with its .bin, 3MF, the scene they
     leafParts(held);
     const heldView = exportView(held, lines);
     assert.deepEqual(viewDifferences({ scene: held, view: pruneView(heldView) },
-      { scene: back, view: exportView(back, lines) }, { lines: false }), []);
+      { scene: back, view: exportView(exportable(back), lines) }, { lines: false }), []);
     const { requests, tessellation } = fake();
     const events: ModelEvent[] = [];
     const sent: ArrayBuffer[][] = [];
