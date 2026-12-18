@@ -66,7 +66,7 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
     assert.deepEqual(r.diagnostics, [{ severity: 'error', message: `tessellation failed: ${timedOut}`,
       code: 'tessellation.failed', data: { error: timedOut, errorCode: 'cpuTimeout', timeoutMs: 200 },
       source: { format: 'step', id: 7 } }]);
-    assert.deepEqual([r.meshes.size, own.parts[0]!.lods.length], [0, 0]);
+    assert.deepEqual([r.meshes.size, own.parts[0]!.meshForRendering], [0, undefined]);
     // (The fallback's tidy of the primary's result times out first: the part fails, the fallback not asked.)
     let asked = 0;
     const counted: Tessellator = { ...tess, info: tess.info, init: async () => {}, dispose: () => {},
@@ -74,13 +74,13 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
     const fb = scene();
     const f = await tessellateScene(fb, new FallbackTessellator(tess, counted, { tidier: slow }), D);
     assert.deepEqual(f.diagnostics, r.diagnostics);
-    assert.deepEqual([f.meshes.size, fb.parts[0]!.lods.length, asked], [0, 0, 0]);
+    assert.deepEqual([f.meshes.size, fb.parts[0]!.meshForRendering, asked], [0, undefined, 0]);
     // The pool's next tidy, cad-scene's: the part meshed, as without a tidier.
     const ok = scene(), plain = scene();
     await tessellateScene(ok, tess, { ...D, tidier: poolTidier(pool, module) });
     await tessellateScene(plain, tess, D);
-    assert.deepEqual(ok.parts[0]!.lods, plain.parts[0]!.lods);
-    assert.equal(ok.parts[0]!.lods.length, 1);
+    assert.ok(plain.parts[0]!.meshForRendering);
+    assert.deepEqual(ok.parts[0]!.meshForRendering, plain.parts[0]!.meshForRendering);
   } finally {
     pool.dispose();
   }

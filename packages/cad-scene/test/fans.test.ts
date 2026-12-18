@@ -74,7 +74,7 @@ for (const pinched of [false, true]) {
       properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
         origin: [0, 0, 0], lods: [], brep: { model: d } }] };
     await tessellateScene(scene, t, { target: 'rendering', linearDeflection: D });
-    const mesh = scene.parts[0]!.lods[0]!.mesh;
+    const mesh = scene.parts[0]!.meshForRendering!;
     assert.equal(mesh.splitOfBy, 'position');
     assert.equal(multiFan(mesh), 0);
   });

@@ -486,7 +486,8 @@ test('tessellateScene under manufacturing withholds the faces wound against each
   for (const [target, want] of [['manufacturing', [...neighbours].sort((x, y) => x - y)], ['rendering', []]] as const) {
     const s = scene();
     await tessellateScene(s, one(), { target, linearDeflection: D, angularDeflection: 0.5 });
-    assert.deepEqual([...(s.parts[0]!.lods[0]!.withheld ?? [])].sort((x, y) => x - y), want, target);
+    const mesh = target === 'rendering' ? s.parts[0]!.meshForRendering : s.parts[0]!.meshForManufacturing;
+    assert.deepEqual([...(mesh!.withheldFaces ?? [])].sort((x, y) => x - y), want, target);
   }
 });
 

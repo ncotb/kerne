@@ -21,8 +21,8 @@ function outcome(s: Scene, r: Awaited<ReturnType<typeof tessellateScene>>) {
   return {
     parts: s.parts.map((p) => ({ model: digest(p.brep!.model.buffer), analysis: digest(p.brep!.analysis?.buffer),
       measures: p.measures && { by: p.measures.by, faces: [...p.measures.faces] },
-      lods: p.lods.map(({ mesh, ...l }) => ({ ...l, positions: digest(mesh.positions), indices: digest(mesh.indices),
-        normals: digest(mesh.normals), faces: mesh.faces })) })),
+      mesh: p.meshForRendering && (({ positions, indices, normals, ...m }) => ({ ...m, positions: digest(positions),
+        indices: digest(indices), normals: digest(normals) }))(p.meshForRendering) })),
     scene: s.diagnostics, meshes: [...r.meshes.keys()], diagnostics: r.diagnostics,
   };
 }

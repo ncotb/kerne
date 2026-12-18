@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addLod, exportView, identity, viewDifferences, type Mat4, type Mesh, type Scene } from '../src/index.ts';
+import { exportView, identity, viewDifferences, type Mat4, type Mesh, type Scene } from '../src/index.ts';
 
 const translation = (x: number, y: number, z: number): Mat4 => {
   const m = identity();
@@ -16,8 +16,8 @@ const scene = (mesh = tri(), origin: [number, number, number] = [0, 0, 0]): Scen
     components: [{ name: 'c', sources: [], properties: {}, parts: [{ part: 0, transform: translation(...origin) }],
       children: [] }],
     roots: [{ component: 0, transform: translation(10, 0, 0), sources: [], properties: {} }],
-    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], lods: [], material: 0 }] };
-  addLod(s.parts[0]!, { mesh, from: 'source' });
+    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], lods: [], material: 0,
+      meshForExport: mesh }] };
   return s;
 };
 const of = (s: Scene) => ({ scene: s, view: exportView(s, { edges: true }) });
@@ -39,11 +39,11 @@ test('viewDifferences: none for the same drawing however said; each kind of diff
   const diff = (change: (s: Scene) => void) => { const s = scene(); change(s); return viewDifferences(of(scene()),
     of(s)); };
   const one = (d: string[], pattern: RegExp) => d.length === 1 && pattern.test(d[0]!);
-  assert.ok(one(diff((s) => { s.parts[0]!.lods[0]!.mesh.positions[3] = 1.01; }), /triangles/));
+  assert.ok(one(diff((s) => { s.parts[0]!.meshForExport!.positions[3] = 1.01; }), /triangles/));
   assert.ok(one(diff((s) => { s.parts[0]!.material = 1; }), /triangles/));
   assert.ok(one(diff((s) => { s.overrides.push({ path: [0], visible: false, sources: [] }); }), /visible true/));
-  assert.ok(one(diff((s) => { s.parts[0]!.lods[0]!.mesh.faces[0]!.source = 9; }), /triangles/));
-  assert.ok(one(diff((s) => { s.parts[0]!.lods[0]!.mesh.edges = []; }), /lines/));
+  assert.ok(one(diff((s) => { s.parts[0]!.meshForExport!.faces[0]!.source = 9; }), /triangles/));
+  assert.ok(one(diff((s) => { s.parts[0]!.meshForExport!.edges = []; }), /lines/));
   const has = (d: string[], pattern: RegExp) => d.some((x) => pattern.test(x));
   const renamed = diff((s) => { s.components[0]!.name = 'd'; });
   // (Each placement named by its path, its own name last.)
@@ -53,15 +53,15 @@ test('viewDifferences: none for the same drawing however said; each kind of diff
   assert.ok(has(extra, /1 placed parts against 2/) && has(extra, /\/c\/p: 1 placed parts more/), extra.join());
   // Within a tolerance: a step of 0.01 mm passes at 0.05 mm (a lossy codec's), not at the default.
   const near = scene();
-  near.parts[0]!.lods[0]!.mesh.positions[3] = 1.01;
+  near.parts[0]!.meshForExport!.positions[3] = 1.01;
   assert.equal(viewDifferences(of(scene()), of(near), { tolerance: 0.05 }).length, 0);
   // For a format without faces or lines (3MF): face ids, or edges, curves and points, left out on request; a
   // colour or a vertex still counts.
-  const refaced = diff((s) => { s.parts[0]!.lods[0]!.mesh.faces[0]!.source = 9; });
+  const refaced = diff((s) => { s.parts[0]!.meshForExport!.faces[0]!.source = 9; });
   assert.ok(one(refaced, /triangles/));
   const unlined = scene();
-  unlined.parts[0]!.lods[0]!.mesh.edges = [];
-  unlined.parts[0]!.lods[0]!.mesh.faces[0]!.source = 9;
+  unlined.parts[0]!.meshForExport!.edges = [];
+  unlined.parts[0]!.meshForExport!.faces[0]!.source = 9;
   assert.equal(viewDifferences(of(scene()), of(unlined)).length, 2);
   assert.deepEqual(viewDifferences(of(scene()), of(unlined), { faceIds: false, lines: false }), []);
   assert.equal(viewDifferences(of(scene()), of(unlined), { faceIds: false }).length, 1);
@@ -70,8 +70,8 @@ test('viewDifferences: none for the same drawing however said; each kind of diff
   assert.ok(one(viewDifferences(of(scene()), of(unlined), { faceIds: false, lines: false }), /triangles/));
   // A triangle drawn twice against once: each matched once, the second left over, either way round.
   const twice = scene();
-  twice.parts[0]!.lods[0]!.mesh.indices = Uint32Array.of(0, 1, 2, 0, 1, 2);
-  twice.parts[0]!.lods[0]!.mesh.faces[0]!.count = 6;
+  twice.parts[0]!.meshForExport!.indices = Uint32Array.of(0, 1, 2, 0, 1, 2);
+  twice.parts[0]!.meshForExport!.faces[0]!.count = 6;
   assert.ok(one(viewDifferences(of(twice), of(scene())), /triangles/));
   assert.ok(one(viewDifferences(of(scene()), of(twice)), /triangles/));
 });

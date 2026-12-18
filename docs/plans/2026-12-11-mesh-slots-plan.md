@@ -337,6 +337,8 @@ Every place outside kerne-gui and the corpus checks (a9's) that writes or reads 
 
 Order within the one M4 commit: the `Mesh.expectedFrom` gap first (its own commit before M4, with its test, since the summary must not lose it); then the readers (exportView, the exporters, bounds, convert), then the writers (the importers, tessellateScene), then the types and exports, so typecheck names anything missed.
 
+Where it stands (a9, 2026-12-18): the readers, the importers and tessellateScene are off levels on a9-m4 (lod.ts gone, `dropSourceDegenerate` in mesh.ts over `meshesFromFile`, `exportView` on `meshForExport` alone, `levelJson`/`levelFrom` gone, every test reading levels moved to the slots); the types commit (`Part.lods`, `Lod`, `TessellatedLod`) waits for kerne-gui's browser and Safari checks to stop calling `chooseLod` and passing deflections to `exportView`.
+
 ## Backlog from this plan
 
 - glTF and 3MF export writing part by part, so `meshForExport` is cleared per part (section 5).

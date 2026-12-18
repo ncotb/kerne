@@ -152,7 +152,7 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
   const verdict = (x: { code?: string }) => x.code === 'face.verdict' || x.code === 'target.summary';
   assert.deepEqual(out.diagnostics.filter((x) => !verdict(x)).map((x) => [x.code, x.data]), [['mesh.filled',
     { faces: [side], wide: [], folded: [] }]]);
-  assert.ok(s.parts[0]!.lods[0]!.mesh.faces.some((f) => f.source === side && f.count > 0));
+  assert.ok(s.parts[0]!.meshForRendering!.faces.some((f) => f.source === side && f.count > 0));
   const off = await tessellateScene(scene(), backend(r), { target: 'rendering', linearDeflection: 0.1, fill: false });
   // (A face without triangles, said by the target's judge in place of the backend's error.)
   assert.ok(off.diagnostics.some((x) => hasCode(x, 'face.noTriangles') && x.data.face === side));
@@ -175,17 +175,19 @@ test('a target judges crit-complete on the filled mesh: a face only the fill mes
       properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
   const s = scene();
   const out = await tessellateScene(s, backend(r), { linearDeflection: 0.1, target: 'rendering' });
-  const lod = s.parts[0]!.lods[0]!;
-  assert.equal(lod.target, 'rendering');
-  assert.deepEqual(lod.withheld ?? [], []);
-  assert.ok(lod.mesh.faces.some((f) => f.source === side && f.count > 0));
+  const lod = s.parts[0]!.meshForRendering!;
+  assert.equal(lod.tessParams!.target, 'rendering');
+  assert.deepEqual(lod.withheldFaces ?? [], []);
+  assert.ok(lod.faces.some((f) => f.source === side && f.count > 0));
   assert.ok(!out.diagnostics.some((x) => x.severity === 'error'), JSON.stringify(out.diagnostics));
-  const k = [...lod.records!.entityId].indexOf(side);
-  assert.ok(lod.records!.triangles[k]! > 0 && lod.records!.filled[k] === 1);
-  assert.ok(Math.abs(lod.records!.area[k]! - 0.05) < 1e-6);
+  const k = [...lod.faceTriageRecords!.entityId].indexOf(side);
+  assert.ok(lod.faceTriageRecords!.triangles[k]! > 0 && lod.faceTriageRecords!.filled[k] === 1);
+  assert.ok(Math.abs(lod.faceTriageRecords!.area[k]! - 0.05) < 1e-6);
   // Its sewing the join's, which ran before the fill (a fresh measure has none: -1).
-  assert.ok([...lod.records!.unsewnEdges].every((x) => x >= 0), String([...lod.records!.unsewnEdges]));
-  const cls = classifyAll(lod.records!, TARGETS.rendering, { linearDeflection: 0.1, angularDeflection: 0.5 }).faces;
+  const unsewn = [...lod.faceTriageRecords!.unsewnEdges];
+  assert.ok(unsewn.every((x) => x >= 0), String(unsewn));
+  const cls = classifyAll(lod.faceTriageRecords!, TARGETS.rendering, { linearDeflection: 0.1, angularDeflection: 0.5 })
+    .faces;
   assert.equal(cls.find((f) => f.entityId === side)!.criteria['crit-complete'].class, 'warn');
   assert.ok(cls.filter((f) => f.entityId !== side).every((f) => f.criteria['crit-complete'].class === 'pass'));
   // Through the fallback: not asked. (Under analysis it is, but so it is for the slivers' smallest angles

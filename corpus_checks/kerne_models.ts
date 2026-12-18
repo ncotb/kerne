@@ -36,7 +36,7 @@
 //               must be counted kept (turned), not failed, and not a hole
 //   PLANT=turned  each file's first part's first face ours meshes emptied in ours's result, its cause's kind turned
 //               triangles and its figures 3 turned: it must be counted failed by ours as turned, "3 triangles turned"
-//   PLANT=withheld  each file's first part's first face ours meshes and the target kept added to its level's withheld
+//   PLANT=withheld  each file's first part's first face ours meshes and the target kept added to its mesh's withheld
 //               faces and emptied in the chain's mesh: it must be counted withheld (no criterion in error), not failed
 //               by ours and not a hole
 //   (hole, kept, turned, withheld: a run that plants no face fails, as one whose files' first parts have none)

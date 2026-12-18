@@ -208,7 +208,7 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   const own = (d: { code?: string }) => d.code !== 'face.verdict' && d.code !== 'target.summary';
   const out = await tessellateScene(s, backend(quads(d)), { target: 'rendering', linearDeflection: 0.1 });
   assert.deepEqual(out.diagnostics.filter(own).map((x) => [x.code, x.data]), [turned]);
-  const mesh = s.parts[0]!.lods[0]!.mesh;
+  const mesh = s.parts[0]!.meshForRendering!;
   const asResult = { ...quads(d), positions: mesh.positions, indices: mesh.indices,
     faces: mesh.faces.map((f) => ({ entityId: f.source, start: f.start, count: f.count })) };
   assert.equal(volume(asResult, inVoid), -1);
@@ -216,7 +216,7 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   const kept = await tessellateScene(off, backend(quads(d)), { target: 'rendering', linearDeflection: 0.1,
     orient: false });
   assert.deepEqual(kept.diagnostics.filter(own), []);
-  const m2 = off.parts[0]!.lods[0]!.mesh;
+  const m2 = off.parts[0]!.meshForRendering!;
   assert.equal(volume({ ...asResult, positions: m2.positions, indices: m2.indices }, inVoid), 1);
   const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(d.buffer),
     linearDeflection: 0.1,

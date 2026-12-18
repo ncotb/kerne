@@ -182,7 +182,7 @@ test('tessellateScene: the meshing profile (default medium), its values replaced
   assert.ok(near(await requests({ target: 'rendering', angularDeflection: 0.5 }), [0.1, 0.5]), 'angle');
 });
 
-test('tessellateScene: minAngle passed to each request and kept on its level where given; else the target\'s',
+test('tessellateScene: minAngle passed to each request and kept on its mesh where given; else the target\'s',
   async () => {
   // (Each target's: 10 degrees.)
   for (const [minAngle, want] of [[undefined, Math.PI / 18], [0.2, 0.2]] as const) {
@@ -190,9 +190,10 @@ test('tessellateScene: minAngle passed to each request and kept on its level whe
     await tessellateScene(s, t, { target: 'rendering', ...(minAngle === undefined ? {} : { minAngle }) });
     const p3 = t.seen.find((q) => tagOf(q.data) === 3)!;
     assert.ok(Math.abs(p3.minAngle! - want) < 1e-15, `${p3.minAngle}`);
-    const lods = s.parts.flatMap((p) => p.lods).filter((l) => l.from === 'tessellated');
-    assert.ok(lods.length > 0);
-    for (const l of lods) assert.ok(Math.abs(l.minAngle! - want) < 1e-15);
+    const made = s.parts.flatMap((p) => (p.meshForRendering ? [p.meshForRendering] : []));
+    assert.ok(made.length > 0);
+    // (Kept in degrees, rounded to 12 significant digits.)
+    for (const m of made) assert.ok(Math.abs(m.tessParams!.minTriCornerLimitDegrees - want * 180 / Math.PI) < 1e-9);
   }
 });
 
@@ -422,8 +423,9 @@ test('tessellateScene with parts: the parts not named are left as they are, fed 
     const s = scene();
     // Part 2 (the fake fails it) and part 4 hold meshes from before; only parts 0 and 1 are named.
     const old = { positions: new Float32Array(3), indices: new Uint32Array(), faces: [] } as unknown as Mesh;
-    const lod = { from: 'source' as const, mesh: old };
-    for (const i of [2, 5]) Object.assign(s.parts[i]!, { meshForExport: old, meshForManufacturing: old, lods: [lod] });
+    const files = [old];
+    for (const i of [2, 5]) Object.assign(s.parts[i]!, { meshForExport: old, meshForManufacturing: old,
+      meshesFromFile: files });
     const t = fake();
     const ready = async function* () { for (const i of [5, 0, 2, 1]) yield i; };
     const r = await tessellateScene(s, t, { target: 'manufacturing', linearDeflection: 1, angularDeflection: 0.5,
@@ -434,7 +436,7 @@ test('tessellateScene with parts: the parts not named are left as they are, fed 
       const p = s.parts[i]!;
       assert.equal(p.meshForExport, old);
       assert.equal(p.meshForManufacturing, old);
-      assert.deepEqual(p.lods, [lod]);
+      assert.deepEqual([p.meshesFromFile, p.meshesFromFile![0]], [files, old]);
     }
     for (const i of [0, 1]) assert.equal(s.parts[i]!.meshForExport, r.meshes.get(i));
     assert.equal(s.parts[4]!.meshForExport, undefined);

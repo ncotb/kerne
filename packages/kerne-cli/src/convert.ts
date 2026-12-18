@@ -778,8 +778,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails, the
   // parts without a B-rep kept with a file mesh in error then among them (best effort writes those as they are).
   const asked = minAngle ?? target?.meshing.minAngle;
-  const wanted = { ...deflections, ...(asked !== undefined ? { minAngle: asked } : {}),
-    ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'],
+  // (Each part drawn by its export mesh: the file's chosen, or the one tessellated with forExport.)
+  const wanted = { edges: o['with-edges'], curves: o['with-curves'],
     // (glTF writes a part failing its target as a node without a mesh.)
     bare: format.gltf === true };
   const failing = target ? failingParts(scene, target.name, o['all-or-nothing'] ? chosen?.failing : undefined) : [];
@@ -821,13 +821,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     diagnostics.unshift(coded('warning', 'target.partsFailing', { target: target!.name, parts: failingRefs,
       written: true }));
   }
-  // (A failing part written without a mesh: its levels, which exportView chooses from, and its export mesh gone.)
-  for (const i of failing) {
-    const p = scene.parts[i]!;
-    p.lods = [];
-    delete p.meshForExport;
-  }
-  // Each part's level made at these deflections and target (the scene holds them, its parts' levels).
+  // (A failing part written without a mesh: its export mesh gone.)
+  for (const i of failing) delete scene.parts[i]!.meshForExport;
   const view = exportView(scene, wanted);
   let written = 0;
   try {

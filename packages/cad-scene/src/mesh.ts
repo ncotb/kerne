@@ -4,8 +4,8 @@
 // two are input fixes made in memory: CLAUDE.md); meshes and measures scaled to millimetres, for importers reading
 // other units.
 
-import type { Measures, Mesh, Part } from './scene.ts';
-import { messageOf } from './codes.ts';
+import type { Measures, Mesh, Part, Scene } from './scene.ts';
+import { coded, messageOf } from './codes.ts';
 import type { ManifoldProblem } from './export-codes.ts';
 import { fansOf } from './split.ts';
 
@@ -25,14 +25,14 @@ export function scaleMesh(mesh: Mesh, k: number): Mesh {
 }
 
 /**
- * A part's meshes (its levels', `meshesFromFile` and slots) each replaced by `f` of it, a mesh held in several places
- * mapped once, so the slots still refer to the meshes the part holds.
+ * A part's meshes (`meshesFromFile` and slots) each replaced by `f` of it, a mesh held in several places mapped once,
+ * so the slots still refer to the meshes the part holds.
  */
-export function partMeshesMapped(part: Part, f: (m: Mesh) => Mesh): Pick<Part, 'lods' | 'meshesFromFile'
+export function partMeshesMapped(part: Part, f: (m: Mesh) => Mesh): Pick<Part, 'meshesFromFile'
   | 'meshForRendering' | 'meshForManufacturing' | 'meshForAnalysis' | 'meshForExport'> {
   const done = new Map<Mesh, Mesh>();
   const g = (m: Mesh) => done.get(m) ?? done.set(m, f(m)).get(m)!;
-  const out: ReturnType<typeof partMeshesMapped> = { lods: part.lods.map((l) => ({ ...l, mesh: g(l.mesh) })) };
+  const out: ReturnType<typeof partMeshesMapped> = {};
   if (part.meshesFromFile) out.meshesFromFile = part.meshesFromFile.map(g);
   for (const slot of ['meshForRendering', 'meshForManufacturing', 'meshForAnalysis', 'meshForExport'] as const) {
     const m = part[slot];
@@ -42,8 +42,8 @@ export function partMeshesMapped(part: Part, f: (m: Mesh) => Mesh): Pick<Part, '
 }
 
 /**
- * A part read in another unit made millimetres (`k` millimetres per that unit): its levels' meshes and its measures;
- * its placements are the caller's (each transform times scaling(1 / k)). Levels' deflections are millimetres already.
+ * A part read in another unit made millimetres (`k` millimetres per that unit): its meshes and its measures; its
+ * placements are the caller's (each transform times scaling(1 / k)).
  */
 export function scalePart(part: Part, k: number): void {
   if (k === 1) return;
@@ -487,4 +487,35 @@ function crossings(p: Float32Array, triangles: number[], o: number[], d: number[
     if ((e2[0]! * r[0]! + e2[1]! * r[1]! + e2[2]! * r[2]!) / det > 0) n++;
   }
   return n;
+}
+
+/**
+ * Drops triangles with two corners at one position (dropDegenerate) from every part's file meshes (meshesFromFile),
+ * as tessellateScene does from its own meshes: the importers' repair of the meshes files give (the package's
+ * README.md), so every consumer of an imported scene gets it. Such a triangle draws nothing and holds no gap closed; a
+ * codec's quantization makes them (GLBs with Draco or meshopt). Each part dropping any gets an info diagnostic in the
+ * scene's. Returns the triangles dropped.
+ */
+export function dropSourceDegenerate(scene: Scene): number {
+  // (A mesh held twice is repaired once, counted once.)
+  const done = new Map<Mesh, Mesh>();
+  let total = 0;
+  for (const part of scene.parts) {
+    let n = 0;
+    const files = part.meshesFromFile ?? [];
+    for (let k = 0; k < files.length; k++) {
+      let mesh = done.get(files[k]!);
+      if (!mesh) {
+        const d = dropDegenerate(files[k]!);
+        done.set(files[k]!, (mesh = d.mesh));
+        n += d.dropped;
+      }
+      files[k] = mesh;
+    }
+    if (!n) continue;
+    total += n;
+    const source = part.sources[0];
+    scene.diagnostics.push({ ...coded('info', 'mesh.degenerate', { count: n }), ...(source ? { source } : {}) });
+  }
+  return total;
 }

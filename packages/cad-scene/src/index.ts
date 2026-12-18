@@ -73,20 +73,19 @@ export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, 
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';
 export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, partMeshesMapped, scaleMesh, scalePart, weld,
-  type FaceFailure } from './mesh.ts';
+  dropSourceDegenerate, type FaceFailure } from './mesh.ts';
 export { checkSplitOf, faceNeighbours, fansOf, mergedIndices, mergePairs, representative, splitAfterCopies,
   splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, topologyProblems, vertexFaces,
   withSplit,
   type SplitClasses, type SplitOfBy, type SplitOfProblem } from './split.ts';
 export { exportView, placedName, pruneView, type ExportBare, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
-export { addLod, chooseLod, dropSourceDegenerate, type LodWanted } from './lod.ts';
 export { closeTransforms, isOurTree, MM_Z_UP, propertiesFrom, sceneFromTree, type TreeExtras, type TreeMaterial,
   type TreeMesh, type TreeNode } from './tree-import.ts';
 export { escapeSegment, findPath, pathOf, segmentsOf, TreePaths, type TreeNodeRef } from './tree-paths.ts';
 export { subScene } from './sub-scene.ts';
 export { viewDifferences, type CompareOptions } from './compare.ts';
-export { boundsFrom, boundsJson, sceneJson, levelFrom, levelJson, measuresFrom, measuresJson, partExtras, placementFrom,
+export { boundsFrom, boundsJson, sceneJson, measuresFrom, measuresJson, partExtras, placementFrom,
   placementJson, unitFrom } from './measures.ts';
 export { countTransform, describeTransforms, noTransformCounts, TRANSFORM_KINDS, TRANSFORM_TOLERANCE, transformKinds,
   transformUse, describeStretched, stretchWords, type TransformCounts, type TransformKind, type TransformUse } from

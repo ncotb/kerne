@@ -49,9 +49,9 @@ function scene(): Scene {
     parts: [
       { ...brep('plate'), material: 1, faceMaterials: [{ face: 7, material: 2 }] },
       brep('bolt'),
-      { name: 'wire', sources: [], properties: {}, origin: [5, 0, 0], lods: [{ from: 'source', mesh: {
+      { name: 'wire', sources: [], properties: {}, origin: [5, 0, 0], lods: [], meshForExport: {
         origin: [5, 0, 0], positions: new Float32Array(0), indices: new Uint32Array(0), faces: [],
-        curvePositions: new Float32Array(6), curves: [{ source: 9, start: 0, count: 2 }] } }] },
+        curvePositions: new Float32Array(6), curves: [{ source: 9, start: 0, count: 2 }] } },
       brep('failed'),
     ],
     materials: [0, 1, 2, 3].map(
@@ -64,10 +64,9 @@ function scene(): Scene {
   };
 }
 const meshes = () => new Map([[0, plate()], [1, bolt()]]);
-/** The export view of a copy of the scene with these meshes as its parts' levels (as tessellateScene adds them). */
+/** The export view of a copy of the scene with these meshes as its parts' export meshes. */
 const viewOf = (s: Scene, m: ReadonlyMap<number, Mesh>, o?: Parameters<typeof exportView>[1]) => exportView({ ...s,
-  parts: s.parts.map((p, i) => (m.has(i) ? { ...p, lods: [{ from: 'tessellated' as const, mesh: m.get(i)! }] } : p)) },
-o);
+  parts: s.parts.map((p, i) => (m.has(i) ? { ...p, meshForExport: m.get(i)! } : p)) }, o);
 
 const flat = (nodes: ExportNode[]): ExportNode[] => nodes.flatMap((n) => [n, ...flat(n.children)]);
 const summary = (nodes: ExportNode[]) => flat(nodes).map(
@@ -146,7 +145,7 @@ test('exportView: edges and curves on request', () => {
 test('exportView: a mesh part without faces is one group; a component inside itself', () => {
   const s = scene();
   s.parts[1] = { name: 'bolt', sources: [], properties: {}, origin: [0, 0, 0], material: 0,
-    lods: [{ from: 'source', mesh: { ...bolt(), faces: [] } }] };
+    lods: [], meshForExport: { ...bolt(), faces: [] } };
   s.components[2]!.children.push({ component: 1, transform: identity(), sources: [], properties: {} }); // 1 -> 2 -> 1
   const v = viewOf(s, new Map([[0, plate()]]));
   assert.deepEqual(v.looks[1]!.groups, [{ material: 0, start: 0, count: 3 }]);
@@ -206,18 +205,19 @@ test('pruneView: nodes with nothing kept beneath them left out; kept nodes keep 
   assert.deepEqual(summary(pruneView(viewOf(s, meshes())).roots), summary(viewOf(s, meshes()).roots));
 });
 
-test('exportView: a part\'s meshForExport over its levels; an empty one draws nothing, whatever its levels', () => {
+test('exportView: a part\'s meshForExport over its other meshes; an empty one draws nothing, whatever its others',
+  () => {
   const s = scene();
-  // Plate: a level and an export mesh of one triangle, on face 7; bolt: a level and an empty export mesh.
+  // Plate: a rendering mesh and an export mesh of one triangle, on face 7; bolt: a file mesh and an empty export
+  // mesh.
   const one: Mesh = { origin: [2, 0, 0], positions: new Float32Array(9), indices: Uint32Array.of(0, 1, 2),
     faces: [{ source: 7, start: 0, count: 3 }] };
   const empty: Mesh = { origin: [0, 0, 0], positions: new Float32Array(0), indices: new Uint32Array(0), faces: [] };
-  s.parts[0] = { ...s.parts[0]!, lods: [{ from: 'tessellated', mesh: plate() }], meshForExport: one };
-  s.parts[1] = { ...s.parts[1]!, lods: [{ from: 'tessellated', mesh: bolt() }], meshForExport: empty };
+  s.parts[0] = { ...s.parts[0]!, meshForRendering: plate(), meshForExport: one };
+  s.parts[1] = { ...s.parts[1]!, meshesFromFile: [bolt()], meshForExport: empty };
   const v = exportView(s, { bare: true });
   assert.equal(v.looks.length, 1);
   assert.equal(v.looks[0]!.mesh, one);
-  assert.equal(v.looks[0]!.lod, undefined);
   assert.deepEqual(v.looks[0]!.groups, [{ material: 2, start: 0, count: 3 }]);
   // (Its origin, turned with the part: x to y.)
   assert.deepEqual(at(flat(v.roots)[1]!.parts[0]!.transform), [0, 2, 0]);
@@ -228,12 +228,11 @@ test('exportView: a part\'s meshForExport over its levels; an empty one draws no
 test('partExtras: records only for the part\'s meshForExport, and only where it has some', () => {
   const slot: Mesh = { ...plate(), withheldFaces: [7] };
   const part = { ...scene().parts[0]!, meshForExport: slot };
-  assert.deepEqual(partExtras(part, undefined, { mesh: slot }).mesh, { recordsVersion: RECORDS_VERSION,
-    withheldFaces: [7] });
-  // Another mesh written (a level, or none): none.
-  assert.equal(partExtras(part, { from: 'tessellated', mesh: plate() }, { mesh: plate() }).mesh, undefined);
-  assert.equal(partExtras(part, undefined).mesh, undefined);
+  assert.deepEqual(partExtras(part, { mesh: slot }).mesh, { recordsVersion: RECORDS_VERSION, withheldFaces: [7] });
+  // Another mesh written (an equal one that isn't the slot's, or none): none.
+  assert.equal(partExtras(part, { mesh: { ...slot } }).mesh, undefined);
+  assert.equal(partExtras(part).mesh, undefined);
   // An export mesh without records: none.
   const bare = { ...part, meshForExport: plate() };
-  assert.equal(partExtras(bare, undefined, { mesh: bare.meshForExport }).mesh, undefined);
+  assert.equal(partExtras(bare, { mesh: bare.meshForExport }).mesh, undefined);
 });

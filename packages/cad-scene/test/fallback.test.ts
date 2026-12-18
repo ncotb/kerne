@@ -218,10 +218,10 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
       origin: [0, 0, 0], lods: [], brep: { model } }] };
   const r = await tessellateScene(scene, t, { target: 'rendering' });
-  assert.equal(scene.parts[0]!.lods[0]!.backend, 'b 1');
-  // The part the primary failed: whose triangles every face the fallback's (its whole), on the level too.
-  const all = [...new Set(sound().faces.filter((x) => x.count > 0).map((x) => x.entityId!))].sort((x, y) => x - y);
-  assert.deepEqual(scene.parts[0]!.lods[0]!.meshedBy, { primary: 'a', fallback: 'b', faces: all, whole: true });
+  // The part the primary failed: every face's triangles the fallback's (its whole), on the mesh too.
+  const m = scene.parts[0]!.meshForRendering!;
+  assert.deepEqual([m.tessParams!.primaryBackend, m.tessParams!.fallbackBackend, m.facesFromFallback],
+    ['a', 'b', 'all']);
   assert.equal(scene.parts[0]!.measures!.by, 'b 1');
   assert.equal(r.diagnostics[0]!.severity, 'warning');
   t.dispose();
@@ -233,6 +233,7 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   const nested = await outer.tessellate(request());
   assert.equal(nested.backend, 'c 1');
   // (Whose by the outer one's backends: the inner one's meshedBy replaced.)
+  const all = [...new Set(sound().faces.filter((x) => x.count > 0).map((x) => x.entityId!))].sort((x, y) => x - y);
   assert.deepEqual(nested.meshedBy, { primary: 'a', fallback: 'b+c', faces: all, whole: true });
   // The primary's sound: none of its faces the fallback's.
   const own = await new FallbackTessellator(fake('a', sound), fake('b', sound)).tessellate(request());

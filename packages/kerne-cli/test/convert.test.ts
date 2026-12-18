@@ -52,7 +52,7 @@ test('convert: the same file as the library pipeline, in a worker pool and on th
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
   // convert's default meshing is the library's (medium).
-  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true });
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true, forExport: true });
   tess.dispose();
   const view = exportView(scene, { ...meshDeflections({}), edges: true, curves: true });
   const expected = (await glb(scene, view, { name: 'as1-oc-214-mat' })).bytes;
@@ -115,11 +115,9 @@ test('convert: --coarse, --medium, --fine, each value replaced by -d or --angula
   ];
   const counts: number[] = [];
   for (const [flags, opts, said] of cases) {
-    await tessellateScene(scene, new StepTessellator(tess), opts);
-    // (The scene keeps every level made: the one at these settings, the target's and its smallest angle, as convert
-    // asks for it.)
-    const expected = (await glb(scene, exportView(scene, { ...meshDeflections(opts), target: 'rendering',
-      minAngle: TARGETS.rendering.meshing.minAngle }), { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
+    // (Each run's mesh the part's export mesh, as convert's is.)
+    await tessellateScene(scene, new StepTessellator(tess), { ...opts, forExport: true });
+    const expected = (await glb(scene, exportView(scene), { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
     const r = await run([assembly, '-o', out, '-b', 'occt', ...flags, '-j', '2', ...NONE]);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(new Uint8Array(fs.readFileSync(out)), expected, flags.join(' '));
@@ -136,9 +134,9 @@ test('convert: --angular-deflection in degrees', { skip }, async () => {
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
   const ten = { target: 'rendering' as const, linearDeflection: 0.1, angularDeflection: (10 * Math.PI) / 180 };
-  await tessellateScene(scene, new StepTessellator(tess), ten);
+  await tessellateScene(scene, new StepTessellator(tess), { ...ten, forExport: true });
   tess.dispose();
-  const expected = (await glb(scene, exportView(scene, ten), { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
+  const expected = (await glb(scene, exportView(scene), { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
   assert.equal((await run([assembly, '-o', out, '-b', 'occt', '--angular-deflection', '10', '-j', '2', ...NONE]))
     .code, 0);
   const fine = new Uint8Array(fs.readFileSync(out));
@@ -363,7 +361,7 @@ test('convert: smlib', { skip: skip || (!smlibBuilt && 'kerne-smlib not built') 
   const tess = new SmlibTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
-  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true });
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true, forExport: true });
   tess.dispose();
   const expected = (await glb(scene, exportView(scene, { ...meshDeflections({}), edges: true }),
     { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
@@ -389,7 +387,8 @@ test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt
     await tess.init();
     const { scene } = await importStep(fs.readFileSync(assembly));
     const a = minAngle === undefined ? {} : { minAngle };
-    await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true, ...a });
+    await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true, forExport: true,
+      ...a });
     tess.dispose();
     return (await glb(scene, exportView(scene, { ...meshDeflections({}), ...a, edges: true }),
       { name: 'as1-oc-214-mat', compression: 'none' })).bytes;

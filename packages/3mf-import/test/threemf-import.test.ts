@@ -680,7 +680,7 @@ test('a STEP assembly through 3MF with extras and back: the same drawing, tree a
     const { scene: s } = await importStep(fs.readFileSync(assembly));
     const occt = new OcctTessellator();
     await occt.init();
-    await tessellateScene(s, new StepTessellator(occt), { target: 'manufacturing' });
+    await tessellateScene(s, new StepTessellator(occt), { target: 'manufacturing', forExport: true });
     occt.dispose();
     for (const o of [{ extras: true, nonManifold: 'surface' }, { extras: true, nonManifold: 'surface',
       colors: 'colorgroup' }] as ThreeMfOptions[]) {
@@ -734,7 +734,7 @@ test('the model\'s sphere in our tree metadata, read back as the file\'s; withou
   }
   const plain = import3mf(exported(s, {})).scene;
   assert.equal(plain.bounds?.from, 'meshes');
-  assert.ok(plain.parts.every((p) => p.lods.every((l) => l.mesh.box)));
+  assert.ok(plain.parts.every((p) => (p.meshesFromFile ?? []).every((m) => m.box)));
 });
 
 test('the source\'s unit: our 3MF in inches where the source was, the same drawing back', () => {

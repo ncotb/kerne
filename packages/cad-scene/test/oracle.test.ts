@@ -191,7 +191,9 @@ test('the measures name the backend that made the result, the oracle with it whe
   await t.init();
   const { part } = await run(t);
   assert.equal(part.measures!.by, 'b 1, the area oracle\'s for 1 face');
-  assert.equal(part.lods[0]!.backend, 'b 1');
+  // (The fallback meshed the whole part.)
+  const m = part.meshForRendering!;
+  assert.deepEqual([m.tessParams!.fallbackBackend, m.facesFromFallback], ['b', 'all']);
 });
 
 test('a face without triangles isn\'t an area error (the target says it has none)', async () => {

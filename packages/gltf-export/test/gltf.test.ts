@@ -902,7 +902,7 @@ test('a pause given: the same GLB', async () => {
   assert.deepEqual(Buffer.from(a.bytes), Buffer.from(b.bytes));
 });
 
-test('extras: a part\'s meshForExport written with its records as `mesh` (read back whole); a level\'s as `level`',
+test('extras: a part\'s meshForExport written with its records as `mesh` (read back whole); no `level`',
   async () => {
   const s = scene();
   const m = meshes().get(0)!;
