@@ -139,7 +139,7 @@ export interface CacheEntry {
 
 type Header = Partial<Pick<TessellationResult, 'origin' | 'faces' | 'edges' | 'curves' | 'pointIds'
   | 'outlines' | 'measures' | 'oracle' | 'defects' | 'backend' | 'reported' | 'diagnostics' | 'smlib' | 'kerne'
-  | 'splitOfBy' | 'ranAs'>> & {
+  | 'splitOfBy' | 'ranAs' | 'sourceBrepHash'>> & {
   at: number;
   /** What a result's request asked for. */
   asked?: { edges: boolean; measures: boolean; records?: number };
@@ -171,7 +171,8 @@ export function encodeEntry(e: CacheEntry): Uint8Array {
     r.backend !== undefined ? { backend: r.backend } : {}, r.ranAs ? { ranAs: r.ranAs } : {},
     r.reported ? { reported: r.reported } : {},
     r.kerne ? { kerne: r.kerne } : {}, r.smlib ? { smlib: r.smlib } : {},
-    r.records ? { records: recordsJson(r.records) } : {});
+    r.records ? { records: recordsJson(r.records) } : {},
+    r.sourceBrepHash !== undefined ? { sourceBrepHash: r.sourceBrepHash } : {});
   const json = new TextEncoder().encode(JSON.stringify(header));
   let offset = align(8 + json.length);
   const out = new Uint8Array(offset + arrays.reduce((n, a) => n + (a?.byteLength ?? 0), 0));
@@ -270,6 +271,7 @@ export function decodeEntry(bytes: Uint8Array): CacheEntry {
   if (header.kerne) r.kerne = header.kerne;
   const records = header.records ? recordsFromJson(header.records) : undefined;
   if (records) r.records = records;
+  if (header.sourceBrepHash !== undefined) r.sourceBrepHash = header.sourceBrepHash;
   return { at: header.at, result: r, edges: header.asked!.edges, measures: header.asked!.measures,
     ...(header.asked!.records ? { records: header.asked!.records } : {}) };
 }
@@ -380,8 +382,13 @@ export class CachedTessellator implements Tessellator {
     const r = await this.inner.tessellate(req, onProgress);
     // (Not where the limits changed while it meshed: the record says the others now.)
     if (!failedPart(r) && this.settled.get(prefix.backend)?.limits === limits) {
-      await this.put(key, { at: Date.now(), result: r, edges: req.edges ?? false, measures: req.measures ?? false,
-        ...(req.records ? { records: RECORDS_VERSION } : {}) }, performance.now() - t0);
+      // (The model's hash kept only where the key covers all it hashes: a backend that doesn't read the analysis is
+      // keyed without it, so its entry may answer a request with another analysis.)
+      const covered = info.readsAnalysis || !req.analysis?.length;
+      const { sourceBrepHash: _, ...unhashed } = r;
+      await this.put(key, { at: Date.now(), result: covered ? r : unhashed, edges: req.edges ?? false,
+        measures: req.measures ?? false, ...(req.records ? { records: RECORDS_VERSION } : {}) },
+        performance.now() - t0);
     }
     return r;
   }

@@ -18,9 +18,11 @@ import { faceOutlines } from './outlines.ts';
 import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene, TessellatedLod,
   TessellationParameters } from './scene.ts';
 import { meshDeflections, type MeshProfile } from './profiles.ts';
-import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
+import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator,
+  TessellatorInfo } from './tessellator.ts';
 import { AreaOracleError, ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
 import { faceRecords, partSizeHere } from './records.ts';
+import { sourceBrepHash } from './brep-hash.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass,
   type FaceClasses, modelSize, resolveTarget, type Target, type TargetName } from './targets.ts';
@@ -213,12 +215,37 @@ export function toMesh(r: TessellationResult): Mesh {
   return mesh;
 }
 
-/** Each target's slot on a part (Part.meshForRendering, ...). */
-const SLOT_OF = { rendering: 'meshForRendering', manufacturing: 'meshForManufacturing',
+/**
+ * Each target's slot on a part (Part.meshForRendering, ...): where tessellateScene puts the mesh it makes under the
+ * target, and chooseFileMeshes the file mesh it chooses for it.
+ */
+export const TARGET_SLOTS = { rendering: 'meshForRendering', manufacturing: 'meshForManufacturing',
   analysis: 'meshForAnalysis' } as const satisfies Record<TargetName, keyof Part>;
 
 /** Radians as degrees the way a setting gives them: rounded to 12 significant digits (15, not 14.999999999999998). */
 const degrees = (r: number): number => Number((r * 180 / Math.PI).toPrecision(12));
+
+/**
+ * What tessellateScene records on every mesh it makes (Mesh.tessParams) for a run with `opts` by a tessellator of
+ * `info`: its backends and their versions (a FallbackTessellator's both), the target, and the deflection and angles
+ * asked, the deflection as given (before a part's floor under the target) and the rest resolved as the run resolves
+ * them (the profile's where not given, the target's smallest corner angle where none is).
+ */
+export function tessellationParameters(info: TessellatorInfo, opts: Pick<TessellateOptions, 'target' | 'profile'
+  | 'linearDeflection' | 'angularDeflection' | 'edgeAngularDeflection' | 'minAngle' | 'keepFailingFaces'>):
+  TessellationParameters {
+  const { linearDeflection, angularDeflection, edgeAngularDeflection } = meshDeflections(opts);
+  const target = resolveTarget(opts.target);
+  const minAngle = opts.minAngle ?? target.meshing.minAngle;
+  return { primaryBackend: info.backends?.primary ?? info.name,
+    ...(info.backends ? { fallbackBackend: info.backends.fallback } : {}),
+    primaryBackendVersion: info.backends?.primaryVersion ?? info.version,
+    ...(info.backends?.fallbackVersion !== undefined ? { fallbackBackendVersion: info.backends.fallbackVersion } : {}),
+    target: target.name, deflectionLimitMillimeters: linearDeflection,
+    surfaceAngleLimitDegrees: degrees(angularDeflection), edgeAngleLimitDegrees: degrees(edgeAngularDeflection),
+    minTriCornerLimitDegrees: degrees(minAngle),
+    keepFailingFaces: opts.keepFailingFaces ?? false };
+}
 
 /**
  * A part's mesh with the outlines of its faces that failed (faceFailures, against the part's own face list from its
@@ -420,6 +447,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   const target = resolveTarget(opts.target);
   const minAngle = opts.minAngle ?? target.meshing.minAngle;
   const limits = { ...meshingLimits(target), target };
+  const params = tessellationParameters(tess.info, opts);
   const breps = (opts.parts ?? scene.parts.map((_, i) => i)).filter((i) => !!scene.parts[i]?.brep);
   const takes = tess.info.formats.includes('cad-brep');
   const todo = takes ? breps : [];
@@ -547,6 +575,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         }
       }
       if (r.indices.length || r.positions.length || r.curves?.length || r.points?.length) mesh = toMesh(r);
+      // The model it was made from (a pool's worker hashed it; else here).
+      if (mesh) mesh.sourceBrepHash = r.sourceBrepHash ?? await sourceBrepHash(asked.data, asked.analysis);
       if (mesh && (opts.dropDegenerate ?? true)) {
         const d = dropDegenerate(mesh);
         mesh = d.mesh;
@@ -613,6 +643,16 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     if (box) mesh!.box = box;
     const t1 = performance.now();
     part.work = { ...part.work, mesh: spanOf(meter, t0, t1, back === undefined ? 0 : t1 - back) };
+    // The mesh's facts (its sourceBrepHash set with it), so `onPart` sees them.
+    if (mesh) {
+      mesh.provenance = 'tessellated', mesh.tessParams = params;
+      if (recordsOf[k]) mesh.faceTriageRecords = recordsOf[k];
+      const whom = whose[k];
+      if (whom?.whole) mesh.facesFromFallback = 'all';
+      else if (whom?.faces.length) mesh.facesFromFallback = whom.faces;
+      if (withheldOf[k]?.length) mesh.withheldFaces = withheldOf[k];
+      if (expectedFromOf[k]) mesh.expectedFrom = expectedFromOf[k];
+    }
     found[k] = mesh;
     madeBy[k] = by;
     opts.onPart?.(i, mesh, ++done, todo.length);
@@ -683,15 +723,6 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     await Promise.all(Array.from({ length: lanes }, lane));
   } else await fed(opts.ready, lanes);
   if (signal?.aborted) throw signal.reason;
-  const info = tess.info;
-  const params: TessellationParameters = { primaryBackend: info.backends?.primary ?? info.name,
-    ...(info.backends ? { fallbackBackend: info.backends.fallback } : {}),
-    primaryBackendVersion: info.backends?.primaryVersion ?? info.version,
-    ...(info.backends?.fallbackVersion !== undefined ? { fallbackBackendVersion: info.backends.fallbackVersion } : {}),
-    target: target.name, deflectionLimitMillimeters: linearDeflection,
-    surfaceAngleLimitDegrees: degrees(angularDeflection), edgeAngleLimitDegrees: degrees(edgeAngularDeflection),
-    minTriCornerLimitDegrees: degrees(minAngle),
-    keepFailingFaces: opts.keepFailingFaces ?? false };
   // Both in part order, whatever order the parts finished in. Each mesh a level of its part; a part that failed loses
   // an earlier level of the same backend and settings (it would stand for this run's).
   const meshes = new Map<number, Mesh>();
@@ -703,15 +734,9 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       target: target.name, ...(recordsOf[k] ? { records: recordsOf[k] } : {}),
       ...(withheldOf[k]?.length ? { withheld: withheldOf[k] } : {}),
       ...(expectedFromOf[k] ? { expectedFrom: expectedFromOf[k] } : {}) };
-    const slot = SLOT_OF[target.name];
+    const slot = TARGET_SLOTS[target.name];
     if (found[k]) {
       const mesh = found[k];
-      mesh.provenance = 'tessellated', mesh.tessParams = params;
-      if (recordsOf[k]) mesh.faceTriageRecords = recordsOf[k];
-      const by = whose[k];
-      if (by?.whole) mesh.facesFromFallback = 'all';
-      else if (by?.faces.length) mesh.facesFromFallback = by.faces;
-      if (withheldOf[k]?.length) mesh.withheldFaces = withheldOf[k];
       meshes.set(i, mesh);
       addLod(part, { mesh, ...lod });
       part[slot] = mesh;

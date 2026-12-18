@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { AREA, CHECK, judgeMeshHere, judgeMeshJob, type JudgeMeshRequest, type Mesh, NO_MESH_JUDGE, setMeshJudge,
-  sourceBrepHash, type TessellationResult } from '../src/index.ts';
+import { meshJudge as oracleJudge, init as initOracle } from '@ncotb/cad-oracle';
+import { AREA, CHECK, classify, judgeMeshHere, judgeMeshJob, type JudgeMeshRequest, type Mesh, NO_MESH_JUDGE,
+  resolveTarget, setMeshJudge, sourceBrepHash, type TessellationResult } from '../src/index.ts';
 import './host-modules.ts';
 
 setMeshJudge(NO_MESH_JUDGE);
@@ -93,4 +94,32 @@ test('judgeMeshHere without a model: the mesh\'s faces only, the mesh the shape 
   const loose = judgeMeshHere(undefined, { mesh: asMesh({ ...r, faces: r.faces.map((f) => (f.entityId === 21
     ? { ...f, entityId: null } : f)) }), deflection: 0.01 });
   assert.deepEqual([...loose.records.entityId].sort((x, y) => x - y), FACES.filter((id) => id !== 21));
+});
+
+test('judgeMeshHere on a healed model: a file face the healing dropped (a sliver, a fin, a flat piece) a row of its '
+  + 'own, its triangles kept, unjudged (area unverified, distance and angle unmeasurable), failing nothing',
+  async () => {
+  // (Healing adds no faces; it drops some. Face 23's triangles stand for such a face's, the model without it as 999.)
+  const r = quads(model);
+  const dropped = { ...r, faces: r.faces.map((f) => (f.entityId === 23 ? { ...f, entityId: 999 } : f)) };
+  setMeshJudge(oracleJudge(await initOracle()));
+  try {
+    const j = judgeMeshHere(model, { mesh: asMesh(dropped), deflection: 0.01 });
+    const k = j.records.entityId.indexOf(999);
+    assert.ok(k >= 0);
+    const row = (name: string) => (j.records as unknown as Record<string, ArrayLike<number>>)[name]![k];
+    assert.deepEqual([row('triangles'), row('areaClass'), row('deflectionCheck'), row('surfaceAngleCheck')],
+      [2, AREA.unverified, CHECK.unmeasurable, CHECK.unmeasurable]);
+    assert.ok(Number.isNaN(row('oracleArea')!));
+    // The model's own faces measured as ever; its face 23, without triangles, the hole.
+    assert.deepEqual(col(j, 'deflectionCheck'), FACES.map((id) => (id === 23 ? CHECK.notApplicable : CHECK.sampled)));
+    assert.equal(col(j, 'triangles')[FACES.indexOf(23)], 0);
+    const c = classify(j.records, k, resolveTarget('manufacturing'),
+      { linearDeflection: 0.01, angularDeflection: 0.2 });
+    assert.deepEqual([c.criteria['crit-area'].class, c.criteria['crit-distance'].class, c.criteria['crit-angle'].class],
+      ['unverified', 'unchecked', 'unchecked']);
+    assert.equal(c.overall, 'pass');
+  } finally {
+    setMeshJudge(NO_MESH_JUDGE);
+  }
 });
