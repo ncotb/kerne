@@ -390,4 +390,7 @@ test('importStep: records refused once the file is edited, the mesh kept without
     assert.deepEqual([m.provenance, m.tessParams, m.faceTriageRecords], ['file', undefined, undefined]);
     assert.ok(Math.abs(m.statedAccuracy!.chordal! - 0.05) < 1e-12);
   }
+  // A file stating no accuracy (the fixture unproven): none.
+  const none = (await importStep(Buffer.from(write(scene(), { meshes: true }).text, 'latin1'))).scene;
+  for (const p of none.parts) assert.equal(p.meshesFromFile![0]!.statedAccuracy, undefined);
 });

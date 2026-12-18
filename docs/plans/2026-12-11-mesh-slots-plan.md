@@ -191,6 +191,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
    - the manifold checks (section 2b), unless built ahead.
 3. **The importers:** step-import, 3mf-import, cad-scene's `tree-import.ts` (glTF) fill `meshesFromFile` and stop making levels. Our extras' level metadata (glTF's, read by `measures.ts`'s `levelFrom`; 3MF's `ours.ts`) is read into `tessParams` and records.
    - step-import reads back the records our STEP export writes (finish-meshDeviationJudge section 6, with step 5's writer): rows tied to faces by reference, checked by the digest of the mesh and model they were measured on, so a file another system edited reads as unmeasured.
+   - **As built, step-import:** each tessellation read is a file mesh in `meshesFromFile`, the same mesh as its source level (levels kept until M4), a B-rep part's included; ACCURACY_PARAMETERS its `statedAccuracy`; our records (`readMeshRecords`, keyed by the B-rep's representation where the mesh is of one) its `tessParams`, `faceTriageRecords`, `facesFromFallback` and `withheldFaces`; refused records `import.meshRecordsRefused` (`why`), the mesh kept without them. Round trips in step-export's `records.test.ts`.
 4. **The pool:**
    - the judge-and-records job for file meshes (cad-oracle's judge entry takes any mesh and model, ready for it: finish-meshDeviationJudge, decision 6);
    - the heal-and-measure job (no meshing);
