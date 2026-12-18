@@ -997,7 +997,7 @@ test('in a unit, a conic or offset p-curve on a cylinder (unequal scale) is left
 
 test('a loose face (a face item in no shell) written as a CURVE_BOUNDED_SURFACE, its edges segments trimmed to their '
   + 'ranges, its vertices only as the trims\' shared points; read back the same; a face in a shell too an ordinary '
-  + 'face',
+  + 'face, but loose where no item names the shell\'s body',
 async () => {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const c = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]];
@@ -1059,6 +1059,28 @@ async () => {
   s.addItem({ kind: 'face', ref: g });
   const ws = written(s.finish());
   assert.match(render(ws, 30, new Set([0])), /^ADVANCED_FACE\(/);
+
+  // In a shell of a body no item names (healing's sewn loose faces): nothing writes that shell, so the face item is
+  // loose, a CURVE_BOUNDED_SURFACE (a geometric set holds no face); its edges, with vertices and no range, trimmed at
+  // cad-geom's parameters.
+  await init();
+  const u = new BrepBuilder();
+  const us = c.map((point) => u.addVertex({ point }));
+  const ues = c.map((p, k) => {
+    const q = c[(k + 1) % 4]!, v = q.map((x, j) => x - p[j]!), n = Math.hypot(...v);
+    return u.addEdge({ curve: u.addCurve({ kind: 'line', point: p, direction: v.map((x) => x / n), magnitude: n }),
+      start: us[k]!, end: us[(k + 1) % 4]!, sameSense: true });
+  });
+  const h = u.addFace({ surface: u.addSurface({ kind: 'plane', position: P }), sameSense: true, id: 40,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: ues.map((edge) => ({ edge,
+      orientation: 'forward' as const })) }] });
+  u.addBody({ kind: 'sheet', members: [{ ref: u.addShell({ kind: 'open', faces: [{ face: h, sense: true }] }),
+    sense: true }] });
+  u.addItem({ kind: 'face', ref: h });
+  const wu = written(u.finish());
+  assert.doesNotMatch(wu.text, /ADVANCED_FACE|FACE_SURFACE|SHELL_BASED_SURFACE_MODEL/);
+  assert.match(wu.text, /GEOMETRIC_SET\('',\(#40\)\)/);
+  assert.match(render(wu, 40, new Set([0])), /^CURVE_BOUNDED_SURFACE\(/);
 });
 
 test('a loose face\'s edges with vertices and no range trimmed at their vertices\' parameters on their curves '

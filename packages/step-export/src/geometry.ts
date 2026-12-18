@@ -148,14 +148,22 @@ const ADVANCED_SURFACES = new Set(['plane', 'cylinder', 'cone', 'sphere', 'torus
 
 /**
  * Each face written as a CURVE_BOUNDED_SURFACE, its loops boundary curves of segments: a face whose edges all lack
- * vertices, and a loose face (a face item in no shell, its loops edge loops), which a geometric set can hold only so
- * (STEP has no face in one; OCCT's reader drops one). Their edges are written as segments only, their vertices not
- * at all.
+ * vertices, and a loose face (a face item in no written shell, its loops edge loops), which a geometric set can hold
+ * only so (STEP has no face in one; OCCT's reader drops one). A written shell is one of a body an item names: a face
+ * item whose face only a shell of an unnamed body uses is loose all the same, as nothing writes that shell. Their
+ * edges are written as segments only, their vertices not at all.
  */
 function curveBoundedFaces(d: BrepData): Uint8Array {
   const n = rowCount(d, 'face'), out = new Uint8Array(n), item = new Uint8Array(n), inShell = new Uint8Array(n);
-  for (let k = 0; k < rowCount(d, 'item'); k++) if (d.item.kind[k] === ITEM_KIND.face) item[d.item.ref[k]!] = 1;
-  for (let j = 0; j < rowCount(d, 'faceUse'); j++) inShell[d.faceUse.face[j]!] = 1;
+  for (let k = 0; k < rowCount(d, 'item'); k++) {
+    const r = d.item.ref[k]!;
+    if (d.item.kind[k] === ITEM_KIND.face) item[r] = 1;
+    if (d.item.kind[k] !== ITEM_KIND.body || d.body.kind[r] === BODY_KIND.wire) continue;
+    for (let j = d.body.first[r]!; j < d.body.first[r]! + d.body.count[r]!; j++) {
+      const sh = d.member.ref[j]!, end = d.shell.first[sh]! + d.shell.count[sh]!;
+      for (let u = d.shell.first[sh]!; u < end; u++) inShell[d.faceUse.face[u]!] = 1;
+    }
+  }
   for (let f = 0; f < n; f++) {
     let edges = 0, bare = true, all = d.face.loopCount[f]! > 0;
     for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
