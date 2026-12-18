@@ -47,8 +47,7 @@ export interface TriageOutput {
 
 /**
  * Where triage's expected counts came from: the backend's reported counts (those it capped its mesh by),
- * counted for triage (a pool's triage job, tess-kerne's expectedCountsJob), or none (crit-triangles then by the
- * records' own).
+ * counted for triage (a pool's triage job, tess-kerne's expectedCountsJob), or none (crit-triangles without a count).
  */
 export type ExpectedFrom = 'reported' | 'counted' | 'none';
 
@@ -57,7 +56,7 @@ export type CountExpected = (req: TriageRequest) => Promise<TriageCounts>;
 
 /**
  * Where a part is triaged: a pool's triage job (triagePart in a worker, counting there), or triagePart on this thread
- * without a count (the backend's reported counts, else the records' own).
+ * without a count (the backend's reported counts, else none).
  */
 export type Triage = (input: TriageInput) => Promise<TriageOutput>;
 
@@ -80,7 +79,7 @@ export function reportedCounts(r: Pick<TessellationResult, 'reported'>): TriageC
 
 /**
  * One part's faces classed under `input.target`, crit-triangles by expected counts: the backend's reported ones where
- * given, else `count`'s; with neither, the records' own (until they're removed).
+ * given, else `count`'s; with neither, none.
  */
 export async function triagePart(input: TriageInput, count?: CountExpected): Promise<TriageOutput> {
   const expected = input.reported ?? (count ? await count(input.request) : undefined);

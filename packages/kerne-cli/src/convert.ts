@@ -661,7 +661,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         const mod = (await import(b.module)) as Record<string, new () => Tessellator>;
         const own = new mod[b.export]!();
         // (Its records measured here as a pool's worker measures them, so the target judges alike either way.)
-        t = new RecordedHere(options ? new WithOptions(own, options) : own, own);
+        t = new RecordedHere(options ? new WithOptions(own, options) : own);
       }
       // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
       // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
@@ -703,6 +703,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     io.stderr.write(`\r${healing ? `healing ${told.healed}/${told.healing}${tess ? ', ' : ''}` : ''}`
       + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
   };
+  const parts = partsToMesh(scene);
   const feed = healing && tess ? partFeed() : undefined;
   // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
   const own = healing && !pool && workers > 0 ? new KernePool({ workers }) : undefined;
@@ -710,7 +711,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     const healer = pool ?? own;
     try {
       await own?.init();
-      const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit,
+      const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit, parts,
         ...(healer ? { concurrency: workers, healer: poolHealer(healer, import.meta.resolve('@ncotb/cad-heal')) }
           : {}), ...(feed ? { onReady: feed.push } : {}) };
       await healImported(scene, { heal, onProgress: (p) => {
@@ -727,7 +728,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   })();
   const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
-    concurrency: Math.max(1, workers), target: target!, keepFailingFaces, forExport: true,
+    concurrency: Math.max(1, workers), target: target!, keepFailingFaces, forExport: true, parts,
     ...(feed ? { ready: feed } : {}),
     ...(tidier ? { tidier } : {}), triage,
     onPart: (_p, _m, done, total) => {
@@ -841,6 +842,14 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const code = o.strict && (failing.length || withheldParts.length) ? 3 : 0;
   report(code, meshing ? meshes.size : undefined, view, written);
   return code;
+}
+
+/**
+ * The parts convert heals and meshes, by index: those with a B-rep and no export mesh yet (`meshForExport`, one chosen
+ * from the file's meshes); a part with one is written with it as it is.
+ */
+export function partsToMesh(scene: Scene): number[] {
+  return scene.parts.flatMap((p, i) => (p.brep && !p.meshForExport ? [i] : []));
 }
 
 /**

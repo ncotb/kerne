@@ -357,7 +357,10 @@ export interface Mesh {
   origin: Vec3;
   /** Read from the part's file, or made from its B-rep by a tessellator; absent: not said (a mesh made by hand). */
   provenance?: 'file' | 'tessellated';
-  /** What it was made with: present exactly where `provenance` is 'tessellated'. */
+  /**
+   * What it was made with: present on every tessellated mesh; on a file mesh, where its file recorded them (our own
+   * export read back), else absent.
+   */
   tessParams?: TessellationParameters;
   /**
    * The B-rep model and analysis it was made from (a file mesh judged against a model: those), as a hash of both, the

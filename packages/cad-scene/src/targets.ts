@@ -5,7 +5,7 @@
 // The one place the levels are defined.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { AREA, CHECK, EXPECTED, hasValue, ORIENTATION } from './records.ts';
+import { AREA, CHECK, hasValue, ORIENTATION } from './records.ts';
 import type { FaceRecords } from './tessellator.ts';
 
 export type TargetName = 'rendering' | 'manufacturing' | 'analysis';
@@ -187,8 +187,8 @@ export interface FaceClasses {
 
 /**
  * What classify needs besides the record: the request's deflections (crit-distance's and crit-angle's true limits),
- * and crit-triangles' expected counts by face id where triage counted them (triagePart); where `expected` is absent
- * the records' own count is read.
+ * and crit-triangles' expected counts by face id where triage has them (triagePart); a face without one has no
+ * count.
  */
 export interface ClassifyContext {
   linearDeflection: number;
@@ -219,8 +219,12 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
   // crit-manifold: within the face (holes where known) and sewn into its shell (where joined); its non-manifold
   // vertices, within the face and across faces, only where crit-manifold is an error (a mesh we call manifold must be
   // so in its topology for slicers and kernels; a touching vertex doesn't spoil a rendering).
-  const vertices = L['crit-manifold'].error !== undefined ? r('nonManifoldVertices') + r('pinchedVertices') : 0;
-  const within = r('overusedEdges') + r('misorientedEdges') + Math.max(0, r('holeEdges')) + vertices;
+  // Its edges wound against another face's likewise only where it's an error (a face flipped against its neighbours
+  // spoils a solid, not a rendering; -1, not measured, counts nothing).
+  const strict = L['crit-manifold'].error !== undefined;
+  const strictOnly = strict
+    ? r('nonManifoldVertices') + r('pinchedVertices') + Math.max(0, r('misorientedAcrossEdges')) : 0;
+  const within = r('overusedEdges') + r('misorientedEdges') + Math.max(0, r('holeEdges')) + strictOnly;
   const unsewn = r('unsewnEdges');
   c['crit-manifold'] = within > 0 || unsewn > 0
     ? { class: past(L['crit-manifold']), value: within + Math.max(0, unsewn) }
@@ -283,8 +287,7 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
   // crit-triangles: min(ceiling, max(floor, multiple x expected)); without a count, passed to the floor, an error past
   // the ceiling, unverified between.
   const counted = ctx.expected?.get(records.entityId[k]!);
-  const expected = ctx.expected ? (counted !== undefined && counted > 0 ? counted : NaN)
-    : r('expectedSource') === EXPECTED.none ? NaN : r('expected');
+  const expected = counted !== undefined && counted > 0 ? counted : NaN;
   if (Number.isFinite(expected)) {
     const limit = Math.min(target.ceiling, Math.max(H_FLOOR, H_MULTIPLE * expected));
     c['crit-triangles'] = { class: byRatio(L['crit-triangles'], triangles / limit), value: triangles, limit,

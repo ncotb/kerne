@@ -250,21 +250,33 @@ test('by target: each side\'s crit-triangles the other\'s backend cap where it h
   assert.equal((await plain.t.tessellate(request())).backend, 'a 1, with 1 face by b 1');
 });
 
-test('by target: the fallback given the primary\'s expected counts from its records (expectedTriangles), the '
-  + 'primary none; not where the primary failed the part', async () => {
+test('by target: the fallback given the expected counts the primary\'s triage had (expectedTriangles), the primary '
+  + 'none; not where the primary failed the part or nothing counted', async () => {
   const counts = [100, 101, 102, 103, 104, 105];
   const reported = (r: TessellationResult): TessellationResult => ({ ...r, reported: FACES.map((entityId, k) => ({
     entityId, deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded,
     maxSurfaceAngleDeviationRadians: 0.01, expected: counts[k]! })) });
-  // (Face 26 not reported: no count, NaN.)
+  // (Face 26 not reported: no count, left out.)
   const partly = (r: TessellationResult): TessellationResult => ({ ...r, reported: r.reported!.slice(0, 5) });
   const { t, pa, pb } = await both(() => partly(reported(without(sound(), 23))), sound);
   await t.tessellate(request());
   assert.equal(pa.seen[0]!.expectedTriangles, undefined);
   const given = pb.seen[0]!.expectedTriangles!;
-  assert.deepEqual([...given.entityId], FACES);
-  assert.deepEqual([...given.expected], [...counts.slice(0, 5), NaN]);
+  assert.deepEqual([...given.entityId], FACES.slice(0, 5));
+  assert.deepEqual([...given.expected], counts.slice(0, 5));
+  // (The part's size the primary's records': none measured by this fake.)
   assert.ok(Number.isNaN(given.partSize));
+  // A primary whose records carry the part's size: given with the counts.
+  const sized = await both(() => {
+    const r = partly(reported(without(sound(), 23)));
+    return { ...r, records: faceRecords({ linearDeflection: 0.01 }, r, model, { partSize: 42 }) };
+  }, sound);
+  await sized.t.tessellate(request());
+  assert.equal(sized.pb.seen[0]!.expectedTriangles!.partSize, 42);
+  // A primary reporting none, triaged here without a count: none given.
+  const silent = await both(() => without(sound(), 23), sound);
+  await silent.t.tessellate(request());
+  assert.equal(silent.pb.seen[0]!.expectedTriangles, undefined);
   const broke = coded('error', 'mesh.partFailed', { backend: 'a', kind: 'readFailed', reason: 'it broke' });
   const failed = (): TessellationResult => ({ ...reported({ origin: [0, 0, 0], positions: new Float32Array(),
     indices: new Uint32Array(), faces: [], splitOfBy: 'position', diagnostics: [broke] }) });

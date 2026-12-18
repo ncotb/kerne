@@ -3,13 +3,14 @@ import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { repeats } from '../src/manifold.ts';
-import { TARGETS, coded, type Diagnostic, FallbackTessellator, hasCode, judgeResult, notManifoldCount, notManifoldData,
+import { TARGETS, coded, type Diagnostic, edgeUsers, FallbackTessellator, hasCode, judgeResult, notManifoldCount,
+  notManifoldData,
   notManifoldDiagnostic,
   notManifoldMessage, openEdgesError, openEdgesMessage, reported, type Scene, shellDefects, shellsManifold,
   tessellateScene, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
-import './geom-module.ts';
+import './host-modules.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);
@@ -243,24 +244,29 @@ async () => {
   }
 });
 
-// (A todo: the records don't see a face wound against its neighbours; the package's docs/dev-notes.md, "Backlog".)
 test('fallback: a primary whose mesh isn\'t an oriented manifold falls back where that\'s an error (manufacturing), '
-  + 'judged so whatever it says; not where it\'s a warning (rendering)', { todo: 'records blind to a face wound '
-  + 'against its neighbours' }, async () => {
+  + 'for the faces wound against each other (records\' misorientedAcrossEdges); not where it\'s a warning (rendering)',
+async () => {
   const bad = flipped(quads(d), 21);
   const v = judgeResult(bad, d, 0.1);
   assert.equal(v.ok, false);
   assert.deepEqual(v.problems.map((p) => p.kind === 'notManifold' && p.shells.open + p.shells.misoriented
     + p.shells.nonManifold + p.shells.vertices), [4]);
-  for (const [target, asked, by] of [['manufacturing', 1, 'a 1, with 1 face by b 1'], ['rendering', 0, 'a 1']] as
+  // (Face 21 and each face across an edge from it: an edge can't tell which of its two faces is wrong.)
+  const pair = new Set<number>([21]);
+  for (const faces of edgeUsers(d).values()) if (faces.includes(21)) for (const f of faces) pair.add(f);
+  assert.equal(pair.size, 5);
+  for (const [target, asked, by] of [['manufacturing', 1, 'a 1, with 5 faces by b 1'], ['rendering', 0, 'a 1']] as
     const) {
     const a = backend(bad, 'a'), b = backend(quads(d), 'b');
     const t = new FallbackTessellator(a, b, { fill: false, orient: false });
     const r = await t.tessellate({ target: TARGETS[target], format: 'cad-brep', data: new Uint8Array(d.buffer),
       origin: [0, 0, 0], linearDeflection: 0.1, angularDeflection: 0.5 });
     assert.deepEqual([b.asked, r.backend], [asked, by], target);
-    // (Face 21, the one wound the wrong way, the one taken.)
-    if (asked) assert.deepEqual(r.meshedBy!.faces, [21]);
+    if (asked) {
+      assert.deepEqual([...r.meshedBy!.faces!].sort((x, y) => x - y), [...pair].sort((x, y) => x - y));
+      assert.equal(judgeResult(r, d, 0.1).ok, true);
+    }
   }
 });
 

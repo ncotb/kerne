@@ -43,7 +43,7 @@ Degrees are stored as the settings give them. The conversion to radians for the 
 
 **`Mesh`** gains what `Lod` held:
 - `provenance: 'file' | 'tessellated'` (was `Lod.from: 'source' | 'tessellated'`);
-- `tessParams?: TessellationParameters`, absent exactly where `provenance` is `'file'`. It subsumes `Lod.linearDeflection`, `angularDeflection`, `edgeAngularDeflection`, `target`, `minAngle` and `backend`;
+- `tessParams?: TessellationParameters`, required where `provenance` is `'tessellated'`; on a file mesh, present only where the file recorded them (a re-import of our own export: our extras or STEP records), with `provenance` staying `'file'`, and section 4's choice compares them with the profile in effect. **Decided (the user, 2026-12-18):** this. Alternatives: a separate field for the parameters a file states, `tessParams` kept to tessellated meshes (the rule strict, a second field of the same type); dropped on read (a file mesh chosen by its records alone, the parameters written only for other readers). It subsumes `Lod.linearDeflection`, `angularDeflection`, `edgeAngularDeflection`, `target`, `minAngle` and `backend`;
 - `sourceBrepHash?: string`: the model and analysis it was made from, or for a file mesh judged against a model, those. Absent where there's no B-rep (hashing: below);
 - `faceTriageRecords: FaceRecords` (was `Lod.records`);
 - `facesFromFallback?: 'all' | number[]` (was `Lod.meshedBy`);
@@ -181,7 +181,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
 1. **cad-scene: the types.**
    - `TessellationParameters`, the `Mesh` fields, the `Part` slots and `Measures.sourceBrepHash`, in `scene.ts`.
    - `tessellateScene` writes the slot of its target. A caller wanting `meshForExport` sets it.
-   - `validate` checks the invariants: `tessParams` exactly on tessellated meshes; a slot refers to a file mesh or a tessellated one.
+   - `validate` checks the invariants: `tessParams` on every tessellated mesh (optional on a file mesh); a slot refers to a file mesh or a tessellated one.
 2. **Records and triage** (section 2, with finish-meshDeviationJudge):
    - the fields and enum;
    - judging in triage by its context's limits;
@@ -191,6 +191,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
    - the manifold checks (section 2b), unless built ahead.
 3. **The importers:** step-import, 3mf-import, cad-scene's `tree-import.ts` (glTF) fill `meshesFromFile` and stop making levels. Our extras' level metadata (glTF's, read by `measures.ts`'s `levelFrom`; 3MF's `ours.ts`) is read into `tessParams` and records.
    - step-import reads back the records our STEP export writes (finish-meshDeviationJudge section 6, with step 5's writer): rows tied to faces by reference, checked by the digest of the mesh and model they were measured on, so a file another system edited reads as unmeasured.
+   - **As built, step-import:** each tessellation read is a file mesh in `meshesFromFile`, the same mesh as its source level (levels kept until M4), a B-rep part's included; ACCURACY_PARAMETERS its `statedAccuracy`; our records (`readMeshRecords`, keyed by the B-rep's representation where the mesh is of one) its `tessParams`, `faceTriageRecords`, `facesFromFallback` and `withheldFaces`; refused records `import.meshRecordsRefused` (`why`), the mesh kept without them. Round trips in step-export's `records.test.ts`.
 4. **The pool:**
    - the judge-and-records job for file meshes (cad-oracle's judge entry takes any mesh and model, ready for it: finish-meshDeviationJudge, decision 6);
    - the heal-and-measure job (no meshing);
@@ -198,6 +199,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
 5. **The CLI** (`kerne-cli convert`): steps 1-4 of section 4; `--json` and the summary name each part's export mesh and where it came from.
    - **As built, the summary:** `ConvertSummary.exportMeshes` (`ExportMeshRef`, `exportMeshesOf`), under a target, each part's mesh as the export view writes it: tessellated (its backend and version, the fallback backend and how many faces it made, or `all`), from the file, or none; faces withheld counted. `--summary-json` writes it an entry a line; the text counts them. Read from the written meshes, not the slot, so it says what the output holds while `exportView` still chooses levels (step 7). convert asks `tessellateScene` for `meshForExport` and clears it on failing parts, which nothing in convert reads after (the export view chooses levels until step 7).
    - **As built, the readers:** the parts failing the target, those with faces withheld, the faces withheld by criterion (reclassified at the deflections in the export mesh's `tessParams`) and the parts not a manifold read each part's `meshForExport`, not its levels (`failingParts`, `withheldOf`, `notManifoldParts`). Planted bugs that survive, explained: the failing parts' `meshForExport` kept (nothing reads it after, until `exportView` takes it in step 7); `withheldOf` counting faces not withheld (every face in error under the target is withheld, and with `--keep-failing-faces` none is and the mesh is skipped); `exportMeshesOf` taking `tessParams` without checking `provenance` (`validate` requires them together).
+   - **As built, section 4's step 3 (what heals and meshes):** `partsToMesh`, the parts with a B-rep and no `meshForExport`, given as `parts` to both cad-heal's `healScene` (through step-import's `healImported`) and `tessellateScene`, which leave every other part as it is. Until step 3's importers fill `meshesFromFile` and section 4's step 1 chooses from them, no part has an export mesh before meshing, so this is every B-rep part. Not built: section 4's step 4 (measures for the parts not meshed), which waits on step 4's heal-and-measure job.
 6. **The viewer:**
    - loading and Mesh again (section 4);
    - the B-rep meshing export dialog and its session overrides (section 5);

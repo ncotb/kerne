@@ -53,6 +53,18 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
     + 'as a part of its own']],
   'import.tessellationClaimed': [[{}, 'a tessellation claimed by B-rep parts of two products; kept as a part of its '
     + 'own']],
+  'import.meshRecordsRefused': [
+    [{ why: 'format' }, 'a mesh\'s records not read (not a form of records this version reads); the mesh kept without '
+      + 'them'],
+    [{ why: 'recordsVersion' }, 'a mesh\'s records not read (measured by another version of the records); the mesh '
+      + 'kept without them'],
+    [{ why: 'digest' }, 'a mesh\'s records not read (the mesh or its model changed since they were written); the '
+      + 'mesh kept without them'],
+    [{ why: 'key' }, 'a mesh\'s records not read (a face the file doesn\'t have, or one given twice); the mesh kept '
+      + 'without them'],
+    [{ why: 'line' }, 'a mesh\'s records not read (a line that doesn\'t read); the mesh kept without them'],
+    [{ why: 'truncated' }, 'a mesh\'s records not read (cut short); the mesh kept without them'],
+  ],
   'import.styleByContext': [
     [{ kind: 'notChain' }, 'context-dependent style whose context does not start at a root or is not a chain'],
     [{ kind: 'notOccurrence' },

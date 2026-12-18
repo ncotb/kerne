@@ -156,7 +156,7 @@ Every option is set once for the tessellator and passed to the module before eac
 
 ### The request
 
-`tessellate` reads these of cad-scene's `TessellationRequest`: `format` (`'cad-brep'` only), `data` (the part's model), `linearDeflection` and `angularDeflection` (mm, radians), `edgeAngularDeflection` (the most an edge's tangent may turn across a chord; absent, half the faces' angle: cad-scene's `edgeAngle`), `origin` (default [0, 0, 0]), `edges` (return the edges' polylines), `measures` (add the area oracle's areas), `analysis` (the healed model's analysis buffer: healed p-curves, tolerances past repair; a cache keys on it since `readsAnalysis` is true), and `minAngle`, `maxEdge`, `elementaryStretchCap`, `flipShape`, `thinTilt` (a target's meshing limits; each overrides `init`'s). `records`, `recordExpected` and `target` are read by the layers around it (kerne-workers, cad-scene), not by tess-kerne.
+`tessellate` reads these of cad-scene's `TessellationRequest`: `format` (`'cad-brep'` only), `data` (the part's model), `linearDeflection` and `angularDeflection` (mm, radians), `edgeAngularDeflection` (the most an edge's tangent may turn across a chord; absent, half the faces' angle: cad-scene's `edgeAngle`), `origin` (default [0, 0, 0]), `edges` (return the edges' polylines), `measures` (add the area oracle's areas), `analysis` (the healed model's analysis buffer: healed p-curves, tolerances past repair; a cache keys on it since `readsAnalysis` is true), and `minAngle`, `maxEdge`, `elementaryStretchCap`, `flipShape`, `thinTilt` (a target's meshing limits; each overrides `init`'s). `records` and `target` are read by the layers around it (kerne-workers, cad-scene), not by tess-kerne.
 
 ### The result
 

@@ -15,9 +15,10 @@ import {
 } from '@ncotb/step-parser';
 import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements,
   type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
-  type Layer, type Lod, type Material, type Part, type Properties, type Scene,
+  type Layer, type Lod, type Material, type Mesh, type Part, type Properties, type Scene, type StatedAccuracy,
   type Vec3 } from '@ncotb/cad-scene';
 import { largestIdOf, stepBrep } from './brep.ts';
+import { readMeshRecords } from './records.ts';
 import type { GeomModule } from '@ncotb/cad-geom';
 import { HEAL_BY_DEFAULT, healScene, type HealSceneOptions, type HealSceneProgress, healSceneProgressWords }
   from '@ncotb/cad-heal';
@@ -113,7 +114,7 @@ export async function healImported(scene: Scene, opts: Pick<ImportOptions, 'heal
   Promise<void> {
   const heal = opts.heal ?? {};
   if (!(heal.heal ?? HEAL_BY_DEFAULT)) return;
-  const total = scene.parts.filter((p) => p.brep).length;
+  const total = (heal.parts ?? scene.parts.map((_, i) => i)).filter((i) => scene.parts[i]?.brep).length;
   if (!total) return;
   let healed = 0;
   opts.onProgress?.({ phase: 'healing', done: 0, total });
@@ -171,6 +172,22 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
       else if (x.type === 'ANGULAR_DEVIATION') out.angularDeflection = n * radians;
     }
     return out;
+  };
+
+  // The same as a file mesh's statedAccuracy: millimetres and degrees.
+  const stated = (lod: Partial<Lod>): StatedAccuracy => ({
+    ...(lod.linearDeflection !== undefined ? { chordal: lod.linearDeflection } : {}),
+    ...(lod.angularDeflection !== undefined ? { angular: lod.angularDeflection * 180 / Math.PI } : {}) });
+  // Each file mesh's tessellated representation and the one its faces are keyed in (its B-rep's, once merged into a
+  // B-rep part; else its own), by id: where its records are read from (readMeshRecords), once the parts are merged.
+  const recordsAt = new Map<Mesh, { mesh: number; keyed: number }>();
+  // A part's fields for a mesh read from representation `repId`: the mesh from the file, also its source level.
+  const fileMesh = (mesh: Mesh, repId: number, level: Partial<Lod>): Pick<Part, 'lods' | 'meshesFromFile'> => {
+    const said = stated(level);
+    mesh.provenance = 'file';
+    if (said.chordal !== undefined || said.angular !== undefined) mesh.statedAccuracy = said;
+    recordsAt.set(mesh, { mesh: repId, keyed: repId });
+    return { lods: [{ mesh, from: 'source', ...level }], meshesFromFile: [mesh] };
   };
 
   // Faces as parts' meshes have them: B-rep faces, and tessellated faces and surface sets.
@@ -347,7 +364,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         // Where it is before it's meshed (no bound: the model's first sphere, sceneBounds).
         ...(lo[0] === Infinity ? {} : { vertexBox: { min: [...lo] as Vec3, max: [...hi] as Vec3 } }),
       } }),
-      lods: read ? [{ mesh: read.mesh, from: 'source', ...accuracy(rep.id, root) }] : [],
+      ...(read ? fileMesh(read.mesh, rep.id, accuracy(rep.id, root)) : { lods: [] }),
       name: rep.name, sources: [src(rep.id)], properties: { representation: rep.types.join('+') },
       origin, ...(closed === undefined ? {} : { closed }),
     };
@@ -466,6 +483,8 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         }
       }
       b.lods.push({ ...lod, mesh });
+      (b.meshesFromFile ??= []).push(mesh);
+      recordsAt.set(mesh, { mesh: partRep[tp]!, keyed: partRep[bp]! });
       for (const x of t.sources) b.sources.push(x);
       for (const [q, p] of partOfPosition) if (p === tp) partOfPosition.set(q, bp);
       partOf.delete(partRep[tp]!);
@@ -480,6 +499,25 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     for (const x of kept) parts.push(x);
     for (const [k, p] of partOf) partOf.set(k, renumber.get(p)!);
     for (const [k, p] of partOfPosition) partOfPosition.set(k, renumber.get(p)!);
+  }
+
+  // The records our export wrote on each file mesh (what it was made with, its faces' records, those the fallback
+  // made and those withheld), where they read whole; else a warning, the mesh judged again. Its stated accuracy is the
+  // file's accuracy parameters, never the records'.
+  for (const part of parts) for (const mesh of part.meshesFromFile ?? []) {
+    const at = recordsAt.get(mesh);
+    if (!at) continue;
+    const read = readMeshRecords(r, model.resolve(at.mesh), model.resolve(at.keyed));
+    if (!read.found) continue;
+    if (!read.ok) {
+      say('warning', 'import.meshRecordsRefused', { why: read.why }, at.mesh);
+      continue;
+    }
+    const { tessParams, faceTriageRecords, facesFromFallback, withheldFaces } = read.records;
+    if (tessParams) mesh.tessParams = tessParams;
+    if (faceTriageRecords) mesh.faceTriageRecords = faceTriageRecords;
+    if (facesFromFallback) mesh.facesFromFallback = facesFromFallback;
+    if (withheldFaces?.length) mesh.withheldFaces = withheldFaces;
   }
 
   // Parts with a generic name (blank, NONE, #123) take the name of the first product that uses them, if it has one.

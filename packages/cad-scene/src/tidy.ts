@@ -1,6 +1,7 @@
 // A result tidied (FallbackTessellator's before it's judged, tessellateScene's own after): a composite's faces from the
 // fallback zipped where the join would leave them open (zipJoin), joined (joinResult), its sliver faces filled
-// (fillResult) and its solids' shells facing into the material turned over (orientResult). Its time grows with the
+// (fillResult), its solids' shells facing into the material turned over (orientResult), and its records given the
+// edges wound against another face's (recordAcross). Its time grows with the
 // part's, seconds on a large one, so with a pool it runs in the pool's workers under the pool's limits (a Tidier:
 // poolTidier, tidyJob), and a part whose tidying fails or times out there fails; nothing tidies it on the calling
 // thread instead. Without a pool, it runs on the calling thread.
@@ -11,6 +12,7 @@ import { PoolError } from './errors.ts';
 import { fillResult } from './fill.ts';
 import { joinEdges, joinResult } from './join.ts';
 import { orientResult } from './orient.ts';
+import { recordAcross } from './records.ts';
 import type { TessellationResult, WorkMeter } from './tessellator.ts';
 import { zipJoin } from './zip.ts';
 
@@ -37,12 +39,13 @@ export interface Tidied {
   joined?: { open: number[]; culprits: [number, number][] };
 }
 
-/** `r` tidied, for model `d`. */
+/** `r` tidied, for model `d`; its records, where it has them, given the edges wound against another face's. */
 export function tidyResult(d: BrepData, r: TessellationResult, o: TidyOptions): TessellationResult {
   const z = o.zip && o.taken ? zipJoin(d, r, o.deflection, new Set(o.taken)) : { result: r };
   const j = o.join ? joinResult(d, z.result, o.deflection, z.joined) : z.result;
   const f = o.fill ? fillResult(d, j, o.deflection, { byTolerance: o.fillTolerance }) : j;
-  return o.orient ? orientResult(d, f, o.deflection, o.healed) : f;
+  const t = o.orient ? orientResult(d, f, o.deflection, o.healed) : f;
+  return t.records ? { ...t, records: recordAcross(t.records, d, t) } : t;
 }
 
 /**

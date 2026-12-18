@@ -959,6 +959,8 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
   order?: PartOrder;
   /** Told as each part is healed: how many of the parts with models are done. */
   onPart?: (done: number, total: number) => void;
+  /** Only these parts (indices), the rest left as they are; default every part with a model. */
+  parts?: readonly number[];
   /**
    * Told each part with a model as it's ready to mesh (its index; for cad-scene's partFeed, read by tessellateScene's
    * `ready`): at once for those not to be healed, else as each is healed (its model and analysis set) or its
@@ -973,25 +975,25 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
 }
 
 /**
- * Heals every part's model in the scene in place, its analysis (of the healed model) set beside it, and its diagnostics
- * added to the scene's in the parts' order however many heal at once. A part healed before heals as it is (healPart's
- * rules); with healing off nothing is done, a part healed before staying healed. `progress` is told
- * each part as it starts, and where healing is in it after the part's name. A part a healer elsewhere fails on (its
- * worker crashed, a time limit) keeps its model as it was, with a warning; healing here throws, as does a pool disposed
- * (kerne-workers' PoolError 'disposed') unless the signal stopped healing.
+ * Heals every part's model in the scene (or those of the parts `parts` names) in place, its analysis (of the healed
+ * model) set beside it, and its diagnostics added to the scene's in the parts' order however many heal at once. A part
+ * healed before heals as it is (healPart's rules); with healing off nothing is done, a part healed before staying
+ * healed. `progress` is told each part as it starts, and where healing is in it after the part's name. A part a
+ * healer elsewhere fails on (its worker crashed, a time limit) keeps its model as it was, with a warning; healing
+ * here throws, as does a pool disposed (kerne-workers' PoolError 'disposed') unless the signal stopped healing.
  */
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
-  const { progress, healer, concurrency, onPart, onReady, signal, order, ...given } = opts;
+  const { progress, healer, concurrency, onPart, onReady, signal, order, parts: named, ...given } = opts;
   const fresh = given.firstFreshId ?? scene.firstFreshId;
   const options = fresh !== undefined ? { ...given, firstFreshId: fresh } : given;
   const heal: PartHealer = healer
     ?? ((req, said) => healPart(req.model, { ...req.options, progress: said }, module, req.source, req.analysis));
+  const parts = (named ?? scene.parts.map((_, i) => i)).filter((i) => !!scene.parts[i]?.brep);
   // Healing off: every part ready as it is.
   if (!fixesOn(opts).length) {
-    if (onReady) scene.parts.forEach((p, i) => { if (p.brep) onReady(i); });
+    if (onReady) for (const i of parts) onReady(i);
     return;
   }
-  const parts = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
   if (!parts.length) return;
   // (Each part's healing time is this healing's: Part.work.)
   for (const i of parts) if (scene.parts[i]!.work?.heal) delete scene.parts[i]!.work!.heal;

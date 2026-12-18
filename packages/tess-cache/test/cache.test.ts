@@ -761,7 +761,7 @@ test('triage records kept with their measuring\'s version: an entry without them
   assert.equal(fake.calls, 2);
   assert.deepEqual(again.records, first.records);
   assert.equal(again.records!.partSize, 3);
-  assert.ok(Number.isNaN(again.records!.expected[0]));
+  assert.ok(!('expected' in again.records!));
   await t.tessellate(r0());
   assert.equal(fake.calls, 2);
   // An entry of another records version: measured again.

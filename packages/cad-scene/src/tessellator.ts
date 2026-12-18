@@ -134,8 +134,8 @@ export interface TessellationRequest {
    */
   memoryBudget?: number;
   /**
-   * The part's expected triangles from the primary's meshing of it, which FallbackTessellator gives its fallback
-   * where the primary meshed the part, for a backend's memory budget (kerne-smlib's); others ignore
+   * The part's expected triangles by the primary's triage, which FallbackTessellator gives its fallback where the
+   * primary meshed the part, for a backend's memory budget (kerne-smlib's); others ignore
    * it. In a cache's key: a budget coarsens by it.
    */
   expectedTriangles?: ExpectedTriangles;
@@ -165,13 +165,6 @@ export interface TessellationRequest {
    * worker); with `measures` so crit-area has the area oracle's areas. Default false.
    */
   records?: boolean;
-  /**
-   * With `records`, a foreign backend's faces' crit-triangles counted by tess-kerne's first meshing (`KerneTessellator.
-   * expectedCounts`), at about one tess-kerne edge phase a part (packages/tess-kerne/docs/dev-notes.md); without,
-   * crit-triangles is a tess-kerne meshing's of the same part where FallbackTessellator has one, else unmeasured.
-   * Default false.
-   */
-  recordExpected?: boolean;
   /**
    * Told each job run for the request in a worker, from a worker taking it to its end (kerne-workers' pool strips it
    * before sending, and tells it; a tessellator passing the request on passes it with it): tessellateScene's measure
@@ -244,9 +237,6 @@ export interface FaceRecords {
   minAngle: Float64Array;
   /** crit-longest-edge: its longest edge. */
   longestEdge: Float64Array;
-  /** crit-triangles: its expected triangles and where the count came from (records.ts's EXPECTED). */
-  expected: Float64Array;
-  expectedSource: Uint8Array;
   /**
    * crit-manifold (sewn): its mesh edges on a model edge not shared exactly with that edge's other uses once joined
    * (-1: not joined); crit-oriented: records.ts's ORIENTATION, written where the result is joined and oriented.
@@ -258,6 +248,13 @@ export interface FaceRecords {
    * class); measured on the result as shipped, again once joined.
    */
   pinchedVertices: Uint32Array;
+  /**
+   * crit-manifold (across faces): the face's mesh edges over its model's closed shells that it and another face both
+   * use the same way (wound against each other: shellDefects' misoriented edges between faces, each counted for every
+   * face using it, since an edge can't tell which of them is wrong); -1 where not measured (the result not tidied).
+   * Written by tidyResult once the result is joined, filled and oriented.
+   */
+  misorientedAcrossEdges: Int32Array;
   orientation: Uint8Array;
   /**
    * crit-complete: 1 where only the sliver fill meshed the face (fill.ts's fillResult: no backend did), its row then
@@ -267,11 +264,17 @@ export interface FaceRecords {
 }
 
 /**
- * A part's expected triangles by face, as another backend's meshing of the same request counted them: tess-kerne's
- * records (FaceRecords' entityId, expected and partSize), each face's count its point cap meshed it to on its last
- * meshing, NaN where it has none.
+ * A part's expected triangles by face, as triage had them for another backend's mesh of the same request (the counts
+ * tess-kerne's point cap meshed each face to, or tess-kerne's size metric's), with the part's size.
  */
-export type ExpectedTriangles = Pick<FaceRecords, 'entityId' | 'expected' | 'partSize'>;
+export interface ExpectedTriangles {
+  /** The counted faces' ids. */
+  entityId: Float64Array | Uint32Array;
+  /** Their expected triangles, in the same order (NaN or 0: no count). */
+  expected: Float64Array;
+  /** The part's size (FaceRecords' partSize: cad-geom's), NaN where unknown. */
+  partSize: number;
+}
 
 /** kerne-smlib's counts of its run (TessellationResult.smlib), each 0 where nothing happened. */
 export interface SmlibStats {

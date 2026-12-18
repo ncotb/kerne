@@ -36,8 +36,8 @@ export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMe
 export { composeResults } from './compose.ts';
 export { failedError, failedMessage, FILL_SKIP_WORDS, type FillSkip, faceTolerance, FILL_WIDTH, filledMessage,
   fillFaces, fillResult, type Filled, isFailedError } from './fill.ts';
-export { AREA, CHECK, RECORDS_VERSION, composeRecords, EXPECTED, faceRecords, ORIENTATION,
-  type RecordInputs, hasValue, recordFilled, recordOriented, recordsFromJson, recordSewn, recordsJson, shareExpected }
+export { AREA, CHECK, RECORDS_VERSION, composeRecords, faceRecords, ORIENTATION,
+  type RecordInputs, hasValue, recordFilled, recordAcross, recordOriented, recordsFromJson, recordSewn, recordsJson }
   from './records.ts';
 export { MESH_RECORDS_ATTRIBUTE, MESH_RECORDS_TAG, MESH_RECORDS_TEXT_VERSION, type MeshRecords,
   type MeshRecordsRefusal, meshRecordsFromJson, meshRecordsFromText, meshRecordsJson, meshRecordsText,

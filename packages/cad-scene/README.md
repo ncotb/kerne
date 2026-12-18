@@ -326,7 +326,7 @@ One level of detail of a [part](#part): a mesh, where it came from and how fine 
 | `records?` | [`FaceRecords`](#facerecords) | its faces' triage records, where `tessellateScene` was asked for them ([Targets](#targets-judging-meshes-and-the-fallback-triage)) |
 | `target?` | `string` | the target it was made for, by name: its meshing limits asked and its faces in error withheld. `chooseLod` takes it as an exact match only for that target |
 | `withheld?` | `number[]` | the faces withheld from `mesh` as errors under `target` (their records still in `records`), by id |
-| `expectedFrom?` | `'reported' \| 'counted' \| 'none'` | where the expected counts its faces were triaged by (crit-triangles) came from: the backend's reported counts, counted for triage (a pool's triage job), or none (the records' own); absent where it wasn't triaged |
+| `expectedFrom?` | `'reported' \| 'counted' \| 'none'` | where the expected counts its faces were triaged by (crit-triangles) came from: the backend's reported counts, counted for triage (a pool's triage job), or none (crit-triangles without a count); absent where it wasn't triaged |
 
 `addLod(part, lod)` adds a level finest first: before the first level whose linear deflection is coarser or unstated, a level without one after all those with one. A tessellated level replaces one from the same backend at the same deflections, smallest angle and target (equal to 1e-9 relative). `chooseLod(part, wanted)` picks the level to use: one tessellated at the wanted deflections, smallest angle and target (the last added, of several backends); else, of the levels with a linear deflection, the coarsest not coarser than wanted, or if all are coarser the finest of them; else the first. The viewer and the exporters use one level at a time.
 
@@ -369,10 +369,9 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `foldArea` | `Float64Array` | `crit-folds`: the area of the smaller triangle of each fold (each triangle once) |
 | `minAngle` | `Float64Array` | `crit-smallest-angle`: its smallest triangle angle, radians (triage compares it with the limit in effect) |
 | `longestEdge` | `Float64Array` | `crit-longest-edge`: its longest edge |
-| `expected` | `Float64Array` | `crit-triangles`: its expected triangles |
-| `expectedSource` | `Uint8Array` | `crit-triangles`: an [`EXPECTED`](#expected): where that count came from |
 | `unsewnEdges` | `Int32Array` | `crit-manifold` (sewn): its mesh edges on a model edge not shared exactly with that edge's other uses once joined; -1 where not joined |
 | `pinchedVertices` | `Uint32Array` | `crit-manifold` (across faces, where it's an error): its vertices at which the part's whole mesh, by its vertex classes, forms more than one fan where the face's own triangles form one (a shell pinched at a point, or touching shells' fans in one class); measured as shipped, again once joined |
+| `misorientedAcrossEdges` | `Int32Array` | `crit-manifold` (across faces, where it's an error): its mesh edges over the model's closed shells that it and another face both use the same way (a face wound against its neighbours), counted on every face using each (an edge can't tell which of its faces is wrong); measured once the result is tidied (joined, filled, oriented), -1 where it isn't |
 | `orientation` | `Uint8Array` | `crit-oriented`: an [`ORIENTATION`](#orientation), where the result is joined and oriented |
 | `filled` | `Uint8Array` | `crit-complete`: 1 where only the sliver fill meshed the face (no backend did), its row then measured on the filled mesh; 0 otherwise |
 
@@ -405,17 +404,6 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 
 Read whether a check carries its value with `hasValue(check)` (measured, bounded, sampled or not applicable), never by one code.
 
-#### `EXPECTED`
-
-[`FaceRecords`](#facerecords)`.expectedSource`: where the `crit-triangles` criterion's expected count came from.
-
-| Value | Name | What |
-|---|---|---|
-| 0 | `none` | unmeasured: no count asked, or the face failed before tess-kerne's count |
-| 1 | `firstMeshing` | tess-kerne's first meshing's (with `TessellationRequest.recordExpected`) |
-| 2 | `backend` | the backend's own cap's (tess-kerne's results) |
-| 3 | `otherCap` | another backend's cap on its meshing of the same part (a foreign backend's face, where `FallbackTessellator` has tess-kerne's mesh of the part) |
-
 #### `ORIENTATION`
 
 [`FaceRecords`](#facerecords)`.orientation`: the `crit-oriented` criterion.
@@ -447,7 +435,7 @@ A triangle mesh, with any wireframe edges, curves and points, in the [part](#par
 |---|---|---|
 | `origin` | [`Vec3`](#vec3) | subtracted from every position |
 | `provenance?` | `'file' \| 'tessellated'` | read from the part's file, or made from its B-rep by a tessellator; absent where not said (a mesh made by hand) |
-| `tessParams?` | [`TessellationParameters`](#tessellationparameters) | what it was made with: present exactly where `provenance` is `'tessellated'` (`sceneProblems`' `tessParams`) |
+| `tessParams?` | [`TessellationParameters`](#tessellationparameters) | what it was made with: present on every tessellated mesh; on a file mesh, where its file recorded them (our own export read back: our extras, STEP's records), else absent; on no other (`sceneProblems`' `tessParams`) |
 | `sourceBrepHash?` | `string` | the B-rep model and analysis it was made from (a file mesh judged against a model: those), hashed together as tess-cache keys them; absent where there's no B-rep or it isn't known |
 | `faceTriageRecords?` | [`FaceRecords`](#facerecords) | its faces' triage records, where they were made (the same as its level's `records`) |
 | `facesFromFallback?` | `'all' \| number[]` | the faces whose triangles the fallback made, by id ascending, or `'all'` for its whole result; absent: none |
@@ -638,6 +626,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `import.annotations` | `{ count: number; representations: number[] }` | Annotation items (graphical PMI), `count` of them in the representations `representations`, not imported. |
 | `import.tessellationBeside` | `{ breps: number }` | A tessellation beside `breps` B-rep parts, none of which it links to, kept as a part of its own. |
 | `import.tessellationClaimed` | `Record<string, never>` | A tessellation claimed by B-rep parts of two products, kept as a part of its own. |
+| `import.meshRecordsRefused` | `{ why: MeshRecordsRefusal }` | A mesh's records (our STEP export's) not read, by `why`: the mesh kept without them, to be judged again. |
 | `import.styleByContext` | `{ kind: StyleByContext }` | A style by context, by `kind`. |
 | `import.emptyAssemblies` | `{ count: number }` | Components with nothing drawn beneath them, `count` of them, left out (empty.ts). |
 | `import.stretchesBaked` | `{ placements: number; parts: number; components: number }` | Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts and `components` of components (rigid.ts). |
@@ -899,9 +888,9 @@ How each backend works: [tess-kerne](https://github.com/ncotb/kerne/blob/main/pa
 - **The payload:** `format` (`'cad-brep'`: the model's bytes, `BrepData.buffer`, which cad-brep's `openBrep(data)` reads; copy them to keep them), `data`, `rootId` (the root entity, for a STEP payload), `origin` (subtracted from every position in double precision before the conversion to `Float32`; default 0, 0, 0), and `analysis` (the part's analysis buffer, of `data`'s model, present only for a healed part and possibly absent even then: a backend that reads it takes what it says of the model, healed p-curves' provenance and tolerances, and must mesh the model as given without it).
 - **The deflections**, in the payload's units (millimetres for a model) and radians: `linearDeflection` (the maximum distance between mesh and surface), `angularDeflection` (between adjacent normals), `edgeAngularDeflection` (the turn of an edge's tangent across a chord; absent, half `angularDeflection`, `edgeAngle`). A backend with one angle takes the one its wrapper says.
 - **Shape limits**, which a backend that can't aim at them ignores (it's only judged by them): `minAngle` (the smallest triangle angle aimed for), `maxEdge` (the longest edge, a fraction of the part's size), `elementaryStretchCap` (elementary faces' size metric's stretch capped from their first meshing), `elementaryWidthSize` (elementary faces' size, a triangle's target edge length, at most this times the face's width, the median distance across it), `flipShape` (interior sides flipped for the facets' shape), `thinTilt` (how far a facet thinner than the refinement floor may tilt against the surface, a multiple of the angular deflection; 0 no bound). tess-kerne aims at all six.
-- **What to return besides the triangles:** `edges` (the B-rep's edges as polylines), `measures` (each face's area, perimeter and soundness, and the area oracle's areas), `records` (each face's triage record, measured where the request runs), `recordExpected` (a foreign backend's faces' expected triangle counts by tess-kerne's first meshing).
+- **What to return besides the triangles:** `edges` (the B-rep's edges as polylines), `measures` (each face's area, perimeter and soundness, and the area oracle's areas), `records` (each face's triage record, measured where the request runs; crit-triangles' expected counts aren't in it, triage has them: [Targets](#targets-judging-meshes-and-the-fallback-triage)).
 - **`target`:** the target a tessellator choosing among backends chooses each face's mesh by (`FallbackTessellator`); backends ignore it, and it isn't in a cache's key (its meshing limits, the fields above, are).
-- **`memoryBudget` and `expectedTriangles`:** the part's memory budget in bytes for a backend that counts it (tess-kerne's point caps; kerne-smlib's linear deflection coarsened, or the part refused); and the part's expected triangles by face (`ExpectedTriangles`: ids, counts, NaN for none, and the part's size) as tess-kerne counted them meshing it, which `FallbackTessellator` gives its fallback from the primary's records where it meshed the part under a target and didn't fail it, for kerne-smlib's budget (without them it has none). Neither in a cache's key (tess-cache's README says why).
+- **`memoryBudget` and `expectedTriangles`:** the part's memory budget in bytes for a backend that counts it (tess-kerne's point caps; kerne-smlib's linear deflection coarsened, or the part refused); and the part's expected triangles by face (`ExpectedTriangles`: ids, counts, NaN or 0 for none, and the part's size) as the primary's triage had them (tess-kerne's reported counts, or counted by the pool's triage job), which `FallbackTessellator` gives its fallback where the primary meshed the part under a target, didn't fail it, and its triage had counts, for kerne-smlib's budget (without them it has none). Neither in a cache's key (tess-cache's README says why).
 
 ### The result (`TessellationResult`)
 
@@ -932,6 +921,8 @@ What a backend must do with each face of the model (its surface, loops, p-curves
 ## Tessellating (`tessellateScene`)
 
 `tessellateScene(scene, tessellator, opts)` meshes the scene's B-rep parts (`parts` limits it to some), `concurrency` requests at a time (set it to a worker pool's size), and returns `{ meshes, diagnostics }`: the meshes by part index, each also added as a level of its part (the scene is changed in place), and every part's diagnostics. `onPart(part, mesh, done, total)` is called as each part finishes. `signal` (an `AbortSignal`) stops the dispatch: the parts in flight finish, and `tessellateScene` throws its reason without adding levels.
+
+**Only some parts.** `parts` (indices) meshes only those; every other part is left as it is, its slots, `meshForExport` and levels included, and a feed's parts not named are ignored. `kerne-cli convert` heals (cad-heal's `healScene`, its `parts` the same) and meshes only the parts with a B-rep and no `meshForExport`.
 
 **Meshing as parts are healed.** `ready` (an `AsyncIterable` of part indices, `partFeed()`'s) holds each part back until it's given, so a part is meshed as soon as it's healed while others still heal, in the same pool: cad-heal's `healScene` tells `onReady(part)` as each part is ready. Among the parts given, `order` applies (`'cached'` asks `holds` as each arrives); when the feed ends, the parts it never gave go out; a feed that fails (`feed.fail(error)`) stops the dispatch and `tessellateScene` throws that error. The meshes, levels and diagnostics are the same however the parts arrive (each part's in the parts' order):
 
@@ -1026,7 +1017,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | Criterion | What it measures | True limit | For OCCT and SMLib |
 |---|---|---|---|
 | `crit-complete` | Complete: the face has triangles (warned of where only the sliver fill meshed it, judged on the filled mesh) | | measured |
-| `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join; under a target where it's an error (manufacturing, analysis), no vertex of more than one fan, within the face or across faces (two shells touching at a point, each fan its own vertex class, pass: geometric incidence isn't checked) | | measured |
+| `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join; under a target where it's an error (manufacturing, analysis), no edge it and another face both use the same way (a face wound against its neighbours, each of them in error), and no vertex of more than one fan, within the face or across faces (two shells touching at a point, each fan its own vertex class, pass: geometric incidence isn't checked) | | measured |
 | `crit-oriented` | Oriented: a closed shell's mesh faces out (turned over and warned of where it doesn't) | | measured |
 | `crit-area` | Area against the area oracle's, where it trusts one (its error within 1% of it, `JUDGE_RELATIVE`) | short by more than max(3% of A, d x P), over by more than max(10% of A, d x P); a face one shell uses, over by more than 10% but within d x P, over by more than 1.5 x its boundary chords' bulge where that can be measured (`MISSING_FRACTION`, `EXCESS_FRACTION`, `BULGE_FACTOR`) | measured |
 | `crit-distance` | Distance from the surface | max(d, the face's tolerance) | tess-kerne's own; others' by the mesh judge |
@@ -1039,7 +1030,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | `crit-degenerate` | Degenerate triangles (two corners at one position) | none | measured; dropped and counted |
 | `crit-self-intersection` | Geometric self-intersection | not checked | |
 
-`crit-distance` and `crit-angle` of a backend other than tess-kerne (and of faces tess-kerne didn't mesh itself) are the thread's mesh judge's (`setMeshJudge`, `meshJudge`: kerne-workers' workers set cad-oracle's, and its `oracleHere` sets it on any other thread that records or tidies results), sampled, never "passed"; a thread with faces to judge and no judge set throws `MeshJudgeError` (`noMeshJudge`: a host's wiring bug, whose records would differ from a worker's), and one that sets `NO_MESH_JUDGE` (it can have none) gets `CHECK.noJudge`, "unchecked"; a face whose shell `orientResult` turned is judged again on the turned mesh where healing oriented the shells, else its `crit-angle` is unchecked; `crit-area`'s bulge (its boundary chords' nearest points on the face's edges) is cad-geom's search (`invertCurve` over each edge's parameters), so a thread that records results with their models must have cad-geom's module loaded (cad-geom's `init`; kerne-workers' workers load it, and its `oracleHere` with the judge), else `GeometryError` `notReady`; the part's size (`crit-longest-edge`'s reference) is cad-geom's `partSize` wherever records are made, on a pool's workers or by `tessellateScene` on its own thread for a backend that gives none, so the two agree to the bit (from the same module, which needs loading on that thread just as for the bulge, else `notReady` thrown; any other failure leaves it NaN with a `pool.recordInputsFailed` warning); where the oracle trusts no area, `crit-area` is "unverified", and "unmeasurable" (an error in every target) where besides the backend's own measure finds the face unsound (OCCT's `valid`). The expected count (`crit-triangles`) is tess-kerne's size metric's (`expectedCounts`), computable for any backend's face; tess-kerne's own faces carry the count their cap meshed to, so they can't fail `crit-triangles`.
+`crit-distance` and `crit-angle` of a backend other than tess-kerne (and of faces tess-kerne didn't mesh itself) are the thread's mesh judge's (`setMeshJudge`, `meshJudge`: kerne-workers' workers set cad-oracle's, and its `oracleHere` sets it on any other thread that records or tidies results), sampled, never "passed"; a thread with faces to judge and no judge set throws `MeshJudgeError` (`noMeshJudge`: a host's wiring bug, whose records would differ from a worker's), and one that sets `NO_MESH_JUDGE` (it can have none) gets `CHECK.noJudge`, "unchecked"; a face whose shell `orientResult` turned is judged again on the turned mesh where healing oriented the shells, else its `crit-angle` is unchecked; `crit-area`'s bulge (its boundary chords' nearest points on the face's edges) is cad-geom's search (`invertCurve` over each edge's parameters), so a thread that records results with their models must have cad-geom's module loaded (cad-geom's `init`; kerne-workers' workers load it, and its `oracleHere` with the judge), else `GeometryError` `notReady`; the part's size (`crit-longest-edge`'s reference) is cad-geom's `partSize` wherever records are made, on a pool's workers or by `tessellateScene` on its own thread for a backend that gives none, so the two agree to the bit (from the same module, which needs loading on that thread just as for the bulge, else `notReady` thrown; any other failure leaves it NaN with a `pool.recordInputsFailed` warning); where the oracle trusts no area, `crit-area` is "unverified", and "unmeasurable" (an error in every target) where besides the backend's own measure finds the face unsound (OCCT's `valid`). The expected count (`crit-triangles`) is triage's, not the records': tess-kerne's own faces the count their cap meshed to (`TessellationResult.reported`), so they can't fail `crit-triangles`; any other backend's face tess-kerne's size metric's (`expectedCounts`), counted by the pool's triage job; none where neither (on a thread without a pool, for a backend that reports none). `FallbackTessellator` triages both meshes, and the composite, by the primary's reported counts, else the fallback's where only it reports them.
 
 ### How targets disposition criteria
 

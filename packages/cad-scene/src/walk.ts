@@ -150,9 +150,10 @@ export function* partInstances(scene: Scene): Generator<PartInstance> {
 /**
  * A structural problem: an index out of range (of a component, a part, a material, a root part reference, an
  * override's part reference), a transform not finite or not rigid, an override's path that leads nowhere, a component
- * that contains itself; a mesh's `tessParams` where its `provenance` isn't 'tessellated' or missing where it is
- * (`tessParams`), a mesh of `meshesFromFile` whose provenance isn't 'file' (`fileMeshProvenance`), a slot
- * (`meshForRendering`, ...) holding a mesh neither tessellated nor one of the part's `meshesFromFile` (`slotMesh`).
+ * that contains itself; a mesh's `tessParams` missing where its `provenance` is 'tessellated', or present where it
+ * is neither that nor 'file' (`tessParams`), a mesh of `meshesFromFile` whose provenance isn't 'file'
+ * (`fileMeshProvenance`), a slot (`meshForRendering`, ...) holding a mesh neither tessellated nor one of the part's
+ * `meshesFromFile` (`slotMesh`).
  */
 export type SceneProblemKind = 'componentRange' | 'partRange' | 'materialRange' | 'rootPartRefRange' | 'partRefRange'
   | 'transformNotFinite' | 'transformNotRigid' | 'pathNowhere' | 'cycle' | 'tessParams' | 'fileMeshProvenance'
@@ -217,9 +218,12 @@ export function sceneProblems(scene: Scene): SceneProblem[] {
     material(p.material, `parts[${i}]`);
     for (const f of p.faceMaterials ?? []) material(f.material, `parts[${i}].faceMaterials`);
     const params = (m: Mesh, at: string) => {
-      if ((m.provenance === 'tessellated') !== (m.tessParams !== undefined)) {
-        say('tessParams', at, m.tessParams ? 'tessParams on a mesh not tessellated' : 'tessellated mesh without '
-          + 'tessParams');
+      // (A file mesh may carry the parameters its file recorded, our own export read back; a mesh whose provenance
+      // isn't said may not.)
+      if (m.provenance === 'tessellated' ? m.tessParams === undefined
+        : m.provenance !== 'file' && m.tessParams !== undefined) {
+        say('tessParams', at, m.tessParams ? 'tessParams on a mesh neither tessellated nor from a file'
+          : 'tessellated mesh without tessParams');
       }
     };
     const files = new Set(p.meshesFromFile ?? []);

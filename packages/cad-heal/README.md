@@ -137,6 +137,7 @@ Heals every part with a B-rep model in place: `part.brep.model` replaced where i
 - `healer`: a `PartHealer`, where each part heals (default: `healPart` here, with `module`);
 - `concurrency`: parts at once (default 1);
 - `order`: `'file'` (default) or `'largest'`, the largest model first (cad-scene's `dispatchOrder`); the result is the same;
+- `parts`: only these parts (indices), the rest left as they are and never told ready (default every part with a B-rep model);
 - `onPart(done, total)`: told as each part is done;
 - `onReady(part)`: told each part's index once it's ready to mesh: at once for those it won't heal, else once healed (its model, analysis and outline set) or its healer failed (as imported). Fed to cad-scene's `partFeed`, read by `tessellateScene`'s `ready`, each part is meshed as soon as it's healed while the others heal (below);
 - `signal`: an `AbortSignal` that stops healing: no more parts go out, those healing finish, the healed parts' diagnostics are added, and `healScene` throws its reason.
