@@ -635,6 +635,25 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
     assert.ok(from.includes('file'), JSON.stringify(from));
   });
 
+test('convert heals every B-rep part before judging its file meshes: a face turned in the file (healing turns it '
+  + 'back) keeps its mesh from the file healed, and fails unhealed', { skip }, async () => {
+  // The cube's mesh written beside it without --extras (no records: judged on reading), then one face's sense turned.
+  const meshed = path.join(tmp, 'cube-meshes.stp'), turned = path.join(tmp, 'cube-turned.stp');
+  assert.equal((await run([cube, '-o', meshed, '--step-meshes', '--coarse', '-j', '0'])).code, 0);
+  const text = fs.readFileSync(meshed, 'latin1'), face = /^(#\d+=ADVANCED_FACE\('',\(#\d+\),#\d+,)\.T\.\);/m;
+  assert.match(text, face);
+  fs.writeFileSync(turned, text.replace(face, '$1.F.);'), 'latin1');
+  const out = path.join(tmp, 'cube-turned-out.stp');
+  for (const workers of ['0', '1']) {
+    const healed = await run([turned, '-o', out, '--step-meshes', '--coarse', '-j', workers, '--heal']);
+    assert.deepEqual([healed.code, healed.summary!.exportMeshes!.map((m) => m.from),
+      saidWith(healed, 'heal.sensesFlipped').length], [0, ['file'], 1], workers);
+  }
+  // (Unhealed, the file's mesh runs against the turned face and the face's own meshes fail: no mesh.)
+  const asIs = await run([turned, '-o', out, '--step-meshes', '--coarse', '-j', '0', '--no-heal']);
+  assert.deepEqual(asIs.summary!.exportMeshes!.map((m) => m.from), ['none']);
+});
+
 test('convert: --unit, as the library writes it; the format\'s default without it', { skip }, async () => {
   const concat = (cs: Iterable<Uint8Array>) => Buffer.concat([...cs]);
   const { scene } = await importStep(new Uint8Array(fs.readFileSync(assembly)));
