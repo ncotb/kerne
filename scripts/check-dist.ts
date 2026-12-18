@@ -85,11 +85,12 @@ export const ARTIFACTS: Artifact[] = [
     + 'changed)', [...occt, 'packages/kerne-occt/build-probe.sh', ...brep, ...toolchain]),
   module('kerne-smlib', 'kerne_smlib', 'kerne-smlib (build.sh; build-smlib.sh first if SMLib or its build changed)',
     [...smlib, ...brep, ...toolchain]),
-  // (tess-kerne's Node-API binding for this host: optional, so npm test doesn't refuse to run without it. The
-  // toolchain among its inputs as its buildId is the module's: build.sh's build_id.)
+  // (tess-kerne's Node-API binding for this host: Node loads it by default wherever it's built, ahead of the module,
+  // so a stale one is refused as a module is; one not built is skipped as any artifact is. The toolchain among its
+  // inputs as its buildId is the module's: build.sh's build_id.)
   { name: 'tess_kerne.node', outputs: () => [`packages/tess-kerne/dist/${nativeName('tess_kerne')}`],
     record: `packages/tess-kerne/dist/${nativeName('tess_kerne')}.inputs`, rebuild: 'tess-kerne (build.sh native)',
-    inputs: [...tess, 'packages/tess-kerne/native/node', ...geom, ...brep, ...toolchain], checked: false },
+    inputs: [...tess, 'packages/tess-kerne/native/node', ...geom, ...brep, ...toolchain], checked: true },
   tests('cad-geom', [...geom, ...testing, ...brep, ...toolchain]),
   tests('cad-oracle', [...oracle, 'packages/cad-oracle/native/test', ...geom, ...testing, ...brep, ...toolchain]),
   tests('tess-kerne', [...tess, 'packages/tess-kerne/native/test', ...geom, ...testing, ...brep, ...toolchain]),
@@ -112,8 +113,8 @@ export const ARTIFACTS: Artifact[] = [
     rebuild: 'kerne-smlib (T=native build-smlib.sh)' },
 ];
 
-/** The modules (what the packages load), for scripts that need only them. */
-export const MODULES = ARTIFACTS.filter(a => a.name.endsWith('.wasm'));
+/** The modules (what the packages load: the WebAssembly modules, tess-kerne's binding), for scripts needing them. */
+export const MODULES = ARTIFACTS.filter(a => a.name.endsWith('.wasm') || a.name.endsWith('.node'));
 
 const git = (dir: string, args: string[], input?: string) =>
   execFileSync('git', args, { cwd: dir, encoding: 'utf8', input, maxBuffer: 1 << 28 });
