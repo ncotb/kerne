@@ -54,7 +54,7 @@ import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
-import { checkHeader, corpusFiles, dropLevels, plantedPart, plantVerdict, repoDir, shortName, judgeHere, triageIn }
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName, judgeHere, triageIn }
   from './corpus.ts';
 import { backendOptions, runAsArgs, runAsLine } from './run_as.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
@@ -271,7 +271,6 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const { meshes, diagnostics } = await tessellateScene(s, tess, { ...deflections, concurrency: workers, target,
         tidier, triage, parts, forExport: true,
         onPart: (_p, _m, done, total) => ctx.progress(`${target}: meshed ${done}/${total}`) });
-      dropLevels(s);
       // (The parts without a mesh whose errors say a pool's time limit; the plant's part one, or failed otherwise.)
       const timed = s.parts.flatMap((p, i) => (p.brep && !meshes.has(i) && diagnostics.some((d) =>
         d.severity === 'error' && d.source === p.sources[0] && timeLimited(d)) ? [i] : []));

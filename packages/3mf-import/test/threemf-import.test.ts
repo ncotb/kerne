@@ -11,7 +11,7 @@ import { float32Text, threemf, transformText, type ThreeMfOptions } from '@ncotb
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
-import { import3mf } from '../src/index.ts';
+import { import3mf as importAsRead } from '../src/index.ts';
 import { XmlTokenizer } from '../src/xml.ts';
 import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
 import { setMeshJudge } from '@ncotb/cad-scene';
@@ -49,6 +49,16 @@ const sheet = (): Mesh => ({ origin: [0, 0, 0], positions: Float32Array.of(0, 0,
  * An assembly: two instances of a subassembly holding the cube (scaled to inches by its placements, green, face 15
  * blue, half opaque red face 11), the second turned; a sheet (open); a hidden cube. Materials: 0 red, 1 green, 2 blue.
  */
+/**
+ * A 3MF read with each part's file mesh kept for export, as kerne-cli convert keeps a part's without a B-rep
+ * (chooseFileMeshes): so it's drawn and written again. (importAsRead: as the importer gives it.)
+ */
+const import3mf: typeof importAsRead = (...args) => {
+  const r = importAsRead(...args);
+  for (const p of r.scene.parts) if (p.meshesFromFile?.[0]) p.meshForExport ??= p.meshesFromFile[0];
+  return r;
+};
+
 function source(): Scene {
   // (Its leaf subassembly placed as part references, as any importer gives it: cad-scene's leafParts.)
   const s = fixture();
@@ -59,7 +69,7 @@ function fixture(): Scene {
   const occ = (component: number, t: Mat4, name: string) => ({ component, transform: t, sources: [], properties: {},
     name });
   const part = (name: string, mesh: Mesh, closed: boolean) => ({ name, sources: [], properties: {},
-    origin: [0, 0, 0] as [number, number, number], lods: [{ mesh, from: 'tessellated' as const }], closed });
+    origin: [0, 0, 0] as [number, number, number], lods: [], meshForExport: mesh, closed });
   return {
     unit: 'millimetre',
     components: [
@@ -78,16 +88,16 @@ function fixture(): Scene {
 }
 
 interface Drawn { pts: number[]; colour: string }
-/** Every visible placed triangle in the world with its colour (8-bit, alpha), degenerate ones left out. */
 /**
- * Every placed triangle in the world, with its colour; `faceOut`: those a mirror placed turned over (their corners
+ * Every visible placed triangle in the world, with its colour (8-bit, alpha), of each part's export mesh, else (a
+ * scene read) its file mesh; `faceOut`: those a mirror placed turned over (their corners
  * reversed), as a mirror baked into a copy faces them out (cad-scene's rigid.ts).
  */
 function drawn(scene: Scene, { opaque = false, faceOut = false } = {}): Drawn[] {
   const out: Drawn[] = [];
   for (const pi of partInstances(scene)) {
     if (!pi.visible) continue;
-    const mesh = scene.parts[pi.part]!.lods[0]?.mesh;
+    const part = scene.parts[pi.part]!, mesh = part.meshForExport ?? part.meshesFromFile?.[0];
     if (!mesh) continue;
     const m = pi.transform, o = mesh.origin, p = mesh.positions;
     const turn = faceOut && m[0]! * (m[5]! * m[10]! - m[6]! * m[9]!) - m[4]! * (m[1]! * m[10]! - m[2]! * m[9]!)
@@ -205,15 +215,15 @@ for (const [label, opts] of [['an item per placed part, basematerials', {}],
     const opaque = opts.colors === 'colorgroup';
     // The sheet is open, so written only as a surface.
     const sheetLeftOut = opts.nonManifold !== 'surface';
-    const expected = drawn(sheetLeftOut ? { ...s, parts: [s.parts[0]!, { ...s.parts[1]!, lods: [] }] } : s,
-      { opaque });
+    const expected = drawn(sheetLeftOut ? { ...s, parts: [s.parts[0]!, { ...s.parts[1]!, meshForExport: undefined }] }
+      : s, { opaque });
     // Faces without a material are written in the exporter's default grey.
     assert.deepEqual(canonical(drawn(back.scene)), canonical(expected).map((t) => t.replace(/none$/,
       '204,204,204,255')));
     // Parts: the cube, closed, its faces by colour (green, blue, red); the sheet, if written, open.
     const cubePart = back.scene.parts.find((p) => p.name === 'cube')!;
     assert.equal(cubePart.closed, true);
-    const faces = cubePart.lods[0]!.mesh.faces;
+    const faces = cubePart.meshesFromFile![0]!.faces;
     assert.deepEqual(faces.map((f) => f.source), [0, 1, 2]);
     assert.deepEqual(faces.map((f) => f.count / 3).sort(), [2, 2, 8]);
     assert.equal(back.scene.parts.find((p) => p.name === 'sheet')?.closed, sheetLeftOut ? undefined : false);
@@ -244,7 +254,7 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
     + `${mesh(2, 'name="tube" type="surface"', ring, wall)}</resources><build><item objectid="1"/>`
     + '<item objectid="2"/></build>') }));
   assert.deepEqual(said(r), []);
-  const [box, tube] = r.scene.parts.map((p) => p.lods[0]!.mesh);
+  const [box, tube] = r.scene.parts.map((p) => p.meshesFromFile![0]!);
   // The cube: 24 vertices, each normal along an axis, the triangle's own.
   assert.equal(box!.positions.length / 3, 24);
   for (let t = 0; t < 12; t++) {
@@ -263,13 +273,13 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
   // A crease angle under 15 degrees makes the tube's sides flat.
   const flat = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(2, '', ring, wall)}</resources><build>`
     + '<item objectid="2"/></build>') }), { creaseAngle: (10 * Math.PI) / 180 });
-  assert.equal(flat.scene.parts[0]!.lods[0]!.mesh.positions.length / 3, 4 * sides);
+  assert.equal(flat.scene.parts[0]!.meshesFromFile![0]!.positions.length / 3, 4 * sides);
 
   // A writer giving each triangle vertices of its own: smooth all the same (vertices at one position are one).
   const own = wall.flatMap((x) => x.map((k) => ring[k]!));
   const apart = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(2, '', own, own.map((_, k) => k)
     .filter((k) => k % 3 === 0).map((k) => [k, k + 1, k + 2]))}</resources><build><item objectid="2"/></build>`) }));
-  const am = apart.scene.parts[0]!.lods[0]!.mesh;
+  const am = apart.scene.parts[0]!.meshesFromFile![0]!;
   for (let k = 0; k < am.positions.length / 3; k++) {
     const [x, y] = [am.positions[3 * k]! + am.origin[0], am.positions[3 * k + 1]! + am.origin[1]];
     assert.ok(Math.abs(am.normals![3 * k]! - x) < 1e-6 && Math.abs(am.normals![3 * k + 1]! - y) < 1e-6, `${k}`);
@@ -279,7 +289,7 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
   const mid = ring.length;
   const thin = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(2, '', [...ring, [1, 0, 0.5]],
     [...wall, [0, mid, 1]])}</resources><build><item objectid="2"/></build>`) }));
-  const tm = thin.scene.parts[0]!.lods[0]!.mesh;
+  const tm = thin.scene.parts[0]!.meshesFromFile![0]!;
   const last = tm.indices.length - 3;
   assert.deepEqual([0, 2].map((k) => Array.from(tm.normals!.subarray(3 * tm.indices[last + k]!,
     3 * tm.indices[last + k]! + 3)).map((x) => Math.round(x * 1e6) / 1e6 + 0)), [[1, 0, 0], [1, 0, 0]]);
@@ -300,7 +310,7 @@ test('colours: faces by colour wherever their triangles are, per-triangle proper
   assert.deepEqual(said(r), [['info', 'import.meshBad', { path: '3D/3dmodel.model', object: 3, problem: 'gradients',
     count: 1 }]]);
   const box = r.scene.parts[0]!;
-  assert.deepEqual(box.lods[0]!.mesh.faces.map((f) => [f.source, f.count / 3]), [[0, 7], [1, 4], [2, 1]]);
+  assert.deepEqual(box.meshesFromFile![0]!.faces.map((f) => [f.source, f.count / 3]), [[0, 7], [1, 4], [2, 1]]);
   assert.deepEqual(r.scene.materials.map((m) => [m.name, m.color.map((c) => Math.round(c * 255)).join(),
     Math.round(m.opacity * 255)]), [['steel', '128,128,128', 255], ['glass', '0,0,255', 128],
     [undefined, '255,0,0', 255]]);
@@ -342,7 +352,7 @@ test('structure: a components object used twice, nested; the build of one item i
     ['pair', 2, 0]]);
   assert.equal(scene.parts.length, 1);
   // The cube's mesh in millimetres: its unit-cube corners 10 mm apart.
-  assert.deepEqual(extent(scene.parts[0]!.lods[0]!.mesh), [10, 10, 10]);
+  assert.deepEqual(extent(scene.parts[0]!.meshesFromFile![0]!), [10, 10, 10]);
   assert.deepEqual(scene.roots.map((o) => [o.name, o.properties]), [['top', { partNumber: 'T' }]]);
   assert.deepEqual(scene.components[1]!.properties, { type: 'model', metadata: { 'x:kind': 'Assembly' } });
   // The four cubes' lowest corners in the world, in millimetres: the row-vector transforms composed, then x 10.
@@ -371,12 +381,12 @@ test('the Production extension: objects in other model parts, in their own unit;
     element: 'component', why: 'notRoot', to: '/3D/3dmodel.model' }],
   ['warning', 'import.modelPartMissing', { path: '/3D/missing.model' }]]);
   const { scene } = r;
-  assert.deepEqual(scene.parts.map((p) => [p.name, extent(p.lods[0]!.mesh), p.sources]), [['inch cube',
+  assert.deepEqual(scene.parts.map((p) => [p.name, extent(p.meshesFromFile![0]!), p.sources]), [['inch cube',
     [25.4, 25.4, 25.4], [{ format: '3mf:/3D/Other Part.model', id: 7 }]]]);
   // The holder's cube 10 mm along (the root's unit), the nested one's at 0; the build's other item, the same cube.
   const placed = [...partInstances(scene)].map((pi) => {
     const p = [0, 0, 0].map((_, k) => pi.transform[12 + k]! + [0, 1, 2].reduce((s, j) => s + pi.transform[4 * j + k]!
-      * scene.parts[pi.part]!.lods[0]!.mesh.origin[j]!, 0));
+      * scene.parts[pi.part]!.meshesFromFile![0]!.origin[j]!, 0));
     return [pi.transform[0], ...p.map((x) => Math.round(x * 1e6) / 1e6)];
   });
   // Each placement's cube centre: (0.5, 0.5, 0.5) inches, so 12.7 mm; the holder's 10 mm along; no placement scales
@@ -432,9 +442,9 @@ test('problems are diagnostics: indices, references, cycles, groups, extensions,
     undefined, 2, undefined, undefined, undefined, undefined, undefined, 2, 1, 1, 1, 2, 4]);
   assert.deepEqual(validate(r.scene), []);
   const a = r.scene.parts.find((p) => p.name === 'A & B')!;
-  assert.equal(a.lods[0]!.mesh.indices.length / 3, 15);
+  assert.equal(a.meshesFromFile![0]!.indices.length / 3, 15);
   // The vertex without three numbers is at 0 where it isn't a number.
-  assert.ok(a.lods[0]!.mesh.positions.every(Number.isFinite));
+  assert.ok(a.meshesFromFile![0]!.positions.every(Number.isFinite));
   assert.equal(a.material, undefined);
   assert.equal(a.faceMaterials, undefined);
 });
@@ -444,7 +454,7 @@ test('packages: no relationships, stored entries, not a zip, no model', () => {
   const body = model(`<resources>${mesh(1, '', v, t)}</resources><build><item objectid="1"/></build>`);
   const r = import3mf(pack({ '3D/3dmodel.model': body }, { rels: false, level: 0 }));
   assert.deepEqual(said(r), [['warning', 'import.relationshipsNoModel', { path: '3D/3dmodel.model' }]]);
-  assert.equal(r.scene.parts[0]!.lods[0]!.mesh.indices.length, 36);
+  assert.equal(r.scene.parts[0]!.meshesFromFile![0]!.indices.length, 36);
   // Part names compare without case and percent-decoded, as OPC's do; a zip64 archive reads the same.
   const rels = RELS.replace('/3D/3dmodel.model', '/3D/My%20Model.MODEL');
   const odd = import3mf(zipSync({ '_rels/.rels': strToU8(rels), '3D/my model.model': strToU8(body) }));
@@ -505,9 +515,9 @@ test('a large model part, inflated in many pieces, the same as read whole', () =
   const deflated = import3mf(pack({ '3D/3dmodel.model': text }));
   const stored = import3mf(pack({ '3D/3dmodel.model': text }, { level: 0 }));
   assert.deepEqual(said(deflated), []);
-  const m = deflated.scene.parts[0]!.lods[0]!.mesh;
+  const m = deflated.scene.parts[0]!.meshesFromFile![0]!;
   assert.equal(m.indices.length / 3, 2 * (n - 1) ** 2);
-  assert.deepEqual(m, stored.scene.parts[0]!.lods[0]!.mesh);
+  assert.deepEqual(m, stored.scene.parts[0]!.meshesFromFile![0]!);
 });
 
 test('the tokenizer: the same events however the text is cut', () => {
@@ -569,7 +579,7 @@ for (const hidden of ['omit', 'keep'] as const) {
       assert.deepEqual(placed(back.scene), hidden === 'keep' ? ['cube', 'cube', 'cube (hidden)'] : ['cube', 'cube']);
       const cubePart = back.scene.parts.find((p) => p.name === 'cube')!;
       assert.equal(cubePart.closed, true);
-      assert.deepEqual(cubePart.lods[0]!.mesh.faces.map((f) => f.source).sort(), [10, 11, 12, 13, 14, 15]);
+      assert.deepEqual(cubePart.meshesFromFile![0]!.faces.map((f) => f.source).sort(), [10, 11, 12, 13, 14, 15]);
       // The source's colours where the first placement is the part's own; else the recoloured one's, the other's
       // by override.
       if (recoloured === 1) {
@@ -586,7 +596,7 @@ test('our 3MF with extras as components: read as written, with its faces', () =>
   const back = import3mf(exported(s, { extras: true, build: 'assembly' }));
   assert.deepEqual(said(back), []);
   const cubePart = back.scene.parts.find((p) => p.name === 'cube')!;
-  assert.deepEqual(cubePart.lods[0]!.mesh.faces.map((f) => f.source).sort(), [10, 11, 12, 13, 14, 15]);
+  assert.deepEqual(cubePart.meshesFromFile![0]!.faces.map((f) => f.source).sort(), [10, 11, 12, 13, 14, 15]);
   assert.deepEqual(viewDifferences({ scene: s, view: held(s, {}) }, { scene: back.scene,
     view: exportView(back.scene) }, { lines: false, skipHidden: true }), []);
 });
@@ -615,7 +625,7 @@ test('our 3MF without extras: read as anyone\'s, the placed parts flat under the
   const back = import3mf(exported(source(), {}));
   assert.deepEqual(back.scene.components, []);
   assert.equal(back.scene.rootParts!.length, 2);
-  assert.deepEqual(back.scene.parts[0]!.lods[0]!.mesh.faces.map((f) => f.source), [0, 1, 2]);
+  assert.deepEqual(back.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [0, 1, 2]);
 });
 
 test('our faces that don\'t match the triangles: faces by colour, said', () => {
@@ -624,7 +634,7 @@ test('our faces that don\'t match the triangles: faces by colour, said', () => {
     '><metadatagroup><metadata name="kerne:faces">[[7,5]]</metadata></metadatagroup><mesh>')}</resources>`
     + '<build><item objectid="1"/></build>') }));
   assert.deepEqual(said(r), [['warning', 'import.ourFaces', { path: '3D/3dmodel.model', object: 1 }]]);
-  assert.deepEqual(r.scene.parts[0]!.lods[0]!.mesh.faces.map((f) => f.source), [0]);
+  assert.deepEqual(r.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [0]);
 });
 
 const assembly = path.resolve(import.meta.dirname,
@@ -644,7 +654,7 @@ const standIns = async () => {
   const { scene: a } = await importStep(fs.readFileSync(assembly));
   const tri = { origin: [0, 0, 0] as [number, number, number], positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
     indices: Uint32Array.of(0, 1, 2), faces: [] };
-  for (const p of a.parts) p.lods = [{ mesh: tri, from: 'source' }];
+  for (const p of a.parts) p.meshForExport = tri;
   return a;
 };
 test('round trips keep the tree: the same through 3MF again and again (an item per part flat without extras)',
@@ -691,7 +701,7 @@ test('triangles with two corners at one position dropped, said; kept on request'
   const bytes = pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, 'type="model"',
     [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, 2, 1], [0, 1, 3], [1, 2, 3], [0, 3, 2], [0, 1, 4]])
   }</resources><build><item objectid="1"/></build>`) });
-  const count = (r: { scene: Scene }) => r.scene.parts[0]!.lods[0]!.mesh.indices.length / 3;
+  const count = (r: { scene: Scene }) => r.scene.parts[0]!.meshesFromFile![0]!.indices.length / 3;
   const info = (r: { diagnostics: Diagnostic[] }) => r.diagnostics.filter((d) => d.severity === 'info')
     .map((d) => [d.code, d.data]);
   const dropped = import3mf(bytes);
@@ -702,20 +712,16 @@ test('triangles with two corners at one position dropped, said; kept on request'
   assert.deepEqual(info(kept), []);
 });
 
-test('our 3MF with extras carries a part\'s measures and its level\'s settings back (an item per part)',
-  () => {
+test('our 3MF with extras carries a part\'s measures back (an item per part)', () => {
   const s = source();
   const cube = s.parts[0]!;
   cube.measures = { by: 'OCCT test', faces: new Map([[10, { area: 1, perimeter: 4, valid: true }],
     [11, { area: 1.5, perimeter: 5, valid: false, uses: 2 }]]) };
-  Object.assign(cube.lods[0]!, { linearDeflection: 0.1, angularDeflection: 0.25, backend: 'OCCT test' });
   const back = import3mf(exported(s, { extras: true, nonManifold: 'surface' })).scene;
   const c = back.parts.find((p) => p.name === 'cube')!, sheet = back.parts.find((p) => p.name === 'sheet')!;
   assert.deepEqual(c.measures, cube.measures);
-  assert.deepEqual([c.lods[0]!.linearDeflection, c.lods[0]!.angularDeflection, c.lods[0]!.backend],
-    [0.1, 0.25, 'OCCT test']);
-  // The sheet: no measures, its level without settings.
-  assert.deepEqual([sheet.measures, sheet.lods[0]!.linearDeflection], [undefined, undefined]);
+  // The sheet: no measures.
+  assert.equal(sheet.measures, undefined);
 });
 
 test('the model\'s sphere in our tree metadata, read back as the file\'s; without extras from the meshes', () => {
@@ -828,7 +834,7 @@ test('transforms: a mirror, an uneven scale and a shear in a 3MF: read back rigi
   // Our exporter writes rigid placements only: the file's items stretched here (each item's transform its placed
   // part's world transform, then its mesh's origin).
   const worlds = [...partInstances(s)].filter((pi) => stretch.has(pi.ref)).map((pi) => {
-    const o = translation(...(s.parts[pi.part]!.lods[0]!.mesh.origin as [number, number, number]));
+    const o = translation(...(s.parts[pi.part]!.meshForExport!.origin as [number, number, number]));
     return [multiply(pi.transform, o), multiply(multiply(pi.transform, stretch.get(pi.ref)!), o)] as const;
   });
   const stretched = (bytes: Uint8Array) => {
@@ -845,8 +851,8 @@ test('transforms: a mirror, an uneven scale and a shear in a 3MF: read back rigi
   // material in the exporter's grey).
   const rigid = new Map([...stretch.keys()].map((ref) => [ref, ref.transform]));
   for (const [ref, m] of stretch) ref.transform = multiply(ref.transform, m);
-  const expected = canonical(drawn({ ...s, parts: [s.parts[0]!, { ...s.parts[1]!, lods: [] }] }, { faceOut: true }))
-    .map((t) => t.replace(/none$/, '204,204,204,255'));
+  const expected = canonical(drawn({ ...s, parts: [s.parts[0]!, { ...s.parts[1]!, meshForExport: undefined }] },
+    { faceOut: true })).map((t) => t.replace(/none$/, '204,204,204,255'));
   for (const [ref, t] of rigid) ref.transform = t;
   for (const extras of [false, true]) {
     const back = import3mf(stretched(exported(s, { extras })));
@@ -863,7 +869,7 @@ test('the model\'s unit: the source\'s by default, else as asked; vertices in it
   const s = source();
   s.components = [];
   s.roots = [];
-  s.parts = [{ ...s.parts[0]!, lods: [{ mesh: scaleMesh(cube(), 25.4), from: 'tessellated' }] }];
+  s.parts = [{ ...s.parts[0]!, meshForExport: scaleMesh(cube(), 25.4) }];
   s.rootParts = [{ part: 0, transform: translation(10, 0, 0) }];
   s.sourceUnit = 25.4;
   const xml = (b: Uint8Array) => strFromU8(unzipSync(b)['3D/3dmodel.model']!);
@@ -903,11 +909,11 @@ test('our 3MF of earlier versions with a part\'s unit in its tree: the mesh read
   const back = import3mf(zipSync({ ...files, '3D/3dmodel.model': strToU8(old) })).scene, now = import3mf(bytes).scene;
   assert.deepEqual(canonical(drawn(back)), canonical(drawn(now)));
   // The meshes themselves too (scaled, with their placements scaled back, they'd draw the same).
-  assert.deepEqual(back.parts.map((p) => [p.origin, Array.from(p.lods[0]?.mesh.positions ?? [])]),
-    now.parts.map((p) => [p.origin, Array.from(p.lods[0]?.mesh.positions ?? [])]));
+  assert.deepEqual(back.parts.map((p) => [p.origin, Array.from(p.meshesFromFile?.[0]?.positions ?? [])]),
+    now.parts.map((p) => [p.origin, Array.from(p.meshesFromFile?.[0]?.positions ?? [])]));
 });
 
-test('our 3MF read back: each part\'s mesh a file mesh (its level\'s), with the records its export mesh was written '
+test('our 3MF read back: each part\'s mesh a file mesh (no level), with the records its export mesh was written '
   + 'with; without extras, file meshes without records', () => {
   const s = source();
   const cube = s.parts[0]!;
@@ -915,26 +921,26 @@ test('our 3MF read back: each part\'s mesh a file mesh (its level\'s), with the 
   r.triangles.set([2, 2, 2, 2, 2, 2]), r.area.set([1, 1, 1, 1, NaN, 1]);
   r.deflectionCheck.set([CHECK.measured, CHECK.measured, CHECK.sampled, CHECK.measured, CHECK.unmeasured,
     CHECK.bounded]);
-  const slot: Mesh = { ...cube.lods[0]!.mesh, provenance: 'tessellated', faceTriageRecords: r, withheldFaces: [14],
+  const slot: Mesh = { ...cube.meshForExport!, provenance: 'tessellated', faceTriageRecords: r, withheldFaces: [14],
     tessParams: { primaryBackend: 'kerne', primaryBackendVersion: '1', target: 'manufacturing',
       deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 10,
       minTriCornerLimitDegrees: 0, keepFailingFaces: false } };
   cube.meshForExport = slot;
-  const back = import3mf(exported(s, { extras: true, nonManifold: 'surface' }));
+  const back = importAsRead(exported(s, { extras: true, nonManifold: 'surface' }));
   assert.deepEqual(back.diagnostics, []);
   assert.deepEqual(validate(back.scene), []);
   const c = back.scene.parts.find((p) => p.name === 'cube')!, sheet = back.scene.parts.find((p) => p.name === 'sheet')!;
   const m = c.meshesFromFile![0]!;
-  assert.deepEqual([c.meshesFromFile!.length, m === c.lods[0]!.mesh, m.provenance, m.tessParams, m.faceTriageRecords,
-    m.withheldFaces], [1, true, 'file', slot.tessParams, r, [14]]);
+  assert.deepEqual([c.meshesFromFile!.length, c.lods, c.meshForExport, m.provenance, m.tessParams, m.faceTriageRecords,
+    m.withheldFaces], [1, [], undefined, 'file', slot.tessParams, r, [14]]);
   const w = sheet.meshesFromFile![0]!;
-  assert.deepEqual([w === sheet.lods[0]!.mesh, w.provenance, w.faceTriageRecords], [true, 'file', undefined]);
+  assert.deepEqual([sheet.lods, w.provenance, w.faceTriageRecords], [[], 'file', undefined]);
   // Without extras: anyone's 3MF, each object's mesh a file mesh.
-  const plain = import3mf(exported(s, { nonManifold: 'surface' })).scene;
+  const plain = importAsRead(exported(s, { nonManifold: 'surface' })).scene;
   assert.deepEqual(validate(plain), []);
   assert.ok(plain.parts.length > 0);
   for (const p of plain.parts) {
-    assert.deepEqual([p.meshesFromFile?.length, p.meshesFromFile?.[0] === p.lods[0]!.mesh,
-      p.meshesFromFile?.[0]!.provenance, p.meshesFromFile?.[0]!.tessParams], [1, true, 'file', undefined]);
+    assert.deepEqual([p.meshesFromFile?.length, p.lods, p.meshesFromFile?.[0]!.provenance,
+      p.meshesFromFile?.[0]!.tessParams], [1, [], 'file', undefined]);
   }
 });

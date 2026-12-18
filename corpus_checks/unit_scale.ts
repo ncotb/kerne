@@ -23,7 +23,7 @@ import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND 
 import { partInstances, type Scene } from '../packages/cad-scene/src/index.ts';
 import { compareScaled } from '../packages/step-import/test/unit-oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { checkHeader, corpusFiles, dropLevels, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { failedFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -187,7 +187,6 @@ if (import.meta.main) {
         const ia = await importStep(new Uint8Array(bytes), { heal: { heal } });
         const ib = await importStep(new Uint8Array(Buffer.from(r.text, 'latin1')), { heal: { heal } });
         const a = ia.scene, b = ib.scene;
-        dropLevels(a), dropLevels(b);
         // Each part's factor: its representation's length unit after over before (1 where it has none).
         const unitOf = (x: typeof ia, id: number) => x.semantics.structure.representations.get(id)?.context?.lengthUnit
           ?.factor ?? 1e-3;

@@ -1,7 +1,7 @@
 // The test scene: a part placed twice in one component (once hidden by its reference), three
 // instances of that component (one recoloured by override, one hidden), faces, edges, a curve and a point.
 
-import { addLod, identity, scaleMesh, type Mat4, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { identity, scaleMesh, type Mat4, type Mesh, type Scene } from '@ncotb/cad-scene';
 
 const translation = (x: number, y: number, z: number): Mat4 => {
   const m = identity();
@@ -53,8 +53,8 @@ export function scene(): Scene {
     diagnostics: [],
   };
   // (The plate an inch across, in millimetres: placements are rigid.)
-  addLod(s.parts[0]!, { mesh: scaleMesh(plate(), 25.4), from: 'tessellated' });
-  addLod(s.parts[1]!, { mesh: wire(), from: 'tessellated' });
+  s.parts[0]!.meshForExport = scaleMesh(plate(), 25.4);
+  s.parts[1]!.meshForExport = wire();
   return s;
 }
 

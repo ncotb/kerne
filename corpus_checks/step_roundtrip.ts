@@ -46,8 +46,8 @@ import { init as initGeom } from '../packages/cad-geom/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
 import { differences, isIdDifference, modelSize, walk } from '../packages/step-export/test/compare.ts';
 import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
-import { checkHeader, corpusDir, corpusFiles, diagnosticKey, dropLevels, fileMeshesForExport, partSubset, plantedPart,
-  plantVerdict, shortName, withoutLevels } from './corpus.ts';
+import { checkHeader, corpusDir, corpusFiles, diagnosticKey, fileMeshesForExport, partSubset, plantedPart,
+  plantVerdict, shortName } from './corpus.ts';
 import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -346,7 +346,7 @@ export const check: FileCheck<undefined, Result> = {
     const name = shortName(file);
     const { scene: a, model: modelA, semantics: semA } = await importStep(bytes,
       { ...importProgress(ctx), heal: { heal: true } });
-    const before = placements(withoutLevels(a)), ours = colours(a);
+    const before = placements(a), ours = colours(a);
     // Parts whose model has a body beside loose curves or points, and parts a face of which an instance colours.
     const solidBeside = a.parts.some((p) => {
       const m = p.brep?.model;
@@ -383,7 +383,6 @@ export const check: FileCheck<undefined, Result> = {
     }
 
     // (1) The scenes.
-    dropLevels(b);
     const after = placements(b);
     R.placed += before.length;
     const fail1 = (k: string, ex: string) => { if (planted) seen[0] = true; else note(`(1) ${k}`, ex); };

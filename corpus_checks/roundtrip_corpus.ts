@@ -44,7 +44,7 @@ import { importGltf } from '../packages/gltf-import/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { checkHeader, corpusFiles, dropLevels, fileMeshesForExport, plantVerdict, shortName, judgeHere, triageIn }
+import { checkHeader, corpusFiles, fileMeshesForExport, plantVerdict, shortName, judgeHere, triageIn }
   from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -200,7 +200,6 @@ export const check: FileCheck<undefined, Result> = {
         if (d.data.timeoutMs !== undefined) r.limit = d.data.timeoutMs;
       }
     }
-    dropLevels(scene);
     const view = exportView(scene, opts);
     if (!view.roots.length && !view.parts.length) return { ...r, empty: true };
     const { extent, reach, local } = largest(view);
@@ -239,7 +238,6 @@ export const check: FileCheck<undefined, Result> = {
             : THREEMF[form] ? Math.max(1e-4, 4 * local * 2 ** -24) : undefined;
         const skipHidden = form === 'glb-draco' || form === '3mf-assembly';
         await fileMeshesForExport(back, choice);
-        dropLevels(back);
         const planted = perturb(back, { hidden: !skipHidden, lines: !THREEMF[form], tolerance: tolerance ?? 1e-4 });
         const invalid = validate(back);
         if (invalid.length) { t.invalid++; problem(`invalid: ${invalid.slice(0, 3).join('; ')}`); }

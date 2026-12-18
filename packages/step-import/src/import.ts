@@ -4,7 +4,7 @@
 //   products        -> components (index for index); their documents -> external references
 //   occurrences     -> each component's children, with transforms converted to millimetres
 //   representations -> parts, one per shape representation holding geometry, with its B-rep model (brep.ts); those
-//                      only tessellated with their triangles as a level of detail instead (tessellated.ts)
+//                      only tessellated with their triangles as a file mesh instead (tessellated.ts)
 //   styles          -> materials: per part, per face, per component, and per instance (context-dependent styles)
 //   layers          -> layers of parts and faces
 
@@ -15,7 +15,7 @@ import {
 } from '@ncotb/step-parser';
 import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements,
   type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
-  type Layer, type Lod, type Material, type Mesh, type Part, type Properties, type Scene, type StatedAccuracy,
+  type Layer, type Material, type Mesh, type Part, type Properties, type Scene, type StatedAccuracy,
   type Vec3 } from '@ncotb/cad-scene';
 import { largestIdOf, stepBrep } from './brep.ts';
 import { readMeshRecords } from './records.ts';
@@ -160,34 +160,28 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     return m;
   };
 
-  // A tessellation's stated accuracy (AP242 edition 2's ..._WITH_ACCURACY_PARAMETERS), in millimetres and radians.
-  const accuracy = (repId: number, root: number): Partial<Lod> => {
-    const out: Partial<Lod> = {};
+  // A tessellation's stated accuracy (AP242 edition 2's ..._WITH_ACCURACY_PARAMETERS), in millimetres and degrees.
+  const accuracy = (repId: number, root: number): StatedAccuracy => {
+    const out: StatedAccuracy = {};
     const radians = s.representations.get(repId)?.context?.planeAngleUnit?.factor ?? 1;
     const v = r.attr(root, 'tessellation_accuracy_parameters');
     for (const x of v && v.k === 'list' ? v.v : []) {
       if (x.k !== 'typed' || (x.v.k !== 'real' && x.v.k !== 'int')) continue;
       const n = Number(x.v.v);
-      if (x.type === 'CHORDAL_DEVIATION') out.linearDeflection = n * mmOf(repId);
-      else if (x.type === 'ANGULAR_DEVIATION') out.angularDeflection = n * radians;
+      if (x.type === 'CHORDAL_DEVIATION') out.chordal = n * mmOf(repId);
+      else if (x.type === 'ANGULAR_DEVIATION') out.angular = n * radians * 180 / Math.PI;
     }
     return out;
   };
-
-  // The same as a file mesh's statedAccuracy: millimetres and degrees.
-  const stated = (lod: Partial<Lod>): StatedAccuracy => ({
-    ...(lod.linearDeflection !== undefined ? { chordal: lod.linearDeflection } : {}),
-    ...(lod.angularDeflection !== undefined ? { angular: lod.angularDeflection * 180 / Math.PI } : {}) });
   // Each file mesh's tessellated representation and the one its faces are keyed in (its B-rep's, once merged into a
   // B-rep part; else its own), by id: where its records are read from (readMeshRecords), once the parts are merged.
   const recordsAt = new Map<Mesh, { mesh: number; keyed: number }>();
-  // A part's fields for a mesh read from representation `repId`: the mesh from the file, also its source level.
-  const fileMesh = (mesh: Mesh, repId: number, level: Partial<Lod>): Pick<Part, 'lods' | 'meshesFromFile'> => {
-    const said = stated(level);
+  // A part's fields for a mesh read from representation `repId`: the mesh from the file, with the accuracy it states.
+  const fileMesh = (mesh: Mesh, repId: number, said: StatedAccuracy): Pick<Part, 'lods' | 'meshesFromFile'> => {
     mesh.provenance = 'file';
     if (said.chordal !== undefined || said.angular !== undefined) mesh.statedAccuracy = said;
     recordsAt.set(mesh, { mesh: repId, keyed: repId });
-    return { lods: [{ mesh, from: 'source', ...level }], meshesFromFile: [mesh] };
+    return { lods: [], meshesFromFile: [mesh] };
   };
 
   // Faces as parts' meshes have them: B-rep faces, and tessellated faces and surface sets.
@@ -423,11 +417,11 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   progress?.({ phase: 'assembly' });
   mergeTessellations();
 
-  // A product's tessellation of its B-rep (both its representations) becomes a level of the B-rep's part, from the
-  // source, and its own part goes: paired by the tessellation's links to the B-rep (a solid's to its
+  // A product's tessellation of its B-rep (both its representations) becomes a file mesh of the B-rep's part, and its
+  // own part goes: paired by the tessellation's links to the B-rep (a solid's to its
   // MANIFOLD_SOLID_BREP, faces' to their faces) where it has them, else with the product's one B-rep part with faces;
   // with several and no links, or claimed by two products, it stays a part of its own (a warning). Linked faces take
-  // their B-rep face's id, so a face is one face at either level.
+  // their B-rep face's id, so a face is one face in either.
   function mergeTessellations(): void {
     const target = new Map<number, number | null>(); // tessellated part -> B-rep part (null: conflicting)
     const moves = new Map<number, Mat4>();
@@ -466,8 +460,8 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     if (!merged.length) return;
     for (const [tp, bp] of merged) {
       const t = parts[tp]!, b = parts[bp]!;
-      const lod = t.lods[0]!;
-      const mesh = moveMesh(lod.mesh, moves.get(tp)!);
+      const file = t.meshesFromFile![0]!;
+      const mesh = moveMesh(file, moves.get(tp)!);
       // Linked faces as their B-rep face; others keep their own id and colour.
       const faces = tessellatedFaces.get(tp)!;
       mesh.faces = mesh.faces.map((f, k) => {
@@ -482,7 +476,6 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
           (b.faceMaterials ??= []).push({ face: id, material: m });
         }
       }
-      b.lods.push({ ...lod, mesh });
       (b.meshesFromFile ??= []).push(mesh);
       recordsAt.set(mesh, { mesh: partRep[tp]!, keyed: partRep[bp]! });
       for (const x of t.sources) b.sources.push(x);

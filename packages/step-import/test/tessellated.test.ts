@@ -45,7 +45,7 @@ const named = (scene: Scene, name: string) => scene.parts.findIndex((p) => p.nam
 function triangles(scene: Scene, part: number | string = 0) {
   if (typeof part === 'string') part = named(scene, part);
   const pi = [...partInstances(scene)].find((x) => x.part === part)!;
-  const m = scene.parts[part]!.lods[0]!.mesh, t = pi.transform;
+  const m = scene.parts[part]!.meshesFromFile![0]!, t = pi.transform;
   const at = (v: number) => {
     const x = m.positions[v * 3]! + m.origin[0], y = m.positions[v * 3 + 1]! + m.origin[1];
     const z = m.positions[v * 3 + 2]! + m.origin[2];
@@ -71,7 +71,7 @@ const normal = (t: number[][]) => {
 function worldNormals(scene: Scene, name: string) {
   const part = named(scene, name);
   const t = [...partInstances(scene)].find((x) => x.part === part)!.transform;
-  const n = scene.parts[part]!.lods[0]!.mesh.normals!;
+  const n = scene.parts[part]!.meshesFromFile![0]!.normals!;
   const out: number[][] = [];
   for (let i = 0; i < n.length; i += 3) {
     const w = [0, 1, 2].map((k) => t[k]! * n[i]! + t[4 + k]! * n[i + 1]! + t[8 + k]! * n[i + 2]!);
@@ -103,9 +103,9 @@ test('a tessellated solid: faces by id, wound as Part 42 says (strips, fans), no
     assert.equal(scene.parts.length, 1);
     const part = scene.parts[0]!;
     assert.equal(part.brep, undefined);
-    assert.equal(part.lods[0]!.from, 'source');
+    assert.deepEqual([part.lods, part.meshesFromFile![0]!.provenance], [[], 'file']);
     assert.equal(part.closed, true);
-    const m = part.lods[0]!.mesh;
+    const m = part.meshesFromFile![0]!;
     assert.deepEqual(m.faces.map((f) => [f.source, f.count]), [[101, 3], [102, 3], [103, 3], [104, 3]]);
     // Every triangle faces out: its normal points away from the centroid (2.5, 2.5, 2.5); the volume 1000 / 6.
     const { tris, volume } = triangles(scene);
@@ -154,7 +154,7 @@ test('strips alternate, fans turn about their first point, repeated corners skip
       assert.equal(tris.length, 2);
       for (const t of tris) assert.ok(normal(t)[2]! > 0, JSON.stringify(t));
       // The square's four sides free, its diagonal inside.
-      assert.equal(segments(scene.parts[named(scene, part)]!.lods[0]!.mesh, 'free'), 4);
+      assert.equal(segments(scene.parts[named(scene, part)]!.meshesFromFile![0]!, 'free'), 4);
     }
     assert.deepEqual(triangles(scene, 'open').tris.map((t) => t.map((p) => `${p[0]}${p[1]}`).join(' ')),
       ['00 10 01', '01 10 11']);
@@ -187,7 +187,7 @@ test('surface sets, curve sets, wires, edges and points; a repositioned set move
 #135=TESSELLATED_SHAPE_REPRESENTATION('edges',(#134),#16);
 ` + related([120, 135])));
     assert.deepEqual(validate(scene), []);
-    const all = scene.parts[named(scene, 'all')]!.lods[0]!.mesh;
+    const all = scene.parts[named(scene, 'all')]!.meshesFromFile![0]!;
     // The surface set twice (its own, and in the repositioned set moved 100 mm along x and turned, its z to x and its
     // x to y), one face each, its normal turned with it.
     assert.deepEqual(all.faces.map((f) => [f.source, f.count]), [[101, 6], [101, 6]]);
@@ -203,11 +203,11 @@ test('surface sets, curve sets, wires, edges and points; a repositioned set move
     assert.deepEqual(p, [0, 1, 0, 100, 1, 0, 100, 1, 1]);
     assert.deepEqual(all.pointSources, [104, 106, 106]);
     // A shell with edges of its own: those, not its faces' boundary.
-    const e = scene.parts[named(scene, 'edges')]!.lods[0]!.mesh;
+    const e = scene.parts[named(scene, 'edges')]!.meshesFromFile![0]!;
     assert.deepEqual(e.edges!.map((x) => [x.source, x.kind, x.count]), [[132, 'free', 2], [133, 'shared', 2]]);
   });
 
-test('accuracy parameters as the level\'s deflections; bad indices warned of; items not read go to the backend',
+test('accuracy parameters as the file mesh\'s stated accuracy; bad indices warned of; items not read go to the backend',
   async () => {
     const { scene } = await importStep(file(COMMON + `
 #100=COORDINATES_LIST('',3,((0.,0.,0.),(1.,0.,0.),(0.,1.,0.)));
@@ -223,16 +223,16 @@ test('accuracy parameters as the level\'s deflections; bad indices warned of; it
 #121=TESSELLATED_SHAPE_REPRESENTATION('structured',(#120),#16);
 ` + related([103, 104, 112, 121])));
     const [acc, inch, bezier] = ['acc', 'inch', 'bezier'].map((n) => scene.parts[named(scene, n)]);
-    assert.equal(acc!.lods[0]!.linearDeflection, 0.5);
-    assert.ok(Math.abs(acc!.lods[0]!.angularDeflection! - Math.PI / 6) < 1e-12);
-    assert.ok(Math.abs(inch!.lods[0]!.linearDeflection! - 0.254) < 1e-12);
-    assert.equal(acc!.lods[0]!.mesh.indices.length, 3);
+    assert.equal(acc!.meshesFromFile![0]!.statedAccuracy!.chordal, 0.5);
+    assert.ok(Math.abs(acc!.meshesFromFile![0]!.statedAccuracy!.angular! - 30) < 1e-12);
+    assert.ok(Math.abs(inch!.meshesFromFile![0]!.statedAccuracy!.chordal! - 0.254) < 1e-12);
+    assert.equal(acc!.meshesFromFile![0]!.indices.length, 3);
     // (The bad index said once per representation the face is read in.)
     assert.deepEqual(scene.diagnostics.flatMap((d) => (d.source?.id === 101 && hasCode(d, 'import.tessellated')
       ? [d.data] : [])), [1, 2].map(() => ({ kind: 'indexOutside', index: 9, points: 3 })));
     // Curved triangles aren't read: left out, with a warning naming them; another item not read, named.
     assert.ok(bezier!.brep);
-    assert.deepEqual(bezier!.lods, []);
+    assert.equal(bezier!.meshesFromFile, undefined);
     assert.deepEqual(scene.diagnostics.flatMap((d) => (hasCode(d, 'import.tessellationUnread')
       ? [[d.severity, d.source?.id, d.data]] : [])), [
       ['warning', 121, { type: 'TESSELLATED_STRUCTURED_ITEM', curved: false }],
@@ -281,7 +281,7 @@ const PAIR = `
 #127=STYLED_ITEM('',(#126),#103);
 #130=PRESENTATION_LAYER_ASSIGNMENT('L','',(#103));`;
 
-test('a product\'s B-rep and its tessellation: one part, the triangles a level in the B-rep\'s coordinates',
+test('a product\'s B-rep and its tessellation: one part, the triangles a file mesh in the B-rep\'s coordinates',
   async () => {
     const { scene, partOf } = await importStep(file(COMMON + PAIR + related([35])));
     assert.deepEqual(validate(scene), []);
@@ -289,22 +289,24 @@ test('a product\'s B-rep and its tessellation: one part, the triangles a level i
     const part = scene.parts[0]!;
     assert.ok(part.brep?.model);
     assert.deepEqual(part.sources.map((x) => x.id), [35, 105]);
-    assert.equal(part.lods.length, 1);
-    const m = part.lods[0]!.mesh;
+    assert.equal(part.meshesFromFile!.length, 1);
+    const m = part.meshesFromFile![0]!;
     // Linked faces as the B-rep's, the other its own; placed once.
     assert.deepEqual(m.faces.map((f) => f.source), [31, 32, 103]);
     assert.equal([...partInstances(scene)].length, 1);
     assert.equal(partOf.has(105), false);
     // Inches to millimetres, moved by the transformation, which takes transform_item_1's frame (1 inch up, its x along
     // y, its z along x) to transform_item_2's, as the importer reads every relationship: (x, y, z) in -> (y, z - 1, x)
-    // in. (The next test checks the merged level against the same tessellation placed as a part of its own.)
+    // in. (The next test checks the merged mesh against the same tessellation placed as a part of its own.)
     const { tris } = triangles(scene);
     assert.deepEqual(tris[0], [[0, -25.4, 0], [0, -25.4, 25.4], [25.4, -25.4, 0]]);
     // The unlinked face's colour and layer carried over.
     const blue = scene.materials.findIndex((x) => x.color.join() === '0,0,1');
     assert.deepEqual(part.faceMaterials, [{ face: 103, material: blue }]);
     assert.deepEqual(scene.layers[0]!.faces, [{ part: 0, face: 103 }]);
-    // The export draws the source level (nothing meshed yet).
+    // Nothing drawn till the file mesh is chosen for export (nothing meshed yet); then that.
+    assert.equal(exportView(scene).looks.length, 0);
+    part.meshForExport = part.meshesFromFile![0]!;
     assert.equal(exportView(scene).looks.length, 1);
   });
 
@@ -316,14 +318,14 @@ test('pairing: by links among several B-rep parts; none without links (a warning
 #42=MANIFOLD_SOLID_BREP('',#41);
 #43=ADVANCED_BREP_SHAPE_REPRESENTATION('other',(#42),#16);`;
     const linked = await importStep(file(COMMON + PAIR + other + related([35, 43])));
-    const lods = (sc: Scene) => Object.fromEntries(sc.parts.map((p) => [p.name, p.lods.length]));
+    const lods = (sc: Scene) => Object.fromEntries(sc.parts.map((p) => [p.name, p.meshesFromFile?.length ?? 0]));
     assert.deepEqual(lods(linked.scene), { box: 1, other: 0 });
     // Without links (the solid's and faces' dropped), two B-rep parts leave it a part of its own.
     const unlinked = PAIR.replace('#104=TESSELLATED_SOLID(\'\',(#101,#102,#103),#34)',
       '#104=TESSELLATED_SOLID(\'\',(#101,#102,#103),$)').replace(/\(\),#3[12],\(\)/g, '(),$,()');
     const apart = await importStep(file(COMMON + unlinked + other + related([35, 43])));
     assert.deepEqual(lods(apart.scene), { 'box': 0, 'box tess': 1, 'other': 0 });
-    // Where it lies on its own is where the merged level lies.
+    // Where it lies on its own is where the merged mesh lies.
     assert.deepEqual(triangles(linked.scene, 'box').tris, triangles(apart.scene, 'box tess').tris);
     assert.deepEqual(worldNormals(linked.scene, 'box'), worldNormals(apart.scene, 'box tess'));
     assert.ok(apart.scene.diagnostics.some((d) => d.source?.id === 105 && hasCode(d, 'import.tessellationBeside')
@@ -331,7 +333,7 @@ test('pairing: by links among several B-rep parts; none without links (a warning
     // With only the box, it pairs by being the one.
     const one = await importStep(file(COMMON + unlinked + related([35])));
     assert.deepEqual(lods(one.scene), { box: 1 });
-    assert.deepEqual(one.scene.parts[0]!.lods[0]!.mesh.faces.map((f) => f.source), [101, 102, 103]);
+    assert.deepEqual(one.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [101, 102, 103]);
   });
 
 test('triangles with two corners at one position (distinct points there) dropped, said; kept on request',
@@ -342,7 +344,7 @@ test('triangles with two corners at one position (distinct points there) dropped
 #101=TRIANGULATED_FACE('f',#100,0,(),$,(),((1,2,3),(1,3,4),(1,2,5)));
 #102=TESSELLATED_SHAPE_REPRESENTATION('square',(#101),#16);
 ` + related([102]);
-  const count = (s: Scene) => s.parts[0]!.lods[0]!.mesh.indices.length / 3;
+  const count = (s: Scene) => s.parts[0]!.meshesFromFile![0]!.indices.length / 3;
   const info = (s: Scene) => s.diagnostics.filter((d) => d.severity === 'info').map((d) => [d.code, d.data]);
   const { scene } = await importStep(file(data));
   assert.equal(count(scene), 2);

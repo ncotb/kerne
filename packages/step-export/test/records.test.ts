@@ -348,8 +348,8 @@ test('importStep: each mesh read a file mesh, its stated accuracy the file\'s, i
       assert.equal(!!part.brep, name === 'a');
       assert.equal(part.meshesFromFile?.length, 1, name);
       const m = part.meshesFromFile![0]!;
-      // Also the part's source level, the same mesh.
-      assert.equal(part.lods.at(-1)!.mesh, m, name);
+      // No level of it.
+      assert.deepEqual(part.lods, [], name);
       assert.equal(m.provenance, 'file');
       // Stated: 0.05 mm, 12 degrees, whatever the unit.
       assert.ok(Math.abs(m.statedAccuracy!.chordal! - 0.05) < 1e-12 && Math.abs(m.statedAccuracy!.angular! - 12)

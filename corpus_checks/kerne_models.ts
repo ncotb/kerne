@@ -52,7 +52,7 @@ import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_causes.ts';
-import { checkHeader, corpusFiles, dropLevels, shortName, judgeHere, triageIn } from './corpus.ts';
+import { checkHeader, corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -242,7 +242,6 @@ if (import.meta.main) {
       onPart: (_i, _m, done, n) => {
         if (done % 50 === 0 || done === n) process.stderr.write(`  ${name}: ${done}/${n}\n`);
       } });
-    dropLevels(scene);
     // (The deflections asked, as the target's records are classed again at them.)
     const asked = meshDeflections({ profile: 'medium' });
     const C = counts();
