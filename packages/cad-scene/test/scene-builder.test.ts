@@ -16,7 +16,7 @@ const notRigid = (where?: string, m?: Mat4) => (e: unknown) => e instanceof NotR
 const M = (l: number[], t = [0, 0, 0], bottom = [0, 0, 0, 1]): Mat4 => Float64Array.of(l[0]!, l[1]!, l[2]!,
   bottom[0]!, l[3]!, l[4]!, l[5]!, bottom[1]!, l[6]!, l[7]!, l[8]!, bottom[2]!, t[0]!, t[1]!, t[2]!, bottom[3]!);
 const rot = (a: number) => [Math.cos(a), Math.sin(a), 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 1];
-const part = (name: string): Part => ({ name, sources: [], properties: {}, origin: [0, 0, 0], lods: [] });
+const part = (name: string): Part => ({ name, sources: [], properties: {}, origin: [0, 0, 0] });
 
 test('a scene built: components, parts placed, materials, valid and walked', () => {
   const b = new SceneBuilder({ properties: { title: 't' }, sourceUnit: 25.4 });

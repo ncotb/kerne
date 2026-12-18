@@ -201,7 +201,7 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   const d = model(true);
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model: d } }] });
   const turned = ['mesh.turned', { shells: wrongShells(d, quads(d), 0.1).map((x) => x.id) }];
   const s = scene();
   // (The target's verdicts aside: crit-oriented's warnings on the faces of the shells turned.)
@@ -250,7 +250,7 @@ test('a healed model whose shells healing oriented: a mesh turned is the backend
   // tessellateScene names its backend; the fallback the tessellator that meshed it.
   const s: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { model: d, analysis } }] };
+      origin: [0, 0, 0], brep: { model: d, analysis } }] };
   const b = backend(quads(d));
   const own = (d: { code?: string }) => d.code !== 'face.verdict' && d.code !== 'target.summary';
   const out = await tessellateScene(s, b, { target: 'rendering', linearDeflection: 0.1 });

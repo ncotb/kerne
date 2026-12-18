@@ -16,7 +16,7 @@ const mesh = (positions: number[], origin: Vec3 = [0, 0, 0]): Mesh => ({ origin,
   positions: Float32Array.from(positions), indices: Uint32Array.from({ length: positions.length / 3 }, (_, i) => i),
   faces: [] });
 const part = (o: Partial<Part> = {}): Part => ({ name: 'p', sources: [], properties: {}, origin: [0, 0, 0],
-  lods: [], ...o });
+  ...o });
 // Part 0 placed at the root twice (x 0 and x 100) by component 0; part 1 once in component 1 (y 50).
 function scene(parts: Part[]): Scene {
   return { unit: 'millimetre', materials: [], layers: [], overrides: [], properties: {}, diagnostics: [], parts,

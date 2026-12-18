@@ -55,7 +55,7 @@ function fake(answer: (req: TessellationRequest) => TessellationResult) {
 }
 
 const sceneOf = (model: ReturnType<typeof boxModel>): Scene => ({ roots: [], parts: [{ name: 'box',
-  sources: [{ id: 7 }], origin: [0, 0, 0], lods: [], brep: { model } }], diagnostics: [],
+  sources: [{ id: 7 }], origin: [0, 0, 0], brep: { model } }], diagnostics: [],
   materials: [] } as unknown as Scene);
 
 test('modelSize: the diagonal of the B-rep vertices\' box; deflectionFor: rendering\'s floor, 1e-5 of it, where '

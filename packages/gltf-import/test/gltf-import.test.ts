@@ -417,7 +417,7 @@ const degenerate = (): Scene => {
     components: [{ name: 'c', sources: [], properties: {}, parts: [{ part: 0, transform: identity() }],
       children: [] }],
     roots: [{ component: 0, transform: identity(), sources: [], properties: {} }],
-    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], lods: [] }] };
+    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0] }] };
   s.parts[0]!.meshForExport = { origin: [0, 0, 0],
     positions: Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0),
     indices: Uint32Array.of(0, 1, 2, 0, 2, 3, 0, 2, 4),
@@ -654,13 +654,13 @@ test('our glTF read back: each part\'s mesh a file mesh (no level, no slot), wit
   assert.deepEqual(back.diagnostics, []);
   assert.deepEqual(validate(back.scene), []);
   const [plate, wire] = back.scene.parts;
-  assert.deepEqual([plate!.meshesFromFile!.length, plate!.lods, plate!.meshForExport], [1, [], undefined]);
+  assert.deepEqual([plate!.meshesFromFile!.length, 'lods' in plate!, plate!.meshForExport], [1, false, undefined]);
   const m = plate!.meshesFromFile![0]!;
   assert.deepEqual([m.provenance, m.tessParams, m.faceTriageRecords, m.facesFromFallback, m.withheldFaces,
     m.statedAccuracy], ['file', slot.tessParams, slot.faceTriageRecords, [9], [7], { chordal: 0.05 }]);
   // (The wire had no export mesh: a file mesh without records.)
   const w = wire!.meshesFromFile![0]!;
-  assert.deepEqual([wire!.lods, w.provenance, w.tessParams, w.faceTriageRecords], [[], 'file', undefined,
+  assert.deepEqual(['lods' in wire!, w.provenance, w.tessParams, w.faceTriageRecords], [false, 'file', undefined,
     undefined]);
 });
 
@@ -705,7 +705,7 @@ test('other glTF (no extras): each part\'s mesh a file mesh, without records', a
   for (const p of back.scene.parts) {
     assert.equal(p.meshesFromFile?.length, 1);
     const m = p.meshesFromFile![0]!;
-    assert.deepEqual([p.lods, p.meshForExport, m.provenance, m.tessParams, m.faceTriageRecords], [[], undefined,
+    assert.deepEqual(['lods' in p, p.meshForExport, m.provenance, m.tessParams, m.faceTriageRecords], [false, undefined,
       'file', undefined, undefined]);
   }
 });
@@ -724,6 +724,6 @@ test('a foreign glTF: a node\'s own mesh beside its children a file mesh too', a
   assert.deepEqual(validate(s), []);
   assert.equal(s.parts.length, 2);
   for (const p of s.parts) {
-    assert.deepEqual([p.meshesFromFile?.length, p.lods, p.meshesFromFile?.[0]!.provenance], [1, [], 'file']);
+    assert.deepEqual([p.meshesFromFile?.length, 'lods' in p, p.meshesFromFile?.[0]!.provenance], [1, false, 'file']);
   }
 });

@@ -298,7 +298,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const written = { ...s, parts: s.parts.map((p, i) => {
         if (!dropped.has(i)) return p;
         const { meshForExport: _, ...rest } = p;
-        return { ...rest, lods: [] };
+        return rest;
       }) };
       const view = exportView(written, { edges: false, curves: false });
       let viewPlaced = 0, viewTriangles = 0;

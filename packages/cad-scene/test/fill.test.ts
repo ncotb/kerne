@@ -145,7 +145,7 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
   const r = { ...without(quads(d), side), measures: oracleMeasures(d).map((m) => ({ ...m, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model: d } }] });
   const s = scene();
   const out = await tessellateScene(s, backend(r), { target: 'rendering', linearDeflection: 0.1 });
   // (The target's verdict on the face filled is the next test's.)
@@ -172,7 +172,7 @@ test('a target judges crit-complete on the filled mesh: a face only the fill mes
   const r = { ...without(quads(d), side), measures: oracleMeasures(d).map((m) => ({ ...m, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model: d } }] });
   const s = scene();
   const out = await tessellateScene(s, backend(r), { linearDeflection: 0.1, target: 'rendering' });
   const lod = s.parts[0]!.meshForRendering!;
@@ -290,7 +290,7 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
   const rm = { ...r, measures: oracleMeasures(m).map((x) => ({ ...x, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: m } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model: m } }] });
   const on = await tessellateScene(scene(), backend(rm), { target: 'rendering', linearDeflection: D });
   // (The target's verdict on the face filled aside: crit-complete's warning, as for any face the fill alone meshed.)
   const verdict = (x: { code?: string }) => x.code === 'face.verdict' || x.code === 'target.summary';

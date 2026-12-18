@@ -32,7 +32,7 @@ function scene(): Scene {
       comp('loop2', [], [occ(6, 'n')]),
     ],
     roots: [occ(0, 'r'), occ(1, 'r2')],
-    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], lods: [] }],
+    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0] }],
     materials: [{ color: [1, 0, 0], opacity: 1, sources: [] }],
     layers: [],
     // On sub's part (path r/s), inside the removed empties (r/e0, r/s/e1), on far (r/f), on the empty root, on

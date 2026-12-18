@@ -154,7 +154,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
       return m !== undefined && m !== own && face !== null ? [{ face, material: m }] : [];
     });
     const p: Part = { name: o.name ?? `object ${o.id}`, sources: [src], properties: propertiesOf(o),
-      origin: o.mesh ? [...o.mesh.mesh.origin] : [0, 0, 0], lods: [],
+      origin: o.mesh ? [...o.mesh.mesh.origin] : [0, 0, 0],
       ...(o.mesh ? { meshesFromFile: [Object.assign(o.mesh.mesh, { provenance: 'file' as const })] } : {}),
       ...(own !== undefined ? { material: own } : {}), ...(faceMaterials.length ? { faceMaterials } : {}),
       ...(o.type === 'model' ? { closed: true } : o.type === 'surface' ? { closed: false } : {}) };

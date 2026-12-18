@@ -592,7 +592,7 @@ test('a FallbackTessellator over two pools that both hang: each times out, and t
     // Through tessellateScene: no mesh, both errors on the part, nothing thrown.
     const step = { ...t, info: { ...t.info, formats: ['cad-brep' as const] },
       tessellate: (q: TessellationRequest) => t.tessellate({ ...q, format: 'step', data: new Uint8Array([1]) }) };
-    const scene = { roots: [], parts: [{ name: 'p', sources: [{ id: 5 }], origin: [0, 0, 0], lods: [],
+    const scene = { roots: [], parts: [{ name: 'p', sources: [{ id: 5 }], origin: [0, 0, 0],
       brep: { model: cube().finish() } }], diagnostics: [], materials: [] } as
       unknown as Scene;
     const s = await tessellateScene(scene, step as unknown as FallbackTessellator, { target: 'rendering', join: false,

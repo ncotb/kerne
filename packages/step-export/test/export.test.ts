@@ -61,7 +61,7 @@ const translate = (x: number, y: number, z: number, m: Mat4 = identity()) => {
 /** A turn by 90 degrees about z: x to y. */
 const quarter = (): Mat4 => { const m = identity(); m[0] = 0; m[1] = 1; m[4] = -1; m[5] = 0; return m; };
 const part = (name: string, model: BrepData, id: number): Part => ({ name, sources: [{ format: 'step', id }],
-  properties: {}, origin: [0.5, 0.5, 0.5], brep: { model }, lods: [] });
+  properties: {}, origin: [0.5, 0.5, 0.5], brep: { model } });
 const component = (name: string, c: Partial<Component> = {}): Component => ({ name, sources: [], properties: {},
   parts: [], children: [], ...c });
 const sceneOf = (s: Partial<Scene>): Scene => ({ unit: 'millimetre', components: [], roots: [], parts: [],
@@ -293,7 +293,7 @@ function meshPart(): Part {
     points: new Float32Array([3, 3, 3, 4, 4, 4]), pointSources: [10, 10],
   };
   return { name: 'mesh', sources: [{ format: 'step', id: 50 }], properties: {}, origin: [100, 0, 0],
-    lods: [], meshesFromFile: [mesh], meshForExport: mesh };
+    meshesFromFile: [mesh], meshForExport: mesh };
 }
 /** Meshes asked for, as a mesh-only part needs to be written. */
 const MESHES = { meshes: { target: 'rendering' } } as const;

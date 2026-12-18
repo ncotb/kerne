@@ -177,11 +177,11 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   // B-rep part; else its own), by id: where its records are read from (readMeshRecords), once the parts are merged.
   const recordsAt = new Map<Mesh, { mesh: number; keyed: number }>();
   // A part's fields for a mesh read from representation `repId`: the mesh from the file, with the accuracy it states.
-  const fileMesh = (mesh: Mesh, repId: number, said: StatedAccuracy): Pick<Part, 'lods' | 'meshesFromFile'> => {
+  const fileMesh = (mesh: Mesh, repId: number, said: StatedAccuracy): Pick<Part, 'meshesFromFile'> => {
     mesh.provenance = 'file';
     if (said.chordal !== undefined || said.angular !== undefined) mesh.statedAccuracy = said;
     recordsAt.set(mesh, { mesh: repId, keyed: repId });
-    return { lods: [], meshesFromFile: [mesh] };
+    return { meshesFromFile: [mesh] };
   };
 
   // Faces as parts' meshes have them: B-rep faces, and tessellated faces and surface sets.
@@ -358,7 +358,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
         // Where it is before it's meshed (no bound: the model's first sphere, sceneBounds).
         ...(lo[0] === Infinity ? {} : { vertexBox: { min: [...lo] as Vec3, max: [...hi] as Vec3 } }),
       } }),
-      ...(read ? fileMesh(read.mesh, rep.id, accuracy(rep.id, root)) : { lods: [] }),
+      ...(read ? fileMesh(read.mesh, rep.id, accuracy(rep.id, root)) : {}),
       name: rep.name, sources: [src(rep.id)], properties: { representation: rep.types.join('+') },
       origin, ...(closed === undefined ? {} : { closed }),
     };

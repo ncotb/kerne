@@ -37,7 +37,7 @@ function raisedCorner(): Uint8Array {
   const identity = () => Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const scene = { unit: 'millimetre', layers: [], overrides: [], properties: {}, diagnostics: [], materials: [],
     parts: [{ name: 'raised', sources: [{ format: 'step', id: 300 }], properties: {}, origin: [0, 0, 0],
-      brep: { model: b.finish() }, lods: [] }],
+      brep: { model: b.finish() } }],
     components: [{ name: 'top', sources: [], properties: {}, parts: [{ part: 0, transform: identity() }],
       children: [] }],
     roots: [{ component: 0, transform: identity(), sources: [], properties: {} }] } as unknown as Scene;

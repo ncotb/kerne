@@ -17,7 +17,7 @@ function strip(n: number): { part: Part; mesh: Mesh } {
   const mesh: Mesh = { origin: [0, 0, 0], positions: Float32Array.from(positions),
     indices: Uint32Array.from({ length: 3 * n }, (_, k) => k), faces, edgePositions: Float32Array.from(edgePositions),
     edges };
-  return { part: { name: 'p', sources: [], properties: {}, origin: [0, 0, 0], lods: [], meshForExport: mesh }, mesh };
+  return { part: { name: 'p', sources: [], properties: {}, origin: [0, 0, 0], meshForExport: mesh }, mesh };
 }
 
 test('stepMesh: an edge\'s faces found among its first point\'s, not among all the faces (its work grows with the '

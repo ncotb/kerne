@@ -144,7 +144,7 @@ async () => {
 
 test('tessellateScene\'s records for a backend on this thread (no pool) are a pool\'s, the part\'s size cad-geom\'s to '
   + 'the bit', async () => {
-  const sceneOf = () => ({ roots: [], parts: [{ name: 'p', sources: [{ id: 5 }], origin: [0, 0, 0], lods: [],
+  const sceneOf = () => ({ roots: [], parts: [{ name: 'p', sources: [{ id: 5 }], origin: [0, 0, 0],
     brep: { model: cube().finish() } }], diagnostics: [], materials: [] }) as unknown as Scene;
   const opts = { target: 'rendering' as const, records: true, join: false, fill: false, orient: false };
   using g = await Geometry.open(req.data);

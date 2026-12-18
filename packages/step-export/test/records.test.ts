@@ -43,7 +43,7 @@ const records = (m: MeshRecords): MeshRecords => ({ tessParams: m.tessParams, fa
 /** Part 0 placed as its own product; part 1 a component's own part, without one. */
 function scene(): Scene {
   const part = (name: string, idBase: number, id: number): Part => ({ name, sources: [{ format: 'step', id }],
-    properties: {}, origin: [0, 0, 0], brep: { model: cube(idBase) }, lods: [], meshForExport: slot(idBase) });
+    properties: {}, origin: [0, 0, 0], brep: { model: cube(idBase) }, meshForExport: slot(idBase) });
   return { unit: 'millimetre', parts: [part('a', 0, 300), part('b', 1000, 301)], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [],
     components: [{ name: 'top', sources: [], properties: {}, parts: [{ part: 1, transform: identity() }],

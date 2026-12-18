@@ -69,7 +69,7 @@ function fixture(): Scene {
   const occ = (component: number, t: Mat4, name: string) => ({ component, transform: t, sources: [], properties: {},
     name });
   const part = (name: string, mesh: Mesh, closed: boolean) => ({ name, sources: [], properties: {},
-    origin: [0, 0, 0] as [number, number, number], lods: [], meshForExport: mesh, closed });
+    origin: [0, 0, 0] as [number, number, number], meshForExport: mesh, closed });
   return {
     unit: 'millimetre',
     components: [
@@ -931,16 +931,16 @@ test('our 3MF read back: each part\'s mesh a file mesh (no level), with the reco
   assert.deepEqual(validate(back.scene), []);
   const c = back.scene.parts.find((p) => p.name === 'cube')!, sheet = back.scene.parts.find((p) => p.name === 'sheet')!;
   const m = c.meshesFromFile![0]!;
-  assert.deepEqual([c.meshesFromFile!.length, c.lods, c.meshForExport, m.provenance, m.tessParams, m.faceTriageRecords,
-    m.withheldFaces], [1, [], undefined, 'file', slot.tessParams, r, [14]]);
+  assert.deepEqual([c.meshesFromFile!.length, 'lods' in c, c.meshForExport, m.provenance, m.tessParams,
+    m.faceTriageRecords, m.withheldFaces], [1, false, undefined, 'file', slot.tessParams, r, [14]]);
   const w = sheet.meshesFromFile![0]!;
-  assert.deepEqual([sheet.lods, w.provenance, w.faceTriageRecords], [[], 'file', undefined]);
+  assert.deepEqual(['lods' in sheet, w.provenance, w.faceTriageRecords], [false, 'file', undefined]);
   // Without extras: anyone's 3MF, each object's mesh a file mesh.
   const plain = importAsRead(exported(s, { nonManifold: 'surface' })).scene;
   assert.deepEqual(validate(plain), []);
   assert.ok(plain.parts.length > 0);
   for (const p of plain.parts) {
-    assert.deepEqual([p.meshesFromFile?.length, p.lods, p.meshesFromFile?.[0]!.provenance,
-      p.meshesFromFile?.[0]!.tessParams], [1, [], 'file', undefined]);
+    assert.deepEqual([p.meshesFromFile?.length, 'lods' in p, p.meshesFromFile?.[0]!.provenance,
+      p.meshesFromFile?.[0]!.tessParams], [1, false, 'file', undefined]);
   }
 });
