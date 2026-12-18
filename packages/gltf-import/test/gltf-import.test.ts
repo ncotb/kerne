@@ -4,8 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Document, WebIO } from '@gltf-transform/core';
 import { addLod, exportView, identity, multiply, partInstances, placedName, pruneView, rigidPlacements, tessellateScene,
-  validate, viewDifferences, type ExportView, type Mat4, type Occurrence, type PartRef, type Scene }
-  from '@ncotb/cad-scene';
+  validate, viewDifferences, type ExportView, type Mat4, type Mesh, type Occurrence, type PartRef, type Scene, CHECK,
+  hasCode, RECORDS_VERSION } from '@ncotb/cad-scene';
+import { emptyRecords } from '../../cad-scene/src/records.ts';
 import { glb, gltfJson, type GltfOptions } from '@ncotb/gltf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -127,6 +128,11 @@ test('a foreign glTF: its tree, a part per mesh (its primitives faces), shared, 
   assert.deepEqual(s.rootParts!.map((r) => [r.name, r.part]), [['a', 0]]);
   assert.deepEqual(s.components[0]!.parts.map((r) => [r.name, r.part]), [[undefined, 0], ['line', 1]]);
   assert.equal(s.parts.length, 2);
+  // (Each part's mesh a file mesh, its level's, without records.)
+  for (const p of s.parts) {
+    assert.deepEqual([p.meshesFromFile?.length, p.meshesFromFile?.[0] === p.lods[0]!.mesh,
+      p.meshesFromFile?.[0]!.provenance], [1, true, 'file']);
+  }
   const two = s.parts[0]!;
   assert.deepEqual(two.lods[0]!.mesh.faces, [{ source: 0, start: 0, count: 3 }, { source: 1, start: 3, count: 3 }]);
   assert.deepEqual(Array.from(two.lods[0]!.mesh.indices), [0, 1, 2, 5, 7, 6]);
@@ -619,4 +625,88 @@ test('a unit other than metres: the top nodes turned into it; ours read back as 
     bytes.byteOffset).getUint32(12, true)))) as { scenes: { extras: Record<string, unknown> }[] };
   assert.equal(json.scenes[0]!.extras.fileUnit, undefined);
   await assert.rejects(glb(s, exportView(s), { unit: -1 }), RangeError);
+});
+
+/** The plate's export mesh with records: its level's mesh, as tessellateScene would have made it for manufacturing. */
+function withRecords(s: Scene): Mesh {
+  const r = emptyRecords([8, 7, 9], 25.4);
+  r.triangles.set([1, 1, 1]), r.maxSurfaceDeflectionMillimeters.set([0.01, NaN, 0.02]);
+  r.deflectionCheck.set([CHECK.measured, CHECK.unmeasured, CHECK.bounded]);
+  const slot: Mesh = { ...s.parts[0]!.lods[0]!.mesh, provenance: 'tessellated', faceTriageRecords: r,
+    facesFromFallback: [9], withheldFaces: [7], statedAccuracy: { chordal: 0.05 },
+    tessParams: { primaryBackend: 'kerne', primaryBackendVersion: '1', target: 'manufacturing',
+      deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 10,
+      minTriCornerLimitDegrees: 0, keepFailingFaces: false } };
+  s.parts[0]!.meshForExport = slot;
+  return slot;
+}
+
+test('our glTF read back: each part\'s mesh a file mesh (its level\'s), with the records its export mesh was '
+  + 'written with', async () => {
+  const s = scene();
+  const slot = withRecords(s);
+  const back = await importGltf((await glb(s, exportView(s, lines), { extras: true, compression: 'none' })).bytes);
+  assert.deepEqual(back.diagnostics, []);
+  assert.deepEqual(validate(back.scene), []);
+  const [plate, wire] = back.scene.parts;
+  assert.equal(plate!.meshesFromFile!.length, 1);
+  const m = plate!.meshesFromFile![0]!;
+  assert.equal(m, plate!.lods[0]!.mesh);
+  assert.deepEqual([m.provenance, m.tessParams, m.faceTriageRecords, m.facesFromFallback, m.withheldFaces,
+    m.statedAccuracy], ['file', slot.tessParams, slot.faceTriageRecords, [9], [7], { chordal: 0.05 }]);
+  // (The wire had no export mesh: a file mesh without records.)
+  const w = wire!.meshesFromFile![0]!;
+  assert.deepEqual([w === wire!.lods[0]!.mesh, w.provenance, w.tessParams, w.faceTriageRecords], [true, 'file',
+    undefined, undefined]);
+});
+
+test('our glTF read back: records of another version, or not records, said and left out; the mesh kept', async () => {
+  const s = scene();
+  withRecords(s);
+  const { json } = await gltfJson(s, exportView(s, lines), undefined, { extras: true, compression: 'none' });
+  for (const [mesh, why] of [[(x: Record<string, unknown>) => ({ ...x, recordsVersion: RECORDS_VERSION - 1 }),
+    'recordsVersion'], [() => 'records', 'format']] as const) {
+    const j = JSON.parse(json) as { nodes: { extras?: Record<string, unknown> }[] };
+    for (const n of j.nodes) if (n.extras?.mesh) n.extras.mesh = mesh(n.extras.mesh as Record<string, unknown>);
+    const back = await importGltf({ json: JSON.stringify(j) });
+    const said = back.diagnostics.filter((d) => hasCode(d, 'import.meshRecordsRefused'));
+    assert.ok(said.length > 0, why);
+    for (const d of said) assert.ok(hasCode(d, 'import.meshRecordsRefused') && d.data.why === why);
+    const m = back.scene.parts[0]!.meshesFromFile![0]!;
+    assert.deepEqual([m.provenance, m.tessParams, m.faceTriageRecords, m.indices.length], ['file', undefined,
+      undefined, 9]);
+  }
+});
+
+test('other glTF (no extras): each part\'s mesh a file mesh, without records', async () => {
+  const s = scene();
+  withRecords(s);
+  const back = await importGltf((await glb(s, exportView(s, lines), { compression: 'none' })).bytes);
+  assert.deepEqual(validate(back.scene), []);
+  assert.ok(back.scene.parts.length > 0);
+  for (const p of back.scene.parts) {
+    assert.equal(p.meshesFromFile?.length, 1);
+    const m = p.meshesFromFile![0]!;
+    assert.deepEqual([m === p.lods[0]!.mesh, m.provenance, m.tessParams, m.faceTriageRecords], [true, 'file',
+      undefined, undefined]);
+  }
+});
+
+test('a foreign glTF: a node\'s own mesh beside its children a file mesh too', async () => {
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const acc = (type: 'VEC3' | 'SCALAR', a: Float32Array | Uint16Array) => doc.createAccessor().setType(type)
+    .setArray(a as never).setBuffer(buffer);
+  const pos = acc('VEC3', Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0));
+  const tri = (name: string) => doc.createMesh(name).addPrimitive(doc.createPrimitive().setAttribute('POSITION', pos)
+    .setIndices(acc('SCALAR', Uint16Array.of(0, 1, 2))));
+  doc.createScene('world').addChild(doc.createNode('c').setMesh(tri('own'))
+    .addChild(doc.createNode('d').setMesh(tri('child'))));
+  const { scene: s } = await importGltf(await new WebIO().writeBinary(doc));
+  assert.deepEqual(validate(s), []);
+  assert.equal(s.parts.length, 2);
+  for (const p of s.parts) {
+    assert.deepEqual([p.meshesFromFile?.length, p.meshesFromFile?.[0] === p.lods[0]!.mesh,
+      p.meshesFromFile?.[0]!.provenance], [1, true, 'file']);
+  }
 });

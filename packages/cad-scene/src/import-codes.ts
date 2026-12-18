@@ -157,7 +157,10 @@ export interface ImportDiagnosticData {
   'import.tessellationBeside': { breps: number };
   /** A tessellation claimed by B-rep parts of two products, kept as a part of its own. */
   'import.tessellationClaimed': Record<string, never>;
-  /** A mesh's records (our STEP export's) not read, by `why`: the mesh kept without them, to be judged again. */
+  /**
+   * A mesh's records (our export's: STEP's text form, glTF's and 3MF's extras) not read, by `why`: the mesh kept
+   * without them, to be judged again.
+   */
   'import.meshRecordsRefused': { why: MeshRecordsRefusal };
   /** A style by context, by `kind`. */
   'import.styleByContext': { kind: StyleByContext };

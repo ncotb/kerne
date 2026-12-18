@@ -4,22 +4,25 @@
 //
 // Our files (with our extras: the root's says millimetres, Z up below it) are read as the inverse of exportView and
 // the exporters: tree nodes are component instances (`extras.component.index`), part nodes placed parts
-// (`extras.part`), their meshes the part's level with its faces (ranges, or Draco's per-vertex `_FACE`), and their
+// (`extras.part`), their meshes the part's level with its faces (ranges, or Draco's per-vertex `_FACE`) and its file
+// mesh, the same mesh with the records its export mesh was written with (`extras.mesh`), and their
 // `edges`, `curves` and `points` children its B-rep edges, curves and points. A component's parts and children are
 // the union over its instances (an instance the exporter left out, a hidden one in glTF, comes back hidden), and
 // what one placement shows differently from the part's first (its colours, hidden) becomes an override for that
 // placement alone.
 //
 // Other files (nodes as components, meshes as parts): every node a component placed once, its meshes parts shared
-// wherever the file reuses them, a mesh's groups of triangles (glTF's primitives, as Onshape writes a face each)
-// its faces, numbered from 0, with their own materials; lines and points parts of curves
-// and points, except a child named `edges` of only lines beside one triangle mesh, its edges (as our exporters write
-// B-rep edges without extras); the root from metres, Y up, to millimetres, Z up.
+// wherever the file reuses them (each part's mesh its file mesh too, without records), a mesh's groups of triangles
+// (glTF's primitives, as Onshape writes a face each) its faces, numbered from 0, with their own materials; lines and
+// points parts of curves and points, except a child named `edges` of only lines beside one triangle mesh, its edges
+// (as our exporters write B-rep edges without extras); the root from metres, Y up, to millimetres, Z up.
 
 import type { Component, Diagnostic, Lod, Mat4, Material, Mesh, Occurrence, Part, PartRef, Properties, PropertyValue,
   Scene, SourceId, Vec3 } from './scene.ts';
 import { coded } from './codes.ts';
 import { boundsFrom, levelFrom, measuresFrom, placementFrom, unitFrom } from './measures.ts';
+import { meshRecordsFromJson } from './mesh-records.ts';
+import { RECORDS_VERSION } from './records.ts';
 import { leafParts } from './leaf.ts';
 import { identity, multiply, scaling } from './walk.ts';
 import { scalePart } from './mesh.ts';
@@ -321,9 +324,36 @@ function ourPart(ch: TreeNode, b: Builder): number {
 function ourPlacement(ch: TreeNode, ref: PartRef, b: Builder, path: number[], r: number): void {
   const part = b.parts[ref.part]!;
   const level = ourLevel(ch, b);
-  if (!part.lods.length) part.lods.push({ ...level.lod, ...levelFrom(ch.extras?.level) });
+  if (!part.lods.length) {
+    part.lods.push({ ...level.lod, ...levelFrom(ch.extras?.level) });
+    part.meshesFromFile = [ourFileMesh(level.lod.mesh, ch.extras?.mesh, b)];
+  }
   b.appearance(ref.part, level.appearance, path, r);
   if (!ch.visible) b.overrides.push({ path, ref: r, visible: false, sources: [] });
+}
+
+/**
+ * The level's mesh as the part's file mesh (the same object), with the records our extras carry for it (a part's
+ * `meshForExport` written with extras: meshRecordsJson), where they read; records of another version, or not records
+ * at all, are left out and said (the mesh judged again, as any file mesh without records).
+ */
+function ourFileMesh(mesh: Mesh, j: unknown, b: Builder): Mesh {
+  mesh.provenance = 'file';
+  if (j === undefined) return mesh;
+  const read = meshRecordsFromJson(j);
+  if (!read) {
+    const version = j && typeof j === 'object' && !Array.isArray(j) ? (j as TreeExtras).recordsVersion : undefined;
+    const why = typeof version === 'number' && version !== RECORDS_VERSION ? 'recordsVersion' : 'format';
+    b.diagnostics.push(coded('warning', 'import.meshRecordsRefused', { why }));
+    return mesh;
+  }
+  const { tessParams, statedAccuracy, faceTriageRecords, facesFromFallback, withheldFaces } = read;
+  if (tessParams) mesh.tessParams = tessParams;
+  if (statedAccuracy) mesh.statedAccuracy = statedAccuracy;
+  if (faceTriageRecords) mesh.faceTriageRecords = faceTriageRecords;
+  if (facesFromFallback) mesh.facesFromFallback = facesFromFallback;
+  if (withheldFaces?.length) mesh.withheldFaces = withheldFaces;
+  return mesh;
 }
 
 /** Our tree: components by their index, parts by theirs, instances' differences as overrides. */
@@ -456,8 +486,10 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
       const material = materials[0];
       const faceMaterials = materials.flatMap((x, face) => (face > 0 && x !== undefined && x !== material
         ? [{ face, material: x }] : []));
+      mesh.provenance = 'file';
       return { name: n.name || 'part', sources: [], properties: {}, origin: [0, 0, 0] as Vec3,
-        lods: [{ mesh, from: 'source' as const }], ...(material !== undefined ? { material } : {}),
+        lods: [{ mesh, from: 'source' as const }], meshesFromFile: [mesh],
+        ...(material !== undefined ? { material } : {}),
         ...(faceMaterials.length ? { faceMaterials } : {}) };
     });
     function mergedMesh(node: TreeNode): { mesh: Mesh; materials: (number | undefined)[] } {
@@ -553,8 +585,10 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
         const material = materials[0];
         const faceMaterials = materials.flatMap((x, face) => (face > 0 && x !== undefined && x !== material
           ? [{ face, material: x }] : []));
+        mesh.provenance = 'file';
         return { name: n.name || m.mode, sources: [], properties: {}, origin: [0, 0, 0] as Vec3,
-          lods: [{ mesh, from: 'source' as const }], ...(material !== undefined ? { material } : {}),
+          lods: [{ mesh, from: 'source' as const }], meshesFromFile: [mesh],
+          ...(material !== undefined ? { material } : {}),
           ...(faceMaterials.length ? { faceMaterials } : {}) };
       });
       comp.parts.push({ part, transform: identity() });

@@ -155,6 +155,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
     });
     const p: Part = { name: o.name ?? `object ${o.id}`, sources: [src], properties: propertiesOf(o),
       origin: o.mesh ? [...o.mesh.mesh.origin] : [0, 0, 0], lods: o.mesh ? [{ mesh: o.mesh.mesh, from: 'source' }] : [],
+      ...(o.mesh ? { meshesFromFile: [Object.assign(o.mesh.mesh, { provenance: 'file' as const })] } : {}),
       ...(own !== undefined ? { material: own } : {}), ...(faceMaterials.length ? { faceMaterials } : {}),
       ...(o.type === 'model' ? { closed: true } : o.type === 'surface' ? { closed: false } : {}) };
     parts.set(o, (k = scene.parts.push(p) - 1));
