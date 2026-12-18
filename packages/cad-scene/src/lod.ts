@@ -74,12 +74,11 @@ export function chooseLod(part: Part, wanted: LodWanted = {}): Lod | undefined {
 }
 
 /**
- * Drops triangles with two corners at one position (dropDegenerate) from every part's levels from the source and
- * its file meshes (meshesFromFile, the same repaired mesh where a level is one), as
- * tessellateScene does from its own meshes: the importers' repair of the meshes files give
- * (the package's README.md), so every consumer of an imported scene gets it. Such a triangle draws nothing and
- * holds no gap closed; a codec's quantization makes them (GLBs with Draco or meshopt). Each part dropping any gets an
- * info diagnostic in the scene's. Returns the triangles dropped.
+ * Drops triangles with two corners at one position (dropDegenerate) from every part's levels from the source and its
+ * file meshes (meshesFromFile, the same repaired mesh where a level is one), as tessellateScene does from its own
+ * meshes: the importers' repair of the meshes files give (the package's README.md), so every consumer of an imported
+ * scene gets it. Such a triangle draws nothing and holds no gap closed; a codec's quantization makes them (GLBs with
+ * Draco or meshopt). Each part dropping any gets an info diagnostic in the scene's. Returns the triangles dropped.
  */
 export function dropSourceDegenerate(scene: Scene): number {
   // (A mesh shared between levels is repaired once.)

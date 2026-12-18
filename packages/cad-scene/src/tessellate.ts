@@ -411,11 +411,6 @@ function partSizeHere(model: BrepData, diagnostics: Diagnostic[], source: Part['
   }
 }
 
-/**
- * Tessellate a scene's B-rep parts, `concurrency` at a time; their meshes added as levels. Requests carry each part's
- * B-rep model (`cad-brep`): a backend that reads another format goes behind a tessellator that writes it (step-export's
- * StepTessellator, for STEP); one that takes none of them meshes nothing, with an error saying so.
- */
 /** The meshing limits a target asks of a backend, as a request's fields (those it sets). */
 export function meshingLimits(target: Target): Pick<TessellationRequest, 'maxEdge' | 'elementaryStretchCap'
   | 'elementaryWidthSize' | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'flipShape'
@@ -431,6 +426,11 @@ export function meshingLimits(target: Target): Pick<TessellationRequest, 'maxEdg
     ...(m.thinTilt !== undefined ? { thinTilt: m.thinTilt } : {}) };
 }
 
+/**
+ * Tessellate a scene's B-rep parts, `concurrency` at a time; their meshes added as levels. Requests carry each part's
+ * B-rep model (`cad-brep`): a backend that reads another format goes behind a tessellator that writes it (step-export's
+ * StepTessellator, for STEP); one that takes none of them meshes nothing, with an error saying so.
+ */
 export async function tessellateScene(scene: Scene, tess: Tessellator,
   opts: TessellateOptions): Promise<TessellateResult> {
   const { linearDeflection, angularDeflection, edgeAngularDeflection } = meshDeflections(opts);

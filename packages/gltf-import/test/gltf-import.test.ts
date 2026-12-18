@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Document, WebIO } from '@gltf-transform/core';
-import { addLod, exportView, identity, multiply, partInstances, placedName, pruneView, rigidPlacements, tessellateScene,
-  validate, viewDifferences, type ExportView, type Mat4, type Mesh, type Occurrence, type PartRef, type Scene, CHECK,
-  hasCode, RECORDS_VERSION } from '@ncotb/cad-scene';
+import { addLod, chooseFileMeshes, exportView, identity, multiply, partInstances, placedName, pruneView,
+  rigidPlacements, tessellateScene, validate, viewDifferences, type ExportView, type Mat4, type Mesh, type Occurrence,
+  type PartRef, type Scene, CHECK, hasCode, RECORDS_VERSION } from '@ncotb/cad-scene';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
 import { glb, gltfJson, type GltfOptions } from '@ncotb/gltf-export';
 import { StepTessellator } from '@ncotb/step-export';
@@ -676,6 +676,20 @@ test('our glTF read back: records of another version, or not records, said and l
     assert.deepEqual([m.provenance, m.tessParams, m.faceTriageRecords, m.indices.length], ['file', undefined,
       undefined, 9]);
   }
+});
+
+test('our glTF read back: the choice takes each part\'s file mesh, judging it by the records it came with',
+  async () => {
+  const s = scene();
+  withRecords(s);
+  const back = (await importGltf((await glb(s, exportView(s, lines), { extras: true, compression: 'none' })).bytes))
+    .scene;
+  // At 0.008 mm: face 8 (0.01 mm) a warning, face 9 (0.02 mm) an error under manufacturing (past 2 x).
+  const r = await chooseFileMeshes(back, { target: 'manufacturing', linearDeflection: 0.008, angularDeflection: 0.3,
+    forExport: true });
+  assert.deepEqual(back.parts.map((p) => p.meshForExport === p.meshesFromFile![0]), [true, true]);
+  const said = r.diagnostics.map((d) => (hasCode(d, 'target.summary') ? [d.data.kept, d.data.errors] : d.code));
+  assert.deepEqual(said, [[[9], [{ criterion: 'crit-distance', faces: [9] }]]]);
 });
 
 test('other glTF (no extras): each part\'s mesh a file mesh, without records', async () => {
