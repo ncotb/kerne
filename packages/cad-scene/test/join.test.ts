@@ -9,6 +9,7 @@ import { TARGETS, coded, earsOf, FallbackTessellator, hasCode, JOIN_CORNER, JOIN
   tidyJob, type TidyRequest } from '../src/index.ts';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './geom-module.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);

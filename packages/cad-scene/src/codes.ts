@@ -180,7 +180,10 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'target.partsFailing': { target: string; parts: { part: number; id?: number }[]; written: boolean };
   /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };
-  /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (kerne-workers). */
+  /**
+   * The triage records' inputs (part size, expected counts) couldn't be measured, in a worker (kerne-workers) or, for
+   * records tessellateScene measures itself, on the calling thread.
+   */
   'pool.recordInputsFailed': { error: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
   'face.verdict': { face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[];

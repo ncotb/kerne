@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildSubset, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
 import { hasCode, type TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { oracleHere } from '../packages/kerne-workers/src/node.ts';
+import { type KernePoolBase, oracleHere, type PooledTessellator, poolTriage }
+  from '../packages/kerne-workers/src/node.ts';
 import { refuseStaleModules } from '../scripts/check-dist.ts';
 import { hostLine } from '../scripts/host.ts';
 
@@ -174,4 +175,13 @@ export function errorKey(e: unknown): string {
   if (!(e instanceof Error)) return `thrown ${typeof e}`;
   const code = (e as { code?: unknown }).code;
   return `${e.name}${typeof code === 'string' ? ` ${code}` : ''}`;
+}
+
+/**
+ * Where a check's parts are triaged, as kerne-cli convert triages them: kerne-workers' triage job in `pool`'s workers,
+ * tess-kerne counting crit-triangles' expected triangles there where the backend reported none.
+ */
+export function triageIn(pool: PooledTessellator | KernePoolBase): ReturnType<typeof poolTriage> {
+  return poolTriage('pool' in pool ? pool.pool : pool,
+    import.meta.resolve('../packages/kerne-workers/src/triage-job.ts'));
 }

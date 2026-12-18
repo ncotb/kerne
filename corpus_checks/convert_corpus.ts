@@ -52,7 +52,8 @@ import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName, judgeHere } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName, judgeHere, triageIn }
+  from './corpus.ts';
 import { backendOptions, runAsArgs, runAsLine } from './run_as.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -94,7 +95,8 @@ function timeLimited(d: { data?: unknown }): boolean {
 }
 
 // The process's own: its meshing pool and workers, its glTF reader, its directory for outputs.
-let tess: FallbackTessellator, tidier: Tidier, workers = 1, gltfIo: NodeIO, dir = '', binDir = '';
+let tess: FallbackTessellator, tidier: Tidier, triage: ReturnType<typeof triageIn>, workers = 1, gltfIo: NodeIO,
+  dir = '', binDir = '';
 
 /**
  * A summary's times in seconds. Every run here meshes, so tessellation's time is healing's and meshing's together
@@ -214,7 +216,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     };
     const primary = pool('tess-kerne', 'KerneTessellator'), fallback = pool('kerne-smlib', 'SmlibTessellator');
     tidier = poolTidier(pools[0]!, import.meta.resolve('../packages/cad-scene/src/index.ts'));
-    tess = new FallbackTessellator(primary, fallback, { tidier });
+    triage = triageIn(pools[0]!);
+    tess = new FallbackTessellator(primary, fallback, { tidier, triage });
     await tess.init();
     gltfIo = new NodeIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, KHRDracoMeshCompression])
       .registerDependencies({ 'draco3d.decoder': await draco3d.createDecoderModule() });
@@ -243,7 +246,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     r.planted = planted;
     for (const target of new Set(Object.values(TARGET))) {
       const { meshes, diagnostics } = await tessellateScene(scene, tess, { ...deflections, concurrency: workers, target,
-        tidier,
+        tidier, triage,
         onPart: (_p, _m, done, total) => ctx.progress(`${target}: meshed ${done}/${total}`) });
       // (The parts without a mesh whose errors say a pool's time limit; the plant's part one, or failed otherwise.)
       const timed = scene.parts.flatMap((p, i) => (p.brep && !meshes.has(i) && diagnostics.some((d) =>

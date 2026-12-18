@@ -1,4 +1,4 @@
-#include "tess_kerne/part_size.h"
+#include "cad_geom/part_size.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,9 +9,7 @@
 #include "cad_geom/curve.h"
 #include "cad_geom/surface.h"
 
-namespace tesskerne {
-
-using namespace cadgeom;
+namespace cadgeom {
 
 namespace {
 
@@ -241,7 +239,22 @@ double partSize(const Model& m) {
       for (int j = 0; j < kSamples; j++)
         if (s->eval(at(ru, i), at(rv, j), 0, q) == Status::ok) box.add(q.p);
   }
+  // Surface items, as faces without loops: over their surfaces' domains.
+  const uint8_t* kind = m.u8(CBR_ITEM_KIND);
+  const int32_t* ref = m.i32(CBR_ITEM_REF);
+  for (int i = 0; i < m.rows(CBR_ITEM_KIND); i++) {
+    if (kind[i] != CBR_ITEM_SURFACE) continue;
+    Status st;
+    const std::unique_ptr<Surface> s = makeSurface(m, ref[i], st);
+    if (!s) continue;
+    const SurfaceDomain D = s->domain();
+    if (!finite(D.u) || !finite(D.v)) continue;
+    SurfacePoint q;
+    for (int a = 0; a < kSamples; a++)
+      for (int b = 0; b < kSamples; b++)
+        if (s->eval(at(D.u, a), at(D.v, b), 0, q) == Status::ok) box.add(q.p);
+  }
   return box.diagonal();
 }
 
-} // namespace tesskerne
+} // namespace cadgeom

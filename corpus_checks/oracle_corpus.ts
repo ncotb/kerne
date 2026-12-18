@@ -39,7 +39,7 @@ import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { type FaceMeasure, init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName, judgeHere } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName, judgeHere, triageIn } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -238,7 +238,7 @@ export const check: FileCheck<undefined, Result> = {
       // (Its meshes only referee disagreements: no face's referee withheld.)
       keepFailingFaces: true, linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR,
-      measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
+      measures: true, oracle: false, triage: triageIn(pool), onPart: (i, m) => { meshes.set(i, m); } });
     for (const [pi, part] of scene.parts.entries()) {
       const d = part.brep?.model;
       if (!d) continue;

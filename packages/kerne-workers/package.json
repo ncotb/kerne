@@ -10,6 +10,7 @@
       "default": "./src/browser.ts"
     },
     "./web-worker": "./src/web-worker.ts",
+    "./triage-job": "./src/triage-job.ts",
     "./browser": "./src/browser.ts"
   },
   "dependencies": {

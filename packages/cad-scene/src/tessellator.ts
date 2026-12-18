@@ -73,7 +73,7 @@ export interface TessellationRequest {
    */
   minAngle?: number;
   /**
-   * The longest a triangle's edge may be, as a fraction of the part's size (tess-kerne's partSize; crit-longest-edge in
+   * The longest a triangle's edge may be, as a fraction of the part's size (cad-geom's partSize; crit-longest-edge in
    * the package's README.md), for a backend that can aim at it (tess-kerne); others ignore it. Absent: none.
    */
   maxEdge?: number;
@@ -176,7 +176,7 @@ export interface WorkMeter {
  */
 export interface FaceRecords {
   entityId: Uint32Array;
-  /** crit-longest-edge's reference: the part's size (tess-kerne's partSize), NaN where unknown. */
+  /** crit-longest-edge's reference: the part's size (cad-geom's partSize), NaN where unknown. */
   partSize: number;
   /** crit-complete and crit-triangles: its triangles, degenerate ones included. */
   triangles: Uint32Array;
