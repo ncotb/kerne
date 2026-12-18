@@ -244,8 +244,6 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'occt.curvesUnmapped': { count: number };
   /** Wireframe curves OCCT failed to discretize, left out (kerne-occt). */
   'occt.curvesNoPolygon': { count: number };
-  /** A result from a mesh cache's failed entry (tess-cache), `at` when it was cached (ISO 8601). */
-  'cache.cachedFailure': { at: string };
 }
 
 /**
@@ -503,7 +501,6 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'occt.facesUnmapped': ({ count }) => `${count} faces without a STEP entity id`,
   'occt.curvesUnmapped': ({ count }) => `${count} curves without a STEP entity id`,
   'occt.curvesNoPolygon': ({ count }) => `${count} curves failed to discretize`,
-  'cache.cachedFailure': ({ at }) => `a cached failure from ${at}; retryFailures retries it`,
 };
 
 /** `code`'s message for `data`. */

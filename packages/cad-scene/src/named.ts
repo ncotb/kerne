@@ -142,7 +142,6 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'kerne.folded': (x) => many('face', x.faces),
   'kerne.holesOnly': (x) => many('face', x.faces),
   'kerne.againstSense': (x) => many('face', x.faces),
-  'cache.cachedFailure': none,
   'heal.facesTurned': (x) => rows('shell', x.shells),
   'heal.edgeTwiceLeft': (x) => rows('shell', [x.shell]),
   'heal.sensesFlipped': (x) => rows('face', x.faces),

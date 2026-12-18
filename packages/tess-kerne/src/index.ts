@@ -6,7 +6,7 @@
 // is. The module's C API is native/src/tess_kerne_api.cpp.
 
 import type { Diagnostic, EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest,
-  TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
+  TessellationResult, Tessellator, TessellatorInfo, TessellatorLimits } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
 import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
@@ -354,13 +354,19 @@ export type KerneFactory = (moduleArg: {
 }) => Promise<unknown>;
 
 /**
- * Init options that leave meshes as they are: the module's source, build and name, the counts said in info
- * diagnostics, and the memory budget, which no cache keys on (tess-cache's README says why). Every other option given
- * is in TessellatorInfo.meshOptions, a new one too: one wrongly there costs a cache only entries, one missing wrong
+ * Init options that aren't in TessellatorInfo.meshOptions: those that leave meshes as they are (the module's source,
+ * build and name, the counts said in info diagnostics), and the limits in TessellatorInfo.limits instead (the cap
+ * ceiling and the memory budget, which a cache clears on rather than keys: tess-cache's README says why). Every other
+ * option given is in meshOptions, a new one too: one wrongly there costs a cache only entries, one missing wrong
  * meshes.
  */
 const NOT_MESH_OPTIONS = new Set(['glue', 'wasm', 'version', 'runAs', 'native', 'countInsertions', 'countAngles',
-  'countRounds', 'listPoles', 'countExpected', 'memoryBudget']);
+  'countRounds', 'listPoles', 'countExpected', 'memoryBudget', 'capCeiling']);
+
+/** The point cap's ceiling where none is given (part.h's PartOptions::capCeiling), triangles. */
+const CAP_CEILING = 10_000_000;
+/** The WebAssembly module's memory budget where none is given (tess_kerne_api.cpp's kDefaultMemoryBudget), bytes. */
+const WASM_MEMORY_BUDGET = 3.5 * 2 ** 30;
 
 /** The init options given that change meshes, by name in order (TessellatorInfo.meshOptions). */
 function meshOptionsOf(opts: KerneInitOptions): Record<string, boolean | number | string> {
@@ -710,6 +716,7 @@ export class KerneTessellator implements Tessellator {
           ?.getBuiltinModule?.('node:os') as { totalmem(): number } | undefined;
         if (os) this.nativeBudget = os.totalmem() / 2;
         this.info.version = `${VERSION}, ${version ?? b.buildId}`;
+        this.info.limits = this.limitsOf(opts);
         return;
       }
     }
@@ -745,6 +752,18 @@ export class KerneTessellator implements Tessellator {
     this.info.version = `${VERSION}${id ? `, ${id}` : ''}`;
     this.m = wasmCore(m);
     this.ranAs = 'wasm';
+    this.info.limits = this.limitsOf(opts);
+  }
+
+  /**
+   * The cap ceiling and memory budget meshes are made under, as the core resolves them (tess_kerne_api.cpp): a ceiling
+   * not above 0 the default, a budget negative or not finite the build's (the native build's half the machine's
+   * memory, else the module's).
+   */
+  private limitsOf(opts: KerneInitOptions): TessellatorLimits {
+    const c = opts.capCeiling, b = this.memoryBudget;
+    return { capCeiling: c !== undefined && c > 0 ? c : CAP_CEILING,
+      memoryBudget: b !== undefined && Number.isFinite(b) && b >= 0 ? b : this.nativeBudget ?? WASM_MEMORY_BUDGET };
   }
 
   async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void):

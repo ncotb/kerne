@@ -45,6 +45,21 @@ export interface TessellatorInfo {
    * backend's defaults, which its version keys.
    */
   meshOptions?: Record<string, boolean | number | string>;
+  /**
+   * The limits the backend's init resolved and meshes under, set and unset ones alike (an unset one as the default
+   * it actually uses): the most triangles a face's point cap allows (tess-kerne's capCeiling) and the part's memory
+   * budget in bytes (a request's memoryBudget takes its place for that request). A cache clears the backend's
+   * entries when either changes (tess-cache). Absent: none said (a FallbackTessellator's: each backend says its own).
+   */
+  limits?: TessellatorLimits;
+}
+
+/** TessellatorInfo.limits: each where the backend has it. */
+export interface TessellatorLimits {
+  /** The most triangles a face's point cap allows. */
+  capCeiling?: number;
+  /** The part's memory budget in bytes (0: none). */
+  memoryBudget?: number;
 }
 
 export interface TessellationRequest {

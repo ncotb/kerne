@@ -52,24 +52,21 @@ export class PoolError extends Error implements PoolErrorFields {
 
 /**
  * A request that failed because of its part, not the host: a backend trap (`code` 'trap'), or a time limit reached
- * ('timeout' or 'cpuTimeout', `timeoutMs` the limit). The same request to the same backend would fail the same way,
- * so a cache may keep it; a timeout, only for a limit no longer than this one.
+ * ('timeout' or 'cpuTimeout', `timeoutMs` the limit). A mesh cache keeps none (tess-cache): a trap or a timeout may be
+ * the machine's load as much as the part's.
  */
 export class TessellationError extends Error implements PoolErrorFields {
   readonly code: 'timeout' | 'cpuTimeout' | 'trap';
   readonly timeoutMs?: number;
   readonly lastProgress?: TessellationProgress;
-  /** Where a cache answered with this failure, stored before (tess-cache's): when it was cached (an ISO time). */
-  readonly cachedAt?: string;
 
   constructor(message: string, code: 'timeout' | 'cpuTimeout' | 'trap',
-    fields: Omit<PoolErrorFields, 'job' | 'signal' | 'exitCode'> & { cachedAt?: string } = {}) {
+    fields: Omit<PoolErrorFields, 'job' | 'signal' | 'exitCode'> = {}) {
     super(message);
     this.name = 'TessellationError';
     this.code = code;
     if (fields.timeoutMs !== undefined) this.timeoutMs = fields.timeoutMs;
     if (fields.lastProgress !== undefined) this.lastProgress = fields.lastProgress;
-    if (fields.cachedAt !== undefined) this.cachedAt = fields.cachedAt;
   }
 }
 

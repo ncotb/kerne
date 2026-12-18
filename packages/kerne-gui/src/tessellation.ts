@@ -304,8 +304,7 @@ export class Tessellation {
     // (Each backend's cache's, the primary's first: counted since the pool was made.)
     const caches = c.caches.map((t) => ({ backend: t.info.name, stats: t.stats() }));
     const sum = (k: keyof CacheStats) => caches.reduce((n, x) => n + x.stats[k], 0);
-    const cache: CacheStats = { hits: sum('hits'), failureHits: sum('failureHits'), misses: sum('misses'),
-      errors: sum('errors') };
+    const cache: CacheStats = { hits: sum('hits'), misses: sum('misses'), errors: sum('errors') };
     return { backend, cache, caches, ...(c.limit !== undefined ? { cacheLimit: c.limit } : {}), pools: this.pools };
   }
 
