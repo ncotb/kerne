@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { BrepBuilder } from '@ncotb/cad-brep';
+import { BrepBuilder, modelHash, writeAnalysis } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { tagged, tagOf } from './models.ts';
 import { coded, dispatchOrder, failedPart, faceRecords, hasCode, tessellateScene, type Scene, type TessellationRequest,
@@ -438,4 +439,27 @@ test('tessellateScene with parts: the parts not named are left as they are, fed 
     for (const i of [0, 1]) assert.equal(s.parts[i]!.meshForExport, r.meshes.get(i));
     assert.equal(s.parts[4]!.meshForExport, undefined);
   }
+});
+
+test('tessellateScene names each mesh\'s model: a result\'s own sourceBrepHash (a pool\'s worker\'s), else hashed '
+  + 'here over the model and analysis as given', async () => {
+  const sha = (...xs: Uint8Array[]) => {
+    const h = createHash('sha256');
+    for (const x of xs) h.update(x);
+    return h.digest();
+  };
+  const s = scene();
+  s.parts = [s.parts[0]!, s.parts[1]!];
+  const model = s.parts[1]!.brep!.model;
+  s.parts[1]!.brep!.analysis = writeAnalysis({ analysis: { model: [...await modelHash(model)], uncertainty: [1e-6],
+    measureRelTol: [NaN], measureProject: [0] } });
+  const analysis = new Uint8Array(s.parts[1]!.brep!.analysis.buffer);
+  const t = fake();
+  const inner = t.tessellate.bind(t);
+  t.tessellate = async (req) => ({ ...await inner(req),
+    ...(tagOf(req.data) === 0 ? { sourceBrepHash: 'given' } : {}) });
+  const r = await tessellateScene(s, t, { target: 'rendering', linearDeflection: 0.254, angularDeflection: 0.5 });
+  assert.equal(r.meshes.get(0)!.sourceBrepHash, 'given');
+  const m = new Uint8Array(model.buffer);
+  assert.equal(r.meshes.get(1)!.sourceBrepHash, sha(sha(m), sha(analysis)).toString('hex'));
 });

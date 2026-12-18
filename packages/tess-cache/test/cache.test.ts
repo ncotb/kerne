@@ -787,3 +787,31 @@ test('triage records kept with their measuring\'s version: an entry without them
   assert.equal(bare.calls, 3);
 });
 
+
+test('sourceBrepHash: kept with an entry where the key covers the model and analysis, dropped where a backend that '
+  + 'doesn\'t read the analysis is keyed without it', async () => {
+  /** A Fake whose results name their request's model as a pool's worker does. */
+  class Hashing extends Fake {
+    override async tessellate(r: TessellationRequest): Promise<TessellationResult> {
+      return { ...await super.tessellate(r), sourceBrepHash: `h${r.data[1]}-${r.analysis?.[0] ?? '-'}` };
+    }
+  }
+  const withAnalysis = (a: number) => ({ ...r0(5), analysis: Uint8Array.of(a) });
+  // Reads the analysis: keyed with it, the hash kept, a hit giving it.
+  const reads = new Hashing();
+  reads.info = { ...reads.info, readsAnalysis: true };
+  const r = new CachedTessellator(reads, new MemoryStore());
+  assert.equal((await r.tessellate(withAnalysis(1))).sourceBrepHash, 'h5-1');
+  assert.equal((await r.tessellate(withAnalysis(1))).sourceBrepHash, 'h5-1');
+  assert.equal(reads.calls, 1);
+  // Doesn't: one entry for both analyses, so no hash from a hit (the miss's own result keeps its).
+  const not = new Hashing();
+  const n = new CachedTessellator(not, new MemoryStore());
+  assert.equal((await n.tessellate(withAnalysis(1))).sourceBrepHash, 'h5-1');
+  assert.equal((await n.tessellate(withAnalysis(2))).sourceBrepHash, undefined);
+  assert.equal(not.calls, 1);
+  // Without an analysis the key covers all it hashes: kept.
+  assert.equal((await n.tessellate(r0(6))).sourceBrepHash, 'h6--');
+  assert.equal((await n.tessellate(r0(6))).sourceBrepHash, 'h6--');
+  assert.equal(not.calls, 2);
+});

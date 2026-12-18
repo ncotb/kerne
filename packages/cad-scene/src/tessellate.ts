@@ -21,6 +21,7 @@ import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
 import { AreaOracleError, ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
 import { faceRecords, partSizeHere } from './records.ts';
+import { sourceBrepHash } from './brep-hash.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass,
   type FaceClasses, modelSize, resolveTarget, type Target, type TargetName } from './targets.ts';
@@ -547,6 +548,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
         }
       }
       if (r.indices.length || r.positions.length || r.curves?.length || r.points?.length) mesh = toMesh(r);
+      // The model it was made from (a pool's worker hashed it; else here).
+      if (mesh) mesh.sourceBrepHash = r.sourceBrepHash ?? await sourceBrepHash(asked.data, asked.analysis);
       if (mesh && (opts.dropDegenerate ?? true)) {
         const d = dropDegenerate(mesh);
         mesh = d.mesh;

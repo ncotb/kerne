@@ -363,8 +363,9 @@ export interface Mesh {
    */
   tessParams?: TessellationParameters;
   /**
-   * The B-rep model and analysis it was made from (a file mesh judged against a model: those), as a hash of both, the
-   * way tess-cache keys them; absent where there's no B-rep, or it isn't known.
+   * The B-rep model and analysis it was made from (a file mesh judged against a model: those), as sourceBrepHash
+   * hashes them (brep-hash.ts): set by tessellateScene on every mesh it makes; absent where there's no B-rep, or it
+   * isn't known.
    */
   sourceBrepHash?: string;
   /** Its faces' triage records (as `Lod.records`), where they were made. */
