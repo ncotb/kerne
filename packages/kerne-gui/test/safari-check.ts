@@ -15,7 +15,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { exportView, FallbackTessellator, meshDeflections, tessellateScene } from '@ncotb/cad-scene';
+import { exportView, FallbackTessellator, tessellateScene } from '@ncotb/cad-scene';
 import { glb } from '@ncotb/gltf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -59,9 +59,9 @@ fs.copyFileSync(step, path.join(content, 'as1.stp'));
   const tess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
     new StepTessellator(new SmlibTessellator()));
   await tess.init();
-  await tessellateScene(scene, tess, { edges: true, target: 'rendering' });
+  await tessellateScene(scene, tess, { edges: true, target: 'rendering', forExport: true });
   tess.dispose();
-  fs.writeFileSync(path.join(content, 'as1.glb'), (await glb(scene, exportView(scene, meshDeflections({})))).bytes);
+  fs.writeFileSync(path.join(content, 'as1.glb'), (await glb(scene, exportView(scene))).bytes);
 }
 
 const freePort = () => new Promise<number>((resolve) => {
