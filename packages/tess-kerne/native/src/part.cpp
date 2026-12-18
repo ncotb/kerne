@@ -22,6 +22,7 @@
 #include <unordered_map>
 
 #include "cad_geom/creases.h"
+#include "cad_geom/facet_rule.h"
 #include "cad_geom/geom2d.h"
 #include "cad_geom/surface.h"
 #include "mesh2d_impl.h"
@@ -1272,6 +1273,7 @@ struct PartMesher::Impl {
     for (int f = 0; f < static_cast<int>(faces.size()); f++) {
       FaceMesh& fm = faces[f];
       fm.deviationMeasure = fm.angleMeasure = Measure::unmeasured, fm.deviationValue = fm.angleValue = NAN;
+      fm.angleExcluded = 0;
       if (fm.status != Status::ok || fm.triangles.empty() || !surfaces[f] || !criteria[f] ||
         fm.uv.size() != fm.points.size())
         continue;
@@ -1337,8 +1339,44 @@ struct PartMesher::Impl {
       }
       return true;
     };
+    // Each triangle as the crit-angle rule every backend's mesh is judged by takes it (cad-geom's facet_rule.h; the
+    // rule in cad-oracle's dev notes): its corners as shipped (float32 minus the output's origin), the mesh's fans'
+    // ends the boundary points, each one's distance off the surface its nearest point's (inverted when first asked).
+    const double* oo = o.outputOrigin;
+    const Vec3 origin = std::isfinite(oo[0]) && std::isfinite(oo[1]) && std::isfinite(oo[2]) ? Vec3{oo[0], oo[1], oo[2]}
+      : Vec3{0, 0, 0};
+    const cadgeom::Tolerances tols(m);
+    const Box2& box = critBox[f];
+    const FacetRule rule = facetRule(s, {box.x.lo, box.x.hi}, {box.y.lo, box.y.hi}, tols.part(), tols.face(f),
+      o.d.linear, o.d.angular, origin, kind == CBR_SURFACE_BSPLINE);
+    const std::vector<uint8_t> end = fanEnds(static_cast<int64_t>(nt), static_cast<int>(np),
+      [&](int64_t k) { return fm.triangles[k]; });
+    std::vector<FacetCorner> fc(np);
+    for (size_t v = 0; v < np; v++) {
+      const Vec3 x = fm.points[v] - origin;
+      fc[v].shipped = {static_cast<double>(static_cast<float>(x.x)), static_cast<double>(static_cast<float>(x.y)),
+        static_cast<double>(static_cast<float>(x.z))};
+      fc[v].boundary = end[v] != 0;
+    }
+    std::vector<double> off(np, -1);
+    const auto offSurface = [&](size_t v) {
+      if (off[v] < 0) {
+        const SurfaceInversion inv = invertSurface(s, fc[v].shipped + origin, {box.x.lo, box.x.hi},
+          {box.y.lo, box.y.hi}, tols.part(), &fm.uv[v], nullptr, true);
+        off[v] = inv.status == Status::ok ? inv.distance : NAN;
+      }
+      return off[v];
+    };
+    std::vector<FacetHold> hold(nt);
+    for (size_t t = 0; t < nt; t++) {
+      const int32_t* ix = &fm.triangles[3 * t];
+      const FacetCorner tc[3] = {fc[ix[0]], fc[ix[1]], fc[ix[2]]};
+      hold[t] = rule.hold(tc, [&](int i) { return offSurface(ix[i]); });
+    }
+    uint32_t excluded = 0;
     // The corners first (their normals at hand): one past the angle puts the face past it, sampled, unbounded.
     for (size_t t = 0; t < nt && angBounded; t++) {
+      if (hold[t] != FacetHold::angle) continue;
       const int32_t* ix = &fm.triangles[3 * t];
       const Vec3 g = cross(fm.points[ix[1]] - fm.points[ix[0]], fm.points[ix[2]] - fm.points[ix[0]]);
       Vec2 cuv[3];
@@ -1373,8 +1411,31 @@ struct PartMesher::Impl {
       // Angle.
       const Vec3 g = cross(p[1] - p[0], p[2] - p[0]);
       if (!(norm(g) > 0)) continue;
+      const FacetHold h = hold[t / 3];
+      if (h != FacetHold::angle && h != FacetHold::thin) {
+        if (h != FacetHold::degenerate) excluded++;
+        continue;
+      }
       Vec2 auv[3];
       Vec3 n[3];
+      if (h == FacetHold::thin) {
+        // (Thin: counted only where its facet as shipped is turned over against a corner's normal beyond its
+        // rounding; where only the rounding could turn it, uncertain, left out.)
+        if (!corners(ix, auv, n)) continue;
+        const Vec3 q[3] = {fc[ix[0]].shipped, fc[ix[1]].shipped, fc[ix[2]].shipped};
+        const Vec3 gs = cross(q[1] - q[0], q[2] - q[0]);
+        const double nl = norm(gs), bound = facetRoundingBound(q, nl);
+        bool turned = false, uncertain = false;
+        double worst = 0;
+        for (int i = 0; i < 3; i++) {
+          const double d = dot(gs, n[i]);
+          if (d < -bound) turned = true, worst = std::fmax(worst, std::acos(std::clamp(d / nl, -1.0, 1.0)));
+          else if (d <= bound) uncertain = true;
+        }
+        if (turned) judged = true, angBounded = angExact = false, angLower = std::fmax(angLower, worst);
+        else if (uncertain) excluded++;
+        continue;
+      }
       if (!corners(ix, auv, n)) {
         angBounded = angExact = false;
         continue;
@@ -1410,6 +1471,7 @@ struct PartMesher::Impl {
       }
       fm.deviationMeasure = Measure::sampled, fm.deviationValue = devLower;
     }
+    fm.angleExcluded = excluded;
     if (!judged) return;
     if (angExact) fm.angleMeasure = Measure::exact, fm.angleValue = angLower;
     else if (angBounded) fm.angleMeasure = Measure::bounded, fm.angleValue = angUpper;

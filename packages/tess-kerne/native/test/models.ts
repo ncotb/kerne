@@ -673,6 +673,11 @@ export function sideCusp(variant: 'short' | 'narrow' | '' = ''): BrepBuilder {
 }
 /** bug31251_Albatros #787's face #832, unhealed: edges #799 and #1006 collinear on u = 1 after its first splits. */
 export const albatrosCollinearSide = (): BrepBuilder => cut('albatros-collinear-side.cbr');
+/**
+ * OCC8228 part #10's face #64818 as healed, alone: a B-spline whose mesh at a deflection of 0.1 keeps facets within
+ * the floor of folds, turned right over against their corners' normals, which the angle leaves out (held to none).
+ */
+export const occ8228Fold = (): BrepBuilder => cut('occ8228-fold.cbr');
 
 /**
  * A plane face on z = 0 (uncertainty 1e-3), the square of vertices (0, 0), (10, 0), (10, 10), (0, 10), its loop's

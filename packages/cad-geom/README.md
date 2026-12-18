@@ -95,6 +95,7 @@ The headers in `native/include/cad_geom/` are the contracts; each has its implem
 | `geom2d.h` | 2D geometry in (u, v): curve-curve and self-intersection, signed area, a point against loops, loops' nesting, with periods and pole lines; the periods a loop meeting a pole takes off its winding (`poleUnwind`) | `geom2d.cpp` |
 | `project.h` | `projectCurve`: a 3D curve to a p-curve, exact by a table where it can be, else traced by continuation and fitted; `offSurfaceLimit`; p-curves as numbers between modules | `project.cpp`, `project_exact.cpp`, `project_trace.cpp` |
 | `creases.h`, `folds.h` | a face's C0 creases (iso-lines where the normal jumps) and folds (where S_u x S_v passes through zero), for meshers | `creases.cpp`, `folds.cpp` |
+| `facet_rule.h` | the crit-angle rule every backend's mesh is judged by: which triangles a face's angle takes, which only where turned over, which it leaves out (tess-kerne's measure and cad-oracle's judge) | `facet_rule.cpp` |
 
 `curve_impl.h`, `surface_impl.h` and `project_impl.h` are the implementations' shared internals (`CurveImpl`, `SurfaceImpl`), not contracts.
 

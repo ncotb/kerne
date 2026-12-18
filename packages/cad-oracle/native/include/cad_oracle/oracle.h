@@ -307,10 +307,11 @@ struct JudgedTriangles {
  * found at the samples: the sides' middles, the centroids and the vertices inside the mesh (a vertex on its boundary
  * only seeds its neighbours' feet: its distance is the model's gap, an edge within its tolerance of the surface), a
  * lower bound on the mesh's worst. `angle` (crit-angle) the worst angle between a facet's normal and the surface's,
- * turned by the face's sense, at the triangle's samples (corners included), 0 to pi; a triangle thinner than the
- * refinement floor (twice its area over its longest side under the larger of the part's tolerance and a tenth of the
- * deflection) counts only where turned past pi / 2, and a triangle with a corner at a singularity (a pole, an apex)
- * not at all (a foot within the global search's tolerance of a pole or apex is at it, however found). Each judged
+ * turned by the face's sense, at the triangle's samples (corners included), 0 to pi, over the triangles the crit-angle
+ * rule every backend is judged by takes (cad-geom's facet_rule.h): a thin one (twice its area over its longest side
+ * under the refinement floor) only where turned past pi / 2 beyond its rounding; those it leaves out (below the floor,
+ * at a pole or an apex, by a fold, a fold's sliver, unresolved, loose, or thin and of uncertain side) not at all,
+ * counted (`excluded`). Each judged
  * where some sample resolved (else NaN, not judged). The vertices are visited across the mesh's adjacency; a sample's
  * foot is found locally from a neighbour's (u, v) (a vertex's: the one that reached it), taken where within the
  * deflection, else by the global search in a window round that (u, v) where that lands within it, else over the
@@ -328,6 +329,8 @@ struct FaceJudgement {
    * of pi / 2 their float32 corners' rounding leaves uncertain (neither counted nor exempt: unknown).
    */
   int64_t skipDegenerate = 0, skipSingular = 0, skipThin = 0, skipNoNormal = 0, skipUncertain = 0;
+  /** The triangles the crit-angle rule leaves out of the angle (a record's angleExcludedTriangles). */
+  int64_t excluded = 0;
   /**
    * The corners' allowances: corners taken at their feet for their facets by an edge's or a vertex's tolerance past
    * the part's (`allowed`), and the work of finding those (`allowanceWork`: edges sampled, edges' boxes tried, the
@@ -400,10 +403,11 @@ public:
   std::vector<int> nesting(int body);
   /**
    * Face `face`'s (a row of the face table) triangles `m` judged against its surface (FaceJudgement), `deflection` the
-   * linear deflection the mesh was made for (the thin-triangle floor's, and the searches' tolerances' scale). Nothing
-   * judged where the face has no surface, no triangles, an index past the vertices or the deflection isn't positive.
+   * linear deflection the mesh was made for (the thin-triangle floor's, and the searches' tolerances' scale), `angle`
+   * the angular deflection it was made for (radians; the rule's loose corners; 0 or NaN for none). Nothing judged where
+   * the face has no surface, no triangles, an index past the vertices or the deflection isn't positive.
    */
-  FaceJudgement judgeFace(int face, const JudgedTriangles& m, double deflection, JudgeScratch& scratch);
+  FaceJudgement judgeFace(int face, const JudgedTriangles& m, double deflection, double angle, JudgeScratch& scratch);
   /** The model's views. */
   const cadgeom::Model& model() const;
 

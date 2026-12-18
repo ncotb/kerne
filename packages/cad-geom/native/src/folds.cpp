@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 
 namespace cadgeom {
@@ -193,6 +194,67 @@ std::vector<Fold> findFolds(const Surface& s, Range ru, Range rv,
     for (size_t k = 0; k < nodes.size(); k++)
       if (in(static_cast<int>(k)) && !used[k] && (pass || degree(static_cast<int>(k)) <= 1)) chain(static_cast<int>(k));
   return out;
+}
+
+std::vector<std::vector<Vec3>> foldLines(const Surface& s, Range ru, Range rv, double faceTol,
+  std::vector<std::vector<Vec3>>* narrow) {
+  std::vector<std::vector<Vec3>> lines;
+  if (!std::isfinite(ru.lo) || !std::isfinite(ru.hi) || !std::isfinite(rv.lo) || !std::isfinite(rv.hi)) return lines;
+  const double size = std::max(ru.hi - ru.lo, rv.hi - rv.lo);
+  const std::vector<Fold> folds = findFolds(s, ru, rv,
+    [](const Vec2*, int n, int* side) { std::fill(side, side + n, 0); }, [&](Vec2) { return 1e-7 * size; });
+  for (const Fold& F : folds) {
+    const bool thin = F.depth > 0 && F.depth <= faceTol;
+    if (thin && !narrow) continue;
+    std::vector<Vec3> L;
+    for (Vec2 x : F.uv) {
+      SurfacePoint q;
+      if (s.eval(x.x, x.y, 0, q) == Status::ok) L.push_back(q.p);
+    }
+    if (!L.empty()) (thin ? *narrow : lines).push_back(std::move(L));
+  }
+  return lines;
+}
+
+Status foldNormal(const Surface& s, double u, double v, double tol, Vec3& n, bool* folded) {
+  if (folded) *folded = false;
+  const Status st = s.normal(u, v, n);
+  if (st != Status::ok || !(tol > 0)) return st;
+  SurfacePoint q;
+  if (s.eval(u, v, 1, q) != Status::ok) return st;
+  const SurfaceDomain dom = s.domain();
+  Vec3 sum{0, 0, 0};
+  bool any = false;
+  for (int d = 0; d < 2; d++) {
+    const double speed = norm(d ? q.dv : q.du), x = d ? v : u, period = d ? dom.vPeriod : dom.uPeriod;
+    const Range r = d ? dom.v : dom.u;
+    if (!(speed > 0)) continue;
+    // (The side `sign` of x about tol away in 3D: the step halved or doubled towards it, within a bounded domain;
+    // along a period never past a quarter of it, as a tube thinner than the tolerance would find its own far side.)
+    const double cap = period > 0 ? 0.25 * period : std::numeric_limits<double>::infinity();
+    auto side = [&](double sign, Vec3& out) {
+      double h = std::min(tol / speed, cap), y = x;
+      for (int it = 0; it < 8; it++) {
+        y = x + sign * h;
+        if (!(period > 0)) y = std::clamp(y, std::isfinite(r.lo) ? r.lo : y, std::isfinite(r.hi) ? r.hi : y);
+        if (y == x) return false;
+        SurfacePoint p;
+        if (s.eval(d ? u : y, d ? y : v, 0, p) != Status::ok) return false;
+        const double dist = norm(p.p - q.p);
+        if (dist > 2 * tol) h *= 0.5;
+        else if (dist < 0.5 * tol && y == x + sign * h && h < cap) h = std::min(2 * h, cap);
+        else break;
+      }
+      return s.normal(d ? u : y, d ? y : v, out) == Status::ok;
+    };
+    Vec3 na, nb;
+    if (!side(-1, na) || !side(1, nb)) continue;
+    if (dot(na, nb) > 0 && dot(n, na) < 0 && dot(n, nb) < 0) sum = sum + na + nb, any = true;
+  }
+  if (!any || !(norm(sum) > 0)) return st;
+  n = (1 / norm(sum)) * sum;
+  if (folded) *folded = true;
+  return st;
 }
 
 } // namespace cadgeom

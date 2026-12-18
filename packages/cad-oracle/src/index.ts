@@ -104,10 +104,10 @@ export const ORACLE_WHY_WORDS: { readonly [W in OracleWhy]: string } = {
 const whyOf = (k: number): OracleWhy | undefined => (k > 0 && k < WHYS.length ? WHYS[k] as OracleWhy : undefined);
 
 /** Numbers per face co_judge_mesh writes (its kJudgeOut). */
-const OUT = 17;
+const OUT = 18;
 
 /** The module's C API version this layer speaks (co_api_version). */
-const API_VERSION = 13;
+const API_VERSION = 14;
 
 /** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
 /** What an Oracle refuses, a caller's bug, by OracleError's code: its data. */
@@ -416,6 +416,11 @@ export interface MeshJudgement {
   normalAngle: Float64Array;
   /** Each face's samples on an uncertain side of 90 degrees. */
   uncertain: Float64Array;
+  /**
+   * Each face's triangles the crit-angle rule leaves out of its angle (cad-geom's facet_rule.h: below the floor, at a
+   * pole or an apex, by a fold, a fold's sliver, unresolved, loose, or thin and of uncertain side), counted apart.
+   */
+  angleExcluded: Float64Array;
   /** The samples judged, over every face. */
   samples: number;
   /** The feet tried locally, from each sample's seed. */
@@ -599,11 +604,12 @@ export class Oracle {
 
   /**
    * A mesh judged against the model, face by face (oracle.h's judgeFace and FaceJudgement), `deflection` the linear
-   * deflection it was made for: per face of `mesh.faces`, in order, crit-distance's and crit-angle's values (NaN where
-   * not judged: no triangles, no surface, nothing resolved, or no face of that id or several), each a lower bound on
-   * the mesh's worst (samples); and the work, summed over the faces. Faces with no id aren't judged.
+   * deflection it was made for and `angle` the angular one (radians; absent, none: no loose corners left out): per face
+   * of `mesh.faces`, in order, crit-distance's and crit-angle's values (NaN where not judged: no triangles, no surface,
+   * nothing resolved, or no face of that id or several), each a lower bound on the mesh's worst (samples); and the
+   * work, summed over the faces. Faces with no id aren't judged.
    */
-  judgeMesh(mesh: JudgedMesh, deflection: number): MeshJudgement {
+  judgeMesh(mesh: JudgedMesh, deflection: number, angle?: number): MeshJudgement {
     const x = this.x, n = mesh.faces.length, ix = mesh.indices;
     for (let f = 0; f < n; f++) {
       const { start, count } = mesh.faces[f]!;
@@ -624,10 +630,11 @@ export class Oracle {
         F[3 * f] = g.entityId ?? 0, F[3 * f + 1] = g.start, F[3 * f + 2] = g.entityId === null ? 0 : g.count;
       }
       const [ox, oy, oz] = [mesh.origin[0]!, mesh.origin[1]!, mesh.origin[2]!];
-      x._co_judge_mesh!(this.live(), p, nv, ox, oy, oz, q, ix.length, r, n, deflection, o);
+      x._co_judge_mesh!(this.live(), p, nv, ox, oy, oz, q, ix.length, r, n, deflection, angle ?? NaN, o);
       const O = x.HEAPF64.subarray(o / 8, o / 8 + OUT * n);
       const out: MeshJudgement = { entityId: new Uint32Array(n), deviation: new Float64Array(n),
-        normalAngle: new Float64Array(n), uncertain: new Float64Array(n), samples: 0, local: 0, windowed: 0, global: 0,
+        normalAngle: new Float64Array(n), uncertain: new Float64Array(n), angleExcluded: new Float64Array(n),
+        samples: 0, local: 0, windowed: 0, global: 0,
         boundaryWork: 0, windowRects: 0, globalRects: 0, allowed: 0, allowanceWork: 0,
         skips: { degenerate: 0, singular: 0, thin: 0, noNormal: 0, uncertain: 0 } };
       // (A value not judged comes as NaN; the judged bits say the same.)
@@ -640,7 +647,7 @@ export class Oracle {
         out.windowRects += O[at + 8]!, out.globalRects += O[at + 9]!;
         out.skips.degenerate += O[at + 10]!, out.skips.singular += O[at + 11]!, out.skips.thin += O[at + 12]!;
         out.skips.noNormal += O[at + 13]!, out.skips.uncertain += O[at + 14]!, out.uncertain[f] = O[at + 14]!;
-        out.allowed += O[at + 15]!, out.allowanceWork += O[at + 16]!;
+        out.allowed += O[at + 15]!, out.allowanceWork += O[at + 16]!, out.angleExcluded[f] = O[at + 17]!;
       }
       return out;
     } finally {
