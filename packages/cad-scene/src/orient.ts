@@ -147,8 +147,8 @@ export const againstHealedMessage = (turned: readonly Turned[], backend: string)
  * mesh went against the healed model. Its triage records, where it has them, say which faces were turned (j:
  * recordOriented), and their crit-angle is the turned mesh's (judgeTurned).
  */
-export function orientResult(d: BrepData, r: TessellationResult, deflection: number, healed?: { backend: string }):
-  TessellationResult {
+export function orientResult(d: BrepData, r: TessellationResult, deflection: number, healed?: { backend: string },
+  angle?: number): TessellationResult {
   const turned = wrongShells(d, r, deflection);
   const ids = new Set<number>();
   for (const { shell: s } of turned) for (let j = d.shell.first[s]!, end = j + d.shell.count[s]!; j < end; j++)
@@ -193,7 +193,8 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
   // (Each copy a split of its vertex's class.)
   const out = withSplit({ ...r, positions, indices, ...(normals ? { normals } : {}), diagnostics: [...r.diagnostics,
     note], ...records }, splitAfterCopies(r, n, copied));
-  return records.records ? { ...out, records: judgeTurned(d, out, records.records, ids, deflection, !!healed) } : out;
+  return records.records ? { ...out, records: judgeTurned(d, out, records.records, ids, deflection, !!healed,
+    angle) } : out;
 }
 
 /**
@@ -205,7 +206,7 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
  * crit-distance doesn't depend on the winding: kept.
  */
 function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: ReadonlySet<number>,
-  deflection: number, healed: boolean): FaceRecords {
+  deflection: number, healed: boolean, angular: number | undefined): FaceRecords {
   const check = rec.surfaceAngleCheck.slice(), angle = rec.maxSurfaceAngleDeviationDegrees.slice();
   const excluded = rec.angleExcludedTriangles.slice();
   const rowOf = new Map<number, number>();
@@ -218,7 +219,8 @@ function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: 
   const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && ids.has(f.entityId));
   const judge = healed && faces.length ? requiredMeshJudge() : undefined;
   if (judge) {
-    const j = judge.judge(d, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection);
+    const j = judge.judge(d, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection,
+      angular);
     for (let i = 0; i < faces.length; i++) {
       const k = rowOf.get(faces[i]!.entityId!), a = j.normalAngle[i]! * 180 / Math.PI;
       if (k === undefined) continue;
