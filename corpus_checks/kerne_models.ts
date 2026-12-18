@@ -13,8 +13,8 @@
 //     the target (a hole: no backend meshed it), and any face meshed by ours that the chain's mesh lacks and the
 //     target didn't withhold (none expected);
 //   - withheld by the target (manufacturing): the faces whose mesh, ours's or the fallback's, is in error under it,
-//     left out of the mesh the user gets (the level's withheld faces), apart from holes, by criterion in error (the
-//     level's records classed again at the deflection the target floors the part's to, as tessellateScene judged
+//     left out of the mesh the user gets (its withheldFaces), apart from holes, by criterion in error (the
+//     mesh's records classed again at the deflection the target floors the part's to, as tessellateScene judged
 //     them; a face in error by several counted under each);
 //   - kept with defects, apart from failed: the faces ours meshes and keeps with a small defect (tess-kerne's
 //     keepDefects: turned, past its deflection, at its point cap), by defect;
@@ -44,15 +44,15 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import { classifyAll, coded, CRITERIA, deflectionFor, type FaceDefect, FallbackTessellator, hasCode,
-  type KerneCauseFigures, type Mesh, MESH_PROFILES, modelSize, TARGETS, tessellateScene, type TessellationProgress,
-  type TessellationRequest, type TessellationResult, type Tessellator }
+  type KerneCauseFigures, type Mesh, meshDeflections, MESH_PROFILES, modelSize, TARGETS, tessellateScene,
+  type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator }
   from '../packages/cad-scene/src/index.ts';
 import { BODY_KIND, type BrepData, decode, ITEM_KIND } from '../packages/cad-brep/src/index.ts';
 import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_causes.ts';
-import { checkHeader, corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
+import { checkHeader, corpusFiles, dropLevels, shortName, judgeHere, triageIn } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -242,6 +242,9 @@ if (import.meta.main) {
       onPart: (_i, _m, done, n) => {
         if (done % 50 === 0 || done === n) process.stderr.write(`  ${name}: ${done}/${n}\n`);
       } });
+    dropLevels(scene);
+    // (The deflections asked, as the target's records are classed again at them.)
+    const asked = meshDeflections({ profile: 'medium' });
     const C = counts();
     perFile.set(name, C);
     for (let i = 0; i < scene.parts.length; i++) {
@@ -286,21 +289,23 @@ if (import.meta.main) {
       if (PLANT === 'hole' && mesh && planted.size) {
         for (const fc of mesh.faces) if (fc.source !== null && planted.has(fc.source)) fc.count = 0;
       }
-      const lod = p.lods.find((l) => l.target === TARGET.name);
-      // (Planted in the level itself, so a level not found or read wrong misses it.)
-      if (PLANT === 'withheld' && lod && i === firstWithFaces(scene) && r && !(r instanceof Error)) {
-        const fc = lod.mesh.faces.find((x) => x.count > 0 && x.source !== null && !lod.withheld?.includes(x.source)
+      const slot = p.meshForManufacturing;
+      // (Planted in the target's mesh itself, so a slot not found or read wrong misses it.)
+      if (PLANT === 'withheld' && slot && i === firstWithFaces(scene) && r && !(r instanceof Error)) {
+        const fc = slot.faces.find((x) => x.count > 0 && x.source !== null && !slot.withheldFaces?.includes(x.source)
           && r.faces.some((y) => y.entityId === x.source && y.count > 0));
-        if (fc) lod.withheld = [...(lod.withheld ?? []), fc.source!], planted.add(fc.source!), plantedFaces++;
+        if (fc) {
+          slot.withheldFaces = [...(slot.withheldFaces ?? []), fc.source!], planted.add(fc.source!), plantedFaces++;
+        }
         if (fc && mesh) for (const x of mesh.faces) if (x.source === fc.source) x.count = 0;
       }
-      const withheld = new Set(lod?.withheld ?? []);
+      const withheld = new Set(slot?.withheldFaces ?? []);
       /** Each withheld face's criteria in error, as tessellateScene judged it. */
       const heldBy = new Map<number, string[]>();
-      if (lod?.records && withheld.size) {
-        const lin = deflectionFor(TARGET, lod.linearDeflection!, modelSize(d));
-        const { faces: classed } = classifyAll(lod.records, TARGET, { linearDeflection: lin,
-          angularDeflection: lod.angularDeflection! });
+      if (slot?.faceTriageRecords && withheld.size) {
+        const lin = deflectionFor(TARGET, asked.linearDeflection, modelSize(d));
+        const { faces: classed } = classifyAll(slot.faceTriageRecords, TARGET, { linearDeflection: lin,
+          angularDeflection: asked.angularDeflection });
         for (const f of classed) {
           if (withheld.has(f.entityId)) heldBy.set(f.entityId, CRITERIA.filter((x) => f.criteria[x].class === 'error'));
         }

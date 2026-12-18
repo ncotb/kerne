@@ -32,13 +32,13 @@ import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, K
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { MeshoptDecoder } from 'meshoptimizer';
-import { TARGETS, meshDeflections, exportView, identity, multiply, tessellateScene, type ExportNode, type Look,
+import { meshDeflections, exportView, identity, multiply, tessellateScene, type ExportNode, type Look,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { glb } from '../packages/gltf-export/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
+import { corpusFiles, dropLevels, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -159,11 +159,13 @@ export const check: FileCheck<undefined, Tallies> = {
     totals.files++;
     const problem = (msg: string) => { totals.problems++; problems.push(`${name}: ${msg}`); };
     const { scene } = await importStep(bytes);
-    const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { target: 'rendering', ...MESHING, edges: true, concurrency: workers, triage: triageIn(tess) });
-    const view = exportView(scene, { ...MESHING, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle,
-      edges: true,
-      curves: true });
+    // (Each part's export mesh: a file's for a part without a B-rep, as convert chooses it; the B-rep parts'
+    // tessellated.)
+    await fileMeshesForExport(scene, { target: 'rendering', ...MESHING });
+    await tessellateScene(scene, cachedMesher(tess), { target: 'rendering', ...MESHING, edges: true,
+      concurrency: workers, triage: triageIn(tess), forExport: true });
+    dropLevels(scene);
+    const view = exportView(scene, { edges: true, curves: true });
 
     const te = performance.now();
     const out = await glb(scene, view, { hidden: 'extension', compression: 'none', extras: true });

@@ -17,14 +17,14 @@
 // Prints the 3MF sizes and the export and read times. Usage:
 //   node corpus_checks/threemf_corpus.ts [file-list.txt] [max MB, default 1000]  (progress on standard error)
 import fs from 'node:fs';
-import { TARGETS, meshDeflections, exportView, identity, multiply, scaling, tessellateScene, type ExportNode,
+import { meshDeflections, exportView, identity, multiply, scaling, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { modelUnit, threemf } from '../packages/3mf-export/src/index.ts';
 import { OBJECT_TYPE, read3mf, type Read3mf } from '../packages/3mf-export/test/read3mf.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
+import { corpusFiles, dropLevels, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -102,10 +102,13 @@ export const check: FileCheck<undefined, Tallies> = {
       if (listed++ < 100) problems.push(`${name}: ${msg}`);
     };
     const { scene } = await importStep(bytes);
-    const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { target: 'manufacturing', ...MESHING, concurrency: workers, triage: triageIn(tess) });
-    const view = exportView(scene, { ...MESHING, target: 'manufacturing',
-      minAngle: TARGETS.manufacturing.meshing.minAngle });
+    // (Each part's export mesh: a file's for a part without a B-rep, as convert chooses it; the B-rep parts'
+    // tessellated.)
+    await fileMeshesForExport(scene, { target: 'manufacturing', ...MESHING });
+    await tessellateScene(scene, cachedMesher(tess), { target: 'manufacturing', ...MESHING, concurrency: workers,
+      triage: triageIn(tess), forExport: true });
+    dropLevels(scene);
+    const view = exportView(scene);
 
     const te = performance.now();
     const out = threemf(scene, view, { nonManifold: 'surface', hidden: 'keep' });

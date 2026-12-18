@@ -33,9 +33,13 @@ export interface FileChoiceOptions {
   triage?: Triage;
 }
 
-/** What chooseFileMeshes did: each part's chosen file mesh by index, and diagnostics for parts kept failing. */
+/** What chooseFileMeshes did. */
 export interface FileChoice {
+  /** Each part's chosen file mesh, by the part's index. */
   chosen: Map<number, Mesh>;
+  /** The parts without a B-rep kept with a file mesh that has a face in error under the target, by index. */
+  failing: number[];
+  /** A target.summary warning for each part kept with faces failing. */
   diagnostics: Diagnostic[];
 }
 
@@ -78,12 +82,14 @@ function byCriterion(faces: readonly FaceClasses[], cls: 'error' | 'warn'): Crit
  * of its file meshes that meets the target at the limits in effect, as the file says (its records); parts without
  * file meshes, and B-rep parts none of whose file meshes qualify, are left as they are (to be tessellated). A part
  * without a B-rep takes its best whatever: one qualifying, else the one with the fewest faces failing (then the
- * coarsest), its faces in error said in a target.summary warning (`kept`); one without records as it is.
+ * coarsest), its faces in error said in a target.summary warning (`kept`) and the part in `failing` where there are
+ * any; one without records as it is.
  */
 export async function chooseFileMeshes(scene: Scene, opts: FileChoiceOptions): Promise<FileChoice> {
   const target = resolveTarget(opts.target);
   const slot = TARGET_SLOTS[target.name];
   const chosen = new Map<number, Mesh>();
+  const failing: number[] = [];
   const diagnostics: Diagnostic[] = [];
   for (const [i, part] of scene.parts.entries()) {
     const files = part.meshesFromFile ?? [];
@@ -97,6 +103,7 @@ export async function chooseFileMeshes(scene: Scene, opts: FileChoiceOptions): P
       const source = part.sources[0];
       const ids = (cls: 'error' | 'warn') => pick.failing.filter((f) => f.overall === cls).map((f) => f.entityId)
         .sort((a, b) => a - b);
+      if (ids('error').length) failing.push(i);
       diagnostics.push({ ...coded('warning', 'target.summary', { target: { name: target.name,
         minAngle: target.meshing.minAngle, ...(target.meshing.maxEdge !== undefined
           ? { maxEdge: target.meshing.maxEdge } : {}) }, withheld: [], kept: ids('error'), warned: ids('warn'),
@@ -104,7 +111,7 @@ export async function chooseFileMeshes(scene: Scene, opts: FileChoiceOptions): P
       ...(source ? { source } : {}) });
     }
   }
-  return { chosen, diagnostics };
+  return { chosen, failing, diagnostics };
 }
 
 /** What judgeFileMeshes takes. */
