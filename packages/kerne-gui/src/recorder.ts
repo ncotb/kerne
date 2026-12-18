@@ -50,6 +50,7 @@ import { withEdgeAngle, type TessellationSettings } from './tessellation.ts';
 import type { Ui, UiEvent } from './ui.ts';
 import { type At, type Divergence, type EdgeFound, isStep, NOT_REPLAYED, type ReplayAborted } from './replay-report.ts';
 import type { DetectOn, EdgeDetection } from './edges.ts';
+import type { ExportMeshing } from './export-formats.ts';
 import type { AppearanceOverride } from './model.ts';
 import type { CameraState } from './view-state.ts';
 import type { Viewer } from './viewer.ts';
@@ -69,6 +70,8 @@ export type RecordedEvent = { t: number } & (
   | { type: 'control'; path: string; value?: unknown; shift?: true }
   /** Mesh edge detection's values set (edge-dialog.ts). */
   | { type: 'detection'; detection: EdgeDetection }
+  /** Export's B-rep meshing... chosen (export-dialog.ts): replayed as the page's later exports' meshing. */
+  | { type: 'exportMeshing'; meshing: ExportMeshing }
   /** A view along a corner or an edge of the view cube (its direction and up in the world), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift?: true }
   /** The view rolled by a click on the gnomon's origin box: degrees, counterclockwise as seen (negative, clockwise). */
@@ -299,6 +302,7 @@ export class Recorder {
     } else if (e.type === 'appearance') {
       if (model) this.push({ type: 'appearance', path: model.pathOf(e.id), override: e.override });
     } else if (e.type === 'detection') this.push({ type: 'detection', detection: e.detection });
+    else if (e.type === 'exportMeshing') this.push({ type: 'exportMeshing', meshing: e.meshing });
     else if (e.type === 'look') {
       this.push({ type: 'look', dir: e.dir, up: e.up, ...(e.shift ? { shift: true as const } : {}) });
     }
@@ -505,6 +509,9 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
     } else if (e.type === 'detection') {
       ui.setEdgeDetection(e.detection);
       applied++;
+    } else if (e.type === 'exportMeshing') {
+      ui.setExportMeshing(e.meshing);
+      applied++;
     } else if (e.type === 'look') {
       ui.lookToward(e.dir, e.up, !!e.shift);
       applied++;
@@ -666,7 +673,7 @@ export function legacyPath(path: string, viewer?: Viewer): string {
 
 /** The events replay applies (and so waits for the viewer before). */
 const APPLIED = new Set<RecordedEvent['type']>(['load', 'control', 'api', 'select', 'camera', 'pick', 'state',
-  'detection', 'detect', 'look', 'roll']);
+  'detection', 'exportMeshing', 'detect', 'look', 'roll']);
 
 /** What a replay in real time shows besides the events themselves: the pointer, and the camera turning in drags. */
 class Show {

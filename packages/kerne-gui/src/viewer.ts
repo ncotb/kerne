@@ -45,8 +45,9 @@ import { coverBox, matte, scaledCanvas, type Circle, type Rect } from './screens
 import type { FromModelWorker, ToModelWorker } from './model-worker.ts';
 import { DEFAULT_DETECTION, type DetectOn, type EdgeDetection } from './edges.ts';
 import type { EdgeAnswer, EdgeRequest } from './edge-worker.ts';
-import type { MeshFacts, Meshing, ModelEvent, ModelInput } from './model-load.ts';
-import { arrayBuffers, type LentMeshes, MESH_ARRAYS, meshByKey, meshKeys, type Slot, SLOTS } from './mesh-lending.ts';
+import type { Meshing, ModelEvent, ModelInput } from './model-load.ts';
+import { arrayBuffers, type LentMeshes, MESH_ARRAYS, type MeshArrays, meshByKey, meshKeys, type Slot, SLOTS }
+  from './mesh-lending.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import type { Exported } from './export-model.ts';
 import type { ExportRequest } from './export-formats.ts';
@@ -74,7 +75,10 @@ export const EXPORT_SILENCE_MS = 60_000;
 
 /** The model worker's messages about a load. */
 type LoadMessage = Exclude<FromModelWorker, { type: 'exported' | 'export-error' | 'beat' | 'cancelled'
-  | 'export-progress' }>;
+  | 'export-progress' | 'meshes-back' }>;
+
+/** A mesh's arrays, to lend (mesh-lending.ts). */
+const arraysOf = (m: Mesh): MeshArrays => Object.fromEntries(MESH_ARRAYS.flatMap((k) => (m[k] ? [[k, m[k]]] : [])));
 
 /** How long to wait for the model worker to take a cancel before going on without (ms): it may be lost. */
 const CANCEL_WAIT_MS = 10_000;
@@ -454,7 +458,7 @@ export class Viewer {
   onModel?: (nodes: NodeModel) => void;
   /** Meshes arrived: parts' detail in the node model changed. */
   onMeshes?: () => void;
-  /** Meshes' facts arrived (what they were made with, their records): what Details says of them changed. */
+  /** File meshes' facts arrived (their records, judged): what Details says of them changed. */
   onMeshFacts?: () => void;
   /** `loadPhase` changed (the status line's spinner). Not onMeshes: nothing meshed has changed. */
   onPhase?: () => void;
@@ -1513,7 +1517,7 @@ export class Viewer {
     const graph = this.graph;
     // Every mesh's arrays the page holds (each part's file meshes and slots, by key: mesh-lending.ts), lent.
     const meshes: LentMeshes = (graph?.scene.parts ?? []).flatMap((p, part) => meshKeys(p).map(([key, m]) =>
-      [part, key, Object.fromEntries(MESH_ARRAYS.flatMap((k) => (m[k] ? [[k, m[k]]] : [])))] as LentMeshes[number]));
+      [part, key, arraysOf(m)] as LentMeshes[number]));
     // (The B-rep models too, for STEP's exact geometry: handed back with the answer.)
     const models = graph?.lendModels() ?? [];
     const buffers = arrayBuffers(meshes.map(([, , a]) => a));
@@ -1688,6 +1692,13 @@ export class Viewer {
         }
         if (m.type === 'cancelled') return this.cancels.get(m.id)?.();
         if (m.type === 'exported' || m.type === 'export-error') return this.exports.get(m.id)?.(m);
+        // File meshes' arrays given back (Mesh again's: borrowed to judge them again), into the page's meshes first,
+        // whatever load is current (a cancelled run's too).
+        if (m.type === 'meshes-back' || (m.type === 'files' && m.back)) {
+          const graph = this.modelsTo.get(m.load);
+          this.takeBack(graph, m.type === 'files' ? m.back! : m.meshes);
+          if (m.type === 'meshes-back') return;
+        }
         if (m.type === 'mesh' || m.type === 'held') {
           const graph = this.modelsTo.get(m.load);
           const held: PartModel = { model: m.model, ...(m.analysis ? { analysis: m.analysis } : {}) };
@@ -1856,8 +1867,6 @@ export class Viewer {
           model!.parts!.done++;
           this.partDone(ev.part);
           progress();
-        } else if (ev.type === 'facts') {
-          this.factsCame(graph!, ev.meshes);
         } else if (ev.type === 'slots') {
           this.slotsKept(graph!, ev.slots);
         } else if (ev.type === 'edges') {
@@ -1904,6 +1913,7 @@ export class Viewer {
   private filesCame(graph: SceneGraph, ev: Extract<ModelEvent, { type: 'files' }>): Mesh | undefined {
     const p = graph.scene.parts[ev.part]!, own = p.meshesFromFile ?? [], slot = slotOf(this.settings);
     ev.meshes.forEach((facts, k) => { if (own[k]) Object.assign(own[k], facts); });
+    this.onMeshFacts?.();
     const mesh = ev.drawn === undefined ? undefined : own[ev.drawn];
     if (!mesh) return undefined;
     p[slot] = mesh;
@@ -1913,17 +1923,7 @@ export class Viewer {
     return mesh;
   }
 
-  /** The tessellated meshes' facts (model-load.ts's facts event), onto each part's slot mesh. */
-  private factsCame(graph: SceneGraph, meshes: [number, MeshFacts][]): void {
-    const slot = slotOf(this.settings);
-    for (const [part, facts] of meshes) {
-      const m = graph.scene.parts[part]?.[slot];
-      if (m) Object.assign(m, facts);
-    }
-    this.onMeshFacts?.();
-  }
-
-    /** Mesh again's start (model-load.ts's slots event): each part's slots not kept dropped (what's drawn stays). */
+  /** Mesh again's start (model-load.ts's slots event): each part's slots not kept dropped (what's drawn stays). */
   private slotsKept(graph: SceneGraph, slots: [number, Slot[]][]): void {
     for (const [part, kept] of slots) {
       const p = graph.scene.parts[part];
@@ -1994,10 +1994,14 @@ export class Viewer {
       // (The models the page holds lent back, each returned with its part's mesh.)
       this.modelsFor(gen, graph);
       const models = graph.lendModels();
+      // (The B-rep parts' file meshes' arrays lent too, to judge them again: each part's back with its files event.)
+      const meshes: LentMeshes = graph.scene.parts.flatMap((p, part) => (p.brep ? meshKeys(p) : [])
+        .filter(([key]) => key.startsWith('f')).map(([key, m]) => [part, key, arraysOf(m)] as LentMeshes[number]));
       const msg: ToModelWorker = { type: 'remesh', load: gen, settings: { ...this.settings,
         capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: workerCount(this.device),
-        models, edges: { ...this.edgeDetection } };
-      for await (const ev of this.events(gen, msg, models.flatMap(([, b]) => partModelBuffers(b)))) {
+        models, edges: { ...this.edgeDetection }, meshes };
+      for await (const ev of this.events(gen, msg, [...models.flatMap(([, b]) => partModelBuffers(b)),
+        ...arrayBuffers(meshes.map(([, , a]) => a))])) {
         if (gen !== this.generation) return true;
         if (ev.type === 'healing' || ev.type === 'healed') {
           // (Healing again, with other settings: its parts meshed as they're healed.)
@@ -2037,8 +2041,6 @@ export class Viewer {
           parts.done++;
           this.partDone(ev.part);
           status();
-        } else if (ev.type === 'facts') {
-          this.factsCame(graph!, ev.meshes);
         } else if (ev.type === 'slots') {
           this.slotsKept(graph, ev.slots);
         } else if (ev.type === 'done') {

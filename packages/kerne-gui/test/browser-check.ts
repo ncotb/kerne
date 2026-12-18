@@ -602,6 +602,8 @@ await check('tree spinners', async () => {
       return out;
     };
     const load = await watch(() => ui.openUrl('/content/bicycle.stp'));
+    // (Another deflection: Mesh again's keep rule keeps a part's mesh made with the settings' own.)
+    ui.controls().find((c) => c.key === 'Deflection (mm)').setValue(v.settings.linearDeflection * 0.9);
     const remesh = await watch(() => ui.meshAgain(), true);
     return { load, remesh };
   })()`) as { after: Record<string, { compared: number; busy: number; healingRows: number; meshingRows: number;
@@ -5732,13 +5734,20 @@ await check('tessellated STEP', async () => {
     const first = { parts: viewer.model.parts, triangles: viewer.stats().triangles,
       judged: file?.faceTriageRecords?.entityId.length ?? -1, fileTriangles: (file?.indices.length ?? 0) / 3 };
     const control = (name) => ui.controls().find((c) => c.key.startsWith(name));
+    // Nothing changed: kept (Mesh again's keep rule), nothing meshed.
+    const same = await again();
+    const meshedBy = viewer.model.meshing?.meshedBy?.parts;
+    first.kept = { triangles: same.triangles, meshed: meshedBy ? meshedBy.primary + meshedBy.fallback
+      + meshedBy.mixed : -1, done: same.parts.done };
     await viewer.clearCache();
+    // (Another deflection too: Mesh again's keep rule keeps a mesh made with the settings' own, the timeout not one.)
     control('Timeout').setValue(0.001);
+    control('Deflection (mm)').setValue(viewer.settings.linearDeflection * 0.9);
     const failed = await again();
     control('Timeout').setValue(60);
     return { first, failed };
   })()`) as { after: Record<string, { parts: { total: number; done: number; failed: number }; triangles: number;
-    judged?: number; fileTriangles?: number }> };
+    judged?: number; fileTriangles?: number; kept?: { triangles: number; meshed: number; done: number } }> };
   const { first, failed } = r.after, j = JSON.stringify(r.after);
   // The file's 2 triangles cover 1 of the cube's 6 faces, so they never qualify for it (a B-rep part's file mesh is
   // drawn only where triage chooses it): meshed, ours drawn; meshing failed, its outlines, neither the file's mesh
@@ -5746,6 +5755,8 @@ await check('tessellated STEP', async () => {
   expect(first!.parts.total === 1 && first!.parts.failed === 0 && first!.triangles === 12,
     `the cube meshed: OCCT's 12 triangles in place of the file's 2: ${j}`);
   expect(first!.fileTriangles === 2 && (first!.judged ?? 0) >= 1, `the file's mesh judged at the load: ${j}`);
+  expect(first!.kept?.triangles === 12 && first!.kept.meshed === 0 && first!.kept.done === 1,
+    `Mesh again with nothing changed: the mesh kept, nothing meshed: ${j}`);
   expect(failed!.parts.failed === 1 && failed!.triangles === 0, `meshing failed: nothing drawn but outlines: ${j}`);
   return undefined;
 });
@@ -14535,6 +14546,52 @@ await check('B-rep parts from their file meshes', async () => {
     + j);
   expect(all(fine, 'tessellated') && made(fine) === 5, `manufacturing, 0.0035 mm: ours made for every part: ${j}`);
   expect(all(medium, 'file') && made(medium) === 0, `medium again: the file's chosen again: ${j}`);
+  return undefined;
+});
+// Export's B-rep meshing... recorded once an export takes it (exportMeshing); a replay sets it for the page's later
+// exports, the next Export... starting from it.
+await check('export meshing recorded', async () => {
+  const exportWith = `async (choose) => {
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async () => {},
+      close: async () => {} }) });
+    const done = exp.getValue().call(exp.object);
+    const d = await waitFor(() => dialog('export'));
+    if (choose) {
+      d.querySelector('button[data-key=meshing]').click();
+      const m = await waitFor(() => dialog('exportMeshing'));
+      const s = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+        === 'Profile').querySelector('select');
+      s.value = [...s.options].find((o) => o.textContent === 'Fine').value;
+      s.dispatchEvent(new Event('change'));
+      m.querySelector('button.primary').click();
+      await waitFor(() => !dialog('exportMeshing'));
+    }
+    const note = d.querySelector('[data-key=meshingNote]').textContent;
+    d.querySelector(choose ? 'button.primary' : 'button[value=cancel]').click();
+    await done;
+    return note;
+  }`;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    cadViewer.record(true);
+    await (${exportWith})(true);
+    return { rec: cadViewer.record(false) };
+  })()`) as { after: { rec: { events: Record<string, unknown>[] } } };
+  const ev = r.after.rec.events.filter((e) => e.type === 'exportMeshing');
+  expect(ev.length === 1 && (ev[0]!.meshing as { profile: string }).profile === 'fine',
+    `recorded: ${JSON.stringify(ev)}`);
+  const replayed = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const report = await cadViewer.replay(${JSON.stringify(r.after.rec)});
+    await cadViewer.idle();
+    return { divergences: report.divergences, note: await (${exportWith})(false) };
+  })()`) as { after: { divergences: unknown[]; note: string } };
+  expect(replayed.after.note === 'meshes for rendering, fine (chosen here)',
+    `replayed: the next export starts from it: ${JSON.stringify(replayed.after)}`);
   return undefined;
 });
 await check('export: the worker lost', async () => {

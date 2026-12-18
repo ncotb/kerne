@@ -13,8 +13,8 @@
 import { openAnalysis, openBrep } from '@ncotb/cad-brep';
 import { chooseFileMeshes, judgeFileMeshes, measureScene, partFeed, partInstances, poolJudge, poolMeasurer,
   poolTidier, tessellateScene, workTimes, type Diagnostic, type Measures, type Mesh, type Part, type Scene,
-  type SceneBounds, TARGETS, type TargetName, type TessellationResult, type Tessellator, type TessellatorInfo }
-  from '@ncotb/cad-scene';
+  type SceneBounds, TARGETS, type TargetName, type TessellationParameters, tessellationParameters,
+  type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
 import { type KernePoolBase, poolTriage } from '@ncotb/kerne-workers/browser';
 import { import3mf } from '@ncotb/3mf-import';
@@ -24,7 +24,8 @@ import type { Format } from './formats.ts';
 import { OpenError } from './outcomes.ts';
 import { subtreeOf } from './subtree.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
-import { arrayBuffers, lendMesh, MESH_ARRAYS, type MeshArrays, type Slot, SLOTS } from './mesh-lending.ts';
+import { arrayBuffers, isLentMesh, lendMesh, type LentMeshes, MESH_ARRAYS, type MeshArrays, type Slot, SLOTS }
+  from './mesh-lending.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
 import { pushAll } from './arrays.ts';
@@ -193,7 +194,9 @@ export type ModelEvent =
    * one its target's slot now holds (an index into them), none where none; `foundEdges` where it has no edges of its
    * own.
    */
-  | { type: 'files'; part: number; meshes: FileMeshFacts[]; drawn?: number; foundEdges?: Float32Array }
+  | { type: 'files'; part: number; meshes: FileMeshFacts[]; drawn?: number; foundEdges?: Float32Array;
+    /** The part's file meshes' arrays borrowed from the page for Mesh again (to judge again), given back. */
+    back?: LentMeshes }
   /**
    * A placed B-rep part not meshed this time (drawn from its file's mesh): its measures, where it has some, and its
    * B-rep model and analysis handed over to the page.
@@ -204,11 +207,6 @@ export type ModelEvent =
    * (the page's drawing stays till each part's new mesh comes).
    */
   | { type: 'slots'; slots: [number, Slot[]][] }
-  /**
-   * Once a meshing's parts are all meshed: each mesh's facts (MeshFacts: tessellateScene sets them only then, after
-   * the mesh events), by part, for the page's copy of the slot.
-   */
-  | { type: 'facts'; meshes: [number, MeshFacts][] }
   /** Edges found from a part's mesh from the file, which has none of its own (edges.ts): segments. */
   | { type: 'edges'; part: number; positions: Float32Array }
   /** The end; `bounds` the model's sphere made again from the meshes (tessellateScene), where it changed. */
@@ -216,15 +214,6 @@ export type ModelEvent =
 
 /** What judging gave a file mesh (cad-scene's judgeFileMeshes), as the page gets it: its metadata, no arrays. */
 export type FileMeshFacts = Pick<Mesh, 'faceTriageRecords' | 'defectFaces' | 'sourceBrepHash'>;
-
-/** What a tessellated mesh was made with and found to be, which tessellateScene sets once every part is meshed. */
-export type MeshFacts = Pick<Mesh, 'provenance' | 'tessParams' | 'sourceBrepHash' | 'faceTriageRecords'
-  | 'facesFromFallback' | 'withheldFaces'>;
-
-/** A mesh's facts (MeshFacts), those it has. */
-const meshFacts = (m: Mesh): MeshFacts => Object.fromEntries((['provenance', 'tessParams', 'sourceBrepHash',
-  'faceTriageRecords', 'facesFromFallback', 'withheldFaces'] as const).flatMap((k) => (m[k] === undefined ? []
-  : [[k, m[k]]]))) as MeshFacts;
 
 /** How often the import's progress is told, in milliseconds, within a phase. */
 export const PROGRESS_MS = 200;
@@ -423,10 +412,8 @@ export function defectsInError(mesh: Mesh, target: TargetName): Mesh {
  * Imports a model (taking `source`'s input) and meshes its placed brep parts, telling `emit` as it goes; stops early,
  * quietly, once `cancelled` says so (the caller stops the tessellation too). `keep` is given the scene as soon as it's
  * imported. Each part draws its target's slot (slotOf): parts without a B-rep at once, the best of the file's meshes
- * as the file gives them; then, in the pool's workers, the file's meshes without records judged (against the models as
- * imported) and every part's chosen again (cad-scene's chooseFileMeshes), the parts whose choice or records changed
- * told (`files`), a B-rep part's file mesh drawn only once it's chosen so; then the placed B-rep parts without one
- * healed and meshed, the others measured (meshModelIn).
+ * as the file gives them, then judged in the pool's workers and chosen again (chooseFiles); the B-rep parts healed,
+ * each one's file meshes judged against its healed model and chosen once it's healed, the rest meshed (meshModelIn).
  */
 export async function loadModelIn(source: ModelSource, settings: TessellationSettings, workers: number,
   tessellation: Pick<Tessellation, 'get' | 'describe'>, emit: (e: ModelEvent, transfer?: ArrayBuffer[]) => void,
@@ -447,13 +434,13 @@ export async function loadModelIn(source: ModelSource, settings: TessellationSet
   const slot = slotOf(settings), limits = limitsOf(settings);
   // Parts without a B-rep drawn at once: the best of their file meshes by the records the file gave, else the
   // coarsest (chosen again once judged).
-  const quick = await chooseFileMeshes({ ...scene, parts: scene.parts.map((p) => ({ ...p,
-    ...(p.brep ? { meshesFromFile: [] } : {}) })) }, limits);
+  const quick = await chooseFileMeshes(plainParts(scene), limits);
   for (const [i, m] of quick.chosen) scene.parts[i]![slot] = m;
-  // The file meshes still needed here: those to judge (without records), every B-rep part's (chosen once judged) and
-  // those drawn without edges of their own, which get edges found from their triangles part by part after the scene
-  // goes (edges.ts: off the page's thread, and not holding up meshing). Their buffers are copied to the page rather
-  // than transferred, and the meshes lent (lendMesh) once done here; the others' transferred, and lent at once.
+  // The file meshes still needed here: those to judge (without records), every B-rep part's (judged and chosen once
+  // its part is healed) and those drawn without edges of their own, which get edges found from their triangles part
+  // by part after the scene goes (edges.ts: off the page's thread, and not holding up meshing). Their buffers are
+  // copied to the page rather than transferred, and the meshes lent (lendMesh) once done here; the others'
+  // transferred, and lent at once.
   const jobs = edgeJobs(scene, slot);
   const needed = new Set<Mesh>(jobs.map((j) => j.mesh));
   for (const p of scene.parts) {
@@ -473,44 +460,48 @@ export async function loadModelIn(source: ModelSource, settings: TessellationSet
       emit({ type: 'edges', part, positions }, [positions.buffer as ArrayBuffer]);
     }
   })();
-  let said: Diagnostic[] = [];
   try {
-    if (files.some((m) => !m.faceTriageRecords) || scene.parts.some((p) => p.brep && p.meshesFromFile?.length)) {
-      said = await chooseFiles(scene, settings, workers, tessellation, emit, cancelled, source.edges);
-    }
+    const said = scene.parts.some((p) => !p.brep && p.meshesFromFile?.length)
+      ? await chooseFiles(scene, settings, workers, tessellation, emit, cancelled, source.edges) : [];
+    if (cancelled()) return;
+    await meshModelIn(scene, settings, workers, tessellation, emit, cancelled, edges, source.edges, said);
   } finally {
     // The meshes needed here lent once done with (or the load cancelled): the page has its copies, and nothing here
-    // reads their arrays again (an export borrows the page's). After the edges' last job, which reads them too.
+    // reads their arrays again until Mesh again borrows a B-rep part's back. After the edges' last job, which reads
+    // them too.
     await edges;
-    for (const m of needed) lendMesh(m);
+    for (const m of needed) if (!isLentMesh(m)) lendMesh(m);
   }
-  if (cancelled()) return;
-  await meshModelIn(scene, settings, workers, tessellation, emit, cancelled, Promise.resolve(), source.edges, said);
 }
 
+/** The scene as chooseFileMeshes and judgeFileMeshes see it for the parts without a B-rep: B-rep parts' file meshes
+ * left out (theirs are judged and chosen once each is healed: meshModelIn), the other parts themselves. */
+const plainParts = (scene: Scene): Scene => ({ ...scene, parts: scene.parts.map((p) => (p.brep
+  ? { ...p, meshesFromFile: [] } : p)) });
+
 /**
- * The scene's file meshes without records judged in the pool's workers (cad-scene's judgeFileMeshes), against the
- * models as they are, and each part's mesh chosen again from them under the settings (chooseFileMeshes, triaged in the
- * pool), each part whose meshes' records or drawn mesh changed told (`files`, with edges found where the mesh drawn
- * has none). Returns the judging's and the choice's diagnostics.
+ * The file meshes of the parts without a B-rep, those without records judged in the pool's workers (cad-scene's
+ * judgeFileMeshes; none with `judge` false), and each such part's mesh chosen again from them under the settings
+ * (chooseFileMeshes), each part whose meshes' records or drawn mesh changed told (`files`, with edges found where the
+ * mesh drawn has none). Returns the judging's and the choice's diagnostics.
  */
 async function chooseFiles(scene: Scene, settings: TessellationSettings, workers: number,
   tessellation: Pick<Tessellation, 'get'>, emit: (e: ModelEvent, transfer?: ArrayBuffer[]) => void,
   cancelled: () => boolean, edges?: EdgeDetection, judge = true): Promise<Diagnostic[]> {
-  const slot = slotOf(settings), limits = limitsOf(settings);
+  const slot = slotOf(settings), limits = limitsOf(settings), plain = plainParts(scene);
   const { workers: n, pool } = await tessellation.get(settings, workers);
   if (cancelled()) return [];
-  const unjudged = new Set(scene.parts.flatMap((p) => (p.meshesFromFile ?? []).filter((m) => !m.faceTriageRecords)));
+  const unjudged = new Set(plain.parts.flatMap((p) => (p.meshesFromFile ?? []).filter((m) => !m.faceTriageRecords)));
   const was = scene.parts.map((p) => p[slot]);
-  const judged = judge ? await judgeFileMeshes(scene, { judge: poolJudge(pool, TIDY_MODULE), target: limits.target,
+  const judged = judge ? await judgeFileMeshes(plain, { judge: poolJudge(pool, TIDY_MODULE), target: limits.target,
     linearDeflection: limits.linearDeflection, concurrency: n }) : [];
   if (cancelled()) return [];
-  const choice = await chooseFileMeshes(scene, { ...limits, triage: poolTriage(pool, TRIAGE_MODULE) });
+  const choice = await chooseFileMeshes(plain, { ...limits, triage: poolTriage(pool, TRIAGE_MODULE) });
   if (cancelled()) return [];
   const placed = placedParts(scene);
   for (const [part, p] of scene.parts.entries()) {
     const own = p.meshesFromFile ?? [], drawn = p[slot];
-    if (!placed.has(part) || (drawn === was[part] && !own.some((m) => unjudged.has(m)))) continue;
+    if (p.brep || !placed.has(part) || (drawn === was[part] && !own.some((m) => unjudged.has(m)))) continue;
     const found = drawn && drawn !== was[part] && needsEdges(drawn) ? edgesOf(drawn, edges) : undefined;
     emit({ type: 'files', part, meshes: own.map(factsOf), ...(drawn ? { drawn: own.indexOf(drawn) } : {}),
       ...(found ? { foundEdges: found } : {}) }, found ? [found.buffer as ArrayBuffer] : []);
@@ -518,28 +509,66 @@ async function chooseFiles(scene: Scene, settings: TessellationSettings, workers
   return [...judged, ...choice.diagnostics];
 }
 
+/** Whether two meshes' parameters are the same, every field (the keep rule's test: TessellationParameters). */
+export function sameParameters(a: TessellationParameters | undefined, b: TessellationParameters): boolean {
+  if (!a) return false;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof TessellationParameters>;
+  for (const k of keys) if (a[k] !== b[k]) return false;
+  return true;
+}
+
 /**
- * The last load's scene meshed again (Mesh again), its models taken back: each placed B-rep part's slots dropped
- * (the page told which each part keeps: `slots`), every part's file mesh chosen again under the settings (their
- * records as judged at the load: their arrays are the page's), then meshModelIn.
+ * The healing each tessellated mesh's model had when the mesh was made (healingOfPart): Mesh again's keep rule keeps
+ * a mesh only while its part's model is that one (its sourceBrepHash then still names the part's model, which isn't
+ * hashed again here).
+ */
+const madeFromHealing = new WeakMap<Mesh, string>();
+
+/**
+ * Mesh again's keep rule for a part's drawn mesh: a tessellated one, made with exactly `params` (the settings' as
+ * tessellateScene would record them: tessellationParameters), from the model the part has and will have (the healing
+ * it was made from its part's now, and the settings' healing that one, or none), its model named (sourceBrepHash).
+ */
+export function keepsDrawn(scene: Scene, part: number, mesh: Mesh | undefined, params: TessellationParameters,
+  healing: string): boolean {
+  if (!mesh || mesh.provenance !== 'tessellated' || mesh.sourceBrepHash === undefined) return false;
+  const now = healingOfPart(scene, part);
+  return sameParameters(mesh.tessParams, params) && madeFromHealing.get(mesh) === now && (!healing || healing === now);
+}
+
+/**
+ * The last load's scene meshed again (Mesh again), its models taken back: each placed B-rep part's slots dropped but
+ * a drawn mesh the keep rule keeps (keepsDrawn; a slot not drawn always: the page keeps only what it draws), the page
+ * told which each part keeps (`slots`); the parts without a B-rep's file meshes chosen again under the settings; then
+ * meshModelIn, which judges again the B-rep parts' file meshes `borrowed` from the page where their healing or the
+ * judge's deflection changed, and gives each part's back with its files event.
  */
 export async function remeshModelIn(scene: Scene, settings: TessellationSettings, workers: number,
   tessellation: Pick<Tessellation, 'get' | 'describe'>, emit: (e: ModelEvent, transfer?: ArrayBuffer[]) => void,
-  cancelled: () => boolean, edges?: EdgeDetection): Promise<void> {
+  cancelled: () => boolean, edges?: EdgeDetection, borrowed: Set<Mesh> = new Set()): Promise<void> {
   if (cancelled()) return;
   needModels(scene, meshable(scene));
-  const placed = placedParts(scene);
+  const { tess } = await tessellation.get(settings, workers);
+  if (cancelled()) return;
+  const slot = slotOf(settings), min = minAngleOf(settings);
+  const params = tessellationParameters(tess.info, { ...deflectionsOf(settings), target: targetOf(settings),
+    ...(min !== undefined ? { minAngle: min } : {}), keepFailingFaces: keepsFailing(settings) });
+  const healing = healingOf(settings), placed = placedParts(scene);
   const slots: [number, Slot[]][] = [];
   for (const [part, p] of scene.parts.entries()) {
     if (!placed.has(part)) continue;
-    if (p.brep) for (const k of SLOTS) delete p[k];
+    if (p.brep) {
+      const keepIt = keepsDrawn(scene, part, p[slot], params, healing);
+      for (const k of SLOTS) if (!(keepIt && k === slot)) delete p[k];
+    }
     slots.push([part, SLOTS.filter((k) => !!p[k])]);
   }
   emit({ type: 'slots', slots });
-  const said = scene.parts.some((p) => p.meshesFromFile?.length)
+  const said = scene.parts.some((p) => !p.brep && p.meshesFromFile?.length)
     ? await chooseFiles(scene, settings, workers, tessellation, emit, cancelled, edges, false) : [];
   if (cancelled()) return;
-  await meshModelIn(scene, settings, workers, tessellation, emit, cancelled, Promise.resolve(), edges, said);
+  await meshModelIn(scene, settings, workers, tessellation, emit, cancelled, Promise.resolve(), edges, said,
+    borrowed);
 }
 
 /** What judging gave a file mesh, as the page gets it. */
@@ -548,16 +577,26 @@ const factsOf = (m: Mesh): FileMeshFacts => ({ ...(m.faceTriageRecords ? { faceT
   ...(m.sourceBrepHash !== undefined ? { sourceBrepHash: m.sourceBrepHash } : {}) });
 
 /**
+ * What each file mesh we judged was judged under: its part's healing and, where it doesn't say its own deflection
+ * (tessParams), the target and deflection in effect (judgeFileMeshes judges at it, crit-area's verdict included). One
+ * judged under another is judged again (Mesh again, its arrays borrowed from the page).
+ */
+const judgedUnder = new WeakMap<Mesh, string>();
+
+/**
  * Meshes a scene's placed brep parts (a load's, or the last load's again: Mesh again), telling `emit` each part's mesh
- * as it comes, then the end; stops early, quietly, once `cancelled` says so. A part that has a mesh in its target's
- * slot already (a file's, chosen) isn't healed or meshed: it's measured where it has no measures, and its model
- * handed back (`held`). `before` is waited for before the end; `edges`, how edges are found for meshes without their
- * own; `said`, diagnostics to end with (before healing's and meshing's).
+ * as it comes, then the end; stops early, quietly, once `cancelled` says so. Every B-rep part is healed (placed or
+ * not); a part with file meshes then has them judged against its healed model where they've no records (or, with
+ * their arrays here, were judged under another healing or deflection: judgedUnder) and its mesh chosen from them
+ * (`files`, giving back the meshes `borrowed` from the page), measured where it has no measures or was healed now, and
+ * its model handed back (`held`); the parts with none, or none chosen, meshed. A part drawing a mesh already (Mesh
+ * again's keep rule) is held as it is. `before` is waited for before the end; `edges`, how edges are found for meshes
+ * without their own; `said`, diagnostics to end with (before healing's and meshing's).
  */
 export async function meshModelIn(scene: Scene, settings: TessellationSettings, workers: number,
   tessellation: Pick<Tessellation, 'get' | 'describe'>, emit: (e: ModelEvent, transfer?: ArrayBuffer[]) => void,
   cancelled: () => boolean, before: Promise<unknown> = Promise.resolve(), edges?: EdgeDetection,
-  said: readonly Diagnostic[] = []): Promise<void> {
+  said: readonly Diagnostic[] = [], borrowed: Set<Mesh> = new Set()): Promise<void> {
   const brep = meshable(scene);
   needModels(scene, brep);
   if (!brep.length) {
@@ -565,74 +604,134 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
     if (!cancelled()) emit({ type: 'done', diagnostics: [...said] });
     return;
   }
-  const slot = slotOf(settings);
-  const toMesh = brep.filter((i) => !scene.parts[i]![slot]), held = brep.filter((i) => !!scene.parts[i]![slot]);
+  const slot = slotOf(settings), limits = limitsOf(settings), target = limits.target;
+  const kept = brep.filter((i) => !!scene.parts[i]![slot]);
+  const withFiles = new Set(brep.filter((i) => !kept.includes(i) && scene.parts[i]!.meshesFromFile?.length));
+  const plain = brep.filter((i) => !kept.includes(i) && !withFiles.has(i));
   const { tess, workers: n, pool } = await tessellation.get(settings, workers);
   if (cancelled()) return;
   // (The caches' counts as this run starts: its own are the change.)
   const cachesBefore = tessellation.describe()?.caches;
   const t0 = performance.now();
+  const triage = poolTriage(pool, TRIAGE_MODULE), judge = poolJudge(pool, TIDY_MODULE);
+  // A part's file meshes judged against its healed model where needed, and its mesh chosen from them.
+  const healedNow = new Set<number>(), started = new Set<number>(), chosen: number[] = [], refused: number[] = [];
+  const choosing: Diagnostic[][] = [];
+  const decide = async (i: number) => {
+    started.add(i);
+    const p = scene.parts[i]!, own = p.meshesFromFile!, healingNow = healingOfPart(scene, i);
+    const under = (m: Mesh) => (m.tessParams ? healingNow : `${healingNow}|${target}|${limits.linearDeflection}`);
+    const stale = own.filter((m) => !isLentMesh(m) && (!m.faceTriageRecords
+      || (judgedUnder.has(m) && judgedUnder.get(m) !== under(m))));
+    for (const m of stale) {
+      delete m.faceTriageRecords;
+      delete m.defectFaces;
+    }
+    // (This part alone: the others' file meshes left out.)
+    const one = { ...scene, parts: scene.parts.map((q, j) => (j === i ? q : { ...q, meshesFromFile: [] })) };
+    const said: Diagnostic[] = [];
+    if (stale.length) {
+      pushAll(said, await judgeFileMeshes(one, { judge, target, linearDeflection: limits.linearDeflection }));
+      for (const m of stale) if (m.faceTriageRecords) judgedUnder.set(m, under(m));
+    }
+    pushAll(said, (await chooseFileMeshes(one, { ...limits, triage })).diagnostics);
+    choosing.push(said);
+    const drawn = p[slot];
+    (drawn ? chosen : refused).push(i);
+    if (cancelled()) return;
+    const found = drawn && !isLentMesh(drawn) && needsEdges(drawn) ? edgesOf(drawn, edges) : undefined;
+    // (The meshes borrowed from the page go back with it.)
+    const back: LentMeshes = own.flatMap((m, k) => {
+      if (!borrowed.has(m)) return [];
+      borrowed.delete(m);
+      return [[i, `f${k}`, lendMesh(m)]];
+    });
+    emit({ type: 'files', part: i, meshes: own.map(factsOf), ...(drawn ? { drawn: own.indexOf(drawn) } : {}),
+      ...(found ? { foundEdges: found } : {}), ...(back.length ? { back } : {}) },
+    [...(found ? [found.buffer as ArrayBuffer] : []), ...arrayBuffers(back.map(([, , a]) => a))]);
+  };
   // Healing and meshing together: each part meshed once it's healed (or at once, where it isn't healed), in the same
-  // pool, through a feed of the parts ready (cad-scene's partFeed); the parts it never gave go out as it ends.
-  // A cancel stops the dispatch (`signal`), seen as healing ends or a part is meshed. Every B-rep part is healed,
-  // placed or not, but those drawing a mesh already: a file's mesh was judged against its part's model as it is.
+  // pool, through a feed of the parts ready (cad-scene's partFeed); the parts it never gave go out as it ends. A part
+  // with file meshes goes to `decide` instead, and those none of whose meshes it chose are meshed once all are
+  // decided. A cancel stops the dispatch (`signal`), seen as healing ends or a part is meshed. Every B-rep part is
+  // healed, placed or not.
   const feed = partFeed(), stop = new AbortController();
   const halt = () => { if (cancelled() && !stop.signal.aborted) stop.abort(new Error('cancelled')); };
-  const healing = healIn(scene, settings, pool, n, emit, cancelled, feed.push, scene.parts.flatMap((p, i) =>
-    (p.brep && !held.includes(i) ? [i] : [])));
-  healing.then(() => (halt(), feed.end()), feed.fail);
+  const decisions: Promise<void>[] = [];
+  const ready = (i: number) => (withFiles.has(i) ? void decisions.push(decide(i)) : feed.push(i));
+  const healing = healIn(scene, settings, pool, n, (e) => {
+    if (e.type === 'healed') healedNow.add(e.part);
+    emit(e);
+  }, cancelled, ready);
+  const decided = healing.then(async () => {
+    for (const i of withFiles) if (!started.has(i)) decisions.push(decide(i));
+    halt();
+    feed.end();
+    await Promise.all(decisions);
+  }, (e: unknown) => {
+    feed.fail(e as Error);
+    throw e;
+  });
   const counted = countingFaces(tess);
   // Faces that fail to mesh, and parts that do (errors, timeouts), outlined from the file (cad-scene's `outlines`).
-  const min = minAngleOf(settings), target = targetOf(settings);
+  const min = minAngleOf(settings);
   // Each part's mesh, to find whose it is after.
   const made = new Map<number, Mesh>();
-  const meshed = tessellateScene(scene, counted.tess, { ...deflectionsOf(settings),
-    ...(min !== undefined ? { minAngle: min } : {}), target,
+  const mesh = (parts: number[], fed?: typeof feed) => tessellateScene(scene, counted.tess, {
+    ...deflectionsOf(settings), ...(min !== undefined ? { minAngle: min } : {}), target,
     keepFailingFaces: keepsFailing(settings), edges: true, outlines: true,
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)
-    concurrency: n, parts: toMesh, order: 'cached', ready: feed, signal: stop.signal,
+    concurrency: n, parts, order: 'cached', ...(fed ? { ready: fed } : {}), signal: stop.signal,
     // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that
     // fails there fails the part.)
     tidier: poolTidier(pool, TIDY_MODULE),
     // (Each part triaged in the pool too, where crit-triangles' expected counts can be made: tess-kerne is there.)
-    triage: poolTriage(pool, TRIAGE_MODULE),
+    triage,
     onPart: (part, kept) => {
-      if (kept) made.set(part, kept);
+      if (kept) {
+        made.set(part, kept);
+        madeFromHealing.set(kept, healingOfPart(scene, part));
+      }
       if (cancelled()) return halt();
       const measures = scene.parts[part]!.measures;
       // (A backend that gives no edges: found here, with the mesh.)
       const found = kept && needsEdges(kept) ? edgesOf(kept, edges) : undefined;
       // (Meshing's last use of the part's model and analysis is over: they go to the page with the mesh, whose
-      // arrays are lent: the page holds them.)
+      // arrays are lent: the page holds them. Its facts are set by now: tessellateScene's onPart.)
       const held = handOver(scene, part);
-      const mesh = kept && defectsInError({ ...kept }, target);
+      const shown = kept && defectsInError({ ...kept }, target);
       if (kept) lendMesh(kept);
-      emit({ type: 'mesh', part, mesh, ...(measures ? { measures } : {}), ...(found ? { foundEdges: found } : {}),
-        ...held }, [...meshBuffers(mesh), ...(found ? [found.buffer as ArrayBuffer] : []), ...partModelBuffers(held)]);
+      emit({ type: 'mesh', part, mesh: shown, ...(measures ? { measures } : {}),
+        ...(found ? { foundEdges: found } : {}), ...held },
+      [...meshBuffers(shown), ...(found ? [found.buffer as ArrayBuffer] : []), ...partModelBuffers(held)]);
     } });
   let diagnostics: Diagnostic[];
   try {
-    diagnostics = (await meshed).diagnostics;
+    const first = mesh(plain, feed);
+    // (The parts with file meshes none of which was chosen, once all are decided.)
+    const second = decided.then(() => (refused.length && !cancelled() ? mesh(refused) : undefined));
+    const [a, b] = await Promise.all([first, second]);
+    diagnostics = [...a.diagnostics, ...b?.diagnostics ?? []];
   } catch (e) {
-    // (Cancelled: ended once its healing has, which the pool's workers stopping cuts short.)
-    if (stop.signal.aborted) return void await healing.catch(() => {});
+    // (Cancelled: ended once its healing and choosing have, which the pool's workers stopping cuts short.)
+    if (stop.signal.aborted || cancelled()) return void await decided.catch(() => {});
     throw e;
   }
   const healed = await healing;
   const t2 = performance.now();
   if (cancelled()) return;
-  if (made.size) emit({ type: 'facts', meshes: [...made].map(([part, m]) => [part, meshFacts(m)]) });
-  // The parts drawn from their file's mesh measured on their models (where they've no measures yet), and handed back.
-  const unmeasured = held.filter((i) => !scene.parts[i]!.measures);
+  // The parts drawing a file's mesh measured on their models (where they've no measures yet, or were healed now), and
+  // handed back, with those kept.
+  const measure = chosen.filter((i) => !scene.parts[i]!.measures || healedNow.has(i));
   const before0 = scene.diagnostics.length;
-  if (unmeasured.length) {
-    await measureScene(scene, { parts: unmeasured, measurer: poolMeasurer(pool, TIDY_MODULE), concurrency: n,
+  if (measure.length) {
+    await measureScene(scene, { parts: measure, measurer: poolMeasurer(pool, TIDY_MODULE), concurrency: n,
       again: true });
   }
   const measuring = scene.diagnostics.splice(before0);
   if (cancelled()) return;
-  for (const part of held) {
+  for (const part of [...kept, ...chosen]) {
     const measures = scene.parts[part]!.measures, model = handOver(scene, part);
     emit({ type: 'held', part, ...(measures ? { measures } : {}), ...model }, partModelBuffers(model));
   }
@@ -645,12 +744,12 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
     const { caches, ...d } = described;
     const cacheRun = caches?.length && cachesBefore ? cacheRunOf(cachesBefore, caches) : undefined;
     // (The two overlap: their wall time split by their shares of the parts' work, this run's healing's only.)
-    const share = healed.healed ? workTimes(scene, t0, toMesh).healShare : 0;
+    const share = healed.healed ? workTimes(scene, t0, [...plain, ...refused]).healShare : 0;
     meshing = { ...d, workers: n, meshedBy, ...(cacheRun ? { cacheRun } : {}), faces: counted.tally.faces,
       fallbackFaces: counted.tally.fallback, healMs: (t2 - t0) * share, meshMs: (t2 - t0) * (1 - share) };
   }
-  emit({ type: 'done', diagnostics: [...said, ...healed.diagnostics, ...measuring, ...diagnostics],
-    ...(meshing ? { meshing } : {}), ...(scene.bounds ? { bounds: scene.bounds } : {}) });
+  emit({ type: 'done', diagnostics: [...said, ...healed.diagnostics, ...choosing.flat(), ...measuring,
+    ...diagnostics], ...(meshing ? { meshing } : {}), ...(scene.bounds ? { bounds: scene.bounds } : {}) });
 }
 
 /**
@@ -774,9 +873,12 @@ export async function healIn(scene: Scene, settings: Partial<TessellationSetting
     const index = new Map<unknown, number>(todo.map((i) => [scene.parts[i]!.brep!.model, i] as const));
     emit({ type: 'healing', parts: todo });
     const healer = poolHealer(pool, HEAL_MODULE);
+    // (Each part's healing marked as it ends, before it's ready: what's done with it next reads it.)
     const tellHealed: PartHealer = (req, progress) => healer(req, progress).finally(() => {
       const part = index.get(req.model);
-      if (part !== undefined && !cancelled()) emit({ type: 'healed', part });
+      if (part === undefined || cancelled()) return;
+      by.set(part, { key, diagnostics: [] });
+      emit({ type: 'healed', part });
     });
     try {
       await healScene(scene, { heal: true, fixes: settings.healFixes, ...(settings.healFit === undefined ? {}

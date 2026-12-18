@@ -8,18 +8,20 @@ import '../../cad-scene/test/host-modules.ts';
 import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, TessellationResult, Tessellator }
   from '@ncotb/cad-scene';
 import { cacheRunOf, chooseExportMeshes, countingFaces, defectsInError, edgeJobs, edgesOf, facesOf, fileBuffers,
-  handOver, importModel, isLent, LentError, loadModelIn, meshable, meshBuffers, meshModelIn, needModels, needsEdges,
-  ownBuffers, postable, remeshModelIn, takeBack, type ModelEvent, type ModelInput } from '../src/model-load.ts';
+  handOver, healIn, healingOfPart, importModel, isLent, LentError, loadModelIn, meshable, meshBuffers, meshModelIn,
+  needModels, needsEdges, ownBuffers, postable, remeshModelIn, takeBack, type ModelEvent, type ModelInput }
+  from '../src/model-load.ts';
 import { OpenError } from '../src/outcomes.ts';
 import { isLentMesh, lendMesh } from '../src/mesh-lending.ts';
 import type { PartModel } from '../src/part-model.ts';
-import { CHECK, exportView, healFix, leafParts, NO_MESH_JUDGE, pruneView, setMeshJudge, viewDifferences }
+import { CHECK, exportView, type FaceRecords, healFix, leafParts, NO_MESH_JUDGE, pruneView, setMeshJudge,
+  viewDifferences }
   from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
 import { MESH_PROFILES } from '@ncotb/cad-scene';
-import { defaultSettings } from '../src/tessellation.ts';
+import { defaultSettings, healingOf } from '../src/tessellation.ts';
 import { analysisFor, BrepBuilder, openBrep, rowCount } from '@ncotb/cad-brep';
 import { faceOutlines } from '@ncotb/cad-scene';
 
@@ -257,21 +259,19 @@ test('loadModelIn: the scene (postable), a mesh per placed brep part, then the e
     // The import's phases first, in order, before the scene (each told as it begins, and again only after
     // PROGRESS_MS within it: how often depends on the machine's speed); healing's told by its own events.
     assert.deepEqual([...new Set(told)], ['reading', 'structure', 'parts', 'assembly']);
-    assert.deepEqual(events.map((e) => e.type), ['scene', ...requests.map(() => 'mesh'), 'facts', 'done']);
+    assert.deepEqual(events.map((e) => e.type), ['scene', ...requests.map(() => 'mesh'), 'done']);
     assert.equal(requests.length, 5);
     const scene = (events[0] as { scene: Scene }).scene;
-    // The meshes' facts once all are meshed, each part's: what tessellateScene set on it then.
-    const facts = (events.at(-2) as Extract<ModelEvent, { type: 'facts' }>).meshes;
-    assert.deepEqual(facts.map(([p]) => p).sort(), events.flatMap((e) => (e.type === 'mesh' ? [e.part] : [])).sort());
-    assert.ok(facts.every(([, f]) => f.provenance === 'tessellated' && f.tessParams?.target === 'rendering'
-      && !!f.faceTriageRecords));
+    // Each mesh with its facts (tessellateScene's onPart sets them first): what made it, its records, its model.
+    assert.ok(events.every((e) => e.type !== 'mesh' || (e.mesh?.provenance === 'tessellated'
+      && e.mesh.tessParams?.target === 'rendering' && !!e.mesh.faceTriageRecords && !!e.mesh.sourceBrepHash)));
     // Healing's parts, every part with a model, as it begins; each healed (once), and meshed after it's healed; none
     // left as it ends.
     const brep = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
     assert.deepEqual(order.slice(0, 2), ['scene', 'healing']);
     assert.equal(order.at(-1), 'done');
     assert.deepEqual([...order.slice(2, -1)].sort(), [...brep.map(() => 'healed'), 'healing',
-      ...requests.map(() => 'mesh'), 'facts'].sort());
+      ...requests.map(() => 'mesh')].sort());
     const healedAt = (part: number) => healing.findIndex((h) => h.type === 'healed' && h.part === part);
     assert.ok(brep.every((i) => healedAt(i) > 0));
     assert.deepEqual(healing[0], { type: 'healing', parts: brep });
@@ -545,7 +545,7 @@ test('meshModelIn: the scene kept by a load meshed again (Mesh again): a mesh pe
   assert.deepEqual((events.at(-1) as Extract<ModelEvent, { type: 'done' }>).meshing?.meshedBy?.parts,
     { primary: 0, fallback: 5, mixed: 0 });
   // The slots each part keeps told first (a B-rep part's, none: meshed again), then the meshes.
-  assert.deepEqual(events.map((e) => e.type), ['slots', ...requests.map(() => 'mesh'), 'facts', 'done']);
+  assert.deepEqual(events.map((e) => e.type), ['slots', ...requests.map(() => 'mesh'), 'done']);
   assert.ok((events[0] as Extract<ModelEvent, { type: 'slots' }>).slots.every(([, k]) => k.length === 0));
   assert.equal(requests.length, 5);
   assert.equal(requests[0]!.angularDeflection, 10 * Math.PI / 180);
@@ -746,42 +746,125 @@ test('meshModelIn (Mesh again) with other healing: as imported, healed as asked;
   assert.deepEqual(fresh.parts.map((p) => bytes(p.brep!.model)), healedBytes, 'healed as asked after the cancel');
 });
 
-test('meshModelIn: a B-rep part drawing a mesh already (its file\'s, chosen) neither healed nor meshed: measured '
-  + 'in the pool where it has no measures, its model handed back (held); the others healed and meshed', async () => {
+/** Records like `r` (a tessellation's, every face of its model), every face meshed and measured, well within. */
+function qualifying(r: FaceRecords): FaceRecords {
+  const c = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, ArrayBuffer.isView(v)
+    ? (v as unknown as Uint8Array).slice() : v])) as unknown as FaceRecords;
+  c.triangles.fill(1);
+  c.deflectionCheck.fill(CHECK.measured);
+  c.surfaceAngleCheck.fill(CHECK.measured);
+  c.maxSurfaceDeflectionMillimeters.fill(0.001);
+  c.maxSurfaceAngleDeviationDegrees.fill(1);
+  return c;
+}
+
+test('meshModelIn: every B-rep part healed first; then a part\'s file meshes judged against its healed model where '
+  + 'they\'ve no records, and its mesh chosen (files): one chosen measured and handed back (held), not meshed; one '
+  + 'whose meshes don\'t qualify meshed with the parts without file meshes', async () => {
   let kept: Scene | undefined;
   const loaded: ModelEvent[] = [];
   await loadModelIn({ input: await healInput() }, { ...DEFAULT_SETTINGS, heal: false }, 3, fake().tessellation,
-    (e) => loaded.push(e), () => false, {}, (s) => { kept = s; });
+    (e) => loaded.push(e), () => false, {}, (sc) => { kept = sc; });
   takeBack(kept!, handed(loaded));
-  const s = kept!, stray = s.parts.findIndex((p) => p.name === 'stray');
-  // The stray part as if its file's mesh were chosen: its slot a file mesh, no measures.
-  const file = { ...plate(), provenance: 'file' as const };
-  s.parts[stray]!.meshesFromFile = [file];
-  s.parts[stray]!.meshForRendering = file;
-  delete s.parts[stray]!.measures;
-  for (const [i, p] of s.parts.entries()) if (i !== stray) delete p.meshForRendering;
-  const model = s.parts[stray]!.brep!.model.buffer;
+  const s = kept!, box = s.parts.findIndex((p) => p.name === 'box'), cyl = s.parts.findIndex((p) => p.name
+    === 'cylinder');
+  // The box with a file mesh whose records (the file's) qualify; the cylinder with one without records (the fake
+  // judge measures nothing: it won't qualify).
+  const good: Mesh = { ...plate(), provenance: 'file', faceTriageRecords: qualifying(
+    s.parts[box]!.meshForRendering!.faceTriageRecords!) };
+  const bad: Mesh = { ...plate(), provenance: 'file' };
+  s.parts[box]!.meshesFromFile = [good];
+  s.parts[cyl]!.meshesFromFile = [bad];
+  delete s.parts[box]!.measures;
+  for (const p of s.parts) delete p.meshForRendering;
   const f = fake(), events: ModelEvent[] = [];
   await meshModelIn(s, { ...DEFAULT_SETTINGS, heal: true }, 3, f.tessellation, (e) => events.push(e), () => false);
-  const held = events.filter((e) => e.type === 'held') as Extract<ModelEvent, { type: 'held' }>[];
-  assert.deepEqual(held.map((e) => e.part), [stray]);
-  assert.ok(held[0]!.measures && held[0]!.measures.sourceBrepHash && held[0]!.model === model);
-  assert.deepEqual(f.runs.filter((r) => r === 'measureJob').length, 1);
-  // The others healed (not the stray part) and meshed.
-  assert.equal(f.runs.filter((r) => r === 'healJob').length, s.parts.length - 1);
+  // Every part healed, the box too.
   const healing = events.find((e) => e.type === 'healing') as Extract<ModelEvent, { type: 'healing' }>;
-  assert.ok(!healing.parts.includes(stray) && healing.parts.length === s.parts.length - 1);
+  assert.equal(healing.parts.length, s.parts.length);
+  assert.equal(f.runs.filter((r) => r === 'healJob').length, s.parts.length);
+  // Each told once healed: the box's chosen, the cylinder's (judged now) not; only it judged.
+  const files = events.filter((e) => e.type === 'files') as Extract<ModelEvent, { type: 'files' }>[];
+  assert.deepEqual(files.map((e) => [e.part, e.drawn]).sort(), [[box, 0], [cyl, undefined]].sort());
+  assert.ok(files.every((e) => events.findIndex((h) => h.type === 'healed' && h.part === e.part) < events.indexOf(e)));
+  assert.equal(f.runs.filter((r) => r === 'judgeMeshJob').length, 1);
+  assert.ok(bad.faceTriageRecords);
+  // The box measured and held; every other part meshed, the cylinder included.
+  const held = events.filter((e) => e.type === 'held') as Extract<ModelEvent, { type: 'held' }>[];
+  assert.deepEqual(held.map((e) => e.part), [box]);
+  assert.ok(held[0]!.measures?.sourceBrepHash);
+  assert.equal(f.runs.filter((r) => r === 'measureJob').length, 1);
   assert.deepEqual(events.filter((e) => e.type === 'mesh').map((e) => (e as { part: number }).part).sort(),
-    s.parts.flatMap((_, i) => (i === stray ? [] : [i])));
-  assert.equal(s.parts[stray]!.meshForRendering, file);
-  assert.ok(isLent(s, stray));
-  // With measures already: not measured again, still handed back.
+    s.parts.flatMap((_, i) => (i === box ? [] : [i])));
+  assert.equal(s.parts[box]!.meshForRendering, good);
+  assert.equal(s.parts[cyl]!.meshForRendering?.provenance, 'tessellated');
+  // Mesh again at another deflection, the cylinder's file mesh borrowed: judged again (its deflection's changed) and
+  // given back with its files event (lent here again); the box's (the file's records) not.
   takeBack(s, handed(events));
-  for (const [i, p] of s.parts.entries()) if (i !== stray) delete p.meshForRendering;
   const g = fake(), more: ModelEvent[] = [];
-  await meshModelIn(s, { ...DEFAULT_SETTINGS, heal: true }, 3, g.tessellation, (e) => more.push(e), () => false);
-  assert.deepEqual(g.runs.filter((r) => r === 'measureJob').length, 0);
-  assert.deepEqual(more.filter((e) => e.type === 'held').map((e) => (e as { part: number }).part), [stray]);
+  const other = { ...DEFAULT_SETTINGS, heal: true, profile: 'custom' as const, linearDeflection: 0.02 };
+  await remeshModelIn(s, other, 3, g.tessellation, (e) => more.push(e), () => false, undefined, new Set([bad]));
+  assert.equal(g.runs.filter((r) => r === 'judgeMeshJob').length, 1);
+  const back = (more.find((e) => e.type === 'files' && e.part === cyl) as Extract<ModelEvent, { type: 'files' }>)
+    .back!;
+  assert.deepEqual(back.map(([p, k]) => [p, k]), [[cyl, 'f0']]);
+  assert.ok(isLentMesh(bad) && back[0]![2].positions!.length > 0);
+  // (Not judged again for the healing: it's the one it was judged under.)
+  assert.ok(!more.some((e) => e.type === 'healing' && e.parts.length));
+  // Again elsewhere, its arrays not borrowed: its records kept, not judged.
+  takeBack(s, handed(more));
+  const h = fake(), last: ModelEvent[] = [];
+  await remeshModelIn(s, { ...other, linearDeflection: 0.03 }, 3, h.tessellation, (e) => last.push(e), () => false);
+  assert.equal(h.runs.filter((r) => r === 'judgeMeshJob').length, 0);
+  assert.equal(h.runs.filter((r) => r === 'measureJob').length, 0);
+  // Healed otherwise: the box (its file mesh chosen again) measured again, on its model healed now.
+  takeBack(s, handed(last));
+  const k = fake(), relit: ModelEvent[] = [];
+  await remeshModelIn(s, { ...other, healFixes: { ...other.healFixes, pcurveReplace: !other.healFixes.pcurveReplace } },
+    3, k.tessellation, (e) => relit.push(e), () => false);
+  assert.equal(s.parts[box]!.meshForRendering, good);
+  assert.equal(k.runs.filter((r) => r === 'measureJob').length, 1);
+});
+
+test('remeshModelIn: the keep rule: each part\'s drawn mesh kept while it was made with exactly the settings\' '
+  + 'parameters from the model the part has (held, nothing meshed); other parameters or another healing, meshed again',
+{ skip }, async () => {
+  let kept: Scene | undefined;
+  const loaded: ModelEvent[] = [];
+  await loadModelIn({ input: stepInput() }, DEFAULT_SETTINGS, 3, fake().tessellation, (e) => loaded.push(e),
+    () => false, {}, (sc) => { kept = sc; });
+  takeBack(kept!, handed(loaded));
+  const s = kept!, brep = meshable(s), drawn = brep.map((i) => s.parts[i]!.meshForRendering);
+  const again = async (settings: typeof DEFAULT_SETTINGS) => {
+    const f = fake(), events: ModelEvent[] = [];
+    await remeshModelIn(s, settings, 3, f.tessellation, (e) => events.push(e), () => false);
+    takeBack(s, handed(events));
+    return { f, events };
+  };
+  const same = await again(DEFAULT_SETTINGS);
+  assert.equal(same.f.requests.length, 0);
+  assert.deepEqual(same.events.filter((e) => e.type === 'held').map((e) => (e as { part: number }).part).sort(),
+    [...brep].sort());
+  const slots = (same.events[0] as Extract<ModelEvent, { type: 'slots' }>).slots;
+  assert.ok(brep.every((i) => slots.find(([p]) => p === i)?.[1].join() === 'meshForRendering'));
+  assert.deepEqual(brep.map((i) => s.parts[i]!.meshForRendering), drawn);
+  // Another deflection: none kept.
+  const finer = await again({ ...DEFAULT_SETTINGS, profile: 'custom', linearDeflection: 0.02 });
+  assert.equal(finer.f.requests.length, brep.length);
+  assert.ok(brep.every((i) => s.parts[i]!.meshForRendering !== drawn[brep.indexOf(i)]));
+  // Another target: its slot drawn, made; the one drawn before dropped (the page keeps only what it draws).
+  const made = await again({ ...DEFAULT_SETTINGS, target: 'manufacturing' });
+  assert.equal(made.f.requests.length, brep.length);
+  assert.ok(brep.every((i) => !s.parts[i]!.meshForRendering && !!s.parts[i]!.meshForManufacturing));
+  const told = (made.events[0] as Extract<ModelEvent, { type: 'slots' }>).slots;
+  assert.ok(brep.every((i) => told.find(([p]) => p === i)?.[1].length === 0));
+  await again({ ...DEFAULT_SETTINGS, profile: 'custom', linearDeflection: 0.02 });
+  // Back to those just made: kept; other healing: meshed again (healed first).
+  const custom = { ...DEFAULT_SETTINGS, profile: 'custom' as const, linearDeflection: 0.02 };
+  assert.equal((await again(custom)).f.requests.length, 0);
+  const healed = await again({ ...custom, heal: true, healFixes: { ...custom.healFixes, pcurveReplace:
+    !custom.healFixes.pcurveReplace } });
+  assert.equal(healed.f.requests.length, brep.length);
 });
 
 test('chooseExportMeshes: a slot\'s mesh that meets the export\'s meshing, else one tessellated so for the export '
@@ -838,6 +921,18 @@ async () => {
   const h = fake();
   await chooseExportMeshes(s, { ...DEFAULT_SETTINGS, profile: 'fine' }, 3, h.tessellation);
   assert.equal(h.requests.length, brep.length);
+});
+
+test('healIn: each part\'s healing recorded (healingOfPart) by the time it\'s told ready, before the rest end',
+  async () => {
+  const scene = await importModel(await healInput(), {}, { heal: { heal: false } });
+  const settings = { ...DEFAULT_SETTINGS, heal: true };
+  const seen: [number, string][] = [];
+  const { tessellation } = fake();
+  const { pool } = await tessellation.get();
+  await healIn(scene, settings, pool, 1, () => {}, () => false, (i) => seen.push([i, healingOfPart(scene, i)]));
+  assert.equal(seen.length, scene.parts.length);
+  assert.ok(seen.every(([, k]) => k === healingOf(settings)), JSON.stringify(seen));
 });
 
 test('healing keeps no models as imported: once healed, the imported ones are free to be collected', async () => {

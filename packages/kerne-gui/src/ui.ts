@@ -43,8 +43,8 @@ import { formatOf } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
 import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
-import { askExport, rememberedExport } from './export-dialog.ts';
-import { EXPORT_FORMATS, exportMeshingOf, writesMeshes } from './export-formats.ts';
+import { askExport, rememberedExport, setExportMeshing } from './export-dialog.ts';
+import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, writesMeshes } from './export-formats.ts';
 import { shownEdits } from './export-shown.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
@@ -169,6 +169,8 @@ export interface Ui {
   edgeDetection(): EdgeDetection;
   /** Mesh edge detection's values set, remembered in this browser (valid ones: edges.ts's detectionProblem). */
   setEdgeDetection(d: EdgeDetection): void;
+  /** The B-rep meshing the page's later exports meet (Export's B-rep meshing...: a replay of its choice). */
+  setExportMeshing(m: ExportMeshing): void;
   /**
    * Mesh edge detection's Detect: edges detected again on every part with triangles, or (`selectionOnly`) the
    * selection's parts, those of them `on` says (by default those with no edges from the file); what it did, or why it
@@ -245,6 +247,8 @@ export type UiEvent =
   | { type: 'appearance'; id: number; override: AppearanceOverride }
   /** Mesh edge detection's values set. */
   | { type: 'detection'; detection: EdgeDetection }
+  /** Export's B-rep meshing... chosen, for the page's later exports (export-dialog.ts). */
+  | { type: 'exportMeshing'; meshing: ExportMeshing }
   /** A view along a corner or an edge of the view cube (Viewer.onCubeLook), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift: boolean }
   /** The view rolled by a click on the gnomon's origin box (Viewer.onGnomonRoll): degrees, Viewer.roll's sense. */
@@ -619,8 +623,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!src || !nodes || !graph) return;
     if (viewer.loading) return say(`${src.name}: still loading; export once it's meshed`, true);
+    const was = rememberedExport().meshing;
     const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f));
     if (!choice) return;
+    // (B-rep meshing...'s choice, kept for the page's later exports: recorded, so a replay keeps it too.)
+    if (choice.meshing && JSON.stringify(choice.meshing) !== JSON.stringify(was)) {
+      hooks.onEvent?.({ type: 'exportMeshing', meshing: { ...choice.meshing } });
+    }
     const { shown, meshing, ...options } = choice;
     const f = EXPORT_FORMATS[choice.format];
     // The model's name without its extension (.stpZ, .glb, ...), or the node's.
@@ -1997,6 +2006,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     },
     edgeDetection: () => ({ ...viewer.edgeDetection }),
     setEdgeDetection,
+    setExportMeshing: (m) => setExportMeshing(m),
     detectEdges,
     empty: () => {
       say('Open a file (or drop one here), or load one by URL; or try a demo model: File, Load Demo or URL...');

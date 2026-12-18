@@ -25,7 +25,8 @@ import { exportModel, type Exported, withExportMeshes } from './export-model.ts'
 import { chooseExportMeshes, handOver, isLent, loadModelIn, meshable, needModels, remeshModelIn, takeBack,
   type ModelEvent,
   type ModelInput } from './model-load.ts';
-import { arrayBuffers, lendMesh, type LentMeshes, meshByKey, restoreMesh } from './mesh-lending.ts';
+import { arrayBuffers, isLentMesh, lendMesh, type LentMeshes, meshByKey, meshKeys, restoreMesh }
+  from './mesh-lending.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import { Tessellation, type TessellationSettings } from './tessellation.ts';
 
@@ -37,7 +38,9 @@ export type ToModelWorker =
    * B-rep models (and analyses) the page holds, by part, lent back (each returned with its part's mesh).
    */
   | { type: 'remesh'; load: number; settings: TessellationSettings; workers: number;
-    models: [number, PartModel][]; edges?: EdgeDetection }
+    models: [number, PartModel][]; edges?: EdgeDetection;
+    /** The B-rep parts' file meshes' arrays, lent to judge them again: each part's given back with its files event. */
+    meshes: LentMeshes }
   /** Answered with `cancelled` (its id): after it, no model of the cancelled run comes (handOver asks first). */
   | { type: 'cancel'; id: number }
   /**
@@ -58,6 +61,11 @@ export type FromModelWorker = ((ModelEvent | { type: 'error'; message: string; c
   | { type: 'export-progress'; id: number; done: number; total: number }
   /** A cancel taken: every model the cancelled run handed over was sent before this. */
   | { type: 'cancelled'; id: number }
+  /**
+   * The file meshes' arrays a Mesh again borrowed and didn't give back with a files event (cancelled, or failed),
+   * given back as it ends, whatever load is current.
+   */
+  | { type: 'meshes-back'; load: number; meshes: LentMeshes }
   | { type: 'export-error'; id: number; message: string; meshes: LentMeshes; models: [number, PartModel][] };
 
 const scope = globalThis as unknown as {
@@ -109,7 +117,7 @@ scope.onmessage = async (e) => {
       if (!last) throw new Error('no model to export');
       for (const [part, key, arrays] of msg.meshes) {
         const m = parts[part] && meshByKey(parts[part], key);
-        if (!m) continue;
+        if (!m || !isLentMesh(m)) continue;
         restoreMesh(m, arrays);
         borrowed.set(`${part}:${key}`, m);
       }
@@ -143,17 +151,32 @@ scope.onmessage = async (e) => {
   current = load;
   const failed = await oracle;
   if (msg.type === 'remesh') {
+    const borrowed = new Set<Mesh>();
     try {
       if (!last) throw new Error('no model to mesh again');
       // (Whatever follows: a later cancel leaves them here, and the next remesh finds them.)
       takeBack(last.scene, msg.models);
       // (The settings it's now meshed with, for exports.)
       last.settings = msg.settings;
+      // The file meshes' arrays lent, into the worker's meshes (by their keys).
+      const parts = last.scene.parts;
+      for (const [part, key, arrays] of msg.meshes) {
+        const m = parts[part] && meshByKey(parts[part], key);
+        if (!m || !isLentMesh(m)) continue;
+        restoreMesh(m, arrays);
+        borrowed.add(m);
+      }
       await remeshModelIn(last.scene, msg.settings, msg.workers, tessellation, (ev, transfer) => {
         if (load === current) scope.postMessage({ ...withOracle(ev, failed), load }, transfer ?? []);
-      }, () => load !== current, msg.edges);
+      }, () => load !== current, msg.edges, borrowed);
     } catch (err) {
       if (load === current) scope.postMessage({ type: 'error', message: (err as Error).message ?? String(err), load });
+    } finally {
+      // (Those not given back with their part's files event: whatever happened, and whatever load is current.)
+      const back: LentMeshes = (last?.scene.parts ?? []).flatMap((p, part) => meshKeys(p).flatMap(([key, m]) =>
+        (borrowed.has(m) ? [[part, key, lendMesh(m)] as LentMeshes[number]] : [])));
+      if (back.length) scope.postMessage({ type: 'meshes-back', load, meshes: back },
+        arrayBuffers(back.map(([, , a]) => a)));
     }
     return;
   }

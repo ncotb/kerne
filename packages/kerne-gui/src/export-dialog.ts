@@ -27,6 +27,15 @@ export function rememberedExport(): ExportChoice {
 }
 
 /**
+ * The B-rep meshing later exports in this page meet (B-rep meshing...'s choice, as a replay of it sets it); none: the
+ * viewer's, the format's target.
+ */
+export function setExportMeshing(m: ExportMeshing | undefined): void {
+  const { meshing: _, ...rest } = rememberedExport();
+  last = { ...rest, ...(m ? { meshing: { ...m } } : {}) };
+}
+
+/**
  * The options the dialog shows, each with the formats it applies to (`lines`: those with lines; gltf; 3mf; `meshes`:
  * the mesh formats, not STEP; `stepMeshes`: STEP in AP242).
  */
