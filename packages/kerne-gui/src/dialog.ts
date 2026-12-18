@@ -268,9 +268,10 @@ export function draggable(dialog: HTMLElement, handle: HTMLElement): void {
 
 /**
  * A modal that blocks the page until it's closed by the caller: a title and a line, as while
- * exporting (the page's meshes lent to the model worker meanwhile: viewer.ts). Returns its close.
+ * exporting (the page's meshes lent to the model worker meanwhile: viewer.ts). Returns its close, whose `tell` changes
+ * the line (an export's progress).
  */
-export function showBusy(key: string, title: string, text: string): () => void {
+export function showBusy(key: string, title: string, text: string): (() => void) & { tell(text: string): void } {
   const dialog = document.createElement('dialog');
   dialog.className = 'cv-dialog';
   dialog.dataset.key = key;
@@ -287,10 +288,10 @@ export function showBusy(key: string, title: string, text: string): () => void {
   openModals.push(entry);
   dialog.addEventListener('close', () => openModals.splice(openModals.indexOf(entry), 1));
   dialog.showModal();
-  return () => {
+  return Object.assign(() => {
     dialog.close();
     dialog.remove();
-  };
+  }, { tell: (t: string) => { p.textContent = t; } });
 }
 
 /** Asks for a URL to load (typed or pasted); undefined if cancelled or left empty. */
