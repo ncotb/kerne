@@ -108,6 +108,8 @@ test('postable: a lent file mesh goes with its arrays, once, its slot the same m
   const [a, b] = [plate(), plate()];
   const s = fixture();
   s.parts[0] = { ...s.parts[0]!, brep: undefined, meshesFromFile: [a, b], meshForRendering: b };
+  // (A level too, while parts have them: the file's mesh.)
+  (s.parts[0] as { lods?: unknown[] }).lods = [{ from: 'source', mesh: b }];
   const arrays = lendMesh(b);
   const p = postable(s, new Map([[b, arrays]]));
   const q = p.parts[0]!;
@@ -119,6 +121,7 @@ test('postable: a lent file mesh goes with its arrays, once, its slot the same m
   // A structured clone keeps the two one object.
   const c = structuredClone(p).parts[0]!;
   assert.equal(c.meshForRendering, c.meshesFromFile![1]);
+  assert.equal((c as { lods?: { mesh: unknown }[] }).lods![0]!.mesh, c.meshesFromFile![1]);
   assert.throws(() => structuredClone(s));
 });
 

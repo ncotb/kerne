@@ -235,6 +235,9 @@ export function postable(scene: Scene, lent: ReadonlyMap<Mesh, MeshArrays> = new
     const q: Part = { ...p, ...(p.brep ? { brep: { model: undefined as never } } : {}) };
     if (p.meshesFromFile) q.meshesFromFile = p.meshesFromFile.map((m) => post(m)!);
     for (const k of SLOTS) if (p[k]) q[k] = post(p[k]);
+    // (Levels too, while parts have them: a file's level is one of its file meshes.)
+    const levels = (p as { lods?: { mesh: Mesh }[] }).lods;
+    if (levels) (q as { lods?: { mesh: Mesh }[] }).lods = levels.map((l) => ({ ...l, mesh: post(l.mesh)! }));
     return q;
   }) };
 }
