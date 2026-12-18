@@ -22,7 +22,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 11;
+export const RECORDS_VERSION = 13;
 
 /**
  * A part's size for records measured on this thread (tessellateScene's, FallbackTessellator's where a backend gave
@@ -274,7 +274,9 @@ function takeJudged(out: FaceRecords, model: BrepData, r: TessellationResult, ro
     const k = rowOf.get(faces[i]!.entityId!);
     if (k === undefined) continue;
     const d = j.deviation[i]!, a = toDegrees(j.normalAngle[i]!);
-    // (A face in several pieces: sampled where any piece was, its pieces' worst; unmeasurable only where none was.)
+    // (A face in several pieces: its pieces' excluded summed; sampled where any piece was, its pieces' worst;
+    // unmeasurable only where none was.)
+    out.angleExcludedTriangles[k] = out.angleExcludedTriangles[k]! + (j.angleExcluded?.[i] ?? 0);
     if (!Number.isNaN(d)) {
       out.maxSurfaceDeflectionMillimeters[k] = out.deflectionCheck[k] === CHECK.sampled
         ? Math.max(out.maxSurfaceDeflectionMillimeters[k]!, d) : d;
@@ -299,6 +301,7 @@ export function emptyRecords(ids: number[], partSize: number | undefined): FaceR
     areaClass: new Uint8Array(n),
     maxSurfaceDeflectionMillimeters: f64(NaN), deflectionCheck: new Uint8Array(n),
     maxSurfaceAngleDeviationDegrees: f64(NaN), surfaceAngleCheck: new Uint8Array(n),
+    angleExcludedTriangles: new Uint32Array(n),
     turned: new Int32Array(n).fill(-1), folds: new Uint32Array(n), foldArea: f64(0), minAngle: f64(NaN),
     longestEdge: f64(0), unsewnEdges: new Int32Array(n).fill(-1),
     misorientedAcrossEdges: new Int32Array(n).fill(-1),
@@ -391,6 +394,7 @@ function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMa
     out.maxSurfaceDeflectionMillimeters[k] = x.maxSurfaceDeflectionMillimeters;
     out.surfaceAngleCheck[k] = x.surfaceAngleCheck;
     out.maxSurfaceAngleDeviationDegrees[k] = toDegrees(x.maxSurfaceAngleDeviationRadians);
+    out.angleExcludedTriangles[k] = x.angleExcluded ?? 0;
   }
 }
 

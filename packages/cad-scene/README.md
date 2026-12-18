@@ -364,6 +364,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `deflectionCheck` | `Uint8Array` | `crit-distance`: a [`CHECK`](#check): how `maxSurfaceDeflectionMillimeters` was found |
 | `maxSurfaceAngleDeviationDegrees` | `Float64Array` | `crit-angle`: its largest angle between facet and surface normals, degrees, as `surfaceAngleCheck` says (NaN where it has no value) |
 | `surfaceAngleCheck` | `Uint8Array` | `crit-angle`: a [`CHECK`](#check) |
+| `angleExcludedTriangles` | `Uint32Array` | `crit-angle`: the triangles the angle rule leaves out of the angle (below the refinement floor, pole and apex fans, by a fold, unresolved in float32, uncertain under the rounding bound, and the like), counted apart and not judged, as tess-kerne's measure (`reported`'s `angleExcluded`) or the mesh judge (`MeshJudgement.angleExcluded`, a face in pieces its pieces' summed) gives them; 0 where neither counts them |
 | `turned` | `Int32Array` | `crit-turned`: facets turned against the mean of their corners' shipped normals; -1 without normals |
 | `folds` | `Uint32Array` | `crit-folds`: pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from each other (normals more than 90 degrees apart) |
 | `foldArea` | `Float64Array` | `crit-folds`: the area of the smaller triangle of each fold (each triangle once) |
