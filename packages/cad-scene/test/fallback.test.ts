@@ -9,6 +9,7 @@ import { areaOracle, coded, composeResults, failedError, FallbackTessellator, ha
 import { areaOracle as cadOracle, init as initOracle } from '@ncotb/cad-oracle';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 import { NO_AREA_ORACLE, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './geom-module.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);

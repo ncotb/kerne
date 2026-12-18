@@ -4,6 +4,7 @@
 // judgeResult, a result's soundness by the B-rep (faces missing or off their area, open edges, shells not manifold).
 
 import { type BrepData, openBrep } from '@ncotb/cad-brep';
+import { GeometryError } from '@ncotb/cad-geom';
 import { AreaOracleError, type FaceArea, oracleAreas } from './area-oracle.ts';
 import { chordBulge, newBulgeCache } from './bulge.ts';
 import { coded, type MeshProblem } from './codes.ts';
@@ -11,7 +12,7 @@ import { failedPart, thrownData } from './errors.ts';
 import { isFailedError } from './fill.ts';
 import { faceFailures } from './mesh.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
-import { faceRecords } from './records.ts';
+import { faceRecords, partSizeHere } from './records.ts';
 import { chooseFace, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback } from './targets.ts';
 import { reportedCounts, type Triage, type TriageOutput, triagePart, triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
@@ -160,6 +161,7 @@ function facesMeshed(r: TessellationResult): number[] {
  */
 const failure = (e: unknown): Error => {
   if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
+  if (e instanceof GeometryError && e.code === 'notReady') throw e;
   return e instanceof Error ? e : new Error(String(e));
 };
 
@@ -294,7 +296,14 @@ export class FallbackTessellator implements Tessellator {
         ...(more.compose ? { compose: more.compose } : {}) };
       return this.tidier ? this.tidier(tr, req.meter) : tidyHere(model, tr);
     };
-    const recorded = (r: TessellationResult) => (!r.records ? { ...r, records: faceRecords(ask, r, model) } : r);
+    // (A backend that didn't measure them, run on this thread: measured here, with the part's size as a pool's worker
+    // takes it, so a part is judged alike with a pool and without; cad-geom's size failing, warned of.)
+    const recorded = (r: TessellationResult) => {
+      if (r.records) return r;
+      const diagnostics = [...r.diagnostics];
+      const partSize = model ? partSizeHere(model, diagnostics) : undefined;
+      return { ...r, diagnostics, records: faceRecords(ask, r, model, partSize !== undefined ? { partSize } : {}) };
+    };
     // (A backend's failure is a result to judge; a tidy's fails the part, thrown past the judging; a host's missing
     // mesh judge, recording here, fails the whole run.)
     const run = async (t: Tessellator, more: Partial<TessellationRequest> = {}):

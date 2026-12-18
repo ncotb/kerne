@@ -75,8 +75,13 @@ function moved(r: TessellationResult, dx: number): TessellationResult {
   return { ...r, positions: shift(r.positions), edgePositions: shift(r.edgePositions!) };
 }
 
-/** A fake backend answering every request with `answer` (or throwing it), recording the requests. */
-function fake(name: string, answer: () => TessellationResult | Error) {
+/**
+ * A fake backend answering every request with `answer` (or throwing it), recording the requests; its result's records,
+ * where asked and it has none, measured as a pool's worker would but without the part's size (crit-longest-edge
+ * unverified, so the unit cube's quads don't fail the analysis target's longest edge on both sides); with `recorded`
+ * false, none (measured by whoever calls it).
+ */
+function fake(name: string, answer: () => TessellationResult | Error, recorded = true) {
   const seen: TessellationRequest[] = [];
   const t: Tessellator & { seen: TessellationRequest[] } = {
     seen,
@@ -87,7 +92,7 @@ function fake(name: string, answer: () => TessellationResult | Error) {
       seen.push(req);
       const r = answer();
       if (r instanceof Error) throw r;
-      return r;
+      return recorded && req.records && !r.records ? { ...r, records: faceRecords(req, r, model) } : r;
     },
     dispose: () => {},
   };
@@ -440,7 +445,7 @@ test('judgeByTarget: the backend\'s errors that faces failed to mesh leave out t
 
 test('tessellateScene\'s target: its limits in each request, faces in error withheld with an error, warnings '
   + 'counted, the level keyed by the target', async () => {
-  const b = fake('a', () => degenerate(without(sound(), 23), 22));
+  const b = fake('a', () => degenerate(without(sound(), 23), 22), false);
   const s = scene();
   const out = await tessellateScene(s, b, { target: 'analysis', linearDeflection: 0.01, angularDeflection: 0.5 });
   const req = b.seen[0]!;
