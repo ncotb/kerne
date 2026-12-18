@@ -79,14 +79,16 @@ test('a foreign backend\'s results: crit-distance and crit-angle by cad-oracle\'
 });
 
 test('the records\' part size is cad-geom\'s to the bit, a foreign backend\'s and tess-kerne\'s alike, on a part '
-  + 'whose size tess-kerne\'s module gives otherwise in its last bits', { skip }, async () => {
+  + 'whose size tess-kerne\'s own module may give otherwise in its last bits', { skip }, async (t) => {
   const data = new Uint8Array(sectorWall().finish().buffer);
   const local = new KerneTessellator();
   await local.init();
   using g = await Geometry.open(data);
   const size = g.partSize();
-  assert.notEqual(local.partSize(data), size);
+  // (tess-kerne's own size differs from cad-geom's in its last bits on some hosts, not all: modules aren't
+  // bit-identical across platforms, so that's said where it holds, not asserted.)
   assert.ok(Math.abs(local.partSize(data) - size) <= 1e-12 * size);
+  if (local.partSize(data) !== size) t.diagnostic('tess-kerne\'s own part size differs from cad-geom\'s on this host');
   for (const backend of [{ module: new URL('./quads-backend.ts', import.meta.url).href, export: 'QuadsTessellator' },
     { module: '@ncotb/tess-kerne', export: 'KerneTessellator' }]) {
     const pool = new PooledTessellator(new KernePool({ backend, workers: 1 }));

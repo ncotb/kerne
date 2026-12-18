@@ -478,6 +478,11 @@ export interface TessellationResult {
   /** Each face's triage record, with TessellationRequest.records. */
   records?: FaceRecords;
   /**
+   * The request's model and analysis (sourceBrepHash), for a `cad-brep` request: a pool's worker gives it, so the
+   * hashing is done there; tessellateScene hashes them on its own thread where a result lacks it.
+   */
+  sourceBrepHash?: string;
+  /**
    * SMLib's account of its own run (kerne-smlib's results), for tallies; a composed result keeps its primary's, so it
    * describes that backend's run, not the composed mesh.
    */

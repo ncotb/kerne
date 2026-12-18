@@ -267,6 +267,8 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
   // (Faces 21 and the face across its first edge: that edge only they use.)
   const across = [...model.face.id].find((f) => f !== 21 && sharesEdge(21, f))!;
   const c = composeResults(model, a, b, new Set([21, across]));
+  // (The primary's model named on the composite: both are of the one request.)
+  assert.equal(composeResults(model, { ...a, sourceBrepHash: 'p' }, b, new Set([21])).sourceBrepHash, 'p');
   assert.deepEqual(c.measures!.filter((m) => m.area === 7).map((m) => m.entityId).sort(), [21, across].sort());
   assert.equal(c.measures!.filter((m) => m.entityId === 21).length, 1);
   // The edge only those two faces use the second's polyline; every other edge the first's.

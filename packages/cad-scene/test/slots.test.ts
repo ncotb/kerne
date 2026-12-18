@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { coded, FallbackTessellator, type Mesh, NO_MESH_JUDGE, oracleMeasures, type Part, rigidPlacements,
-  type Scene, sceneProblems, scalePart, setAreaOracle, setMeshJudge, tessellateScene, type TessellationResult,
-  type Tessellator } from '../src/index.ts';
+  type Scene, sceneProblems, scalePart, setAreaOracle, setMeshJudge, TARGET_SLOTS, tessellateScene,
+  tessellationParameters, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { areaOracle as cadOracle, init as initOracle } from '@ncotb/cad-oracle';
 import './geom-module.ts';
 
@@ -71,6 +71,39 @@ test('tessellateScene: the mesh tessellated, its parameters, records and slot; i
   assert.deepEqual([p.meshForAnalysis!.tessParams!.surfaceAngleLimitDegrees,
     p.meshForAnalysis!.tessParams!.edgeAngleLimitDegrees, p.meshForAnalysis!.tessParams!.deflectionLimitMillimeters],
   [20, 0.3, 0.02]);
+});
+
+test('tessellateScene: a mesh\'s facts set when onPart sees it; tessellationParameters gives its tessParams without '
+  + 'a run; each target\'s slot', async () => {
+  const scene = sceneOf();
+  const t = new FallbackTessellator(fake('a', '3', failed), fake('b', '4', holed));
+  await t.init();
+  const seen: unknown[] = [];
+  const opts = { target: 'manufacturing', linearDeflection: 0.02, angularDeflection: 20 * Math.PI / 180,
+    edgeAngularDeflection: 0.3 * Math.PI / 180 } as const;
+  await tessellateScene(scene, t, { ...opts, onPart: (_i, m) => seen.push(m && { provenance: m.provenance,
+    tessParams: m.tessParams, records: !!m.faceTriageRecords, facesFromFallback: m.facesFromFallback,
+    withheldFaces: m.withheldFaces, hashed: typeof m.sourceBrepHash, expectedFrom: m.expectedFrom }) });
+  // The fallback's whole result, face 23 without triangles withheld under manufacturing, triaged without counts.
+  const params = { primaryBackend: 'a', primaryBackendVersion: '3', fallbackBackend: 'b', fallbackBackendVersion: '4',
+    target: 'manufacturing', deflectionLimitMillimeters: 0.02, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 0.3,
+    minTriCornerLimitDegrees: 10, keepFailingFaces: false };
+  assert.deepEqual(seen, [{ provenance: 'tessellated', tessParams: params, records: true, facesFromFallback: 'all',
+    withheldFaces: [23], hashed: 'string', expectedFrom: 'none' }]);
+  assert.deepEqual(scene.parts[0]!.meshForManufacturing!.tessParams, params);
+  // The fallback meshing only the face the primary left without triangles: that face named when onPart sees it.
+  const some = new FallbackTessellator(fake('a', '3', holed), fake('b', '4', sound));
+  await some.init();
+  const faces: unknown[] = [];
+  await tessellateScene(sceneOf(), some, { ...opts, onPart: (_i, m) => faces.push(m?.facesFromFallback) });
+  assert.deepEqual(faces, [[23]]);
+  assert.deepEqual(tessellationParameters(t.info, opts), params);
+  // Without deflections, the medium profile's (0.1 mm, 15 and 7.5 degrees); one backend's, without a fallback.
+  assert.deepEqual(tessellationParameters(fake('k', '2', sound).info, { target: 'rendering', keepFailingFaces: true }),
+    { primaryBackend: 'k', primaryBackendVersion: '2', target: 'rendering', deflectionLimitMillimeters: 0.1,
+      surfaceAngleLimitDegrees: 15, edgeAngleLimitDegrees: 7.5, minTriCornerLimitDegrees: 10, keepFailingFaces: true });
+  assert.deepEqual(TARGET_SLOTS, { rendering: 'meshForRendering', manufacturing: 'meshForManufacturing',
+    analysis: 'meshForAnalysis' });
 });
 
 test('tessellateScene: the fallback\'s backends and faces; a face withheld; a failed part\'s slot cleared',

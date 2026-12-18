@@ -4,7 +4,7 @@
 // only bundle modules imported statically.
 
 import { openBrep } from '@ncotb/cad-brep';
-import { coded, faceRecords, NO_AREA_ORACLE, NO_MESH_JUDGE, type RecordInputs, setAreaOracle,
+import { coded, faceRecords, sourceBrepHash, NO_AREA_ORACLE, NO_MESH_JUDGE, type RecordInputs, setAreaOracle,
   setMeshJudge, sha256, TessellationError, type TessellationRequest, type TessellationResult, type Tessellator,
   type TessellatorInfo } from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle, meshJudge } from '@ncotb/cad-oracle';
@@ -165,6 +165,8 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         ...cpu() }, []));
       if (failed) result.diagnostics.push(coded('warning', 'pool.oracleFailed', { error: failed }));
       if (msg.req.records) await withRecords(msg.req, result);
+      // (Hashed here, as the work grows with the part: tessellateScene names its mesh's model by it.)
+      if (msg.req.format === 'cad-brep') result.sourceBrepHash = await sourceBrepHash(msg.req.data, msg.req.analysis);
       const memory = tess.memoryBytes?.();
       port.post({ type: 'result', id: msg.id, result, ...(memory === undefined ? {} : { memory }), ...cpu() },
         buffers(result));
