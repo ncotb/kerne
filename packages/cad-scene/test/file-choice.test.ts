@@ -118,6 +118,10 @@ test('a face triage would send to the fallback disqualifies: under analysis a wa
     await chooseFileMeshes(sceneOf([p]), { target, ...LIMITS });
     const slot = target === 'rendering' ? p.meshForRendering : p.meshForAnalysis;
     assert.equal(slot, chosen ? m : undefined, target);
+    // Without a B-rep, kept under analysis with a summary, failing nothing: no face in error.
+    const bare = part([warned()], false);
+    const r = await chooseFileMeshes(sceneOf([bare]), { target, ...LIMITS });
+    assert.deepEqual([r.chosen.size, r.failing, r.diagnostics.length], [1, [], target === 'analysis' ? 1 : 0], target);
   }
 });
 
@@ -134,8 +138,8 @@ test('rendering judges a B-rep part\'s file mesh at the floored deflection (a fr
   }
 });
 
-test('a part without a B-rep: the coarsest passing; else the fewest faces failing, kept with a summary; one without '
-  + 'records as it is', async () => {
+test('a part without a B-rep: the coarsest passing; else the fewest faces failing, kept with a summary (failing where '
+  + 'a face is in error); one without records as it is', async () => {
   const fail = (n: number, triangles: number) => fileMesh(triangles, FACES, (r) => {
     for (let k = 0; k < n; k++) r.maxSurfaceDeflectionMillimeters[k] = 5; });
   const passing = fileMesh(50);
@@ -149,6 +153,7 @@ test('a part without a B-rep: the coarsest passing; else the fewest faces failin
   assert.deepEqual([a.meshForExport, b.meshForExport, c.meshForExport, d.meshForExport], [passing, b3, bare[1],
     undefined]);
   assert.deepEqual([...r.chosen.keys()], [0, 1, 2]);
+  assert.deepEqual(r.failing, [1]);
   // Only b's, its face 21 in error by distance, kept.
   assert.equal(r.diagnostics.length, 1);
   const s = r.diagnostics[0]!;
