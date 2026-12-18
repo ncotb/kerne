@@ -234,7 +234,9 @@ export interface FaceRecords {
   thinAngleCheck: Uint8Array;
   /**
    * The triangles the backend's mesher holds to no angle (within its refinement floor, too thin for float32 to give a
-   * facet, beside a fold), left out of both angles above and counted here, not judged; 0 where it doesn't class them.
+   * facet, beside a fold, and the thin ones where their tilt isn't bounded: a target's thinTilt 0, or a face whose
+   * bound its budget dropped), left out of both angles above and counted here, not judged; 0 where it doesn't class
+   * them.
    */
   angleExcludedTriangles: Uint32Array;
   /** crit-turned: facets against the mean of their corners' shipped normals (-1: no normals). */
