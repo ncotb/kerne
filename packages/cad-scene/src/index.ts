@@ -55,6 +55,8 @@ export { partFeed, type PartFeed } from './feed.ts';
 export { partMeter, spanOf, workTimes, type PartMeter, type WorkTimes } from './work.ts';
 export { manyFacesGap, manyFacesMessage, ZIP_SPLIT_CORNERS, ZIP_WIDTH, type ZipBand, type Zipped, type ZipSkip,
   zipFaces, zipJoin, zippedMessage, zipResult, zipSkipWords } from './zip.ts';
+export { measureHere, measureJob, type MeasureRequest, type MeasureRunner, measureScene, type MeasureSceneOptions,
+  ORACLE_MEASURED, type PartMeasurer, poolMeasurer, sourceBrepHash } from './measure.ts';
 export { type JudgedMesh, type JudgeMeshRequest, judgeMeshHere, judgeMeshJob, type JudgeRunner, type MeshJudger,
   poolJudge } from './judge-mesh.ts';
 export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, type TidyOptions, type TidyRequest,

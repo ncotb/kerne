@@ -185,6 +185,8 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
    * records tessellateScene measures itself, on the calling thread.
    */
   'pool.recordInputsFailed': { error: string };
+  /** A part's measures not made without meshing (measureScene): the error, and its code where it has one. */
+  'pool.measureFailed': { error: string; code?: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
   'face.verdict': { face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[];
     fallback?: { by: string; criteria: Criterion[] }; kept?: true };
@@ -459,6 +461,7 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
     + (parts.length > 10 ? ', ...' : ''),
   'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,
   'pool.recordInputsFailed': ({ error }) => `triage records without part size and expected counts: ${error}`,
+  'pool.measureFailed': ({ error }) => `the part's face measures not made: ${error}`,
   'face.verdict': ({ face, target, error, by, findings, fallback, kept }) => `face #${face}: `
     + `${findings.map((c) => reason(c, by)).join('; ')} (${by}'s mesh; ${error ? 'an error' : 'a warning'} under the `
     + `${target.name} target's limits${error ? (kept ? ', kept as asked' : ', so withheld') : ''})`

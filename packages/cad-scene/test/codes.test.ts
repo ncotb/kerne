@@ -75,6 +75,8 @@ test('codes: each builder\'s message from its data', () => {
     `2 parts fail ${fails}they are written without meshes: #100, #part 1`);
   assert.equal(messageOf('pool.oracleFailed', { error: 'E: x' }),
     'the area oracle (cad-oracle) failed to load, cad-scene\'s used: E: x');
+  assert.equal(messageOf('pool.measureFailed', { error: 'E: y', code: 'timeout' }),
+    'the part\'s face measures not made: E: y');
   assert.equal(messageOf('pool.recordInputsFailed', { error: 'E: y' }),
     'triage records without part size and expected counts: E: y');
 });
@@ -103,8 +105,8 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
     'mesh.partFailed',
     'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'occt.curvesNoPolygon',
-    'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.printed', 'occt.printedLeftOut', 'pool.oracleFailed',
-    'pool.recordInputsFailed',
+    'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.printed', 'occt.printedLeftOut', 'pool.measureFailed',
+    'pool.oracleFailed', 'pool.recordInputsFailed',
     'smlib.folded', 'smlib.memoryCoarsened', 'smlib.memoryRefused', 'smlib.retried', 'smlib.tessellateStatus',
     'target.partsFailing', 'target.summary',
     'tessellation.brepRefused', 'tessellation.failed']);
