@@ -564,13 +564,13 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
       assert.ok(r.summary!.bytesWritten > 0);
       assert.deepEqual(fs.readFileSync(out), concat(exportStep(scene, { name: 'as1-oc-214-mat', schema }).chunks));
     }
-    // With meshes: tessellated (a worker pool), each B-rep part's mesh beside it, read back as a source level.
+    // With meshes: tessellated (a worker pool), each B-rep part's mesh beside it, read back as a file mesh.
     const out = path.join(tmp, 'as1-meshes.stp');
     const r = await run([assembly, '-o', out, '--step-meshes', '--coarse', '--extras']);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(counted(r).slice(0, 4), [5, 5, 5, 18]);
     const back = (await importStep(new Uint8Array(fs.readFileSync(out)))).scene;
-    assert.ok(back.parts.every((p) => p.brep && p.lods.length === 1 && p.lods[0]!.from === 'source'));
+    assert.ok(back.parts.every((p) => p.brep && !p.lods.length && p.meshesFromFile?.length === 1));
     // Each mesh's stated chordal deviation the worst its records (written with --extras) prove: the largest distance
     // over its faces written (with triangles, not withheld) where every one is measured or bounded, else none.
     const model = await openModel(parseStep(fs.readFileSync(out)));
@@ -592,7 +592,7 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
     }
     assert.equal(proven.size, back.parts.length);
     for (const part of back.parts) {
-      const want = proven.get(part.name), got = part.lods[0]!.linearDeflection;
+      const want = proven.get(part.name), got = part.meshesFromFile![0]!.statedAccuracy?.chordal;
       assert.ok(want === undefined ? got === undefined : Math.abs(got! - want) <= 1e-9 * want, `${part.name}: ${got}`);
     }
     // Converted again under the same target and limits: a part whose mesh's records cover every face of its model,
