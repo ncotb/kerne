@@ -808,7 +808,7 @@ class Writer {
     const part = this.scene.parts[p.part]!;
     const node = setMatrix(this.doc.createNode(placedName(this.scene, p.ref)), p.transform);
     if (this.extras) node.setExtras({ part: p.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, undefined, { box: false }),
+      ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false }),
       placement: placementJson(p.ref, p.index) as Json });
     if (!p.visible) this.hide(node);
     return node;
@@ -821,7 +821,7 @@ class Writer {
     const part = this.scene.parts[look.part]!;
     const node = this.doc.createNode(placed ? placedName(this.scene, placed.ref) : part.name);
     if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, look.lod, { box: false, mesh: look.mesh }),
+      ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false, mesh: look.mesh }),
       ...(instance ? { instance } : {}),
       ...(placed ? { placement: placementJson(placed.ref, placed.index) as Json } : {}) });
     const mesh = faces ? this.mesh(lookIndex) : undefined;
@@ -894,7 +894,7 @@ class Writer {
       ...(item.node.occurrence.sources.length ? { sources: item.node.occurrence.sources.map((x) => ({
         format: x.format, id: x.id })) } : {}), placement: placementJson(item.placed.ref, item.placed.index) as Json });
     if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, look.lod, { box: false, mesh: look.mesh }),
+      ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false, mesh: look.mesh }),
       instances: g.items.map(instance) });
     if (!g.visible) this.hide(node);
     const out = [node];

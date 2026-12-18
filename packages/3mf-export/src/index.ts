@@ -326,7 +326,7 @@ class Writer {
         ...(p.visible ? {} : { visible: false }), extras: { part: look.part, partName: part.name,
           ...(part.closed === undefined ? {}
           : { closed: part.closed }), ...sourced(part.sources, part.properties),
-        ...partExtras(part, look.lod, { mesh: look.mesh }),
+        ...partExtras(part, { mesh: look.mesh }),
         placement: placementJson(p.ref, p.index) } }];
     });
     const node = (n: ExportNode): Record<string, unknown> => {
