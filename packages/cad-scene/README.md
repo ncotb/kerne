@@ -934,6 +934,8 @@ What a backend must do with each face of the model (its surface, loops, p-curves
 
 `tessellateScene(scene, tessellator, opts)` meshes the scene's B-rep parts (`parts` limits it to some), `concurrency` requests at a time (set it to a worker pool's size), and returns `{ meshes, diagnostics }`: the meshes by part index, each also added as a level of its part (the scene is changed in place), and every part's diagnostics. `onPart(part, mesh, done, total)` is called as each part finishes. `signal` (an `AbortSignal`) stops the dispatch: the parts in flight finish, and `tessellateScene` throws its reason without adding levels.
 
+**Only some parts.** `parts` (indices) meshes only those; every other part is left as it is, its slots, `meshForExport` and levels included, and a feed's parts not named are ignored. `kerne-cli convert` heals (cad-heal's `healScene`, its `parts` the same) and meshes only the parts with a B-rep and no `meshForExport`.
+
 **Meshing as parts are healed.** `ready` (an `AsyncIterable` of part indices, `partFeed()`'s) holds each part back until it's given, so a part is meshed as soon as it's healed while others still heal, in the same pool: cad-heal's `healScene` tells `onReady(part)` as each part is ready. Among the parts given, `order` applies (`'cached'` asks `holds` as each arrives); when the feed ends, the parts it never gave go out; a feed that fails (`feed.fail(error)`) stops the dispatch and `tessellateScene` throws that error. The meshes, levels and diagnostics are the same however the parts arrive (each part's in the parts' order):
 
 ```ts

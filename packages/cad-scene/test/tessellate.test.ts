@@ -4,7 +4,7 @@ import { BrepBuilder } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { tagged, tagOf } from './models.ts';
 import { coded, dispatchOrder, failedPart, faceRecords, hasCode, tessellateScene, type Scene, type TessellationRequest,
-  type TessellationResult, type Tessellator } from '../src/index.ts';
+  type Mesh, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { MeshJudgeError, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 
 // (Outlines ask cad-geom for edges' parameters.)
@@ -414,4 +414,28 @@ test('tessellateScene: a MeshJudgeError (a thread recording results with no mesh
   };
   await assert.rejects(tessellateScene(scene(), t, { target: 'rendering', linearDeflection: 0.254,
     angularDeflection: 0.5 }), (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
+});
+
+test('tessellateScene with parts: the parts not named are left as they are, fed or not', async () => {
+  for (const feed of [false, true]) {
+    const s = scene();
+    // Part 2 (the fake fails it) and part 4 hold meshes from before; only parts 0 and 1 are named.
+    const old = { positions: new Float32Array(3), indices: new Uint32Array(), faces: [] } as unknown as Mesh;
+    const lod = { from: 'source' as const, mesh: old };
+    for (const i of [2, 5]) Object.assign(s.parts[i]!, { meshForExport: old, meshForManufacturing: old, lods: [lod] });
+    const t = fake();
+    const ready = async function* () { for (const i of [5, 0, 2, 1]) yield i; };
+    const r = await tessellateScene(s, t, { target: 'manufacturing', linearDeflection: 1, angularDeflection: 0.5,
+      forExport: true, parts: [0, 1], ...(feed ? { ready: ready() } : {}) });
+    assert.deepEqual(t.seen.map((q) => tagOf(q.data)).sort(), [0, 1], `feed ${feed}`);
+    assert.deepEqual([...r.meshes.keys()], [0, 1]);
+    for (const i of [2, 5]) {
+      const p = s.parts[i]!;
+      assert.equal(p.meshForExport, old);
+      assert.equal(p.meshForManufacturing, old);
+      assert.deepEqual(p.lods, [lod]);
+    }
+    for (const i of [0, 1]) assert.equal(s.parts[i]!.meshForExport, r.meshes.get(i));
+    assert.equal(s.parts[4]!.meshForExport, undefined);
+  }
 });

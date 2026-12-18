@@ -113,7 +113,7 @@ export async function healImported(scene: Scene, opts: Pick<ImportOptions, 'heal
   Promise<void> {
   const heal = opts.heal ?? {};
   if (!(heal.heal ?? HEAL_BY_DEFAULT)) return;
-  const total = scene.parts.filter((p) => p.brep).length;
+  const total = (heal.parts ?? scene.parts.map((_, i) => i)).filter((i) => scene.parts[i]?.brep).length;
   if (!total) return;
   let healed = 0;
   opts.onProgress?.({ phase: 'healing', done: 0, total });

@@ -20,7 +20,7 @@ import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KernePool } from '@ncotb/kerne-workers';
 import { exportMeshesOf, failedParts, failingParts, fallbackOf, listed, notManifoldParts, convert, type ConvertProgress,
-  type ConvertSummary, summaryText } from '../src/convert.ts';
+  type ConvertSummary, partsToMesh, summaryText } from '../src/convert.ts';
 import { type RefusalCode, refusalMessage } from '../src/refusals.ts';
 import { assembly, kerneBuilt, cube, load, loadFile, NONE, refusal, refusedWith, root, run, saidWith, sink, skip,
   smlibBuilt, tmp, triangles, wireframe } from './convert-helpers.ts';
@@ -1031,6 +1031,12 @@ test('failingParts: a part whose export mesh withholds a face, or is absent; not
   assert.deepEqual(failingParts(scene, 'analysis'), [0, 2]);
   // (Under rendering, written with its hole; a part without a mesh fails it all the same.)
   assert.deepEqual(failingParts(scene, 'rendering'), [2]);
+});
+
+test('partsToMesh: the parts with a B-rep and no export mesh', () => {
+  const scene = { parts: [slotPart({}), slotPart(undefined), slotPart(undefined, {}, false), slotPart({}, {}, false),
+    slotPart(undefined)] } as unknown as Scene;
+  assert.deepEqual(partsToMesh(scene), [1, 4]);
 });
 
 test('failingParts: an export mesh not a closed manifold (Mesh.defectFaces) fails manufacturing and analysis, not '
