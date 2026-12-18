@@ -98,7 +98,7 @@ export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> exte
 }
 
 /** The module's C API version this layer speaks (cg_api_version). */
-const API_VERSION = 6;
+const API_VERSION = 7;
 
 type Fn = (...args: number[]) => number;
 interface GeomExports {
@@ -266,6 +266,25 @@ export interface SurfaceInfo {
   uPeriod: number;
   /** 0 where not periodic in v. */
   vPeriod: number;
+}
+
+/** The kinds a rational B-spline can be proven exactly (Geometry.elementary). */
+export const ELEMENTARY_KIND = ['cylinder', 'cone', 'sphere', 'torus'] as const;
+
+/** A rational B-spline surface proven exactly elementary (Geometry.elementary). */
+export interface ElementarySurface {
+  /** Which shape the surface is. */
+  kind: (typeof ELEMENTARY_KIND)[number];
+  /** A point on the axis: the sphere's and torus's centre, the cone's at `radius` from its axis. */
+  centre: [number, number, number];
+  /** The axis's unit direction (a cone's radius grows along it); for a sphere (0, 0, 1), meaning nothing. */
+  axis: [number, number, number];
+  /** The cylinder's or sphere's radius, the cone's at `centre`, the torus's major radius (mm). */
+  radius: number;
+  /** The cone's semi-angle (radians), the torus's minor radius (mm); 0 otherwise. */
+  second: number;
+  /** An upper bound on how far any point of the B-spline lies from the elementary surface (mm). */
+  residual: number;
 }
 
 export interface SurfaceEvals extends Batch {
@@ -814,6 +833,21 @@ export class Geometry {
     const [s, out] = this.call('surface_closed', row, tol, { out: 'f64', n: 2 });
     const o = out as Float64Array;
     return { status: STATUS[s]!, uPeriod: o[0]!, vPeriod: o[1]! };
+  }
+
+  /**
+   * Surface `row` as the cylinder, cone, sphere or torus it is exactly, where it's a rational B-spline proven so (its
+   * implicit equation's Bernstein coefficients over the surface's patches, within 1e-9 of the shape's size); undefined
+   * otherwise, and for a row out of range.
+   */
+  elementary(row: number): ElementarySurface | undefined {
+    const [s, out] = this.call('surface_elementary', row, { out: 'f64', n: 10 });
+    if (s !== 0) return undefined;
+    const o = out as Float64Array;
+    const kind = ELEMENTARY_KIND[o[0]! - 1];
+    if (!kind) return undefined;
+    return { kind, centre: [o[1]!, o[2]!, o[3]!], axis: [o[4]!, o[5]!, o[6]!], radius: o[7]!, second: o[8]!,
+      residual: o[9]! };
   }
 
   /** S and its partials to `order` at each (u, v) pair. */

@@ -30,8 +30,8 @@ import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, albatrosCollinearSide, 
   bsplineDome, bumpPatch, cap,
   coneApexLoop, meridianHemisphere as meridianHemisphereModel, occ8228Fold, pleatAtEdge, poleRowFan, spikeCut,
   cuspPocket_, fold, halfCap, knotAtEnd,
-  loopless, luneOnSeam, luneQuarter, meridianHemisphere, seamByInversion, seamFlipped, torusOuterHalf, uFold }
-  from '../native/test/models.ts';
+  loopless, luneOnSeam, luneQuarter, meridianHemisphere, rationalHalfCylinder, seamByInversion, seamFlipped,
+  torusOuterHalf, uFold } from '../native/test/models.ts';
 
 const dist = path.join(import.meta.dirname, '..', 'dist', 'tess_kerne.wasm');
 const skip = fs.existsSync(dist) ? false : 'tess-kerne\'s module not built (run packages/tess-kerne/build.sh module)';
@@ -856,13 +856,14 @@ test('refinement blocked by a pole ring\'s fixed segment, said with the face and
   assert.deepEqual(await blocked(0.05), []);
 });
 
-test('faces with deviations sampled, said: a B-spline dome\'s at its pole; a torus\'s inner half (bounded by its ' +
-  'derivatives where its closed form fails), a sphere\'s, a B-spline\'s without a pole not',
-  { skip }, async () => {
+test('faces with deviations sampled, said: a free-form B-spline dome\'s at its pole; a torus\'s inner half (bounded by '
+  + 'its derivatives where its closed form fails), a sphere\'s, a B-spline dome that is exactly a sphere (its closed '
+  + 'form), a B-spline\'s without a pole not', { skip }, async () => {
     const t = await tessellator();
     const sampled = async (data: Uint8Array) => (await t.tessellate({ ...req('cube'), data })).kerne!.sampled.length;
     assert.equal(await sampled(new Uint8Array(torusOuterHalf().finish().buffer)), 0);
-    assert.equal(await sampled(new Uint8Array(bsplineDome().finish().buffer)), 1);
+    assert.equal(await sampled(new Uint8Array(bsplineDome(1e-3).finish().buffer)), 1);
+    assert.equal(await sampled(new Uint8Array(bsplineDome().finish().buffer)), 0);
     assert.equal(await sampled(new Uint8Array(bumpPatch().finish().buffer)), 0);
     assert.equal(await sampled(new Uint8Array(MODELS.seamCylinder().finish().buffer)), 0);
     assert.equal(await sampled(new Uint8Array(MODELS.spheres().finish().buffer)), 0);
@@ -2156,6 +2157,37 @@ test('reported: a cone\'s apex fan left out of the angle (the crit-angle rule: j
           assert.ok(y.maxSurfaceAngleDeviationRadians >= worst - 1e-6
             && y.maxSurfaceAngleDeviationRadians <= angularDeflection, `${what}: ${y.maxSurfaceAngleDeviationRadians}`);
         }
+      }
+});
+
+test('reported: a rational B-spline that is exactly a half-cylinder (as1\'s holes, its weights 1/3 and written to 11 '
+  + 'digits) bounded by the cylinder\'s closed form, natively and as WebAssembly: at least the mesh\'s distance off '
+  + 'the cylinder, within twice it, and within the limit', { skip }, async () => {
+  // (Radius 5 about the z axis: a point's distance off it |hypot(x, y) - 5|, the mesh's worst over each triangle
+  // sampled at 231 barycentric points. Its boundary's (u, v), its edges' samples inverted, land past the surface's
+  // u range by rounding: the measure takes them clamped.)
+  const builds = [await tessellator(), new KerneTessellator()];
+  await builds[1]!.init({ runAs: 'wasm' });
+  for (const [k, t] of builds.entries())
+    for (const third of [1 / 3, 0.33333333333])
+      for (const [linearDeflection, angularDeflection] of [[0.2, Math.PI / 6], [0.1, 0.26], [0.01, 0.1]] as const) {
+        const what = `${k ? 'wasm' : 'default build'}, weights ${third}, ${linearDeflection}`;
+        const data = new Uint8Array(rationalHalfCylinder(third).finish().buffer);
+        const r = await t.tessellate({ ...req('cube'), data, linearDeflection, angularDeflection });
+        const y = r.reported![0]!;
+        const at = (v: number) => [0, 1, 2].map((i) => r.positions[3 * v + i]! + (r.origin?.[i] ?? 0));
+        let worst = 0;
+        for (let i = 0; i < r.indices.length; i += 3) {
+          const [a, b, c] = [0, 1, 2].map((j) => at(r.indices[i + j]!));
+          for (let x = 0; x <= 20; x++)
+            for (let z = 0; x + z <= 20; z++) {
+              const q = [0, 1].map((j) => (a![j]! * (20 - x - z) + b![j]! * x + c![j]! * z) / 20);
+              worst = Math.max(worst, Math.abs(Math.hypot(q[0]!, q[1]!) - 5));
+            }
+        }
+        assert.equal(y.deflectionCheck, CHECK.bounded, what);
+        const v = y.maxSurfaceDeflectionMillimeters;
+        assert.ok(v >= worst && v <= 2 * worst && v <= linearDeflection, `${what}: ${v} against ${worst}`);
       }
 });
 
