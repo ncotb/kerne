@@ -12,7 +12,7 @@ import { chooseLod, partFeed, partInstances, poolTidier, tessellateScene, workTi
   type Measures, type Mesh, type MeshedBy as FacesMeshedBy, type Scene, type SceneBounds, TARGETS, type TargetName,
   type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
-import type { KernePoolBase } from '@ncotb/kerne-workers/browser';
+import { type KernePoolBase, poolTriage } from '@ncotb/kerne-workers/browser';
 import { import3mf } from '@ncotb/3mf-import';
 import { importGltf, type GltfImportOptions } from '@ncotb/gltf-import';
 import { importStep, type ImportOptions, type ImportProgress, type TextEncoding } from '@ncotb/step-import';
@@ -22,8 +22,8 @@ import { subtreeOf } from './subtree.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
-import { deflectionsOf, healingOf, keepsFailing, minAngleOf, targetOf, TIDY_MODULE, wantedOf, type Tessellation,
-  type TessellationSettings } from './tessellation.ts';
+import { deflectionsOf, healingOf, keepsFailing, minAngleOf, targetOf, TIDY_MODULE, TRIAGE_MODULE, wantedOf,
+  type Tessellation, type TessellationSettings } from './tessellation.ts';
 
 /**
  * What meshed a model: the backend's name and version, the workers, the cache's counts (if it was on: since its pool
@@ -458,6 +458,8 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
     // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that
     // fails there fails the part.)
     tidier: poolTidier(pool, TIDY_MODULE),
+    // (Each part triaged in the pool too, where crit-triangles' expected counts can be made: tess-kerne is there.)
+    triage: poolTriage(pool, TRIAGE_MODULE),
     onPart: (part, kept) => {
       if (kept) made.set(part, kept);
       const mesh = kept && defectsInError(kept, target);

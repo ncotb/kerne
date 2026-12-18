@@ -15,7 +15,8 @@ import { FIXES_OFF_BY_DEFAULT, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, PCURVE
 import { DEFAULT_MIN_ANGLE_DEGREES, KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import type { DeviceClass } from './device.ts';
 import { CachedTessellator, IndexedDbStore, storageLimit, type CacheStats } from '@ncotb/tess-cache/browser';
-import { DEFAULT_TIMEOUT_MS, KernePoolBase, PooledTessellator, webWorkerHandle } from '@ncotb/kerne-workers/browser';
+import { DEFAULT_TIMEOUT_MS, KernePoolBase, PooledTessellator, poolTriage, webWorkerHandle }
+  from '@ncotb/kerne-workers/browser';
 import { StepTessellator } from '@ncotb/step-export';
 
 export type Backend = 'occt' | 'smlib' | 'kerne';
@@ -134,6 +135,9 @@ export const TARGET: TargetName = 'rendering';
 
 /** cad-scene's module in the pool's workers: the key the viewer's tess-worker.ts gives it (for its tidyJob). */
 export const TIDY_MODULE = '@ncotb/cad-scene';
+
+/** kerne-workers' triage job in the pool's workers: the key tess-worker.ts gives it (poolTriage's module). */
+export const TRIAGE_MODULE = '@ncotb/kerne-workers/triage-job';
 
 /**
  * The target the settings mesh for: TARGET where they have none (an older recording's). Every meshing has one; with
@@ -275,10 +279,11 @@ export class Tessellation {
         return { pool, tess: cached ?? step };
       };
       const first = make(s.backend);
-      // (The fallback's tidying of a part (join, zip, fill, orient: seconds for some) in the primary's pool, not this
-      // worker, which would stop handing out parts meanwhile.)
+      // (The fallback's tidying of a part (join, zip, fill, orient: seconds for some) and its triage in the primary's
+      // pool, not this worker, which would stop handing out parts meanwhile.)
       const tess = fallback ? new FallbackTessellator(first.tess, make(fallback).tess,
-        { tidier: poolTidier(first.pool, TIDY_MODULE) }) : first.tess;
+        { tidier: poolTidier(first.pool, TIDY_MODULE), triage: poolTriage(first.pool, TRIAGE_MODULE) })
+        : first.tess;
       this.current = { key, tess, pool: first.pool, caches, debug, ...(store ? { limit: store.maxBytes } : {}) };
       this.pools++;
       try {
