@@ -6,11 +6,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
 import { CHECK, hasCode, identity, MESH_RECORDS_ATTRIBUTE, type Mesh, type MeshRecords, type Part,
-  type Scene, type TessellationParameters } from '@ncotb/cad-scene';
+  type Scene, sceneProblems, type TessellationParameters } from '@ncotb/cad-scene';
 import { openModel, parseStep, Reader, type Value } from '@ncotb/step-parser';
 import { box } from '../../cad-brep/test/models.ts';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
-import { readMeshRecords } from '../../step-import/src/index.ts';
+import { importStep, readMeshRecords } from '../../step-import/src/index.ts';
 import { exportStep, type StepExportOptions } from '../src/index.ts';
 import { instanceLookup, recordsChunks } from '../src/records.ts';
 
@@ -269,16 +269,17 @@ test('a mesh part\'s validation properties on its product; no marker: it is the 
   assert.deepEqual(await bindProblems(text), []);
 });
 
+/** The fixture's mesh with its first two faces' distances and angles proven: face 22 bounded at 0.05 mm, 12 degrees. */
+const proven = (m: Mesh) => {
+  const r = m.faceTriageRecords!;
+  r.deflectionCheck[1] = CHECK.bounded, r.maxSurfaceDeflectionMillimeters[1] = 0.05;
+  r.surfaceAngleCheck.set([CHECK.measured, CHECK.measured]);
+  r.maxSurfaceAngleDeviationDegrees.set([6, 12]), r.longestEdge.set([1, Math.SQRT2]);
+  return m;
+};
+
 test('the export mesh\'s accuracy parameters: what its records prove, in the unit written; none where unproven',
   async () => {
-  const proven = (m: Mesh) => {
-    const r = m.faceTriageRecords!;
-    // Face 21 measured, 22 bounded at 0.05 mm; the angles measured (degrees).
-    r.deflectionCheck[1] = CHECK.bounded, r.maxSurfaceDeflectionMillimeters[1] = 0.05;
-    r.surfaceAngleCheck.set([CHECK.measured, CHECK.measured]);
-    r.maxSurfaceAngleDeviationDegrees.set([6, 12]), r.longestEdge.set([1, Math.SQRT2]);
-    return m;
-  };
   for (const unit of [1, 25.4]) {
     const s = scene();
     proven(s.parts[0]!.meshForExport!);
@@ -310,3 +311,83 @@ async function bindProblems(text: string): Promise<string[]> {
   for (let p = 0; p < m.file.count; p++) for (const d of m.bind(p, { check: true }).diagnostics) out.push(d.message);
   return out;
 }
+
+/** The scene with its first part's mesh proven, and its second a mesh part whose withheld face is left out. */
+function roundTripScene(): Scene {
+  const s = scene();
+  proven(s.parts[0]!.meshForExport!);
+  const p = s.parts[1]!, m = proven(p.meshForExport!);
+  delete p.brep;
+  // (A face without triangles has no place in a mesh part's file: its records would not be written.)
+  const all = m.faceTriageRecords!, two = emptyRecords([1021, 1022], 1.75);
+  for (const [k, col] of Object.entries(two)) if (ArrayBuffer.isView(col)) (col as Float64Array).set(
+    (all[k as keyof typeof all] as Float64Array).subarray(0, 2));
+  m.faceTriageRecords = two;
+  delete m.withheldFaces;
+  return s;
+}
+
+/** A file's text with the B-rep's point (1, 0, 0) moved: the records' digest no longer matches. */
+const edited = (text: string) => {
+  const point = text.match(/\n(#\d+)=CARTESIAN_POINT\('',\(1\.,0\.,0\.\)\);/)!;
+  return text.replace(point[0], point[0].replace('(1.,0.,0.)', '(1.,0.,0.5)'));
+};
+
+test('importStep: each mesh read a file mesh, its stated accuracy the file\'s, its records ours, in any unit',
+  async () => {
+  for (const unit of [1, 25.4]) {
+    const s = roundTripScene();
+    const { text } = write(s, { meshes: true, extras: true, unit });
+    const { scene: back } = await importStep(Buffer.from(text, 'latin1'));
+    assert.deepEqual(sceneProblems(back), []);
+    assert.deepEqual(back.diagnostics.filter((d) => hasCode(d, 'import.meshRecordsRefused')), []);
+    const byName = new Map(back.parts.map((p) => [p.name, p]));
+    for (const [name, k] of [['a', 0], ['b', 1]] as const) {
+      const part = byName.get(name)!, sent = s.parts[k]!.meshForExport!;
+      assert.equal(!!part.brep, name === 'a');
+      assert.equal(part.meshesFromFile?.length, 1, name);
+      const m = part.meshesFromFile![0]!;
+      // Also the part's source level, the same mesh.
+      assert.equal(part.lods.at(-1)!.mesh, m, name);
+      assert.equal(m.provenance, 'file');
+      // Stated: 0.05 mm, 12 degrees, whatever the unit.
+      assert.ok(Math.abs(m.statedAccuracy!.chordal! - 0.05) < 1e-12 && Math.abs(m.statedAccuracy!.angular! - 12)
+        < 1e-12, `${name} ${unit}: ${JSON.stringify(m.statedAccuracy)}`);
+      assert.deepEqual(m.tessParams, params);
+      const got = m.faceTriageRecords!, want = sent.faceTriageRecords!;
+      // The B-rep's faces keep their ids; a mesh part's are the file's tessellated faces, in the mesh's order.
+      const ids = name === 'a' ? [21, 22, 23] : m.faces.map((f) => f.source);
+      assert.deepEqual(Array.from(got.entityId), ids, name);
+      for (const [col, v] of Object.entries(want)) {
+        if (col !== 'entityId' && ArrayBuffer.isView(v)) assert.deepEqual(got[col as keyof typeof got], v, col);
+      }
+      assert.deepEqual([m.facesFromFallback, m.withheldFaces], name === 'a' ? [[22], [23]] : [[ids[1]], undefined]);
+    }
+  }
+});
+
+test('importStep: records refused once the file is edited, the mesh kept without them; none without extras',
+  async () => {
+  const { text } = write(roundTripScene(), { meshes: true, extras: true });
+  const { scene: back } = await importStep(Buffer.from(edited(text), 'latin1'));
+  const refused = back.diagnostics.filter((d) => hasCode(d, 'import.meshRecordsRefused'));
+  // The B-rep's edit refuses part a's records; the mesh part's graph is its own.
+  assert.equal(refused.length, 1);
+  assert.deepEqual([refused[0]!.severity, refused[0]!.data], ['warning', { why: 'digest' }]);
+  const mesh = text.match(/\n#(\d+)=TESSELLATED_SHAPE_REPRESENTATION_WITH_ACCURACY_PARAMETERS\('a',/)!;
+  assert.deepEqual(refused[0]!.source, { format: 'step', id: Number(mesh[1]) });
+  const a = back.parts.find((p) => p.name === 'a')!.meshesFromFile![0]!;
+  assert.deepEqual([a.provenance, a.tessParams, a.faceTriageRecords, a.facesFromFallback, a.withheldFaces],
+    ['file', undefined, undefined, undefined, undefined]);
+  assert.ok(a.statedAccuracy?.chordal);
+  const b = back.parts.find((p) => p.name === 'b')!.meshesFromFile![0]!;
+  assert.ok(b.faceTriageRecords && b.tessParams);
+  // Without extras: no records, nothing refused, the stated accuracy still read.
+  const plain = (await importStep(Buffer.from(write(roundTripScene(), { meshes: true }).text, 'latin1'))).scene;
+  assert.deepEqual(plain.diagnostics.filter((d) => hasCode(d, 'import.meshRecordsRefused')), []);
+  for (const p of plain.parts) {
+    const m = p.meshesFromFile![0]!;
+    assert.deepEqual([m.provenance, m.tessParams, m.faceTriageRecords], ['file', undefined, undefined]);
+    assert.ok(Math.abs(m.statedAccuracy!.chordal! - 0.05) < 1e-12);
+  }
+});

@@ -198,6 +198,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'import.annotations': [[{ count: 2, representations: [73, 74] }, entity(73, 74)]],
   'import.tessellationBeside': [[{ breps: 1 }, []]],
   'import.tessellationClaimed': [[{}, []]],
+  'import.meshRecordsRefused': [[{ why: 'digest' }, []]],
   'import.styleByContext': [[{ kind: 'notChain' }, []]],
   'import.emptyAssemblies': [[{ count: 1 }, []]],
   'import.stretchesBaked': [[{ placements: 1, parts: 1, components: 1 }, []]],

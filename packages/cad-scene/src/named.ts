@@ -213,6 +213,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'import.annotations': (x) => many('entity', x.representations),
   'import.tessellationBeside': none,
   'import.tessellationClaimed': none,
+  'import.meshRecordsRefused': none,
   'import.styleByContext': none,
   'import.emptyAssemblies': none,
   'import.stretchesBaked': none,
