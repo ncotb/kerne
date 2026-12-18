@@ -43,7 +43,7 @@ Degrees are stored as the settings give them. The conversion to radians for the 
 
 **`Mesh`** gains what `Lod` held:
 - `provenance: 'file' | 'tessellated'` (was `Lod.from: 'source' | 'tessellated'`);
-- `tessParams?: TessellationParameters`, absent exactly where `provenance` is `'file'`. It subsumes `Lod.linearDeflection`, `angularDeflection`, `edgeAngularDeflection`, `target`, `minAngle` and `backend`;
+- `tessParams?: TessellationParameters`, required where `provenance` is `'tessellated'`; on a file mesh, present only where the file recorded them (a re-import of our own export: our extras or STEP records), with `provenance` staying `'file'`, and section 4's choice compares them with the profile in effect. **Decided (the user, 2026-12-18):** this. Alternatives: a separate field for the parameters a file states, `tessParams` kept to tessellated meshes (the rule strict, a second field of the same type); dropped on read (a file mesh chosen by its records alone, the parameters written only for other readers). It subsumes `Lod.linearDeflection`, `angularDeflection`, `edgeAngularDeflection`, `target`, `minAngle` and `backend`;
 - `sourceBrepHash?: string`: the model and analysis it was made from, or for a file mesh judged against a model, those. Absent where there's no B-rep (hashing: below);
 - `faceTriageRecords: FaceRecords` (was `Lod.records`);
 - `facesFromFallback?: 'all' | number[]` (was `Lod.meshedBy`);
@@ -181,7 +181,7 @@ The alternative, moving the history into the model buffer, was not taken: it wou
 1. **cad-scene: the types.**
    - `TessellationParameters`, the `Mesh` fields, the `Part` slots and `Measures.sourceBrepHash`, in `scene.ts`.
    - `tessellateScene` writes the slot of its target. A caller wanting `meshForExport` sets it.
-   - `validate` checks the invariants: `tessParams` exactly on tessellated meshes; a slot refers to a file mesh or a tessellated one.
+   - `validate` checks the invariants: `tessParams` on every tessellated mesh (optional on a file mesh); a slot refers to a file mesh or a tessellated one.
 2. **Records and triage** (section 2, with finish-meshDeviationJudge):
    - the fields and enum;
    - judging in triage by its context's limits;

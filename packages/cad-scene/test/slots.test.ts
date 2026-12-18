@@ -106,7 +106,8 @@ const tri = (provenance?: Mesh['provenance']): Mesh => ({ origin: [0, 0, 0], pos
     target: 'rendering' as const, deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 15,
     edgeAngleLimitDegrees: 7.5, minTriCornerLimitDegrees: 10, keepFailingFaces: false } } : {}) });
 
-test('sceneProblems: tessParams exactly on tessellated meshes; a slot a tessellated mesh or a file mesh held', () => {
+test('sceneProblems: tessParams on every tessellated mesh, maybe on a file mesh, on no other; a slot a tessellated '
+  + 'mesh or a file mesh held', () => {
   const kinds = (p: Partial<Part>) => sceneProblems({ ...sceneOf(), parts: [{ ...sceneOf().parts[0]!, ...p }] })
     .map((x) => [x.kind, x.at]);
   const file = tri('file');
@@ -116,8 +117,11 @@ test('sceneProblems: tessParams exactly on tessellated meshes; a slot a tessella
   // (Its parameters agree with its provenance: only the provenance is wrong.)
   assert.deepEqual(kinds({ meshesFromFile: [tri('tessellated')] }), [['fileMeshProvenance',
     'parts[0].meshesFromFile[0]']]);
-  assert.deepEqual(kinds({ meshesFromFile: [{ ...file, tessParams: tri('tessellated').tessParams }] }),
-    [['tessParams', 'parts[0].meshesFromFile[0]']]);
+  // (A file mesh with the parameters its file recorded, held in a slot too.)
+  const recorded = { ...file, tessParams: tri('tessellated').tessParams };
+  assert.deepEqual(kinds({ meshesFromFile: [recorded], meshForManufacturing: recorded }), []);
+  assert.deepEqual(kinds({ meshesFromFile: [file], meshForAnalysis: { ...tri(), tessParams: recorded.tessParams } }),
+    [['tessParams', 'parts[0].meshForAnalysis'], ['slotMesh', 'parts[0].meshForAnalysis']]);
   const bare = tri('tessellated');
   delete bare.tessParams;
   assert.deepEqual(kinds({ meshForManufacturing: bare }), [['tessParams', 'parts[0].meshForManufacturing']]);
