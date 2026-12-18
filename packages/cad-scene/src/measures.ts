@@ -5,8 +5,9 @@
 //   measures: { by: string, faces: { "<face source id>": [area, perimeter, valid (1 or 0), uses?] } }  mm^2 and mm;
 //             uses (FaceMeasures.uses) only where over 1; the area oracle's area and error (FaceMeasures.oracle)
 //             not written, so a part read back shows only the area
-//   level: { linearDeflection?, angularDeflection?, edgeAngularDeflection?, minAngle?, backend? }   the exported
-//          level's (Lod), mm and radians
+//   level: not written; files of earlier versions have it, { linearDeflection?, angularDeflection?,
+//          edgeAngularDeflection?, minAngle?, backend? } in mm and radians (read: levelFrom); `mesh` (meshRecordsJson)
+//          says how the mesh written was made
 //   unit: not written; files of earlier versions have it, the part's unit in mm where it isn't 1, its vertices,
 //         measures and node transforms in that unit (read: unitFrom, the part then scaled to mm)
 //   box: [[x, y, z], [x, y, z]]   the exported mesh's box (Mesh.box), in its coordinates, where the format has no
@@ -76,18 +77,17 @@ export function levelFrom(j: unknown): Pick<Lod, 'linearDeflection' | 'angularDe
 }
 
 /**
- * What our extras say of a part beyond its node's own: its measures, and its level's settings where it has them (the
- * importers read them back with measuresFrom and levelFrom); where the mesh written (`opts.mesh`) is the part's
- * `meshForExport`, its records instead, as `mesh` (meshRecordsJson; meshRecordsFromJson reads them).
+ * What our extras say of a part beyond its node's own: its measures (the importers read them back with measuresFrom),
+ * the box of the mesh written (`opts.mesh`) unless `box` is false, and where that mesh is the part's `meshForExport`,
+ * its records, as `mesh` (meshRecordsJson; meshRecordsFromJson reads them).
  */
-export function partExtras(part: Part, lod: Lod | undefined, opts: { box?: boolean; mesh?: Mesh } = {}): Json {
-  const box = (opts.box ?? true) ? lod?.mesh.box ?? opts.mesh?.box : undefined;
+export function partExtras(part: Part, opts: { box?: boolean; mesh?: Mesh } = {}): Json {
+  const box = (opts.box ?? true) ? opts.mesh?.box : undefined;
   const slot = opts.mesh !== undefined && opts.mesh === part.meshForExport ? opts.mesh : undefined;
   const records = slot && meshRecordsJson(slot);
   return { ...(part.measures ? { measures: measuresJson(part.measures) } : {}),
     ...(box ? { box: [box.min, box.max] } : {}),
-    ...(records && Object.keys(records).length > 1 ? { mesh: records } : {}),
-    ...(lod && Object.keys(levelJson(lod)).length ? { level: levelJson(lod) } : {}) };
+    ...(records && Object.keys(records).length > 1 ? { mesh: records } : {}) };
 }
 
 /** A part's unit from our extras of earlier versions: a positive number, else 1 (millimetres). */
