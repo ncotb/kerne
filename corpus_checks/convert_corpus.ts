@@ -1,13 +1,14 @@
 // Phase 4 step 6: every corpus file through kerne-cli convert, with its defaults, in each format (GLB, glTF with its
 // .bin, 3MF): convert() in this process for every file, and the bin spawned for a sample.
-// Each file is also imported and tessellated here (as kerne-cli convert's defaults: kerne-workers pools of tess-kerne
-// with SMLib its fallback, each cached, the medium profile, no edges or curves) for the export view each output should
-// come from; then, per format:
+// Each file is also imported, its file meshes judged and chosen, and the B-rep parts left healed and tessellated here
+// (as kerne-cli convert's defaults: kerne-workers pools of tess-kerne with SMLib its fallback, each cached, the medium
+// profile, no edges or curves) for the export view each output should come from; then, per format:
 //   - exit 0, best effort under the format's default target (rendering for glTF, manufacturing for 3MF:
 //     packages/cad-scene/README.md): a part failing it (no mesh, or, under manufacturing, a face withheld or a mesh not
 //     a closed, oriented manifold over its closed shells: Mesh.defectFaces) written without a mesh, the rest as
 //     meshed; nothing on standard output; and its summary, as data (ConvertSummary, never its text), saying the scene's
-//     parts, B-rep parts and tessellated parts, the target's view's placed parts and triangles, the parts without a
+//     parts, B-rep parts and tessellated parts, the B-rep parts written with the file's mesh (exportMeshes), the
+//     target's view's placed parts and triangles, the parts without a
 //     mesh, those failing the target and those failing it for their mesh, the faces withheld (each counted under a
 //     criterion), healing as the default heals, and a tessellation time with healing's in it;
 //   - the output read back with that format's own tools: the Khronos glTF-Validator (its
@@ -43,16 +44,17 @@ import { NodeIO, type Document } from '@gltf-transform/core';
 import { KHRDracoMeshCompression, KHRMaterialsUnlit, KHRNodeVisibility } from '@gltf-transform/extensions';
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
-import { DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, TARGETS, type TargetName, manifoldProblems,
-  meshDeflections, placedName, poolTidier, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView,
-  type PartRef, type Scene, type Tidier } from '../packages/cad-scene/src/index.ts';
+import { chooseFileMeshes, DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, judgeFileMeshes, TARGETS,
+  type TargetName, manifoldProblems, meshDeflections, type MeshJudger, placedName, poolJudge, poolTidier,
+  tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef, type Scene, type Tidier }
+  from '../packages/cad-scene/src/index.ts';
 import { convert, type ConvertSummary, type FallbackCounts } from '../packages/kerne-cli/src/convert.ts';
 import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';
 import { read3mf } from '../packages/3mf-export/test/read3mf.ts';
-import { importStep } from '../packages/step-import/src/index.ts';
+import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName, judgeHere, triageIn }
+import { checkHeader, corpusFiles, dropLevels, plantedPart, plantVerdict, repoDir, shortName, judgeHere, triageIn }
   from './corpus.ts';
 import { backendOptions, runAsArgs, runAsLine } from './run_as.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
@@ -66,6 +68,8 @@ export const logs: CheckLogs = {
 const BIN = path.join(repoDir, 'packages/kerne-cli/bin/kerne-cli.ts');
 const FORMATS = ['glb', 'gltf', '3mf'] as const;
 type Format = typeof FORMATS[number];
+/** Each format's default target. */
+const TARGET: Record<Format, TargetName> = { glb: 'rendering', gltf: 'rendering', '3mf': 'manufacturing' };
 // (healed: the runs that healed, whose tessellate is healing's and tessellation's time together.)
 const zero = () => ({ bytes: 0, import: 0, tessellate: 0, export: 0, wall: 0, parts: 0, triangles: 0, healed: 0 });
 
@@ -75,6 +79,8 @@ interface Result {
   totals: Record<Format, ReturnType<typeof zero>>; issues: [string, number][]; problems: string[];
   /** Each format's exit code. */
   exits: [Format, number][];
+  /** Each target's B-rep parts written with a mesh from the file, not tessellated. */
+  fromFile: [TargetName, number][];
   /** Where parts failed the format's target: the criteria the withheld faces are in error by, or "no mesh". */
   failing: [Format, string][];
   /** Parts failed on a time limit: the format, whether the run's and the expectation's differ, and the parts. */
@@ -95,8 +101,8 @@ function timeLimited(d: { data?: unknown }): boolean {
 }
 
 // The process's own: its meshing pool and workers, its glTF reader, its directory for outputs.
-let tess: FallbackTessellator, tidier: Tidier, triage: ReturnType<typeof triageIn>, workers = 1, gltfIo: NodeIO,
-  dir = '', binDir = '';
+let tess: FallbackTessellator, tidier: Tidier, triage: ReturnType<typeof triageIn>, judge: MeshJudger, workers = 1,
+  gltfIo: NodeIO, dir = '', binDir = '';
 
 /**
  * A summary's times in seconds. Every run here meshes, so tessellation's time is healing's and meshing's together
@@ -217,6 +223,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     const primary = pool('tess-kerne', 'KerneTessellator'), fallback = pool('kerne-smlib', 'SmlibTessellator');
     tidier = poolTidier(pools[0]!, import.meta.resolve('../packages/cad-scene/src/index.ts'));
     triage = triageIn(pools[0]!);
+    judge = poolJudge(pools[0]!, import.meta.resolve('../packages/cad-scene/src/index.ts'));
     tess = new FallbackTessellator(primary, fallback, { tidier, triage });
     await tess.init();
     gltfIo = new NodeIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, KHRDracoMeshCompression])
@@ -229,57 +236,78 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
   async file(f, job, ctx) {
     const r: Result = { placed: 0, hidden: 0, notSolid: 0, triangles: 0, sampled: 0, startup: [],
       totals: Object.fromEntries(FORMATS.map((x) => [x, zero()])) as Result['totals'], issues: [], problems: [],
-      runs: [], exits: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
+      runs: [], exits: [], fromFile: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
-    const { scene } = await importStep(fs.readFileSync(f), importProgress(ctx));
+    // (As kerne-cli convert reads, per target: each part's export mesh from the file where one meets the target, those
+    // without records judged first on the model as imported; the B-rep parts left healed (as its default heals) and
+    // meshed. A scene of its own per target: which parts heal depends on it.)
+    const bytes = fs.readFileSync(f);
+    const read = async () => (await importStep(bytes, { ...importProgress(ctx), heal: { heal: false } })).scene;
+    const scene = await read();
     // (As kerne-cli convert meshes by default: its default profile, medium.)
     const deflections = meshDeflections({ profile: DEFAULT_MESH_PROFILE });
     const brep = scene.parts.filter((p) => p.brep).length;
-    // Each format's default target's levels (a level a target's alone), its view and the parts failing it.
-    const TARGET: Record<Format, TargetName> = { glb: 'rendering', gltf: 'rendering', '3mf': 'manufacturing' };
-    const byTarget = new Map<TargetName, { meshed: number; view: ExportView; failing: number[]; failed: number[];
-      notManifold: number[]; withheld: number; placed: ReturnType<typeof placedParts>; viewPlaced: number;
-      viewTriangles: number; timed: number[] }>();
+    // Each format's default target's export meshes (the B-rep parts' from the file, and meshed), its view and the
+    // parts failing it.
+    const byTarget = new Map<TargetName, { fromFile: number[]; meshed: number; view: ExportView; failing: number[];
+      failed: number[]; notManifold: number[]; withheld: number; placed: ReturnType<typeof placedParts>;
+      viewPlaced: number; viewTriangles: number; timed: number[] }>();
     const planted = PLANT !== undefined && plantedPart(shortName(f)) && scene.parts.some((p) => p.brep);
     r.planted = planted;
     for (const target of new Set(Object.values(TARGET))) {
-      const { meshes, diagnostics } = await tessellateScene(scene, tess, { ...deflections, concurrency: workers, target,
-        tidier, triage,
+      const s = target === TARGET.glb ? scene : await read();
+      await judgeFileMeshes(s, { judge, target, linearDeflection: deflections.linearDeflection,
+        concurrency: workers });
+      await chooseFileMeshes(s, { target, ...deflections, forExport: true, triage });
+      // (The B-rep parts with no export mesh from the file: as kerne-cli's partsToMesh, written out here.)
+      const parts = s.parts.flatMap((p, i) => (p.brep && !p.meshForExport ? [i] : []));
+      const fromFile = s.parts.flatMap((p, i) => (p.brep && p.meshForExport ? [i] : []));
+      r.fromFile.push([target, fromFile.length]);
+      await healImported(s, { heal: { parts }, onProgress: (x) => ctx.progress(`${target}: healed ${x.done ?? 0}/`
+        + `${x.total ?? 0}`) });
+      const { meshes, diagnostics } = await tessellateScene(s, tess, { ...deflections, concurrency: workers, target,
+        tidier, triage, parts, forExport: true,
         onPart: (_p, _m, done, total) => ctx.progress(`${target}: meshed ${done}/${total}`) });
+      dropLevels(s);
       // (The parts without a mesh whose errors say a pool's time limit; the plant's part one, or failed otherwise.)
-      const timed = scene.parts.flatMap((p, i) => (p.brep && !meshes.has(i) && diagnostics.some((d) =>
+      const timed = s.parts.flatMap((p, i) => (p.brep && !meshes.has(i) && diagnostics.some((d) =>
         d.severity === 'error' && d.source === p.sources[0] && timeLimited(d)) ? [i] : []));
-      const first = scene.parts.findIndex((p) => p.brep);
+      const first = s.parts.findIndex((p) => p.brep);
       if (planted && first >= 0 && meshes.has(first)) {
         meshes.delete(first);
+        delete s.parts[first]!.meshForExport;
         if (PLANT === 'cap') timed.push(first);
       }
-      const minAngle = TARGETS[target].meshing.minAngle;
       // (The parts without a mesh, and those failing the target: without one, or, where the target makes a mesh not a
       // closed, oriented manifold an error (manufacturing, analysis), with faces withheld (holes) or such a mesh. Under
       // rendering a part with faces withheld is written with its holes.)
-      const level = (i: number) => scene.parts[i]!.lods.find((l) => l.target === target && l.minAngle === minAngle);
-      const breps = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
-      const failed = breps.filter((i) => !meshes.has(i));
+      // (Each B-rep part's export mesh: tessellated, or from the file; failed: none.)
+      const mesh = (i: number) => s.parts[i]!.meshForExport;
+      const breps = s.parts.flatMap((p, i) => (p.brep ? [i] : []));
+      const failed = breps.filter((i) => !mesh(i));
       const manifoldError = TARGETS[target].levels['crit-manifold'].error !== undefined;
-      const notManifold = breps.filter((i) => meshes.has(i) && manifoldError && level(i)?.mesh.defectFaces?.length);
-      const failing = breps.filter((i) => !meshes.has(i)
-        || manifoldError && (level(i)?.withheld?.length || notManifold.includes(i)));
-      const withheld = breps.reduce((n, i) => n + (meshes.has(i) ? level(i)?.withheld?.length ?? 0 : 0), 0);
-      // (Best effort: the parts failing the target written without meshes, the rest as meshed. The scene's own levels
-      // stay, for the other target's.)
+      const notManifold = breps.filter((i) => mesh(i) && manifoldError && mesh(i)!.defectFaces?.length);
+      const failing = breps.filter((i) => !mesh(i)
+        || manifoldError && (mesh(i)!.withheldFaces?.length || notManifold.includes(i)));
+      const withheld = breps.reduce((n, i) => n + (mesh(i)?.withheldFaces?.length ?? 0), 0);
+      // (Best effort: the parts failing the target written without meshes, the rest as meshed; a failing part's levels
+      // gone too, as kerne-cli convert's, while exportView still falls back to them.)
       const dropped = new Set(failing);
-      const written = { ...scene, parts: scene.parts.map((p, i) => (dropped.has(i) ? { ...p, lods: [] } : p)) };
-      const view = exportView(written, { ...deflections, minAngle, target, edges: false, curves: false });
+      const written = { ...s, parts: s.parts.map((p, i) => {
+        if (!dropped.has(i)) return p;
+        const { meshForExport: _, ...rest } = p;
+        return { ...rest, lods: [] };
+      }) };
+      const view = exportView(written, { edges: false, curves: false });
       let viewPlaced = 0, viewTriangles = 0;
       const walk = (n: ExportNode) => {
         for (const p of n.parts) { viewPlaced++;
         viewTriangles += view.looks[p.look]!.indices.length / 3; } n.children.forEach(walk); };
       walk({ parts: view.parts, children: view.roots } as ExportNode);
-      byTarget.set(target, { meshed: meshes.size, view, failing, failed, notManifold, withheld,
-        placed: placedParts(view, scene),
+      byTarget.set(target, { fromFile, meshed: meshes.size, view, failing, failed, notManifold, withheld,
+        placed: placedParts(view, s),
         viewPlaced, viewTriangles, timed: timed.sort((a, b) => a - b) });
     }
     const rendering = byTarget.get('rendering')!;
@@ -337,10 +365,12 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
         placed: s.parts.placed, triangles: s.triangles, healed: s.healed,
         failed: s.parts.failed.map((x) => x.part).join(), failing: s.parts.failing.map((x) => x.part).join(),
         notManifold: s.parts.notManifold.map((x) => x.part).join(), withheld: s.withheld?.faces ?? 0,
-        counted: byCriterion >= (s.withheld?.faces ?? 0) };
+        counted: byCriterion >= (s.withheld?.faces ?? 0),
+        fromFile: [...new Set((s.exportMeshes ?? []).filter((x) => x.from === 'file' && scene.parts[x.part]?.brep)
+          .map((x) => x.part))].sort((a, b) => a - b).join() };
       const want = { exit: code, parts: scene.parts.length, meshed: tv.meshed, brep, placed: tv.viewPlaced,
         triangles: tv.viewTriangles, healed: HEAL_BY_DEFAULT, failed: tv.failed.join(), failing: tv.failing.join(),
-        notManifold: tv.notManifold.join(), withheld: tv.withheld, counted: true };
+        notManifold: tv.notManifold.join(), withheld: tv.withheld, counted: true, fromFile: tv.fromFile.join() };
       for (const [k, v] of Object.entries(want)) if (said[k as keyof typeof said] !== v) fp(
         `summary ${k} ${said[k as keyof typeof said]}, expected ${v}`);
       // (Every run here meshes: tessellation's time given, healing's in it.)
@@ -436,6 +466,7 @@ if (import.meta.main) {
   const failing: string[] = [];
   const timed: string[] = [];
   const fallback = new Map(FORMATS.map((x) => [x, { whole: 0, wholeBy: {}, parts: 0, faces: 0 } as FallbackCounts]));
+  const fromFile = new Map<TargetName, { parts: number; files: number }>();
   let timedDiffer = 0, planted = 0, seen = 0;
   const t0 = Date.now();
   await runFiles(import.meta.url, check, files.map((f) => ({ path: f, job: { sample: sample.has(f) } })),
@@ -457,6 +488,8 @@ if (import.meta.main) {
       for (const [ms, x] of r.runs) slowest.push([ms, name, x]);
       for (const [x, code] of r.exits) exits.set(`${x} ${code}`, (exits.get(`${x} ${code}`) ?? 0) + 1);
       for (const [x, why] of r.failing) failing.push(`${name} ${x}: ${why}`);
+      for (const [x, n] of r.fromFile) if (n) fromFile.set(x, { parts: (fromFile.get(x)?.parts ?? 0) + n,
+        files: (fromFile.get(x)?.files ?? 0) + 1 });
       if (r.planted) { planted++; if (r.seen) seen++; }
       for (const [x, c] of r.fallback) {
         const t = fallback.get(x)!;
@@ -474,6 +507,8 @@ if (import.meta.main) {
     + `${((Date.now() - t0) / 1000).toFixed(0)} s`);
   console.log(`placed parts with triangles ${counts.placed} (${counts.hidden} hidden; ${counts.notSolid} visible ones `
     + `not closed solids); triangles placed ${counts.triangles}`);
+  console.log(`B-rep parts written with the file's mesh: ${[...new Set(Object.values(TARGET))].map((x) =>
+    `${x} ${fromFile.get(x)?.parts ?? 0} (${fromFile.get(x)?.files ?? 0} files)`).join(', ')}`);
   for (const format of FORMATS) {
     const t = totals[format];
     console.log(`${format}: ${(t.bytes / 1e6).toFixed(1)} MB, ${t.parts} placed parts, ${t.triangles} triangles; `

@@ -23,7 +23,7 @@ import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND 
 import { partInstances, type Scene } from '../packages/cad-scene/src/index.ts';
 import { compareScaled } from '../packages/step-import/test/unit-oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, dropLevels, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { failedFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -91,8 +91,9 @@ if (import.meta.main) {
       if (box && qbox && ![...box.min, ...box.max].every((x, j) => close(x, [...qbox.min, ...qbox.max][j]!))) {
         fault('vertex box not times k', where);
       }
-      for (const [l, lod] of p.lods.entries()) {
-        const m = lod.mesh, n = q.lods[l]?.mesh;
+      // (Its meshes from the file, in the order read; a level's words in the log for them.)
+      for (const [l, m] of (p.meshesFromFile ?? []).entries()) {
+        const n = q.meshesFromFile?.[l];
         if (!n || n.positions.length !== m.positions.length) { fault('a level differs', where); continue; }
         // Positions are float32 of (point - origin): to float32's precision of the larger.
         const tol = 2 ** -22;
@@ -186,6 +187,7 @@ if (import.meta.main) {
         const ia = await importStep(new Uint8Array(bytes), { heal: { heal } });
         const ib = await importStep(new Uint8Array(Buffer.from(r.text, 'latin1')), { heal: { heal } });
         const a = ia.scene, b = ib.scene;
+        dropLevels(a), dropLevels(b);
         // Each part's factor: its representation's length unit after over before (1 where it has none).
         const unitOf = (x: typeof ia, id: number) => x.semantics.structure.representations.get(id)?.context?.lengthUnit
           ?.factor ?? 1e-3;

@@ -34,7 +34,7 @@
 // (progress on standard error)
 
 import fs from 'node:fs';
-import { TARGETS, exportView, hasCode, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, partInstances,
+import { exportView, hasCode, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, partInstances,
   placedName, pruneView, tessellateScene, validate, viewDifferences, type ExportView, type ExportNode, type Mat4,
   type PartRef, type Scene } from '../packages/cad-scene/src/index.ts';
 import { import3mf } from '../packages/3mf-import/src/index.ts';
@@ -44,7 +44,8 @@ import { importGltf } from '../packages/gltf-import/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { DEFAULT_TIMEOUT_MS, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { checkHeader, corpusFiles, plantVerdict, shortName, judgeHere, triageIn } from './corpus.ts';
+import { checkHeader, corpusFiles, dropLevels, fileMeshesForExport, plantVerdict, shortName, judgeHere, triageIn }
+  from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -72,9 +73,9 @@ if (unitName !== undefined && !Object.hasOwn(LENGTH_UNITS, unitName)) throw new 
 const unit = unitName === undefined ? {} : { unit: LENGTH_UNITS[unitName as keyof typeof LENGTH_UNITS] };
 // Coarse: this check only consumes meshes, which need not be fine to check what's done with them.
 const meshing = meshDeflections({ profile: 'coarse' });
-// (The rendering target's level: tessellateScene's below.)
-const opts = { ...meshing, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle, edges: true,
-  curves: true };
+// (Each part as its export mesh: tessellateScene's, under the rendering target, or a file's, chosen as convert does.)
+const opts = { edges: true, curves: true };
+const choice = { target: 'rendering', ...meshing } as const;
 
 const FORMS = ['glb', 'glb-draco', 'glb-meshopt', 'glb-instanced', '3mf', '3mf-assembly'] as const;
 type Form = typeof FORMS[number];
@@ -136,9 +137,9 @@ function largest(view: ExportView): { extent: number; reach: number; local: numb
  */
 function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; tolerance: number }): boolean {
   if (!plant) return false;
-  const part = s.parts.find((p) => p.lods[0]?.mesh.indices.length);
+  const part = s.parts.find((p) => p.meshForExport?.indices.length);
   if (plant === 'move' && part) {
-    const m = part.lods[0]!.mesh;
+    const m = part.meshForExport!;
     m.positions[m.indices[0]! * 3] = m.positions[m.indices[0]! * 3]! + Math.max(1, 10 * compares.tolerance);
     return true;
   }
@@ -148,7 +149,7 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
   }
   const hides = () => {
     for (const x of partInstances(s)) {
-      if (x.path[0] === 0 && x.visible && (s.parts[x.part]!.lods[0]?.mesh.indices.length ?? 0) > 0) return true;
+      if (x.path[0] === 0 && x.visible && (s.parts[x.part]!.meshForExport?.indices.length ?? 0) > 0) return true;
     }
     return false;
   };
@@ -157,8 +158,8 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
     return true;
   }
   if (plant === 'edge' && compares.lines) {
-    const e = s.parts.find((p) => p.lods[0]?.mesh.edges?.some((x) => x.kind === 'shared' || x.kind === 'free'));
-    const m = e?.lods[0]!.mesh;
+    const e = s.parts.find((p) => p.meshForExport?.edges?.some((x) => x.kind === 'shared' || x.kind === 'free'));
+    const m = e?.meshForExport;
     if (m) {
       m.edges = m.edges!.filter((x, i, all) => i !== all.findIndex((y) => y.kind === 'shared' || y.kind === 'free'));
       return true;
@@ -184,10 +185,11 @@ export const check: FileCheck<undefined, Result> = {
     const own = limit === undefined ? undefined
       : new PooledTessellator(new KernePool({ backend: OCCT, workers, timeoutMs: limit }));
     let diagnostics;
+    await fileMeshesForExport(scene, choice);
     try {
       await own?.init();
       ({ diagnostics } = await tessellateScene(scene, cachedMesher(own ?? tess), { target: 'rendering', ...meshing,
-        edges: true, concurrency: workers, triage: triageIn(own ?? tess),
+        edges: true, concurrency: workers, triage: triageIn(own ?? tess), forExport: true,
         onPart: (_p, _m, done, total) => ctx.progress(`meshed ${done}/${total}`) }));
     } finally {
       own?.dispose();
@@ -198,6 +200,7 @@ export const check: FileCheck<undefined, Result> = {
         if (d.data.timeoutMs !== undefined) r.limit = d.data.timeoutMs;
       }
     }
+    dropLevels(scene);
     const view = exportView(scene, opts);
     if (!view.roots.length && !view.parts.length) return { ...r, empty: true };
     const { extent, reach, local } = largest(view);
@@ -235,6 +238,8 @@ export const check: FileCheck<undefined, Result> = {
           : form === 'glb-instanced' ? Math.max(1e-4, 8 * reach * 2 ** -24)
             : THREEMF[form] ? Math.max(1e-4, 4 * local * 2 ** -24) : undefined;
         const skipHidden = form === 'glb-draco' || form === '3mf-assembly';
+        await fileMeshesForExport(back, choice);
+        dropLevels(back);
         const planted = perturb(back, { hidden: !skipHidden, lines: !THREEMF[form], tolerance: tolerance ?? 1e-4 });
         const invalid = validate(back);
         if (invalid.length) { t.invalid++; problem(`invalid: ${invalid.slice(0, 3).join('; ')}`); }
