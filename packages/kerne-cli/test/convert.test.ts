@@ -845,6 +845,21 @@ test('convert: the target by format (glTF rendering, 3MF and STEP with --step-me
   const g = await run([broken, '-o', path.join(tmp, 'broken-target.glb'), '-j', '0']);
   assert.equal(g.code, 0);
   assert.deepEqual(partsFailing(g), [['warning', 'rendering', ['number'], true]]);
+  // A part without a B-rep, its file mesh a face in error under analysis (a sliver: crit-smallest-angle): written as it
+  // is, said in a summary, failing nothing; with --all-or-nothing it fails the run as a B-rep part would.
+  const sliver = path.join(tmp, 'sliver.stp'), sliverOut = path.join(tmp, 'sliver.glb');
+  fs.writeFileSync(sliver, SLIVER);
+  const kept = await run([sliver, '-o', sliverOut, '--target', 'analysis', '-j', '0']);
+  assert.deepEqual([kept.code, partsFailing(kept), summaries(kept)], [0, [], [['warning', 'analysis', 0,
+    [['crit-smallest-angle', 1]], 1]]]);
+  assert.deepEqual(kept.summary!.exportMeshes!.map((m) => [m.part, m.from]), [[0, 'file']]);
+  fs.rmSync(sliverOut);
+  const all = await run([sliver, '-o', sliverOut, '--target', 'analysis', '-j', '0', '--all-or-nothing']);
+  assert.deepEqual([all.code, partsFailing(all), fs.existsSync(sliverOut)], [4, [['error', 'analysis', ['number'],
+    false]], false]);
+  assert.deepEqual(all.summary!.parts.failing.map((p) => p.part), [0]);
+  // Under rendering the sliver is no error: written either way.
+  assert.equal((await run([sliver, '-o', sliverOut, '-j', '0', '--all-or-nothing'])).code, 0);
   // STEP with --step-meshes: manufacturing by default.
   const sm = await run([cube, '-o', path.join(tmp, 'target.stp'), '--step-meshes', '-j', '0']);
   assert.deepEqual([sm.code, sm.summary!.target], [0, 'manufacturing']);
@@ -1052,9 +1067,40 @@ test('fallbackOf: parts whole by why, and the parts and faces with faces by the 
   assert.deepEqual(fallbackOf([]), { whole: 0, wholeBy: {}, parts: 0, faces: 0 });
 });
 
+// A product whose only shape is a tessellated solid (no B-rep): a tetrahedron's three faces and a sliver (face #104,
+// its smallest angle about 0.0004 radians).
+const SLIVER = `ISO-10303-21;HEADER;FILE_NAME('t.stp','',(''),(''),'pp','sys','');
+FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }'));ENDSEC;DATA;
+#10=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#11=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));
+#16=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#10,#11))REPRESENTATION_CONTEXT('mm',''));
+#20=CARTESIAN_POINT('',(0.,0.,0.));
+#21=DIRECTION('',(0.,0.,1.));
+#22=DIRECTION('',(1.,0.,0.));
+#23=AXIS2_PLACEMENT_3D('',#20,#21,#22);
+#1=APPLICATION_CONTEXT('');
+#2=PRODUCT_CONTEXT('',#1,'mechanical');
+#3=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');
+#200=PRODUCT('P','P','',(#2));
+#201=PRODUCT_DEFINITION_FORMATION('','',#200);
+#202=PRODUCT_DEFINITION('','',#201,#3);
+#203=PRODUCT_DEFINITION_SHAPE('','',#202);
+#204=SHAPE_REPRESENTATION('top',(#23),#16);
+#205=SHAPE_DEFINITION_REPRESENTATION(#203,#204);
+#100=COORDINATES_LIST('',5,((0.,0.,0.),(10.,0.,0.),(0.,10.,0.),(0.,0.,10.),(5.,0.001,0.)));
+#101=TRIANGULATED_FACE('bottom',#100,3,((0.,0.,-1.),(0.,0.,-1.),(0.,0.,-1.)),$,(1,3,2),((1,2,3)));
+#102=TRIANGULATED_FACE('side y',#100,4,((1.,-1.,0.)),$,(),((1,2,4)));
+#103=COMPLEX_TRIANGULATED_FACE('side x',#100,4,(),$,(),((3,1,4)),());
+#104=TRIANGULATED_FACE('sliver',#100,5,((0.,0.,1.)),$,(),((1,2,5)));
+#105=TESSELLATED_SOLID('',(#101,#102,#103,#104),$);
+#106=TESSELLATED_SHAPE_REPRESENTATION('tetra',(#23,#105),#16);
+#300=SHAPE_REPRESENTATION_RELATIONSHIP('','',#106,#204);
+ENDSEC;END-ISO-10303-21;
+`;
+
 // A part's export mesh decides, not its levels: a level withholding a face or not a manifold, its export mesh clean,
 // doesn't fail it; its export mesh absent (tessellateScene clears it where a part fails) does; a part without a B-rep
-// never does.
+// only where it's named kept in error.
 const slotPart = (slot: object | undefined, level: object = {}, brep = true) => ({ name: 'p', sources: [],
   properties: {}, origin: [0, 0, 0], ...(brep ? { brep: { model: new DataView(new ArrayBuffer(8)) } } : {}),
   lods: [{ from: 'tessellated', linearDeflection: 0.1, angularDeflection: 0.4, target: 'analysis',
@@ -1069,6 +1115,9 @@ test('failingParts: a part whose export mesh withholds a face, or is absent; not
   assert.deepEqual(failingParts(scene, 'analysis'), [0, 2]);
   // (Under rendering, written with its hole; a part without a mesh fails it all the same.)
   assert.deepEqual(failingParts(scene, 'rendering'), [2]);
+  // Parts without a B-rep kept with a file mesh in error, under any target; a B-rep part named there only by its mesh.
+  assert.deepEqual(failingParts(scene, 'rendering', [3, 4]), [2, 3]);
+  assert.deepEqual(failingParts(scene, 'analysis', [3]), [0, 2, 3]);
 });
 
 test('partsToMesh: the parts with a B-rep and no export mesh', () => {

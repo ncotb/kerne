@@ -1,10 +1,11 @@
 // kerne-cli convert: STEP (Part 21, or gzipped .stpZ) to a tessellated format, or to STEP again. See the package's
 // README.md and each output format's package README.
 //
-//   import (step-import) -> heal the parts' models (cad-heal, --heal: in the pool's workers, or one without a backend
-//   when nothing is meshed) -> tessellate each part once it's healed, while others heal (a backend, in that pool
-//   unless --workers 0, cached with tess-cache when --cache names a directory; a fallback backend, its own pool and
-//   cache, for the parts the first fails: cad-scene's FallbackTessellator, its results tidied in the first's pool)
+//   import (step-import) -> heal every part's model (cad-heal, --heal: in the pool's workers, or one without a backend
+//   when nothing is meshed) -> judge and choose the file's meshes against the healed models (cad-scene's
+//   judgeFileMeshes, chooseFileMeshes) -> tessellate the parts left (a backend, in that pool unless --workers 0,
+//   cached with tess-cache when --cache names a directory; a fallback backend, its own pool and cache, for the parts
+//   the first fails: cad-scene's FallbackTessellator, its results tidied in the first's pool)
 //   -> the export view (cad-scene)
 //   -> an exporter, chosen by the output's extension or --format. STEP output writes the exact geometry, so nothing
 //   is meshed unless --step-meshes asks for B-rep parts' meshes beside it. A summary and the diagnostics go to
@@ -18,7 +19,7 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
-  chooseFileMeshes, judgeFileMeshes, judgeMeshJob, measureScene, type MeshJudger, partFeed, poolJudge, poolMeasurer,
+  chooseFileMeshes, judgeFileMeshes, judgeMeshJob, measureScene, type MeshJudger, poolJudge, poolMeasurer,
   tessellateScene,
   type Criterion, type Deflections,
   type Diagnostic, type ExpectedFrom, type Mesh,
@@ -696,8 +697,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
 
   const progress = !o.quiet && (io.stderr as { isTTY?: boolean }).isTTY === true;
   lap('tessellate');
-  // Healing and meshing together: each part meshed once it's healed (a partFeed between them), in one pool. Their
-  // times by part (cad-scene's workTimes), from here.
+  // Every B-rep part heals first, and only then are file meshes judged and chosen, against the healed models (their
+  // measures too); the parts left mesh. Their times by part (cad-scene's workTimes), from here.
   const t0 = performance.now();
   const told = { healed: 0, healing: 0, meshed: 0, meshing: 0 };
   const tell = () => {
@@ -706,9 +707,31 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     io.stderr.write(`\r${healing ? `healing ${told.healed}/${told.healing}${tess ? ', ' : ''}` : ''}`
       + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
   };
+  // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
+  const own = healing && !pool && workers > 0 ? new KernePool({ workers }) : undefined;
+  if (healing) {
+    const healer = pool ?? own;
+    try {
+      await own?.init();
+      const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit,
+        ...(healer ? { concurrency: workers, healer: poolHealer(healer, import.meta.resolve('@ncotb/cad-heal')) }
+          : {}) };
+      await healImported(scene, { heal, onProgress: (p) => {
+        told.healed = p.done ?? told.healed, told.healing = p.total ?? told.healing;
+        tell();
+      } });
+    } catch (e) {
+      if (progress) io.stderr.write('\r\x1b[K');
+      tess?.dispose();
+      abandon();
+      return no('heal', { said: (e as Error).message });
+    } finally {
+      own?.dispose();
+    }
+  }
   // Each part's export mesh from its file's meshes where one meets the target as its records say (chooseFileMeshes),
-  // those without records judged first against the model as imported (judgeFileMeshes: in the pool, else here); the
-  // parts left heal and mesh.
+  // those without records judged first against the model (judgeFileMeshes: in the pool, else here); the parts left
+  // mesh.
   const judge: MeshJudger = pool ? poolJudge(pool, import.meta.resolve('@ncotb/cad-scene'))
     : async (req) => judgeMeshJob(req);
   const judged = meshing && target ? await judgeFileMeshes(scene, { judge, target,
@@ -717,49 +740,19 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     : undefined;
   const parts = partsToMesh(scene);
   // The B-rep parts written with a file's mesh: glTF's and 3MF's extras carry each part's measures, so with --extras
-  // those heal too and are measured without meshing (measureScene); otherwise they're left as imported.
+  // those are measured without meshing (measureScene).
   const measuring = meshing && o.extras && (format.gltf || format.threemf)
     ? scene.parts.flatMap((p, i) => (p.brep && p.meshForExport ? [i] : [])) : [];
-  const feed = healing && tess ? partFeed() : undefined;
-  // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
-  const own = healing && !pool && workers > 0 ? new KernePool({ workers }) : undefined;
-  const healed = !healing ? Promise.resolve() : (async () => {
-    const healer = pool ?? own;
-    try {
-      await own?.init();
-      const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit,
-        parts: measuring.length ? [...parts, ...measuring].sort((a, b) => a - b) : parts,
-        ...(healer ? { concurrency: workers, healer: poolHealer(healer, import.meta.resolve('@ncotb/cad-heal')) }
-          : {}), ...(feed ? { onReady: feed.push } : {}) };
-      await healImported(scene, { heal, onProgress: (p) => {
-        told.healed = p.done ?? told.healed, told.healing = p.total ?? told.healing;
-        tell();
-      } });
-      feed?.end();
-    } catch (e) {
-      feed?.fail(e);
-      throw e;
-    } finally {
-      own?.dispose();
-    }
-  })();
-  const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
+  const [m] = await Promise.allSettled([!tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
     concurrency: Math.max(1, workers), target: target!, keepFailingFaces, forExport: true, parts,
-    ...(feed ? { ready: feed } : {}),
     ...(tidier ? { tidier } : {}), triage,
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
       tell();
     },
-  });
-  const [h, m] = await Promise.allSettled([healed, meshed]);
+  })]);
   if (progress) io.stderr.write('\r\x1b[K');
-  if (h.status === 'rejected') {
-    tess?.dispose();
-    abandon();
-    return no('heal', { said: (h.reason as Error).message });
-  }
   // (In the pool, before it goes; their warnings in the scene's diagnostics.)
   if (measuring.length && m.status === 'fulfilled') {
     await measureScene(scene, { parts: measuring, concurrency: Math.max(1, workers),
@@ -776,16 +769,17 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     meshes = m.value.meshes;
     for (const d of m.value.diagnostics) diagnostics.push(d);
   }
-  // (Meshed: healing's wall time is in tessellation's, the two overlapping; `work` splits them.)
+  // (Meshed: healing's wall time is in tessellation's; `work` splits them.)
   lap(tess ? 'tessellate' : 'heal');
 
-  // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails.
+  // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails, the
+  // parts without a B-rep kept with a file mesh in error then among them (best effort writes those as they are).
   const asked = minAngle ?? target?.meshing.minAngle;
   const wanted = { ...deflections, ...(asked !== undefined ? { minAngle: asked } : {}),
     ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'],
     // (glTF writes a part failing its target as a node without a mesh.)
     bare: format.gltf === true };
-  const failing = target ? failingParts(scene, target.name) : [];
+  const failing = target ? failingParts(scene, target.name, o['all-or-nothing'] ? chosen?.failing : undefined) : [];
   // (Before the failing parts' export meshes go, read from them: those with faces withheld, for the summary and
   // --strict; where their triage's expected counts came from, and the parts failing for their mesh, for the summary.)
   const withheldParts = target ? scene.parts.flatMap((p, i) => (p.meshForExport?.withheldFaces?.length ? [i] : []))
@@ -878,13 +872,18 @@ export function partsToMesh(scene: Scene): number[] {
  * The brep parts failing the target named, by their export mesh (`meshForExport`, which tessellateScene clears where a
  * part fails): none, or, under a target whose crit-manifold is an error (manufacturing, analysis), one with a face
  * withheld (`withheldFaces`: a hole) or not a closed, oriented manifold over its closed shells (`defectFaces`); by
- * index. Under rendering a face withheld leaves its part written with a hole.
+ * index. Under rendering a face withheld leaves its part written with a hole. `kept`, the parts without a B-rep kept
+ * with a file mesh that has a face in error (chooseFileMeshes' `failing`), are among them.
  */
-export function failingParts(scene: Scene, target: string): number[] {
+export function failingParts(scene: Scene, target: string, kept?: readonly number[]): number[] {
   const out: number[] = [];
   const manifold = TARGETS[target as TargetName]?.levels['crit-manifold'].error !== undefined;
+  const meshOnly = new Set(kept);
   scene.parts.forEach((part, i) => {
-    if (!part.brep) return;
+    if (!part.brep) {
+      if (meshOnly.has(i)) out.push(i);
+      return;
+    }
     const m = part.meshForExport;
     if (!m || (manifold && (m.withheldFaces?.length || m.defectFaces?.length))) out.push(i);
   });
@@ -964,7 +963,7 @@ export interface ConvertSummary {
   /** Whether the parts' B-rep models were healed (--heal, the default). */
   healed: boolean;
   /**
-   * import, export; meshed, `tessellate` (healing's wall time in it: they overlap) and `work` (each phase's parts'
+   * import, export; meshed, `tessellate` (healing's wall time in it) and `work` (each phase's parts'
    * time, cad-scene's workTimes); not meshed, `heal` where healed.
    */
   times: { import: number; heal?: number; tessellate?: number; export?: number; work?: WorkTimes };

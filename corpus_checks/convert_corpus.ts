@@ -1,8 +1,8 @@
 // Phase 4 step 6: every corpus file through kerne-cli convert, with its defaults, in each format (GLB, glTF with its
 // .bin, 3MF): convert() in this process for every file, and the bin spawned for a sample.
-// Each file is also imported, its file meshes judged and chosen, and the B-rep parts left healed and tessellated here
-// (as kerne-cli convert's defaults: kerne-workers pools of tess-kerne with SMLib its fallback, each cached, the medium
-// profile, no edges or curves) for the export view each output should come from; then, per format:
+// Each file is also imported, its B-rep parts healed, its file meshes judged and chosen, and the B-rep parts left
+// tessellated here (as kerne-cli convert's defaults: kerne-workers pools of tess-kerne with SMLib its fallback, each
+// cached, the medium profile, no edges or curves) for the export view each output should come from; then, per format:
 //   - exit 0, best effort under the format's default target (rendering for glTF, manufacturing for 3MF:
 //     packages/cad-scene/README.md): a part failing it (no mesh, or, under manufacturing, a face withheld or a mesh not
 //     a closed, oriented manifold over its closed shells: Mesh.defectFaces) written without a mesh, the rest as
@@ -106,7 +106,7 @@ let tess: FallbackTessellator, tidier: Tidier, triage: ReturnType<typeof triageI
 
 /**
  * A summary's times in seconds. Every run here meshes, so tessellation's time is healing's and meshing's together
- * (they overlap) and `heal` is absent.
+ * and `heal` is absent.
  */
 function secs(s: ConvertSummary) {
   return { import: s.times.import / 1000, tessellate: (s.times.tessellate ?? 0) / 1000,
@@ -240,9 +240,10 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
-    // (As kerne-cli convert reads, per target: each part's export mesh from the file where one meets the target, those
-    // without records judged first on the model as imported; the B-rep parts left healed (as its default heals) and
-    // meshed. A scene of its own per target: which parts heal depends on it.)
+    // (As kerne-cli convert reads, per target: every B-rep part healed (as its default heals), then each part's export
+    // mesh from the file where one meets the target, those without records judged first on the healed model; the
+    // B-rep parts left meshed. A scene of its own per target: judging and choosing set the file meshes' records and
+    // the parts' slots by the target.)
     const bytes = fs.readFileSync(f);
     const read = async () => (await importStep(bytes, { ...importProgress(ctx), heal: { heal: false } })).scene;
     const scene = await read();
@@ -258,6 +259,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     r.planted = planted;
     for (const target of new Set(Object.values(TARGET))) {
       const s = target === TARGET.glb ? scene : await read();
+      await healImported(s, { heal: {}, onProgress: (x) => ctx.progress(`${target}: healed ${x.done ?? 0}/`
+        + `${x.total ?? 0}`) });
       await judgeFileMeshes(s, { judge, target, linearDeflection: deflections.linearDeflection,
         concurrency: workers });
       await chooseFileMeshes(s, { target, ...deflections, forExport: true, triage });
@@ -265,8 +268,6 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       const parts = s.parts.flatMap((p, i) => (p.brep && !p.meshForExport ? [i] : []));
       const fromFile = s.parts.flatMap((p, i) => (p.brep && p.meshForExport ? [i] : []));
       r.fromFile.push([target, fromFile.length]);
-      await healImported(s, { heal: { parts }, onProgress: (x) => ctx.progress(`${target}: healed ${x.done ?? 0}/`
-        + `${x.total ?? 0}`) });
       const { meshes, diagnostics } = await tessellateScene(s, tess, { ...deflections, concurrency: workers, target,
         tidier, triage, parts, forExport: true,
         onPart: (_p, _m, done, total) => ctx.progress(`${target}: meshed ${done}/${total}`) });
