@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
-  partFeed, tessellateScene, type Criterion, type Deflections,
+  chooseFileMeshes, partFeed, tessellateScene, type Criterion, type Deflections,
   type Diagnostic, type ExpectedFrom, type Mesh,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
@@ -703,6 +703,10 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     io.stderr.write(`\r${healing ? `healing ${told.healed}/${told.healing}${tess ? ', ' : ''}` : ''}`
       + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
   };
+  // Each part's export mesh from its file's meshes where one meets the target as its records say (chooseFileMeshes,
+  // judged against the model as imported); the parts left heal and mesh.
+  const chosen = meshing && target ? await chooseFileMeshes(scene, { target, ...deflections, forExport: true, triage })
+    : undefined;
   const parts = partsToMesh(scene);
   const feed = healing && tess ? partFeed() : undefined;
   // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
@@ -747,7 +751,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (m.status === 'rejected') throw m.reason;
   const work = workTimes(scene, t0);
   // (Read after both: healing's are the scene's, meshing's its result's.)
-  const diagnostics: Diagnostic[] = [...scene.diagnostics];
+  const diagnostics: Diagnostic[] = [...scene.diagnostics, ...chosen?.diagnostics ?? []];
   if (oracleFailed !== undefined) diagnostics.push(coded('warning', 'pool.oracleFailed', { error: oracleFailed }));
   let meshes = new Map<number, unknown>();
   if (m.value) {

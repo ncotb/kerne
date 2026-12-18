@@ -1,0 +1,142 @@
+// Choosing a part's mesh for a target from the meshes its file gave (Part.meshesFromFile), by their records: a mesh
+// qualifies where triage, under the target at the limits in effect, would send none of its faces to the fallback, and
+// the coarsest that qualifies (fewest triangles; the file's order on a tie) fills the target's slot. A B-rep part's
+// mesh must also have a record of every face of the model, its distance and angle measured (a mesh nobody judged
+// proves nothing), and, where it says what it was made with (tessParams), limits no looser than those in
+// effect, since crit-area's verdict was judged at its own. A part without a B-rep keeps the best of its file meshes
+// even where it fails, with a summary of its faces in error: there's nothing else to draw or write.
+
+import { IdMap } from './coincident.ts';
+import { CHECK } from './records.ts';
+import { coded, type CriterionFaces } from './codes.ts';
+import type { Diagnostic, Mesh, Part, Scene, TessellationParameters } from './scene.ts';
+import { CRITERIA, deflectionFor, type FaceClasses, modelSize, resolveTarget, type Target,
+  type TargetName, wantsFallback } from './targets.ts';
+import { meshingLimits } from './tessellate.ts';
+import type { FaceRecords } from './tessellator.ts';
+import { type Triage, triagePart } from './triage.ts';
+
+/** What chooseFileMeshes takes. */
+export interface FileChoiceOptions {
+  /** The target whose slot is filled. */
+  target: TargetName | Target;
+  /** The linear deflection in effect, millimetres (floored per part where the target has a floor: deflectionFor). */
+  linearDeflection: number;
+  /** The surface angle in effect, radians. */
+  angularDeflection: number;
+  /** Fills `meshForExport` too (kerne-cli convert's). */
+  forExport?: boolean;
+  /** Where a B-rep part is triaged (crit-triangles' counts); default triagePart here, without counts. */
+  triage?: Triage;
+}
+
+/** What chooseFileMeshes did: each part's chosen file mesh by index, and diagnostics for parts kept failing. */
+export interface FileChoice {
+  chosen: Map<number, Mesh>;
+  diagnostics: Diagnostic[];
+}
+
+/** A mesh's triangles. */
+const trianglesOf = (m: Mesh) => m.indices.length / 3;
+
+/** Whether `made` asks no looser than the limits in effect (its deflection and surface angle at most theirs). */
+function noLooser(made: TessellationParameters, linear: number, angular: number): boolean {
+  const degrees = angular * 180 / Math.PI;
+  // (Degrees stored as given and converted back: a hair's rounding allowed.)
+  return made.deflectionLimitMillimeters <= linear * (1 + 1e-12)
+    && made.surfaceAngleLimitDegrees <= degrees * (1 + 1e-12);
+}
+
+/**
+ * Whether `records` has a row, its distance and angle measured, for every face of the model (a row without triangles
+ * is crit-complete's, an error under every target).
+ */
+function covers(records: FaceRecords, faceIds: ArrayLike<number>): boolean {
+  const row = new IdMap<number>();
+  records.entityId.forEach((id, k) => row.set(id, k));
+  const measured = (c: number) => c !== CHECK.unmeasured;
+  for (let f = 0; f < faceIds.length; f++) {
+    const k = row.get(faceIds[f]!);
+    if (k === undefined || !measured(records.deflectionCheck[k]!) || !measured(records.surfaceAngleCheck[k]!)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Faces of class `cls` by criterion, for target.summary. */
+function byCriterion(faces: readonly FaceClasses[], cls: 'error' | 'warn'): CriterionFaces[] {
+  return CRITERIA.map((criterion) => ({ criterion, faces: faces.filter((f) => f.criteria[criterion].class === cls)
+    .map((f) => f.entityId).sort((a, b) => a - b) })).filter((x) => x.faces.length);
+}
+
+/**
+ * Fills each part's slot for the target (meshForRendering, ...; and meshForExport with `forExport`) with the coarsest
+ * of its file meshes that meets the target at the limits in effect, as the file says (its records); parts without
+ * file meshes, and B-rep parts none of whose file meshes qualify, are left as they are (to be tessellated). A part
+ * without a B-rep takes its best whatever: one qualifying, else the one with the fewest faces failing (then the
+ * coarsest), its faces in error said in a target.summary warning (`kept`); one without records as it is.
+ */
+export async function chooseFileMeshes(scene: Scene, opts: FileChoiceOptions): Promise<FileChoice> {
+  const target = resolveTarget(opts.target);
+  const slot = SLOT_OF[target.name];
+  const chosen = new Map<number, Mesh>();
+  const diagnostics: Diagnostic[] = [];
+  for (const [i, part] of scene.parts.entries()) {
+    const files = part.meshesFromFile ?? [];
+    if (!files.length) continue;
+    const pick = await choose(part, files, target, opts);
+    if (!pick) continue;
+    part[slot] = pick.mesh;
+    if (opts.forExport) part.meshForExport = pick.mesh;
+    chosen.set(i, pick.mesh);
+    if (pick.failing.length) {
+      const source = part.sources[0];
+      const ids = (cls: 'error' | 'warn') => pick.failing.filter((f) => f.overall === cls).map((f) => f.entityId)
+        .sort((a, b) => a - b);
+      diagnostics.push({ ...coded('warning', 'target.summary', { target: { name: target.name,
+        minAngle: target.meshing.minAngle, ...(target.meshing.maxEdge !== undefined
+          ? { maxEdge: target.meshing.maxEdge } : {}) }, withheld: [], kept: ids('error'), warned: ids('warn'),
+        errors: byCriterion(pick.failing, 'error'), warnings: byCriterion(pick.failing, 'warn') }),
+      ...(source ? { source } : {}) });
+    }
+  }
+  return { chosen, diagnostics };
+}
+
+/** The target's slot. */
+const SLOT_OF = { rendering: 'meshForRendering', manufacturing: 'meshForManufacturing',
+  analysis: 'meshForAnalysis' } as const;
+
+/** A part's choice among its file meshes: the mesh and its faces failing (none where it qualifies); or none. */
+async function choose(part: Part, files: readonly Mesh[], target: Target, opts: FileChoiceOptions):
+  Promise<{ mesh: Mesh; failing: FaceClasses[] } | undefined> {
+  const model = part.brep?.model;
+  const linear = model ? deflectionFor(target, opts.linearDeflection, modelSize(model)) : opts.linearDeflection;
+  const context = { linearDeflection: linear, angularDeflection: opts.angularDeflection };
+  const judged: { mesh: Mesh; k: number; failing: FaceClasses[] }[] = [];
+  for (const [k, mesh] of files.entries()) {
+    const records = mesh.faceTriageRecords;
+    if (!records) continue;
+    if (model && (!covers(records, model.face.id) || (mesh.tessParams
+      && !noLooser(mesh.tessParams, opts.linearDeflection, opts.angularDeflection)))) continue;
+    const input = { records, target, context, request: model ? { data: new Uint8Array(model.buffer),
+      ...(part.brep!.analysis ? { analysis: new Uint8Array(part.brep!.analysis.buffer) } : {}),
+      linearDeflection: linear, angularDeflection: opts.angularDeflection, ...meshingLimits(target),
+      ...(target.meshing.minAngle !== undefined ? { minAngle: target.meshing.minAngle } : {}) }
+      : { data: new Uint8Array(), linearDeflection: linear, angularDeflection: opts.angularDeflection } };
+    // (Counted only where there's a model to count from.)
+    const out = model && opts.triage ? await opts.triage(input) : await triagePart(input);
+    judged.push({ mesh, k, failing: out.faces.filter((f) => wantsFallback(f, target)) });
+  }
+  const coarsest = (a: { mesh: Mesh; k: number }, b: { mesh: Mesh; k: number }) =>
+    trianglesOf(a.mesh) - trianglesOf(b.mesh) || a.k - b.k;
+  const passing = judged.filter((x) => !x.failing.length).sort(coarsest);
+  if (passing.length) return { mesh: passing[0]!.mesh, failing: [] };
+  if (model) return undefined;
+  const failing = judged.sort((a, b) => a.failing.length - b.failing.length || coarsest(a, b));
+  if (failing.length) return { mesh: failing[0]!.mesh, failing: failing[0]!.failing };
+  // No records: the coarsest, as it is.
+  const bare = files.map((mesh, k) => ({ mesh, k })).sort(coarsest);
+  return { mesh: bare[0]!.mesh, failing: [] };
+}

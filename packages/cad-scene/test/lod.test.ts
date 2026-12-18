@@ -121,12 +121,19 @@ test('dropSourceDegenerate: levels from the source lose triangles with two corne
   const parts: Part[] = [0, 1, 2, 3].map((k) => ({ ...part(), name: `p${k}`, sources: [{ format: 'f', id: k }] }));
   addLod(parts[0]!, { mesh: shared, from: 'source' });
   addLod(parts[1]!, { mesh: shared, from: 'source' });
+  // Part 0's file mesh is its level's; part 1's is another mesh, its own.
+  const own = flat();
+  parts[0]!.meshesFromFile = [shared], parts[1]!.meshesFromFile = [own];
   addLod(parts[2]!, { mesh: flat(), from: 'tessellated', linearDeflection: 0.1, backend: 'b' });
   addLod(parts[3]!, { mesh: mesh(1), from: 'source' });
   parts[3]!.lods[0]!.mesh.positions.set([0, 0, 0, 1, 0, 0, 0, 1, 0]);
   const scene: Scene = { unit: 'millimetre', materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [], components: [], roots: [], parts };
-  assert.equal(dropSourceDegenerate(scene), 2);
+  assert.equal(dropSourceDegenerate(scene), 3);
+  // The file meshes too: part 0's still its level's.
+  assert.equal(parts[0]!.meshesFromFile![0], parts[0]!.lods[0]!.mesh);
+  assert.notEqual(parts[1]!.meshesFromFile![0], own);
+  assert.deepEqual(Array.from(parts[1]!.meshesFromFile![0]!.indices), [0, 1, 2]);
   for (const k of [0, 1]) {
     const m = parts[k]!.lods[0]!.mesh;
     assert.deepEqual(Array.from(m.indices), [0, 1, 2]);
@@ -136,9 +143,9 @@ test('dropSourceDegenerate: levels from the source lose triangles with two corne
   assert.equal(parts[0]!.lods[0]!.mesh, parts[1]!.lods[0]!.mesh);
   assert.equal(triangles(parts[2]!.lods[0]), 2);
   assert.equal(triangles(parts[3]!.lods[0]), 1);
-  assert.deepEqual(scene.diagnostics, [0, 1].map((id) => ({ severity: 'info',
-    message: '1 degenerate triangle dropped (two corners at one position)', code: 'mesh.degenerate',
-    data: { count: 1 }, source: { format: 'f', id } })));
+  // (Part 1's two: its level's and its own file mesh's.)
+  assert.deepEqual(scene.diagnostics.map((d) => [d.code, d.data, d.source]), [0, 1].map((id) => ['mesh.degenerate',
+    { count: id + 1 }, { format: 'f', id }]));
   assert.equal(dropSourceDegenerate(scene), 0);
   // Counted per part: a part's two dropped, one diagnostic counting both.
   const two: Part = { ...part(), name: 'two', sources: [{ format: 'f', id: 9 }] };

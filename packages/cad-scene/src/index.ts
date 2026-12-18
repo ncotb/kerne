@@ -59,7 +59,8 @@ export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, typ
   tidyResult, type TidyRunner } from './tidy.ts';
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
-export { tessellateScene, toMesh, type TessellateOptions, type TessellateResult } from './tessellate.ts';
+export { meshingLimits, tessellateScene, toMesh, type TessellateOptions, type TessellateResult } from './tessellate.ts';
+export { chooseFileMeshes, type FileChoice, type FileChoiceOptions } from './file-choice.ts';
 export { faceOutlines, type FaceOutlines, MAX_OUTLINE_POINTS, type OutlineOptions } from './outlines.ts';
 export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections,
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';

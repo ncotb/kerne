@@ -595,6 +595,25 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
       const want = proven.get(part.name), got = part.lods[0]!.linearDeflection;
       assert.ok(want === undefined ? got === undefined : Math.abs(got! - want) <= 1e-9 * want, `${part.name}: ${got}`);
     }
+    // Converted again under the same target and limits: a part whose mesh's records cover every face of its model,
+    // each distance and angle measured, nothing withheld, writes that mesh from the file, unmeshed; the others are
+    // meshed again.
+    const fromFile = new Map<string, boolean>();
+    for (const part of back.parts) {
+      const rec = part.meshesFromFile![0]!.faceTriageRecords!, withheld = part.meshesFromFile![0]!.withheldFaces;
+      const row = new Map(Array.from(rec.entityId, (id, k) => [id, k]));
+      fromFile.set(part.name, !withheld?.length && Array.from(part.brep!.model.face.id).every((id) => {
+        const k = row.get(id);
+        return k !== undefined && rec.deflectionCheck[k] !== CHECK.unmeasured
+          && rec.surfaceAngleCheck[k] !== CHECK.unmeasured;
+      }));
+    }
+    assert.ok([...fromFile.values()].some((x) => x), JSON.stringify([...fromFile]));
+    const again = await run([out, '-o', path.join(tmp, 'as1-again.stp'), '--step-meshes', '--coarse', '--extras']);
+    assert.equal(again.code, 0, again.stderr);
+    const names = back.parts.map((p) => p.name);
+    assert.deepEqual(again.summary!.exportMeshes!.map((m) => [names[m.part], m.from]),
+      names.map((n) => [n, fromFile.get(n) ? 'file' : 'tessellated']));
   });
 
 test('convert: --unit, as the library writes it; the format\'s default without it', { skip }, async () => {

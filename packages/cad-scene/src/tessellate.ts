@@ -416,20 +416,27 @@ function partSizeHere(model: BrepData, diagnostics: Diagnostic[], source: Part['
  * B-rep model (`cad-brep`): a backend that reads another format goes behind a tessellator that writes it (step-export's
  * StepTessellator, for STEP); one that takes none of them meshes nothing, with an error saying so.
  */
-export async function tessellateScene(scene: Scene, tess: Tessellator,
-  opts: TessellateOptions): Promise<TessellateResult> {
-  const { linearDeflection, angularDeflection, edgeAngularDeflection } = meshDeflections(opts);
-  const target = resolveTarget(opts.target);
-  const minAngle = opts.minAngle ?? target.meshing.minAngle;
+/** The meshing limits a target asks of a backend, as a request's fields (those it sets). */
+export function meshingLimits(target: Target): Pick<TessellationRequest, 'maxEdge' | 'elementaryStretchCap'
+  | 'elementaryWidthSize' | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'flipShape'
+  | 'thinTilt'> {
   const m = target.meshing;
-  const limits = { ...(m.maxEdge !== undefined ? { maxEdge: m.maxEdge } : {}),
+  return { ...(m.maxEdge !== undefined ? { maxEdge: m.maxEdge } : {}),
     ...(m.elementaryStretchCap !== undefined ? { elementaryStretchCap: m.elementaryStretchCap } : {}),
     ...(m.elementaryWidthSize !== undefined ? { elementaryWidthSize: m.elementaryWidthSize } : {}),
     ...(m.freeFormStretchCap !== undefined ? { freeFormStretchCap: m.freeFormStretchCap } : {}),
     ...(m.elementaryStretchBudget !== undefined ? { elementaryStretchBudget: m.elementaryStretchBudget } : {}),
     ...(m.freeFormStretchBudget !== undefined ? { freeFormStretchBudget: m.freeFormStretchBudget } : {}),
     ...(m.flipShape !== undefined ? { flipShape: m.flipShape } : {}),
-    ...(m.thinTilt !== undefined ? { thinTilt: m.thinTilt } : {}), target };
+    ...(m.thinTilt !== undefined ? { thinTilt: m.thinTilt } : {}) };
+}
+
+export async function tessellateScene(scene: Scene, tess: Tessellator,
+  opts: TessellateOptions): Promise<TessellateResult> {
+  const { linearDeflection, angularDeflection, edgeAngularDeflection } = meshDeflections(opts);
+  const target = resolveTarget(opts.target);
+  const minAngle = opts.minAngle ?? target.meshing.minAngle;
+  const limits = { ...meshingLimits(target), target };
   const breps = (opts.parts ?? scene.parts.map((_, i) => i)).filter((i) => !!scene.parts[i]?.brep);
   const takes = tess.info.formats.includes('cad-brep');
   const todo = takes ? breps : [];
