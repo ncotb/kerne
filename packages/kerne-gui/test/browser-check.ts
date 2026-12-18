@@ -10909,7 +10909,8 @@ await check('mesh in details', async () => {
   const has = (ls: string[], start: string) => ls.some((l) => l.startsWith(start));
   const j = JSON.stringify({ step: step.after, gltf: gltf.after });
   expect(has(step.after.part, 'Mesh: tessellated by tess-kerne ')
-    && has(step.after.part, 'Made for rendering: deflection ') && has(step.after.part, 'Off the surfaces: worst ') && has(step.after.part, 'Normals off the surfaces: worst '),
+    && has(step.after.part, 'Made for rendering: deflection ') && has(step.after.part, 'Off the surfaces: worst ')
+    && has(step.after.part, 'Normals off the surfaces: worst '),
   `a STEP part's mesh: ${j}`);
   expect(has(step.after.face, 'Off its surface: ') && has(step.after.face, 'Normals off its surface: '),
     `a face's record: ${j}`);
