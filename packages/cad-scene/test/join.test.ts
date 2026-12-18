@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode } from '@ncotb/cad-brep';
-import { box, cube } from '../../cad-brep/test/models.ts';
+import { box, cornerCubes, cube } from '../../cad-brep/test/models.ts';
 import { quads, withMesh, withPoint, withPolygon } from './meshes.ts';
 import { TARGETS, coded, earsOf, FallbackTessellator, hasCode, JOIN_CORNER, JOIN_SNAP, joinEdges, openEdges,
   openEdgesError,
@@ -927,4 +927,34 @@ test('earsOf: none where it can\'t be cut: turned, crossing itself, pinched, too
   // All on a line; no normal.
   assert.equal(earsOf([[0, 0, 0], [1, 0, 0], [2, 0, 0]], up, 16), undefined);
   assert.equal(earsOf(sq, [0, 0, 0], 16), undefined);
+});
+
+test('join: two cubes touching at a corner, each shell\'s copies of it moved off differently (cube 1\'s face 22 along '
+  + 'z, cube 2\'s face 121 along x): the gap the join leaves where it skips an edge (cornersApartSnap) found open',
+() => {
+  const d = cornerCubes(false).finish(), snap = JOIN_SNAP * D;
+  const at = (r: TessellationResult, g: number) => {
+    const f = r.faces.find((x) => x.entityId === g)!;
+    for (let k = f.start; k < f.start + f.count; k++) {
+      const v = r.indices[k]!;
+      if ([0, 1, 2].every((i) => Math.abs(r.positions[3 * v + i]! - 1) < 1e-6)) return v;
+    }
+    return -1;
+  };
+  const moved = (by22: number, by121: number) => {
+    const r0 = quads(d), p = Float32Array.from(r0.positions);
+    p[3 * at(r0, 22) + 2]! += by22 * snap;
+    p[3 * at(r0, 121)]! += by121 * snap;
+    return joinEdges(d, { ...r0, positions: p, ...splitByPosition(p, r0.indices), splitOfBy: 'position' }, D);
+  };
+  // Moved a little: every edge joined, nothing open.
+  const near = moved(0.3, 0.3);
+  assert.deepEqual([near.skipped.size, openEdges(d, near.result).open], [0, []]);
+  // Moved more: the join skips two of cube 2's edges at the corner, their copies apart past the snap, and the mesh is
+  // open beside them (every copy of the corner off their polylines' end, so no polyline segment has one use).
+  const far = moved(0.9, 0.6);
+  const skipped = [...far.skipped.keys()].sort((x, y) => x - y);
+  assert.deepEqual([...far.skipped.values()], skipped.map(() => 'cornersApartSnap'));
+  assert.equal(skipped.length, 2);
+  assert.deepEqual(openEdges(d, far.result).open.sort((x, y) => x - y), skipped);
 });
