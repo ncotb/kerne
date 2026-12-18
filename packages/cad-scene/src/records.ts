@@ -22,7 +22,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 11;
+export const RECORDS_VERSION = 12;
 
 /**
  * A part's size for records measured on this thread (tessellateScene's, FallbackTessellator's where a backend gave
@@ -217,6 +217,7 @@ function notApplicable(out: FaceRecords, all: boolean): void {
     if (!all && out.triangles[k]! > 0) continue;
     out.deflectionCheck[k] = CHECK.notApplicable, out.surfaceAngleCheck[k] = CHECK.notApplicable;
     out.maxSurfaceDeflectionMillimeters[k] = 0, out.maxSurfaceAngleDeviationDegrees[k] = 0;
+    out.thinAngleCheck[k] = CHECK.notApplicable, out.maxThinAngleDeviationDegrees[k] = 0;
   }
 }
 
@@ -299,6 +300,8 @@ export function emptyRecords(ids: number[], partSize: number | undefined): FaceR
     areaClass: new Uint8Array(n),
     maxSurfaceDeflectionMillimeters: f64(NaN), deflectionCheck: new Uint8Array(n),
     maxSurfaceAngleDeviationDegrees: f64(NaN), surfaceAngleCheck: new Uint8Array(n),
+    maxThinAngleDeviationDegrees: f64(NaN), thinAngleCheck: new Uint8Array(n),
+    angleExcludedTriangles: new Uint32Array(n),
     turned: new Int32Array(n).fill(-1), folds: new Uint32Array(n), foldArea: f64(0), minAngle: f64(NaN),
     longestEdge: f64(0), unsewnEdges: new Int32Array(n).fill(-1),
     misorientedAcrossEdges: new Int32Array(n).fill(-1),
@@ -380,7 +383,8 @@ function judgeAreas(out: FaceRecords, r: TessellationResult, model: BrepData | u
 
 /**
  * crit-distance and crit-angle where the backend reports its own (TessellationResult.reported: tess-kerne's): its
- * distance and angle checks as CHECK says, the angle made degrees. (Its expected counts are triage's to take:
+ * distance and angle checks as CHECK says, the angles made degrees, the thin facets' apart and the excluded counted
+ * where it classes them. (Its expected counts are triage's to take:
  * triage.ts's reportedCounts.)
  */
 function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMap<number, number>): void {
@@ -391,6 +395,11 @@ function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMa
     out.maxSurfaceDeflectionMillimeters[k] = x.maxSurfaceDeflectionMillimeters;
     out.surfaceAngleCheck[k] = x.surfaceAngleCheck;
     out.maxSurfaceAngleDeviationDegrees[k] = toDegrees(x.maxSurfaceAngleDeviationRadians);
+    if (x.thinAngleCheck !== undefined) {
+      out.thinAngleCheck[k] = x.thinAngleCheck;
+      out.maxThinAngleDeviationDegrees[k] = toDegrees(x.maxThinAngleDeviationRadians ?? NaN);
+    }
+    out.angleExcludedTriangles[k] = x.angleExcluded ?? 0;
   }
 }
 

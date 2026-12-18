@@ -283,6 +283,15 @@ test('orient: a turned face\'s crit-angle the turned mesh\'s, judged against its
   try {
     const shipped = { ...q, indices };
     const r = { ...shipped, records: faceRecords({ linearDeflection: 0.1 }, shipped, d) };
+    // As a backend classing its triangles would give them (thin facets measured, some excluded): the judge classes
+    // none, so a turned face's thin facets go unmeasured and its excluded to 0; the others' kept.
+    const k1021 = r.records.entityId.indexOf(1021), k21 = r.records.entityId.indexOf(21);
+    for (const k of [k1021, k21]) {
+      r.records.thinAngleCheck[k] = CHECK.bounded, r.records.maxThinAngleDeviationDegrees[k] = 7;
+      r.records.angleExcludedTriangles[k] = 2;
+    }
+    const thin = (x: TessellationResult, k: number) => [x.records!.thinAngleCheck[k],
+      x.records!.maxThinAngleDeviationDegrees[k], x.records!.angleExcludedTriangles[k]];
     const at = (x: TessellationResult, id: number) => {
       const k = x.records!.entityId.indexOf(id);
       return [x.records!.deflectionCheck[k], x.records!.maxSurfaceDeflectionMillimeters[k],
@@ -297,6 +306,8 @@ test('orient: a turned face\'s crit-angle the turned mesh\'s, judged against its
     assert.deepEqual(at(healed, 1021).slice(0, 3), [CHECK.sampled, at(r, 1021)[1], CHECK.sampled]);
     assert.ok(at(healed, 1021)[3]! < 1e-4, `${at(healed, 1021)}`);
     assert.deepEqual(at(healed, 21), at(r, 21));
+    assert.deepEqual(thin(healed, k1021), [CHECK.unmeasured, NaN, 0]);
+    assert.deepEqual(thin(healed, k21), [CHECK.bounded, 7, 2]);
     const unhealed = orientResult(d, r, 0.1);
     assert.deepEqual(at(unhealed, 1021), [CHECK.sampled, at(r, 1021)[1], CHECK.unmeasured, NaN]);
     assert.deepEqual(at(unhealed, 21), at(r, 21));

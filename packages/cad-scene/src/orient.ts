@@ -207,10 +207,15 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
 function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: ReadonlySet<number>,
   deflection: number, healed: boolean): FaceRecords {
   const check = rec.surfaceAngleCheck.slice(), angle = rec.maxSurfaceAngleDeviationDegrees.slice();
+  const thinCheck = rec.thinAngleCheck.slice(), thin = rec.maxThinAngleDeviationDegrees.slice();
+  const excluded = rec.angleExcludedTriangles.slice();
   const rowOf = new Map<number, number>();
   rec.entityId.forEach((id, k) => {
-    // (A face without triangles stays not applicable.)
-    if (ids.has(id) && check[k] !== CHECK.notApplicable) rowOf.set(id, k), check[k] = CHECK.unmeasured, angle[k] = NaN;
+    // (A face without triangles stays not applicable. The judge doesn't class triangles: its angle covers them all.)
+    if (ids.has(id) && check[k] !== CHECK.notApplicable) {
+      rowOf.set(id, k), check[k] = CHECK.unmeasured, angle[k] = NaN;
+      thinCheck[k] = CHECK.unmeasured, thin[k] = NaN, excluded[k] = 0;
+    }
   });
   const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && ids.has(f.entityId));
   const judge = healed && faces.length ? requiredMeshJudge() : undefined;
@@ -227,5 +232,6 @@ function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: 
       check[k] = CHECK.sampled;
     }
   }
-  return { ...rec, surfaceAngleCheck: check, maxSurfaceAngleDeviationDegrees: angle };
+  return { ...rec, surfaceAngleCheck: check, maxSurfaceAngleDeviationDegrees: angle, thinAngleCheck: thinCheck,
+    maxThinAngleDeviationDegrees: thin, angleExcludedTriangles: excluded };
 }

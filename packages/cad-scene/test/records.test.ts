@@ -55,6 +55,7 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
       openEdges: 4, holeEdges: 0, nonManifoldVertices: 0, pinchedVertices: 0, tolerance: 1e-6, area: 1, oracleArea: 1,
       areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: NaN, deflectionCheck: CHECK.unmeasured,
       maxSurfaceAngleDeviationDegrees: NaN, surfaceAngleCheck: CHECK.unmeasured, turned: 0, folds: 0, foldArea: 0,
+      maxThinAngleDeviationDegrees: NaN, thinAngleCheck: CHECK.unmeasured, angleExcludedTriangles: 0,
       minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
       unsewnEdges: -1, misorientedAcrossEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
       `#${id}`);
@@ -133,6 +134,9 @@ test('crit-complete and crit-area: a face without triangles, short of its area; 
     : o.entityId === 22 ? { ...o, area: 2 } : o));
   const rec = faceRecords(req, r, model);
   assert.deepEqual([of(rec, 23).triangles, of(rec, 23).area, of(rec, 23).areaClass], [0, 0, AREA.short]);
+  // (Its angles, the thin facets' too, not applicable.)
+  assert.deepEqual([of(rec, 23).surfaceAngleCheck, of(rec, 23).thinAngleCheck,
+    of(rec, 23).maxThinAngleDeviationDegrees], [CHECK.notApplicable, CHECK.notApplicable, 0]);
   assert.equal(of(rec, 21).areaClass, AREA.over);
   assert.equal(of(rec, 22).areaClass, AREA.short);
   assert.deepEqual([of(rec, 24).areaClass, of(rec, 24).oracleArea], [AREA.unverified, NaN]);
@@ -292,7 +296,8 @@ test('crit-distance and crit-angle: the backend\'s own checks where it reports t
       maxSurfaceDeflectionMillimeters: 0.3, surfaceAngleCheck: CHECK.unmeasured, maxSurfaceAngleDeviationRadians: NaN,
       expected: 12 },
     { entityId: 22, deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.001,
-      surfaceAngleCheck: CHECK.measured, maxSurfaceAngleDeviationRadians: Math.PI / 2, expected: 0 }] };
+      surfaceAngleCheck: CHECK.measured, maxSurfaceAngleDeviationRadians: Math.PI / 2, expected: 0,
+      thinAngleCheck: CHECK.sampled, maxThinAngleDeviationRadians: Math.PI / 4, angleExcluded: 3 }] };
     const rec = faceRecords(req, r, model);
     assert.deepEqual([of(rec, 21).deflectionCheck, of(rec, 21).maxSurfaceDeflectionMillimeters,
       of(rec, 21).surfaceAngleCheck, of(rec, 21).maxSurfaceAngleDeviationDegrees], [CHECK.sampled, 0.3,
@@ -302,6 +307,11 @@ test('crit-distance and crit-angle: the backend\'s own checks where it reports t
       of(rec, 22).surfaceAngleCheck, of(rec, 22).maxSurfaceAngleDeviationDegrees], [CHECK.bounded, 0.001,
       CHECK.measured, 90]);
     assert.equal(of(rec, 24).deflectionCheck, CHECK.unmeasured);  // (no judge on this thread)
+    // Thin facets apart and the excluded counted where the backend classes them; else unmeasured and none.
+    assert.deepEqual([of(rec, 22).thinAngleCheck, of(rec, 22).maxThinAngleDeviationDegrees,
+      of(rec, 22).angleExcludedTriangles], [CHECK.sampled, 45, 3]);
+    assert.deepEqual([of(rec, 21).thinAngleCheck, of(rec, 21).maxThinAngleDeviationDegrees,
+      of(rec, 21).angleExcludedTriangles], [CHECK.unmeasured, NaN, 0]);
   });
 
 test('crit-manifold (sewn) and crit-oriented: written by joinResult and orientResult where the result has records',

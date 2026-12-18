@@ -224,6 +224,19 @@ export interface FaceRecords {
   deflectionCheck: Uint8Array;
   maxSurfaceAngleDeviationDegrees: Float64Array;
   surfaceAngleCheck: Uint8Array;
+  /**
+   * crit-angle's thin facets, where the backend classes its triangles as its mesher holds them (tess-kerne's): the
+   * worst angle (degrees) of the triangles thinner than its floor, which the target holds to its thinTilt times the
+   * angle and `maxSurfaceAngleDeviationDegrees` then leaves out, found as CHECK says (NaN, and unmeasured, where the
+   * backend doesn't class them: the angle above then covers every triangle; not applicable where the face has none).
+   */
+  maxThinAngleDeviationDegrees: Float64Array;
+  thinAngleCheck: Uint8Array;
+  /**
+   * The triangles the backend's mesher holds to no angle (within its refinement floor, too thin for float32 to give a
+   * facet, beside a fold), left out of both angles above and counted here, not judged; 0 where it doesn't class them.
+   */
+  angleExcludedTriangles: Uint32Array;
   /** crit-turned: facets against the mean of their corners' shipped normals (-1: no normals). */
   turned: Int32Array;
   /**
@@ -471,10 +484,14 @@ export interface TessellationResult {
    * What the backend measured of its own faces' meshes (tess-kerne's), for their triage records (records.ts): its
    * worst distance from the surface (crit-distance, millimetres) and worst normal angle (crit-angle, radians, as every
    * angle backends take and give), each with records.ts's CHECK by name (NaN only beside unmeasured), and the expected
-   * count its point cap meshed the face to (0: none).
+   * count its point cap meshed the face to (0: none). Where it classes its triangles as its mesher holds them, the
+   * angle is over the triangles held to the angle alone, the thin ones' worst apart (`maxThinAngleDeviationRadians`,
+   * with its check; NaN and not applicable where there are none) and those held to none counted (`angleExcluded`);
+   * absent, the angle covers every triangle.
    */
   reported?: { entityId: number; deflectionCheck: number; maxSurfaceDeflectionMillimeters: number;
-    surfaceAngleCheck: number; maxSurfaceAngleDeviationRadians: number; expected: number }[];
+    surfaceAngleCheck: number; maxSurfaceAngleDeviationRadians: number; expected: number; thinAngleCheck?: number;
+    maxThinAngleDeviationRadians?: number; angleExcluded?: number }[];
   /** Each face's triage record, with TessellationRequest.records. */
   records?: FaceRecords;
   /**

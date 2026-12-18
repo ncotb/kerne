@@ -176,6 +176,8 @@ export interface CriterionClass {
   bounded?: boolean;
   /** crit-distance, crit-angle: not applicable (CHECK.notApplicable: no triangles, or no B-rep), so passed. */
   notApplicable?: boolean;
+  /** crit-angle: the value the thin facets' worst, against the target's thinTilt times the angle. */
+  thin?: boolean;
 }
 
 export interface FaceClasses {
@@ -256,9 +258,20 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
   const tol = r('tolerance');
   c['crit-distance'] = check('crit-distance', r('deflectionCheck'), r('maxSurfaceDeflectionMillimeters'),
     Math.max(ctx.linearDeflection, Number.isFinite(tol) ? tol : 0));
-  // (In degrees, the records' unit; the context's deflection in radians.)
-  c['crit-angle'] = check('crit-angle', r('surfaceAngleCheck'), r('maxSurfaceAngleDeviationDegrees'),
-    ctx.angularDeflection * 180 / Math.PI);
+  // (In degrees, the records' unit; the context's deflection in radians.) Thin facets, where the backend classes them,
+  // held to the target's thinTilt times the angle (none or 0: not judged, as its mesher bounds them by nothing); the
+  // worse ratio decides, `thin` where it's theirs. Where the other angle has no value, the thin one decides only past
+  // its limit, so it never passes a face whose other triangles weren't measured.
+  const angleLimit = ctx.angularDeflection * 180 / Math.PI;
+  const plain = check('crit-angle', r('surfaceAngleCheck'), r('maxSurfaceAngleDeviationDegrees'), angleLimit);
+  c['crit-angle'] = plain;
+  const tilt = target.meshing.thinTilt ?? 0;
+  if (tilt > 0) {
+    const thin = check('crit-angle', r('thinAngleCheck'), r('maxThinAngleDeviationDegrees'), tilt * angleLimit);
+    if (plain.ratio !== undefined ? (thin.ratio ?? -1) > plain.ratio : rank(thin.class) > 0) {
+      c['crit-angle'] = { ...thin, thin: true };
+    }
+  }
   // crit-turned: turned against the shipped normals.
   const turned = r('turned');
   c['crit-turned'] = turned < 0 ? { class: 'unchecked' }

@@ -21,6 +21,7 @@ function one(x: Partial<Record<keyof FaceRecords, number>> = {}): FaceRecords {
     deflectionCheck: CHECK.bounded, maxSurfaceAngleDeviationDegrees: 5, surfaceAngleCheck: CHECK.bounded, turned: 0,
     folds: 0, foldArea: 0, minAngle: deg(30), longestEdge: 1,
     unsewnEdges: 0, misorientedAcrossEdges: 0, orientation: ORIENTATION.asShipped, filled: 0,
+    maxThinAngleDeviationDegrees: NaN, thinAngleCheck: CHECK.unmeasured, angleExcludedTriangles: 0,
     ...x };
   const { partSize = 100, ...cols } = v as Record<string, number>;
   return { entityId: Uint32Array.of(7), partSize,
@@ -183,6 +184,41 @@ test('crit-distance and crit-angle sampled (a lower bound): classed by their rat
     all('unchecked'));
   assert.deepEqual(Object.entries(CHECK).filter(([, v]) => hasValue(v)).map(([k]) => k),
     ['measured', 'bounded', 'sampled', 'notApplicable']);
+});
+
+test('crit-angle\'s thin facets: against thinTilt x the angle (manufacturing\'s and analysis\' 2; rendering\'s 0 '
+  + 'and none: not judged), the worse ratio deciding, said thin; never passing a face whose other angle is unmeasured',
+() => {
+  const L = toDeg(ANGLE);
+  const thin = (t: number, x: Partial<Record<keyof FaceRecords, number>> = {}) => one({ thinAngleCheck: CHECK.sampled,
+    maxThinAngleDeviationDegrees: t * L, ...x });
+  // Within 2 x the angle: passed (rendering doesn't judge it at all).
+  assert.deepEqual(classes(thin(1.5), 'crit-angle'), all('pass'));
+  // 3 x the angle: 1.5 x the thin limit, a warning; 5 x: 2.5 x, an error; rendering passes both.
+  assert.deepEqual(classes(thin(3), 'crit-angle'), ['pass', 'warn', 'warn']);
+  assert.deepEqual(classes(thin(5), 'crit-angle'), ['pass', 'error', 'error']);
+  assert.deepEqual(classify(thin(3), 0, TARGETS.manufacturing, ctx).criteria['crit-angle'],
+    { class: 'warn', value: 3 * L, limit: 2 * L, ratio: 1.5, sampled: true, thin: true });
+  // Rendering: the other angle decides, not said thin.
+  assert.deepEqual(classify(thin(5), 0, TARGETS.rendering, ctx).criteria['crit-angle'],
+    { class: 'pass', value: 5, limit: L, ratio: 5 / L, bounded: true });
+  // The other angle the worse ratio (1.5 against 1.1): it decides.
+  assert.deepEqual(classify(thin(2.2, { maxSurfaceAngleDeviationDegrees: 1.5 * L }), 0, TARGETS.manufacturing, ctx)
+    .criteria['crit-angle'], { class: 'warn', value: 1.5 * L, limit: L, ratio: 1.5, bounded: true });
+  // A target without thinTilt: not judged.
+  const none = { ...TARGETS.manufacturing, meshing: { minAngle: deg(10) } };
+  assert.equal(classify(thin(5), 0, none, ctx).criteria['crit-angle'].class, 'pass');
+  // The other angle unmeasured: a thin angle within its limit leaves it unchecked; past it, it decides.
+  const unmeasured = { surfaceAngleCheck: CHECK.unmeasured, maxSurfaceAngleDeviationDegrees: NaN };
+  assert.deepEqual(classes(thin(1, unmeasured), 'crit-angle'), all('unchecked'));
+  assert.deepEqual(classes(thin(5, unmeasured), 'crit-angle'), ['unchecked', 'error', 'error']);
+  // Thin facets not applicable (none), or not classed (unmeasured): the other angle alone.
+  for (const thinAngleCheck of [CHECK.notApplicable, CHECK.unmeasured]) {
+    assert.deepEqual(classify(thin(5, { thinAngleCheck }), 0, TARGETS.manufacturing, ctx).criteria['crit-angle'],
+      { class: 'pass', value: 5, limit: L, ratio: 5 / L, bounded: true });
+  }
+  // Excluded triangles counted, never judged.
+  assert.deepEqual(classes(one({ angleExcludedTriangles: 40 }), 'crit-angle'), all('pass'));
 });
 
 test('crit-smallest-angle, crit-longest-edge and crit-triangles: the smallest angle, the longest edge, the '

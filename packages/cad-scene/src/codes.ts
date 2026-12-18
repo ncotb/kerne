@@ -65,6 +65,8 @@ export interface CriterionFinding {
   unmeasured?: boolean;
   /** The value the worst at samples, a lower bound on the face's worst. */
   sampled?: boolean;
+  /** crit-angle: the value the thin facets' worst, against the target's thinTilt times the angle. */
+  thin?: boolean;
 }
 
 /** What a target's messages say of it: its name and the meshing limits its criteria words name. */
@@ -346,7 +348,8 @@ function reason(c: CriterionFinding, who: string): string {
       : `its mesh's area ${num(v)} against ${num(l)} (${pct(c.ratio ?? 0)} ${v < l ? 'short' : 'over'})`;
     case 'crit-distance': return `up to ${num(v)} mm off its surface${c.sampled ? ' where sampled' : ''}, past `
       + `${num(l)}`;
-    case 'crit-angle': return `its normals up to ${num(v)} deg off${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
+    case 'crit-angle': return `its ${c.thin ? 'thin facets\' ' : ''}normals up to ${num(v)} deg off`
+      + `${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
     case 'crit-turned': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
     case 'crit-folds': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
     case 'crit-smallest-angle': return `smallest angle ${num(v * 180 / Math.PI)} deg, under ${num(l * 180 / Math.PI)}`;

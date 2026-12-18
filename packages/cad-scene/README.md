@@ -364,6 +364,9 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `deflectionCheck` | `Uint8Array` | `crit-distance`: a [`CHECK`](#check): how `maxSurfaceDeflectionMillimeters` was found |
 | `maxSurfaceAngleDeviationDegrees` | `Float64Array` | `crit-angle`: its largest angle between facet and surface normals, degrees, as `surfaceAngleCheck` says (NaN where it has no value) |
 | `surfaceAngleCheck` | `Uint8Array` | `crit-angle`: a [`CHECK`](#check) |
+| `maxThinAngleDeviationDegrees` | `Float64Array` | `crit-angle`'s thin facets, where the backend classes its triangles as its mesher holds them (tess-kerne's): the largest angle of the triangles thinner than its floor, which `maxSurfaceAngleDeviationDegrees` then leaves out, degrees, as `thinAngleCheck` says (NaN where it has no value) |
+| `thinAngleCheck` | `Uint8Array` | a [`CHECK`](#check): `unmeasured` where the backend doesn't class its triangles (the mesh judge's faces: the angle above then covers them all), `notApplicable` where the face has no thin triangles |
+| `angleExcludedTriangles` | `Uint32Array` | the triangles the backend's mesher holds to no angle (within its refinement floor, too thin for float32 to give a facet, beside a fold), left out of both angles and not judged; 0 where it doesn't class them |
 | `turned` | `Int32Array` | `crit-turned`: facets turned against the mean of their corners' shipped normals; -1 without normals |
 | `folds` | `Uint32Array` | `crit-folds`: pairs of its triangles sharing an edge, wound consistently across it, whose facets face away from each other (normals more than 90 degrees apart) |
 | `foldArea` | `Float64Array` | `crit-folds`: the area of the smaller triangle of each fold (each triangle once) |
@@ -1026,7 +1029,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | `crit-oriented` | Oriented: a closed shell's mesh faces out (turned over and warned of where it doesn't) | | measured |
 | `crit-area` | Area against the area oracle's, where it trusts one (its error within 1% of it, `JUDGE_RELATIVE`) | short by more than max(3% of A, d x P), over by more than max(10% of A, d x P); a face one shell uses, over by more than 10% but within d x P, over by more than 1.5 x its boundary chords' bulge where that can be measured (`MISSING_FRACTION`, `EXCESS_FRACTION`, `BULGE_FACTOR`) | measured |
 | `crit-distance` | Distance from the surface | max(d, the face's tolerance) | tess-kerne's own; others' by the mesh judge |
-| `crit-angle` | Angle between normals, the facet's against the surface's turned by the face's sense | the angular deflection | tess-kerne's own; others' by the mesh judge |
+| `crit-angle` | Angle between normals, the facet's against the surface's turned by the face's sense; thin facets (tess-kerne's, below its floor) against the target's `thinTilt` x the angle, the worse ratio deciding (none or 0: not judged), the facets its mesher holds to no angle counted, not judged | the angular deflection | tess-kerne's own; others' by the mesh judge, over every triangle |
 | `crit-turned` | Turned triangles: a facet against the mean of its corners' normals, as shipped | none | measured |
 | `crit-folds` | Folds: two triangles sharing an edge, wound consistently, their facets more than 90 degrees apart; judged by the folded triangles' share of the face's mesh area | none | measured |
 | `crit-smallest-angle` | Smallest triangle angle (in 3D) | the target's minAngle, 10 degrees | measured |
