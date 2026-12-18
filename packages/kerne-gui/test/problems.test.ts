@@ -110,15 +110,11 @@ test('a failed face\'s cause: its backend\'s, else the target\'s error on it, it
     [73, d[3]!.message]]);
 });
 
-test('whose meshes: by each level\'s meshedBy, the primary\'s, the fallback\'s whole, or the primary\'s with some of '
-  + 'its faces; the backends by the tessellator\'s info', () => {
-  const by = (faces: number[], whole?: true) => ({ primary: 'tess-kerne', fallback: 'smlib', faces,
-    ...(whole ? { whole } : {}) });
+test('whose meshes: by each mesh\'s facesFromFallback, the primary\'s (none), the fallback\'s whole (all), or the '
+  + 'primary\'s with some of its faces; the backends by the tessellator\'s info', () => {
   const info = { name: 'tess-kerne+smlib', backends: { primary: 'tess-kerne', fallback: 'smlib' } };
-  assert.deepEqual(meshedByOf(info, [by([]), by([1, 2], true), by([3], true), by([4]), by([5, 6]), undefined]), {
+  assert.deepEqual(meshedByOf(info, [undefined, 'all', 'all', [4], [5, 6], []]), {
     primary: 'tess-kerne', fallback: 'smlib', parts: { primary: 2, fallback: 2, mixed: 2 } });
-  // (A fallback's whole without faces, all failed: still the fallback's.)
-  assert.deepEqual(meshedByOf(info, [by([], true)]).parts, { primary: 0, fallback: 1, mixed: 0 });
   // No fallback: the backend's name, every mesh its.
   assert.deepEqual(meshedByOf({ name: 'tess-kerne' }, [undefined, undefined]), { primary: 'tess-kerne',
     parts: { primary: 2, fallback: 0, mixed: 0 } });

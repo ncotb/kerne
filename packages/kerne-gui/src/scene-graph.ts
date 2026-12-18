@@ -223,6 +223,7 @@ export class SceneGraph implements Looks {
     modelOf: (part) => this.modelOf(part),
     analysisOf: (part) => this.analysisOf(part),
     meshOf: (part) => this.meshes.get(part),
+    fileMeshesOf: (part) => this.scene.parts[part]?.meshesFromFile ?? [],
     measuresOf: (part) => this.scene.parts[part]?.measures,
   };
 

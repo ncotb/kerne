@@ -188,11 +188,11 @@ test('withEdgeAngle: the faces\' angle given without the edges\' (an older recor
 });
 
 test('the settings\' tess-kerne: its minAngle asked (radians) only where it meshes and not its own default; the '
-  + 'level wanted with it, else the rendering target\'s, and the target; its debugging switch only where it meshes',
+  + 'limits a file\'s mesh is chosen by and the slot drawn, by the target; its debugging switch only where it meshes',
 async () => {
-  const { defaultSettings, keepsFailing, minAngleOf, usesKerne, wantedOf } = await import('../src/tessellation.ts');
+  const { defaultSettings, keepsFailing, limitsOf, minAngleOf, slotOf, usesKerne } =
+    await import('../src/tessellation.ts');
   const { DEFAULT_MIN_ANGLE_DEGREES } = await import('@ncotb/tess-kerne/options');
-  const { TARGETS } = await import('@ncotb/cad-scene');
   const d = defaultSettings('medium');
   assert.equal(d.backend, 'kerne');
   assert.equal(d.fallback, 'smlib');
@@ -208,26 +208,23 @@ async () => {
   assert.equal(minAngleOf(s({ backend: 'kerne', minAngle: 0 })), 0);
   assert.equal(minAngleOf(s({ backend: 'occt', fallback: 'kerne', minAngle: 18 })), Math.PI / 10);
   assert.equal(minAngleOf({ backend: 'kerne', fallback: 'none' }), undefined, 'an older recording\'s settings');
-  // (The rendering target's smallest angle where none is asked: tessellateScene asks that then.)
-  const own = TARGETS.rendering.meshing.minAngle;
-  // (Edges at half the faces' angle: meshDeflections fills it in.)
-  const angles = { angularDeflection: Math.PI / 12, edgeAngularDeflection: Math.PI / 24 };
-  assert.deepEqual(wantedOf(d), { linearDeflection: 0.1, ...angles, minAngle: own, target: 'rendering' });
-  assert.deepEqual(wantedOf(occt), wantedOf(d));
-  assert.deepEqual(wantedOf(s({ minAngle: 0 })), { linearDeflection: 0.1, ...angles, minAngle: 0,
-    target: 'rendering' });
-  // Another target: asked for, its smallest angle where none is asked; an older recording's settings, rendering.
+  // The limits a file's mesh is chosen by: the deflections (millimetres, radians) and the target; another target
+  // asked for, its slot; an older recording's settings, rendering's. Neither the backend, the smallest angle nor the
+  // debugging switch changes them.
+  const medium = { linearDeflection: 0.1, angularDeflection: Math.PI / 12, target: 'rendering' };
+  assert.deepEqual(limitsOf(d), medium);
+  for (const o of [{ backend: 'occt' }, { minAngle: 0 }, { keepFailing: true }]) {
+    assert.deepEqual(limitsOf(s(o)), medium);
+  }
+  assert.deepEqual(limitsOf(s({ profile: 'custom', linearDeflection: 0.02, angularDeflection: 10 })),
+    { linearDeflection: 0.02, angularDeflection: Math.PI / 18, target: 'rendering' });
   assert.equal(d.target, 'rendering');
-  assert.deepEqual(wantedOf(s({ target: 'analysis' })), { linearDeflection: 0.1, ...angles,
-    minAngle: TARGETS.analysis.meshing.minAngle, target: 'analysis' });
+  assert.equal(slotOf(d), 'meshForRendering');
+  assert.deepEqual(limitsOf(s({ target: 'analysis' })), { ...medium, target: 'analysis' });
+  assert.equal(slotOf(s({ target: 'analysis' })), 'meshForAnalysis');
+  assert.equal(slotOf(s({ target: 'manufacturing', keepFailing: true })), 'meshForManufacturing');
   const { target: _, ...older } = d;
-  assert.equal(wantedOf(older as typeof d).target, 'rendering');
-  // The debugging switch on: the target as without it (its faces in error kept in the mesh, not withheld: model-load's
-  // keepFailingFaces), so the same level wanted.
-  assert.deepEqual(wantedOf(s({ keepFailing: true })), wantedOf(d));
-  assert.deepEqual(wantedOf(s({ keepFailing: true, minAngle: 0 })), wantedOf(s({ minAngle: 0 })));
-  assert.deepEqual(wantedOf(s({ keepFailing: true, target: 'analysis' })).target, 'analysis');
-  assert.equal(wantedOf(s({ backend: 'occt', keepFailing: true })).target, 'rendering');
+  assert.equal(slotOf(older as typeof d), 'meshForRendering');
   // A backend the viewer no longer has (in an older recording): the default's, quietly; the rest kept.
   const { knownBackends } = await import('../src/tessellation.ts');
   assert.deepEqual(knownBackends({ backend: 'gone', fallback: 'gone', profile: 'fine' } as unknown as
