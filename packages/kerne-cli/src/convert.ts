@@ -111,7 +111,7 @@ const FORMATS: Record<string, Format> = {
     // (With --step-meshes; without, nothing is meshed.)
     target: 'manufacturing',
     write: (scene, _view, o) => {
-      const x = exportStep(scene, { name: o.name, schema: o.stepSchema, meshes: o.stepMeshes,
+      const x = exportStep(scene, { name: o.name, schema: o.stepSchema, meshes: o.stepMeshes, extras: o.extras,
         ...(o.unit !== undefined ? { unit: o.unit } : {}) });
       return { chunks: x.chunks, diagnostics: x.diagnostics };
     },
@@ -223,7 +223,8 @@ ${PROFILE_LINES}
       --keep-empty         keep assembly nodes with nothing to draw beneath them (default: left out; not 3MF,
                            which never writes them)
       --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras, 3MF
-                           metadata); default: left out, as other systems don't read them
+                           metadata), and each mesh's records (STEP with --step-meshes: a user defined attribute);
+                           default: left out, as other systems don't read them
       --gltf-compression <draco|meshopt|none>
                            glTF geometry compression (default draco: KHR_draco_mesh_compression, triangles only,
                            lossy; meshopt: EXT_meshopt_compression, every buffer, 16-bit positions)
@@ -465,8 +466,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (o['gltf-embed'] && !format.sidecar) return no('onlyFor', { option: 'gltf-embed', format: 'gltfFile' });
   const stepGiven = (['step-schema', 'step-meshes'] as const).find((f) => o[f] !== undefined && o[f] !== false);
   if (stepGiven && !format.step) return no('onlyFor', { option: stepGiven, format: 'step' });
-  const meshOnly = ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-hidden', 'keep-empty',
-    'extras'] as const;
+  const meshOnly = ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-hidden', 'keep-empty'] as const;
   const notStep = meshOnly.find((f) => o[f]);
   if (notStep && format.step) return no('notFor', { option: notStep, format: 'step' });
   const stepSchema = (o['step-schema'] ?? 'ap242') as StepSchema;

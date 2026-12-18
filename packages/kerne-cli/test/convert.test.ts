@@ -9,12 +9,12 @@ import { PassThrough, Readable } from 'node:stream';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { coded, type Diagnostic, type ExportView, exportView, type Mesh, meshDeflections, type Scene, TARGETS,
+import { CHECK, coded, type Diagnostic, type ExportView, exportView, type Mesh, meshDeflections, type Scene, TARGETS,
   tessellateScene } from '@ncotb/cad-scene';
 import { glb } from '@ncotb/gltf-export';
 import { exportStep, StepTessellator } from '@ncotb/step-export';
-import { importStep } from '@ncotb/step-import';
-import { TEXT_ENCODINGS } from '@ncotb/step-parser';
+import { importStep, readMeshRecords } from '@ncotb/step-import';
+import { openModel, parseStep, Reader, TEXT_ENCODINGS } from '@ncotb/step-parser';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
@@ -524,7 +524,7 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', stp, '--step-schema', 'ap214', '--step-meshes'], 'needs', { option: 'step-meshes',
     needs: 'ap242' });
   for (const o of ['--with-edges', '--with-curves', '--unlit-lines', '--double-sided', '--keep-hidden',
-    '--keep-empty', '--extras']) await usage([input, '-o', stp, o], 'notFor', { option: o.slice(2), format: 'step' });
+    '--keep-empty']) await usage([input, '-o', stp, o], 'notFor', { option: o.slice(2), format: 'step' });
   const help = await run(['-h']);
   assert.equal(help.code, 0);
   assert.match(help.stdout, /^Usage: kerne-cli convert/);
@@ -566,12 +566,35 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
     }
     // With meshes: tessellated (a worker pool), each B-rep part's mesh beside it, read back as a source level.
     const out = path.join(tmp, 'as1-meshes.stp');
-    const r = await run([assembly, '-o', out, '--step-meshes', '--coarse']);
+    const r = await run([assembly, '-o', out, '--step-meshes', '--coarse', '--extras']);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(counted(r).slice(0, 4), [5, 5, 5, 18]);
     const back = (await importStep(new Uint8Array(fs.readFileSync(out)))).scene;
     assert.ok(back.parts.every((p) => p.brep && p.lods.length === 1 && p.lods[0]!.from === 'source'));
-    assert.equal(back.parts[0]!.lods[0]!.linearDeflection, 0.2);
+    // Each mesh's stated chordal deviation the worst its records (written with --extras) prove: the largest distance
+    // over its faces written (with triangles, not withheld) where every one is measured or bounded, else none.
+    const model = await openModel(parseStep(fs.readFileSync(out)));
+    const rd = new Reader(model), proven = new Map<string, number | undefined>();
+    for (let p = 0; p < model.file.count; p++) {
+      if (!rd.is(p, 'SHAPE_REPRESENTATION_RELATIONSHIP') || rd.is(p, 'REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION')
+        || !rd.is(rd.ref(p, 'rep_1'), 'TESSELLATED_SHAPE_REPRESENTATION')) continue;
+      const brep = rd.ref(p, 'rep_2'), got = readMeshRecords(rd, rd.ref(p, 'rep_1'), brep);
+      assert.ok(got.found && got.ok, JSON.stringify(got));
+      const rec = got.records.faceTriageRecords!, withheld = new Set(got.records.withheldFaces ?? []);
+      let worst: number | undefined = 0;
+      rec.entityId.forEach((id, k) => {
+        if (!rec.triangles[k] || withheld.has(id)) return;
+        const check = rec.deflectionCheck[k], d = rec.maxSurfaceDeflectionMillimeters[k]!;
+        worst = worst === undefined || (check !== CHECK.measured && check !== CHECK.bounded) || !Number.isFinite(d)
+          ? undefined : Math.max(worst, d);
+      });
+      proven.set(rd.str(brep, 'name')!, worst === 0 ? undefined : worst);
+    }
+    assert.equal(proven.size, back.parts.length);
+    for (const part of back.parts) {
+      const want = proven.get(part.name), got = part.lods[0]!.linearDeflection;
+      assert.ok(want === undefined ? got === undefined : Math.abs(got! - want) <= 1e-9 * want, `${part.name}: ${got}`);
+    }
   });
 
 test('convert: --unit, as the library writes it; the format\'s default without it', { skip }, async () => {
