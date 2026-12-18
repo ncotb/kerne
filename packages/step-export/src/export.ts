@@ -22,7 +22,7 @@
 // Deterministic: the same scene gives the same bytes (no time stamp unless given).
 
 import { assertRigid, coded, instances as componentInstances, type Component, type Diagnostic,
-  type DiagnosticCode, type DiagnosticData, type InstanceOverride, type Lod, type Mat4, type Occurrence, type Part,
+  type DiagnosticCode, type DiagnosticData, type InstanceOverride, type Mat4, type Mesh, type Occurrence, type Part,
   type PartRef, type Scene } from '@ncotb/cad-scene';
 import { decode, rowCount } from '@ncotb/cad-brep';
 import { type EntityRecord, type Instance, makeHeader, makeList, type StepDocument, type Value,
@@ -47,8 +47,8 @@ export interface StepExportOptions {
   /** FILE_NAME's time stamp; default '' (so the same scene gives the same bytes). */
   timeStamp?: string;
   /**
-   * Also each B-rep part's mesh (its tessellated level, else its finest) as tessellated geometry beside its B-rep, its
-   * faces linked to the B-rep's, for readers that can't mesh B-reps. AP242 only. Default false.
+   * Also each B-rep part's mesh (its meshForExport) as tessellated geometry beside its B-rep, its faces linked to the
+   * B-rep's, for readers that can't mesh B-reps. AP242 only. Default false.
    */
   meshes?: boolean;
   /**
@@ -93,23 +93,30 @@ const strings = (x: unknown) => (Array.isArray(x) && x.every((y) => typeof y ===
 const stepSource = (sources: readonly { format: string; id: number }[] | undefined, k = 0) =>
   sources?.filter((x) => x.format === 'step')[k]?.id;
 
-/**
- * A part's mesh written as tessellated geometry, one with something to draw: its meshForExport, else its first
- * (finest) level, or with `tessellatedFirst` one made by a tessellator before any other. A meshForExport has no
- * deflections of its own: what it states is what its records prove (stepAccuracy).
- */
-function meshLevel(part: Part, tessellatedFirst = false): Lod | undefined {
+/** A part's mesh written as tessellated geometry: its meshForExport, where it has something to draw. */
+function exportMesh(part: Part): Mesh | undefined {
   const m = part.meshForExport;
-  if (m && (m.indices.length > 0 || (m.curves?.length ?? 0) > 0)) return { mesh: m, from: 'tessellated' };
-  const draws = (l: Lod) => l.mesh.indices.length > 0 || (l.mesh.curves?.length ?? 0) > 0
-    || (l.mesh.points?.length ?? 0) > 0;
-  return (tessellatedFirst ? part.lods.find((l) => l.from === 'tessellated' && draws(l)) : undefined)
-    ?? part.lods.find(draws);
+  return m && (m.indices.length > 0 || (m.curves?.length ?? 0) > 0 || (m.points?.length ?? 0) > 0) ? m : undefined;
 }
 
-/** The accuracy a part's mesh states: for its meshForExport what its records prove, else its level's deflections. */
-const stepAccuracy = (part: Part, lod: Lod): MeshAccuracy | undefined => lod.mesh === part.meshForExport
-  ? measuredAccuracy(lod.mesh) : undefined;
+/** Every mesh a part holds: its file's and its slots', each once. */
+function meshesOf(part: Part): Mesh[] {
+  const out: Mesh[] = [];
+  for (const m of [...part.meshesFromFile ?? [], part.meshForRendering, part.meshForManufacturing,
+    part.meshForAnalysis, part.meshForExport]) if (m && !out.includes(m)) out.push(m);
+  return out;
+}
+
+/**
+ * The accuracy a mesh states: what its records prove where it has records, else what its file stated
+ * (Mesh.statedAccuracy, degrees as STEP's radians).
+ */
+function stepAccuracy(mesh: Mesh): MeshAccuracy {
+  if (mesh.faceTriageRecords) return measuredAccuracy(mesh);
+  const s = mesh.statedAccuracy;
+  return { ...(s?.chordal !== undefined ? { chordal: s.chordal } : {}),
+    ...(s?.angular !== undefined ? { angular: s.angular * Math.PI / 180 } : {}) };
+}
 
 /** A style to write per placement: an instance override, the scene's or made from a part reference. */
 type Override = Omit<InstanceOverride, 'sources'> & { sources?: InstanceOverride['sources'] };
@@ -161,12 +168,12 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
     const written = (i: number) => {
       const part = scene.parts[i];
       return part !== undefined && (part.brep !== undefined || (schemaName === 'ap242'
-        && meshLevel(part) !== undefined));
+        && exportMesh(part) !== undefined));
     };
     for (const i of [...placedParts].sort((a, b) => a - b)) {
       if (!written(i)) {
         warn('export.partNotWritten', { part: i, name: scene.parts[i]!.name,
-          ap214Mesh: schemaName === 'ap214' && meshLevel(scene.parts[i]!) !== undefined });
+          ap214Mesh: schemaName === 'ap214' && exportMesh(scene.parts[i]!) !== undefined });
       }
     }
     if (opts.meshes && schemaName === 'ap214') warn('export.meshesAp214', {});
@@ -256,10 +263,10 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       const part = scene.parts[i]!;
       see(part.sources);
       if (part.brep) largest = Math.max(largest, largestId(part.brep.model));
-      for (const l of part.lods) {
-        for (const f of l.mesh.faces) if (f.source !== null && f.source > largest) largest = f.source;
-        for (const c of l.mesh.curves ?? []) if (c.source !== null && c.source > largest) largest = c.source;
-        for (const q of l.mesh.pointSources ?? []) if (q !== null && q > largest) largest = q;
+      for (const m of meshesOf(part)) {
+        for (const f of m.faces) if (f.source !== null && f.source > largest) largest = f.source;
+        for (const c of m.curves ?? []) if (c.source !== null && c.source > largest) largest = c.source;
+        for (const q of m.pointSources ?? []) if (q !== null && q > largest) largest = q;
       }
     }
     const ids = stepIds(largest);
@@ -310,18 +317,17 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
         : undefined;
       return first?.k === 'ref' ? first.v : undefined;
     };
-    const wantsRecords = (part: Part, lod: Lod | undefined) => opts.extras === true && lod !== undefined
-      && lod.mesh === part.meshForExport && (part.meshForExport.faceTriageRecords !== undefined
-        || part.meshForExport.withheldFaces !== undefined || part.meshForExport.facesFromFallback !== undefined
-        || part.meshForExport.tessParams !== undefined);
-    const recordsFor = (i: number, lod: Lod, meshRep: number, items: number[],
+    const wantsRecords = (mesh: Mesh | undefined) => opts.extras === true && mesh !== undefined
+      && (mesh.faceTriageRecords !== undefined || mesh.withheldFaces !== undefined
+        || mesh.facesFromFallback !== undefined || mesh.tessParams !== undefined);
+    const recordsFor = (i: number, mesh: Mesh, meshRep: number, items: number[],
       lookup: () => (id: number) => Instance | undefined, keyedRep: number, written: ReadonlyMap<number, number>) => {
       const part = scene.parts[i]!;
-      if (!wantsRecords(part, lod)) return;
+      if (!wantsRecords(mesh)) return;
       const get = lookup(), item = items[0];
       const it = item === undefined ? undefined : get(item);
       if (!it || 'parts' in it || (it.type !== 'TESSELLATED_SOLID' && it.type !== 'TESSELLATED_SHELL')) return;
-      const chunks = recordsChunks(lod.mesh, get, meshRep, keyedRep, written);
+      const chunks = recordsChunks(mesh, get, meshRep, keyedRep, written);
       if (chunks) pendingRecords.set(i, { rep: meshRep, item: item!, chunks });
       else warn('export.recordsUnkeyed', { part: i, name: part.name }, stepSource(part.sources));
     };
@@ -332,10 +338,10 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       const part = scene.parts[i]!;
       if (!written(i)) continue;
       if (!part.brep) {
-        const lod = meshLevel(part)!;
-        const m = stepMesh(part, lod, { ids, id: stepSource(part.sources), unit, accuracy: stepAccuracy(part, lod) });
+        const mesh = exportMesh(part)!;
+        const m = stepMesh(part, mesh, { ids, id: stepSource(part.sources), unit, accuracy: stepAccuracy(mesh) });
         for (const x of m.instances) out.push(x);
-        recordsFor(i, lod, m.rootId, m.items, () => instanceLookup([m.instances]), m.rootId, m.faceIds);
+        recordsFor(i, mesh, m.rootId, m.items, () => instanceLookup([m.instances]), m.rootId, m.faceIds);
         meshShapes.push({ rep: m.rootId, shape: m.rootId, validation: m.validation, context: m.contextId,
           length: lengthOf(m.instances.find((x) => x.id === m.contextId)), alternative: false });
         partRep.set(i, { rep: m.rootId, origin: m.items.at(-1)!, items: m.items.slice(0, -1),
@@ -347,8 +353,8 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
       const g = stepGeometry(part.brep.model, { ids, name: part.name, id: stepSource(part.sources), origin: true,
         derivedDimensions: schemaName === 'ap214', unit });
       // (The B-rep's instances kept only where the records' digest will need them.)
-      const lod = opts.meshes && schemaName === 'ap242' ? meshLevel(part, true) : undefined;
-      const kept: Instance[] = [], keep = wantsRecords(part, lod);
+      const mesh = opts.meshes && schemaName === 'ap242' ? exportMesh(part) : undefined;
+      const kept: Instance[] = [], keep = wantsRecords(mesh);
       let length: number | undefined;
       for (const x of g.instances) {
         if (keep) kept.push(x);
@@ -369,12 +375,12 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
         styled: items.flatMap((x) => g.setMembers.get(x) ?? [x]), faceRows: [...new Set(g.faceIds.values())], solid,
         copies: g.faceCopies });
       // Its mesh beside it, related to it (so a product with either shape has both), its faces linked to the B-rep's.
-      if (lod) {
+      if (mesh) {
         // (In the B-rep's context: an alternative shape positioned as the main one, Alternative Shapes' 5.1.)
-        const m = stepMesh(part, lod, { ids, links: faces, unit, context: g.contextId,
-          accuracy: stepAccuracy(part, lod) });
+        const m = stepMesh(part, mesh, { ids, links: faces, unit, context: g.contextId,
+          accuracy: stepAccuracy(mesh) });
         for (const x of m.instances) out.push(x);
-        recordsFor(i, lod, m.rootId, m.items, () => instanceLookup([kept, m.instances]), g.rootId, g.faceIds);
+        recordsFor(i, mesh, m.rootId, m.items, () => instanceLookup([kept, m.instances]), g.rootId, g.faceIds);
         meshShapes.push({ rep: m.rootId, shape: g.rootId, validation: m.validation, context: g.contextId, length,
           alternative: true });
         emit(fresh(), 'SHAPE_REPRESENTATION_RELATIONSHIP', [str(), str(), ref(m.rootId), ref(g.rootId)]);

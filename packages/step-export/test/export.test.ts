@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData, decode, rowCount } from '@ncotb/cad-brep';
 import { exportView, hasCode, identity, multiply, NotRigidError, partInstances, placedName, scaling, viewDifferences,
-  type Component, type Lod, type Mat4, type Part, type Scene } from '@ncotb/cad-scene';
+  type Component, type Mat4, type Mesh, type Part, type Scene } from '@ncotb/cad-scene';
 
 /** A NotRigidError naming `where`. */
 const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
@@ -76,7 +76,7 @@ function looks(s: Scene) {
   return [...partInstances(s)].map((i) => {
     const p = s.parts[i.part]!;
     const ids = p.brep ? Array.from({ length: rowCount(p.brep.model, 'face') }, (_, k) => decode.face(p.brep!.model,
-      k).id!) : [...new Set(p.lods[0]?.mesh.faces.map((f) => f.source) ?? [])];
+      k).id!) : [...new Set((p.meshForExport ?? p.meshesFromFile?.[0])?.faces.map((f) => f.source) ?? [])];
     // (By order, not id: a face whose id another part's took is renumbered.)
     const faces = ids.map((f) => colour(i.faceMaterials.get(f!) ?? i.material));
     return { name: `${p.name}/${placedName(s, i.ref)}`, transform: i.transform, visible: i.visible,
@@ -277,10 +277,13 @@ test('ids: a source id two parts share is kept by the first, renumbered in the s
   sameLooks(s, back);
 });
 
-/** A mesh-only part: two faces with ids 7 and 8 and one without, a curve, two points. */
+/**
+ * A mesh-only part: two faces with ids 7 and 8 and one without, a curve, two points; read from a file stating 0.2 mm
+ * and 0.5 radians, and its export mesh.
+ */
 function meshPart(): Part {
-  const lod: Lod = { from: 'source', linearDeflection: 0.2, angularDeflection: 0.5, mesh: {
-    origin: [100, 0, 0],
+  const mesh: Mesh = {
+    origin: [100, 0, 0], provenance: 'file', statedAccuracy: { chordal: 0.2, angular: 0.5 * 180 / Math.PI },
     positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 2, 0, 0]),
     normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]),
     indices: new Uint32Array([0, 1, 2, 0, 1, 3, 1, 4, 2, 1, 5, 4]),
@@ -288,9 +291,14 @@ function meshPart(): Part {
       { source: null, start: 9, count: 3 }],
     curvePositions: new Float32Array([0, 0, 5, 1, 0, 5, 1, 1, 5]), curves: [{ source: 9, start: 0, count: 3 }],
     points: new Float32Array([3, 3, 3, 4, 4, 4]), pointSources: [10, 10],
-  } };
+  };
   return { name: 'mesh', sources: [{ format: 'step', id: 50 }], properties: {}, origin: [100, 0, 0],
-    lods: [lod] };
+    lods: [], meshesFromFile: [mesh], meshForExport: mesh };
+}
+/** A scene read back with each part without a B-rep exported from its file's first mesh, as the export had it. */
+function exported(s: Scene): Scene {
+  for (const p of s.parts) if (!p.brep && p.meshesFromFile?.[0]) p.meshForExport = p.meshesFromFile[0];
+  return s;
 }
 
 test('a part without a B-rep: AP242 tessellated geometry, its faces by id, curves and points, accuracy', async () => {
@@ -307,16 +315,17 @@ test('a part without a B-rep: AP242 tessellated geometry, its faces by id, curve
   // Positions with the origin: a corner at (100, 0, 0) + (2, 0, 0).
   assert.ok(text.includes('(102.,0.,0.)'));
   assert.deepEqual(await bindProblems(bytes), []);
-  const l = back.parts[0]!.lods[0]!;
-  assert.equal(l.linearDeflection, 0.2);
-  assert.equal(l.angularDeflection, 0.5);
-  const o = { linearDeflection: 0.2, angularDeflection: 0.5, curves: true };
+  const l = back.parts[0]!.meshesFromFile![0]!;
+  assert.equal(l.statedAccuracy!.chordal, 0.2);
+  assert.ok(Math.abs(l.statedAccuracy!.angular! * Math.PI / 180 - 0.5) < 1e-12);
+  const o = { curves: true };
+  exported(back);
   // The face without a source gets the written face's id; the rest compare exactly.
   const diffs = viewDifferences({ scene: s, view: exportView(s, o) }, { scene: back, view: exportView(back, o) });
   assert.equal(diffs.filter((d) => !/face -/.test(d)).length, 0, diffs.join('\n'));
   assert.deepEqual(viewDifferences({ scene: s, view: exportView(s, o) }, { scene: back, view: exportView(back, o) },
     { faceIds: false }), []);
-  assert.deepEqual([...new Set(l.mesh.faces.map((f) => f.source))].slice(0, 2), [7, 8]);
+  assert.deepEqual([...new Set(l.faces.map((f) => f.source))].slice(0, 2), [7, 8]);
 });
 
 test('a part without a B-rep in another unit: its positions and chordal deviation in it, read back the same',
@@ -329,9 +338,8 @@ test('a part without a B-rep in another unit: its positions and chordal deviatio
   assert.equal(text.match(/CONVERSION_BASED_UNIT\('INCH'/g)?.length, 1);
   assert.ok(text.includes(`(${real(102 / 25.4)},0.,0.)`), 'corner');
   assert.ok(text.includes(`CHORDAL_DEVIATION(${real(0.2 / 25.4)})`), 'deviation');
-  const l = back.parts[0]!.lods[0]!;
-  assert.ok(Math.abs(l.linearDeflection! - 0.2) < 1e-12);
-  const m = back.parts[0]!.lods[0]!.mesh, src = s.parts[0]!.lods[0]!.mesh;
+  const m = back.parts[0]!.meshesFromFile![0]!, src = s.parts[0]!.meshForExport!;
+  assert.ok(Math.abs(m.statedAccuracy!.chordal! - 0.2) < 1e-12);
   // The same points, in millimetres (the origins added back; once each: the reader gives each face its own), to 1e-4.
   const world = (x: typeof m) => [...new Set(Array.from({ length: x.positions.length / 3 }, (_, v) => [0, 1, 2]
     .map((k) => (Math.round((x.positions[3 * v + k]! + x.origin[k]!) * 1e4) / 1e4 + 0).toFixed(4)).join(' ')))]
@@ -342,12 +350,12 @@ test('a part without a B-rep in another unit: its positions and chordal deviatio
 test('a closed mesh part as a TESSELLATED_SOLID; a mesh without face ranges as one face', async () => {
   const p = meshPart();
   p.closed = true;
-  p.lods[0]!.mesh.faces = [];
+  p.meshForExport!.faces = [];
   const s = sceneOf({ parts: [p], rootParts: [{ part: 0, transform: identity() }] });
   const { back, text } = await roundTrip(s);
   assert.match(text, /TESSELLATED_SOLID\('mesh',\(#\d+\),\$\)/);
   assert.equal(back.parts[0]!.closed, true);
-  assert.equal(back.parts[0]!.lods[0]!.mesh.indices.length, 12);
+  assert.equal(back.parts[0]!.meshesFromFile![0]!.indices.length, 12);
 });
 
 test('meshes beside B-reps by option: the reader gets both, the mesh\'s faces as the B-rep\'s', async () => {
@@ -356,12 +364,14 @@ test('meshes beside B-reps by option: the reader gets both, the mesh\'s faces as
   const tri = (face: number) => ({ origin: [0, 0, 0] as [number, number, number],
     positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]),
     faces: [{ source: face, start: 0, count: 3 }] });
-  s.parts[0]!.lods = [{ from: 'source', mesh: tri(22) }, { from: 'tessellated', mesh: tri(21) }];
+  // (Its export mesh written, not the file's.)
+  s.parts[0]!.meshesFromFile = [tri(22)];
+  s.parts[0]!.meshForExport = tri(21);
   const { back, text, bytes } = await roundTrip(s, { meshes: true });
   const block = back.parts.find((q) => q.name === 'block')!;
   assert.ok(block.brep);
-  assert.equal(block.lods.length, 1);
-  assert.deepEqual(block.lods[0]!.mesh.faces.map((f) => f.source), [21]);
+  assert.equal(block.meshesFromFile?.length, 1);
+  assert.deepEqual(block.meshesFromFile![0]!.faces.map((f) => f.source), [21]);
   assert.match(text, /TRIANGULATED_FACE\('',#\d+,3,\(\),#21,\(\),/);
   assert.deepEqual(await bindProblems(bytes), []);
   // Without the option, none.
@@ -545,7 +555,7 @@ test('a mesh\'s edges as the tessellation practice has them: connecting edges be
   + 'back with their ids and points', async () => {
   // Faces 7 (corners 0, 1, 2 and 1, 4, 2), 8 (0, 1, 3) and one without an id (1, 5, 4): 21 between 7 and 8, 22 between
   // 7 and the unnamed, 23 on 7's free boundary, 24 a seam on 7, 25 degenerate at corner 3, 26 on no face.
-  const p = meshPart(), mesh = p.lods[0]!.mesh;
+  const p = meshPart(), mesh = p.meshForExport!;
   const corner = (v: number) => Array.from(mesh.positions.subarray(3 * v, 3 * v + 3));
   const runs: [number, 'shared' | 'seam' | 'free' | 'degenerate', number[][]][] = [
     [21, 'shared', [corner(0), corner(1)]], [22, 'shared', [corner(1), corner(4)]],
@@ -569,7 +579,7 @@ test('a mesh\'s edges as the tessellation practice has them: connecting edges be
   assert.deepEqual(await bindProblems(bytes), []);
   // Read back: each edge with its id and points, seams as shared and degenerate edges as free (STEP has no kinds for
   // them).
-  const m = back.parts[0]!.lods[0]!.mesh;
+  const m = back.parts[0]!.meshesFromFile![0]!;
   // (In the part's coordinates: each mesh has its own origin.)
   const placed = (xs: ArrayLike<number>, o: number[]) => Array.from(xs, (x, k) => x + o[k % 3]!);
   const got = (m.edges ?? []).map((e) => [e.source, e.kind,

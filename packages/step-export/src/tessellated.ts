@@ -1,15 +1,15 @@
 // A part's mesh as AP242 tessellated geometry (docs/dev-notes.md), as step-import's tessellated.ts reads
 // it: each source face a TRIANGULATED_FACE (its source id kept where free, ranges of one face together), in a
 // TESSELLATED_SOLID where the part is closed, else a TESSELLATED_SHELL; curves a TESSELLATED_CURVE_SET each, points
-// one TESSELLATED_POINT_SET each; a TESSELLATED_SHAPE_REPRESENTATION (with accuracy parameters where the level has its
-// deflections, or those its records prove where given) in the unit asked for. Each face has its own COORDINATES_LIST:
+// one TESSELLATED_POINT_SET each; a TESSELLATED_SHAPE_REPRESENTATION (with accuracy parameters where given: those its
+// records prove, else those its file stated) in the unit asked for. Each face has its own COORDINATES_LIST:
 // one list for a whole part would be one instance, so one string, of up to millions of numbers. Positions are the
 // mesh's plus its origin, in double precision. The mesh's edges in the shell or solid, as the CAx-IF practice has them
 // (section 5.4.2): an edge between two faces (a seam: one face twice) a TESSELLATED_CONNECTING_EDGE on its faces'
 // coordinates lists (face1's its own), the rest a TESSELLATED_EDGE (STEP has no kind for a seam or a degenerate edge:
 // they read back as shared and free).
 
-import { IdMap, KeyIndex, type Lod, type Mesh, type Part, pointKey } from '@ncotb/cad-scene';
+import { IdMap, KeyIndex, type Mesh, type Part, pointKey } from '@ncotb/cad-scene';
 import { type Instance, makeList, type Value } from '@ncotb/step-parser';
 import type { MeshAccuracy } from './accuracy.ts';
 import { stepContext, type StepIds } from './geometry.ts';
@@ -58,14 +58,13 @@ export interface StepMeshOptions {
   work?: { visited: number };
   /** A representation context to share (the B-rep's: an alternative shape in the same context), else its own. */
   context?: number;
-  /** The accuracy parameters to state in place of the level's deflections (accuracy.ts's measuredAccuracy). */
+  /** The accuracy parameters to state (export.ts's stepAccuracy); none where absent. */
   accuracy?: MeshAccuracy;
 }
 
-/** A level of a part as a tessellated shape representation. */
-export function stepMesh(part: Part, lod: Lod, opts: StepMeshOptions): StepMesh {
+/** A mesh of a part as a tessellated shape representation. */
+export function stepMesh(part: Part, mesh: Mesh, opts: StepMeshOptions): StepMesh {
   const { ids } = opts;
-  const mesh: Mesh = lod.mesh;
   const out: Instance[] = [];
   const emit = (id: number, type: string, attrs: Value[]) => { out.push({ id, type, attrs }); return id; };
   const fresh = () => ids.fresh();
@@ -203,7 +202,7 @@ export function stepMesh(part: Part, lod: Lod, opts: StepMeshOptions): StepMesh 
     ref(emit(fresh(), 'DIRECTION', [str(), list([1, 0, 0].map(real))]))]);
   items.push(origin);
   if (opts.context === undefined) for (const x of stepContext(ids, contextId, U)) out.push(x);
-  const stated: MeshAccuracy = opts.accuracy ?? { chordal: lod.linearDeflection, angular: lod.angularDeflection };
+  const stated: MeshAccuracy = opts.accuracy ?? {};
   const accuracy: Value[] = [];
   if (stated.chordal !== undefined) accuracy.push({ k: 'typed', type: 'CHORDAL_DEVIATION',
     v: real(stated.chordal / U) });

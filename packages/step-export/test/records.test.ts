@@ -184,13 +184,15 @@ test('instanceLookup: each id\'s instance over several lists, none for an id not
   for (const id of [0, 4, 51, 1000]) assert.equal(get(id), undefined);
 });
 
-test('records only of the mesh written: not where the export slot is empty and another level is written', async () => {
+test('records only of the mesh written: none where the export slot draws nothing, though another mesh would',
+  async () => {
   const s = scene();
   const empty = s.parts[0]!.meshForExport!;
   empty.indices = new Uint32Array(0), empty.faces = [];
-  s.parts[0]!.lods = [{ from: 'tessellated', mesh: slot(0) }];
+  s.parts[0]!.meshesFromFile = [slot(0)];
   const back = await readBack(write(s, { meshes: true, extras: true }).text);
-  assert.deepEqual(back.get('a'), { found: false });
+  // (No mesh beside a's B-rep at all: the file's isn't the export slot.)
+  assert.equal(back.get('a'), undefined);
   assert.ok(back.get('b')!.found);
 });
 
@@ -259,8 +261,7 @@ test('a mesh part\'s validation properties on its product; no marker: it is the 
   const s = scene();
   const p = s.parts[0]!;
   delete p.brep;
-  p.lods = [{ from: 'source', mesh: p.meshForExport! }];
-  delete p.meshForExport;
+  p.meshesFromFile = [p.meshForExport!];
   const { text } = write(s, { meshes: true });
   assert.ok(!text.includes('alternative shape representation'));
   const v = await validationOf(text);
