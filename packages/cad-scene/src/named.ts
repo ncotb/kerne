@@ -116,6 +116,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'target.partsFailing': (x) => x.parts.flatMap((p) => (p.id === undefined ? [] : named('entity', p.id))),
   'pool.oracleFailed': none,
   'pool.recordInputsFailed': none,
+  'pool.judgeFailed': none,
   'kerne.unsplit': (x) => many('face', x.faces),
   'kerne.unsettled': (x) => many('face', x.faces),
   'kerne.capped': (x) => many('face', x.faces),

@@ -18,7 +18,8 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
-  chooseFileMeshes, partFeed, tessellateScene, type Criterion, type Deflections,
+  chooseFileMeshes, judgeFileMeshes, judgeMeshJob, type MeshJudger, partFeed, poolJudge, tessellateScene,
+  type Criterion, type Deflections,
   type Diagnostic, type ExpectedFrom, type Mesh,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
@@ -704,8 +705,13 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     io.stderr.write(`\r${healing ? `healing ${told.healed}/${told.healing}${tess ? ', ' : ''}` : ''}`
       + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
   };
-  // Each part's export mesh from its file's meshes where one meets the target as its records say (chooseFileMeshes,
-  // judged against the model as imported); the parts left heal and mesh.
+  // Each part's export mesh from its file's meshes where one meets the target as its records say (chooseFileMeshes),
+  // those without records judged first against the model as imported (judgeFileMeshes: in the pool, else here); the
+  // parts left heal and mesh.
+  const judge: MeshJudger = pool ? poolJudge(pool, import.meta.resolve('@ncotb/cad-scene'))
+    : async (req) => judgeMeshJob(req);
+  const judged = meshing && target ? await judgeFileMeshes(scene, { judge, target,
+    linearDeflection: deflections.linearDeflection, concurrency: Math.max(1, workers) }) : [];
   const chosen = meshing && target ? await chooseFileMeshes(scene, { target, ...deflections, forExport: true, triage })
     : undefined;
   const parts = partsToMesh(scene);
@@ -752,7 +758,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (m.status === 'rejected') throw m.reason;
   const work = workTimes(scene, t0);
   // (Read after both: healing's are the scene's, meshing's its result's.)
-  const diagnostics: Diagnostic[] = [...scene.diagnostics, ...chosen?.diagnostics ?? []];
+  const diagnostics: Diagnostic[] = [...scene.diagnostics, ...judged, ...chosen?.diagnostics ?? []];
   if (oracleFailed !== undefined) diagnostics.push(coded('warning', 'pool.oracleFailed', { error: oracleFailed }));
   let meshes = new Map<number, unknown>();
   if (m.value) {

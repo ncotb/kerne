@@ -614,6 +614,14 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
     const names = back.parts.map((p) => p.name);
     assert.deepEqual(again.summary!.exportMeshes!.map((m) => [names[m.part], m.from]),
       names.map((n) => [n, fromFile.get(n) ? 'file' : 'tessellated']));
+    // Written without --extras, so without records: each file mesh judged in the pool against its model, and the
+    // parts whose meshes the judge finds good taken from the file all the same.
+    const plain = path.join(tmp, 'as1-plain.stp');
+    assert.equal((await run([assembly, '-o', plain, '--step-meshes', '--coarse'])).code, 0);
+    const judged = await run([plain, '-o', path.join(tmp, 'as1-judged.stp'), '--step-meshes', '--coarse']);
+    assert.equal(judged.code, 0, judged.stderr);
+    const from = judged.summary!.exportMeshes!.map((m) => m.from);
+    assert.ok(from.includes('file'), JSON.stringify(from));
   });
 
 test('convert: --unit, as the library writes it; the format\'s default without it', { skip }, async () => {

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
 import { box } from '../../cad-brep/test/models.ts';
-import { CHECK, chooseFileMeshes, hasCode, type Mesh, type Part, type Scene, type TessellationParameters }
+import { CHECK, chooseFileMeshes, coded, hasCode, judgeFileMeshes, type JudgeMeshRequest, type Mesh, type Part,
+  type Scene, type TessellationParameters }
   from '../src/index.ts';
 import { emptyRecords } from '../src/records.ts';
 import { type Triage, type TriageInput, triagePart } from '../src/triage.ts';
@@ -169,4 +170,54 @@ test('the triage given counts a B-rep part\'s faces with its model and the targe
   assert.equal(req.angularDeflection, LIMITS.angularDeflection);
   assert.equal(asked[0]!.target.name, 'manufacturing');
   assert.ok(p.meshForManufacturing && q.meshForManufacturing);
+});
+
+test('judgeFileMeshes: each file mesh without records judged, at its own deflection else the one in effect (floored '
+  + 'for a B-rep part), against its model; records and defect faces set; in the parts\' order', async () => {
+  const asked: JudgeMeshRequest[] = [];
+  const recs = fileMesh(1).faceTriageRecords!;
+  // Later meshes answer first.
+  const judge = async (req: JudgeMeshRequest) => {
+    asked.push(req);
+    const k = asked.length;
+    await new Promise((res) => setTimeout(res, 30 - 10 * k));
+    return { records: recs, defectFaces: k === 1 ? [22] : [], diagnostics: [{ ...coded('warning',
+      'pool.recordInputsFailed', { error: `${k}` }) }] };
+  };
+  const bare = (triangles: number) => ({ ...fileMesh(triangles), faceTriageRecords: undefined });
+  const own = { ...bare(2), tessParams: params(0.03, 10) }, judged = fileMesh(3), plain = bare(4), loose = bare(5);
+  const p = part([own, judged, plain]), q = part([loose], false);
+  q.sources = [{ format: 'gltf', id: 9 }];
+  // (Its analysis passed beside its model: a stand-in buffer.)
+  p.brep!.analysis = { buffer: new ArrayBuffer(4) } as never;
+  const said = await judgeFileMeshes(sceneOf([p, q]), { judge, target: 'rendering', linearDeflection: 1e-9,
+    concurrency: 3 });
+  // The judged mesh not asked again; the others in order, each with its deflection and model.
+  assert.equal(asked.length, 3);
+  assert.deepEqual(asked.map((x) => x.mesh), [own, plain, loose]);
+  const floor = 1e-5 * Math.sqrt(3);
+  assert.equal(asked[0]!.deflection, 0.03);
+  assert.ok(Math.abs(asked[1]!.deflection - floor) < 1e-15, `${asked[1]!.deflection}`);
+  assert.equal(asked[2]!.deflection, 1e-9);
+  assert.deepEqual(asked[0]!.model, new Uint8Array(p.brep!.model.buffer));
+  assert.equal(asked[2]!.model, undefined);
+  assert.deepEqual([asked[0]!.analysis?.length, asked[2]!.analysis], [4, undefined]);
+  for (const m of [own, plain, loose]) assert.equal(m.faceTriageRecords, recs);
+  assert.deepEqual([own.defectFaces, plain.defectFaces, loose.defectFaces], [[22], undefined, undefined]);
+  // The judges' diagnostics in the meshes' order, each given its part's source.
+  assert.deepEqual(said.map((d) => [hasCode(d, 'pool.recordInputsFailed') && d.data.error, d.source]),
+    [['1', { format: 'step', id: 7 }], ['2', { format: 'step', id: 7 }], ['3', { format: 'gltf', id: 9 }]]);
+});
+
+test('judgeFileMeshes: a judging that fails leaves the mesh without records, a pool.judgeFailed warning; the choice '
+  + 'then passes a B-rep part by', async () => {
+  const m = { ...fileMesh(1), faceTriageRecords: undefined };
+  const p = part([m]);
+  const s = sceneOf([p]);
+  const said = await judgeFileMeshes(s, { judge: async () => { throw new Error('lost'); }, target: 'manufacturing',
+    linearDeflection: 0.1 });
+  assert.deepEqual(said.map((d) => [d.severity, d.code, d.data, d.source]), [['warning', 'pool.judgeFailed',
+    { error: 'lost' }, { format: 'step', id: 7 }]]);
+  assert.equal(m.faceTriageRecords, undefined);
+  assert.equal((await chooseFileMeshes(s, { target: 'manufacturing', ...LIMITS })).chosen.size, 0);
 });

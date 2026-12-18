@@ -4,7 +4,9 @@
 // mesh must also have a record of every face of the model, its distance and angle measured (a mesh nobody judged
 // proves nothing), and, where it says what it was made with (tessParams), limits no looser than those in
 // effect, since crit-area's verdict was judged at its own. A part without a B-rep keeps the best of its file meshes
-// even where it fails, with a summary of its faces in error: there's nothing else to draw or write.
+// even where it fails, with a summary of its faces in error: there's nothing else to draw or write. judgeFileMeshes
+// gives the file meshes without records theirs first (cad-scene's judge-mesh.ts, in a pool's workers where there is
+// one).
 
 import { IdMap } from './coincident.ts';
 import { CHECK } from './records.ts';
@@ -15,6 +17,7 @@ import { CRITERIA, deflectionFor, type FaceClasses, modelSize, resolveTarget, ty
 import { meshingLimits } from './tessellate.ts';
 import type { FaceRecords } from './tessellator.ts';
 import { type Triage, triagePart } from './triage.ts';
+import type { MeshJudger } from './judge-mesh.ts';
 
 /** What chooseFileMeshes takes. */
 export interface FileChoiceOptions {
@@ -102,6 +105,54 @@ export async function chooseFileMeshes(scene: Scene, opts: FileChoiceOptions): P
     }
   }
   return { chosen, diagnostics };
+}
+
+/** What judgeFileMeshes takes. */
+export interface FileJudgeOptions {
+  /** Where each mesh is judged: a pool's (poolJudge), or judgeMeshJob on this thread. */
+  judge: MeshJudger;
+  /** The target in effect, whose deflection floor applies to a B-rep part's deflection. */
+  target: TargetName | Target;
+  /** The linear deflection in effect, millimetres: a mesh without tessParams is judged at it (floored). */
+  linearDeflection: number;
+  /** How many meshes are judged at once. Default 1. */
+  concurrency?: number;
+}
+
+/**
+ * Gives each file mesh without records (Part.meshesFromFile's) its records and defect faces, judged by `judge` against
+ * its part's model as it is (none for a part without one), at its own deflection (tessParams) where it says one, else
+ * the one in effect (floored for a B-rep part); in the parts' order however many are judged at once. A mesh whose
+ * judging fails is left without records (a `pool.judgeFailed` warning: a B-rep part is then tessellated). Returns the
+ * diagnostics, the judges' and those warnings.
+ */
+export async function judgeFileMeshes(scene: Scene, opts: FileJudgeOptions): Promise<Diagnostic[]> {
+  const target = resolveTarget(opts.target);
+  const todo: { part: Part; mesh: Mesh }[] = [];
+  for (const part of scene.parts) {
+    for (const mesh of part.meshesFromFile ?? []) if (!mesh.faceTriageRecords) todo.push({ part, mesh });
+  }
+  const said: Diagnostic[][] = [];
+  let next = 0;
+  const one = async (k: number) => {
+    const { part, mesh } = todo[k]!;
+    const model = part.brep?.model, source = part.sources[0];
+    const deflection = mesh.tessParams?.deflectionLimitMillimeters
+      ?? (model ? deflectionFor(target, opts.linearDeflection, modelSize(model)) : opts.linearDeflection);
+    try {
+      const out = await opts.judge({ mesh, deflection, ...(model ? { model: new Uint8Array(model.buffer) } : {}),
+        ...(model && part.brep!.analysis ? { analysis: new Uint8Array(part.brep!.analysis.buffer) } : {}) });
+      mesh.faceTriageRecords = out.records;
+      if (out.defectFaces.length) mesh.defectFaces = out.defectFaces;
+      said[k] = out.diagnostics.map((d) => (d.source || !source ? d : { ...d, source }));
+    } catch (e) {
+      said[k] = [{ ...coded('warning', 'pool.judgeFailed', { error: e instanceof Error ? e.message : String(e) }),
+        ...(source ? { source } : {}) }];
+    }
+  };
+  const lane = async () => { while (next < todo.length) await one(next++); };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? 1, todo.length)) }, lane));
+  return said.flat();
 }
 
 /** The target's slot. */
