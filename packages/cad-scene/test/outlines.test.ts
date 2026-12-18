@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
-import { faceOutlines, faceRecords, identity, type Scene, type TessellationResult, tessellateScene }
+import { FallbackTessellator, faceOutlines, faceRecords, identity, type Scene, type TessellationResult, TARGETS,
+  tessellateScene }
   from '../src/index.ts';
 import { cube, everyKind, facetedAndWire, seamCylinder } from '../../cad-brep/test/models.ts';
 
 // (First, before this process loads cad-geom: each edge's parameters are its, and nothing loads it for them.)
 test('before cad-geom is loaded: faceOutlines, tessellateScene outlining, and its records measured on this thread '
-  + '(the part\'s size), throw its GeometryError notReady (not a warning: the host\'s wiring, not the part); then '
+  + '(the part\'s size; FallbackTessellator\'s too, never read as the backend\'s failure), throw its GeometryError '
+  + 'notReady (not a warning: the host\'s wiring, not the part); then '
   + 'loaded for the tests below', async () => {
   const model = seamCylinder().finish();
   assert.throws(() => faceOutlines(model, [0, 0, 0], O), { code: 'notReady' });
@@ -37,6 +39,8 @@ test('before cad-geom is loaded: faceOutlines, tessellateScene outlining, and it
   assert.ok((await tessellateScene(scene, t, opts)).meshes.has(0));
   recorded = false;
   await assert.rejects(tessellateScene(scene, t, opts), { code: 'notReady' });
+  await assert.rejects(new FallbackTessellator(t, t).tessellate({ format: 'cad-brep', target: TARGETS.rendering,
+    data: new Uint8Array(model.buffer), linearDeflection: 0.1, angularDeflection: 0.4 }), { code: 'notReady' });
   await init();
   const r = await tessellateScene(scene, t, { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.4,
     orient: false, join: false, fill: false, manifold: false, outlines: true });

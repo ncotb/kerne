@@ -6,14 +6,16 @@
 // targets.ts classes the records.
 
 import type { BrepData } from '@ncotb/cad-brep';
+import { Geometry, GeometryError, geomModule } from '@ncotb/cad-geom';
 import { type BulgeCache, chordBulge, newBulgeCache } from './bulge.ts';
 import { IdMap, KeyIndex } from './coincident.ts';
+import { coded } from './codes.ts';
 import { BOUNDARY_SLACK, BULGE_FACTOR, EXCESS_FRACTION, MAX_PLAUSIBLE_AREA, MISSING_FRACTION, weld } from './mesh.ts';
 import { requiredMeshJudge } from './mesh-judge.ts';
 import { shellDefects } from './manifold.ts';
 import { edgeUsers } from './open-edges.ts';
 import { fansOf, mergedIndices, splitByPosition } from './split.ts';
-import type { Mesh } from './scene.ts';
+import type { Diagnostic, Mesh } from './scene.ts';
 import type { FaceRecords, TessellationRequest, TessellationResult } from './tessellator.ts';
 
 /**
@@ -21,6 +23,25 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * records (tess-cache) measures again rather than answer with old ones.
  */
 export const RECORDS_VERSION = 11;
+
+/**
+ * A part's size for records measured on this thread (tessellateScene's, FallbackTessellator's where a backend gave
+ * none): cad-geom's partSize, the module a pool's worker takes it from (kerne-workers' serve.ts), so records made here
+ * and in a pool agree to the bit; undefined, with a warning pushed to `diagnostics` (the part's `source` on it), where
+ * cad-geom can't give it. The host loads cad-geom (as for outlines): not loaded, GeometryError 'notReady', thrown.
+ */
+export function partSizeHere(model: BrepData, diagnostics: Diagnostic[], source?: Diagnostic['source']):
+  number | undefined {
+  try {
+    using g = new Geometry(geomModule(), new Uint8Array(model.buffer));
+    return g.partSize();
+  } catch (e) {
+    if (e instanceof GeometryError && e.code === 'notReady') throw e;
+    diagnostics.push({ ...coded('warning', 'pool.recordInputsFailed', { error: e instanceof Error ? e.message
+      : String(e) }), ...(source ? { source } : {}) });
+    return undefined;
+  }
+}
 
 /**
  * crit-area's classes, as FaceRecords stores them: unverified where the oracle trusts no area; unmeasurable where it

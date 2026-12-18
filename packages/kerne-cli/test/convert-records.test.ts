@@ -1,6 +1,7 @@
-// convert with --workers 0 measures its results' triage records on this thread as a pool's workers do (kerne-workers'
-// RecordedHere): crit-longest-edge needs the part's size, which tess-kerne gives; recorded without it, the criterion
-// goes unchecked here and the same file is judged differently by thread. Needs SMLib built and the corpus.
+// convert with --workers 0 measures its results' triage records on this thread as a pool's workers do (cad-scene's
+// FallbackTessellator and tessellateScene): crit-longest-edge needs the part's size, cad-geom's; recorded without
+// it, the criterion goes unchecked here and the same file is judged differently by thread. Needs SMLib built and the
+// corpus.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

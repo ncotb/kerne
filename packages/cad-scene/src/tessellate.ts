@@ -20,7 +20,7 @@ import type { Brep, Diagnostic, FaceMeasures, Measures, Mesh, Part, Scene, Tesse
 import { meshDeflections, type MeshProfile } from './profiles.ts';
 import type { FaceRecords, MeshedBy, TessellationRequest, TessellationResult, Tessellator } from './tessellator.ts';
 import { AreaOracleError, ORACLE_DISAGREE, ORACLE_REPLACE } from './area-oracle.ts';
-import { faceRecords } from './records.ts';
+import { faceRecords, partSizeHere } from './records.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass,
   type FaceClasses, modelSize, resolveTarget, type Target, type TargetName } from './targets.ts';
@@ -393,23 +393,6 @@ export function faceUses(d: BrepData): Map<number, number> {
   return out;
 }
 
-/**
- * A part's size for records measured on this thread: cad-geom's partSize, the module a pool's worker takes it from
- * (kerne-workers' serve.ts), so records made here and in a pool agree to the bit; undefined, with a warning, where
- * cad-geom can't give it. The host loads cad-geom (as for outlines): not loaded, GeometryError 'notReady', thrown.
- */
-function partSizeHere(model: BrepData, diagnostics: Diagnostic[], source: Part['sources'][number] | undefined):
-  number | undefined {
-  try {
-    using g = new Geometry(geomModule(), new Uint8Array(model.buffer));
-    return g.partSize();
-  } catch (e) {
-    if (e instanceof GeometryError && e.code === 'notReady') throw e;
-    diagnostics.push({ ...coded('warning', 'pool.recordInputsFailed', { error: e instanceof Error ? e.message
-      : String(e) }), ...(source ? { source } : {}) });
-    return undefined;
-  }
-}
 
 /** The meshing limits a target asks of a backend, as a request's fields (those it sets). */
 export function meshingLimits(target: Target): Pick<TessellationRequest, 'maxEdge' | 'elementaryStretchCap'

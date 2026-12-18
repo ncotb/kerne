@@ -31,7 +31,7 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriage, RecordedHere }
+import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriage }
   from '@ncotb/kerne-workers';
 import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
@@ -660,8 +660,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       } else {
         const mod = (await import(b.module)) as Record<string, new () => Tessellator>;
         const own = new mod[b.export]!();
-        // (Its records measured here as a pool's worker measures them, so the target judges alike either way.)
-        t = new RecordedHere(options ? new WithOptions(own, options) : own);
+        // (Its records measured by FallbackTessellator or tessellateScene here as a pool's worker measures them, so
+        // the target judges alike either way.)
+        t = options ? new WithOptions(own, options) : own;
       }
       // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
       // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)

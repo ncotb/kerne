@@ -97,34 +97,6 @@ async function withRecords(req: TessellationRequest, r: TessellationResult): Pro
   r.records = faceRecords(req, r, model, inputs);
 }
 
-/**
- * A backend run on the calling thread (no pool) whose results' triage records are measured as a pool's worker measures
- * them (crit-longest-edge's part size by cad-geom), so a part is judged alike here and in a pool. The thread needs
- * its mesh judge (oracleHere) first.
- */
-export class RecordedHere implements Tessellator {
-  private readonly inner: Tessellator;
-  constructor(inner: Tessellator) {
-    this.inner = inner;
-  }
-
-  /** The backend's info. */
-  get info(): TessellatorInfo { return this.inner.info; }
-  /** The backend's init. */
-  init(options?: Record<string, unknown>): Promise<void> { return this.inner.init(options); }
-
-  /** The backend's result, with its records measured where the request asks for them. */
-  async tessellate(req: TessellationRequest, onProgress?: Parameters<Tessellator['tessellate']>[1]):
-    Promise<TessellationResult> {
-    const r = await this.inner.tessellate(req, onProgress);
-    if (req.records) await withRecords(req, r);
-    return r;
-  }
-
-  /** The backend's dispose. */
-  dispose(): void { this.inner.dispose(); }
-}
-
 /** The buffers of the typed arrays in a job's output (plain objects and arrays, walked), once each. */
 export function outputBuffers(output: unknown): ArrayBuffer[] {
   const out = new Set<ArrayBuffer>(), seen = new Set<object>();
