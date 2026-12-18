@@ -447,7 +447,7 @@ A triangle mesh, with any wireframe edges, curves and points, in the [part](#par
 |---|---|---|
 | `origin` | [`Vec3`](#vec3) | subtracted from every position |
 | `provenance?` | `'file' \| 'tessellated'` | read from the part's file, or made from its B-rep by a tessellator; absent where not said (a mesh made by hand) |
-| `tessParams?` | [`TessellationParameters`](#tessellationparameters) | what it was made with: present exactly where `provenance` is `'tessellated'` (`sceneProblems`' `tessParams`) |
+| `tessParams?` | [`TessellationParameters`](#tessellationparameters) | what it was made with: present on every tessellated mesh; on a file mesh, where its file recorded them (our own export read back: our extras, STEP's records), else absent; on no other (`sceneProblems`' `tessParams`) |
 | `sourceBrepHash?` | `string` | the B-rep model and analysis it was made from (a file mesh judged against a model: those), hashed together as tess-cache keys them; absent where there's no B-rep or it isn't known |
 | `faceTriageRecords?` | [`FaceRecords`](#facerecords) | its faces' triage records, where they were made (the same as its level's `records`) |
 | `facesFromFallback?` | `'all' \| number[]` | the faces whose triangles the fallback made, by id ascending, or `'all'` for its whole result; absent: none |
