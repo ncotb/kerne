@@ -18,6 +18,7 @@ function records() {
   r.deflectionCheck.set([CHECK.measured, CHECK.unmeasured, CHECK.sampled]);
   r.maxSurfaceAngleDeviationDegrees.set([0.25, 0, 180]), r.turned.set([-1, 2, 0]);
   r.minAngle.set([Number.MIN_VALUE, NaN, 1]);
+  r.misorientedAcrossEdges.set([-1, 4, 0]), r.orientation.set([0, 1, 0]);
   return r;
 }
 
@@ -34,7 +35,7 @@ test('meshRecordsJson: read back as written, through JSON text; of another versi
   assert.equal(meshRecordsFromJson([j]), undefined);
   // (Records whose columns don't all read: left out whole, the rest kept.)
   const { faceTriageRecords: _, ...rest } = full;
-  for (const bad of [{ triangles: [1, 2] }, { triangles: [1, -2, 3] },
+  for (const bad of [{ triangles: [1, 2] }, { triangles: [1, -2, 3] }, { orientation: [0, 1, 256] },
     { holeEdges: [0, 0.5, 0] }, { area: [1, '2', 3] }, { turned: [0, null, 0] }, { entityId: [21, 0, 400] },
     { partSize: 'big' }, { maxSurfaceDeflectionMillimeters: undefined }]) {
     assert.deepEqual(meshRecordsFromJson({ ...j, records: { ...j.records, ...bad } }), rest, JSON.stringify(bad));
