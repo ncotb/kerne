@@ -258,16 +258,21 @@ test('loadModelIn: the scene (postable), a mesh per placed brep part, then the e
     // The import's phases first, in order, before the scene (each told as it begins, and again only after
     // PROGRESS_MS within it: how often depends on the machine's speed); healing's told by its own events.
     assert.deepEqual([...new Set(told)], ['reading', 'structure', 'parts', 'assembly']);
-    assert.deepEqual(events.map((e) => e.type), ['scene', ...requests.map(() => 'mesh'), 'done']);
+    assert.deepEqual(events.map((e) => e.type), ['scene', ...requests.map(() => 'mesh'), 'facts', 'done']);
     assert.equal(requests.length, 5);
     const scene = (events[0] as { scene: Scene }).scene;
+    // The meshes' facts once all are meshed, each part's: what tessellateScene set on it then.
+    const facts = (events.at(-2) as Extract<ModelEvent, { type: 'facts' }>).meshes;
+    assert.deepEqual(facts.map(([p]) => p).sort(), events.flatMap((e) => (e.type === 'mesh' ? [e.part] : [])).sort());
+    assert.ok(facts.every(([, f]) => f.provenance === 'tessellated' && f.tessParams?.target === 'rendering'
+      && !!f.faceTriageRecords));
     // Healing's parts, every part with a model, as it begins; each healed (once), and meshed after it's healed; none
     // left as it ends.
     const brep = scene.parts.flatMap((p, i) => (p.brep ? [i] : []));
     assert.deepEqual(order.slice(0, 2), ['scene', 'healing']);
     assert.equal(order.at(-1), 'done');
     assert.deepEqual([...order.slice(2, -1)].sort(), [...brep.map(() => 'healed'), 'healing',
-      ...requests.map(() => 'mesh')].sort());
+      ...requests.map(() => 'mesh'), 'facts'].sort());
     const healedAt = (part: number) => healing.findIndex((h) => h.type === 'healed' && h.part === part);
     assert.ok(brep.every((i) => healedAt(i) > 0));
     assert.deepEqual(healing[0], { type: 'healing', parts: brep });
@@ -280,7 +285,7 @@ test('loadModelIn: the scene (postable), a mesh per placed brep part, then the e
     // (And the edges found from their triangles, as the fake backend gives none: its buffer too.)
     // (And each part's B-rep model's buffer, handed over to the page with its mesh: its own, to transfer; and its
     // analysis's, healing on by default.)
-    assert.ok(transfers.slice(1, -1).every((t) => t.length === 6));
+    assert.ok(transfers.slice(1, -2).every((t) => t.length === 6));
     const meshes = events.filter((e) => e.type === 'mesh') as Extract<ModelEvent, { type: 'mesh' }>[];
     assert.ok(meshes.every((e, k) => e.model.byteLength > 0 && transfers[k + 1]!.includes(e.model)));
     assert.equal(new Set(meshes.map((e) => e.model)).size, meshes.length);
@@ -541,7 +546,7 @@ test('meshModelIn: the scene kept by a load meshed again (Mesh again): a mesh pe
   assert.deepEqual((events.at(-1) as Extract<ModelEvent, { type: 'done' }>).meshing?.meshedBy?.parts,
     { primary: 0, fallback: 5, mixed: 0 });
   // The slots each part keeps told first (a B-rep part's, none: meshed again), then the meshes.
-  assert.deepEqual(events.map((e) => e.type), ['slots', ...requests.map(() => 'mesh'), 'done']);
+  assert.deepEqual(events.map((e) => e.type), ['slots', ...requests.map(() => 'mesh'), 'facts', 'done']);
   assert.ok((events[0] as Extract<ModelEvent, { type: 'slots' }>).slots.every(([, k]) => k.length === 0));
   assert.equal(requests.length, 5);
   assert.equal(requests[0]!.angularDeflection, 10 * Math.PI / 180);

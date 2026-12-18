@@ -10890,6 +10890,34 @@ await check('edges and vertices in the tree', async () => {
 // icon (named in its tooltip) and in the view's context menu's header for a face picked there; Details giving a
 // cylinder's and a circle's radius, a vertex's point; faces' areas the sum of each one's; a part's volume on the exact
 // geometry (healed: the analysis's) near its mesh's; an assembly's the sum of its placements'.
+// A part's mesh in Details (mesh-info.ts): ours, the backends and parameters it was made with and its records' worst; a
+// face's own row; a glTF part's, the file's, judged at the load (as1.glb names no faces).
+await check('mesh in details', async () => {
+  const lines = `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    ui.setTree({ open: true, detail: true });
+    const m = viewer.nodes;
+    const part = m.nodes.find((n) => n.kind === 'part' && n.object?.userData.part !== undefined);
+    const face = m.children(part.id).flatMap((g) => m.children(g)).find((id) => m.nodes[id].kind === 'face');
+    const d = (ids) => { ui.select(ids); return ui.details(); };
+    return { part: d([part.id]), face: face === undefined ? [] : d([face]) };
+  })()`;
+  const step = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, lines) as
+    { after: { part: string[]; face: string[] } };
+  const gltf = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, lines) as
+    { after: { part: string[]; face: string[] } };
+  const has = (ls: string[], start: string) => ls.some((l) => l.startsWith(start));
+  const j = JSON.stringify({ step: step.after, gltf: gltf.after });
+  expect(has(step.after.part, 'Mesh: tessellated by tess-kerne ')
+    && has(step.after.part, 'Made for rendering: deflection ') && has(step.after.part, 'Off the surfaces: worst ') && has(step.after.part, 'Normals off the surfaces: worst '),
+  `a STEP part's mesh: ${j}`);
+  expect(has(step.after.face, 'Off its surface: ') && has(step.after.face, 'Normals off its surface: '),
+    `a face's record: ${j}`);
+  // (as1.glb names no faces: its records have no rows.)
+  expect(has(gltf.after.part, 'Mesh: the file\'s') && has(gltf.after.part, 'Judged: no faces named')
+    && !has(gltf.after.part, 'Made for '), `a glTF part's mesh, judged: ${j}`);
+  return undefined;
+});
 await check('geometry in the tree and details', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/arm.stpZ')}&check&heal=1`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();

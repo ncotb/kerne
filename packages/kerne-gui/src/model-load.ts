@@ -203,6 +203,11 @@ export type ModelEvent =
    * (the page's drawing stays till each part's new mesh comes).
    */
   | { type: 'slots'; slots: [number, Slot[]][] }
+  /**
+   * Once a meshing's parts are all meshed: each mesh's facts (MeshFacts: tessellateScene sets them only then, after
+   * the mesh events), by part, for the page's copy of the slot.
+   */
+  | { type: 'facts'; meshes: [number, MeshFacts][] }
   /** Edges found from a part's mesh from the file, which has none of its own (edges.ts): segments. */
   | { type: 'edges'; part: number; positions: Float32Array }
   /** The end; `bounds` the model's sphere made again from the meshes (tessellateScene), where it changed. */
@@ -210,6 +215,15 @@ export type ModelEvent =
 
 /** What judging gave a file mesh (cad-scene's judgeFileMeshes), as the page gets it: its metadata, no arrays. */
 export type FileMeshFacts = Pick<Mesh, 'faceTriageRecords' | 'defectFaces' | 'sourceBrepHash'>;
+
+/** What a tessellated mesh was made with and found to be, which tessellateScene sets once every part is meshed. */
+export type MeshFacts = Pick<Mesh, 'provenance' | 'tessParams' | 'sourceBrepHash' | 'faceTriageRecords'
+  | 'facesFromFallback' | 'withheldFaces'>;
+
+/** A mesh's facts (MeshFacts), those it has. */
+const meshFacts = (m: Mesh): MeshFacts => Object.fromEntries((['provenance', 'tessParams', 'sourceBrepHash',
+  'faceTriageRecords', 'facesFromFallback', 'withheldFaces'] as const).flatMap((k) => (m[k] === undefined ? []
+  : [[k, m[k]]]))) as MeshFacts;
 
 /** How often the import's progress is told, in milliseconds, within a phase. */
 export const PROGRESS_MS = 200;
@@ -607,6 +621,7 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   const healed = await healing;
   const t2 = performance.now();
   if (cancelled()) return;
+  if (made.size) emit({ type: 'facts', meshes: [...made].map(([part, m]) => [part, meshFacts(m)]) });
   // The parts drawn from their file's mesh measured on their models (where they've no measures yet), and handed back.
   const unmeasured = held.filter((i) => !scene.parts[i]!.measures);
   const before0 = scene.diagnostics.length;

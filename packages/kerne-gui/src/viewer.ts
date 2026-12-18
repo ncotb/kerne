@@ -45,7 +45,7 @@ import { coverBox, matte, scaledCanvas, type Circle, type Rect } from './screens
 import type { FromModelWorker, ToModelWorker } from './model-worker.ts';
 import { DEFAULT_DETECTION, type DetectOn, type EdgeDetection } from './edges.ts';
 import type { EdgeAnswer, EdgeRequest } from './edge-worker.ts';
-import type { Meshing, ModelEvent, ModelInput } from './model-load.ts';
+import type { MeshFacts, Meshing, ModelEvent, ModelInput } from './model-load.ts';
 import { arrayBuffers, type LentMeshes, MESH_ARRAYS, meshByKey, meshKeys, type Slot, SLOTS } from './mesh-lending.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import type { Exported } from './export-model.ts';
@@ -1844,6 +1844,8 @@ export class Viewer {
           model!.parts!.done++;
           this.partDone(ev.part);
           progress();
+        } else if (ev.type === 'facts') {
+          this.factsCame(graph!, ev.meshes);
         } else if (ev.type === 'slots') {
           this.slotsKept(graph!, ev.slots);
         } else if (ev.type === 'edges') {
@@ -1899,7 +1901,16 @@ export class Viewer {
     return mesh;
   }
 
-  /** Mesh again's start (model-load.ts's slots event): each part's slots not kept dropped (what's drawn stays). */
+  /** The tessellated meshes' facts (model-load.ts's facts event), onto each part's slot mesh. */
+  private factsCame(graph: SceneGraph, meshes: [number, MeshFacts][]): void {
+    const slot = slotOf(this.settings);
+    for (const [part, facts] of meshes) {
+      const m = graph.scene.parts[part]?.[slot];
+      if (m) Object.assign(m, facts);
+    }
+  }
+
+    /** Mesh again's start (model-load.ts's slots event): each part's slots not kept dropped (what's drawn stays). */
   private slotsKept(graph: SceneGraph, slots: [number, Slot[]][]): void {
     for (const [part, kept] of slots) {
       const p = graph.scene.parts[part];
@@ -2013,6 +2024,8 @@ export class Viewer {
           parts.done++;
           this.partDone(ev.part);
           status();
+        } else if (ev.type === 'facts') {
+          this.factsCame(graph!, ev.meshes);
         } else if (ev.type === 'slots') {
           this.slotsKept(graph, ev.slots);
         } else if (ev.type === 'done') {
