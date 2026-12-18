@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { exportView, identity, leafParts, multiply, partInstances, placedName, pruneView, scaleMesh, scaling,
   tessellateScene, validate, viewDifferences, type ExportNode, type Mat4, type Mesh, type Occurrence, type PartRef,
-  type Diagnostic, type Scene } from '@ncotb/cad-scene';
+  type Diagnostic, type Scene, CHECK } from '@ncotb/cad-scene';
+import { emptyRecords } from '../../cad-scene/src/records.ts';
 import { float32Text, threemf, transformText, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -904,4 +905,36 @@ test('our 3MF of earlier versions with a part\'s unit in its tree: the mesh read
   // The meshes themselves too (scaled, with their placements scaled back, they'd draw the same).
   assert.deepEqual(back.parts.map((p) => [p.origin, Array.from(p.lods[0]?.mesh.positions ?? [])]),
     now.parts.map((p) => [p.origin, Array.from(p.lods[0]?.mesh.positions ?? [])]));
+});
+
+test('our 3MF read back: each part\'s mesh a file mesh (its level\'s), with the records its export mesh was written '
+  + 'with; without extras, file meshes without records', () => {
+  const s = source();
+  const cube = s.parts[0]!;
+  const r = emptyRecords([10, 11, 12, 13, 14, 15], 1.7);
+  r.triangles.set([2, 2, 2, 2, 2, 2]), r.area.set([1, 1, 1, 1, NaN, 1]);
+  r.deflectionCheck.set([CHECK.measured, CHECK.measured, CHECK.sampled, CHECK.measured, CHECK.unmeasured,
+    CHECK.bounded]);
+  const slot: Mesh = { ...cube.lods[0]!.mesh, provenance: 'tessellated', faceTriageRecords: r, withheldFaces: [14],
+    tessParams: { primaryBackend: 'kerne', primaryBackendVersion: '1', target: 'manufacturing',
+      deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 10,
+      minTriCornerLimitDegrees: 0, keepFailingFaces: false } };
+  cube.meshForExport = slot;
+  const back = import3mf(exported(s, { extras: true, nonManifold: 'surface' }));
+  assert.deepEqual(back.diagnostics, []);
+  assert.deepEqual(validate(back.scene), []);
+  const c = back.scene.parts.find((p) => p.name === 'cube')!, sheet = back.scene.parts.find((p) => p.name === 'sheet')!;
+  const m = c.meshesFromFile![0]!;
+  assert.deepEqual([c.meshesFromFile!.length, m === c.lods[0]!.mesh, m.provenance, m.tessParams, m.faceTriageRecords,
+    m.withheldFaces], [1, true, 'file', slot.tessParams, r, [14]]);
+  const w = sheet.meshesFromFile![0]!;
+  assert.deepEqual([w === sheet.lods[0]!.mesh, w.provenance, w.faceTriageRecords], [true, 'file', undefined]);
+  // Without extras: anyone's 3MF, each object's mesh a file mesh.
+  const plain = import3mf(exported(s, { nonManifold: 'surface' })).scene;
+  assert.deepEqual(validate(plain), []);
+  assert.ok(plain.parts.length > 0);
+  for (const p of plain.parts) {
+    assert.deepEqual([p.meshesFromFile?.length, p.meshesFromFile?.[0] === p.lods[0]!.mesh,
+      p.meshesFromFile?.[0]!.provenance, p.meshesFromFile?.[0]!.tessParams], [1, true, 'file', undefined]);
+  }
 });

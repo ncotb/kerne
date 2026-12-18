@@ -626,7 +626,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `import.annotations` | `{ count: number; representations: number[] }` | Annotation items (graphical PMI), `count` of them in the representations `representations`, not imported. |
 | `import.tessellationBeside` | `{ breps: number }` | A tessellation beside `breps` B-rep parts, none of which it links to, kept as a part of its own. |
 | `import.tessellationClaimed` | `Record<string, never>` | A tessellation claimed by B-rep parts of two products, kept as a part of its own. |
-| `import.meshRecordsRefused` | `{ why: MeshRecordsRefusal }` | A mesh's records (our STEP export's) not read, by `why`: the mesh kept without them, to be judged again. |
+| `import.meshRecordsRefused` | `{ why: MeshRecordsRefusal }` | A mesh's records (our export's: STEP's text form, glTF's and 3MF's extras) not read, by `why`: the mesh kept without them, to be judged again. |
 | `import.styleByContext` | `{ kind: StyleByContext }` | A style by context, by `kind`. |
 | `import.emptyAssemblies` | `{ count: number }` | Components with nothing drawn beneath them, `count` of them, left out (empty.ts). |
 | `import.stretchesBaked` | `{ placements: number; parts: number; components: number }` | Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts and `components` of components (rigid.ts). |
