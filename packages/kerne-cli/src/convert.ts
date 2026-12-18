@@ -19,7 +19,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
   partFeed, tessellateScene, type Criterion, type Deflections,
-  type Lod, type Diagnostic,
+  type Lod, type Diagnostic, type ExpectedFrom,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
@@ -766,11 +766,13 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const withheldParts = target ? scene.parts.flatMap((p, i) =>
     (levelOf(p, target.name, deflections, asked)?.withheld?.length ? [i] : [])) : [];
   const withheldFaces = target ? withheldOf(diagnostics) : undefined;
+  const expectedFrom = target ? expectedFromOf(scene, target.name, deflections, asked) : undefined;
   const notManifold = target ? notManifoldParts(scene, failing, target.name, deflections, asked) : [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
       deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
+      ...(expectedFrom ? { expectedFrom } : {}),
       ...(target ? { target: target.name } : {}),
       ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
       ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined });
@@ -940,6 +942,11 @@ export interface ConvertSummary {
    * counted under each).
    */
   withheld?: { faces: number; byCriterion: Partial<Record<Criterion, number>> };
+  /**
+   * Under a target: the parts meshed, by where triage took crit-triangles' expected counts from (Lod.expectedFrom):
+   * the backend's reported ones, counted by tess-kerne (the triage job, in the pool or here), or none.
+   */
+  expectedFrom?: Record<ExpectedFrom, number>;
   /** --keep-failing: kerne kept the faces it would fail, for debugging. */
   keptFailing: boolean;
   /** The backend's pool's time per part in ms (0: none); absent without a pool. */
@@ -1041,7 +1048,8 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
   cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
   failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
-  withheldFaces?: ConvertSummary['withheld']; target?: string; minAngle?: number;
+  withheldFaces?: ConvertSummary['withheld']; expectedFrom?: ConvertSummary['expectedFrom']; target?: string;
+  minAngle?: number;
   keptFailing: boolean; timeoutMs?: number; fallback?: boolean }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
@@ -1081,6 +1089,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
       list: r.diagnostics.map((d) => ({ severity: d.severity, code: d.code, data: d.data,
         ...(d.source ? { source: d.source } : {}) })) },
     ...(r.withheldFaces ? { withheld: r.withheldFaces } : {}),
+    ...(r.expectedFrom ? { expectedFrom: r.expectedFrom } : {}),
     keptFailing: r.keptFailing,
     ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
     ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
@@ -1092,6 +1101,16 @@ function levelOf(part: Scene['parts'][number], target: string, d: Deflections, m
   return part.lods.find((l) => l.from === 'tessellated' && l.target === target
     && l.linearDeflection === d.linearDeflection && l.angularDeflection === d.angularDeflection
     && l.edgeAngularDeflection === edgeAngle(d) && l.minAngle === minAngle);
+}
+
+/** The parts meshed under the target, by where their triage took its expected counts from (Lod.expectedFrom). */
+function expectedFromOf(scene: Scene, target: string, d: Deflections, minAngle?: number): Record<ExpectedFrom, number> {
+  const out: Record<ExpectedFrom, number> = { reported: 0, counted: 0, none: 0 };
+  for (const p of scene.parts) {
+    const from = levelOf(p, target, d, minAngle)?.expectedFrom;
+    if (from) out[from]++;
+  }
+  return out;
 }
 
 /**

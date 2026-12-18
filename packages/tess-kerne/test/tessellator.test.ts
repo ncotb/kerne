@@ -26,7 +26,7 @@ import { type KerneFactory, type KerneInitOptions, KerneTessellator, INSERTED_KI
 import { failedCauses, failedKinds, keptDefects } from '../src/causes.ts';
 import { Geometry } from '../../cad-geom/src/index.ts';
 import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, bentApex, bsplineApexHole, bsplineDome, bumpPatch, cap,
-  poleRowFan, spikeCut,
+  coneApexLoop, poleRowFan, spikeCut,
   cuspPocket_, fold, halfCap, knotAtEnd,
   loopless, luneOnSeam, luneQuarter, meridianHemisphere, seamByInversion, seamFlipped, torusOuterHalf, uFold }
   from '../native/test/models.ts';
@@ -1930,6 +1930,136 @@ test('reported, against geometry worked out apart from tess-kerne: spheres\' dis
   const corners = worstFacetAngle(cyl, (p) => [p[0]!, p[1]!, 0]);
   assert.ok(y!.maxSurfaceAngleDeviationRadians >= corners - 1e-6 && y!.maxSurfaceAngleDeviationRadians <= 0.26,
     `${y!.maxSurfaceAngleDeviationRadians} ${corners}`);
+});
+
+test('reported: a cone\'s apex fan judged against the surface\'s normal along each facet (its generator\'s), not '
+  + 'the apex point\'s one normal: the worst at the corners, within the angle; natively and as WebAssembly',
+{ skip }, async () => {
+  // (coneApexLoop: apex (0, 0, -1), semi-angle 45 deg, opening up to its base circle of radius 1 at z = 0. The normal
+  // at azimuth phi, along its generator and so at the apex too along it: (cos phi, sin phi, -1) / sqrt 2, reversed
+  // where the face runs against the surface.)
+  const builds = [await tessellator(), new KerneTessellator()];
+  await builds[1]!.init({ runAs: 'wasm' });
+  for (const [k, t] of builds.entries())
+    for (const turned of [false, true])
+      for (const angularDeflection of [0.26, 0.5]) {
+        const what = `${k ? 'wasm' : 'default build'}, turned ${turned}, ${angularDeflection}`;
+        const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(coneApexLoop(turned).finish().buffer),
+          linearDeflection: 0.01, angularDeflection });
+        const y = r.reported![0]!, f = r.faces[0]!;
+        const at = (v: number) => [0, 1, 2].map((i) => r.positions[3 * v + i]! + (r.origin?.[i] ?? 0));
+        const s = turned ? -1 : 1;
+        const normalAt = (phi: number) => [s * Math.cos(phi) / Math.SQRT2, s * Math.sin(phi) / Math.SQRT2,
+          -s / Math.SQRT2];
+        let worst = 0, fan = 0;
+        for (let i = f.start; i < f.start + f.count; i += 3) {
+          const p = [0, 1, 2].map((j) => at(r.indices[i + j]!));
+          const e = p[1]!.map((x, j) => x - p[0]![j]!), h = p[2]!.map((x, j) => x - p[0]![j]!);
+          const g = [e[1]! * h[2]! - e[2]! * h[1]!, e[2]! * h[0]! - e[0]! * h[2]!, e[0]! * h[1]! - e[1]! * h[0]!];
+          const gl = Math.hypot(g[0]!, g[1]!, g[2]!);
+          if (!(gl > 0)) continue;
+          for (let j = 0; j < 3; j++) {
+            const q = p[j]!, apex = Math.hypot(q[0]!, q[1]!) < 1e-9;
+            // (At the apex, the facet's way in: the middle of its other corners' azimuths.)
+            const o1 = p[(j + 1) % 3]!, o2 = p[(j + 2) % 3]!;
+            const phi = apex ? Math.atan2(Math.sin(Math.atan2(o1[1]!, o1[0]!)) + Math.sin(Math.atan2(o2[1]!, o2[0]!)),
+              Math.cos(Math.atan2(o1[1]!, o1[0]!)) + Math.cos(Math.atan2(o2[1]!, o2[0]!))) : Math.atan2(q[1]!, q[0]!);
+            if (apex) fan++;
+            const n = normalAt(phi);
+            worst = Math.max(worst, Math.acos(Math.min(1, Math.max(-1, (g[0]! * n[0]! + g[1]! * n[1]!
+              + g[2]! * n[2]!) / gl))));
+          }
+        }
+        assert.ok(fan >= 3, `${what}: ${fan} facets at the apex`);
+        assert.ok(worst < angularDeflection, `${what}: the mesh's worst ${worst}`);
+        assert.ok(y.surfaceAngleCheck === CHECK.sampled || y.surfaceAngleCheck === CHECK.bounded, what);
+        if (y.surfaceAngleCheck === CHECK.sampled) {
+          assert.ok(Math.abs(y.maxSurfaceAngleDeviationRadians - worst) < 1e-6,
+            `${what}: ${y.maxSurfaceAngleDeviationRadians} against ${worst}`);
+        } else {
+          assert.ok(y.maxSurfaceAngleDeviationRadians >= worst - 1e-6
+            && y.maxSurfaceAngleDeviationRadians <= angularDeflection, `${what}: ${y.maxSurfaceAngleDeviationRadians}`);
+        }
+      }
+});
+
+test('reported: a pole\'s fan where the normal varies along its generators (a B-spline apex, its rows bent) judged '
+  + 'along each facet, the middle of its other corners\' directions; a sphere\'s pole, whose normal is one, measured '
+  + 'exactly; both natively and as WebAssembly', { skip }, async () => {
+  const builds = [await tessellator(), new KerneTessellator()];
+  await builds[1]!.init({ runAs: 'wasm' });
+  /** The worst angle over the face's facets' corners, `normal` giving a corner's (j of triangle p) unit normal. */
+  const worstOf = (r: TessellationResult, normal: (p: number[][], j: number) => number[]) => {
+    const f = r.faces[0]!;
+    const at = (v: number) => [0, 1, 2].map((i) => r.positions[3 * v + i]! + (r.origin?.[i] ?? 0));
+    let worst = 0;
+    for (let i = f.start; i < f.start + f.count; i += 3) {
+      const p = [0, 1, 2].map((j) => at(r.indices[i + j]!));
+      const e = p[1]!.map((x, j) => x - p[0]![j]!), h = p[2]!.map((x, j) => x - p[0]![j]!);
+      const g = [e[1]! * h[2]! - e[2]! * h[1]!, e[2]! * h[0]! - e[0]! * h[2]!, e[0]! * h[1]! - e[1]! * h[0]!];
+      const gl = Math.hypot(g[0]!, g[1]!, g[2]!);
+      if (!(gl > 0)) continue;
+      for (let j = 0; j < 3; j++) {
+        const n = normal(p, j);
+        worst = Math.max(worst, Math.acos(Math.min(1, Math.max(-1, (g[0]! * n[0]! + g[1]! * n[1]! + g[2]! * n[2]!)
+          / gl))));
+      }
+    }
+    return worst;
+  };
+  // A sphere's cap round its pole and the rest past the other pole (radius 1 about the origin): the normal p, or -p
+  // where the face runs against the surface; at a pole one normal whichever way in.
+  for (const [k, t] of builds.entries())
+    for (const rest of [false, true]) {
+      const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(cap(false, rest).finish().buffer),
+        linearDeflection: 0.01, angularDeflection: 0.26 });
+      const y = r.reported![0]!, s = rest ? -1 : 1;
+      const want = worstOf(r, (p, j) => p[j]!.map((x) => s * x / Math.hypot(...p[j]!)));
+      assert.equal(y.surfaceAngleCheck, CHECK.measured);
+      assert.ok(Math.abs(y.maxSurfaceAngleDeviationRadians - want) < 1e-6,
+        `${k ? 'wasm' : 'default build'}, rest ${rest}: ${y.maxSurfaceAngleDeviationRadians} against ${want}`);
+    }
+  // A quarter apex: v from the apex (the row of poles at the origin) out to a quarter circle of radius 1 at z = 1, its
+  // middle row lifted 0.8, so the normal turns along each generator. A surface item, meshed over its whole domain.
+  const b = new BrepBuilder();
+  const arc = [[1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  b.addItem({ kind: 'surface', ref: b.addSurface({ kind: 'bspline', uDegree: 2, vDegree: 3, uKnots: [0, 1],
+    vKnots: [0, 1], uMultiplicities: [3, 3], vMultiplicities: [4, 4],
+    poles: arc.map((q) => [[0, 0, 0], [0, 0, 0.6], q.map((x) => 0.67 * x), q]), uClosed: false, vClosed: false,
+    selfIntersect: false, form: 'unspecified' }) });
+  const data = new Uint8Array(b.finish().buffer);
+  using g = await Geometry.open(data);
+  // (A corner's (u, v) by inversion; its normal S_u x S_v there, at the apex (v = 0, where it vanishes) just off it
+  // along the facet: at the middle of its other corners' u.)
+  const uvOf = (q: number[]) => { const inv = g.invertSurface(0, q, [0, 1, 0, 1], 1e-12);
+    return [inv.params[0]!, inv.params[1]!]; };
+  const normalAt = (u: number, v: number) => {
+    const e = g.evalSurface(0, [u, v], 1).values;
+    const a = [e[3]!, e[4]!, e[5]!], c = [e[6]!, e[7]!, e[8]!];
+    const n = [a[1]! * c[2]! - a[2]! * c[1]!, a[2]! * c[0]! - a[0]! * c[2]!, a[0]! * c[1]! - a[1]! * c[0]!];
+    const l = Math.hypot(n[0]!, n[1]!, n[2]!);
+    return n.map((x) => x / l);
+  };
+  const apexNormal = (p: number[][], j: number, side: 'middle' | 'one') => {
+    if (Math.hypot(...p[j]!) > 1e-9) { const [u, v] = uvOf(p[j]!); return normalAt(u!, v!); }
+    const u1 = uvOf(p[(j + 1) % 3]!)[0]!, u2 = uvOf(p[(j + 2) % 3]!)[0]!;
+    return normalAt(side === 'middle' ? 0.5 * (u1 + u2) : u1, 1e-7);
+  };
+  for (const [k, t] of builds.entries())
+    for (const [linearDeflection, angularDeflection] of [[0.01, 0.26], [0.3, 1]] as const) {
+      const what = `${k ? 'wasm' : 'default build'}, ${linearDeflection} mm, ${angularDeflection} rad`;
+      const r = await t.tessellate({ ...req('cube'), data, linearDeflection, angularDeflection });
+      const y = r.reported![0]!;
+      const want = worstOf(r, (p, j) => apexNormal(p, j, 'middle'));
+      // (Coarse, the apex's fan holds the face's worst, and a facet's other corners' one direction gives another.)
+      if (linearDeflection === 0.3) {
+        const oneSide = worstOf(r, (p, j) => apexNormal(p, j, 'one'));
+        assert.ok(Math.abs(oneSide - want) > 0.05, `${what}: ${oneSide} ${want}`);
+      }
+      assert.equal(y.surfaceAngleCheck, CHECK.sampled, what);
+      assert.ok(Math.abs(y.maxSurfaceAngleDeviationRadians - want) < 1e-5,
+        `${what}: ${y.maxSurfaceAngleDeviationRadians} against ${want}`);
+    }
 });
 
 test('reported: a check bounded only within the limit the face was meshed to (its distance within the deflection, its '

@@ -715,13 +715,12 @@ test('convert: the target by format (glTF rendering, 3MF and STEP with --step-me
       assert.equal((await run([cube, '-o', plain, '-b', 'occt', ...flags, '-j', workers])).code, 0);
       assert.deepEqual(fs.readFileSync(out), fs.readFileSync(plain), flags.join(' '));
     }
-    // Analysis: its 14 mm diagonals past 5 % of its size where a worker has the part's size (tess-kerne's), on
-    // every face and in SMLib's mesh too: each withheld, the part, left with no faces, failing and written without
-    // meshes; on the main thread no part's size, crit-longest-edge unverified, passing.
+    // Analysis: its 14 mm diagonals past 5 % of its size (tess-kerne's, measured in a worker or, with -j 0, on this
+    // thread as a worker does), on every face and in SMLib's mesh too: each withheld, the part, left with no faces,
+    // failing and written without meshes.
     const a = await run([cube, '-o', out, '-b', 'occt', '--target', 'analysis', '-j', workers]);
     assert.equal(a.code, 0, a.stderr);
     assert.ok(fs.existsSync(out));
-    if (workers === '0') { assert.deepEqual(partsFailing(a), []); continue; }
     assert.deepEqual(partsFailing(a), [['warning', 'analysis', ['number'], true]]);
     assert.deepEqual(counted(a), [1, 1, 1, 0, 0]);
     // (Written as a node without a mesh: the GLB's JSON chunk, after its 12-byte header and the chunk's 8.)
@@ -780,8 +779,8 @@ test('convert: the target by format (glTF rendering, 3MF and STEP with --step-me
   const sm = await run([cube, '-o', path.join(tmp, 'target.stp'), '--step-meshes', '-j', '0']);
   assert.deepEqual([sm.code, sm.summary!.target], [0, 'manufacturing']);
   // A part with a face withheld fails a target that wants closed meshes, whatever its other faces: the assembly
-  // under analysis on the main thread (no part's size, so crit-longest-edge unverified), each of its 5 parts with a
-  // few faces under 6.7 degrees (crit-smallest-angle past 1.5 x) and the rest passing.
+  // under analysis on the main thread, each of its 5 parts with faces in error, a few of them under 6.7 degrees
+  // (crit-smallest-angle past 1.5 x).
   const placed = (r: Run) => r.summary!.parts.placed;
   assert.equal(placed(await run([assembly, '-o', out, '-b', 'occt', '-j', '0'])), 18);
   // (-v: each face in error an error of its own, listed before the parts' summaries.)
