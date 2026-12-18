@@ -20,7 +20,7 @@ const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOu
 // finish in reverse order, and fails part 2.
 function scene(): Scene {
   const brep = (i: number) => ({
-    brep: { model: tagged(i) }, lods: [],
+    brep: { model: tagged(i) },
     name: `p${i}`, sources: [{ format: 'step', id: 100 + i }], properties: {},
     origin: [i, 0, 0] as [number, number, number],
   });
@@ -28,7 +28,7 @@ function scene(): Scene {
     unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [],
     parts: [brep(0), brep(1), brep(2),
-      { name: 'm', sources: [], properties: {}, origin: [0, 0, 0], lods: [] }, brep(3), brep(4)],
+      { name: 'm', sources: [], properties: {}, origin: [0, 0, 0] }, brep(3), brep(4)],
   };
 }
 

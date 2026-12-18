@@ -293,7 +293,7 @@ test('by target: the fallback given the expected counts the primary\'s triage ha
   }
 });
 
-const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0], lods: [],
+const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0],
   brep: { model } }], diagnostics: [], materials: [] } as unknown as Scene);
 
 test('tessellateScene\'s target: a face withheld that the fallback meshed too names its mesh\'s criteria as well: '

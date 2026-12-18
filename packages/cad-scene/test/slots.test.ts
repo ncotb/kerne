@@ -40,7 +40,7 @@ function fake(name: string, version: string, answer: () => TessellationResult): 
 
 const sceneOf = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
   overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-    properties: {}, origin: [0, 0, 0], lods: [], brep: { model } }] });
+    properties: {}, origin: [0, 0, 0], brep: { model } }] });
 
 test('tessellateScene: the mesh tessellated, its parameters, records and slot', async () => {
   const scene = sceneOf();

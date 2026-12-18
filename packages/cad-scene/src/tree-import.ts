@@ -312,7 +312,7 @@ function ourPart(ch: TreeNode, b: Builder): number {
   // (The node named as its placement is; the part's own name in our extras, from 2026-11-01.)
   const name = typeof ch.extras?.partName === 'string' ? ch.extras.partName : ch.name;
   const i = b.part(`ours:${num(ch.extras?.part)}`, () => ({ name, sources: sourcesOf(ch.extras?.sources),
-    properties: propertiesOf(ch.extras?.properties), origin: [0, 0, 0] as Vec3, lods: [],
+    properties: propertiesOf(ch.extras?.properties), origin: [0, 0, 0] as Vec3,
     ...(typeof ch.extras?.closed === 'boolean' ? { closed: ch.extras.closed } : {}),
     ...(measuresFrom(ch.extras?.measures) ? { measures: measuresFrom(ch.extras?.measures)! } : {}) }));
   const unit = unitFrom(ch.extras?.unit);
@@ -488,7 +488,7 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
         ? [{ face, material: x }] : []));
       mesh.provenance = 'file';
       return { name: n.name || 'part', sources: [], properties: {}, origin: [0, 0, 0] as Vec3,
-        lods: [], meshesFromFile: [mesh],
+        meshesFromFile: [mesh],
         ...(material !== undefined ? { material } : {}),
         ...(faceMaterials.length ? { faceMaterials } : {}) };
     });
@@ -587,7 +587,7 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
           ? [{ face, material: x }] : []));
         mesh.provenance = 'file';
         return { name: n.name || m.mode, sources: [], properties: {}, origin: [0, 0, 0] as Vec3,
-          lods: [], meshesFromFile: [mesh],
+          meshesFromFile: [mesh],
           ...(material !== undefined ? { material } : {}),
           ...(faceMaterials.length ? { faceMaterials } : {}) };
       });

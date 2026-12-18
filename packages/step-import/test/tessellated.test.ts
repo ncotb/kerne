@@ -103,7 +103,7 @@ test('a tessellated solid: faces by id, wound as Part 42 says (strips, fans), no
     assert.equal(scene.parts.length, 1);
     const part = scene.parts[0]!;
     assert.equal(part.brep, undefined);
-    assert.deepEqual([part.lods, part.meshesFromFile![0]!.provenance], [[], 'file']);
+    assert.deepEqual(['lods' in part, part.meshesFromFile![0]!.provenance], [false, 'file']);
     assert.equal(part.closed, true);
     const m = part.meshesFromFile![0]!;
     assert.deepEqual(m.faces.map((f) => [f.source, f.count]), [[101, 3], [102, 3], [103, 3], [104, 3]]);
@@ -318,13 +318,13 @@ test('pairing: by links among several B-rep parts; none without links (a warning
 #42=MANIFOLD_SOLID_BREP('',#41);
 #43=ADVANCED_BREP_SHAPE_REPRESENTATION('other',(#42),#16);`;
     const linked = await importStep(file(COMMON + PAIR + other + related([35, 43])));
-    const lods = (sc: Scene) => Object.fromEntries(sc.parts.map((p) => [p.name, p.meshesFromFile?.length ?? 0]));
-    assert.deepEqual(lods(linked.scene), { box: 1, other: 0 });
+    const files = (sc: Scene) => Object.fromEntries(sc.parts.map((p) => [p.name, p.meshesFromFile?.length ?? 0]));
+    assert.deepEqual(files(linked.scene), { box: 1, other: 0 });
     // Without links (the solid's and faces' dropped), two B-rep parts leave it a part of its own.
     const unlinked = PAIR.replace('#104=TESSELLATED_SOLID(\'\',(#101,#102,#103),#34)',
       '#104=TESSELLATED_SOLID(\'\',(#101,#102,#103),$)').replace(/\(\),#3[12],\(\)/g, '(),$,()');
     const apart = await importStep(file(COMMON + unlinked + other + related([35, 43])));
-    assert.deepEqual(lods(apart.scene), { 'box': 0, 'box tess': 1, 'other': 0 });
+    assert.deepEqual(files(apart.scene), { 'box': 0, 'box tess': 1, 'other': 0 });
     // Where it lies on its own is where the merged mesh lies.
     assert.deepEqual(triangles(linked.scene, 'box').tris, triangles(apart.scene, 'box tess').tris);
     assert.deepEqual(worldNormals(linked.scene, 'box'), worldNormals(apart.scene, 'box tess'));
@@ -332,7 +332,7 @@ test('pairing: by links among several B-rep parts; none without links (a warning
       && d.data.breps === 2));
     // With only the box, it pairs by being the one.
     const one = await importStep(file(COMMON + unlinked + related([35])));
-    assert.deepEqual(lods(one.scene), { box: 1 });
+    assert.deepEqual(files(one.scene), { box: 1 });
     assert.deepEqual(one.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [101, 102, 103]);
   });
 

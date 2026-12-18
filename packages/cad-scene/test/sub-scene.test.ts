@@ -31,7 +31,7 @@ function scene(cycle = true): Scene {
   const comp = (name: string, parts: object[], children: object[], material?: number) => ({ name, sources: [],
     properties: {}, parts, children, ...(material !== undefined ? { material } : {}) });
   const part = (name: string, extra: object = {}) => ({ name, sources: [], properties: {},
-    origin: [0, 0, 0] as [number, number, number], lods: [], meshesFromFile: [], ...extra });
+    origin: [0, 0, 0] as [number, number, number], meshesFromFile: [], ...extra });
   return {
     unit: 'millimetre',
     components: [

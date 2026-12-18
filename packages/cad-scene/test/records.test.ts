@@ -479,7 +479,7 @@ test('tessellateScene under manufacturing withholds the faces wound against each
       const r = flipped(sound(), 21);
       return q.records ? { ...r, records: faceRecords(q, r, model) } : r;
     } });
-  const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0], lods: [],
+  const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0],
     brep: { model } }], diagnostics: [], materials: [] } as unknown as Scene);
   const neighbours = new Set<number>();
   for (const faces of edgeUsers(model).values()) if (faces.includes(21)) for (const f of faces) neighbours.add(f);

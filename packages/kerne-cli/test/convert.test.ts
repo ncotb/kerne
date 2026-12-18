@@ -569,7 +569,7 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(counted(r).slice(0, 4), [5, 5, 5, 18]);
     const back = (await importStep(new Uint8Array(fs.readFileSync(out)))).scene;
-    assert.ok(back.parts.every((p) => p.brep && !p.lods.length && p.meshesFromFile?.length === 1));
+    assert.ok(back.parts.every((p) => p.brep && !('lods' in p) && p.meshesFromFile?.length === 1));
     // Each mesh's stated chordal deviation the worst its records (written with --extras) prove: the largest distance
     // over its faces written (with triangles, not withheld) where every one is measured or bounded, else none.
     const model = await openModel(parseStep(fs.readFileSync(out)));
@@ -1126,19 +1126,19 @@ FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 
 ENDSEC;END-ISO-10303-21;
 `;
 
-// A part's export mesh decides, not its levels: a level withholding a face or not a manifold, its export mesh clean,
-// doesn't fail it; its export mesh absent (tessellateScene clears it where a part fails) does; a part without a B-rep
-// only where it's named kept in error.
-const slotPart = (slot: object | undefined, level: object = {}, brep = true) => ({ name: 'p', sources: [],
+// A part's export mesh decides, not its other meshes: another slot's withholding a face or not a manifold, its
+// export mesh clean, doesn't fail it; its export mesh absent (tessellateScene clears it where a part fails) does; a
+// part without a B-rep only where it's named kept in error.
+const slotPart = (slot: object | undefined, other: object = {}, brep = true) => ({ name: 'p', sources: [],
   properties: {}, origin: [0, 0, 0], ...(brep ? { brep: { model: new DataView(new ArrayBuffer(8)) } } : {}),
-  lods: [{ from: 'tessellated', linearDeflection: 0.1, angularDeflection: 0.4, target: 'analysis',
-    mesh: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [], ...level } }],
+  meshForAnalysis: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
+    ...other },
   ...(slot ? { meshForExport: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(),
     faces: [], ...slot } } : {}) });
 
 test('failingParts: a part whose export mesh withholds a face, or is absent; not under rendering but where absent',
   () => {
-  const scene = { parts: [slotPart({ withheldFaces: [7] }), slotPart({}, { withheld: [7] }), slotPart(undefined),
+  const scene = { parts: [slotPart({ withheldFaces: [7] }), slotPart({}, { withheldFaces: [7] }), slotPart(undefined),
     slotPart(undefined, {}, false), slotPart({})] } as unknown as Scene;
   assert.deepEqual(failingParts(scene, 'analysis'), [0, 2]);
   // (Under rendering, written with its hole; a part without a mesh fails it all the same.)

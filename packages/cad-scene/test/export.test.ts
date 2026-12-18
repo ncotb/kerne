@@ -32,7 +32,7 @@ function scene(): Scene {
   const occ = (component: number, t: Mat4, name?: string) => (
     { component, transform: t, sources: [], properties: {}, ...(name ? { name } : {}) });
   const brep = (name: string) => (
-    { name, sources: [], properties: {}, origin: [0, 0, 0] as [number, number, number], lods: [],
+    { name, sources: [], properties: {}, origin: [0, 0, 0] as [number, number, number],
     brep: { model: tagged() } });
   return {
     unit: 'millimetre',
@@ -49,7 +49,7 @@ function scene(): Scene {
     parts: [
       { ...brep('plate'), material: 1, faceMaterials: [{ face: 7, material: 2 }] },
       brep('bolt'),
-      { name: 'wire', sources: [], properties: {}, origin: [5, 0, 0], lods: [], meshForExport: {
+      { name: 'wire', sources: [], properties: {}, origin: [5, 0, 0], meshForExport: {
         origin: [5, 0, 0], positions: new Float32Array(0), indices: new Uint32Array(0), faces: [],
         curvePositions: new Float32Array(6), curves: [{ source: 9, start: 0, count: 2 }] } },
       brep('failed'),
@@ -145,7 +145,7 @@ test('exportView: edges and curves on request', () => {
 test('exportView: a mesh part without faces is one group; a component inside itself', () => {
   const s = scene();
   s.parts[1] = { name: 'bolt', sources: [], properties: {}, origin: [0, 0, 0], material: 0,
-    lods: [], meshForExport: { ...bolt(), faces: [] } };
+    meshForExport: { ...bolt(), faces: [] } };
   s.components[2]!.children.push({ component: 1, transform: identity(), sources: [], properties: {} }); // 1 -> 2 -> 1
   const v = viewOf(s, new Map([[0, plate()]]));
   assert.deepEqual(v.looks[1]!.groups, [{ material: 0, start: 0, count: 3 }]);

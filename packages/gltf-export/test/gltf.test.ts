@@ -58,7 +58,7 @@ function scene(): Scene {
     ...(name ? { name } : {}) });
   const brep = (name: string) => (
     { name, sources: [{ format: 'step', id: 50 }], properties: { pn: 'X-1' },
-    origin: [0, 0, 0] as [number, number, number], lods: [],
+    origin: [0, 0, 0] as [number, number, number],
     brep: { model: new BrepBuilder().finish() } });
   return {
     unit: 'millimetre',

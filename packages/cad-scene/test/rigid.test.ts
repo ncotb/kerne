@@ -37,10 +37,10 @@ function tetra(origin: [number, number, number]): Mesh {
 }
 
 const meshPart = (name: string): Part => ({ name, sources: [], properties: {}, origin: [3, 1, 2],
-  lods: [], meshesFromFile: [tetra([3, 1, 2])] });
+  meshesFromFile: [tetra([3, 1, 2])] });
 function brepPart(name: string): Part {
   const model = cube().finish();
-  return { name, sources: [], properties: {}, origin: [0, 0, 0], brep: { model }, lods: [],
+  return { name, sources: [], properties: {}, origin: [0, 0, 0], brep: { model },
     measures: { by: 'source', faces: new Map([[21, { area: 1, perimeter: 4, valid: true,
       oracle: { area: 1, error: 1e-9 } }]]) } };
 }

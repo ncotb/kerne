@@ -11,7 +11,7 @@ await init();
 
 const mesh = (n: number): Mesh => ({ origin: [0, 0, 0], positions: new Float32Array(9 * n),
   indices: Uint32Array.from({ length: 3 * n }, (_, i) => i), faces: [] });
-const part = (): Part => ({ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], lods: [] });
+const part = (): Part => ({ name: 'p', sources: [], properties: {}, origin: [0, 0, 0] });
 const triangles = (m: Mesh | undefined) => (m ? m.indices.length / 3 : 0);
 
 test('exportView draws each part\'s export mesh, none of its other meshes; a part without one draws nothing', () => {

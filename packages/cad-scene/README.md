@@ -149,7 +149,7 @@ Every importer leaves its scene in this form, and every consumer may count on it
 Every type of the scene, as `src/scene.ts` (and `src/tessellator.ts`, `src/records.ts`) declare them. A `?` after a field's name: optional. Types from cad-brep (`BrepData`, `BrepAnalysis`) are documented with [`@ncotb/cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md).
 
 - **The tree:** [`Scene`](#scene), [`Component`](#component), [`Occurrence`](#occurrence), [`PartRef`](#partref), [`Product`](#product), [`ExternalReference`](#externalreference), [`InstanceOverride`](#instanceoverride)
-- **Parts and geometry:** [`Part`](#part), [`Brep`](#brep), [`Measures`](#measures), [`FaceMeasures`](#facemeasures), [`WorkSpan`](#workspan), [`Lod`](#lod), [`MeshedBy`](#meshedby), [`FaceRecords`](#facerecords), [`AREA`](#area), [`CHECK`](#check), [`EXPECTED`](#expected), [`ORIENTATION`](#orientation), [`Mesh`](#mesh), [`EdgeKind`](#edgekind)
+- **Parts and geometry:** [`Part`](#part), [`Brep`](#brep), [`Measures`](#measures), [`FaceMeasures`](#facemeasures), [`WorkSpan`](#workspan), [`MeshedBy`](#meshedby), [`FaceRecords`](#facerecords), [`AREA`](#area), [`CHECK`](#check), [`EXPECTED`](#expected), [`ORIENTATION`](#orientation), [`Mesh`](#mesh), [`EdgeKind`](#edgekind)
 - **Tables and metadata:** [`Material`](#material), [`Layer`](#layer), [`SourceId`](#sourceid), [`Diagnostic`](#diagnostic), [`DiagnosticCode`](#diagnosticcode), [`Properties`](#properties), [`PropertyValue`](#propertyvalue)
 - **Geometry values:** [`Box`](#box), [`Sphere`](#sphere), [`SceneBounds`](#scenebounds), [`Vec3`](#vec3), [`Mat4`](#mat4)
 
@@ -249,7 +249,7 @@ A change to one instance in the expanded tree: with `ref`, only that part refere
 
 #### `Part`
 
-One shape representation with geometry: the unit of tessellation and caching. A product spanning several representations has several part references. A part holds exact geometry (`brep`), meshes (`lods`), or both; curves and points alone are a level whose mesh has no triangles; a part with neither is empty. A part with a B-rep is tessellated whatever source levels it has.
+One shape representation with geometry: the unit of tessellation and caching. A product spanning several representations has several part references. A part holds exact geometry (`brep`), meshes (`meshesFromFile`, and the slots for each purpose), or both; curves and points alone are a mesh with no triangles; a part with neither is empty. A part with a B-rep is tessellated whatever file meshes it has.
 
 | Field | Type | What |
 |---|---|---|
@@ -261,7 +261,6 @@ One shape representation with geometry: the unit of tessellation and caching. A 
 | `faceMaterials?` | `{ face: number; material: number }[]` | colours of single faces, over `material`: `face` a face id (STEP: an `ADVANCED_FACE`'s), `material` an index into `Scene.materials` |
 | `closed?` | `boolean` | whether its faces bound solids as the source states it (STEP: every face in a closed shell; false if any is in an open shell); absent where the source doesn't say (faces in no shell, tessellated faces, meshes). What a section can be capped on |
 | `brep?` | [`Brep`](#brep) | its exact geometry |
-| `lods` | [`Lod`](#lod)`[]` | its meshes, finest first (`addLod`, `chooseLod`: [`Lod`](#lod)) |
 | `meshesFromFile?` | [`Mesh`](#mesh)`[]` | every mesh the importer read for it (each `provenance` `'file'`) |
 | `meshForRendering?`, `meshForManufacturing?`, `meshForAnalysis?`, `meshForExport?` | [`Mesh`](#mesh) | its mesh for each purpose: one of `meshesFromFile`, or one a tessellator made (`provenance` `'tessellated'`, with `tessParams`); `tessellateScene` writes its target's slot (`TARGET_SLOTS`, target to slot, which `chooseFileMeshes` fills too; and `meshForExport` with `forExport`), the same mesh as the level it adds, and clears it where the part fails, so no older mesh stands for the run's; `sceneProblems` checks each is a tessellated mesh or one of `meshesFromFile` (`slotMesh`) |
 | `measures?` | [`Measures`](#measures) | its faces' areas and perimeters on the exact geometry, which its meshes are judged by; kept when the B-rep isn't (read back from our extras) |
@@ -311,30 +310,9 @@ A [part](#part)'s time in one phase (healing or meshing), on this thread's `perf
 | `endMs` | `number` | when it was done |
 | `ms` | `number` | the time it took: from when a worker took each of its jobs to the job's end (not its time waiting in a queue), plus its time on this thread (a backend run here, `tessellateScene`'s own work on its result) |
 
-#### `Lod`
-
-One level of detail of a [part](#part): a mesh, where it came from and how fine it is.
-
-| Field | Type | What |
-|---|---|---|
-| `mesh` | [`Mesh`](#mesh) | the mesh |
-| `from` | `'source' \| 'tessellated'` | the source file's, or made from the B-rep by a tessellator |
-| `linearDeflection?` | `number` | maximum distance from the surface, mm: as tessellated, or as the source states it |
-| `angularDeflection?` | `number` | maximum angle between adjacent normals, radians: likewise |
-| `edgeAngularDeflection?` | `number` | maximum turn of an edge's tangent across a chord, radians: as tessellated (sources state none) |
-| `minAngle?` | `number` | the smallest triangle angle asked, radians, where one was given |
-| `backend?` | `string` | the tessellator that made it: its name and version, for people (`meshedBy` to count by) |
-| `meshedBy?` | [`MeshedBy`](#meshedby) | whose triangles its faces have, where `FallbackTessellator` made it |
-| `records?` | [`FaceRecords`](#facerecords) | its faces' triage records, where `tessellateScene` was asked for them ([Targets](#targets-judging-meshes-and-the-fallback-triage)) |
-| `target?` | `string` | the target it was made for, by name: its meshing limits asked and its faces in error withheld. `chooseLod` takes it as an exact match only for that target |
-| `withheld?` | `number[]` | the faces withheld from `mesh` as errors under `target` (their records still in `records`), by id |
-| `expectedFrom?` | `'reported' \| 'counted' \| 'none'` | where the expected counts its faces were triaged by (crit-triangles) came from: the backend's reported counts, counted for triage (a pool's triage job), or none (crit-triangles without a count); absent where it wasn't triaged |
-
-`addLod(part, lod)` adds a level finest first: before the first level whose linear deflection is coarser or unstated, a level without one after all those with one. A tessellated level replaces one from the same backend at the same deflections, smallest angle and target (equal to 1e-9 relative). `chooseLod(part, wanted)` picks the level to use: one tessellated at the wanted deflections, smallest angle and target (the last added, of several backends); else, of the levels with a linear deflection, the coarsest not coarser than wanted, or if all are coarser the finest of them; else the first. The viewer and the exporters use one level at a time.
-
 #### `MeshedBy`
 
-Whose triangles a [level](#lod)'s faces have, where `FallbackTessellator` made it.
+Whose triangles a result's faces have, where `FallbackTessellator` made it (`TessellationResult.meshedBy`; tessellateScene says it on the mesh as `facesFromFallback`, and the backends in `tessParams`).
 
 | Field | Type | What |
 |---|---|---|
@@ -439,7 +417,7 @@ A triangle mesh, with any wireframe edges, curves and points, in the [part](#par
 | `provenance?` | `'file' \| 'tessellated'` | read from the part's file, or made from its B-rep by a tessellator; absent where not said (a mesh made by hand) |
 | `tessParams?` | [`TessellationParameters`](#tessellationparameters) | what it was made with: present on every tessellated mesh; on a file mesh, where its file recorded them (our own export read back: our extras, STEP's records), else absent; on no other (`sceneProblems`' `tessParams`) |
 | `sourceBrepHash?` | `string` | the B-rep model and analysis it was made from (a file mesh judged against a model: those), as `sourceBrepHash` hashes them (SHA-256 over the model buffer's digest then the analysis buffer's): `tessellateScene` sets it on every mesh it makes, from the result's own (a pool's worker hashes a `cad-brep` request's model and analysis) or hashed on its own thread where the result has none; absent where there's no B-rep or it isn't known |
-| `faceTriageRecords?` | [`FaceRecords`](#facerecords) | its faces' triage records, where they were made (the same as its level's `records`) |
+| `faceTriageRecords?` | [`FaceRecords`](#facerecords) | its faces' triage records, where they were made (`tessellateScene`'s `records`, on with a target: [Targets](#targets-judging-meshes-and-the-fallback-triage)) |
 | `facesFromFallback?` | `'all' \| number[]` | the faces whose triangles the fallback made, by id ascending, or `'all'` for its whole result; absent: none |
 | `withheldFaces?` | `number[]` | the faces withheld from it, in error under its target (their records kept), by id |
 | `expectedFrom?` | `'reported' \| 'counted' \| 'none'` | where the expected counts its faces were triaged by came from (`TriageOutput`'s: the backend's reported counts, counted for triage, or none): set by `tessellateScene` on a mesh it triaged; absent where it wasn't |
@@ -795,7 +773,7 @@ import { SceneBuilder, identity } from '@ncotb/cad-scene';
 
 const b = new SceneBuilder({ properties: { format: 'mine' }, sourceUnit: 25.4 });
 const red = b.addMaterial({ color: [1, 0, 0], opacity: 1, sources: [] });
-const bolt = b.addPart({ name: 'bolt', sources: [], properties: {}, origin: [0, 0, 0], material: red, lods: [] });
+const bolt = b.addPart({ name: 'bolt', sources: [], properties: {}, origin: [0, 0, 0], material: red });
 const asm = b.addComponent({ name: 'assembly', sources: [], properties: {} });
 b.addPartRef(asm, { part: bolt, transform: identity() });
 b.addOccurrence('root', { component: asm, transform: identity(), sources: [], properties: {} });

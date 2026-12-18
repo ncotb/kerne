@@ -53,7 +53,7 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
   const d = cube().finish();
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model: d } }] });
   const pool = new KernePool({ backend: { module: new URL('./quads-backend.ts', import.meta.url).href,
     export: 'QuadsTessellator' }, workers: 1, cpuTimeoutMs: 200, cpuPollMs: 50, timeoutMs: 20_000 });
   const tess = new PooledTessellator(pool);

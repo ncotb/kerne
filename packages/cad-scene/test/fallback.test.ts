@@ -216,7 +216,7 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   assert.equal('meshOptions' in new FallbackTessellator(opted('a', {}), opted('b', {})).info, false);
   const scene: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { model } }] };
+      origin: [0, 0, 0], brep: { model } }] };
   const r = await tessellateScene(scene, t, { target: 'rendering' });
   // The part the primary failed: every face's triangles the fallback's (its whole), on the mesh too.
   const m = scene.parts[0]!.meshForRendering!;
