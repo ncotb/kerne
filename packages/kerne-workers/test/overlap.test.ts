@@ -6,6 +6,11 @@ import { healFix, partFeed, type Scene, tessellateScene, type TessellationReques
 import { healScene, type PartHealer, poolHealer } from '../../cad-heal/src/index.ts';
 import { healTestScene } from '../../cad-heal/test/scene.ts';
 import { KernePool, PooledTessellator } from '../src/node.ts';
+import { init as initGeom } from '@ncotb/cad-geom';
+
+// (cad-geom on this thread, as every host that meshes loads it: tessellateScene measures here the records of a result
+// that comes without them, taking the part's size from it; each test may run alone.)
+await initGeom();
 
 const healModule = new URL('../../cad-heal/src/index.ts', import.meta.url).href;
 const kerne = { module: new URL('../../tess-kerne/src/index.ts', import.meta.url).href, export: 'KerneTessellator' };
