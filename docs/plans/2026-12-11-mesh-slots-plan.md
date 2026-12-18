@@ -55,9 +55,9 @@ A file mesh's stated accuracy (STEP's `CHORDAL_DEVIATION`, `ANGULAR_DEVIATION`, 
 - `meshesFromFile?: Mesh[]`: every mesh the importer read for the part;
 - `meshForRendering?`, `meshForManufacturing?`, `meshForAnalysis?`, `meshForExport?`: each a reference to a mesh of `meshesFromFile` or a tessellated one.
 
-**`Measures`** gains `sourceBrepHash`: the model the measures are of. A part's file meshes are judged against its unhealed model and a tessellation is made from the healed one, so the measures name theirs.
+**`Measures`** gains `sourceBrepHash`: the model the measures are of. Every B-rep part is healed before its file meshes are judged or chosen (the user's decision, 2026-12-18), so a file mesh is judged against the healed model a tessellation is made from; the measures still name theirs, as a part healed again names another model.
 
-`Lod`, `MeshedBy`, `addLod` and `chooseLod` are removed.
+`Lod`, `addLod` and `chooseLod` are removed. `MeshedBy` stays as the tessellation result's (the fallback gives it on every result); only its use on `Lod` goes.
 
 ### 2. Face records
 
@@ -287,7 +287,7 @@ Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the
 | kerne-cli (the parity plan's lane) | 5 |
 | The viewer's lane | 6 |
 
-**The additive route.** Step 1 adds the slots, `meshesFromFile`, `TessellationParameters` and the `Mesh` fields beside `Part.lods`, and `tessellateScene` fills both; every reader moves to the slots in its own step; `Lod`, `MeshedBy`, `addLod` and `chooseLod` are removed last, at M4, in one commit. Every merge point is then a tree that builds and passes, at the cost of both representations living together until M4. The alternative, the plan as first written (levels removed in step 1), is one breaking merge across every file that reads levels, with no passing tree between M1 and M3.
+**The additive route.** Step 1 adds the slots, `meshesFromFile`, `TessellationParameters` and the `Mesh` fields beside `Part.lods`, and `tessellateScene` fills both; every reader moves to the slots in its own step; `Lod`, `addLod`, `chooseLod` and `MeshedBy`'s use on `Lod` are removed last, at M4, in one commit. Every merge point is then a tree that builds and passes, at the cost of both representations living together until M4. The alternative, the plan as first written (levels removed in step 1), is one breaking merge across every file that reads levels, with no passing tree between M1 and M3.
 
 **Order and merge points.**
 
