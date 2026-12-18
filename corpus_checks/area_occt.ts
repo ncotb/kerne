@@ -30,7 +30,7 @@ import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { AreaOracle, trusted, type OracleResult, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusFiles, dropLevels, partSubset, plantedPart, plantVerdict, shortName, judgeHere, triageIn }
   from './corpus.ts';
-import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -125,14 +125,15 @@ export const check: FileCheck<undefined, Tallies> = {
         export: 'OcctTessellator' }, workers: meshWorkers }));
     await pool.init();
   },
-  async file(path) {
+  async file(path, _job, ctx) {
     const T = fresh(), { coverage, areaHist, perimHist, judged, offRows, undetectedRows, alarmRows } = T;
     const bytes = fs.readFileSync(path);
     if (bytes.length > maxBytes) { T.skipped++; return T; }
     const name = shortName(path);
     let scene: Scene, model: StepModel, semantics: Semantics;
     try {
-      ({ scene, model, semantics } = await importStep(bytes, { heal: { heal: true } }));
+      // (Its progress, healing's within a part too, relayed: a slow heal isn't silent past the runner's watchdog.)
+      ({ scene, model, semantics } = await importStep(bytes, { ...importProgress(ctx), heal: { heal: true } }));
     } catch (e) {
       T.failed.push(`${name}: import failed: ${(e as Error).message}`);
       return T;
@@ -142,7 +143,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { target: 'manufacturing',
       linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, triage: triageIn(pool),
-      onPart: (i, m) => { meshes.set(i, m); } });
+      onPart: (i, m, done, total) => { meshes.set(i, m); ctx.progress(`meshed ${done}/${total}`); } });
     dropLevels(scene);
     for (const d of diagnostics) {
       // (A part failed whole: thrown, or said by the backend in its result, as OCCT's abort is.)
