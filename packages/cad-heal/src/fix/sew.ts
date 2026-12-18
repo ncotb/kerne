@@ -10,8 +10,9 @@
 //
 // Sewing alone closes no shell where sources keep each face apart (a sheet body per face, or loose faces in no shell)
 // and healing doesn't re-form shells, so it re-forms them where it sewed: the sheet bodies its sewn edges connect
-// joined into one (the lowest row's, its id kept; items naming the others name it), loose faces it connects given a
-// shell and sheet body of their own (ids left for withFreshIds), and their faces' shells re-formed by connectivity as
+// joined into one (the lowest row's, its id kept; the first item naming one of them names it, the others dropped, as
+// each item is drawn once), loose faces it connects given a shell and sheet body of their own (ids left for
+// withFreshIds), and their faces' shells re-formed by connectivity as
 // cad-brep's rule 8 forms them, each closed exactly when every edge its faces use is used twice in it, a body of one
 // closed shell a solid (rule 11). Closed shells it didn't touch stay as they are.
 //
@@ -445,22 +446,48 @@ function reshell(m: BrepData, sewnRows: Set<number>): Pick<SewResult, 'model' | 
     shell.count.push(x.faces.length), shell.id.push(x.id);
     for (let j = 0; j < x.faces.length; j++) faceUse.push(x.faces[j]!);
   }
-  const itemRef = Int32Array.from(m.item.ref);
-  for (let i = 0; i < itemRef.length; i++) {
-    if (m.item.kind[i] === ITEM_KIND.body && itemRef[i]! >= 0) itemRef[i] = bodyTo[itemRef[i]!]!;
+  // Each item is drawn once (cad-brep's README, "Items"). Items naming a joined body name the body it joined, the first
+  // kept (its id), the others dropped; a face item whose face is now in a body's shell (a loose face sewn) is drawn
+  // by that body: dropped where an item names the body, else made its item (its row and id kept), the body's first.
+  const bodyOfFace = new Int32Array(nf).fill(-1);
+  for (let b = 0; b < bd.kind.length; b++) {
+    if (bd.kind[b] === BODY_KIND.wire) continue;
+    for (let k = bd.first[b]!; k < bd.first[b]! + bd.count[b]!; k++) {
+      for (const f of Array.from(sh[member[k]!]!.faces)) if (bodyOfFace[f]! < 0) bodyOfFace[f] = b;
+    }
+  }
+  const named = new Uint8Array(bd.kind.length);
+  for (let i = 0; i < m.item.kind.length; i++) {
+    if (m.item.kind[i] === ITEM_KIND.body && m.item.ref[i]! >= 0) named[bodyTo[m.item.ref[i]!]!] = 1;
+  }
+  const item = { kind: [] as number[], ref: [] as number[], id: [] as number[] };
+  const kept = new Uint8Array(bd.kind.length);
+  for (let i = 0; i < m.item.kind.length; i++) {
+    let kind = m.item.kind[i]!, ref = m.item.ref[i]!;
+    if (kind === ITEM_KIND.body && ref >= 0) {
+      ref = bodyTo[ref]!;
+      if (kept[ref]) continue;
+      kept[ref] = 1;
+    } else if (kind === ITEM_KIND.face && ref >= 0 && bodyOfFace[ref]! >= 0) {
+      const b = bodyOfFace[ref]!;
+      if (named[b] || kept[b]) continue;
+      kind = ITEM_KIND.body, ref = b, kept[b] = 1;
+    }
+    item.kind.push(kind), item.ref.push(ref), item.id.push(m.item.id[i]!);
   }
   const columns: Record<string, ArrayLike<number>> = {
     'shell.kind': shell.kind, 'shell.declared': shell.declared, 'shell.first': shell.first,
     'shell.count': shell.count, 'shell.id': shell.id, 'faceUse.face': faceUse, 'body.kind': bd.kind,
     'body.declared': bd.declared,
-    'body.first': bd.first, 'body.count': bd.count, 'body.id': bd.id, 'member.ref': member, 'item.ref': itemRef,
+    'body.first': bd.first, 'body.count': bd.count, 'body.id': bd.id, 'member.ref': member, 'item.kind': item.kind,
+    'item.ref': item.ref, 'item.id': item.id,
   };
   // The copy table without the rows of ids the joins and re-formed shells dropped (validateBrep's copyWithoutRow).
   const held = new Set<number>();
-  for (const t of ['curve', 'surface', 'vertex', 'edge', 'coedge', 'loop', 'face', 'item'] as const) {
+  for (const t of ['curve', 'surface', 'vertex', 'edge', 'coedge', 'loop', 'face'] as const) {
     for (const x of m[t].id) if (x) held.add(x);
   }
-  for (const x of [...shell.id, ...bd.id]) if (x) held.add(x);
+  for (const ids of [shell.id, bd.id, item.id]) for (const x of ids) if (x) held.add(x);
   const copies: number[] = [];
   for (let k = 0; k < rowCount(m, 'copy'); k++) if (held.has(m.copy.id[k]!)) copies.push(k);
   if (copies.length !== rowCount(m, 'copy')) {
