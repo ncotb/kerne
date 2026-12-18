@@ -18,7 +18,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 9;
+export const RECORDS_VERSION = 10;
 
 /**
  * crit-area's classes, as FaceRecords stores them: unverified where the oracle trusts no area; unmeasurable where it
@@ -48,26 +48,17 @@ export const hasValue = (check: number): boolean => check === CHECK.measured || 
 const toDegrees = (r: number): number => r * 180 / Math.PI;
 
 /**
- * crit-triangles' expected count: none (unmeasured: no count asked, or the face failed before tess-kerne's count);
- * tess-kerne's first meshing's (tc_expected_counts, with TessellationRequest.recordExpected); the backend's own cap's
- * (tess-kerne's results); another backend's cap on its meshing of the same part (a foreign backend's face, where
- * FallbackTessellator has tess-kerne's mesh of the part: shareExpected).
- */
-export const EXPECTED = { none: 0, firstMeshing: 1, backend: 2, otherCap: 3 } as const;
-
-/**
  * crit-oriented: as the backend shipped it (judged right, or not judged: orient.ts's wrongShells), or turned by
  * orientResult.
  */
 export const ORIENTATION = { asShipped: 0, turned: 1 } as const;
 
 /**
- * What faceRecords takes besides the result: the part's size (cad-geom's partSize, for g) and each face's expected
- * triangles (tess-kerne's point cap's on the face's first meshing, for h), by face id, where known (0: no count).
+ * What faceRecords takes besides the result: the part's size (cad-geom's partSize, crit-longest-edge's reference).
+ * crit-triangles' expected counts aren't the records': triage counts them (triage.ts).
  */
 export interface RecordInputs {
   partSize?: number;
-  expected?: ReadonlyMap<number, number>;
 }
 
 /**
@@ -75,8 +66,8 @@ export interface RecordInputs {
  * doesn't mesh have a row with no triangles), measured on `r` as shipped: crit-complete, crit-manifold within
  * the face, crit-area (against the result's area oracle), crit-distance and crit-angle (the backend's own where it
  * reports them, TessellationResult.reported; else unchecked), crit-turned (against the shipped normals; unchecked
- * without them), crit-folds (from the facets alone), crit-smallest-angle, crit-longest-edge, crit-triangles (with
- * `inputs`) and crit-degenerate. Positions
+ * without them), crit-folds (from the facets alone), crit-smallest-angle, crit-longest-edge (its reference
+ * the part's size, `inputs`'), crit-triangles' count (the expected one triage's) and crit-degenerate. Positions
  * are Float32 minus the origin, compared exactly: a degenerate triangle has two corners at one position, and mesh
  * edges are welded by position.
  */
@@ -184,8 +175,6 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection'>, 
     out.foldArea[k] = foldArea;
     out.minAngle[k] = smallest === Infinity ? NaN : smallest;
     out.longestEdge[k] = longest;
-    const e = inputs.expected?.get(ids[k]!);
-    if (e !== undefined && e > 0) out.expected[k] = e, out.expectedSource[k] = EXPECTED.firstMeshing;
   }
   recordFans(out, r, ranges);
   if (model) faceTolerances(out, model);
@@ -288,8 +277,7 @@ function emptyRecords(ids: number[], partSize: number | undefined): FaceRecords 
     maxSurfaceDeflectionMillimeters: f64(NaN), deflectionCheck: new Uint8Array(n),
     maxSurfaceAngleDeviationDegrees: f64(NaN), surfaceAngleCheck: new Uint8Array(n),
     turned: new Int32Array(n).fill(-1), folds: new Uint32Array(n), foldArea: f64(0), minAngle: f64(NaN),
-    longestEdge: f64(0),
-    expected: f64(NaN), expectedSource: new Uint8Array(n), unsewnEdges: new Int32Array(n).fill(-1),
+    longestEdge: f64(0), unsewnEdges: new Int32Array(n).fill(-1),
     orientation: new Uint8Array(n), filled: new Uint8Array(n) };
 }
 
@@ -367,11 +355,9 @@ function judgeAreas(out: FaceRecords, r: TessellationResult, model: BrepData | u
 }
 
 /**
- * crit-distance, crit-angle and crit-triangles where the backend reports its own (TessellationResult.reported:
- * tess-kerne's): its distance and angle checks as CHECK says, the angle made degrees, and the expected count its point
- * cap meshed the face to
- * (its last meshing's), so it can't fail crit-triangles against a slightly different number; other backends'
- * crit-triangles the first meshing's (RecordInputs).
+ * crit-distance and crit-angle where the backend reports its own (TessellationResult.reported: tess-kerne's): its
+ * distance and angle checks as CHECK says, the angle made degrees. (Its expected counts are triage's to take:
+ * triage.ts's reportedCounts.)
  */
 function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMap<number, number>): void {
   for (const x of r.reported ?? []) {
@@ -381,7 +367,6 @@ function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMa
     out.maxSurfaceDeflectionMillimeters[k] = x.maxSurfaceDeflectionMillimeters;
     out.surfaceAngleCheck[k] = x.surfaceAngleCheck;
     out.maxSurfaceAngleDeviationDegrees[k] = toDegrees(x.maxSurfaceAngleDeviationRadians);
-    if (x.expected > 0) out.expected[k] = x.expected, out.expectedSource[k] = EXPECTED.backend;
   }
 }
 
@@ -417,8 +402,8 @@ export function recordSewn(records: FaceRecords, model: BrepData, open: readonly
 
 /**
  * The records with the faces the sliver fill meshed (fillResult) measured on `filled`, the result it made: each face
- * with no triangles in `records` and some in `filled` gets its row's measures of `filled` (k to l, but its sewing,
- * orientation and expected count, which the join, orientResult and the backend gave it), and `filled` set.
+ * with no triangles in `records` and some in `filled` gets its row's measures of `filled` (k to l, but its sewing and
+ * orientation, which the join and orientResult gave it), and `filled` set.
  */
 export function recordFilled(records: FaceRecords, filled: TessellationResult, model: BrepData,
   linearDeflection: number): FaceRecords {
@@ -427,7 +412,7 @@ export function recordFilled(records: FaceRecords, filled: TessellationResult, m
   records.entityId.forEach((id, k) => { if (records.triangles[k] === 0 && meshed.has(id)) ids.add(id); });
   if (!ids.size) return records;
   const fresh = faceRecords({ linearDeflection }, filled, model);
-  const keep = new Set(['unsewnEdges', 'orientation', 'expected', 'expectedSource']);
+  const keep = new Set(['unsewnEdges', 'orientation']);
   const out = composeRecords(records, fresh, ids) as unknown as Record<string, unknown>;
   for (const name of keep) out[name] = (records as unknown as Record<string, unknown>)[name];
   const mark = records.filled.slice();
@@ -490,24 +475,5 @@ export function recordsFromJson(j: unknown): FaceRecords | undefined {
     out[name] = new C(v.map((x) => (x === null ? NaN : Number(x))));
   }
   return out as unknown as FaceRecords;
-}
-
-/**
- * `records` with crit-triangles taken from `from`, another backend's records of the same part, where `from` has its own
- * cap's count (EXPECTED.backend: tess-kerne's) and `records` doesn't: its source EXPECTED.otherCap. `records` itself
- * where nothing is taken.
- */
-export function shareExpected(records: FaceRecords, from: FaceRecords): FaceRecords {
-  const rowOf = new Map<number, number>();
-  from.entityId.forEach((id, k) => rowOf.set(id, k));
-  let expected: Float64Array | undefined, source: Uint8Array | undefined;
-  records.entityId.forEach((id, k) => {
-    const j = rowOf.get(id);
-    if (j === undefined || from.expectedSource[j] !== EXPECTED.backend
-      || records.expectedSource[k] === EXPECTED.backend) return;
-    expected ??= records.expected.slice(), source ??= records.expectedSource.slice();
-    expected[k] = from.expected[j]!, source[k] = EXPECTED.otherCap;
-  });
-  return expected ? { ...records, expected, expectedSource: source! } : records;
 }
 

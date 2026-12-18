@@ -111,7 +111,7 @@ export interface TessellateOptions {
   /**
    * Where each part's mesh is triaged under `target` (triage.ts): a pool's triage job, which counts crit-triangles'
    * expected triangles in its worker where the backend didn't report them; default triagePart on this thread, which
-   * can't count (tess-kerne isn't loaded here) and reads the records' own counts instead.
+   * can't count (tess-kerne isn't loaded here): crit-triangles then without a count where the backend reported none.
    */
   triage?: Triage;
   /**

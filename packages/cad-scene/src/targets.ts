@@ -5,7 +5,7 @@
 // The one place the levels are defined.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { AREA, CHECK, EXPECTED, hasValue, ORIENTATION } from './records.ts';
+import { AREA, CHECK, hasValue, ORIENTATION } from './records.ts';
 import type { FaceRecords } from './tessellator.ts';
 
 export type TargetName = 'rendering' | 'manufacturing' | 'analysis';
@@ -187,8 +187,8 @@ export interface FaceClasses {
 
 /**
  * What classify needs besides the record: the request's deflections (crit-distance's and crit-angle's true limits),
- * and crit-triangles' expected counts by face id where triage counted them (triagePart); where `expected` is absent
- * the records' own count is read.
+ * and crit-triangles' expected counts by face id where triage has them (triagePart); a face without one has no
+ * count.
  */
 export interface ClassifyContext {
   linearDeflection: number;
@@ -283,8 +283,7 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
   // crit-triangles: min(ceiling, max(floor, multiple x expected)); without a count, passed to the floor, an error past
   // the ceiling, unverified between.
   const counted = ctx.expected?.get(records.entityId[k]!);
-  const expected = ctx.expected ? (counted !== undefined && counted > 0 ? counted : NaN)
-    : r('expectedSource') === EXPECTED.none ? NaN : r('expected');
+  const expected = counted !== undefined && counted > 0 ? counted : NaN;
   if (Number.isFinite(expected)) {
     const limit = Math.min(target.ceiling, Math.max(H_FLOOR, H_MULTIPLE * expected));
     c['crit-triangles'] = { class: byRatio(L['crit-triangles'], triangles / limit), value: triangles, limit,

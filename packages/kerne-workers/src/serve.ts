@@ -4,12 +4,11 @@
 // only bundle modules imported statically.
 
 import { openBrep } from '@ncotb/cad-brep';
-import { coded, edgeAngle, faceRecords, NO_AREA_ORACLE, NO_MESH_JUDGE, type RecordInputs, setAreaOracle,
+import { coded, faceRecords, NO_AREA_ORACLE, NO_MESH_JUDGE, type RecordInputs, setAreaOracle,
   setMeshJudge, sha256, TessellationError, type TessellationRequest, type TessellationResult, type Tessellator,
   type TessellatorInfo } from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle, meshJudge } from '@ncotb/cad-oracle';
 import { Geometry, geomModule, init as initGeom } from '@ncotb/cad-geom';
-import { KerneTessellator } from '@ncotb/tess-kerne';
 import type { WorkerPort } from './protocol.ts';
 
 // oracleHere's load, started once per thread.
@@ -65,91 +64,48 @@ function buffers(r: TessellationResult): ArrayBuffer[] {
   return [...out];
 }
 
-/** What tess-kerne gives a face's record (h): each face's expected count, for a request. */
-interface RecordHelper {
-  expectedCounts(req: Pick<TessellationRequest, 'data' | 'linearDeflection' | 'angularDeflection'
-    | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize'
-    | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'analysis'>): Map<number, number>;
-}
-const isHelper = (t: unknown): t is RecordHelper => typeof (t as RecordHelper | undefined)?.expectedCounts
-  === 'function';
-
 /**
- * tess-kerne with its defaults, for the expected counts in another backend's records: its module instantiated on the
- * first request asking for them (recordExpected; only then: it's a few MB of WebAssembly; importing the package loads
- * none). tess-kerne's own results report theirs. Imported
- * statically: the viewer's worker bundles tess-kerne anyway, and a dynamic import there is a build warning.
+ * The last parts' sizes by a hash of their payload: a part meshed by a primary and then a fallback (two pools, each its
+ * own workers, so per worker only when one worker meshes it twice) or asked again measured once.
  */
-let helper: Promise<RecordHelper> | undefined;
-const recordHelper = (tess: Tessellator) => isHelper(tess) ? Promise.resolve(tess) : helper ??= (async () => {
-  const t: Tessellator = new KerneTessellator();
-  await t.init();
-  if (!isHelper(t)) throw new Error('tess-kerne has no expectedCounts');
-  return t;
-})();
-
-/**
- * The last parts' record inputs by a hash of their payload, analysis and the request's deflections and meshing limits
- * (minAngle, maxEdge, elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, the budgets: the expected counts
- * depend on them): a part meshed by a primary and then a fallback (two pools, each its own workers, so per worker only
- * when one worker meshes it twice) or asked again counted once.
- */
-const inputsCache = new Map<string, RecordInputs>();
-const INPUTS_KEPT = 8;
+const sizeCache = new Map<string, RecordInputs>();
+const SIZES_KEPT = 8;
 
 /**
  * The result's triage records (cad-scene's records.ts) for its request: crit-longest-edge by cad-geom's partSize (the
- * one module every thread takes it from, so records made here and on a pool's calling thread agree to the bit),
- * crit-triangles by tess-kerne.
+ * one module every thread takes it from, so records made here and on a pool's calling thread agree to the bit).
+ * crit-triangles' expected counts are triage's (cad-scene's triage.ts, the pool's triage job), not the records'.
  */
-async function withRecords(tess: Tessellator, req: TessellationRequest, r: TessellationResult): Promise<void> {
+async function withRecords(req: TessellationRequest, r: TessellationResult): Promise<void> {
   if (req.format !== 'cad-brep') return;
   const data = new Uint8Array(req.data);
   const model = openBrep(data.buffer);
-  const hex = async (u: Uint8Array) => Array.from(await sha256(new Uint8Array(u)), (x) => x.toString(16)
-    .padStart(2, '0')).join('');
-  const key = `${isHelper(tess) ? 'own' : 'helper'}:${req.recordExpected ? 1 : 0}:${req.linearDeflection},`
-    + `${req.angularDeflection},${edgeAngle(req)},${req.minAngle ?? ''},${req.maxEdge ?? ''},`
-    + `${req.elementaryStretchCap ?? ''},${req.elementaryWidthSize ?? ''},${req.freeFormStretchCap ?? ''},`
-    + `${req.elementaryStretchBudget ?? ''},${req.freeFormStretchBudget ?? ''}:`
-    + `${await hex(data)}:${req.analysis ? await hex(req.analysis) : ''}`;
-  let inputs = inputsCache.get(key);
+  const key = Array.from(await sha256(new Uint8Array(data)), (x) => x.toString(16).padStart(2, '0')).join('');
+  let inputs = sizeCache.get(key);
   if (!inputs) {
     try {
-      // (tess-kerne's own results: crit-triangles the counts it capped by, which it reports; another backend's only
-      // where the request pays for tess-kerne's first meshing, recordExpected, else unmeasured here.)
       await initGeom();
-      let partSize: number;
-      {
-        using g = new Geometry(geomModule(), data);
-        partSize = g.partSize();
-      }
-      inputs = isHelper(tess) || !req.recordExpected ? { partSize }
-        : { partSize, expected: (await recordHelper(tess)).expectedCounts(req) };
+      using g = new Geometry(geomModule(), data);
+      inputs = { partSize: g.partSize() };
     } catch (e) {
       r.diagnostics.push(coded('warning', 'pool.recordInputsFailed', { error: message(e) }));
       inputs = {};
     }
-    inputsCache.set(key, inputs);
-    if (inputsCache.size > INPUTS_KEPT) inputsCache.delete(inputsCache.keys().next().value!);
+    sizeCache.set(key, inputs);
+    if (sizeCache.size > SIZES_KEPT) sizeCache.delete(sizeCache.keys().next().value!);
   }
   r.records = faceRecords(req, r, model, inputs);
 }
 
 /**
  * A backend run on the calling thread (no pool) whose results' triage records are measured as a pool's worker measures
- * them (crit-longest-edge's part size and crit-triangles' counts by tess-kerne), so a part is judged alike here and in
- * a pool; without it, tessellateScene records here without the part's size, and crit-longest-edge goes unchecked. The
- * thread needs its mesh judge (oracleHere) first. `own`, where `inner` wraps the backend (to pass it init options):
- * the backend itself, so a tess-kerne backend measures with its own instance rather than this thread loading a second
- * (the records are the same either way).
+ * them (crit-longest-edge's part size by cad-geom), so a part is judged alike here and in a pool. The thread needs
+ * its mesh judge (oracleHere) first.
  */
 export class RecordedHere implements Tessellator {
   private readonly inner: Tessellator;
-  private readonly own: Tessellator;
-  constructor(inner: Tessellator, own: Tessellator = inner) {
+  constructor(inner: Tessellator) {
     this.inner = inner;
-    this.own = own;
   }
 
   /** The backend's info. */
@@ -161,7 +117,7 @@ export class RecordedHere implements Tessellator {
   async tessellate(req: TessellationRequest, onProgress?: Parameters<Tessellator['tessellate']>[1]):
     Promise<TessellationResult> {
     const r = await this.inner.tessellate(req, onProgress);
-    if (req.records) await withRecords(this.own, req, r);
+    if (req.records) await withRecords(req, r);
     return r;
   }
 
@@ -236,7 +192,7 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
       const result = await tess.tessellate(msg.req, (progress) => port.post({ type: 'progress', id, progress,
         ...cpu() }, []));
       if (failed) result.diagnostics.push(coded('warning', 'pool.oracleFailed', { error: failed }));
-      if (msg.req.records) await withRecords(tess, msg.req, result);
+      if (msg.req.records) await withRecords(msg.req, result);
       const memory = tess.memoryBytes?.();
       port.post({ type: 'result', id: msg.id, result, ...(memory === undefined ? {} : { memory }), ...cpu() },
         buffers(result));

@@ -4,10 +4,10 @@ import { BrepBuilder } from '@ncotb/cad-brep';
 import { init as initGeom } from '@ncotb/cad-geom';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { TARGETS, AREA, CHECK, composeRecords, edgeUsers, EXPECTED, FallbackTessellator, faceRecords, joinResult,
-  oracleMeasures, ORIENTATION, orientResult, recordsFromJson, recordSewn, recordsJson, shareExpected,
+import { TARGETS, AREA, CHECK, composeRecords, edgeUsers, FallbackTessellator, faceRecords, joinResult,
+  oracleMeasures, ORIENTATION, orientResult, recordsFromJson, recordSewn, recordsJson,
   type FaceRecords, MeshJudgeError, NO_MESH_JUDGE, setMeshJudge, type TessellationRequest, type TessellationResult,
-  type Tessellator } from '../src/index.ts';
+  type Tessellator, triagePart } from '../src/index.ts';
 
 import { plate, plateMesh, R } from './plate.ts';
 import './host-modules.ts';
@@ -55,7 +55,7 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
       areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: NaN, deflectionCheck: CHECK.unmeasured,
       maxSurfaceAngleDeviationDegrees: NaN, surfaceAngleCheck: CHECK.unmeasured, turned: 0, folds: 0, foldArea: 0,
       minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
-      expected: NaN, expectedSource: EXPECTED.none, unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
+      unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
       `#${id}`);
   }
   // Without normals: crit-turned unchecked; without edge polylines: holes unknown; without the model: only the meshed
@@ -284,26 +284,22 @@ test('crit-turned, crit-smallest-angle and crit-longest-edge: turned facets agai
   assert.deepEqual(of(faceRecords(req, split, model), 26), of(faceRecords(req, sound(), model), 26));
 });
 
-test('crit-distance, crit-angle and crit-triangles: the backend\'s own checks and expected counts where it reports '
-  + 'them, else the first meshing\'s',
+test('crit-distance and crit-angle: the backend\'s own checks where it reports them; its expected counts not the '
+  + 'records\' (triage\'s)',
   () => {
     const r = { ...sound(), reported: [{ entityId: 21, deflectionCheck: CHECK.sampled,
       maxSurfaceDeflectionMillimeters: 0.3, surfaceAngleCheck: CHECK.unmeasured, maxSurfaceAngleDeviationRadians: NaN,
       expected: 12 },
     { entityId: 22, deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.001,
       surfaceAngleCheck: CHECK.measured, maxSurfaceAngleDeviationRadians: Math.PI / 2, expected: 0 }] };
-    const rec = faceRecords(req, r, model, { expected: new Map([[21, 10], [22, 5], [23, 0]]) });
+    const rec = faceRecords(req, r, model);
     assert.deepEqual([of(rec, 21).deflectionCheck, of(rec, 21).maxSurfaceDeflectionMillimeters,
       of(rec, 21).surfaceAngleCheck, of(rec, 21).maxSurfaceAngleDeviationDegrees], [CHECK.sampled, 0.3,
       CHECK.unmeasured, NaN]);
-    assert.deepEqual([of(rec, 21).expected, of(rec, 21).expectedSource], [12, EXPECTED.backend]);
-    // (The backend's count 0: none of its own, the first meshing's kept.)
-    assert.deepEqual([of(rec, 22).expected, of(rec, 22).expectedSource], [5, EXPECTED.firstMeshing]);
+    assert.ok(!('expected' in rec) && !('expectedSource' in rec));
     assert.deepEqual([of(rec, 22).deflectionCheck, of(rec, 22).maxSurfaceDeflectionMillimeters,
       of(rec, 22).surfaceAngleCheck, of(rec, 22).maxSurfaceAngleDeviationDegrees], [CHECK.bounded, 0.001,
       CHECK.measured, 90]);
-    // A count of 0 is no count.
-    assert.deepEqual([of(rec, 23).expected, of(rec, 23).expectedSource], [NaN, EXPECTED.none]);
     assert.equal(of(rec, 24).deflectionCheck, CHECK.unmeasured);  // (no judge on this thread)
   });
 
@@ -348,22 +344,11 @@ test('records compose as their meshes do, and survive JSON (NaN as null)', () =>
   assert.equal(recordsFromJson({ entityId: [1], triangles: [] }), undefined);
 });
 
-test('crit-triangles shared: a face without a count of its own takes the other backend\'s cap where it has one, as the '
-  + 'fallback composes the part', async () => {
+test('FallbackTessellator triages both meshes by the primary\'s reported counts (those its mesh was capped by), else '
+  + 'by the fallback\'s where only it reports them; the records carry none', async () => {
   const reported = (expected: number) => FACES.map((entityId) => ({ entityId, deflectionCheck: CHECK.bounded,
     maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
     expected }));
-  const own = faceRecords(req, { ...sound(), reported: reported(7) }, model);
-  const foreign = faceRecords(req, sound(), model, { expected: new Map([[21, 3]]) });
-  const s = shareExpected(foreign, own);
-  assert.deepEqual([...s.expected], FACES.map(() => 7));
-  assert.deepEqual([...s.expectedSource], FACES.map(() => EXPECTED.otherCap));
-  assert.equal(shareExpected(own, foreign), own, 'its own cap kept');
-  const other = faceRecords(req, { ...sound(), reported: reported(9) }, model);
-  assert.deepEqual([...shareExpected(own, other).expected], FACES.map(() => 7), 'its own cap, not the other\'s');
-  assert.equal(shareExpected(foreign, foreign), foreign, 'nothing to take');
-  // Through FallbackTessellator: the primary (its own caps reported) leaves face 23 without triangles, the fallback's
-  // mesh of it taken with the primary's count.
   const backend = (name: string, answer: () => TessellationResult): Tessellator => ({
     info: { name, version: '1', license: 'A', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true,
       supportsCurves: false },
@@ -372,35 +357,35 @@ test('crit-triangles shared: a face without a count of its own takes the other b
       const r = answer();
       return q.records ? { ...r, records: faceRecords(q, r, model) } : r;
     } });
-  const primary = () => {
-    const r = sound();
-    return { ...r, faces: r.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f)), reported: reported(7) };
+  // Face 23 without triangles in the primary's mesh: the fallback asked, its mesh of 23 taken.
+  const holed = (r: TessellationResult) => ({ ...r, faces: r.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 }
+    : f)) });
+  // Each triage's counts: the reported ones it was given, by face (none: undefined).
+  const run = async (a: () => TessellationResult, b: () => TessellationResult) => {
+    const seen: (number[] | undefined)[] = [];
+    const t = new FallbackTessellator(backend('a', a), backend('b', b), { triage: async (input) => {
+      seen.push(input.reported && FACES.map((id) => input.reported!.count[[...input.reported!.entityId].indexOf(id)]!));
+      return triagePart(input);
+    } });
+    await t.init();
+    const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
+      linearDeflection: D, angularDeflection: 0.5, records: true });
+    assert.match(r.backend!, /with 1 face by b/);
+    assert.equal(of(r.records!, 23).triangles, 2);
+    assert.ok(!('expected' in r.records!));
+    return seen;
   };
-  const t = new FallbackTessellator(backend('a', primary), backend('b', sound));
-  await t.init();
-  const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
-    linearDeflection: D,
-    angularDeflection: 0.5, records: true });
-  assert.match(r.backend!, /with 1 face by b/);
-  assert.equal(of(r.records!, 23).triangles, 2);
-  assert.deepEqual([of(r.records!, 23).expected, of(r.records!, 23).expectedSource], [7, EXPECTED.otherCap]);
-  assert.deepEqual([of(r.records!, 21).expected, of(r.records!, 21).expectedSource], [7, EXPECTED.backend]);
-  // The other way round: a foreign primary, its faces the fallback's caps.
-  const foreignFirst = () => {
-    const x = sound();
-    return { ...x, faces: x.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f)) };
-  };
-  const u = new FallbackTessellator(backend('a', foreignFirst), backend('b', () => ({ ...sound(),
-    reported: reported(5) })));
-  await u.init();
-  const ru = await u.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
-    linearDeflection: D,
-    angularDeflection: 0.5, records: true });
-  assert.match(ru.backend!, /with 1 face by b/);
-  assert.deepEqual([of(ru.records!, 21).expected, of(ru.records!, 21).expectedSource], [5, EXPECTED.otherCap]);
-  assert.deepEqual([of(ru.records!, 23).expected, of(ru.records!, 23).expectedSource], [5, EXPECTED.backend]);
+  const sevens = FACES.map(() => 7), fives = FACES.map(() => 5);
+  // The primary's (7) for its mesh, the fallback's and the composite's, though the fallback reports its own (5).
+  assert.deepEqual(await run(() => ({ ...holed(sound()), reported: reported(7) }), () => ({ ...sound(),
+    reported: reported(5) })), [sevens, sevens, sevens]);
+  // A primary reporting none: its mesh triaged without, then again with the fallback's, as the fallback's and the
+  // composite's.
+  assert.deepEqual(await run(() => holed(sound()), () => ({ ...sound(), reported: reported(5) })),
+    [undefined, fives, fives, fives]);
+  // Neither reporting: none.
+  assert.deepEqual(await run(() => holed(sound()), sound), [undefined, undefined, undefined]);
 });
-
 
 test('FallbackTessellator records a result without records on this thread: with no mesh judge set, a MeshJudgeError '
   + 'thrown, never read as the backend\'s failure (the fallback not asked)', async () => {

@@ -11,9 +11,9 @@ import { failedPart, thrownData } from './errors.ts';
 import { isFailedError } from './fill.ts';
 import { faceFailures } from './mesh.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
-import { faceRecords, shareExpected } from './records.ts';
+import { faceRecords } from './records.ts';
 import { chooseFace, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback } from './targets.ts';
-import { reportedCounts, type Triage, triagePart, triageRequestOf } from './triage.ts';
+import { reportedCounts, type Triage, type TriageOutput, triagePart, triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidied, type Tidier, tidyHere, type TidyOptions, type TidyRequest } from './tidy.ts';
 import { openEdgesCount } from './open-edges.ts';
@@ -320,31 +320,32 @@ export class FallbackTessellator implements Tessellator {
       more?: { compose?: TidyRequest['compose'] }) => Promise<Tidied>,
     held: Held): Promise<TessellationResult> {
     const ctx = { linearDeflection: req.linearDeflection, angularDeflection: req.angularDeflection };
-    // (Every mesh of the part triaged by the primary's reported counts, the ones its mesh was capped by: the
-    // fallback's meshes and the composite are of the same part under the same parameters.)
+    // (Every mesh of the part triaged by the primary's reported counts, the ones its mesh was capped by, else the
+    // fallback's where only it reports them: the meshes and the composite are of the same part under the same
+    // parameters.)
     let reported: ReturnType<typeof reportedCounts>;
     const triage = this.triage ?? triagePart;
-    const classes = async (r: TessellationResult) => new Map<number, FaceClasses>(r.records
-      ? (await triage({ request: triageRequestOf(req), records: r.records, target, context: ctx,
-        ...(reported ? { reported } : {}) })).faces.map((x) => [x.entityId, x]) : []);
+    const triaged = async (r: TessellationResult) => (r.records ? await triage({ request: triageRequestOf(req),
+      records: r.records, target, context: ctx, ...(reported ? { reported } : {}) }) : undefined);
+    const byFace = (t: TriageOutput | undefined) => new Map<number, FaceClasses>((t?.faces ?? [])
+      .map((x) => [x.entityId, x]));
+    const classes = async (r: TessellationResult) => byFace(await triaged(r));
     const p = this.primary.info.name, f = this.fallback.info.name;
-    let a = await run(this.primary);
+    const a = await run(this.primary);
     const aFailed = a instanceof Error || failedPart(a);
     if (!aFailed) reported = reportedCounts(a as TessellationResult);
-    const wanting = aFailed ? [] : [...(await classes(a as TessellationResult)).values()].filter((x) =>
-      wantsFallback(x, target));
+    // (The primary's triage: its faces' classes, and the expected counts they were classed by.)
+    const ta = aFailed ? undefined : await triaged(a as TessellationResult);
+    const wanting = (ta?.faces ?? []).filter((x) => wantsFallback(x, target));
     if (!aFailed && !wanting.length) return this.finish(a as TessellationResult, this.primary, req, []);
     const why: MeshProblem[] = [aFailed ? (a instanceof Error ? threw(a) : { kind: 'noTriangles' })
       : { kind: 'target', count: wanting.length, on: target.fallbackOn, target: target.name }];
-    // (The primary's expected counts, for the fallback's memory budget: none where it failed the part.)
-    const counted = aFailed ? undefined : (a as TessellationResult).records;
-    let b = await (held.fallback = run(this.fallback, counted ? { expectedTriangles: { entityId: counted.entityId,
-      expected: counted.expected, partSize: counted.partSize } } : {}));
-    if (!(a instanceof Error) && !(b instanceof Error) && a.records && b.records) {
-      const ra = a.records, rb = b.records;
-      a = { ...a, records: shareExpected(ra, rb) };
-      b = { ...b, records: shareExpected(rb, ra) };
-    }
+    // (The expected counts the primary's triage had, for the fallback's memory budget: none where it failed the part
+    // or nothing counted. The fallback's mesh is triaged by the primary's reported counts too, so neither needs the
+    // other's records.)
+    const e = ta?.expected, size = (a as TessellationResult).records?.partSize ?? NaN;
+    const b = await (held.fallback = run(this.fallback, e ? { expectedTriangles: { entityId: e.entityId,
+      expected: e.count, partSize: size } } : {}));
     if (aFailed) {
       // (The fallback's where it has triangles, or where the primary's threw: a result, if one without triangles.)
       if (!(b instanceof Error) && (a instanceof Error || !failedPart(b))) {
@@ -367,7 +368,10 @@ export class FallbackTessellator implements Tessellator {
       fallback: f, problems: why, target: target.name })]);
     if (b instanceof Error || failedPart(b)) return kept();
     const rb = b;
-    const ca = await classes(ra), cb = await classes(rb);
+    // (A primary that reported no counts triaged again by the fallback's, where it reports them.)
+    const theirs = reported ? undefined : reportedCounts(rb);
+    if (theirs) reported = theirs;
+    const ca = theirs ? await classes(ra) : byFace(ta), cb = await classes(rb);
     for (const x of ca.values()) {
       const y = cb.get(x.entityId);
       if (y && wantsFallback(x, target) && chooseFace(x, y) === 'withheld') fallbackErrors.set(x.entityId, inError(y));

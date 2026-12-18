@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AREA, CHECK, chooseFace, classify, classifyAll, compareFaces, CRITERIA, type Criterion, describeTarget,
-  EXPECTED, type FaceClass, type FaceRecords, H_FLOOR, hasValue, type Level, ORIENTATION, resolveTarget, TARGET_NAMES,
+  type FaceClass, type FaceRecords, H_FLOOR, hasValue, type Level, ORIENTATION, resolveTarget, TARGET_NAMES,
   TARGETS, type TargetName, targetTimeoutMs, wantsFallback } from '../src/index.ts';
 
 const D = 0.1, ANGLE = 0.26;
@@ -20,7 +20,7 @@ function one(x: Partial<Record<keyof FaceRecords, number>> = {}): FaceRecords {
     area: 1, oracleArea: 1, areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: 0.05,
     deflectionCheck: CHECK.bounded, maxSurfaceAngleDeviationDegrees: 5, surfaceAngleCheck: CHECK.bounded, turned: 0,
     folds: 0, foldArea: 0, minAngle: deg(30), longestEdge: 1,
-    expected: 50, expectedSource: EXPECTED.firstMeshing, unsewnEdges: 0, orientation: ORIENTATION.asShipped, filled: 0,
+    unsewnEdges: 0, orientation: ORIENTATION.asShipped, filled: 0,
     ...x };
   const { partSize = 100, ...cols } = v as Record<string, number>;
   return { entityId: Uint32Array.of(7), partSize,
@@ -28,8 +28,8 @@ function one(x: Partial<Record<keyof FaceRecords, number>> = {}): FaceRecords {
 }
 
 /** The criterion's class under each target, in TARGET_NAMES' order. */
-const classes = (r: FaceRecords, c: (typeof CRITERIA)[number]) => TARGET_NAMES.map((t) =>
-  classify(r, 0, TARGETS[t], ctx).criteria[c].class);
+const classes = (r: FaceRecords, c: (typeof CRITERIA)[number], expected?: ReadonlyMap<number, number>) =>
+  TARGET_NAMES.map((t) => classify(r, 0, TARGETS[t], { ...ctx, ...(expected ? { expected } : {}) }).criteria[c].class);
 const all = (x: FaceClass) => [x, x, x];
 
 test('a sound face passes every criterion under every target, crit-self-intersection unchecked', () => {
@@ -189,22 +189,25 @@ test('crit-smallest-angle, crit-longest-edge and crit-triangles: the smallest an
   assert.deepEqual(classes(one({ longestEdge: 8 }), 'crit-longest-edge'), ['pass', 'pass', 'error']);
   assert.deepEqual(classes(one({ longestEdge: 6, partSize: NaN }), 'crit-longest-edge'),
     ['pass', 'pass', 'unverified']);
-  // crit-triangles: min(ceiling, max(200,000, 64 x expected)).
-  assert.deepEqual(classes(one({ triangles: H_FLOOR + 1, expected: 1000 }), 'crit-triangles'), all('error'));
-  assert.deepEqual(classes(one({ triangles: H_FLOOR + 1, expected: 10_000 }), 'crit-triangles'), all('pass'));
+  // crit-triangles: min(ceiling, max(200,000, 64 x expected)), the expected count triage's (the face's, 7, by id).
+  const tri = (triangles: number, expected?: number) => classes(one({ triangles }), 'crit-triangles',
+    expected === undefined ? undefined : new Map([[7, expected]]));
+  assert.deepEqual(tri(H_FLOOR + 1, 1000), all('error'));
+  assert.deepEqual(tri(H_FLOOR + 1, 10_000), all('pass'));
   // (The floor: 64 x 1,000 is under it.)
-  assert.deepEqual(classes(one({ triangles: 100_000, expected: 1000 }), 'crit-triangles'), all('pass'));
-  assert.deepEqual(classes(one({ triangles: 640_001, expected: 10_000 }), 'crit-triangles'), all('error'));
-  assert.equal(classify(one({ triangles: 1, expected: 1e6 }), 0, TARGETS.analysis, ctx)
+  assert.deepEqual(tri(100_000, 1000), all('pass'));
+  assert.deepEqual(tri(640_001, 10_000), all('error'));
+  assert.equal(classify(one({ triangles: 1 }), 0, TARGETS.analysis, { ...ctx, expected: new Map([[7, 1e6]]) })
     .criteria['crit-triangles'].limit, TARGETS.analysis.ceiling);
-  // No count: passed to the floor, unverified to the ceiling, an error past it.
-  const none = (triangles: number) => one({ triangles, expected: NaN, expectedSource: EXPECTED.none });
-  assert.deepEqual(classes(none(H_FLOOR), 'crit-triangles'), all('pass'));
-  assert.deepEqual(classes(none(H_FLOOR + 1), 'crit-triangles'), all('unverified'));
-  assert.deepEqual(classes(none(TARGETS.analysis.ceiling + 1), 'crit-triangles'), all('error'));
-  // (A count whose source is none isn't one.)
-  assert.deepEqual(classes(one({ triangles: H_FLOOR + 1, expected: 1e5, expectedSource: EXPECTED.none }),
-    'crit-triangles'), all('unverified'));
+  // No count (none given, 0, NaN, or another face's only): passed to the floor, unverified to the ceiling, an error
+  // past it.
+  for (const n of [undefined, 0, NaN]) {
+    assert.deepEqual(tri(H_FLOOR, n), all('pass'), `${n}`);
+    assert.deepEqual(tri(H_FLOOR + 1, n), all('unverified'), `${n}`);
+    assert.deepEqual(tri(TARGETS.analysis.ceiling + 1, n), all('error'), `${n}`);
+  }
+  assert.deepEqual(classes(one({ triangles: H_FLOOR + 1 }), 'crit-triangles', new Map([[8, 1e5]])),
+    all('unverified'));
 });
 
 test('a face\'s overall class its worst criterion\'s; unverified and unchecked don\'t count; classifyAll counts',

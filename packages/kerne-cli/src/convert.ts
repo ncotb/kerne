@@ -660,7 +660,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         const mod = (await import(b.module)) as Record<string, new () => Tessellator>;
         const own = new mod[b.export]!();
         // (Its records measured here as a pool's worker measures them, so the target judges alike either way.)
-        t = new RecordedHere(options ? new WithOptions(own, options) : own, own);
+        t = new RecordedHere(options ? new WithOptions(own, options) : own);
       }
       // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
       // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
