@@ -12,7 +12,7 @@
 import { VIEW_BACKGROUNDS, type Theme } from './theme.ts';
 import * as THREE from 'three';
 import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
-import { around, chooseLod, describeStretched, hasCode, meshDeflections, type Diagnostic, type Mesh,
+import { around, describeStretched, hasCode, meshDeflections, type Diagnostic, type Mesh,
   type Properties, type Vec3 } from '@ncotb/cad-scene';
 import { AXIS_VIEWS, clipTo, cornerView, cubeLook, fitCamera, fitSphere, interpolateCamera, legCamera, lookLegs,
   setAspect, smoothstep, turnOf, viewCamera, VIEWS, type Leg, type Look, type LookMotion, type ViewName }
@@ -46,12 +46,13 @@ import type { FromModelWorker, ToModelWorker } from './model-worker.ts';
 import { DEFAULT_DETECTION, type DetectOn, type EdgeDetection } from './edges.ts';
 import type { EdgeAnswer, EdgeRequest } from './edge-worker.ts';
 import type { Meshing, ModelEvent, ModelInput } from './model-load.ts';
+import { arrayBuffers, type LentMeshes, MESH_ARRAYS, meshByKey, meshKeys, type Slot, SLOTS } from './mesh-lending.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
 import type { Exported } from './export-model.ts';
 import type { ExportRequest } from './export-formats.ts';
 
 import type { ImportProgress, TextEncoding } from '@ncotb/step-import';
-import { capCeilingOf, clearCache, defaultSettings, deflectionsOf, wantedOf, workerCount, type TessellationSettings }
+import { capCeilingOf, clearCache, defaultSettings, deflectionsOf, slotOf, workerCount, type TessellationSettings }
   from './tessellation.ts';
 import { touchUi } from './input-modes.ts';
 import { classifyDevice, DEVICE_PROFILES, deviceSignals, type DeviceClass } from './device.ts';
@@ -70,10 +71,6 @@ export class WorkerLost extends Error {
 
 /** The default for Viewer.exportSilenceMs (ms). */
 export const EXPORT_SILENCE_MS = 60_000;
-
-/** A mesh's typed arrays (lent to the model worker to export, and taken back: Viewer.exportModel). */
-const MESH_ARRAYS = ['positions', 'normals', 'indices', 'edgePositions', 'curvePositions', 'points',
-  'faceOutlinePositions'] as const;
 
 /** The model worker's messages about a load. */
 type LoadMessage = Exclude<FromModelWorker, { type: 'exported' | 'export-error' | 'beat' | 'cancelled' }>;
@@ -1507,13 +1504,12 @@ export class Viewer {
   private exportNow(request: ExportRequest): Promise<Exported> {
     const id = ++this.exportCount;
     const graph = this.graph;
-    const meshes = [...graph?.meshes ?? []];
+    // Every mesh's arrays the page holds (each part's file meshes and slots, by key: mesh-lending.ts), lent.
+    const meshes: LentMeshes = (graph?.scene.parts ?? []).flatMap((p, part) => meshKeys(p).map(([key, m]) =>
+      [part, key, Object.fromEntries(MESH_ARRAYS.flatMap((k) => (m[k] ? [[k, m[k]]] : [])))] as LentMeshes[number]));
     // (The B-rep models too, for STEP's exact geometry: handed back with the answer.)
     const models = graph?.lendModels() ?? [];
-    const buffers = [...new Set(meshes.flatMap(([, m]) => MESH_ARRAYS.flatMap((k) => {
-      const a = m[k] as ArrayBufferView | undefined;
-      return a && a.buffer instanceof ArrayBuffer && a.buffer.byteLength ? [a.buffer] : [];
-    })))];
+    const buffers = arrayBuffers(meshes.map(([, , a]) => a));
     return new Promise((resolve, reject) => {
       this.beats.set(id, performance.now());
       this.lastExportSilence = 0;
@@ -1535,7 +1531,7 @@ export class Viewer {
         this.beat(id);
         end();
         for (const [part, b] of m.models) if (graph?.holdModel(part, b).length) this.modelChanged(graph, part);
-        if (m.meshes.length || !meshes.length) this.takeBack(meshes, m.meshes);
+        if (m.meshes.length || !meshes.length) this.takeBack(graph, m.meshes);
         else {
           // (Answered without the meshes: an error the worker didn't catch. They're lost with it.)
           this.loseWorker();
@@ -1567,17 +1563,16 @@ export class Viewer {
 
   /**
    * The lent meshes back: their arrays (new ones, on the buffers the worker returns) in place of the detached ones,
-   * in the meshes themselves and in every three.js attribute that held them.
+   * in the meshes themselves (found by part and key) and in every three.js attribute that held them.
    */
-  private takeBack(lent: [number, Mesh][], back: [number, Mesh][]): void {
+  private takeBack(graph: SceneGraph | undefined, back: LentMeshes): void {
     const now = new Map<unknown, ArrayLike<number>>();
-    const returned = new Map(back);
-    for (const [part, mesh] of lent) {
-      const r = returned.get(part);
-      if (!r) continue;
+    for (const [part, key, arrays] of back) {
+      const p = graph?.scene.parts[part], mesh = p && meshByKey(p, key);
+      if (!mesh) continue;
       for (const k of MESH_ARRAYS) {
-        if (mesh[k] && r[k]) now.set(mesh[k], r[k] as ArrayLike<number>);
-        (mesh as unknown as Record<string, unknown>)[k] = r[k];
+        if (mesh[k] && arrays[k]) now.set(mesh[k], arrays[k] as ArrayLike<number>);
+        (mesh as unknown as Record<string, unknown>)[k] = arrays[k];
       }
     }
     const swap = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | null | undefined) => {
@@ -1681,7 +1676,7 @@ export class Viewer {
         if (m.type === 'beat') return this.beat(m.id);
         if (m.type === 'cancelled') return this.cancels.get(m.id)?.();
         if (m.type === 'exported' || m.type === 'export-error') return this.exports.get(m.id)?.(m);
-        if (m.type === 'mesh') {
+        if (m.type === 'mesh' || m.type === 'held') {
           const graph = this.modelsTo.get(m.load);
           const held: PartModel = { model: m.model, ...(m.analysis ? { analysis: m.analysis } : {}) };
           if (graph?.holdModel(m.part, held).length) this.modelChanged(graph, m.part);
@@ -1797,19 +1792,20 @@ export class Viewer {
           // The model's sphere, the file's or the importer's estimate, fitted before any mesh is drawn.
           this.fit.start(scene.bounds);
           if (!this.fit.sphere.isEmpty()) this.bounds.copy(this.fit.sphere);
-          // Parts with a level from the file (every part of a glTF or 3MF file, STEP's tessellated geometry)
-          // shown at once, the level for these settings (chooseLod); a B-rep part's until ours comes.
+          // Parts drawn from the file's meshes at once (every part of a glTF or 3MF file, STEP's tessellated
+          // geometry without a B-rep): their target's slot, as the worker chose it. A B-rep part's file mesh is drawn
+          // only once it's judged and chosen (a files event).
           edges.total = ev.edgeParts;
-          const wanted = wantedOf(this.settings);
+          const slot = slotOf(this.settings);
           // In slices of about 30 ms, the page drawing and answering in between (LMP1's 1,251 parts in one task took a
           // second), the status line counting.
           const parts = [...graph.placements.keys()];
           let slice = performance.now();
           for (const [k, i] of parts.entries()) {
-            const lod = chooseLod(scene.parts[i]!, wanted);
-            if (lod) {
-              graph.addMesh(i, lod.mesh);
-              added(i, lod.mesh);
+            const mesh = scene.parts[i]![slot];
+            if (mesh) {
+              graph.addMesh(i, mesh);
+              added(i, mesh);
             }
             if (performance.now() - slice > this.sliceMs && k + 1 < parts.length) {
               this.tell(`${src.name}: showing ${k + 1} of ${parts.length} parts`, { phase: 'showing', done: k + 1,
@@ -1827,10 +1823,10 @@ export class Viewer {
           model!.parts!.done++;
           const drawn = !!mesh && mesh.indices.length + (mesh.curvePositions?.length ?? 0) +
             (mesh.points?.length ?? 0) > 0;
-          // A part that failed may still come with its faces' outlines (model-load.ts): shown, and counted failed,
-          // unless the file's own tessellation of it is shown, which stays.
+          // A part that failed may still come with its faces' outlines (model-load.ts): shown, and counted failed.
           // (Its measures, which the worker's scene gained in meshing, first: Details' areas.)
           if (ev.measures) graph!.scene.parts[ev.part]!.measures = ev.measures;
+          this.meshCame(graph!, ev.part, drawn ? mesh : undefined);
           if (mesh && (drawn || (mesh.faceOutlines?.length && !graph!.hasMesh(ev.part)))) {
             graph!.addMesh(ev.part, mesh);
             if (ev.foundEdges) graph!.setFoundEdges(ev.part, ev.foundEdges);
@@ -1839,8 +1835,19 @@ export class Viewer {
           if (!drawn) model!.parts!.failed++;
           this.partDone(ev.part);
           progress();
+        } else if (ev.type === 'files') {
+          const mesh = this.filesCame(graph!, ev);
+          if (mesh) added(ev.part, mesh);
+        } else if (ev.type === 'held') {
+          // A B-rep part drawn from its file's mesh: done, its measures and model come.
+          if (ev.measures) graph!.scene.parts[ev.part]!.measures = ev.measures;
+          model!.parts!.done++;
+          this.partDone(ev.part);
+          progress();
+        } else if (ev.type === 'slots') {
+          this.slotsKept(graph!, ev.slots);
         } else if (ev.type === 'edges') {
-          // Edges found for a level from the file (model-load.ts), after it was shown.
+          // Edges found for a file mesh (model-load.ts), after it was shown.
           if (graph!.setFoundEdges(ev.part, ev.positions).length) edgesAdded(ev.part);
           edges.done++;
           progress();
@@ -1865,6 +1872,41 @@ export class Viewer {
     this.fit.end(ended?.bounds);
   }
 
+  /**
+   * A part's mesh made (`mesh`, with triangles, curves or points) or failed (none): its target's slot, as the worker's
+   * (mesh-lending.ts: the keys of the page's meshes and the worker's agree).
+   */
+  private meshCame(graph: SceneGraph, part: number, mesh: Mesh | undefined): void {
+    const p = graph.scene.parts[part]!, slot = slotOf(this.settings);
+    if (mesh) p[slot] = mesh;
+    else delete p[slot];
+  }
+
+  /**
+   * A part's file meshes judged or chosen again (model-load.ts's files event): what judging gave each, and the one
+   * its target's slot holds now, drawn (with the edges found for it) where it isn't already. Returns the mesh drawn
+   * anew, if one was.
+   */
+  private filesCame(graph: SceneGraph, ev: Extract<ModelEvent, { type: 'files' }>): Mesh | undefined {
+    const p = graph.scene.parts[ev.part]!, own = p.meshesFromFile ?? [], slot = slotOf(this.settings);
+    ev.meshes.forEach((facts, k) => { if (own[k]) Object.assign(own[k], facts); });
+    const mesh = ev.drawn === undefined ? undefined : own[ev.drawn];
+    if (!mesh) return undefined;
+    p[slot] = mesh;
+    if (graph.meshes.get(ev.part) === mesh) return undefined;
+    graph.addMesh(ev.part, mesh);
+    if (ev.foundEdges) graph.setFoundEdges(ev.part, ev.foundEdges);
+    return mesh;
+  }
+
+  /** Mesh again's start (model-load.ts's slots event): each part's slots not kept dropped (what's drawn stays). */
+  private slotsKept(graph: SceneGraph, slots: [number, Slot[]][]): void {
+    for (const [part, kept] of slots) {
+      const p = graph.scene.parts[part];
+      if (p) for (const k of SLOTS) if (!kept.includes(k)) delete p[k];
+    }
+  }
+
   /** A part's mesh changed (`mesh` the new one, if any): what depends on it made again. */
   private partChanged(graph: SceneGraph, part: number, mesh?: Mesh): void {
     if (mesh) this.grow(graph, part, mesh);
@@ -1879,12 +1921,12 @@ export class Viewer {
 
   /**
    * The model meshed again with the settings now, in place, from the model worker's scene (its B-rep models: no
-   * import): each part keeps its mesh until its new one comes; one that fails is then shown as a load shows it (the
-   * file's own level, else its faces' outlines, else nothing). The view stays. Resolves true once every part is meshed
-   * or has failed (or a newer load replaced it); false, having done nothing, where it can't (no model shown whole):
-   * load it again instead. Other healing heals the worker's models again in place, as they are; healing off leaves
-   * them as they are, healed or not, and meshedWith keeps the healing they had (model-load.ts's healIn). Rejects if
-   * the worker can't (it lost the model): load it again.
+   * import): each part's file mesh chosen again, the rest meshed, each part keeping what it draws until its new mesh
+   * comes; one that fails is then shown as a load shows it (its faces' outlines, else nothing). The view stays.
+   * Resolves true once every part is meshed or has failed (or a newer load replaced it); false, having done nothing,
+   * where it can't (no model shown whole): load it again instead. Other healing heals the models of the parts meshed
+   * again in place, as they are; healing off leaves them as they are, healed or not, and meshedWith keeps the healing
+   * they had (model-load.ts's healIn). Rejects if the worker can't (it lost the model): load it again.
    */
   async meshAgain(): Promise<boolean> {
     const graph = this.graph, model = this.model;
@@ -1907,7 +1949,6 @@ export class Viewer {
     if (!this.settings.heal && was?.heal) {
       Object.assign(model.meshedWith, { heal: true, healFixes: { ...was.healFixes }, healFit: was.healFit });
     }
-    const wanted = wantedOf(this.settings);
     const brep = graph.scene.parts.flatMap((p, i) => (p.brep && graph.placements.has(i) ? [i] : []));
     const parts = model.parts = { total: brep.length, done: 0, failed: 0 };
     // (Healing again only where the healing asked differs: told by the model worker if so.)
@@ -1944,18 +1985,16 @@ export class Viewer {
           const drawn = !!mesh && mesh.indices.length + (mesh.curvePositions?.length ?? 0) +
             (mesh.points?.length ?? 0) > 0;
           if (ev.measures) part.measures = ev.measures;
+          this.meshCame(graph, ev.part, drawn ? mesh : undefined);
           if (drawn) {
             graph.addMesh(ev.part, mesh);
             if (ev.foundEdges) graph.setFoundEdges(ev.part, ev.foundEdges);
             this.partChanged(graph, ev.part, mesh);
           } else {
-            // Failed: as a load shows it.
+            // Failed: as a load shows it (a file's mesh that qualifies was chosen before meshing: files events),
+            // its faces' outlines, else nothing; never the mesh it had.
             parts.failed++;
-            const own = chooseLod(part, wanted);
-            if (own) {
-              graph.addMesh(ev.part, own.mesh);
-              this.partChanged(graph, ev.part, own.mesh);
-            } else if (mesh?.faceOutlines?.length) {
+            if (mesh?.faceOutlines?.length) {
               graph.addMesh(ev.part, mesh);
               this.partChanged(graph, ev.part, mesh);
             } else {
@@ -1965,6 +2004,17 @@ export class Viewer {
           }
           this.partDone(ev.part);
           status();
+        } else if (ev.type === 'files') {
+          const mesh = this.filesCame(graph, ev);
+          if (mesh) this.partChanged(graph, ev.part, mesh);
+        } else if (ev.type === 'held') {
+          // Drawn from its file's mesh (or kept): done.
+          if (ev.measures) graph.scene.parts[ev.part]!.measures = ev.measures;
+          parts.done++;
+          this.partDone(ev.part);
+          status();
+        } else if (ev.type === 'slots') {
+          this.slotsKept(graph, ev.slots);
         } else if (ev.type === 'done') {
           ended = ev;
           pushAll(model.diagnostics, ev.diagnostics);

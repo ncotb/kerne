@@ -15,17 +15,18 @@
 import './dispose-symbols.ts';
 import dracoWasm from 'draco3dgltf/draco_decoder_gltf.wasm?url';
 import dracoEncoderWasm from 'draco3dgltf/draco_encoder.wasm?url';
-import { chooseLod, coded, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { coded, type Mesh, type Scene } from '@ncotb/cad-scene';
 import { oracleHere } from '@ncotb/kerne-workers';
 import { OpenError, type OpenErrorCode } from './outcomes.ts';
 import type { TextEncoding } from '@ncotb/step-import';
 import type { EdgeDetection } from './edges.ts';
 import type { ExportRequest } from './export-formats.ts';
-import { exportModel, type Exported } from './export-model.ts';
-import { handOver, isLent, loadModelIn, meshable, meshBuffers, meshModelIn, needModels, takeBack, type ModelEvent,
+import { exportModel, type Exported, withExportMeshes } from './export-model.ts';
+import { handOver, isLent, loadModelIn, meshable, needModels, remeshModelIn, takeBack, type ModelEvent,
   type ModelInput } from './model-load.ts';
+import { arrayBuffers, lendMesh, type LentMeshes, meshByKey, restoreMesh } from './mesh-lending.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
-import { Tessellation, wantedOf, type TessellationSettings } from './tessellation.ts';
+import { slotOf, Tessellation, type TessellationSettings } from './tessellation.ts';
 
 export type ToModelWorker =
   | { type: 'load'; load: number; input?: ModelInput; settings: TessellationSettings; workers: number;
@@ -39,21 +40,20 @@ export type ToModelWorker =
   /** Answered with `cancelled` (its id): after it, no model of the cancelled run comes (handOver asks first). */
   | { type: 'cancel'; id: number }
   /**
-   * The page's meshes lent, by part (Viewer.exportModel): the worker's own were handed to the page; and the B-rep
-   * models (and analyses) it holds.
+   * The page's meshes' arrays lent, by part and key (Viewer.exportModel; mesh-lending.ts): the worker holds only their
+   * metadata; and the B-rep models (and analyses) the page holds.
    */
-  | { type: 'export'; id: number; request: ExportRequest; meshes: [number, Mesh][]; models: [number, PartModel][] };
+  | { type: 'export'; id: number; request: ExportRequest; meshes: LentMeshes; models: [number, PartModel][] };
 
 /** Each export's answer, with the lent meshes and models handed back. */
 export type FromModelWorker = ((ModelEvent | { type: 'error'; message: string; code?: OpenErrorCode })
   & { load: number })
-  | { type: 'exported'; id: number; result: Exported; meshes: [number, Mesh][]; models: [number, PartModel][] }
+  | { type: 'exported'; id: number; result: Exported; meshes: LentMeshes; models: [number, PartModel][] }
   /** The export still going (Viewer.exportModel's watchdog: none for a while, the worker's lost). */
   | { type: 'beat'; id: number }
   /** A cancel taken: every model the cancelled run handed over was sent before this. */
   | { type: 'cancelled'; id: number }
-  | { type: 'export-error'; id: number; message: string; meshes: [number, Mesh][];
-    models: [number, PartModel][] };
+  | { type: 'export-error'; id: number; message: string; meshes: LentMeshes; models: [number, PartModel][] };
 
 const scope = globalThis as unknown as {
   postMessage(msg: FromModelWorker, transfer?: Transferable[]): void;
@@ -71,7 +71,7 @@ const withOracle = (ev: ModelEvent, failed: string | undefined): ModelEvent => f
   || ev.type !== 'done' ? ev : { ...ev, diagnostics: [...ev.diagnostics, coded('warning', 'pool.oracleFailed',
     { error: failed })] };
 let current = 0;
-/** The last load's scene, its levels filled as it's meshed, and the settings it's meshed with. */
+/** The last load's scene, its slots filled as it's meshed, and the settings it's meshed with. */
 let last: { scene: Scene; settings: TessellationSettings } | undefined;
 
 scope.onmessage = async (e) => {
@@ -83,42 +83,47 @@ scope.onmessage = async (e) => {
     return;
   }
   if (msg.type === 'export') {
-    // The lent meshes' buffers, to hand back whatever happens; the models taken back, and handed back after.
-    const lent = [...new Set(msg.meshes.flatMap(([, m]) => meshBuffers(m)))];
-    // (Those it holds: all, unless taking them back failed.)
+    // The lent arrays into the worker's meshes (by their keys), to hand back whatever happens: each lent again, those
+    // whose mesh isn't here (none should be) as they came.
+    const borrowed = new Map<string, Mesh>();
+    const giveMeshes = (): LentMeshes => msg.meshes.map(([part, key, arrays]) => {
+      const m = borrowed.get(`${part}:${key}`);
+      return [part, key, m ? lendMesh(m) : arrays];
+    });
+    // (The models it holds: all, unless taking them back failed.)
     const giveBack = (): [number, PartModel][] => (last ? msg.models.flatMap(([part]) => isLent(last!.scene, part)
       ? [] : [[part, handOver(last!.scene, part)] as [number, PartModel]]) : []);
     const modelBuffers = (models: [number, PartModel][]) => models.flatMap(([, m]) => partModelBuffers(m));
     // A beat each second while it goes (between the exporters' steps: their encoders' work doesn't pause).
     scope.postMessage({ type: 'beat', id: msg.id });
     const beat = setInterval(() => scope.postMessage({ type: 'beat', id: msg.id }), BEAT_MS);
+    const parts = last?.scene.parts ?? [];
     try {
       // (cad-geom's module, for STEP's edges: a load has waited for it already, unless the export came first.)
       await oracle;
       if (!last) throw new Error('no model to export');
+      for (const [part, key, arrays] of msg.meshes) {
+        const m = parts[part] && meshByKey(parts[part], key);
+        if (!m) continue;
+        restoreMesh(m, arrays);
+        borrowed.set(`${part}:${key}`, m);
+      }
       takeBack(last.scene, msg.models);
       needModels(last.scene, meshable(last.scene));
-      // Each part's level the page shows (chooseLod, as the page chose it), with the page's mesh; parts without one
-      // (failed) none.
-      const wanted = wantedOf(last.settings);
-      const meshes = new Map(msg.meshes);
-      const scene: Scene = { ...last.scene, parts: last.scene.parts.map((p, i) => {
-        const mesh = meshes.get(i);
-        const lod = mesh ? chooseLod(p, wanted) : undefined;
-        return { ...p, lods: mesh ? [{ ...(lod ?? { from: 'source' as const }), mesh }] : [] };
-      }) };
-      // (A pause lets the beat's timer run between the exporters' steps.)
-      const result = await exportModel(scene, wanted, msg.request, { locateFile: () => dracoEncoderWasm },
-        () => new Promise((r) => setTimeout(r, 0)));
+      // Each part's export mesh the one it draws, cleared once written. (A pause lets the beat's timer run between the
+      // exporters' steps.)
+      const scene = last.scene;
+      const result = await withExportMeshes(scene, slotOf(last.settings), () => exportModel(scene, msg.request,
+        { locateFile: () => dracoEncoderWasm }, () => new Promise((r) => setTimeout(r, 0))));
       const buffers = [...result.chunks, ...(result.bin ? [result.bin] : [])].flatMap((c) =>
         typeof c === 'string' ? [] : [c.buffer as ArrayBuffer]);
-      const models = giveBack();
-      scope.postMessage({ type: 'exported', id: msg.id, result, meshes: msg.meshes, models },
-        [...new Set([...buffers, ...lent, ...modelBuffers(models)])]);
+      const models = giveBack(), meshes = giveMeshes();
+      scope.postMessage({ type: 'exported', id: msg.id, result, meshes, models },
+        [...new Set([...buffers, ...arrayBuffers(meshes.map(([, , a]) => a)), ...modelBuffers(models)])]);
     } catch (err) {
-      const models = giveBack();
+      const models = giveBack(), meshes = giveMeshes();
       scope.postMessage({ type: 'export-error', id: msg.id, message: (err as Error).message ?? String(err),
-        meshes: msg.meshes, models }, [...lent, ...modelBuffers(models)]);
+        meshes, models }, [...new Set([...arrayBuffers(meshes.map(([, , a]) => a)), ...modelBuffers(models)])]);
     } finally {
       clearInterval(beat);
     }
@@ -134,9 +139,9 @@ scope.onmessage = async (e) => {
       takeBack(last.scene, msg.models);
       // (The settings it's now meshed with, for exports.)
       last.settings = msg.settings;
-      await meshModelIn(last.scene, msg.settings, msg.workers, tessellation, (ev, transfer) => {
+      await remeshModelIn(last.scene, msg.settings, msg.workers, tessellation, (ev, transfer) => {
         if (load === current) scope.postMessage({ ...withOracle(ev, failed), load }, transfer ?? []);
-      }, () => load !== current, undefined, msg.edges);
+      }, () => load !== current, msg.edges);
     } catch (err) {
       if (load === current) scope.postMessage({ type: 'error', message: (err as Error).message ?? String(err), load });
     }

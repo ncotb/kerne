@@ -9,11 +9,12 @@
 // profiles.ts), or custom deflections.
 
 import { EDGE_ANGLE_RATIO, FallbackTessellator, MESH_PROFILES, meshDeflections, poolTidier, TARGET_NAMES, TARGETS,
-  type Deflections, type FullDeflections, type MeshProfile, type TargetName, type Tessellator } from '@ncotb/cad-scene';
+  type FullDeflections, type MeshProfile, type TargetName, type Tessellator } from '@ncotb/cad-scene';
 import { FIXES_OFF_BY_DEFAULT, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, PCURVE_FIT_TOLERANCE } from
   '@ncotb/cad-heal/options';
 import { DEFAULT_MIN_ANGLE_DEGREES, KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import type { DeviceClass } from './device.ts';
+import type { Slot } from './mesh-lending.ts';
 import { CachedTessellator, IndexedDbStore, storageLimit, type CacheStats } from '@ncotb/tess-cache/browser';
 import { DEFAULT_TIMEOUT_MS, KernePoolBase, PooledTessellator, poolTriage, webWorkerHandle }
   from '@ncotb/kerne-workers/browser';
@@ -192,13 +193,21 @@ export function fallbackOf(s: Pick<TessellationSettings, 'backend' | 'fallback'>
 }
 
 /**
- * The level the settings make, as chooseLod is asked for it: their deflections (radians), the smallest angle they ask
- * (minAngleOf, else their target's, which tessellateScene asks then) and their target (targetOf).
+ * The limits a mesh from the file is chosen by under the settings (cad-scene's chooseFileMeshes and judgeFileMeshes):
+ * their target (targetOf) and deflections (millimetres and radians).
  */
-export function wantedOf(s: TessellationSettings): Deflections & { minAngle?: number; target: TargetName } {
-  const target = targetOf(s), min = minAngleOf(s) ?? TARGETS[target].meshing.minAngle;
-  return { ...meshDeflections(deflectionsOf(s)), ...(min !== undefined ? { minAngle: min } : {}), target };
+export function limitsOf(s: TessellationSettings): { target: TargetName; linearDeflection: number;
+  angularDeflection: number } {
+  const { linearDeflection, angularDeflection } = meshDeflections(deflectionsOf(s));
+  return { target: targetOf(s), linearDeflection, angularDeflection };
 }
+
+/** Each target's slot on a part, the one the viewer draws under that target (cad-scene's tessellateScene fills it). */
+export const SLOT_OF = { rendering: 'meshForRendering', manufacturing: 'meshForManufacturing',
+  analysis: 'meshForAnalysis' } as const satisfies Record<TargetName, Slot>;
+
+/** The slot the settings draw: their target's. */
+export const slotOf = (s: TessellationSettings): Slot => SLOT_OF[targetOf(s)];
 
 /**
  * What tessellateScene takes for the settings: the profile by name, or the custom deflections (in radians), both

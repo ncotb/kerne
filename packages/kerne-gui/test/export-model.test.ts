@@ -2,40 +2,39 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Scene } from '@ncotb/cad-scene';
 import { DEFAULT_EXPORT, type ExportRequest } from '../src/export-formats.ts';
-import { exportModel } from '../src/export-model.ts';
+import { exportModel, withExportMeshes } from '../src/export-model.ts';
 import { shownEdits } from '../src/export-shown.ts';
 import { NodeModel } from '../src/model.ts';
 import { SceneGraph } from '../src/scene-graph.ts';
 import { plate, scene, wire } from './fixtures.ts';
 
-/** The fixture with its meshes as the parts' levels, as the model worker's scene has them once meshed. */
+/** The fixture with its meshes as the parts' export meshes, as the model worker sets them to export. */
 function meshed(): Scene {
   const s = scene();
-  s.parts[0]!.lods = [{ mesh: plate(), from: 'tessellated', linearDeflection: 0.1, angularDeflection: 0.5 }];
-  s.parts[1]!.lods = [{ mesh: wire(), from: 'tessellated', linearDeflection: 0.1, angularDeflection: 0.5 }];
+  s.parts[0]!.meshForExport = plate();
+  s.parts[1]!.meshForExport = wire();
   return s;
 }
-const at = { linearDeflection: 0.1, angularDeflection: 0.5 };
 const ask = (o: Partial<ExportRequest>): ExportRequest => ({ ...DEFAULT_EXPORT, name: 'model', ...o });
 const bytes = (chunks: (string | Uint8Array)[]) => Buffer.concat(chunks.map((c) => typeof c === 'string'
   ? Buffer.from(c) : Buffer.from(c)));
 
 test('exportModel: each format, as kerne-cli convert writes it', async () => {
-  const glb = await exportModel(meshed(), at, ask({ format: 'glb', compression: 'none' }));
+  const glb = await exportModel(meshed(), ask({ format: 'glb', compression: 'none' }));
   assert.equal(bytes(glb.chunks).subarray(0, 4).toString(), 'glTF');
-  const embedded = await exportModel(meshed(), at, ask({ format: 'gltf', compression: 'none' }));
+  const embedded = await exportModel(meshed(), ask({ format: 'gltf', compression: 'none' }));
   const json = JSON.parse(bytes(embedded.chunks).toString());
   assert.ok(json.buffers[0].uri.startsWith('data:application/octet-stream;base64,') && !embedded.bin);
-  const beside = await exportModel(meshed(), at, ask({ format: 'gltf', compression: 'none', embed: false,
+  const beside = await exportModel(meshed(), ask({ format: 'gltf', compression: 'none', embed: false,
     bin: 'model.bin' }));
   assert.equal(JSON.parse(bytes(beside.chunks).toString()).buffers[0].uri, 'model.bin');
   assert.ok(beside.bin && beside.bin.length > 0);
-  const mf = await exportModel(meshed(), at, ask({ format: '3mf' }));
+  const mf = await exportModel(meshed(), ask({ format: '3mf' }));
   assert.equal(bytes(mf.chunks).subarray(0, 2).toString(), 'PK');
   // Edges and curves only when asked: the glTF file's line primitives (mode 1).
   const lines = (r: { meshes: { primitives: { mode?: number }[] }[] }) => r.meshes.flatMap((m) => m.primitives)
     .filter((p) => p.mode === 1).length;
-  const withLines = JSON.parse(bytes((await exportModel(meshed(), at, ask({ format: 'gltf', compression: 'none',
+  const withLines = JSON.parse(bytes((await exportModel(meshed(), ask({ format: 'gltf', compression: 'none',
     edges: true, curves: true }))).chunks).toString());
   assert.ok(lines(withLines) > lines(json) && lines(json) === 0);
 });
@@ -47,26 +46,26 @@ test("exportModel: the viewer's hiding applied when asked, else the scene's", as
   const model = new NodeModel(graph.root, graph);
   model.setHidden([model.nodes.find((n) => n.kind === 'part' && n.name === 'plate')!.id], true);
   // (glTF with Keep hidden instances writes them hidden, KHR_node_visibility; else they're left out.)
-  const hidden = async (o: Partial<ExportRequest>) => (bytes((await exportModel(s, at, ask({ format: 'gltf',
+  const hidden = async (o: Partial<ExportRequest>) => (bytes((await exportModel(s, ask({ format: 'gltf',
     compression: 'none', keepHidden: true, ...o }))).chunks).toString().match(/"visible":false/g) ?? []).length;
   const plain = await hidden({});
   assert.equal(await hidden({ shown: shownEdits(s, model, graph) }), plain + 1);
-  const size = async (o: Partial<ExportRequest>) => bytes((await exportModel(s, at, ask({ format: 'glb',
+  const size = async (o: Partial<ExportRequest>) => bytes((await exportModel(s, ask({ format: 'glb',
     compression: 'none', ...o }))).chunks).length;
   assert.ok(await size({ shown: shownEdits(s, model, graph) }) < await size({}));
 });
 
 test('exportModel: paused as it goes (the model worker\'s heartbeat), the same files', async () => {
   for (const format of ['glb', 'gltf', '3mf', 'step'] as const) {
-    const plain = await exportModel(meshed(), at, ask({ format, compression: 'none' }));
-    const paused = await exportModel(meshed(), at, ask({ format, compression: 'none' }), {}, async () => {});
+    const plain = await exportModel(meshed(), ask({ format, compression: 'none' }));
+    const paused = await exportModel(meshed(), ask({ format, compression: 'none' }), {}, async () => {});
     assert.deepEqual(bytes(paused.chunks), bytes(plain.chunks), format);
   }
 });
 
 test('exportModel: STEP, its B-rep models (empty here), the meshes beside them by option, the viewer\'s hiding',
   async () => {
-    const step = async (o: Partial<ExportRequest>) => bytes((await exportModel(meshed(), at, ask({ format: 'step',
+    const step = async (o: Partial<ExportRequest>) => bytes((await exportModel(meshed(), ask({ format: 'step',
       ...o }))).chunks).toString();
     const plain = await step({});
     assert.match(plain, /^ISO-10303-21;/);
@@ -84,7 +83,7 @@ test('exportModel: STEP, its B-rep models (empty here), the meshes beside them b
     graph.addMesh(0, plate());
     const model = new NodeModel(graph.root, graph);
     model.setHidden([model.nodes.find((n) => n.kind === 'part' && n.name === 'plate')!.id], true);
-    const shown = bytes((await exportModel(s, at, ask({ format: 'step', shown: shownEdits(s, model, graph) })))
+    const shown = bytes((await exportModel(s, ask({ format: 'step', shown: shownEdits(s, model, graph) })))
       .chunks).toString();
     // (The fixture hides something already: more is hidden.)
     const hidden = (t: string) => (/INVISIBILITY\(\(([^)]*)\)\)/.exec(t)?.[1]?.split(',').length ?? 0);
@@ -94,21 +93,21 @@ test('exportModel: STEP, its B-rep models (empty here), the meshes beside them b
 test('exportModel: the unit asked for reaches every exporter, the format\'s default without it', async () => {
   const s = meshed();
   s.sourceUnit = 25.4;
-  const text = async (o: Partial<ExportRequest>) => bytes((await exportModel(s, at, ask(o))).chunks).toString('latin1');
+  const text = async (o: Partial<ExportRequest>) => bytes((await exportModel(s, ask(o))).chunks).toString('latin1');
   // STEP: the source's by default (inches), else the one asked for.
   assert.match(await text({ format: 'step' }), /CONVERSION_BASED_UNIT\('INCH'/);
   assert.match(await text({ format: 'step', unit: 'ft' }), /CONVERSION_BASED_UNIT\('FOOT'/);
   assert.match(await text({ format: 'step', unit: 'mm' }), /SI_UNIT\(\.MILLI\.,\.METRE\.\)/);
   // 3MF: the model's unit attribute; glTF: the top node's scale.
   const { unzipSync, strFromU8 } = await import('fflate');
-  const model = async (o: Partial<ExportRequest>) => strFromU8(unzipSync((await exportModel(s, at,
+  const model = async (o: Partial<ExportRequest>) => strFromU8(unzipSync((await exportModel(s,
     ask({ format: '3mf', ...o }))).chunks.reduce((a: Buffer, c) => Buffer.concat([a, Buffer.from(c)]),
     Buffer.alloc(0)))['3D/3dmodel.model']!);
   assert.match(await model({}), /<model unit="inch"/);
   assert.match(await model({ unit: 'm' }), /<model unit="meter"/);
   // (glTF: metres by default, its top node scaling by 1 / unit.)
   const scale = async (o: Partial<ExportRequest>) => {
-    const g = bytes((await exportModel(s, at, ask({ format: 'glb', compression: 'none', ...o }))).chunks);
+    const g = bytes((await exportModel(s, ask({ format: 'glb', compression: 'none', ...o }))).chunks);
     const json = JSON.parse(g.subarray(20, 20 + g.readUInt32LE(12)).toString()) as
       { nodes: { matrix?: number[]; scale?: number[] }[]; scenes: { nodes: number[] }[] };
     const top = json.nodes[json.scenes[0]!.nodes[0]!]!;
@@ -121,7 +120,7 @@ test('exportModel: the unit asked for reaches every exporter, the format\'s defa
 // A node exported alone (a node's Export..., the dialog's Sub-tree): only it and what's beneath it, in its own frame,
 // with the look it has in the whole model (asm/sub's override: the red at half opacity); a path naming nothing fails.
 test('exportModel: a sub-tree alone, in its own frame, its look kept', async () => {
-  const gltf = async (o: Partial<ExportRequest>) => JSON.parse(bytes((await exportModel(meshed(), at, ask({
+  const gltf = async (o: Partial<ExportRequest>) => JSON.parse(bytes((await exportModel(meshed(), ask({
     format: 'gltf', compression: 'none', ...o }))).chunks).toString()) as { nodes: { name?: string;
       matrix?: number[]; translation?: number[]; children?: number[]; mesh?: number }[];
     scenes: { nodes: number[] }[]; materials: { pbrMetallicRoughness: { baseColorFactor: number[] } }[] };
@@ -137,5 +136,22 @@ test('exportModel: a sub-tree alone, in its own frame, its look kept', async () 
   assert.ok(sub.nodes.length < whole.nodes.length);
   assert.ok(sub.nodes.every((n) => n.name !== 'left' && n.name !== 'hidden'));
   assert.deepEqual(sub.materials.map((m) => m.pbrMetallicRoughness.baseColorFactor[3]), [0.5]);
-  await assert.rejects(exportModel(meshed(), at, ask({ format: 'glb', subtree: 'asm/nowhere' })), Error);
+  await assert.rejects(exportModel(meshed(), ask({ format: 'glb', subtree: 'asm/nowhere' })), Error);
+});
+
+test('withExportMeshes: each part\'s export mesh its drawn slot\'s (none drawn: an empty one) while writing, every '
+  + 'one cleared after, a failed write too', async () => {
+  const s = scene(), drawn = plate();
+  s.parts[0]!.meshForRendering = drawn;
+  const other = plate();
+  s.parts[1]!.meshForAnalysis = other;
+  const seen = await withExportMeshes(s, 'meshForRendering', async () => s.parts.map((p) => p.meshForExport));
+  assert.equal(seen[0], drawn);
+  assert.deepEqual([seen[1]!.indices.length, seen[1]!.positions.length, seen[1]!.faces.length], [0, 0, 0]);
+  assert.ok(s.parts.every((p) => !('meshForExport' in p)));
+  // Another slot: the second part's mesh, nothing of the first.
+  const other2 = await withExportMeshes(s, 'meshForAnalysis', async () => s.parts.map((p) => p.meshForExport));
+  assert.deepEqual([other2[0]!.indices.length, other2[1]], [0, other]);
+  await assert.rejects(withExportMeshes(s, 'meshForRendering', async () => { throw new RangeError('x'); }), RangeError);
+  assert.ok(s.parts.every((p) => !('meshForExport' in p)));
 });

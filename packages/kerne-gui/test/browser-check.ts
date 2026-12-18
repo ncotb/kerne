@@ -5724,18 +5724,26 @@ await check('tessellated STEP', async () => {
       await cadViewer.idle();
       return { parts: viewer.model.parts, triangles: viewer.stats().triangles };
     };
-    const first = { parts: viewer.model.parts, triangles: viewer.stats().triangles };
+    // (The file's mesh judged at the load: its records on the page.)
+    const file = viewer.graph.scene.parts.find((p) => p.brep)?.meshesFromFile?.[0];
+    const first = { parts: viewer.model.parts, triangles: viewer.stats().triangles,
+      judged: file?.faceTriageRecords?.entityId.length ?? -1, fileTriangles: (file?.indices.length ?? 0) / 3 };
     const control = (name) => ui.controls().find((c) => c.key.startsWith(name));
     await viewer.clearCache();
     control('Timeout').setValue(0.001);
     const failed = await again();
     control('Timeout').setValue(60);
     return { first, failed };
-  })()`) as { after: Record<string, { parts: { total: number; done: number; failed: number }; triangles: number }> };
+  })()`) as { after: Record<string, { parts: { total: number; done: number; failed: number }; triangles: number;
+    judged?: number; fileTriangles?: number }> };
   const { first, failed } = r.after, j = JSON.stringify(r.after);
+  // The file's 2 triangles cover 1 of the cube's 6 faces, so they never qualify for it (a B-rep part's file mesh is
+  // drawn only where triage chooses it): meshed, ours drawn; meshing failed, its outlines, neither the file's mesh
+  // nor the old tessellation.
   expect(first!.parts.total === 1 && first!.parts.failed === 0 && first!.triangles === 12,
     `the cube meshed: OCCT's 12 triangles in place of the file's 2: ${j}`);
-  expect(failed!.parts.failed === 1 && failed!.triangles === 2, `meshing failed: the file's 2 triangles kept: ${j}`);
+  expect(first!.fileTriangles === 2 && (first!.judged ?? 0) >= 1, `the file's mesh judged at the load: ${j}`);
+  expect(failed!.parts.failed === 1 && failed!.triangles === 0, `meshing failed: nothing drawn but outlines: ${j}`);
   return undefined;
 });
 // Two planes (a cap missing where another plane cuts): the plate cut across X through its middle (the side above cut
