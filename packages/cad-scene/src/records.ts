@@ -2,13 +2,15 @@
 // by every criterion but crit-oriented and crit-self-intersection, whoever made it. faceRecords measures a result as
 // its backend shipped it (kerne-workers' worker, after the request, with TessellationRequest.records); crit-manifold's
 // sewn part and crit-oriented exist only once the result is joined and its shells oriented, so whoever joins it writes
-// them (recordSewn, recordOriented). targets.ts classes the records.
+// them (recordSewn, recordOriented), and whoever tidies it the edges wound against another face's (recordAcross).
+// targets.ts classes the records.
 
 import type { BrepData } from '@ncotb/cad-brep';
 import { type BulgeCache, chordBulge, newBulgeCache } from './bulge.ts';
 import { IdMap, KeyIndex } from './coincident.ts';
 import { BOUNDARY_SLACK, BULGE_FACTOR, EXCESS_FRACTION, MAX_PLAUSIBLE_AREA, MISSING_FRACTION, weld } from './mesh.ts';
 import { requiredMeshJudge } from './mesh-judge.ts';
+import { shellDefects } from './manifold.ts';
 import { edgeUsers } from './open-edges.ts';
 import { fansOf, mergedIndices, splitByPosition } from './split.ts';
 import type { Mesh } from './scene.ts';
@@ -18,7 +20,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 10;
+export const RECORDS_VERSION = 11;
 
 /**
  * crit-area's classes, as FaceRecords stores them: unverified where the oracle trusts no area; unmeasurable where it
@@ -278,6 +280,7 @@ function emptyRecords(ids: number[], partSize: number | undefined): FaceRecords 
     maxSurfaceAngleDeviationDegrees: f64(NaN), surfaceAngleCheck: new Uint8Array(n),
     turned: new Int32Array(n).fill(-1), folds: new Uint32Array(n), foldArea: f64(0), minAngle: f64(NaN),
     longestEdge: f64(0), unsewnEdges: new Int32Array(n).fill(-1),
+    misorientedAcrossEdges: new Int32Array(n).fill(-1),
     orientation: new Uint8Array(n), filled: new Uint8Array(n) };
 }
 
@@ -412,12 +415,31 @@ export function recordFilled(records: FaceRecords, filled: TessellationResult, m
   records.entityId.forEach((id, k) => { if (records.triangles[k] === 0 && meshed.has(id)) ids.add(id); });
   if (!ids.size) return records;
   const fresh = faceRecords({ linearDeflection }, filled, model);
-  const keep = new Set(['unsewnEdges', 'orientation']);
+  const keep = new Set(['unsewnEdges', 'misorientedAcrossEdges', 'orientation']);
   const out = composeRecords(records, fresh, ids) as unknown as Record<string, unknown>;
   for (const name of keep) out[name] = (records as unknown as Record<string, unknown>)[name];
   const mark = records.filled.slice();
   records.entityId.forEach((id, k) => { if (ids.has(id)) mark[k] = 1; });
   return { ...(out as unknown as FaceRecords), filled: mark };
+}
+
+/**
+ * The records with crit-manifold (across faces) written from `r`, the tidied result, over model `d`'s closed shells
+ * (shellDefects): each face's mesh edges it and another face both use the same way, 0 for the rest (a face in no
+ * judged shell included).
+ */
+export function recordAcross(records: FaceRecords, d: BrepData, r: TessellationResult): FaceRecords {
+  const rowOf = new Map<number, number>();
+  records.entityId.forEach((id, k) => rowOf.set(id, k));
+  const across = new Int32Array(records.entityId.length);
+  for (const e of shellDefects(d, r).edges) {
+    if (e.kind !== 'misoriented' || e.uses.length < 2) continue;
+    for (const [f] of e.uses) {
+      const k = rowOf.get(f);
+      if (k !== undefined) across[k]!++;
+    }
+  }
+  return { ...records, misorientedAcrossEdges: across };
 }
 
 /** The records with crit-oriented written: the faces of the shells orientResult turned over (`faces`, ids) turned. */

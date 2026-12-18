@@ -219,8 +219,12 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
   // crit-manifold: within the face (holes where known) and sewn into its shell (where joined); its non-manifold
   // vertices, within the face and across faces, only where crit-manifold is an error (a mesh we call manifold must be
   // so in its topology for slicers and kernels; a touching vertex doesn't spoil a rendering).
-  const vertices = L['crit-manifold'].error !== undefined ? r('nonManifoldVertices') + r('pinchedVertices') : 0;
-  const within = r('overusedEdges') + r('misorientedEdges') + Math.max(0, r('holeEdges')) + vertices;
+  // Its edges wound against another face's likewise only where it's an error (a face flipped against its neighbours
+  // spoils a solid, not a rendering; -1, not measured, counts nothing).
+  const strict = L['crit-manifold'].error !== undefined;
+  const strictOnly = strict
+    ? r('nonManifoldVertices') + r('pinchedVertices') + Math.max(0, r('misorientedAcrossEdges')) : 0;
+  const within = r('overusedEdges') + r('misorientedEdges') + Math.max(0, r('holeEdges')) + strictOnly;
   const unsewn = r('unsewnEdges');
   c['crit-manifold'] = within > 0 || unsewn > 0
     ? { class: past(L['crit-manifold']), value: within + Math.max(0, unsewn) }

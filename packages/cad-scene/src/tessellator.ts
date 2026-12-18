@@ -233,6 +233,13 @@ export interface FaceRecords {
    * class); measured on the result as shipped, again once joined.
    */
   pinchedVertices: Uint32Array;
+  /**
+   * crit-manifold (across faces): the face's mesh edges over its model's closed shells that it and another face both
+   * use the same way (wound against each other: shellDefects' misoriented edges between faces, each counted for every
+   * face using it, since an edge can't tell which of them is wrong); -1 where not measured (the result not tidied).
+   * Written by tidyResult once the result is joined, filled and oriented.
+   */
+  misorientedAcrossEdges: Int32Array;
   orientation: Uint8Array;
   /**
    * crit-complete: 1 where only the sliver fill meshed the face (fill.ts's fillResult: no backend did), its row then

@@ -16,6 +16,7 @@ function two(tri: [number, number]): FaceRecords {
     areaClass: col(AREA.pass), maxSurfaceDeflectionMillimeters: col(0.05), deflectionCheck: col(CHECK.bounded),
     maxSurfaceAngleDeviationDegrees: col(5), surfaceAngleCheck: col(CHECK.bounded), turned: col(0), folds: col(0),
     foldArea: col(0), minAngle: col(Math.PI / 6), longestEdge: col(1), unsewnEdges: col(0),
+    misorientedAcrossEdges: col(0),
     orientation: col(ORIENTATION.asShipped), filled: col(0) } as unknown as FaceRecords;
 }
 const cls = (o: Awaited<ReturnType<typeof triagePart>>) => o.faces.map((f) => [f.entityId,

@@ -20,7 +20,7 @@ function one(x: Partial<Record<keyof FaceRecords, number>> = {}): FaceRecords {
     area: 1, oracleArea: 1, areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: 0.05,
     deflectionCheck: CHECK.bounded, maxSurfaceAngleDeviationDegrees: 5, surfaceAngleCheck: CHECK.bounded, turned: 0,
     folds: 0, foldArea: 0, minAngle: deg(30), longestEdge: 1,
-    unsewnEdges: 0, orientation: ORIENTATION.asShipped, filled: 0,
+    unsewnEdges: 0, misorientedAcrossEdges: 0, orientation: ORIENTATION.asShipped, filled: 0,
     ...x };
   const { partSize = 100, ...cols } = v as Record<string, number>;
   return { entityId: Uint32Array.of(7), partSize,
@@ -55,6 +55,13 @@ test('crit-complete, crit-manifold, crit-oriented, crit-turned, crit-degenerate:
   assert.deepEqual(classes(one({ pinchedVertices: 2 }), 'crit-manifold'), ['pass', 'error', 'error']);
   assert.equal(classify(one({ pinchedVertices: 2, misorientedEdges: 1 }), 0, TARGETS.analysis, ctx)
     .criteria['crit-manifold'].value, 3);
+  // Edges wound against another face's: likewise (counted with the rest); -1, not measured, counts nothing.
+  assert.deepEqual(classes(one({ misorientedAcrossEdges: 1 }), 'crit-manifold'), ['pass', 'error', 'error']);
+  assert.equal(classify(one({ misorientedAcrossEdges: 4, overusedEdges: 1 }), 0, TARGETS.manufacturing, ctx)
+    .criteria['crit-manifold'].value, 5);
+  assert.deepEqual(classes(one({ misorientedAcrossEdges: -1 }), 'crit-manifold'), all('pass'));
+  assert.deepEqual(classes(one({ misorientedAcrossEdges: -1, overusedEdges: 1 }), 'crit-manifold'),
+    ['warn', 'error', 'error']);
   assert.deepEqual(classes(one({ holeEdges: 2 }), 'crit-manifold'), ['warn', 'error', 'error']);
   assert.deepEqual(classes(one({ unsewnEdges: 1 }), 'crit-manifold'), ['warn', 'error', 'error']);
   // (Holes unknown: not counted; not joined: unverified.)

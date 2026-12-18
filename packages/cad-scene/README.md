@@ -371,6 +371,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `longestEdge` | `Float64Array` | `crit-longest-edge`: its longest edge |
 | `unsewnEdges` | `Int32Array` | `crit-manifold` (sewn): its mesh edges on a model edge not shared exactly with that edge's other uses once joined; -1 where not joined |
 | `pinchedVertices` | `Uint32Array` | `crit-manifold` (across faces, where it's an error): its vertices at which the part's whole mesh, by its vertex classes, forms more than one fan where the face's own triangles form one (a shell pinched at a point, or touching shells' fans in one class); measured as shipped, again once joined |
+| `misorientedAcrossEdges` | `Int32Array` | `crit-manifold` (across faces, where it's an error): its mesh edges over the model's closed shells that it and another face both use the same way (a face wound against its neighbours), counted on every face using each (an edge can't tell which of its faces is wrong); measured once the result is tidied (joined, filled, oriented), -1 where it isn't |
 | `orientation` | `Uint8Array` | `crit-oriented`: an [`ORIENTATION`](#orientation), where the result is joined and oriented |
 | `filled` | `Uint8Array` | `crit-complete`: 1 where only the sliver fill meshed the face (no backend did), its row then measured on the filled mesh; 0 otherwise |
 
@@ -1011,7 +1012,7 @@ Each face's mesh is measured by these, in this order (the tie-break's order too)
 | Criterion | What it measures | True limit | For OCCT and SMLib |
 |---|---|---|---|
 | `crit-complete` | Complete: the face has triangles (warned of where only the sliver fill meshed it, judged on the filled mesh) | | measured |
-| `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join; under a target where it's an error (manufacturing, analysis), no vertex of more than one fan, within the face or across faces (two shells touching at a point, each fan its own vertex class, pass: geometric incidence isn't checked) | | measured |
+| `crit-manifold` | Manifold: within the face, and sewn into its shell after the exact join; under a target where it's an error (manufacturing, analysis), no edge it and another face both use the same way (a face wound against its neighbours, each of them in error), and no vertex of more than one fan, within the face or across faces (two shells touching at a point, each fan its own vertex class, pass: geometric incidence isn't checked) | | measured |
 | `crit-oriented` | Oriented: a closed shell's mesh faces out (turned over and warned of where it doesn't) | | measured |
 | `crit-area` | Area against the area oracle's, where it trusts one (its error within 1% of it, `JUDGE_RELATIVE`) | short by more than max(3% of A, d x P), over by more than max(10% of A, d x P); a face one shell uses, over by more than 10% but within d x P, over by more than 1.5 x its boundary chords' bulge where that can be measured (`MISSING_FRACTION`, `EXCESS_FRACTION`, `BULGE_FACTOR`) | measured |
 | `crit-distance` | Distance from the surface | max(d, the face's tolerance) | tess-kerne's own; others' by the mesh judge |
