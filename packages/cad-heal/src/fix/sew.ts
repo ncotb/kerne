@@ -12,7 +12,8 @@
 // and healing doesn't re-form shells, so it re-forms them where it sewed: the sheet bodies its sewn edges connect
 // joined into one (the lowest row's, its id kept; the first item naming one of them names it, the others dropped, as
 // each item is drawn once), loose faces it connects given a shell and sheet body of their own (ids left for
-// withFreshIds), and their faces' shells re-formed by connectivity as
+// withFreshIds; their unknown bounds inner where they have an outer one, as an advanced face's are), and their
+// faces' shells re-formed by connectivity as
 // cad-brep's rule 8 forms them, each closed exactly when every edge its faces use is used twice in it, a body of one
 // closed shell a solid (rule 11). Closed shells it didn't touch stay as they are.
 //
@@ -23,7 +24,7 @@
 // within reach are sewn in the same healing. Rows change; the result carries each row's given row, as coincidentEdges'
 // does.
 
-import { BODY_KIND, type BrepData, ITEM_KIND, LOOP_KIND, ORIENTATION, rowCount, SHELL_KIND, writeBrep }
+import { BODY_KIND, BOUND, type BrepData, ITEM_KIND, LOOP_KIND, ORIENTATION, rowCount, SHELL_KIND, writeBrep }
   from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
 import { edgeRange, tolerances } from '../measure.ts';
@@ -475,12 +476,28 @@ function reshell(m: BrepData, sewnRows: Set<number>): Pick<SewResult, 'model' | 
     }
     item.kind.push(kind), item.ref.push(ref), item.id.push(m.item.id[i]!);
   }
+  // A loose face now in a shell is an advanced face (written so: step-export), whose bounds besides its outer one are
+  // inner (step-import's rule for advanced faces); a curve-bounded face's are unknown where its source said nothing.
+  // Marked inner where it has an outer bound, so the model says what writing it says.
+  let bound: Uint8Array | undefined;
+  for (let f = 0; f < nf; f++) {
+    if (shellOf[f]! >= 0 || bodyOfFace[f]! < 0) continue;
+    const l0 = m.face.firstLoop[f]!, l1 = l0 + m.face.loopCount[f]!;
+    let outer = false;
+    for (let l = l0; l < l1; l++) if (m.loop.bound[l] === BOUND.outer) outer = true;
+    if (!outer) continue;
+    for (let l = l0; l < l1; l++) {
+      if (m.loop.bound[l] !== BOUND.unknown) continue;
+      bound ??= Uint8Array.from(m.loop.bound);
+      bound[l] = BOUND.inner;
+    }
+  }
   const columns: Record<string, ArrayLike<number>> = {
     'shell.kind': shell.kind, 'shell.declared': shell.declared, 'shell.first': shell.first,
     'shell.count': shell.count, 'shell.id': shell.id, 'faceUse.face': faceUse, 'body.kind': bd.kind,
     'body.declared': bd.declared,
     'body.first': bd.first, 'body.count': bd.count, 'body.id': bd.id, 'member.ref': member, 'item.kind': item.kind,
-    'item.ref': item.ref, 'item.id': item.id,
+    'item.ref': item.ref, 'item.id': item.id, ...(bound ? { 'loop.bound': bound } : {}),
   };
   // The copy table without the rows of ids the joins and re-formed shells dropped (validateBrep's copyWithoutRow).
   const held = new Set<number>();
