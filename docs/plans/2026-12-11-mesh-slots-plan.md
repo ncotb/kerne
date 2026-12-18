@@ -300,6 +300,34 @@ Decided by the user, 2026-12-16: the work split by the lanes' ownership, and the
 - **M3** (a gate and the viewer's browser check).
 - **M4:** levels removed (one commit across packages); step 9's corpus logs regenerated; step 10's docs, each by its lane; CLAUDE.md's Decisions where they name levels.
 
+### M4: removing levels from the library (sandbox4, 2026-12-18; nothing removed before step 6)
+
+Every place outside kerne-gui and the corpus checks (a9's) that writes or reads levels (`Part.lods`, `Lod`, `TessellatedLod`, `addLod`, `chooseLod`, `LodWanted`, `levelJson`/`levelFrom`), at own-tessellator ec34a20b, and what replaces it. The tests that build or read levels (51 files) are rewritten with them, expectations derived again (step 9).
+
+| Where | What it does with levels | What replaces it |
+|---|---|---|
+| cad-scene `scene.ts` | `Part.lods`, `Lod`, `TessellatedLod`; `Mesh.faceTriageRecords`' doc points at `Lod.records` | removed; `Mesh` holds what a level held: `tessParams` (deflections, angles, backends, target), `faceTriageRecords`, `facesFromFallback`, `withheldFaces`, `statedAccuracy`, `provenance`. **Gap:** `Lod.expectedFrom` (where triage took crit-triangles' counts) has no `Mesh` field; kerne-cli's summary reads it. Add `Mesh.expectedFrom` (or a field of `tessParams`) before M4 |
+| cad-scene `lod.ts` | `addLod`, `chooseLod`, `LodWanted`; `dropSourceDegenerate` over source levels and `meshesFromFile` | `addLod` and `chooseLod` removed (tessellateScene writes its slot; exportView takes `meshForExport`); `dropSourceDegenerate` kept over `meshesFromFile` alone, moved to `mesh.ts` |
+| cad-scene `tessellate.ts` | builds a `TessellatedLod` per part and `addLod`s it; on failure filters out the same backend's level | the slot of its target, and `meshForExport` where asked (already written); a failed part clears the slot it would have written (no level to filter). `TessellateResult.meshes` stays |
+| cad-scene `tessellator.ts` | `MeshedBy` documented as the result's and Lod's | **`MeshedBy` stays** (the plan's "removed at M4" is only its use on `Lod`): FallbackTessellator gives it on every result and tessellateScene turns it into `Mesh.facesFromFallback` and `tessParams`' backends; its doc loses `Lod` |
+| cad-scene `fallback.ts` | `MeshedBy` on its results | unchanged |
+| cad-scene `export.ts` | `exportView`: `meshForExport`, else `chooseLod`'s level; `ExportViewOptions extends LodWanted`; each look's `lod` | `meshForExport` only (a part without one draws nothing, as a failed part does); the options lose `LodWanted`'s deflections and target; the look loses `lod` (its `mesh` is the slot) |
+| cad-scene `measures.ts` | `levelJson`/`levelFrom` (extras `level`: deflections, `minAngle`, backend); `partExtras(part, lod, ...)` writes `level` and the box from the level's mesh | `levelJson`/`levelFrom` removed: the extras' `mesh` (`meshRecordsJson`, with `tessParams`) already says how the mesh was made; `partExtras(part, opts)` takes the box from `opts.mesh`. Files of ours with only `level` (earlier versions) then read without `tessParams`: alpha, no compatibility owed, but say so in the release notes |
+| cad-scene `tree-import.ts` (glTF) | a source level per part; our files' level with `levelFrom` | `meshesFromFile` only (already filled beside); `ourFileMesh` reads `tessParams` from the extras' `mesh` |
+| cad-scene `bounds.ts` | `boxMeshes` boxes every level's mesh; `partBox` takes the first level's box | over `meshesFromFile` and the slots (a mesh boxed once wherever it's held); `partBox` from the part's drawn mesh (`meshForRendering`, else `meshForExport`, else the first file mesh), else the vertex box |
+| cad-scene `mesh.ts` | `partMeshesMapped` maps levels with the file meshes and slots (scaling, rigid copies) | the same without `lods` |
+| cad-scene `sub-scene.ts` | copies a part's `lods` | copies `meshesFromFile` (the slots are references into it or tessellated meshes, copied as they are) |
+| cad-scene `index.ts` | exports `addLod`, `chooseLod`, `LodWanted`, `levelJson`, `levelFrom`, `Lod`, `TessellatedLod` | removed from the exports |
+| step-import `import.ts` | `fileMesh` makes a source level beside `meshesFromFile`; `accuracy()` builds a `Partial<Lod>` from ACCURACY_PARAMETERS; a tessellation beside a B-rep pushes its level onto the B-rep part | `meshesFromFile` only; `accuracy()` returns `StatedAccuracy` directly (already `statedAccuracy`); the merged tessellation goes only into `meshesFromFile` |
+| 3mf-import `index.ts` | a source level per part | `meshesFromFile` only |
+| step-export `export.ts` | `meshLevel` (the first tessellated level that draws, else the first); `stepAccuracy(part, lod)`; ids above the file's over every level's mesh; records for the level written where it is `meshForExport` | `meshForExport` only (one mesh per part, the M0 decision); `stepAccuracy(part)` on it; the largest id over `meshesFromFile` and the slots; records always the slot's |
+| step-export `tessellated.ts` | `stepMesh(part, lod, opts)` | `stepMesh(part, mesh, opts)` |
+| gltf-export, 3mf-export | `partExtras(part, look.lod, ...)` | `partExtras(part, { mesh: look.mesh, ... })` |
+| kerne-cli `convert.ts` | clears a failing part's `lods`; the summary's `expectedFrom` from the level holding the export mesh | clears `meshForExport` alone (already); `expectedFrom` from the mesh (the gap above) |
+| cad-heal | none | unchanged |
+
+Order within the one M4 commit: the `Mesh.expectedFrom` gap first (its own commit before M4, with its test, since the summary must not lose it); then the readers (exportView, the exporters, bounds, convert), then the writers (the importers, tessellateScene), then the types and exports, so typecheck names anything missed.
+
 ## Backlog from this plan
 
 - glTF and 3MF export writing part by part, so `meshForExport` is cleared per part (section 5).
