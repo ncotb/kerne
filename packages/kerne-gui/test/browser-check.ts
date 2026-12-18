@@ -21,7 +21,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { chooseLod, type Diagnostic, exportView, FallbackTessellator, idsNamed, meshDeflections, multiply,
+import { type Diagnostic, exportView, FallbackTessellator, idsNamed, multiply,
   partInstances, tessellateScene } from '@ncotb/cad-scene';
 import { threemf, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
@@ -64,7 +64,6 @@ await viewerTess.init();
 // (Each part's medium mesh, the library's default profile, kept as its export mesh: the coarse one below takes its
 // slot, and the exports are of the medium.)
 await tessellateScene(scene, viewerTess, { edges: true, target: 'rendering', forExport: true });
-const medium = meshDeflections({});
 const placed = [...partInstances(scene)].filter((p) => p.visible);
 const coarseTriangles = [...(await tessellateScene(scene, viewerTess, { profile: 'coarse', target: 'rendering' }))
   .meshes].reduce((s, [part, m]) =>
@@ -77,7 +76,7 @@ const healedCount = async (profile: 'medium' | 'coarse') => [...(await tessellat
   s + healedPlaced.filter((p) => p.part === part).length * m.indices.length / 3, 0);
 const healedTriangles = await healedCount('medium'), healedCoarseTriangles = await healedCount('coarse');
 viewerTess.dispose();
-const view = exportView(scene, { ...medium, edges: true });
+const view = exportView(scene, { edges: true });
 // 3MF's bytes, open meshes as surfaces (so every part's there).
 const threemfBytesOf = (s: Parameters<typeof threemf>[0], v: Parameters<typeof threemf>[1], o: ThreeMfOptions) =>
   new Uint8Array(Buffer.concat(threemf(s, v, { nonManifold: 'surface', ...o }).chunks));
@@ -128,7 +127,7 @@ fs.writeFileSync(path.join(content, 'as1-extras.glb'), (await glb(scene, view, {
   files['3D/3dmodel.model'] = strToU8(xml);
   fs.writeFileSync(path.join(content, 'as1-transforms.3mf'), zipSync(files));
 }
-fs.writeFileSync(path.join(content, 'as1-noedges.glb'), (await glb(scene, exportView(scene, medium))).bytes);
+fs.writeFileSync(path.join(content, 'as1-noedges.glb'), (await glb(scene, exportView(scene))).bytes);
 // Its parts placed more than once as GPU instances (EXT_mesh_gpu_instancing), which gltf-import puts back.
 fs.writeFileSync(path.join(content, 'as1-instanced.glb'), (await glb(scene, view, { instancing: true })).bytes);
 // 3MF with our extras (the tree, faces) and without (anyone's: flat); open meshes as surfaces, so every part's there.
@@ -197,7 +196,7 @@ fs.writeFileSync(path.join(content, 'warned.stp'), fs.readFileSync(step, 'latin1
   "\n#999999=CARTESIAN_POINT('',(0.,0.,#99999999999));\nENDSEC;\nEND-ISO"), 'latin1');
 // Half transparent everywhere (a copy of the scene's materials at opacity 0.5).
 const clear = { ...scene, materials: scene.materials.map((m) => ({ ...m, opacity: 0.5 })) };
-fs.writeFileSync(path.join(content, 'as1-clear.glb'), (await glb(clear, exportView(clear, medium))).bytes);
+fs.writeFileSync(path.join(content, 'as1-clear.glb'), (await glb(clear, exportView(clear))).bytes);
 const bicycle = path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp');
 fs.copyFileSync(bicycle, path.join(content, 'bicycle.stp'));
 // A part in metres (its placement scales by 1000, as every part of a file in metres).
@@ -250,7 +249,7 @@ let segments = 0;
 const lo = [Infinity, Infinity, Infinity];
 const hi = [-Infinity, -Infinity, -Infinity];
 for (const p of partInstances(scene)) {
-  const m = chooseLod(scene.parts[p.part]!, medium)?.mesh;
+  const m = scene.parts[p.part]!.meshForExport;
   if (!p.visible || !m) continue;
   triangles += m.indices.length / 3;
   for (const e of m.edges ?? []) if (e.kind === 'shared' || e.kind === 'free') segments += e.count - 1;
@@ -1002,9 +1001,9 @@ await check('edges off the page', async () => {
     const tess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
       new StepTessellator(new SmlibTessellator()));
     await tess.init();
-    await tessellateScene(petc, tess, { target: 'rendering' });
+    await tessellateScene(petc, tess, { target: 'rendering', forExport: true });
     tess.dispose();
-    fs.writeFileSync(path.join(content, 'petc.glb'), (await glb(petc, exportView(petc, medium))).bytes);
+    fs.writeFileSync(path.join(content, 'petc.glb'), (await glb(petc, exportView(petc))).bytes);
   }
   const r = await page('?check', `(async () => {
     const tasks = [], phases = [];
