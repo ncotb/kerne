@@ -11,7 +11,10 @@ import type { Component, Lod, Mat4, Mesh, Occurrence, PartRef, Scene } from './s
 import { assertRigid } from './scene-builder.ts';
 import { identity, multiply, partInstances, type PartInstance } from './walk.ts';
 
-/** Which of a part's levels each look uses: chooseLod's, for these deflections (none: the finest). */
+/**
+ * Which mesh each look uses: the part's `meshForExport` where it has one, else its level chooseLod picks for these
+ * deflections (none: the finest).
+ */
 export interface ExportViewOptions extends LodWanted {
   /** Keep B-rep edges. Default false (the package's README.md). */
   edges?: boolean;
@@ -29,7 +32,10 @@ export interface ExportViewOptions extends LodWanted {
 export interface Look {
   part: number;
   mesh: Mesh;
-  /** The part's level `mesh` is (chooseLod's): its settings, which our extras carry. */
+  /**
+   * The part's level `mesh` is (chooseLod's), where the part has no `meshForExport`: its settings, which our extras
+   * carry.
+   */
   lod?: Lod;
   /**
    * The material of faces without one of their own, and of edges, curves and points; undefined: the viewer's default.
@@ -105,8 +111,8 @@ function translation(v: readonly number[]): Mat4 {
 }
 
 /**
- * The export view of a scene: each part as its chosen level (chooseLod) draws it. Throws unless the scene's
- * placements are rigid (assertRigid).
+ * The export view of a scene: each part as its `meshForExport`, else its chosen level (chooseLod), draws it. Throws
+ * unless the scene's placements are rigid (assertRigid).
  */
 export function exportView(scene: Scene, opts: ExportViewOptions = {}): ExportView {
   assertRigid(scene);
@@ -117,8 +123,10 @@ export function exportView(scene: Scene, opts: ExportViewOptions = {}): ExportVi
 
   const lookFor = (part: number, material: number | undefined,
     faceMaterials: ReadonlyMap<number, number>): number | undefined => {
-    if (!lodOf.has(part)) lodOf.set(part, scene.parts[part] && chooseLod(scene.parts[part], opts));
-    const lod = lodOf.get(part), mesh = lod?.mesh;
+    // (The part's export mesh where it has that slot, empty or not; else a level, until the levels go.)
+    const slot = scene.parts[part]?.meshForExport;
+    if (!slot && !lodOf.has(part)) lodOf.set(part, scene.parts[part] && chooseLod(scene.parts[part], opts));
+    const lod = slot ? undefined : lodOf.get(part), mesh = slot ?? lod?.mesh;
     if (!mesh) return undefined;
     const hasEdges = edges && !!mesh.edges?.length;
     const hasCurves = curves && (!!mesh.curves?.length || !!mesh.pointSources?.length);

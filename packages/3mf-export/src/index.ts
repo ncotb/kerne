@@ -324,7 +324,8 @@ class Writer {
       return [{ name: placedName(this.scene, p.ref), matrix: Array.from(p.transform), item,
         ...(p.visible ? {} : { visible: false }), extras: { part: look.part, partName: part.name,
           ...(part.closed === undefined ? {}
-          : { closed: part.closed }), ...sourced(part.sources, part.properties), ...partExtras(part, look.lod),
+          : { closed: part.closed }), ...sourced(part.sources, part.properties),
+        ...partExtras(part, look.lod, { mesh: look.mesh }),
         placement: placementJson(p.ref, p.index) } }];
     });
     const node = (n: ExportNode): Record<string, unknown> => {

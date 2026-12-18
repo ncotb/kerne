@@ -84,7 +84,6 @@ const ALLOWED: [string, string, string, string][] = [
   ['packages/step-export/src/geometry.ts', 'Math.max', 'r', 'a range\'s two ends'],
   ['packages/step-export/src/geometry.ts', 'out.push', 'stepContext(ids, contextId, U, info.uncertainty === '
     + 'undefined ? undefined : len(info.uncertainty), opts.derivedDimensions)', 'a context\'s few lines'],
-  ['packages/step-export/src/tessellated.ts', 'out.push', 'stepContext(ids, contextId, U)', 'a context\'s few lines'],
   ['packages/step-import/src/tessellated.ts', 'f.positions.push', 'at', 'a point'],
   ['packages/step-import/src/tessellated.ts', 'out.push', 'at', 'a point'],
   ['packages/step-import/src/tessellated.ts', 'pts.push', 'at', 'a point'],

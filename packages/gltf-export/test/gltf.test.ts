@@ -7,8 +7,9 @@ import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, K
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
-import { exportView, identity, multiply, type ExportView, type Mat4, type Mesh, NotRigidError,
-  type Scene } from '@ncotb/cad-scene';
+import { CHECK, exportView, identity, meshRecordsFromJson, multiply, type ExportView, type Mat4, type Mesh,
+  NotRigidError, type Scene } from '@ncotb/cad-scene';
+import { emptyRecords } from '../../cad-scene/src/records.ts';
 
 /** A NotRigidError naming `where`. */
 const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
@@ -892,4 +893,35 @@ test('a pause given: the same GLB', async () => {
   const a = await glb(s, view, { name: 'model', compression: 'none', pause: async () => {} });
   const b = await glb(s, view, { name: 'model', compression: 'none' });
   assert.deepEqual(Buffer.from(a.bytes), Buffer.from(b.bytes));
+});
+
+test('extras: a part\'s meshForExport written with its records as `mesh` (read back whole); a level\'s as `level`',
+  async () => {
+  const s = scene();
+  const m = meshes().get(0)!;
+  const r = emptyRecords([8, 7], 3);
+  r.triangles.set([1, 1]), r.maxSurfaceDeflectionMillimeters.set([0.01, NaN]);
+  r.deflectionCheck.set([CHECK.measured, CHECK.unmeasured]);
+  const slot: Mesh = { ...m, provenance: 'tessellated', faceTriageRecords: r, withheldFaces: [9],
+    facesFromFallback: [7], tessParams: { primaryBackend: 'kerne', primaryBackendVersion: '1', target: 'rendering',
+      deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 10,
+      minTriCornerLimitDegrees: 0, keepFailingFaces: false } };
+  s.parts[0] = { ...s.parts[0]!, lods: [{ from: 'tessellated', mesh: m, linearDeflection: 0.5 }],
+    meshForExport: slot };
+  const doc = await io.readBinary((await glb(s, exportView(s))).bytes);
+  const plates = byName(doc.getRoot().listNodes(), 'plate');
+  assert.ok(plates.length > 0);
+  for (const p of plates) {
+    const x = p.getExtras() as Record<string, unknown>;
+    assert.equal(x.level, undefined);
+    assert.deepEqual(meshRecordsFromJson(x.mesh), { tessParams: slot.tessParams, faceTriageRecords: r,
+      withheldFaces: [9], facesFromFallback: [7] });
+  }
+  // The level written instead (no export mesh): its settings, no records.
+  delete s.parts[0]!.meshForExport;
+  const level = byName((await io.readBinary((await glb(s, exportView(s))).bytes)).getRoot().listNodes(), 'plate');
+  for (const p of level) {
+    assert.deepEqual([(p.getExtras() as Record<string, unknown>).level, p.getExtras().mesh],
+      [{ linearDeflection: 0.5 }, undefined]);
+  }
 });

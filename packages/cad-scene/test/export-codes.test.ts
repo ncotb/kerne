@@ -26,6 +26,8 @@ const WORDS: { [C in keyof ExportDiagnosticData]: [ExportDiagnosticData[C], stri
   ],
   'export.meshesAp214': [[{}, 'B-rep parts\' meshes not written: AP214 has no tessellated geometry']],
   'export.partNoMesh': [[{ part: 1, name: 'b' }, 'part 1 (b) has no mesh to write beside its B-rep (not meshed)']],
+  'export.recordsUnkeyed': [[{ part: 1, name: 'b' },
+    'part 1 (b): its mesh\'s records name a face not in its shells; records not written']],
   'export.topWrapped': [
     [{ moved: true }, 'the top of the tree is moved, which STEP can\'t say without a parent: written inside one '
       + 'assembly'],

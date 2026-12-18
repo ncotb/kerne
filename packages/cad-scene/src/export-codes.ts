@@ -72,6 +72,8 @@ export interface ExportDiagnosticData {
   'export.meshesAp214': Record<string, never>;
   /** Meshes asked for beside B-reps, and a part without one. */
   'export.partNoMesh': { part: number; name: string };
+  /** Records asked for (extras) with a face they name that has no place in the file's shells: none written. */
+  'export.recordsUnkeyed': { part: number; name: string };
   /** The top of the tree placed (`moved`) or styled per placement, written inside one assembly. */
   'export.topWrapped': { moved: boolean };
   /** A face material for a face the part doesn't have (left out). */
@@ -113,6 +115,8 @@ export const EXPORT_MESSAGES: { readonly [C in keyof ExportDiagnosticData]: (dat
     'export.meshesAp214': () => 'B-rep parts\' meshes not written: AP214 has no tessellated geometry',
     'export.partNoMesh': ({ part, name }) => `part ${part} (${name}) has no mesh to write beside its B-rep `
       + '(not meshed)',
+    'export.recordsUnkeyed': ({ part, name }) => `part ${part} (${name}): its mesh's records name a face not in its `
+      + 'shells; records not written',
     'export.topWrapped': ({ moved }) => `the top of the tree is ${moved ? 'moved' : 'styled per placement'}, which `
       + 'STEP can\'t say without a parent: written inside one assembly',
     'export.faceMaterialMissing': ({ part, face }) => `part ${part}: a face material for face #${face}, which it `
