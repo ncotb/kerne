@@ -14470,6 +14470,66 @@ await check('export meshes', async () => {
   expect(a.same, `the viewer's settings untouched: ${j}`);
   return undefined;
 });
+// A STEP file with each B-rep part's mesh beside it (our own export, AP242 with meshes): each file mesh judged
+// against its model and chosen, so drawn, nothing meshed; Mesh again for manufacturing at 0.0035 mm (every file
+// mesh's measured distance more than twice that, manufacturing's error: rendering's is ten times), ours made; back to
+// rendering at medium, the file's chosen again.
+await check('B-rep parts from their file meshes', async () => {
+  const r = await page(`?check`, `(async () => {
+    await cadViewer.ready;
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    await ui.openUrl('/content/as1.stp');
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    let bytes;
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async (d) => {
+      bytes = new Uint8Array(await d.arrayBuffer()); }, close: async () => {} }) });
+    const done = exp.getValue().call(exp.object);
+    const d = await waitFor(() => document.querySelector('dialog.cv-dialog[data-key=export]'));
+    const s = d.querySelector('select[data-key=format]'); s.value = 'step'; s.dispatchEvent(new Event('change'));
+    const b = d.querySelector('input[data-key=stepMeshes]'); b.checked = true; b.dispatchEvent(new Event('change'));
+    d.querySelector('button.primary').click();
+    await done;
+    await ui.openFiles([new File([bytes], 'back.stp')]);
+    await cadViewer.idle();
+    // (The slot drawn: the target's.)
+    const slot = () => ({ rendering: 'meshForRendering', manufacturing: 'meshForManufacturing' })[viewer.settings.target];
+    const state = () => ({ parts: viewer.graph.scene.parts.filter((p) => p.brep).map((p) => ({
+      judged: !!p.meshesFromFile?.[0]?.faceTriageRecords, drawn: p[slot()]?.provenance ?? 'none',
+      shown: viewer.graph.meshes.get(viewer.graph.scene.parts.indexOf(p)) === p[slot()],
+      worst: Math.max(...Array.from(p.meshesFromFile[0].faceTriageRecords.maxSurfaceDeflectionMillimeters)
+        .filter(Number.isFinite)) })),
+      counts: { ...viewer.model.parts }, meshed: viewer.model.meshing?.meshedBy?.parts });
+    // (Settings by their controls' keys, in order.)
+    const again = async (set) => {
+      const before = viewer.nextLoad();
+      for (const [k, v] of set) ui.controls().find((c) => c.key === k).setValue(v);
+      void ui.meshAgain();
+      for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await cadViewer.idle();
+      return state();
+    };
+    const loaded = state();
+    const fine = await again([['Target', 'manufacturing'], ['Deflection (mm)', 0.0035]]);
+    const medium = await again([['Target', 'rendering'], ['Profile', 'medium']]);
+    return { loaded, fine, medium };
+  })()`) as { after: Record<'loaded' | 'fine' | 'medium', { parts: { judged: boolean; drawn: string;
+    shown: boolean; worst: number }[]; counts: { total: number; done: number; failed: number };
+    meshed?: { primary: number; fallback: number; mixed: number } }> };
+  const { loaded, fine, medium } = r.after, j = JSON.stringify(r.after);
+  const all = (x: typeof loaded, drawn: string) => x.parts.length === 5 && x.parts.every((p) => p.judged
+    && p.drawn === drawn && p.shown) && x.counts.done === 5 && x.counts.failed === 0;
+  const made = (x: typeof loaded) => (x.meshed?.primary ?? 0) + (x.meshed?.fallback ?? 0) + (x.meshed?.mixed ?? 0);
+  expect(all(loaded, 'file') && made(loaded) === 0, `loaded: every B-rep part its file's mesh, none meshed: ${j}`);
+  expect(loaded.parts.every((p) => p.worst > 2 * 0.0035), `the premise: every file mesh off by more than 0.007 mm: `
+    + j);
+  expect(all(fine, 'tessellated') && made(fine) === 5, `manufacturing, 0.0035 mm: ours made for every part: ${j}`);
+  expect(all(medium, 'file') && made(medium) === 0, `medium again: the file's chosen again: ${j}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;
