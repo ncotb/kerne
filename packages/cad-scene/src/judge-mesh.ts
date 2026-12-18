@@ -9,6 +9,7 @@ import { type BrepData, openBrep } from '@ncotb/cad-brep';
 import { oracleMeasures } from './area-oracle.ts';
 import type { Diagnostic, Mesh } from './scene.ts';
 import { shellDefects } from './manifold.ts';
+import { sourceBrepHash } from './measure.ts';
 import { faceRecords, partSizeHere, recordAcross } from './records.ts';
 import type { FaceRecords, TessellationResult, WorkMeter } from './tessellator.ts';
 
@@ -34,6 +35,8 @@ export interface JudgedMesh {
   defectFaces: number[];
   /** What measuring it said (`pool.recordInputsFailed` where cad-geom gave no part size). */
   diagnostics: Diagnostic[];
+  /** The model and analysis it was judged against (Mesh.sourceBrepHash); judgeMeshJob's, where it was given a model. */
+  sourceBrepHash?: string;
 }
 
 /**
@@ -60,9 +63,13 @@ export function judgeMeshHere(d: BrepData | undefined, req: JudgeMeshRequest): J
   return { records, defectFaces, diagnostics };
 }
 
-/** judgeMeshHere as a pool's job (kerne-workers' `run`): the request's model opened in the worker. */
-export function judgeMeshJob(req: JudgeMeshRequest): JudgedMesh {
-  return judgeMeshHere(req.model ? openBrep(req.model) : undefined, req);
+/**
+ * judgeMeshHere as a pool's job (kerne-workers' `run`): the request's model opened in the worker, and named
+ * (`sourceBrepHash`) where it's given one.
+ */
+export async function judgeMeshJob(req: JudgeMeshRequest): Promise<JudgedMesh> {
+  const j = judgeMeshHere(req.model ? openBrep(req.model) : undefined, req);
+  return req.model ? { ...j, sourceBrepHash: await sourceBrepHash(req.model, req.analysis) } : j;
 }
 
 /** What poolJudge needs of a pool: kerne-workers' KernePool, its `run` and its limits. */

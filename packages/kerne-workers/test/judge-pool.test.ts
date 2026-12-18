@@ -1,8 +1,10 @@
-// poolJudge: a file's mesh judged in a pool's workers (cad-scene's judgeMeshJob), whose threads have the mesh judge,
-// gives what judgeMeshHere gives on a thread set up as they are (oracleHere): crit-distance and crit-angle measured.
+// poolJudge and poolMeasurer: a file's mesh judged (cad-scene's judgeMeshJob), and a part measured without meshing
+// (measureJob), in a pool's workers, whose threads have the mesh judge and the oracle, give what judgeMeshHere and
+// measureHere give on a thread set up as they are (oracleHere).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CHECK, judgeMeshHere, type JudgeMeshRequest, poolJudge } from '@ncotb/cad-scene';
+import { CHECK, judgeMeshHere, type JudgeMeshRequest, measureHere, poolJudge, poolMeasurer, sourceBrepHash }
+  from '@ncotb/cad-scene';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from '../../cad-scene/test/meshes.ts';
 import { KernePool, oracleHere, PoolError } from '../src/node.ts';
@@ -26,7 +28,10 @@ test('poolJudge in a pool\'s workers equals judgeMeshHere here: every face judge
   await pool.init();
   try {
     const there = await poolJudge(pool, module)(req);
-    assert.deepEqual(there, here);
+    // The measure job in the workers: the oracle's measures, as here.
+    assert.deepEqual(await poolMeasurer(pool, module)({ model: req.model! }), await measureHere(model,
+      { model: req.model! }));
+    assert.deepEqual(there, { ...here, sourceBrepHash: await sourceBrepHash(req.model!) });
     await assert.rejects(poolJudge({ run: (job, input) => pool.run({ ...job, export: 'noSuchJob' }, input) },
       module)(req), (e: unknown) => e instanceof PoolError && e.code === 'jobFailed');
   } finally {

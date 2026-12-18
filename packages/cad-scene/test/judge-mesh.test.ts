@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { AREA, CHECK, judgeMeshHere, judgeMeshJob, type JudgeMeshRequest, type Mesh, NO_MESH_JUDGE, setMeshJudge,
-  type TessellationResult } from '../src/index.ts';
+  sourceBrepHash, type TessellationResult } from '../src/index.ts';
 import './host-modules.ts';
 
 setMeshJudge(NO_MESH_JUDGE);
@@ -22,7 +22,7 @@ const col = (r: ReturnType<typeof judgeMeshHere>, name: string) => FACES.map((id
   (r.records as unknown as Record<string, ArrayLike<number>>)[name]![r.records.entityId.indexOf(id)]);
 
 test('judgeMeshHere on a model: a row for every model face, the oracle\'s areas, the part\'s size by cad-geom, every '
-  + 'face sound', () => {
+  + 'face sound', async () => {
   const j = judgeMeshHere(model, { mesh: asMesh(quads(model)), deflection: 0.01 });
   assert.deepEqual([...j.records.entityId].sort((x, y) => x - y), FACES);
   assert.deepEqual(col(j, 'triangles'), FACES.map(() => 2));
@@ -37,9 +37,11 @@ test('judgeMeshHere on a model: a row for every model face, the oracle\'s areas,
   assert.deepEqual(j.diagnostics, []);
   // No mesh judge on this thread: distance and angle unmeasured, for the caller to refuse.
   assert.deepEqual(col(j, 'deflectionCheck'), FACES.map(() => CHECK.unmeasured));
-  // The job opens the model's bytes in the worker: the same.
-  assert.deepEqual(judgeMeshJob({ model: new Uint8Array(model.buffer), mesh: asMesh(quads(model)), deflection: 0.01 }),
-    j);
+  // The job opens the model's bytes in the worker: the same, the model named.
+  const m = new Uint8Array(model.buffer);
+  assert.deepEqual(await judgeMeshJob({ model: m, mesh: asMesh(quads(model)), deflection: 0.01 }),
+    { ...j, sourceBrepHash: await sourceBrepHash(m) });
+  assert.equal((await judgeMeshJob({ mesh: asMesh(quads(model)), deflection: 0.01 })).sourceBrepHash, undefined);
 });
 
 test('judgeMeshHere: a face the mesh lacks, a row of 0 triangles (crit-complete\'s), its neighbours\' edges open and '

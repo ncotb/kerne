@@ -18,7 +18,8 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
-  chooseFileMeshes, judgeFileMeshes, judgeMeshJob, type MeshJudger, partFeed, poolJudge, tessellateScene,
+  chooseFileMeshes, judgeFileMeshes, judgeMeshJob, measureScene, type MeshJudger, partFeed, poolJudge, poolMeasurer,
+  tessellateScene,
   type Criterion, type Deflections,
   type Diagnostic, type ExpectedFrom, type Mesh,
   type ExportView, hasCode, type LengthUnitName,
@@ -715,6 +716,10 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const chosen = meshing && target ? await chooseFileMeshes(scene, { target, ...deflections, forExport: true, triage })
     : undefined;
   const parts = partsToMesh(scene);
+  // The B-rep parts written with a file's mesh: glTF's and 3MF's extras carry each part's measures, so with --extras
+  // those heal too and are measured without meshing (measureScene); otherwise they're left as imported.
+  const measuring = meshing && o.extras && (format.gltf || format.threemf)
+    ? scene.parts.flatMap((p, i) => (p.brep && p.meshForExport ? [i] : [])) : [];
   const feed = healing && tess ? partFeed() : undefined;
   // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
   const own = healing && !pool && workers > 0 ? new KernePool({ workers }) : undefined;
@@ -722,7 +727,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     const healer = pool ?? own;
     try {
       await own?.init();
-      const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit, parts,
+      const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit,
+        parts: measuring.length ? [...parts, ...measuring].sort((a, b) => a - b) : parts,
         ...(healer ? { concurrency: workers, healer: poolHealer(healer, import.meta.resolve('@ncotb/cad-heal')) }
           : {}), ...(feed ? { onReady: feed.push } : {}) };
       await healImported(scene, { heal, onProgress: (p) => {
@@ -753,6 +759,11 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     tess?.dispose();
     abandon();
     return no('heal', { said: (h.reason as Error).message });
+  }
+  // (In the pool, before it goes; their warnings in the scene's diagnostics.)
+  if (measuring.length && m.status === 'fulfilled') {
+    await measureScene(scene, { parts: measuring, concurrency: Math.max(1, workers),
+      ...(pool ? { measurer: poolMeasurer(pool, import.meta.resolve('@ncotb/cad-scene')) } : {}) });
   }
   tess?.dispose();
   if (m.status === 'rejected') throw m.reason;

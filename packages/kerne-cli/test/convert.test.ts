@@ -614,6 +614,17 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
     const names = back.parts.map((p) => p.name);
     assert.deepEqual(again.summary!.exportMeshes!.map((m) => [names[m.part], m.from]),
       names.map((n) => [n, fromFile.get(n) ? 'file' : 'tessellated']));
+    // To glTF with --extras: every part's measures written, those of the parts taken from the file (healed and
+    // measured without meshing) too; five parts, five measures.
+    const glbOut = path.join(tmp, 'as1-again.glb');
+    const g = await run([out, '-o', glbOut, '--coarse', '--extras', '--gltf-compression', 'none']);
+    assert.equal(g.code, 0, g.stderr);
+    assert.ok(g.summary!.exportMeshes!.some((m) => m.from === 'file'));
+    const measures = new Set<string>();
+    (await loadFile(glbOut)).traverse((o) => {
+      if (o.userData.measures) measures.add(JSON.stringify(o.userData.measures));
+    });
+    assert.equal(measures.size, back.parts.length);
     // Written without --extras, so without records: each file mesh judged in the pool against its model, and the
     // parts whose meshes the judge finds good taken from the file all the same.
     const plain = path.join(tmp, 'as1-plain.stp');

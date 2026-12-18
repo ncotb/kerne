@@ -121,10 +121,10 @@ export interface FileJudgeOptions {
 
 /**
  * Gives each file mesh without records (Part.meshesFromFile's) its records and defect faces, judged by `judge` against
- * its part's model as it is (none for a part without one), at its own deflection (tessParams) where it says one, else
- * the one in effect (floored for a B-rep part); in the parts' order however many are judged at once. A mesh whose
- * judging fails is left without records (a `pool.judgeFailed` warning: a B-rep part is then tessellated). Returns the
- * diagnostics, the judges' and those warnings.
+ * its part's model as it is (none for a part without one; with one, the mesh's sourceBrepHash names it), at its own
+ * deflection (tessParams) where it says one, else the one in effect (floored for a B-rep part); in the parts' order
+ * however many are judged at once. A mesh whose judging fails is left without records (a `pool.judgeFailed` warning:
+ * a B-rep part is then tessellated). Returns the diagnostics, the judges' and those warnings.
  */
 export async function judgeFileMeshes(scene: Scene, opts: FileJudgeOptions): Promise<Diagnostic[]> {
   const target = resolveTarget(opts.target);
@@ -144,6 +144,7 @@ export async function judgeFileMeshes(scene: Scene, opts: FileJudgeOptions): Pro
         ...(model && part.brep!.analysis ? { analysis: new Uint8Array(part.brep!.analysis.buffer) } : {}) });
       mesh.faceTriageRecords = out.records;
       if (out.defectFaces.length) mesh.defectFaces = out.defectFaces;
+      if (out.sourceBrepHash !== undefined) mesh.sourceBrepHash = out.sourceBrepHash;
       said[k] = out.diagnostics.map((d) => (d.source || !source ? d : { ...d, source }));
     } catch (e) {
       said[k] = [{ ...coded('warning', 'pool.judgeFailed', { error: e instanceof Error ? e.message : String(e) }),

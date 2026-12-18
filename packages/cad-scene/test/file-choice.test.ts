@@ -182,7 +182,7 @@ test('judgeFileMeshes: each file mesh without records judged, at its own deflect
     const k = asked.length;
     await new Promise((res) => setTimeout(res, 30 - 10 * k));
     return { records: recs, defectFaces: k === 1 ? [22] : [], diagnostics: [{ ...coded('warning',
-      'pool.recordInputsFailed', { error: `${k}` }) }] };
+      'pool.recordInputsFailed', { error: `${k}` }) }], ...(req.model ? { sourceBrepHash: `h${k}` } : {}) };
   };
   const bare = (triangles: number) => ({ ...fileMesh(triangles), faceTriageRecords: undefined });
   const own = { ...bare(2), tessParams: params(0.03, 10) }, judged = fileMesh(3), plain = bare(4), loose = bare(5);
@@ -204,6 +204,7 @@ test('judgeFileMeshes: each file mesh without records judged, at its own deflect
   assert.deepEqual([asked[0]!.analysis?.length, asked[2]!.analysis], [4, undefined]);
   for (const m of [own, plain, loose]) assert.equal(m.faceTriageRecords, recs);
   assert.deepEqual([own.defectFaces, plain.defectFaces, loose.defectFaces], [[22], undefined, undefined]);
+  assert.deepEqual([own.sourceBrepHash, plain.sourceBrepHash, loose.sourceBrepHash], ['h1', 'h2', undefined]);
   // The judges' diagnostics in the meshes' order, each given its part's source.
   assert.deepEqual(said.map((d) => [hasCode(d, 'pool.recordInputsFailed') && d.data.error, d.source]),
     [['1', { format: 'step', id: 7 }], ['2', { format: 'step', id: 7 }], ['3', { format: 'gltf', id: 9 }]]);
