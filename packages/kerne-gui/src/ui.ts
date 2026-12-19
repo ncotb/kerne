@@ -568,13 +568,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const benchmark = async () => {
     const model = panel?.model;
     if (!model || viewer.loading) return say('the benchmark needs the model loaded and meshed', true);
-    const done = showBusy('benchmarking', 'Rendering benchmark', 'Drawing the model in each case: up to a minute.');
+    const what = 'Drawing the model in each case, in rounds: a few minutes.';
+    const done = showBusy('benchmarking', 'Rendering benchmark', what);
     let r;
     try {
-      r = await bench(viewer, model, (k, n, next) => {
-        const pct = Math.round(100 * k / n);
-        done.tell(`Drawing the model in each case: up to a minute. ${pct}% (case ${k + 1} of ${n}: ${next})`);
-        say(`benchmark: ${pct}%, case ${k + 1} of ${n}`);
+      r = await bench(viewer, model, (p) => {
+        const pct = Math.round(100 * p.done / p.of);
+        done.tell(`${what} ${pct}% (round ${p.round} of ${p.rounds}: ${p.next})`);
+        say(`benchmark: ${pct}%`);
       });
     } finally {
       done();

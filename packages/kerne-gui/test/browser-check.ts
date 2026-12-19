@@ -334,6 +334,8 @@ interface PageOptions {
   asIs?: boolean;
   /** Healing as the viewer has it by default (page's default: heal=0 unless the query says, below). */
   healDefault?: boolean;
+  /** How long `after` may take, in minutes (3 by default). */
+  minutes?: number;
   /** The page focused, as a tab in front is (headless Chrome's tabs aren't). */
   focus?: boolean;
   /** The settings remembered by an earlier page kept (else the page starts with none: FRESH_SETTINGS). */
@@ -421,14 +423,16 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
         }
         const report = JSON.parse(r.result.value) as Record<string, unknown>;
         if (after) {
-          // Within 3 minutes: a promise in the page that never settles fails the check rather than hanging it.
+          // Within 3 minutes (or `minutes`): a promise in the page that never settles fails the check rather than
+          // hanging it.
           // (Camera flights at once, as checks read the camera right after zooming: 'camera flights' checks them.
           // `partOf(node)`: a placed part's node's part name, as nodes are named as their placements.)
           const e = await Promise.race([send('Runtime.evaluate', { expression: `(globalThis.viewer.flightMs = 0, `
             + 'globalThis.partOf = (n) => viewer.graph.scene.parts[n.object.userData.part].name, '
             + `${after})`, returnByValue: true,
             awaitPromise: true }, sessionId), new Promise<never>((_, reject) => setTimeout(() => reject(new Error(
-            'the page did not finish within 3 minutes')), 180_000))]) as { result: { value: unknown };
+            `the page did not finish within ${opts.minutes ?? 3} minutes`)), (opts.minutes ?? 3) * 60_000))]) as {
+            result: { value: unknown };
             exceptionDetails?: { exception?: { description?: string } } };
           if (e.exceptionDetails) throw new Error(`in the page: ${e.exceptionDetails.exception?.description}`);
           report.after = e.result.value;
@@ -4440,14 +4444,14 @@ await check('depth peeling', async () => {
 // The rendering benchmark (bench.ts): every case in order, the sorted and opaque ones peeling nothing, the peeled
 // ones 1 to their maximum (the default, 8, for half the parts); after it, the render settings and the
 // opacity overrides as they were (one set before it kept); About links to it, which runs it with its progress in a
-// busy note; `?bench` shows its results.
+// busy note; `?bench=1` shows its results, of one round.
 await check('bench', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
     const before = JSON.stringify(viewer.render), m = ui.panel().model;
     const kept = m.nodes.find((n) => n.kind === 'part');
     m.setOpacity([kept.id], 0.5); viewer.appearanceChanged(); await viewer.frames.whenIdle();
     const overrides = JSON.stringify(m.overrides());
-    const b = await cadViewer.bench();
+    const b = await cadViewer.bench({ rounds: 2, frames: 5 });
     // About's link to it.
     ui.controls().find((c) => c.key === 'About...').$button.click();
     await new Promise((r) => setTimeout(r, 300));
@@ -4463,12 +4467,13 @@ await check('bench', async () => {
       await new Promise((r) => setTimeout(r, 100));
     clearInterval(watch);
     document.querySelector('[data-key="bench"] button[value="close"]')?.click();
-    return { link: !!a, said, cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
+    return { link: !!a, said, rounds: [b.rounds, b.frames], cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
       peeled: b.rows.map((x) => x.peeled), times: b.rows.every((x) => x.median > 0 && x.p90 >= x.median),
       parts: b.parts, triangles: b.triangles, device: b.device, render: JSON.stringify(viewer.render) === before,
       overrides: JSON.stringify(m.overrides()) === overrides && overrides.includes('0.5') };
-  })()`) as { after?: { cases: string[]; peeled: number[]; times: boolean; parts: number; triangles: number;
-    device: string; render: boolean; overrides: boolean; link: boolean; said: string[] } };
+  })()`, { minutes: 8 }) as { after?: { cases: string[]; peeled: number[]; times: boolean; parts: number;
+    triangles: number; device: string; render: boolean; overrides: boolean; link: boolean; said: string[];
+    rounds: number[] } };
   const a = r.after!;
   const j = JSON.stringify(a);
   const general = ['as shown', 'defaults', 'no ambient occlusion', 'no SMAA', 'no edges', 'thin edges',
@@ -4485,20 +4490,24 @@ await check('bench', async () => {
     `the timings and model (${triangles} triangles): ${j}`);
   expect(a.render && a.overrides, `the settings and overrides as they were: ${j}`);
   expect(a.link, `About's link to it: ${j}`);
-  // Its busy note: the share done and each case by name, in order.
+  expect(a.rounds.join() === '2,5', `the rounds and frames asked: ${j}`);
+  // Its busy note (3 rounds, the default, the second backwards): the share done, each round and case by name.
   const names = a.cases.map((c) => c.replace(/:\d+$/, ''));
-  const told = names.map((c, k) => `Drawing the model in each case: up to a minute. ${Math.round(100 * k /
-    names.length)}% (case ${k + 1} of ${names.length}: ${c})`);
-  expect(JSON.stringify(a.said.filter((t) => t !== 'Drawing the model in each case: up to a minute.')) ===
-    JSON.stringify(told), `the benchmark's progress: ${j}`);
-  const d = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&bench`, `(async () => {
+  const what = 'Drawing the model in each case, in rounds: a few minutes.';
+  const told = [...names, ...[...names].reverse(), ...names].map((c, k) => `${what} ${Math.round(100 * k /
+    (3 * names.length))}% (round ${Math.floor(k / names.length) + 1} of 3: ${c})`);
+  expect(JSON.stringify(a.said.filter((t) => t !== what)) === JSON.stringify(told),
+    `the benchmark's progress: ${j}`);
+  const d = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&bench=1`, `(async () => {
     for (let i = 0; i < 900 && !document.querySelector('[data-key="bench"]'); i++)
       await new Promise((r) => setTimeout(r, 200));
     const dialog = document.querySelector('[data-key="bench"]');
     return { shown: !!dialog, rows: dialog ? dialog.querySelectorAll('tr').length : 0,
-      json: dialog ? JSON.parse(dialog.querySelector('textarea').value).rows.length : 0 };
-  })()`) as { after?: { shown: boolean; rows: number; json: number } };
-  expect(d.after!.shown && d.after!.rows === 21 && d.after!.json === 20, `?bench: ${JSON.stringify(d.after)}`);
+      json: dialog ? JSON.parse(dialog.querySelector('textarea').value).rows.length : 0,
+      rounds: dialog ? JSON.parse(dialog.querySelector('textarea').value).rounds : 0 };
+  })()`) as { after?: { shown: boolean; rows: number; json: number; rounds: number } };
+  expect(d.after!.shown && d.after!.rows === 21 && d.after!.json === 20 && d.after!.rounds === 1,
+    `?bench=1: ${JSON.stringify(d.after)}`);
   return undefined;
 });
 // Sections on the STEP assembly: a plane across X through the middle cuts the model (the renderer's clipping
