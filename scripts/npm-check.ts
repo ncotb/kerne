@@ -1,6 +1,7 @@
 // The release check before publishing to npm: the staged packages (npm-stage.ts) packed, and the tarballs, not the
 // workspace, installed into a scratch project that then uses them as a dependent repository would: every package's
-// every export imported in Node; a consumer's TypeScript typechecked against the published declarations; the
+// every export imported in Node; every Node-API binding there for every platform (npm-stage.ts's PLATFORMS), and this
+// host's the one each package loads; a consumer's TypeScript typechecked against the published declarations; the
 // installed kerne-cli convert and kerne-cli step2json run on a STEP file (tess-kerne with kerne-smlib its fallback,
 // healed, OCCT, each exporter); and a page built with Vite and @ncotb/vite that imports a STEP file and meshes it with
 // tess-kerne and kerne-smlib in a worker pool, run in headless Chrome. It catches a file left out, a `.ts` path left in
@@ -14,7 +15,7 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { stage } from './npm-stage.ts';
+import { missingPlatforms, stage } from './npm-stage.ts';
 import { defaultChrome, launchChrome } from '../packages/kerne-gui/server/headless.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -64,6 +65,27 @@ console.log(JSON.stringify(bad));`);
 const imported = run(process.execPath, ['imports.mjs'], app);
 check(imported.status === 0 && imported.stdout.trim() === '[]', `${specifiers.length} exports imported in Node${
   imported.status === 0 && imported.stdout.trim() === '[]' ? '' : `: ${imported.stdout}${imported.stderr}`}`);
+
+// Every package's bindings: every platform's there, and this host's loaded by default (tess-kerne's, which loads only
+// in its tessellator, by the file workerIsolation finds, as tess-kerne loads it).
+const missing = Object.assign({}, ...staged.map((d) => fs.existsSync(path.join(d, 'dist'))
+  ? missingPlatforms(fs.readdirSync(path.join(d, 'dist'))) : {})) as Record<string, string[]>;
+check(!Object.keys(missing).length, `every binding for every platform${Object.keys(missing).length
+  ? `: missing ${JSON.stringify(missing)}` : ''}`);
+fs.writeFileSync(path.join(app, 'native.mjs'), `import { init as geom } from '@ncotb/cad-geom';
+import { init as oracle } from '@ncotb/cad-oracle';
+import { bindingOf, workerIsolation } from '@ncotb/tess-kerne';
+import { fileURLToPath } from 'node:url';
+const file = new URL(\`../dist/tess_kerne-\${process.platform}-\${process.arch}.node\`,
+  import.meta.resolve('@ncotb/tess-kerne'));
+const m = { exports: {} };
+process.dlopen(m, fileURLToPath(file));
+console.log(JSON.stringify({ geom: (await geom()).ranAs, oracle: (await oracle()).ranAs, kerne: workerIsolation(),
+  kerneBinding: !('kind' in bindingOf(m.exports)) }));`);
+const native = run(process.execPath, ['native.mjs'], app);
+const wanted = JSON.stringify({ geom: 'native', oracle: 'native', kerne: 'process', kerneBinding: true });
+check(native.status === 0 && native.stdout.trim() === wanted, `this host's bindings loaded from the packages${
+  native.status === 0 && native.stdout.trim() === wanted ? '' : `: ${native.stdout}${native.stderr.slice(-1500)}`}`);
 
 // Every declaration map leads to its source in the installed package (a dependent's "go to definition").
 const installed = path.join(app, 'node_modules/@ncotb');

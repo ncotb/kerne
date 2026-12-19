@@ -93,6 +93,7 @@ tess-kerne first: it's the default primary backend and its native build is the m
 - **No build at install:** no compiler on users' machines. Without a matching binary the WebAssembly module is used.
 - **Reproducibility:** the toolchain pinned as Emscripten is, so a binary's bytes are the same for the same sources on the same platform, recorded per platform (the modules' READMEs).
 - **Staging and checks:** `scripts/npm-stage.ts` and `npm-check.ts` stage and try each platform's package as a dependent would.
+- **As built so far** (branch native-steps-4-8): `npm-stage.ts` stages each package's bindings in `dist/` (`bindingsToStage`: `PLATFORMS`' only, each where its record is the tree's inputs hash, so another platform's binary, built on its host and copied in with its record, is checked as the host's is; anything else refuses staging, with why) and records decision 2 in the README's "Installing"; `npm-check.ts` checks every binding is there for every platform (`missingPlatforms`) and that the installed packages load this host's by default (cad-geom's and cad-oracle's `ranAs`, tess-kerne's file found and loaded). Tested: `test/npm-stage.test.ts`, every planted bug caught; the staging run, and the binding check on the installed tarballs, on darwin-arm64. Still to do: the other platforms' binaries (darwin-x64 by cross-compiling here, the Linux ones on a Linux host), their recorded hashes in the modules' READMEs, and the native compilers pinned; until then npm-check, so the release, fails on the missing platforms.
 
 ### 8. The corpus checks on both
 
