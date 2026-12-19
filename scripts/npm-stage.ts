@@ -28,6 +28,12 @@ const NODE = '>=24.6.0';
  */
 export const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'] as const;
 
+/**
+ * The platforms whose bindings a release can't go without: npm-check fails without them, and only warns of the
+ * rest of PLATFORMS, whose installs load the WebAssembly module instead (the same results, slower).
+ */
+export const REQUIRED_PLATFORMS: readonly (typeof PLATFORMS)[number][] = ['darwin-arm64'];
+
 /** A file name as a binding's: its module's name and platform, or undefined for any other file. */
 export function bindingFile(f: string): { name: string; platform: string } | undefined {
   const m = /^([a-z0-9_]+)-([a-z0-9]+-[a-z0-9]+)\.node$/.exec(f);
@@ -58,8 +64,10 @@ export function bindingsToStage(files: string[], hashOf: (name: string) => strin
   return { stage, problems };
 }
 
-/** The platforms missing among a staged dist/'s bindings, by module name (only modules with one at least). */
-export function missingPlatforms(files: string[]): Record<string, string[]> {
+/**
+ * The platforms of `among` missing among a staged dist/'s bindings, by module name (only modules with one at least).
+ */
+export function missingPlatforms(files: string[], among: readonly string[] = PLATFORMS): Record<string, string[]> {
   const have = new Map<string, Set<string>>();
   for (const f of files) {
     const b = bindingFile(f);
@@ -67,7 +75,7 @@ export function missingPlatforms(files: string[]): Record<string, string[]> {
   }
   const out: Record<string, string[]> = {};
   for (const [name, platforms] of [...have].sort(([a], [b]) => a < b ? -1 : 1)) {
-    const missing = PLATFORMS.filter((p) => !platforms.has(p));
+    const missing = among.filter((p) => !platforms.has(p));
     if (missing.length) out[name] = missing;
   }
   return out;

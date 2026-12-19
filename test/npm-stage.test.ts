@@ -3,7 +3,7 @@
 // platforms a staged package lacks, per module.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bindingFile, bindingsToStage, missingPlatforms, PLATFORMS } from '../scripts/npm-stage.ts';
+import { bindingFile, bindingsToStage, missingPlatforms, PLATFORMS, REQUIRED_PLATFORMS } from '../scripts/npm-stage.ts';
 
 test('bindingFile: <name>-<platform>-<arch>.node, nothing else', () => {
   assert.deepEqual(bindingFile('cad_geom-darwin-arm64.node'), { name: 'cad_geom', platform: 'darwin-arm64' });
@@ -34,4 +34,8 @@ test('missingPlatforms: per module with a binding, the platforms shipped it lack
     'b-darwin-x64.node', 'b-linux-arm64.node']), { a: ['darwin-x64', 'linux-arm64', 'linux-x64'] });
   assert.deepEqual(missingPlatforms(['a.wasm', 'a.mjs']), {});
   assert.deepEqual(missingPlatforms(PLATFORMS.map((p) => `a-${p}.node`)), {});
+  assert.deepEqual([...REQUIRED_PLATFORMS], ['darwin-arm64']);
+  assert.deepEqual(missingPlatforms(['a-darwin-x64.node', 'b-darwin-arm64.node', 'c-linux-x64.node',
+    'c-darwin-arm64.node'], REQUIRED_PLATFORMS), { a: ['darwin-arm64'] });
+  assert.deepEqual(missingPlatforms(['a-linux-x64.node'], ['linux-x64', 'darwin-x64']), { a: ['darwin-x64'] });
 });
