@@ -654,7 +654,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `export.partNotWritten` | `{ part: number; name: string; why: PartNotWrittenWhy }` | A part placed but left out of the output, by `why`: `nothingToDraw`, no export mesh (meshForExport) where the format writes one, or one with nothing of what the options write (curves only, curves not asked); `meshesNotAsked`, no B-rep and the STEP export not asked for meshes; `ap214`, no B-rep and a mesh AP214 can't hold. |
 | `export.meshesAp214` | `Record<string, never>` | Meshes asked for beside B-reps, in AP214 (none written). |
 | `export.partNoMesh` | `{ part: number; name: string }` | Meshes asked for beside B-reps, and a part without one. |
-| `export.recordsUnkeyed` | `{ part: number; name: string }` | Records asked for (`meshRecords`) with a face they name that has no place in the file's shells: none written. |
+| `export.recordsUnkeyed` | `{ part: number; name: string }` | Records asked for (meshRecords) with a face they name that has no place in the file's shells: none written. |
 | `export.topWrapped` | `{ moved: boolean }` | The top of the tree placed (`moved`) or styled per placement, written inside one assembly. |
 | `export.faceMaterialMissing` | `{ part: number; face: number }` | A face material for a face the part doesn't have (left out). |
 | `export.overrideUnplaced` | `{ path: number[]; ref?: number }` | An override at `path` (and part reference `ref`) STEP can't place (left out). |
