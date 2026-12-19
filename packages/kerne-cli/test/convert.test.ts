@@ -596,9 +596,12 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
       proven.set(rd.str(brep, 'name')!, worst === 0 ? undefined : worst);
     }
     assert.equal(proven.size, back.parts.length);
+    // (The stated chordal deviation takes the faces' edges too, whose records the file's text form doesn't carry: at
+    // least the faces' proven worst where stated, none where that isn't proven.)
     for (const part of back.parts) {
       const want = proven.get(part.name), got = part.meshesFromFile![0]!.statedAccuracy?.chordal;
-      assert.ok(want === undefined ? got === undefined : Math.abs(got! - want) <= 1e-9 * want, `${part.name}: ${got}`);
+      assert.ok(want === undefined ? got === undefined : got === undefined || got >= want * (1 - 1e-9),
+        `${part.name}: ${got}`);
     }
     // Converted again under the same target and limits: a part whose mesh's records cover every face of its model,
     // each distance and angle measured, nothing withheld, writes that mesh from the file, unmeshed; the others are
