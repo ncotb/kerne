@@ -5,7 +5,7 @@ import { type BrepData, BrepBuilder, brepFromJson, brepToJson, LOOP_KIND, rowCou
 import { init } from '@ncotb/cad-geom';
 import { hasCode, healFix } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
-import { dropFins, finWork } from '../src/fix/fin.ts';
+import { dropFins, finWork, offBox } from '../src/fix/fin.ts';
 import { topoWork } from '../src/fix/coincident.ts';
 import { assertRebuilt } from './models.ts';
 import { fixErrors, healedAgain } from './util.ts';
@@ -435,6 +435,36 @@ test('finDrop samples no face where a vertex of one face, not the other\'s, lies
   const w = work(prism(8));
   assert.deepEqual([w.fins, w.sampled], [0, 0], JSON.stringify(w));
   assert.ok(w.projected <= 2 * 3 * 8, JSON.stringify(w));
+});
+
+test('offBox: a point farther than the tolerance from the box along any axis, either side; within it, not', () => {
+  const box = [0, 1, 10, 12, -5, -4], tol = 0.1, mid = [0.5, 11, -4.5];
+  assert.equal(offBox(box, mid, 0, tol), false);
+  for (let j = 0; j < 3; j++) {
+    for (const [side, sign] of [[0, -1], [1, 1]] as const) {
+      const edge = box[2 * j + side]!;
+      const at = (d: number) => mid.map((x, i) => (i === j ? edge + sign * d : x));
+      assert.equal(offBox(box, at(0.05), 0, tol), false, `axis ${j} side ${side} within`);
+      assert.equal(offBox(box, at(0.15), 0, tol), true, `axis ${j} side ${side} beyond`);
+    }
+  }
+  // (The point read from `at` in a longer array.)
+  assert.equal(offBox(box, [9, 9, 9, ...mid], 3, tol), false);
+  assert.equal(offBox(box, [...mid, 9, 9, 9], 3, tol), true);
+});
+
+test('finDrop rejects a vertex off a surface\'s box without projecting it; one within the tolerance of the box is '
+  + 'projected (and found on the surface)', () => {
+  // B a B-spline (its box x 0.25..0.75, y 0.505..0.507, z 1..1.5): the cube's faces' vertices lie far off it, so
+  // their pairs with B are rejected by the box; A's root vertex M, 0.005 short of the box (within the tolerance),
+  // is projected, and the fin dropped.
+  const w = work(finned({ th: 0.005, bump: 0.002 }));
+  assert.equal(w.fins, 1);
+  assert.ok(w.boxed >= 1, JSON.stringify(w));
+  // The same with B a plane (its box unbounded): nothing rejected by a box, every vertex projected.
+  const plane = work(finned({ th: 0.005 }));
+  assert.deepEqual([plane.fins, plane.boxed], [1, 0]);
+  assert.equal(w.projected + w.boxed, plane.projected);
 });
 
 test('finDrop\'s edits visit the loops a fin touches: k fins in one model, k doubled', () => {
