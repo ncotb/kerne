@@ -16,16 +16,19 @@ export interface MeshJudgement {
   readonly deviation: ArrayLike<number>;
   /** crit-angle's: the worst angle between a facet's normal and the surface's, turned by the face's sense, radians. */
   readonly normalAngle: ArrayLike<number>;
+  /** The triangles the angle leaves out, counted apart (FaceRecords' angleExcludedTriangles); absent, none. */
+  readonly angleExcluded?: ArrayLike<number>;
 }
 
 export interface MeshJudge {
   readonly name: string;
   /**
    * The faces of `r` (its `faces`, which may be a subset of a result's) judged against `model`, `deflection` the linear
-   * deflection the mesh was made for.
+   * deflection the mesh was made for and `angle` its angular deflection, radians (crit-angle's loose corners: absent
+   * or not finite, none left out).
    */
   judge(model: BrepData, r: Pick<TessellationResult, 'origin' | 'positions' | 'indices' | 'faces'>,
-    deflection: number): MeshJudgement;
+    deflection: number, angle?: number): MeshJudgement;
 }
 
 /** A thread's deliberate lack of a judge (setMeshJudge): the faces it would judge are CHECK.noJudge. */

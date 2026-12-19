@@ -475,6 +475,12 @@ struct FaceMesh {
    */
   Measure deviationMeasure = Measure::unmeasured, angleMeasure = Measure::unmeasured;
   double deviationValue = NAN, angleValue = NAN;
+  /**
+   * The triangles the angle above leaves out by the crit-angle rule every backend's mesh is judged by (cad-geom's
+   * facet_rule.h): below the floor, at a pole or an apex, by a fold, a fold's sliver, unresolved in float32, loose at
+   * the boundary, or thin and uncertain in its rounding. Not measured, counted.
+   */
+  uint32_t angleExcluded = 0;
   /** Counterclockwise about the normal, 3 indices each; none with two corners at one point (a pole line's). */
   std::vector<int32_t> triangles;
   /**

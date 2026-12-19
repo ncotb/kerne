@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 
+#include "cad_geom/folds.h"
 #include "cad_geom/interval.h"
 #include "cad_geom/model.h"
 #include "cad_geom/surface.h"
@@ -228,18 +229,8 @@ public:
   // and the surface's normals at its corners within `angular` of one another and of the triangle's own normal.
 };
 
-/**
- * The surface's normal at (u, v) at the tolerance's scale: where it is reversed (past 90 degrees) against the
- * surface's on both sides about `tol` away in 3D along u or along v, those two agreeing with each other, the point is
- * in a fold narrower than the tolerance (LMP1 #172427's #1039663, a B-spline pleat running back 3.2e-3 mm, its normal
- * reversed over a strip of it) and the normal is the mean of those sides' instead, `folded` true. Each side found from
- * a step of tol / |S_u| (or |S_v|), halved or doubled up to 8 times towards tol in 3D, never past a quarter of a
- * period; where the domain is bounded, a side past its edge is the edge's point, nearer (a pleat at a face's edge has
- * it), and a point on the edge has no side that way, the direction not counting. A tight fillet's two sides face
- * apart, so it isn't one; nor is a crease, whose sides face apart too, nor a tube thinner than the tolerance.
- */
-cadgeom::Status foldNormal(const cadgeom::Surface& s, double u, double v, double tol, cadgeom::Vec3& n,
-  bool* folded = nullptr);
+/** cad-geom's foldNormal (folds.h), which the criteria take a fold's sliver by. */
+using cadgeom::foldNormal;
 
 /**
  * The crossings of the surface's breaks (its knots, its domain's ends) within the face's (u, v) box (`uv`, widened by

@@ -37,10 +37,10 @@ function tetra(origin: [number, number, number]): Mesh {
 }
 
 const meshPart = (name: string): Part => ({ name, sources: [], properties: {}, origin: [3, 1, 2],
-  lods: [{ mesh: tetra([3, 1, 2]), from: 'source' }] });
+  meshesFromFile: [tetra([3, 1, 2])] });
 function brepPart(name: string): Part {
   const model = cube().finish();
-  return { name, sources: [], properties: {}, origin: [0, 0, 0], brep: { model }, lods: [],
+  return { name, sources: [], properties: {}, origin: [0, 0, 0], brep: { model },
     measures: { by: 'source', faces: new Map([[21, { area: 1, perimeter: 4, valid: true,
       oracle: { area: 1, error: 1e-9 } }]]) } };
 }
@@ -78,7 +78,7 @@ const cross = (a: number[], b: number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]
 /** Each placed part's world: its mesh's points and normals, triangles' winding normals, B-rep vertices, the part. */
 function world(s: Scene) {
   return [...partInstances(s)].map((pi) => {
-    const part = s.parts[pi.part]!, t = pi.transform, mesh = part.lods[0]?.mesh;
+    const part = s.parts[pi.part]!, t = pi.transform, mesh = part.meshesFromFile?.[0];
     const pts: number[][] = [], normals: number[][] = [], winding: number[][] = [];
     if (mesh) {
       const P = (i: number) => apply(t, [0, 1, 2].map((c) => mesh.origin[c]! + mesh.positions[3 * i + c]!));

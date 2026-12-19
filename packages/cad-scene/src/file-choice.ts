@@ -122,6 +122,11 @@ export interface FileJudgeOptions {
   target: TargetName | Target;
   /** The linear deflection in effect, millimetres: a mesh without tessParams is judged at it (floored). */
   linearDeflection: number;
+  /**
+   * The angular deflection in effect, radians: a mesh without tessParams is judged at it (the mesh judge's loose
+   * corners; absent, none left out).
+   */
+  angularDeflection?: number;
   /** How many meshes are judged at once. Default 1. */
   concurrency?: number;
 }
@@ -129,9 +134,10 @@ export interface FileJudgeOptions {
 /**
  * Gives each file mesh without records (Part.meshesFromFile's) its records and defect faces, judged by `judge` against
  * its part's model as it is (none for a part without one; with one, the mesh's sourceBrepHash names it), at its own
- * deflection (tessParams) where it says one, else the one in effect (floored for a B-rep part); in the parts' order
- * however many are judged at once. A mesh whose judging fails is left without records (a `pool.judgeFailed` warning:
- * a B-rep part is then tessellated). Returns the diagnostics, the judges' and those warnings.
+ * deflections (tessParams) where it says them, else those in effect (the linear floored for a B-rep part); in the
+ * parts' order however many are judged at once. A mesh whose judging fails is left without records (a
+ * `pool.judgeFailed` warning: a B-rep part is then tessellated). Returns the diagnostics, the judges' and those
+ * warnings.
  */
 export async function judgeFileMeshes(scene: Scene, opts: FileJudgeOptions): Promise<Diagnostic[]> {
   const target = resolveTarget(opts.target);
@@ -146,8 +152,12 @@ export async function judgeFileMeshes(scene: Scene, opts: FileJudgeOptions): Pro
     const model = part.brep?.model, source = part.sources[0];
     const deflection = mesh.tessParams?.deflectionLimitMillimeters
       ?? (model ? deflectionFor(target, opts.linearDeflection, modelSize(model)) : opts.linearDeflection);
+    const made = mesh.tessParams?.surfaceAngleLimitDegrees;
+    const angularDeflection = made !== undefined ? made * Math.PI / 180 : opts.angularDeflection;
     try {
-      const out = await opts.judge({ mesh, deflection, ...(model ? { model: new Uint8Array(model.buffer) } : {}),
+      const out = await opts.judge({ mesh, deflection,
+        ...(angularDeflection !== undefined ? { angularDeflection } : {}),
+        ...(model ? { model: new Uint8Array(model.buffer) } : {}),
         ...(model && part.brep!.analysis ? { analysis: new Uint8Array(part.brep!.analysis.buffer) } : {}) });
       mesh.faceTriageRecords = out.records;
       if (out.defectFaces.length) mesh.defectFaces = out.defectFaces;

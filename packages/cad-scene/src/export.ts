@@ -6,24 +6,20 @@
 //     are reordered so faces with the same material are contiguous: one group per material.
 //   nodes: the expanded instance tree, with local transforms and each instance's parts as looks.
 
-import { chooseLod, type LodWanted } from './lod.ts';
-import type { Component, Lod, Mat4, Mesh, Occurrence, PartRef, Scene } from './scene.ts';
+import type { Component, Mat4, Mesh, Occurrence, PartRef, Scene } from './scene.ts';
 import { assertRigid } from './scene-builder.ts';
 import { identity, multiply, partInstances, type PartInstance } from './walk.ts';
 
-/**
- * Which mesh each look uses: the part's `meshForExport` where it has one, else its level chooseLod picks for these
- * deflections (none: the finest).
- */
-export interface ExportViewOptions extends LodWanted {
+/** What the view keeps of each part's export mesh (`meshForExport`, the only mesh it draws). */
+export interface ExportViewOptions {
   /** Keep B-rep edges. Default false (the package's README.md). */
   edges?: boolean;
   /** Keep wireframe curves and isolated points. Default false (the package's README.md). */
   curves?: boolean;
   /**
-   * Also list the placed parts with nothing to draw (no level, or one without triangles, edges or curves kept), in
-   * `ExportNode.bare` and `ExportView.bare`, for formats that write a node without geometry (a part failing its
-   * target, written without meshes). Default false: such parts are left out.
+   * Also list the placed parts with nothing to draw (no export mesh, or one without triangles, edges or curves
+   * kept), in `ExportNode.bare` and `ExportView.bare`, for formats that write a node without geometry (a part
+   * failing its target, written without meshes). Default false: such parts are left out.
    */
   bare?: boolean;
 }
@@ -32,11 +28,6 @@ export interface ExportViewOptions extends LodWanted {
 export interface Look {
   part: number;
   mesh: Mesh;
-  /**
-   * The part's level `mesh` is (chooseLod's), where the part has no `meshForExport`: its settings, which our extras
-   * carry.
-   */
-  lod?: Lod;
   /**
    * The material of faces without one of their own, and of edges, curves and points; undefined: the viewer's default.
    */
@@ -111,7 +102,7 @@ function translation(v: readonly number[]): Mat4 {
 }
 
 /**
- * The export view of a scene: each part as its `meshForExport`, else its chosen level (chooseLod), draws it. Throws
+ * The export view of a scene: each part as its `meshForExport` draws it (a part without one draws nothing). Throws
  * unless the scene's placements are rigid (assertRigid).
  */
 export function exportView(scene: Scene, opts: ExportViewOptions = {}): ExportView {
@@ -119,14 +110,10 @@ export function exportView(scene: Scene, opts: ExportViewOptions = {}): ExportVi
   const edges = opts.edges ?? false, curves = opts.curves ?? false;
   const looks: Look[] = [];
   const lookByKey = new Map<string, number>();
-  const lodOf = new Map<number, Lod | undefined>();
 
   const lookFor = (part: number, material: number | undefined,
     faceMaterials: ReadonlyMap<number, number>): number | undefined => {
-    // (The part's export mesh where it has that slot, empty or not; else a level, until the levels go.)
-    const slot = scene.parts[part]?.meshForExport;
-    if (!slot && !lodOf.has(part)) lodOf.set(part, scene.parts[part] && chooseLod(scene.parts[part], opts));
-    const lod = slot ? undefined : lodOf.get(part), mesh = slot ?? lod?.mesh;
+    const mesh = scene.parts[part]?.meshForExport;
     if (!mesh) return undefined;
     const hasEdges = edges && !!mesh.edges?.length;
     const hasCurves = curves && (!!mesh.curves?.length || !!mesh.pointSources?.length);
@@ -136,7 +123,7 @@ export function exportView(scene: Scene, opts: ExportViewOptions = {}): ExportVi
     const key = `${part}:${material}:${perFace.join(',')}`;
     const known = lookByKey.get(key);
     if (known !== undefined) return known;
-    const look: Look = { part, mesh, lod, ...group(mesh, perFace, material), edges: hasEdges, curves: hasCurves };
+    const look: Look = { part, mesh, ...group(mesh, perFace, material), edges: hasEdges, curves: hasCurves };
     if (material !== undefined) look.material = material;
     lookByKey.set(key, looks.length);
     looks.push(look);

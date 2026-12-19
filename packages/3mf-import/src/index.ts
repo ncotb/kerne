@@ -1,6 +1,6 @@
 // 3MF (core specification, the Materials extension's colours, the Production extension's model parts) to the scene
 // model (the package's README.md), read by our own zip and XML readers in pieces. The scene is built directly, as
-// 3MF already separates definitions from uses: mesh objects are parts (one level from the source), components objects
+// 3MF already separates definitions from uses: mesh objects are parts (their meshes file meshes), components objects
 // components, and the build's items the roots: a components object's a root occurrence, a mesh object's a root part (no
 // made-up node holding them; the item's part number, UUID and metadata its properties). Vertices stay in their model
 // part's unit (the part's `unit`), and transforms carry the conversion to millimetres; a transform is in the unit of
@@ -154,7 +154,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
       return m !== undefined && m !== own && face !== null ? [{ face, material: m }] : [];
     });
     const p: Part = { name: o.name ?? `object ${o.id}`, sources: [src], properties: propertiesOf(o),
-      origin: o.mesh ? [...o.mesh.mesh.origin] : [0, 0, 0], lods: o.mesh ? [{ mesh: o.mesh.mesh, from: 'source' }] : [],
+      origin: o.mesh ? [...o.mesh.mesh.origin] : [0, 0, 0],
       ...(o.mesh ? { meshesFromFile: [Object.assign(o.mesh.mesh, { provenance: 'file' as const })] } : {}),
       ...(own !== undefined ? { material: own } : {}), ...(faceMaterials.length ? { faceMaterials } : {}),
       ...(o.type === 'model' ? { closed: true } : o.type === 'surface' ? { closed: false } : {}) };

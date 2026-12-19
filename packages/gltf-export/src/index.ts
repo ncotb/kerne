@@ -39,7 +39,8 @@ import { Document, Format, Logger, WebIO, type Accessor, type JSONDocument, type
   type mat4 } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
   KHRMeshQuantization, KHRNodeVisibility } from '@gltf-transform/extensions';
-import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, paced, partExtras, placedName,
+import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, paced, partExtras, partInstances,
+  placedName,
   placementJson, pruneView, sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
   type ExportBare, type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue,
   type Scene,
@@ -314,6 +315,26 @@ export function decompose(m: Mat4): { t: Vec3; r: [number, number, number, numbe
 }
 
 /** A node's matrix (glTF-Transform keeps it as TRS: a shear would be lost, which rigid placements don't have). */
+/**
+ * The placed parts glTF leaves out: those the view draws nothing of (no export mesh, or nothing of it asked for) and
+ * holds no node without a mesh for (ExportViewOptions.bare), each once, by index.
+ */
+function partsLeftOut(scene: Scene, view: ExportView): number[] {
+  const drawn = new Uint8Array(scene.parts.length), out: number[] = [];
+  for (const l of view.looks) drawn[l.part] = 1;
+  const bare = (n: { bare?: ExportBare[]; children: ExportNode[] }) => {
+    for (const b of n.bare ?? []) drawn[b.part] = 1;
+    n.children.forEach(bare);
+  };
+  bare({ bare: view.bare ?? [], children: view.roots });
+  for (const pi of partInstances(scene)) {
+    if (drawn[pi.part]) continue;
+    drawn[pi.part] = 1;
+    out.push(pi.part);
+  }
+  return out.sort((a, b) => a - b);
+}
+
 function setMatrix(node: Node, m: Mat4): Node {
   return node.setMatrix(Array.from(m) as mat4);
 }
@@ -537,6 +558,11 @@ class Writer {
     }
     if (this.hiddenLeftOut) {
       this.diagnostics.push(coded('warning', 'export.hiddenLeftOut', { count: this.hiddenLeftOut, format: 'glTF' }));
+    }
+    for (const part of partsLeftOut(this.scene, this.view)) {
+      const p = this.scene.parts[part]!;
+      this.diagnostics.push({ ...coded('warning', 'export.partNotWritten',
+        { part, name: p.name, why: 'nothingToDraw' }), ...(p.sources[0] ? { source: p.sources[0] } : {}) });
     }
     return { document: this.doc, diagnostics: this.diagnostics };
   }
@@ -782,7 +808,7 @@ class Writer {
     const part = this.scene.parts[p.part]!;
     const node = setMatrix(this.doc.createNode(placedName(this.scene, p.ref)), p.transform);
     if (this.extras) node.setExtras({ part: p.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, undefined, { box: false }),
+      ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false }),
       placement: placementJson(p.ref, p.index) as Json });
     if (!p.visible) this.hide(node);
     return node;
@@ -795,7 +821,7 @@ class Writer {
     const part = this.scene.parts[look.part]!;
     const node = this.doc.createNode(placed ? placedName(this.scene, placed.ref) : part.name);
     if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, look.lod, { box: false, mesh: look.mesh }),
+      ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false, mesh: look.mesh }),
       ...(instance ? { instance } : {}),
       ...(placed ? { placement: placementJson(placed.ref, placed.index) as Json } : {}) });
     const mesh = faces ? this.mesh(lookIndex) : undefined;
@@ -868,7 +894,7 @@ class Writer {
       ...(item.node.occurrence.sources.length ? { sources: item.node.occurrence.sources.map((x) => ({
         format: x.format, id: x.id })) } : {}), placement: placementJson(item.placed.ref, item.placed.index) as Json });
     if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, look.lod, { box: false, mesh: look.mesh }),
+      ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false, mesh: look.mesh }),
       instances: g.items.map(instance) });
     if (!g.visible) this.hide(node);
     const out = [node];

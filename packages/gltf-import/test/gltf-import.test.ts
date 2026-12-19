@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Document, WebIO } from '@gltf-transform/core';
-import { addLod, chooseFileMeshes, exportView, identity, multiply, partInstances, placedName, pruneView,
+import { chooseFileMeshes, exportView, identity, multiply, partInstances, placedName, pruneView,
   rigidPlacements, tessellateScene, validate, viewDifferences, type ExportView, type Mat4, type Mesh, type Occurrence,
   type PartRef, type Scene, CHECK, hasCode, RECORDS_VERSION } from '@ncotb/cad-scene';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
@@ -11,7 +11,7 @@ import { glb, gltfJson, type GltfOptions } from '@ncotb/gltf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
-import { importGltf, srgbFactorsFrom } from '../src/index.ts';
+import { importGltf as importAsRead, srgbFactorsFrom } from '../src/index.ts';
 import { scene } from './fixture.ts';
 import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
 import { setMeshJudge } from '@ncotb/cad-scene';
@@ -19,6 +19,16 @@ import '../../cad-scene/test/host-modules.ts';
 
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
 setMeshJudge(oracleJudge(await initOracle()));
+
+/**
+ * A glTF read with each part's file mesh kept for export, as kerne-cli convert keeps a part's without a B-rep
+ * (chooseFileMeshes): so it's drawn and written again. (importAsRead: as the importer gives it.)
+ */
+const importGltf: typeof importAsRead = async (...args) => {
+  const r = await importAsRead(...args);
+  for (const p of r.scene.parts) if (p.meshesFromFile?.[0]) p.meshForExport ??= p.meshesFromFile[0];
+  return r;
+};
 
 const lines = { edges: true, curves: true };
 /** What a glTF export holds of a view: hidden placements only with KHR_node_visibility. */
@@ -42,7 +52,8 @@ test('our GLB with extras, uncompressed, hidden placements written: the scene it
   const s = scene();
   const placed = (sc: Scene) => [...partInstances(sc)].map((p) => [sc.parts[p.part]!.name, p.visible]);
   assert.deepEqual(placed(back.scene), placed(s));
-  assert.deepEqual(back.scene.parts.map((p) => [p.name, p.closed, p.lods[0]!.mesh.faces.map((f) => f.source).sort()]),
+  assert.deepEqual(back.scene.parts.map((p) => [p.name, p.closed,
+    p.meshesFromFile![0]!.faces.map((f) => f.source).sort()]),
     [['plate', true, [7, 8, 9]], ['wire', undefined, []]]);
   assert.deepEqual(back.scene.components.map((c) => c.name), ['asm', 'sub']);
 });
@@ -71,7 +82,8 @@ test('our GLB with Draco (faces by _FACE) and with meshopt: the same within thei
   for (const compression of ['draco', 'meshopt'] as const) {
     const { back, differences } = await roundTrip(scene(), { compression, hidden: 'extension' }, 0.01);
     assert.deepEqual(differences, [], compression);
-    assert.deepEqual(back.scene.parts[0]!.lods[0]!.mesh.faces.map((f) => f.source).sort(), [7, 8, 9], compression);
+    assert.deepEqual(back.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source).sort(), [7, 8, 9],
+      compression);
   }
 });
 
@@ -128,16 +140,14 @@ test('a foreign glTF: its tree, a part per mesh (its primitives faces), shared, 
   assert.deepEqual(s.rootParts!.map((r) => [r.name, r.part]), [['a', 0]]);
   assert.deepEqual(s.components[0]!.parts.map((r) => [r.name, r.part]), [[undefined, 0], ['line', 1]]);
   assert.equal(s.parts.length, 2);
-  // (Each part's mesh a file mesh, its level's, without records.)
-  for (const p of s.parts) {
-    assert.deepEqual([p.meshesFromFile?.length, p.meshesFromFile?.[0] === p.lods[0]!.mesh,
-      p.meshesFromFile?.[0]!.provenance], [1, true, 'file']);
-  }
+  // (Each part's mesh a file mesh, without records.)
+  for (const p of s.parts) assert.deepEqual([p.meshesFromFile?.length, p.meshesFromFile?.[0]!.provenance], [1, 'file']);
   const two = s.parts[0]!;
-  assert.deepEqual(two.lods[0]!.mesh.faces, [{ source: 0, start: 0, count: 3 }, { source: 1, start: 3, count: 3 }]);
-  assert.deepEqual(Array.from(two.lods[0]!.mesh.indices), [0, 1, 2, 5, 7, 6]);
+  assert.deepEqual(two.meshesFromFile![0]!.faces, [{ source: 0, start: 0, count: 3 },
+    { source: 1, start: 3, count: 3 }]);
+  assert.deepEqual(Array.from(two.meshesFromFile![0]!.indices), [0, 1, 2, 5, 7, 6]);
   assert.deepEqual([two.material, two.faceMaterials], [0, [{ face: 1, material: 1 }]]);
-  assert.equal(s.parts[1]!.lods[0]!.mesh.curves!.length, 3);
+  assert.equal(s.parts[1]!.meshesFromFile![0]!.curves!.length, 3);
   // Linear colours to sRGB; the root turned from Y up, its metres made millimetres in the meshes (a placement holds no
   // scale: cad-scene's rigid.ts), its translation in millimetres.
   assert.deepEqual(s.materials.map((m) => [m.name, m.color.map((c) => Math.round(c * 255)), m.opacity]),
@@ -215,7 +225,7 @@ test('round trips keep the tree: a placed product one node, the same through GLB
     const { scene: a } = await importStep(fs.readFileSync(assembly));
     const tri = { origin: [0, 0, 0] as [number, number, number], positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
       indices: Uint32Array.of(0, 1, 2), faces: [] };
-    for (const p of a.parts) p.lods = [{ mesh: tri, from: 'source' }];
+    for (const p of a.parts) p.meshForExport = tri;
     const sameName = (s: Scene) => s.components.filter((c) => !c.children.length && c.parts.length === 1 &&
       placedName(s, c.parts[0]!) === c.name).length;
     assert.equal(sameName(a), 0);
@@ -236,7 +246,8 @@ test('a STEP assembly through GLB and back, each compression, instanced or not: 
     const { scene: s } = await importStep(fs.readFileSync(assembly));
     const occt = new OcctTessellator();
     await occt.init();
-    await tessellateScene(s, new StepTessellator(occt), { target: 'rendering', edges: true });
+    await tessellateScene(s, new StepTessellator(occt), { target: 'rendering', edges: true,
+      forExport: true });
     occt.dispose();
     for (const o of [{ compression: 'none' }, { compression: 'draco' }, { compression: 'meshopt' },
       { compression: 'none', instancing: true }] as GltfOptions[]) {
@@ -257,8 +268,7 @@ test('two placements alike in one component stay two; a tree all instanced, made
   for (const r of sub.parts) r.transform = Float64Array.from(r.transform, (x, i) => (i < 12 ? x * 12 : x));
   s.roots[0]!.transform = Float64Array.of(304.8, 0, 0, 0, 0, 0, 304.8, 0, 0, -304.8, 0, 0, 1000, 2000, 3000, 1);
   // And another part at the same place, without lines, placed first: the plate's lines stay the plate's.
-  const other = { ...s.parts[0]!, name: 'other', lods: [{ from: 'tessellated' as const, mesh: { ...s.parts[0]!.lods[0]!
-    .mesh, edges: [] } }] };
+  const other = { ...s.parts[0]!, name: 'other', meshForExport: { ...s.parts[0]!.meshForExport!, edges: [] } };
   s.parts.push(other);
   sub.parts.unshift({ ...sub.parts[0]!, part: 2 });
   // (Rigid, as an importer gives every scene: the feet made millimetres in the meshes.)
@@ -361,7 +371,8 @@ test('without extras, `edges`, `curves` and `points` nodes are a part\'s lines o
       const back = (await importGltf({ json: JSON.stringify({ ...parsed, asset: { ...parsed.asset, generator } }),
         resources: { 'model.bin': bin } })).scene;
       const refs = [...partInstances(back)].map((p) => placedName(back, p.ref));
-      return { lines: back.parts.some((p) => p.lods[0]!.mesh.indices.length > 0 && !!p.lods[0]!.mesh.edgePositions),
+      return { lines: back.parts.some((p) => p.meshesFromFile![0]!.indices.length > 0
+        && !!p.meshesFromFile![0]!.edgePositions),
         named: ['edges', 'curves', 'points'].filter((n) => refs.includes(n)) };
     };
     assert.equal(parsed.asset.generator, 'kerne gltf-export');
@@ -406,16 +417,16 @@ const degenerate = (): Scene => {
     components: [{ name: 'c', sources: [], properties: {}, parts: [{ part: 0, transform: identity() }],
       children: [] }],
     roots: [{ component: 0, transform: identity(), sources: [], properties: {} }],
-    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], lods: [] }] };
-  addLod(s.parts[0]!, { from: 'source', mesh: { origin: [0, 0, 0],
+    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0] }] };
+  s.parts[0]!.meshForExport = { origin: [0, 0, 0],
     positions: Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0),
     indices: Uint32Array.of(0, 1, 2, 0, 2, 3, 0, 2, 4),
-    faces: [{ source: 5, start: 0, count: 6 }, { source: 6, start: 6, count: 3 }] } });
+    faces: [{ source: 5, start: 0, count: 6 }, { source: 6, start: 6, count: 3 }] };
   return s;
 };
 const DROPPED = ['mesh.degenerate', { count: 1 }];
-/** The triangles of each part's level, and the info diagnostics' codes and data. */
-const outcome = (s: Scene) => ({ triangles: s.parts.map((p) => p.lods[0]!.mesh.indices.length / 3),
+/** The triangles of each part's file mesh, and the info diagnostics' codes and data. */
+const outcome = (s: Scene) => ({ triangles: s.parts.map((p) => p.meshesFromFile![0]!.indices.length / 3),
   info: s.diagnostics.filter((d) => d.severity === 'info').map((d) => [d.code, d.data]) });
 
 test('triangles with two corners at one position dropped from the file\'s meshes, said; kept on request',
@@ -429,31 +440,25 @@ test('triangles with two corners at one position dropped from the file\'s meshes
   }
 });
 
-/** The degenerate-triangle scene's part measured, its level with its settings: as a backend leaves it. */
+/** The degenerate-triangle scene's part measured, as a backend leaves it. */
 const measured = (): Scene => {
   const s = degenerate();
-  const p = s.parts[0]!;
-  p.measures = { by: 'OCCT test', faces: new Map([[5, { area: 1, perimeter: 4, valid: true }],
+  s.parts[0]!.measures = { by: 'OCCT test', faces: new Map([[5, { area: 1, perimeter: 4, valid: true }],
     [6, { area: 0.25, perimeter: 2.5, valid: false, uses: 2 }]]) };
-  Object.assign(p.lods[0]!, { from: 'tessellated', linearDeflection: 0.1, angularDeflection: 0.25,
-    backend: 'OCCT test' });
   return s;
 };
-const measuresOf = (s: Scene) => ({ measures: s.parts[0]!.measures,
-  level: (({ linearDeflection, angularDeflection, backend }) => ({ linearDeflection, angularDeflection, backend }))(
-    s.parts[0]!.lods[0]!) });
+const measuresOf = (s: Scene) => ({ measures: s.parts[0]!.measures });
 const WRITTEN = { measures: { by: 'OCCT test', faces: new Map([[5, { area: 1, perimeter: 4, valid: true }],
-  [6, { area: 0.25, perimeter: 2.5, valid: false, uses: 2 }]]) },
-  level: { linearDeflection: 0.1, angularDeflection: 0.25, backend: 'OCCT test' } };
+  [6, { area: 0.25, perimeter: 2.5, valid: false, uses: 2 }]]) } };
 
-test('our extras carry a part\'s measures and its level\'s settings back; without extras, none', async () => {
+test('our extras carry a part\'s measures back; without extras, none', async () => {
   const s = measured();
   for (const compression of ['none', 'draco', 'meshopt'] as const) for (const instancing of [false, true]) {
     const { bytes } = await glb(s, exportView(s), { extras: true, compression, instancing });
     assert.deepEqual(measuresOf((await importGltf(bytes)).scene), WRITTEN, `${compression} ${instancing}`);
   }
   const plain = (await importGltf((await glb(s, exportView(s), { compression: 'none' })).bytes)).scene.parts[0]!;
-  assert.deepEqual([plain.measures, plain.lods[0]!.linearDeflection], [undefined, undefined]);
+  assert.equal(plain.measures, undefined);
   // A part placed several times, written as one GPU-instanced node: its measures with it. (Every instance visible,
   // so the plate is instanced: three placements of one look.)
   const t = scene();
@@ -476,7 +481,7 @@ test('the model\'s sphere in the root\'s extras, read back as the file\'s; witho
   }
   const plain = (await importGltf((await glb(s, exportView(s, lines), { compression: 'none' })).bytes)).scene;
   assert.equal(plain.bounds?.from, 'meshes');
-  assert.ok(plain.parts.every((p) => p.lods.every((l) => l.mesh.box)));
+  assert.ok(plain.parts.every((p) => p.meshesFromFile!.every((m) => m.box)));
 });
 
 test('file metadata: a foreign file\'s asset; ours, the source\'s with ours as container; the copyright always',
@@ -576,7 +581,7 @@ function samePoints(got: string[], want: string[], tol: number, what: string) {
   for (const q of w) assert.ok(g.some((p) => near(p, q)), `${what}: ${q} wanted, not got`);
 }
 const worldPoints = (sc: Scene, k = 1) => [...new Set([...partInstances(sc)].flatMap((pi) => {
-  const mesh = sc.parts[pi.part]!.lods[0]?.mesh;
+  const part = sc.parts[pi.part]!, mesh = part.meshForExport ?? part.meshesFromFile?.[0];
   if (!mesh || !pi.visible) return [];
   const m = pi.transform, o = mesh.origin, p = mesh.positions, out: string[] = [];
   for (let v = 0; v < p.length; v += 3) {
@@ -627,12 +632,12 @@ test('a unit other than metres: the top nodes turned into it; ours read back as 
   await assert.rejects(glb(s, exportView(s), { unit: -1 }), RangeError);
 });
 
-/** The plate's export mesh with records: its level's mesh, as tessellateScene would have made it for manufacturing. */
+/** The plate's export mesh with records: its mesh, as tessellateScene would have made it for manufacturing. */
 function withRecords(s: Scene): Mesh {
   const r = emptyRecords([8, 7, 9], 25.4);
   r.triangles.set([1, 1, 1]), r.maxSurfaceDeflectionMillimeters.set([0.01, NaN, 0.02]);
   r.deflectionCheck.set([CHECK.measured, CHECK.unmeasured, CHECK.bounded]);
-  const slot: Mesh = { ...s.parts[0]!.lods[0]!.mesh, provenance: 'tessellated', faceTriageRecords: r,
+  const slot: Mesh = { ...s.parts[0]!.meshForExport!, provenance: 'tessellated', faceTriageRecords: r,
     facesFromFallback: [9], withheldFaces: [7], statedAccuracy: { chordal: 0.05 },
     tessParams: { primaryBackend: 'kerne', primaryBackendVersion: '1', target: 'manufacturing',
       deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 10,
@@ -641,23 +646,22 @@ function withRecords(s: Scene): Mesh {
   return slot;
 }
 
-test('our glTF read back: each part\'s mesh a file mesh (its level\'s), with the records its export mesh was '
+test('our glTF read back: each part\'s mesh a file mesh (no level, no slot), with the records its export mesh was '
   + 'written with', async () => {
   const s = scene();
   const slot = withRecords(s);
-  const back = await importGltf((await glb(s, exportView(s, lines), { extras: true, compression: 'none' })).bytes);
+  const back = await importAsRead((await glb(s, exportView(s, lines), { extras: true, compression: 'none' })).bytes);
   assert.deepEqual(back.diagnostics, []);
   assert.deepEqual(validate(back.scene), []);
   const [plate, wire] = back.scene.parts;
-  assert.equal(plate!.meshesFromFile!.length, 1);
+  assert.deepEqual([plate!.meshesFromFile!.length, 'lods' in plate!, plate!.meshForExport], [1, false, undefined]);
   const m = plate!.meshesFromFile![0]!;
-  assert.equal(m, plate!.lods[0]!.mesh);
   assert.deepEqual([m.provenance, m.tessParams, m.faceTriageRecords, m.facesFromFallback, m.withheldFaces,
     m.statedAccuracy], ['file', slot.tessParams, slot.faceTriageRecords, [9], [7], { chordal: 0.05 }]);
   // (The wire had no export mesh: a file mesh without records.)
   const w = wire!.meshesFromFile![0]!;
-  assert.deepEqual([w === wire!.lods[0]!.mesh, w.provenance, w.tessParams, w.faceTriageRecords], [true, 'file',
-    undefined, undefined]);
+  assert.deepEqual(['lods' in wire!, w.provenance, w.tessParams, w.faceTriageRecords], [false, 'file', undefined,
+    undefined]);
 });
 
 test('our glTF read back: records of another version, or not records, said and left out; the mesh kept', async () => {
@@ -682,8 +686,8 @@ test('our glTF read back: the choice takes each part\'s file mesh, judging it by
   async () => {
   const s = scene();
   withRecords(s);
-  const back = (await importGltf((await glb(s, exportView(s, lines), { extras: true, compression: 'none' })).bytes))
-    .scene;
+  const back = (await importAsRead((await glb(s, exportView(s, lines), { extras: true, compression: 'none' }))
+    .bytes)).scene;
   // At 0.008 mm: face 8 (0.01 mm) a warning, face 9 (0.02 mm) an error under manufacturing (past 2 x).
   const r = await chooseFileMeshes(back, { target: 'manufacturing', linearDeflection: 0.008, angularDeflection: 0.3,
     forExport: true });
@@ -695,14 +699,14 @@ test('our glTF read back: the choice takes each part\'s file mesh, judging it by
 test('other glTF (no extras): each part\'s mesh a file mesh, without records', async () => {
   const s = scene();
   withRecords(s);
-  const back = await importGltf((await glb(s, exportView(s, lines), { compression: 'none' })).bytes);
+  const back = await importAsRead((await glb(s, exportView(s, lines), { compression: 'none' })).bytes);
   assert.deepEqual(validate(back.scene), []);
   assert.ok(back.scene.parts.length > 0);
   for (const p of back.scene.parts) {
     assert.equal(p.meshesFromFile?.length, 1);
     const m = p.meshesFromFile![0]!;
-    assert.deepEqual([m === p.lods[0]!.mesh, m.provenance, m.tessParams, m.faceTriageRecords], [true, 'file',
-      undefined, undefined]);
+    assert.deepEqual(['lods' in p, p.meshForExport, m.provenance, m.tessParams, m.faceTriageRecords], [false, undefined,
+      'file', undefined, undefined]);
   }
 });
 
@@ -716,11 +720,10 @@ test('a foreign glTF: a node\'s own mesh beside its children a file mesh too', a
     .setIndices(acc('SCALAR', Uint16Array.of(0, 1, 2))));
   doc.createScene('world').addChild(doc.createNode('c').setMesh(tri('own'))
     .addChild(doc.createNode('d').setMesh(tri('child'))));
-  const { scene: s } = await importGltf(await new WebIO().writeBinary(doc));
+  const { scene: s } = await importAsRead(await new WebIO().writeBinary(doc));
   assert.deepEqual(validate(s), []);
   assert.equal(s.parts.length, 2);
   for (const p of s.parts) {
-    assert.deepEqual([p.meshesFromFile?.length, p.meshesFromFile?.[0] === p.lods[0]!.mesh,
-      p.meshesFromFile?.[0]!.provenance], [1, true, 'file']);
+    assert.deepEqual([p.meshesFromFile?.length, 'lods' in p, p.meshesFromFile?.[0]!.provenance], [1, false, 'file']);
   }
 });

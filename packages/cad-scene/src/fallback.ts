@@ -288,7 +288,8 @@ export class FallbackTessellator implements Tessellator {
     const tidy = async (r: TessellationResult, t: Tessellator | string, taken?: ReadonlySet<number>,
       more: { compose?: TidyRequest['compose'] } = {}): Promise<Tidied> => {
       if (!model) return { result: r };
-      const options: TidyOptions = { deflection: req.linearDeflection, zip: this.zip, join: this.join,
+      const options: TidyOptions = { deflection: req.linearDeflection, angularDeflection: req.angularDeflection,
+        zip: this.zip, join: this.join,
         fill: this.fill, fillTolerance: this.fillTolerance, orient: this.orient,
         ...(taken ? { taken: [...taken] } : {}),
         ...(healed ? { healed: { backend: typeof t === 'string' ? t : `${t.info.name} ${t.info.version}` } } : {}) };

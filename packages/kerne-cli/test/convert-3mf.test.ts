@@ -71,14 +71,14 @@ test('convert: 3MF, the same as the library; --3mf-colorgroup, --3mf-assembly, -
   const tess = new OcctTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
-  await tessellateScene(scene, new StepTessellator(tess), { target: 'manufacturing' });
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'manufacturing', forExport: true });
   tess.dispose();
   const out = path.join(tmp, 'as1.3mf');
   const r = await run([assembly, '-b', 'occt', '-o', out, '-j', '2']);
   assert.equal(r.code, 0, r.stderr);
   const bytes = new Uint8Array(fs.readFileSync(out));
   assert.deepEqual(bytes, Uint8Array.from(
-    Buffer.concat(threemf(scene, exportView(scene, meshDeflections({})), { name: 'as1-oc-214-mat' }).chunks)));
+    Buffer.concat(threemf(scene, exportView(scene), { name: 'as1-oc-214-mat' }).chunks)));
   const parts = await read3mf(bytes, { full: false });
   assert.deepEqual(parts.warnings, []);
   assert.ok(parts.items.length > 1 && parts.components.size === 0 && parts.colors.size === 1);

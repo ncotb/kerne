@@ -63,7 +63,8 @@ struct Result {
   /**
    * What the meshing measured of each meshed face, for its triage record (cad-scene's records.ts): face id, how its
    * worst distance is known (kExact and the rest) and the distance, the same of its worst angle, its point cap's
-   * expected count on its last meshing (FaceMesh::capExpected): 6 numbers each.
+   * expected count on its last meshing (FaceMesh::capExpected), the triangles its angle leaves out
+   * (FaceMesh::angleExcluded): kReportedWidth numbers each.
    */
   std::vector<double> reported;
   /**
@@ -78,6 +79,8 @@ thread_local Result result;
 constexpr double kOverPatch = 0.01;
 /** tc_expected_counts' last answer: face id, expected count (0: none), 2 numbers each. */
 thread_local std::vector<double> expectedOut;
+/** Numbers per face in tc_reported (Result::reported); src/index.ts's and the binding's width. */
+constexpr int kReportedWidth = 7;
 /** How a reported value is known (FaceMesh's Measure), src/index.ts's MEASURE: mapped there to records.ts's CHECK. */
 enum : int { kExact = 1, kBounded = 2, kSampled = 3, kUnmeasured = 4 };
 thread_local bool project = true;
@@ -639,7 +642,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
         }
       }
       // (Its triage values: its worst distance and angle as measured (FaceMesh::deviationMeasure and the rest), each
-      // with how it's known.)
+      // with how it's known, and the count its angle leaves out.)
       {
         auto code = [](Measure x) {
           return x == Measure::exact ? kExact : x == Measure::bounded ? kBounded : x == Measure::sampled ? kSampled
@@ -647,7 +650,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
         };
         result.reported.insert(result.reported.end(), {static_cast<double>(faceId[f]),
           static_cast<double>(code(fm.deviationMeasure)), fm.deviationValue, static_cast<double>(code(fm.angleMeasure)),
-          fm.angleValue, fm.capExpected});
+          fm.angleValue, fm.capExpected, static_cast<double>(fm.angleExcluded)});
       }
       if (fm.splitsWanted) unsplit.push_back(faceId[f]);
       if (fm.ringBlocked) ringBlocked.push_back(faceId[f]), ringBlockedRounds.push_back(fm.ringBlocked);
@@ -964,7 +967,7 @@ int tc_expected_counts(const uint8_t* data, int size, double linear, double angu
 }
 const double* tc_expected_out() { return expectedOut.data(); }
 
-int tc_num_reported() { return static_cast<int>(result.reported.size() / 6); }
+int tc_num_reported() { return static_cast<int>(result.reported.size() / kReportedWidth); }
 /** tc_set_give_projections' records: their numbers in all, and where they are. */
 int tc_num_projections() { return static_cast<int>(result.projections.size()); }
 const double* tc_projections() { return result.projections.data(); }

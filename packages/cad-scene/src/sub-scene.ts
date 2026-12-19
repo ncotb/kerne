@@ -98,7 +98,7 @@ export function subScene(scene: Scene, node: TreeNodeRef): Scene | undefined {
   const parts: Part[] = [];
   for (const [old, k] of partMap) {
     const p = scene.parts[old]!;
-    const out: Part = { ...p, lods: [...p.lods] };
+    const out: Part = { ...p, ...(p.meshesFromFile ? { meshesFromFile: [...p.meshesFromFile] } : {}) };
     if (p.material !== undefined) out.material = mat(p.material)!;
     if (p.faceMaterials) out.faceMaterials = p.faceMaterials.map((f) => ({ ...f, material: mat(f.material)! }));
     if (p.stretched) {

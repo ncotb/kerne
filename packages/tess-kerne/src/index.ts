@@ -13,6 +13,8 @@ import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasu
 /** The module's C API version this layer speaks (tc_api_version). */
 const API_VERSION = 38;
 
+/** Numbers per face in the module's `reported` (tess_kerne_api.cpp's kReportedWidth). */
+const REPORTED = 7;
 /**
  * How tess-kerne knows a face's worst distance or angle (tess_kerne_api.cpp's codes, part.h's Measure): exact, an
  * upper bound within the limit the face was meshed to, the worst at samples (a lower bound), or not measurable (no
@@ -184,7 +186,7 @@ const ARRAYS = {
   curvePositions: ['f32', '_tc_curve_positions', '_tc_num_curve_points', 3],
   points: ['f32', '_tc_points', '_tc_num_points', 3],
   pointIds: ['u32', '_tc_point_ids', '_tc_num_points', 1],
-  reported: ['f64', '_tc_reported', '_tc_num_reported', 6],
+  reported: ['f64', '_tc_reported', '_tc_num_reported', REPORTED],
   projections: ['f64', '_tc_projections', '_tc_num_projections', 1],
 } as const;
 type ArrayName = keyof typeof ARRAYS;
@@ -813,14 +815,14 @@ export class KerneTessellator implements Tessellator {
     for (let v = 0; v < splitOf.length && !split; v++) split = splitOf[v] !== v;
     const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
       ...(split ? { splitOf } : {}), splitOfBy: 'topology', ranAs: this.ranAs };
-    // What the meshing measured of each meshed face, for its triage record (records.ts): 6 numbers each, its checks
-    // in tess-kerne's codes (MEASURE).
-    const x = m.array('reported'), nr = x.length / 6;
+    // What the meshing measured of each meshed face, for its triage record (records.ts): REPORTED numbers each, its
+    // checks in tess-kerne's codes (MEASURE), last the triangles its angle leaves out by the crit-angle rule.
+    const x = m.array('reported'), w = REPORTED, nr = x.length / w;
     if (nr) {
       result.reported = [];
-      for (let i = 0; i < nr; i++) result.reported.push({ entityId: x[6 * i]!, deflectionCheck: check(x[6 * i + 1]!),
-        maxSurfaceDeflectionMillimeters: x[6 * i + 2]!, surfaceAngleCheck: check(x[6 * i + 3]!),
-        maxSurfaceAngleDeviationRadians: x[6 * i + 4]!, expected: x[6 * i + 5]! });
+      for (let i = 0; i < nr; i++) result.reported.push({ entityId: x[w * i]!, deflectionCheck: check(x[w * i + 1]!),
+        maxSurfaceDeflectionMillimeters: x[w * i + 2]!, surfaceAngleCheck: check(x[w * i + 3]!),
+        maxSurfaceAngleDeviationRadians: x[w * i + 4]!, expected: x[w * i + 5]!, angleExcluded: x[w * i + 6]! });
     }
     // With measures, the area oracle's areas (cad-scene's oracleMeasures; this backend measures none of its own),
     // through the projections this mesh made of the uses without p-curves where it made them (tc_projections),

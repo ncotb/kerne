@@ -35,7 +35,7 @@ function fileMesh(triangles: number, ids = FACES, edit?: (r: ReturnType<typeof e
 }
 
 const part = (meshes: Mesh[], brep = true): Part => ({ name: 'p', sources: [{ format: 'step', id: 7 }],
-  properties: {}, origin: [0, 0, 0], lods: [], meshesFromFile: meshes, ...(brep ? { brep: { model: cube() } } : {}) });
+  properties: {}, origin: [0, 0, 0], meshesFromFile: meshes, ...(brep ? { brep: { model: cube() } } : {}) });
 
 const sceneOf = (parts: Part[]): Scene => ({ unit: 'millimetre', parts, components: [], roots: [], materials: [],
   layers: [], overrides: [], properties: {}, diagnostics: [] });
@@ -177,8 +177,9 @@ test('the triage given counts a B-rep part\'s faces with its model and the targe
   assert.ok(p.meshForManufacturing && q.meshForManufacturing);
 });
 
-test('judgeFileMeshes: each file mesh without records judged, at its own deflection else the one in effect (floored '
-  + 'for a B-rep part), against its model; records and defect faces set; in the parts\' order', async () => {
+test('judgeFileMeshes: each file mesh without records judged, at its own deflections else those in effect (the '
+  + 'linear floored for a B-rep part), against its model; records and defect faces set; in the parts\' order',
+async () => {
   const asked: JudgeMeshRequest[] = [];
   const recs = fileMesh(1).faceTriageRecords!;
   // Later meshes answer first.
@@ -196,7 +197,7 @@ test('judgeFileMeshes: each file mesh without records judged, at its own deflect
   // (Its analysis passed beside its model: a stand-in buffer.)
   p.brep!.analysis = { buffer: new ArrayBuffer(4) } as never;
   const said = await judgeFileMeshes(sceneOf([p, q]), { judge, target: 'rendering', linearDeflection: 1e-9,
-    concurrency: 3 });
+    angularDeflection: 0.2, concurrency: 3 });
   // The judged mesh not asked again; the others in order, each with its deflection and model.
   assert.equal(asked.length, 3);
   assert.deepEqual(asked.map((x) => x.mesh), [own, plain, loose]);
@@ -204,6 +205,8 @@ test('judgeFileMeshes: each file mesh without records judged, at its own deflect
   assert.equal(asked[0]!.deflection, 0.03);
   assert.ok(Math.abs(asked[1]!.deflection - floor) < 1e-15, `${asked[1]!.deflection}`);
   assert.equal(asked[2]!.deflection, 1e-9);
+  // (The angle: its own, 10 degrees, in radians; else the one in effect.)
+  assert.deepEqual(asked.map((x) => x.angularDeflection), [10 * Math.PI / 180, 0.2, 0.2]);
   assert.deepEqual(asked[0]!.model, new Uint8Array(p.brep!.model.buffer));
   assert.equal(asked[2]!.model, undefined);
   assert.deepEqual([asked[0]!.analysis?.length, asked[2]!.analysis], [4, undefined]);
@@ -213,6 +216,12 @@ test('judgeFileMeshes: each file mesh without records judged, at its own deflect
   // The judges' diagnostics in the meshes' order, each given its part's source.
   assert.deepEqual(said.map((d) => [hasCode(d, 'pool.recordInputsFailed') && d.data.error, d.source]),
     [['1', { format: 'step', id: 7 }], ['2', { format: 'step', id: 7 }], ['3', { format: 'gltf', id: 9 }]]);
+  // None in effect: a mesh without its own judged without one.
+  asked.length = 0;
+  const again = bare(6);
+  await judgeFileMeshes(sceneOf([part([again, { ...bare(7), tessParams: params(0.03, 20) }])]), { judge,
+    target: 'rendering', linearDeflection: 1e-9 });
+  assert.deepEqual(asked.map((x) => x.angularDeflection), [undefined, 20 * Math.PI / 180]);
 });
 
 test('judgeFileMeshes: a judging that fails leaves the mesh without records, a pool.judgeFailed warning; the choice '

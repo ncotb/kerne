@@ -15,7 +15,7 @@ import type { BrepAnalysis, BrepData } from '@ncotb/cad-brep';
 import type { DiagnosticCode, DiagnosticData } from './codes.ts';
 import type { SplitOfBy } from './split.ts';
 import type { TargetName } from './targets.ts';
-import type { FaceRecords, MeshedBy } from './tessellator.ts';
+import type { FaceRecords } from './tessellator.ts';
 import type { ExpectedFrom } from './triage.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
@@ -155,10 +155,10 @@ export interface ExternalReference {
 }
 
 /**
- * A leaf of the scene: geometry with an origin, as exact geometry a backend can tessellate (`brep`), as
- * meshes (`lods`), or both (the package's README.md): meshes from the source file (glTF, JT's
- * levels of detail) or made from the B-rep by a tessellator (tessellateScene adds them). Curves and points alone are a
- * level whose mesh has no triangles. A part with neither is empty.
+ * A leaf of the scene: geometry with an origin, as exact geometry a backend can tessellate (`brep`), as meshes, or
+ * both (the package's README.md): meshes from the source file (`meshesFromFile`) or made from the B-rep by a
+ * tessellator for a purpose (the slots: tessellateScene fills them). Curves and points alone are a mesh with no
+ * triangles. A part with neither is empty.
  */
 export interface Part {
   name: string;
@@ -179,8 +179,6 @@ export interface Part {
   closed?: boolean;
   /** Exact geometry, tessellated on demand by a backend. */
   brep?: Brep;
-  /** Meshes, finest first (chooseLod picks one). */
-  lods: Lod[];
   /** Every mesh the importer read for the part (each `provenance` 'file'). */
   meshesFromFile?: Mesh[];
   /**
@@ -284,45 +282,6 @@ export interface Brep {
   vertexBox?: Box;
 }
 
-/** One level of detail of a part: a mesh, where it came from, and how fine it is where that's known. */
-export interface Lod {
-  mesh: Mesh;
-  /** The source file's, or made from the B-rep by a tessellator. */
-  from: 'source' | 'tessellated';
-  /** Maximum distance from the surface, millimetres: as tessellated, or as the source states it. */
-  linearDeflection?: number;
-  /** Maximum angle between adjacent normals, radians: likewise. */
-  angularDeflection?: number;
-  /** Maximum turn of an edge's tangent across a chord, radians: as tessellated (sources state none). */
-  edgeAngularDeflection?: number;
-  /** The smallest angle asked of its triangles, radians (TessellationRequest's minAngle), where one was given. */
-  minAngle?: number;
-  /** The tessellator that made it: its name and version (for people: `meshedBy` to count by). */
-  backend?: string;
-  /** Whose triangles its faces have, where FallbackTessellator made it (TessellationResult's meshedBy). */
-  meshedBy?: MeshedBy;
-  /**
-   * Its faces' triage records (packages/tess-kerne/docs/dev-notes.md), where tessellateScene was asked for them
-   * (`records`): as the backend's result had them, else measured on this thread (then without the part's size or
-   * expected counts).
-   */
-  records?: FaceRecords;
-  /**
-   * The target it was made for (tessellateScene's `target`: its name): its meshing limits asked and its faces in error
-   * withheld. Every level tessellateScene makes has one (TessellatedLod); a level read back from a file (our extras
-   * write none) has none. chooseLod takes it as an exact match only for that target; by deflection alone it may take
-   * any level.
-   */
-  target?: string;
-  /** The faces withheld from `mesh`, in error under `target` (their records still in `records`), by id. */
-  withheld?: number[];
-  /** Where the expected counts its faces were triaged by came from (TriageOutput's), where it was triaged. */
-  expectedFrom?: ExpectedFrom;
-}
-
-/** A level tessellateScene made: always for a target. */
-export type TessellatedLod = Lod & { from: 'tessellated'; target: string };
-
 /**
  * What a tessellated mesh was made with: the backends (each by its TessellatorInfo name, as `tess-kerne`, `occt`,
  * `smlib`, and version; no fallback: none), the target, the limits asked (the linear deflection in millimetres, the
@@ -368,7 +327,7 @@ export interface Mesh {
    * isn't known.
    */
   sourceBrepHash?: string;
-  /** Its faces' triage records (as `Lod.records`), where they were made. */
+  /** Its faces' triage records (packages/tess-kerne/docs/dev-notes.md), where they were made. */
   faceTriageRecords?: FaceRecords;
   /** The faces whose triangles the fallback made, by id ascending, or 'all' for its whole result; absent: none. */
   facesFromFallback?: 'all' | number[];

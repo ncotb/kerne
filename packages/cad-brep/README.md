@@ -379,12 +379,12 @@ Add rows in dependency order: curves (a curve before any curve that refers to it
 A model can't be changed in place. To edit: decode the rows, change them, build a new buffer with `BrepBuilder` (remapping row references where rows are added or removed; geometry must still come before what refers to it), or, keeping every row where it is, write changed columns with `writeBrep`; validate it, then update the part:
 
 - `part.brep.model` the new buffer; `part.brep.vertexBox` recomputed from the vertices; `part.brep.analysis` dropped or replaced (it is tied to the old buffer by its hash).
-- The part's tessellated levels (`lods` with `from: 'tessellated'`) and `measures` are stale: drop them and mesh the part again (`tessellateScene` with `parts`). The mesh cache keys on the model's bytes, so it can't return stale meshes.
+- The part's tessellated meshes (its slots: `meshForRendering`, `meshForManufacturing`, `meshForAnalysis`, and `meshForExport` where it's one of them) and `measures` are stale: drop them and mesh the part again (`tessellateScene` with `parts`). The mesh cache keys on the model's bytes, so it can't return stale meshes.
 - `faceMaterials` and anything else keyed by face or edge id (a viewer's overrides, edge picks) follow the ids: keep ids stable across edits, and drop entries for faces and edges that are gone.
 - `part.closed` (whether the faces bound solids) if the edit changes it; `part.origin` if the geometry moved far.
 - Exporters (`step-export` writes Part 42 entities from the model) and backends read the new model as they read an imported one; nothing refers to the source file.
 
-A creator making a part from nothing does the same with a new `Part`: a name, an `origin` near the geometry, `brep` with the model, and empty `lods` for `tessellateScene` to fill. `Brep.format` names an import format today; a model made by an editor has none of its own yet (open).
+A creator making a part from nothing does the same with a new `Part`: a name, an `origin` near the geometry, `brep` with the model, and no meshes: `tessellateScene` fills its slots. `Brep.format` names an import format today; a model made by an editor has none of its own yet (open).
 
 ## Geometry in TypeScript
 

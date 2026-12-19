@@ -174,7 +174,7 @@ test('manifold: a vertex where two closed fans touch, every edge sound: told by 
 /** A one-part scene of the cube. */
 const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
   properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-    origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+    origin: [0, 0, 0], brep: { model: d } }] });
 /** A backend answering every request with `r`. */
 function backend(r: TessellationResult, name = 'fake', keep = false): Tessellator & { asked: number } {
   const t: Tessellator & { asked: number } = { asked: 0,
@@ -198,9 +198,9 @@ test('tessellateScene: an error where a part\'s mesh, as kept, isn\'t a closed, 
   const shells = (x: { diagnostics: Diagnostic[] }) => x.diagnostics.filter((y) => hasCode(y, 'mesh.notManifold'));
   assert.deepEqual(shells(r).map(unworded), [{ severity: 'error', code: 'mesh.notManifold', data: WOUND_DATA,
     source: { format: 'step', id: 7 } }]);
-  assert.deepEqual(sc.parts[0]!.lods[0]!.mesh.defectFaces, [21, 23, 24, 25, 26]);
+  assert.deepEqual(sc.parts[0]!.meshForManufacturing!.defectFaces, [21, 23, 24, 25, 26]);
   // Its four sides' segments, each on the cube's corners.
-  const seg = sc.parts[0]!.lods[0]!.mesh.defectEdgePositions!;
+  const seg = sc.parts[0]!.meshForManufacturing!.defectEdgePositions!;
   assert.equal(seg.length, 4 * 6);
   assert.ok([...seg].every((v) => v === 0 || v === 1), `${[...seg]}`);
   // Under a target: a warning where its crit-manifold only warns (rendering), an error where it's one (manufacturing).
@@ -211,10 +211,10 @@ test('tessellateScene: an error where a part\'s mesh, as kept, isn\'t a closed, 
   }
   const good = scene();
   assert.deepEqual((await tessellateScene(good, backend(quads(d)), opts)).diagnostics, []);
-  assert.equal(good.parts[0]!.lods[0]!.mesh.defectFaces, undefined);
+  assert.equal(good.parts[0]!.meshForManufacturing!.defectFaces, undefined);
   const off = scene();
   assert.deepEqual(shells(await tessellateScene(off, backend(bad), { ...opts, manifold: false })), []);
-  assert.equal(off.parts[0]!.lods[0]!.mesh.defectFaces, undefined);
+  assert.equal(off.parts[0]!.meshForManufacturing!.defectFaces, undefined);
 });
 
 test('tessellateScene: a mesh open along edges, said by the open-edge error: a warning under a target whose '
@@ -231,11 +231,11 @@ async () => {
     assert.deepEqual(said.map((x) => x.severity), [severity], String(target));
     // Not told twice: the shell check leaves edges used once to the open-edge diagnostic.
     assert.ok(!r.diagnostics.some((x) => x.code === 'mesh.notManifold'), String(target));
-    const lod = sc.parts[0]!.lods[0]!, mesh = lod.mesh;
+    const mesh = (target === 'rendering' ? sc.parts[0]!.meshForRendering : sc.parts[0]!.meshForManufacturing)!;
     if (target === 'manufacturing') {
       // There face 24's crit-manifold is an error: it's withheld, its shell then open by design, so no defects on the
       // mesh.
-      assert.deepEqual(lod.withheld, [24]);
+      assert.deepEqual(mesh.withheldFaces, [24]);
       assert.equal(mesh.defectFaces, undefined);
       continue;
     }

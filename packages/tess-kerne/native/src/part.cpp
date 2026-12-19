@@ -22,6 +22,7 @@
 #include <unordered_map>
 
 #include "cad_geom/creases.h"
+#include "cad_geom/facet_rule.h"
 #include "cad_geom/geom2d.h"
 #include "cad_geom/surface.h"
 #include "mesh2d_impl.h"
@@ -1259,19 +1260,21 @@ struct PartMesher::Impl {
    * that's rounding. Past the limit or unbounded, the face's distance is sampled: from that triangle on, at kSamples
    * of its triangles at most, the point at the centroid inverted onto the surface, with the refused triangles'
    * measured worst (checkDeviation) and its points' own distances, inverted. The mesh's distance only: the model's
-   * edges or vertices off the surface (offSurface) are left to their diagnostics. Angle: facetAngle (measure.h), exact
-   * on a plane and on a sphere whose facets are within a right angle of their corners' normals (the angle from the
-   * facet's normal then greatest at a corner); sampled at the corners alone where a corner is past the angle or a
-   * triangle can't be bounded within it. A corner at a pole or an apex (within the face's tolerance of one, as
-   * turnedAsShipped takes it) has one shipped normal, but the surface's normal there can depend on the way in (a
-   * cone's apex: each generator's own): a facet takes it as the limit along itself, on the pole's line at the middle of
-   * its other corners' coordinates along it. A degenerate facet, no normal, not judged.
+   * edges or vertices off the surface (offSurface) are left to their diagnostics. Each point taken at its (u, v)
+   * clamped to the domain where that isn't periodic (an edge's samples can land past a side by rounding). Angle:
+   * facetAngle (measure.h), exact on a plane and on a sphere whose facets are within a right angle of their corners'
+   * normals (the angle from the facet's normal then greatest at a corner); sampled at the corners alone where a corner
+   * is past the angle or a triangle can't be bounded within it. A corner at a pole or an apex (within the face's
+   * tolerance of one, as turnedAsShipped takes it) has one shipped normal, but the surface's normal there can depend on
+   * the way in (a cone's apex: each generator's own): a facet takes it as the limit along itself, on the pole's line at
+   * the middle of its other corners' coordinates along it. A degenerate facet, no normal, not judged.
    */
   void measureFaces() {
     const cadgeom::Tolerances tols(m);
     for (int f = 0; f < static_cast<int>(faces.size()); f++) {
       FaceMesh& fm = faces[f];
       fm.deviationMeasure = fm.angleMeasure = Measure::unmeasured, fm.deviationValue = fm.angleValue = NAN;
+      fm.angleExcluded = 0;
       if (fm.status != Status::ok || fm.triangles.empty() || !surfaces[f] || !criteria[f] ||
         fm.uv.size() != fm.points.size())
         continue;
@@ -1286,11 +1289,19 @@ struct PartMesher::Impl {
     const int kind = m.surfaceKind(m.faceSurface(f));
     const double sense = m.faceSameSense(f) ? 1 : -1;
     const size_t np = fm.points.size();
+    // Each point's (u, v) within the domain where it isn't periodic: an edge's samples placed on the surface by
+    // inversion can land past its side by rounding, where it isn't evaluated, and the face would be only sampled.
+    // Clamped, the surface's point there is still one of the surface's, so the distances measured to it still bound.
+    std::vector<Vec2> at(np);
+    auto inside = [](double x, Range r, double period) {
+      return period > 0 || !std::isfinite(r.lo) || !std::isfinite(r.hi) ? x : std::clamp(x, r.lo, r.hi);
+    };
+    for (size_t v = 0; v < np; v++) at[v] = {inside(fm.uv[v].x, D.u, D.uPeriod), inside(fm.uv[v].y, D.v, D.vPeriod)};
     std::vector<double> gap(np, 0);
     for (size_t v = 0; v < np; v++)
       if (v < fm.boundaryPoints || v >= fm.liftedPoints) {
         SurfacePoint q;
-        gap[v] = s.eval(fm.uv[v].x, fm.uv[v].y, 0, q) == Status::ok ? norm(fm.points[v] - q.p) : INFINITY;
+        gap[v] = s.eval(at[v].x, at[v].y, 0, q) == Status::ok ? norm(fm.points[v] - q.p) : INFINITY;
       }
     double devUpper = 0, devLower = fm.worstDeviation > 0 ? fm.worstDeviation : 0;
     double angUpper = 0, angLower = 0;
@@ -1315,10 +1326,10 @@ struct PartMesher::Impl {
     // false where a normal can't be had.
     auto corners = [&](const int32_t ix[3], Vec2 uv[3], Vec3 n[3]) {
       for (int i = 0; i < 3; i++) {
-        uv[i] = fm.uv[ix[i]], n[i] = fm.normals[ix[i]];
+        uv[i] = at[ix[i]], n[i] = fm.normals[ix[i]];
         if (pole[ix[i]] >= 0) {
           const Singularity& g = sing[static_cast<size_t>(pole[ix[i]])];
-          const Vec2 a = fm.uv[ix[(i + 1) % 3]], b = fm.uv[ix[(i + 2) % 3]];
+          const Vec2 a = at[ix[(i + 1) % 3]], b = at[ix[(i + 2) % 3]];
           const double period = g.isoU ? D.vPeriod : D.uPeriod;
           const double x = g.isoU ? a.y : a.x;
           double y = g.isoU ? b.y : b.x;
@@ -1337,8 +1348,44 @@ struct PartMesher::Impl {
       }
       return true;
     };
+    // Each triangle as the crit-angle rule every backend's mesh is judged by takes it (cad-geom's facet_rule.h; the
+    // rule in cad-oracle's dev notes): its corners as shipped (float32 minus the output's origin), the mesh's fans'
+    // ends the boundary points, each one's distance off the surface its nearest point's (inverted when first asked).
+    const double* oo = o.outputOrigin;
+    const Vec3 origin = std::isfinite(oo[0]) && std::isfinite(oo[1]) && std::isfinite(oo[2]) ? Vec3{oo[0], oo[1], oo[2]}
+      : Vec3{0, 0, 0};
+    const cadgeom::Tolerances tols(m);
+    const Box2& box = critBox[f];
+    const FacetRule rule = facetRule(s, {box.x.lo, box.x.hi}, {box.y.lo, box.y.hi}, tols.part(), tols.face(f),
+      o.d.linear, o.d.angular, origin, kind == CBR_SURFACE_BSPLINE);
+    const std::vector<uint8_t> end = fanEnds(static_cast<int64_t>(nt), static_cast<int>(np),
+      [&](int64_t k) { return fm.triangles[k]; });
+    std::vector<FacetCorner> fc(np);
+    for (size_t v = 0; v < np; v++) {
+      const Vec3 x = fm.points[v] - origin;
+      fc[v].shipped = {static_cast<double>(static_cast<float>(x.x)), static_cast<double>(static_cast<float>(x.y)),
+        static_cast<double>(static_cast<float>(x.z))};
+      fc[v].boundary = end[v] != 0;
+    }
+    std::vector<double> off(np, -1);
+    const auto offSurface = [&](size_t v) {
+      if (off[v] < 0) {
+        const SurfaceInversion inv = invertSurface(s, fc[v].shipped + origin, {box.x.lo, box.x.hi},
+          {box.y.lo, box.y.hi}, tols.part(), &fm.uv[v], nullptr, true);
+        off[v] = inv.status == Status::ok ? inv.distance : NAN;
+      }
+      return off[v];
+    };
+    std::vector<FacetHold> hold(nt);
+    for (size_t t = 0; t < nt; t++) {
+      const int32_t* ix = &fm.triangles[3 * t];
+      const FacetCorner tc[3] = {fc[ix[0]], fc[ix[1]], fc[ix[2]]};
+      hold[t] = rule.hold(tc, [&](int i) { return offSurface(ix[i]); });
+    }
+    uint32_t excluded = 0;
     // The corners first (their normals at hand): one past the angle puts the face past it, sampled, unbounded.
     for (size_t t = 0; t < nt && angBounded; t++) {
+      if (hold[t] != FacetHold::angle) continue;
       const int32_t* ix = &fm.triangles[3 * t];
       const Vec3 g = cross(fm.points[ix[1]] - fm.points[ix[0]], fm.points[ix[2]] - fm.points[ix[0]]);
       Vec2 cuv[3];
@@ -1349,7 +1396,7 @@ struct PartMesher::Impl {
     }
     for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
       const int32_t ix[3] = {fm.triangles[t], fm.triangles[t + 1], fm.triangles[t + 2]};
-      const Vec2 uv[3] = {fm.uv[ix[0]], fm.uv[ix[1]], fm.uv[ix[2]]};
+      const Vec2 uv[3] = {at[ix[0]], at[ix[1]], at[ix[2]]};
       const Vec3 p[3] = {fm.points[ix[0]], fm.points[ix[1]], fm.points[ix[2]]};
       // Distance.
       const double off = std::max({gap[ix[0]], gap[ix[1]], gap[ix[2]]});
@@ -1373,8 +1420,31 @@ struct PartMesher::Impl {
       // Angle.
       const Vec3 g = cross(p[1] - p[0], p[2] - p[0]);
       if (!(norm(g) > 0)) continue;
+      const FacetHold h = hold[t / 3];
+      if (h != FacetHold::angle && h != FacetHold::thin) {
+        if (h != FacetHold::degenerate) excluded++;
+        continue;
+      }
       Vec2 auv[3];
       Vec3 n[3];
+      if (h == FacetHold::thin) {
+        // (Thin: counted only where its facet as shipped is turned over against a corner's normal beyond its
+        // rounding; where only the rounding could turn it, uncertain, left out.)
+        if (!corners(ix, auv, n)) continue;
+        const Vec3 q[3] = {fc[ix[0]].shipped, fc[ix[1]].shipped, fc[ix[2]].shipped};
+        const Vec3 gs = cross(q[1] - q[0], q[2] - q[0]);
+        const double nl = norm(gs), bound = facetRoundingBound(q, nl);
+        bool turned = false, uncertain = false;
+        double worst = 0;
+        for (int i = 0; i < 3; i++) {
+          const double d = dot(gs, n[i]);
+          if (d < -bound) turned = true, worst = std::fmax(worst, std::acos(std::clamp(d / nl, -1.0, 1.0)));
+          else if (d <= bound) uncertain = true;
+        }
+        if (turned) judged = true, angBounded = angExact = false, angLower = std::fmax(angLower, worst);
+        else if (uncertain) excluded++;
+        continue;
+      }
       if (!corners(ix, auv, n)) {
         angBounded = angExact = false;
         continue;
@@ -1410,6 +1480,7 @@ struct PartMesher::Impl {
       }
       fm.deviationMeasure = Measure::sampled, fm.deviationValue = devLower;
     }
+    fm.angleExcluded = excluded;
     if (!judged) return;
     if (angExact) fm.angleMeasure = Measure::exact, fm.angleValue = angLower;
     else if (angBounded) fm.angleMeasure = Measure::bounded, fm.angleValue = angUpper;

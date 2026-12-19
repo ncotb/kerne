@@ -38,7 +38,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { CURVE_KIND, decode, openBrep, rowCount, SURFACE_KIND, type BrepData } from '../packages/cad-brep/src/index.ts';
-import { hasCode, LENGTH_UNITS, partInstances, placedName, type Mat4, type Scene }
+import { hasCode, LENGTH_UNITS, meshDeflections, partInstances, placedName, type Mat4, type Scene }
   from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
@@ -47,8 +47,8 @@ import { listItems, openModel, parseStep, Reader, type StepModel } from '../pack
 import { differences, isIdDifference, isSenseDifference, modelSize, walk }
   from '../packages/step-export/test/compare.ts';
 import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
-import { checkHeader, corpusDir, corpusFiles, diagnosticKey, dropLevels, partSubset, plantedPart, plantVerdict,
-  shortName, withoutLevels } from './corpus.ts';
+import { checkHeader, corpusDir, corpusFiles, diagnosticKey, fileMeshesForExport, partSubset, plantedPart,
+  plantVerdict, shortName } from './corpus.ts';
 import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -169,6 +169,17 @@ function angled(m: BrepData): BrepData {
 
 /** export.stepWrite's problems only a healed model has, which STEP has no place for. */
 const HEALED_ONLY = new Set(['edgeTolerance', 'vertexTolerance', 'edgeRange']);
+
+// A part without a B-rep written as its file mesh, chosen as kerne-cli convert chooses it; meshes asked for its sake
+// only (a B-rep part is written without one: what's checked is the B-rep's round trip).
+const MESHES = { meshes: { target: 'rendering' } } as const;
+const MESHING = meshDeflections({ profile: 'coarse' });
+
+/** Each part without a B-rep given its file mesh to write (meshForExport); B-rep parts none. */
+async function meshOnlyForExport(s: Scene): Promise<void> {
+  await fileMeshesForExport(s, { target: MESHES.meshes.target, ...MESHING });
+  for (const p of s.parts) if (p.brep) delete p.meshForExport;
+}
 
 /**
  * The file written from the model as read (not healed), the same bug planted where the healed one's was, for the area
@@ -337,7 +348,7 @@ export const check: FileCheck<undefined, Result> = {
     const name = shortName(file);
     const { scene: a, model: modelA, semantics: semA } = await importStep(bytes,
       { ...importProgress(ctx), heal: { heal: true } });
-    const before = placements(withoutLevels(a)), ours = colours(a);
+    const before = placements(a), ours = colours(a);
     // Parts whose model has a body beside loose curves or points, and parts a face of which an instance colours.
     const solidBeside = a.parts.some((p) => {
       const m = p.brep?.model;
@@ -352,7 +363,8 @@ export const check: FileCheck<undefined, Result> = {
     const seen = [false, false, false];
 
     const t0 = performance.now();
-    const x = exportStep(a, { schema, ...(unit !== undefined ? { unit } : {}) });
+    await meshOnlyForExport(a);
+    const x = exportStep(a, { schema, ...MESHES, ...(unit !== undefined ? { unit } : {}) });
     const written = concat(x.chunks);
     R.exportMs += performance.now() - t0;
     R.bytes += written.length;
@@ -373,7 +385,6 @@ export const check: FileCheck<undefined, Result> = {
     }
 
     // (1) The scenes.
-    dropLevels(b);
     const after = placements(b);
     R.placed += before.length;
     const fail1 = (k: string, ex: string) => { if (planted) seen[0] = true; else note(`(1) ${k}`, ex); };

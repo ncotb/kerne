@@ -250,7 +250,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     [{ problem: 'noItems', count: 1, ids: [] }, []],
   ],
   'export.rootMissing': [[{ component: 3 }, []]],
-  'export.partNotWritten': [[{ part: 2, name: 'mesh', ap214Mesh: true }, []]],
+  'export.partNotWritten': [[{ part: 2, name: 'mesh', why: 'ap214' }, []]],
   'export.meshesAp214': [[{}, []]],
   'export.partNoMesh': [[{ part: 1, name: 'b' }, []]],
   'export.recordsUnkeyed': [[{ part: 1, name: 'b' }, []]],

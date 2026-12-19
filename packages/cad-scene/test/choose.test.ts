@@ -1,12 +1,12 @@
 // The choice of each face's mesh by a target (the package's README.md, choosing a mesh): FallbackTessellator's
 // per-face choice with TessellationRequest.target, and tessellateScene's `target` (its limits asked, faces in error
-// withheld, the level keyed by the target).
+// withheld, the mesh in the target's slot).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
 import { judgeByTarget } from '../src/tessellate.ts';
-import { CHECK, chooseLod, coded, type Diagnostic, faceRecords, FallbackTessellator, hasCode, oracleMeasures,
+import { CHECK, coded, type Diagnostic, faceRecords, FallbackTessellator, hasCode, oracleMeasures,
   type Scene, TARGETS, tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator,
   type TriageInput, triagePart } from '../src/index.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
@@ -293,7 +293,7 @@ test('by target: the fallback given the expected counts the primary\'s triage ha
   }
 });
 
-const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0], lods: [],
+const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0],
   brep: { model } }], diagnostics: [], materials: [] } as unknown as Scene);
 
 test('tessellateScene\'s target: a face withheld that the fallback meshed too names its mesh\'s criteria as well: '
@@ -336,7 +336,7 @@ test('tessellateScene\'s target: a face the primary finds unsound with no oracle
   await t.init();
   const s = scene();
   const out = await tessellateScene(s, t, { target: 'rendering', ...want });
-  assert.deepEqual(s.parts[0]!.lods[0]!.withheld ?? [], []);
+  assert.deepEqual(s.parts[0]!.meshForRendering!.withheldFaces ?? [], []);
   assert.ok(!out.diagnostics.some((d) => d.severity === 'error'));
   assert.deepEqual(out.diagnostics.filter((d) => d.code?.startsWith('fallback.')).map(brief), [['fallback.faces',
     'rendering', [23], [{ kind: 'target', count: 1, on: 'error', target: 'rendering' }]]]);
@@ -444,7 +444,7 @@ test('judgeByTarget: the backend\'s errors that faces failed to mesh leave out t
 });
 
 test('tessellateScene\'s target: its limits in each request, faces in error withheld with an error, warnings '
-  + 'counted, the level keyed by the target', async () => {
+  + 'counted, the mesh in the target\'s slot', async () => {
   const b = fake('a', () => degenerate(without(sound(), 23), 22), false);
   const s = scene();
   const out = await tessellateScene(s, b, { target: 'analysis', linearDeflection: 0.01, angularDeflection: 0.5 });
@@ -460,12 +460,12 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   assert.equal(req.thinTilt, 2);
   assert.equal(req.target, TARGETS.analysis);
   assert.equal(req.records, true);
-  const lod = s.parts[0]!.lods[0]!;
-  assert.equal(lod.target, 'analysis');
+  const lod = s.parts[0]!.meshForAnalysis!;
+  assert.equal(lod.tessParams!.target, 'analysis');
   // The records measured here carry the part's size (the unit cube's diagonal, sqrt 3), so analysis's longest edge
   // (0.05 of it, an error past 1.5 x) holds each meshed face's two triangles, their diagonal sqrt 2, in error too.
-  assert.equal(lod.records!.partSize, Math.sqrt(3));
-  assert.deepEqual(lod.withheld, [21, 22, 23, 24, 25, 26]);
+  assert.equal(lod.faceTriageRecords!.partSize, Math.sqrt(3));
+  assert.deepEqual(lod.withheldFaces, [21, 22, 23, 24, 25, 26]);
   const longest = out.diagnostics.filter((d) => hasCode(d, 'face.verdict') && d.data.error);
   assert.deepEqual(longest.map((d) => d.source?.id), [21, 22, 24, 25, 26]);
   for (const d of longest) {
@@ -480,8 +480,8 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   // face's warned of, the degenerate triangle's face's among them; the part's summary, its source the part.
   const r = scene(), rb = fake('a', () => degenerate(without(sound(), 23), 22));
   const ro = await tessellateScene(r, rb, { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5 });
-  const rl = r.parts[0]!.lods[0]!;
-  assert.deepEqual(rl.withheld, [23]);
+  const rl = r.parts[0]!.meshForRendering!;
+  assert.deepEqual(rl.withheldFaces, [23]);
   const errors = ro.diagnostics.filter((d) => d.severity === 'error');
   assert.equal(errors.length, 1);
   assert.deepEqual(brief(errors[0]!), ['noTriangles', 23, ['a']]);
@@ -497,8 +497,8 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
     { criterion: 'crit-area', faces: [23] }], [{ criterion: 'crit-degenerate', faces: [22] }]]);
   assert.deepEqual(summary[0]!.source, { id: 7 });
   // (Face 22's degenerate triangle dropped by tessellateScene after: 2 a face.)
-  assert.equal(rl.mesh.indices.length / 3, 10);
-  // A minAngle given: its own; another target: its own level beside it; chooseLod by target.
+  assert.equal(rl.indices.length / 3, 10);
+  // A minAngle given: sent, and kept with the mesh; another target: its own slot beside the first's.
   const c = fake('a', () => degenerate(sound(), 22));
   await tessellateScene(s, c, { target: 'rendering', minAngle: 0.1, linearDeflection: 0.01, angularDeflection: 0.5 });
   assert.equal(c.seen[0]!.minAngle, 0.1);
@@ -507,38 +507,37 @@ test('tessellateScene\'s target: its limits in each request, faces in error with
   assert.equal(c.seen[0]!.flipShape, undefined);
   // (Rendering asks no thin tilt bound, as a number: 0, not absent, so a backend's own default can't bound it.)
   assert.equal(c.seen[0]!.thinTilt, 0);
-  assert.deepEqual(s.parts[0]!.lods.map((l) => l.target), ['analysis', 'rendering']);
+  const sp = s.parts[0]!;
+  assert.deepEqual([sp.meshForAnalysis, sp.meshForRendering?.tessParams!.target,
+    sp.meshForRendering?.tessParams!.minTriCornerLimitDegrees], [lod, 'rendering', 5.72957795131]);
   const want = { linearDeflection: 0.01, angularDeflection: 0.5 };
-  assert.equal(chooseLod(s.parts[0]!, { ...want, minAngle: 0.1, target: 'rendering' })!.target, 'rendering');
-  assert.equal(chooseLod(s.parts[0]!, { ...want, minAngle: TARGETS.analysis.meshing.minAngle, target: 'analysis' })!
-    .target, 'analysis');
-  // Two targets at one minAngle: a level each, each chosen by its target.
+  // Two targets at one minAngle: a slot each.
   const two = scene();
   for (const target of ['rendering', 'manufacturing'] as const) {
     await tessellateScene(two, fake('a', sound), { target, minAngle: 0.1, ...want });
   }
-  assert.deepEqual(two.parts[0]!.lods.map((l) => l.target), ['rendering', 'manufacturing']);
-  for (const target of ['rendering', 'manufacturing']) {
-    assert.equal(chooseLod(two.parts[0]!, { ...want, minAngle: 0.1, target })!.target, target);
-  }
+  const tp = two.parts[0]!;
+  assert.deepEqual([tp.meshForRendering?.tessParams!.target, tp.meshForManufacturing?.tessParams!.target],
+    ['rendering', 'manufacturing']);
   // A face with triangles in error (meshed at twice its area, past rendering's 25 %): its triangles left out.
   const over = scene();
   await tessellateScene(over, fake('a', () => ({ ...sound(), oracle: sound().oracle!.map((o) => (o.entityId === 24
     ? { ...o, area: 0.5 } : o)) })), { target: 'rendering', ...want, oracle: false });
-  const ol = over.parts[0]!.lods[0]!;
-  assert.deepEqual(ol.withheld, [24]);
-  assert.equal(ol.mesh.faces.find((f) => f.source === 24)!.count, 0);
-  assert.equal(ol.mesh.indices.length / 3, 10);
-  // keepFailingFaces: the face in error kept in the mesh and on the level, said as an error kept, the summary naming
+  const ol = over.parts[0]!.meshForRendering!;
+  assert.deepEqual(ol.withheldFaces, [24]);
+  assert.equal(ol.faces.find((f) => f.source === 24)!.count, 0);
+  assert.equal(ol.indices.length / 3, 10);
+  // keepFailingFaces: the face in error kept in the mesh, said as an error kept, the summary naming
   // it as kept and none withheld.
   const kept = scene();
   const k = await tessellateScene(kept, fake('a', () => ({ ...sound(), oracle: sound().oracle!.map((o) =>
     (o.entityId === 24 ? { ...o, area: 0.5 } : o)) })), { target: 'rendering', ...want, oracle: false,
     keepFailingFaces: true });
-  const kl = kept.parts[0]!.lods[0]!;
-  assert.equal(kl.withheld, undefined);
-  assert.equal(kl.mesh.faces.find((f) => f.source === 24)!.count, 6);
-  assert.equal(kl.mesh.indices.length / 3, 12);
+  const kl = kept.parts[0]!.meshForRendering!;
+  assert.equal(kl.withheldFaces, undefined);
+  assert.equal(kl.tessParams!.keepFailingFaces, true);
+  assert.equal(kl.faces.find((f) => f.source === 24)!.count, 6);
+  assert.equal(kl.indices.length / 3, 12);
   const v24 = k.diagnostics.find((x) => hasCode(x, 'face.verdict') && x.data.face === 24)!;
   assert.deepEqual([v24.severity, hasCode(v24, 'face.verdict') && v24.data.kept], ['error', true]);
   const sum = k.diagnostics.find((x) => hasCode(x, 'target.summary'))!;
@@ -585,9 +584,8 @@ test('triage: tessellateScene and FallbackTessellator class faces by their `tria
   const one = fake('a', reported), s1 = scene();
   const out = await tessellateScene(s1, one, { target: 'rendering', linearDeflection: 0.01,
     angularDeflection: 0.5, triage });
-  // The level and the mesh say where its counts came from: the backend's reported counts here; counted by a triage
+  // The mesh says where its counts came from: the backend's reported counts here; counted by a triage
   // that counts (as a pool's job does where the backend reports none); none where neither.
-  assert.equal(s1.parts[0]!.lods[0]!.expectedFrom, 'reported');
   assert.equal(s1.parts[0]!.meshForRendering!.expectedFrom, 'reported');
   const counts = { entityId: Float64Array.of(22), count: Float64Array.of(5) };
   for (const [t, from] of [[(x: TriageInput) => triagePart(x, async () => counts), 'counted'],
@@ -595,7 +593,6 @@ test('triage: tessellateScene and FallbackTessellator class faces by their `tria
     const s2 = scene();
     await tessellateScene(s2, fake('a', sound), { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5,
       ...(t ? { triage: t } : {}) });
-    assert.equal(s2.parts[0]!.lods[0]!.expectedFrom, from);
     assert.equal(s2.parts[0]!.meshForRendering!.expectedFrom, from);
   }
   const summary = out.diagnostics.find((d) => hasCode(d, 'target.summary'));

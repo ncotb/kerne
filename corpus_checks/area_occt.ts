@@ -28,7 +28,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { AreaOracle, trusted, type OracleResult, unsupportedKey } from './area_oracle.ts';
-import { checkHeader, corpusFiles, dropLevels, partSubset, plantedPart, plantVerdict, shortName, judgeHere, triageIn }
+import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName, judgeHere, triageIn }
   from './corpus.ts';
 import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -144,7 +144,6 @@ export const check: FileCheck<undefined, Tallies> = {
       linearDeflection: LINEAR_MM,
       angularDeflection: ANGULAR, measures: true, oracle: false, triage: triageIn(pool),
       onPart: (i, m, done, total) => { meshes.set(i, m); ctx.progress(`meshed ${done}/${total}`); } });
-    dropLevels(scene);
     for (const d of diagnostics) {
       // (A part failed whole: thrown, or said by the backend in its result, as OCCT's abort is.)
       if (d.severity === 'error' && (hasCode(d, 'tessellation.failed') || hasCode(d, 'mesh.partFailed'))) {
