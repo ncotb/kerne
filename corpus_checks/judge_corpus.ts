@@ -11,9 +11,12 @@
 //     on the face alone: no area, a pole or apex, thin, the normal refused, the side of 90 deg uncertain), and the
 //     faces with thin triangles' samples whose side of 90 deg their rounding leaves uncertain. Every part meshed
 //     under the rendering target (its deflection floor coarsens only parts past 10 m across). The judge's time
-//     against tess-kerne's meshing, and the boundary test's (decision 4: each vertex's next and previous corners
-//     summed and XORed over its triangles) timed alone by the same loop in JavaScript on the same faces, a stand-in no
-//     faster than the module's, per part and summed, the largest parts listed.
+//     against tess-kerne's meshing (the pool's times per request, timesOf: wall from posting to a worker, so no
+//     queueing, which with every part submitted at once would dwarf it, and the worker's CPU; their sum per file
+//     checked against its workers x the file's time, which a queue's wait can't stay within), and the boundary
+//     test's (decision 4: each vertex's next and previous corners summed and XORed over its triangles) timed alone
+//     by the same loop in JavaScript on the same faces, a stand-in no faster than the module's, per part and summed,
+//     the largest parts listed.
 //   MODE=foreign: SMLib and OCCT (its native route) with records, the judge filling crit-distance and crit-angle in
 //     their workers; each face classed by each target (cad-scene's classify, at the medium profile's deflections:
 //     the one mesh judged by each target's limits, not each target's own meshing) with and without those two values,
@@ -22,6 +25,8 @@
 // arguments its defaults, CORPUS_LOG=judge_corpus_foreign the foreign one's)
 //   WORKERS=<n> workers per backend in each process (default: the process's share, halved for two backends)
 //   RUN_AS=native|wasm tess-kerne's build (run_as.ts; unset its default), named in the header
+//   PLANT=queued  MODE=kerne's meshing timed from submission to result, as the pool's times aren't: the files whose
+//     summed wall passes their workers x time must be reported (the run's exit code 1 if none)
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { FaceRecords, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
@@ -29,9 +34,9 @@ import { CHECK, classify, failedPart, hasValue, MESH_PROFILES, TARGET_NAMES, TAR
   from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
+import { KernePool, PooledTessellator, type RequestTimes } from '../packages/kerne-workers/src/node.ts';
 import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
-import { checkHeader, corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
@@ -47,6 +52,8 @@ const { linearDeflection: D, angularDeflection: ANG } = MESH_PROFILES.medium;
 const EXAMPLES = 6;
 let maxBytes = 1000e6;
 let pools: { name: string; t: PooledTessellator }[] = [];
+let workersEach = 1;
+const PLANT = process.env.PLANT ?? '';
 let oracleModule: OracleModule;
 
 type Bins = Record<string, number>;
@@ -64,13 +71,25 @@ const fresh = () => ({
   // turned triangles on the face; the faces whose angle isn't judged, by why (the judge's skips on the face alone).
   highBy: {} as Bins, angleWhy: {} as Bins, windowed: 0, uncertainFaces: 0, uncertainSamples: 0,
   allowed: 0,
-  judgeMs: 0, meshMs: 0, boundaryMs: 0, samples: 0, local: 0, global: 0, boundaryWork: 0, triangles: 0,
+  judgeMs: 0, boundaryMs: 0, samples: 0, local: 0, global: 0, boundaryWork: 0, triangles: 0,
+  // tess-kerne's meshing as its pool timed each request (wall in the worker, its CPU; requests without CPU times
+  // counted), and the files whose summed wall passes their workers x time.
+  meshWallMs: 0, meshCpuMs: 0, noCpu: 0, overCapacity: 0,
   largest: [] as { where: string; triangles: number; judgeMs: number; boundaryMs: number; meshMs: number }[],
   // MODE=foreign: per backend and target, faces newly warn or error for crit-distance or crit-angle alone.
   foreign: {} as Record<string, { faces: number; judged: number; byTarget: Record<string, Bins> }>,
   tally: new Map<string, { n: number; ex: string[] }>(),
 });
 type Tallies = ReturnType<typeof fresh>;
+
+/**
+ * Whether requests' summed wall time (each from its start in a worker to its result) can have run on `workers`
+ * workers within `elapsedMs`: a worker meshes one request at a time, so it can't pass workers x elapsed. Time spent
+ * queued, counted as meshing, passes it wherever more requests than workers wait.
+ */
+export function withinCapacity(wallMs: number, workers: number, elapsedMs: number): boolean {
+  return wallMs <= workers * elapsedMs;
+}
 
 /** The boundary test as judge.cpp runs it, per face over its triangles, in JavaScript: its time (ms). */
 function boundaryMs(r: TessellationResult): number {
@@ -102,6 +121,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const names = MODE === 'kerne' ? [['tess-kerne', 'KerneTessellator']]
       : [['kerne-smlib', 'SmlibTessellator'], ['kerne-occt', 'OcctTessellator']];
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / names.length)));
+    workersEach = workers;
     pools = names.map(([pkg, cls]) => ({ name: pkg!, t: new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls!,
         ...backendOptions(pkg!) }, workers })) }));
@@ -127,6 +147,7 @@ export const check: FileCheck<undefined, Tallies> = {
     const heal = process.env.HEAL === '0' ? { heal: { heal: false } } : {};
     const { scene } = await importStep(new Uint8Array(bytes), { ...heal, ...importProgress(ctx) });
     const parts = scene.parts.filter((p) => p.brep);
+    const t0File = performance.now(), wall0 = T.meshWallMs;
     await Promise.all(parts.map(async (p) => {
       const where = `${name} #${p.sources[0]!.id}`;
       const model = p.brep!.model;
@@ -136,7 +157,7 @@ export const check: FileCheck<undefined, Tallies> = {
       for (const { name: who, t } of pools) {
         const t0 = performance.now();
         const r = await t.tessellate(req).catch((e: Error) => e);
-        const meshMs = performance.now() - t0;
+        const queued = performance.now() - t0;
         ctx.progress(`${where} ${who}`);
         T.parts++;
         if (r instanceof Error || failedPart(r) || !r.records) {
@@ -144,10 +165,15 @@ export const check: FileCheck<undefined, Tallies> = {
           note(`${who}: part not meshed`, where);
           continue;
         }
-        if (MODE === 'kerne') kerne(T, note, where, model, r, meshMs);
-        else foreign(T, note, where, who, r.records);
+        if (MODE === 'kerne') {
+          kerne(T, note, where, model, r, PLANT === 'queued' ? { wallMs: queued } : t.pool.timesOf(r));
+        } else foreign(T, note, where, who, r.records);
       }
     }));
+    if (MODE === 'kerne' && !withinCapacity(T.meshWallMs - wall0, workersEach, performance.now() - t0File)) {
+      T.overCapacity++;
+      note('meshing\'s summed wall past workers x the file\'s time', name);
+    }
     return T;
   },
 };
@@ -162,7 +188,8 @@ function kindOf(model: BrepData, rows: Map<number, number>, id: number): string 
   return s.basis === undefined ? s.kind : `${s.kind}(${(decode.surface(model, s.basis) as { kind: string }).kind})`;
 }
 
-function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: TessellationResult, meshMs: number) {
+function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: TessellationResult,
+  times: RequestTimes | undefined) {
   const rec = r.records!, sampled = new Set(r.kerne?.sampled ?? []);
   const rows = new Map<number, number>();
   for (let k = 0; k < model.face.id.length; k++) rows.set(model.face.id[k]!, k);
@@ -171,7 +198,13 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
   const j = o.judgeMesh(r, D);
   const judgeMs = performance.now() - t0, bMs = boundaryMs(r);
   const triangles = r.indices.length / 3;
-  T.judgeMs += judgeMs, T.meshMs += meshMs, T.boundaryMs += bMs, T.triangles += triangles;
+  // (A pooled result always has times: none would be the pool's bug, its meshing then missing from the sums.)
+  if (!times) note('tess-kerne: a result without its pool\'s times', where);
+  const meshMs = times?.wallMs ?? 0;
+  T.meshWallMs += meshMs;
+  if (times?.cpuMs === undefined) T.noCpu++;
+  else T.meshCpuMs += times.cpuMs;
+  T.judgeMs += judgeMs, T.boundaryMs += bMs, T.triangles += triangles;
   T.samples += j.samples, T.local += j.local, T.global += j.global, T.boundaryWork += j.boundaryWork;
   T.windowed += j.windowed, T.uncertainSamples += j.skips.uncertain, T.allowed += j.allowed;
   for (let i = 0; i < j.uncertain.length; i++) if (j.uncertain[i]! > 0) T.uncertainFaces++;
@@ -302,13 +335,19 @@ if (import.meta.main) {
     console.log(`  the angle not judged, by why: ${sorted(T.angleWhy)}`);
     console.log(`  thin triangles' samples on an uncertain side of 90 deg: ${T.uncertainSamples} on `
       + `${T.uncertainFaces} faces; corners taken at their feet by an edge's or vertex's tolerance: ${T.allowed}`);
-    console.log(`  time: the judge ${s(T.judgeMs)} against tess-kerne's meshing ${s(T.meshMs)} (wall per request, `
-      + `summed: ${(T.judgeMs / T.meshMs).toFixed(3)} x); ${T.samples} samples (${T.local} local tries, `
-      + `${T.windowed} windows, ${T.global} searches over the domain), ${T.triangles} triangles`);
+    console.log(`  time: the judge ${s(T.judgeMs)}; tess-kerne's meshing, summed over requests as its pool timed `
+      + `them: wall ${s(T.meshWallMs)} (from posting to a worker to the result), CPU ${s(T.meshCpuMs)} (the worker's`
+      + `${T.noCpu ? `; ${T.noCpu} requests without it` : ''}); the judge ${(T.judgeMs / T.meshWallMs).toFixed(3)} x `
+      + `the wall, ${(T.judgeMs / T.meshCpuMs).toFixed(3)} x the CPU`);
+    console.log('  files whose meshing\'s summed wall passes their workers x the file\'s time: '
+      + `${T.overCapacity}${T.overCapacity ? ' (queueing counted as meshing: these times are wrong)' : ''}`);
+    console.log(`  ${T.samples} samples (${T.local} local tries, ${T.windowed} windows, ${T.global} searches over `
+      + `the domain), ${T.triangles} triangles`);
     console.log(`  the boundary test: ${T.boundaryWork} steps; its loop in JavaScript ${s(T.boundaryMs)}, `
       + `${(100 * T.boundaryMs / T.judgeMs).toFixed(2)} % of the judge's time`);
     for (const x of T.largest) console.log(`    ${x.where}: ${x.triangles} triangles, judge ${s(x.judgeMs)}, `
-      + `boundary ${(100 * x.boundaryMs / x.judgeMs).toFixed(2)} %, meshing ${s(x.meshMs)}`);
+      + `boundary ${(100 * x.boundaryMs / x.judgeMs).toFixed(2)} %, meshing ${s(x.meshMs)} wall`);
+    if (PLANT === 'queued') plantVerdict(1, T.overCapacity > 0 ? 1 : 0);
   } else {
     for (const [who, F] of Object.entries(T.foreign)) {
       console.log(`  ${who}: ${F.faces} faces, ${F.judged} judged`);
