@@ -1,8 +1,9 @@
 // Importers' plan, phase 4: every corpus file imported, tessellated with our OCCT backend (a kerne-workers pool, the
-// coarse profile, edges), exported with extras in each form below, read back with our importers (gltf-import,
-// 3mf-import), and compared with what was written by cad-scene's viewDifferences: placement by placement, names along
-// the tree, visibility, every triangle's corners in the world with its face id and colour, every shared and free edge,
-// curve and point. The imported scene must also be valid.
+// coarse profile, edges), exported with extras and mesh records in each form below, read back with our importers
+// (gltf-import, 3mf-import; each file mesh then chosen by its records, as convert chooses), and compared with what was
+// written by cad-scene's viewDifferences: placement by placement, names along the tree, visibility, every triangle's
+// corners in the world with its face id and colour, every shared and free edge, curve and point. The imported scene
+// must also be valid.
 //
 //   glb            GLB uncompressed, hidden placements written (KHR_node_visibility): lossless
 //   glb-draco      GLB with Draco, hidden placements left out (the exporter's defaults): within Draco's step, 14
@@ -80,8 +81,8 @@ const choice = { target: 'rendering', ...meshing } as const;
 const FORMS = ['glb', 'glb-draco', 'glb-meshopt', 'glb-instanced', '3mf', '3mf-assembly'] as const;
 type Form = typeof FORMS[number];
 const THREEMF: Partial<Record<Form, ThreeMfOptions>> = {
-  '3mf': { extras: true, nonManifold: 'surface', hidden: 'keep' },
-  '3mf-assembly': { extras: true, nonManifold: 'surface', build: 'assembly' },
+  '3mf': { extras: true, meshRecords: true, nonManifold: 'surface', hidden: 'keep' },
+  '3mf-assembly': { extras: true, meshRecords: true, nonManifold: 'surface', build: 'assembly' },
 };
 const GLTF: Partial<Record<Form, GltfOptions>> = {
   'glb': { compression: 'none', hidden: 'extension' },
@@ -222,7 +223,7 @@ export const check: FileCheck<undefined, Result> = {
           back = import3mf(bytes).scene;
           t.importMs += performance.now() - ti;
         } else {
-          const out = await glb(scene, view, { extras: true, ...GLTF[form], ...unit });
+          const out = await glb(scene, view, { extras: true, meshRecords: true, ...GLTF[form], ...unit });
           t.exportMs += performance.now() - te;
           t.bytes += out.bytes.length;
           const ti = performance.now();

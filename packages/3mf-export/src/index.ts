@@ -49,6 +49,11 @@ export interface ThreeMfOptions {
    */
   extras?: boolean;
   /**
+   * With `extras`, also each placed part's mesh records in `kerne:tree` (`mesh`: how the mesh was made and judged,
+   * cad-scene's meshRecordsJson), which 3mf-import reads back so the mesh needn't be judged again. Default false.
+   */
+  meshRecords?: boolean;
+  /**
    * The model's unit, in millimetres per unit: one of 3MF's (micron 0.001, millimeter 1, centimeter 10, inch 25.4,
    * foot 304.8, meter 1000). Default the scene's `sourceUnit` where it's one of those, else millimetres.
    */
@@ -326,7 +331,7 @@ class Writer {
         ...(p.visible ? {} : { visible: false }), extras: { part: look.part, partName: part.name,
           ...(part.closed === undefined ? {}
           : { closed: part.closed }), ...sourced(part.sources, part.properties),
-        ...partExtras(part, { mesh: look.mesh }),
+        ...partExtras(part, { mesh: look.mesh, records: this.opts.meshRecords === true }),
         placement: placementJson(p.ref, p.index) } }];
     });
     const node = (n: ExportNode): Record<string, unknown> => {

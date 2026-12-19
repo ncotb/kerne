@@ -926,7 +926,7 @@ test('our 3MF read back: each part\'s mesh a file mesh (no level), with the reco
       deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 10,
       minTriCornerLimitDegrees: 0, keepFailingFaces: false } };
   cube.meshForExport = slot;
-  const back = importAsRead(exported(s, { extras: true, nonManifold: 'surface' }));
+  const back = importAsRead(exported(s, { extras: true, meshRecords: true, nonManifold: 'surface' }));
   assert.deepEqual(back.diagnostics, []);
   assert.deepEqual(validate(back.scene), []);
   const c = back.scene.parts.find((p) => p.name === 'cube')!, sheet = back.scene.parts.find((p) => p.name === 'sheet')!;
@@ -935,6 +935,17 @@ test('our 3MF read back: each part\'s mesh a file mesh (no level), with the reco
     m.faceTriageRecords, m.withheldFaces], [1, false, undefined, 'file', slot.tessParams, r, [14]]);
   const w = sheet.meshesFromFile![0]!;
   assert.deepEqual(['lods' in sheet, w.provenance, w.faceTriageRecords], [false, 'file', undefined]);
+  // With extras but no records: read as ours (the tree's names and sources), file meshes without records, nothing said.
+  const ours = importAsRead(exported(s, { extras: true, nonManifold: 'surface' }));
+  assert.deepEqual(ours.diagnostics, []);
+  assert.deepEqual(validate(ours.scene), []);
+  const oc = ours.scene.parts.find((p) => p.name === 'cube')!;
+  assert.deepEqual(oc.sources, cube.sources);
+  assert.deepEqual([oc.meshesFromFile!.length, oc.meshesFromFile![0]!.provenance, oc.meshesFromFile![0]!.tessParams,
+    oc.meshesFromFile![0]!.faceTriageRecords, oc.meshesFromFile![0]!.withheldFaces], [1, 'file', undefined, undefined,
+    undefined]);
+  const ids = (x: Mesh) => x.faces.map((f) => f.source).sort();
+  assert.deepEqual(ids(oc.meshesFromFile![0]!), ids(slot));
   // Without extras: anyone's 3MF, each object's mesh a file mesh.
   const plain = importAsRead(exported(s, { nonManifold: 'surface' })).scene;
   assert.deepEqual(validate(plain), []);

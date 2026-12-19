@@ -902,8 +902,8 @@ test('a pause given: the same GLB', async () => {
   assert.deepEqual(Buffer.from(a.bytes), Buffer.from(b.bytes));
 });
 
-test('extras: a part\'s meshForExport written with its records as `mesh` (read back whole); no `level`',
-  async () => {
+test('extras with meshRecords: a part\'s meshForExport written with its records as `mesh` (read back whole); '
+  + 'extras alone: none; no `level`', async () => {
   const s = scene();
   const m = meshes().get(0)!;
   const r = emptyRecords([8, 7], 3);
@@ -914,7 +914,7 @@ test('extras: a part\'s meshForExport written with its records as `mesh` (read b
       deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 20, edgeAngleLimitDegrees: 10,
       minTriCornerLimitDegrees: 0, keepFailingFaces: false } };
   s.parts[0] = { ...s.parts[0]!, meshForExport: slot };
-  const doc = await io.readBinary((await glb(s, exportView(s))).bytes);
+  const doc = await io.readBinary((await glb(s, exportView(s), { meshRecords: true })).bytes);
   const plates = byName(doc.getRoot().listNodes(), 'plate');
   assert.ok(plates.length > 0);
   for (const p of plates) {
@@ -922,6 +922,18 @@ test('extras: a part\'s meshForExport written with its records as `mesh` (read b
     assert.equal(x.level, undefined);
     assert.deepEqual(meshRecordsFromJson(x.mesh), { tessParams: slot.tessParams, faceTriageRecords: r,
       withheldFaces: [9], facesFromFallback: [7] });
+  }
+  // Extras alone, and meshRecords without extras: no records; the rest of the extras as before.
+  const plain = byName((await io.readBinary((await glb(s, exportView(s))).bytes)).getRoot().listNodes(), 'plate');
+  assert.ok(plain.length > 0);
+  for (const p of plain) {
+    const x = p.getExtras() as Record<string, unknown>;
+    assert.equal('mesh' in x, false);
+    assert.equal(x.partName, 'plate');
+  }
+  const bare = await glb(s, exportView(s), { extras: false, meshRecords: true });
+  for (const p of byName((await io.readBinary(bare.bytes)).getRoot().listNodes(), 'plate')) {
+    assert.deepEqual(p.getExtras(), {});
   }
   // No export mesh: the plate left out, said.
   delete s.parts[0]!.meshForExport;

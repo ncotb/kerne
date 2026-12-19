@@ -15,7 +15,8 @@
 //     three.js's MeshStandardMaterial defaults), alpha blended when transparent; edges, curves and points optionally
 //     KHR_materials_unlit.
 //   extras (on request): names, source ids and properties; per triangle primitive its faces' sources, as index
-//     ranges, or with Draco (which reorders triangles) as a `_FACE` vertex attribute indexing them, for picking.
+//     ranges, or with Draco (which reorders triangles) as a `_FACE` vertex attribute indexing them, for picking; with
+//     `meshRecords` too, each part's mesh records.
 //   compression: Draco by default (KHR_draco_mesh_compression, triangles only, positions to 14 bits over the part
 //     mesh's extent, normals to 10), meshopt by option (EXT_meshopt_compression on every buffer, with
 //     KHR_mesh_quantization: positions to 16 bits over each part mesh's extent, the scale and offset in the part's
@@ -87,6 +88,12 @@ export interface GltfOptions {
    * up axis. Default false: other systems don't read them.
    */
   extras?: boolean;
+  /**
+   * With `extras`, also each part's mesh records on its node (`mesh`: how the mesh was made and judged, cad-scene's
+   * meshRecordsJson), which gltf-import reads back so the mesh needn't be judged again. Default false: they're
+   * JSON, often larger than the geometry once compressed.
+   */
+  meshRecords?: boolean;
   /** Each look placed more than once as one node with EXT_mesh_gpu_instancing, out of the tree. Default false. */
   instancing?: boolean;
   /** Keep tree nodes with nothing to draw beneath them. Default false. */
@@ -472,6 +479,8 @@ class Writer {
   private readonly edgeKinds: ReadonlySet<string>;
   private readonly compression: Compression;
   private readonly extras: boolean;
+  /** Each part's mesh records with its extras (meshRecords). */
+  private readonly records: boolean;
   private readonly scene: Scene;
   private readonly view: ExportView;
   private readonly opts: GltfOptions;
@@ -496,6 +505,7 @@ class Writer {
     this.exclude = new Set(opts.exclude ?? []);
     this.compression = opts.compression ?? 'draco';
     this.extras = opts.extras ?? false;
+    this.records = opts.meshRecords ?? false;
     this.buffer = this.doc.createBuffer();
     const asset = this.doc.getRoot().getAsset();
     asset.generator = GENERATORS.gltf;
@@ -821,7 +831,8 @@ class Writer {
     const part = this.scene.parts[look.part]!;
     const node = this.doc.createNode(placed ? placedName(this.scene, placed.ref) : part.name);
     if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false, mesh: look.mesh }),
+      ...this.sourced(part.sources, part.properties),
+      ...partExtras(part, { box: false, mesh: look.mesh, records: this.records }),
       ...(instance ? { instance } : {}),
       ...(placed ? { placement: placementJson(placed.ref, placed.index) as Json } : {}) });
     const mesh = faces ? this.mesh(lookIndex) : undefined;
@@ -894,7 +905,8 @@ class Writer {
       ...(item.node.occurrence.sources.length ? { sources: item.node.occurrence.sources.map((x) => ({
         format: x.format, id: x.id })) } : {}), placement: placementJson(item.placed.ref, item.placed.index) as Json });
     if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false, mesh: look.mesh }),
+      ...this.sourced(part.sources, part.properties),
+      ...partExtras(part, { box: false, mesh: look.mesh, records: this.records }),
       instances: g.items.map(instance) });
     if (!g.visible) this.hide(node);
     const out = [node];

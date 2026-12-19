@@ -523,7 +523,12 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', stp, '--step-schema', 'ap214', '--step-meshes'], 'needs', { option: 'step-meshes',
     needs: 'ap242' });
   for (const o of ['--with-edges', '--with-curves', '--unlit-lines', '--double-sided', '--keep-hidden',
-    '--keep-empty']) await usage([input, '-o', stp, o], 'notFor', { option: o.slice(2), format: 'step' });
+    '--keep-empty', '--extras']) await usage([input, '-o', stp, o], 'notFor', { option: o.slice(2), format: 'step' });
+  // Records: STEP's beside its meshes, glTF's and 3MF's in our extras.
+  await usage([input, '-o', stp, '--mesh-records'], 'needs', { option: 'mesh-records', needs: 'meshes' });
+  for (const out of [scratch, path.join(tmp, 'usage.3mf')]) {
+    await usage([input, '-o', out, '--mesh-records'], 'needs', { option: 'mesh-records', needs: 'extras' });
+  }
   const help = await run(['-h']);
   assert.equal(help.code, 0);
   assert.match(help.stdout, /^Usage: kerne-cli convert/);
@@ -565,13 +570,14 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
     }
     // With meshes: tessellated (a worker pool), each B-rep part's mesh beside it, read back as a file mesh.
     const out = path.join(tmp, 'as1-meshes.stp');
-    const r = await run([assembly, '-o', out, '--step-meshes', '--coarse', '--extras']);
+    const r = await run([assembly, '-o', out, '--step-meshes', '--coarse', '--mesh-records']);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(counted(r).slice(0, 4), [5, 5, 5, 18]);
     const back = (await importStep(new Uint8Array(fs.readFileSync(out)))).scene;
     assert.ok(back.parts.every((p) => p.brep && !('lods' in p) && p.meshesFromFile?.length === 1));
-    // Each mesh's stated chordal deviation the worst its records (written with --extras) prove: the largest distance
-    // over its faces written (with triangles, not withheld) where every one is measured or bounded, else none.
+    // Each mesh's stated chordal deviation the worst its records (written with --mesh-records) prove: the largest
+    // distance over its faces written (with triangles, not withheld) where every one is measured or bounded, else
+    // none.
     const model = await openModel(parseStep(fs.readFileSync(out)));
     const rd = new Reader(model), proven = new Map<string, number | undefined>();
     for (let p = 0; p < model.file.count; p++) {
@@ -608,7 +614,8 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
       }));
     }
     assert.ok([...fromFile.values()].some((x) => x), JSON.stringify([...fromFile]));
-    const again = await run([out, '-o', path.join(tmp, 'as1-again.stp'), '--step-meshes', '--coarse', '--extras']);
+    const again = await run([out, '-o', path.join(tmp, 'as1-again.stp'), '--step-meshes', '--coarse',
+      '--mesh-records']);
     assert.equal(again.code, 0, again.stderr);
     const names = back.parts.map((p) => p.name);
     assert.deepEqual(again.summary!.exportMeshes!.map((m) => [names[m.part], m.from]),
@@ -624,7 +631,7 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
       if (o.userData.measures) measures.add(JSON.stringify(o.userData.measures));
     });
     assert.equal(measures.size, back.parts.length);
-    // Written without --extras, so without records: each file mesh judged in the pool against its model, and the
+    // Written without --mesh-records, so without records: each file mesh judged in the pool against its model, and the
     // parts whose meshes the judge finds good taken from the file all the same.
     const plain = path.join(tmp, 'as1-plain.stp');
     assert.equal((await run([assembly, '-o', plain, '--step-meshes', '--coarse'])).code, 0);
@@ -636,7 +643,8 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
 
 test('convert heals every B-rep part before judging its file meshes: a face turned in the file (healing turns it '
   + 'back) keeps its mesh from the file healed, and fails unhealed', { skip }, async () => {
-  // The cube's mesh written beside it without --extras (no records: judged on reading), then one face's sense turned.
+  // The cube's mesh written beside it without --mesh-records (no records: judged on reading), then one face's sense
+  // turned.
   const meshed = path.join(tmp, 'cube-meshes.stp'), turned = path.join(tmp, 'cube-turned.stp');
   assert.equal((await run([cube, '-o', meshed, '--step-meshes', '--coarse', '-j', '0'])).code, 0);
   const text = fs.readFileSync(meshed, 'latin1'), face = /^(#\d+=ADVANCED_FACE\('',\(#\d+\),#\d+,)\.T\.\);/m;
