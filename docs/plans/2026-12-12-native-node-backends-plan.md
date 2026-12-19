@@ -72,7 +72,7 @@ tess-kerne first: it's the default primary backend and its native build is the m
 ### 4. cad-geom and cad-oracle
 
 - **The same binding pattern,** for their C APIs. They're called synchronously from TypeScript today (cad-oracle's judging, cad-geom's face API), so a native build loads synchronously too, in the process or worker that calls them.
-- **Risk:** a crash in either takes down its caller. Where they run in the pool's workers (the judge), the isolation of step 3 covers them. Where they run on the calling thread, the risk is weighed in decision 3.
+- **Risk:** a crash in either takes down its caller. Where they run in the pool's workers (the judge), the isolation of step 3 covers them. On the calling thread (cad-heal's fixes at import, cad-geom's face API) a native crash ends the process: decision 3 accepts that, the native build used there too wherever one exists.
 
 ### 5. SMLib
 
@@ -98,6 +98,7 @@ tess-kerne first: it's the default primary backend and its native build is the m
 - **Runs:** the corpus checks that mesh run on both builds (an option per check, read by `round.ts`).
 - **A comparing check:** native against WebAssembly per part: the same faces meshed, the same criteria passed, triangle counts and areas within stated tolerances. Differences are classified, not counted, as against OCCT.
 - **The logs say which build made them.**
+- **As built so far** (branch native-steps-4-8): the runs were there before this step (`run_as.ts`: `RUN_AS` for every check meshing with tess-kerne, `round.ts --run-as`, the build named on each log's second line). The comparing check is `corpus_checks/native_wasm.ts`: each B-rep part meshed by a pool asking each build (`runAs`), without the mesh cache (which keys both builds alike), classified as the same bytes, the same triangles (positions within 4 float32 steps), other meshes, or failed on both or one; its problems a part failed on one build only, a face meshed by one only, a face in error under the rendering target by one only, a result whose `ranAs` isn't its pool's; faces warned of by one only tallied (step 1's fine record: a face near a line lands on either side). Its comparison tested on results made in `test/native_wasm.test.ts`, every planted bug in it caught; its `PLANT`s (fail, face, error, area, ranAs) each seen in the test. Not yet run on the corpus (the host's log regeneration).
 
 ## Decisions for the user
 
@@ -105,7 +106,7 @@ One at a time:
 
 1. **After step 1's measurements:** go or no-go per module, and the order. The proposal is tess-kerne, then the pool's isolation, then cad-geom and cad-oracle, then SMLib, then OCCT.
 2. **Packaging:** optional per-platform packages, or the binaries inside each package. Linux on musl or glibc only. Windows (untested today) in or out.
-3. **cad-geom and cad-oracle on the calling thread:** accept that a native crash there ends the process, or keep those calls on WebAssembly unless they run in the pool.
+3. **cad-geom and cad-oracle on the calling thread:** decided (the user, 2026-12-19). Native everywhere: wherever a native build exists, cad-geom and cad-oracle use it on the calling thread too (cad-heal's fixes at import, the face API, the judge outside a pool), and a native crash there ends the process. Over keeping those calls on WebAssembly unless they run in the pool's workers (a crash there only a trap, but two builds of each module in one process, and the calling thread, where most of their calls are, without the native speed).
 4. **The default in Node:** decided (the user, 2026-12-13): native by default once step 3's process isolation is in, wherever a prebuilt binary exists for the platform; WebAssembly where none does (matching the viewer's bytes exactly), or when forced (tests, parity runs). Until step 3, native is opt-in. Over WebAssembly by default with native opt-in until step 8's corpus comparison is clean (nothing changes for users until native is shown equivalent, but large parts fail by default meanwhile, CLI users must know the flag, and the default flips a second time later).
 5. **Names:** decided (the user, 2026-12-13). `buildId`, the package version and a hash of the sources and build inputs, shared by both builds of the same sources and carried by the version and the cache key, since a cached result must be usable whichever build made it; which build ran is recorded only as provenance in the result. An init option forces the build for tests, with kerne-cli's flag and `round.ts` passing it; no environment variable. Over an `info` field naming the build (`build`, overloaded by build.sh and the builders; `runtime`, read as Node or browser; `module`, read as ES modules or a compiled WebAssembly.Module), which would have keyed the cache apart per build, and over an environment variable (every Node consumer and test switched without code, but the first in library code, a hidden global that changes results).
 
