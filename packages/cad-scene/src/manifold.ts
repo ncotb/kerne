@@ -5,6 +5,8 @@
 
 import type { BrepData } from '@ncotb/cad-brep';
 import { weld } from './mesh.ts';
+import { KeyIndex, pointKey } from './coincident.ts';
+import type { SplitOfBy } from './split.ts';
 import { coded, type DiagnosticData, hasCode, messageOf } from './codes.ts';
 import type { Diagnostic } from './scene.ts';
 
@@ -41,6 +43,11 @@ export interface ShellDefects {
   edges: DefectEdge[];
   /** Each mesh edge used once (open), as 6 numbers: its two ends' welded positions, as `mesh.positions` holds them. */
   openEnds: number[];
+  /**
+   * Of the open edges, those another open edge meets at the same positions the other way round: closed by position,
+   * apart by the mesh's vertex classes (0 where they aren't by topology, so it was welded).
+   */
+  apart: number;
 }
 
 /** A mesh edge at a defect (ShellDefects.edges). */
@@ -61,17 +68,21 @@ function sum(...lists: [number, number][][]): [number, number][] {
 }
 
 /**
- * Each judged closed shell's mesh (`positions` and `indices` as shipped, `faces` naming each range's face), welded at
- * its exact positions: every edge used exactly twice, once each way, and every vertex's triangles one fan closed
- * around it. Triangles with two corners at one position aren't judged (dropDegenerate drops them), so the verdict is
- * the same before that pass and after. A face the model uses more than once is meshed once a use, so its triangles'
- * exact repeats count once. A shell is judged only if every face it uses has triangles; faces without an id, and
- * shells of no such faces, are left out.
+ * Each judged closed shell's mesh (`positions` and `indices` as shipped, `faces` naming each range's face), its
+ * vertices one per class where its classes are the model's topology (`splitOfBy` `topology`: `splitOf`, absent for
+ * every vertex its own), else welded at its exact positions: every edge used exactly twice, once each way, and every
+ * vertex's triangles one fan closed around it. So a mesh whose classes are the model's topology is closed only where
+ * its faces share points by the model, not where they only coincide (those edges open, and counted in `apart` too);
+ * shells touching at a point stay apart there. Triangles with two corners at one position aren't judged (dropDegenerate
+ * drops them), so the verdict is the same before that pass and after. A face the model uses more than once is meshed
+ * once a use, so its triangles' exact repeats count once. A shell is judged only if every face it uses has triangles;
+ * faces without an id, and shells of no such faces, are left out.
  */
 export function shellDefects(d: BrepData, mesh: { positions: Float32Array; indices: Uint32Array;
-  faces: readonly FaceRange[]; edges?: readonly EdgeRange[]; edgePositions?: Float32Array }): ShellDefects {
+  faces: readonly FaceRange[]; edges?: readonly EdgeRange[]; edgePositions?: Float32Array; splitOf?: Uint32Array;
+  splitOfBy?: SplitOfBy }): ShellDefects {
   const out: ShellDefects = { shells: 0, open: 0, misoriented: 0, nonManifold: 0, vertices: 0, faces: [],
-    facesBy: { open: [], edges: [], vertices: [] }, edges: [], openEnds: [] };
+    facesBy: { open: [], edges: [], vertices: [] }, edges: [], openEnds: [], apart: 0 };
   const uses = new Map<number, number>();
   for (let k = 0; k < d.faceUse.face.length; k++) {
     const id = d.face.id[d.faceUse.face[k]!]!;
@@ -99,8 +110,17 @@ export function shellDefects(d: BrepData, mesh: { positions: Float32Array; indic
     if (complete && ids.length) shells.push(ids);
   }
   if (!shells.length) return out;
-  const { remap, positions } = weld(mesh.positions);
+  // (Classes by position are a weld's, which the weld itself gives as well: only the model's are another answer.)
+  const classed = mesh.splitOfBy === 'topology';
+  const { remap, positions } = classed ? { remap: mesh.splitOf ?? identityOf(mesh.positions.length / 3),
+    positions: mesh.positions } : weld(mesh.positions);
   const nv = positions.length / 3;
+  // (Two corners at one position, whatever their classes: the same triangles left out as welded.)
+  const p = mesh.positions;
+  const same = (u: number, v: number) => p[3 * u] === p[3 * v] && p[3 * u + 1] === p[3 * v + 1]
+    && p[3 * u + 2] === p[3 * v + 2];
+  // Open edges by class, each as its ends (classes) in its direction, for `apart`.
+  const openDirected: number[] = [];
   const blamed = { open: new Map<number, number>(), edges: new Map<number, number>(),
     vertices: new Map<number, number>() };
   const blame = (kind: keyof typeof blamed, face: number) => blamed[kind].set(face, (blamed[kind].get(face) ?? 0) + 1);
@@ -112,8 +132,9 @@ export function shellDefects(d: BrepData, mesh: { positions: Float32Array; indic
       const own: number[] = [];
       for (const f of ranges.get(id)!)
         for (let t = f.start; t + 2 < f.start + f.count; t += 3) {
-          const a = remap[mesh.indices[t]!]!, b = remap[mesh.indices[t + 1]!]!, c = remap[mesh.indices[t + 2]!]!;
-          if (a === b || b === c || a === c) continue;
+          const i = mesh.indices[t]!, j = mesh.indices[t + 1]!, k = mesh.indices[t + 2]!;
+          if (same(i, j) || same(j, k) || same(i, k)) continue;
+          const a = remap[i]!, b = remap[j]!, c = remap[k]!;
           own.push(a, b, c);
         }
       const repeat = (uses.get(id) ?? 1) > 1 ? repeats(own) : undefined;
@@ -144,6 +165,7 @@ export function shellDefects(d: BrepData, mesh: { positions: Float32Array; indic
         for (let k = i; k < j; k++) blame(bad === 'open' ? 'open' : 'edges', faceOf[Math.floor(order[k]! / 3)]!);
         const a0 = Math.floor(edge / nv), b0 = edge % nv;
         if (bad === 'open') {
+          if (classed) openDirected.push(back ? b0 : a0, back ? a0 : b0);
           out.openEnds.push(positions[3 * a0]!, positions[3 * a0 + 1]!, positions[3 * a0 + 2]!, positions[3 * b0]!,
             positions[3 * b0 + 1]!, positions[3 * b0 + 2]!);
         } else {
@@ -183,11 +205,49 @@ export function shellDefects(d: BrepData, mesh: { positions: Float32Array; indic
       i = j;
     }
   }
+  out.apart = apartByPosition(positions, openDirected);
   out.facesBy = { open: ranked(blamed.open), edges: ranked(blamed.edges), vertices: ranked(blamed.vertices) };
   const byFace = out.edges.length ? faceEdges(d) : undefined;
   for (const e of out.edges) e.on = modelEdgesOf(byFace!, mesh, e);
   out.faces = sum(out.facesBy.open, out.facesBy.edges, out.facesBy.vertices);
   return out;
+}
+
+/** Every vertex its own class (`splitOf` absent with `splitOfBy`). */
+function identityOf(n: number): Uint32Array {
+  const out = new Uint32Array(n);
+  for (let k = 0; k < n; k++) out[k] = k;
+  return out;
+}
+
+/**
+ * Of open edges (pairs of vertices, each from its start to its end), those another meets the other way round at
+ * the same positions: each one of exactly one edge each way between two positions. A sort of the edges by their
+ * positions' numbers.
+ */
+function apartByPosition(positions: Float32Array, directed: readonly number[]): number {
+  const n = directed.length / 2;
+  const index = new KeyIndex(6), at = new Uint32Array(2 * n);
+  for (let k = 0; k < 2 * n; k++) {
+    const v = directed[k]!;
+    at[k] = pointKey(index, [positions[3 * v]!, positions[3 * v + 1]!, positions[3 * v + 2]!]);
+  }
+  const m = index.size, keys = new Float64Array(n), order = new Uint32Array(n);
+  for (let k = 0; k < n; k++) {
+    const a = at[2 * k]!, b = at[2 * k + 1]!;
+    keys[k] = a < b ? (a * m + b) * 2 : (b * m + a) * 2 + 1;
+    order[k] = k;
+  }
+  order.sort((x, y) => keys[x]! - keys[y]!);
+  let apart = 0;
+  for (let i = 0; i < n;) {
+    const edge = Math.floor(keys[order[i]!]! / 2);
+    let forward = 0, back = 0, j = i;
+    for (; j < n && Math.floor(keys[order[j]!]! / 2) === edge; j++) if (keys[order[j]!]! % 2) back++; else forward++;
+    if (forward === 1 && back === 1) apart += 2;
+    i = j;
+  }
+  return apart;
 }
 
 /**
@@ -269,13 +329,14 @@ export function reported(x: ShellDefects, openReported: boolean): ShellDefects {
   const open = openReported ? 0 : x.open;
   const vertices = x.open || x.misoriented || x.nonManifold ? 0 : x.vertices;
   const faces = sum(open ? x.facesBy.open : [], x.facesBy.edges, vertices ? x.facesBy.vertices : []);
-  return { ...x, open, vertices, faces };
+  return { ...x, open, vertices, faces, apart: openReported ? 0 : x.apart };
 }
 
 /** notManifold's data from shell defects `x` (codes.ts's mesh.notManifold). */
 export function notManifoldData(x: ShellDefects): DiagnosticData['mesh.notManifold'] {
   return { open: x.open, misoriented: x.misoriented, nonManifold: x.nonManifold, vertices: x.vertices,
-    faces: x.faces.map(([f]) => f), edges: x.edges.map((e) => ({ kind: e.kind, uses: e.uses, on: e.on })) };
+    faces: x.faces.map(([f]) => f), edges: x.edges.map((e) => ({ kind: e.kind, uses: e.uses, on: e.on })),
+    ...(x.apart ? { apart: x.apart } : {}) };
 }
 
 /** The error for a mesh that isn't a closed, oriented manifold over its closed shells (every backend's wording). */
