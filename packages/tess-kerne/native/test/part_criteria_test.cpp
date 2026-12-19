@@ -4,6 +4,8 @@
 
 #include "part_common.h"
 
+#include <cad_geom/elementary.h>
+
 #include "../src/deviation.h"
 
 TEST_CASE("the criteria's facet tests on the boundary's own points (setBoundaryPoints): a triangle accepted on the "
@@ -586,10 +588,10 @@ TEST_CASE("deviationBound: at least the triangle's distance from the surface, ov
   }
 }
 
-TEST_CASE("deviationBound on a cone past its apex: at least the distance to the surface, on both nappes (Part 42's "
-  "cone takes both), and tight there; a wide triangle past it refused") {
-  // The flat triangle's barycentric lattice of order 8 inverted onto the cone over both nappes: the bound, where
-  // there is one, at least the most (less a rounding share).
+TEST_CASE("deviationBound on a cone past its apex and on a B-spline proven a cone: at least the distance to the "
+  "face's surface, on both nappes (Part 42's cone takes both) and at a patch's side (the whole cone's foot past it)") {
+  // The flat triangle's barycentric lattice of order 8 inverted onto the surface (the cone over both nappes, the
+  // B-spline over its own domain): the bound, where there is one, at least the most (less a rounding share).
   auto under = [](const cadgeom::Surface& s, const SurfaceCriteria& crit, const cadgeom::Vec2 tri[3],
                  cadgeom::Range ru, cadgeom::Range rv, int& bounded, int* tight = nullptr) {
     double bound;
@@ -650,6 +652,27 @@ TEST_CASE("deviationBound on a cone past its apex: at least the distance to the 
     double bound;
     CHECK(crit->deviationBound(wide, bound));
     CHECK(bound > 0.05);
+  }
+  {
+    cadgeom::Model m = load("bsplineConeBand");
+    REQUIRE(m.ok());
+    REQUIRE(cadgeom::exactlyElementary(m, m.faceSurface(0)).kind == cadgeom::Elementary::Kind::cone);
+    auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+    REQUIRE(s);
+    const cadgeom::Box2 box{{0, 1}, {0, 1}};
+    auto crit = makeCriteria(m, 0, *s, box, Deflections{0.01, 0.26}, st);
+    REQUIRE(crit);
+    int bad = 0, bounded = 0;
+    for (int n = 0; n < 200; n++) {
+      // Two corners on a side u = 0 or 1 (the narrow end's foot on the whole cone past the patch), the third inside.
+      const double side = n % 2 ? 1.0 : 0.0, a = unit(rng), w = std::pow(10.0, -1.5 + 1.2 * unit(rng));
+      const cadgeom::Vec2 tri[3] = {{side, a}, {side, std::clamp(a + w, 0.0, 1.0)},
+        {side + (side > 0 ? -1 : 1) * w * unit(rng), std::clamp(a + w * unit(rng), 0.0, 1.0)}};
+      bad += under(*s, *crit, tri, {0, 1}, {0, 1}, bounded);
+    }
+    CHECK_EQ(bad, 0);
+    if (bounded < 100) std::printf("  %d bounded on the B-spline\n", bounded);
+    CHECK(bounded >= 100);
   }
 }
 
@@ -726,6 +749,7 @@ TEST_CASE("the criteria's piece bounds stop once past d (deviationWithin) with t
     cadgeom::Status st;
     auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
     REQUIRE(s);
+    const bool proven = cadgeom::exactlyElementary(m, m.faceSurface(0)).kind != cadgeom::Elementary::Kind::none;
     const cadgeom::SurfaceDomain D = s->domain();
     auto crit = makeCriteria(m, 0, *s, cadgeom::Box2{{D.u.lo, D.u.hi}, {D.v.lo, D.v.hi}}, Deflections{c.d, 0.26}, st);
     REQUIRE(crit);
@@ -746,15 +770,17 @@ TEST_CASE("the criteria's piece bounds stop once past d (deviationWithin) with t
       double whole, pieces;
       if (!crit->deviationBound(tri, whole, false) || !crit->deviationBound(tri, pieces, true)) continue;
       // deviationBound is the least of the cells' bound and the box's (or the pieces'): past d both ways, refused.
+      // (On a B-spline proven elementary the verdict is its shape's closed form, deviationBound the patch's bounds:
+      // never refused by them, and accepted where they're past d only by the closed form.)
       const bool past = whole > c.d && pieces > c.d;
-      if (past != (r == Refusal::deviationBounded)) {
+      if (proven ? r == Refusal::deviationBounded : past != (r == Refusal::deviationBounded)) {
         differ++;
         std::printf("  %s at %g: (%g, %g) (%g, %g) (%g, %g): %s, the box's bound %g, the pieces' %g\n", c.model, c.d,
           tri[0].x, tri[0].y, tri[1].x, tri[1].y, tri[2].x, tri[2].y, r == Refusal::none ? "accepted" : "refused",
           whole, pieces);
       }
-      refused += past;
-      accepted += whole > c.d && pieces <= c.d;
+      refused += !proven && past;
+      accepted += !proven && whole > c.d && pieces <= c.d;
     }
     CHECK_EQ(differ, 0);
     refusedAll += refused, acceptedAll += accepted;

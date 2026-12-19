@@ -207,7 +207,8 @@ public:
   virtual Refusal refusal(const cadgeom::Vec2 tri[3], bool normals = true, bool fan = false) const = 0;
   /**
    * An upper bound on how far the flat triangle on the surface's points at its corners strays from the surface (a
-   * sphere's or a distance function's closed form, else the derivative bounds over its (u, v) box, or with `pieces`
+   * sphere's or a distance function's closed form, not a B-spline's proven shape's, which bounds the distance to the
+   * whole shape past the patch's sides; else the derivative bounds over its (u, v) box, or with `pieces`
    * over its pieces, tighter and dearer, as accept() has them); false where there is none (the surface's kind
    * sampled, a bound failing, a corner not evaluated). For PartOptions::checkDeviation's check, which measures
    * only where this doesn't settle it.

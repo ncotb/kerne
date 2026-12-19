@@ -1215,6 +1215,37 @@ export function rationalHalfCylinder(third = 1 / 3, length = 200, uLo = 9.980039
 }
 
 /**
+ * A quarter of a cone as a rational B-spline (exactly elementary: cad-geom's elementary.h proves it), degrees (1, 2):
+ * u over [0, 1] from the quarter circle of radius 2 at z = 0 up to the one of radius 1 at z = 1 (about the z axis,
+ * from the x axis to the y axis; poles (r, 0), (r, r), (0, r), weights 1, sqrt 1/2, 1), v over [0, 1] round it;
+ * semi-angle 45 degrees, its apex (0, 0, 2). Bounded by its sides. Near its narrow end a point's foot on the whole
+ * cone lies above z = 1, past the patch.
+ */
+export function bsplineConeBand(): BrepBuilder {
+  const b = new BrepBuilder();
+  const row = (r: number, z: number) => [[r, 0, z], [r, r, z], [0, r, z]];
+  const w = [1, Math.SQRT1_2, 1];
+  const s = b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 2, uKnots: [0, 1], vKnots: [0, 1],
+    uMultiplicities: [2, 2], vMultiplicities: [3, 3], poles: [row(2, 0), row(1, 1)], weights: [w, w], uClosed: false,
+    vClosed: false, selfIntersect: false, form: 'unspecified' });
+  const [A, B, C, D] = [[2, 0, 0], [0, 2, 0], [0, 1, 1], [1, 0, 1]].map((point) => b.addVertex({ point }));
+  const arc = (r: number, z: number) => b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1], multiplicities: [3, 3],
+    poles: row(r, z), weights: w, closed: false, selfIntersect: false, form: 'unspecified' });
+  const line = (p: number[], q: number[]) => b.addCurve({ kind: 'line', point: p,
+    direction: q.map((x, i) => (x - p[i]!) / Math.SQRT2), magnitude: 1 });
+  const bottom = b.addEdge({ curve: arc(2, 0), start: A!, end: B!, sameSense: true, range: [0, 1] });
+  const top = b.addEdge({ curve: arc(1, 1), start: D!, end: C!, sameSense: true, range: [0, 1] });
+  const x = b.addEdge({ curve: line([2, 0, 0], [1, 0, 1]), start: A!, end: D!, sameSense: true,
+    range: [0, Math.SQRT2] });
+  const y = b.addEdge({ curve: line([0, 2, 0], [0, 1, 1]), start: B!, end: C!, sameSense: true,
+    range: [0, Math.SQRT2] });
+  sheet(b, b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [
+    { edge: bottom, orientation: 'forward' }, { edge: y, orientation: 'forward' },
+    { edge: top, orientation: 'reversed' }, { edge: x, orientation: 'reversed' }] }] }));
+  return b;
+}
+
+/**
  * Two bicubic B-spline patches side by side, sharing the edge x = 10: over [0, 10]^2 a gentle bump (its two middle
  * poles raised by `rise`), and over [10, 20] x [0, 10] a sharp one (the poles of row i = 1, next to the shared edge,
  * raised by 3), curved up to that edge but not on it (a clamped cubic's second pole has no weight at its end), so
@@ -4597,7 +4628,7 @@ export function apexCones(oneShell: boolean): BrepBuilder {
   return b;
 }
 
-export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(),
+export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(), bsplineConeBand,
   cornerCubes: () => cornerCubes(false), cornerCubesOneShell: () => cornerCubes(true),
   apexCones: () => apexCones(false), apexConesOneShell: () => apexCones(true),
   curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder, sitStandStretched,

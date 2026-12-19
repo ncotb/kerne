@@ -241,7 +241,7 @@ public:
    * The most the surface lies off the closed form's shape (cad-geom's Elementary::residual): a B-spline proven one. Its
    * closed forms then take the corners moved onto the shape and add twice this (closedForm).
    */
-  void setResidual(double residual) { residual_ = residual; }
+  void setResidual(double residual) { residual_ = residual, proven_ = true; }
   /** The face's folds (cad-geom's folds.h) as 3D polylines, the surface's points at their crossings. */
   void setFolds(std::vector<std::vector<Vec3>> folds) { folds_ = std::move(folds); }
 
@@ -343,7 +343,9 @@ public:
     Vec3 p[3];
     for (int i = 0; i < 3; i++)
       if (!corner(t[i], p[i])) return false;
-    if (kind_ != Kind::none && closedForm(p, out)) return true;
+    // (Not a B-spline's proven shape's: that bounds the distance to the whole shape, which runs on past the patch's
+    // sides, where a boundary chord can be nearer it than the patch.)
+    if (kind_ != Kind::none && !proven_ && closedForm(p, out)) return true;
     Bounds b;
     if (!bounded_ || !bounds(t, b, pieces)) return false;
     // (The least of the bounds the verdict takes: the sub-cells' too, cellDeviation.)
@@ -1595,6 +1597,8 @@ private:
   double radius_, second_;  // a cone's radius at v = 0 and tan of its semi-angle; a torus's major and minor radii
   /** setResidual's: 0 on the elementary kinds themselves. */
   double residual_ = 0;
+  /** Whether the closed form is a B-spline's proven shape (setResidual). */
+  bool proven_ = false;
   double spacing_ = 0;
   bool plane_ = false;
   /** The surface's poles' and apexes' points. */
