@@ -71,7 +71,7 @@ type Tally = Map<string, { n: number; ex: string[] }>;
 const PROBE_BINS = [1e-12, 1e-9, 1e-6, 1e-3, Infinity];
 // (probeFarthest: each part's farthest point apart and where, as rows: merged by appending.)
 const fresh = () => ({ probeParts: 0, probePoints: 0, probeHist: PROBE_BINS.map(() => 0), probeRebuiltEdges: 0,
-  probeRebuiltPoints: 0,
+  probeRebuiltPoints: 0, probeDefaultedPoints: 0,
   probeFarthest: [] as string[], files: 0, skipped: 0, placed: 0, same: 0, parts: 0, modelsSame: 0, bytes: 0,
   exportMs: 0,
   occtFiles: 0, occtVertices: 0, occtFound: 0, occtMeshes: 0, occtSame: 0, oracleBoth: 0, oracleAgree: 0, planted: 0,
@@ -670,8 +670,11 @@ export const check: FileCheck<undefined, Result> = {
           + `(the farthest ${worst.toExponential(1)} on ${worstAt})`);
         if (renumbered && !planted) note('(2d) faces or edges the written part has under other ids', `${name} #${id}: `
           + `${renumbered} points`);
-        if (defaulted && !planted) note('(2d) points apart on geometry placed without a ref_direction (OCCT\'s x axis '
-          + 'there, Part 42\'s written)', `${name} #${id}: ${defaulted}`);
+        if (!planted) R.probeDefaultedPoints += defaulted;
+        if (defaulted && !planted) {
+          note('(2d) parts with points apart on geometry placed without a ref_direction (OCCT\'s x axis there, Part '
+            + '42\'s written)', `${name} #${id}: ${defaulted}`);
+        }
       }
     }
 
@@ -741,7 +744,8 @@ if (import.meta.main) {
   console.log(`(2d) OCCT's points at the same parameters: ${all.probeParts} parts, ${all.probePoints} points; apart by `
     + `(relative to the part's size) ${hist}; the farthest ${all.probeFarthest.sort((x, y) => parseFloat(y)
       - parseFloat(x))[0] ?? 'none'}; not compared, on edges whose curve healing rebuilt: ${all.probeRebuiltEdges} `
-    + `edges, ${all.probeRebuiltPoints} points`);
+    + `edges, ${all.probeRebuiltPoints} points; apart over 1e-9 on geometry placed without a ref_direction (not in `
+    + `the farthest): ${all.probeDefaultedPoints} points`);
   console.log(`(3) the area oracle: ${all.oracleBoth} faces trusted on both files, ${all.oracleAgree} agreeing`);
   if (plant) {
     console.log(`PLANT=${plant}: ${all.planted} files planted, seen by (1) in ${all.plantedSeen[0]}, (2) in `
