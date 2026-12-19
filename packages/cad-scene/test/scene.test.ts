@@ -27,9 +27,9 @@ function scene(): Scene {
     ],
     roots: [occ(0, identity())],
     parts: [
-      { name: 'plate', sources: [], properties: {}, origin: [0, 0, 0], lods: [], material: 1,
+      { name: 'plate', sources: [], properties: {}, origin: [0, 0, 0], material: 1,
         faceMaterials: [{ face: 7, material: 2 }] },
-      { name: 'bolt', sources: [], properties: {}, origin: [0, 0, 0], lods: [] },
+      { name: 'bolt', sources: [], properties: {}, origin: [0, 0, 0] },
     ],
     materials: [0, 1, 2, 3].map(
       (i) => ({ color: [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]][i] as [number, number, number], opacity: 1,

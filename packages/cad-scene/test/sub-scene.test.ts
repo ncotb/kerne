@@ -31,7 +31,7 @@ function scene(cycle = true): Scene {
   const comp = (name: string, parts: object[], children: object[], material?: number) => ({ name, sources: [],
     properties: {}, parts, children, ...(material !== undefined ? { material } : {}) });
   const part = (name: string, extra: object = {}) => ({ name, sources: [], properties: {},
-    origin: [0, 0, 0] as [number, number, number], lods: [], ...extra });
+    origin: [0, 0, 0] as [number, number, number], meshesFromFile: [], ...extra });
   return {
     unit: 'millimetre',
     components: [
@@ -135,6 +135,6 @@ test('subScene: the root named as the node, its layers, nothing for a node not t
   // The source scene unchanged, and the parts' meshes lists not shared.
   const before = JSON.stringify(scene());
   const p = subScene(s, { path: [0] })!;
-  p.parts[0]!.lods.push({ mesh: {} as never, from: 'source' });
+  p.parts[0]!.meshesFromFile!.push({} as never);
   assert.equal(JSON.stringify(s), before);
 });

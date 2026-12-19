@@ -16,7 +16,7 @@ const mesh = (positions: number[], origin: Vec3 = [0, 0, 0]): Mesh => ({ origin,
   positions: Float32Array.from(positions), indices: Uint32Array.from({ length: positions.length / 3 }, (_, i) => i),
   faces: [] });
 const part = (o: Partial<Part> = {}): Part => ({ name: 'p', sources: [], properties: {}, origin: [0, 0, 0],
-  lods: [], ...o });
+  ...o });
 // Part 0 placed at the root twice (x 0 and x 100) by component 0; part 1 once in component 1 (y 50).
 function scene(parts: Part[]): Scene {
   return { unit: 'millimetre', materials: [], layers: [], overrides: [], properties: {}, diagnostics: [], parts,
@@ -81,9 +81,33 @@ test('boxesSphere: the corners placed, the centre their box\'s middle, the radiu
   assert.deepEqual(lop.center, [50.5, 5, 5]);
 });
 
+test('a part\'s box: its rendering mesh\'s, else its export mesh\'s, another target\'s, its file\'s first; '
+  + 'boundScene boxes every mesh it holds, once', () => {
+  // Meshes along x at 0..1 (file, first), 0..2 (file, second), 0..3 (analysis), 0..4 (export), 0..5 (rendering).
+  const along = (x: number) => mesh([0, 0, 0, x, 0, 0, 0, 0, 0]);
+  const [f1, f2, an, ex, re] = [1, 2, 3, 4, 5].map(along) as [Mesh, Mesh, Mesh, Mesh, Mesh];
+  const extent = (p: Part) => {
+    const s = scene([p, part()]);
+    delete s.bounds;
+    boundScene(s);
+    // Part 0 placed at x 0 and 100: the sphere spans 100 + its length.
+    return Math.round(2 * s.bounds!.radius) - 100;
+  };
+  assert.equal(extent(part({ meshesFromFile: [f1, f2], meshForAnalysis: an, meshForExport: ex,
+    meshForRendering: re })), 5);
+  assert.equal(extent(part({ meshesFromFile: [f1, f2], meshForAnalysis: an, meshForExport: ex })), 4);
+  assert.equal(extent(part({ meshesFromFile: [f1, f2], meshForAnalysis: an })), 3);
+  assert.equal(extent(part({ meshesFromFile: [f1, f2] })), 1);
+  // Every mesh boxed, the second file mesh too; a slot that is a file mesh boxed once (the same box).
+  for (const m of [f1, f2, an, ex, re]) assert.ok(m.box, 'boxed');
+  const shared = along(6), p = part({ meshesFromFile: [shared], meshForExport: shared });
+  extent(p);
+  assert.equal(p.meshForExport!.box, p.meshesFromFile![0]!.box);
+});
+
 test('sceneBounds: every placement (hidden too), meshes where boxed, else vertex boxes (estimated)', () => {
   // Part 0 a mesh from 0 to 2 on x, its origin 1 on x; part 1 only a B-rep whose vertices span y 0..101.6 (4 inches).
-  const p0 = part({ lods: [{ mesh: mesh([-1, 0, 0, 1, 0, 0, 0, 0, 0], [1, 0, 0]), from: 'source' }] });
+  const p0 = part({ meshesFromFile: [mesh([-1, 0, 0, 1, 0, 0, 0, 0, 0], [1, 0, 0])] });
   const p1 = part({ brep: { model: tagged(),
     vertexBox: { min: [0, 0, 0], max: [0, 101.6, 0] } } });
   const s = scene([p0, p1]);
@@ -92,7 +116,7 @@ test('sceneBounds: every placement (hidden too), meshes where boxed, else vertex
   assert.equal(before.from, 'estimated');
   assert.deepEqual(before.center.map((x) => Math.round(x * 1e9) / 1e9), [0, 50 + 2 * 25.4, 0]);
   boundScene(s);
-  assert.deepEqual(p0.lods[0]!.mesh.box, { min: [-1, 0, 0], max: [1, 0, 0] });
+  assert.deepEqual(p0.meshesFromFile![0]!.box, { min: [-1, 0, 0], max: [1, 0, 0] });
   const b = s.bounds!;
   assert.equal(b.from, 'estimated');
   // The two placements of part 0 (x 0..2 and 100..102) and part 1 (hidden; y 50..151.6, x 0): their boxes' ends.
@@ -105,7 +129,7 @@ test('sceneBounds: every placement (hidden too), meshes where boxed, else vertex
   assert.deepEqual(m.center.map((x) => Math.round(x * 1e6) / 1e6), [51, 0, 0]);
   assert.ok(Math.abs(m.radius - 51) < 1e-9);
   // A file's sphere is kept, though the scene could make one.
-  const t = scene([part({ lods: [{ mesh: mesh([0, 0, 0, 5, 0, 0, 0, 5, 0]), from: 'source' }] }), part()]);
+  const t = scene([part({ meshesFromFile: [mesh([0, 0, 0, 5, 0, 0, 0, 5, 0])] }), part()]);
   t.bounds = { center: [1, 2, 3], radius: 4, from: 'source' };
   boundScene(t);
   assert.deepEqual(t.bounds, { center: [1, 2, 3], radius: 4, from: 'source' });

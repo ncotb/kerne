@@ -188,23 +188,6 @@ export function triageIn(pool: PooledTessellator | KernePoolBase): ReturnType<ty
 }
 
 /**
- * NO_LEVELS=1 empties every part's levels (Part.lods) where a check calls dropLevels, once its scene is made: a check
- * that reads only the mesh slots and file meshes writes the same log with it as without, and one that still reads a
- * level shows it in its log (the proof that the levels can go).
- */
-export function dropLevels(scene: Scene): void {
-  if (process.env.NO_LEVELS) for (const p of scene.parts) p.lods = [];
-}
-
-/**
- * The scene as the check reads it: with NO_LEVELS, a copy whose parts have no levels (dropLevels' for a scene still to
- * be written by an exporter that reads them), else the scene itself.
- */
-export function withoutLevels(scene: Scene): Scene {
-  return process.env.NO_LEVELS ? { ...scene, parts: scene.parts.map((p) => ({ ...p, lods: [] })) } : scene;
-}
-
-/**
  * Each part's file mesh chosen for export as kerne-cli convert chooses it (chooseFileMeshes with `forExport`): a part
  * without a B-rep takes its best file mesh; a B-rep part one only where its records say it meets the target.
  */

@@ -11,7 +11,7 @@ const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOu
 // Five brep parts (0, 1, 2, 4, 5; tags 0-4) and a mesh part (3).
 function scene(): Scene {
   const brep = (i: number) => ({
-    brep: { model: tagged(i) }, lods: [],
+    brep: { model: tagged(i) },
     name: `p${i}`, sources: [{ format: 'step', id: 100 + i }], properties: {},
     origin: [i, 0, 0] as [number, number, number],
   });
@@ -19,7 +19,7 @@ function scene(): Scene {
     unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [],
     parts: [brep(0), brep(1), brep(2),
-      { name: 'm', sources: [], properties: {}, origin: [0, 0, 0], lods: [] }, brep(3), brep(4)],
+      { name: 'm', sources: [], properties: {}, origin: [0, 0, 0] }, brep(3), brep(4)],
   } as unknown as Scene;
 }
 /** The scene's part index of a tag. */
@@ -52,7 +52,8 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 /** What a run left that must not depend on how the parts arrived. */
 const outcome = (s: Scene, r: Awaited<ReturnType<typeof tessellateScene>>) => ({
   meshes: [...r.meshes.keys()], diagnostics: r.diagnostics,
-  lods: s.parts.map((p) => p.lods.map((l) => ({ ...l, mesh: [...l.mesh.positions] }))) });
+  slots: s.parts.map((p) => (p.meshForRendering ? { ...p.meshForRendering,
+    positions: [...p.meshForRendering.positions] } : undefined)) });
 
 test('partFeed: the parts in the order pushed, then the end; a failure thrown to the reader; misuse throws',
   async () => {
@@ -154,10 +155,10 @@ test('tessellateScene with `ready`: a feed that fails stops the dispatch, the pa
   f.fail(broke);
   await assert.rejects(run, (e) => e === broke);
   assert.deepEqual(t.seen, [0]);
-  assert.ok(s.parts.every((p) => !p.lods.length));
+  assert.ok(s.parts.every((p) => !p.meshForRendering));
 });
 
-test('tessellateScene: a signal stops the dispatch, with or without `ready`; its reason thrown, no level added',
+test('tessellateScene: a signal stops the dispatch, with or without `ready`; its reason thrown, no slot filled',
   async () => {
   for (const fed of [false, true]) {
     const t = fake(() => 10);
@@ -167,7 +168,7 @@ test('tessellateScene: a signal stops the dispatch, with or without `ready`; its
     if (fed) f.push(0);
     await assert.rejects(run, (e) => e === stopped);
     assert.deepEqual(t.seen, [0], `fed ${fed}`);
-    assert.ok(s.parts.every((p) => !p.lods.length));
+    assert.ok(s.parts.every((p) => !p.meshForRendering));
   }
   // A run stopped early leaves no time from an earlier one on the parts it didn't reach.
   const s = scene(), c2 = new AbortController();

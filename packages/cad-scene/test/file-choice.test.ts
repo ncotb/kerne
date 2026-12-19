@@ -35,7 +35,7 @@ function fileMesh(triangles: number, ids = FACES, edit?: (r: ReturnType<typeof e
 }
 
 const part = (meshes: Mesh[], brep = true): Part => ({ name: 'p', sources: [{ format: 'step', id: 7 }],
-  properties: {}, origin: [0, 0, 0], lods: [], meshesFromFile: meshes, ...(brep ? { brep: { model: cube() } } : {}) });
+  properties: {}, origin: [0, 0, 0], meshesFromFile: meshes, ...(brep ? { brep: { model: cube() } } : {}) });
 
 const sceneOf = (parts: Part[]): Scene => ({ unit: 'millimetre', parts, components: [], roots: [], materials: [],
   layers: [], overrides: [], properties: {}, diagnostics: [] });

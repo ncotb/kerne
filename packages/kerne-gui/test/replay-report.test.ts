@@ -42,6 +42,7 @@ test('isStep: what replay acts on, and what it keeps only for reading', () => {
     { type: 'api', method: 'view', args: [] }, { type: 'camera' }, { type: 'state' },
     { type: 'pick', x: 0, y: 0, add: false, path: null }, { type: 'appearance', path: 'a', override: {} },
     { type: 'detection', detection: { angle: 10, grid: 0.001 } },
+    { type: 'exportMeshing', meshing: {} },
     { type: 'detect', detection: { angle: 10, grid: 0.001 }, selectionOnly: false },
     { type: 'select', source: 'list', paths: [] },
     { type: 'select', source: 'double', paths: [] }, { type: 'look', dir: [1, 0, 0], up: [0, 0, 1] },

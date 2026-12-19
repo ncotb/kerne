@@ -35,7 +35,7 @@ test('withheldOf: a 140 m part\'s withheld face 4 mm off its surface is in error
   init: async () => {}, tessellate: async () => result(), dispose: () => {} };
   const d = { linearDeflection: 0.1, angularDeflection: 0.5, edgeAngularDeflection: 0.2 };
   const summary = async (target: 'rendering' | 'manufacturing') => {
-    const scene = { roots: [], parts: [{ name: 'box', sources: [{ id: 7 }], origin: [0, 0, 0], lods: [],
+    const scene = { roots: [], parts: [{ name: 'box', sources: [{ id: 7 }], origin: [0, 0, 0],
       brep: { model } }], diagnostics: [], materials: [] } as unknown as Scene;
     const { diagnostics } = await tessellateScene(scene, backend, { ...d, target, join: false, fill: false,
       forExport: true });

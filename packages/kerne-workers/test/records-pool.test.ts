@@ -144,7 +144,7 @@ async () => {
 
 test('tessellateScene\'s records for a backend on this thread (no pool) are a pool\'s, the part\'s size cad-geom\'s to '
   + 'the bit', async () => {
-  const sceneOf = () => ({ roots: [], parts: [{ name: 'p', sources: [{ id: 5 }], origin: [0, 0, 0], lods: [],
+  const sceneOf = () => ({ roots: [], parts: [{ name: 'p', sources: [{ id: 5 }], origin: [0, 0, 0],
     brep: { model: cube().finish() } }], diagnostics: [], materials: [] }) as unknown as Scene;
   const opts = { target: 'rendering' as const, records: true, join: false, fill: false, orient: false };
   using g = await Geometry.open(req.data);
@@ -158,7 +158,8 @@ test('tessellateScene\'s records for a backend on this thread (no pool) are a po
     const here = sceneOf(), there = sceneOf();
     const a = await tessellateScene(here, new QuadsTessellator(), opts);
     const b = await tessellateScene(there, pool, opts);
-    const ra = here.parts[0]!.lods[0]!.records!, rb = there.parts[0]!.lods[0]!.records!;
+    const ra = here.parts[0]!.meshForRendering!.faceTriageRecords!;
+    const rb = there.parts[0]!.meshForRendering!.faceTriageRecords!;
     assert.equal(ra.partSize, g.partSize());
     assert.deepEqual(ra, rb);
     assert.ok(!a.diagnostics.some((d) => hasCode(d, 'pool.recordInputsFailed')), JSON.stringify(a.diagnostics));

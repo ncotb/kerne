@@ -10,7 +10,7 @@ import type { Criterion, Target } from './targets.ts';
 /** `cad-brep`: a B-rep model's buffer (cad-brep's BrepData.buffer) as bytes. */
 export type PayloadFormat = 'cad-brep' | 'step' | 'iges' | 'brep';
 
-/** Whose triangles a result's faces have (TessellationResult's and Lod's `meshedBy`). */
+/** Whose triangles a result's faces have (TessellationResult's `meshedBy`; on a mesh, `facesFromFallback`). */
 export interface MeshedBy {
   primary: string;
   fallback: string;

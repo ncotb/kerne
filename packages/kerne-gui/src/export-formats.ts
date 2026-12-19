@@ -2,7 +2,8 @@
 // FORMATS): no exporter imported here, so the page can use it (the exporters run in the model worker:
 // export-model.ts).
 
-import type { InstanceOverride, LengthUnitName, Material } from '@ncotb/cad-scene';
+import type { InstanceOverride, LengthUnitName, Material, TargetName } from '@ncotb/cad-scene';
+import type { TessellationSettings } from './tessellation.ts';
 
 /** glTF's geometry compression (gltf-export's Compression). */
 export type Compression = 'draco' | 'meshopt' | 'none';
@@ -44,21 +45,52 @@ export interface ExportRequest {
    * it, in its own frame (cad-scene's subScene); empty or absent: the whole model.
    */
   subtree?: string;
+  /**
+   * The B-rep meshing its meshes meet (exportMeshingOf, or the dialog's B-rep meshing...): each part's mesh one it
+   * has that does, else one made so (the model worker's chooseExportMeshes). Absent: no meshes written (STEP without
+   * them).
+   */
+  meshing?: ExportMeshing;
 }
 
 /**
- * Each format's file extension, MIME type and words, and which options it takes. (Every format holds the model's
- * placements: they're rigid, a mirror, scale or shear baked into its parts by the importer: cad-scene's rigid.ts.)
+ * The B-rep meshing an export's meshes meet: B-Rep Meshing's settings that make a mesh (not the cache, healing, or
+ * what the device sets).
+ */
+export type ExportMeshing = Pick<TessellationSettings, typeof EXPORT_MESHING[number]>;
+
+/** ExportMeshing's settings, in B-Rep Meshing's order. */
+export const EXPORT_MESHING = ['backend', 'fallback', 'profile', 'linearDeflection', 'angularDeflection',
+  'edgeAngularDeflection', 'target', 'timeout', 'minAngle', 'keepFailing'] as const;
+
+/** Whether an export writes meshes: every format but STEP without them (AP214, or AP242 not asked). */
+export const writesMeshes = (r: Pick<ExportRequest, 'format' | 'stepMeshes' | 'stepSchema'>): boolean =>
+  !EXPORT_FORMATS[r.format].step || (r.stepMeshes && r.stepSchema === 'ap242');
+
+/**
+ * An export's meshing where nothing's chosen for it: the viewer's settings, the target the format's (as the CLI's).
+ */
+export function exportMeshingOf(s: TessellationSettings, format: ExportFormat): ExportMeshing {
+  const out = Object.fromEntries(EXPORT_MESHING.map((k) => [k, s[k]])) as ExportMeshing;
+  return { ...out, target: EXPORT_FORMATS[format].target };
+}
+
+/**
+ * Each format's file extension, MIME type and words, which options it takes, and the target its meshes meet unless
+ * the export's B-rep meshing... says otherwise (kerne-cli convert's FORMATS' default target). (Every format holds the
+ * model's placements: they're rigid, a mirror, scale or shear baked into its parts by the importer: cad-scene's
+ * rigid.ts.)
  */
 export const EXPORT_FORMATS: Record<ExportFormat, { ext: string; mime: string; label: string; lines: boolean;
-  gltf: boolean; threemf: boolean; step: boolean }> = {
+  gltf: boolean; threemf: boolean; step: boolean; target: TargetName }> = {
   glb: { ext: '.glb', mime: 'model/gltf-binary', label: 'glTF 2.0, binary (GLB)', lines: true, gltf: true,
-    threemf: false, step: false },
+    threemf: false, step: false, target: 'rendering' },
   gltf: { ext: '.gltf', mime: 'model/gltf+json', label: 'glTF 2.0, JSON (.gltf)', lines: true, gltf: true,
-    threemf: false, step: false },
-  '3mf': { ext: '.3mf', mime: 'model/3mf', label: '3MF', lines: false, gltf: false, threemf: true, step: false },
+    threemf: false, step: false, target: 'rendering' },
+  '3mf': { ext: '.3mf', mime: 'model/3mf', label: '3MF', lines: false, gltf: false, threemf: true, step: false,
+    target: 'manufacturing' },
   step: { ext: '.stp', mime: 'model/step', label: 'STEP (exact geometry)', lines: false, gltf: false, threemf: false,
-    step: true },
+    step: true, target: 'manufacturing' },
 };
 
 /** kerne-cli convert's defaults (its options all off; Draco at 14 bits; .gltf embedded here, as the dialog offers). */

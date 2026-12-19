@@ -140,8 +140,8 @@ export function modelSize(model: BrepData): number {
 
 /**
  * The linear deflection a part is meshed and judged at under `target`: the one asked, or the target's floor
- * (meshing.deflectionFloor x `size`, the part's: modelSize) where that's larger. Every request, judgement and choice
- * of a level under a target takes it from here, so triage judges against the deflection the mesh was made at.
+ * (meshing.deflectionFloor x `size`, the part's: modelSize) where that's larger. Every request and judgement under a
+ * target takes it from here, so triage judges against the deflection the mesh was made at.
  */
 export function deflectionFor(target: Target | undefined, linearDeflection: number, size: number): number {
   const f = target?.meshing.deflectionFloor;

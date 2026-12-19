@@ -22,7 +22,7 @@ async function scene(): Promise<Scene> {
     measureRelTol: [NaN], measureProject: [0] } });
   return { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [], parts: [{ name: 'cube', sources: [{ format: 'step', id: 1 }], properties: {}, origin: [0, 0, 0],
-      lods: [], brep: { model, analysis } }] };
+      brep: { model, analysis } }] };
 }
 
 test('the model\'s hash on a tessellated mesh: the pool\'s worker\'s equals tessellateScene\'s here, the fallback '

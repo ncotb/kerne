@@ -181,7 +181,7 @@ test('fallback: curves and points the primary left out taken from the fallback, 
 test('tessellateScene: the curves and points no backend delivered said, per part; none where all are', async () => {
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model } }] });
   const R = { target: 'rendering' } as const;
   const lacking = await tessellateScene(scene(), fake('a', () => result([], [902])), R);
   const missing = (x: { diagnostics: Diagnostic[] }) => x.diagnostics.filter((d) => hasCode(d, 'mesh.wiresMissing'))

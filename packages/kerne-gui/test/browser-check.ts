@@ -21,7 +21,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { chooseLod, type Diagnostic, exportView, FallbackTessellator, idsNamed, meshDeflections, multiply,
+import { type Diagnostic, exportView, FallbackTessellator, idsNamed, multiply,
   partInstances, tessellateScene } from '@ncotb/cad-scene';
 import { threemf, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
@@ -61,9 +61,9 @@ const { scene } = await importStep(fs.readFileSync(step), { heal: { heal: false 
 const viewerTess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
   new StepTessellator(new SmlibTessellator()));
 await viewerTess.init();
-await tessellateScene(scene, viewerTess, { edges: true, target: 'rendering' });
-// (The scene holds both levels: exports at the medium profile's, the library's default.)
-const medium = meshDeflections({});
+// (Each part's medium mesh, the library's default profile, kept as its export mesh: the coarse one below takes its
+// slot, and the exports are of the medium.)
+await tessellateScene(scene, viewerTess, { edges: true, target: 'rendering', forExport: true });
 const placed = [...partInstances(scene)].filter((p) => p.visible);
 const coarseTriangles = [...(await tessellateScene(scene, viewerTess, { profile: 'coarse', target: 'rendering' }))
   .meshes].reduce((s, [part, m]) =>
@@ -76,7 +76,7 @@ const healedCount = async (profile: 'medium' | 'coarse') => [...(await tessellat
   s + healedPlaced.filter((p) => p.part === part).length * m.indices.length / 3, 0);
 const healedTriangles = await healedCount('medium'), healedCoarseTriangles = await healedCount('coarse');
 viewerTess.dispose();
-const view = exportView(scene, { ...medium, edges: true });
+const view = exportView(scene, { edges: true });
 // 3MF's bytes, open meshes as surfaces (so every part's there).
 const threemfBytesOf = (s: Parameters<typeof threemf>[0], v: Parameters<typeof threemf>[1], o: ThreeMfOptions) =>
   new Uint8Array(Buffer.concat(threemf(s, v, { nonManifold: 'surface', ...o }).chunks));
@@ -91,7 +91,7 @@ fs.writeFileSync(path.join(content, 'as1-extras.glb'), (await glb(scene, view, {
 // placements), picking what's drawn, Details and Model Details saying what's stretched.
 {
   const nut = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'nut_1')!;
-  const nutMesh = scene.parts[nut.part]!.lods[0]!.mesh;
+  const nutMesh = scene.parts[nut.part]!.meshForExport!;
   const cx = nutMesh.origin[0] + (nutMesh.box!.min[0] + nutMesh.box!.max[0]) / 2;
   const plate = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'plate_1')!;
   const move = (o: readonly number[], k: number) => Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, k * o[0]!,
@@ -127,7 +127,7 @@ fs.writeFileSync(path.join(content, 'as1-extras.glb'), (await glb(scene, view, {
   files['3D/3dmodel.model'] = strToU8(xml);
   fs.writeFileSync(path.join(content, 'as1-transforms.3mf'), zipSync(files));
 }
-fs.writeFileSync(path.join(content, 'as1-noedges.glb'), (await glb(scene, exportView(scene, medium))).bytes);
+fs.writeFileSync(path.join(content, 'as1-noedges.glb'), (await glb(scene, exportView(scene))).bytes);
 // Its parts placed more than once as GPU instances (EXT_mesh_gpu_instancing), which gltf-import puts back.
 fs.writeFileSync(path.join(content, 'as1-instanced.glb'), (await glb(scene, view, { instancing: true })).bytes);
 // 3MF with our extras (the tree, faces) and without (anyone's: flat); open meshes as surfaces, so every part's there.
@@ -196,7 +196,7 @@ fs.writeFileSync(path.join(content, 'warned.stp'), fs.readFileSync(step, 'latin1
   "\n#999999=CARTESIAN_POINT('',(0.,0.,#99999999999));\nENDSEC;\nEND-ISO"), 'latin1');
 // Half transparent everywhere (a copy of the scene's materials at opacity 0.5).
 const clear = { ...scene, materials: scene.materials.map((m) => ({ ...m, opacity: 0.5 })) };
-fs.writeFileSync(path.join(content, 'as1-clear.glb'), (await glb(clear, exportView(clear, medium))).bytes);
+fs.writeFileSync(path.join(content, 'as1-clear.glb'), (await glb(clear, exportView(clear))).bytes);
 const bicycle = path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp');
 fs.copyFileSync(bicycle, path.join(content, 'bicycle.stp'));
 // A part in metres (its placement scales by 1000, as every part of a file in metres).
@@ -249,7 +249,7 @@ let segments = 0;
 const lo = [Infinity, Infinity, Infinity];
 const hi = [-Infinity, -Infinity, -Infinity];
 for (const p of partInstances(scene)) {
-  const m = chooseLod(scene.parts[p.part]!, medium)?.mesh;
+  const m = scene.parts[p.part]!.meshForExport;
   if (!p.visible || !m) continue;
   triangles += m.indices.length / 3;
   for (const e of m.edges ?? []) if (e.kind === 'shared' || e.kind === 'free') segments += e.count - 1;
@@ -602,6 +602,8 @@ await check('tree spinners', async () => {
       return out;
     };
     const load = await watch(() => ui.openUrl('/content/bicycle.stp'));
+    // (Another deflection: Mesh again's keep rule keeps a part's mesh made with the settings' own.)
+    ui.controls().find((c) => c.key === 'Deflection (mm)').setValue(v.settings.linearDeflection * 0.9);
     const remesh = await watch(() => ui.meshAgain(), true);
     return { load, remesh };
   })()`) as { after: Record<string, { compared: number; busy: number; healingRows: number; meshingRows: number;
@@ -999,9 +1001,9 @@ await check('edges off the page', async () => {
     const tess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
       new StepTessellator(new SmlibTessellator()));
     await tess.init();
-    await tessellateScene(petc, tess, { target: 'rendering' });
+    await tessellateScene(petc, tess, { target: 'rendering', forExport: true });
     tess.dispose();
-    fs.writeFileSync(path.join(content, 'petc.glb'), (await glb(petc, exportView(petc, medium))).bytes);
+    fs.writeFileSync(path.join(content, 'petc.glb'), (await glb(petc, exportView(petc))).bytes);
   }
   const r = await page('?check', `(async () => {
     const tasks = [], phases = [];
@@ -2041,6 +2043,9 @@ await check('menu details and groups', async () => {
   // (The details' Name line names the node: Details', the one right-clicked; Selected details', the selection's.)
   expect(a.details.shown && a.details.text.includes(`Name: ${a.names[1]} `) && JSON.stringify(a.details.selected)
     === JSON.stringify([a.ids[0]]), `Details: the node right-clicked's, with Selected details off: ${j}`);
+  // (Asked for from the menu: a part's mesh too, mesh-info.ts's lines.)
+  expect(a.details.text.includes('Mesh: tessellated by ') && a.selectedDetails.text.includes('Mesh: tessellated by '),
+    `Details and Selected details asked for: the part's mesh: ${j}`);
   expect(a.selectedDetails.shown && a.selectedDetails.text.includes(`Name: ${a.names[0]} `),
     `Selected details: the selection's: ${j}`);
   expect(a.afterSelecting, `gone (Selected details off) once the selection changes: ${j}`);
@@ -4799,6 +4804,8 @@ await check('model ownership', async () => {
     // hand every model over afresh).
     const before = graph();
     let again = viewer.nextLoad();
+    // (Another profile each time: Mesh again's keep rule keeps meshes made with the settings' own.)
+    ui.setMeshing({ profile: 'fine' });
     void ui.meshAgain();
     await until(() => viewer.nextLoad() !== again);
     await ui.opened();
@@ -4809,9 +4816,11 @@ await check('model ownership', async () => {
     holding = true;
     again = viewer.nextLoad();
     const t0 = performance.now();
+    ui.setMeshing({ profile: 'coarse' });
     void ui.meshAgain();
     await until(() => kept.filter((e) => e.data.type === 'mesh').length >= 2);
     out.stale = kept.filter((e) => e.data.type === 'mesh').length;
+    ui.setMeshing({ profile: 'medium' });
     void ui.meshAgain();
     // (Released once the second has begun: the first's run is over, its listener gone.)
     await until(() => viewer.nextLoad() > again + 1);
@@ -5495,7 +5504,8 @@ await check('failed faces', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     await viewer.clearCache();
-    ui.setMeshing({ timeout: 0.001 });
+    // (Another profile too: Mesh again's keep rule keeps meshes made with the settings' own, the timeout not one.)
+    ui.setMeshing({ timeout: 0.001, profile: 'fine' });
     const before = viewer.nextLoad();
     void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
@@ -5683,6 +5693,8 @@ await check('meshing timeout', async () => {
     // (The cache emptied first: it answers with the meshes made at startup, and pages share it.)
     await viewer.clearCache();
     control.setValue(0.001);
+    // (Another profile too: Mesh again's keep rule keeps meshes made with the settings' own, the timeout not one.)
+    ui.setMeshing({ profile: 'fine' });
     const short = await again();
     control.setValue(60);
     const long = await again();
@@ -5724,18 +5736,35 @@ await check('tessellated STEP', async () => {
       await cadViewer.idle();
       return { parts: viewer.model.parts, triangles: viewer.stats().triangles };
     };
-    const first = { parts: viewer.model.parts, triangles: viewer.stats().triangles };
+    // (The file's mesh judged at the load: its records on the page.)
+    const file = viewer.graph.scene.parts.find((p) => p.brep)?.meshesFromFile?.[0];
+    const first = { parts: viewer.model.parts, triangles: viewer.stats().triangles,
+      judged: file?.faceTriageRecords?.entityId.length ?? -1, fileTriangles: (file?.indices.length ?? 0) / 3 };
     const control = (name) => ui.controls().find((c) => c.key.startsWith(name));
+    // Nothing changed: kept (Mesh again's keep rule), nothing meshed.
+    const same = await again();
+    const meshedBy = viewer.model.meshing?.meshedBy?.parts;
+    first.kept = { triangles: same.triangles, meshed: meshedBy ? meshedBy.primary + meshedBy.fallback
+      + meshedBy.mixed : -1, done: same.parts.done };
     await viewer.clearCache();
+    // (Another deflection too: Mesh again's keep rule keeps a mesh made with the settings' own, the timeout not one.)
     control('Timeout').setValue(0.001);
+    control('Deflection (mm)').setValue(viewer.settings.linearDeflection * 0.9);
     const failed = await again();
     control('Timeout').setValue(60);
     return { first, failed };
-  })()`) as { after: Record<string, { parts: { total: number; done: number; failed: number }; triangles: number }> };
+  })()`) as { after: Record<string, { parts: { total: number; done: number; failed: number }; triangles: number;
+    judged?: number; fileTriangles?: number; kept?: { triangles: number; meshed: number; done: number } }> };
   const { first, failed } = r.after, j = JSON.stringify(r.after);
+  // The file's 2 triangles cover 1 of the cube's 6 faces, so they never qualify for it (a B-rep part's file mesh is
+  // drawn only where triage chooses it): meshed, ours drawn; meshing failed, its outlines, neither the file's mesh
+  // nor the old tessellation.
   expect(first!.parts.total === 1 && first!.parts.failed === 0 && first!.triangles === 12,
     `the cube meshed: OCCT's 12 triangles in place of the file's 2: ${j}`);
-  expect(failed!.parts.failed === 1 && failed!.triangles === 2, `meshing failed: the file's 2 triangles kept: ${j}`);
+  expect(first!.fileTriangles === 2 && (first!.judged ?? 0) >= 1, `the file's mesh judged at the load: ${j}`);
+  expect(first!.kept?.triangles === 12 && first!.kept.meshed === 0 && first!.kept.done === 1,
+    `Mesh again with nothing changed: the mesh kept, nothing meshed: ${j}`);
+  expect(failed!.parts.failed === 1 && failed!.triangles === 0, `meshing failed: nothing drawn but outlines: ${j}`);
   return undefined;
 });
 // Two planes (a cap missing where another plane cuts): the plate cut across X through its middle (the side above cut
@@ -7144,7 +7173,8 @@ await check('mesh again in place', async () => {
     const fine = { same: viewer.nodes === nodes && viewer.graph === graph, least, meshed: graph.meshes.size,
       triangles: viewer.stats().triangles, parts: viewer.model.parts,
       importing: phases.includes('importing'), again: phases.includes('meshingAgain') };
-    ui.setMeshing({ timeout: 0.001 });
+    // (Another profile too: Mesh again's keep rule keeps meshes made with the settings' own, the timeout not one.)
+    ui.setMeshing({ timeout: 0.001, profile: 'medium' });
     await again();
     const failed = { same: viewer.nodes === nodes, parts: viewer.model.parts, meshed: graph.meshes.size,
       outlined: [...graph.meshes.values()].filter((m) => !m.indices.length && m.faceOutlines?.length).length,
@@ -9112,6 +9142,8 @@ await check('status kept while loading', async () => {
       // (Its classes alone: a load not through the controls has no busy spinner once Mesh again's ends.)
       if (p.phase === 'importing') reading.push(kind().split(' ')[0]);
     };
+    // (Another profile: Mesh again's keep rule keeps meshes made with the settings' own, and would end at once.)
+    ui.setMeshing({ profile: 'fine' });
     void ui.meshAgain();
     await wait(30);
     out.meshingThen = viewer.loading;
@@ -10882,6 +10914,39 @@ await check('edges and vertices in the tree', async () => {
 // icon (named in its tooltip) and in the view's context menu's header for a face picked there; Details giving a
 // cylinder's and a circle's radius, a vertex's point; faces' areas the sum of each one's; a part's volume on the exact
 // geometry (healed: the analysis's) near its mesh's; an assembly's the sum of its placements'.
+// A part's mesh in Details (mesh-info.ts): ours, the backends and parameters it was made with and its records' worst; a
+// face's own row; a glTF part's, the file's, judged at the load (as1.glb names no faces).
+await check('mesh in details', async () => {
+  const lines = `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    ui.setTree({ open: true, detail: true });
+    const m = viewer.nodes;
+    const part = m.nodes.find((n) => n.kind === 'part' && n.object?.userData.part !== undefined);
+    const face = m.children(part.id).flatMap((g) => m.children(g)).find((id) => m.nodes[id].kind === 'face');
+    // (As the context menu's Details shows them; the panel that follows the selection, without them.)
+    const d = (ids) => { ui.select(ids); return ui.details(true); };
+    const plain = (ui.select([part.id]), ui.details());
+    return { part: d([part.id]), face: face === undefined ? [] : d([face]), plain };
+  })()`;
+  const step = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, lines) as
+    { after: { part: string[]; face: string[]; plain: string[] } };
+  const gltf = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, lines) as
+    { after: { part: string[]; face: string[]; plain: string[] } };
+  const has = (ls: string[], start: string) => ls.some((l) => l.startsWith(start));
+  const j = JSON.stringify({ step: step.after, gltf: gltf.after });
+  expect(has(step.after.part, 'Mesh: tessellated by tess-kerne')
+    && has(step.after.part, 'Made for rendering: deflection ') && has(step.after.part, 'Off the surfaces: worst ')
+    && has(step.after.part, 'Normals off the surfaces: worst '),
+  `a STEP part's mesh: ${j}`);
+  expect(!step.after.plain.some((l) => l.startsWith('Mesh: ')) && step.after.plain.length > 0,
+    `the panel that follows the selection without them: ${j}`);
+  expect(has(step.after.face, 'Off its surface: ') && has(step.after.face, 'Normals off its surface: '),
+    `a face's record: ${j}`);
+  // (as1.glb names no faces: its records have no rows.)
+  expect(has(gltf.after.part, 'Mesh: the file\'s') && has(gltf.after.part, 'Judged: no faces named')
+    && !has(gltf.after.part, 'Made for '), `a glTF part's mesh, judged: ${j}`);
+  return undefined;
+});
 await check('geometry in the tree and details', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/arm.stpZ')}&check&heal=1`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -14326,7 +14391,9 @@ await check('export', async () => {
   // Read back with our importer: as many placed triangles as the viewer draws.
   const back = (await importGltf(Buffer.from(a.plain, 'base64'))).scene;
   let placed = 0;
-  for (const pi of partInstances(back)) placed += (back.parts[pi.part]!.lods[0]?.mesh.indices.length ?? 0) / 3;
+  for (const pi of partInstances(back)) {
+    placed += (back.parts[pi.part]!.meshesFromFile?.[0]?.indices.length ?? 0) / 3;
+  }
   expect(placed === a.drawn && placed > 0, `read back: ${placed} triangles placed, ${a.drawn} drawn`);
   expect(a.back.pick && a.back.positions && a.back.detached === 0 && a.back.attributes > 50, `the meshes back: ${j}`);
   expect(a.embedded.files.length === 1 && a.embedded.files[0].name === 'as1.gltf' &&
@@ -14348,6 +14415,197 @@ await check('export', async () => {
 // swallowed, its meshes handed away all the same (as a dead worker keeps them), the silence allowed 1.5 s: the watchdog
 // says so, an error dialog, the worker stopped, and the model loaded and meshed again as it was, its view and overrides
 // kept, its meshes back (no detached attributes), the controls' meshing as they were.
+// Export's B-rep meshing...: without it, the viewer's meshing (the format's target); with it, the session's choice
+// (here the fine profile: finer than every part's drawn mesh, so each placed B-rep part meshed for the export, told
+// in the busy dialog), the viewer's own settings untouched, later exports starting from it, The viewer's setting it
+// back; disabled where no meshes are written (STEP without them).
+/** One export in the export meshes check: its dialog's meshing note before and after B-rep meshing..., the file. */
+type ExportRun = { before: string; disabled: boolean; after?: string; size?: number; lines?: string[];
+  profileShown?: string };
+await check('export meshes', async () => {
+  const r = await page(`?check`, `(async () => {
+    await cadViewer.ready;
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    await ui.openUrl('/content/as1.stp');
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    const files = [];
+    window.showSaveFilePicker = async (o) => {
+      const f = { name: o.suggestedName };
+      files.push(f);
+      return { createWritable: async () => ({ write: async (d) => { f.bytes = new Uint8Array(await d.arrayBuffer()); },
+        close: async () => {} }) };
+    };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    // The busy dialog's lines while it's open.
+    const lines = [];
+    const watch = new MutationObserver(() => { const b = dialog('exporting');
+      const t = b?.querySelector('p')?.textContent; if (t && lines.at(-1) !== t) lines.push(t); });
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    const choose = (d, key, value) => { const s = d.querySelector('select[data-key=' + key + ']'); s.value = value;
+      s.dispatchEvent(new Event('change')); };
+    // Export... as GLB: with \`meshing\` set, B-rep meshing... opened first and its profile chosen (or The viewer's).
+    const run = async (format, meshing, peek) => {
+      files.length = 0;
+      lines.length = 0;
+      const done = exp.getValue().call(exp.object);
+      const d = await waitFor(() => dialog('export'));
+      choose(d, 'format', format);
+      const note = () => d.querySelector('[data-key=meshingNote]').textContent;
+      const out = { before: note(), disabled: d.querySelector('button[data-key=meshing]').disabled };
+      if (meshing) {
+        d.querySelector('button[data-key=meshing]').click();
+        const m = await waitFor(() => dialog('exportMeshing'));
+        out.opened = m.querySelector('select')?.value;
+        const profile = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+          === 'Profile');
+        out.profileShown = profile?.querySelector('select')?.selectedOptions[0]?.textContent;
+        if (meshing === 'viewers') [...m.querySelectorAll('button')].find((b) => b.textContent.trim()
+          === "The viewer's").click();
+        else { const s = profile.querySelector('select');
+          s.value = [...s.options].find((o) => o.textContent === meshing).value; s.dispatchEvent(new Event('change')); }
+        m.querySelector('button.primary').click();
+        await waitFor(() => !dialog('exportMeshing'));
+        out.after = note();
+      }
+      if (peek) { d.querySelector('button[value=cancel]').click(); await done; return out; }
+      d.querySelector('button.primary').click();
+      await done;
+      return { ...out, size: files[0]?.bytes?.length ?? 0, lines: [...lines] };
+    };
+    const settings = { ...viewer.settings };
+    const plain = await run('glb');
+    const fine = await run('glb', 'Fine');
+    const again = await run('glb', undefined, true);
+    const back = await run('glb', 'viewers');
+    const step = await run('step', undefined, true);
+    watch.disconnect();
+    return { plain, fine, again, back, step, parts: viewer.model.parts.total,
+      same: JSON.stringify(settings) === JSON.stringify(viewer.settings) };
+  })()`) as { after: Record<'plain' | 'fine' | 'again' | 'back' | 'step', ExportRun> & { parts: number;
+    same: boolean } };
+  const a = r.after, j = JSON.stringify(r.after);
+  expect(a.plain.before === 'meshes for rendering, medium (the viewer\'s)' && !a.plain.disabled,
+    `the viewer's meshing by default: ${j}`);
+  expect(a.fine.after === 'meshes for rendering, fine (chosen here)' && a.fine.profileShown === 'Medium',
+    `B-rep meshing... from the viewer's, fine chosen: ${j}`);
+  expect((a.fine.lines ?? []).includes(`Meshing ${a.parts} of ${a.parts} parts for the export; the view is paused `
+    + 'until the file is made.'), `every part meshed for the fine export, told: ${j}`);
+  expect(a.fine.size! > a.plain.size! && a.plain.size! > 0, `the fine export larger: ${j}`);
+  expect(a.again.before === 'meshes for rendering, fine (chosen here)', `the next export starts from it: ${j}`);
+  expect(a.back.after === 'meshes for rendering, medium (the viewer\'s)' || a.back.after
+    === 'meshes for rendering, medium (chosen here)', `The viewer's sets it back: ${j}`);
+  expect(a.step.disabled && a.step.before === 'no meshes written', `STEP without meshes: none: ${j}`);
+  expect(a.same, `the viewer's settings untouched: ${j}`);
+  return undefined;
+});
+// A STEP file with each B-rep part's mesh beside it (our own export, AP242 with meshes): each file mesh judged
+// against its model and chosen, so drawn, nothing meshed; Mesh again for manufacturing at 0.0035 mm (every file
+// mesh's measured distance more than twice that, manufacturing's error: rendering's is ten times), ours made; back to
+// rendering at medium, the file's chosen again.
+await check('B-rep parts from their file meshes', async () => {
+  const r = await page(`?check`, `(async () => {
+    await cadViewer.ready;
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    await ui.openUrl('/content/as1.stp');
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    let bytes;
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async (d) => {
+      bytes = new Uint8Array(await d.arrayBuffer()); }, close: async () => {} }) });
+    const done = exp.getValue().call(exp.object);
+    const d = await waitFor(() => document.querySelector('dialog.cv-dialog[data-key=export]'));
+    const s = d.querySelector('select[data-key=format]'); s.value = 'step'; s.dispatchEvent(new Event('change'));
+    const b = d.querySelector('input[data-key=stepMeshes]'); b.checked = true; b.dispatchEvent(new Event('change'));
+    d.querySelector('button.primary').click();
+    await done;
+    await ui.openFiles([new File([bytes], 'back.stp')]);
+    await cadViewer.idle();
+    // (The slot drawn: the target's.)
+    const slot = () => ({ rendering: 'meshForRendering', manufacturing: 'meshForManufacturing' })[viewer.settings.target];
+    const state = () => ({ parts: viewer.graph.scene.parts.filter((p) => p.brep).map((p) => ({
+      judged: !!p.meshesFromFile?.[0]?.faceTriageRecords, drawn: p[slot()]?.provenance ?? 'none',
+      shown: viewer.graph.meshes.get(viewer.graph.scene.parts.indexOf(p)) === p[slot()],
+      worst: Math.max(...Array.from(p.meshesFromFile[0].faceTriageRecords.maxSurfaceDeflectionMillimeters)
+        .filter(Number.isFinite)) })),
+      counts: { ...viewer.model.parts }, meshed: viewer.model.meshing?.meshedBy?.parts });
+    // (Settings by their controls' keys, in order.)
+    const again = async (set) => {
+      const before = viewer.nextLoad();
+      for (const [k, v] of set) ui.controls().find((c) => c.key === k).setValue(v);
+      void ui.meshAgain();
+      for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await cadViewer.idle();
+      return state();
+    };
+    const loaded = state();
+    const fine = await again([['Target', 'manufacturing'], ['Deflection (mm)', 0.0035]]);
+    const medium = await again([['Target', 'rendering'], ['Profile', 'medium']]);
+    return { loaded, fine, medium };
+  })()`) as { after: Record<'loaded' | 'fine' | 'medium', { parts: { judged: boolean; drawn: string;
+    shown: boolean; worst: number }[]; counts: { total: number; done: number; failed: number };
+    meshed?: { primary: number; fallback: number; mixed: number } }> };
+  const { loaded, fine, medium } = r.after, j = JSON.stringify(r.after);
+  const all = (x: typeof loaded, drawn: string) => x.parts.length === 5 && x.parts.every((p) => p.judged
+    && p.drawn === drawn && p.shown) && x.counts.done === 5 && x.counts.failed === 0;
+  const made = (x: typeof loaded) => (x.meshed?.primary ?? 0) + (x.meshed?.fallback ?? 0) + (x.meshed?.mixed ?? 0);
+  expect(all(loaded, 'file') && made(loaded) === 0, `loaded: every B-rep part its file's mesh, none meshed: ${j}`);
+  expect(loaded.parts.every((p) => p.worst > 2 * 0.0035), `the premise: every file mesh off by more than 0.007 mm: `
+    + j);
+  expect(all(fine, 'tessellated') && made(fine) === 5, `manufacturing, 0.0035 mm: ours made for every part: ${j}`);
+  expect(all(medium, 'file') && made(medium) === 0, `medium again: the file's chosen again: ${j}`);
+  return undefined;
+});
+// Export's B-rep meshing... recorded once an export takes it (exportMeshing); a replay sets it for the page's later
+// exports, the next Export... starting from it.
+await check('export meshing recorded', async () => {
+  const exportWith = `async (choose) => {
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async () => {},
+      close: async () => {} }) });
+    const done = exp.getValue().call(exp.object);
+    const d = await waitFor(() => dialog('export'));
+    if (choose) {
+      d.querySelector('button[data-key=meshing]').click();
+      const m = await waitFor(() => dialog('exportMeshing'));
+      const s = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+        === 'Profile').querySelector('select');
+      s.value = [...s.options].find((o) => o.textContent === 'Fine').value;
+      s.dispatchEvent(new Event('change'));
+      m.querySelector('button.primary').click();
+      await waitFor(() => !dialog('exportMeshing'));
+    }
+    const note = d.querySelector('[data-key=meshingNote]').textContent;
+    d.querySelector(choose ? 'button.primary' : 'button[value=cancel]').click();
+    await done;
+    return note;
+  }`;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    cadViewer.record(true);
+    await (${exportWith})(true);
+    return { rec: cadViewer.record(false) };
+  })()`) as { after: { rec: { events: Record<string, unknown>[] } } };
+  const ev = r.after.rec.events.filter((e) => e.type === 'exportMeshing');
+  expect(ev.length === 1 && (ev[0]!.meshing as { profile: string }).profile === 'fine',
+    `recorded: ${JSON.stringify(ev)}`);
+  const replayed = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const report = await cadViewer.replay(${JSON.stringify(r.after.rec)});
+    await cadViewer.idle();
+    return { divergences: report.divergences, note: await (${exportWith})(false) };
+  })()`) as { after: { divergences: unknown[]; note: string } };
+  expect(replayed.after.note === 'meshes for rendering, fine (chosen here)',
+    `replayed: the next export starts from it: ${JSON.stringify(replayed.after)}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

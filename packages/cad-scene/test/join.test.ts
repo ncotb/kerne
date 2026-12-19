@@ -432,7 +432,7 @@ test('join: splitFlips\' why, moveTurns: a point moved onto the neighbour\'s tur
 /** A one-part scene of the cube. */
 const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
   properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-    origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+    origin: [0, 0, 0], brep: { model: d } }] });
 
 /** A backend answering with `r` and the open-edge error its open edges make (as every backend gives it). */
 function backend(r: TessellationResult) {
@@ -460,7 +460,7 @@ test('tessellateScene with a tidier: each part joined, filled and oriented by it
   const s1 = scene(), there = await tessellateScene(s1, backend(tj), { target: 'rendering', linearDeflection: D,
     tidier });
   assert.deepEqual(there.diagnostics, here.diagnostics);
-  assert.deepEqual(s1.parts[0]!.lods, s0.parts[0]!.lods);
+  assert.deepEqual(s1.parts[0]!.meshForRendering, s0.parts[0]!.meshForRendering);
   assert.deepEqual(asked.map((q) => [q.options.join, q.options.fill, q.options.orient, q.options.zip, q.compose]),
     [[true, true, true, false, undefined]]);
   assert.ok(asked[0]!.model.buffer === d.buffer && asked[0]!.options.deflection === D);
@@ -479,7 +479,7 @@ test('tessellateScene with a tidier: each part joined, filled and oriented by it
     tidier: async () => { throw new Error(timedOut); } });
   assert.deepEqual(failed.diagnostics, [{ ...coded('error', 'tessellation.failed', { error: timedOut }),
     source: { format: 'step', id: 7 } }]);
-  assert.deepEqual(s2.parts[0]!.lods, []);
+  assert.equal(s2.parts[0]!.meshForRendering, undefined);
   assert.equal(failed.meshes.size, 0);
   // (As a backend that times out leaves it.)
   const s3 = scene(), timing = backend(tj);
@@ -500,12 +500,12 @@ test('tessellateScene joins each part (edges asked for, kept only if asked), the
   const diagnostics = all.filter((x) => !judged(x));
   assert.equal(t.asked[0]!.edges, true);
   assert.deepEqual(diagnostics, [{ ...joinedNote(joinEdges(d, tj, D).joined), source: { format: 'step', id: 7 } }]);
-  const mesh = s.parts[0]!.lods[0]!.mesh;
+  const mesh = s.parts[0]!.meshForRendering!;
   assert.equal(mesh.edges, undefined);
   // Asked for edges: the joined polylines kept.
   const s2 = scene();
   await tessellateScene(s2, backend(tj), { target: 'rendering', measures: false, linearDeflection: D, edges: true });
-  assert.equal(s2.parts[0]!.lods[0]!.mesh.edges!.length, 12);
+  assert.equal(s2.parts[0]!.meshForRendering!.edges!.length, 12);
   // One edge joinable, another not (a corner off by more than the deflection): the error the one left.
   const both = withPoint(quads(d, { face: 22, corner: 0, by: [0, 0, 3 * D] }), 21, 0);
   const s3 = scene();
