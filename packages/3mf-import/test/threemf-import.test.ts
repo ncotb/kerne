@@ -4,8 +4,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import fs from 'node:fs';
 import path from 'node:path';
 import { exportView, identity, leafParts, multiply, partInstances, placedName, pruneView, scaleMesh, scaling,
-  tessellateScene, validate, viewDifferences, type ExportNode, type Mat4, type Mesh, type Occurrence, type PartRef,
-  type Diagnostic, type Scene, CHECK } from '@ncotb/cad-scene';
+  tessellateScene, topologyProblems, validate, viewDifferences, type ExportNode, type Mat4, type Mesh,
+  type Occurrence, type PartRef, type Diagnostic, type Scene, CHECK } from '@ncotb/cad-scene';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
 import { float32Text, threemf, transformText, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { StepTessellator } from '@ncotb/step-export';
@@ -293,6 +293,32 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
   const last = tm.indices.length - 3;
   assert.deepEqual([0, 2].map((k) => Array.from(tm.normals!.subarray(3 * tm.indices[last + k]!,
     3 * tm.indices[last + k]! + 3)).map((x) => Math.round(x * 1e6) / 1e6 + 0)), [[1, 0, 0], [1, 0, 0]]);
+});
+
+test('which vertices are one point: the file\'s own vertices, by topology, whatever their positions', () => {
+  // The cube: 8 file vertices, each split by normal into 3 (one per face at its corner), each three one class whose
+  // representative is its first; closed by its classes.
+  const r = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, '', ...SHARED_CUBE)}</resources>`
+    + '<build><item objectid="1"/></build>') }));
+  const box = r.scene.parts[0]!.meshesFromFile![0]!;
+  assert.equal(box.splitOfBy, 'topology');
+  const at = (m: Mesh, v: number) => Array.from(m.positions.subarray(3 * v, 3 * v + 3)).join();
+  // (The cube's corners are 8 distinct points: a class is the vertices at one of them, its least index first.)
+  const least = new Map<string, number>();
+  for (let v = 0; v < 24; v++) if (!least.has(at(box, v))) least.set(at(box, v), v);
+  assert.equal(least.size, 8);
+  assert.deepEqual(Array.from(box.splitOf!), Array.from({ length: 24 }, (_, v) => least.get(at(box, v))));
+  assert.deepEqual(topologyProblems(box), { by: 'topology', problems: [] });
+  // Each triangle's own three vertices, smooth so none split: every vertex its own class, the array not kept, and
+  // open by its classes (the file says no triangle shares a point), though closed by position.
+  const [v, t] = SHARED_CUBE, own = t.flatMap((x) => x.map((k) => v[k]!));
+  const apart = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, '', own, t.map((_, k) =>
+    [3 * k, 3 * k + 1, 3 * k + 2]))}</resources><build><item objectid="1"/></build>`) }), { creaseAngle: Math.PI });
+  const am = apart.scene.parts[0]!.meshesFromFile![0]!;
+  assert.deepEqual([am.positions.length / 3, am.splitOf, am.splitOfBy], [36, undefined, 'topology']);
+  assert.deepEqual(topologyProblems(am).problems.map((x) => [x.kind, 'edges' in x ? x.edges : 0]),
+    [['boundary', 36]]);
+  assert.deepEqual(topologyProblems({ ...am, splitOfBy: undefined }).problems, []);
 });
 
 test('colours: faces by colour wherever their triangles are, per-triangle properties, alpha, closed by type', () => {

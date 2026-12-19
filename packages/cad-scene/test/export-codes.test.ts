@@ -64,6 +64,8 @@ const WORDS: { [C in keyof ExportDiagnosticData]: [ExportDiagnosticData[C], stri
     [{ triangles: 1, parts: 1 }, '1 degenerate triangle dropped from 1 part mesh (two corners at one position)'],
     [{ triangles: 3, parts: 2 }, '3 degenerate triangles dropped from 2 part meshes (two corners at one position)'],
   ],
+  'export.weldedByPosition': [[{ parts: 1 }, '1 part mesh joined by position, not by the model\'s topology'],
+    [{ parts: 2 }, '2 part meshes joined by position, not by the model\'s topology']],
 };
 
 /** Each STEP writer problem and its words. */

@@ -428,7 +428,7 @@ A triangle mesh, with any wireframe edges, curves and points, in the [part](#par
 | `normals?` | `Float32Array` | 3 numbers a vertex: its normal |
 | `indices` | `Uint32Array` | 3 a triangle |
 | `splitOf?` | `Uint32Array` | which vertices are one point: vertex i is a split of `splitOf[i]`, its class's smallest index; every vertex of a class has the same position (float32 bits, -0 and 0 one) and may differ in every other attribute; absent where `splitOfBy` is present and no vertex is a split of another. Where shells touch at a point (or a shell is pinched there), each fan of triangles at it is its own class: the mesh topologically manifold with coincident positions, the touching geometric incidence (`fansOf` finds a merged mesh's vertices of more than one fan) |
-| `splitOfBy?` | `'topology' \| 'position'` | how the classes were made: from the model's topology (its edges' and vertices' samples), or by welding exact positions; absent (with `splitOf`): unknown. `topologyProblems(mesh)` judges closure on the merged indices (`mergedIndices`), and `checkSplitOf` the classes themselves (split.ts) |
+| `splitOfBy?` | `'topology' \| 'position'` | how the classes were made: from the model's topology (its edges' and vertices' samples), or by welding exact positions; absent (with `splitOf`): unknown. A file mesh has them from its file where the file says which vertices are one point (3MF's one vertex per point: `topology`), else welded by position once, at import (`classesByPosition`: glTF, AP242 tessellated). `topologyProblems(mesh)` judges closure on the merged indices (`mergedIndices`), and `checkSplitOf` the classes themselves (split.ts) |
 | `faces` | `{ source: number \| null; start: number; count: number }[]` | index ranges per face, partitioning `indices`; a face may repeat |
 | `edgePositions?` | `Float32Array` | the B-rep's edges' polylines, all concatenated |
 | `edges?` | `{ source: number \| null; start: number; count: number; kind: EdgeKind; dihedral?: number }[]` | each edge's points in `edgePositions`: `kind` its [`EdgeKind`](#edgekind), `dihedral` for a shared edge the largest angle between the two faces' normals along it (radians) |
@@ -663,6 +663,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `export.hiddenLeftOut` | `{ count: number; format: '3MF' \| 'glTF' }` | Hidden part instances left out, the format having no visibility (3MF; glTF without KHR_node_visibility). |
 | `export.transparentOpaque` | `{ count: number }` | Transparent materials written opaque (3MF's colorgroup colours are opaque). |
 | `export.degenerateDropped` | `{ triangles: number; parts: number }` | Degenerate triangles (two corners at one position) dropped from `parts` part meshes (3mf-export). |
+| `export.weldedByPosition` | `{ parts: number }` | Part meshes whose vertices were joined by exact position, their classes not by the model's topology (Mesh's `splitOfBy` `position` or absent; 3mf-export). |
 | `kerne.unsplit` | `{ faces: number[] }` | Faces still wanting their edges split when the rounds ran out. |
 | `kerne.unsettled` | `{ faces: number[] }` | Faces with a seam whose side in (u, v) their neighbours didn't settle. |
 | `kerne.capped` | `{ faces: number[] }` | Faces failed with refinement stopped at their point cap. |

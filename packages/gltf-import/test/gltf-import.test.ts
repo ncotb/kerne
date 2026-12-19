@@ -747,3 +747,22 @@ test('a foreign glTF: a node\'s own mesh beside its children a file mesh too', a
     assert.deepEqual([p.meshesFromFile?.length, 'lods' in p, p.meshesFromFile?.[0]!.provenance], [1, false, 'file']);
   }
 });
+
+test('a foreign glTF: which vertices are one point, by position once at import, apart where only a corner touches',
+  async () => {
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const acc = (type: 'VEC3' | 'SCALAR', a: Float32Array | Uint16Array) => doc.createAccessor().setType(type)
+    .setArray(a as never).setBuffer(buffer);
+  // Two unit squares, each its own four vertices, beside each other along x = 1 (vertices 1, 2 and 4, 7 at its ends);
+  // a triangle whose corner 8 is at the first square's corner 3 but which shares no edge with it.
+  const pos = acc('VEC3', Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 2, 0, 0, 2, 1, 0, 1, 1, 0,
+    0, 1, 0, -1, 2, 0, 0, 2, 0));
+  const ix = acc('SCALAR', Uint16Array.of(0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 10, 9));
+  doc.createScene('world').addChild(doc.createNode('n').setMesh(doc.createMesh('m')
+    .addPrimitive(doc.createPrimitive().setAttribute('POSITION', pos).setIndices(ix))));
+  const { scene: s } = await importAsRead(await new WebIO().writeBinary(doc));
+  const m = s.parts[0]!.meshesFromFile![0]!;
+  assert.deepEqual([m.splitOfBy, m.positions.length / 3], ['position', 11]);
+  assert.deepEqual(Array.from(m.splitOf!), [0, 1, 2, 3, 1, 5, 6, 2, 8, 9, 10]);
+});

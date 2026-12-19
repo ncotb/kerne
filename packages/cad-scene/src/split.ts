@@ -198,6 +198,19 @@ export function splitByPosition(positions: Float32Array, indices: Uint32Array): 
   return splitPerFan(stored(splitOf, 'position'), indices);
 }
 
+/**
+ * A mesh read from a file without a model (no topology to say which vertices are one point) given its classes by
+ * welding exact positions, once (splitByPosition; `position`); one whose classes are known is left as it is. In place.
+ */
+export function classesByPosition<T extends SplitClasses & { positions: Float32Array; indices: Uint32Array }>(m: T):
+  T {
+  if (m.splitOfBy) return m;
+  const c = splitByPosition(m.positions, m.indices);
+  if (c.splitOf) m.splitOf = c.splitOf;
+  m.splitOfBy = 'position';
+  return m;
+}
+
 /** Each vertex's representative: `splitOf[v]`, or v itself where the classes are the identity or unknown. */
 export function representative(m: SplitClasses, v: number): number {
   return m.splitOf ? m.splitOf[v]! : v;

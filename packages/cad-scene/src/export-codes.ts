@@ -107,6 +107,11 @@ export interface ExportDiagnosticData {
   'export.transparentOpaque': { count: number };
   /** Degenerate triangles (two corners at one position) dropped from `parts` part meshes (3mf-export). */
   'export.degenerateDropped': { triangles: number; parts: number };
+  /**
+   * Part meshes whose vertices were joined by exact position, their classes not by the model's topology (Mesh's
+   * `splitOfBy` `position` or absent; 3mf-export).
+   */
+  'export.weldedByPosition': { parts: number };
 }
 
 /** A writer's problem in words, its count and the first of its ids. */
@@ -149,4 +154,6 @@ export const EXPORT_MESSAGES: { readonly [C in keyof ExportDiagnosticData]: (dat
       + 'opaque (colorgroup colours are opaque)',
     'export.degenerateDropped': ({ triangles: t, parts: p }) => `${t} degenerate ${t === 1 ? 'triangle' : 'triangles'} `
       + `dropped from ${p} part ${p === 1 ? 'mesh' : 'meshes'} (two corners at one position)`,
+    'export.weldedByPosition': ({ parts: p }) => `${p} part ${p === 1 ? 'mesh' : 'meshes'} joined by position, `
+      + 'not by the model\'s topology',
   };

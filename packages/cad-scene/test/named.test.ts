@@ -263,6 +263,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'export.hiddenLeftOut': [[{ count: 2, format: '3MF' }, []]],
   'export.transparentOpaque': [[{ count: 2 }, []]],
   'export.degenerateDropped': [[{ triangles: 2, parts: 1 }, []]],
+  'export.weldedByPosition': [[{ parts: 2 }, []]],
 };
 
 const each = (f: (code: DiagnosticCode, data: never, want: Named[]) => void) => {

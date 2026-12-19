@@ -26,6 +26,7 @@ import { RECORDS_VERSION } from './records.ts';
 import { leafParts } from './leaf.ts';
 import { identity, multiply, scaling } from './walk.ts';
 import { scalePart } from './mesh.ts';
+import { classesByPosition, splitConcat, type SplitOfBy } from './split.ts';
 
 export type TreeExtras = { [key: string]: unknown };
 
@@ -58,6 +59,13 @@ export interface TreeMesh {
   extras?: TreeExtras;
   /** Draco with our extras: each vertex's face, an index into `extras.faces` (65535: none). */
   vertexFaces?: ArrayLike<number>;
+  /**
+   * Which vertices are one point where the file says (Mesh's fields, split.ts): vertex i a split of `splitOf[i]`.
+   * Absent: the file doesn't say, and the scene's mesh is welded by position.
+   */
+  splitOf?: Uint32Array;
+  /** How the file's classes were made (with `splitOf`, or alone: every vertex its own). */
+  splitOfBy?: SplitOfBy;
 }
 
 export interface TreeNode {
@@ -257,7 +265,18 @@ function triangles(meshes: TreeMesh[]): { mesh: Mesh; faceMaterial: Map<number, 
   const known = faces.some((f) => f.source !== null);
   const mesh: Mesh = { origin: [0, 0, 0], positions, indices: Uint32Array.from(indices), faces: known ? faces : [] };
   if (normals) mesh.normals = normals;
+  Object.assign(mesh, joinedClasses(meshes, mesh));
   return { mesh, faceMaterial, groups };
+}
+
+/**
+ * The classes of meshes laid end to end in `mesh` (their vertices in order, as triangles() and a node of several
+ * foreign meshes lay them): where every one's file says (splitConcat).
+ */
+function joinedClasses(meshes: TreeMesh[], mesh: Mesh): Pick<Mesh, 'splitOf' | 'splitOfBy'> {
+  return splitConcat(meshes.map((m) => ({ ...m.splitOf ? { splitOf: m.splitOf } : {},
+    ...m.splitOfBy ? { splitOfBy: m.splitOfBy } : {}, vertices: m.positions.length / 3 })), mesh.positions,
+  mesh.indices);
 }
 
 /** Our part node's mesh: its triangles, and its children's edges, curves and points. */
@@ -532,6 +551,7 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
         }
         mesh = { origin: [0, 0, 0], positions: pos, indices: ix, faces };
         if (nor) mesh.normals = nor;
+        Object.assign(mesh, joinedClasses(tris, mesh));
       }
       if (edges.length && mesh.indices.length) Object.assign(mesh, edgesOf(edges));
       const placed = (list: { m: TreeMesh; matrix: Mat4 }[], pairs: boolean): number[] => list.flatMap(({ m,
@@ -677,6 +697,8 @@ function otherMesh(m: TreeMesh): Mesh {
   });
   const mesh: Mesh = { origin: [0, 0, 0], positions: m.positions, indices, faces: m.groups.length > 1 ? faces : [] };
   if (m.normals) mesh.normals = m.normals;
+  if (m.splitOf) mesh.splitOf = m.splitOf;
+  if (m.splitOfBy) mesh.splitOfBy = m.splitOfBy;
   return mesh;
 }
 
@@ -738,5 +760,7 @@ export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: 
   if (axes) scene.fileAxes = axes;
   // (Our files written before 2026-11-01 placed a leaf product as a component holding its part.)
   leafParts(scene);
+  // Which vertices are one point: the file's meshes say only by position.
+  for (const part of scene.parts) for (const mesh of part.meshesFromFile ?? []) classesByPosition(mesh);
   return { scene, diagnostics: b.diagnostics };
 }

@@ -267,6 +267,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'export.hiddenLeftOut': none,
   'export.transparentOpaque': none,
   'export.degenerateDropped': none,
+  'export.weldedByPosition': none,
 };
 
 function namedBy<C extends DiagnosticCode>(code: C, data: DiagnosticData[C]): Named[] {
