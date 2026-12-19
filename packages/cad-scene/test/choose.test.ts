@@ -585,9 +585,10 @@ test('triage: tessellateScene and FallbackTessellator class faces by their `tria
   const one = fake('a', reported), s1 = scene();
   const out = await tessellateScene(s1, one, { target: 'rendering', linearDeflection: 0.01,
     angularDeflection: 0.5, triage });
-  // The level says where its counts came from: the backend's reported counts here; counted by a triage that counts
-  // (as a pool's job does where the backend reports none); none where neither.
+  // The level and the mesh say where its counts came from: the backend's reported counts here; counted by a triage
+  // that counts (as a pool's job does where the backend reports none); none where neither.
   assert.equal(s1.parts[0]!.lods[0]!.expectedFrom, 'reported');
+  assert.equal(s1.parts[0]!.meshForRendering!.expectedFrom, 'reported');
   const counts = { entityId: Float64Array.of(22), count: Float64Array.of(5) };
   for (const [t, from] of [[(x: TriageInput) => triagePart(x, async () => counts), 'counted'],
     [undefined, 'none']] as const) {
@@ -595,6 +596,7 @@ test('triage: tessellateScene and FallbackTessellator class faces by their `tria
     await tessellateScene(s2, fake('a', sound), { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5,
       ...(t ? { triage: t } : {}) });
     assert.equal(s2.parts[0]!.lods[0]!.expectedFrom, from);
+    assert.equal(s2.parts[0]!.meshForRendering!.expectedFrom, from);
   }
   const summary = out.diagnostics.find((d) => hasCode(d, 'target.summary'));
   assert.ok(summary && hasCode(summary, 'target.summary'));

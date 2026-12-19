@@ -1,15 +1,18 @@
 // The details of a selection, as lines of text (docs/dev-notes.md): how many of each kind; for one node its name,
-// kind, place in the tree and, for a part, which placement of its part it is, for a failed face why where its backend
-// said (`causes`: problems.ts's faceCausesOf), for a face, edge or curve its surface or curve with its parameters and
-// for a vertex or point where it is (geometry-info.ts); then the totals over what the selection covers: the faces'
-// area on the exact geometry (the measures', the oracle's with its error), whole parts' volume (the analysis's shell
-// volumes, and their meshes'), meshes and triangles with their area, lines and segments with their length, points;
-// and the selection's STEP ids (step-ids.ts), cut short past about 50 characters. Millimetres; ASCII only (mm^2).
+// kind, place in the tree and, for a part, which placement of its part it is and its mesh (mesh-info.ts: where it came
+// from, what it was made with, what its records say), for a face its row of those records, for a failed face why
+// where its backend said (`causes`: problems.ts's faceCausesOf), for a face, edge or curve its surface or curve with
+// its parameters and for a vertex or point where it is (geometry-info.ts); then the totals over what the selection
+// covers: the faces' area on the exact geometry (the measures', the oracle's with its error), whole parts' volume (the
+// analysis's shell volumes, and their meshes'), meshes and triangles with their area, lines and segments with their
+// length, points; and the selection's STEP ids (step-ids.ts), cut short past about 50 characters. Millimetres; ASCII
+// only (mm^2).
 
 import { BODY_KIND, type BrepAnalysis, type BrepData } from '@ncotb/cad-brep';
 import type { Measures, Mesh } from '@ncotb/cad-scene';
 import { geometryText, meshVolume, oracleVolume, pointText, vertexPoint } from './geometry-info.ts';
 import { itemsOf } from './items.ts';
+import { faceRecordLines, meshLines } from './mesh-info.ts';
 import type { Kind, NodeModel } from './model.ts';
 import type { FaceReport } from './scene-graph.ts';
 import { instancesOf, measure, piecesOf } from './selection.ts';
@@ -37,12 +40,18 @@ export interface DetailSources {
   modelOf(part: number): BrepData | undefined;
   analysisOf(part: number): BrepAnalysis | undefined;
   meshOf(part: number): Mesh | undefined;
+  /** The meshes its file gave (Part.meshesFromFile). */
+  fileMeshesOf(part: number): readonly Mesh[];
   measuresOf(part: number): Measures | undefined;
 }
 
-/** `heading`: the first line's word (Highlighted for what's under the mouse while nothing is selected). */
+/**
+ * `heading`: the first line's word (Highlighted for what's under the mouse while nothing is selected); `meshes`: a
+ * part's mesh and a face's records too (mesh-info.ts: several lines, so only where Details is asked for, not in the
+ * panel that follows the selection).
+ */
 export function details(model: NodeModel, ids: readonly number[], causes?: ReadonlyMap<number, string>,
-  sources?: DetailSources, heading = 'Selected'): string[] {
+  sources?: DetailSources, heading = 'Selected', meshes = false): string[] {
   if (!ids.length) return ['Nothing selected.'];
   const out: string[] = [];
   const counts = new Map<Kind, number>();
@@ -66,6 +75,10 @@ export function details(model: NodeModel, ids: readonly number[], causes?: Reado
       // (Its placement's mirror, scale or shear baked into the part: placements are rigid.)
       const stretched = n.object?.userData.stretched as string | undefined;
       if (stretched) out.push(`Stretched: ${stretched}`);
+      // Its mesh: where it came from, what it was made with, what its records say (mesh-info.ts).
+      const index = n.object?.userData.part as number | undefined, mesh = index === undefined ? undefined
+        : sources?.meshOf(index);
+      if (mesh && meshes) pushAll(out, meshLines(mesh, sources!.fileMeshesOf(index!), sources!.measuresOf(index!)));
     }
     // Meshing failures (model.ts's failure, the kinds from the mesh's faceReport: scene-graph.ts): what failed, and
     // where it's drawn instead; a face's area on the exact geometry, where its part was measured.
@@ -106,6 +119,10 @@ export function details(model: NodeModel, ids: readonly number[], causes?: Reado
     if (brep && source !== null && (n.kind === 'face' || n.kind === 'edge' || n.kind === 'curve')) {
       const g = geometryText(brep, n.kind, source);
       if (g) out.push(g);
+    }
+    // A face's row of its part's mesh's records.
+    if (meshes && n.kind === 'face' && source !== null && partIndex !== undefined) {
+      pushAll(out, faceRecordLines(sources?.meshOf(partIndex), source));
     }
     if (n.kind === 'vertex' && brep && source !== null) {
       const p = vertexPoint(brep, source);

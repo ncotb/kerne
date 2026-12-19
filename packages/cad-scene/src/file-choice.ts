@@ -14,7 +14,7 @@ import { coded, type CriterionFaces } from './codes.ts';
 import type { Diagnostic, Mesh, Part, Scene, TessellationParameters } from './scene.ts';
 import { CRITERIA, deflectionFor, type FaceClasses, modelSize, resolveTarget, type Target,
   type TargetName, wantsFallback } from './targets.ts';
-import { meshingLimits } from './tessellate.ts';
+import { meshingLimits, TARGET_SLOTS } from './tessellate.ts';
 import type { FaceRecords } from './tessellator.ts';
 import { type Triage, triagePart } from './triage.ts';
 import type { MeshJudger } from './judge-mesh.ts';
@@ -87,7 +87,7 @@ function byCriterion(faces: readonly FaceClasses[], cls: 'error' | 'warn'): Crit
  */
 export async function chooseFileMeshes(scene: Scene, opts: FileChoiceOptions): Promise<FileChoice> {
   const target = resolveTarget(opts.target);
-  const slot = SLOT_OF[target.name];
+  const slot = TARGET_SLOTS[target.name];
   const chosen = new Map<number, Mesh>();
   const failing: number[] = [];
   const diagnostics: Diagnostic[] = [];
@@ -162,10 +162,6 @@ export async function judgeFileMeshes(scene: Scene, opts: FileJudgeOptions): Pro
   await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? 1, todo.length)) }, lane));
   return said.flat();
 }
-
-/** The target's slot. */
-const SLOT_OF = { rendering: 'meshForRendering', manufacturing: 'meshForManufacturing',
-  analysis: 'meshForAnalysis' } as const;
 
 /** A part's choice among its file meshes: the mesh and its faces failing (none where it qualifies); or none. */
 async function choose(part: Part, files: readonly Mesh[], target: Target, opts: FileChoiceOptions):

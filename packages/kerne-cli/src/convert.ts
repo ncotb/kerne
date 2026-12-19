@@ -977,7 +977,7 @@ export interface ConvertSummary {
    */
   withheld?: { faces: number; byCriterion: Partial<Record<Criterion, number>> };
   /**
-   * Under a target: the parts meshed, by where triage took crit-triangles' expected counts from (Lod.expectedFrom):
+   * Under a target: the parts meshed, by where triage took crit-triangles' expected counts from (Mesh.expectedFrom):
    * the backend's reported ones, counted by tess-kerne (the triage job, in the pool or here), or none.
    */
   expectedFrom?: Record<ExpectedFrom, number>;
@@ -1182,12 +1182,11 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   };
 }
 
-/** The parts with an export mesh, by where its triage took its expected counts from (its level's expectedFrom). */
+/** The parts with an export mesh, by where its triage took its expected counts from (Mesh.expectedFrom). */
 function expectedFromOf(scene: Scene): Record<ExpectedFrom, number> {
   const out: Record<ExpectedFrom, number> = { reported: 0, counted: 0, none: 0 };
   for (const p of scene.parts) {
-    const m = p.meshForExport;
-    const from = m ? p.lods.find((l) => l.mesh === m)?.expectedFrom : undefined;
+    const from = p.meshForExport?.expectedFrom;
     if (from) out[from]++;
   }
   return out;

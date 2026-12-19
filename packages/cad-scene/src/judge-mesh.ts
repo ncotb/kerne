@@ -9,7 +9,7 @@ import { type BrepData, openBrep } from '@ncotb/cad-brep';
 import { oracleMeasures } from './area-oracle.ts';
 import type { Diagnostic, Mesh } from './scene.ts';
 import { shellDefects } from './manifold.ts';
-import { sourceBrepHash } from './measure.ts';
+import { sourceBrepHash } from './brep-hash.ts';
 import { faceRecords, partSizeHere, recordAcross } from './records.ts';
 import type { FaceRecords, TessellationResult, WorkMeter } from './tessellator.ts';
 

@@ -363,8 +363,9 @@ export interface Mesh {
    */
   tessParams?: TessellationParameters;
   /**
-   * The B-rep model and analysis it was made from (a file mesh judged against a model: those), as a hash of both, the
-   * way tess-cache keys them; absent where there's no B-rep, or it isn't known.
+   * The B-rep model and analysis it was made from (a file mesh judged against a model: those), as sourceBrepHash
+   * hashes them (brep-hash.ts): set by tessellateScene on every mesh it makes; absent where there's no B-rep, or it
+   * isn't known.
    */
   sourceBrepHash?: string;
   /** Its faces' triage records (as `Lod.records`), where they were made. */
@@ -373,6 +374,11 @@ export interface Mesh {
   facesFromFallback?: 'all' | number[];
   /** The faces withheld from it, in error under its target (their records still kept), by id; absent: none. */
   withheldFaces?: number[];
+  /**
+   * Where the expected counts its faces were triaged by came from (TriageOutput's): set by tessellateScene on a mesh
+   * it triaged; absent where it wasn't.
+   */
+  expectedFrom?: ExpectedFrom;
   /** A file mesh's accuracy as its source states it; absent: none stated, or a tessellated mesh. */
   statedAccuracy?: StatedAccuracy;
   /** The box of everything it draws, in its coordinates (positions' frame); none if it draws nothing (meshBox). */
