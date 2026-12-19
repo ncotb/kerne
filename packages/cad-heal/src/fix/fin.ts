@@ -55,10 +55,22 @@ export type FinResult = Pick<CoincidentResult, 'model' | 'vertexFrom' | 'edgeFro
 const SAMPLES = 32;
 
 /**
- * Work done, for the growth tests: coedges walked making faces' edge sets, points projected onto a surface, faces
- * sampled, loops visited by the edits.
+ * Whether the point at `at` in `p` lies farther than `tol` from `box` (x lo, x hi, y lo, y hi, z lo, z hi, as
+ * cad-geom's Boxes), along any axis.
  */
-export const finWork = { setVisits: 0, projected: 0, sampled: 0, loopVisits: 0 };
+export function offBox(box: ArrayLike<number>, p: ArrayLike<number>, at: number, tol: number): boolean {
+  for (let j = 0; j < 3; j++) {
+    const x = p[at + j]!;
+    if (box[2 * j]! - x > tol || x - box[2 * j + 1]! > tol) return true;
+  }
+  return false;
+}
+
+/**
+ * Work done, for the growth tests: coedges walked making faces' edge sets, points projected onto a surface, points
+ * found off a surface by its box alone (not projected), faces sampled, loops visited by the edits.
+ */
+export const finWork = { setVisits: 0, projected: 0, boxed: 0, sampled: 0, loopVisits: 0 };
 
 /**
  * finDrop's edits of a Topo, which nothing else edits meanwhile, by indexes made once: each edge's coedges, each
@@ -281,11 +293,25 @@ export function dropFins(module: GeomModule, d: BrepData): FinResult | undefined
   const vertexSet = (f: number) => vertexSets[f] ??= new Set(verticesOf(f));
   // (The first test, implied by onSurface: f's first vertex that isn't h's within tol of h's surface, found as
   // onSurface finds it. A shared vertex lies on both and tells nothing; none unshared passes.)
+  // (A point farther than tol from a box that holds the whole surface (cad-geom's bound) is off it: no projection,
+  // which on a B-spline searches its whole domain. Each surface's box made once.)
+  const boxes = new Map<number, Float64Array | null>();
+  const surfaceBox = (sf: number) => {
+    let b = boxes.get(sf);
+    if (b === undefined) {
+      const si = g.surfaceInfo(sf), r = g.surfaceBound(sf, [si.u[0], si.u[1], si.v[0], si.v[1]]);
+      boxes.set(sf, b = r.status === 'ok' && r.statuses[0] === 0 ? r.boxes : null);
+    }
+    return b;
+  };
   const vertexOn = (f: number, h: number) => {
     const hv = vertexSet(h), v = verticesOf(f).find((x) => !hv.has(x));
     if (v === undefined) return true;
+    const sf = d.face.surface[h]!;
+    const box = surfaceBox(sf);
+    if (box && offBox(box, p, 3 * v, tol)) return finWork.boxed++, false;
     finWork.projected++;
-    const sf = d.face.surface[h]!, si = g.surfaceInfo(sf);
+    const si = g.surfaceInfo(sf);
     const inv = g.invertSurface(sf, [p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!], [si.u[0], si.u[1], si.v[0], si.v[1]],
       tol);
     return inv.status === 'ok' && inv.distance[0]! <= tol;

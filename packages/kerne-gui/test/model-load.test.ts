@@ -91,8 +91,8 @@ function fake(delay = 0, name = 'fake', meshedBy: (FacesMeshedBy | undefined)[] 
 
 test('postable: the B-rep\'s model and functions gone, the rest as it was; a structured clone takes it', () => {
   const model = new BrepBuilder().finish();
-  const part = { name: 'p', lods: [], brep: { model, outline: () => ({}) } };
-  const mesh = { name: 'm', lods: [] };
+  const part = { name: 'p', brep: { model, outline: () => ({}) } };
+  const mesh = { name: 'm' };
   const scene = { parts: [part, mesh], components: [], roots: [] } as unknown as Scene;
   const p = postable(scene);
   // (A brep part stays one: the page tells them by the brep's presence.)
@@ -108,6 +108,8 @@ test('postable: a lent file mesh goes with its arrays, once, its slot the same m
   const [a, b] = [plate(), plate()];
   const s = fixture();
   s.parts[0] = { ...s.parts[0]!, brep: undefined, meshesFromFile: [a, b], meshForRendering: b };
+  // (A level too, while parts have them: the file's mesh.)
+  (s.parts[0] as { lods?: unknown[] }).lods = [{ from: 'source', mesh: b }];
   const arrays = lendMesh(b);
   const p = postable(s, new Map([[b, arrays]]));
   const q = p.parts[0]!;
@@ -119,6 +121,7 @@ test('postable: a lent file mesh goes with its arrays, once, its slot the same m
   // A structured clone keeps the two one object.
   const c = structuredClone(p).parts[0]!;
   assert.equal(c.meshForRendering, c.meshesFromFile![1]);
+  assert.equal((c as { lods?: { mesh: unknown }[] }).lods![0]!.mesh, c.meshesFromFile![1]);
   assert.throws(() => structuredClone(s));
 });
 
@@ -152,7 +155,9 @@ test('meshable: placed brep parts only', () => {
   assert.deepEqual(meshable(s), [0, 1]);
   // A third part, placed nowhere; a mesh part, placed.
   s.parts.push({ ...s.parts[0]!, name: 'spare' });
-  s.parts.push({ name: 'tri', sources: [], properties: {}, origin: [0, 0, 0], lods: [] });
+  // (No levels, the empty list the library reads while parts have them: cast, so this holds once they're gone.)
+  s.parts.push({ name: 'tri', sources: [], properties: {}, origin: [0, 0, 0], lods: [] } as unknown as
+    Scene['parts'][number]);
   s.components[1]!.parts.push({ part: 3, transform: s.components[1]!.parts[1]!.transform });
   assert.deepEqual(meshable(s), [0, 1]);
 });
@@ -401,9 +406,7 @@ test('importModel and loadModelIn: GLB, .gltf with its .bin, 3MF, the scene they
   async () => {
     // The fixture with meshes instead of B-rep (as the exporters take it), written with our extras.
     const s = fixture();
-    s.parts = s.parts.map(({ brep: _, ...p }, i) => ({ ...p, lods: [{ mesh: i === 0 ? plate() : wire(),
-      from: 'source' as const }] }));
-    for (const p of s.parts) p.meshForExport = p.lods[0]!.mesh;
+    s.parts = s.parts.map(({ brep: _, ...p }, i) => ({ ...p, meshForExport: i === 0 ? plate() : wire() }));
     const lines = { edges: true, curves: true };
     const view = exportView(s, lines);
     const sidecar = await gltfJson(s, view, 'model.bin', { extras: true, compression: 'none', hidden: 'extension' });
@@ -448,7 +451,7 @@ test('importModel and loadModelIn: GLB, .gltf with its .bin, 3MF, the scene they
     const back = await importModel({ format: '3mf', bytes });
     // (Without the wire, the subassembly holds the plate alone: a leaf, read as the plate placed, leafParts.)
     const held = { ...s, components: s.components.map((c) => ({ ...c, parts: c.parts.filter((r) =>
-      s.parts[r.part]!.lods[0]!.mesh.indices.length > 0) })), overrides: [...s.overrides] };
+      s.parts[r.part]!.meshForExport!.indices.length > 0) })), overrides: [...s.overrides] };
     leafParts(held);
     const heldView = exportView(held, lines);
     assert.deepEqual(viewDifferences({ scene: held, view: pruneView(heldView) },
@@ -878,7 +881,9 @@ async () => {
   const s = kept!, brep = meshable(s);
   // (The worker's meshes' arrays borrowed back, as an export does.)
   const drawn = brep.map((i) => s.parts[i]!.meshForRendering!);
-  const before = brep.map((i) => ({ lods: [...s.parts[i]!.lods], measures: s.parts[i]!.measures }));
+  // (A part's levels, while parts have them.)
+  const levels = (p: Scene['parts'][number]) => (p as { lods?: { mesh: unknown }[] }).lods?.map((l) => l.mesh);
+  const before = brep.map((i) => ({ lods: levels(s.parts[i]!), measures: s.parts[i]!.measures }));
   const bounds = s.bounds;
   // The fake's records measure nothing (no judge here): no slot's mesh proves it meets a target, so every part is
   // meshed for the export, under its meshing (another target and deflection).
@@ -898,7 +903,7 @@ async () => {
     const p = s.parts[i]!;
     assert.equal(p.meshForRendering, drawn[k]);
     assert.ok(!p.meshForManufacturing && !p.meshForExport);
-    assert.deepEqual(p.lods.map((l) => l.mesh), before[k]!.lods.map((l) => l.mesh));
+    assert.deepEqual(levels(p), before[k]!.lods);
     assert.equal(p.measures, before[k]!.measures);
   });
   assert.equal(s.bounds, bounds);
@@ -1025,8 +1030,7 @@ test('meshModelIn: healing\'s time and meshing\'s apart (healing made slow: mesh
 // before anything is meshed; a path the file's tree has no node at, an open's failure of its own kind (noSubtree).
 test('loadModelIn: a sub-tree alone; one the tree has no node at, noSubtree', async () => {
   const s = fixture();
-  s.parts = s.parts.map(({ brep: _, ...p }, i) => ({ ...p, lods: [{ mesh: i === 0 ? plate() : wire(),
-    from: 'source' as const }] }));
+  s.parts = s.parts.map(({ brep: _, ...p }, i) => ({ ...p, meshForExport: i === 0 ? plate() : wire() }));
   const bytes = () => ({ format: 'glb' as const, bytes: glbOf });
   const glbOf = (await glb(s, exportView(s, { edges: true, curves: true }), { extras: true, hidden: 'extension' }))
     .bytes;

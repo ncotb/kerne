@@ -61,8 +61,9 @@ const { scene } = await importStep(fs.readFileSync(step), { heal: { heal: false 
 const viewerTess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
   new StepTessellator(new SmlibTessellator()));
 await viewerTess.init();
-await tessellateScene(scene, viewerTess, { edges: true, target: 'rendering' });
-// (The scene holds both levels: exports at the medium profile's, the library's default.)
+// (Each part's medium mesh, the library's default profile, kept as its export mesh: the coarse one below takes its
+// slot, and the exports are of the medium.)
+await tessellateScene(scene, viewerTess, { edges: true, target: 'rendering', forExport: true });
 const medium = meshDeflections({});
 const placed = [...partInstances(scene)].filter((p) => p.visible);
 const coarseTriangles = [...(await tessellateScene(scene, viewerTess, { profile: 'coarse', target: 'rendering' }))
@@ -91,7 +92,7 @@ fs.writeFileSync(path.join(content, 'as1-extras.glb'), (await glb(scene, view, {
 // placements), picking what's drawn, Details and Model Details saying what's stretched.
 {
   const nut = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'nut_1')!;
-  const nutMesh = scene.parts[nut.part]!.lods[0]!.mesh;
+  const nutMesh = scene.parts[nut.part]!.meshForExport!;
   const cx = nutMesh.origin[0] + (nutMesh.box!.min[0] + nutMesh.box!.max[0]) / 2;
   const plate = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'plate_1')!;
   const move = (o: readonly number[], k: number) => Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, k * o[0]!,
@@ -14391,7 +14392,9 @@ await check('export', async () => {
   // Read back with our importer: as many placed triangles as the viewer draws.
   const back = (await importGltf(Buffer.from(a.plain, 'base64'))).scene;
   let placed = 0;
-  for (const pi of partInstances(back)) placed += (back.parts[pi.part]!.lods[0]?.mesh.indices.length ?? 0) / 3;
+  for (const pi of partInstances(back)) {
+    placed += (back.parts[pi.part]!.meshesFromFile?.[0]?.indices.length ?? 0) / 3;
+  }
   expect(placed === a.drawn && placed > 0, `read back: ${placed} triangles placed, ${a.drawn} drawn`);
   expect(a.back.pick && a.back.positions && a.back.detached === 0 && a.back.attributes > 50, `the meshes back: ${j}`);
   expect(a.embedded.files.length === 1 && a.embedded.files[0].name === 'as1.gltf' &&

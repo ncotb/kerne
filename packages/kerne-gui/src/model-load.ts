@@ -235,6 +235,9 @@ export function postable(scene: Scene, lent: ReadonlyMap<Mesh, MeshArrays> = new
     const q: Part = { ...p, ...(p.brep ? { brep: { model: undefined as never } } : {}) };
     if (p.meshesFromFile) q.meshesFromFile = p.meshesFromFile.map((m) => post(m)!);
     for (const k of SLOTS) if (p[k]) q[k] = post(p[k]);
+    // (Levels too, while parts have them: a file's level is one of its file meshes.)
+    const levels = (p as { lods?: { mesh: Mesh }[] }).lods;
+    if (levels) (q as { lods?: { mesh: Mesh }[] }).lods = levels.map((l) => ({ ...l, mesh: post(l.mesh)! }));
     return q;
   }) };
 }
@@ -784,8 +787,9 @@ export async function chooseExportMeshes(scene: Scene, settings: TessellationSet
   const slot = SLOT_OF[limits.target], bounds = scene.bounds;
   const was = rest.map((i) => {
     const p = scene.parts[i]!;
-    // (The levels copied: tessellateScene adds to the array itself.)
-    return { mesh: p[slot], lods: [...p.lods], measures: p.measures };
+    // (Levels, while parts have them, copied: tessellateScene adds to the array itself.)
+    const lods = (p as { lods?: unknown[] }).lods;
+    return { mesh: p[slot], ...(lods ? { lods: [...lods] } : {}), measures: p.measures };
   });
   const min = minAngleOf(settings);
   let done = 0;
@@ -805,7 +809,7 @@ export async function chooseExportMeshes(scene: Scene, settings: TessellationSet
       delete p.meshForExport;
       if (w.mesh) p[slot] = w.mesh;
       else delete p[slot];
-      p.lods = w.lods;
+      if (w.lods) (p as { lods?: unknown[] }).lods = w.lods;
       if (w.measures) p.measures = w.measures;
       else delete p.measures;
     });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, BODY_KIND, BrepBuilder, type BrepData, brepFromJson, brepToJson, FACING, FACING_FROM, ITEM_KIND,
-  openAnalysis, ORIENTATION, rowCount, SHELL_KIND, writeBrep } from '@ncotb/cad-brep';
+import { analysisFor, BODY_KIND, BOUND, BrepBuilder, type BrepData, brepFromJson, brepToJson, FACING, FACING_FROM,
+  ITEM_KIND, openAnalysis, ORIENTATION, rowCount, SHELL_KIND, writeBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healFix } from '@ncotb/cad-scene';
 import { grewFrom } from '../src/curves.ts';
@@ -37,7 +37,10 @@ interface Opts {
   hold?: 'bodies' | 'loose';
   /** Faces (indices) built inside out: their loop and normal both reversed. */
   inside?: number[];
-  /** An item naming each body (`hold` 'bodies'). */
+  /**
+   * An item naming each body (`hold` 'bodies') or each loose face ('loose'), and a loose point's after them (with
+   * `copies`, a copy's).
+   */
   items?: boolean;
   /** Each body a copy (the copy table: its id a copy of 5000 + k's). */
   copies?: boolean;
@@ -48,6 +51,13 @@ interface Opts {
   lineShift?: (f: number, i: number) => P;
   /** A face (index) built on a bilinear B-spline patch through its corners in place of its plane. */
   spline?: number;
+  /**
+   * Faces (indices) given a hole, a square of a quarter its size about its middle on edges of its own (ids
+   * 100 k + 51..), its bound unknown (as a curve-bounded face's are); and faces whose outer loop's bound is unknown
+   * too.
+   */
+  holes?: number[];
+  unbounded?: number[];
 }
 
 /**
@@ -55,7 +65,8 @@ interface Opts {
  * 1000 + k), the part's uncertainty 0.01 unless given, the rows' tolerances unset.
  */
 function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copies = false, uncertainty = 0.01,
-  shift = () => [0, 0, 0], lineShift = () => [0, 0, 0], spline = -1 }: Opts = {}): BrepData {
+  shift = () => [0, 0, 0], lineShift = () => [0, 0, 0], spline = -1, holes = [], unbounded = [] }: Opts = {}):
+  BrepData {
   const b = new BrepBuilder({ uncertainty });
   quads.forEach((q, k) => {
     const t = shift(k), turned = inside.includes(k);
@@ -77,23 +88,39 @@ function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copi
       id: 100 * (k + 1) + i + 1 });
       return { edge, orientation: 'forward' as const };
     });
-    const face = b.addFace({ surface, sameSense: true, id: 100 * (k + 1),
-      loops: [{ kind: 'edge', bound: 'outer', coedges }] });
+    const loops: Parameters<typeof b.addFace>[0]['loops'] = [{ kind: 'edge',
+      bound: unbounded.includes(k) ? 'unknown' : 'outer', coedges }];
+    if (holes.includes(k)) {
+      const mid = [0, 1, 2].map((j) => cs.reduce((a, c) => a + c[j]!, 0) / 4);
+      const hs = cs.map((c) => c.map((x, j) => mid[j]! + (x - mid[j]!) / 4) as P).reverse();
+      const hv = hs.map((point) => b.addVertex({ point }));
+      loops.push({ kind: 'edge', bound: 'unknown', coedges: hs.map((p, i) => {
+        const r = hs[(i + 1) % 4]!, d = r.map((x, j) => x - p[j]!), l = Math.hypot(...d);
+        const edge = b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: d.map((x) => x / l) as P,
+          magnitude: 1 }), range: [0, l], start: hv[i]!, end: hv[(i + 1) % 4]!, sameSense: true,
+        id: 100 * (k + 1) + 51 + i });
+        return { edge, orientation: 'forward' as const };
+      }) });
+    }
+    const face = b.addFace({ surface, sameSense: true, id: 100 * (k + 1), loops });
     if (hold === 'bodies') {
       const body = b.addBody({ kind: 'sheet', id: 1000 + k, members: [{ ref: b.addShell({ kind: 'open',
         faces: [{ face, sense: true }] }), sense: true }] });
       if (items) b.addItem({ kind: 'body', ref: body });
       if (copies) b.addCopy({ id: 1000 + k, source: 5000 + k, path: [] });
-    }
+    } else if (items) b.addItem({ kind: 'face', ref: face, id: 8000 + k });
   });
+  if (items) b.addItem({ kind: 'point', point: [1, 2, 3], id: 9000 });
+  if (items && copies) b.addCopy({ id: 9000, source: 9500, path: [] });
   return b.finish();
 }
 
 /**
  * The box [0, s]^3 with its first five faces (boxFaces' order) in one sheet body's open shell, sharing their edges and
- * vertices, and its sixth loose on edges and vertices of its own, lying on the shell's open rim (face ids as part's).
+ * vertices, and its sixth loose on edges and vertices of its own, lying on the shell's open rim (face ids as part's);
+ * with `items`, the lid's face item, then the body's.
  */
-function openBoxAndLid(s = 10): BrepData {
+function openBoxAndLid(s = 10, items = false): BrepData {
   const b = new BrepBuilder({ uncertainty: 0.01 }), quads = boxFaces(s);
   const vertices = new Map<string, number>(), edges = new Map<string, { edge: number; from: string }>();
   const key = (p: P) => p.join(',');
@@ -124,8 +151,12 @@ function openBoxAndLid(s = 10): BrepData {
     return b.addFace({ surface, sameSense: true, id: 100 * (k + 1),
       loops: [{ kind: 'edge', bound: 'outer', coedges }] });
   });
-  b.addBody({ kind: 'sheet', id: 1000, members: [{ ref: b.addShell({ kind: 'open',
+  const body = b.addBody({ kind: 'sheet', id: 1000, members: [{ ref: b.addShell({ kind: 'open',
     faces: faces.slice(0, 5).map((face) => ({ face, sense: true })) }), sense: true }] });
+  if (items) {
+    b.addItem({ kind: 'face', ref: faces[5]!, id: 7000 });
+    b.addItem({ kind: 'body', ref: body, id: 7001 });
+  }
   return b.finish();
 }
 
@@ -381,15 +412,67 @@ test('edgeSew: a pair whose merge would collapse an edge (its two vertices in on
   assert.deepEqual(r.apart, [[104, 205]]);
 });
 
-test('edgeSew: an item naming a body joined away names the kept body', () => {
-  const r = sewEdges(module, part(boxFaces(), { items: true }))!;
+test('edgeSew: of the items naming the bodies it joins, the first kept naming the kept body, the others dropped (each '
+  + 'item is drawn once); other items as they were', () => {
+  const d = part(boxFaces(), { items: true });
+  const r = sewEdges(module, d)!;
   const m = r.model;
   assert.deepEqual(fixErrors(m), []);
-  assert.equal(rowCount(m, 'item'), 6);
-  for (let i = 0; i < 6; i++) {
-    assert.equal(m.item.kind[i], ITEM_KIND.body);
-    assert.equal(m.item.ref[i], 0);
-  }
+  // The six bodies' items, then the point's: the first body's item (its id) and the point's.
+  assert.deepEqual([Array.from(m.item.kind), Array.from(m.item.ref), Array.from(m.item.id)],
+    [[ITEM_KIND.body, ITEM_KIND.point], [0, d.item.ref[6]!], [d.item.id[0]!, 9000]]);
+  assert.deepEqual(Array.from(m.pool.itemReal.subarray(m.item.ref[1]!, m.item.ref[1]! + 3)), [1, 2, 3]);
+  // A kept item's copy row kept with the kept body's.
+  const c = sewEdges(module, part(boxFaces(), { items: true, copies: true }))!.model;
+  assert.deepEqual([Array.from(c.copy.id), Array.from(c.copy.source)], [[1000, 9000], [5000, 9500]]);
+  // Two boxes, each sewn into a solid: an item each.
+  const two = [...boxFaces(), ...boxFaces().map((q) => ({ ...q, corners: q.corners.map((c) => [c[0] + 10, c[1] + 10,
+    c[2] + 10] as P) }))];
+  const t = part(two, { items: true }), s = sewEdges(module, t)!.model;
+  assert.deepEqual([Array.from(s.item.ref), Array.from(s.item.id)],
+    [[0, 1, t.item.ref[12]!], [t.item.id[0]!, t.item.id[6]!, 9000]]);
+  assert.deepEqual(fixErrors(s), []);
+});
+
+test('edgeSew: loose faces\' items, once their faces are in a body\'s shell: the body\'s item, the first of them made '
+  + 'it (its row and id), the others dropped, a face not sewn keeping its own; dropped where an item names the body',
+  () => {
+  const far: Quad = { corners: [[50, 0, 0], [60, 0, 0], [60, 10, 0], [50, 10, 0]], normal: [0, 0, 1] };
+  const d = part([...boxFaces(), far], { hold: 'loose', items: true });
+  const m = sewEdges(module, d)!.model;
+  assert.deepEqual(fixErrors(m), []);
+  assert.deepEqual([Array.from(m.item.kind), Array.from(m.item.ref), Array.from(m.item.id)],
+    [[ITEM_KIND.body, ITEM_KIND.face, ITEM_KIND.point], [0, d.item.ref[6]!, d.item.ref[7]!], [8000, 8006, 9000]]);
+  // Two loose boxes, each its own body: each named by its first face's item.
+  const two = [...boxFaces(), ...boxFaces().map((q) => ({ ...q, corners: q.corners.map((c) => [c[0] + 20, c[1], c[2]] as
+    P) }))];
+  const t = sewEdges(module, part(two, { hold: 'loose', items: true }))!.model;
+  assert.deepEqual([Array.from(t.item.kind), Array.from(t.item.ref).slice(0, 2), Array.from(t.item.id)],
+    [[ITEM_KIND.body, ITEM_KIND.body, ITEM_KIND.point], [0, 1], [8000, 8006, 9000]]);
+  // The lid sewn into the open box's shell: its item (before the body's) dropped, the body's kept.
+  const lid = sewEdges(module, openBoxAndLid(10, true))!.model;
+  assert.deepEqual([Array.from(lid.item.kind), Array.from(lid.item.ref), Array.from(lid.item.id)],
+    [[ITEM_KIND.body], [0], [7001]]);
+  assert.deepEqual(fixErrors(lid), []);
+});
+
+test('edgeSew: a loose face sewn into a shell has its unknown bounds inner where it has an outer one (an advanced '
+  + 'face\'s rule); one without an outer bound, one not sewn and one already in a shell keep theirs', () => {
+  const far: Quad = { corners: [[50, 0, 0], [60, 0, 0], [60, 10, 0], [50, 10, 0]], normal: [0, 0, 1] };
+  const bounds = (m: BrepData, id: number) => {
+    const f = Array.from(m.face.id).indexOf(id);
+    return Array.from(m.loop.bound.subarray(m.face.firstLoop[f]!, m.face.firstLoop[f]! + m.face.loopCount[f]!));
+  };
+  const d = part([...boxFaces(), far], { hold: 'loose', holes: [0, 1, 6], unbounded: [1] });
+  assert.deepEqual([bounds(d, 100), bounds(d, 200), bounds(d, 700)],
+    [[BOUND.outer, BOUND.unknown], [BOUND.unknown, BOUND.unknown], [BOUND.outer, BOUND.unknown]]);
+  const m = sewEdges(module, d)!.model;
+  assert.deepEqual(fixErrors(m), []);
+  assert.deepEqual([bounds(m, 100), bounds(m, 200), bounds(m, 700), bounds(m, 400)],
+    [[BOUND.outer, BOUND.inner], [BOUND.unknown, BOUND.unknown], [BOUND.outer, BOUND.unknown], [BOUND.outer]]);
+  // Faces already held in sheet bodies' shells: theirs as given.
+  const held = sewEdges(module, part(boxFaces(), { holes: [0] }))!.model;
+  assert.deepEqual(bounds(held, 100), [BOUND.outer, BOUND.unknown]);
 });
 
 test('edgeSew: the copy table keeps only the rows still there (the kept body\'s, not those joined away)', () => {
