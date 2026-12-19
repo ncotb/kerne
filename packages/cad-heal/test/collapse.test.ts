@@ -10,21 +10,22 @@ import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 const module = await init();
 
 /**
- * On the plane z = 0, uncertainty `tol` (0.05 by default), no edge or vertex tolerances: face 1 (id 1) the square
- * (0, 0) to (10, 10) with its corner cut, A (0.03, 0) -> B (10, 0) -> C (10, 10) -> D (0, 10) -> E (0, 0.03) and back
- * to A along the cut (edge 15); face 2 (id 2) the corner triangle O (0, 0) -> A (edge 16) -> E (the cut back) -> O
- * (edge 17), 0.03 mm legs. Vertices O, A, B, C, D, E ids 1 to 6; edges AB 11, BC 12, CD 13, DE 14. `chain`: face 1's
+ * On the plane z = 0, uncertainty `tol` (0.05 by default), no edge or vertex tolerances: face 1 (id 1) the square (0,
+ * 0) to (10, 10) with its corner cut, A (0.03, 0) -> B (10, 0) -> C (10, 10) -> D (0, 10) -> E (0, 0.03) and back to A
+ * along the cut (edge 15); face 2 (id 2) the corner triangle O (0, 0) -> A (edge 16) -> E (the cut back) -> O (edge
+ * 17), 0.03 mm legs. Vertices O, A, B, C, D, E ids 101 to 106; edges AB 11, BC 12, CD 13, DE 14. `chain`: face 1's
  * bottom AB instead ten edges from A of 0.015, 0.016, ... 0.024 (ids 21 to 30, their ends vertices 31 to 40), then on
- * to B (id 11). `alone`: face 2 alone in its sheet; `item`: face 2 alone, a face item (no shell). `arc`: the cut a
- * half circle bulging away from O (chord 0.042, length 0.067). `hole`: face 1 with a hole, a circle of radius 0.005
- * about (5, 5) from vertex 7 (id) back to it (edge 18).
+ * to B (id 11). `alone`: face 2 alone in its sheet; `item`: face 2 alone, a face item (no shell). `arc`: the cut a half
+ * circle bulging away from O (chord 0.042, length 0.067). `hole`: face 1 with a hole, a circle of radius 0.005 about
+ * (5, 5) from vertex 107 (id) back to it (edge 18).
  */
 function cornered({ tol = 0.05, chain = false, alone = false, item = false, arc = false, hole = false } = {}):
   BrepData {
   const b = new BrepBuilder({ uncertainty: tol });
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const vx = (x: number, y: number, id: number) => b.addVertex({ point: [x, y, 0], id });
-  const O = vx(0, 0, 1), A = vx(0.03, 0, 2), B = vx(10, 0, 3), C = vx(10, 10, 4), D = vx(0, 10, 5), E = vx(0, 0.03, 6);
+  const O = vx(0, 0, 101), A = vx(0.03, 0, 102), B = vx(10, 0, 103), C = vx(10, 10, 104), D = vx(0, 10, 105),
+    E = vx(0, 0.03, 106);
   const at = new Map([[O, [0, 0]], [A, [0.03, 0]], [B, [10, 0]], [C, [10, 10]], [D, [0, 10]], [E, [0, 0.03]]]);
   const edge = (s: number, e: number, id: number) => {
     const p = at.get(s)!, q = at.get(e)!, l = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!);
@@ -56,7 +57,7 @@ function cornered({ tol = 0.05, chain = false, alone = false, item = false, arc 
   const use = (e: number, orientation: 'forward' | 'reversed' = 'forward') => ({ edge: e, orientation });
   const face = (id: number, coedges: ReturnType<typeof use>[]) => ({ face: b.addFace({ surface: plane, sameSense: true,
     id, loops: [{ kind: 'edge', bound: 'outer', coedges }] }), sense: true });
-  const H = hole ? vx(5.005, 5, 7) : -1;
+  const H = hole ? vx(5.005, 5, 107) : -1;
   const holes = hole ? [{ kind: 'edge' as const, bound: 'inner' as const, coedges: [use(b.addEdge({ curve: b.addCurve({
     kind: 'circle', position: { origin: [5, 5, 0], axis: [0, 0, 1], xDir: [1, 0, 0] }, radius: 0.005 }),
     range: [0, 2 * Math.PI], start: H, end: H, sameSense: true, id: 18 }), 'reversed')] }] : [];
@@ -110,7 +111,7 @@ test('shortEdgeCollapse: a corner triangle under the tolerance collapsed to a ve
   assert.equal(m.loop.count[0], 4);
   // O (the cluster's lowest row) kept where it is, A and E merged into it, its tolerance reaching both (0.03 away, at
   // 0.05 each).
-  assert.deepEqual(Array.from(m.vertex.id), [1, 3, 4, 5]);
+  assert.deepEqual(Array.from(m.vertex.id), [101, 103, 104, 105]);
   assert.deepEqual(Array.from(m.vertex.point.slice(0, 3)), [0, 0, 0]);
   assert.ok(Math.abs(m.vertex.tolerance[0]! - 0.08) < 1e-12, `${m.vertex.tolerance[0]}`);
   assert.deepEqual(Array.from(m.edge.id), [11, 12, 13, 14]);
@@ -159,7 +160,7 @@ test('shortEdgeCollapse: edges past the tolerance left; a chain merged only with
   const m = r.model;
   assert.deepEqual(errors(m), []);
   assert.ok(chained(m));
-  assert.deepEqual(Array.from(m.vertex.id).sort((a, b) => a - b), [1, 2, 3, 4, 5, 34, 37, 40]);
+  assert.deepEqual(Array.from(m.vertex.id).sort((a, b) => a - b), [34, 37, 40, 101, 102, 103, 104, 105]);
   const f2 = rows(m.face.id, 2)[0]!;
   assert.equal(m.loop.count[m.face.firstLoop[f2]!], 2);
   });

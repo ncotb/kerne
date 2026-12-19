@@ -12,21 +12,20 @@ const module = await init();
 
 /**
  * On the plane z = 0, uncertainty `tol` (0.2 by default), no edge or vertex tolerances: face 1 the rectangle (0, 0) to
- * (10, 5); face 2 (id 2) the strip from y = 5 to 5 + `width` (0.1 by default); face 3 the rectangle from 5 + width
- * to 5 + width + `top` (5 by default). Edges: face 1 P0 P1 (11), P1 P2 (12), P2 P3 (13, the strip's lower side),
- * P3 P0 (14); the strip's right end P2 Q2 (15), its upper side Q2 Q3 (16), its left end Q3 P3 (17); face 3 Q2 R2
- * (18), R2 R3 (19), R3 Q3 (20). Vertices P0 to P3 ids 1 to 4, Q2, Q3 5, 6, R2, R3 7, 8. `alone`: the strip alone in
- * its sheet; `item`: the strip alone, a face item; `slant`: Q3 at x = `slant` (the upper side not parallel);
- * `overhang`: the upper side's line running on past Q3 to x = -`overhang` (0.18: 0.206 from the lower side, past
- * the tolerance, 0.18 from the left end, as LMP1 #172433's #1039840's does); `cross`: Q3 at (-0.18, 5.05) below the
- * upper side's line, which runs on to x = -0.23, so face 3's left side, ending at P3 once Q3 merges into it, leaves
- * its curve's end 0.19 off the vertex at a slant (the face API reads face 3's boundary as crossing itself there);
- * `tilt`: the strip and face 3 on the plane through the lower side rising `tilt` in z per unit of y (face 1 still
- * on z = 0); `skin`: the strip's own surface a plane, a quadratic B-spline through both sides rising 1 mm between
- * them and running on past them ('bulge'), or a bilinear B-spline patch whose domain ends between the sides'
- * p-curves, given at v = 1.004 (the lower side) and 0.998 (the upper), so the points midway are past it ('clamp');
- * `reach`: the strip's sides (13 and 16) linear B-splines from x = 0 at 0 to x = 10 / `reach` at 1, their ranges
- * from `reach` (at x = 10) to 0.
+ * (10, 5); face 2 (id 2) the strip from y = 5 to 5 + `width` (0.1 by default); face 3 the rectangle from 5 + width to 5
+ * + width + `top` (5 by default). Edges: face 1 P0 P1 (11), P1 P2 (12), P2 P3 (13, the strip's lower side), P3 P0 (14);
+ * the strip's right end P2 Q2 (15), its upper side Q2 Q3 (16), its left end Q3 P3 (17); face 3 Q2 R2 (18), R2 R3 (19),
+ * R3 Q3 (20). Vertices P0 to P3 ids 101 to 104, Q2, Q3 105, 106, R2, R3 107, 108. `alone`: the strip alone in its
+ * sheet; `item`: the strip alone, a face item; `slant`: Q3 at x = `slant` (the upper side not parallel); `overhang`:
+ * the upper side's line running on past Q3 to x = -`overhang` (0.18: 0.206 from the lower side, past the tolerance,
+ * 0.18 from the left end, as LMP1 #172433's #1039840's does); `cross`: Q3 at (-0.18, 5.05) below the upper side's line,
+ * which runs on to x = -0.23, so face 3's left side, ending at P3 once Q3 merges into it, leaves its curve's end 0.19
+ * off the vertex at a slant (the face API reads face 3's boundary as crossing itself there); `tilt`: the strip and face
+ * 3 on the plane through the lower side rising `tilt` in z per unit of y (face 1 still on z = 0); `skin`: the strip's
+ * own surface a plane, a quadratic B-spline through both sides rising 1 mm between them and running on past them
+ * ('bulge'), or a bilinear B-spline patch whose domain ends between the sides' p-curves, given at v = 1.004 (the lower
+ * side) and 0.998 (the upper), so the points midway are past it ('clamp'); `reach`: the strip's sides (13 and 16)
+ * linear B-splines from x = 0 at 0 to x = 10 / `reach` at 1, their ranges from `reach` (at x = 10) to 0.
  */
 function strip({ tol = 0.2, width = 0.1, top = 5, alone = false, item = false, slant = 0, overhang = 0,
   cross = false, tilt = 0, skin = 'plane' as 'plane' | 'bulge' | 'clamp', reach = 0 } = {}): BrepData {
@@ -41,9 +40,9 @@ function strip({ tol = 0.2, width = 0.1, top = 5, alone = false, item = false, s
     return v;
   };
   const y1 = 5 + width, y2 = y1 + top;
-  const P0 = vx(0, 0, 1), P1 = vx(10, 0, 2), P2 = vx(10, 5, 3), P3 = vx(0, 5, 4);
-  const Q2 = vx(10, y1, 5), Q3 = cross ? vx(-0.18, 5.05, 6) : vx(slant, y1, 6), R2 = vx(10, y2, 7);
-  const R3 = vx(0, y2, 8);
+  const P0 = vx(0, 0, 101), P1 = vx(10, 0, 102), P2 = vx(10, 5, 103), P3 = vx(0, 5, 104);
+  const Q2 = vx(10, y1, 105), Q3 = cross ? vx(-0.18, 5.05, 106) : vx(slant, y1, 106), R2 = vx(10, y2, 107);
+  const R3 = vx(0, y2, 108);
   const edge = (s: number, e: number, id: number) => {
     const p = at.get(s)!, q = at.get(e)!, d = q.map((x, i) => x - p[i]!), l = Math.hypot(...d);
     return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: d.map((x) => x / l), magnitude: 1 }),
@@ -120,7 +119,7 @@ test('sliverCollapse: a strip 0.1 wide at a tolerance of 0.2 removed, its sides 
   assert.ok(chained(m), 'every loop closed');
   assert.deepEqual(ids(m.face.id), [1, 3]);
   assert.deepEqual(ids(m.edge.id), [11, 12, 13, 14, 18, 19, 20], 'the upper side and the ends dropped');
-  assert.deepEqual(ids(m.vertex.id), [1, 2, 3, 4, 7, 8], 'Q2 and Q3 merged into P2 and P3');
+  assert.deepEqual(ids(m.vertex.id), [101, 102, 103, 104, 107, 108], 'Q2 and Q3 merged into P2 and P3');
   // Each neighbour keeps its four edges, face 3 the kept side in place of the dropped one.
   const loopEdges = (f: number) => {
     const l = m.face.firstLoop[f]!;

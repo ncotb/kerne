@@ -1,10 +1,11 @@
 // validateBrep: whether a buffer keeps the format's rules (layout.ts) and Part 42's constraints on the values, as
 // diagnostics, never throwing. Errors break a rule a consumer relies on (a reference out of range, a pool overrun, a
-// knot vector that doesn't fit its poles, a loop whose coedges don't join); warnings are suspicious but readable
-// (duplicate source ids). What needs evaluation (vertices on their curves, p-curves on their edges) isn't checked here.
+// knot vector that doesn't fit its poles, a loop whose coedges don't join, an id two rows share); warnings are
+// suspicious but readable (two outer bounds on a face). What needs evaluation (vertices on their curves, p-curves on
+// their edges) isn't checked here.
 
 import { type BrepData, rowCount } from './data.ts';
-import { ID_TABLES } from './ids.ts';
+import { ID_TABLES, ITEM_TABLE } from './ids.ts';
 import { nameOf } from './decode.ts';
 import { brepDiagnostic, type BrepDiagnosticCode, type BrepDiagnosticData, type GeometryField,
   type GeometryProblem } from './validate-codes.ts';
@@ -571,12 +572,15 @@ export function validateBrep(d: BrepData): BrepDiagnostic[] {
   }
 
   // Copies: each fresh id once, a source and a path in range.
-  const cp = d.copy, freshSeen = new Set<number>();
+  const cp = d.copy, copyTwice = new Uint8Array(n.copy);
+  const byCopyId = sortedBy(cp.id.subarray(0, n.copy));
+  for (let i = 1; i < byCopyId.length; i++) {
+    if (cp.id[byCopyId[i]!] === cp.id[byCopyId[i - 1]!]) copyTwice[byCopyId[i]!] = 1;
+  }
   for (let k = 0; k < n.copy; k++) {
     const first = cp.first[k]!, count = cp.count[k]!;
     if (!cp.id[k] || !cp.source[k]) say('error', 'brep.copyIds', { row: k });
-    if (freshSeen.has(cp.id[k]!)) say('error', 'brep.copyIdTwice', { row: k, id: cp.id[k]! });
-    freshSeen.add(cp.id[k]!);
+    if (copyTwice[k]) say('error', 'brep.copyIdTwice', { row: k, id: cp.id[k]! });
     if (!(first >= 0 && count >= 0 && first + count <= d.pool.copyPath.length)) {
       say('error', 'brep.copyPath', { row: k, first, count });
     } else if (d.pool.copyPath.subarray(first, first + count).some((x) => x === 0)) {
@@ -585,34 +589,63 @@ export function validateBrep(d: BrepData): BrepDiagnostic[] {
   }
 
   // Every row has an id (a row-making site that gives none, and no withFreshIds after it, is said here), below the
-  // counter (which, saturated at 2^32 - 1, bounds none); every copy's id is a row's (an edit that removes a row drops
-  // its copy).
+  // counter (which, saturated at 2^32 - 1, bounds none), and no two rows of the part share one, whatever their tables,
+  // but an item carrying the id of the row it refers to (ids.ts); every copy's id is a row's (an edit that removes a
+  // row drops its copy). One sort of every id, not a hash keyed per row: a part's rows can pass a Map's or Set's limit.
   const next = d.part.nextId[0]!, past = (t: TableName, k: number, id: number) => {
     if (next < 0xffffffff && id >= next) say('error', 'brep.idPastCounter', { table: t, row: k, id, next });
   };
-  const held = new Set<number>();
-  for (const t of ID_TABLES) {
+  let rows = 0;
+  for (const t of ID_TABLES) rows += n[t];
+  // Each id with its table (its place in ID_TABLES) and row, in table then row order.
+  const ids = new Uint32Array(rows), tableOf = new Uint8Array(rows), rowOf = new Uint32Array(rows);
+  let m = 0;
+  ID_TABLES.forEach((t, ti) => {
     d[t].id.forEach((x, k) => {
-      if (x === 0) say('error', 'brep.noId', { table: t, row: k });
-      else past(t, k, x), held.add(x);
+      if (x === 0) return say('error', 'brep.noId', { table: t, row: k });
+      past(t, k, x);
+      if (t === 'item') {
+        const of = ITEM_TABLE[d.item.kind[k]!], ref = d.item.ref[k]!;
+        if (of && ref >= 0 && ref < n[of] && d[of].id[ref] === x) return;
+      }
+      ids[m] = x, tableOf[m] = ti, rowOf[m] = k, m++;
     });
+  });
+  // Each id's first holder (its smallest place: the sort keeps equal ids in place order); a later one is said.
+  const byId = sortedBy(ids.subarray(0, m)), firstOf = new Uint32Array(m), twice = new Uint8Array(m);
+  for (let i = 1, g = byId[0]!; i < byId.length; i++) {
+    const at = byId[i]!;
+    if (ids[at] !== ids[g]) g = at;
+    else twice[at] = 1, firstOf[at] = g;
   }
+  for (let at = 0; at < m; at++) {
+    if (!twice[at]) continue;
+    const was = firstOf[at]!;
+    say('error', 'brep.duplicateId', { table: ID_TABLES[tableOf[at]!]!, row: rowOf[at]!, id: ids[at]!,
+      firstTable: ID_TABLES[tableOf[was]!]!, first: rowOf[was]! });
+  }
+  /** Whether a row (an item through its row) has the id. */
+  const held = (x: number) => {
+    let lo = 0, hi = byId.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (ids[byId[mid]!]! < x) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo < byId.length && ids[byId[lo]!] === x;
+  };
   for (let k = 0; k < n.copy; k++) {
     for (const x of [d.copy.id[k]!, d.copy.source[k]!]) if (x) past('copy', k, x);
-    if (d.copy.id[k] && !held.has(d.copy.id[k]!)) say('error', 'brep.copyWithoutRow', { row: k, id: d.copy.id[k]! });
-  }
-
-  const sourced: [TableName, Uint32Array][] = [['vertex', d.vertex.id], ['edge', d.edge.id], ['face', d.face.id]];
-  for (const [t, ids] of sourced) {
-    const seen = new Map<number, number>();
-    ids.forEach((x, k) => {
-      if (x === 0) return;
-      const was = seen.get(x);
-      if (was !== undefined) say('warning', 'brep.duplicateId', { table: t, row: k, id: x, first: was });
-      else seen.set(x, k);
-    });
+    if (d.copy.id[k] && !held(d.copy.id[k]!)) say('error', 'brep.copyWithoutRow', { row: k, id: d.copy.id[k]! });
   }
 
   if (more) out.push(brepDiagnostic('warning', 'brep.more', { count: more }));
   return out;
+}
+
+/** The places of `xs` in the order of their values, equal values in the order of their places (the sort is stable). */
+function sortedBy(xs: Uint32Array): Uint32Array {
+  const order = new Uint32Array(xs.length);
+  for (let i = 0; i < order.length; i++) order[i] = i;
+  return order.sort((a, b) => xs[a]! - xs[b]!);
 }

@@ -375,7 +375,8 @@ function prism(n: number): BrepData {
   const at = (k: number, z: number): V3 => [Math.cos(2 * Math.PI * k / n), Math.sin(2 * Math.PI * k / n), z];
   const bot = Array.from({ length: n }, (_, k) => b.addVertex({ point: at(k, 0), id: 1 + k }));
   const top = Array.from({ length: n }, (_, k) => b.addVertex({ point: at(k, 1), id: 1 + n + k }));
-  let id = 1;
+  // (One count for every table's ids, as a part's ids are: the vertices', then the edges', then the faces'.)
+  let id = 1 + 2 * n;
   const line = (p: V3, q: V3, s: number, t: number) => {
     const dv: V3 = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], m = Math.hypot(dv[0], dv[1], dv[2]);
     return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: dv.map((c) => c / m) as V3,
@@ -390,13 +391,14 @@ function prism(n: number): BrepData {
   const loop = (coedges: { edge: number; orientation: 'forward' | 'reversed' }[]) =>
     [{ kind: 'edge' as const, bound: 'outer' as const, sense: true, coedges }];
   const faces = [
-    b.addFace({ surface: plane([0, 0, 0], [0, 0, -1], [1, 0, 0]), sameSense: true, id: 1,
+    b.addFace({ surface: plane([0, 0, 0], [0, 0, -1], [1, 0, 0]), sameSense: true, id: id++,
       loops: loop([...ring0].reverse().map(rv)) }),
-    b.addFace({ surface: plane([0, 0, 1], [0, 0, 1], [1, 0, 0]), sameSense: true, id: 2, loops: loop(ring1.map(fw)) }),
+    b.addFace({ surface: plane([0, 0, 1], [0, 0, 1], [1, 0, 0]), sameSense: true, id: id++,
+      loops: loop(ring1.map(fw)) }),
     ...ring0.map((e, k) => {
       const p = at(k, 0), q = at(k + 1, 0), m = 2 * Math.PI * (k + 0.5) / n, cx = q[0] - p[0], cy = q[1] - p[1];
       return b.addFace({ surface: plane(p, [Math.cos(m), Math.sin(m), 0], [cx / Math.hypot(cx, cy),
-        cy / Math.hypot(cx, cy), 0]), sameSense: true, id: 3 + k,
+        cy / Math.hypot(cx, cy), 0]), sameSense: true, id: id++,
       loops: loop([fw(e), fw(up[(k + 1) % n]!), rv(ring1[k]!), rv(up[k]!)]) });
     })];
   const shell = b.addShell({ kind: 'closed', faces: faces.map((face) => ({ face, sense: true })) });

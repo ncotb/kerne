@@ -25,7 +25,7 @@ export function largestId(d: BrepData): number {
 }
 
 /** The table an item of each kind refers to, for those that refer to a row with an id. */
-const ITEM_TABLE: Partial<Record<number, typeof ID_TABLES[number]>> = { [ITEM_KIND.body]: 'body',
+export const ITEM_TABLE: Partial<Record<number, typeof ID_TABLES[number]>> = { [ITEM_KIND.body]: 'body',
   [ITEM_KIND.curve]: 'curve', [ITEM_KIND.surface]: 'surface', [ITEM_KIND.face]: 'face' };
 
 /**

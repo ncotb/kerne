@@ -63,11 +63,11 @@ test('rule 1: a loop against its bound runs as listed: its coedges in reverse or
 test('rule 2: reversed uses baked into the faces; a face used both ways copied, the copy under a fresh id', () => {
   const b = new BrepBuilder();
   const { es, plane } = square(b);
-  const loop = (): Loop => ({ kind: 'edge', bound: 'outer', sense: true, coedges: forward(es, [41, 42, 43, 44]),
-    id: 40 });
+  const loop = (id: number): Loop => ({ kind: 'edge', bound: 'outer', sense: true,
+    coedges: forward(es, [id + 1, id + 2, id + 3, id + 4]), id });
   // Face 0 used reversed only (through a reversed member: a shell used reversed), face 1 both ways.
-  const f0 = b.addFace({ surface: plane, sameSense: true, loops: [loop()], id: 30 });
-  const f1 = b.addFace({ surface: plane, sameSense: false, loops: [loop()], id: 31 });
+  const f0 = b.addFace({ surface: plane, sameSense: true, loops: [loop(40)], id: 30 });
+  const f1 = b.addFace({ surface: plane, sameSense: false, loops: [loop(45)], id: 31 });
   const s0 = b.addShell({ kind: 'open', faces: [{ face: f0, sense: true }], id: 50 });
   const s1 = b.addShell({ kind: 'open', faces: [{ face: f1, sense: false }], id: 51 });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: s0, sense: false }], id: 60 }) });
@@ -79,7 +79,7 @@ test('rule 2: reversed uses baked into the faces; a face used both ways copied, 
   const g0 = decode.face(d, 0), g1 = decode.face(d, 1);
   assert.deepEqual([g0.id, g0.sameSense, uses(g0.loops[0]!)], [30, false, turned]);
   // Face 1 itself as given (the item's, forward), its copy turned over with fresh ids above the largest (70).
-  assert.deepEqual([g1.id, g1.sameSense, uses(g1.loops[0]!)], [31, false, forward(es, [41, 42, 43, 44]).map((c) =>
+  assert.deepEqual([g1.id, g1.sameSense, uses(g1.loops[0]!)], [31, false, forward(es, [46, 47, 48, 49]).map((c) =>
     [c.edge, c.orientation, c.id])]);
   assert.equal(rowCount(d, 'face'), 3);
   const g2 = decode.face(d, 2), l2 = g2.loops[0]!;
@@ -91,8 +91,8 @@ test('rule 2: reversed uses baked into the faces; a face used both ways copied, 
     [true, turned.map(([e, o]) => [e, o])]);
   // Each fresh id a copy of its source (no instances: an empty path).
   const copies = Array.from({ length: rowCount(d, 'copy') }, (_, k) => decode.copy(d, k));
-  assert.deepEqual(copies.map((c) => [c.id, c.source, c.path]), [[71, 31, []], [72, 40, []], [73, 41, []],
-    [74, 42, []], [75, 43, []], [76, 44, []]]);
+  assert.deepEqual(copies.map((c) => [c.id, c.source, c.path]), [[71, 31, []], [72, 45, []], [73, 46, []],
+    [74, 47, []], [75, 48, []], [76, 49, []]]);
   // The shells: forward uses only, the second sheet's of the copy.
   const shells = Array.from({ length: rowCount(d, 'shell') }, (_, k) => decode.shell(d, k));
   assert.deepEqual(shells.map((s) => [s.faces.map((u) => u.face), s.id]), [[[0], 50], [[2], 51]]);
