@@ -44,7 +44,8 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
 import { init as initGeom } from '../packages/cad-geom/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
-import { differences, isIdDifference, modelSize, walk } from '../packages/step-export/test/compare.ts';
+import { differences, isIdDifference, isSenseDifference, modelSize, walk }
+  from '../packages/step-export/test/compare.ts';
 import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusDir, corpusFiles, diagnosticKey, dropLevels, partSubset, plantedPart, plantVerdict,
   shortName, withoutLevels } from './corpus.ts';
@@ -388,17 +389,25 @@ export const check: FileCheck<undefined, Result> = {
     if (a.components.length !== b.components.length) fail1('component counts differ', name);
     else if (a.components.some((c, i) => c.name !== b.components[i]!.name)) fail1('components differ', name);
     const byId = new Map(b.parts.map((q) => [q.sources[0]?.id, q]));
-    // Parts with a face written against its surface's sense (export.stepWrite faceAgainstSense: a loose face as a
-    // CURVE_BOUNDED_SURFACE, which has no sense of its own): read back with the surface's sense, so their models
-    // differ, as expected (step-export's dev notes).
-    const againstSense = new Set(x.diagnostics.flatMap((d) => hasCode(d, 'export.stepWrite')
-      && d.data.problem === 'faceAgainstSense' && d.data.part !== undefined ? [a.parts[d.data.part]?.sources[0]?.id]
-      : []));
+    // By part source id, the faces written against their surface's sense (export.stepWrite faceAgainstSense: a loose
+    // face as a CURVE_BOUNDED_SURFACE, which has no sense of its own): each reads back with the surface's sense, a
+    // difference expected (step-export's dev notes) where it's the only one.
+    const againstSense = new Map<number | undefined, Set<number>>();
+    for (const d of x.diagnostics) {
+      if (!hasCode(d, 'export.stepWrite') || d.data.problem !== 'faceAgainstSense' || d.data.part === undefined) {
+        continue;
+      }
+      const id = a.parts[d.data.part]?.sources[0]?.id;
+      const faces = againstSense.get(id) ?? new Set<number>();
+      for (const f of d.data.ids) faces.add(f);
+      againstSense.set(id, faces);
+    }
     for (const [id, m] of models) {
       R.parts++;
       const q = byId.get(id)?.brep?.model;
       if (!q) { fail1('a part not read back by its id', `${name} #${id}`); continue; }
-      const diffs = differences(walk(m), walk(q), '', [], modelSize(m));
+      const wm = walk(m);
+      const diffs = differences(wm, walk(q), '', [], modelSize(m));
       if (diffs.some((y) => y.nearZero)) note('(1) points within 1e-12 of the model\'s size only (computed again on '
         + 'reading: joined vertices)', `${name} #${id}`);
       const d = diffs.filter((y) => !y.bits);
@@ -408,7 +417,8 @@ export const check: FileCheck<undefined, Result> = {
         + 'part)', `${name} #${id}`);
       else if (d.length) {
         const at = `${name} #${id}: ${d.find((y) => !isIdDifference(y))!.path}`;
-        if (againstSense.has(id) && !planted) {
+        const faces = againstSense.get(id);
+        if (faces && !planted && d.every((y) => isIdDifference(y) || isSenseDifference(y, wm, faces))) {
           note('(1) models differ (expected: a face written against its surface\'s sense, faceAgainstSense)', at);
         } else fail1('models differ', at);
       }
