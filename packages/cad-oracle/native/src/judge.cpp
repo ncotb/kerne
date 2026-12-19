@@ -1,13 +1,14 @@
 // Oracle::judgeFace (oracle.h): a face's mesh against its surface, sampled. Written from the criteria's definitions
-// (cad-scene's records: crit-distance, crit-angle) and tess-kerne's documented thin-triangle rule (its dev notes,
-// "Facet normals on thin triangles", "The refinement floor"), never from tess-kerne's code, so a check of one against
-// the other stays independent.
+// (cad-scene's records: crit-distance, crit-angle), never from tess-kerne's code, so a check of one's measuring against
+// the other's stays independent; which triangles the angle takes is the crit-angle rule every backend is judged by,
+// cad-geom's facet_rule.h, which tess-kerne's measure shares (its reasons in this package's dev notes).
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
 
+#include "cad_geom/facet_rule.h"
 #include "oracle_impl.h"
 
 namespace cadoracle {
@@ -43,10 +44,6 @@ struct Foot {
   bool singular = false;
 };
 
-/** A float32's relative rounding (half its unit in the last place, over its magnitude), and a double's. */
-constexpr double kF32 = 0x1p-24, kF64 = 0x1p-53;
-/** A bound on a surface's unit normal's error, from its evaluation in double precision. */
-constexpr double kNormalError = 1e-9;
 
 /**
  * An edge of the face, for the corners' allowances: its curve and range, its tolerance (the part's widened by its own),
@@ -139,15 +136,14 @@ Vec2 unwrap(Vec2 a, Vec2 b, const SurfaceDomain& d) {
 
 const cadgeom::Model& Oracle::model() const { return impl_->model; }
 
-FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double deflection, JudgeScratch& scratch) {
+FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double deflection, double angleLimit,
+  JudgeScratch& scratch) {
   Impl& I = *impl_;
   FaceJudgement out;
   const Surface* S = I.faceSurface(face);
   if (!S || m.triangles <= 0 || !(deflection > 0)) return out;
   SurfaceDomain D = S->domain();
   const double sense = I.model.u8(CBR_FACE_SAME_SENSE)[face] ? 1 : -1;
-  // tess-kerne's refinement floor: the larger of the part's tolerance and a tenth of the deflection.
-  const double floor = std::fmax(I.tols.part(), 0.1 * deflection);
   const double localLimit = kLocalShare * deflection, tol = kInvertShare * deflection;
   // The surface's poles and apexes: a foot within tol of one is singular, wherever it was found. A local foot is never
   // told so, and on a surface whose domain runs past its apex (a cone's both nappes) one from a vertex a rounding past
@@ -200,16 +196,9 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   };
   const auto L = [&](int64_t k) { return local[T[k]]; };
 
-  // Boundary vertices: around a vertex inside a closed fan the triangles' next corners and previous corners are the
-  // same set, so their sum and XOR (each next less, or XORed with, each previous) cancel; at a fan's end they don't.
-  // A vertex on a non-manifold or inconsistently wound fan reads as boundary too (it only seeds then).
-  std::vector<int64_t> sum(nv, 0);
-  std::vector<uint32_t> bits(nv, 0);
-  for (int64_t t = 0; t < m.triangles; t++)
-    for (int c = 0; c < 3; c++) {
-      const int a = L(3 * t + c), next = L(3 * t + (c + 1) % 3), prev = L(3 * t + (c + 2) % 3);
-      sum[a] += next - prev, bits[a] ^= static_cast<uint32_t>(next) ^ static_cast<uint32_t>(prev);
-    }
+  // Boundary vertices: at a fan's end (cadgeom::fanEnds; a vertex on a non-manifold or inconsistently wound fan reads
+  // as boundary too, and only seeds then).
+  const std::vector<uint8_t> end = cadgeom::fanEnds(m.triangles, nv, L);
   out.boundaryWork += 3 * m.triangles;
 
   // A point's foot: from `seed` locally where that lands within localLimit; else the global search in a window round
@@ -274,7 +263,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   const auto visit = [&](int v, const Vec2* seed) {
     vf[v] = foot(P(verts[v]), seed), found[v] = 1;
     out.samples++;
-    if (sum[v] == 0 && bits[v] == 0) count(vf[v]);
+    if (!end[v]) count(vf[v]);
     queue.push_back(v);
   };
   for (int v0 = 0; v0 < nv; v0++) {
@@ -328,7 +317,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   };
   const auto allowance = [&](int v) {
     double t = partTol;
-    if (!(vf[v].distance > partTol) || (sum[v] == 0 && bits[v] == 0)) return t;
+    if (!(vf[v].distance > partTol) || !end[v]) return t;
     if (!nearBuilt) buildNear();
     const Vec3 x = P(verts[v]) + m.origin;
     for (const auto& [p, vt] : nearVertices)
@@ -390,6 +379,15 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     count(mf[k]);
   }
 
+  // The crit-angle rule (cad-geom's facet_rule.h) over the face's loops' box: each vertex as shipped, a fan's end
+  // off the surface by its foot's distance.
+  Range ru{-INFINITY, INFINITY}, rv{-INFINITY, INFINITY};
+  const bool boxed = I.loopsBox(face, ru, rv);
+  const cadgeom::FacetRule rule = cadgeom::facetRule(*S, ru, rv, partTol, I.tols.face(face), deflection, angleLimit,
+    m.origin, boxed && I.model.surfaceKind(I.model.faceSurface(face)) == CBR_SURFACE_BSPLINE);
+  std::vector<cadgeom::FacetCorner> fc(nv);
+  for (int v = 0; v < nv; v++) fc[v].shipped = P(verts[v]), fc[v].boundary = end[v] != 0;
+
   // Each triangle: its centroid's foot, then its facet against the surface's normal at its samples' feet (corners,
   // middles, centroid), oriented by the face's sense.
   double angle = -1;
@@ -407,24 +405,24 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     const Vec3 na = cross(corner[c[1]] - corner[c[0]], corner[c[2]] - corner[c[0]]);
     const Vec3 n = norm(na) > 0 ? na : n0;
     const double nl = norm(n);
-    if (!(twiceArea > 0)) {
+    const cadgeom::FacetCorner tc[3] = {fc[c[0]], fc[c[1]], fc[c[2]]};
+    const cadgeom::FacetHold hold = rule.hold(tc, [&](int i) { return vf[c[i]].distance; });
+    if (!(twiceArea > 0) || hold == cadgeom::FacetHold::degenerate) {
       out.skipDegenerate++;
       continue;
     }
-    // (A fan at a pole or an apex judged by distance alone.)
-    if (vf[c[0]].singular || vf[c[1]].singular || vf[c[2]].singular) {
-      out.skipSingular++;
+    // (Left out by the rule, judged by distance alone: a fan at a pole or an apex, below the floor, by a fold, ...)
+    if (hold != cadgeom::FacetHold::angle && hold != cadgeom::FacetHold::thin) {
+      if (hold == cadgeom::FacetHold::singular) out.skipSingular++;
+      out.excluded++;
       continue;
     }
-    const double longest = std::fmax(norm(p1 - p0), std::fmax(norm(p2 - p1), norm(p0 - p2)));
-    const bool thin = twiceArea / longest < floor;
-    // A bound on the error of n . N (N a unit normal) from the corners' float32 rounding (each coordinate within
-    // 2^-24 of its magnitude, so a corner within 2^-24 |p|), the double arithmetic of the cross and dot products, and
-    // the surface normal's own error (kNormalError): a thin triangle's edges are nearly parallel, so their cross
-    // product is small and its direction is mostly the corners' rounding.
-    const double r0 = kF32 * norm(p0), d1 = r0 + kF32 * norm(p1), d2 = r0 + kF32 * norm(p2);
-    const double l1 = norm(p1 - p0), l2 = norm(p2 - p0);
-    const double bound = d1 * l2 + l1 * d2 + d1 * d2 + 8 * kF64 * l1 * l2 + kNormalError * nl;
+    const bool thin = hold == cadgeom::FacetHold::thin;
+    bool counted = false, unsure = false;
+    // A bound on the error of n . N from the corners' float32 rounding (facetRoundingBound): a thin triangle's edges
+    // are nearly parallel, so their cross product is small and its direction mostly the corners' rounding.
+    const Vec3 ps[3] = {p0, p1, p2};
+    const double bound = cadgeom::facetRoundingBound(ps, nl);
     const auto judge = [&](const Foot& f) {
       if (std::isnan(f.distance) || f.singular) return;
       Vec3 N;
@@ -437,15 +435,18 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
       // rounding; where the rounding could put it on either side of pi / 2, its sample is unknown.)
       if (thin && s >= -bound) {
         if (s > bound) out.skipThin++;
-        else out.skipUncertain++;
+        else out.skipUncertain++, unsure = true;
         return;
       }
+      counted = true;
       angle = std::fmax(angle, std::acos(std::clamp(s / nl, -1.0, 1.0)));
     };
     for (int i = 0; i < 3; i++) judge(vf[c[i]]);
     for (int i = 0; i < 3; i++)
       judge(mf[std::lower_bound(keys.begin(), keys.end(), sides[3 * t + i]) - keys.begin()]);
     judge(cf);
+    // (A thin triangle turned nowhere but uncertain somewhere: unknown, left out.)
+    if (thin && !counted && unsure) out.excluded++;
   }
   for (uint32_t w : verts) local[w] = -1;
   if (worst >= 0) out.deviation = worst, out.distanceJudged = true;

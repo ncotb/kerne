@@ -16,6 +16,8 @@ export interface MeshJudgement {
   readonly deviation: ArrayLike<number>;
   /** crit-angle's: the worst angle between a facet's normal and the surface's, turned by the face's sense, radians. */
   readonly normalAngle: ArrayLike<number>;
+  /** The triangles the angle leaves out, counted apart (FaceRecords' angleExcludedTriangles); absent, none. */
+  readonly angleExcluded?: ArrayLike<number>;
 }
 
 export interface MeshJudge {

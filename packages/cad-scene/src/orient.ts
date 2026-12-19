@@ -207,10 +207,13 @@ export function orientResult(d: BrepData, r: TessellationResult, deflection: num
 function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: ReadonlySet<number>,
   deflection: number, healed: boolean): FaceRecords {
   const check = rec.surfaceAngleCheck.slice(), angle = rec.maxSurfaceAngleDeviationDegrees.slice();
+  const excluded = rec.angleExcludedTriangles.slice();
   const rowOf = new Map<number, number>();
   rec.entityId.forEach((id, k) => {
     // (A face without triangles stays not applicable.)
-    if (ids.has(id) && check[k] !== CHECK.notApplicable) rowOf.set(id, k), check[k] = CHECK.unmeasured, angle[k] = NaN;
+    if (ids.has(id) && check[k] !== CHECK.notApplicable) {
+      rowOf.set(id, k), check[k] = CHECK.unmeasured, angle[k] = NaN, excluded[k] = 0;
+    }
   });
   const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && ids.has(f.entityId));
   const judge = healed && faces.length ? requiredMeshJudge() : undefined;
@@ -219,6 +222,7 @@ function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: 
     for (let i = 0; i < faces.length; i++) {
       const k = rowOf.get(faces[i]!.entityId!), a = j.normalAngle[i]! * 180 / Math.PI;
       if (k === undefined) continue;
+      excluded[k] = excluded[k]! + (j.angleExcluded?.[i] ?? 0);
       if (Number.isNaN(a)) {
         if (check[k] !== CHECK.sampled) check[k] = CHECK.unmeasurable;
         continue;
@@ -227,5 +231,5 @@ function judgeTurned(d: BrepData, r: TessellationResult, rec: FaceRecords, ids: 
       check[k] = CHECK.sampled;
     }
   }
-  return { ...rec, surfaceAngleCheck: check, maxSurfaceAngleDeviationDegrees: angle };
+  return { ...rec, surfaceAngleCheck: check, maxSurfaceAngleDeviationDegrees: angle, angleExcludedTriangles: excluded };
 }

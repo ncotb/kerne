@@ -673,6 +673,11 @@ export function sideCusp(variant: 'short' | 'narrow' | '' = ''): BrepBuilder {
 }
 /** bug31251_Albatros #787's face #832, unhealed: edges #799 and #1006 collinear on u = 1 after its first splits. */
 export const albatrosCollinearSide = (): BrepBuilder => cut('albatros-collinear-side.cbr');
+/**
+ * OCC8228 part #10's face #64818 as healed, alone: a B-spline whose mesh at a deflection of 0.1 keeps facets within
+ * the floor of folds, turned right over against their corners' normals, which the angle leaves out (held to none).
+ */
+export const occ8228Fold = (): BrepBuilder => cut('occ8228-fold.cbr');
 
 /**
  * A plane face on z = 0 (uncertainty 1e-3), the square of vertices (0, 0), (10, 0), (10, 10), (0, 10), its loop's
@@ -1167,6 +1172,45 @@ export function bumpPatch(half = false): BrepBuilder {
     return { edge, orientation: 'forward' as const, pcurve };
   });
   sheet(b, b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges }] }));
+  return b;
+}
+
+/**
+ * A half-cylinder as as1-oc-214's holes are written: a rational B-spline of degrees (1, 3), u along the axis over
+ * [uLo, uHi] (z from `length` down to 0), v over [0, 30] the semicircle of radius 5 about the z axis through
+ * (0, -5) (poles (-5, 0), (-5, -10), (5, -10), (5, 0), weights 1, `third`, `third`, 1); facing out of the axis
+ * (S_u x S_v). Bounded as the file bounds it: the generators at x = -5 and x = 5 are degree-1 B-spline curves over the
+ * surface's own [uLo, uHi], from z = `length` down to 0, 5.6e-16 off the surface in y as the file writes them, with
+ * the p-curves v = 0 and v = 30 (u = t), their ranges left to their vertices (inverted: past the knots by rounding,
+ * as as1's land); the semicircles at z = 0 and z = `length` the surface's rows as curves (rational cubics, the same
+ * weights), with the p-curves u = uHi and u = uLo - 1e-18 (v = t: the latter a few units in the last place past
+ * the surface's side, as a writer's rounding leaves one), their ranges left to their vertices too.
+ */
+export function rationalHalfCylinder(third = 1 / 3, length = 200, uLo = 9.9800399e-4, uHi = 200.000998004):
+  BrepBuilder {
+  const b = new BrepBuilder();
+  const row = (z: number) => [[-5, 0, z], [-5, -10, z], [5, -10, z], [5, 0, z]];
+  const s = b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 3, uKnots: [uLo, uHi], vKnots: [0, 30],
+    uMultiplicities: [2, 2], vMultiplicities: [4, 4], poles: [row(length), row(0)],
+    weights: [[1, third, third, 1], [1, third, third, 1]], uClosed: false, vClosed: false, selfIntersect: false,
+    form: 'unspecified' });
+  const [A, B, C, D] = [[-5, 0, length], [-5, 0, 0], [5, 0, 0], [5, 0, length]].map((point) => b.addVertex({ point }));
+  const generator = (x: number) => b.addCurve({ kind: 'bspline', degree: 1, knots: [uLo, uHi], multiplicities: [2, 2],
+    poles: [[x, -5.55111512307e-16, length], [x, -5.55111512307e-16, 0]], closed: false, selfIntersect: false,
+    form: 'unspecified' });
+  const side = (v: number) => b.addCurve({ kind: 'line', point: [0, v], direction: [1, 0], magnitude: 1 });
+  const arc = (z: number) => b.addCurve({ kind: 'bspline', degree: 3, knots: [0, 30], multiplicities: [4, 4],
+    poles: row(z), weights: [1, third, third, 1], closed: false, selfIntersect: false, form: 'unspecified' });
+  const end = (u: number) => b.addCurve({ kind: 'line', point: [u, 0], direction: [0, 1], magnitude: 1 });
+  const left = b.addEdge({ curve: generator(-5), start: A!, end: B!, sameSense: true });
+  const bottom = b.addEdge({ curve: arc(0), start: B!, end: C!, sameSense: true });
+  const right = b.addEdge({ curve: generator(5), start: D!, end: C!, sameSense: true });
+  const top = b.addEdge({ curve: arc(length), start: A!, end: D!, sameSense: true });
+  sheet(b, b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [
+    { edge: left, orientation: 'forward', pcurve: side(0) },
+    { edge: bottom, orientation: 'forward', pcurve: end(uHi) },
+    { edge: right, orientation: 'reversed', pcurve: side(30) },
+    { edge: top, orientation: 'reversed', pcurve: end(uLo - 1e-18) }] }] }));
   return b;
 }
 
@@ -2979,11 +3023,12 @@ export const tubeGapOpen = (): BrepBuilder => tube(false, 3e-5);
  * The unit sphere's upper half as a rational B-spline (u round, closed; v a quarter circle up to the pole, its top
  * row collapsed there), bounded by its equator and an unflagged edge of no length at the pole
  * (a B-spline of one point, from the pole to itself), as trj7_k1-id's faces have: the edge along the pole line.
- * Area 2 pi.
+ * Area 2 pi. With `bulge`, the meridian's middle weight that much more: no longer a sphere (cad-geom's
+ * exactlyElementary refuses it), a free-form dome over the same boundary.
  */
-export function bsplineDome(): BrepBuilder {
+export function bsplineDome(bulge = 0): BrepBuilder {
   const b = new BrepBuilder();
-  const meridian = [[1, 0, 1], [1, 1, Math.SQRT1_2], [0, 1, 1]];  // (r, z, weight)
+  const meridian = [[1, 0, 1], [1, 1, Math.SQRT1_2 + bulge], [0, 1, 1]];  // (r, z, weight)
   const poles = CIRCLE9.xy.map(([x, y]) => meridian.map(([r, z]) => [r! * x!, r! * y!, z!]));
   const weights = CIRCLE9.w.map((w) => meridian.map((m) => w * m[2]!));
   const surface = b.addSurface({ kind: 'bspline', uDegree: 2, vDegree: 2, uKnots: [0, 1, 2, 3, 4], vKnots: [0, 1],

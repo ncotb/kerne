@@ -54,7 +54,8 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
       x.longestEdge! * 1e6) / 1e6 }, { entityId: id, triangles: 2, degenerate: 0, overusedEdges: 0, misorientedEdges: 0,
       openEdges: 4, holeEdges: 0, nonManifoldVertices: 0, pinchedVertices: 0, tolerance: 1e-6, area: 1, oracleArea: 1,
       areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: NaN, deflectionCheck: CHECK.unmeasured,
-      maxSurfaceAngleDeviationDegrees: NaN, surfaceAngleCheck: CHECK.unmeasured, turned: 0, folds: 0, foldArea: 0,
+      maxSurfaceAngleDeviationDegrees: NaN, surfaceAngleCheck: CHECK.unmeasured, angleExcludedTriangles: 0, turned: 0,
+      folds: 0, foldArea: 0,
       minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
       unsewnEdges: -1, misorientedAcrossEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
       `#${id}`);
@@ -80,13 +81,16 @@ test('crit-distance and crit-angle by the thread\'s mesh judge: the faces the ba
   const r: TessellationResult = { ...base, faces, reported: [{ entityId: 21, deflectionCheck: CHECK.measured,
     maxSurfaceDeflectionMillimeters: 0.002, surfaceAngleCheck: CHECK.bounded,
     maxSurfaceAngleDeviationRadians: Math.PI / 36,
-    expected: 2 }] };
+    expected: 2, angleExcluded: 7 }] };
   const asked: { ids: (number | null)[]; deflection: number }[] = [];
   setMeshJudge({ name: 'test', judge: (m, x, deflection) => {
     assert.equal(m, model);
     asked.push({ ids: x.faces.map((f) => f.entityId), deflection });
     const v = x.faces.map((f, i) => f.entityId === 23 ? NaN : f.entityId === 22 ? [0.003, 0.001][i - 4]! : 0.0005);
-    return { entityId: x.faces.map((f) => f.entityId ?? 0), deviation: v, normalAngle: v.map((d) => 10 * d) };
+    // (Its excluded counts: 22's pieces 2 and 3, 24's 1, the rest none.)
+    const angleExcluded = x.faces.map((f, i) => f.entityId === 22 ? [2, 3][i - 4]! : f.entityId === 24 ? 1 : 0);
+    return { entityId: x.faces.map((f) => f.entityId ?? 0), deviation: v, normalAngle: v.map((d) => 10 * d),
+      angleExcluded };
   } });
   try {
     const rec = faceRecords(req, r, model);
@@ -100,12 +104,18 @@ test('crit-distance and crit-angle by the thread\'s mesh judge: the faces the ba
     near(at(22), [CHECK.sampled, 0.003, CHECK.sampled, 0.03 * 180 / Math.PI]);
     assert.deepEqual(at(23), [CHECK.unmeasurable, NaN, CHECK.unmeasurable, NaN]);
     near(at(24), [CHECK.sampled, 0.0005, CHECK.sampled, 0.005 * 180 / Math.PI]);
+    // The triangles the angle leaves out: the backend's for the face it reports, the judge's for the rest (a face in
+    // pieces, its pieces' summed).
+    assert.deepEqual([21, 22, 23, 24, 25].map((id) => of(rec, id).angleExcludedTriangles), [7, 5, 0, 1, 0]);
     // Every face reported: the judge not asked.
     asked.length = 0;
-    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deflectionCheck: CHECK.bounded,
+    const all = faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId,
+      deflectionCheck: CHECK.bounded,
       maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
       expected: 2 })) }, model);
     assert.deepEqual(asked, []);
+    // (A backend's row without a count: none.)
+    assert.deepEqual([...all.angleExcludedTriangles], FACES.map(() => 0));
   } finally {
     setMeshJudge(NO_MESH_JUDGE);
   }

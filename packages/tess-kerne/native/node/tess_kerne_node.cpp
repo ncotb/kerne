@@ -231,7 +231,7 @@ napi_value array(napi_env env, napi_callback_info info) {
   if (s == "curvePositions") return copy(env, f32, tc_curve_positions(), size_t(tc_num_curve_points()) * 3, 4);
   if (s == "points") return copy(env, f32, tc_points(), size_t(tc_num_points()) * 3, 4);
   if (s == "pointIds") return copy(env, u32, tc_point_ids(), size_t(tc_num_points()), 4);
-  if (s == "reported") return copy(env, f64, tc_reported(), size_t(tc_num_reported()) * 6, 8);
+  if (s == "reported") return copy(env, f64, tc_reported(), size_t(tc_num_reported()) * 7, 8);
   if (s == "projections") return copy(env, f64, tc_projections(), size_t(tc_num_projections()), 8);
   return fail(env, "ERR_TK_ARG", "tess-kerne: no such array");
 }
