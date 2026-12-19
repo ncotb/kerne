@@ -47,8 +47,9 @@ function footOn(surface: (x: V) => { distance: number; normal: V | null }, x: V)
 
 /**
  * The contract's judge (oracle.h's FaceJudgement), on a surface whose foot and normal are given in closed form
- * (`normal` null at a singularity): interior vertices (`interior`, known from how the test built the mesh), every
- * side's middle and every centroid for the distance; corners, middles and centroid for the angle, a triangle thinner
+ * (`normal` null at a singularity): interior vertices (`interior`, known from how the test built the mesh), the
+ * middle of every side two triangles share and every centroid for the distance (a side one triangle has is on the
+ * mesh's boundary, an edge's chord: left out); corners, middles and centroid for the angle, a triangle thinner
  * than `floor` only where turned past pi / 2, one with a corner at a singularity not at all; the facet from the corners
  * as allowed, each within `allow` of the surface (by its index; the part's tolerance, 1e-5, unless given) taken at its
  * foot.
@@ -57,12 +58,20 @@ function reference(m: JudgedMesh, interior: Set<number>, surface: (x: V) => { di
   sense: number, floor: number, allow: (v: number) => number = () => PART_TOL) {
   let deviation = 0, angle = 0;
   const ix = m.indices;
+  const uses = new Map<string, number>();
+  const sideKey = (a: number, b: number) => `${Math.min(a, b)} ${Math.max(a, b)}`;
+  for (let t = 0; t < ix.length / 3; t++)
+    for (let i = 0; i < 3; i++) {
+      const k = sideKey(ix[3 * t + i]!, ix[3 * t + (i + 1) % 3]!);
+      uses.set(k, (uses.get(k) ?? 0) + 1);
+    }
   for (const v of interior) deviation = Math.max(deviation, surface(read(m, v)).distance);
   for (let t = 0; t < ix.length / 3; t++) {
     const c = [0, 1, 2].map((i) => read(m, ix[3 * t + i]!));
     const mids = [mul(0.5, add(c[0]!, c[1]!)), mul(0.5, add(c[1]!, c[2]!)), mul(0.5, add(c[2]!, c[0]!))];
     const centroid = mul(1 / 3, add(add(c[0]!, c[1]!), c[2]!));
-    for (const x of [...mids, centroid]) deviation = Math.max(deviation, surface(x).distance);
+    const inner = mids.filter((_, i) => uses.get(sideKey(ix[3 * t + i]!, ix[3 * t + (i + 1) % 3]!))! > 1);
+    for (const x of [...inner, centroid]) deviation = Math.max(deviation, surface(x).distance);
     if (c.some((x) => surface(x).normal === null)) continue;
     const q = [0, 1, 2].map((i) => {
       const x = c[i]!, f = surface(x);
@@ -717,4 +726,104 @@ test('judgeMesh: faces it can\'t judge NaN (no id, an id not in the model, no tr
   assert.equal(o.judgeMesh(ahead, 0.1).deviation[0], once.deviation[0]);
   assert.throws(() => o.judgeMesh({ ...mesh, faces: [{ entityId: 9, start: 3, count: mesh.indices.length }] }, 0.1),
     (e) => e instanceof OracleError && e.code === 'faceRange' && e.data.face === 0);
+});
+
+test('judgeMesh: a side one triangle has is an edge\'s chord, left out of the distance (crit-edge-distance\'s): a '
+  + 'wide triangle on the cylinder, its bottom chord the farthest, judged by its centroid, 2/3 of that chord\'s '
+  + 'sagitta', () => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  const half = 0.5, sag = R * (1 - Math.cos(half));
+  const pts: V[] = [[R * Math.cos(-half), R * Math.sin(-half), 1], [R * Math.cos(half), R * Math.sin(half), 1],
+    [R, 0, 3]];
+  const mesh = meshOf(pts, [[0, 1, 2]], 9);
+  const j = o.judgeMesh(mesh, 0.5);
+  near(j.deviation[0]!, (2 / 3) * sag, 1e-6);
+  near(j.deviation[0]!, reference(mesh, new Set(), onCylinder, 1, floorOf(0.5)).deviation, 1e-6);
+});
+
+/**
+ * A rational B-spline of degrees (p, 2): the meridian (r, z) poles `m` with weights `w` (degree m.length - 1) turned a
+ * quarter round the z axis (v, from the x axis to the y axis), u along the meridian; bounded by its four sides (the
+ * end rows' arcs, the end meridians), face id 5. `bend` scales the arcs' middle weights (1: circles; else no longer
+ * exactly a shape).
+ */
+function revolvedQuarter(m: [number, number][], w: number[], bend = 1): BrepData {
+  const b = new BrepBuilder();
+  const q = Math.SQRT1_2 * bend;
+  const row = ([r, z]: [number, number]) => [[r, 0, z], [r, r, z], [0, r, z]];
+  const s = b.addSurface({ kind: 'bspline', uDegree: m.length - 1, vDegree: 2, uKnots: [0, 1], vKnots: [0, 1],
+    uMultiplicities: [m.length, m.length], vMultiplicities: [3, 3], poles: m.map(row),
+    weights: w.map((x) => [x, x * q, x]), uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
+  const first = m[0]!, last = m[m.length - 1]!;
+  const corner = [[first[0], 0, first[1]], [0, first[0], first[1]], [0, last[0], last[1]], [last[0], 0, last[1]]];
+  const v = corner.map((point) => b.addVertex({ point }));
+  const curve = (poles: number[][], weights: number[]) => b.addCurve({ kind: 'bspline', degree: poles.length - 1,
+    knots: [0, 1], multiplicities: [poles.length, poles.length], poles, weights, closed: false, selfIntersect: false,
+    form: 'unspecified' });
+  const arc = (p: [number, number]) => curve(row(p), [1, q, 1]);
+  const meridian = (y: boolean) => curve(m.map(([r, z]) => (y ? [0, r, z] : [r, 0, z])), w);
+  const e0 = b.addEdge({ curve: arc(first), start: v[0]!, end: v[1]!, sameSense: true, range: [0, 1] });
+  const e1 = b.addEdge({ curve: meridian(true), start: v[1]!, end: v[2]!, sameSense: true, range: [0, 1] });
+  const e2 = b.addEdge({ curve: arc(last), start: v[3]!, end: v[2]!, sameSense: true, range: [0, 1] });
+  const e3 = b.addEdge({ curve: meridian(false), start: v[0]!, end: v[3]!, sameSense: true, range: [0, 1] });
+  const face = b.addFace({ surface: s, sameSense: true, id: 5, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+    coedges: [{ edge: e0, orientation: 'forward' }, { edge: e1, orientation: 'forward' },
+      { edge: e2, orientation: 'reversed' }, { edge: e3, orientation: 'reversed' }] }] });
+  const shell = b.addShell({ kind: 'open', faces: [{ face, sense: true }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
+  return b.finish();
+}
+
+/** A single triangle round `c` (its centroid), 0.01 across: the judge counts its centroid alone. */
+const around = (c: V) => meshOf([add(c, [0.01, 0, 0]), add(c, [-0.005, 0.0087, 0]), add(c, [-0.005, -0.0087, 0])],
+  [[0, 1, 2]], 5, [0.25, -0.5, 0.75]);
+
+/**
+ * x's distance from the nappe of the cone with apex `apex` on the z axis opening downward (z <= apex), its radius
+ * growing by `k` a unit down, by ternary search along the generator in x's half-plane (the distance from a point to a
+ * ray is convex along it), not the closed form.
+ */
+function coneDistance(x: V, apex: number, k = 1): number {
+  const rho = Math.hypot(x[0], x[1]), c = 1 / Math.hypot(1, k);
+  const at = (t: number) => Math.hypot(rho - t * k * c, x[2] - (apex - t * c));
+  let lo = 0, hi = 100;
+  for (let k = 0; k < 200; k++) {
+    const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+    if (at(a) <= at(b)) hi = b;
+    else lo = a;
+  }
+  return at((lo + hi) / 2);
+}
+
+test('judgeMesh: a rational B-spline proven exactly elementary judged against its shape, unbounded (a cone its '
+  + 'nappe from the apex on), past the patch\'s sides; one weight off, against the patch, clamped', () => {
+  const q = Math.SQRT1_2, r2 = Math.SQRT2;
+  const cases: { name: string; m: [number, number][]; w: number[]; dist: (x: V) => number; at: V[] }[] = [
+    { name: 'cylinder', m: [[2, 0], [2, 1]], w: [1, 1], dist: (x) => Math.abs(Math.hypot(x[0], x[1]) - 2),
+      at: [[1.2, 1.3, 0.5], [1.5, 1.5, 3], [-1, 0.5, -2], [0.1, 0.2, 0.4]] },
+    { name: 'cone', m: [[2, 0], [1, 1]], w: [1, 1], dist: (x) => coneDistance(x, 2),
+      // (Past the narrow end, its foot on the whole cone above z = 1; past the apex; inside near the axis; far out.)
+      at: [[0.6, 0.6, 0.97], [0, 0, 2.3], [0.03, 0.01, 1.9], [0.2, 0.1, 2.05], [3, -1, -1]] },
+    { name: 'narrow cone', m: [[2, 0], [1, 2]], w: [1, 1], dist: (x) => coneDistance(x, 4, 0.5),
+      at: [[0.5, 0.6, 2.1], [0, 0, 4.3], [0.1, 0.05, 3.6], [0.4, 0.3, 4.1], [2.5, -1, -1]] },
+    { name: 'sphere band', m: [[q, -q], [r2, 0], [q, q]], w: [1, q, 1], dist: (x) => Math.abs(len(x) - 1),
+      at: [[0.6, 0.7, 0.1], [0.3, 0.2, 0.9], [-0.9, 0.1, 0.2], [0.05, 0.05, 0.1]] },
+    { name: 'torus band', m: [[3 + q, -q], [3 + r2, 0], [3 + q, q]], w: [1, q, 1],
+      dist: (x) => Math.abs(Math.hypot(Math.hypot(x[0], x[1]) - 3, x[2]) - 1),
+      at: [[2.8, 1.2, 0.3], [2, 2.5, -0.9], [0.5, 3.4, 1.4], [-3, 0.4, 0.2]] },
+  ];
+  for (const c of cases) {
+    using o = new Oracle(module, revolvedQuarter(c.m, c.w).buffer);
+    for (const x of c.at) {
+      const j = o.judgeMesh(around(x), 0.1);
+      near(j.deviation[0]!, c.dist(x), 1e-7, `${c.name} at ${x}`);
+    }
+  }
+  // The cone's point past its narrow end: 0.154 from the patch (its foot on the top arc), 0.128 from the cone.
+  const x: V = [0.6, 0.6, 0.97], patch = len(sub(x, [q, q, 1]));
+  assert.ok(patch - coneDistance(x, 2) > 0.02, `${patch} ${coneDistance(x, 2)}`);
+  using off = new Oracle(module, revolvedQuarter([[2, 0], [1, 1]], [1, 1], 1.001).buffer);
+  const j = off.judgeMesh(around(x), 0.1);
+  assert.ok(Math.abs(j.deviation[0]! - patch) < 2e-3, `${j.deviation[0]} ${patch}`);
 });
