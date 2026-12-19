@@ -388,6 +388,12 @@ export const check: FileCheck<undefined, Result> = {
     if (a.components.length !== b.components.length) fail1('component counts differ', name);
     else if (a.components.some((c, i) => c.name !== b.components[i]!.name)) fail1('components differ', name);
     const byId = new Map(b.parts.map((q) => [q.sources[0]?.id, q]));
+    // Parts with a face written against its surface's sense (export.stepWrite faceAgainstSense: a loose face as a
+    // CURVE_BOUNDED_SURFACE, which has no sense of its own): read back with the surface's sense, so their models
+    // differ, as expected (step-export's dev notes).
+    const againstSense = new Set(x.diagnostics.flatMap((d) => hasCode(d, 'export.stepWrite')
+      && d.data.problem === 'faceAgainstSense' && d.data.part !== undefined ? [a.parts[d.data.part]?.sources[0]?.id]
+      : []));
     for (const [id, m] of models) {
       R.parts++;
       const q = byId.get(id)?.brep?.model;
@@ -400,7 +406,12 @@ export const check: FileCheck<undefined, Result> = {
       if (d.length === ids.length) R.modelsSame++;
       if (ids.length && ids.length === d.length) note('(1) model the same but for ids renumbered (shared with another '
         + 'part)', `${name} #${id}`);
-      else if (d.length) fail1('models differ', `${name} #${id}: ${d.find((y) => !isIdDifference(y))!.path}`);
+      else if (d.length) {
+        const at = `${name} #${id}: ${d.find((y) => !isIdDifference(y))!.path}`;
+        if (againstSense.has(id) && !planted) {
+          note('(1) models differ (expected: a face written against its surface\'s sense, faceAgainstSense)', at);
+        } else fail1('models differ', at);
+      }
     }
 
     // (2) OCCT: the written file as our scene has it (vertices placed, colours); its two readings compared.
