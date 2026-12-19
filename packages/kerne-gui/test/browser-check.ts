@@ -4462,9 +4462,9 @@ await check('bench', async () => {
   const j = JSON.stringify(a);
   const general = ['as shown', 'defaults', 'no ambient occlusion', 'no SMAA', 'no edges', 'thin edges',
     'AO quality Performance', 'AO by GTAO', 'no AO, SMAA or edges'];
-  const peeledCases = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `all at 0.3, peeled:${k}`);
-  expect(a.cases.join() === [...general, 'all at 0.3, sorted', ...peeledCases, 'half at 0.3, sorted',
-    'half at 0.3, peeled:8'].join(), `the cases: ${j}`);
+  const peeledCases = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `all alpha=0.3, peeled:${k}`);
+  expect(a.cases.join() === [...general, 'all alpha=0.3, sorted', ...peeledCases, 'half alpha=0.3, sorted',
+    'half alpha=0.3, peeled:8'].join(), `the cases: ${j}`);
   // ('as shown' has a part at 0.5: peeled, up to the default 8.)
   const g = general.length;
   expect(a.peeled[0]! >= 1 && a.peeled[0]! <= 8 && a.peeled.slice(1, g + 1).every((p) => p === 0) &&

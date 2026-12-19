@@ -1,10 +1,10 @@
 // The rendering benchmark (About's "rendering benchmark", `?bench`, `cadViewer.bench()`): what a frame of the model
 // shown costs, as it's shown and with each of rendering's costly parts taken away or added: the defaults (the
 // device's) with no opacity overrides; without ambient occlusion, SMAA or edges, with the other edge lines, AO at its
-// fastest quality, and with none of AO, SMAA and edges; every part at 0.3 sorted and depth-peeled at 1 to 8 layers;
-// half the parts at 0.3, sorted and peeled (at the default maximum). Each case's frame drawn and waited for 30 times
-// (Viewer.timeFrames) once it's settled (the peel's layers take a few frames). After, the render settings and the
-// opacity overrides as they were.
+// fastest quality, and with none of AO, SMAA and edges; every part at alpha 0.3, sorted and depth-peeled at 1 to 8
+// layers; half the parts at alpha 0.3, sorted and peeled (at the default maximum). Each case's frame drawn and waited
+// for 30 times (Viewer.timeFrames) once it's settled (the peel's layers take a few frames). After, the render settings
+// and the opacity overrides as they were.
 
 import { showDialog } from './dialog.ts';
 import type { NodeModel } from './model.ts';
@@ -36,7 +36,7 @@ export interface BenchResult {
 interface Case {
   name: string;
   render?: Partial<RenderSettings>;
-  /** 'shown': the settings and overrides as they are; else every part, or every other, at 0.3; or none. */
+  /** 'shown': the settings and overrides as they are; else every part, or every other, at alpha 0.3; or none. */
   clear?: 'shown' | 'all' | 'half' | 'none';
 }
 
@@ -53,11 +53,11 @@ function cases(base: RenderSettings): Case[] {
     { name: 'AO quality Performance', render: { aoQuality: 'Performance' }, clear: 'none' },
     { name: 'AO by GTAO', render: { aoMethod: 'gtao' }, clear: 'none' },
     { name: 'no AO, SMAA or edges', render: { ao: false, smaa: false, edges: false }, clear: 'none' },
-    { name: 'all at 0.3, sorted', render: { peel: false }, clear: 'all' },
-    ...[1, 2, 3, 4, 5, 6, 7, 8].map((k): Case => ({ name: 'all at 0.3, peeled', render: { peel: true, peelLayers: k },
-      clear: 'all' })),
-    { name: 'half at 0.3, sorted', render: { peel: false }, clear: 'half' },
-    { name: 'half at 0.3, peeled', render: { peel: true }, clear: 'half' },
+    { name: 'all alpha=0.3, sorted', render: { peel: false }, clear: 'all' },
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map((k): Case => ({ name: 'all alpha=0.3, peeled',
+      render: { peel: true, peelLayers: k }, clear: 'all' })),
+    { name: 'half alpha=0.3, sorted', render: { peel: false }, clear: 'half' },
+    { name: 'half alpha=0.3, peeled', render: { peel: true }, clear: 'half' },
   ];
 }
 
