@@ -1528,7 +1528,9 @@ test('reported: each meshed face\'s worst distance and angle, how each is known,
   assert.ok(def.turned! > 0);
   assert.equal(x!.surfaceAngleCheck, CHECK.sampled);
   assert.ok(x!.maxSurfaceAngleDeviationRadians > Math.PI / 2, `${x!.maxSurfaceAngleDeviationRadians}`);
-  const rec = faceRecords(tr, r, torus);
+  // (Its faces' records alone: its edges, which it doesn't bound, would need a mesh judge, which this thread has none
+  // of.)
+  const rec = faceRecords(tr, r, torus, { edges: false });
   assert.equal(rec.turned[0], def.turned, def.what);
   assert.equal(rec.deflectionCheck[0], CHECK.sampled);
   // An edge off its face's surface (0.5 mm): sampled, at least its distance.

@@ -20,6 +20,17 @@ export interface MeshJudgement {
   readonly angleExcluded?: ArrayLike<number>;
 }
 
+/**
+ * A judge's answer for edges: a row per distinct edge id of the polylines it was given (a split edge's pieces one), in
+ * order of first appearance, with its values (NaN where not judged: no 3D curve, no such edge, an id several edges
+ * hold).
+ */
+export interface EdgeJudgement {
+  readonly entityId: ArrayLike<number>;
+  /** crit-edge-distance's: the worst distance of its polyline from its 3D curve at samples, mm (a lower bound). */
+  readonly deviation: ArrayLike<number>;
+}
+
 export interface MeshJudge {
   readonly name: string;
   /**
@@ -29,6 +40,13 @@ export interface MeshJudge {
    */
   judge(model: BrepData, r: Pick<TessellationResult, 'origin' | 'positions' | 'indices' | 'faces'>,
     deflection: number, angle?: number): MeshJudgement;
+  /**
+   * The edges' polylines of `r` (its `edges`, which may be a subset of a result's) judged against `model`'s 3D curves,
+   * `deflection` the linear deflection the mesh was made for. Absent: the judge doesn't judge edges, and their
+   * crit-edge-distance is unmeasured.
+   */
+  judgeEdges?(model: BrepData, r: Pick<TessellationResult, 'origin' | 'edgePositions' | 'edges'>,
+    deflection: number): EdgeJudgement;
 }
 
 /** A thread's deliberate lack of a judge (setMeshJudge): the faces it would judge are CHECK.noJudge. */

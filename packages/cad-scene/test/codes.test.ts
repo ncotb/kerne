@@ -177,6 +177,12 @@ test('codes: the verdicts\' and the fallback\'s messages from their data', () =>
     sampled: true }] }),
     'face #3: up to 0.5 mm off its surface where sampled, past 0.1; its normals up to 45 deg off where sampled, '
     + 'past 15 (a\'s mesh; an error under the rendering target\'s limits, so withheld)');
+  assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion:
+    'crit-edge-distance', value: 0.3, limit: 0.1, sampled: true, edge: 12 }, { criterion: 'crit-edge-distance',
+    value: 0.2, limit: 0.1 }], fallback: { by: 'b', criteria: ['crit-edge-distance'] } }),
+    'face #3: its edge #12 up to 0.3 mm off its curve where sampled, past 0.1; its edge up to 0.2 mm off its curve, '
+    + 'past 0.1 (a\'s mesh; an error under the rendering target\'s limits, so withheld); the fallback\'s (b) mesh of '
+    + 'it is in error too (an edge off its curve past the linear deflection)');
   assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'crit-manifold',
     value: 2 }], kept: true }),
     'face #3: 2 edges not manifold or not sewn (a\'s mesh; an error under the rendering target\'s limits, kept as '
