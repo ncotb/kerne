@@ -36,7 +36,7 @@
 //               must be counted kept (turned), not failed, and not a hole
 //   PLANT=turned  each file's first part's first face ours meshes emptied in ours's result, its cause's kind turned
 //               triangles and its figures 3 turned: it must be counted failed by ours as turned, "3 triangles turned"
-//   PLANT=withheld  each file's first part's first face ours meshes and the target kept added to its level's withheld
+//   PLANT=withheld  each file's first part's first face ours meshes and the target kept added to its mesh's withheld
 //               faces and emptied in the chain's mesh: it must be counted withheld (no criterion in error), not failed
 //               by ours and not a hole
 //   (hole, kept, turned, withheld: a run that plants no face fails, as one whose files' first parts have none)
@@ -52,7 +52,7 @@ import { fixesNamed, poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_causes.ts';
-import { checkHeader, corpusFiles, dropLevels, shortName, judgeHere, triageIn } from './corpus.ts';
+import { checkHeader, corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -242,7 +242,6 @@ if (import.meta.main) {
       onPart: (_i, _m, done, n) => {
         if (done % 50 === 0 || done === n) process.stderr.write(`  ${name}: ${done}/${n}\n`);
       } });
-    dropLevels(scene);
     // (The deflections asked, as the target's records are classed again at them.)
     const asked = meshDeflections({ profile: 'medium' });
     const C = counts();

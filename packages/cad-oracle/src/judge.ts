@@ -35,19 +35,19 @@ export const AREA_ORACLE_ID = `cad-oracle 9 (${JUDGE_RELATIVE}, relTol ${JUDGE_R
   : ', no projections'})`;
 
 /**
- * cad-oracle as the mesh judge (cad-scene's MeshJudge, matched structurally): `judge(model, r, deflection)` the faces
- * of `r` judged against the model (Oracle.judgeMesh), an Oracle opened for the call. kerne-workers' worker sets it
- * as cad-scene's mesh judge, so records give every backend's faces crit-distance and crit-angle.
+ * cad-oracle as the mesh judge (cad-scene's MeshJudge, matched structurally): `judge(model, r, deflection, angle)`
+ * the faces of `r` judged against the model (Oracle.judgeMesh), an Oracle opened for the call. kerne-workers' worker
+ * sets it as cad-scene's mesh judge, so records give every backend's faces crit-distance and crit-angle.
  */
 export function meshJudge(module: OracleModule): {
   readonly name: string;
-  judge(model: { buffer: ArrayBuffer }, r: JudgedMesh, deflection: number): MeshJudgement;
+  judge(model: { buffer: ArrayBuffer }, r: JudgedMesh, deflection: number, angle?: number): MeshJudgement;
 } {
   return {
     name: 'cad-oracle',
-    judge(model, r, deflection) {
+    judge(model, r, deflection, angle) {
       using o = new Oracle(module, model.buffer);
-      return o.judgeMesh(r, deflection);
+      return o.judgeMesh(r, deflection, angle);
     },
   };
 }

@@ -22,7 +22,7 @@ test('our layout without extras: a node\'s `edges` child of lines its mesh\'s ed
     // no component for the edges; its segment lifted by the edges node's matrix.
     assert.deepEqual(scene.components, []);
     assert.deepEqual(scene.rootParts!.map((r) => [r.name, r.part]), [['p', 0]]);
-    const mesh = scene.parts[0]!.lods[0]!.mesh;
+    const mesh = scene.parts[0]!.meshesFromFile![0]!;
     assert.deepEqual(Array.from(mesh.edgePositions!), [0, 0, 2, 1, 0, 2]);
     assert.deepEqual(mesh.edges, [{ source: null, start: 0, count: 2, kind: 'shared' }]);
     // Beside two meshes too: the node's meshes are one part, merged (a face per group of each), the edges its.
@@ -31,7 +31,7 @@ test('our layout without extras: a node\'s `edges` child of lines its mesh\'s ed
     const two = sceneFromTree(root, { frame: identity(), ourLayout: true }).scene;
     assert.deepEqual(two.components, []);
     assert.equal(two.parts.length, 1);
-    const merged = two.parts[0]!.lods[0]!.mesh;
+    const merged = two.parts[0]!.meshesFromFile![0]!;
     assert.deepEqual(merged.faces, [{ source: 0, start: 0, count: 3 }, { source: 1, start: 3, count: 3 },
       { source: 2, start: 6, count: 3 }]);
     assert.deepEqual(Array.from(merged.indices), [0, 1, 2, 3, 4, 5, 3, 5, 4]);
@@ -40,7 +40,7 @@ test('our layout without extras: a node\'s `edges` child of lines its mesh\'s ed
     const up = Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), down = Float32Array.of(0, 0, -1, 0, 0, -1, 0, 0, -1);
     const normalsOf = (ms: typeof part.meshes) => {
       part.meshes = ms;
-      return sceneFromTree(root, { frame: identity(), ourLayout: true }).scene.parts[0]!.lods[0]!.mesh.normals;
+      return sceneFromTree(root, { frame: identity(), ourLayout: true }).scene.parts[0]!.meshesFromFile![0]!.normals;
     };
     assert.deepEqual(Array.from(normalsOf([{ ...tri, normals: up }, { ...tri, key: 'u', normals: down }]) ?? []),
       [...up, ...down]);
@@ -77,7 +77,7 @@ test('anyone else\'s file: a child named `edges` (or `curves`, `points`) a node 
       assert.equal(scene.rootParts, undefined, name);
       assert.deepEqual(scene.components.map((c) => c.name), ['p'], name);
       const [own, placed] = scene.components[0]!.parts;
-      assert.equal(scene.parts[own!.part]!.lods[0]!.mesh.edgePositions, undefined, name);
+      assert.equal(scene.parts[own!.part]!.meshesFromFile![0]!.edgePositions, undefined, name);
       assert.deepEqual([placed!.name, [...placed!.transform].slice(12, 15)], [name, [0, 0, 2]], name);
     }
   });
@@ -94,4 +94,17 @@ test('the file\'s axes: a root frame\'s turn alone; none where it only scales an
   const turned = Float64Array.of(0, 25.4, 0, 0, -25.4, 0, 0, 0, 0, 0, 25.4, 0, 7, 8, 9, 1);
   assert.deepEqual(Array.from(sceneFromTree(root, { frame: turned }).scene.fileAxes ?? []),
     [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+});
+
+test('our tree: a part placed twice takes its file mesh from its first placement', () => {
+  const tri = (x: number) => ({ key: `t${x}`, mode: 'triangles' as const,
+    positions: Float32Array.of(x, 0, 0, x + 1, 0, 0, x, 1, 0), indices: Uint32Array.of(0, 1, 2),
+    groups: [{ start: 0, count: 3 }] });
+  const placement = (x: number, name: string): TreeNode => ({ name, matrix: at(10 * x, 0, 0), visible: true,
+    meshes: [tri(x)], children: [], extras: { part: 0, partName: 'p' } });
+  const root: TreeNode = { name: '', matrix: identity(), visible: true, meshes: [],
+    children: [placement(0, 'first'), placement(5, 'second')], extras: { unit: 'millimetre', up: 'z' } };
+  const { scene } = sceneFromTree(root, { frame: identity() });
+  assert.equal(scene.parts.length, 1);
+  assert.deepEqual(Array.from(scene.parts[0]!.meshesFromFile![0]!.positions).slice(0, 3), [0, 0, 0]);
 });

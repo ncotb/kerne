@@ -201,14 +201,14 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   const d = model(true);
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model: d } }] });
   const turned = ['mesh.turned', { shells: wrongShells(d, quads(d), 0.1).map((x) => x.id) }];
   const s = scene();
   // (The target's verdicts aside: crit-oriented's warnings on the faces of the shells turned.)
   const own = (d: { code?: string }) => d.code !== 'face.verdict' && d.code !== 'target.summary';
   const out = await tessellateScene(s, backend(quads(d)), { target: 'rendering', linearDeflection: 0.1 });
   assert.deepEqual(out.diagnostics.filter(own).map((x) => [x.code, x.data]), [turned]);
-  const mesh = s.parts[0]!.lods[0]!.mesh;
+  const mesh = s.parts[0]!.meshForRendering!;
   const asResult = { ...quads(d), positions: mesh.positions, indices: mesh.indices,
     faces: mesh.faces.map((f) => ({ entityId: f.source, start: f.start, count: f.count })) };
   assert.equal(volume(asResult, inVoid), -1);
@@ -216,7 +216,7 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   const kept = await tessellateScene(off, backend(quads(d)), { target: 'rendering', linearDeflection: 0.1,
     orient: false });
   assert.deepEqual(kept.diagnostics.filter(own), []);
-  const m2 = off.parts[0]!.lods[0]!.mesh;
+  const m2 = off.parts[0]!.meshForRendering!;
   assert.equal(volume({ ...asResult, positions: m2.positions, indices: m2.indices }, inVoid), 1);
   const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(d.buffer),
     linearDeflection: 0.1,
@@ -250,7 +250,7 @@ test('a healed model whose shells healing oriented: a mesh turned is the backend
   // tessellateScene names its backend; the fallback the tessellator that meshed it.
   const s: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { model: d, analysis } }] };
+      origin: [0, 0, 0], brep: { model: d, analysis } }] };
   const b = backend(quads(d));
   const own = (d: { code?: string }) => d.code !== 'face.verdict' && d.code !== 'target.summary';
   const out = await tessellateScene(s, b, { target: 'rendering', linearDeflection: 0.1 });
@@ -278,11 +278,15 @@ test('orient: a turned face\'s crit-angle the turned mesh\'s, judged against its
   const real = oracleJudge(await init()), asked: number[][] = [], before = meshJudge();
   setMeshJudge({ name: real.name, judge: (m, x, defl) => {
     asked.push(x.faces.map((f) => f.entityId!));
-    return real.judge(m, x, defl);
+    // (The real judge's answer with an excluded count of 4 per face.)
+    return { ...real.judge(m, x, defl), angleExcluded: x.faces.map(() => 4) };
   } });
   try {
     const shipped = { ...q, indices };
     const r = { ...shipped, records: faceRecords({ linearDeflection: 0.1 }, shipped, d) };
+    const excluded = (x: TessellationResult, id: number) => x.records!.angleExcludedTriangles[
+      x.records!.entityId.indexOf(id)];
+    assert.deepEqual([excluded(r, 1021), excluded(r, 21)], [4, 4]);
     const at = (x: TessellationResult, id: number) => {
       const k = x.records!.entityId.indexOf(id);
       return [x.records!.deflectionCheck[k], x.records!.maxSurfaceDeflectionMillimeters[k],
@@ -297,9 +301,12 @@ test('orient: a turned face\'s crit-angle the turned mesh\'s, judged against its
     assert.deepEqual(at(healed, 1021).slice(0, 3), [CHECK.sampled, at(r, 1021)[1], CHECK.sampled]);
     assert.ok(at(healed, 1021)[3]! < 1e-4, `${at(healed, 1021)}`);
     assert.deepEqual(at(healed, 21), at(r, 21));
+    // (A turned face's count the judge's on the turned mesh, not added to the shipped mesh's; the others' kept.)
+    assert.deepEqual([excluded(healed, 1021), excluded(healed, 21)], [4, 4]);
     const unhealed = orientResult(d, r, 0.1);
     assert.deepEqual(at(unhealed, 1021), [CHECK.sampled, at(r, 1021)[1], CHECK.unmeasured, NaN]);
     assert.deepEqual(at(unhealed, 21), at(r, 21));
+    assert.deepEqual([excluded(unhealed, 1021), excluded(unhealed, 21)], [0, 4]);
     // Healed on a thread with NO_MESH_JUDGE: unmeasured; none set: thrown; unhealed, unmeasured either way.
     setMeshJudge(NO_MESH_JUDGE);
     assert.deepEqual(at(orientResult(d, r, 0.1, { backend: 'fake' }), 1021).slice(2), [CHECK.unmeasured, NaN]);

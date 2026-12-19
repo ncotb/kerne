@@ -21,7 +21,7 @@ test('before cad-geom is loaded: faceOutlines, tessellateScene outlining, and it
     components: [{ name: 'c', sources: [], properties: {}, parts: [{ part: 0, transform: identity() }],
       children: [] }],
     roots: [{ component: 0, transform: identity(), sources: [], properties: {} }],
-    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], lods: [], brep: { model } }],
+    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], brep: { model } }],
   };
   let recorded = true;
   const t = { info: { name: 'fake', version: '1', license: 'x', formats: ['cad-brep' as const],

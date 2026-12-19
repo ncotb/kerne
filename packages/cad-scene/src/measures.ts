@@ -1,12 +1,12 @@
-// A part's measures (Measures) and its level's settings in our extras, as the exporters write them with a part's node
+// A part's measures (Measures) in our extras, as the exporters write them with a part's node
 // (glTF `extras`, 3MF's `kerne:tree`) and the importers read them back (kept, exported and used instead of measuring
 // again; the package's README.md). Neither format has a place of its own for a face's area. As JSON:
 //
 //   measures: { by: string, faces: { "<face source id>": [area, perimeter, valid (1 or 0), uses?] } }  mm^2 and mm;
 //             uses (FaceMeasures.uses) only where over 1; the area oracle's area and error (FaceMeasures.oracle)
 //             not written, so a part read back shows only the area
-//   level: { linearDeflection?, angularDeflection?, edgeAngularDeflection?, minAngle?, backend? }   the exported
-//          level's (Lod), mm and radians
+//   level: not written, nor read; files of earlier versions have it (a mesh level's settings); `mesh`
+//          (meshRecordsJson) says how the mesh written was made
 //   unit: not written; files of earlier versions have it, the part's unit in mm where it isn't 1, its vertices,
 //         measures and node transforms in that unit (read: unitFrom, the part then scaled to mm)
 //   box: [[x, y, z], [x, y, z]]   the exported mesh's box (Mesh.box), in its coordinates, where the format has no
@@ -19,11 +19,9 @@
 // and with a placed part, its part reference's own (placementJson):
 //
 //   placement: { index, name?, sources?, properties?, product?: { name, sources?, properties? } }
-//
-// so a level read back is judged as it was made (faceFailures needs its deflection).
 
 import { meshRecordsJson } from './mesh-records.ts';
-import type { Lod, Measures, Mesh, Part, PartRef, Properties, Scene, SceneBounds, SourceId } from './scene.ts';
+import type { Measures, Mesh, Part, PartRef, Properties, Scene, SceneBounds, SourceId } from './scene.ts';
 
 type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? v as Json
@@ -51,43 +49,18 @@ export function measuresFrom(j: unknown): Measures | undefined {
   return out;
 }
 
-/** A level's settings as our extras' JSON (those it has). */
-export function levelJson(l: Lod): Json {
-  return { ...(l.linearDeflection !== undefined ? { linearDeflection: l.linearDeflection } : {}),
-    ...(l.angularDeflection !== undefined ? { angularDeflection: l.angularDeflection } : {}),
-    ...(l.edgeAngularDeflection !== undefined ? { edgeAngularDeflection: l.edgeAngularDeflection } : {}),
-    ...(l.minAngle !== undefined ? { minAngle: l.minAngle } : {}),
-    ...(l.backend !== undefined ? { backend: l.backend } : {}) };
-}
-
-/** A level's settings from our extras' JSON: those that are there and of the right type. */
-export function levelFrom(j: unknown): Pick<Lod, 'linearDeflection' | 'angularDeflection' | 'edgeAngularDeflection'
-  | 'minAngle' | 'backend'> {
-  const o = j && typeof j === 'object' && !Array.isArray(j) ? j as Json : {};
-  const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : undefined);
-  const lin = n(o.linearDeflection), ang = n(o.angularDeflection), edge = n(o.edgeAngularDeflection);
-  // (A smallest angle of 0 is one: no shape asked.)
-  const min = typeof o.minAngle === 'number' && Number.isFinite(o.minAngle) && o.minAngle >= 0 ? o.minAngle : undefined;
-  return { ...(lin !== undefined ? { linearDeflection: lin } : {}),
-    ...(ang !== undefined ? { angularDeflection: ang } : {}),
-    ...(edge !== undefined ? { edgeAngularDeflection: edge } : {}),
-    ...(min !== undefined ? { minAngle: min } : {}),
-    ...(typeof o.backend === 'string' ? { backend: o.backend } : {}) };
-}
-
 /**
- * What our extras say of a part beyond its node's own: its measures, and its level's settings where it has them (the
- * importers read them back with measuresFrom and levelFrom); where the mesh written (`opts.mesh`) is the part's
- * `meshForExport`, its records instead, as `mesh` (meshRecordsJson; meshRecordsFromJson reads them).
+ * What our extras say of a part beyond its node's own: its measures (the importers read them back with measuresFrom),
+ * the box of the mesh written (`opts.mesh`) unless `box` is false, and where that mesh is the part's `meshForExport`,
+ * its records, as `mesh` (meshRecordsJson; meshRecordsFromJson reads them).
  */
-export function partExtras(part: Part, lod: Lod | undefined, opts: { box?: boolean; mesh?: Mesh } = {}): Json {
-  const box = (opts.box ?? true) ? lod?.mesh.box ?? opts.mesh?.box : undefined;
+export function partExtras(part: Part, opts: { box?: boolean; mesh?: Mesh } = {}): Json {
+  const box = (opts.box ?? true) ? opts.mesh?.box : undefined;
   const slot = opts.mesh !== undefined && opts.mesh === part.meshForExport ? opts.mesh : undefined;
   const records = slot && meshRecordsJson(slot);
   return { ...(part.measures ? { measures: measuresJson(part.measures) } : {}),
     ...(box ? { box: [box.min, box.max] } : {}),
-    ...(records && Object.keys(records).length > 1 ? { mesh: records } : {}),
-    ...(lod && Object.keys(levelJson(lod)).length ? { level: levelJson(lod) } : {}) };
+    ...(records && Object.keys(records).length > 1 ? { mesh: records } : {}) };
 }
 
 /** A part's unit from our extras of earlier versions: a positive number, else 1 (millimetres). */

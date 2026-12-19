@@ -24,15 +24,16 @@ async function meshed(pool: KernePool, file: string, id: number, heal: boolean, 
   const k = scene.parts.findIndex((p) => p.sources[0]?.id === id);
   const out = await tessellateScene(scene as Scene, new PooledTessellator(pool), { target, parts: [k],
     linearDeflection: 0.1, angularDeflection: 0.2617993877991494, tidier: poolTidier(pool, module) });
-  const lod = scene.parts[k]!.lods.at(-1)!;
+  const mesh = (target === 'manufacturing' ? scene.parts[k]!.meshForManufacturing : scene.parts[k]!.meshForRendering)!;
+  const records = mesh.faceTriageRecords!;
   const across = new Map<number, number>();
-  lod.records!.entityId.forEach((f, r) => { if (lod.records!.misorientedAcrossEdges[r]) across.set(f, lod.records!
-    .misorientedAcrossEdges[r]!); });
+  records.entityId.forEach((f, r) => { if (records.misorientedAcrossEdges[r]) across.set(f,
+    records.misorientedAcrossEdges[r]!); });
   // The faces in error by crit-manifold (face.verdict's findings), and those withheld.
   const manifold = out.diagnostics.filter((d) => hasCode(d, 'face.verdict') && d.data.error
     && d.data.findings.some((x) => x.criterion === 'crit-manifold')).map((d) => hasCode(d, 'face.verdict') ? d.data.face
     : 0).sort((x, y) => x - y);
-  return { scene, out, lod, across, manifold, withheld: [...(lod.withheld ?? [])].sort((x, y) => x - y) };
+  return { scene, out, mesh, across, manifold, withheld: [...(mesh.withheldFaces ?? [])].sort((x, y) => x - y) };
 }
 
 test('real parts with faces wound against their neighbours: counted per face, withheld under manufacturing (kept '

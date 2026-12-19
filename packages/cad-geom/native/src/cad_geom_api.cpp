@@ -24,6 +24,7 @@
 #include "cad_geom/creases.h"
 #include "cad_geom/curve.h"
 #include "cad_geom/geom2d.h"
+#include "cad_geom/elementary.h"
 #include "cad_geom/part_size.h"
 #include "cad_geom/project.h"
 #include "cad_geom/sense.h"
@@ -121,7 +122,7 @@ void put(double* out, const Box3& b) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t cg_api_version() { return 6; }
+int32_t cg_api_version() { return 7; }
 
 /**
  * A model from `size` bytes at `buffer` (from malloc; owned by the model from now on, freed by cg_model_free or
@@ -301,6 +302,23 @@ int32_t cg_surface_info(int32_t h, int32_t row, double* out) {
   if (!f) return static_cast<int32_t>(s);
   SurfaceDomain d = f->domain();
   out[0] = d.u.lo, out[1] = d.u.hi, out[2] = d.v.lo, out[3] = d.v.hi, out[4] = d.uPeriod, out[5] = d.vPeriod;
+  return 0;
+}
+
+/**
+ * Surface `row` as an elementary surface where it's a rational B-spline proven exactly one (elementary.h): into
+ * out[0..9] its kind (Elementary::Kind: 0 none, 1 cylinder, 2 cone, 3 sphere, 4 torus), centre (3), axis (3), radius,
+ * second (the cone's semi-angle, the torus's minor radius) and residual (mm; infinite for none). 0, or invalidModel
+ * for a row out of range.
+ */
+int32_t cg_surface_elementary(int32_t h, int32_t row, double* out) {
+  Entry* e = entry(h);
+  if (!e || row < 0 || row >= e->model.surfaces()) return static_cast<int32_t>(Status::invalidModel);
+  const Elementary x = exactlyElementary(e->model, row);
+  out[0] = static_cast<double>(x.kind);
+  out[1] = x.centre.x, out[2] = x.centre.y, out[3] = x.centre.z, out[4] = x.axis.x, out[5] = x.axis.y,
+    out[6] = x.axis.z;
+  out[7] = x.radius, out[8] = x.second, out[9] = x.residual;
   return 0;
 }
 

@@ -9,8 +9,8 @@ import { PassThrough, Readable } from 'node:stream';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { CHECK, coded, type Diagnostic, type ExportView, exportView, type Mesh, meshDeflections, type Scene, TARGETS,
-  tessellateScene } from '@ncotb/cad-scene';
+import { CHECK, coded, type Diagnostic, type ExportView, exportView, hasCode, type Mesh, meshDeflections, type Scene,
+  TARGETS, tessellateScene } from '@ncotb/cad-scene';
 import { glb } from '@ncotb/gltf-export';
 import { exportStep, StepTessellator } from '@ncotb/step-export';
 import { importStep, readMeshRecords } from '@ncotb/step-import';
@@ -52,7 +52,7 @@ test('convert: the same file as the library pipeline, in a worker pool and on th
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
   // convert's default meshing is the library's (medium).
-  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true });
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true, forExport: true });
   tess.dispose();
   const view = exportView(scene, { ...meshDeflections({}), edges: true, curves: true });
   const expected = (await glb(scene, view, { name: 'as1-oc-214-mat' })).bytes;
@@ -115,11 +115,9 @@ test('convert: --coarse, --medium, --fine, each value replaced by -d or --angula
   ];
   const counts: number[] = [];
   for (const [flags, opts, said] of cases) {
-    await tessellateScene(scene, new StepTessellator(tess), opts);
-    // (The scene keeps every level made: the one at these settings, the target's and its smallest angle, as convert
-    // asks for it.)
-    const expected = (await glb(scene, exportView(scene, { ...meshDeflections(opts), target: 'rendering',
-      minAngle: TARGETS.rendering.meshing.minAngle }), { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
+    // (Each run's mesh the part's export mesh, as convert's is.)
+    await tessellateScene(scene, new StepTessellator(tess), { ...opts, forExport: true });
+    const expected = (await glb(scene, exportView(scene), { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
     const r = await run([assembly, '-o', out, '-b', 'occt', ...flags, '-j', '2', ...NONE]);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(new Uint8Array(fs.readFileSync(out)), expected, flags.join(' '));
@@ -136,9 +134,9 @@ test('convert: --angular-deflection in degrees', { skip }, async () => {
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
   const ten = { target: 'rendering' as const, linearDeflection: 0.1, angularDeflection: (10 * Math.PI) / 180 };
-  await tessellateScene(scene, new StepTessellator(tess), ten);
+  await tessellateScene(scene, new StepTessellator(tess), { ...ten, forExport: true });
   tess.dispose();
-  const expected = (await glb(scene, exportView(scene, ten), { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
+  const expected = (await glb(scene, exportView(scene), { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
   assert.equal((await run([assembly, '-o', out, '-b', 'occt', '--angular-deflection', '10', '-j', '2', ...NONE]))
     .code, 0);
   const fine = new Uint8Array(fs.readFileSync(out));
@@ -363,7 +361,7 @@ test('convert: smlib', { skip: skip || (!smlibBuilt && 'kerne-smlib not built') 
   const tess = new SmlibTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
-  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true });
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true, forExport: true });
   tess.dispose();
   const expected = (await glb(scene, exportView(scene, { ...meshDeflections({}), edges: true }),
     { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
@@ -389,7 +387,8 @@ test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt
     await tess.init();
     const { scene } = await importStep(fs.readFileSync(assembly));
     const a = minAngle === undefined ? {} : { minAngle };
-    await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true, ...a });
+    await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true, forExport: true,
+      ...a });
     tess.dispose();
     return (await glb(scene, exportView(scene, { ...meshDeflections({}), ...a, edges: true }),
       { name: 'as1-oc-214-mat', compression: 'none' })).bytes;
@@ -564,13 +563,13 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
       assert.ok(r.summary!.bytesWritten > 0);
       assert.deepEqual(fs.readFileSync(out), concat(exportStep(scene, { name: 'as1-oc-214-mat', schema }).chunks));
     }
-    // With meshes: tessellated (a worker pool), each B-rep part's mesh beside it, read back as a source level.
+    // With meshes: tessellated (a worker pool), each B-rep part's mesh beside it, read back as a file mesh.
     const out = path.join(tmp, 'as1-meshes.stp');
     const r = await run([assembly, '-o', out, '--step-meshes', '--coarse', '--extras']);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(counted(r).slice(0, 4), [5, 5, 5, 18]);
     const back = (await importStep(new Uint8Array(fs.readFileSync(out)))).scene;
-    assert.ok(back.parts.every((p) => p.brep && p.lods.length === 1 && p.lods[0]!.from === 'source'));
+    assert.ok(back.parts.every((p) => p.brep && !('lods' in p) && p.meshesFromFile?.length === 1));
     // Each mesh's stated chordal deviation the worst its records (written with --extras) prove: the largest distance
     // over its faces written (with triangles, not withheld) where every one is measured or bounded, else none.
     const model = await openModel(parseStep(fs.readFileSync(out)));
@@ -592,7 +591,7 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
     }
     assert.equal(proven.size, back.parts.length);
     for (const part of back.parts) {
-      const want = proven.get(part.name), got = part.lods[0]!.linearDeflection;
+      const want = proven.get(part.name), got = part.meshesFromFile![0]!.statedAccuracy?.chordal;
       assert.ok(want === undefined ? got === undefined : Math.abs(got! - want) <= 1e-9 * want, `${part.name}: ${got}`);
     }
     // Converted again under the same target and limits: a part whose mesh's records cover every face of its model,
@@ -879,6 +878,16 @@ test('convert: the target by format (glTF rendering, 3MF and STEP with --step-me
   assert.deepEqual(all.summary!.parts.failing.map((p) => p.part), [0]);
   // Under rendering the sliver is no error: written either way.
   assert.equal((await run([sliver, '-o', sliverOut, '-j', '0', '--all-or-nothing'])).code, 0);
+  // STEP: a part without a B-rep written as its mesh only with --step-meshes; without, left out, said.
+  const sliverStp = path.join(tmp, 'sliver-out.stp');
+  const notWritten = (r: Run) => r.summary!.diagnostics.list.flatMap((d) => (hasCode(d, 'export.partNotWritten')
+    ? [[d.data.part, d.data.why]] : []));
+  const bare = await run([sliver, '-o', sliverStp, '-j', '0']);
+  assert.deepEqual([bare.code, notWritten(bare), /TRIANGULATED_FACE/.test(fs.readFileSync(sliverStp, 'latin1'))],
+    [0, [[0, 'meshesNotAsked']], false]);
+  const meshed = await run([sliver, '-o', sliverStp, '--step-meshes', '-j', '0']);
+  assert.deepEqual([meshed.code, notWritten(meshed), /TRIANGULATED_FACE/.test(fs.readFileSync(sliverStp, 'latin1'))],
+    [0, [], true]);
   // STEP with --step-meshes: manufacturing by default.
   const sm = await run([cube, '-o', path.join(tmp, 'target.stp'), '--step-meshes', '-j', '0']);
   assert.deepEqual([sm.code, sm.summary!.target], [0, 'manufacturing']);
@@ -1117,19 +1126,19 @@ FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 
 ENDSEC;END-ISO-10303-21;
 `;
 
-// A part's export mesh decides, not its levels: a level withholding a face or not a manifold, its export mesh clean,
-// doesn't fail it; its export mesh absent (tessellateScene clears it where a part fails) does; a part without a B-rep
-// only where it's named kept in error.
-const slotPart = (slot: object | undefined, level: object = {}, brep = true) => ({ name: 'p', sources: [],
+// A part's export mesh decides, not its other meshes: another slot's withholding a face or not a manifold, its
+// export mesh clean, doesn't fail it; its export mesh absent (tessellateScene clears it where a part fails) does; a
+// part without a B-rep only where it's named kept in error.
+const slotPart = (slot: object | undefined, other: object = {}, brep = true) => ({ name: 'p', sources: [],
   properties: {}, origin: [0, 0, 0], ...(brep ? { brep: { model: new DataView(new ArrayBuffer(8)) } } : {}),
-  lods: [{ from: 'tessellated', linearDeflection: 0.1, angularDeflection: 0.4, target: 'analysis',
-    mesh: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [], ...level } }],
+  meshForAnalysis: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(), faces: [],
+    ...other },
   ...(slot ? { meshForExport: { origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(),
     faces: [], ...slot } } : {}) });
 
 test('failingParts: a part whose export mesh withholds a face, or is absent; not under rendering but where absent',
   () => {
-  const scene = { parts: [slotPart({ withheldFaces: [7] }), slotPart({}, { withheld: [7] }), slotPart(undefined),
+  const scene = { parts: [slotPart({ withheldFaces: [7] }), slotPart({}, { withheldFaces: [7] }), slotPart(undefined),
     slotPart(undefined, {}, false), slotPart({})] } as unknown as Scene;
   assert.deepEqual(failingParts(scene, 'analysis'), [0, 2]);
   // (Under rendering, written with its hole; a part without a mesh fails it all the same.)

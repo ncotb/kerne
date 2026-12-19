@@ -32,7 +32,7 @@ export const JOIN_SKIP_WORDS = {
   polylinesUnchained: 'polylines don\'t chain', tooShort: 'too short',
   cornerOffEnd: 'a face\'s corner off the edge\'s end', boundaryLeaves: 'a face\'s boundary leaves the edge',
   cornersApart: 'the faces\' corners apart by more than the corner distance',
-  cornersApartSnap: 'the faces\' corners apart by more than the snap distance',
+  cornersApartSnap: 'a face\'s points out of order along the edge by more than the snap distance',
   splitFlips: 'a split would turn a triangle over', stillOpen: 'joined, still open',
 } as const;
 
@@ -366,13 +366,15 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
       paths.push({ face: f, segs: w.segs });
     }
     if (!ok) continue;
-    // Each face's corners moved onto the edge's ends where within JOIN_CORNER of them.
+    // Each face's corners moved onto the edge's ends where within JOIN_CORNER of them, however close: a copy within
+    // the snap distance left to cluster could cluster with another face's corner moved by an edge joined before (two
+    // shells touching at the point), and the faces' corners would stay apart.
     const corners = new IdMap<V3>();
     let corner = false;
     for (const { segs } of paths) {
       for (const [i, end] of [[segs[0]!.a, P[0]!], [segs[segs.length - 1]!.b, P[P.length - 1]!]] as const) {
         const dd = dist(at(i), end);
-        if (dd > snap && dd <= JOIN_CORNER * deflection) corners.set(key(i), end);
+        if (dd > 0 && dd <= JOIN_CORNER * deflection) corners.set(key(i), end);
         else if (dd > snap) corner = true;
       }
     }

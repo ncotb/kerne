@@ -38,7 +38,7 @@ import { glb } from '../packages/gltf-export/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, dropLevels, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
+import { corpusFiles, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -164,7 +164,6 @@ export const check: FileCheck<undefined, Tallies> = {
     await fileMeshesForExport(scene, { target: 'rendering', ...MESHING });
     await tessellateScene(scene, cachedMesher(tess), { target: 'rendering', ...MESHING, edges: true,
       concurrency: workers, triage: triageIn(tess), forExport: true });
-    dropLevels(scene);
     const view = exportView(scene, { edges: true, curves: true });
 
     const te = performance.now();

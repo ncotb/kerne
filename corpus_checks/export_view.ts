@@ -16,7 +16,7 @@ import { meshDeflections, exportView, identity, multiply, partInstances, tessell
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, dropLevels, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
+import { corpusFiles, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
 import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -71,7 +71,6 @@ export const check: FileCheck<undefined, Tallies> = {
     const { meshes } = await tessellateScene(scene, cachedMesher(tess), { target: 'rendering', ...MESHING, edges: true,
       concurrency: workers, triage: triageIn(tess), forExport: true,
       onPart: (_i, _m, done, total) => ctx.progress(`meshed ${done}/${total}`) });
-    dropLevels(scene);
     const view = exportView(scene, { edges: true, curves: true });
 
     // The view's placed parts, with world transforms, by path and position among the component's drawn parts.

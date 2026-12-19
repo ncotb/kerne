@@ -22,7 +22,7 @@ import type { FaceRecords, TessellationRequest, TessellationResult } from './tes
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 11;
+export const RECORDS_VERSION = 13;
 
 /**
  * A part's size for records measured on this thread (tessellateScene's, FallbackTessellator's where a backend gave
@@ -94,7 +94,8 @@ export interface RecordInputs {
  * are Float32 minus the origin, compared exactly: a degenerate triangle has two corners at one position, and mesh
  * edges are welded by position.
  */
-export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection'>, r: TessellationResult,
+export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection'>
+  & Partial<Pick<TessellationRequest, 'angularDeflection'>>, r: TessellationResult,
   model: BrepData | undefined, inputs: RecordInputs = {}): FaceRecords {
   const ids: number[] = [];
   const rowOf = new Map<number, number>();
@@ -203,7 +204,7 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection'>, 
   if (model) faceTolerances(out, model);
   judgeAreas(out, r, model, req.linearDeflection);
   takeReported(out, r, rowOf);
-  if (model) takeJudged(out, model, r, rowOf, req.linearDeflection);
+  if (model) takeJudged(out, model, r, rowOf, req.linearDeflection, req.angularDeflection);
   notApplicable(out, model === undefined);
   return out;
 }
@@ -262,19 +263,22 @@ function recordFans(out: FaceRecords, r: TessellationResult, ranges: readonly { 
  * NO_MESH_JUDGE they stay unmeasured, and with none set (a host's wiring bug) this throws MeshJudgeError.
  */
 function takeJudged(out: FaceRecords, model: BrepData, r: TessellationResult, rowOf: ReadonlyMap<number, number>,
-  deflection: number): void {
+  deflection: number, angle: number | undefined): void {
   const reported = new Set<number>();
   for (const x of r.reported ?? []) reported.add(x.entityId);
   const faces = r.faces.filter((f) => f.entityId !== null && f.count > 0 && !reported.has(f.entityId));
   if (!faces.length) return;
   const judge = requiredMeshJudge();
   if (!judge) return;
-  const j = judge.judge(model, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection);
+  const j = judge.judge(model, { origin: r.origin, positions: r.positions, indices: r.indices, faces }, deflection,
+    angle);
   for (let i = 0; i < faces.length; i++) {
     const k = rowOf.get(faces[i]!.entityId!);
     if (k === undefined) continue;
     const d = j.deviation[i]!, a = toDegrees(j.normalAngle[i]!);
-    // (A face in several pieces: sampled where any piece was, its pieces' worst; unmeasurable only where none was.)
+    // (A face in several pieces: its pieces' excluded summed; sampled where any piece was, its pieces' worst;
+    // unmeasurable only where none was.)
+    out.angleExcludedTriangles[k] = out.angleExcludedTriangles[k]! + (j.angleExcluded?.[i] ?? 0);
     if (!Number.isNaN(d)) {
       out.maxSurfaceDeflectionMillimeters[k] = out.deflectionCheck[k] === CHECK.sampled
         ? Math.max(out.maxSurfaceDeflectionMillimeters[k]!, d) : d;
@@ -299,6 +303,7 @@ export function emptyRecords(ids: number[], partSize: number | undefined): FaceR
     areaClass: new Uint8Array(n),
     maxSurfaceDeflectionMillimeters: f64(NaN), deflectionCheck: new Uint8Array(n),
     maxSurfaceAngleDeviationDegrees: f64(NaN), surfaceAngleCheck: new Uint8Array(n),
+    angleExcludedTriangles: new Uint32Array(n),
     turned: new Int32Array(n).fill(-1), folds: new Uint32Array(n), foldArea: f64(0), minAngle: f64(NaN),
     longestEdge: f64(0), unsewnEdges: new Int32Array(n).fill(-1),
     misorientedAcrossEdges: new Int32Array(n).fill(-1),
@@ -391,6 +396,7 @@ function takeReported(out: FaceRecords, r: TessellationResult, rowOf: ReadonlyMa
     out.maxSurfaceDeflectionMillimeters[k] = x.maxSurfaceDeflectionMillimeters;
     out.surfaceAngleCheck[k] = x.surfaceAngleCheck;
     out.maxSurfaceAngleDeviationDegrees[k] = toDegrees(x.maxSurfaceAngleDeviationRadians);
+    out.angleExcludedTriangles[k] = x.angleExcluded ?? 0;
   }
 }
 
@@ -430,12 +436,13 @@ export function recordSewn(records: FaceRecords, model: BrepData, open: readonly
  * orientation, which the join and orientResult gave it), and `filled` set.
  */
 export function recordFilled(records: FaceRecords, filled: TessellationResult, model: BrepData,
-  linearDeflection: number): FaceRecords {
+  linearDeflection: number, angularDeflection?: number): FaceRecords {
   const meshed = new Set(filled.faces.filter((f) => f.count > 0).map((f) => f.entityId));
   const ids = new Set<number>();
   records.entityId.forEach((id, k) => { if (records.triangles[k] === 0 && meshed.has(id)) ids.add(id); });
   if (!ids.size) return records;
-  const fresh = faceRecords({ linearDeflection }, filled, model);
+  const fresh = faceRecords({ linearDeflection, ...(angularDeflection !== undefined ? { angularDeflection } : {}) },
+    filled, model);
   const keep = new Set(['unsewnEdges', 'misorientedAcrossEdges', 'orientation']);
   const out = composeRecords(records, fresh, ids) as unknown as Record<string, unknown>;
   for (const name of keep) out[name] = (records as unknown as Record<string, unknown>)[name];

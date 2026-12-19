@@ -28,8 +28,8 @@ export { type CoedgeRef, type EdgeTwiceWhy, type FaceLeftWhy, type FinLeftWhy, H
 export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type ImportDiagnosticData,
   type NestedRepaired, type StyleByContext, type TessellatedProblem, type ThreeMfElement,
   type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';
-export { EXPORT_MESSAGES, type ExportDiagnosticData, type ManifoldProblem, manifoldWords, type StepWriteProblem,
-  WRITE_IDS_NAMED } from './export-codes.ts';
+export { EXPORT_MESSAGES, type ExportDiagnosticData, type ManifoldProblem, manifoldWords, type PartNotWrittenWhy,
+  type StepWriteProblem, WRITE_IDS_NAMED } from './export-codes.ts';
 export { KERNE_MESSAGES, KERNE_REFUSAL_WORDS, type KerneDiagnosticData, type KerneRefusal } from './kerne-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
@@ -73,20 +73,19 @@ export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, 
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';
 export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, partMeshesMapped, scaleMesh, scalePart, weld,
-  type FaceFailure } from './mesh.ts';
+  dropSourceDegenerate, type FaceFailure } from './mesh.ts';
 export { checkSplitOf, faceNeighbours, fansOf, mergedIndices, mergePairs, representative, splitAfterCopies,
   splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, topologyProblems, vertexFaces,
   withSplit,
   type SplitClasses, type SplitOfBy, type SplitOfProblem } from './split.ts';
 export { exportView, placedName, pruneView, type ExportBare, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
-export { addLod, chooseLod, dropSourceDegenerate, type LodWanted } from './lod.ts';
 export { closeTransforms, isOurTree, MM_Z_UP, propertiesFrom, sceneFromTree, type TreeExtras, type TreeMaterial,
   type TreeMesh, type TreeNode } from './tree-import.ts';
 export { escapeSegment, findPath, pathOf, segmentsOf, TreePaths, type TreeNodeRef } from './tree-paths.ts';
 export { subScene } from './sub-scene.ts';
 export { viewDifferences, type CompareOptions } from './compare.ts';
-export { boundsFrom, boundsJson, sceneJson, levelFrom, levelJson, measuresFrom, measuresJson, partExtras, placementFrom,
+export { boundsFrom, boundsJson, sceneJson, measuresFrom, measuresJson, partExtras, placementFrom,
   placementJson, unitFrom } from './measures.ts';
 export { countTransform, describeTransforms, noTransformCounts, TRANSFORM_KINDS, TRANSFORM_TOLERANCE, transformKinds,
   transformUse, describeStretched, stretchWords, type TransformCounts, type TransformKind, type TransformUse } from

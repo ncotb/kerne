@@ -10,7 +10,7 @@ import type { Criterion, Target } from './targets.ts';
 /** `cad-brep`: a B-rep model's buffer (cad-brep's BrepData.buffer) as bytes. */
 export type PayloadFormat = 'cad-brep' | 'step' | 'iges' | 'brep';
 
-/** Whose triangles a result's faces have (TessellationResult's and Lod's `meshedBy`). */
+/** Whose triangles a result's faces have (TessellationResult's `meshedBy`; on a mesh, `facesFromFallback`). */
 export interface MeshedBy {
   primary: string;
   fallback: string;
@@ -224,6 +224,12 @@ export interface FaceRecords {
   deflectionCheck: Uint8Array;
   maxSurfaceAngleDeviationDegrees: Float64Array;
   surfaceAngleCheck: Uint8Array;
+  /**
+   * crit-angle's triangles left out of the angle and counted apart, not judged, as the backend's measure or the mesh
+   * judge says (the angle rule's exemptions: below the refinement floor, pole and apex fans, by a fold, unresolved in
+   * float32, uncertain under the rounding bound, and the like); 0 where neither counts them.
+   */
+  angleExcludedTriangles: Uint32Array;
   /** crit-turned: facets against the mean of their corners' shipped normals (-1: no normals). */
   turned: Int32Array;
   /**
@@ -471,10 +477,11 @@ export interface TessellationResult {
    * What the backend measured of its own faces' meshes (tess-kerne's), for their triage records (records.ts): its
    * worst distance from the surface (crit-distance, millimetres) and worst normal angle (crit-angle, radians, as every
    * angle backends take and give), each with records.ts's CHECK by name (NaN only beside unmeasured), and the expected
-   * count its point cap meshed the face to (0: none).
+   * count its point cap meshed the face to (0: none), and the triangles the angle leaves out (FaceRecords'
+   * angleExcludedTriangles; absent, none).
    */
   reported?: { entityId: number; deflectionCheck: number; maxSurfaceDeflectionMillimeters: number;
-    surfaceAngleCheck: number; maxSurfaceAngleDeviationRadians: number; expected: number }[];
+    surfaceAngleCheck: number; maxSurfaceAngleDeviationRadians: number; expected: number; angleExcluded?: number }[];
   /** Each face's triage record, with TessellationRequest.records. */
   records?: FaceRecords;
   /**

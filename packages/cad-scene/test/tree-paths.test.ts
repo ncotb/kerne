@@ -26,7 +26,7 @@ function scene(): Scene {
     roots: [occ(0), occ(3, 'a/b:c%')],
     rootParts: [ref(0, ''), ref(0), ref(1, 'top-asm')],
     parts: ['plate', 'bolt'].map((name) => ({ name, sources: [], properties: {},
-      origin: [0, 0, 0] as [number, number, number], lods: [] })),
+      origin: [0, 0, 0] as [number, number, number] })),
     materials: [],
     layers: [],
     overrides: [],

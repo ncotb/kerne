@@ -27,6 +27,11 @@ export interface JudgeMeshRequest {
    * mesh its request's): the mesh's own (`Mesh.tessParams`) where it has one, else the one in effect.
    */
   deflection: number;
+  /**
+   * The angular deflection, radians, the mesh judge leaves crit-angle's loose corners out by (MeshJudge.judge's
+   * `angle`): the mesh's own (`Mesh.tessParams`) where it has one, else the one in effect; absent, none left out.
+   */
+  angularDeflection?: number;
 }
 
 /** A judged mesh: its records, and the faces at a defect of its closed shells (shellDefects; none without a model). */
@@ -57,7 +62,8 @@ export function judgeMeshHere(d: BrepData | undefined, req: JudgeMeshRequest): J
     ...(d ? { oracle: oracleMeasures(d, req.analysis) } : {}) };
   const diagnostics: Diagnostic[] = [];
   const partSize = d ? partSizeHere(d, diagnostics) : undefined;
-  let records = faceRecords({ linearDeflection: req.deflection }, r, d, partSize !== undefined ? { partSize } : {});
+  let records = faceRecords({ linearDeflection: req.deflection, ...(req.angularDeflection !== undefined
+    ? { angularDeflection: req.angularDeflection } : {}) }, r, d, partSize !== undefined ? { partSize } : {});
   if (d) records = recordAcross(records, d, r);
   const defectFaces = d ? shellDefects(d, r).faces.map(([f]) => f).sort((x, y) => x - y) : [];
   return { records, defectFaces, diagnostics };

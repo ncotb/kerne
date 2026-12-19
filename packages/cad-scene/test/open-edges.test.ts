@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type BrepData, decode } from '@ncotb/cad-brep';
 import { cube, withoutIds } from '../../cad-brep/test/models.ts';
-import { quads } from './meshes.ts';
+import { quads, withMesh } from './meshes.ts';
 import { coded, failedError, openEdges, openEdgesCount, openEdgesDiagnostic, openEdgesError, openEdgesMessage }
   from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
@@ -26,6 +26,41 @@ test('open edges: none where every face meets its neighbours exactly; a moved co
   // However little: one unit in the last place of single precision is open.
   const tiny = openEdges(d, quads(d, { face: 22, corner: 1, by: [0, 0, 1e-6] }));
   assert.equal(tiny.open.length, 2);
+});
+
+test('open edges: a gap off the polylines, every face\'s copy of a corner moved off it (no polyline segment with one '
+  + 'use), opens the edges it runs beside; a stray triangle beside an edge its face doesn\'t use opens nothing', () => {
+  const d = cube().finish();
+  const r = quads(d), p = Float32Array.from(r.positions);
+  // Every copy of (0, 0, 0) moved 0.1 along both of its face's in-plane axes: from each edge's far end, the gap
+  // runs about 6 degrees off the edge's polyline.
+  for (let v = 0; v < p.length / 3; v++) {
+    if (p[3 * v] !== 0 || p[3 * v + 1] !== 0 || p[3 * v + 2] !== 0) continue;
+    const f = r.faces.find((x) => Array.from(r.indices.subarray(x.start, x.start + x.count)).includes(v))!;
+    const at = (x: number[]) => [x[0]!, x[1]!, x[2]!];
+    const q = Array.from(r.indices.subarray(f.start, f.start + f.count)).map((w) => at(Array.from(
+      r.positions.subarray(3 * w, 3 * w + 3))));
+    for (let j = 0; j < 3; j++) if (q.some((x) => x[j] !== 0)) p[3 * v + j] = 0.1;
+  }
+  const atCorner = [...d.edge.id].filter((_, e) => [d.edge.start[e]!, d.edge.end[e]!].some((w) =>
+    d.vertex.point[3 * w] === 0 && d.vertex.point[3 * w + 1] === 0 && d.vertex.point[3 * w + 2] === 0));
+  assert.equal(atCorner.length, 3);
+  assert.deepEqual(openEdges(d, { ...r, positions: p }).open.sort((x, y) => x - y), atCorner.sort((x, y) => x - y));
+  // A stray triangle in a face at (0, 0, 0), running beside the one edge there the face doesn't use: that edge's
+  // faces still meet along it, so nothing is open.
+  const face = [...d.face.id].find((f) => atCorner.filter((e) => edgesOf(d, f).includes(e)).length === 2)!;
+  const other = atCorner.find((e) => !edgesOf(d, face).includes(e))!;
+  const row = [...d.edge.id].indexOf(other);
+  const ends = [d.edge.start[row]!, d.edge.end[row]!].map((w) => Array.from(d.vertex.point.subarray(3 * w, 3 * w + 3)));
+  const far = ends.find((x) => x.some((c) => c !== 0))!;
+  const f0 = r.faces.find((x) => x.entityId === face)!;
+  const own = Array.from(r.indices.subarray(f0.start, f0.start + f0.count));
+  const pts = [...new Set(own)].map((w) => Array.from(r.positions.subarray(3 * w, 3 * w + 3)));
+  const tris = own.map((w) => [...new Set(own)].indexOf(w));
+  const mid = far.map((c) => c / 2), nudge = far.map((c) => (c === 0 ? 0.01 : 0));
+  const stray = withMesh(r, face, [...pts, [0, 0, 0], mid.map((c, j) => c + nudge[(j + 1) % 3]!),
+    mid.map((c, j) => c + nudge[(j + 2) % 3]!)], [...tris, pts.length, pts.length + 1, pts.length + 2]);
+  assert.deepEqual(openEdges(d, stray).open, []);
 });
 
 test('open edges: an edge is judged only when two or more faces use it and all have triangles', () => {

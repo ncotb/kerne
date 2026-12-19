@@ -49,7 +49,7 @@ test('float32 noise in a turn is no kind; just past the tolerance is', () => {
 
 test('a scene\'s use: its own transforms, and its placed parts\', which composition can shear', () => {
   const part = { name: 'p', sources: [], properties: {}, unit: 1, origin: [0, 0, 0] as [number, number, number],
-    lods: [] };
+    };
   const occ = (component: number, transform: Mat4) => ({ component, transform, sources: [], properties: {} });
   const scene: Scene = { unit: 'millimetre', parts: [part], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [],

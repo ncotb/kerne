@@ -70,7 +70,7 @@ function sharedSquare(): BrepData {
 /** A scene of `n` parts: a cube with a B-rep at each even index, a part without one at each odd. */
 function scene(n: number): Scene {
   const part = (i: number): Part => ({ name: `p${i}`, sources: [{ format: 'step', id: 100 + i }], properties: {},
-    origin: [0, 0, 0], lods: [], ...(i % 2 === 0 ? { brep: { model: cube().finish() } } : {}) });
+    origin: [0, 0, 0], ...(i % 2 === 0 ? { brep: { model: cube().finish() } } : {}) });
   return { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [], parts: Array.from({ length: n }, (_, i) => part(i)) };
 }

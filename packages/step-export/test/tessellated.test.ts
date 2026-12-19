@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Lod, Mesh, Part } from '@ncotb/cad-scene';
+import type { Mesh, Part } from '@ncotb/cad-scene';
 import { stepIds } from '../src/geometry.ts';
 import { stepMesh } from '../src/tessellated.ts';
 
 /** `n` triangles apart, each its own face, with a shared edge drawn along its first side. */
-function strip(n: number): { part: Part; lod: Lod } {
+function strip(n: number): { part: Part; mesh: Mesh } {
   const positions: number[] = [], edgePositions: number[] = [];
   const faces: Mesh['faces'] = [], edges: NonNullable<Mesh['edges']> = [];
   for (let i = 0; i < n; i++) {
@@ -17,15 +17,14 @@ function strip(n: number): { part: Part; lod: Lod } {
   const mesh: Mesh = { origin: [0, 0, 0], positions: Float32Array.from(positions),
     indices: Uint32Array.from({ length: 3 * n }, (_, k) => k), faces, edgePositions: Float32Array.from(edgePositions),
     edges };
-  const lod: Lod = { from: 'source', mesh };
-  return { part: { name: 'p', sources: [], properties: {}, origin: [0, 0, 0], lods: [lod] }, lod };
+  return { part: { name: 'p', sources: [], properties: {}, origin: [0, 0, 0], meshForExport: mesh }, mesh };
 }
 
 test('stepMesh: an edge\'s faces found among its first point\'s, not among all the faces (its work grows with the '
   + 'edges, not with edges times faces)', () => {
   const work = (n: number) => {
-    const { part, lod } = strip(n), w = { visited: 0 };
-    const m = stepMesh(part, lod, { ids: stepIds(0), work: w });
+    const { part, mesh } = strip(n), w = { visited: 0 };
+    const m = stepMesh(part, mesh, { ids: stepIds(0), work: w });
     // Each edge on its face's points: on the face's coordinates, none of its own.
     const typed = (t: string) => m.instances.filter((x) => 'type' in x && x.type === t);
     assert.deepEqual([typed('TESSELLATED_EDGE').length, typed('COORDINATES_LIST').length], [n, n]);

@@ -43,7 +43,7 @@ const records = (m: MeshRecords): MeshRecords => ({ tessParams: m.tessParams, fa
 /** Part 0 placed as its own product; part 1 a component's own part, without one. */
 function scene(): Scene {
   const part = (name: string, idBase: number, id: number): Part => ({ name, sources: [{ format: 'step', id }],
-    properties: {}, origin: [0, 0, 0], brep: { model: cube(idBase) }, lods: [], meshForExport: slot(idBase) });
+    properties: {}, origin: [0, 0, 0], brep: { model: cube(idBase) }, meshForExport: slot(idBase) });
   return { unit: 'millimetre', parts: [part('a', 0, 300), part('b', 1000, 301)], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [],
     components: [{ name: 'top', sources: [], properties: {}, parts: [{ part: 1, transform: identity() }],
@@ -184,13 +184,15 @@ test('instanceLookup: each id\'s instance over several lists, none for an id not
   for (const id of [0, 4, 51, 1000]) assert.equal(get(id), undefined);
 });
 
-test('records only of the mesh written: not where the export slot is empty and another level is written', async () => {
+test('records only of the mesh written: none where the export slot draws nothing, though another mesh would',
+  async () => {
   const s = scene();
   const empty = s.parts[0]!.meshForExport!;
   empty.indices = new Uint32Array(0), empty.faces = [];
-  s.parts[0]!.lods = [{ from: 'tessellated', mesh: slot(0) }];
+  s.parts[0]!.meshesFromFile = [slot(0)];
   const back = await readBack(write(s, { meshes: true, extras: true }).text);
-  assert.deepEqual(back.get('a'), { found: false });
+  // (No mesh beside a's B-rep at all: the file's isn't the export slot.)
+  assert.equal(back.get('a'), undefined);
   assert.ok(back.get('b')!.found);
 });
 
@@ -259,8 +261,7 @@ test('a mesh part\'s validation properties on its product; no marker: it is the 
   const s = scene();
   const p = s.parts[0]!;
   delete p.brep;
-  p.lods = [{ from: 'source', mesh: p.meshForExport! }];
-  delete p.meshForExport;
+  p.meshesFromFile = [p.meshForExport!];
   const { text } = write(s, { meshes: true });
   assert.ok(!text.includes('alternative shape representation'));
   const v = await validationOf(text);
@@ -347,8 +348,6 @@ test('importStep: each mesh read a file mesh, its stated accuracy the file\'s, i
       assert.equal(!!part.brep, name === 'a');
       assert.equal(part.meshesFromFile?.length, 1, name);
       const m = part.meshesFromFile![0]!;
-      // Also the part's source level, the same mesh.
-      assert.equal(part.lods.at(-1)!.mesh, m, name);
       assert.equal(m.provenance, 'file');
       // Stated: 0.05 mm, 12 degrees, whatever the unit.
       assert.ok(Math.abs(m.statedAccuracy!.chordal! - 0.05) < 1e-12 && Math.abs(m.statedAccuracy!.angular! - 12)

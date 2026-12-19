@@ -26,7 +26,7 @@ const FACES = [21, 22, 23, 24, 25, 26];
 function scene(measures?: Scene['parts'][number]['measures']): Scene {
   return { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { model }, ...(measures ? { measures } : {}) }] };
+      origin: [0, 0, 0], brep: { model }, ...(measures ? { measures } : {}) }] };
 }
 
 /** A backend answering with `r`, the cube's mesh (each face 1), its measures `areas` (by face; 1 if not given). */
@@ -191,7 +191,9 @@ test('the measures name the backend that made the result, the oracle with it whe
   await t.init();
   const { part } = await run(t);
   assert.equal(part.measures!.by, 'b 1, the area oracle\'s for 1 face');
-  assert.equal(part.lods[0]!.backend, 'b 1');
+  // (The fallback meshed the whole part.)
+  const m = part.meshForRendering!;
+  assert.deepEqual([m.tessParams!.fallbackBackend, m.facesFromFallback], ['b', 'all']);
 });
 
 test('a face without triangles isn\'t an area error (the target says it has none)', async () => {

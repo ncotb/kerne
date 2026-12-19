@@ -473,10 +473,10 @@ test('zipJoin: a face zipped and another with an open edge of three or more face
   assert.equal(hasCode(said[0]!, 'mesh.zipped') && said[0]!.data.edges.length, 2);
   assert.deepEqual(hasCode(said[1]!, 'mesh.manyFaces') && said[1]!.data.edges.map((x) => [x.edge, x.polylines]),
     [[13, 1]]);
-  assert.deepEqual(hasCode(said[2]!, 'mesh.openEdges') && said[2]!.data, { count: 1, edges: [16] });
-  // (Face 22's corner moved along edge 13's line: the edge open by its mesh lacking the polyline's end, not by
-  // openEdges; edge 16 open by both.)
-  assert.deepEqual(openEdges(d, z.result).open, [16]);
+  // (Face 22's corner moved along edge 13's line, off its polyline's end: a gap off the polyline beside edge 13, which
+  // its other two faces' meshes still cover, so open by that rule alone; edge 16 open by both.)
+  assert.deepEqual(hasCode(said[2]!, 'mesh.openEdges') && said[2]!.data, { count: 2, edges: [16, 13] });
+  assert.deepEqual(openEdges(d, z.result).open, [16, 13]);
 });
 
 test('manyFacesMessage: one polyline, none, several edges (ten named at most); manyFacesGap: none, one, apart', () => {
