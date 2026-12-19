@@ -60,7 +60,7 @@ export interface StepExportOptions {
    * user defined attribute on its tessellated solid or shell (records.ts), with the digest of the mesh's and the
    * B-rep's instances: an edit to either by another system leaves them unread. Default false.
    */
-  extras?: boolean;
+  meshRecords?: boolean;
   /**
    * The length unit written, in millimetres per unit (25.4: inches; SI units by prefix, others as conversion-based
    * units, inches and feet by name). Default the scene's `sourceUnit`, else 1.
@@ -324,7 +324,7 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
         : undefined;
       return first?.k === 'ref' ? first.v : undefined;
     };
-    const wantsRecords = (mesh: Mesh | undefined) => opts.extras === true && mesh !== undefined
+    const wantsRecords = (mesh: Mesh | undefined) => opts.meshRecords === true && mesh !== undefined
       && (mesh.faceTriageRecords !== undefined || mesh.withheldFaces !== undefined
         || mesh.facesFromFallback !== undefined || mesh.tessParams !== undefined);
     const recordsFor = (i: number, mesh: Mesh, meshRep: number, items: number[],

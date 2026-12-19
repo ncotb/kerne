@@ -1,5 +1,5 @@
 // Mesh records through a STEP file (records.ts, and step-import's records.ts reading them): written only with
-// extras, beside the B-rep, on a part with a product and on one without; read back as written whatever the file's
+// meshRecords, beside the B-rep, on a part with a product and on one without; read back as written whatever the file's
 // ids; refused once either representation is edited; not written where a face has no place. And the standard
 // containers every mesh gets: the alternative-shape marker and the tessellated validation properties.
 import assert from 'node:assert/strict';
@@ -72,9 +72,9 @@ async function readBack(text: string) {
   return out;
 }
 
-test('records with extras: read back as written, on a part with a product and one without', async () => {
+test('records with meshRecords: read back as written, on a part with a product and one without', async () => {
   const s = scene();
-  const { text, diagnostics } = write(s, { meshes: true, extras: true });
+  const { text, diagnostics } = write(s, { meshes: true, meshRecords: true });
   assert.deepEqual(diagnostics.filter((d) => d.severity !== 'info'), []);
   // (The faces keep their ids, so the records' faces read back as they were.)
   for (const id of [21, 22, 23, 1021, 1022, 1023]) assert.match(text, new RegExp(`\n#${id}=ADVANCED_FACE\\(`));
@@ -83,7 +83,7 @@ test('records with extras: read back as written, on a part with a product and on
   assert.deepEqual([...back.keys()].sort(), ['a', 'b']);
   assert.deepEqual(back.get('a'), { found: true, ok: true, records: records(slot(0)) });
   assert.deepEqual(back.get('b'), { found: true, ok: true, records: records(slot(1000)) });
-  // Without extras, none; the meshes as before.
+  // Without meshRecords, none; the meshes as before.
   const plain = write(s, { meshes: true }).text;
   assert.ok(!plain.includes(MESH_RECORDS_ATTRIBUTE));
   for (const v of (await readBack(plain)).values()) assert.deepEqual(v, { found: false });
@@ -91,7 +91,7 @@ test('records with extras: read back as written, on a part with a product and on
 
 test('records read by their faces\' places, whatever ids the file gives; refused once either graph is edited',
   async () => {
-  const { text } = write(scene(), { meshes: true, extras: true });
+  const { text } = write(scene(), { meshes: true, meshRecords: true });
   // Every id moved by 5000: the faces read back under their new ids.
   const moved = text.replace(/#(\d+)/g, (_, n) => `#${Number(n) + 5000}`);
   const a = (await readBack(moved)).get('a')!;
@@ -113,7 +113,7 @@ test('records read by their faces\' places, whatever ids the file gives; refused
 });
 
 test('the text in several items, joined in their order', async () => {
-  const { text } = write(scene(), { meshes: true, extras: true });
+  const { text } = write(scene(), { meshes: true, meshRecords: true });
   // (The writer's newline.)
   const NL = '\\X2\\000A\\X0\\';
   // Part a's attribute's one item split in two at a line's end, the second item listed after the first.
@@ -169,7 +169,7 @@ test('recordsChunks: lines whole, chunks at most the size asked; undefined when 
 test('a record of a face the B-rep lacks: no records, a diagnostic', async () => {
   const s = scene();
   s.parts[0]!.meshForExport!.withheldFaces = [999];
-  const { text, diagnostics } = write(s, { meshes: true, extras: true });
+  const { text, diagnostics } = write(s, { meshes: true, meshRecords: true });
   assert.ok(diagnostics.some((d) => hasCode(d, 'export.recordsUnkeyed') && d.data.part === 0 && d.data.name === 'a'));
   assert.equal(text.split(`'${MESH_RECORDS_ATTRIBUTE}'`).length - 1, 2);
   const back = await readBack(text);
@@ -190,14 +190,14 @@ test('records only of the mesh written: none where the export slot draws nothing
   const empty = s.parts[0]!.meshForExport!;
   empty.indices = new Uint32Array(0), empty.faces = [];
   s.parts[0]!.meshesFromFile = [slot(0)];
-  const back = await readBack(write(s, { meshes: true, extras: true }).text);
+  const back = await readBack(write(s, { meshes: true, meshRecords: true }).text);
   // (No mesh beside a's B-rep at all: the file's isn't the export slot.)
   assert.equal(back.get('a'), undefined);
   assert.ok(back.get('b')!.found);
 });
 
 test('an attribute under another name: not the records', async () => {
-  const { text } = write(scene(), { meshes: true, extras: true });
+  const { text } = write(scene(), { meshes: true, meshRecords: true });
   const other = text.replace(/GENERAL_PROPERTY\('','kerne mesh records'/g, "GENERAL_PROPERTY('','other'");
   assert.notEqual(other, text);
   for (const v of (await readBack(other)).values()) assert.deepEqual(v, { found: false });
@@ -338,7 +338,7 @@ test('importStep: each mesh read a file mesh, its stated accuracy the file\'s, i
   async () => {
   for (const unit of [1, 25.4]) {
     const s = roundTripScene();
-    const { text } = write(s, { meshes: true, extras: true, unit });
+    const { text } = write(s, { meshes: true, meshRecords: true, unit });
     const { scene: back } = await importStep(Buffer.from(text, 'latin1'));
     assert.deepEqual(sceneProblems(back), []);
     assert.deepEqual(back.diagnostics.filter((d) => hasCode(d, 'import.meshRecordsRefused')), []);
@@ -365,9 +365,9 @@ test('importStep: each mesh read a file mesh, its stated accuracy the file\'s, i
   }
 });
 
-test('importStep: records refused once the file is edited, the mesh kept without them; none without extras',
+test('importStep: records refused once the file is edited, the mesh kept without them; none without meshRecords',
   async () => {
-  const { text } = write(roundTripScene(), { meshes: true, extras: true });
+  const { text } = write(roundTripScene(), { meshes: true, meshRecords: true });
   const { scene: back } = await importStep(Buffer.from(edited(text), 'latin1'));
   const refused = back.diagnostics.filter((d) => hasCode(d, 'import.meshRecordsRefused'));
   // The B-rep's edit refuses part a's records; the mesh part's graph is its own.
@@ -381,7 +381,7 @@ test('importStep: records refused once the file is edited, the mesh kept without
   assert.ok(a.statedAccuracy?.chordal);
   const b = back.parts.find((p) => p.name === 'b')!.meshesFromFile![0]!;
   assert.ok(b.faceTriageRecords && b.tessParams);
-  // Without extras: no records, nothing refused, the stated accuracy still read.
+  // Without meshRecords: no records, nothing refused, the stated accuracy still read.
   const plain = (await importStep(Buffer.from(write(roundTripScene(), { meshes: true }).text, 'latin1'))).scene;
   assert.deepEqual(plain.diagnostics.filter((d) => hasCode(d, 'import.meshRecordsRefused')), []);
   for (const p of plain.parts) {

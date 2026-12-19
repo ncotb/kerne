@@ -650,7 +650,8 @@ test('our glTF read back: each part\'s mesh a file mesh (no level, no slot), wit
   + 'written with', async () => {
   const s = scene();
   const slot = withRecords(s);
-  const back = await importAsRead((await glb(s, exportView(s, lines), { extras: true, compression: 'none' })).bytes);
+  const back = await importAsRead((await glb(s, exportView(s, lines), { extras: true, meshRecords: true,
+    compression: 'none' })).bytes);
   assert.deepEqual(back.diagnostics, []);
   assert.deepEqual(validate(back.scene), []);
   const [plate, wire] = back.scene.parts;
@@ -667,7 +668,8 @@ test('our glTF read back: each part\'s mesh a file mesh (no level, no slot), wit
 test('our glTF read back: records of another version, or not records, said and left out; the mesh kept', async () => {
   const s = scene();
   withRecords(s);
-  const { json } = await gltfJson(s, exportView(s, lines), undefined, { extras: true, compression: 'none' });
+  const { json } = await gltfJson(s, exportView(s, lines), undefined, { extras: true, meshRecords: true,
+    compression: 'none' });
   for (const [mesh, why] of [[(x: Record<string, unknown>) => ({ ...x, recordsVersion: RECORDS_VERSION - 1 }),
     'recordsVersion'], [() => 'records', 'format']] as const) {
     const j = JSON.parse(json) as { nodes: { extras?: Record<string, unknown> }[] };
@@ -686,14 +688,32 @@ test('our glTF read back: the choice takes each part\'s file mesh, judging it by
   async () => {
   const s = scene();
   withRecords(s);
-  const back = (await importAsRead((await glb(s, exportView(s, lines), { extras: true, compression: 'none' }))
-    .bytes)).scene;
+  const back = (await importAsRead((await glb(s, exportView(s, lines), { extras: true, meshRecords: true,
+    compression: 'none' })).bytes)).scene;
   // At 0.008 mm: face 8 (0.01 mm) a warning, face 9 (0.02 mm) an error under manufacturing (past 2 x).
   const r = await chooseFileMeshes(back, { target: 'manufacturing', linearDeflection: 0.008, angularDeflection: 0.3,
     forExport: true });
   assert.deepEqual(back.parts.map((p) => p.meshForExport === p.meshesFromFile![0]), [true, true]);
   const said = r.diagnostics.map((d) => (hasCode(d, 'target.summary') ? [d.data.kept, d.data.errors] : d.code));
   assert.deepEqual(said, [[[9], [{ criterion: 'crit-distance', faces: [9] }]]]);
+});
+
+test('our glTF with extras but no records: read as ours (names, sources, measures), each part\'s mesh a file mesh '
+  + 'without records, nothing said', async () => {
+  const s = scene();
+  withRecords(s);
+  const back = await importAsRead((await glb(s, exportView(s, lines), { extras: true, compression: 'none' })).bytes);
+  assert.deepEqual(back.diagnostics, []);
+  assert.deepEqual(validate(back.scene), []);
+  assert.deepEqual(back.scene.parts.map((p) => [p.name, p.sources]), s.parts.map((p) => [p.name, p.sources]));
+  for (const p of back.scene.parts) {
+    const m = p.meshesFromFile![0]!;
+    assert.deepEqual([p.meshesFromFile!.length, m.provenance, m.tessParams, m.faceTriageRecords, m.withheldFaces,
+      m.facesFromFallback], [1, 'file', undefined, undefined, undefined, undefined]);
+  }
+  // Its faces' ids as written (our extras), so a judge finds them on the model.
+  const ids = (m: Mesh) => m.faces.map((f) => f.source).sort();
+  assert.deepEqual(ids(back.scene.parts[0]!.meshesFromFile![0]!), ids(s.parts[0]!.meshForExport!));
 });
 
 test('other glTF (no extras): each part\'s mesh a file mesh, without records', async () => {

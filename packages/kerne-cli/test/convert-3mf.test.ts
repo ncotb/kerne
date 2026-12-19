@@ -14,7 +14,8 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { OBJECT_TYPE, read3mf } from '../../3mf-export/test/read3mf.ts';
 import { assembly, cube, hidden, refusal, root, run, saidWith, skip, tmp } from './convert-helpers.ts';
 
-test('convert: --extras in every format; --gltf-compression, --gltf-draco-bits', { skip }, async () => {
+test('convert: --extras in every format, --mesh-records with them; --gltf-compression, --gltf-draco-bits', { skip },
+  async () => {
   const out = (ext: string) => path.join(tmp, `extras${ext}`);
   const ok = async (args: string[]) => { const r = await run([assembly, '-j', '2', '-q', ...args]);
     assert.equal(r.code, 0, r.stderr); };
@@ -24,6 +25,10 @@ test('convert: --extras in every format; --gltf-compression, --gltf-draco-bits',
   assert.doesNotMatch(model(), /kerne:/);
   await ok(['-o', out('.3mf'), '--extras']);
   assert.match(model(), /<metadata name="kerne:path">/);
+  // Each mesh's records in the tree only with --mesh-records.
+  assert.doesNotMatch(model(), /recordsVersion/);
+  await ok(['-o', out('.3mf'), '--extras', '--mesh-records']);
+  assert.match(model(), /recordsVersion/);
   // glTF: Draco by default, no extras; with --extras, faces by _FACE.
   const gltf = async (args: string[]) => {
     await ok(['-o', out('.gltf'), '--gltf-embed', ...args]);
@@ -36,6 +41,11 @@ test('convert: --extras in every format; --gltf-compression, --gltf-draco-bits',
   const prim = de.meshes[0].primitives[0];
   assert.ok('_FACE' in prim.extensions.KHR_draco_mesh_compression.attributes);
   assert.ok(prim.extras.faces.every((f: object) => Object.keys(f).join() === 'source'));
+  // Records on the parts' nodes only with --mesh-records.
+  const records = (g: { nodes: { extras?: { mesh?: { recordsVersion?: number } } }[] }) =>
+    g.nodes.filter((n) => n.extras?.mesh?.recordsVersion !== undefined).length;
+  assert.equal(records(de), 0);
+  assert.ok(records(await gltf(['--extras', '--mesh-records'])) > 0);
   // meshopt: face ranges; none: neither extension.
   const m = await gltf(['--gltf-compression', 'meshopt', '--extras']);
   assert.deepEqual(m.extensionsRequired.sort(), ['EXT_meshopt_compression', 'KHR_mesh_quantization']);

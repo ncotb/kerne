@@ -13,8 +13,8 @@ const skip = !kerneBuilt ? 'tess-kerne not built' : !fs.existsSync(cube) ? 'corp
 
 test('convert: a file mesh without deflections of its own judged at the angular deflection in effect', { skip },
   async () => {
-  // The cube written with its mesh beside its B-rep, without extras: read back, a B-rep part whose file mesh has
-  // neither records nor deflections, so it's judged against the model.
+  // The cube written with its mesh beside its B-rep, without --mesh-records: read back, a B-rep part whose file mesh
+  // has neither records nor deflections, so it's judged against the model.
   const both = path.join(tmp, 'cube-meshes.stp');
   const w = await run([cube, '-o', both, '--step-meshes', '-j', '0']);
   assert.equal(w.code, 0, w.stderr);

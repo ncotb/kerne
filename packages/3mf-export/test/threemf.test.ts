@@ -419,25 +419,35 @@ test('a placed part without an export mesh left out, said once (export.partNotWr
   assert.deepEqual(said(without.diagnostics), [[1, s.parts[1]!.name, 'nothingToDraw']]);
 });
 
-test('extras: a part\'s meshForExport written with its records as `mesh` in the tree (read back whole)', () => {
+test('extras with meshRecords: a part\'s meshForExport written with its records as `mesh` in the tree (read back '
+  + 'whole); extras alone: none', () => {
   const s = scene();
   const r = emptyRecords([10, 15], 2);
   r.triangles.set([2, 2]), r.area.set([1, NaN]);
   const slot: Mesh = { ...cube(), provenance: 'tessellated', faceTriageRecords: r, withheldFaces: [11] };
   s.parts[0]!.meshForExport = slot;
   // (Part 0's export mesh the slot, not the test's cube.)
-  const xml = modelXml(write(s, { extras: true }, new Map([[1, sheet()]])).chunks);
-  const text = xml.match(/<metadata name="kerne:tree">(.*?)<\/metadata>/)![1]!.replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-  const found: unknown[] = [];
-  const walk = (x: unknown): void => {
-    if (Array.isArray(x)) { x.forEach(walk); return; }
-    if (!x || typeof x !== 'object') return;
-    const o = x as Record<string, unknown>;
-    if (o.part === 0 && 'mesh' in o) found.push(o.mesh);
-    Object.values(o).forEach(walk);
+  const tree = (opts: ThreeMfOptions) => {
+    const xml = modelXml(write(s, opts, new Map([[1, sheet()]])).chunks);
+    const text = xml.match(/<metadata name="kerne:tree">(.*?)<\/metadata>/)![1]!.replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    const found: unknown[] = [], parts: unknown[] = [];
+    const walk = (x: unknown): void => {
+      if (Array.isArray(x)) { x.forEach(walk); return; }
+      if (!x || typeof x !== 'object') return;
+      const o = x as Record<string, unknown>;
+      if (o.part === 0) parts.push(o);
+      if (o.part === 0 && 'mesh' in o) found.push(o.mesh);
+      Object.values(o).forEach(walk);
+    };
+    walk(JSON.parse(text));
+    return { found, parts };
   };
-  walk(JSON.parse(text));
+  const { found } = tree({ extras: true, meshRecords: true });
   assert.ok(found.length > 0);
   for (const m of found) assert.deepEqual(meshRecordsFromJson(m), { faceTriageRecords: r, withheldFaces: [11] });
+  // Extras alone: the part in the tree, without records.
+  const alone = tree({ extras: true });
+  assert.ok(alone.parts.length > 0);
+  assert.deepEqual(alone.found, []);
 });

@@ -44,7 +44,9 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
     [{ option: 'cache-size', needs: 'cache' }, '--cache-size needs --cache'],
     [{ option: 'target', needs: 'meshes' },
       '--target applies to meshes: STEP output meshes nothing without --step-meshes'],
-    [{ option: 'min-angle', needs: 'kerne' }, '--min-angle applies to the kerne backend (-b or --fallback)']],
+    [{ option: 'min-angle', needs: 'kerne' }, '--min-angle applies to the kerne backend (-b or --fallback)'],
+    [{ option: 'mesh-records', needs: 'extras' },
+      "--mesh-records needs --extras (glTF's and 3MF's records are in our extras)"]],
   onlyFor: [
     [{ option: 'gltf-embed', format: 'gltf' }, '--gltf-embed applies to glb and gltf output'],
     [{ option: 'gltf-embed', format: 'gltfFile' }, '--gltf-embed applies to gltf output (GLB holds its buffer)'],
