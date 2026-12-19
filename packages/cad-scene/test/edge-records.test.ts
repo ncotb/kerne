@@ -27,12 +27,11 @@ function judge(dev: ReadonlyMap<number, number> = new Map(), asked: { ids: numbe
   MeshJudge {
   return { name: 'test', judge: (_m, x) => ({ entityId: x.faces.map((f) => f.entityId ?? 0),
     deviation: x.faces.map(() => 0), normalAngle: x.faces.map(() => 0) }),
-  judgeEdges: (m, x, deflection) => {
+  judgeEdges: (m, x) => {
     assert.equal(m.edge.id.length, 12);
-    assert.equal(deflection, D);
     const ids: number[] = [];
-    for (const e of x.edges!) if (!ids.includes(e.entityId!)) ids.push(e.entityId!);
-    asked.push({ ids, points: x.edges!.map((e) => e.count) });
+    for (const e of x.edges) if (!ids.includes(e.entityId!)) ids.push(e.entityId!);
+    asked.push({ ids, points: x.edges.map((e) => e.count) });
     return { entityId: ids, deviation: ids.map((id) => dev.get(id) ?? D / 10) };
   } };
 }
@@ -66,7 +65,7 @@ test('edgeRecords: a row per edge the faces use, its faces, chords and tolerance
   const asked: { ids: number[]; points: number[] }[] = [];
   const r: TessellationResult = { ...quads(model), reportedEdges: { entityId: Uint32Array.of(10, 11, 99),
     bound: Float64Array.of(0.004, NaN, 1) } };
-  const e = withJudge(judge(new Map([[9, 0.03], [12, NaN]]), asked), () => edgeRecords(model, r, D));
+  const e = withJudge(judge(new Map([[9, 0.03], [12, NaN]]), asked), () => edgeRecords(model, r));
   assert.deepEqual([...e.entityId], EDGES);
   // Each edge's faces, as the model's loops use it.
   const users = edgeUsers(model);
@@ -82,7 +81,7 @@ test('edgeRecords: a row per edge the faces use, its faces, chords and tolerance
   // Every edge bounded: the judge not asked.
   asked.length = 0;
   const all = withJudge(judge(new Map(), asked), () => edgeRecords(model, { ...r, reportedEdges: {
-    entityId: Uint32Array.from(EDGES), bound: Float64Array.from(EDGES, () => 0.001) } }, D));
+    entityId: Uint32Array.from(EDGES), bound: Float64Array.from(EDGES, () => 0.001) } }));
   assert.deepEqual([asked, [...all.edgeDeflectionCheck]], [[], EDGES.map(() => CHECK.bounded)]);
 });
 
@@ -102,7 +101,7 @@ test('edgeRecords: unmeasured where nothing measures an edge (no polyline, a poi
   const asked: { ids: number[]; points: number[] }[] = [];
   // (10 bounded by the backend, but a point: no polyline to bound.)
   const e = withJudge(judge(new Map(), asked), () => edgeRecords(model, { ...pieces, reportedEdges: {
-    entityId: Uint32Array.of(10), bound: Float64Array.of(0.001) } }, D));
+    entityId: Uint32Array.of(10), bound: Float64Array.of(0.001) } }));
   assert.deepEqual(row(e, 9), [CHECK.unmeasured, NaN, 0, PART]);
   assert.deepEqual(row(e, 10), [CHECK.unmeasured, NaN, 0, PART]);
   assert.deepEqual(row(e, 11), [CHECK.sampled, D / 10, 2, PART]);
@@ -113,14 +112,14 @@ test('edgeRecords: unmeasured where nothing measures an edge (no polyline, a poi
   const faceOnly = { ...judge() };
   delete faceOnly.judgeEdges;
   for (const j of [faceOnly, NO_MESH_JUDGE]) {
-    const x = withJudge(j, () => edgeRecords(model, r, D));
+    const x = withJudge(j, () => edgeRecords(model, r));
     assert.deepEqual([...x.edgeDeflectionCheck], EDGES.map(() => CHECK.unmeasured));
   }
-  assert.throws(() => withJudge(undefined, () => edgeRecords(model, r, D)),
+  assert.throws(() => withJudge(undefined, () => edgeRecords(model, r)),
     (x) => x instanceof MeshJudgeError && x.code === 'noMeshJudge');
   // ... but not where nothing is left to judge: every edge bounded.
   withJudge(undefined, () => edgeRecords(model, { ...r, reportedEdges: { entityId: Uint32Array.from(EDGES),
-    bound: Float64Array.from(EDGES, () => 0) } }, D));
+    bound: Float64Array.from(EDGES, () => 0) } }));
   // Edge 13 (row 4) without a 3D curve: not applicable, its value 0, not judged even where bounded. Tolerances (the
   // cube's edges by row: 9 from vertex 0 to 2, 10 from 2 to 3, 15 from 7 to 6, 16 from 6 to 4): 9 its own, 15 its
   // start vertex's, 16 its end's where larger than its own, 10 its own where smaller than the part's.
@@ -134,7 +133,7 @@ test('edgeRecords: unmeasured where nothing measures an edge (no polyline, a poi
   });
   const asked2: { ids: number[]; points: number[] }[] = [];
   const t = withJudge(judge(new Map(), asked2), () => edgeRecords(m, { ...r, reportedEdges: {
-    entityId: Uint32Array.of(13), bound: Float64Array.of(0.5) } }, D));
+    entityId: Uint32Array.of(13), bound: Float64Array.of(0.5) } }));
   // (13 from vertex 4: its tolerance 4's.)
   assert.deepEqual(row(t, 13), [CHECK.notApplicable, 0, 1, 0.004]);
   assert.ok(!asked2[0]!.ids.includes(13));
@@ -260,7 +259,7 @@ test('the join: the edges whose polylines it made again judged again (sampled, a
   assert.equal(kept.records!.edges, rec.edges);
   // recordEdgesAgain on an edge without a 3D curve, or an id it doesn't have: unchanged.
   const flat = { ...rec.edges!, edgeDeflectionCheck: rec.edges!.edgeDeflectionCheck.map(() => CHECK.notApplicable) };
-  assert.deepEqual(recordEdgesAgain(flat, model, joined, [side!, 99], D), flat);
+  assert.deepEqual(recordEdgesAgain(flat, model, joined, [side!, 99]), flat);
   // rewrittenEdges: joined, and joined but still open, in order.
   assert.deepEqual(rewrittenEdges({ joined: [14, 9], skipped: new Map([[12, 'stillOpen'], [11, 'splitFlips']]) }),
     [9, 12, 14]);
@@ -343,7 +342,7 @@ test('edgeRecords: a seam its face uses twice names the face once; the records\'
   () => {
   const m = seamCylinder().finish();
   const e = edgeRecords(m, { origin: [0, 0, 0], positions: new Float32Array(0), indices: new Uint32Array(0), faces: [],
-    splitOfBy: 'position', diagnostics: [] }, D);
+    splitOfBy: 'position', diagnostics: [] });
   // Three edges (two circles and the seam), each of the one face.
   assert.equal(e.entityId.length, 3);
   assert.deepEqual([...e.faceStart], [0, 1, 2, 3]);

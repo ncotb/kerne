@@ -211,7 +211,7 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection'>
   takeReported(out, r, rowOf);
   if (model) takeJudged(out, model, r, rowOf, req.linearDeflection, req.angularDeflection);
   notApplicable(out, model === undefined);
-  if (inputs.edges !== false) out.edges = model ? edgeRecords(model, r, req.linearDeflection) : emptyEdgeRecords();
+  if (inputs.edges !== false) out.edges = model ? edgeRecords(model, r) : emptyEdgeRecords();
   return out;
 }
 
@@ -251,7 +251,7 @@ const given = (t: number | undefined) => (t !== undefined && Number.isFinite(t) 
  * where the judge gives NaN, and unmeasured where nothing measures it (no polyline in the result, a judge without
  * judgeEdges, NO_MESH_JUDGE). With no judge set and edges to judge, MeshJudgeError, as for faces.
  */
-export function edgeRecords(model: BrepData, r: TessellationResult, deflection: number): EdgeRecords {
+export function edgeRecords(model: BrepData, r: TessellationResult): EdgeRecords {
   const users = edgeUsers(model);
   const ids = [...users.keys()];
   const n = ids.length, rowOf = new Map<number, number>();
@@ -296,7 +296,7 @@ export function edgeRecords(model: BrepData, r: TessellationResult, deflection: 
   const want = (k: number | undefined) => k !== undefined && curved[k] === 1 && meshed[k] === 1
     && out.edgeDeflectionCheck[k] === CHECK.unmeasured;
   const polylines = (r.edges ?? []).filter((x) => x.entityId !== null && x.count >= 2 && want(rowOf.get(x.entityId)));
-  if (polylines.length) judgeEdgesInto(out, model, r, polylines, rowOf, deflection);
+  if (polylines.length) judgeEdgesInto(out, model, r, polylines, rowOf);
   return out;
 }
 
@@ -305,11 +305,10 @@ export function edgeRecords(model: BrepData, r: TessellationResult, deflection: 
  * it gives NaN; unmeasured where the judge has no judgeEdges or is NO_MESH_JUDGE.
  */
 function judgeEdgesInto(out: EdgeRecords, model: BrepData, r: TessellationResult,
-  polylines: NonNullable<TessellationResult['edges']>, rowOf: ReadonlyMap<number, number>, deflection: number): void {
+  polylines: NonNullable<TessellationResult['edges']>, rowOf: ReadonlyMap<number, number>): void {
   const judge = requiredMeshJudge();
   if (!judge?.judgeEdges) return;
-  const j = judge.judgeEdges(model, { origin: r.origin, edgePositions: r.edgePositions!, edges: polylines },
-    deflection);
+  const j = judge.judgeEdges(model, { origin: r.origin, edgePositions: r.edgePositions!, edges: polylines });
   for (let i = 0; i < j.entityId.length; i++) {
     const k = rowOf.get(j.entityId[i]!);
     if (k === undefined) continue;
@@ -325,7 +324,7 @@ function judgeEdgesInto(out: EdgeRecords, model: BrepData, r: TessellationResult
  * them; unmeasured where nothing measures them.
  */
 export function recordEdgesAgain(records: EdgeRecords, model: BrepData, r: TessellationResult,
-  ids: readonly number[], deflection: number): EdgeRecords {
+  ids: readonly number[]): EdgeRecords {
   if (!ids.length) return records;
   const rowOf = new Map<number, number>();
   records.entityId.forEach((id, k) => rowOf.set(id, k));
@@ -344,7 +343,7 @@ export function recordEdgesAgain(records: EdgeRecords, model: BrepData, r: Tesse
     const k = rowOf.get(x.entityId!)!;
     out.segments[k] = out.segments[k]! + x.count - 1;
   }
-  if (polylines.length) judgeEdgesInto(out, model, r, polylines, rowOf, deflection);
+  if (polylines.length) judgeEdgesInto(out, model, r, polylines, rowOf);
   return out;
 }
 

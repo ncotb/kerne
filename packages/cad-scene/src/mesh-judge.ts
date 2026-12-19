@@ -41,12 +41,11 @@ export interface MeshJudge {
   judge(model: BrepData, r: Pick<TessellationResult, 'origin' | 'positions' | 'indices' | 'faces'>,
     deflection: number, angle?: number): MeshJudgement;
   /**
-   * The edges' polylines of `r` (its `edges`, which may be a subset of a result's) judged against `model`'s 3D curves,
-   * `deflection` the linear deflection the mesh was made for. Absent: the judge doesn't judge edges, and their
-   * crit-edge-distance is unmeasured.
+   * The edges' polylines of `r` (its `edges`, which may be a subset of a result's) judged against `model`'s 3D curves.
+   * Absent: the judge doesn't judge edges, and their crit-edge-distance is unmeasured.
    */
-  judgeEdges?(model: BrepData, r: Pick<TessellationResult, 'origin' | 'edgePositions' | 'edges'>,
-    deflection: number): EdgeJudgement;
+  judgeEdges?(model: BrepData, r: { origin: ArrayLike<number>; edgePositions: Float32Array;
+    edges: NonNullable<TessellationResult['edges']> }): EdgeJudgement;
 }
 
 /** A thread's deliberate lack of a judge (setMeshJudge): the faces it would judge are CHECK.noJudge. */

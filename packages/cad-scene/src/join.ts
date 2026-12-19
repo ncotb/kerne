@@ -652,7 +652,7 @@ export function joinResult(d: BrepData, r: TessellationResult, deflection: numbe
     if (!x.records) return x;
     const records = recordSewn(x.records, d, open, !!(x.edges && x.edgePositions), x);
     return { ...x, records: records.edges && rewritten.length
-      ? { ...records, edges: recordEdgesAgain(records.edges, d, x, rewritten, deflection) } : records };
+      ? { ...records, edges: recordEdgesAgain(records.edges, d, x, rewritten) } : records };
   };
   if (!openEdgesCount(r.diagnostics)) return sewn(r, []);
   const j = joined ?? joinEdges(d, r, deflection);
