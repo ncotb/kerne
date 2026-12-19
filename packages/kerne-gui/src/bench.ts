@@ -6,7 +6,10 @@
 // for 30 times (Viewer.timeFrames) once it's settled (the peel's layers take a few frames), in rounds (3 by default),
 // each through every case, every other one backwards, and each case's times the median of its rounds': a GPU's frame
 // times drift by a third and more between runs of the same settings (its clocks), which one round can't tell from a
-// setting's cost. After, the render settings and the opacity overrides as they were.
+// setting's cost. Measured from the pose a model loads in (Viewer.loadPose: iso, the whole model fitted), whatever the
+// view shown: what's drawn (frustum culling), what the model covers on the screen and how deep its transparent
+// surfaces overlap all depend on the view. After, the view, the render settings and the opacity overrides as they
+// were.
 
 import { showDialog } from './dialog.ts';
 import type { NodeModel } from './model.ts';
@@ -87,7 +90,8 @@ function cases(base: RenderSettings): Case[] {
 /** Every case on the model shown, `rounds` times; `progress` told before each step. */
 export async function bench(viewer: Viewer, model: NodeModel, progress: (p: BenchProgress) => void = () => {},
   { rounds = 3, frames = 30 }: { rounds?: number; frames?: number } = {}): Promise<BenchResult> {
-  const shown = { ...viewer.render }, overrides = model.overrides();
+  const shown = { ...viewer.render }, overrides = model.overrides(), view = viewer.cameraGoal();
+  const pose = viewer.loadPose();
   const base: RenderSettings = { ...DEFAULT_RENDER, ...renderFor(viewer.device) };
   const parts = model.nodes.filter((n) => n.kind === 'part').map((n) => n.id);
   // (Drawn until the viewer's idle a while: the peel's layers settle over a few frames and its queries' answers.)
@@ -109,6 +113,7 @@ export async function bench(viewer: Viewer, model: NodeModel, progress: (p: Benc
   const list = cases(base);
   const times = list.map(() => [] as { median: number; p90: number; peeled: number }[]);
   try {
+    if (pose) viewer.setCamera(pose);
     for (let r = 0, done = 0; r < rounds; r++) {
       for (let j = 0; j < list.length; j++, done++) {
         const i = r % 2 ? list.length - 1 - j : j, c = list[i]!;
@@ -122,6 +127,7 @@ export async function bench(viewer: Viewer, model: NodeModel, progress: (p: Benc
   } finally {
     setClear('shown');
     viewer.setRender(shown);
+    viewer.setCamera(view);
   }
   const gl = viewer.renderer.getContext();
   const info = gl.getExtension('WEBGL_debug_renderer_info');
@@ -147,7 +153,8 @@ export async function showBenchResults(r: BenchResult): Promise<void> {
   const json = JSON.stringify(r);
   await showDialog({ key: 'bench', title: 'Rendering benchmark', body: [
     `${r.model}: ${r.parts.toLocaleString()} parts, ${r.triangles.toLocaleString()} triangles, drawn at ` +
-      `${r.buffer.join(' x ')} device pixels on ${r.gpu} (${r.device}). Each case's frame drawn ${r.frames} times, ` +
+      `${r.buffer.join(' x ')} device pixels on ${r.gpu} (${r.device}), from the view the model loads in (iso, ` +
+      `all of it fitted). Each case's frame drawn ${r.frames} times, ` +
       `waited for, in each of ${r.rounds} rounds: the median and the slowest tenth's start, each the median of the ` +
       'rounds\', in ms (the viewer draws at most 30 frames a second, 33 ms).',
     [['Case', 'Layers', 'Median', '90% ms'], ...r.rows.map((x) => [x.case, x.maxLayers ? `${x.peeled} of ${x.maxLayers}`

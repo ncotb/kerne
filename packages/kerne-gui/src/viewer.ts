@@ -2287,6 +2287,18 @@ export class Viewer {
     if (!s.isEmpty()) this.fly(fitCamera(this.cameraState(), s, this.fitAspect()));
   }
 
+  /**
+   * The pose a model loads in: the default view (the world's iso) about the model's sphere, fitted to it, unpanned
+   * (bench.ts measures from it). Undefined with nothing shown.
+   */
+  loadPose(): CameraState | undefined {
+    const s = this.modelSphere();
+    if (s.isEmpty()) return undefined;
+    const at = s.center.toArray();
+    return fitCamera({ position: new THREE.Vector3(...VIEWS.iso.dir).add(s.center).toArray(), target: at,
+      up: [...VIEWS.iso.up], height: 1 }, s, this.fitAspect());
+  }
+
   /** The camera exactly: position, target, up, and the viewport's height in world millimetres. */
   cameraState(): CameraState {
     const c = this.camera;

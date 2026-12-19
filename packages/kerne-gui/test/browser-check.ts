@@ -4467,10 +4467,17 @@ await check('depth peeling', async () => {
 await check('bench', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
     const before = JSON.stringify(viewer.render), m = ui.panel().model;
+    // The pose it measures from: the one the model loaded in; a view of the user's put back after.
+    const loaded = viewer.cameraState(), pose = viewer.loadPose();
+    const userView = { ...loaded, position: loaded.position.map((x, i) => x + (i === 0 ? 40 : 0)),
+      height: loaded.height / 3 };
+    viewer.setCamera(userView);
+    const userState = JSON.stringify(viewer.cameraState());
     const kept = m.nodes.find((n) => n.kind === 'part');
     m.setOpacity([kept.id], 0.5); viewer.appearanceChanged(); await viewer.frames.whenIdle();
     const overrides = JSON.stringify(m.overrides());
     const b = await cadViewer.bench({ rounds: 2, frames: 5 });
+    const viewAfterBench = JSON.stringify(viewer.cameraState());
     // About's link to it.
     ui.controls().find((c) => c.key === 'About...').$button.click();
     await new Promise((r) => setTimeout(r, 300));
@@ -4486,13 +4493,17 @@ await check('bench', async () => {
       await new Promise((r) => setTimeout(r, 100));
     clearInterval(watch);
     document.querySelector('[data-key="bench"] button[value="close"]')?.click();
-    return { link: !!a, said, rounds: [b.rounds, b.frames], cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
+    const close = (x, y) => x.every((v, i) => Math.abs(v - y[i]) <= 1e-6 * (1 + Math.abs(v)));
+    return { link: !!a, said, rounds: [b.rounds, b.frames],
+      pose: !!pose && ['position', 'target', 'up'].every((k) => close(pose[k], loaded[k])) &&
+        Math.abs(pose.height - loaded.height) <= 1e-6 * loaded.height && !loaded.pan,
+      viewBack: viewAfterBench === userState, cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
       peeled: b.rows.map((x) => x.peeled), times: b.rows.every((x) => x.median > 0 && x.p90 >= x.median),
       parts: b.parts, triangles: b.triangles, device: b.device, render: JSON.stringify(viewer.render) === before,
       overrides: JSON.stringify(m.overrides()) === overrides && overrides.includes('0.5') };
   })()`, { minutes: 8 }) as { after?: { cases: string[]; peeled: number[]; times: boolean; parts: number;
     triangles: number; device: string; render: boolean; overrides: boolean; link: boolean; said: string[];
-    rounds: number[] } };
+    rounds: number[]; pose: boolean; viewBack: boolean } };
   const a = r.after!;
   const j = JSON.stringify(a);
   const general = ['as shown', 'defaults', 'no ambient occlusion', 'no SMAA', 'no edges', 'thin edges',
@@ -4510,6 +4521,7 @@ await check('bench', async () => {
   expect(a.render && a.overrides, `the settings and overrides as they were: ${j}`);
   expect(a.link, `About's link to it: ${j}`);
   expect(a.rounds.join() === '2,5', `the rounds and frames asked: ${j}`);
+  expect(a.pose && a.viewBack, `measured from the pose the model loaded in, the user's view back after: ${j}`);
   // Its busy note (3 rounds, the default, the second backwards): the share done, each round and case by name.
   const names = a.cases.map((c) => c.replace(/:\d+$/, ''));
   const what = 'Drawing the model in each case, in rounds: a few minutes.';

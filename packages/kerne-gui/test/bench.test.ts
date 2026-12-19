@@ -11,16 +11,24 @@ const CASES = 20;
 /**
  * A viewer whose every timing is numbered: the k-th timeFrames call's median is time(k) (k by default), its p90
  * 1000 + time(k), its layers k % 3;
- * the render settings set, and the opacity overrides, as the model has them, logged.
+ * the cameras timed from, the render settings set, and the opacity overrides, as the model has them, logged.
  */
 function fakes(time = (k: number) => k) {
   let calls = 0;
+  /** The cameras the timings were taken from. */
+  const timedFrom = new Set<string>();
   const shown: RenderSettings = { ...DEFAULT_RENDER, smaa: false };
   const viewer = {
     render: shown, device: 'desktop', model: { name: 'm' },
     setRender(r: RenderSettings) { this.render = r; },
     redraw() {}, frames: { whenIdle: async () => {} }, appearanceChanged() {},
-    timeFrames: () => { const k = calls++; return { median: time(k), p90: 1000 + time(k), peeled: k % 3 }; },
+    timeFrames: () => {
+      const k = calls++;
+      timedFrom.add(viewer.camera);
+      return { median: time(k), p90: 1000 + time(k), peeled: k % 3 };
+    },
+    camera: 'the user\'s', cameraGoal: () => 'the user\'s', loadPose: () => 'the load pose',
+    setCamera(c: string) { this.camera = c; },
     renderer: { getContext: () => ({ getExtension: () => null, getParameter: () => 'gpu', RENDERER: 0,
       drawingBufferWidth: 4, drawingBufferHeight: 3 }) },
     display: { traverse() {} },
@@ -30,7 +38,7 @@ function fakes(time = (k: number) => k) {
     nodes: [{ id: 1, kind: 'part' }, { id: 2, kind: 'part' }, { id: 3, kind: 'assembly' }],
     overrides: () => overrides, setOverrides: (o: unknown[]) => { overrides = o; }, setOpacity() {},
   };
-  return { viewer, model, shown, kept: overrides };
+  return { viewer, model, shown, kept: overrides, timedFrom };
 }
 
 /** bench with its waits made immediate (its settle's 50 ms pauses, five a step). */
@@ -63,7 +71,9 @@ test('bench: each case timed once a round, every other round backwards, its time
   const names = r.rows.map((x) => x.case);
   assert.deepEqual(said, [...names, ...[...names].reverse(), ...names].map((next, done) =>
     ({ done, of: 3 * CASES, round: Math.floor(done / CASES) + 1, rounds: 3, next })));
-  // After: the settings and overrides as they were.
+  // Timed from the load pose alone; after, the view, settings and overrides as they were.
+  assert.deepEqual([...f.timedFrom], ['the load pose']);
+  assert.equal(f.viewer.camera, 'the user\'s');
   assert.deepEqual(f.viewer.render, f.shown);
   assert.equal(f.model.overrides(), f.kept);
 });
