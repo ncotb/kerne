@@ -1,6 +1,6 @@
 # Plan: the TypeScript interrogation
 
-The backlog item ([`docs/backlog.md`](../backlog.md), "Geometry and tessellation"): "The TypeScript interrogation still sampled, moved onto cad-geom or kept with its limits stated". To be done after the 0.5.0 release. The findings below are from own-tessellator 89fdacf8 (2026-12-10) and the Lead's answers that day; check them against the branch the work starts from. Updated 2026-12-12 against viewer-refinement 9bd58f06, after its 0.5.0 merge: `Brep.outline` is gone (7977480e), and cad-geom's dependency on cad-brep is a runtime one.
+The backlog item, now closed ([`docs/backlog.md`](../../backlog.md), "Geometry and tessellation"): "The TypeScript interrogation still sampled, moved onto cad-geom or kept with its limits stated". To be done after the 0.5.0 release. The findings below are from own-tessellator 89fdacf8 (2026-12-10) and the Lead's answers that day; check them against the branch the work starts from. Updated 2026-12-12 against viewer-refinement 9bd58f06, after its 0.5.0 merge: `Brep.outline` is gone (7977480e), and cad-geom's dependency on cad-brep is a runtime one.
 
 <!--typst-begin-exclude-->
 Contents:
@@ -16,10 +16,16 @@ Contents:
 
 ## Status
 
-- The item is open. It hasn't changed since d86de86f, and cad-brep's dev notes still say "this layer stays sampled".
-- On t5-develop (2026-12-16): decision 5 built; cad-scene's `bulge.ts` and step-export's `geometry.ts` on cad-geom's `Geometry`; `faceOutlines` in cad-scene on `Geometry.edgeParams`; decision 4 built (cad-scene keeps the plumbing, `AreaOracleError` and `NO_AREA_ORACLE`; the reference in cad-oracle's `test/reference/`, `corpus_checks/area_oracle.ts` re-exporting it). Open: cad-brep's searches and `edgeParams` (the builder's and trims' runtime use waits on a decision), step-import's two judgements, the corpus checks' imports, step 8.
-- No lane has work in flight or planned on any of the code below (the Lead). A sphere-guard test merged on 2026-12-10 reads cad-scene's `area-oracle.ts` as a reference.
-- A failure is on record: off a surface, `nearestParams`'s Gauss-Newton can stop at its first sample (undamped steps). On a wavy bicubic surface it left a point 1.37 away 2e-4 farther than a dense search finds (cad-brep's dev notes).
+- **Done.** Decisions 1-6 are built, and the backlog item is closed. The commits:
+  - e3409309: cad-brep's searches leave it (decisions 2 and 6): `nearestParam`, `nearestParams`, `edgeParams`, `Patch` and `PATCH_TREE_MIN` to cad-geom's TypeScript layer, and the builder's private sampled search with its ambiguity guard;
+  - 7220f8f4: `faceOutlines` (with `FaceOutlines`, `MAX_OUTLINE_POINTS`, `OutlineOptions`) moved to cad-scene, each edge's parameters cad-geom's `Geometry.edgeParams`;
+  - 2f404f4f: cad-scene's crit-area bulge on cad-geom's `invertCurve` over each edge's parameters;
+  - b7be063a: step-export's edges with vertices and no range trimmed at cad-geom's `Geometry.edgeParams`;
+  - bba7c15c: cad-scene's area oracle retired (decision 4), the independent reference in cad-oracle's `test/reference/`;
+  - d1a820f1: cad-geom's `edgeParams` gives an edge with a 3D curve and no vertex at an end its curve's domain by its sense (decision 5);
+  - 64a7ac20: step 8's corpus logs (brep_geometry, geom_curves, oracle_corpus, smlib_occt).
+- **step-import's two judgements stay where they are** (the user's decision): which of a seam's two p-curves each use takes, and whether two p-curves on one surface coincide. They run while the file is read, before a model exists for cad-geom, and they evaluate at fixed parameters without a search. Their limits are stated in step-import's dev notes: the side test at the middle parameter, and 5 points of a bounded range or 3 of an unbounded one.
+- A failure was on record before the move: off a surface, the sampled `nearestParams`'s Gauss-Newton could stop at its first sample (undamped steps). On a wavy bicubic surface it left a point 1.37 away 2e-4 farther than a dense search finds (cad-brep's dev notes).
 
 ## What is sampled, and who calls it
 
