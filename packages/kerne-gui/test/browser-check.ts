@@ -4380,18 +4380,32 @@ await check('depth peeling', async () => {
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); viewer.redraw(); const settled5 = await settle();
     const settling = recorded.splice(0);
     p.onMore = viewerMore;
-    // Moving, frames 100 ms apart: down to 1 layer; still again: the whole depth.
+    // Moving, frames 100 ms apart: down to 1 layer; once they stop, a frame with the whole depth (3 planes: 4), the
+    // peel asking for it; still: the whole depth.
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); await settle();
     const movingPeeled = [];
     for (let k = 0; k < 6; k++) { p.motion(true, 1e6 + 100 * k); c.render(); movingPeeled.push(p.peeled); }
+    recorded.length = 0;
+    await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
+    const afterRun = p.peeled, afterRunFrames = recorded.splice(0);
     p.motion(false, 1e6 + 1000); c.render(); const stillPeeled = p.peeled;
-    // Frames close together with the camera still (the pointer's hover redrawing): likewise down to 1; once they
-    // stop, a frame with the whole depth (3 planes: 4), the peel asking for it.
+    // Frames close together with the view still (a tap's, the pointer's hover): each the whole depth, and none after.
     const runPeeled = [];
     for (let k = 0; k < 6; k++) { p.motion(false, 2e6 + 100 * k); c.render(); runPeeled.push(p.peeled); }
     recorded.length = 0;
     await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
-    const afterRun = p.peeled, afterRunFrames = recorded.splice(0);
+    const afterStill = recorded.splice(0);
+    // The viewer's own frames, a shallow pace left from a run: a gesture under way with the view as it was (a tap)
+    // the whole depth; the camera moved, by its pace.
+    // (Interacting, the viewer draws on and is never idle: a frame waited for by time.)
+    const frame = () => new Promise((r) => setTimeout(r, 150));
+    // (Every frame recorded: interacting, the viewer draws on.)
+    p.movingLayers = 1; viewer.interacting = true; recorded.length = 0;
+    for (let k = 0; k < 3; k++) { viewer.redraw(); await frame(); }
+    const viewerStill = recorded.splice(0);
+    viewer.camera.position.x += 0.5; p.movingLayers = 1;
+    viewer.redraw(); await frame(); const viewerTurned = recorded.splice(0);
+    viewer.interacting = false; await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
     p.render = render;
     // An opaque plane in front of the far one, behind the near: the far one hidden, as sorted.
     viewer.display.remove(middle);
@@ -4407,11 +4421,13 @@ await check('depth peeling', async () => {
     viewer.materialsChanged(); await viewer.frames.whenIdle();
     const opaquePasses = passes();
     return { nearOnly, beforeResize, resizeError, settled5, settled2, hooked, asks, settling, afterRunFrames, movingPeeled, stillPeeled, runPeeled, afterRun,
+      afterStill, viewerStill, viewerTurned,
       right, wrong, peelPasses, peeledFarFirst, peeledNearFirst, three, twoLayers, threeLayers, walled,
       peeledWalled, offPasses, offTargets, opaquePasses, glError: gl.getError() };
   })()`) as { after?: { nearOnly: number[]; beforeResize: number; resizeError: number; settled5: { peeled: number; quiet: boolean }; settled2: { peeled: number; quiet: boolean };
     hooked: boolean; asks: number; settling: number[]; afterRunFrames: number[]; movingPeeled: number[];
-    stillPeeled: number; runPeeled: number[]; afterRun: number; right: number[]; wrong: number[]; peelPasses: string[];
+    stillPeeled: number; runPeeled: number[]; afterRun: number; afterStill: number[]; viewerStill: number[];
+    viewerTurned: number[]; right: number[]; wrong: number[]; peelPasses: string[];
     peeledFarFirst: number[];
     peeledNearFirst: number[]; three: number[]; twoLayers: number[]; threeLayers: number[]; walled: number[];
     peeledWalled: number[]; offPasses: string[]; offTargets: boolean; opaquePasses: string[]; glError: number } };
@@ -4432,8 +4448,11 @@ await check('depth peeling', async () => {
   expect(a.hooked && a.asks > 0, `a still frame finding more asks the viewer for another: ${j}`);
   expect(a.settling.length > 0 && a.settling.every((n, i) => i === 0 || n >= a.settling[i - 1]!),
     `the frames asked for drawn still, their layers only growing: ${j}`);
-  expect(a.afterRunFrames[0] === 4, `after a run, the first frame the whole depth: ${j}`);
-  expect(a.runPeeled.at(-1) === 1 && a.afterRun === 4, `a run of frames with the camera still, then still: ${j}`);
+  expect(a.afterRunFrames[0] === 4 && a.afterRun === 4, `after a moving run, a frame with the whole depth: ${j}`);
+  expect(a.runPeeled.every((n) => n === 4) && a.afterStill.length === 0,
+    `frames close together with the view still, each the whole depth, none after: ${j}`);
+  expect(a.viewerStill.length > 0 && a.viewerStill.every((n) => n === 4) && a.viewerTurned[0] === 1,
+    `the viewer's frames: a gesture with the view still the whole depth, the view moved by its pace: ${j}`);
   expect(a.movingPeeled.at(-1) === 1 && a.stillPeeled >= 3, `the layers while moving and still: ${j}`);
   expect(!a.offPasses.includes('peel') && a.offPasses.includes('transparent') && !a.offTargets,
     `peeling off: ${j}`);

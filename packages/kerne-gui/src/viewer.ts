@@ -263,6 +263,8 @@ export class Viewer {
   /** The model's sphere (zoom all fits it), and zooming to it while it loads (load-fit.ts). */
   private readonly fit = new LoadFit((s) => this.fitWorld(s), () => this.moved);
   private interacting = false;
+  /** The camera's world and projection matrices at the last frame (viewMoved). */
+  private readonly lastView = new Float64Array(32);
   /** The model's materials changed (meshes arrived, a model loaded): is anything transparent? (at the next draw) */
   private transparencyStale = true;
   private changed = false;
@@ -939,6 +941,22 @@ export class Viewer {
     }
   }
 
+  /**
+   * Whether the view isn't the last frame's: the camera placed, turned, zoomed or shifted (its matrices). Not whether
+   * a gesture is under way: a tap's frames, the controls' start and end, show the view as it was.
+   */
+  private viewMoved(): boolean {
+    this.camera.updateMatrixWorld();
+    const v = this.lastView, w = this.camera.matrixWorld.elements, p = this.camera.projectionMatrix.elements;
+    let moved = false;
+    for (let i = 0; i < 16; i++) {
+      if (v[i] !== w[i] || v[16 + i] !== p[i]) moved = true;
+      v[i] = w[i]!;
+      v[16 + i] = p[i]!;
+    }
+    return moved;
+  }
+
   private drawNow(gnomon: boolean): boolean {
     this.changed = false;
     this.idFresh = false;
@@ -1014,8 +1032,8 @@ export class Viewer {
     if (fat) this.camera.layers.disable(EDGES);
     try {
       this.showGhosts();
-      // (The peel's layers follow the frames' pace while the camera moves: peel.ts.)
-      this.peelPass.motion(this.interacting || flying, performance.now());
+      // (The peel's layers follow the frames' pace while the view moves, only then: peel.ts.)
+      this.peelPass.motion(this.viewMoved() || flying, performance.now());
       this.composer.render();
     } finally {
       if (fat) this.camera.layers.enable(EDGES);
