@@ -9,7 +9,8 @@
 #   ./build.sh native     the Node-API binding src/index.ts loads in Node where it's built (runAs 'native', its
 #                         default there): dist/cad_oracle-<platform>-<arch>.node, native/node/cad_oracle_node.cpp
 #                         with the thunks cad-geom's native/node/thunks.ts writes from the C API
-#                         (build/cad-oracle-node/thunks.h), its sources and cad-geom's, at -O3 -flto
+#                         (build/cad-oracle-node/thunks.h), its sources and cad-geom's, at -O3 -flto, for this
+#                         host or, on macOS, ARCH=x64|arm64's (scripts/native-target.sh: the pinned compiler)
 #   ./build.sh test       builds (unless fresh) and runs native/test/*_test.cpp (a binary each, cad-geom's harness
 #                         check.h)
 #                         natively with AddressSanitizer and UBSan (cad-geom's sources compiled again with them) and
@@ -93,15 +94,14 @@ fi
 
 if [ "$MODE" = native ]; then
   [ -n "$NODE" ] || { echo "no node on PATH, for its Node-API headers" >&2; exit 1; }
-  out=dist/cad_oracle-$("$NODE" -p "process.platform + '-' + process.arch").node
+  # (TARGET, TFLAGS, SHARED, NAPI; ARCH=x64 on macOS a cross build.)
+  . ../../scripts/native-target.sh
+  out=dist/cad_oracle-$TARGET.node
   if fresh cad_oracle.node inputs; then echo "$PWD/$out"; exit; fi
-  NAPI=$(dirname "$(dirname "$(command -v node)")")/include/node
-  [ -f "$NAPI/node_api.h" ] || NAPI=$("$NODE" -p "require('path').join(process.execPath, '../../include/node')")
-  [ -f "$NAPI/node_api.h" ] || { echo "no Node-API headers beside node (node_api.h in $NAPI)" >&2; exit 1; }
   b=build/cad-oracle-node
   mkdir -p $b dist
   "$NODE" $G/native/node/thunks.ts native/src/cad_oracle_api.cpp co_ $b/thunks.h
-  FLAGS=(-O3 -flto -fPIC -DNDEBUG)
+  FLAGS=(-O3 -flto -fPIC -DNDEBUG "${TFLAGS[@]}")
   compile $b/obj c++ "${FLAGS[@]}" "${COMMON[@]}" -isystem "$NAPI" -I$b -I$G/native/node -- $(srcs) $(gsrcs) \
     native/node/cad_oracle_node.cpp
   # cad-geom's vendored C as its build.sh compiles it (as C, without fused multiply-adds).
@@ -109,11 +109,6 @@ if [ "$MODE" = native ]; then
     cc "${FLAGS[@]}" -std=gnu11 -w -ffp-contract=off "-ffile-prefix-map=$ROOT/=kerne/" -c "$c" \
       -o "$b/obj/c_$(basename "$c" .c).o"
   done
-  # (Node-API's functions are the running Node's: left undefined, resolved when it loads the binding.)
-  case $(uname) in
-    Darwin) SHARED=(-bundle -undefined dynamic_lookup) ;;
-    *) SHARED=(-shared) ;;
-  esac
   c++ "${FLAGS[@]}" "${SHARED[@]}" $b/obj/*.o -o "$out"
   record cad_oracle.node "$inputs"
   echo "$PWD/$out"

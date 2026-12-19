@@ -17,7 +17,8 @@
 #   ./build.sh native     the Node-API binding src/index.ts loads in Node where it's built (runAs 'native', its
 #                         default there): dist/cad_geom-<platform>-<arch>.node, native/node/cad_geom_node.cpp with
 #                         the thunks native/node/thunks.ts writes from the C API (build/cad-geom-node/thunks.h) and
-#                         the library's sources, at -O3 -flto, against the running Node's Node-API headers
+#                         the library's sources, at -O3 -flto, against the running Node's Node-API headers, for
+#                         this host or, on macOS, ARCH=x64|arm64's (scripts/native-target.sh: the pinned compiler)
 #   ./build.sh guard <dependency file>...   the Eigen guard alone (test/native.test.ts runs it)
 #   J=<parallel jobs> (default 4)
 # The Eigen guard: every compile writes its dependencies (-MD), and any Eigen header outside the allowed modules
@@ -155,24 +156,18 @@ fi
 
 if [ "$MODE" = native ]; then
   [ -n "$NODE" ] || { echo "no node on PATH, for its Node-API headers" >&2; exit 1; }
-  out=dist/cad_geom-$("$NODE" -p "process.platform + '-' + process.arch").node
+  # (TARGET, TFLAGS, SHARED, NAPI; ARCH=x64 on macOS a cross build.)
+  . ../../scripts/native-target.sh
+  out=dist/cad_geom-$TARGET.node
   if fresh cad_geom.node inputs; then echo "$PWD/$out"; exit; fi
-  NAPI=$(dirname "$(dirname "$(command -v node)")")/include/node
-  [ -f "$NAPI/node_api.h" ] || NAPI=$("$NODE" -p "require('path').join(process.execPath, '../../include/node')")
-  [ -f "$NAPI/node_api.h" ] || { echo "no Node-API headers beside node (node_api.h in $NAPI)" >&2; exit 1; }
   b=build/cad-geom-node
   mkdir -p $b dist
   # (cg_scratch returns a pointer: the binding's own `scratch` copies what it points to.)
   "$NODE" native/node/thunks.ts native/src/cad_geom_api.cpp cg_ $b/thunks.h cg_scratch
-  FLAGS=(-O3 -flto -fPIC -DNDEBUG)
+  FLAGS=(-O3 -flto -fPIC -DNDEBUG "${TFLAGS[@]}")
   compile $b/obj c++ "${FLAGS[@]}" "${COMMON[@]}" -isystem "$NAPI" -I$b -Inative/node -- \
     $(find native/src -name '*.cpp' | sort) native/node/cad_geom_node.cpp
   compile $b/obj-c cc "${FLAGS[@]}" "${CCOMMON[@]}" -- $(csources)
-  # (Node-API's functions are the running Node's: left undefined, resolved when it loads the binding.)
-  case $(uname) in
-    Darwin) SHARED=(-bundle -undefined dynamic_lookup) ;;
-    *) SHARED=(-shared) ;;
-  esac
   c++ "${FLAGS[@]}" "${SHARED[@]}" $b/obj/*.o $b/obj-c/*.o -o "$out"
   record cad_geom.node "$inputs"
   echo "$PWD/$out"
