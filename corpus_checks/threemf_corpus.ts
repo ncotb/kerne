@@ -5,8 +5,9 @@
 //   - lib3mf's errors and warnings are problems;
 //   - parts build: one item per placed part with triangles, in tree order, at the view's world transform in the
 //     model's unit (its translation divided by it; to float32, as lib3mf reads transforms);
-//   - each mesh object: 'model' exactly when lib3mf's check finds it manifold and oriented and it has positive volume
-//     (which lib3mf doesn't check), else 'surface';
+//   - each mesh object: 'model' exactly when lib3mf's check finds it manifold and oriented, it has positive volume
+//     (which lib3mf doesn't check) and the source doesn't call it open, else 'surface' (a manifold one counted as
+//     inside out, or as closed but open by the source);
 //     its triangles, in order, those of the look that aren't degenerate after welding, every corner at the mesh's
 //     position in the model's unit (the float32 of it divided, as written), every triangle in its group's colour
 //     (the material's sRGB and opacity, else the default); and none of the look's triangles degenerate
@@ -50,7 +51,8 @@ const matrix = (t: number[] | undefined): Mat4 => (
 
 /** The tallies, empty: a file's, added up into the run's (addInto). Problems uncapped per file. */
 const fresh = () => ({
-  totals: { files: 0, skipped: 0, items: 0, models: 0, surfaces: 0, lib3mfOpen: 0, insideOut: 0, triangles: 0,
+  totals: { files: 0, skipped: 0, items: 0, models: 0, surfaces: 0, lib3mfOpen: 0, insideOut: 0,
+    openBySource: 0, triangles: 0,
     degenerate: 0, bytes: 0, assemblyBytes: 0, exportMs: 0, readMs: 0, problems: 0, units: new Map<string, number>() },
   problems: [] as string[],
   biggest: [] as [number, string, number][],
@@ -187,9 +189,13 @@ export const check: FileCheck<undefined, Tallies> = {
       // A model: manifold and oriented by lib3mf's check, and of positive volume (lib3mf doesn't check the sign); a
       // surface fails one of them.
       // (And not said to be open by the source: then a surface however its mesh closes.)
-      const solid = m.manifold && volume(m.positions, m.triangles) > 0 && scene.parts[look.part]!.closed !== false;
+      const positive = volume(m.positions, m.triangles) > 0;
+      const solid = m.manifold && positive && scene.parts[look.part]!.closed !== false;
       if (!m.manifold && m.type === OBJECT_TYPE.surface) totals.lib3mfOpen++;
-      if (m.manifold && m.type === OBJECT_TYPE.surface) totals.insideOut++;
+      if (m.manifold && m.type === OBJECT_TYPE.surface) {
+        if (positive) totals.openBySource++;
+        else totals.insideOut++;
+      }
       if ((m.type === OBJECT_TYPE.model) !== solid) problem(
         `object ${id} (part ${look.part}): type ${m.type}, lib3mf's manifold check ${m.manifold}, volume `
         + `${volume(m.positions, m.triangles)}`);
@@ -272,7 +278,8 @@ if (import.meta.main) {
   console.log(`files ${totals.files} (${totals.skipped} over ${maxMb} MB skipped), `
     + `${((Date.now() - t0) / 1000).toFixed(0)} s`);
   console.log(`items ${totals.items}, objects: model ${totals.models}, surface ${totals.surfaces} `
-    + `(${totals.lib3mfOpen} not manifold by lib3mf, ${totals.insideOut} inside out); triangles ${totals.triangles} `
+    + `(${totals.lib3mfOpen} not manifold by lib3mf, ${totals.insideOut} inside out, `
+    + `${totals.openBySource} closed but open by the source); triangles ${totals.triangles} `
     + `(${totals.degenerate} degenerate dropped)`);
   console.log(`3MF ${mb(totals.bytes)} MB (assembly build ${mb(totals.assemblyBytes)} MB); export `
     + `${(totals.exportMs / 1000).toFixed(2)} s; lib3mf read ${(totals.readMs / 1000).toFixed(2)} s`);
