@@ -8774,10 +8774,16 @@ await check('new model', async () => {
 await check('tree width', async () => {
   const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
     returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
-  const widths = `new Promise((r) => setTimeout(r, 200)).then(() => ({
-    side: document.getElementById('side').getBoundingClientRect().width,
-    view: viewer.renderer.domElement.getBoundingClientRect().width,
-    saved: localStorage.getItem('kerne-gui.side') }))`;
+  // (Once the canvas is as wide as its place in the layout, after the resize that follows a change: read at a fixed
+  // delay, the first could still be the canvas's width from before the tree opened, in a full run's narrower window.)
+  const widths = `(async () => {
+    const canvas = viewer.renderer.domElement, settled = () => Math.abs(canvas.getBoundingClientRect().width
+      - canvas.parentElement.getBoundingClientRect().width) < 1;
+    await new Promise((r) => setTimeout(r, 200));
+    for (let t = 0; t < 60 && !settled(); t++) await new Promise((r) => setTimeout(r, 50));
+    return { side: document.getElementById('side').getBoundingClientRect().width,
+      view: canvas.getBoundingClientRect().width, saved: localStorage.getItem('kerne-gui.side') };
+  })()`;
   type Widths = { side: number; view: number; saved: string | null };
   const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(() => {
     localStorage.removeItem('kerne-gui.side');
