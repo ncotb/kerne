@@ -13,10 +13,9 @@ import {
   type Diagnostic as StepDiagnostic, type Mat4, type OpenOptions, type Semantics, type StepFile, type StepModel,
   type StepSource, type Style, type TextEncoding,
 } from '@ncotb/step-parser';
-import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements,
-  type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
-  type Layer, type Material, type Mesh, type Part, type Properties, type Scene, type StatedAccuracy,
-  type Vec3 } from '@ncotb/cad-scene';
+import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, giveSceneIds, leafParts,
+  rigidPlacements, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData, type Layer, type Material,
+  type Mesh, type Part, type Properties, type Scene, type StatedAccuracy, type Vec3 } from '@ncotb/cad-scene';
 import { largestIdOf, stepBrep } from './brep.ts';
 import { readMeshRecords } from './records.ts';
 import type { GeomModule } from '@ncotb/cad-geom';
@@ -696,6 +695,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   dropEmptyAssemblies(scene);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
   boundScene(scene);
+  giveSceneIds(scene);
   return { scene, model, semantics: sem, partOf };
 }
 

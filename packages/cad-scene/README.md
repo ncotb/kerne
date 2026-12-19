@@ -132,6 +132,10 @@ Every face, edge, curve and point of a part keeps an id from its source: for STE
 
 An id is `null` (or absent) where nothing in the source names the thing (a seam a backend made). Meshes read from files without our extras have no source ids: their importers number each mesh's faces from 0 (glTF's primitives, 3MF's colours). Whole entities (components, occurrences, parts, materials, layers) carry their source ids as `sources: SourceId[]`, each `{ format, id }` (`format` `'step'` and the STEP instance number, say).
 
+### Node ids
+
+Components, placements (occurrences and part references), parts, materials and layers each have an `id`, a positive integer unique among all of them in the scene (whatever their kinds), from one counter, `Scene.nextId`, above every node's id and never lowered, so an id once given isn't given to another node. A node's id is its own, not its source's (`sources` keeps those) nor a B-rep row's (a part's rows have ids of their own, unique within the part). Importers and `SceneBuilder.finish` give them in one pass at the end (`giveSceneIds`: every node without one, in the order materials, layers, parts, each component with its part references and children, the roots, the root part references; ids already given kept, the counter raised above them). What changes the tree keeps them: a leaf product's placements as part references keep their occurrences' ids (`leafParts`); `rigidPlacements`' copies (components, their placements, stretched parts) take fresh ids from the counter where the scene has one, and a part stretched in place keeps its own; a node removed takes its id with it. The ids are optional in the types: a scene built by hand needs none, and `validate` checks that every node has one only where the scene has a counter (`idMissing`, `idPastCounter`), and always that an id present is valid and no other node's (`idInvalid`, `idDuplicate`).
+
 ### What importers guarantee
 
 Every importer leaves its scene in this form, and every consumer may count on it. A scene built by hand must keep the first rule; the rest it may break, at the cost of a scene the importers would never give.
@@ -139,6 +143,7 @@ Every importer leaves its scene in this form, and every consumer may count on it
 - **Placements are rigid:** every occurrence's and part reference's transform is a rotation and a translation, to `TRANSFORM_TOLERANCE` (1e-5; `isRigid`). A source's mirror, scale or shear is baked into copies of what it places (`rigidPlacements`, below), and `validate` reports a placement that isn't rigid, every exporter throws on one (`assertRigid`: a `NotRigidError`, its `where` and `transform`).
 - **Leaf products are placed parts:** a product whose only content is one shape (STEP: a product and its shape representation) is no component of its own; each placement of it is a part reference in its parent's component, or among the scene's root parts, carrying the placement's name and the product's (`product`). So a placed part is one node in a tree, as CAD systems and 3MF show it, not an assembly holding a part of the same name (`leafParts`).
 - **No empty assemblies:** a component with nothing drawn beneath it (no part references, no external reference, every child such a component) is removed with its occurrences, the overrides' paths renumbered (`dropEmptyAssemblies`, with an info diagnostic saying how many).
+- **Node ids:** every node has an id and the scene a counter above them ([Node ids](#node-ids)).
 - **No unit per part:** every mesh and model is in millimetres.
 - **Bounds:** every mesh has its box and the scene its sphere, where it has anything to bound (`boundScene`).
 - **No degenerate source triangles:** triangles with two corners at one position are dropped from the meshes read from the file (`meshesFromFile`: `dropSourceDegenerate`; each importer's `dropDegenerate: false` keeps them). Slivers with three distinct corners stay.
@@ -171,6 +176,7 @@ The whole model: a tree of [components](#component), each stored once and placed
 | `sourceUnit?` | `number` | the source file's length unit in millimetres (25.4 for inches, 1000 for glTF's metres); absent, millimetres. What the STEP and 3MF exporters write by default |
 | `fileAxes?` | [`Mat4`](#mat4) | the file's own axes in the scene's, a rotation alone, where they differ (glTF's Y up); absent for STEP and 3MF. It's the file read, not the source it was exported from, so our extras don't carry it (unlike `sourceUnit`) |
 | `firstFreshId?` | `number` | the least id a row made in a part's B-rep model after import may take (cad-heal's split edges): one above the source file's largest id (STEP's importer sets it), so none is another entity's there; absent, one above the model's own. Not carried in our extras |
+| `nextId?` | `number` | the next [node id](#node-ids), above every node's: importers and `SceneBuilder` set it; absent in a scene built by hand |
 | `properties` | [`Properties`](#properties) | the file's metadata ([File metadata](#file-metadata)) |
 | `diagnostics` | [`Diagnostic`](#diagnostic)`[]` | what the importer and the passes after it said |
 
@@ -180,6 +186,7 @@ One product or assembly definition, stored once and placed by any number of [occ
 
 | Field | Type | What |
 |---|---|---|
+| `id?` | `number` | its [node id](#node-ids) |
 | `name` | `string` | its name |
 | `sources` | [`SourceId`](#sourceid)`[]` | where it came from (STEP: its product definition) |
 | `properties` | [`Properties`](#properties) | its metadata (STEP: part number, life-cycle stage, ...) |
@@ -194,6 +201,7 @@ One placement of a [component](#component).
 
 | Field | Type | What |
 |---|---|---|
+| `id?` | `number` | its [node id](#node-ids) |
 | `component` | `number` | an index into `Scene.components` |
 | `transform` | [`Mat4`](#mat4) | from the component's coordinates to its parent's (or the scene's, for a root), millimetres; rigid |
 | `name?` | `string` | its own name (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`'s) |
@@ -206,6 +214,7 @@ A part reference: one placement of a [part](#part) in a [component](#component),
 
 | Field | Type | What |
 |---|---|---|
+| `id?` | `number` | its [node id](#node-ids) |
 | `part` | `number` | an index into `Scene.parts` |
 | `transform` | [`Mat4`](#mat4) | from the part's coordinates to the component's (or the scene's, for a root part); rigid |
 | `material?` | `number` | an index into `Scene.materials`: this placement's colour |
@@ -253,6 +262,7 @@ One shape representation with geometry: the unit of tessellation and caching. A 
 
 | Field | Type | What |
 |---|---|---|
+| `id?` | `number` | its [node id](#node-ids) |
 | `name` | `string` | its name |
 | `sources` | [`SourceId`](#sourceid)`[]` | where it came from (STEP: its shape representation) |
 | `properties` | [`Properties`](#properties) | its metadata |
@@ -458,6 +468,7 @@ A colour, referred to by index from components, part references, parts and insta
 
 | Field | Type | What |
 |---|---|---|
+| `id?` | `number` | its [node id](#node-ids) |
 | `name?` | `string` | its name |
 | `color` | [`Vec3`](#vec3) | RGB in [0, 1], sRGB (STEP's colours are; glTF's linear factors are converted on reading) |
 | `opacity` | `number` | 1 opaque, 0 invisible |
@@ -469,6 +480,7 @@ A named group of parts and faces (STEP's presentation layers).
 
 | Field | Type | What |
 |---|---|---|
+| `id?` | `number` | its [node id](#node-ids) |
 | `name` | `string` | its name |
 | `description?` | `string` | its description |
 | `visible` | `boolean` | whether it's shown |
@@ -763,7 +775,7 @@ Every mesh gets its box when it's made (`meshBox`, `Mesh.box`: the importers thr
   Overrides' per-face materials apply last. A part instance is hidden where an override on its path, or its part reference, says so. `material` undefined means the consumer's default.
 - **Tree paths** (`tree-paths.ts`) name a node of the tree by names, as kerne-gui's links and `kerne-cli convert --subtree` do: each occurrence's name (its own, else its component's) and each placed part's (`placedName`) from the top down, an empty name as `group`, `%`, `/` and `:` escaped as in URLs (`escapeSegment`), joined by `/`, and the k-th sibling of one name (k > 1) as `name:k` (`segmentsOf`). The siblings are, at the top, the root parts then the roots; in a component, its children (those that don't close a cycle, as `instances` walks them) then its part references. `TreePaths(scene)` gives `pathOf(node)` and `find(path)`, a node being `{ path, ref? }` (`TreeNodeRef`: a component instance's `path` as `instances` gives it, and for a placed part its index into the component's `parts`, or `rootParts` under the empty path); it keeps each parent's segments, so naming every node costs the tree's size. `pathOf(scene, node)` and `findPath(scene, path)` do one. Paths below a part (`faces/face#12`) are the viewer's own and name nothing here.
 - **`subScene(scene, node)`** gives the scene of one node and what's beneath it, the node its only root in its own frame (its placement the identity): the components and parts it reaches and the materials they use, renumbered; the overrides beneath it, their paths from the new root; and the look it has in the whole model, the ancestors' overrides and the topmost component colour above it (as `partInstances` resolves them) an override on the new root. Its parts are copies holding the same B-rep models and meshes (their level lists copied); the source's metadata, unit and axes are kept, its bounds left out. Undefined for a node the scene doesn't have (or one through a cycle). Every exporter takes the result as any scene; importing a sub-tree is `subScene` right after the importer, before tessellation, so only it is meshed.
-- **`validate(scene)`** lists structural problems as strings: indices out of range (components, parts, materials), transforms that aren't 16 finite numbers or aren't rigid, overrides whose path leads nowhere or whose part reference is out of range, components that contain themselves. An empty list: none.
+- **`validate(scene)`** lists structural problems as strings: indices out of range (components, parts, materials), transforms that aren't 16 finite numbers or aren't rigid, overrides whose path leads nowhere or whose part reference is out of range, components that contain themselves, node ids missing (where the scene has a counter), invalid, shared or not below the counter. An empty list: none. `sceneProblems(scene)` gives the same as data, each with its `kind` and where (`at`).
 
 ### Building a scene
 
@@ -781,7 +793,7 @@ b.addOccurrence('root', { component: asm, transform: identity(), sources: [], pr
 const scene = b.finish();
 ```
 
-`addPart`, `addComponent` (its parts and children added after it), `addPartRef(into, ref)` and `addOccurrence(into, occ)` (`into` a component's index or `'root'`), `addMaterial`, `addLayer`, `addOverride` and `addDiagnostic` return the new row's index where it has one; each throws on a placement that isn't rigid (a `NotRigidError`, a `RangeError` naming `where` and its `transform`) or a reference to a part, component or material not added yet (a `NotAddedError`: `table`, `index`, `count`). `finish()` gives the scene, its lists copied (parts and materials shared), so the builder can go on.
+`addPart`, `addComponent` (its parts and children added after it), `addPartRef(into, ref)` and `addOccurrence(into, occ)` (`into` a component's index or `'root'`), `addMaterial`, `addLayer`, `addOverride` and `addDiagnostic` return the new row's index where it has one; each throws on a placement that isn't rigid (a `NotRigidError`, a `RangeError` naming `where` and its `transform`) or a reference to a part, component or material not added yet (a `NotAddedError`: `table`, `index`, `count`). `finish()` gives the scene, its nodes given ids from its counter ([Node ids](#node-ids)) and its lists copied (parts and materials shared), so the builder can go on, a later `finish` keeping the ids.
 
 ## Files: importing and exporting
 
