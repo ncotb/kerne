@@ -1,11 +1,16 @@
-// cad-geom's TypeScript layer: the WebAssembly module (dist/cad_geom.wasm, build.sh's `module`) loaded by `init`, and
-// a Geometry per B-rep model buffer (cad-brep's format) answering curve and surface queries in batches, results in
-// typed arrays. The module's C API is native/src/cad_geom_api.cpp; the queries' meanings are the contracts'
-// (native/include/cad_geom/curve.h, surface.h). A row whose curve or surface can't be made isn't an error: every
-// result says so in `status` (makeCurve's), with nothing else in it. Per-item statuses and certainties are codes, the
-// indices of STATUS and CERTAINTY.
+// cad-geom's TypeScript layer: the module loaded by `init` (in Node its native binding where it's built,
+// dist/cad_geom-<platform>-<arch>.node, build.sh's `native`; else the WebAssembly module, dist/cad_geom.wasm,
+// build.sh's `module`: core.ts), and a Geometry per B-rep model buffer (cad-brep's format) answering curve and
+// surface queries in batches, results in typed arrays. The module's C API is native/src/cad_geom_api.cpp; the
+// queries' meanings are the contracts' (native/include/cad_geom/curve.h, surface.h). A row whose curve or surface
+// can't be made isn't an error: every result says so in `status` (makeCurve's), with nothing else in it. Per-item
+// statuses and certainties are codes, the indices of STATUS and CERTAINTY.
 
 import { BrepFormatError } from '@ncotb/cad-brep';
+import { type CoreArg, type GeomCore, type GeomExports, loadNative, nativeCore, nativeFile, type NativeUnavailable,
+  wasmCore } from './core.ts';
+
+export type { NativeUnavailable } from './core.ts';
 
 /** result.h's Status, by code. */
 export const STATUS = ['ok', 'unsupported', 'outOfDomain', 'singular', 'noConvergence', 'invalidModel'] as const;
@@ -100,15 +105,6 @@ export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> exte
 /** The module's C API version this layer speaks (cg_api_version). */
 const API_VERSION = 7;
 
-type Fn = (...args: number[]) => number;
-interface GeomExports {
-  HEAPU8: Uint8Array;
-  HEAP32: Int32Array;
-  HEAPF64: Float64Array;
-  _malloc(n: number): number;
-  _free(p: number): void;
-  [name: `_cg_${string}`]: Fn;
-}
 
 /** Emscripten's module factory: the default export of the JavaScript glue built with the module. */
 export type GeomFactory = (moduleArg: {
@@ -123,12 +119,26 @@ export interface GeomInitOptions {
   glue?: GeomFactory | URL | string;
   /** The module: its bytes, its URL, or compiled. Default dist/cad_geom.wasm. */
   wasm?: BufferSource | URL | string | WebAssembly.Module;
+  /**
+   * Which build answers: 'wasm', the WebAssembly module; 'native', the Node-API binding for this platform (build.sh
+   * native: dist/cad_geom-<platform>-<arch>.node; Node only), and where it can't be loaded the WebAssembly module,
+   * the loaded module saying why (`nativeUnavailable`). Unset: the binding where its file exists in Node and no
+   * `wasm` or `glue` is given, else the module, saying why only of a binding there (or a `native` file given) that
+   * failed to load or is of another API version. A native crash ends the process, where the module's trap throws.
+   */
+  runAs?: 'native' | 'wasm';
+  /** The native binding's file, in place of dist's for this platform (where the binding is tried). */
+  native?: string | URL;
 }
 
 /** A loaded module: pass it to Geometry (one module serves any number of models). */
 export interface GeomModule {
-  /** The module's memory and its C API's functions, for this layer's use. */
-  readonly exports: GeomExports;
+  /** The build's C API, for this layer's use. */
+  readonly core: GeomCore;
+  /** Which build it is. */
+  readonly ranAs: 'native' | 'wasm';
+  /** Why the native binding, tried, isn't the one loaded; absent where it is, or it wasn't worth saying. */
+  readonly nativeUnavailable?: NativeUnavailable;
 }
 
 async function fetchBytes(url: URL): Promise<BufferSource> {
@@ -146,7 +156,8 @@ let loaded: GeomModule | undefined;
  * host awaits init once at startup, and code that can't wait (synchronous callers) takes it from there.
  */
 export async function init(opts?: GeomInitOptions): Promise<GeomModule> {
-  const m = await (opts === undefined || (opts.glue === undefined && opts.wasm === undefined)
+  const m = await (opts === undefined || (opts.glue === undefined && opts.wasm === undefined
+    && opts.runAs === undefined && opts.native === undefined)
     ? defaultModule ??= load({}).catch((e) => {
       defaultModule = undefined;
       throw e;
@@ -165,8 +176,25 @@ export function geomModule(): GeomModule {
   return loaded;
 }
 
+/**
+ * Whether `init(options)` tries the native binding: runAs 'native', or runAs unset with no module or glue given
+ * (a caller passing either means the WebAssembly module).
+ */
+const triesNative = (o: GeomInitOptions) => o.runAs === 'native'
+  || o.runAs === undefined && o.wasm === undefined && o.glue === undefined;
+
 async function load(opts: GeomInitOptions): Promise<GeomModule> {
   const { glue, wasm } = opts;
+  let nativeUnavailable: NativeUnavailable | undefined;
+  if (triesNative(opts)) {
+    const file = opts.native === undefined ? nativeFile() : opts.native instanceof URL
+      ? decodeURIComponent(opts.native.pathname) : String(opts.native);
+    const b = loadNative(file, API_VERSION);
+    if ('binding' in b) return { core: nativeCore(b.binding), ranAs: 'native' };
+    // (Unasked, no binding or not Node is the module by design; a binding there that fails is worth saying.)
+    const asked = opts.runAs === 'native' || opts.native !== undefined, why = b.unavailable;
+    if (asked || why.kind === 'loadFailed' || why.kind === 'apiVersion') nativeUnavailable = why;
+  }
   const glueUrl = glue === undefined ? new URL('../dist/cad_geom.mjs', import.meta.url).href : String(glue);
   const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as GeomFactory;
   const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(
@@ -186,7 +214,7 @@ async function load(opts: GeomInitOptions): Promise<GeomModule> {
   if (typeof version !== 'function') throw new GeometryError('module', { missing: 'cg_api_version' });
   const have = version();
   if (have !== API_VERSION) throw new GeometryError('module', { version: { have, want: API_VERSION } });
-  return { exports };
+  return { core: wasmCore(exports), ranAs: 'wasm', ...(nativeUnavailable ? { nativeUnavailable } : {}) };
 }
 
 /** Item counts and per-item statuses common to every batch result. */
@@ -570,7 +598,8 @@ export interface FaceSelf {
 }
 
 /** An argument of a call: input numbers copied in, or an output of a type and size allocated for it. */
-type In = { f64: ArrayLike<number> };
+/** An array the call reads (undefined: a null pointer). */
+type In = { f64: ArrayLike<number> | undefined };
 type Out = { out: 'f64' | 'u8' | 'i32'; n: number };
 type Arg = number | In | Out;
 
@@ -585,17 +614,15 @@ export class Geometry {
   readonly curves: number;
   /** The model's surface rows. */
   readonly surfaces: number;
-  private readonly x: GeomExports;
+  private readonly core: GeomCore;
   private handle: number;
 
   constructor(module: GeomModule, buffer: ArrayBuffer | ArrayBufferView) {
-    this.x = module.exports;
+    this.core = module.core;
     const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer)
       : new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-    const p = this.x._malloc(Math.max(1, bytes.length));
-    this.x.HEAPU8.set(bytes, p);
-    // The model owns the copy from here, freeing it if it isn't a model.
-    this.handle = this.fn('model_new')(p, bytes.length);
+    // The model owns a copy from here, freeing it if it isn't a model.
+    this.handle = this.fn('model_new')({ owned: bytes }, bytes.length);
     if (this.handle < 0) throw new BrepFormatError('refused', { reader: 'cad-geom' });
     this.curves = this.fn('model_curves')(this.handle);
     this.surfaces = this.fn('model_surfaces')(this.handle);
@@ -940,8 +967,8 @@ export class Geometry {
       status: Status;
     } {
     const t = opts.samples ?? [], { start, end } = opts;
-    const ends = start || end ? { f64: [start ? 1 : 0, start?.[0] ?? 0, start?.[1] ?? 0, end ? 1 : 0, end?.[0] ?? 0,
-      end?.[1] ?? 0] } : 0;
+    const ends = { f64: start || end ? [start ? 1 : 0, start?.[0] ?? 0, start?.[1] ?? 0, end ? 1 : 0, end?.[0] ?? 0,
+      end?.[1] ?? 0] : undefined };
     const [s] = this.call('project', row, surface, lo, hi, tol, ends, { f64: t }, t.length);
     return s !== 0 ? { status: STATUS[s]! } : readPcurve(this.scratch(), t.length);
   }
@@ -1158,11 +1185,11 @@ export class Geometry {
 
   // -- The calls.
 
-  /** The module's cg_<name> (cad_geom_api.cpp; build.sh exports each). */
-  private fn(name: string): Fn {
-    const f = this.x[`_cg_${name}`];
-    if (!f) throw new GeometryError('module', { missing: `cg_${name}` });
-    return f;
+  /** The build's cg_<name> (cad_geom_api.cpp; build.sh exports or binds each). */
+  private fn(name: string): (...args: CoreArg[]) => number {
+    const core = this.core;
+    if (!core.has(name)) throw new GeometryError('module', { missing: `cg_${name}` });
+    return (...args) => core.call(name, ...args);
   }
 
   private live(): number {
@@ -1172,8 +1199,7 @@ export class Geometry {
 
   /** A copy of the module's scratch array (cg_scratch). */
   private scratch(): Float64Array {
-    const n = this.fn('scratch_size')(), p = this.fn('scratch')();
-    return n ? this.x.HEAPF64.slice(p / 8, p / 8 + n) : new Float64Array();
+    return this.core.scratch();
   }
 
   private list(name: string, row: number, lo: number, hi: number): { status: Status; breaks: Float64Array } {
@@ -1182,36 +1208,26 @@ export class Geometry {
   }
 
   /**
-   * cg_<name>(handle, row, args...): inputs copied in, outputs allocated (8-aligned, one block, freed after), the
-   * call's status first, then each output copied out, in order (empty where the status isn't ok).
+   * cg_<name>(handle, row, args...): inputs as Float64Arrays, outputs made here, the call's status first, then each
+   * output, in order (empty where the status isn't ok).
    */
   private call(name: string, row: number, ...args: Arg[]): [number, ...(Float64Array | Uint8Array | Int32Array)[]] {
-    const x = this.x, h = this.live();
-    const size = (a: In | Out) => 'f64' in a ? 8 * a.f64.length : a.n * (a.out === 'f64' ? 8 : a.out === 'i32' ? 4 : 1);
-    let total = 0;
-    for (const a of args) if (typeof a !== 'number') total += (size(a) + 7) & ~7;
-    const base = x._malloc(Math.max(8, total));
-    try {
-      let at = base;
-      const ptrs: number[] = [];
-      for (const a of args) {
-        if (typeof a === 'number') { ptrs.push(a); continue; }
-        ptrs.push(at);
-        if ('f64' in a) x.HEAPF64.set(a.f64, at / 8);
-        at += (size(a) + 7) & ~7;
+    const h = this.live();
+    const outs: (Float64Array | Uint8Array | Int32Array)[] = [];
+    const vals: CoreArg[] = [h, row];
+    for (const a of args) {
+      if (typeof a === 'number') vals.push(a);
+      else if ('f64' in a) {
+        vals.push({ in: a.f64 === undefined ? undefined : a.f64 instanceof Float64Array ? a.f64
+          : Float64Array.from(a.f64) });
+      } else {
+        const o = a.out === 'f64' ? new Float64Array(a.n) : a.out === 'i32' ? new Int32Array(a.n)
+          : new Uint8Array(a.n);
+        outs.push(o);
+        vals.push({ out: o });
       }
-      const s = this.fn(name)(h, row, ...ptrs);
-      const outs: (Float64Array | Uint8Array | Int32Array)[] = [];
-      args.forEach((a, i) => {
-        if (typeof a === 'number' || 'f64' in a) return;
-        const p = ptrs[i]!, n = s === 0 ? a.n : 0;
-        // The heap's views read after the call: memory may have grown in it.
-        outs.push(a.out === 'f64' ? x.HEAPF64.slice(p / 8, p / 8 + n) : a.out === 'i32'
-          ? x.HEAP32.slice(p / 4, p / 4 + n) : x.HEAPU8.slice(p, p + n));
-      });
-      return [s, ...outs];
-    } finally {
-      x._free(base);
     }
+    const s = this.fn(name)(...vals);
+    return [s, ...(s === 0 ? outs : outs.map((o) => o.subarray(0, 0)))];
   }
 }

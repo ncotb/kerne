@@ -14,6 +14,10 @@
 #   ./build.sh module     the WebAssembly module src/index.ts loads: dist/cad_geom.mjs (an ES module factory, for
 #                         web, worker and node) and dist/cad_geom.wasm, the library linked with every cg_* function of
 #                         native/src/cad_geom_api.cpp exported (the list read from that file); test mode builds it too
+#   ./build.sh native     the Node-API binding src/index.ts loads in Node where it's built (runAs 'native', its
+#                         default there): dist/cad_geom-<platform>-<arch>.node, native/node/cad_geom_node.cpp with
+#                         the thunks native/node/thunks.ts writes from the C API (build/cad-geom-node/thunks.h) and
+#                         the library's sources, at -O3 -flto, against the running Node's Node-API headers
 #   ./build.sh guard <dependency file>...   the Eigen guard alone (test/native.test.ts runs it)
 #   J=<parallel jobs> (default 4)
 # The Eigen guard: every compile writes its dependencies (-MD), and any Eigen header outside the allowed modules
@@ -67,8 +71,8 @@ guard() { # <dependency file>...: fails naming the first header of each module o
 
 case $MODE in
   guard) shift; [ $# -gt 0 ] || { echo "usage: build.sh guard <dependency file>..." >&2; exit 2; }; guard "$@"; exit ;;
-  lib | test | test-build | module) ;;
-  *) echo "usage: build.sh [test | test-build | module | guard <dependency file>...]" >&2; exit 2 ;;
+  lib | test | test-build | module | native) ;;
+  *) echo "usage: build.sh [test | test-build | module | native | guard <dependency file>...]" >&2; exit 2 ;;
 esac
 [ -f "$E/Eigen/Core" ] || { echo "no Eigen at $E: run third_party/pull.sh" >&2; exit 1; }
 NODE=$(command -v node || true)
@@ -146,6 +150,32 @@ wasm_module() {
 
 if [ "$MODE" = module ]; then
   wasm_module
+  exit
+fi
+
+if [ "$MODE" = native ]; then
+  [ -n "$NODE" ] || { echo "no node on PATH, for its Node-API headers" >&2; exit 1; }
+  out=dist/cad_geom-$("$NODE" -p "process.platform + '-' + process.arch").node
+  if fresh cad_geom.node inputs; then echo "$PWD/$out"; exit; fi
+  NAPI=$(dirname "$(dirname "$(command -v node)")")/include/node
+  [ -f "$NAPI/node_api.h" ] || NAPI=$("$NODE" -p "require('path').join(process.execPath, '../../include/node')")
+  [ -f "$NAPI/node_api.h" ] || { echo "no Node-API headers beside node (node_api.h in $NAPI)" >&2; exit 1; }
+  b=build/cad-geom-node
+  mkdir -p $b dist
+  # (cg_scratch returns a pointer: the binding's own `scratch` copies what it points to.)
+  "$NODE" native/node/thunks.ts native/src/cad_geom_api.cpp cg_ $b/thunks.h cg_scratch
+  FLAGS=(-O3 -flto -fPIC -DNDEBUG)
+  compile $b/obj c++ "${FLAGS[@]}" "${COMMON[@]}" -isystem "$NAPI" -I$b -Inative/node -- \
+    $(find native/src -name '*.cpp' | sort) native/node/cad_geom_node.cpp
+  compile $b/obj-c cc "${FLAGS[@]}" "${CCOMMON[@]}" -- $(csources)
+  # (Node-API's functions are the running Node's: left undefined, resolved when it loads the binding.)
+  case $(uname) in
+    Darwin) SHARED=(-bundle -undefined dynamic_lookup) ;;
+    *) SHARED=(-shared) ;;
+  esac
+  c++ "${FLAGS[@]}" "${SHARED[@]}" $b/obj/*.o $b/obj-c/*.o -o "$out"
+  record cad_geom.node "$inputs"
+  echo "$PWD/$out"
   exit
 fi
 

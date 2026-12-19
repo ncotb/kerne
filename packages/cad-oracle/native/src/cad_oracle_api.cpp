@@ -24,7 +24,8 @@ struct Entry {
   std::unique_ptr<Oracle> oracle;
   ~Entry() { std::free(buffer); }
 };
-std::vector<std::unique_ptr<Entry>> models;
+// (Per thread: a native build serves every worker thread of a process, each with its own models.)
+thread_local std::vector<std::unique_ptr<Entry>> models;
 
 Entry* entry(int32_t h) {
   return h >= 0 && h < static_cast<int32_t>(models.size()) ? models[h].get() : nullptr;

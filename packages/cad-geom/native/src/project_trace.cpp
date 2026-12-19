@@ -27,8 +27,8 @@
 namespace cadgeom {
 namespace project {
 
-long traceFits = 0;
-int wholeFirstSpans = 64;
+thread_local long traceFits = 0;
+thread_local int wholeFirstSpans = 64;
 
 namespace {
 

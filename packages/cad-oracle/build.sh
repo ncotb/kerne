@@ -6,6 +6,10 @@
 #                         T=native (the host's compiler, -O2)
 #   ./build.sh module     the WebAssembly module src/index.ts loads: dist/cad_oracle.{mjs,wasm}, the C API of
 #                         native/src/cad_oracle_api.cpp linked with cad-geom's wasm library
+#   ./build.sh native     the Node-API binding src/index.ts loads in Node where it's built (runAs 'native', its
+#                         default there): dist/cad_oracle-<platform>-<arch>.node, native/node/cad_oracle_node.cpp
+#                         with the thunks cad-geom's native/node/thunks.ts writes from the C API
+#                         (build/cad-oracle-node/thunks.h), its sources and cad-geom's, at -O3 -flto
 #   ./build.sh test       builds (unless fresh) and runs native/test/*_test.cpp (a binary each, cad-geom's harness
 #                         check.h)
 #                         natively with AddressSanitizer and UBSan (cad-geom's sources compiled again with them) and
@@ -26,8 +30,8 @@ E=$ROOT/third_party/eigen
 J=${J:-4}
 MODE=${1:-lib}
 case $MODE in
-  lib | module | test | test-build) ;;
-  *) echo "usage: build.sh [module | test | test-build]" >&2; exit 2 ;;
+  lib | module | native | test | test-build) ;;
+  *) echo "usage: build.sh [module | native | test | test-build]" >&2; exit 2 ;;
 esac
 NODE=$(command -v node || true)
 # -ffp-contract=off: no fused multiply-adds (clang fuses by default on arm64, WebAssembly can't), so every target
@@ -84,6 +88,35 @@ if [ "$MODE" = module ]; then
   )
   record cad_oracle.wasm "$inputs"
   echo "$PWD/dist/cad_oracle.mjs"
+  exit
+fi
+
+if [ "$MODE" = native ]; then
+  [ -n "$NODE" ] || { echo "no node on PATH, for its Node-API headers" >&2; exit 1; }
+  out=dist/cad_oracle-$("$NODE" -p "process.platform + '-' + process.arch").node
+  if fresh cad_oracle.node inputs; then echo "$PWD/$out"; exit; fi
+  NAPI=$(dirname "$(dirname "$(command -v node)")")/include/node
+  [ -f "$NAPI/node_api.h" ] || NAPI=$("$NODE" -p "require('path').join(process.execPath, '../../include/node')")
+  [ -f "$NAPI/node_api.h" ] || { echo "no Node-API headers beside node (node_api.h in $NAPI)" >&2; exit 1; }
+  b=build/cad-oracle-node
+  mkdir -p $b dist
+  "$NODE" $G/native/node/thunks.ts native/src/cad_oracle_api.cpp co_ $b/thunks.h
+  FLAGS=(-O3 -flto -fPIC -DNDEBUG)
+  compile $b/obj c++ "${FLAGS[@]}" "${COMMON[@]}" -isystem "$NAPI" -I$b -I$G/native/node -- $(srcs) $(gsrcs) \
+    native/node/cad_oracle_node.cpp
+  # cad-geom's vendored C as its build.sh compiles it (as C, without fused multiply-adds).
+  for c in $(find $G/native/third_party -name '*.c' | sort); do
+    cc "${FLAGS[@]}" -std=gnu11 -w -ffp-contract=off "-ffile-prefix-map=$ROOT/=kerne/" -c "$c" \
+      -o "$b/obj/c_$(basename "$c" .c).o"
+  done
+  # (Node-API's functions are the running Node's: left undefined, resolved when it loads the binding.)
+  case $(uname) in
+    Darwin) SHARED=(-bundle -undefined dynamic_lookup) ;;
+    *) SHARED=(-shared) ;;
+  esac
+  c++ "${FLAGS[@]}" "${SHARED[@]}" $b/obj/*.o -o "$out"
+  record cad_oracle.node "$inputs"
+  echo "$PWD/$out"
   exit
 fi
 

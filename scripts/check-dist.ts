@@ -91,6 +91,15 @@ export const ARTIFACTS: Artifact[] = [
   { name: 'tess_kerne.node', outputs: () => [`packages/tess-kerne/dist/${nativeName('tess_kerne')}`],
     record: `packages/tess-kerne/dist/${nativeName('tess_kerne')}.inputs`, rebuild: 'tess-kerne (build.sh native)',
     inputs: [...tess, 'packages/tess-kerne/native/node', ...geom, ...brep, ...toolchain], checked: true },
+  // (cad-geom's and cad-oracle's bindings likewise: their inputs the module's and the bindings' sources, cad-geom's
+  // native/node in both, which cad-oracle's compiles too.)
+  { name: 'cad_geom.node', outputs: () => [`packages/cad-geom/dist/${nativeName('cad_geom')}`],
+    record: `packages/cad-geom/dist/${nativeName('cad_geom')}.inputs`, rebuild: 'cad-geom (build.sh native)',
+    inputs: [...geom, 'packages/cad-geom/native/node', ...brep, ...toolchain], checked: true },
+  { name: 'cad_oracle.node', outputs: () => [`packages/cad-oracle/dist/${nativeName('cad_oracle')}`],
+    record: `packages/cad-oracle/dist/${nativeName('cad_oracle')}.inputs`, rebuild: 'cad-oracle (build.sh native)',
+    inputs: [...oracle, 'packages/cad-oracle/native/node', ...geom, 'packages/cad-geom/native/node', ...brep,
+      ...toolchain], checked: true },
   tests('cad-geom', [...geom, ...testing, ...brep, ...toolchain]),
   tests('cad-oracle', [...oracle, 'packages/cad-oracle/native/test', ...geom, ...testing, ...brep, ...toolchain]),
   tests('tess-kerne', [...tess, 'packages/tess-kerne/native/test', ...geom, ...testing, ...brep, ...toolchain]),

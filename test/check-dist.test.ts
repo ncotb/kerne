@@ -111,8 +111,10 @@ test('check-dist: every artifact\'s inputs are paths the repository tracks, its 
   () => {
     const root = path.join(import.meta.dirname, '..');
     assert.equal(new Set(ARTIFACTS.map(a => a.name)).size, ARTIFACTS.length);
-    assert.ok(MODULES.length === 7 && MODULES.every(m => m.checked));
-    assert.ok(MODULES.includes(artifact('tess_kerne.node')!));
+    assert.ok(MODULES.length === 9 && MODULES.every(m => m.checked));
+    for (const b of ['tess_kerne.node', 'cad_geom.node', 'cad_oracle.node']) {
+      assert.ok(MODULES.includes(artifact(b)!), b);
+    }
     for (const a of ARTIFACTS) {
       for (const p of a.inputs) {
         const listed = execFileSync('git', ['ls-files', '--', p], { cwd: root, encoding: 'utf8' });
