@@ -120,7 +120,7 @@ export async function showBenchResults(r: BenchResult): Promise<void> {
     `${r.model}: ${r.parts.toLocaleString()} parts, ${r.triangles.toLocaleString()} triangles, drawn at ` +
       `${r.buffer.join(' x ')} device pixels on ${r.gpu} (${r.device}). Each case's frame drawn 30 times, waited ` +
       'for: the median and the slowest tenth\'s start, in ms (the viewer draws at most 30 frames a second, 33 ms).',
-    [['Case', 'Layers', 'Median', '90%'], ...r.rows.map((x) => [x.case, x.maxLayers ? `${x.peeled} of ${x.maxLayers}`
+    [['Case', 'Layers', 'Median', '90% ms'], ...r.rows.map((x) => [x.case, x.maxLayers ? `${x.peeled} of ${x.maxLayers}`
       : x.peeled ? String(x.peeled) : '', String(x.median), String(x.p90)])]],
   input: { label: 'Results (JSON)', value: json, lines: 4, noFocus: true },
   buttons: [{ label: 'Copy', value: 'copy', action: (b) => {
