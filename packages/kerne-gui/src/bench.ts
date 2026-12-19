@@ -61,9 +61,9 @@ function cases(base: RenderSettings): Case[] {
   ];
 }
 
-/** Every case on the model shown; `progress` told before each. */
-export async function bench(viewer: Viewer, model: NodeModel, progress: (done: number, of: number) => void =
-() => {}, frames = 30): Promise<BenchResult> {
+/** Every case on the model shown; `progress` told before each (the cases done, of how many, the next's name). */
+export async function bench(viewer: Viewer, model: NodeModel, progress: (done: number, of: number, next: string) =>
+void = () => {}, frames = 30): Promise<BenchResult> {
   const shown = { ...viewer.render }, overrides = model.overrides();
   const base: RenderSettings = { ...DEFAULT_RENDER, ...renderFor(viewer.device) };
   const parts = model.nodes.filter((n) => n.kind === 'part').map((n) => n.id);
@@ -87,7 +87,7 @@ export async function bench(viewer: Viewer, model: NodeModel, progress: (done: n
   const list = cases(base);
   try {
     for (const [i, c] of list.entries()) {
-      progress(i, list.length);
+      progress(i, list.length, c.name);
       setClear(c.clear ?? 'none');
       const render = c.clear === 'shown' ? shown : { ...base, ...c.render };
       viewer.setRender(render);
