@@ -1,4 +1,5 @@
-// Oracle::judgeFace (oracle.h): a face's mesh against its surface, sampled. Written from the criteria's definitions
+// Oracle::judgeFace (oracle.h): a face's mesh against its surface, sampled; Oracle::judgeEdge an edge's polyline
+// against its curve. Written from the criteria's definitions
 // (cad-scene's records: crit-distance, crit-angle), never from tess-kerne's code, so a check of one's measuring against
 // the other's stays independent; which triangles the angle takes is the crit-angle rule every backend is judged by,
 // cad-geom's facet_rule.h, which tess-kerne's measure shares (its reasons in this package's dev notes).
@@ -495,6 +496,38 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   for (uint32_t w : verts) local[w] = -1;
   if (worst >= 0) out.deviation = worst, out.distanceJudged = true;
   if (angle >= 0) out.angle = angle, out.angleJudged = true;
+  return out;
+}
+
+EdgeJudgement Oracle::judgeEdge(int edge, const JudgedPolyline& p) {
+  Impl& I = *impl_;
+  EdgeJudgement out;
+  double tol = I.tols.edge(edge);
+  for (const int v : {I.model.edgeStart(edge), I.model.edgeEnd(edge)})
+    if (v >= 0 && std::isfinite(I.model.f64(CBR_VERTEX_TOLERANCE)[v]))
+      tol = std::fmax(tol, I.model.f64(CBR_VERTEX_TOLERANCE)[v]);
+  out.tolerance = tol;
+  double t0, t1;
+  NearEdge e;
+  if (p.points < 2 || I.model.edgeCurve(edge) < 0 || !(e.curve = I.curve(I.model.edgeCurve(edge))) ||
+      !I.edgeParams(edge, t0, t1))
+    return out;
+  e.range = {std::fmin(t0, t1), std::fmax(t0, t1)}, e.tol = tol;
+  if (!sampleEdge(e)) return out;
+  const auto at = [&](int64_t i) {
+    return Vec3{p.positions[3 * i], p.positions[3 * i + 1], p.positions[3 * i + 2]} + p.origin;
+  };
+  double worst = -1;
+  for (int64_t i = 0; i + 1 < p.points; i++) {
+    const Vec3 a = at(i), b = at(i + 1);
+    out.segments++;
+    // (The point at the chord's start, but the polyline's first; its middle and quarter points.)
+    for (int k = i == 0 ? 1 : 0; k < 4; k++) {
+      worst = std::fmax(worst, edgeDistance(e, a + (0.25 * k) * (b - a), out.work));
+      out.samples++;
+    }
+  }
+  if (worst >= 0) out.deviation = worst, out.judged = true;
   return out;
 }
 

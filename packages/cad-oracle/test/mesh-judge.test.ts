@@ -827,3 +827,118 @@ test('judgeMesh: a rational B-spline proven exactly elementary judged against it
   const j = off.judgeMesh(around(x), 0.1);
   assert.ok(Math.abs(j.deviation[0]! - patch) < 2e-3, `${j.deviation[0]} ${patch}`);
 });
+
+/** Polylines as judgeEdges reads them: each a list of absolute points, its edge's id; float32 relative to `origin`. */
+function polylines(lines: { id: number | null; points: V[] }[], origin: V = [0.5, -0.25, 1]) {
+  const all = lines.flatMap((l) => l.points);
+  const edgePositions = new Float32Array(all.flatMap((p) => sub(p, origin)));
+  let start = 0;
+  const edges = lines.map((l) => {
+    const e = { entityId: l.id, start, count: l.points.length };
+    start += l.points.length;
+    return e;
+  });
+  return { origin, edgePositions, edges };
+}
+
+/**
+ * The contract's edge judge (oracle.h's EdgeJudgement) on a curve whose distance is given in closed form: each point
+ * of the polyline but its ends, each chord's middle and quarter points, the points as float32 relative to the origin.
+ */
+function edgeReference(m: ReturnType<typeof polylines>, k: number, dist: (x: V) => number): number {
+  const { start, count } = m.edges[k]!;
+  const at = (i: number): V => [m.edgePositions[3 * i]! + m.origin[0], m.edgePositions[3 * i + 1]! + m.origin[1],
+    m.edgePositions[3 * i + 2]! + m.origin[2]];
+  let worst = 0;
+  for (let i = start; i + 1 < start + count; i++)
+    for (const s of [0, 0.25, 0.5, 0.75]) {
+      if (i === start && s === 0) continue;
+      worst = Math.max(worst, dist(add(at(i), mul(s, sub(at(i + 1), at(i))))));
+    }
+  return worst;
+}
+
+/** seamCylinder's bottom circle (radius 2 round the z axis at z = 0): a point's distance from it. */
+const fromBottom = (x: V) => Math.hypot(Math.hypot(x[0], x[1]) - R, x[2]);
+/** n chords round the bottom circle from angle 0, `move` displacing points radially (by index). */
+const bottomRing = (n: number, move = new Map<number, number>()): V[] => Array.from({ length: n + 1 }, (_, i) => {
+  const th = (2 * Math.PI * i) / n, r = R + (move.get(i) ?? 0);
+  return [r * Math.cos(th), r * Math.sin(th), 0] as V;
+});
+
+test('judgeEdges: a circle\'s chords, the sagitta r(1 - cos(pi / n)) at their middles, as the reference has it; an '
+  + 'inner point moved 0.05 off counts it, an end point (a vertex\'s gap) only through its chord\'s quarter points; '
+  + 'the samples 4 a chord less the first point', () => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  const bottom = d.edge.id[0]!;
+  assert.ok(bottom > 0);
+  for (const n of [8, 24, 50]) {
+    const m = polylines([{ id: bottom, points: bottomRing(n) }]);
+    const j = o.judgeEdges(m);
+    assert.deepEqual([...j.entityId], [bottom]);
+    near(j.deviation[0]!, R * (1 - Math.cos(Math.PI / n)), 2e-6, `n ${n}`);
+    near(j.deviation[0]!, edgeReference(m, 0, fromBottom), 1e-9, `n ${n}`);
+    assert.equal(j.segments[0], n), assert.equal(j.samples, 4 * n - 1);
+  }
+  const inner = polylines([{ id: bottom, points: bottomRing(24, new Map([[5, 0.05]])) }]);
+  near(o.judgeEdges(inner).deviation[0]!, 0.05, 1e-6);
+  near(o.judgeEdges(inner).deviation[0]!, edgeReference(inner, 0, fromBottom), 1e-9);
+  const end = polylines([{ id: bottom, points: bottomRing(24, new Map([[0, 0.05]])) }]);
+  const je = o.judgeEdges(end).deviation[0]!;
+  near(je, edgeReference(end, 0, fromBottom), 1e-9);
+  // (3/4 of 0.05 out at the first chord's quarter point, less the chord's curve there: under the moved point's 0.05.)
+  assert.ok(je > 0.02 && je < 0.0375, `${je}`);
+  const last = polylines([{ id: bottom, points: bottomRing(24, new Map([[24, 0.05]])) }]);
+  near(o.judgeEdges(last).deviation[0]!, je, 1e-6);
+});
+
+test('judgeEdges: a row per edge id, in the order each first comes, a split edge\'s polylines as one (the worse, '
+  + 'their chords summed); null ids skipped; an id on no edge NaN; a polyline past the points refused (edgeRange)',
+() => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  const bottom = d.edge.id[0]!, seam = d.edge.id[2]!;
+  const ring = bottomRing(24, new Map([[17, 0.02]]));
+  const up: V[] = [[2, 0, 0], [2, 0, 2.5], [2.01, 0, 3], [2, 0, 5]];
+  const m = polylines([{ id: seam, points: up }, { id: bottom, points: ring.slice(0, 13) }, { id: null, points: up },
+    { id: 999999, points: up }, { id: bottom, points: ring.slice(12) }]);
+  const j = o.judgeEdges(m);
+  assert.deepEqual([...j.entityId], [seam, bottom, 999999]);
+  near(j.deviation[0]!, 0.01, 1e-6);
+  near(j.deviation[1]!, Math.max(edgeReference(m, 1, fromBottom), edgeReference(m, 4, fromBottom)), 1e-9);
+  near(j.deviation[1]!, 0.02, 1e-6);
+  assert.deepEqual([...j.segments], [3, 24, 0]);
+  assert.ok(Number.isNaN(j.deviation[2]!) && Number.isNaN(j.tolerance[2]!));
+  // (The polyline split elsewhere: the same.)
+  const other = polylines([{ id: bottom, points: ring.slice(0, 20) }, { id: bottom, points: ring.slice(19) }]);
+  near(o.judgeEdges(other).deviation[0]!, 0.02, 1e-6);
+  const past = { ...m, edges: [...m.edges, { entityId: bottom, start: 40, count: 10 }] };
+  assert.throws(() => o.judgeEdges(past), (e: unknown) => e instanceof OracleError && e.code === 'edgeRange');
+  // The bottom's id on the top's row too: neither is that edge.
+  const twice = seamCylinder().finish();
+  twice.edge.id[1] = bottom;
+  using t = new Oracle(module, twice.buffer);
+  const jt = t.judgeEdges(m);
+  assert.ok(Number.isNaN(jt.deviation[1]!) && Number.isNaN(jt.tolerance[1]!));
+  near(jt.deviation[0]!, 0.01, 1e-6);
+});
+
+test('judgeEdges: an edge\'s tolerance the largest of its own, its vertices\' and the part\'s', () => {
+  const d = seamCylinder().finish();
+  const ids = { bottom: d.edge.id[0]!, seam: d.edge.id[2]! };
+  const tol = () => {
+    using o = new Oracle(module, d.buffer);
+    const t = o.judgeEdges(polylines([{ id: ids.bottom, points: bottomRing(8) },
+      { id: ids.seam, points: [[2, 0, 0], [2, 0, 5]] }])).tolerance;
+    return [t[0]!, t[1]!];
+  };
+  assert.deepEqual(tol(), [PART_TOL, PART_TOL]);
+  d.edge.tolerance[2] = 3e-4;
+  assert.deepEqual(tol(), [PART_TOL, 3e-4]);
+  // (The vertex at the seam's top: the seam's alone; at the bottom: both.)
+  d.vertex.tolerance[1] = 2e-3;
+  assert.deepEqual(tol(), [PART_TOL, 2e-3]);
+  d.vertex.tolerance[0] = 5e-3;
+  assert.deepEqual(tol(), [5e-3, 5e-3]);
+});

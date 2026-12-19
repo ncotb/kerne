@@ -341,6 +341,27 @@ struct FaceJudgement {
   int64_t allowed = 0, allowanceWork = 0;
 };
 
+/** An edge's polyline in a mesh (Oracle::judgeEdge): its points, 3 floats each relative to `origin`, in order. */
+struct JudgedPolyline {
+  const float* positions = nullptr;
+  int64_t points = 0;
+  Vec3 origin;
+};
+
+/**
+ * An edge's polyline judged (Oracle::judgeEdge). `deviation` (crit-edge-distance) the worst distance from the edge's
+ * 3D curve, over its range, found at the samples: each point but the two ends (a vertex's: its distance is the
+ * model's gap) and each chord's middle and quarter points, a lower bound on the polyline's worst; NaN, not judged,
+ * where the edge has no 3D curve, no parameters, or fewer than two points. `tolerance` the edge's: the largest of
+ * its own, its vertices' and the part's (cadgeom::Tolerances). The counts: chords, samples, and edgeDistance's starts
+ * and its steps that came nearer (its work).
+ */
+struct EdgeJudgement {
+  double deviation = NAN, tolerance = NAN;
+  bool judged = false;
+  int64_t segments = 0, samples = 0, work = 0;
+};
+
 /** What judgeFace reuses across a part's faces: a slot per vertex of the mesh. */
 struct JudgeScratch {
   std::vector<int32_t> local;
@@ -410,6 +431,8 @@ public:
    * the face has no surface, no triangles, an index past the vertices or the deflection isn't positive.
    */
   FaceJudgement judgeFace(int face, const JudgedTriangles& m, double deflection, double angle, JudgeScratch& scratch);
+  /** Edge `edge`'s (a row of the edge table) polyline `p` judged against its 3D curve (EdgeJudgement). */
+  EdgeJudgement judgeEdge(int edge, const JudgedPolyline& p);
   /** The model's views. */
   const cadgeom::Model& model() const;
 
