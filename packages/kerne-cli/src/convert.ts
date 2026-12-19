@@ -738,7 +738,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const judge: MeshJudger = pool ? poolJudge(pool, import.meta.resolve('@ncotb/cad-scene'))
     : async (req) => judgeMeshJob(req);
   const judged = meshing && target ? await judgeFileMeshes(scene, { judge, target,
-    linearDeflection: deflections.linearDeflection, concurrency: Math.max(1, workers) }) : [];
+    linearDeflection: deflections.linearDeflection, angularDeflection: deflections.angularDeflection,
+    concurrency: Math.max(1, workers) }) : [];
   const chosen = meshing && target ? await chooseFileMeshes(scene, { target, ...deflections, forExport: true, triage })
     : undefined;
   const parts = partsToMesh(scene);

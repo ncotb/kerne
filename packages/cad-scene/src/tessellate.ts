@@ -501,13 +501,15 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       // size as a pool's worker takes it.)
       if (!r.records) {
         const partSize = partSizeHere(brep.model, diagnostics, source);
-        r = { ...r, records: faceRecords({ linearDeflection: lin, ...(minAngle !== undefined ? { minAngle } : {}) }, r,
-          brep.model, partSize !== undefined ? { partSize } : {}) };
+        r = { ...r, records: faceRecords({ linearDeflection: lin, angularDeflection: asked.angularDeflection,
+          ...(minAngle !== undefined ? { minAngle } : {}) }, r, brep.model,
+          partSize !== undefined ? { partSize } : {}) };
       }
       // Joined, filled and oriented: by the tidier where there is one (its failure the part's, caught below).
       if (join || fill || (opts.orient ?? true)) {
         const tr: TidyRequest = { model: new Uint8Array(brep.model.buffer), result: r, options: {
-          deflection: lin, zip: false, join, fill, fillTolerance: opts.fillTolerance ?? true,
+          deflection: lin, angularDeflection: asked.angularDeflection, zip: false, join, fill,
+          fillTolerance: opts.fillTolerance ?? true,
           orient: opts.orient ?? true,
           ...(shellsOriented(brep.analysis) ? { healed: { backend: r.backend ?? backend } } : {}) } };
         r = (opts.tidier ? await opts.tidier(tr, meter) : tidyHere(brep.model, tr)).result;

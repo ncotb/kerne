@@ -19,6 +19,8 @@ import { zipJoin } from './zip.ts';
 export interface TidyOptions {
   /** The request's linear deflection. */
   deflection: number;
+  /** The request's angular deflection, radians, for the mesh judge (MeshJudge.judge's `angle`). */
+  angularDeflection?: number;
   zip: boolean;
   join: boolean;
   fill: boolean;
@@ -43,8 +45,9 @@ export interface Tidied {
 export function tidyResult(d: BrepData, r: TessellationResult, o: TidyOptions): TessellationResult {
   const z = o.zip && o.taken ? zipJoin(d, r, o.deflection, new Set(o.taken)) : { result: r };
   const j = o.join ? joinResult(d, z.result, o.deflection, z.joined) : z.result;
-  const f = o.fill ? fillResult(d, j, o.deflection, { byTolerance: o.fillTolerance }) : j;
-  const t = o.orient ? orientResult(d, f, o.deflection, o.healed) : f;
+  const a = o.angularDeflection !== undefined ? { angularDeflection: o.angularDeflection } : {};
+  const f = o.fill ? fillResult(d, j, o.deflection, { byTolerance: o.fillTolerance, ...a }) : j;
+  const t = o.orient ? orientResult(d, f, o.deflection, o.healed, o.angularDeflection) : f;
   return t.records ? { ...t, records: recordAcross(t.records, d, t) } : t;
 }
 
