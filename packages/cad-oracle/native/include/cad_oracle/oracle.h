@@ -303,16 +303,18 @@ struct JudgedTriangles {
 };
 
 /**
- * A face's mesh judged (Oracle::judgeFace). `deviation` (crit-distance) the worst distance from the face's surface
- * found at the samples: the sides' middles, the centroids and the vertices inside the mesh (a vertex on its boundary
- * only seeds its neighbours' feet: its distance is the model's gap, an edge within its tolerance of the surface), a
- * lower bound on the mesh's worst. `angle` (crit-angle) the worst angle between a facet's normal and the surface's,
- * turned by the face's sense, at the triangle's samples (corners included), 0 to pi, over the triangles the crit-angle
- * rule every backend is judged by takes (cad-geom's facet_rule.h): a thin one (twice its area over its longest side
- * under the refinement floor) only where turned past pi / 2 beyond its rounding; those it leaves out (below the floor,
- * at a pole or an apex, by a fold, a fold's sliver, unresolved, loose, or thin and of uncertain side) not at all,
- * counted (`excluded`). Each judged
- * where some sample resolved (else NaN, not judged). The vertices are visited across the mesh's adjacency; a sample's
+ * A face's mesh judged (Oracle::judgeFace). `deviation` (crit-distance) the worst distance from the face's surface,
+ * unbounded (a rational B-spline proven exactly elementary: that shape, a cone its patch's nappe from the apex on;
+ * any other surface its domain, the feet clamped to it), found at the samples: the middles of the sides inside the
+ * mesh, the centroids and the vertices inside the mesh (a vertex on its boundary only seeds its neighbours' feet: its
+ * distance is the model's gap, an edge within its tolerance of the surface; a side on it, one triangle's, is an
+ * edge's chord, crit-edge-distance's), a lower bound on the mesh's worst. `angle` (crit-angle) the worst angle
+ * between a facet's normal and the surface's, turned by the face's sense, at the triangle's samples (corners
+ * included), 0 to pi, over the triangles the crit-angle rule every backend is judged by takes (cad-geom's
+ * facet_rule.h): a thin one (twice its area over its longest side under the refinement floor) only where turned past
+ * pi / 2 beyond its rounding; those it leaves out (below the floor, at a pole or an apex, by a fold, a fold's sliver,
+ * unresolved, loose, or thin and of uncertain side) not at all, counted (`excluded`). Each judged where some sample
+ * resolved (else NaN, not judged). The vertices are visited across the mesh's adjacency; a sample's
  * foot is found locally from a neighbour's (u, v) (a vertex's: the one that reached it), taken where within the
  * deflection, else by the global search in a window round that (u, v) where that lands within it, else over the
  * surface's domain (the first vertex of each connected piece so). The counts: samples, feet tried locally, windows
@@ -337,6 +339,27 @@ struct FaceJudgement {
    * starts of edges' distances and their Newton steps that came nearer).
    */
   int64_t allowed = 0, allowanceWork = 0;
+};
+
+/** An edge's polyline in a mesh (Oracle::judgeEdge): its points, 3 floats each relative to `origin`, in order. */
+struct JudgedPolyline {
+  const float* positions = nullptr;
+  int64_t points = 0;
+  Vec3 origin;
+};
+
+/**
+ * An edge's polyline judged (Oracle::judgeEdge). `deviation` (crit-edge-distance) the worst distance from the edge's
+ * 3D curve, over its range, found at the samples: each point but the two ends (a vertex's: its distance is the
+ * model's gap) and each chord's middle and quarter points, a lower bound on the polyline's worst; NaN, not judged,
+ * where the edge has no 3D curve, no parameters, or fewer than two points. `tolerance` the edge's: the largest of
+ * its own, its vertices' and the part's (cadgeom::Tolerances). The counts: chords, samples, and edgeDistance's starts
+ * and its steps that came nearer (its work).
+ */
+struct EdgeJudgement {
+  double deviation = NAN, tolerance = NAN;
+  bool judged = false;
+  int64_t segments = 0, samples = 0, work = 0;
 };
 
 /** What judgeFace reuses across a part's faces: a slot per vertex of the mesh. */
@@ -408,6 +431,8 @@ public:
    * the face has no surface, no triangles, an index past the vertices or the deflection isn't positive.
    */
   FaceJudgement judgeFace(int face, const JudgedTriangles& m, double deflection, double angle, JudgeScratch& scratch);
+  /** Edge `edge`'s (a row of the edge table) polyline `p` judged against its 3D curve (EdgeJudgement). */
+  EdgeJudgement judgeEdge(int edge, const JudgedPolyline& p);
   /** The model's views. */
   const cadgeom::Model& model() const;
 
