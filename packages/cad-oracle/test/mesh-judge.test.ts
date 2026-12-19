@@ -3,7 +3,7 @@
 // both surfaces in closed form (a point's foot on a cylinder or a sphere is along its radius).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type BrepData, BrepBuilder, type Loop } from '@ncotb/cad-brep';
+import { type BrepData, BrepBuilder, curveEvaluator, type Curve, type Loop } from '@ncotb/cad-brep';
 import { cone, seamCylinder, spheres } from '../../cad-brep/test/models.ts';
 import { init, type JudgedMesh, Oracle, OracleError } from '../src/index.ts';
 
@@ -486,10 +486,12 @@ test('judgeMesh: a corner within its edge\'s or vertex\'s tolerance of the surfa
   }
   // A side's vertices inside its ends all 0.3 up, edge 2 tolerant: each allowed. The work: the four edges sampled;
   // the first corner tries edges 0 and 1 by their boxes, which don't reach it, then edge 2's box and its distance;
-  // each later corner edge 2 first, the edge that held the last one, its box and its distance (one start: a line's
-  // samples come nearer to its one foot from both sides); and the Newton steps that came nearer, one for each corner
-  // (a line's first step is exact, a second can't come nearer) but those at a sample (the edge's 9, every 0.5 along
-  // it, so i a multiple of 5: no step). A guard that took steps not coming nearer would take more.
+  // each later corner edge 2 first, the edge that held the last one, its box and its distance (a start from the
+  // nearest sample, a line's samples coming nearer to its one foot from both sides); and the Newton steps that came
+  // nearer, one for each corner (a line's first step is exact, a second can't come nearer) but those at a sample (the
+  // edge's 9, every 0.5 along it, so i a multiple of 5: no step). A corner not at a sample starts again from inside its
+  // span, at its share of the chord (it falls across the chord): on a line its foot already, one start and no step
+  // more. A guard that took steps not coming nearer would take more.
   using o = new Oracle(module, planeSquare(0.5, undefined, 2).buffer);
   const n = 40, move = new Map<string, V>();
   for (let i = 1; i < n; i++) move.set(`${i},${n}`, up);
@@ -497,7 +499,7 @@ test('judgeMesh: a corner within its edge\'s or vertex\'s tolerance of the surfa
   assert.equal(jm.allowed, n - 1);
   near(jm.normalAngle[0]!, 0, 1e-6, 'side');
   const atSamples = Array.from({ length: n - 1 }, (_, k) => k + 1).filter((i) => i % 5 === 0).length;
-  assert.equal(jm.allowanceWork, 4 + 4 + 2 * (n - 2) + (n - 1 - atSamples));
+  assert.equal(jm.allowanceWork, 4 + 4 + 2 * (n - 2) + 2 * (n - 1 - atSamples));
 });
 
 /**
@@ -941,4 +943,50 @@ test('judgeEdges: an edge\'s tolerance the largest of its own, its vertices\' an
   assert.deepEqual(tol(), [PART_TOL, 2e-3]);
   d.vertex.tolerance[0] = 5e-3;
   assert.deepEqual(tol(), [5e-3, 5e-3]);
+});
+
+/**
+ * A plane face on z = 0 bounded by `curve` over [0, `hi`] from `a` to `b` and the line back: the curve's edge is
+ * edge row 0, id 1.
+ */
+function curveFace(curve: Curve, hi: number, a: V, b: V): BrepData {
+  const k = new BrepBuilder();
+  const c = k.addCurve(curve), back = sub(a, b), l = len(back);
+  const line = k.addCurve({ kind: 'line', point: b, direction: mul(1 / l, back), magnitude: 1 });
+  const va = k.addVertex({ point: a }), vb = k.addVertex({ point: b });
+  const e = k.addEdge({ curve: c, start: va, end: vb, sameSense: true, range: [0, hi], id: 1 });
+  const el = k.addEdge({ curve: line, start: vb, end: va, sameSense: true, range: [0, l] });
+  const face = k.addFace({ surface: k.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1],
+    xDir: [1, 0, 0] } }), sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+    coedges: [{ edge: e, orientation: 'forward' }, { edge: el, orientation: 'forward' }] }] });
+  const shell = k.addShell({ kind: 'open', faces: [{ face, sense: true }] });
+  k.addItem({ kind: 'body', ref: k.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
+  return k.finish();
+}
+
+test('judgeEdges: a chord on the curve just past a cusp at one of the judge\'s samples (a cubic\'s speed 0 at t = 0.5, '
+  + 'its samples every 1/8) and on a polyline\'s first leg where it folds back along itself: each about its sag, '
+  + 'not the other branch\'s distance', () => {
+  const cusp = curveFace({ kind: 'bspline', degree: 3, knots: [0, 1], multiplicities: [4, 4],
+    poles: [[1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 0]], closed: false, selfIntersect: false, form: 'unspecified' },
+  1, [1, 0, 0], [0, 0, 0]);
+  const fold = curveFace({ kind: 'polyline', points: [[0, 0, 0], [1, 0, 0], [0, 0.01, 0]] }, 2, [0, 0, 0],
+    [0, 0.01, 0]);
+  for (const [d, ts] of [[cusp, [0.56, 0.59]], [fold, [0.8, 0.95]]] as const) {
+    using o = new Oracle(module, d.buffer);
+    const c = curveEvaluator(d, d.edge.curve[0]!)!;
+    const pts = ts.map((t) => c.point(t) as V);
+    const m = polylines([{ id: 1, points: pts }]);
+    // (The reference: the curve sampled densely near the chord, its least distance at the chord's samples.)
+    const dist = (x: V) => {
+      let best = Infinity;
+      for (let k = 0; k <= 20000; k++) {
+        best = Math.min(best, len(sub(c.point(ts[0] + (ts[1] - ts[0]) * k / 20000) as V, x)));
+      }
+      return best;
+    };
+    const ref = edgeReference(m, 0, dist), j = o.judgeEdges(m).deviation[0]!;
+    assert.ok(ref < 2e-4, `${ref}`);
+    near(j, ref, 1e-6);
+  }
 });

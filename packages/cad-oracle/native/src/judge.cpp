@@ -94,18 +94,22 @@ bool sampleEdge(NearEdge& e) {
 
 /**
  * x's distance from the edge's curve, no more than its nearest sample's: from each sample nearer than both its
- * neighbours (a local least, where the curve may come nearest), damped Newton steps on (C(t) - x) . C'(t) within the
- * range, a step that doesn't come nearer halved (a fast-turning curve's full step overshoots), the least kept.
+ * neighbours (a local least), and from inside each span between samples whose chord x falls across (its foot on the
+ * chord strictly inside it), at the parameter of x's share of the chord: a least between two samples, which at a
+ * cusp or a fold the other branch can take from both ends (its samples nearer; C' at a sample, a break, the other
+ * branch's, or 0 at a cusp, Newton from it going there or nowhere), damped Newton steps on (C(t) - x) . C'(t)
+ * within the range, a step that doesn't come nearer halved (a fast-turning curve's full step overshoots), the least
+ * kept.
  */
 double edgeDistance(const NearEdge& e, Vec3 x, int64_t& work) {
   const size_t n = e.at.size();
   std::vector<double> ds(n);
-  for (size_t i = 0; i < n; i++) ds[i] = norm(e.at[i] - x);
   double best = INFINITY;
-  for (size_t i = 0; i < n; i++) {
-    if ((i > 0 && ds[i - 1] < ds[i]) || (i + 1 < n && ds[i + 1] < ds[i])) continue;
+  for (size_t i = 0; i < n; i++) ds[i] = norm(e.at[i] - x);
+  const auto least = [&](size_t i) { return !((i > 0 && ds[i - 1] < ds[i]) || (i + 1 < n && ds[i + 1] < ds[i])); };
+  // Newton from t (its distance d), the least kept.
+  const auto descend = [&](double t, double d) {
     work++;
-    double t = e.ts[i], d = ds[i];
     cadgeom::CurvePoint q;
     for (int it = 0; it < kEdgeNewton; it++) {
       if (e.curve->eval(t, 2, q) != Status::ok) break;
@@ -123,6 +127,17 @@ double edgeDistance(const NearEdge& e, Vec3 x, int64_t& work) {
       if (!nearer) break;
     }
     best = std::fmin(best, d);
+  };
+  for (size_t i = 0; i < n; i++) {
+    if (least(i)) descend(e.ts[i], ds[i]);
+    if (i + 1 == n) continue;
+    // (From inside the span, at x's share of the chord: C' at a sample can be the other branch's, or 0 at a cusp.)
+    const Vec3 c = e.at[i + 1] - e.at[i];
+    const double cc = dot(c, c), w = dot(x - e.at[i], c);
+    cadgeom::CurvePoint q;
+    if (!(cc > 0 && w > 0 && w < cc)) continue;
+    const double t = e.ts[i] + (w / cc) * (e.ts[i + 1] - e.ts[i]);
+    if (e.curve->eval(t, 0, q) == Status::ok) descend(t, norm(q.p - x));
   }
   return best;
 }

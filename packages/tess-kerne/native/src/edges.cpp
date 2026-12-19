@@ -3982,6 +3982,42 @@ Vec3 EdgeMesh::point(int e, double t) const {
   const Impl::Edge& E = impl_->edges[e];
   return E.geom ? E.geom->at(t) : Vec3{NAN, NAN, NAN};
 }
+double EdgeMesh::chordBound(int e) const {
+  const Impl::Edge& E = impl_->edges[e];
+  const EdgeSamples& s = E.s;
+  if (e >= impl_->nModel || !E.geom || E.pcurveOnly || s.status != Status::ok || s.points.size() < 2 ||
+      s.t.size() != s.points.size())
+    return NAN;
+  // Over each span, the chord P0 P1 against Q, the path P0, C(a), C at the curve's breaks inside it (a span can cross
+  // one once samples are dropped), C(b), P1: Q runs from P0 to P1, so each point x of the chord is the projection onto
+  // its line of some point y of Q, within `line` of x, the farthest of Q's corners from that line (a band about a line
+  // is convex). And y is within `near` of the curve: on a piece of the curve's chords, its s^2 max |C''| / 8; on an
+  // end's link, that end's distance from C (a sample moved off it, an end at its vertex).
+  double worst = 0;
+  std::vector<double> at;
+  for (size_t i = 0; i + 1 < s.points.size(); i++) {
+    const Vec3 p0 = s.points[i], p1 = s.points[i + 1], c = p1 - p0;
+    const double ta = s.t[i], tb = s.t[i + 1], a = std::fmin(ta, tb), b = std::fmax(ta, tb), cc = dot(c, c);
+    const auto fromLine = [&](Vec3 q) {
+      const Vec3 w = q - p0;
+      return cc > 0 ? norm(w - (dot(w, c) / cc) * c) : norm(w);
+    };
+    double near = std::fmax(norm(p0 - E.geom->at(ta)), norm(p1 - E.geom->at(tb))), line = 0;
+    at.assign(1, a);
+    if (b > a) E.geom->breaks(a, b, at);
+    at.push_back(b);
+    for (size_t k = 0; k < at.size(); k++) {
+      line = std::fmax(line, fromLine(E.geom->at(at[k])));
+      if (k + 1 < at.size() && at[k + 1] > at[k]) {
+        const double h = at[k + 1] - at[k];
+        near = std::fmax(near, h * h * E.geom->bound(at[k], at[k + 1], 2) / 8);
+      }
+    }
+    if (!std::isfinite(line) || !std::isfinite(near)) return INFINITY;
+    worst = std::fmax(worst, line + near);
+  }
+  return worst;
+}
 const CoedgeSamples& EdgeMesh::coedge(int c) const { return impl_->coedges[c].s; }
 const ProjectionCounts& EdgeMesh::projections() const { return impl_->projections; }
 const TraceCounts& EdgeMesh::traces() const { return impl_->traces; }

@@ -11,7 +11,7 @@ import { BrepFormatError } from '@ncotb/cad-brep';
 import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 38;
+const API_VERSION = 39;
 
 /** Numbers per face in the module's `reported` (tess_kerne_api.cpp's kReportedWidth). */
 const REPORTED = 7;
@@ -156,6 +156,7 @@ interface KerneExports {
   _tc_num_edges: Fn;
   _tc_edges: Fn;
   _tc_edge_angles: Fn;
+  _tc_edge_bounds: Fn;
   _tc_num_edge_points: Fn;
   _tc_edge_positions: Fn;
   _tc_num_curves: Fn;
@@ -181,6 +182,7 @@ const ARRAYS = {
   faces: ['u32', '_tc_faces', '_tc_num_faces', 3],
   edges: ['u32', '_tc_edges', '_tc_num_edges', 4],
   edgeAngles: ['f32', '_tc_edge_angles', '_tc_num_edges', 1],
+  edgeBounds: ['f64', '_tc_edge_bounds', '_tc_num_edges', 1],
   edgePositions: ['f32', '_tc_edge_positions', '_tc_num_edge_points', 3],
   curves: ['u32', '_tc_curves', '_tc_num_curves', 3],
   curvePositions: ['f32', '_tc_curve_positions', '_tc_num_curve_points', 3],
@@ -840,7 +842,20 @@ export class KerneTessellator implements Tessellator {
       if (angles[i]! >= 0) e.dihedral = angles[i]!;
       edges.push(e);
     }
-    if (req.edges) Object.assign(result, { edgePositions, edges });
+    if (req.edges) {
+      // Each model edge's polyline's distance from its 3D curve, bounded (EdgeMesh::chordBound), for its
+      // crit-edge-distance record: the edges with an id, each once; NaN where there's no bound or it's past the edge's
+      // limit (records judge those by samples).
+      const bounds = m.array('edgeBounds');
+      let n = 0;
+      for (let i = 0; i < ne; i++) if (ed[4 * i]) n++;
+      const reportedEdges = { entityId: new Uint32Array(n), bound: new Float64Array(n) };
+      for (let i = 0, k = 0; i < ne; i++) {
+        if (!ed[4 * i]) continue;
+        reportedEdges.entityId[k] = ed[4 * i]!, reportedEdges.bound[k++] = bounds[i]!;
+      }
+      Object.assign(result, { edgePositions, edges, reportedEdges });
+    }
     // Faces' meshes that miss each other along an edge they share (a face's corner off the edge's end, ...): an error
     // where they do, as OCCT's adapter says it, so the scene's join is tried and the records count them.
     const open = openEdgesDiagnostic(req.data, { positions, indices, faces, edges, edgePositions });
