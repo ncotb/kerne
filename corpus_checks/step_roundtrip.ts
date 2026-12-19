@@ -370,8 +370,12 @@ export const check: FileCheck<undefined, Result> = {
     R.bytes += written.length;
     for (const d of x.diagnostics) {
       const healedOnly = hasCode(d, 'export.stepWrite') && HEALED_ONLY.has(d.data.problem);
-      note(`export ${healedOnly ? '(expected: healing\'s, not in STEP) ' : ''}${diagnosticKey(d)}`,
-        `${name}: ${d.message}`);
+      // (Meshes are asked for the parts without a B-rep, written as their file mesh; the B-rep parts aren't meshed
+      // here, so each says it has none.)
+      const unmeshed = hasCode(d, 'export.partNoMesh') && a.parts[d.data.part]?.brep !== undefined;
+      const why = healedOnly ? '(expected: healing\'s, not in STEP) '
+        : unmeshed ? '(expected: B-rep parts not meshed here) ' : '';
+      note(`export ${why}${diagnosticKey(d)}`, `${name}: ${d.message}`);
     }
     const bound = await openModel(parseStep(written));
     for (const d of bound.diagnostics) note(`bind: ${diagnosticKey(d)}`, `${name}: ${d.message}`);

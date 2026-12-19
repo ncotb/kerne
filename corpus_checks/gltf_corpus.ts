@@ -39,7 +39,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { corpusFiles, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
-import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -151,20 +151,22 @@ export const check: FileCheck<undefined, Tallies> = {
         export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
-  async file(f) {
+  async file(f, _job, ctx) {
     const A = fresh(), { totals, problems, issues, biggest, compressedTotals } = A;
     const bytes = fs.readFileSync(f);
     if (bytes.length > maxBytes) { totals.skipped++; return A; }
     const name = shortName(f);
     totals.files++;
     const problem = (msg: string) => { totals.problems++; problems.push(`${name}: ${msg}`); };
-    const { scene } = await importStep(bytes);
+    const { scene } = await importStep(bytes, importProgress(ctx));
     // (Each part's export mesh: a file's for a part without a B-rep, as convert chooses it; the B-rep parts'
     // tessellated.)
     await fileMeshesForExport(scene, { target: 'rendering', ...MESHING });
     await tessellateScene(scene, cachedMesher(tess), { target: 'rendering', ...MESHING, edges: true,
-      concurrency: workers, triage: triageIn(tess), forExport: true });
+      concurrency: workers, triage: triageIn(tess), forExport: true,
+      onPart: (_i, _m, done, total) => ctx.progress(`meshed ${done}/${total}`) });
     const view = exportView(scene, { edges: true, curves: true });
+    ctx.progress('writing GLB');
 
     const te = performance.now();
     const out = await glb(scene, view, { hidden: 'extension', compression: 'none', extras: true });
@@ -174,6 +176,7 @@ export const check: FileCheck<undefined, Tallies> = {
     biggest.push([out.bytes.length, name, ms]);
     if (out.diagnostics.length) problem(`diagnostics: ${out.diagnostics.map((d) => d.message).join('; ')}`);
 
+    ctx.progress('validating');
     const tv = performance.now();
     const report = await validator.validateBytes(out.bytes, { maxIssues: 0, ignoredIssues: [] });
     totals.validateMs += performance.now() - tv;
@@ -273,6 +276,7 @@ export const check: FileCheck<undefined, Tallies> = {
     // Compressed, read back with the decoders.
     for (const compression of ['draco', 'meshopt'] as const) {
       const cp = (msg: string) => problem(`${compression}: ${msg}`);
+      ctx.progress(compression);
       const tc = performance.now();
       let bytes: Uint8Array;
       try {
@@ -359,6 +363,7 @@ export const check: FileCheck<undefined, Tallies> = {
     // Instancing.
     {
       const ip = (msg: string) => problem(`instancing: ${msg}`);
+      ctx.progress('instancing');
       const out = await glb(scene, view, { hidden: 'extension', compression: 'none', extras: true, instancing: true });
       const idoc = await io.readBinary(out.bytes);
       // Expected: which placements are instanced, by look and visibility.

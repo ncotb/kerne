@@ -25,7 +25,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { corpusFiles, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
-import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -89,7 +89,7 @@ export const check: FileCheck<undefined, Tallies> = {
         export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
-  async file(f) {
+  async file(f, _job, ctx) {
     const A = fresh(), { totals, problems, biggest } = A;
     const bytes = fs.readFileSync(f);
     if (bytes.length > maxBytes) { totals.skipped++; return A; }
@@ -101,13 +101,15 @@ export const check: FileCheck<undefined, Tallies> = {
       totals.problems++;
       if (listed++ < 100) problems.push(`${name}: ${msg}`);
     };
-    const { scene } = await importStep(bytes);
+    const { scene } = await importStep(bytes, importProgress(ctx));
     // (Each part's export mesh: a file's for a part without a B-rep, as convert chooses it; the B-rep parts'
     // tessellated.)
     await fileMeshesForExport(scene, { target: 'manufacturing', ...MESHING });
     await tessellateScene(scene, cachedMesher(tess), { target: 'manufacturing', ...MESHING, concurrency: workers,
-      triage: triageIn(tess), forExport: true });
+      triage: triageIn(tess), forExport: true,
+      onPart: (_i, _m, done, total) => ctx.progress(`meshed ${done}/${total}`) });
     const view = exportView(scene);
+    ctx.progress('writing 3MF');
 
     const te = performance.now();
     const out = threemf(scene, view, { nonManifold: 'surface', hidden: 'keep' });
@@ -120,6 +122,7 @@ export const check: FileCheck<undefined, Tallies> = {
       Buffer.concat(threemf(scene, view, { nonManifold: 'surface', hidden: 'keep', build: 'assembly' }).chunks));
     totals.assemblyBytes += assembly.length;
 
+    ctx.progress('lib3mf reading');
     const tr = performance.now();
     let read: Read3mf, assembled: Read3mf;
     try {
