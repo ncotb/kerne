@@ -1,6 +1,6 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.5; speed 5830 on 1 thread, 72871 on 18
-runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
-517 files, 3258 B-rep parts, 86142 faces, 84880 judged (79928 with projected p-curves), with OCCT; 300 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.6; speed 6079 on 1 thread, 72801 on 18
+runner: IDLE_MS=0, the watchdog off
+517 files, 3258 B-rep parts, 86142 faces, 84899 judged (79940 with projected p-curves), with OCCT; 294 s
 
 ## Faces not judged
   641  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): plane
@@ -642,14 +642,6 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #911
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #1175
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #1187
-  12  noPcurveRange (cylinder)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90296
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #89629 face #89605
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #89629 face #89616
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #88817 face #88793
   11  pcurveRangeOff (bspline)
       gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3441
       gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3620
@@ -685,27 +677,18 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2269
       gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4421
       gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4586
-  4  noPcurveRange (plane)
+  2  noPcurveRange (plane)
       gkv311-opencascade-dataset/step/bug31292.stp #62 face #65
       gkv311-opencascade-dataset/step/bug31292.stp #62 face #423
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132
-  3  noPcurveRange (cone)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92597
   2  judged, with p-curves wholly off the surface's domain, their edges' curves projected: sphere
       gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314
-  2  noPcurveRange (bspline)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763
   1  judged, with p-curves parameterized otherwise than their curves (their ranges their own, by inverting the vertices; the source against Part 42): extrusion
       gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4586
 
 ## Nesting (nest2) against the source's bounds, by loop
-  72700  outer, outermost: agree
-  17015  bound unknown: outermost
+  72719  outer, outermost: agree
+  17018  bound unknown: outermost
   11963  inner, inside an outer: agree
   3838  inner, outermost on a periodic surface (a band's or a winding loop)
   3216  bound unknown: inside another
@@ -753,12 +736,12 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp #5079 face #1255 loop 2
 
 ## Points on the boundary (classify2: on)
-  810164  on
+  810326  on
 
 ## Points moved off the boundary by 10 x tol (classify2: in on the face's side, out on the other)
-  1576781  agree
+  1577066  agree
   17058  not judged: the face under 8 x tol across (its points moved under 2 x tol)
-  5389  on: another boundary within 10 x tol (not judged)
+  5404  on: another boundary within 10 x tol (not judged)
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #2766
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #2766
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #3622
@@ -896,6 +879,11 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj3_s1-ct-214.stp #5744 face #5429
       gkv311-opencascade-dataset/step/trj3_s1-ct-214.stp #5744 face #5429
       gkv311-opencascade-dataset/step/trj3_s1-ct-214.stp #5744 face #5429
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2081 face #23475
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2081 face #23475
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1948 face #16991
@@ -929,19 +917,19 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #4761: out
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #4761: out
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18116: out
-  2222  disagrees (listed by face below)
+  2246  disagrees (listed by face below)
   1554  disagrees at 10 x tol, agrees at 2 x: a narrow face
 
 ## Faces by their moved points, and surface
-  27342  agree (cylinder)
-  27225  agree (plane)
-  16169  agree (bspline)
-  4538  agree (cone)
+  27352  agree (cylinder)
+  27226  agree (plane)
+  16170  agree (bspline)
+  4540  agree (cone)
   3641  agree (torus)
   2180  agree (sphere)
   1310  agree (extrusion)
   604  agree (revolution)
-  496  some points the wrong way round (plane)
+  497  some points the wrong way round (plane)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141: 1 of 24: (-35.35235605956669, -51.58336545758316) in, want out
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504: 1 of 24: (-35.35235605956727, -51.58336545758325) in, want out
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #896: 3 of 57: (89.4665098766631, 73.85872026138841) out, want in; (50.50032147819961, 73.38200643647367) out, want in; (50.56141738680084, 74.17008226104727) out, want in
@@ -1001,6 +989,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #18740: 1 of 10: (11.8, -13.912500000000293) out, want in
       gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #18764: 1 of 10: (-11.799999999999992, -13.912500000000225) out, want in
       gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #19597: 4 of 8: (13.388042828339113, -13.188042828338471) out, want in; (13.188042828338448, -13.388042828339131) out, want in; (13.128814266234006, -13.325063062129452) out, want in
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68: 2 of 11: (3.4465997184190305, 150) in, want out; (3.4465997184190305, 350) in, want out
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1948 face #16991: 3 of 127: (-13.820722154463583, 31.600950329484885) out, want in; (-13.802033496598193, 31.59382754441229) in, want out; (-13.745217582186733, 31.74290029824708) in, want out
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1948 face #13925: 3 of 127: (-13.820722154463601, 31.600950329484892) out, want in; (-13.802033496598211, 31.593827544412296) in, want out; (-13.74521758218675, 31.74290029824709) in, want out
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #78193 face #77722: 8 of 16: (11.564744077984477, 15.917504663807945) out, want in; (-11.564744077975023, 15.917504663814812) out, want in; (-11.564744077984477, -15.917504663807945) out, want in
@@ -1013,7 +1002,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #3949: 2 of 28: (6.460149486650202, 22.347198891967313) out, want in; (6.460149489318124, -22.347198893360957) out, want in
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #6042: 4 of 12: (3.7347208034591324, 28.76445758618941) out, want in; (5.337527416193137, 27.622878766127055) out, want in; (1.3353575252234482, 24.68613711747344) out, want in
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #6140: 1 of 23: (34.70548716499031, 24.68582485152539) out, want in
-  98  some points the wrong way round (bspline)
+  99  some points the wrong way round (bspline)
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #753: 1 of 35: (0.4856363163885327, 0.062302059203946485) out, want in
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #1385: 1 of 35: (0.514363683752822, 0.062302059452518314) out, want in
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #3264: 2 of 24: (0.843680919649848, 0.7077377916346009) out, want in; (0.8436710255637279, 0.7082048365986026) out, want in
@@ -1045,12 +1034,13 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9995: 2 of 95: (0.7747213478548587, 0.9082283640724484) out, want in; (0.7741417207232737, 0.9033049141549679) out, want in
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9996: 1 of 105: (0.5161041544022477, 0.8800203217735136) out, want in
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10001: 3 of 114: (0.7747279511866982, 0.9492060740414064) out, want in; (0.7741483327540585, 0.9440612255430578) out, want in; (0.516121954470068, 0.9467589307486788) out, want in
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763: 10 of 36: (0.4724701301472982, 0.025389038654786672) in, want out; (0.024193830794512535, 0.4724701301472982) out, want in; (0.018615102972347464, 0.4724701301472982) in, want out
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15243: 2 of 20: (1.0000118531380247, -0.01880366838163011) in, want out; (1.0000114455886893, -0.01680836016820709) in, want out
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21543: 2 of 16: (-0.000011445588701216074, -0.01680836016819622) in, want out; (-0.000011853138029681021, -0.01880366838162547) in, want out
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #17625: 2 of 16: (-0.00001144558871264164, -0.01680836016819598) in, want out; (-0.000011853138034484562, -0.018803668381625387) in, want out
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #24735: 2 of 20: (1.00001185313803, -0.018803668381625012) in, want out; (1.0000114455887021, -0.01680836016819515) in, want out
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #17649: 2 of 16: (-0.000011445588717690401, -0.016808360168195636) in, want out; (-0.000011853138053984478, -0.01880366838162519) in, want out
-  76  some points the wrong way round (cylinder)
+  78  some points the wrong way round (cylinder)
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5715: 6 of 22: (0.24581383767653497, 2.4522089622982497) in, want out; (0.24581383767653497, 3.2952867343473713) in, want out; (0.2133767870899473, 3.9178079750921087) in, want out
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5710: 2 of 20: (-0.2686976992440675, 14.000008333333334) in, want out; (-0.6269612982361572, 14.000008333333334) in, want out
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #105724: 15 of 48: (6.283285307179591, 16.409240219654734) in, want out; (6.283285307179591, 35.162677858516155) in, want out; (-0.0027798592894155106, 49.22774143697644) in, want out
@@ -1077,6 +1067,8 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9998: 1 of 17: (2.24026187159003, 5.23040568156487) out, want in
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10000: 1 of 17: (2.2405060772170184, 5.23014499610461) out, want in
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10003: 1 of 17: (2.240506077217026, 5.2301449961046105) out, want in
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197: 4 of 14: (4.7123889803838, -250.00689319943683) in, want out; (5.542964977096977, -250.00689319943683) in, want out; (4.705495780946961, -75) in, want out
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262: 4 of 14: (0, -250.03446599718418) in, want out; (0.18071133326350974, -250.03446599718418) in, want out; (-0.03446599718419, -75) in, want out
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 face #16909: 4 of 40: (0.4826308358718447, -241.82825928977337) out, want in; (0.4832311040843053, -241.5820236428682) out, want in; (0.4832483456622144, -356.3843001565207) out, want in
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1465 face #18683: 6 of 16: (6.2839140626174474, -99.12675364421129) in, want out; (6.2839140626174474, -98.34284531105462) in, want out; (5.899783096327525, -99.69544253447886) out, want in
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #73037 face #72440: 12 of 58: (1.5894485843487025, 77.3850534174135) out, want in; (1.5894485843487025, 75.49845797397151) out, want in; (1.5521440692410908, 75.49845797397151) out, want in
@@ -1124,7 +1116,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #17421: 5 of 29: (8.4477909955408, -1) out, want in; (1.1918079372180859, 0.7577594335457686) out, want in; (2.3231304732810174, 0.91266145749281) out, want in
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #17674: 4 of 28: (27.1450365426969, 0.9476188517630898) out, want in; (28.8449001915021, 0.9476188517630896) out, want in; (30.677157849735316, 0.9328069091122256) out, want in
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18368: 5 of 29: (6.153736936370101, -0.947618851762775) out, want in; (4.453873287564903, -0.9476188517627748) out, want in; (2.3231304732811457, -0.9126614574925727) out, want in
-  42  some points the wrong way round (cone)
+  43  some points the wrong way round (cone)
       gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #9874: 2 of 20: (5.54154515630597, -2.013538229176931) out, want in; (5.5410518810072436, -2.014647424832352) out, want in
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #10986: 4 of 12: (0.00015622530529297305, -59.37541139970677) out, want in; (0.00016786397745205428, -63.55131063594993) out, want in; (6.283017443202134, -63.55131063594993) out, want in
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #11188: 2 of 23: (3.2417442653163127, -0.3764199458778163) out, want in; (3.205420023278815, -0.3760570047503997) out, want in
@@ -1132,6 +1124,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #11278: 2 of 23: (3.2417442653163313, -0.37641994587782285) out, want in; (3.2054200232788275, -0.37605700475041043) out, want in
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #11289: 2 of 23: (3.241744265316189, -0.37641994587779765) out, want in; (3.2054200232786836, -0.3760570047503731) out, want in
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #11368: 2 of 23: (3.2417442653161967, -0.3764199458778299) out, want in; (3.2054200232786827, -0.37605700475040826) out, want in
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865: 4 of 14: (-0.011884826615241654, 386.66666666670005) out, want in; (0.011884826615241654, 386.66666666670005) in, want out; (-0.008406340776634552, 546.6666666667) out, want in
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #85932 face #83853: 72 of 232: (3.228295679016661, 0.14278669772359534) in, want out; (3.2276248714592053, 0.13726135469009018) in, want out; (3.251092675993132, 0.13584350801067527) in, want out
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #85932 face #84021: 72 of 232: (0.26303363252943807, 0.13726135470699655) in, want out; (0.26236282497107993, 0.14278669777100422) in, want out; (0.08670302542047553, 0.14278669880465558) in, want out
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #78193 face #77925: 4 of 12: (-0.009253830334583723, 5.374269616244366) in, want out; (-0.011905193629064028, -5.374269616249556) in, want out; (6.298581159312639, -5.3742696162495704) in, want out
@@ -1194,8 +1187,8 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21453: 2 of 24: (6.357371380022334, 3.6249697900011237) in, want out; (6.208999234336953, 3.6249697900011237) in, want out
 
 ## Loops (selfIntersect2)
-  105658  simple
-  1189  touching itself (pinched)
+  105710  simple
+  1195  touching itself (pinched)
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #26 loop 0: (-1.249000902703301e-16, 0.11052243103527959)
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #3622 loop 0: (4.917540477429879, -0.12990588069640294)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295 loop 0: (0, 1)
@@ -1458,6 +1451,11 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp #922 face #925 loop 0: (-3.3306690738754696e-16, -1.2661036727795003)
       gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp #922 face #959 loop 0: (-3.3306690738754696e-16, -51.81132882079)
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #278 loop 0: (0.008701489891183403, 0.9940676457774447) (0.9912985101132064, 0.005932353997364845)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 loop 0: (3.061616997868e-14, 0) (4.372979441974401e-14, 500)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132 loop 0: (0, 0) (0, -250)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 loop 0: (1, 1) (0, 1)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 loop 0: (0.02140446688343, 0.978595533116565) (0.02140446688343, 0.02140446688343)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 loop 3: (0.5, 0.4918457371713) (0.5443741402499, 0.627103863001)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #14013 loop 0: (2.0957108236356095, -496.824573519457) (3.138007093672945, -496.824573519457)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #15811 loop 0: (3.1423519902767314, -496.824573519457) (4.186722527973232, -496.824573519457)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #18359 loop 0: (3.142351992055838, -2.5)
@@ -1496,7 +1494,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       occt-import-js/test/testfiles/cax-if/dm1-id-214.stp #154 face #489 loop 0: (-1.099649472009596e-15, 1)
       occt-import-js/test/testfiles/cax-if/dm1-id-214.stp #93 face #707 loop 0: (4.4156383178263644e-16, 1)
       occt-import-js/test/testfiles/cax-if/dm1-id-214.stp #93 face #776 loop 0: (-1.4388822911230544e-31, 1)
-  882  crossing itself
+  851  crossing itself
       gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #4690 face #4569 loop 0: (17.93739107336077, -1.5000002468120393)
       gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #4690 face #4592 loop 0: (17.93739107336077, 1.500000246812039)
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64 loop 0: (0.1493542263396411, 9.105392259017089e-14) (0.048280401082037204, 0.992817461187576)
@@ -1506,7 +1504,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #753 loop 0: (0.4600006527542917, 0.2672585643356738)
       gkv311-opencascade-dataset/step/t4mec.stp #9 face #1825 loop 0: (1.3434772739784546e-18, 2.2204460244348947e-16)
       gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #100 loop 0: (7.772023443876996, 1.9172054109632057) (7.775821534621217, 1.9017424803902716)
-      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #286 loop 1: (7.772023443877295, -1.917205410963007) (7.773931447159729, -1.9094540724670597)
+      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #286 loop 1: (7.772023443877295, -1.917205410963007) (7.776778956417537, -1.897823506815468)
       gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #479 loop 0: (-34.5, 2.6400423231174287e-14) (-34.5, 2.1147197657377074e-7)
       gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #1719 loop 0: (2.6057097585740645, 9)
       gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #2188 loop 0: (2.948079461079007, 0.00016233556699774)
@@ -1526,7 +1524,6 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #35447 loop 0: (1.587062066741824, -15.849212459629161) (5.850940415919576, -3.6498051214093428)
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #38480 loop 0: (6.089112118930482, 1.497403693371)
       gkv311-opencascade-dataset/step/trj8_k1-ac-203.stp #2712 face #2362 loop 0: (3.141593317243088, 2.1763659638968544)
-      gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5754 loop 0: (0.7705766621576184, 6.971526947265429e-7) (0.7303694566976371, 0.0000015101513081673614)
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #847 loop 0: (4.9136732917212385, 3.141592653589537)
       gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2811 face #2734 loop 0: (0.2526802808611881, -29.999699999999994)
       gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2811 face #2748 loop 0: (2.888912372728604, -29.999699999999994)
@@ -1550,7 +1547,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7885 loop 0: (2.8784918892910127e-11, -9.28944993297177) (0.09295422283680035, -9.216839506920277)
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #9686 loop 0: (3.139199062930576, 4.977723637864048)
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #11191 loop 0: (3.1391989150508555, -4.977723794700001)
-      gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793922 loop 0: (0.6522693699738592, 0.9095605628857215) (0.6522694505226085, 0.9095605993230858)
+      gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793922 loop 0: (0.652269642199921, 0.9095607487836612) (0.6522714181592795, 0.9095625226012192)
       gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #466 loop 0: (-23.299999999999997, -0.02098005422509619)
       gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #524 loop 0: (9.3, -0.020980054225095968)
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #23492 loop 0: (-1.5029642566745443, 2.8017557469476158)
@@ -1566,10 +1563,10 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #239 loop 0: (0.7155889076026456, 0.3252437798187348) (0.7153477088159703, 0.3268463032590666)
       gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #747 loop 0: (0.4600006527542917, 0.2672585643356738)
       gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #1171 loop 0: (112.51130081282051, -131.158419191436) (127.988698935978, -142.029114880861)
-      gkv311-opencascade-dataset/step/as1_motor.step #7316 face #7575 loop 0: (0.999999659992949, 1.437147765314871e-7) (0.9999996622743661, 1.426901530138324e-7)
-      gkv311-opencascade-dataset/step/as1_motor.step #7316 face #8018 loop 0: (0.9999999592081112, -7.944485991793545e-9) (0.9999999910711129, -1.7446283360394312e-9)
-      gkv311-opencascade-dataset/step/as1_motor.step #7316 face #8464 loop 0: (0.999999768496964, 5.3505441142796586e-8) (0.9999999909013838, -1.996055171632461e-9)
-      gkv311-opencascade-dataset/step/as1_motor.step #7316 face #8883 loop 0: (0.9999999592082274, -7.944469362622761e-9) (0.9999999910710697, -1.7444756606447185e-9)
+      gkv311-opencascade-dataset/step/as1_motor.step #7316 face #7575 loop 0: (0.9999999909007762, -1.99616424610934e-9)
+      gkv311-opencascade-dataset/step/as1_motor.step #7316 face #8018 loop 0: (0.9999999592081112, -7.944485991793545e-9) (0.9999972323389046, 0.000013924282965262071)
+      gkv311-opencascade-dataset/step/as1_motor.step #7316 face #8464 loop 0: (0.9999999909013838, -1.996055171632461e-9)
+      gkv311-opencascade-dataset/step/as1_motor.step #7316 face #8883 loop 0: (0.9999999592082274, -7.944469362622761e-9) (0.9999969959827995, 0.000015138216952830741)
       gkv311-opencascade-dataset/step/as1_motor.step #5185 face #5188 loop 0: (4.3935284484486266, 21599.999999999767) (2.006852378597756, 23000.000000000295)
       gkv311-opencascade-dataset/step/bug27934_TEST_Machine_Part-brep-pmi.stp #4963 face #1149 loop 0: (316.93942911611424, 1.999999999492326)
       gkv311-opencascade-dataset/step/bug27934_TEST_Machine_Part-brep-pmi.stp #4963 face #4521 loop 0: (3.0598650165913304, 20.01499477790947)
@@ -1595,7 +1592,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/bug31711.stp #11 face #20821 loop 1: (-247.9999999999999, 126.13209551424615)
       gkv311-opencascade-dataset/step/bug31711.stp #11 face #21668 loop 0: (86.3694008223062, 21.20818210633687)
       gkv311-opencascade-dataset/step/bug31711.stp #11 face #21679 loop 1: (4.801811804303994, 40.23084554184415) (4.599452163295291, 40.4359938183025)
-      gkv311-opencascade-dataset/step/bug32239.STEP #116154 face #131267 loop 0: (0.000002832759128514975, 0.8919544672455704) (0.0000028361978211801297, 0.8919545326508371)
+      gkv311-opencascade-dataset/step/bug32239.STEP #116154 face #131267 loop 0: (0.0000016316150492183037, 0.48793944590075045) (0.0000016254417778122986, 0.487939498043946)
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #2293 loop 0: (1.119142442302544, -43.67011623139071)
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #6337 loop 0: (4.176861422844347e-7, 3.6126793975870335)
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #10986 loop 0: (3.552713678800501e-15, -56.243486972517196) (0, -66.68323506312)
@@ -1606,6 +1603,8 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9891 loop 0: (0.8666361539097145, 0.968338513203245)
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9892 loop 0: (0.8666361539068574, 0.9683385132032505)
       gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #178 loop 0: (-5.999999999996106, -13.999962494455076) (-116.99999999999613, -13.999962494455264)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 loop 0: (4.7123889803838, 0) (4.7123889803838, -250)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 loop 0: (0, 0) (0, -250)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15243 loop 0: (0.5303447468199659, -0.0203001495416974) (0.9999999999999886, -0.015681696973097025)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21543 loop 0: (0.4696552531800259, -0.0203001495416974) (-4.302128160561939e-15, -0.015625125035607652)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #20561 loop 0: (3.4797233166351997, 3.6244752784574485) (3.8506595346080825, 3.6244752776614035)
@@ -1646,7 +1645,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/MAINBODY_BACK.stp #1485 face #1313 loop 0: (-23.000000022107322, 3.5559111211114214e-10) (23.000000022107322, -3.5556357858013143e-10)
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/MAINBODY_FRONT.stp #1124 face #829 loop 0: (-23.00000002210732, 3.5555913768803293e-10) (23.00000002210732, -3.5555647315277383e-10)
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/MAINBODY_FRONT.stp #1124 face #899 loop 0: (-23.00000002210708, 1.4845635831761683e-10) (23.000000022107074, -1.411741834544955e-10)
-  203  overlapping itself
+  198  overlapping itself
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3594 loop 0: 
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3691 loop 0: 
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #2743 face #2835 loop 0: 
@@ -1689,18 +1688,13 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10167 loop 0: 
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10179 loop 0: 
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 face #22815 loop 0: 
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #33317 loop 0: 
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #39695 loop 0: 
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #42772 loop 0: 
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #42840 loop 0: 
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #50896 loop 0: 
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #17421 loop 0: 
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #17674 loop 0: 
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18368 loop 0: 
       gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18621 loop 0: 
 
 ## Statuses other than ok
-  25488  classify2 invalidModel
+  25818  classify2 invalidModel
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #8679
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #8679
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #8679
@@ -1771,6 +1765,11 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4619
       gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4619
       gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4619
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15501
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15501
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15501
@@ -1854,13 +1853,18 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21543: 13.2 x tol
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #22003: 11.7 x tol
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #16627: 11.7 x tol
-  6  p-curve ends 100 or more x tol off their vertices (the widest joint)
+  13  p-curve ends 100 or more x tol off their vertices (the widest joint)
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5726: 110.3 x tol
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #469441: 650.5 x tol
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #370985: 164.7 x tol
       gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15510 face #20263: 1891.2 x tol
       gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12615 face #19105: 1904.6 x tol
       gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4619: 958.2 x tol
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68: 1450.7 x tol
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132: 1621.9 x tol
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197: 2176.1 x tol
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262: 928.9 x tol
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413: 2051.6 x tol
   5  no joint past the 3D tolerance
       gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #5745: 0.0 x tol
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #337922: 0.4 x tol
@@ -2168,9 +2172,9 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
 
 ## OCCT's p-curves for the uses the model gives none, by route (each edge of a face with projected p-curves, before OCCT classifies)
   159500  computed on request (a plane's) (plane)
-  107498  made by ShapeFix_Edge::FixAddPCurve (cylinder)
+  107538  made by ShapeFix_Edge::FixAddPCurve (cylinder)
   62768  made by ShapeFix_Edge::FixAddPCurve (bspline)
-  19120  made by ShapeFix_Edge::FixAddPCurve (cone)
+  19128  made by ShapeFix_Edge::FixAddPCurve (cone)
   13682  made by ShapeFix_Edge::FixAddPCurve (torus)
   6444  made by ShapeFix_Edge::FixAddPCurve (sphere)
   33  the shape's own (the model's) (cylinder)
@@ -2185,8 +2189,8 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
   2  the shape's own (the model's) (cone)
 
 ## The moved points against OCCT's face classifier
-  1542162  agree
-  14042  ours out, OCCT in: agrees a period on (OCCT doesn't reduce (u, v) by the period), within 20 x tol of the seam
+  1542393  agree
+  14050  ours out, OCCT in: agrees a period on (OCCT doesn't reduce (u, v) by the period), within 20 x tol of the seam
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #581: (6.305912579906859, 1.7999999999999983)
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #581: (6.305912579906859, 4.199999999999996)
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #723: (6.315443371695715, 10.499999999999996)
@@ -3120,7 +3124,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       occt-import-js/test/testfiles/cax-if/io1-cm-214.stp #8840 face #5310: (6.28318816432245, -4.2)
       occt-import-js/test/testfiles/cax-if/io1-cm-214.stp #8840 face #5310: (6.28318816432245, -1.8000000000000007)
       occt-import-js/test/testfiles/cax-if/io1-cm-214.stp #8840 face #5970: (6.28318816432245, -4.2)
-  5062  ours in, OCCT out: agrees a period on (OCCT doesn't reduce (u, v) by the period), within 20 x tol of the seam
+  5069  ours in, OCCT out: agrees a period on (OCCT doesn't reduce (u, v) by the period), within 20 x tol of the seam
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295: (4.0005, 0.30000000000000004)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295: (4.0005, 0.7)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295: (-0.0005, 0.7)
@@ -3459,6 +3463,9 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj5_s1-ac-214.stp #3935 face #3840: (6.283195307179586, -0.47123889803846897)
       gkv311-opencascade-dataset/step/trj5_s1-ac-214.stp #3935 face #3840: (6.283195307179586, -1.0995574287564267)
       gkv311-opencascade-dataset/step/trj5_s1-ac-214.stp #1753 face #1601: (6.283187002094841, 0.6283185307179586)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262: (0, -250.03446599718418)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262: (0.03446599718419, -75)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262: (0.03446599718419, -175)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2935 face #19753: (4.39822971502571, 6.28314927114355)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2935 face #19753: (1.8849555921538759, 6.28314927114355)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 face #23387: (0.9999349024254695, 0.2438992756223011)
@@ -3564,7 +3571,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       occt-import-js/test/testfiles/cax-if/dm1-id-214.stp #154 face #411: (1.0837837837838056, 0.30000000000000004)
       occt-import-js/test/testfiles/cax-if/io1-cm-214.stp #8840 face #6440: (6.2831849788153935, -1.0995574287564276)
       occt-import-js/test/testfiles/cax-if/io1-cm-214.stp #8840 face #6440: (6.283184983460772, -0.47123889803846897)
-  4724  ours out, OCCT in: agrees a period on (OCCT doesn't reduce (u, v) by the period)
+  4736  ours out, OCCT in: agrees a period on (OCCT doesn't reduce (u, v) by the period)
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #778: (3.173850718105923, 25.09999999997)
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #778: (3.173850718105923, 27.89999999993)
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #382: (2.1991148575124693, 13.337624672015993)
@@ -4312,7 +4319,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       occt-import-js/test/testfiles/cax-if/sg1-c5-214.stp #422 face #72: (0.9424777960766324, -77.02040351775554)
       occt-import-js/test/testfiles/cax-if/sg1-c5-214.stp #422 face #72: (2.1991148575125496, -77.02040351775554)
       occt-import-js/test/testfiles/cax-if/sg1-c5-214.stp #422 face #177: (-0.942477796077815, 70.00125)
-  4476  ours in, OCCT out: agrees a period on (OCCT doesn't reduce (u, v) by the period)
+  4491  ours in, OCCT out: agrees a period on (OCCT doesn't reduce (u, v) by the period)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295: (-1.294713569427737, 0.9995000000000003)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295: (-2.705286430572262, 0.9995000000000003)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1138 face #1920: (0.3, 0.001999999970197682)
@@ -4782,11 +4789,11 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #803: (1.5708225735140575, 0.7610126718125401)
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #1793: (-0.3421861638540711, -0.00007874015748031497)
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #1793: (-0.8170933168521717, -0.00007874015748031497)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (2.0420352248332767, 0.017232998592095)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (2.6703537555511163, 0.017232998592095)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (3.1588256521818883, -0.4712388980383799)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (1.5535633282028016, -1.0995574287565166)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (1.5535633282028016, -0.4712388980386768)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197: (4.7123889803838, -250.00689319943683)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197: (5.542964977096977, -249.99310680056317)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197: (5.542964977096977, -250.00689319943683)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197: (4.719282179820638, -75)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197: (4.719282179820638, -175)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #22441: (-0.7330382858376177, -2.498181818181818)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3177 face #22441: (-0.31415926535897887, -2.498181818181818)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3157 face #16427: (-0.22520316605177798, -340.9938936515104)
@@ -5047,7 +5054,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_05_asme1_ap242-e1.stp #1177 face #1408: (0.013566132313858607, -0.00016889191467552296)
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_05_asme1_ap242-e1.stp #1177 face #1408: (0.03051048790779424, -0.00016826437522052062)
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_05_asme1_ap242-e1.stp #1177 face #1420: (0.013566132313954907, -0.00016889191467437043)
-  1077  ours in, OCCT out: not periodic
+  1088  ours in, OCCT out: not periodic
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141: (-35.35235605956669, -51.58336545758316)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141: (-36.73050404596339, -10.056620879112902)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141: (-93.2694959539781, -10.056620879125399)
@@ -5134,6 +5141,11 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9863: (0.34437830314570544, -8.693031203264852)
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9863: (0.34437830314570544, -8.693031203264852)
       gkv311-opencascade-dataset/step/2.stp #327 face #3127: (0.00011739372095998245, 0.04128324398020303)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68: (-3.446599718418969, 150)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68: (-3.446599718418969, 350)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763: (0.4724701301472982, 0.025389038654786672)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763: (0.018615102972347464, 0.4724701301472982)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763: (0.35392568958579856, 0.3108767298008956)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3157 face #19799: (0.050174333385060686, 0.000016863603411496436)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3157 face #19411: (0.050193946394253106, 0.000016638286283941298)
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #3151 face #17051: (0.050174333385060686, 0.000016863603411496436)
@@ -5237,7 +5249,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_02_asme1_rc.stp #20754 face #15552: (0.11586660746236976, 0.7003143437747016)
       nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_02_asme1_rc.stp #20754 face #20027: (0.11586512391479856, 0.29969066602063)
   605  not compared: OCCT's (u, v) differs on revolution
-  248  ours in, OCCT out: not a period on either
+  264  ours in, OCCT out: not a period on either
       gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61623: (5.917390955042101, 22.22845091639763)
       gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61623: (5.437831539879246, 22.21230444171267)
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #2590 face #2421: (3.1415909586745396, -0.6283185307179586)
@@ -5333,6 +5345,11 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #558: (2.7267442399208655, 10.984140906036293)
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #558: (-4.317597838027844, 19.390315169039372)
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314: (3.1588256521818883, -1.0995574287562198)
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70762: (4.084070449666553, 0.07607176521393749)
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70762: (5.340707511102233, 0.07607176521393749)
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70773: (0.9424777960767599, 0.07607176521393749)
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70773: (2.1991148575124395, 0.07607176521393749)
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70773: (3.2176644188037304, -4.5)
       gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp #106 face #87456: (0.02096349703954142, 24.95521299051522)
       gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp #106 face #87456: (0.04470582317373342, 24.905044932365747)
       gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp #106 face #87546: (2.578686579497894, 24.905006024097986)
@@ -5353,7 +5370,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp #295 face #1423: (0.3641665249955039, -1.4604440481317882)
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp #295 face #1423: (0.15878555866164168, -1.4604440481317882)
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp #295 face #1427: (2.7774261285943087, -1.0295507400532358)
-  239  ours in, OCCT out: not a period on either, within 20 x tol of the seam
+  243  ours in, OCCT out: not a period on either, within 20 x tol of the seam
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #2286 face #2194: (6.283186973846253, -0.47123889803846897)
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #2286 face #2194: (6.283186973846253, -1.0995574287564276)
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #2286 face #2194: (0.000001666666666666667, 1.0995574287564276)
@@ -5397,6 +5414,10 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj5_s1-ac-214.stp #3935 face #3840: (0.00000999999999999999, 1.0995574287564276)
       gkv311-opencascade-dataset/step/trj5_s1-ac-214.stp #3935 face #3840: (0.00000999999999999999, 0.47123889803846897)
       gkv311-opencascade-dataset/step/trj5_s1-ac-214.stp #3682 face #3591: (6.283196418290697, -0.47123889803846986)
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70773: (6.207113541965649, -10.5)
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70773: (6.207113541965649, -4.5)
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70893: (6.207113541965649, 2.4126036479204997)
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70893: (6.207113541965649, 5.6294085118145)
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #3915: (12.359472592860346, 0.6674681284101761)
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.stp #13 face #351: (0.000015748031496063, 0.6283185307179586)
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.stp #13 face #351: (0.000015748031496063003, -0.6283185307179582)
@@ -5554,7 +5575,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #73037 face #72440: (3.140894521888996, 74.1039089781958)
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #73037 face #72440: (3.142290785290591, 74.1039089781958)
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #73037 face #72476: (3.141069054814195, 162.70982459369196)
-  134  ours out, OCCT in: not a period on either
+  146  ours out, OCCT in: not a period on either
       gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61620: (2.7730294286439396, 21.677297711319017)
       gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61620: (2.2897668409083316, 21.69427530843891)
       gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489 face #1477: (1.5708629934615632, 0.6283185307179586)
@@ -5616,7 +5637,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp #295 face #1417: (-0.15878555866163488, 1.7559500443432154)
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp #295 face #1446: (-0.15878555866161803, -0.2590251958499211)
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp #295 face #1446: (-0.36416652499547936, -0.2590251958499235)
-  120  ours out, OCCT in: not a period on either, within 20 x tol of the seam
+  124  ours out, OCCT in: not a period on either, within 20 x tol of the seam
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #2590 face #2498: (-0.0000016666666669334172, -0.47123889803846897)
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #2590 face #2498: (-0.0000016666666670404263, -1.0995574287564276)
       gkv311-opencascade-dataset/step/trj3_s1-ac-214.stp #2422 face #2358: (-0.0000016666666668445, -0.47123889803846897)
@@ -5809,7 +5830,7 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #6047: (0.700027351451087, 1.1748905920568817)
       gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #8701: (0.7000188125297271, 1.1749247488694823)
       gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #8784: (0.7000273471461063, -0.17489060927747815)
-  27  ours on, OCCT out: not periodic
+  31  ours on, OCCT out: not periodic
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #753: (0.63652599288166, 0.7479889741218211)
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #753: (0.6105772693626808, 0.6347226669930254)
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #753: (0.5543877915039934, 0.46135076575505496)
@@ -5828,6 +5849,10 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
       gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1364: (-5.824969508711671, 0.3000000000000001)
       gkv311-opencascade-dataset/step/bug31711.stp #11 face #20864: (0.7478365275501028, 0.4985847675854834)
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10001: (0.25915774202965036, 0.884648580755918)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763: (0.4869147860087355, 0.5314536163112908)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763: (0.46916381207024627, 0.5854036751979906)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763: (0.5308361837382927, 0.5854036628748076)
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763: (0.5130852104049209, 0.5314536046942661)
   11  ours out, OCCT in: agrees a period on (OCCT doesn't reduce (u, v) by the period), within 20 x tol of the seam, the point outside the surface's domain
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9877: (-0.2604438049490443, 1.7460866137033055)
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10053: (6.632053590381118, -1.8110984829639323)
