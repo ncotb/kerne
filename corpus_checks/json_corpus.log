@@ -1,4 +1,4 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.0; speed 6013 on 1 thread, 75338 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.7; speed 6064 on 1 thread, 75253 on 18
 517 files, 4925008 instances, 421 MB of Part 21, 554 MB of raw JSON; 3 malformed instances skipped; A != B: 0 instances, A != C: 0 instances
-decode+write JSON 4.4 s (127 MB/s of JSON); read JSON 5.3 s (104 MB/s)
+decode+write JSON 4.3 s (128 MB/s of JSON); read JSON 5.4 s (102 MB/s)
       2 C: error step.duplicateId  e.g. gkv311-opencascade-dataset/step/bug25013_25013faces.stp: duplicate instance id #794080

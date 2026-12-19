@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.3; speed 5784 on 1 thread, 72331 on 18
-runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 7.4; speed 6125 on 1 thread, 73256 on 18
+runner: IDLE_MS=0, the watchdog off
 517 files, 3258 B-rep parts
 
 ## vertexCurve: 438375 measured
