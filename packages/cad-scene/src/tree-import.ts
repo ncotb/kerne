@@ -66,6 +66,11 @@ export interface TreeMesh {
   splitOf?: Uint32Array;
   /** How the file's classes were made (with `splitOf`, or alone: every vertex its own). */
   splitOfBy?: SplitOfBy;
+  /**
+   * Meshes with one `vertexSource` are copies of one vertex array (glTF primitives sharing a POSITION accessor), with
+   * the same classes: where they're joined, vertex i of each is one point with vertex i of the first (splitConcat).
+   */
+  vertexSource?: unknown;
 }
 
 export interface TreeNode {
@@ -275,7 +280,8 @@ function triangles(meshes: TreeMesh[]): { mesh: Mesh; faceMaterial: Map<number, 
  */
 function joinedClasses(meshes: TreeMesh[], mesh: Mesh): Pick<Mesh, 'splitOf' | 'splitOfBy'> {
   return splitConcat(meshes.map((m) => ({ ...m.splitOf ? { splitOf: m.splitOf } : {},
-    ...m.splitOfBy ? { splitOfBy: m.splitOfBy } : {}, vertices: m.positions.length / 3 })), mesh.positions,
+    ...m.splitOfBy ? { splitOfBy: m.splitOfBy } : {}, vertices: m.positions.length / 3,
+    ...m.vertexSource !== undefined ? { source: m.vertexSource } : {} })), mesh.positions,
   mesh.indices);
 }
 

@@ -112,6 +112,11 @@ export interface ExportDiagnosticData {
    * `splitOfBy` `position` or absent; 3mf-export).
    */
   'export.weldedByPosition': { parts: number };
+  /**
+   * Parts (indices) whose faces' meshes were written without EXT_mesh_manifold (gltf-export's `manifold`): their
+   * vertex classes not the model's topology (`notByTopology`), or merged not an oriented 2-manifold (`notManifold`).
+   */
+  'export.manifoldLeftOut': { notByTopology: number[]; notManifold: number[] };
 }
 
 /** A writer's problem in words, its count and the first of its ids. */
@@ -156,4 +161,8 @@ export const EXPORT_MESSAGES: { readonly [C in keyof ExportDiagnosticData]: (dat
       + `dropped from ${p} part ${p === 1 ? 'mesh' : 'meshes'} (two corners at one position)`,
     'export.weldedByPosition': ({ parts: p }) => `${p} part ${p === 1 ? 'mesh' : 'meshes'} joined by position, `
       + 'not by the model\'s topology',
+    'export.manifoldLeftOut': ({ notByTopology: t, notManifold: m }) => 'EXT_mesh_manifold left out of '
+      + [t.length ? `${t.length} ${t.length === 1 ? 'part' : 'parts'} whose vertices are one by position, not by the `
+        + 'model' : '', m.length ? `${m.length} ${m.length === 1 ? 'part' : 'parts'} not an oriented 2-manifold`
+        : ''].filter((x) => x).join(' and '),
   };

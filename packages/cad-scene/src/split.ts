@@ -306,18 +306,32 @@ export function splitAfterRenumber(m: SplitClasses, renum: Int32Array, count: nu
 /**
  * The classes of meshes laid end to end (each one's vertices after the ones before it; `positions` all of them):
  * known only where every one's are. Where all are by topology, each keeps its own (points shared across them are the
- * join's to pair); else they're welded again by position, since a weld's classes span the whole mesh.
+ * join's to pair), but meshes with one `source` are copies of one vertex array (glTF primitives sharing a POSITION
+ * accessor): vertex i of each a split of the first's vertex i's representative. Else they're welded again by
+ * position, since a weld's classes span the whole mesh.
  */
-export function splitConcat(parts: readonly (SplitClasses & { vertices: number })[], positions: Float32Array,
-  indices: Uint32Array): SplitClasses {
+export function splitConcat(parts: readonly (SplitClasses & { vertices: number; source?: unknown })[],
+  positions: Float32Array, indices: Uint32Array): SplitClasses {
   if (!parts.every((p) => p.splitOfBy)) return {};
   if (!parts.every((p) => p.splitOfBy === 'topology')) return splitByPosition(positions, indices);
   const by: SplitOfBy = 'topology';
-  if (!parts.some((p) => p.splitOf)) return { splitOfBy: by };
-  const out = new Uint32Array(parts.reduce((n, p) => n + p.vertices, 0));
-  let base = 0;
+  const firstOf = new Map<unknown, { base: number; vertices: number }>();
+  const shares = (p: (typeof parts)[number]) => p.source !== undefined
+    && firstOf.get(p.source)?.vertices === p.vertices;
+  let base = 0, shared = false;
   for (const p of parts) {
-    if (p.splitOf) for (let v = 0; v < p.vertices; v++) out[base + v] = base + p.splitOf[v]!;
+    if (shares(p)) shared = true;
+    else if (p.source !== undefined && !firstOf.has(p.source)) firstOf.set(p.source, { base, vertices: p.vertices });
+    base += p.vertices;
+  }
+  if (!shared && !parts.some((p) => p.splitOf)) return { splitOfBy: by };
+  const out = new Uint32Array(base);
+  base = 0;
+  for (const p of parts) {
+    const first = p.source !== undefined ? firstOf.get(p.source) : undefined;
+    if (first && first.base !== base && first.vertices === p.vertices) {
+      for (let v = 0; v < p.vertices; v++) out[base + v] = out[first.base + v]!;
+    } else if (p.splitOf) for (let v = 0; v < p.vertices; v++) out[base + v] = base + p.splitOf[v]!;
     else for (let v = 0; v < p.vertices; v++) out[base + v] = base + v;
     base += p.vertices;
   }

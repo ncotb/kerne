@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { Document, WebIO } from '@gltf-transform/core';
-import { chooseFileMeshes, exportView, identity, multiply, partInstances, placedName, pruneView,
+import { checkSplitOf, chooseFileMeshes, exportView, identity, multiply, partInstances, placedName, pruneView,
   rigidPlacements, tessellateScene, validate, viewDifferences, type ExportView, type Mat4, type Mesh, type Occurrence,
   type PartRef, type Scene, CHECK, hasCode, RECORDS_VERSION } from '@ncotb/cad-scene';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
@@ -765,4 +765,94 @@ test('a foreign glTF: which vertices are one point, by position once at import, 
   const m = s.parts[0]!.meshesFromFile![0]!;
   assert.deepEqual([m.splitOfBy, m.positions.length / 3], ['position', 11]);
   assert.deepEqual(Array.from(m.splitOf!), [0, 1, 2, 3, 1, 5, 6, 2, 8, 9, 10]);
+});
+
+/**
+ * The unit cube, each face its own 4 vertices wound outward, faces 1 to 6, each quad's triangles from its last corner
+ * (so vertices are first used out of their order, and meshopt renumbers them); its classes the corners, by topology.
+ */
+function cubeMesh(): Mesh {
+  const C = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  const F = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const corner = F.flat();
+  return { origin: [0, 0, 0], positions: Float32Array.from(corner.flatMap((c) => C[c]!)),
+    indices: Uint32Array.from(F.flatMap((_, f) => [4 * f + 3, 4 * f, 4 * f + 1, 4 * f + 3, 4 * f + 1, 4 * f + 2])),
+    faces: F.map((_, f) => ({ source: f + 1, start: 6 * f, count: 6 })),
+    splitOf: Uint32Array.from(corner, (c) => corner.indexOf(c)), splitOfBy: 'topology' };
+}
+
+test('EXT_mesh_manifold read back: the cube\'s classes by topology across its two primitives, ours and as anyone ' +
+  'else\'s, uncompressed and with meshopt; an entry breaking the extension set aside, welded, said', async () => {
+  // The cube (faces 4 to 6 in another colour: two primitives) placed at the root.
+  const s: Scene = { unit: 'millimetre', components: [], roots: [], rootParts: [{ part: 0, transform: identity() }],
+    parts: [{ name: 'cube', sources: [], properties: {}, origin: [0, 0, 0], material: 0,
+      faceMaterials: [4, 5, 6].map((face) => ({ face, material: 1 })), meshForExport: cubeMesh() }],
+    materials: [{ color: [1, 0, 0], opacity: 1, sources: [] }, { color: [0, 0, 1], opacity: 1, sources: [] }],
+    layers: [], overrides: [], properties: {}, diagnostics: [] };
+  /** The read mesh's classes: how, how many, and whether closed by them alone. */
+  const classes = (m: Mesh) => {
+    const reps = new Set(Array.from({ length: m.positions.length / 3 }, (_, v) => m.splitOf?.[v] ?? v));
+    // (Closed by the classes: every directed edge's reverse once.)
+    const directed = new Map<string, number>();
+    for (let t = 0; t < m.indices.length; t += 3) {
+      for (let c = 0; c < 3; c++) {
+        const a = m.splitOf?.[m.indices[t + c]!] ?? m.indices[t + c]!;
+        const b = m.splitOf?.[m.indices[t + (c + 1) % 3]!] ?? m.indices[t + (c + 1) % 3]!;
+        directed.set(`${a},${b}`, (directed.get(`${a},${b}`) ?? 0) + 1);
+      }
+    }
+    const closed = [...directed].every(([k, n]) => n === 1 && directed.get(k.split(',').reverse().join()) === 1);
+    // (Each class's representative its least vertex, every one at its position.)
+    assert.deepEqual(checkSplitOf(m), []);
+    for (let v = 0; v < m.positions.length / 3; v++) {
+      const r = m.splitOf?.[v] ?? v;
+      assert.deepEqual(Array.from(m.positions.subarray(3 * v, 3 * v + 3)), Array.from(m.positions.subarray(3 * r,
+        3 * r + 3)));
+    }
+    return [m.splitOfBy, reps.size, closed];
+  };
+  for (const extras of [true, false]) {
+    for (const compression of ['none', 'meshopt'] as const) {
+      const what = `extras ${extras}, ${compression}`;
+      const { bytes } = await glb(s, exportView(s), { extras, compression, manifold: true });
+      const back = await importAsRead(bytes);
+      assert.deepEqual(back.diagnostics.filter((d) => d.severity !== 'info'), [], what);
+      const m = back.scene.parts[0]!.meshesFromFile![0]!;
+      // (Read as two meshes' vertices, each primitive's copy of the shared accessor, one by the shared source.)
+      assert.deepEqual(classes(m), ['topology', 8, true], what);
+      // Its faces sharing the corners' vertices (none a split of another, no merges): one by the shared accessor.
+      const c = cubeMesh();
+      const welded = { ...s, parts: [{ ...s.parts[0]!, meshForExport: { ...c, splitOf: undefined,
+        indices: Uint32Array.from(c.indices, (v) => c.splitOf![v]!) } }] };
+      const w = await importAsRead((await glb(welded, exportView(welded), { extras, compression, manifold: true }))
+        .bytes);
+      assert.deepEqual(classes(w.scene.parts[0]!.meshesFromFile![0]!).filter((x) => typeof x !== 'number'),
+        ['topology', true], what);
+      // Without the extension: by position.
+      const plain = await importAsRead((await glb(s, exportView(s), { extras, compression })).bytes);
+      assert.equal(plain.scene.parts[0]!.meshesFromFile![0]!.splitOfBy, 'position', what);
+    }
+  }
+  // An entry broken: a merge to a vertex at another position, a merge to a vertex past the end, merge indices
+  // without values. Set aside, the mesh welded by position, said.
+  const out = await gltfJson(s, exportView(s), 'x.bin', { compression: 'none', manifold: true });
+  type J = { meshes: { extensions: { EXT_mesh_manifold: { mergeIndices: number; mergeValues: number } } }[];
+    accessors: { count: number; bufferView: number; byteOffset?: number }[]; bufferViews: { byteOffset?: number }[] };
+  const breakIt = async (change: (j: J, bin: Uint8Array) => void) => {
+    const j = JSON.parse(out.json) as J, bin = out.bin.slice();
+    change(j, bin);
+    const r = await importAsRead({ json: j, resources: { 'x.bin': bin } });
+    return [r.diagnostics.filter((d) => hasCode(d, 'import.manifoldIgnored')).map((d) => d.data),
+      r.scene.parts[0]!.meshesFromFile![0]!.splitOfBy];
+  };
+  const values = (j: J, bin: Uint8Array) => {
+    const a = j.accessors[j.meshes[0]!.extensions.EXT_mesh_manifold.mergeValues]!;
+    return new Uint32Array(bin.buffer, bin.byteOffset + (j.bufferViews[a.bufferView]!.byteOffset ?? 0)
+      + (a.byteOffset ?? 0), a.count);
+  };
+  assert.deepEqual(await breakIt((j, bin) => { const v = values(j, bin); v[0] = v[0] === 0 ? 1 : 0; }),
+    [[{ mesh: 0, why: 'positions' }], 'position']);
+  assert.deepEqual(await breakIt((j, bin) => { values(j, bin)[0] = 1000; }), [[{ mesh: 0, why: 'range' }], 'position']);
+  assert.deepEqual(await breakIt((j) => { delete (j.meshes[0]!.extensions.EXT_mesh_manifold as { mergeValues?: number })
+    .mergeValues; }), [[{ mesh: 0, why: 'layout' }], 'position']);
 });
