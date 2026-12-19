@@ -1124,7 +1124,8 @@ test('reported: the triangles left out of a face\'s angle the same as cad-oracle
   let uncertain = 0;
   for (const [k, t] of builds.entries())
     for (const [name, make, extra, lin, ang] of cases)
-    // (bsplineApexHole's apex fan folds over in float32 far from the origin, the face failed: its own origin only.)
+    // (bsplineApexHole's hole, 1e-4 mm from its apex, is finer than float32's step far from the origin, where its
+    // points ship as one and the face fails as a folded fan: its own origin only.)
     for (const origin of name === 'bsplineApexHole' ? [undefined] : origins) {
       const data = make().finish();
       const r = await t.tessellate({ format: 'cad-brep', data: new Uint8Array(data.buffer),
