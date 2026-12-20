@@ -624,6 +624,9 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `import.gltfLog` | `{ text: string }` | What glTF-Transform's reader logged: `text`, its words, for people only. |
 | `import.srgbColours` | `{ generator: string }` | glTF colours read as sRGB, as the file's writer (`generator`) writes them so (glTF's are linear). |
 | `import.instancesNotRestored` | `Record<string, never>` | Our own glTF's root nodes and its tree of placements disagree: instances not restored. |
+| `import.notStl` | `{ size: number }` | Input that is neither a binary STL (84 + 50 n bytes, n the count in its header, or at least 84 bytes) nor an ASCII one (starting with `solid`): `size` its bytes. Nothing read. |
+| `import.stlSize` | `{ count: number; facets: number; extraBytes: number }` | A binary STL whose header's facet count (`count`) isn't what its size holds: the whole facets there (`facets`) read, `extraBytes` after them left. |
+| `import.stlText` | `{ problem: 'facet' \| 'number' \| 'token' \| 'end'; count: number; line: number }` | An ASCII STL's text not read as STL, `count` times, the first at line `line`: a facet without three vertices (`facet`, left out), a number that doesn't read (`number`, its facet left out), a word that isn't STL's (`token`, skipped), or the file ending inside a solid (`end`). |
 | `import.not3mf` | `{ error: string }` | Input that isn't a zip archive 3MF can be read from: `error`, the zip reader's words, for people only. |
 | `import.noModel` | `{ path: string }` | The 3MF package's root model part (`path`) couldn't be read: nothing read. |
 | `import.relationshipsUnread` | `{ error: string }` | The package's relationships couldn't be read: `error`, the reader's words, for people only. |

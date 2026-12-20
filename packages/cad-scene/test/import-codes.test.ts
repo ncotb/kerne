@@ -89,6 +89,17 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
   'import.gltfLog': [[{ text: 'odd' }, 'glTF reader: odd']],
   'import.srgbColours': [[{ generator: 'W' }, 'colours read as sRGB: W writes them so (glTF\'s are linear)']],
   'import.instancesNotRestored': [[{}, 'the root\'s nodes and the tree disagree: instances not restored']],
+  'import.notStl': [[{ size: 12 }, 'not STL: 12 bytes, neither binary STL nor text starting with "solid"']],
+  'import.stlSize': [
+    [{ count: 5, facets: 3, extraBytes: 0 }, 'the binary STL\'s header says 5 facets, its size holds 3: 3 read'],
+    [{ count: 5, facets: 3, extraBytes: 7 },
+      'the binary STL\'s header says 5 facets, its size holds 3 and 7 bytes more: 3 read']],
+  'import.stlText': [
+    [{ problem: 'facet', count: 2, line: 9 }, '2 facets without three vertices, left out (the first at line 9)'],
+    [{ problem: 'number', count: 1, line: 3 },
+      '1 numbers that don\'t read, their facets left out (the first at line 3)'],
+    [{ problem: 'token', count: 4, line: 1 }, '4 words that aren\'t STL\'s, skipped (the first at line 1)'],
+    [{ problem: 'end', count: 1, line: 20 }, '1 times the file ended inside a solid (the first at line 20)']],
   'import.not3mf': [[{ error: 'no zip' }, 'not a 3MF package: no zip']],
   'import.noModel': [[{ path: 'a/b.model' }, 'no model: the package\'s model part a/b.model could not be read']],
   'import.relationshipsUnread': [[{ error: 'bad' }, 'the package\'s relationships could not be read: bad']],

@@ -14,6 +14,14 @@ const RECORDS_REFUSAL_WORDS: Record<MeshRecordsRefusal, string> = {
   truncated: 'cut short',
 };
 
+/** Each ASCII STL problem, in words (plural: they're counted). */
+const STL_TEXT_WORDS = {
+  facet: 'facets without three vertices, left out',
+  number: 'numbers that don\'t read, their facets left out',
+  token: 'words that aren\'t STL\'s, skipped',
+  end: 'times the file ended inside a solid',
+} as const;
+
 /** Each B-rep problem without data, in words. */
 const BREP_WORDS = {
   idZero: 'an instance #0 in the model (its row without a source id: the model\'s ids start at 1)',
@@ -197,6 +205,22 @@ export interface ImportDiagnosticData {
   'import.srgbColours': { generator: string };
   /** Our own glTF's root nodes and its tree of placements disagree: instances not restored. */
   'import.instancesNotRestored': Record<string, never>;
+  /**
+   * Input that is neither a binary STL (84 + 50 n bytes, n the count in its header, or at least 84 bytes) nor an
+   * ASCII one (starting with `solid`): `size` its bytes. Nothing read.
+   */
+  'import.notStl': { size: number };
+  /**
+   * A binary STL whose header's facet count (`count`) isn't what its size holds: the whole facets there (`facets`)
+   * read, `extraBytes` after them left.
+   */
+  'import.stlSize': { count: number; facets: number; extraBytes: number };
+  /**
+   * An ASCII STL's text not read as STL, `count` times, the first at line `line`: a facet without three vertices
+   * (`facet`, left out), a number that doesn't read (`number`, its facet left out), a word that isn't STL's
+   * (`token`, skipped), or the file ending inside a solid (`end`).
+   */
+  'import.stlText': { problem: 'facet' | 'number' | 'token' | 'end'; count: number; line: number };
   /** Input that isn't a zip archive 3MF can be read from: `error`, the zip reader's words, for people only. */
   'import.not3mf': { error: string };
   /** The 3MF package's root model part (`path`) couldn't be read: nothing read. */
@@ -375,6 +399,10 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.gltfLog': ({ text }) => `glTF reader: ${text}`,
     'import.srgbColours': ({ generator }) => `colours read as sRGB: ${generator} writes them so (glTF's are linear)`,
     'import.instancesNotRestored': () => 'the root\'s nodes and the tree disagree: instances not restored',
+    'import.notStl': ({ size }) => `not STL: ${size} bytes, neither binary STL nor text starting with "solid"`,
+    'import.stlSize': ({ count, facets, extraBytes }) => `the binary STL's header says ${count} facets, its size `
+      + `holds ${facets}${extraBytes ? ` and ${extraBytes} bytes more` : ''}: ${facets} read`,
+    'import.stlText': ({ problem, count, line }) => `${count} ${STL_TEXT_WORDS[problem]} (the first at line ${line})`,
     'import.not3mf': ({ error }) => `not a 3MF package: ${error}`,
     'import.noModel': ({ path }) => `no model: the package's model part ${path} could not be read`,
     'import.relationshipsUnread': ({ error }) => `the package's relationships could not be read: ${error}`,
