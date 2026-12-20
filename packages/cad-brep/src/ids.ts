@@ -80,23 +80,30 @@ export type IdEditProblem =
  * lowered; every id a row of `after` holds either one a row of the same table held in `before` (a surviving row, or a
  * split's first piece) or fresh, at least `before`'s counter (a new row, or a split's other pieces); a copy row's id
  * one `before`'s copy table had or fresh, a fresh one's source an id of `before` or `after` (a kept copy row may name
- * a source since removed: what the copy came from stays said). Items are left out: an item holds
- * its row's id. Empty where the edit keeps the rule. By sorts of the ids, not a hash per row.
+ * a source since removed: what the copy came from stays said). An item holding the id of the row it names is left
+ * out (its row's id is checked); one with any other id is held to the rule as an item, so an item keeping a row's id
+ * after it names another row is said. Empty where the edit keeps the rule. By sorts of the ids, not a hash per row.
  */
 export function idEdits(before: BrepData, after: BrepData): IdEditProblem[] {
   const out: IdEditProblem[] = [];
   const next = before.part.nextId[0]!, now = after.part.nextId[0]!;
   if (now < next) out.push({ kind: 'counterLowered', before: next, after: now });
-  const tables = ID_TABLES.filter((t) => t !== 'item');
+  const tables = ID_TABLES;
+  /** Whether a row's id is its own: every row's but an item's holding the id of the row it names. */
+  const own = (d: BrepData, t: typeof ID_TABLES[number], row: number) => {
+    if (t !== 'item') return true;
+    const of = ITEM_TABLE[d.item.kind[row]!];
+    return !of || d[of].id[d.item.ref[row]!] !== d.item.id[row];
+  };
   // The old ids with their tables (a table's index in `tables`; copies as -1), sorted by id: (id * 16 + table + 1).
   const keyed = (d: BrepData, copies: boolean) => {
     let n = copies ? rowCount(d, 'copy') : 0;
     for (const t of tables) n += d[t].id.length;
     const keys = new Float64Array(n);
     let k = 0;
-    tables.forEach((t, i) => { for (const x of d[t].id) keys[k++] = x * 16 + i + 1; });
+    tables.forEach((t, i) => { d[t].id.forEach((x, r) => { if (own(d, t, r)) keys[k++] = x * 16 + i + 1; }); });
     if (copies) for (let r = 0; r < rowCount(d, 'copy'); r++) keys[k++] = d.copy.id[r]! * 16;
-    return keys.sort();
+    return keys.subarray(0, k).sort();
   };
   const old = keyed(before, true), fresh = keyed(after, false);
   /** The tables `id` had rows in, in `keys` (bit i + 1 table i, bit 0 a copy). */
@@ -115,7 +122,7 @@ export function idEdits(before: BrepData, after: BrepData): IdEditProblem[] {
     const ids = after[t].id;
     for (let row = 0; row < ids.length; row++) {
       const id = ids[row]!;
-      if (!id || id >= next) continue;
+      if (!id || id >= next || !own(after, t, row)) continue;
       const was = holders(old, id) >> 1;
       if (was & (1 << i)) continue;
       if (!was) out.push({ kind: 'reused', table: t, row, id });

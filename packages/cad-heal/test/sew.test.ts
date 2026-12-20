@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analysisFor, BODY_KIND, BOUND, BrepBuilder, type BrepData, brepFromJson, brepToJson, FACING, FACING_FROM,
-  ITEM_KIND, openAnalysis, ORIENTATION, rowCount, SHELL_KIND, writeBrep } from '@ncotb/cad-brep';
+  idEdits, ITEM_KIND, openAnalysis, openBrep, ORIENTATION, rowCount, SHELL_KIND, validateBrep, writeBrep }
+  from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healFix } from '@ncotb/cad-scene';
 import { grewFrom } from '../src/curves.ts';
@@ -333,7 +334,8 @@ test('edgeSew: of the items naming the bodies it joins, the first kept naming th
 });
 
 test('edgeSew: loose faces\' items, once their faces are in a body\'s shell: the body\'s item, the first of them made '
-  + 'it (its row and id), the others dropped, a face not sewn keeping its own; dropped where an item names the body',
+  + 'it (its row and own id kept), the others dropped, a face not sewn keeping its own; dropped where an item names '
+  + 'the body',
   () => {
   const far: Quad = { corners: [[50, 0, 0], [60, 0, 0], [60, 10, 0], [50, 10, 0]], normal: [0, 0, 1] };
   const d = part([...boxFaces(), far], { hold: 'loose', items: true });
@@ -352,6 +354,35 @@ test('edgeSew: loose faces\' items, once their faces are in a body\'s shell: the
   assert.deepEqual([Array.from(lid.item.kind), Array.from(lid.item.ref), Array.from(lid.item.id)],
     [[ITEM_KIND.body], [0], [7001]]);
   assert.deepEqual(fixErrors(lid), []);
+});
+
+test('edgeSew: the item kept for a joined body, holding the id of a body joined into another, holds the kept body\'s',
+  () => {
+  // The first two bodies' items traded: the first item names the second body (#20001), which joins the first.
+  const d = part(boxFaces(), { items: true }), t = openBrep(d.buffer.slice(0));
+  assert.deepEqual([Array.from(d.item.ref).slice(0, 2), Array.from(d.item.id).slice(0, 2)], [[0, 1], [20000, 20001]]);
+  t.item.ref[0] = 1, t.item.id[0] = 20001, t.item.ref[1] = 0, t.item.id[1] = 20000;
+  const m = sewEdges(module, t)!.model;
+  assert.deepEqual([Array.from(m.body.id), Array.from(m.item.ref), Array.from(m.item.id)],
+    [[20000], [0, t.item.ref[6]!], [20000, 9000]]);
+  assert.deepEqual(idEdits(t, m), []);
+});
+
+test('edgeSew: a sewn loose face\'s item holding its face\'s id (as an importer gives it) holds its body\'s once it '
+  + 'names the body, the face keeping its own: no id held twice', async () => {
+  const far: Quad = { corners: [[50, 0, 0], [60, 0, 0], [60, 10, 0], [50, 10, 0]], normal: [0, 0, 1] };
+  const d = part([...boxFaces(), far], { hold: 'loose', items: true, itemRowIds: true });
+  assert.deepEqual(Array.from(d.item.id).slice(0, 7), [100, 200, 300, 400, 500, 600, 700]);
+  // The box's made body has no id until healing's exit, its item none either; the far face's item keeps the face's.
+  const m = sewEdges(module, d)!.model;
+  assert.deepEqual(fixErrors(m), []);
+  assert.deepEqual([Array.from(m.item.kind), Array.from(m.item.id)],
+    [[ITEM_KIND.body, ITEM_KIND.face, ITEM_KIND.point], [0, 700, 9000]]);
+  const h = (await healPart(d, {}, module)).model;
+  assert.deepEqual(validateBrep(h).filter((x) => x.severity === 'error'), []);
+  assert.equal(h.item.kind[0], ITEM_KIND.body);
+  assert.ok(h.body.id[0]! > 9000);
+  assert.deepEqual(Array.from(h.item.id), [h.body.id[0]!, 700, 9000]);
 });
 
 test('edgeSew: a loose face sewn into a shell has its unknown bounds inner where it has an outer one (an advanced '

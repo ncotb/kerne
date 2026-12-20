@@ -730,6 +730,8 @@ export interface SewOpts {
    * `copies`, a copy's).
    */
   items?: boolean;
+  /** The loose faces' items holding their faces' ids, as an importer gives them, in place of ids 8000 + k. */
+  itemRowIds?: boolean;
   /** Each body a copy (the copy table: its id a copy of 5000 + k's). */
   copies?: boolean;
   uncertainty?: number;
@@ -752,8 +754,8 @@ export interface SewOpts {
  * The faces as a part, each face's edges and vertices its own (ids: face k is 100 k, its edges 100 k + 1.., its body
  * 20000 + k), the part's uncertainty 0.01 unless given, the rows' tolerances unset.
  */
-export function sewPart(quads: Quad[], { hold = 'bodies', inside = [], items = false, copies = false,
-  uncertainty = 0.01, shift = () => [0, 0, 0], lineShift = () => [0, 0, 0], spline = -1, holes = [],
+export function sewPart(quads: Quad[], { hold = 'bodies', inside = [], items = false, itemRowIds = false,
+  copies = false, uncertainty = 0.01, shift = () => [0, 0, 0], lineShift = () => [0, 0, 0], spline = -1, holes = [],
   unbounded = [] }: SewOpts = {}): BrepData {
   const b = new BrepBuilder({ uncertainty });
   quads.forEach((q, k) => {
@@ -796,7 +798,7 @@ export function sewPart(quads: Quad[], { hold = 'bodies', inside = [], items = f
         faces: [{ face, sense: true }] }), sense: true }] });
       if (items) b.addItem({ kind: 'body', ref: body });
       if (copies) b.addCopy({ id: 20000 + k, source: 5000 + k, path: [] });
-    } else if (items) b.addItem({ kind: 'face', ref: face, id: 8000 + k });
+    } else if (items) b.addItem({ kind: 'face', ref: face, ...itemRowIds ? {} : { id: 8000 + k } });
   });
   if (items) b.addItem({ kind: 'point', point: [1, 2, 3], id: 9000 });
   if (items && copies) b.addCopy({ id: 9000, source: 9500, path: [] });

@@ -1,9 +1,10 @@
 // Healing keeps ids (cad-brep's README, "Editing a part in a scene"): every fixture healed with each fix alone and all
-// together, cad-brep's idEdits finding nothing; and each fix shown to act on some fixture (a warning it says, or a
-// tolerance it grew), so a fix the fixtures stop exercising fails here rather than passing unchecked.
+// together, cad-brep's idEdits finding nothing and validateBrep none of its id rules broken; and each fix shown to act
+// on some fixture (a warning it says, or a tolerance it grew), so a fix the fixtures stop exercising fails here rather
+// than passing unchecked.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { type BrepBuilder, type BrepData, idEdits } from '@ncotb/cad-brep';
+import { type BrepBuilder, type BrepData, idEdits, validateBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { type Diagnostic, hasCode, healFix } from '@ncotb/cad-scene';
 import { HEAL_FIXES, type HealFix, healPart } from '../src/index.ts';
@@ -15,6 +16,10 @@ import { apart, boxFaces, can, finned, halfCaps, joinFace, overshoot, rebuildBox
 import { box } from '../../cad-brep/test/models.ts';
 
 const module = await init();
+
+/** validateBrep's codes for its id rules (some fixtures heal under one fix to models its other rules refuse). */
+const ID_CODES: string[] = ['brep.noId', 'brep.idPastCounter', 'brep.duplicateId', 'brep.copyWithoutRow',
+  'brep.copyIds', 'brep.copyIdTwice', 'brep.copyPathId'];
 
 /** A box 1e-8 thick, a solid of its own, before the rest of a model (sliverCollapse removes its sides). */
 const thinBox = (b: BrepBuilder) => {
@@ -52,6 +57,8 @@ function fixtures(): { name: string; model: BrepData }[] {
     { name: 'flat lens', model: shellOf([{ lens: 0.001 }]) },
     { name: 'box\'s bottom lines off along its normal', model: sewPart(boxFaces(10),
       { lineShift: (f, i) => (f === 0 && i >= 0 ? [0, 0, -0.015] : [0, 0, 0]) }) },
+    { name: 'loose box faces, their items holding their ids', model: sewPart(boxFaces(10),
+      { hold: 'loose', items: true, itemRowIds: true }) },
     { name: 'box\'s edge moved off', model: rebuildBox({ shift: [0, -0.3, -0.4], pcurves: true }).d }];
 }
 
@@ -76,7 +83,11 @@ test('healing keeps ids: every fixture, each fix alone and all together; every f
       for (const on of [...HEAL_FIXES.map((f) => [f]), HEAL_FIXES]) {
         const h = await healPart(model, { fixes: only(on) }, module);
         const p = idEdits(model, h.model);
-        if (p.length) problems.push(`${name}, ${on.length === 1 ? on[0] : 'all'}: ${JSON.stringify(p)}`);
+        const e = validateBrep(h.model).filter((x) => ID_CODES.includes(x.code)).map((x) => ({ code: x.code,
+          data: x.data }));
+        if (p.length || e.length) {
+          problems.push(`${name}, ${on.length === 1 ? on[0] : 'all'}: ${JSON.stringify(p)} ${JSON.stringify(e)}`);
+        }
         if (on.length === 1 && acted(h.diagnostics).has(on[0]!)) acting.add(on[0]!);
       }
     }

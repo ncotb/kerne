@@ -119,16 +119,24 @@ test('idEdits: an edit keeps ids where every id stays in its table or is fresh, 
   b.addCopy({ id: 20, source: 5, path: [] });
   const d = b.finish();
   assert.deepEqual([[...d.curve.id], [...d.surface.id], d.part.nextId[0]], [[5, 21], [22], 23]);
-  const edit = (f: (x: BrepData) => void) => {
+  // The edit, then (unless `follow` is false) each item holding its curve's or surface's id given its row's new id.
+  const edit = (f: (x: BrepData) => void, follow = true) => {
     const x = openBrep(d.buffer.slice(0));
     f(x);
+    for (let k = 0; follow && k < x.item.id.length; k++) {
+      x.item.id[k] = (x.item.kind[k] === d.item.kind[2] ? x.surface : x.curve).id[x.item.ref[k]!]!;
+    }
     return idEdits(d, x);
   };
   assert.deepEqual(idEdits(d, d), []);
   // Fresh ids (at least the old counter) for rows and copies, the counter raised: kept.
   assert.deepEqual(edit((x) => { x.curve.id[1] = 30; x.copy.id[0] = 31; x.part.nextId[0] = 32; }), []);
-  // Two rows of one table trading ids: each id still one its table had.
+  // Two rows of one table trading ids: each id still one its table had; their items not following (holding their
+  // rows' ids before) hold a curve's id each as an item's.
   assert.deepEqual(edit((x) => { x.curve.id[0] = 21; x.curve.id[1] = 5; }), []);
+  assert.deepEqual(edit((x) => { x.curve.id[0] = 21; x.curve.id[1] = 5; }, false), [
+    { kind: 'moved', table: 'item', row: 0, id: 5, was: 'curve' },
+    { kind: 'moved', table: 'item', row: 1, id: 21, was: 'curve' }]);
   assert.deepEqual(edit((x) => { x.part.nextId[0] = 22; }), [{ kind: 'counterLowered', before: 23, after: 22 }]);
   // An id below the counter no row had (a removed row's, say), and one another table's row had.
   assert.deepEqual(edit((x) => { x.curve.id[1] = 4; }), [{ kind: 'reused', table: 'curve', row: 1, id: 4 }]);
@@ -147,6 +155,21 @@ test('idEdits: an edit keeps ids where every id stays in its table or is fresh, 
     x.copy.id[0] = 40; x.copy.source[0] = 33; x.curve.id[1] = 33; x.part.nextId[0] = 41;
   }), []);
   assert.deepEqual(edit((x) => { x.curve.id[0] = 24; x.part.nextId[0] = 25; }), []);
-  // Items left out (an item holds its row's id).
-  assert.deepEqual(edit((x) => { x.item.id[0] = 3; }), []);
+  // An item keeping its old row's id once it names another row holds a curve's id as an item's: moved.
+  assert.deepEqual(edit((x) => { x.item.ref[0] = 1; }, false),
+    [{ kind: 'moved', table: 'item', row: 0, id: 5, was: 'curve' }]);
+  // An item's id of its own: fresh, kept; below the counter and no item's, reused.
+  assert.deepEqual(edit((x) => { x.item.id[0] = 30; x.part.nextId[0] = 31; }, false), []);
+  assert.deepEqual(edit((x) => { x.item.id[0] = 3; }, false), [{ kind: 'reused', table: 'item', row: 0, id: 3 }]);
+  const own = openBrep(d.buffer.slice(0));
+  own.item.id[0] = 30, own.part.nextId[0] = 31;
+  const moved = openBrep(own.buffer.slice(0));
+  moved.item.ref[0] = 1;
+  assert.deepEqual(idEdits(own, moved), []);
+  // A point's item names no row: its id is its own, held to the rule.
+  const pb = new BrepBuilder({ uncertainty: 1e-6 });
+  pb.addItem({ kind: 'point', point: [1, 2, 3], id: 3 });
+  const p = pb.finish(), q = openBrep(p.buffer.slice(0));
+  q.item.id[0] = 2;
+  assert.deepEqual(idEdits(p, q), [{ kind: 'reused', table: 'item', row: 0, id: 2 }]);
 });
