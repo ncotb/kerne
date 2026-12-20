@@ -286,13 +286,16 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     // The origin: the centre of the bounding box of the part's vertices, which lie on its shape; else (no vertices: a
     // geometric set's curves and points, tessellated faces) of all its points. Not of all points whatever: a B-spline's
     // control points can lie far off (bug24383_224013.stp has some 30 km away from a 32 mm part), and positions are
-    // float32 minus the origin, so its faces lost their triangles to rounding.
+    // float32 minus the origin, so its faces lost their triangles to rounding. Only points of the context's dimension:
+    // a p-curve's points are (u, v) in its own two-dimensional context, not positions (trj4_k1_geo-pe-203.stp's
+    // geometric set has some 9 m off a 123 mm part); without a stated dimension, every point of two or three.
+    const dimension = s.representations.get(rep.id)?.context?.dimension;
     const box = () => ({ lo: [Infinity, Infinity, Infinity] as Vec3, hi: [-Infinity, -Infinity, -Infinity] as Vec3 });
     const all = box(), vertices = box();
     const extend = (b: ReturnType<typeof box>, p: number) => {
       const c = r.attr(p, 'coordinates');
       const xs = c && (c.k === 'reals' || c.k === 'ints') ? Array.from(c.v as ArrayLike<number>) : undefined;
-      if (xs && xs.length >= 2) for (let k = 0; k < 3; k++) {
+      if (xs && xs.length >= 2 && (dimension === undefined || xs.length === dimension)) for (let k = 0; k < 3; k++) {
         const x = (xs[k] ?? 0) * mm;
         if (x < b.lo[k]!) b.lo[k] = x;
         if (x > b.hi[k]!) b.hi[k] = x;
