@@ -24,8 +24,8 @@ async function inputs(): Promise<Record<Exclude<InputFormat, 'step'>, string>> {
   const s = scene(), view = exportView(s);
   fs.writeFileSync(at('in.glb'), (await glb(s, view, { compression: 'none' })).bytes);
   const g = await gltfJson(s, view, 'in data.bin', { compression: 'none' });
-  // (The URI as RFC 3986 has it, percent-encoded: convert decodes it to find the file.)
-  fs.writeFileSync(at('in.gltf'), g.json.replace('"in data.bin"', '"in%20data.bin"'));
+  // (Its URI percent-encoded, "in%20data.bin": convert decodes it to find the file.)
+  fs.writeFileSync(at('in.gltf'), g.json);
   fs.writeFileSync(at('in data.bin'), g.bin!);
   fs.writeFileSync(at('in.3mf'), join(threemf(s, view).chunks));
   fs.writeFileSync(at('in.stl'), join(stl(s, view).chunks));

@@ -15,7 +15,7 @@ import { emptyRecords } from '../../cad-scene/src/records.ts';
 const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
   && (where === undefined || e.where === where);
 import { base64, decompose, glb as glbOf, gltfJson as gltfJsonOf, GLTF_ERROR_MESSAGES, GltfError, MAX_DRACO_FACES,
-  reorderWithinFaces, ROOT_TRANSFORM, srgbToLinear, type GltfOptions } from '../src/index.ts';
+  reorderWithinFaces, ROOT_TRANSFORM, srgbToLinear, type GltfOptions, uriOf } from '../src/index.ts';
 import { BrepBuilder } from '@ncotb/cad-brep';
 
 // Most tests check the structure: uncompressed, with extras (the defaults, compressed and without, are tested last).
@@ -340,6 +340,20 @@ test('.gltf: JSON naming its .bin, valid, the same as the GLB; deterministic; 32
   const fromEmbedded = await io.readJSON({ json: ej, resources: {} });
   assert.deepEqual(fromEmbedded.getRoot().listAccessors().map((a) => Array.from(a.getArray()!)),
     fromJson.getRoot().listAccessors().map((a) => Array.from(a.getArray()!)));
+  // A name with a space and non-ASCII (and a directory): its URI percent-encoded, UTF-8 (RFC 3986), which the
+  // validator reads (decoding it to find the file) without a warning.
+  const odd = 'sub dir/mod\u00e8le #1.bin';
+  const encoded = 'sub%20dir/mod%C3%A8le%20%231.bin';
+  assert.equal(uriOf(odd), encoded);
+  const named = await gltfJson(s, view, odd);
+  assert.deepEqual(JSON.parse(named.json).buffers, [{ uri: encoded, byteLength: out.bin.length }]);
+  assert.deepEqual(named.bin, out.bin);
+  const asked: string[] = [];
+  const report = await validator.validateBytes(new TextEncoder().encode(named.json), { maxIssues: 0,
+    externalResourceFunction: async (uri: string) => { asked.push(uri); return named.bin; } });
+  assert.deepEqual(report.issues.messages.map((m) => m.code), []);
+  assert.equal(asked.length, 1);
+  assert.equal(decodeURIComponent(asked[0]!), odd);
   // 70,002 vertices, three to a triangle (x along a strip, y alternating, so none is degenerate): indices need 32 bits.
   const big = plate();
   const n = 70002;
