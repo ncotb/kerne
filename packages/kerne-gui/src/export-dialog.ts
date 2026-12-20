@@ -10,7 +10,7 @@ import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { showDialog } from './dialog.ts';
 import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest, writesMeshes }
   from './export-formats.ts';
-import { BACKEND_NAMES, fallbackFor, profileSettings } from './tessellation.ts';
+import { BACKEND_NAMES, fallbackFor, profileSettings, timeoutFor } from './tessellation.ts';
 
 /**
  * The dialog's choices: the request's options, and the viewer's hiding and opacity applied or not; `meshing` the
@@ -222,7 +222,7 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
   const gui = new GUI({ title: 'B-rep meshing', autoPlace: false });
   gui.domElement.classList.add('cv-settings');
   // (A backend chosen moves a default fallback to the new backend's, as Settings' Backend: fallbackFor.)
-  let was = m.backend;
+  let was = m.backend, targetWas = m.target;
   gui.add(m, 'backend', [...BACKEND_NAMES]).name('Backend').onChange((b: ExportMeshing['backend']) => {
     m.fallback = fallbackFor(b, was, m.fallback);
     was = b;
@@ -230,7 +230,11 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
   });
   const fallback = gui.add(m, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
   gui.add(m, 'target', Object.fromEntries(TARGET_NAMES.map((t) => [t[0]!.toUpperCase() + t.slice(1), t])))
-    .name('Target');
+    .name('Target').onChange((t: ExportMeshing['target']) => {
+      m.timeout = timeoutFor(t, targetWas, m.timeout);
+      targetWas = t;
+      timeout.updateDisplay();
+    });
   const refresh = () => { for (const c of gui.controllersRecursive()) c.updateDisplay(); };
   gui.add(m, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' }).name('Profile')
     .onChange((p: ExportMeshing['profile']) => {
@@ -246,11 +250,12 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
   gui.add(m, 'angularDeflection', 1, 90).name('Surface angle (degrees)').onChange(custom);
   gui.add(m, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom);
   gui.add(m, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
-  gui.add(m, 'timeout', 0, 600, 1).name('Timeout (s, 0: none)');
+  const timeout = gui.add(m, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   gui.add(m, 'keepFailing').name('Keep faces that would fail');
   gui.add({ viewers: () => {
     Object.assign(m, viewers());
     was = m.backend;
+    targetWas = m.target;
     refresh();
   } }, 'viewers').name('The viewer\'s');
   const r = await showDialog({ key: 'exportMeshing', title: 'B-rep meshing for the export', body: ['The meshes '

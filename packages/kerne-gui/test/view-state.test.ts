@@ -298,3 +298,23 @@ test('fallbackFor: a backend chosen gets its default fallback (kerne-cli convert
   assert.equal(fallbackFor('smlib', 'kerne', 'occt'), 'occt');
   assert.equal(fallbackFor('kerne', 'smlib', 'occt'), 'occt');
 });
+
+test('timeoutFor: a target chosen gets its default timeout (kerne-cli convert\'s: analysis 900 s, else the pool\'s '
+  + '120) where the timeout was the last target\'s default, else the timeout as it was; target= likewise',
+async () => {
+  const { timeoutFor, defaultTimeout, defaultSettings } = await import('../src/tessellation.ts');
+  const { backendsFromQuery } = await import('../src/view-state.ts');
+  assert.deepEqual(['rendering', 'manufacturing', 'analysis'].map((t) => defaultTimeout(t as 'analysis')),
+    [120, 120, 900]);
+  assert.equal(defaultSettings('medium').timeout, 120);
+  assert.equal(timeoutFor('analysis', 'rendering', 120), 900);
+  assert.equal(timeoutFor('rendering', 'analysis', 900), 120);
+  assert.equal(timeoutFor('manufacturing', 'analysis', 900), 120);
+  assert.equal(timeoutFor('analysis', 'rendering', 0), 0);
+  assert.equal(timeoutFor('analysis', 'rendering', 300), 300);
+  const cur = { backend: 'kerne', fallback: 'smlib', target: 'rendering', timeout: 120 } as const;
+  assert.deepEqual(backendsFromQuery(new URLSearchParams('target=analysis'), cur),
+    { meshing: { target: 'analysis', timeout: 900 }, problems: [] });
+  assert.deepEqual(backendsFromQuery(new URLSearchParams('target=analysis'), { ...cur, timeout: 30 }),
+    { meshing: { target: 'analysis' }, problems: [] });
+});

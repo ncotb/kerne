@@ -14689,8 +14689,9 @@ await check('export meshing recorded', async () => {
   return undefined;
 });
 // SMLib chosen as the backend gets tess-kerne as its fallback where the fallback was the default (kerne-cli convert's),
-// and back to SMLib for another backend; a fallback chosen stays. In Settings and in Export's B-rep meshing....
-await check('fallback follows the backend', async () => {
+// and back to SMLib for another backend; a fallback chosen stays. Likewise the timeout with the target (analysis's
+// 900 s, else 120). In Settings and in Export's B-rep meshing....
+await check('fallback and timeout follow', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const ctl = (k) => ui.controls().find((c) => c.key === k);
@@ -14701,6 +14702,13 @@ await check('fallback follows the backend', async () => {
       settings.push(viewer.settings.backend + '/' + viewer.settings.fallback);
     }
     ctl('Fallback').setValue('smlib');
+    const timeouts = [];
+    for (const [k, v] of [['Target', 'analysis'], ['Target', 'rendering'], ['Timeout (s, 0: none)', 30],
+      ['Target', 'analysis'], ['Target', 'rendering']]) {
+      ctl(k).setValue(v);
+      timeouts.push(viewer.settings.target + '/' + viewer.settings.timeout);
+    }
+    ctl('Timeout (s, 0: none)').setValue(120);
     // Export's B-rep meshing...: its own Backend and Fallback (the viewer's kerne/smlib to start).
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
@@ -14718,16 +14726,25 @@ await check('fallback follows the backend', async () => {
       s.dispatchEvent(new Event('change'));
       exported.push(b + '/' + select('Fallback').selectedOptions[0].textContent);
     }
+    const t = select('Target');
+    t.value = [...t.options].find((o) => o.textContent === 'Analysis').value;
+    t.dispatchEvent(new Event('change'));
+    exported.push([...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+      === 'Timeout (s, 0: none)').querySelector('input').value);
     m.querySelector('button[value=cancel]').click();
     await waitFor(() => !dialog('exportMeshing'));
     d.querySelector('button[value=cancel]').click();
     await done;
-    return { settings, exported, viewer: viewer.settings.backend + '/' + viewer.settings.fallback };
-  })()`) as { after: { settings: string[]; exported: string[]; viewer: string } };
+    return { settings, timeouts, exported, viewer: viewer.settings.backend + '/' + viewer.settings.fallback + '/'
+      + viewer.settings.target + '/' + viewer.settings.timeout };
+  })()`) as { after: { settings: string[]; timeouts: string[]; exported: string[]; viewer: string } };
   const a = r.after, j = JSON.stringify(a);
   expect(a.settings.join() === 'smlib/kerne,occt/smlib,occt/none,smlib/none,smlib/occt,kerne/occt',
     `Settings: ${j}`);
-  expect(a.exported.join() === 'smlib/kerne,occt/smlib' && a.viewer === 'kerne/smlib', `Export's meshing: ${j}`);
+  expect(a.timeouts.join() === 'analysis/900,rendering/120,rendering/30,analysis/30,rendering/30',
+    `Settings' timeout: ${j}`);
+  expect(a.exported.join() === 'smlib/kerne,occt/smlib,900' && a.viewer === 'kerne/smlib/rendering/120',
+    `Export's meshing: ${j}`);
   return undefined;
 });
 await check('export: the worker lost', async () => {

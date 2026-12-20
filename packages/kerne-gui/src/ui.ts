@@ -32,7 +32,7 @@ import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
 import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } from './input-modes.ts';
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
-import { BACKEND_NAMES, defaultSettings, fallbackFor, knownBackends, profileSettings, TARGET_NAMES,
+import { BACKEND_NAMES, defaultSettings, fallbackFor, knownBackends, profileSettings, TARGET_NAMES, timeoutFor,
   type TessellationSettings } from './tessellation.ts';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
@@ -1220,9 +1220,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // The deflections, taken only with the Custom profile (another profile sets them).
   const deflections: { enable(on: boolean): unknown }[] = [];
   // (The backend before the Backend control's change: set at once, assign's, it's taken as chosen.)
-  let backendWas = settings.backend;
+  let backendWas = settings.backend, targetWas = settings.target;
   const shown = () => {
     backendWas = settings.backend;
+    targetWas = settings.target;
     for (const c of sgui.controllersRecursive()) c.updateDisplay();
     for (const c of deflections) c.enable(settings.profile === 'custom');
   };
@@ -1257,8 +1258,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // (For the parts the backend fails; the backend itself counts as none.)
   const fallbackControl = step.add(settings, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
   // What the meshes are for: each face judged by it, the fallback asked and a face in error withheld (tessellation.ts).
+  // (A target chosen moves a default timeout to the new target's: timeoutFor.)
   step.add(settings, 'target', Object.fromEntries(TARGET_NAMES.map((t) => [t[0]!.toUpperCase() + t.slice(1), t])))
-    .name('Target');
+    .name('Target').onChange((t: typeof settings.target) => {
+      const s = timeoutFor(t, targetWas, settings.timeout);
+      targetWas = t;
+      if (s !== settings.timeout) timeoutControl.setValue(s);
+    });
   step.add(settings, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' })
     .name('Profile').onChange((p: typeof settings.profile) => {
       if (p !== 'custom') Object.assign(settings, profileSettings(p));
@@ -1274,7 +1280,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     step.add(settings, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom));
   // (Read by tess-kerne alone, where it's the backend or the fallback; so is the debugging switch below.)
   step.add(settings, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
-  step.add(settings, 'timeout', 0, 600, 1).name('Timeout (s, 0: none)');
+  // (Up to twice the longest target's default, analysis's.)
+  const timeoutControl = step.add(settings, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   step.add(settings, 'keepFailing').name('Keep faces that would fail');
   step.add(settings, 'cache').name('Cache (IndexedDB)');
   // Each folder's defaults button sets its own settings alone (the device's defaults; keyed as it was first named).

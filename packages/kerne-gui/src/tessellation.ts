@@ -57,9 +57,9 @@ export interface TessellationSettings {
   /** The IndexedDB cache. */
   cache: boolean;
   /**
-   * Seconds a part may take before its worker is stopped and the part counted failed; 0: no limit. The pool's default,
-   * 120. A timeout cached answers only while the limit is no longer than the one that ran out, so a longer limit tries
-   * the part again.
+   * Seconds a part may take before its worker is stopped and the part counted failed; 0: no limit. By default the
+   * target's (defaultTimeout: the pool's, 120, or analysis's, 900). A timeout cached answers only while the limit is
+   * no longer than the one that ran out, so a longer limit tries the part again.
    */
   timeout: number;
   /**
@@ -101,7 +101,7 @@ export function defaultFixes(): Record<HealFix, boolean> {
   return Object.fromEntries(HEAL_FIXES.map((f) => [f, !FIXES_OFF_BY_DEFAULT.includes(f)])) as Record<HealFix, boolean>;
 }
 
-/** The default timeout, seconds: the pool's. */
+/** The pool's default timeout, seconds (a target without its own: defaultTimeout). */
 export const DEFAULT_TIMEOUT = DEFAULT_TIMEOUT_MS / 1000;
 
 /** A profile's settings: its deflections shown in millimetres and degrees. */
@@ -147,6 +147,17 @@ export const TRIAGE_MODULE = '@ncotb/kerne-workers/triage-job';
  */
 export const targetOf = (s: Partial<Pick<TessellationSettings, 'target'>>): TargetName => s.target ?? TARGET;
 
+/** A target's default timeout, seconds: its own limit (analysis's longer), else the pool's, as kerne-cli convert's. */
+export const defaultTimeout = (target: TargetName): number =>
+  (TARGETS[target].limits?.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000;
+
+/**
+ * A target chosen in place of `was`: the timeout that goes with it, the new target's default where `timeout` was the
+ * old one's, else `timeout` as it is (one chosen, or 0: none).
+ */
+export const timeoutFor = (target: TargetName, was: TargetName, timeout: number): number =>
+  timeout === defaultTimeout(was) ? defaultTimeout(target) : timeout;
+
 /** A backend's default fallback, as kerne-cli convert's: tess-kerne for SMLib, else SMLib. */
 export const defaultFallback = (backend: Backend): Backend => backend === 'smlib' ? 'kerne' : 'smlib';
 
@@ -164,7 +175,7 @@ export const fallbackFor = (backend: Backend, was: Backend, fallback: Backend | 
 export function defaultSettings(profile: MeshProfile): TessellationSettings {
   return { backend: 'kerne', fallback: defaultFallback('kerne'), ...profileSettings(profile), target: TARGET,
     cache: true,
-    timeout: DEFAULT_TIMEOUT,
+    timeout: defaultTimeout(TARGET),
     heal: HEAL_BY_DEFAULT, healFixes: defaultFixes(), healFit: PCURVE_FIT_TOLERANCE,
     minAngle: DEFAULT_MIN_ANGLE_DEGREES, keepFailing: false };
 }

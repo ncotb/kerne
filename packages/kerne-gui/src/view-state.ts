@@ -28,7 +28,7 @@ import type { PickLevel } from './selection.ts';
 import { fixesNamed, HEAL_FIXES, type HealFix } from '@ncotb/cad-heal/options';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import type { MeshProfile } from '@ncotb/cad-scene';
-import { BACKEND_NAMES, defaultFixes, fallbackFor, profileSettings, TARGET_NAMES, usesKerne, withEdgeAngle,
+import { BACKEND_NAMES, defaultFixes, fallbackFor, profileSettings, timeoutFor, TARGET_NAMES, usesKerne, withEdgeAngle,
   type Backend, type TessellationSettings } from './tessellation.ts';
 import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
 
@@ -254,10 +254,12 @@ export function renderChanges(r: RenderSettings): Partial<RenderSettings> {
  * backends then the address's, else the settings' `current`).
  */
 export function backendsFromQuery(params: URLSearchParams, current: Pick<TessellationSettings, 'backend' |
-  'fallback'>): { meshing?: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'minAngle' |
-  'keepFailing'>>; problems: AddressProblem[] } {
+  'fallback'> & Partial<Pick<TessellationSettings, 'target' | 'timeout'>>): { meshing?: Partial<Pick<
+  TessellationSettings, 'backend' | 'fallback' | 'target' | 'timeout' | 'minAngle' | 'keepFailing'>>;
+  problems: AddressProblem[] } {
   const problems: AddressProblem[] = [];
-  const out: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'minAngle' | 'keepFailing'>> = {};
+  const out: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'timeout' | 'minAngle' |
+    'keepFailing'>> = {};
   const backend = params.get('backend'), fallback = params.get('fallback');
   if (backend !== null) {
     if ((BACKEND_NAMES as readonly string[]).includes(backend)) out.backend = backend as Backend;
@@ -277,6 +279,11 @@ export function backendsFromQuery(params: URLSearchParams, current: Pick<Tessell
   if (target !== null) {
     if ((TARGET_NAMES as readonly string[]).includes(target)) out.target = target as TessellationSettings['target'];
     else problems.push({ kind: 'notOneOf', param: 'target', value: target, allowed: TARGET_NAMES });
+  }
+  // (The timeout that goes with the target, as Settings' Target gives it.)
+  if (out.target && current.target && current.timeout !== undefined) {
+    const t = timeoutFor(out.target, current.target, current.timeout);
+    if (t !== current.timeout) out.timeout = t;
   }
   const kerne = usesKerne({ backend: out.backend ?? current.backend, fallback: out.fallback ?? current.fallback });
   const min = params.get('minAngle');
