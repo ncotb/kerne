@@ -15,18 +15,26 @@
 // The mesh cache isn't used: it keys both builds alike, so it would serve one build's mesh for the other's.
 // Times per build are summed but not compared: both pools run at once, sharing the cores.
 // Usage: node corpus_checks/native_wasm.ts [file-list.txt] [max MB, default 1000]   (progress on standard error)
-//   BACKEND=kerne|smlib  the backend (default kerne). SMLib's requests carry no expected counts, so neither build
-//               has a memory budget: the module stops at its 4 GB, the native build at nothing but the CPU limit
+//   BACKEND=kerne|smlib  the backend (default kerne). SMLib's requests carry tess-kerne's expected counts, as
+//               FallbackTessellator's do: each part meshed first by tess-kerne's WebAssembly module (bounded by its
+//               4 GB), its reported counts the SMLib requests' expectedTriangles, and both builds given the module's
+//               budget (DEFAULT_MEMORY_BUDGET), so they compare at one budget and no part is meshed natively past
+//               it. A part without a count for every face and surface item (SMLib's budget would be none) is
+//               meshed by neither build and listed: never natively without a budget.
 //   WORKERS=<n> workers per build in each process (default: half the process's share, runner.ts)
 //   PLANT=<bug> a bug planted in the native build's results before they're compared, to prove the check sees it:
 //               fail (each file's first part failed), face (each part's first meshed face emptied), error (each
 //               part's first face's records without triangles: crit-complete an error), area (positions scaled 1%
-//               about the part's origin: seen as a face's area off by over 0.5%), ranAs (said to be WebAssembly's)
+//               about the part's origin: seen as a face's area off by over 0.5%), ranAs (said to be WebAssembly's);
+//               with BACKEND=smlib, uncounted (each part's first reported count dropped: every part listed as left
+//               out, none meshed)
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
-import type { FaceRecords, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
+import type { ExpectedTriangles, FaceRecords, TessellationRequest, TessellationResult }
+  from '../packages/cad-scene/src/index.ts';
 import { classify, failedPart, MESH_PROFILES, TARGETS } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
+import { DEFAULT_MEMORY_BUDGET, surfaceKinds } from '../packages/kerne-smlib/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
@@ -48,6 +56,8 @@ const BUILDS: readonly Build[] = ['native', 'wasm'];
 
 let maxBytes = 1000e6;
 let pools: Record<Build, PooledTessellator>;
+/** BACKEND=smlib: tess-kerne's WebAssembly module, for each part's expected counts. */
+let counter: PooledTessellator | undefined;
 type R = TessellationResult;
 
 /** A build's outcome for a part: its result, or the error it threw. */
@@ -125,6 +135,32 @@ export function classes(rec: FaceRecords, r: R): Map<number, 'pass' | 'warn' | '
 }
 
 /** The two builds' outcomes for one part compared, each by the build its pool asked for. */
+/**
+ * A tess-kerne result's reported counts as SMLib's expectedTriangles (every face it reported, its count as reported:
+ * 0 a count, NaN none), with its records' part size; none where it reported nothing.
+ */
+export function expectedOf(r: TessellationResult): ExpectedTriangles | undefined {
+  const rep = r.reported ?? [];
+  if (!rep.length) return undefined;
+  return { entityId: Float64Array.from(rep, (x) => x.entityId), expected: Float64Array.from(rep, (x) => x.expected),
+    partSize: r.records?.partSize ?? NaN };
+}
+
+/**
+ * The faces and surface items of `kinds` (kerne-smlib's surfaceKinds) without a count in `e` (none, NaN or negative,
+ * or id 0), sorted: where any is, SMLib's budget would be none (budget.ts's bytesOf).
+ */
+export function uncounted(kinds: ReadonlyMap<number, number>, e: ExpectedTriangles | undefined): number[] {
+  const count = new Map<number, number>();
+  if (e) for (let k = 0; k < e.entityId.length; k++) count.set(e.entityId[k]!, e.expected[k]!);
+  const out: number[] = [];
+  for (const id of kinds.keys()) {
+    const n = count.get(id);
+    if (!id || n === undefined || !(n >= 0)) out.push(id);
+  }
+  return out.sort((a, b) => a - b);
+}
+
 export function comparePart(o: Record<Build, Outcome>): PartComparison {
   const c: PartComparison = { kind: 'differ', ranAsWrong: [], meshedOnly: { native: [], wasm: [] },
     errorOnly: { native: [], wasm: [] }, warnOnly: { native: [], wasm: [] }, triangles: { native: 0, wasm: 0 },
@@ -225,6 +261,8 @@ const fresh = () => ({
   /** By key, a count and examples: what's tallied but not a problem. */
   tally: new Map<string, { n: number; ex: string[] }>(),
   plantedMissed: [] as string[],
+  /** BACKEND=smlib: the parts left out, without a count for every face and surface item, and why. */
+  uncounted: [] as string[],
 });
 type Tallies = ReturnType<typeof fresh>;
 
@@ -236,10 +274,17 @@ export const check: FileCheck<undefined, Tallies> = {
       backend: { module: import.meta.resolve(`../packages/${PKG}/src/index.ts`), export: CLS, options: { runAs } },
       workers, cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS }));
     pools = { native: pool('native'), wasm: pool('wasm') };
+    if (BACKEND === 'smlib') {
+      counter = new PooledTessellator(new KernePool({ backend: { module: import.meta.resolve(
+        '../packages/tess-kerne/src/index.ts'), export: 'KerneTessellator', options: { runAs: 'wasm' } }, workers,
+      cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS }));
+      await counter.init();
+    }
     await Promise.all(BUILDS.map((b) => pools[b].init()));
   },
   async teardown() {
     await Promise.all(BUILDS.map((b) => pools[b].dispose()));
+    counter?.dispose();
   },
   async file(f, _job, ctx) {
     const T = fresh();
@@ -261,18 +306,39 @@ export const check: FileCheck<undefined, Tallies> = {
         data: new Uint8Array(p.brep!.model.buffer),
         ...(p.brep!.analysis ? { analysis: new Uint8Array(p.brep!.analysis.buffer) } : {}),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true, measures: true, records: true };
+      let asked = req;
+      if (counter) {
+        // (SMLib's budget from tess-kerne's counts; none for every face and surface item: the part left out.)
+        const k = await counter.tessellate({ ...req, edges: false, measures: false })
+          .catch((e: Error) => e);
+        if (PLANT === 'uncounted' && !(k instanceof Error)) k.reported = k.reported?.slice(1);
+        const e = k instanceof Error ? undefined : expectedOf(k);
+        const missing = uncounted(surfaceKinds(p.brep!.model), e);
+        if (!e || missing.length) {
+          return { p, uncountedFaces: e ? missing : 'all' as const, n: undefined, w: undefined };
+        }
+        asked = { ...req, expectedTriangles: e, memoryBudget: DEFAULT_MEMORY_BUDGET };
+      }
       const run = async (b: Build) => {
         const t0 = performance.now();
-        const r: Outcome = await pools[b].tessellate(req).catch((e: Error) => e);
+        const r: Outcome = await pools[b].tessellate(asked).catch((e: Error) => e);
         return { r, ms: performance.now() - t0 };
       };
       const [n, w] = await Promise.all([run('native'), run('wasm')]);
       ctx.progress(`meshed ${++done}/${parts.length}`);
       return { p, n, w };
     }));
-    results.forEach(({ p, n, w }, i) => {
-      T.parts++;
+    results.forEach((x, i) => {
+      const { p } = x;
       const where = `${name} #${p.sources[0]?.id ?? '?'}`;
+      const { n, w } = x;
+      if (!n || !w) {
+        const u = x.uncountedFaces!;
+        T.uncounted.push(`${where}: ${u === 'all' ? 'tess-kerne gave no counts'
+          : `no count for #${u.slice(0, 8).join(', #')}${u.length > 8 ? ', ...' : ''}`}`);
+        return;
+      }
+      T.parts++;
       T.ms.native += n.ms;
       T.ms.wasm += w.ms;
       const planted = plant(n.r, i === 0);
@@ -357,6 +423,11 @@ if (import.meta.main) {
     + `WebAssembly ${all.warnOnly.wasm}`);
   console.log(`meshing time (both pools at once, not compared): natively ${(all.ms.native / 1000).toFixed(0)} s, as `
     + `WebAssembly ${(all.ms.wasm / 1000).toFixed(0)} s`);
+  if (BACKEND === 'smlib') {
+    console.log(`parts left out, without tess-kerne's count for every face and surface item (SMLib's budget would be `
+      + `none): ${all.uncounted.length}`);
+    for (const u of all.uncounted) console.log(`  ${u}`);
+  }
   console.log('tallied (count, examples):');
   for (const [k, t] of [...all.tally].sort((a, b) => b[1].n - a[1].n || (a[0] < b[0] ? -1 : 1))) {
     console.log(`  ${String(t.n).padStart(6)} ${k}: ${t.ex.join('; ')}`);
@@ -364,7 +435,10 @@ if (import.meta.main) {
   const problems = [...failedFiles.map((x) => `file failed: ${x}`), ...all.problems];
   console.log(`problems ${problems.length}`);
   for (const p of problems) console.log(`  ${p}`);
-  if (PLANT) {
+  if (PLANT === 'uncounted') {
+    console.log(`planted ${PLANT}: ${all.uncounted.length} parts left out, ${all.parts} meshed`);
+    plantVerdict(1, all.uncounted.length > 0 && all.parts === 0 ? 1 : 0);
+  } else if (PLANT) {
     console.log(`planted ${PLANT}: ${all.plantedSeen} of ${all.plantedParts} parts seen`);
     for (const m of all.plantedMissed.slice(0, 20)) console.log(`  missed: ${m}`);
     plantVerdict(all.plantedParts, all.plantedSeen);

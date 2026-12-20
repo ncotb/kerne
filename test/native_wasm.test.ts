@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHECK, faceRecords, MESH_PROFILES, type TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { bin, comparePart, f32Step, plant, plantSeen, STEPS } from '../corpus_checks/native_wasm.ts';
+import { bin, comparePart, expectedOf, f32Step, plant, plantSeen, STEPS, uncounted }
+  from '../corpus_checks/native_wasm.ts';
 
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 
@@ -159,4 +160,22 @@ test('plant and plantSeen: each bug changes the native outcome and the compariso
   assert.equal(plant(part('native'), false, 'fail').changed, false);
   assert.equal(plant(new Error('x'), true, 'face').changed, false);
   assert.equal(plant(part('native'), true, '').changed, false);
+});
+
+test('BACKEND=smlib: tess-kerne\'s reported counts as SMLib\'s expectedTriangles; a face or surface item without one '
+  + 'listed, so the part is meshed by neither build', () => {
+  const r = part('wasm');
+  assert.equal(expectedOf(r), undefined, 'nothing reported: no counts');
+  const reported = (id: number, expected: number) => ({ entityId: id, expected }) as NonNullable<
+    TessellationResult['reported']>[number];
+  r.reported = [reported(1, 4), reported(2, 0), reported(7, NaN)];
+  const e = expectedOf(r)!;
+  assert.deepEqual([Array.from(e.entityId), Array.from(e.expected), e.partSize], [[1, 2, 7], [4, 0, NaN], 10]);
+  // Faces 1 and 2 counted (0 a count), 7's NaN none, 9 absent, an id 0 never countable; sorted.
+  const kinds = (...ids: number[]) => new Map(ids.map((id) => [id, 0]));
+  assert.deepEqual(uncounted(kinds(1, 2), e), []);
+  assert.deepEqual(uncounted(kinds(9, 7, 1, 2), e), [7, 9]);
+  assert.deepEqual(uncounted(kinds(0, 1), { ...e, entityId: Float64Array.of(1, 0, 7) }), [0]);
+  assert.deepEqual(uncounted(kinds(3, 1), { ...e, expected: Float64Array.of(-1, 0, 0) }), [1, 3]);
+  assert.deepEqual(uncounted(kinds(1, 2), undefined), [1, 2]);
 });
