@@ -14832,8 +14832,8 @@ await check('workers setting', async () => {
     return { auto, cores, one, back, replayed: ctl.getValue() };
   })()`) as { after: { auto: number; cores: number; one: number; back: number; replayed: number } };
   const a = r.after, j = JSON.stringify(a);
-  // (The device's: one less than the cores, 1 to 8 on a desktop.)
-  expect(a.auto === Math.max(1, Math.min(a.cores - 1, 8)) && a.one === 1 && a.back === a.auto, `workers: ${j}`);
+  // (The device's: one less than the cores on a desktop, at least 1.)
+  expect(a.auto === Math.max(1, a.cores - 1) && a.one === 1 && a.back === a.auto, `workers: ${j}`);
   expect(a.replayed === 0, `not replayed: ${j}`);
   return undefined;
 });

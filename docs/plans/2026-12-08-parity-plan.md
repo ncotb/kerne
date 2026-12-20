@@ -56,6 +56,8 @@ Each one makes one side do what the other already does.
 
 Decision 2 (within this phase): whether the differences that look deliberate stay so: the mesh cache on by default in the viewer and off in kerne-cli; a .gltf's buffer embedded by default in the viewer (a browser can't save two files in one go) and beside it in kerne-cli; kerne-cli's workers uncapped.
 
+**Decided (the user, 2026-12-20):** the mesh cache stays on in the viewer and off in kerne-cli (alternatives: on in both, off in both); a .gltf's buffer embedded by default in both, with an option not to in both (the viewer's Embed box already; kerne-cli's default to change, a flag for the .bin beside it: the lanes'; alternatives: as it was, beside it in both); the viewer's desktop workers uncapped, one less than the cores as kerne-cli's, phones and tablets still at most 3 (alternatives: as it was, kerne-cli capped at 8).
+
 ## Phase 3: every input format in kerne-cli (medium)
 
 - One format table for both: the extensions and importers now in the viewer's `formats.ts` and `model-load.ts`'s `importModel`, moved to a library package both use (cad-scene would need the importers as dependencies, so likely a small shared module in kerne-cli that the viewer imports, or a new package).

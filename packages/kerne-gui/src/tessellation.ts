@@ -256,11 +256,11 @@ const BACKENDS: Record<Backend, { module: string; export: string }> = {
 };
 
 /**
- * Workers: one less than the cores, at most 8; at most 3 on phones and tablets (device.ts: they have less memory, and
- * each worker holds its own backend heap).
+ * Workers: one less than the cores, as kerne-cli convert's; at most 3 on phones and tablets (device.ts: they have less
+ * memory, and each worker holds its own backend heap).
  */
 export function workerCount(device: DeviceClass, cores = navigator.hardwareConcurrency || 2): number {
-  return Math.max(1, Math.min(cores - 1, device === 'desktop' ? 8 : 3));
+  return Math.max(1, device === 'desktop' ? cores - 1 : Math.min(cores - 1, 3));
 }
 
 /** tess-kerne's ceiling on a face's triangles on phones and tablets (they have less memory); desktops its own. */
