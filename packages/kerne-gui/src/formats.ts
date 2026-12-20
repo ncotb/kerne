@@ -4,7 +4,7 @@
 export type Format = 'step' | 'gltf' | 'glb' | '3mf';
 
 export const EXTENSIONS: Record<string, Format> = {
-  '.stp': 'step', '.step': 'step', '.stpz': 'step', '.glb': 'glb', '.gltf': 'gltf', '.3mf': '3mf',
+  '.stp': 'step', '.step': 'step', '.p21': 'step', '.stpz': 'step', '.glb': 'glb', '.gltf': 'gltf', '.3mf': '3mf',
 };
 
 /** The format a file name's extension says, or undefined. */

@@ -822,7 +822,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const openFiles = (files: File[], read?: Source, subtree?: string) => files.length ? (hooks.onEvent?.({
     type: 'load', files, ...(subtree ? { subtree } : {}) }), open(async () => {
     const src = read ?? await fromFiles(files);
-    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .stpz, .glb, .gltf, .3mf)');
+    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .p21, .stpz, .glb, .gltf, .3mf)');
     return subtree ? { ...src, subtree } : src;
   }, files.map((f) => f.name).join(', '))) : undefined;
   // Link to this view...'s option, off at first, kept for this page: the device's defaults spelled out in the link
