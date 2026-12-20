@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Mesh, Scene } from '@ncotb/cad-scene';
-import { DEFAULT_UNIT, importObj, type ObjImportOptions, triangulate } from '../src/index.ts';
+import { DEFAULT_UNIT, importObj, objLibraries, type ObjImportOptions, triangulate } from '../src/index.ts';
 
 const text = (s: string) => new TextEncoder().encode(s);
 /** A file read as millimetres and Z up, its coordinates as they are (the defaults are its own test's). */
@@ -257,4 +257,10 @@ test('triangulate: stars and combs, every triangle counter-clockwise, the area k
     const sum = tris.reduce((s, t) => s + area2(p, t), 0);
     assert.ok(Math.abs(sum - shoelace(p)) < 1e-9 * Math.abs(sum));
   }
+});
+
+test('objLibraries: the MTL files named, each once, in order, across lines; none without mtllib', () => {
+  assert.deepEqual(objLibraries(text('# c\nmtllib a.mtl b.mtl\nv 0 0 0\nmtllib b.mtl c.mtl \\\n d.mtl\n')),
+    ['a.mtl', 'b.mtl', 'c.mtl', 'd.mtl']);
+  assert.deepEqual(objLibraries(text('v 0 0 0\n# mtllib x.mtl\n')), []);
 });

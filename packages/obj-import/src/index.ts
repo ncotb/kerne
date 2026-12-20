@@ -46,6 +46,23 @@ export interface ObjImport {
 
 /** The default `unit`: OBJ's taken as metres, in millimetres. */
 export const DEFAULT_UNIT = 1000;
+/**
+ * The MTL files an OBJ names (`mtllib`), each once, in the order named: what a host reads beside it and passes as
+ * `resources`, by these names.
+ */
+export function objLibraries(input: Uint8Array): string[] {
+  const out: string[] = [];
+  const statements = new Statements(input);
+  for (const { words } of statements) {
+    if (statements.text(words[0]!) !== 'mtllib') continue;
+    for (let k = 1; k < words.length; k++) {
+      const name = statements.text(words[k]!);
+      if (!out.includes(name)) out.push(name);
+    }
+  }
+  return out;
+}
+
 /** The default `creaseAngle`: 30 degrees, in radians. */
 export const DEFAULT_CREASE_ANGLE = Math.PI / 6;
 /** The file's Y up turned to the scene's Z up: (x, y, z) -> (x, -z, y). */

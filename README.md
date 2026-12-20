@@ -200,7 +200,7 @@ An npm workspace of 23 packages, in seven groups. Arrows point from a group to t
 
 - **`step-parser`:** Layers 1 to 3 of STEP reading, the Part 21 writer and raw JSON. **`step-schemas`:** the EXPRESS dictionaries, generated from stepcode's EXPRESS schemas. **`lexical-json`:** JSON that keeps integers and reals apart.
 - **`cad-brep`:** a part's B-rep (curves, surfaces, topology) as one typed buffer, with its builder, views, validation, geometry and JSON, and a C header for backends and kernels ([its README](packages/cad-brep/README.md)); `step-import` builds it. **`step-export`:** a part's B-rep model written as STEP, what OCCT is to mesh from the model.
-- **`cad-scene`:** the scene model, the tessellator interface, `tessellateScene`, `exportView`, the mesh helpers, and `sceneFromTree`, the core of the importer of glTF (and of 3MF files with our extras). **`gltf-import`:** glTF and GLB to a scene. **`3mf-import`:** 3MF to a scene. **`stl-import`:** STL, binary or ASCII, to a scene. **`obj-import`:** Wavefront OBJ, with its MTL materials, to a scene.
+- **`cad-scene`:** the scene model, the tessellator interface, `tessellateScene`, `exportView`, the mesh helpers, and `sceneFromTree`, the core of the importer of glTF (and of 3MF files with our extras). **`gltf-import`:** glTF and GLB to a scene. **`3mf-import`:** 3MF to a scene. **`stl-import`:** STL, binary or ASCII, to a scene. **`obj-import`:** Wavefront OBJ, with its MTL materials, to a scene. **`importers`:** every importer behind one format table, for the applications: a file's format by its extension, the files it names beside it, its scene.
 - **`kerne-cli`:** the command, with `convert` and `step2json` (see [Command-Line Tools](#command-line-tools)). **`kerne-gui`:** the interactive viewer (see [Viewer](#viewer)), on the importers, the tessellation packages and three.js. **`vite`** (`@ncotb/vite`): the Vite preset browser apps build with. **`cad-kinematics`:** rigid motions (the exponential and logarithm maps of SO(3) and SE(3), screw interpolation), which the viewer's camera moves along.
 - **The tessellation packages:** `kerne-workers` runs any backend in a pool of workers with a time limit, `tess-cache` keeps a backend's results (memory, a directory or IndexedDB), and cad-scene's `FallbackTessellator` combines two backends.
 - **The backends:** `tess-kerne` is our own tessellator, in C++ as WebAssembly; `kerne-occt` is our build of OCCT 8.1 (`third_party/OCCT`) as WebAssembly; `kerne-smlib` is our C++ wrapper over SMLib (NVIDIA's usd-brep, `third_party/usd-brep`), likewise, building each part's model into SMLib's B-rep.
@@ -321,6 +321,10 @@ The scene's export view as Wavefront OBJ and its MTL, in chunks, deterministical
 ### `stl-export`
 
 The scene's export view as STL, binary or ASCII, in chunks, deterministically: every placed part's triangles in world coordinates, a facet normal each, in the export unit (default millimetres). [README](packages/stl-export/README.md). Depends on [`cad-scene`](#cad-scene).
+
+### `importers`
+
+Every importer behind one format table, for the hosts that open any model file (kerne-cli, the viewer): `INPUT_FORMATS` (each format's extensions, whether its parts are B-reps, whether a file names others beside it), `formatOf` a file name's format, `resourcesNamed` the files a .gltf (its buffers) or an OBJ (its MTL files) names, and `importModel` its scene by its format's importer. [README](packages/importers/README.md). Depends on [`step-import`](#step-import), [`gltf-import`](#gltf-import), [`3mf-import`](#3mf-import), [`stl-import`](#stl-import), [`obj-import`](#obj-import) and [`cad-scene`](#cad-scene).
 
 ### `kerne-cli`
 

@@ -10,9 +10,9 @@ import type { Plugin } from 'vite';
 
 /** Every kerne package an app may use: kept out of Vite's dependency pre-bundling (`kerne()`). */
 export const KERNE_PACKAGES = ['3mf-export', '3mf-import', 'cad-brep', 'cad-geom', 'cad-heal', 'cad-kinematics',
-  'cad-oracle', 'cad-scene', 'gltf-export', 'gltf-import', 'kerne-occt', 'kerne-smlib', 'lexical-json', 'obj-export',
-  'obj-import', 'step-export', 'step-import', 'step-parser', 'step-schemas', 'stl-export', 'stl-import', 'tess-cache',
-  'tess-kerne', 'kerne-workers']
+  'cad-oracle', 'cad-scene', 'gltf-export', 'gltf-import', 'importers', 'kerne-occt', 'kerne-smlib', 'lexical-json',
+  'obj-export', 'obj-import', 'step-export', 'step-import', 'step-parser', 'step-schemas', 'stl-export', 'stl-import',
+  'tess-cache', 'tess-kerne', 'kerne-workers']
   .map((p) => `@ncotb/${p}`);
 
 const NO_NODE = path.join(import.meta.dirname, `no-node.${import.meta.filename.endsWith('.ts') ? 'ts' : 'js'}`);
