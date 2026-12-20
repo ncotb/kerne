@@ -20,22 +20,32 @@ import type { ExpectedFrom } from './triage.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
 export type Mat4 = Float64Array;
+/** A point or a direction, x, y, z (or an RGB colour, in `Material`). */
 export type Vec3 = [number, number, number];
 
 /** Where something came from: the source format and an id in it (a STEP instance id, say). */
 export interface SourceId {
+  /** The source format (`'step'`, ...). */
   format: string;
+  /** An id in it (a STEP instance number). */
   id: number;
 }
 
 /** Free-form metadata, filled in by each importer; carried through to exporters. */
 export type Properties = Record<string, PropertyValue>;
+/** A JSON value: a plain value, a list of values or an object of named values. */
 export type PropertyValue = string | number | boolean | null | PropertyValue[] | { [key: string]: PropertyValue };
 
+/**
+ * What an importer, tessellateScene or a pass says. Problems in input are diagnostics, never throws; a throw is a
+ * caller's bug.
+ */
 export interface Diagnostic {
+  /** How bad. */
   severity: 'error' | 'warning' | 'info';
   /** For people; logic tests `code` and reads `data` (codes.ts), never this. */
   message: string;
+  /** The source entity it's about, where there is one. */
   source?: SourceId;
   /** What it says, for code (codes.ts). */
   code: DiagnosticCode;
@@ -43,6 +53,10 @@ export interface Diagnostic {
   data: DiagnosticData[DiagnosticCode];
 }
 
+/**
+ * The whole model: a tree of components, each stored once and placed by any number of occurrences, the leaves part
+ * references placing parts. Materials, layers and overrides are tables the rest refer to by index.
+ */
 export interface Scene {
   /** Lengths in the scene (transforms' translations, anything measured in scene space) are millimetres. */
   unit: 'millimetre';
@@ -52,8 +66,11 @@ export interface Scene {
   roots: Occurrence[];
   /** Parts placed at the top, beside the roots (a file of one part); in the scene's coordinates. */
   rootParts?: PartRef[];
+  /** Part definitions; part references refer to them by index. */
   parts: Part[];
+  /** Referred to by index from components, part references, parts and instance overrides. */
   materials: Material[];
+  /** Named groups of parts and faces. */
   layers: Layer[];
   /** Changes to single instances, identified by their occurrence paths (see `instances`). */
   overrides: InstanceOverride[];
@@ -87,19 +104,27 @@ export interface Scene {
   nextId?: number;
   /** File-level metadata. */
   properties: Properties;
+  /** What the importer and the passes after it said. */
   diagnostics: Diagnostic[];
 }
 
+/** An axis-aligned box. */
 export interface Box {
+  /** Its smallest corner. */
   min: Vec3;
+  /** Its largest corner. */
   max: Vec3;
 }
 
+/** A sphere. */
 export interface Sphere {
+  /** Its centre. */
   center: Vec3;
+  /** Its radius. */
   radius: number;
 }
 
+/** The whole model's bounding sphere, in millimetres (bounds.ts), and where it came from. */
 export interface SceneBounds extends Sphere {
   /** A file's, an estimate (some parts by their B-rep's vertices), or every part's mesh box. */
   from: 'source' | 'estimated' | 'meshes';
@@ -112,8 +137,11 @@ export interface Component {
    * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
    */
   id?: number;
+  /** Its name. */
   name: string;
+  /** Where it came from (STEP: its product definition). */
   sources: SourceId[];
+  /** Its metadata (STEP: part number, life-cycle stage, ...). */
   properties: Properties;
   /** Geometry of this component itself, each with its placement in the component's coordinates. */
   parts: PartRef[];
@@ -121,6 +149,7 @@ export interface Component {
   children: Occurrence[];
   /** The component's geometry is in another file. */
   external?: ExternalReference;
+  /** An index into `Scene.materials`: the whole subtree's colour (walk.ts's partInstances). */
   material?: number;
 }
 
@@ -135,11 +164,15 @@ export interface Occurrence {
   component: number;
   /** From the component's coordinates to its parent's (or the scene's, for a root), in millimetres. */
   transform: Mat4;
+  /** Its own name (STEP: its NEXT_ASSEMBLY_USAGE_OCCURRENCE's). */
   name?: string;
+  /** Where it came from (STEP: its NEXT_ASSEMBLY_USAGE_OCCURRENCE). */
   sources: SourceId[];
+  /** Its metadata. */
   properties: Properties;
 }
 
+/** A part reference: one placement of a part in a component, or at the top (`Scene.rootParts`). */
 export interface PartRef {
   /**
    * The node's id, unique among the scene's components, placements, parts, materials and layers, below `Scene.nextId`
@@ -150,6 +183,7 @@ export interface PartRef {
   part: number;
   /** From the part's coordinates to the component's. */
   transform: Mat4;
+  /** An index into `Scene.materials`: this placement's colour. */
   material?: number;
   /** False: hidden (STEP: an invisible style). */
   visible?: boolean;
@@ -157,6 +191,7 @@ export interface PartRef {
   name?: string;
   /** The placement's sources (STEP: its NAUO). */
   sources?: SourceId[];
+  /** The placement's metadata. */
   properties?: Properties;
   /** The leaf product it places (STEP: its product definition), where the source has one: what its component held. */
   product?: Product;
@@ -164,14 +199,19 @@ export interface PartRef {
 
 /** A leaf product, as a part reference places it: what its component would hold besides the part. */
 export interface Product {
+  /** The product's name. */
   name: string;
+  /** Where it came from (STEP: its product definition). */
   sources: SourceId[];
+  /** Its metadata (part number, life-cycle stage, ...). */
   properties: Properties;
 }
 
+/** A component's geometry in another file. */
 export interface ExternalReference {
   /** The referenced file, as the source names it (often a bare file name, relative to the source file). */
   uri: string;
+  /** Its format, where the source says. */
   format?: string;
 }
 
@@ -187,13 +227,17 @@ export interface Part {
    * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
    */
   id?: number;
+  /** Its name. */
   name: string;
+  /** Where it came from (STEP: its shape representation). */
   sources: SourceId[];
+  /** Its metadata. */
   properties: Properties;
   /**
    * A point near the part's geometry, in its own coordinates: tessellators subtract it before converting to Float32.
    */
   origin: Vec3;
+  /** An index into `Scene.materials`: the part's colour. */
   material?: number;
   /** Materials of individual faces, by the face's source id (a STEP ADVANCED_FACE, say); override `material`. */
   faceMaterials?: { face: number; material: number }[];
@@ -213,8 +257,14 @@ export interface Part {
    * no older mesh stands for this run's. Absent: none for that purpose.
    */
   meshForRendering?: Mesh;
+  /** The part's mesh for manufacturing, as `meshForRendering` is for rendering. */
   meshForManufacturing?: Mesh;
+  /** The part's mesh for analysis, as `meshForRendering` is for rendering. */
   meshForAnalysis?: Mesh;
+  /**
+   * The mesh exporters write for the part (export.ts's exportView): filled by chooseFileMeshes or tessellateScene
+   * with `forExport`. Absent or empty: nothing to draw.
+   */
   meshForExport?: Mesh;
   /**
    * Its faces' measures on the exact geometry, which meshes are judged by (faceFailures): from a backend that meshed
@@ -242,8 +292,11 @@ export interface Part {
  * performance.now().
  */
 export interface WorkSpan {
+  /** When its first job began. */
   startMs: number;
+  /** When it was done. */
   endMs: number;
+  /** The time it took, in milliseconds. */
   ms: number;
 }
 
@@ -285,6 +338,7 @@ export interface FaceMeasures {
  * backends mesh and exporters write. Nothing in it refers to the source file, which its importer's caller can drop.
  */
 export interface Brep {
+  /** The model's buffer, in millimetres. */
   model: BrepData;
   /**
    * The model's analysis (cad-brep's analysis-layout.ts: what was measured of it and where each value came from,
@@ -317,15 +371,25 @@ export interface Brep {
  * budget (a mesh cache store's parameters).
  */
 export interface TessellationParameters {
+  /** The primary backend, by its TessellatorInfo name. */
   primaryBackend: string;
+  /** The fallback backend, by its TessellatorInfo name; absent: no fallback. */
   fallbackBackend?: string;
+  /** The primary backend's version (TessellatorInfo.version). */
   primaryBackendVersion: string;
+  /** The fallback backend's version (from TessellatorInfo.backends); absent: no fallback. */
   fallbackBackendVersion?: string;
+  /** The target it was made for. */
   target: TargetName;
+  /** The linear deflection asked (before the target's floor), in millimetres. */
   deflectionLimitMillimeters: number;
+  /** The angular deflection asked of faces, in degrees. */
   surfaceAngleLimitDegrees: number;
+  /** The angular deflection asked of edges, in degrees. */
   edgeAngleLimitDegrees: number;
+  /** The smallest triangle angle asked (the target's, unless given), in degrees. */
   minTriCornerLimitDegrees: number;
+  /** Whether faces in error under the target were kept in the mesh rather than withheld. */
   keepFailingFaces: boolean;
 }
 
@@ -339,6 +403,7 @@ export interface StatedAccuracy {
 
 /** A triangle mesh, with any wireframe curves and points, in the part's coordinates minus `origin`. */
 export interface Mesh {
+  /** The point subtracted from its positions, in the part's coordinates. */
   origin: Vec3;
   /** Read from the part's file, or made from its B-rep by a tessellator; absent: not said (a mesh made by hand). */
   provenance?: 'file' | 'tessellated';
@@ -368,8 +433,11 @@ export interface Mesh {
   statedAccuracy?: StatedAccuracy;
   /** The box of everything it draws, in its coordinates (positions' frame); none if it draws nothing (meshBox). */
   box?: Box;
+  /** 3 numbers a vertex, minus `origin`. */
   positions: Float32Array;
+  /** 3 numbers a vertex: its normal. */
   normals?: Float32Array;
+  /** 3 vertex indices a triangle. */
   indices: Uint32Array;
   /**
    * Which vertices are one point: vertex i is a split of `splitOf[i]`, its class's smallest index, every vertex of a
@@ -382,19 +450,27 @@ export interface Mesh {
    * Index ranges per source face; they partition `indices`. A face may repeat; null for ranges with no known source.
    */
   faces: { source: number | null; start: number; count: number }[];
+  /** The B-rep's edges' polylines, all concatenated, 3 numbers a point. */
   edgePositions?: Float32Array;
+  /**
+   * Each edge's points in `edgePositions` (`start` and `count` in points): its source id or null, its kind, and for a
+   * shared edge `dihedral`, the largest angle between the two faces' normals along it (radians).
+   */
   edges?: { source: number | null; start: number; count: number; kind: EdgeKind; dihedral?: number }[];
   /** Wireframe curves (not faces' edges) as polylines, all concatenated; a curve may repeat, null if unknown. */
   curvePositions?: Float32Array;
+  /** Each curve's points in `curvePositions` (`start` and `count` in points). */
   curves?: { source: number | null; start: number; count: number }[];
   /** Isolated points, and each one's source (or null). */
   points?: Float32Array;
+  /** Each point's source id, or null. */
   pointSources?: (number | null)[];
   /**
    * Outlines of faces that failed to mesh (faceFailures), from the backend (a failed piece's edges) or else the
    * B-rep model (faceOutlines): polylines, all concatenated, one or more a face (its edges).
    */
   faceOutlinePositions?: Float32Array;
+  /** Each outline's points in `faceOutlinePositions` (`start` and `count` in points), and its face's id. */
   faceOutlines?: { source: number; start: number; count: number }[];
   /**
    * The faces at a defect that keeps the mesh from being a closed, oriented manifold over its closed shells: those
@@ -410,34 +486,47 @@ export interface Mesh {
   defectEdgePositions?: Float32Array;
 }
 
+/**
+ * A mesh edge's kind: between two faces (`shared`), a face's seam along a closed surface's period line (`seam`), used
+ * by one face only (`free`), or collapsed to a point at a pole or apex (`degenerate`).
+ */
 export type EdgeKind = 'shared' | 'seam' | 'free' | 'degenerate';
 
+/** A colour, referred to by index from components, part references, parts and instance overrides. */
 export interface Material {
   /**
    * The node's id, unique among the scene's components, placements, parts, materials and layers, below `Scene.nextId`
    * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
    */
   id?: number;
+  /** Its name. */
   name?: string;
   /** RGB in [0, 1], as the source gives it (STEP colours are sRGB). */
   color: Vec3;
   /** 1 opaque, 0 invisible. */
   opacity: number;
+  /** Where it came from. */
   sources: SourceId[];
 }
 
+/** A named group of parts and faces (STEP's presentation layers). */
 export interface Layer {
   /**
    * The node's id, unique among the scene's components, placements, parts, materials and layers, below `Scene.nextId`
    * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
    */
   id?: number;
+  /** Its name. */
   name: string;
+  /** Its description. */
   description?: string;
+  /** Whether it's shown. */
   visible: boolean;
-  /** Members: whole parts, and single faces of parts. */
+  /** Members: whole parts, by index into `Scene.parts`. */
   parts: number[];
+  /** Members: single faces, `part` an index into `Scene.parts` and `face` a face id. */
   faces: { part: number; face: number }[];
+  /** Where it came from. */
   sources: SourceId[];
 }
 
@@ -453,9 +542,12 @@ export interface InstanceOverride {
    * importers can say what a format says per placed part). Absent: everything beneath.
    */
   ref?: number;
+  /** An index into `Scene.materials`: the instance's colour. */
   material?: number;
+  /** False: the instance hidden; true or absent: as its part references say. */
   visible?: boolean;
   /** Per-face materials of this instance's parts (STEP: context-dependent overriding styles on faces). */
   faceMaterials?: { part: number; face: number; material: number }[];
+  /** Where it came from. */
   sources: SourceId[];
 }

@@ -26,7 +26,9 @@ export interface ShellDefects {
   shells: number;
   /** Mesh edges used once, used twice the same way, used more than twice. */
   open: number;
+  /** Mesh edges used twice the same way. */
   misoriented: number;
+  /** Mesh edges used more than twice. */
   nonManifold: number;
   /** Vertices whose triangles in their shell aren't one fan closed around them (a vertex on such an edge too). */
   vertices: number;

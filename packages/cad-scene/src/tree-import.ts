@@ -28,14 +28,18 @@ import { identity, multiply, scaling } from './walk.ts';
 import { scalePart } from './mesh.ts';
 import { classesByPosition, splitConcat, type SplitOfBy } from './split.ts';
 
+/** A node's or mesh's extras, as the file holds them (glTF's `extras`); ours where the file is ours. */
 export type TreeExtras = { [key: string]: unknown };
 
 /** A material as the file has it: sRGB colour and opacity; our extras' scene material index where present. */
 export interface TreeMaterial {
   /** The file's identity for it (shared materials, one scene material). */
   key: string;
+  /** Its name. */
   name?: string;
+  /** RGB in [0, 1], sRGB. */
   color: Vec3;
+  /** 1 opaque, 0 invisible. */
   opacity: number;
   /** Our extras: the scene material it was. */
   index?: number;
@@ -45,8 +49,11 @@ export interface TreeMaterial {
 export interface TreeMesh {
   /** The file's identity for the geometry and its materials (the same key: one part, shared). */
   key: string;
+  /** What it draws. */
   mode: 'triangles' | 'lines' | 'points';
+  /** 3 numbers a vertex, in the node's coordinates. */
   positions: Float32Array;
+  /** 3 numbers a vertex: its normal. */
   normals?: Float32Array;
   /** Triangles or segments (pairs); absent: the vertices in order. */
   indices?: Uint32Array;
@@ -73,13 +80,19 @@ export interface TreeMesh {
   vertexSource?: unknown;
 }
 
+/** A node of the file's tree: its transform, what it draws and its children. */
 export interface TreeNode {
+  /** Its name. */
   name: string;
   /** Its transform within its parent, column-major, in the file's units. */
   matrix: Mat4;
+  /** False: hidden (glTF's KHR_node_visibility). */
   visible: boolean;
+  /** The file's extras on it. */
   extras?: TreeExtras;
+  /** What it draws itself. */
   meshes: TreeMesh[];
+  /** Its children, in the file's order. */
   children: TreeNode[];
 }
 

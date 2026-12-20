@@ -44,6 +44,12 @@ export function assertRigid(scene: Scene): void {
   });
 }
 
+/**
+ * A scene made a row at a time: each placement's transform checked rigid and each reference to a part, component or
+ * material checked added before.
+ *
+ * @throws NotRigidError for a placement that isn't rigid; NotAddedError for a reference to a row not added yet.
+ */
 export class SceneBuilder {
   private readonly scene: Scene;
 
@@ -69,11 +75,13 @@ export class SceneBuilder {
     }
   }
 
+  /** A material; returns its index. */
   addMaterial(m: Material): number {
     this.scene.materials.push(m);
     return this.scene.materials.length - 1;
   }
 
+  /** A layer, its members unchecked; returns its index. */
   addLayer(l: Layer): number {
     this.scene.layers.push(l);
     return this.scene.layers.length - 1;
@@ -119,11 +127,13 @@ export class SceneBuilder {
     }
   }
 
+  /** An instance override, its material checked added (not its path or face materials: validate checks them). */
   addOverride(o: InstanceOverride): void {
     this.index('materials', o.material, 'an override');
     this.scene.overrides.push(o);
   }
 
+  /** A diagnostic, kept in the scene's `diagnostics`. */
   addDiagnostic(d: Diagnostic): void {
     this.scene.diagnostics.push(d);
   }

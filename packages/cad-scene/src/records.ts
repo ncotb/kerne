@@ -84,6 +84,7 @@ export const ORIENTATION = { asShipped: 0, turned: 1 } as const;
  * crit-triangles' expected counts aren't the records': triage counts them (triage.ts).
  */
 export interface RecordInputs {
+  /** The part's size (cad-geom's partSize); absent, unknown: the records' partSize NaN. */
   partSize?: number;
   /** false: no edge records (a caller keeping its own, recordFilled's). */
   edges?: false;

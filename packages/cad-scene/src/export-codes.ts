@@ -126,6 +126,7 @@ function stepWriteWords({ problem, count, ids }: ExportDiagnosticData['export.st
   return `${count === 1 ? '' : `${count} x `}${STEP_WRITE_WORDS[problem]}${idWords}`;
 }
 
+/** Each exporter code's message from its data. */
 export const EXPORT_MESSAGES: { readonly [C in keyof ExportDiagnosticData]: (data: ExportDiagnosticData[C]) => string }
   = {
     'export.stepWrite': (x) => (x.writing ? 'writing STEP: ' : '')

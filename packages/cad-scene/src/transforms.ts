@@ -7,7 +7,9 @@
 import type { Mat4, Scene } from './scene.ts';
 import { partInstances } from './walk.ts';
 
+/** What a transform does beyond turning, moving and scaling evenly: a mirror, axes scaled differently, or a shear. */
 export type TransformKind = 'reflection' | 'nonUniformScale' | 'shear';
+/** Every TransformKind, in the order counts are described. */
 export const TRANSFORM_KINDS: readonly TransformKind[] = ['reflection', 'nonUniformScale', 'shear'];
 
 /**
@@ -37,6 +39,7 @@ export function transformKinds(m: Mat4): TransformKind[] {
 /** How many transforms do each. */
 export type TransformCounts = Record<TransformKind, number>;
 
+/** New counts, each kind 0. */
 export const noTransformCounts = (): TransformCounts => ({ reflection: 0, nonUniformScale: 0, shear: 0 });
 
 /** Adds a transform to counts; the kinds it does. */
@@ -46,6 +49,7 @@ export function countTransform(counts: TransformCounts, m: Mat4): TransformKind[
   return kinds;
 }
 
+/** How many of a scene's transforms do each kind (transformUse). */
 export interface TransformUse {
   /** The scene's own transforms: occurrences' and part references' (a tree written as it is: glTF). */
   own: TransformCounts;

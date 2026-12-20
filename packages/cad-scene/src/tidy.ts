@@ -16,16 +16,21 @@ import { recordAcross } from './records.ts';
 import type { TessellationResult, WorkMeter } from './tessellator.ts';
 import { zipJoin } from './zip.ts';
 
+/** What tidyResult does to a result: each step on where true. */
 export interface TidyOptions {
   /** The request's linear deflection. */
   deflection: number;
   /** The request's angular deflection, radians, for the mesh judge (MeshJudge.judge's `angle`). */
   angularDeflection?: number;
+  /** Zip the fallback's faces (`taken`) where the join would leave them open (zipJoin). */
   zip: boolean;
+  /** Join the open edges (joinResult). */
   join: boolean;
+  /** Fill the sliver faces without triangles (fillResult). */
   fill: boolean;
   /** fillResult's byTolerance. */
   fillTolerance: boolean;
+  /** Turn over shells facing into the material (orientResult). */
   orient: boolean;
   /** A composite's faces from the fallback (zipped where the join would leave them open); none, nothing zipped. */
   taken?: readonly number[];
@@ -37,7 +42,12 @@ export interface TidyOptions {
 
 /** A tidied result, and the join's report on it where asked (TidyOptions.report). */
 export interface Tidied {
+  /** The tidied result. */
   result: TessellationResult;
+  /**
+   * With TidyOptions.report: the edges still open, by id, and for those not joined for one face's boundary, each
+   * edge's id with that face's (Joined's `open` and `culprits`).
+   */
   joined?: { open: number[]; culprits: [number, number][] };
 }
 
@@ -56,9 +66,13 @@ export function tidyResult(d: BrepData, r: TessellationResult, o: TidyOptions): 
  * result is first composed (composeResults) with `with`'s meshes of `faces`.
  */
 export interface TidyRequest {
+  /** The part's B-rep model's buffer. */
   model: Uint8Array;
+  /** The result to tidy (with `compose`, the primary's). */
   result: TessellationResult;
+  /** How to tidy it. */
   options: TidyOptions;
+  /** Where given, `result` first composed with `with`'s meshes of the faces `faces` (by id). */
   compose?: { with: TessellationResult; faces: number[] };
 }
 
@@ -84,10 +98,12 @@ export function tidyJob(req: TidyRequest): Tidied {
 
 /** What poolTidier needs of a pool: kerne-workers' KernePool, its `run` and its limits. */
 export interface TidyRunner {
+  /** Runs `job`'s export on `input` in a worker under the given limits, resolving to its output. */
   run<T>(job: { module: string; export: string }, input: unknown,
     opts?: { meter?: WorkMeter; timeoutMs?: number; cpuTimeoutMs?: number }): Promise<T>;
-  /** Its requests' limits (ms, 0 none), which a tidy runs under too. */
+  /** Its requests' time limit (ms, 0 none), which a tidy runs under too. */
   readonly timeoutMs?: number;
+  /** Its requests' CPU-time limit (ms, 0 none), which a tidy runs under too. */
   readonly cpuTimeoutMs?: number;
 }
 

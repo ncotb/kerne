@@ -31,6 +31,7 @@ import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 import { partMeter, spanOf } from './work.ts';
 import { describeWires, missingWires, noneMissing } from './wires.ts';
 
+/** How tessellateScene meshes a scene's parts: the target, the limits, which parts, how many at once. */
 export interface TessellateOptions {
   /** The meshing profile (profiles.ts), default DEFAULT_MESH_PROFILE; the deflections below replace its values. */
   profile?: MeshProfile;
@@ -47,6 +48,7 @@ export interface TessellateOptions {
   minAngle?: number;
   /** Each part's memory budget in bytes (TessellationRequest's memoryBudget); default the backend's. */
   memoryBudget?: number;
+  /** Also give the meshes their B-rep edges as polylines (Mesh.edges). Default false. */
   edges?: boolean;
   /** Only these parts (indices); default every brep part the backend supports. */
   parts?: readonly number[];
@@ -171,12 +173,14 @@ export interface TessellateOptions {
   signal?: AbortSignal;
 }
 
+/** What tessellateScene made: the meshes, and what went wrong. */
 export interface TessellateResult {
   /**
    * The meshes this call made, by part index, also the parts' slots (meshForExport with `forExport`). Parts that
    * failed are absent; their problems are in `diagnostics`.
    */
   meshes: Map<number, Mesh>;
+  /** Every part's diagnostics: what was left out, faces in error, parts that failed. */
   diagnostics: Diagnostic[];
 }
 
