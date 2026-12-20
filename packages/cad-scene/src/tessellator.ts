@@ -267,6 +267,35 @@ export interface FaceRecords {
    * measured on the filled mesh; 0 otherwise.
    */
   filled: Uint8Array;
+  /**
+   * crit-edge-distance: the records of the model's edges, its faces' boundary judged edge by edge; absent where not
+   * recorded (records read from a file form that doesn't carry them), so the criterion is unchecked.
+   */
+  edges?: EdgeRecords;
+}
+
+/**
+ * Each model edge's record for crit-edge-distance (records.ts' edgeRecords), a row per edge id the model's faces use,
+ * columns per value: how far its polyline in the result lies from its 3D curve, and the faces it classes.
+ */
+export interface EdgeRecords {
+  entityId: Uint32Array;
+  /** The polyline's chords in the result (its pieces' summed); 0 where the result has none for it. */
+  segments: Uint32Array;
+  /**
+   * The edge's tolerance: the largest of its own, its end vertices' and the part's (faceTolerance's part); on an id
+   * several rows of the model share, the largest of theirs.
+   */
+  tolerance: Float64Array;
+  /**
+   * The worst distance of its polyline from its 3D curve (millimetres), found as records.ts's CHECK says (NaN where it
+   * has no value; 0 where not applicable: no 3D curve).
+   */
+  maxEdgeDeflectionMillimeters: Float64Array;
+  edgeDeflectionCheck: Uint8Array;
+  /** The ids of the faces using each edge: those of row k at `faceIds[faceStart[k]]` to `faceIds[faceStart[k + 1]]`. */
+  faceStart: Uint32Array;
+  faceIds: Uint32Array;
 }
 
 /**
@@ -482,6 +511,11 @@ export interface TessellationResult {
    */
   reported?: { entityId: number; deflectionCheck: number; maxSurfaceDeflectionMillimeters: number;
     surfaceAngleCheck: number; maxSurfaceAngleDeviationRadians: number; expected: number; angleExcluded?: number }[];
+  /**
+   * What the backend bounds of its own edges' polylines (tess-kerne's): each edge's id and an upper bound on its
+   * polyline's distance from its 3D curve (millimetres; NaN where it has none), a row per edge id it meshed.
+   */
+  reportedEdges?: { entityId: Uint32Array; bound: Float64Array };
   /** Each face's triage record, with TessellationRequest.records. */
   records?: FaceRecords;
   /**

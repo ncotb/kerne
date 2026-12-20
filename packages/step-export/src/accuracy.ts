@@ -1,9 +1,10 @@
 // A mesh's accuracy as its records prove it, for a TESSELLATED_SHAPE_REPRESENTATION_WITH_ACCURACY_PARAMETERS: the
 // worst over the faces written, each stated only where every face written has a measured worst or an upper bound on
 // it, since what a file states another system may rely on. A sampled worst is a lower bound: it proves nothing about
-// the true worst.
+// the true worst. The chordal deviation takes each face's edges too (crit-edge-distance): the faces' own distance
+// leaves out their boundary's sides, which lie along the edges' polylines.
 
-import { CHECK, IdMap, type Mesh } from '@ncotb/cad-scene';
+import { CHECK, edgesByFace, IdMap, type Mesh } from '@ncotb/cad-scene';
 
 /** Accuracy parameters in millimetres and radians, each absent where not proven or not positive. */
 export interface MeshAccuracy {
@@ -17,8 +18,10 @@ export interface MeshAccuracy {
 
 /**
  * What `mesh`'s faceTriageRecords prove of the faces it writes (those with triangles): per face, crit-distance's and
- * crit-angle's worst where measured or bounded (records.ts's CHECK), and the longest edge. Each is the worst over the
- * faces, and absent if a face written has no record, no such value, or the result isn't positive.
+ * crit-angle's worst where measured or bounded (records.ts's CHECK), the chordal deviation with its edges' polylines'
+ * (crit-edge-distance's, each measured or bounded: none recorded, or any edge of it not, proves none), and the longest
+ * edge. Each is the worst over the faces, and absent if a face written has no record, no such value, or the result
+ * isn't positive.
  */
 export function measuredAccuracy(mesh: Mesh): MeshAccuracy {
   const rec = mesh.faceTriageRecords;
@@ -26,6 +29,18 @@ export function measuredAccuracy(mesh: Mesh): MeshAccuracy {
   // (By IdMap: one row per face, and a part's faces aren't bounded below a Map's limit.)
   const rows = new IdMap<number>();
   rec.entityId.forEach((id, k) => rows.set(id, k));
+  const edges = rec.edges, byFace = edgesByFace(rec);
+  /** A face's edges' proven worst (0 for none), or undefined where it has no edge records or an edge isn't proven. */
+  const edgeWorst = (id: number): number | undefined => {
+    if (!edges || !byFace) return undefined;
+    let worst = 0;
+    for (const k of byFace.get(id) ?? []) {
+      const v = proven(edges.edgeDeflectionCheck[k]!, edges.maxEdgeDeflectionMillimeters[k]!);
+      if (v === undefined) return undefined;
+      worst = Math.max(worst, v);
+    }
+    return worst;
+  };
   let chordal: number | undefined = 0, angular: number | undefined = 0, edge: number | undefined = 0;
   /** A check's proven worst, or undefined: its value where measured or bounded. */
   const proven = (check: number, value: number) => (check === CHECK.measured || check === CHECK.bounded)
@@ -36,7 +51,9 @@ export function measuredAccuracy(mesh: Mesh): MeshAccuracy {
     ranges.push(f);
     const k = f.source === null ? undefined : rows.get(f.source);
     if (k === undefined) return {};
-    const d = proven(rec.deflectionCheck[k]!, rec.maxSurfaceDeflectionMillimeters[k]!);
+    const surface = proven(rec.deflectionCheck[k]!, rec.maxSurfaceDeflectionMillimeters[k]!);
+    const along = edgeWorst(f.source!);
+    const d = surface === undefined || along === undefined ? undefined : Math.max(surface, along);
     // (The records' angles in degrees, STEP's plane angles in radians.)
     const deg = proven(rec.surfaceAngleCheck[k]!, rec.maxSurfaceAngleDeviationDegrees[k]!);
     const a = deg === undefined ? undefined : deg * Math.PI / 180;

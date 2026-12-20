@@ -105,9 +105,11 @@ const whyOf = (k: number): OracleWhy | undefined => (k > 0 && k < WHYS.length ? 
 
 /** Numbers per face co_judge_mesh writes (its kJudgeOut). */
 const OUT = 18;
+/** Numbers per polyline co_judge_edges writes (its kEdgeJudgeOut). */
+const EDGE_OUT = 6;
 
 /** The module's C API version this layer speaks (co_api_version). */
-const API_VERSION = 14;
+const API_VERSION = 15;
 
 /** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
 /** What an Oracle refuses, a caller's bug, by OracleError's code: its data. */
@@ -123,6 +125,8 @@ export interface OracleErrorData {
   module: { missing?: string; version?: { have: number; want: number } };
   /** judgeMesh's face (by its place in the mesh's faces) whose triangles' range runs past the indices. */
   faceRange: { face: number; start: number; count: number; indices: number };
+  /** judgeEdges' polyline (by its place in the mesh's edges) whose range runs past the points. */
+  edgeRange: { edge: number; start: number; count: number; points: number };
 }
 /** An OracleError's kind (OracleErrorData has each one's data). */
 export type OracleErrorCode = keyof OracleErrorData;
@@ -135,6 +139,8 @@ const ORACLE_ERROR_MESSAGES: { readonly [C in OracleErrorCode]: (d: OracleErrorD
     + 'module), with its glue from the same build',
   faceRange: (d) => `cad-oracle: the mesh's face ${d.face} runs past its ${d.indices} indices (from ${d.start}, `
     + `${d.count} of them)`,
+  edgeRange: (d) => `cad-oracle: the mesh's edge polyline ${d.edge} runs past its ${d.points} points (from `
+    + `${d.start}, ${d.count} of them)`,
 };
 
 /** An Oracle's refusal: `code` its kind, `data` its facts, the message made from them. */
@@ -443,6 +449,38 @@ export interface MeshJudgement {
   skips: { degenerate: number; singular: number; thin: number; noNormal: number; uncertain: number };
 }
 
+/** A mesh's edges as judgeEdges reads them (cad-scene's TessellationResult has them, edges asked for). */
+export interface JudgedEdges {
+  /** The part's origin, which the points are relative to. */
+  readonly origin: ArrayLike<number>;
+  /** Every polyline's points, concatenated, 3 floats each. */
+  readonly edgePositions: Float32Array;
+  /** Each polyline: its edge's id (null: none, not judged) and its range of the points (in points). */
+  readonly edges: readonly { readonly entityId: number | null; readonly start: number; readonly count: number }[];
+}
+
+/**
+ * judgeEdges' answer: a row per edge id the polylines have (not null), in the order each first comes, a split edge's
+ * polylines as one: crit-edge-distance's value (`deviation`, mm, the worst over its polylines; NaN where not judged:
+ * no 3D curve, no parameters, a polyline of fewer than two points, or no edge of that id or several), its chords
+ * (`segments`) and its tolerance (the largest of its own, its vertices' and the part's; NaN without an edge); the
+ * samples and the work of the distances (edgeDistance's starts and steps that came nearer), over every edge.
+ */
+export interface EdgeJudgement {
+  /** Each edge's id. */
+  entityId: Uint32Array;
+  /** Each edge's worst distance of its polylines from its 3D curve found (mm); NaN where not judged. */
+  deviation: Float64Array;
+  /** Each edge's chords judged. */
+  segments: Uint32Array;
+  /** Each edge's tolerance (mm). */
+  tolerance: Float64Array;
+  /** The samples judged, over every edge. */
+  samples: number;
+  /** The distances' work, over every edge. */
+  work: number;
+}
+
 /** The oracle of one model: its own copy of the buffer in the module, until dispose. */
 export class Oracle {
   private readonly x: OracleExports;
@@ -652,6 +690,65 @@ export class Oracle {
       return out;
     } finally {
       x._free(p), x._free(q), x._free(r), x._free(o);
+    }
+  }
+
+  /**
+   * A mesh's edges' polylines judged against the model, each against its edge's 3D curve (oracle.h's judgeEdge and
+   * EdgeJudgement): a row per edge id (EdgeJudgement). Polylines with no id aren't judged.
+   */
+  judgeEdges(mesh: JudgedEdges): EdgeJudgement {
+    const x = this.x, n = mesh.edges.length, ep = mesh.edgePositions, np = Math.floor(ep.length / 3);
+    for (let k = 0; k < n; k++) {
+      const { start, count } = mesh.edges[k]!;
+      if (start < 0 || count < 0 || start + count > np) {
+        throw new OracleError('edgeRange', { edge: k, start, count, points: np });
+      }
+    }
+    // Rows: each id's place, in the order it first comes (the polylines sorted by id then place, typed: a part's
+    // edges can outgrow a Map).
+    let withId = 0;
+    for (const e of mesh.edges) if (e.entityId !== null) withId++;
+    const order = new Uint32Array(withId);
+    for (let k = 0, j = 0; k < n; k++) if (mesh.edges[k]!.entityId !== null) order[j++] = k;
+    const idOf = (k: number) => mesh.edges[k]!.entityId!;
+    order.sort((a, b) => idOf(a) - idOf(b) || a - b);
+    const rowOf = new Uint32Array(n), firsts: number[] = [];
+    for (let j = 0; j < withId; j++) if (j === 0 || idOf(order[j]!) !== idOf(order[j - 1]!)) firsts.push(order[j]!);
+    const byFirst = Uint32Array.from(firsts).sort();
+    const m = byFirst.length, place = new Uint32Array(n);
+    for (let i = 0; i < m; i++) place[byFirst[i]!] = i;
+    for (let j = 0, first = 0; j < withId; j++) {
+      if (j === 0 || idOf(order[j]!) !== idOf(order[j - 1]!)) first = order[j]!;
+      rowOf[order[j]!] = place[first]!;
+    }
+    const out: EdgeJudgement = { entityId: Uint32Array.from(byFirst, idOf), deviation: new Float64Array(m).fill(NaN),
+      segments: new Uint32Array(m), tolerance: new Float64Array(m).fill(NaN), samples: 0, work: 0 };
+    const p = x._malloc(Math.max(4, 12 * np)), r = x._malloc(Math.max(4, 12 * n));
+    const o = x._malloc(Math.max(8, 8 * EDGE_OUT * n));
+    try {
+      new Float32Array(x.HEAPU8.buffer, p, 3 * np).set(ep.length === 3 * np ? ep : ep.subarray(0, 3 * np));
+      const F = new Uint32Array(x.HEAPU8.buffer, r, 3 * n);
+      for (let k = 0; k < n; k++) {
+        const e = mesh.edges[k]!;
+        F[3 * k] = e.entityId ?? 0, F[3 * k + 1] = e.start, F[3 * k + 2] = e.entityId === null ? 0 : e.count;
+      }
+      x._co_judge_edges!(this.live(), p, np, mesh.origin[0]!, mesh.origin[1]!, mesh.origin[2]!, r, n, o);
+      const O = x.HEAPF64.subarray(o / 8, o / 8 + EDGE_OUT * n);
+      // (An id on no edge row or several: every polyline of it unjudged, its deviation and tolerance NaN.)
+      for (let k = 0; k < n; k++) {
+        const id = mesh.edges[k]!.entityId;
+        if (id === null) continue;
+        const i = rowOf[k]!, at = EDGE_OUT * k;
+        out.tolerance[i] = O[at + 1]!;
+        if (O[at + 2]! & 1) {
+          out.deviation[i] = Number.isNaN(out.deviation[i]!) ? O[at]! : Math.max(out.deviation[i]!, O[at]!);
+        }
+        out.segments[i] = out.segments[i]! + O[at + 3]!, out.samples += O[at + 4]!, out.work += O[at + 5]!;
+      }
+      return out;
+    } finally {
+      x._free(p), x._free(r), x._free(o);
     }
   }
 

@@ -14,10 +14,16 @@ const DEG = Math.PI / 180;
 /**
  * Faces 21 and 22 written (a triangle each), 23 withheld (no triangles, in the records with a worse value than any
  * written face's and no longest edge). Face 21 measured (0.001 mm, 6 degrees, edge 1.5); face 22 bounded (0.07 mm,
- * 20 degrees), edge sqrt 2.
+ * 20 degrees), edge sqrt 2. Their edges (row: id, faces): 0: 5, 21 and 22, measured 0.002; 1: 6, 21, bounded 0.03;
+ * 2: 7, 22 and 23, measured 0.01; 3: 8, 23 alone, measured 9.
  */
 function mesh(): Mesh {
   const r = emptyRecords([21, 22, 23], 2);
+  r.edges = { entityId: Uint32Array.of(5, 6, 7, 8), segments: Uint32Array.of(1, 1, 1, 1),
+    tolerance: Float64Array.of(1e-5, 1e-5, 1e-5, 1e-5),
+    maxEdgeDeflectionMillimeters: Float64Array.of(0.002, 0.03, 0.01, 9),
+    edgeDeflectionCheck: Uint8Array.of(CHECK.measured, CHECK.bounded, CHECK.measured, CHECK.measured),
+    faceStart: Uint32Array.of(0, 2, 3, 5, 6), faceIds: Uint32Array.of(21, 22, 21, 22, 23, 23) };
   r.deflectionCheck.set([CHECK.measured, CHECK.bounded, CHECK.measured]);
   r.maxSurfaceDeflectionMillimeters.set([1e-3, 0.07, 9]);
   r.surfaceAngleCheck.set([CHECK.measured, CHECK.bounded, CHECK.measured]);
@@ -64,6 +70,9 @@ test('a value not proven on one face written: that parameter not stated, the oth
 test('zero not stated: the measures are positive', () => {
   const m = mesh();
   rec(m).maxSurfaceDeflectionMillimeters.set([0, 0]), rec(m).maxSurfaceAngleDeviationDegrees.set([0, 0]);
+  // (The faces' own 0, their edges' the chordal.)
+  assert.deepEqual(measuredAccuracy(m), { chordal: 0.03, maximumEdge: 1.5 });
+  rec(m).edges!.maxEdgeDeflectionMillimeters.fill(0);
   assert.deepEqual(measuredAccuracy(m), { maximumEdge: 1.5 });
 });
 
@@ -89,4 +98,37 @@ test('nothing stated where a written triangle has no record: no records, a face 
   const empty = mesh();
   empty.indices = new Uint32Array(), empty.faces = [];
   assert.deepEqual(measuredAccuracy(empty), {});
+});
+
+test('the chordal deviation with the faces\' edges: the worst of a face\'s own and its edges\', each proven; an edge '
+  + 'only a withheld face uses not counted', () => {
+  // An edge of 21 past every face's own distance: the chordal its value.
+  const m = mesh();
+  rec(m).edges!.maxEdgeDeflectionMillimeters[1] = 0.2;
+  assert.deepEqual(measuredAccuracy(m), { chordal: 0.2, angular: 20 * DEG, maximumEdge: 1.5 });
+  // Of 22 alone too (an edge 23 shares).
+  const n = mesh();
+  rec(n).edges!.maxEdgeDeflectionMillimeters[2] = 0.5;
+  assert.equal(measuredAccuracy(n).chordal, 0.5);
+  // An edge not proven (sampled, unmeasured, unmeasurable, not applicable: no 3D curve), or proven with no finite
+  // value: no chordal; but one only the withheld face uses, whatever it is, changes nothing.
+  for (const code of [CHECK.sampled, CHECK.unmeasured, CHECK.unmeasurable, CHECK.notApplicable]) {
+    const x = mesh();
+    rec(x).edges!.edgeDeflectionCheck[1] = code;
+    assert.deepEqual(measuredAccuracy(x), { angular: 20 * DEG, maximumEdge: 1.5 }, `edge ${code}`);
+    const y = mesh();
+    rec(y).edges!.edgeDeflectionCheck[3] = code;
+    assert.deepEqual(measuredAccuracy(y), { chordal: 0.07, angular: 20 * DEG, maximumEdge: 1.5 }, `withheld ${code}`);
+  }
+  const inf = mesh();
+  rec(inf).edges!.maxEdgeDeflectionMillimeters[0] = Infinity;
+  assert.equal(measuredAccuracy(inf).chordal, undefined);
+  // No edge records (STEP's text form doesn't carry them): no chordal. A face without edges: its own alone.
+  const bare = mesh();
+  delete rec(bare).edges;
+  assert.deepEqual(measuredAccuracy(bare), { angular: 20 * DEG, maximumEdge: 1.5 });
+  const lone = mesh();
+  rec(lone).edges = { ...rec(lone).edges!, faceStart: Uint32Array.of(0, 0, 0, 0, 0), faceIds: new Uint32Array(0) };
+  rec(lone).maxSurfaceDeflectionMillimeters[1] = 0.04;
+  assert.equal(measuredAccuracy(lone).chordal, 0.04);
 });

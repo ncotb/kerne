@@ -35,6 +35,7 @@ const uint32_t* tc_faces();
 int tc_num_edges();
 const uint32_t* tc_edges();
 const float* tc_edge_angles();
+const double* tc_edge_bounds();
 int tc_num_edge_points();
 const float* tc_edge_positions();
 int tc_num_curves();
@@ -226,6 +227,7 @@ napi_value array(napi_env env, napi_callback_info info) {
   if (s == "faces") return copy(env, u32, tc_faces(), size_t(tc_num_faces()) * 3, 4);
   if (s == "edges") return copy(env, u32, tc_edges(), size_t(tc_num_edges()) * 4, 4);
   if (s == "edgeAngles") return copy(env, f32, tc_edge_angles(), size_t(tc_num_edges()), 4);
+  if (s == "edgeBounds") return copy(env, f64, tc_edge_bounds(), size_t(tc_num_edges()), 8);
   if (s == "edgePositions") return copy(env, f32, tc_edge_positions(), size_t(tc_num_edge_points()) * 3, 4);
   if (s == "curves") return copy(env, u32, tc_curves(), size_t(tc_num_curves()) * 3, 4);
   if (s == "curvePositions") return copy(env, f32, tc_curve_positions(), size_t(tc_num_curve_points()) * 3, 4);
