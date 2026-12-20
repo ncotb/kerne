@@ -658,7 +658,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   let triage: typeof triageJob = triageJob;
   // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
   // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
-  // are CHECK.noJudge, said once.)
+  // stay CHECK.unmeasured, said once.)
   let oracleFailed: string | undefined;
   if (meshing) try {
     oracleFailed = await oracleHere();

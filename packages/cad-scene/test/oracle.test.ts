@@ -14,7 +14,7 @@ import { NO_MESH_JUDGE, setAreaOracle, setMeshJudge } from '../src/index.ts';
 import { areaOracle, init as initOracle } from '@ncotb/cad-oracle';
 import './geom-module.ts';
 
-// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 // cad-oracle as this thread's area oracle, as every host that judges sets it (cad-scene has none of its own).
 setAreaOracle(areaOracle(await initOracle()));
