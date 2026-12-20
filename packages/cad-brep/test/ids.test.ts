@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BrepBuilder, brepFromJson, brepToJson, decode, ID_TABLES, largestId, openBrep, validateBrep, withFreshIds }
-  from '../src/index.ts';
+import { BrepBuilder, type BrepData, brepFromJson, brepToJson, decode, ID_TABLES, idEdits, largestId, openBrep,
+  validateBrep, withFreshIds } from '../src/index.ts';
 
 // Two points' curves and a plane, as items: the first curve given #5, the rest none.
 function model(firstFreshId?: number) {
@@ -111,4 +111,42 @@ test('the counter above every id: JSON keeps it; a baked or instanced model take
   b.addItem({ kind: 'instance', ref: item, transform: MOVE, id: 7 });
   const copies = b.finish().copy;
   assert.deepEqual([[...copies.id], [...copies.source]], [[900, 901], [5, 5]]);
+});
+
+test('idEdits: an edit keeps ids where every id stays in its table or is fresh, the counter never lowered', () => {
+  // Curve #5, a copy row #20 of it, then fresh ids above that: a curve #21 and a plane #22, the counter 23.
+  const b = model();
+  b.addCopy({ id: 20, source: 5, path: [] });
+  const d = b.finish();
+  assert.deepEqual([[...d.curve.id], [...d.surface.id], d.part.nextId[0]], [[5, 21], [22], 23]);
+  const edit = (f: (x: BrepData) => void) => {
+    const x = openBrep(d.buffer.slice(0));
+    f(x);
+    return idEdits(d, x);
+  };
+  assert.deepEqual(idEdits(d, d), []);
+  // Fresh ids (at least the old counter) for rows and copies, the counter raised: kept.
+  assert.deepEqual(edit((x) => { x.curve.id[1] = 30; x.copy.id[0] = 31; x.part.nextId[0] = 32; }), []);
+  // Two rows of one table trading ids: each id still one its table had.
+  assert.deepEqual(edit((x) => { x.curve.id[0] = 21; x.curve.id[1] = 5; }), []);
+  assert.deepEqual(edit((x) => { x.part.nextId[0] = 22; }), [{ kind: 'counterLowered', before: 23, after: 22 }]);
+  // An id below the counter no row had (a removed row's, say), and one another table's row had.
+  assert.deepEqual(edit((x) => { x.curve.id[1] = 4; }), [{ kind: 'reused', table: 'curve', row: 1, id: 4 }]);
+  assert.deepEqual(edit((x) => { x.surface.id[0] = 21; }),
+    [{ kind: 'moved', table: 'surface', row: 0, id: 21, was: 'curve' }]);
+  // A copy's id below the counter that wasn't a copy's: one no row had, or a row's (a row's id is no copy's).
+  assert.deepEqual(edit((x) => { x.copy.id[0] = 7; }), [{ kind: 'reused', table: 'copy', row: 0, id: 7 }]);
+  assert.deepEqual(edit((x) => { x.copy.id[0] = 21; }), [{ kind: 'reused', table: 'copy', row: 0, id: 21 }]);
+  // The id just below the counter is no fresh one: the plane's, moved to the curve.
+  assert.deepEqual(edit((x) => { x.curve.id[1] = 22; x.surface.id[0] = 30; x.part.nextId[0] = 31; }),
+    [{ kind: 'moved', table: 'curve', row: 1, id: 22, was: 'surface' }]);
+  // A fresh copy of nothing there was; of a row the edit made, kept; a kept copy whose source is gone, kept.
+  assert.deepEqual(edit((x) => { x.copy.id[0] = 40; x.copy.source[0] = 9; x.part.nextId[0] = 41; }),
+    [{ kind: 'unsourced', row: 0, id: 40, source: 9 }]);
+  assert.deepEqual(edit((x) => {
+    x.copy.id[0] = 40; x.copy.source[0] = 33; x.curve.id[1] = 33; x.part.nextId[0] = 41;
+  }), []);
+  assert.deepEqual(edit((x) => { x.curve.id[0] = 24; x.part.nextId[0] = 25; }), []);
+  // Items left out (an item holds its row's id).
+  assert.deepEqual(edit((x) => { x.item.id[0] = 3; }), []);
 });

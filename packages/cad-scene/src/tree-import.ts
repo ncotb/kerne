@@ -26,6 +26,10 @@ import { RECORDS_VERSION } from './records.ts';
 import { leafParts } from './leaf.ts';
 import { identity, multiply, scaling } from './walk.ts';
 import { scalePart } from './mesh.ts';
+import { isNodeId } from './scene-ids.ts';
+
+/** A node id from our extras, as a node's spread: absent where it isn't a valid one (isNodeId). */
+const idOf = (v: unknown): { id?: number } => (isNodeId(v) ? { id: v } : {});
 
 export type TreeExtras = { [key: string]: unknown };
 
@@ -311,7 +315,8 @@ function placementOf(ch: TreeNode, part: number): PartRef {
 function ourPart(ch: TreeNode, b: Builder): number {
   // (The node named as its placement is; the part's own name in our extras, from 2026-11-01.)
   const name = typeof ch.extras?.partName === 'string' ? ch.extras.partName : ch.name;
-  const i = b.part(`ours:${num(ch.extras?.part)}`, () => ({ name, sources: sourcesOf(ch.extras?.sources),
+  const i = b.part(`ours:${num(ch.extras?.part)}`, () => ({ ...idOf(ch.extras?.partId), name,
+    sources: sourcesOf(ch.extras?.sources),
     properties: propertiesOf(ch.extras?.properties), origin: [0, 0, 0] as Vec3,
     ...(typeof ch.extras?.closed === 'boolean' ? { closed: ch.extras.closed } : {}),
     ...(measuresFrom(ch.extras?.measures) ? { measures: measuresFrom(ch.extras?.measures)! } : {}) }));
@@ -364,7 +369,8 @@ function fromOurs(root: TreeNode, b: Builder): { roots: Occurrence[]; rootParts:
   const byNode = new Map<TreeNode, Comp>();
   const isPart = (n: TreeNode) => num(n.extras?.part) !== undefined;
   const compOf = (n: TreeNode): number | undefined => num(obj(n.extras?.component)?.index);
-  const occurrence = (n: TreeNode, component: number, compName: string): Occurrence => ({ component,
+  const occurrence = (n: TreeNode, component: number, compName: string): Occurrence => ({ ...idOf(n.extras?.id),
+    component,
     transform: n.matrix, ...(n.name !== compName ? { name: n.name } : {}),
     sources: sourcesOf(n.extras?.sources), properties: propertiesOf(n.extras?.properties) });
   // (A child's index in its parent component, the last of its path, where it has one: siblings alike in name and
@@ -383,7 +389,8 @@ function fromOurs(root: TreeNode, b: Builder): { roots: Occurrence[]; rootParts:
     if (!c) {
       const ce = obj(n.extras?.component);
       const external = obj(n.extras?.external);
-      const comp: Component = { name: typeof ce?.name === 'string' ? ce.name : n.name, sources: sourcesOf(ce?.sources),
+      const comp: Component = { ...idOf(ce?.id), name: typeof ce?.name === 'string' ? ce.name : n.name,
+        sources: sourcesOf(ce?.sources),
         properties: propertiesOf(ce?.properties), parts: [], children: [],
         ...(external && typeof external.uri === 'string' ? { external: { uri: external.uri,
           ...(typeof external.format === 'string' ? { format: external.format } : {}) } } : {}) };
@@ -729,6 +736,15 @@ export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: 
     if (k !== undefined) r.transform = multiply(r.transform, scaling(1 / k));
   };
   if (b.partUnits.size) for (const r of [...b.components.flatMap((c) => c.parts), ...rootParts]) unscale(r);
+  // Ours: the written ids' counter (the importers give the nodes without an id theirs above it, giveSceneIds), and
+  // the materials' ids by their index.
+  if (ours && isNodeId(root.extras?.nextId)) scene.nextId = root.extras.nextId;
+  if (ours && Array.isArray(root.extras?.materialIds)) {
+    root.extras.materialIds.forEach((id: unknown, i: number) => {
+      const m = b.materials[i];
+      if (m && isNodeId(id)) m.id = id;
+    });
+  }
   const bounds = ours ? boundsFrom(root.extras?.bounds) : undefined;
   if (bounds) scene.bounds = bounds;
   // The source's unit: our extras' (the file we exported from), else the format's (metres; `frame` scales by it).

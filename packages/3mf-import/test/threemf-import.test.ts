@@ -4,9 +4,11 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import fs from 'node:fs';
 import path from 'node:path';
 import { exportView, identity, leafParts, multiply, partInstances, placedName, pruneView, scaleMesh, scaling,
+  sceneNodes,
   tessellateScene, validate, viewDifferences, type ExportNode, type Mat4, type Mesh, type Occurrence, type PartRef,
   type Diagnostic, type Scene, CHECK } from '@ncotb/cad-scene';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
+import { idsOf, numbered } from '../../cad-scene/test/node-ids.ts';
 import { float32Text, threemf, transformText, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
@@ -955,5 +957,19 @@ test('our 3MF read back: each part\'s mesh a file mesh (no level), with the reco
   for (const p of plain.parts) {
     assert.deepEqual([p.meshesFromFile?.length, 'lods' in p, p.meshesFromFile?.[0]!.provenance,
       p.meshesFromFile?.[0]!.tessParams], [1, false, 'file', undefined]);
+  }
+});
+
+test('our extras (the tree, with an item per placed part) carry the scene\'s node ids and counter back as written; '
+  + 'as components (no tree) or without extras, numbered afresh', () => {
+  const s = numbered(source());
+  // (The open sheet written as a surface, so every part is.)
+  const back = import3mf(exported(s, { extras: true, hidden: 'keep', nonManifold: 'surface' }));
+  assert.deepEqual([said(back), validate(back.scene)], [[], []]);
+  assert.deepEqual(idsOf(back.scene), idsOf(s));
+  for (const o of [{}, { extras: true, build: 'assembly' }] as ThreeMfOptions[]) {
+    const plain = import3mf(exported(s, o)).scene;
+    const ids = [...sceneNodes(plain)].map((n) => n.node.id!).sort((a, b) => a - b);
+    assert.deepEqual([ids[0], plain.nextId], [1, ids.at(-1)! + 1], JSON.stringify(o));
   }
 });

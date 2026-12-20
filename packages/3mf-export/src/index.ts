@@ -338,8 +338,10 @@ class Writer {
       const comp = this.scene.components[n.component]!;
       const parts = partsOf(n, n.parts);
       return { name: n.name, matrix: Array.from(n.transform), extras: {
+        ...(n.occurrence.id !== undefined ? { id: n.occurrence.id } : {}),
         ...sourced(n.occurrence.sources, n.occurrence.properties),
-        component: { index: n.component, name: comp.name, ...sourced(comp.sources, comp.properties) }, path: n.path,
+        component: { index: n.component, ...(comp.id !== undefined ? { id: comp.id } : {}), name: comp.name,
+          ...sourced(comp.sources, comp.properties) }, path: n.path,
         ...(comp.external ? { external: { uri: comp.external.uri,
           ...(comp.external.format ? { format: comp.external.format } : {}) } } : {}) },
       parts, children: n.children.map(node) };
