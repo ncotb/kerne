@@ -14805,6 +14805,37 @@ await check('describe the target', async () => {
   expect(!a.replayed && a.steps === 0, `not replayed: ${j}`);
   return undefined;
 });
+// Settings' Workers: Auto the device's count (workerCount), else the count chosen, from the next Mesh again; not
+// replayed (a machine's setting).
+await check('workers setting', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const ctl = ui.controls().find((c) => c.key === 'Workers');
+    const again = async () => {
+      const before = viewer.nextLoad();
+      void ui.meshAgain();
+      for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await cadViewer.idle();
+      return viewer.model.meshing.workers;
+    };
+    const auto = viewer.model.meshing.workers, cores = navigator.hardwareConcurrency;
+    ctl.setValue(1);
+    const one = await again();
+    ctl.setValue(0);
+    const back = await again();
+    await cadViewer.replay({ format: 'kerne-gui-recording', version: 1, started: '', userAgent: '',
+      page: location.href, window: { width: innerWidth, height: innerHeight, scale: 1 }, view: { width: 100,
+        height: 100 }, events: [{ t: 0, type: 'control', path: 'B-Rep Meshing/Workers', value: 1 }] });
+    return { auto, cores, one, back, replayed: ctl.getValue() };
+  })()`) as { after: { auto: number; cores: number; one: number; back: number; replayed: number } };
+  const a = r.after, j = JSON.stringify(a);
+  // (The device's: one less than the cores, 1 to 8 on a desktop.)
+  expect(a.auto === Math.max(1, Math.min(a.cores - 1, 8)) && a.one === 1 && a.back === a.auto, `workers: ${j}`);
+  expect(a.replayed === 0, `not replayed: ${j}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

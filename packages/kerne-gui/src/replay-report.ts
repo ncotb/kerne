@@ -70,7 +70,7 @@ export function divergenceText(d: Divergence): string {
  */
 export const NOT_REPLAYED = new RegExp('^(File/(?!Device$)|View/Copy link|View/Include device defaults|' +
   'View/(Enter|Exit) full ?screen$|View/Screenshot\\.\\.\\.$|View/Link to this view\\.\\.\\.$|' +
-  '(View|Tree)/(Expand|Collapse) all$|B-Rep Meshing/(Clear cache|Describe the target\\.\\.\\.$)|' +
+  '(View|Tree)/(Expand|Collapse) all$|B-Rep Meshing/(Clear cache|Describe the target\\.\\.\\.$|Workers$)|' +
   'Selection/Select by ID|' +
   'Settings/(Theme|Layout|(Interaction/)?(Touch behaviours|Shortcut hints)|Reset to defaults)$)');
 

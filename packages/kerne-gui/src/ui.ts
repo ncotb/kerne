@@ -1295,6 +1295,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const timeoutControl = step.add(settings, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   step.add(settings, 'keepFailing').name('Keep faces that would fail');
   step.add(settings, 'cache').name('Cache (IndexedDB)');
+  // Parts meshed at once, each in a worker: Auto (the device's, workerCount) or a count up to the cores; the viewer's
+  // own, not the meshing's (not in links or replayed: a machine's).
+  const cores = Math.max(1, navigator.hardwareConcurrency || 2);
+  step.add({ workers: 0 }, 'workers', { Auto: 0, ...Object.fromEntries(Array.from({ length: cores },
+    (_, i) => [String(i + 1), i + 1])) }).name('Workers').onChange((n: number) => {
+    viewer.workers = n || undefined;
+  });
   // Each folder's defaults button sets its own settings alone (the device's defaults; keyed as it was first named).
   const defaultsOf = () => defaultSettings(DEVICE_PROFILES[viewer.device]);
   keyed(step.add({ defaults: () => {
