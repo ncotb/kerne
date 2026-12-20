@@ -11,8 +11,10 @@ export const KERNE_REFUSAL_WORDS = {
   normalFacet: 'a normal against the facet',
   normalSpread: 'normals apart',
 } as const;
+/** A criterion's refusal of a triangle, by name (KERNE_REFUSAL_WORDS' keys). */
 export type KerneRefusal = keyof typeof KERNE_REFUSAL_WORDS;
 
+/** Each tess-kerne code's data. */
 export interface KerneDiagnosticData {
   /** Faces still wanting their edges split when the rounds ran out. */
   'kerne.unsplit': { faces: number[] };

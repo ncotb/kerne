@@ -1528,7 +1528,9 @@ test('reported: each meshed face\'s worst distance and angle, how each is known,
   assert.ok(def.turned! > 0);
   assert.equal(x!.surfaceAngleCheck, CHECK.sampled);
   assert.ok(x!.maxSurfaceAngleDeviationRadians > Math.PI / 2, `${x!.maxSurfaceAngleDeviationRadians}`);
-  const rec = faceRecords(tr, r, torus);
+  // (Its faces' records alone: its edges, which it doesn't bound, would need a mesh judge, which this thread has none
+  // of.)
+  const rec = faceRecords(tr, r, torus, { edges: false });
   assert.equal(rec.turned[0], def.turned, def.what);
   assert.equal(rec.deflectionCheck[0], CHECK.sampled);
   // An edge off its face's surface (0.5 mm): sampled, at least its distance.
@@ -2416,3 +2418,92 @@ async () => {
   }
 });
 
+
+test('reportedEdges: each model edge with an id once, its bound at least its polyline\'s distance from its curve '
+  + '(an independent reference: cad-brep\'s evaluator, densely sampled then refined, at the points but the ends and '
+  + 'the chords\' quarter points) and within its limit, tight on circles; a polyline\'s kinks, folds and cusps '
+  + 'crossed by spans the drops made; a loose bound none (each build)', { timeout: 900_000, skip }, async () => {
+  type Rep = { entityId: Uint32Array; bound: Float64Array };
+  const names = ['seamCylinder', 'spheres', 'cone', 'everyKind', 'threadBand', 'cuspPlaneLone', 'cuspEdge', 'nearCusp6',
+    'sideCusp', 'knotAtEnd', 'lineWobble', 'mergedCornerStrip', 'foldedEdgePair', 'edgeFarOff', 'vertexOff',
+    'edgesOff'] as const;
+  // vertexOff: seamCylinder with its top vertex 0.02 off its edges' curves (out along x), its tolerance 0.05;
+  // edgesOff: the same, the tolerance its two edges' (the top circle and the seam) instead.
+  const model = (n: string): BrepData => {
+    if (!n.endsWith('Off') || n === 'edgeFarOff') {
+      return ((n in MODELS ? MODELS : TESS_MODELS) as Record<string, () => BrepBuilder>)[n]!().finish();
+    }
+    const d = MODELS.seamCylinder().finish();
+    d.vertex.point[3] = 2.02;
+    if (n === 'vertexOff') d.vertex.tolerance[1] = 0.05;
+    else d.edge.tolerance[1] = d.edge.tolerance[2] = 0.05;
+    return d;
+  };
+  for (const runAs of ['wasm', undefined] as const) {
+    const t = new KerneTessellator();
+    await t.init(runAs ? { runAs } : {});
+    let bounded = 0, circles = 0, kinked = 0, offEnd = 0;
+    for (const name of names) {
+      const d = model(name), D = 0.01;
+      const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(d.buffer), linearDeflection: D });
+      const rep = (r as { reportedEdges?: Rep }).reportedEdges!;
+      const ids = [...new Set(r.edges!.map((e) => e.entityId).filter((x) => x !== null))];
+      assert.deepEqual([...rep.entityId], ids, name);
+      const rows = new Map<number, number>();
+      for (let k = 0; k < d.edge.id.length; k++) rows.set(d.edge.id[k]!, k);
+      for (let i = 0; i < rep.entityId.length; i++) {
+        const id = rep.entityId[i]!, b = rep.bound[i]!, e = decode.edge(d, rows.get(id)!);
+        if (name === 'knotAtEnd' && id === 10) assert.ok(Number.isNaN(b), `${name} #${id}: ${b}`);
+        if (Number.isNaN(b)) continue;
+        bounded++;
+        // (The limit: the deflection, the edge's tolerance, its vertices', the part's 1e-5.)
+        const limit = Math.max(D, e.tolerance ?? 0, ...[e.start, e.end].map((v) => v === undefined ? 0
+          : d.vertex.tolerance[v]! || 0), 1e-5);
+        assert.ok(b <= limit, `${name} #${id}: ${b} past ${limit}`);
+        const c = curveEvaluator(d, e.curve!)!, range = (e.range ?? c.range) as [number, number];
+        const lo = Math.min(...range), hi = Math.max(...range), N = 4000;
+        const from = (p: number[]) => {
+          const at = (u: number) => Math.hypot(...c.point(u).map((x, j) => x - p[j]!));
+          // (The closed form's foot, where it has one, and the dense search's, where the range is finite: each a point
+          // of the curve, the nearer kept.)
+          const closed = c.param(p);
+          let best = closed === undefined ? Infinity : at(closed), bu = lo;
+          if (!Number.isFinite(hi - lo)) return best;
+          for (let k = 0; k <= N; k++) {
+            const u = lo + (hi - lo) * k / N, v = at(u);
+            if (v < best) best = v, bu = u;
+          }
+          const h = (hi - lo) / N, u = sampledParam(c, p, [Math.max(lo, bu - h), Math.min(hi, bu + h)], 400);
+          return u === undefined ? best : Math.min(best, at(u));
+        };
+        const line = r.edges!.find((x) => x.entityId === id)!;
+        const pt = (k: number) => [0, 1, 2].map((j) => r.edgePositions![3 * k + j]! + r.origin[j]!);
+        let worst = 0, size = 0;
+        for (let k = line.start; k + 1 < line.start + line.count; k++) {
+          const a = pt(k), q = pt(k + 1);
+          for (let j = 0; j < 3; j++) size = Math.max(size, Math.abs(r.edgePositions![3 * k + j]!));
+          for (const s of [0, 0.25, 0.5, 0.75]) {
+            if (k > line.start || s > 0) worst = Math.max(worst, from(a.map((x, j) => x + s * (q[j]! - x))));
+          }
+        }
+        // (Each float32 point within 2^-24 of its magnitude in each coordinate of where the bound has it.)
+        const slack = 2 ** -23 * Math.sqrt(3) * (size + 1);
+        assert.ok(worst <= b + slack, `${name} #${id}: ${worst} past the bound ${b}`);
+        // (Tight on a circle sampled on it; vertexOff's and edgesOff's top circle ends 0.02 off it, in both terms.)
+        const moved = name === 'vertexOff' || name === 'edgesOff';
+        if (decode.curve(d, e.curve!).kind === 'circle' && worst > 1e-6 && !moved) {
+          circles++;
+          assert.ok(b <= 1.1 * worst + slack, `${name} #${id}: ${b} against ${worst}`);
+        }
+        if (name === 'cuspPlaneLone' && worst > 1e-3) kinked++;
+        // (The seam: its top end at the vertex, 0.02 off; past the deflection, within the vertex's tolerance.)
+        if ((name === 'vertexOff' || name === 'edgesOff') && decode.curve(d, e.curve!).kind === 'line') {
+          offEnd++;
+          assert.ok(b >= 0.02 - 1e-9 && worst > 0.01, `${name} #${id}: ${b} ${worst}`);
+        }
+      }
+    }
+    assert.ok(bounded >= 40 && circles >= 4 && kinked === 1 && offEnd === 2,
+      `${runAs}: ${bounded} ${circles} ${kinked} ${offEnd}`);
+  }
+});

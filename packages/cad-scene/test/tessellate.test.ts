@@ -11,7 +11,7 @@ import { MeshJudgeError, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 // (Outlines ask cad-geom for edges' parameters.)
 await init();
 
-// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 /** A fake backend's note (a neutral code). */
 const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOut: 0 });

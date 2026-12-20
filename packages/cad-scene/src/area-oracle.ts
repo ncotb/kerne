@@ -31,6 +31,7 @@ export type FaceArea = { area: number; perimeter: number; error?: number };
  * left out; `name` says whose they are (in measures' `by`).
  */
 export interface AreaOracle {
+  /** Whose areas they are, for people and measures' `by`. */
   readonly name: string;
   /**
    * `analysis` the model's analysis bytes where it was healed (an oracle may use its p-curves' deviations);
@@ -54,6 +55,7 @@ export const AREA_ORACLE_ERROR_WORDS: { [C in AreaOracleErrorCode]: string } = {
 
 /** Areas asked on a thread whose host set no area oracle (`code`): a wiring bug, not the input's. */
 export class AreaOracleError extends Error {
+  /** What went wrong; its words are AREA_ORACLE_ERROR_WORDS'. */
   readonly code: AreaOracleErrorCode;
 
   constructor(code: AreaOracleErrorCode) {

@@ -65,6 +65,7 @@ export function zipSkipWords(x: ZipSkip): string {
     : `neither its band (${band}) nor its loop (no triangle facing the face's way) zipped`;
 }
 
+/** What zipFaces did to a result's faces, and why it left the rest. */
 export interface Zipped {
   /** The result, zipped (`r` itself where nothing was). */
   result: TessellationResult;

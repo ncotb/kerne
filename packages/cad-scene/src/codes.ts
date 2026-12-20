@@ -17,7 +17,9 @@ import { describeWires, type MissingWires } from './wires.ts';
 
 /** A face that failed to mesh and why: tess-kerne's status (result.h's Status, by name) and the backend's cause. */
 export interface FaceCause {
+  /** The face's id (0 for a face without one). */
   face: number;
+  /** tess-kerne's status for the face, by name. */
   status: string;
   /** None where the backend gave none. */
   cause?: string;
@@ -35,63 +37,89 @@ export interface FaceCause {
  * its point cap, and the edge or vertex (by id) farthest off its surface and how far in mm.
  */
 export interface FaceDefect {
+  /** The face's id. */
   entityId: number;
+  /** Whether the defect is past the backend's own limits for keeping the face. */
   pastLimits: boolean;
+  /** The defects in words, for people. */
   what: string;
+  /** How many of its triangles are turned against the surface. */
   turned?: number;
+  /** Its mesh's deviation from the surface over max(d, tol); a lower bound where past the limits. */
   deviation?: number;
+  /** Whether its mesh stopped at its point cap. */
   capped?: boolean;
+  /** The edge or vertex (by id) farthest off the face's surface, and its distance from it in millimetres. */
   offSurface?: { kind: 'edge' | 'vertex'; id: number; distance: number };
 }
 
 /** A mesh edge at a manifold defect: its kind, the faces using it with how often, the model edges it may lie on. */
 export interface DefectEdgeUse {
+  /** `misoriented`, used twice the same way; `nonManifold`, used more than twice. */
   kind: 'misoriented' | 'nonManifold';
+  /** The faces using the mesh edge, each `[face id, times used]`, most uses first. */
   uses: [number, number][];
+  /** The ids of the model edges the mesh edge may lie on; empty where it lies on none. */
   on: number[];
 }
 
 /** A criterion a face's mesh is past, and by how much (targets.ts's CriterionClass, as a message needs it). */
 export interface CriterionFinding {
+  /** The criterion. */
   criterion: Criterion;
   /**
    * The face's value and its limit, in the records' units: millimetres (crit-distance), degrees (crit-angle), radians
    * (crit-smallest-angle), square millimetres (crit-area), counts otherwise.
    */
   value?: number;
+  /** See `value`; for crit-area the measured (oracle's) area. */
   limit?: number;
+  /**
+   * How far past: the value over the limit (crit-smallest-angle the limit over the value); for crit-area the
+   * difference from the limit as a fraction of it, for crit-folds the folded triangles' share of the mesh's area.
+   */
   ratio?: number;
   /** crit-area unmeasurable: past by an amount not measured. */
   unmeasured?: boolean;
   /** The value the worst at samples, a lower bound on the face's worst. */
   sampled?: boolean;
+  /** crit-edge-distance: the face's edge the value is of (the worst against its limit). */
+  edge?: number;
 }
 
 /** What a target's messages say of it: its name and the meshing limits its criteria words name. */
 export interface TargetWords {
+  /** The target's name. */
   name: string;
+  /** The smallest triangle angle it allows, in radians. */
   minAngle: number;
+  /** The longest edge it allows, as a fraction of the part's size; absent where it sets none. */
   maxEdge?: number;
 }
 
 /** Faces past a criterion (a target summary's count by criterion). */
 export interface CriterionFaces {
+  /** The criterion. */
   criterion: Criterion;
+  /** The ids of the faces past it. */
   faces: number[];
 }
 
-/** Each code's data. Lists are whole (a message may name only the first few). */
 /**
  * An error a request threw, as data: its message (`error`), and where it's a PoolError or TessellationError, its
  * `errorCode`, its time limit (`timeoutMs`) where it has one, and a lost worker's signal or exit code (errors.ts's
  * thrownData).
  */
 export interface Thrown {
+  /** The error's message. */
   error: string;
+  /** The PoolError's or TessellationError's code; absent for any other error. */
   errorCode?: PoolErrorCode;
+  /** A timeout's limit in milliseconds (wall or CPU time, as `errorCode` says). */
   timeoutMs?: number;
-  /** A lost worker's (errorCode 'workerLost'): the signal that ended its process, or the code it exited with. */
+  /** A lost worker's (errorCode 'workerLost'): the signal that ended its process. */
   signal?: string;
+  /** A lost worker's (errorCode 'workerLost'): the code its process exited with, where no signal ended it. */
   exitCode?: number;
 }
 
@@ -114,6 +142,7 @@ export type MeshProblem =
   /** An error the result said: its words, code and data. */
   | { kind: 'said'; text: string; code: string; data: unknown };
 
+/** Each code's data. Lists are whole (a message may name only the first few). */
 export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData, ExportDiagnosticData,
   KerneDiagnosticData {
   /**
@@ -126,10 +155,11 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   /**
    * A mesh not a closed, oriented manifold over its closed shells: its mesh edges used once, used twice the same way
    * and used more than twice, its vertices whose triangles aren't one fan, the faces at them (ids, most first), and
-   * the edges used twice the same way or more than twice.
+   * the edges used twice the same way or more than twice; `apart`, where any, the open edges closed by position but
+   * not by the mesh's vertex classes (the model's topology: faces whose points only coincide).
    */
   'mesh.notManifold': { open: number; misoriented: number; nonManifold: number; vertices: number; faces: number[];
-    edges: DefectEdgeUse[] };
+    edges: DefectEdgeUse[]; apart?: number };
   /** Each face that failed to mesh, with its status and cause (tess-kerne's). */
   'mesh.causes': { causes: FaceCause[] };
   /** Each face kept with defects (tess-kerne's keepDefects). */
@@ -322,6 +352,7 @@ function criterionWords(x: Criterion, target: TargetWords, warn = false): string
     case 'crit-oriented': return 'its shell faced in (turned over)';
     case 'crit-area': return 'its area off the measured area';
     case 'crit-distance': return 'off its surface past the linear deflection';
+    case 'crit-edge-distance': return 'an edge off its curve past the linear deflection';
     case 'crit-angle': return 'normals off past the angular deflection';
     case 'crit-turned': return 'triangles turned against its normals';
     case 'crit-folds': return 'folded';
@@ -346,6 +377,8 @@ function reason(c: CriterionFinding, who: string): string {
       : `its mesh's area ${num(v)} against ${num(l)} (${pct(c.ratio ?? 0)} ${v < l ? 'short' : 'over'})`;
     case 'crit-distance': return `up to ${num(v)} mm off its surface${c.sampled ? ' where sampled' : ''}, past `
       + `${num(l)}`;
+    case 'crit-edge-distance': return `its edge${c.edge !== undefined ? ` #${c.edge}` : ''} up to ${num(v)} mm off `
+      + `its curve${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
     case 'crit-angle': return `its normals up to ${num(v)} deg off${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
     case 'crit-turned': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
     case 'crit-folds': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
@@ -387,7 +420,8 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
     + 'is open there',
   'mesh.notManifold': (x) => {
     const edges = x.open + x.misoriented + x.nonManifold;
-    const kinds = [[x.open, 'used once'], [x.misoriented, 'used twice the same way'], [x.nonManifold,
+    const kinds = [[x.open, `used once${x.apart ? ` (${x.apart} of them closed only by position, not by the model)`
+      : ''}`], [x.misoriented, 'used twice the same way'], [x.nonManifold,
       'used more than twice']].filter(([k]) => k).map(([k, w]) => `${k} ${w}`);
     const described = x.edges.slice(0, EDGES_DESCRIBED).map(edgeWords).join('; ')
       + (x.edges.length > EDGES_DESCRIBED ? '; ...' : '');

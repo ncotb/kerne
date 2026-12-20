@@ -104,9 +104,13 @@ export type BrepProblem =
  * one edge curve no oriented edge uses joining the gap's `vertices`, used in its place.
  */
 export interface NestedRepaired {
+  /** The oriented edge's id (a coedge's in the model). */
   edge: number;
+  /** Its edge_element's id: the oriented edge nested in it. */
   element: number;
+  /** The id of the edge curve used in its place. */
   curve: number;
+  /** The ids of the gap's two vertices. */
   vertices: [number, number];
 }
 
@@ -144,7 +148,12 @@ export type XmlProblem =
  * A namespace of a 3MF model part: `namespace` its URI (none: no namespace), `name` the extension's where it's one we
  * know by name.
  */
-export interface ThreeMfNamespace { namespace?: string; name?: string }
+export interface ThreeMfNamespace {
+  /** The namespace's URI; absent for no namespace. */
+  namespace?: string;
+  /** The extension's name, where the namespace is one we know by name. */
+  name?: string;
+}
 
 /** Each importer code's data. */
 export interface ImportDiagnosticData {
@@ -211,6 +220,13 @@ export interface ImportDiagnosticData {
   'import.notGltf': { error: string };
   /** What glTF-Transform's reader logged: `text`, its words, for people only. */
   'import.gltfLog': { text: string };
+  /**
+   * A glTF mesh's EXT_mesh_manifold set aside, the mesh welded by position as without it (`mesh`, its index): its
+   * primitives not TRIANGLES with indices on the manifold primitive's POSITION accessor, or its merge lists unpaired
+   * (`layout`); a merge naming a corner or vertex that isn't there (`range`); a merge joining two positions
+   * (`positions`).
+   */
+  'import.manifoldIgnored': { mesh: number; why: 'layout' | 'range' | 'positions' };
   /** glTF colours read as sRGB, as the file's writer (`generator`) writes them so (glTF's are linear). */
   'import.srgbColours': { generator: string };
   /** Our own glTF's root nodes and its tree of placements disagree: instances not restored. */
@@ -422,6 +438,9 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.filesMissing': ({ files }) => `files not given: ${files.join(', ')}`,
     'import.notGltf': ({ error }) => `not glTF, or not readable: ${error}`,
     'import.gltfLog': ({ text }) => `glTF reader: ${text}`,
+    'import.manifoldIgnored': ({ mesh, why }) => `mesh ${mesh}'s EXT_mesh_manifold set aside (${why === 'layout'
+      ? 'its primitives or merge lists aren\'t as the extension asks' : why === 'range'
+      ? 'a merge names a corner or vertex that isn\'t there' : 'a merge joins two positions'}): welded by position`,
     'import.srgbColours': ({ generator }) => `colours read as sRGB: ${generator} writes them so (glTF's are linear)`,
     'import.instancesNotRestored': () => 'the root\'s nodes and the tree disagree: instances not restored',
     'import.notStl': ({ size }) => `not STL: ${size} bytes, neither binary STL nor text starting with "solid"`,

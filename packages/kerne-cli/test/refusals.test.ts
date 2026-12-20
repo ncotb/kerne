@@ -47,7 +47,9 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
       '--target applies to meshes: STEP output meshes nothing without --step-meshes'],
     [{ option: 'min-angle', needs: 'kerne' }, '--min-angle applies to the kerne backend (-b or --fallback)'],
     [{ option: 'mesh-records', needs: 'extras' },
-      "--mesh-records needs --extras (glTF's and 3MF's records are in our extras)"]],
+      "--mesh-records needs --extras (glTF's and 3MF's records are in our extras)"],
+    [{ option: 'gltf-manifold', needs: 'notDraco' },
+      "--gltf-manifold needs --gltf-compression meshopt or none (Draco renumbers each primitive's vertices apart)"]],
   onlyFor: [
     [{ option: 'gltf-separate-bin', format: 'gltf' }, '--gltf-separate-bin applies to glb and gltf output'],
     [{ option: 'gltf-separate-bin', format: 'gltfFile' },

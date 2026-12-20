@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analysisFor, type BrepData, BrepBuilder, FACING, rowCount, writeBrep } from '@ncotb/cad-brep';
+import { analysisFor, type BrepData, BrepBuilder, FACING, rowCount } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { init as initOracle } from '@ncotb/cad-oracle';
 import { hasCode, healFix, shellsOriented } from '@ncotb/cad-scene';
@@ -10,87 +10,10 @@ import { turnShells } from '../src/fix/shells.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { assertRebuilt } from './models.ts';
 import { fixErrors, healedAgain } from './util.ts';
+import { type Piece, shellOf } from './fixtures.ts';
 
 const module = await init(), om = await initOracle();
 const errors = (d: BrepData) => fixErrors(d).map((x) => x.code);
-
-/**
- * A lens: two faces at z = 0.5 sharing their edges, from x = `at`: the first a plane facing up, the second `lens`
- * above facing down (a slit's walls once their edges are merged), a unit square, or with `l` an L (the square less its
- * corner from (0.4, 0.4)). With `bump`, the second a degree-1 B-spline surface facing up, its face's sense false, its
- * middle pole raised by `bump` (a pyramid 0.16 wide at its foot, between the points a 6 x 6 grid takes; 0: flat).
- * With `open`, the second face's first edge its own, of the same line (the lens not closed); with `same`, the second
- * face's loop runs the edges the first's way (each edge used twice one way). Faces' ids from `id`, edges' from id - 10.
- */
-interface Lens { lens: number; at?: number; id?: number; l?: boolean; bump?: number; open?: boolean; same?: boolean }
-type Piece = Lens | { box: [number, number, number]; at?: number };
-
-function lens(b: BrepBuilder, x: Lens): number {
-  const at = x.at ?? 2, z = 0.5, id = x.id ?? 51, gap = x.lens;
-  const xy = x.l ? [[0, 0], [1, 0], [1, 0.4], [0.4, 0.4], [0.4, 1], [0, 1]] : [[0, 0], [1, 0], [1, 1], [0, 1]];
-  const corners = xy.map(([u, v]): [number, number, number] => [at + u!, v!, z]);
-  const vs = corners.map((point) => b.addVertex({ point }));
-  const edgeOf = (k: number, eid: number) => {
-    const p = corners[k]!, q = corners[(k + 1) % corners.length]!, d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
-    const line = b.addCurve({ kind: 'line', point: p, direction: d, magnitude: 1 });
-    return b.addEdge({ curve: line, start: vs[k]!, end: vs[(k + 1) % corners.length]!, sameSense: true,
-      range: [0, 1], id: eid });
-  };
-  const edges = corners.map((_, k) => edgeOf(k, id - 10 + k));
-  const up = b.addFace({ surface: b.addSurface({ kind: 'plane', position: { origin: [at, 0, z], axis: [0, 0, 1],
-    xDir: [1, 0, 0] } }), sameSense: true, id, loops: [{ kind: 'edge', bound: 'outer', sense: true,
-    coedges: edges.map((edge) => ({ edge, orientation: 'forward' as const })) }] });
-  let surface: number, sameSense = true;
-  if (x.bump !== undefined) {
-    const k = [0, 0.42, 0.5, 0.58, 1];
-    surface = b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: k, vKnots: k,
-      uMultiplicities: [2, 1, 1, 1, 2], vMultiplicities: [2, 1, 1, 1, 2],
-      poles: k.map((u, i) => k.map((v, j) => [at + u, v, z + gap + (i === 2 && j === 2 ? x.bump! : 0)])),
-      uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
-    sameSense = false;
-  } else {
-    surface = b.addSurface({ kind: 'plane', position: { origin: [at, 0, z + gap], axis: [0, 0, -1],
-      xDir: [1, 0, 0] } });
-  }
-  const own = x.open ? [edgeOf(0, id + 100), ...edges.slice(1)] : edges;
-  const coedges = x.same ? own.map((edge) => ({ edge, orientation: 'forward' as const }))
-    : [...own].reverse().map((edge) => ({ edge, orientation: 'reversed' as const }));
-  const down = b.addFace({ surface, sameSense, id: id + 1, loops: [{ kind: 'edge', bound: 'outer', sense: true,
-    coedges }] });
-  return b.addShell({ kind: 'closed', faces: [{ face: up, sense: true }, { face: down, sense: true }] });
-}
-
-/**
- * One closed shell: a unit cube's (ids 1-26) unless `cube` is false, with the pieces in it, detached: lenses, or
- * closed boxes of a size (pieces with volume) from x = `at` (default 2), ids from 200. The part's uncertainty 0.01.
- */
-function shellOf(pieces: Piece[], cube = true): BrepData {
-  const b = new BrepBuilder({ uncertainty: 0.01 });
-  const shells: number[] = cube ? [box(b, [1, 1, 1])] : [];
-  for (const p of pieces) shells.push('box' in p ? box(b, p.box, [p.at ?? 2, 0, 0], 200) : lens(b, p));
-  for (const s of shells) {
-    b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: s, sense: true }] }) });
-  }
-  return inOneShell(b.finish());
-}
-
-/**
- * A model of solids of one shell each as one solid of one shell, its uses the shells' in order; written as columns,
- * since the builder makes each piece of a shell a shell of its own.
- */
-function inOneShell(d: BrepData): BrepData {
-  let n = 0;
-  for (let s = 0; s < rowCount(d, 'shell'); s++) n += d.shell.count[s]!;
-  const columns: Record<string, ArrayLike<number>> = {
-    'shell.kind': [d.shell.kind[0]!], 'shell.declared': [d.shell.declared[0]!], 'shell.first': [0],
-    'shell.count': [n], 'shell.id': [d.shell.id[0]!],
-    'body.kind': [d.body.kind[0]!], 'body.declared': [d.body.declared[0]!], 'body.first': [0], 'body.count': [1],
-    'body.id': [d.body.id[0]!], 'member.ref': [0],
-    'item.kind': [d.item.kind[0]!], 'item.ref': [0], 'item.id': [d.item.id[0]!],
-  };
-  return writeBrep((c) => columns[`${c.table}.${c.column}`]
-    ?? (d as unknown as Record<string, Record<string, ArrayLike<number>>>)[c.table]![c.column]!);
-}
 
 const dropped = (d: BrepData) => dropFlatPieces(module, om, d)?.pieces.map((p) => p.faces);
 

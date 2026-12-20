@@ -14,7 +14,7 @@ import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 import './host-modules.ts';
 
-// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 
 const D = 0.1;

@@ -87,6 +87,11 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
   'import.filesMissing': [[{ files: ['a.bin', 'b.bin'] }, 'files not given: a.bin, b.bin']],
   'import.notGltf': [[{ error: 'bad' }, 'not glTF, or not readable: bad']],
   'import.gltfLog': [[{ text: 'odd' }, 'glTF reader: odd']],
+  'import.manifoldIgnored': [[{ mesh: 2, why: 'layout' }, 'mesh 2\'s EXT_mesh_manifold set aside (its primitives or '
+    + 'merge lists aren\'t as the extension asks): welded by position'], [{ mesh: 0, why: 'range' }, 'mesh 0\'s '
+    + 'EXT_mesh_manifold set aside (a merge names a corner or vertex that isn\'t there): welded by position'],
+  [{ mesh: 1, why: 'positions' }, 'mesh 1\'s EXT_mesh_manifold set aside (a merge joins two positions): welded by '
+    + 'position']],
   'import.srgbColours': [[{ generator: 'W' }, 'colours read as sRGB: W writes them so (glTF\'s are linear)']],
   'import.instancesNotRestored': [[{}, 'the root\'s nodes and the tree disagree: instances not restored']],
   'import.notStl': [[{ size: 12 }, 'not STL: 12 bytes, neither binary STL nor text starting with "solid"']],

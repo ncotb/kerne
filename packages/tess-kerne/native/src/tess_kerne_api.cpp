@@ -72,6 +72,11 @@ struct Result {
    * cg_model_give_projections: a coedge's row, the count that follows, writePcurve's numbers), where asked for.
    */
   std::vector<double> projections;
+  /**
+   * Per edge (as `edges`): EdgeMesh::chordBound, its polyline's distance from its 3D curve bounded; NaN where there's
+   * none or it's past the edge's limit (the linear deflection, its tolerance, its vertices').
+   */
+  std::vector<double> edgeBounds;
   std::string diag;
 };
 thread_local Result result;
@@ -264,7 +269,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 38; }
+int tc_api_version() { return 39; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -770,6 +775,15 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       for (Vec3 p : s.points) put(result.edgePositions, p, o);
       result.edges.insert(result.edges.end(), {edgeId[e], first, static_cast<uint32_t>(s.points.size()), kind});
       result.edgeAngles.push_back(angle);
+      // (Past the edge's limit, its deflection or tolerance, none: the bound can be loose, a derivative's bound blown
+      // up or a sample's parameter stale, and records then judge the edge by samples instead, as a face's measure
+      // samples where its bounds fail.)
+      double limit = std::fmax(linear, tols.edge(e));
+      for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+        if (v >= 0 && std::isfinite(m.f64(CBR_VERTEX_TOLERANCE)[v]))
+          limit = std::fmax(limit, m.f64(CBR_VERTEX_TOLERANCE)[v]);
+      const double bound = pm.edges().chordBound(e);
+      result.edgeBounds.push_back(bound <= limit ? bound : NAN);
     }
   }
   {
@@ -988,6 +1002,11 @@ int tc_num_edges() { return static_cast<int>(result.edges.size() / 4); }
 const uint32_t* tc_edges() { return result.edges.data(); }
 /** Per edge: its dihedral in radians, -1 where it has none. */
 const float* tc_edge_angles() { return result.edgeAngles.data(); }
+/**
+ * Per edge: its polyline's distance from its 3D curve bounded (EdgeMesh::chordBound), NaN where there's none or it's
+ * past the edge's limit.
+ */
+const double* tc_edge_bounds() { return result.edgeBounds.data(); }
 int tc_num_edge_points() { return static_cast<int>(result.edgePositions.size() / 3); }
 const float* tc_edge_positions() { return result.edgePositions.data(); }
 /** Per loose curve (a curve item, a wire body's edge): its id (0: none), its first point, its point count. */

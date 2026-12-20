@@ -9,6 +9,7 @@ import { rowCount, transformBrep } from '@ncotb/cad-brep';
 import { meshBox } from './bounds.ts';
 import { partMeshesMapped } from './mesh.ts';
 import { coded } from './codes.ts';
+import { giveSceneIds } from './scene-ids.ts';
 import type { Box, Diagnostic, Mat4, Mesh, Occurrence, Part, PartRef, Scene, Vec3 } from './scene.ts';
 import { TRANSFORM_TOLERANCE } from './transforms.ts';
 
@@ -181,19 +182,25 @@ export function rigidPlacements(scene: Scene, opts: { keepMeasures?: boolean } =
     const known = parts.get(key);
     if (known !== undefined) return known;
     const { part, notes } = stretchPart(scene.parts[p]!, p, k, opts.keepMeasures ?? false);
+    delete part.id;
     for (const n of notes) say(n, part);
     scene.parts.push(part);
     parts.set(key, scene.parts.length - 1);
     return scene.parts.length - 1;
   };
-  const refs = (c: number, k: M3): { parts: PartRef[]; children: Occurrence[] } => ({
+  // (A copy's placements are new nodes, their ids fresh.)
+  const fresh = <T extends { id?: number }>(x: T, copy: boolean): T => {
+    if (copy) delete x.id;
+    return x;
+  };
+  const refs = (c: number, k: M3, copy: boolean): { parts: PartRef[]; children: Occurrence[] } => ({
     parts: original[c]!.parts.map((r) => {
       const { transform, stretch } = place(r.transform, k);
-      return { ...r, transform, part: partFor(r.part, stretch) };
+      return fresh({ ...r, transform, part: partFor(r.part, stretch) }, copy);
     }),
     children: original[c]!.children.map((o) => {
       const { transform, stretch } = place(o.transform, k);
-      return { ...o, transform, component: componentFor(o.component, stretch) };
+      return fresh({ ...o, transform, component: componentFor(o.component, stretch) }, copy);
     }),
   });
   // A component's first stretch is made in place, later ones in copies (no original left behind unused). (Indices
@@ -205,12 +212,13 @@ export function rigidPlacements(scene: Scene, opts: { keepMeasures?: boolean } =
     if (known !== undefined) return known;
     let index = c;
     if (used.has(c)) {
-      scene.components.push({ ...scene.components[c]!, parts: [], children: [] });
+      const { id: _, ...copy } = scene.components[c]!;
+      scene.components.push({ ...copy, parts: [], children: [] });
       index = scene.components.length - 1;
     }
     used.add(c);
     components.set(key, index);
-    Object.assign(scene.components[index]!, refs(c, k));
+    Object.assign(scene.components[index]!, refs(c, k, index !== c));
     return index;
   };
   scene.roots = scene.roots.map((o) => {
@@ -226,6 +234,8 @@ export function rigidPlacements(scene: Scene, opts: { keepMeasures?: boolean } =
   // Components no root reaches: their own placements made rigid too.
   for (let c = 0; c < original.length; c++) if (!used.has(c)) componentFor(c, I3);
   foldBack(scene, originalParts);
+  // (Copies made in a numbered scene numbered from its counter.)
+  if (scene.nextId !== undefined) giveSceneIds(scene);
   // (Said where copies were needed: a stretch every reference shares, a file's unit say, is only a conversion.)
   if (baked && (scene.parts.length > originalParts || scene.components.length > original.length)) {
     scene.diagnostics.push(coded('info', 'import.stretchesBaked', { placements: baked,
@@ -253,6 +263,8 @@ function foldBack(scene: Scene, originals: number): void {
     const k = lin(part.stretched!.stretch), s = similarityScale(k);
     if (s !== undefined && det3(k) > 0) delete part.stretched;
     else part.stretched = { stretch: part.stretched!.stretch };
+    // (The copy takes the original's place, so its id.)
+    if (scene.parts[of]!.id !== undefined) part.id = scene.parts[of]!.id;
     scene.parts[of] = part;
     into.set(list[0]!, of);
   }

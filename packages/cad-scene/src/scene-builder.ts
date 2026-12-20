@@ -7,6 +7,7 @@ import type { Component, Diagnostic, InstanceOverride, Layer, Mat4, Material, Oc
   Scene } from './scene.ts';
 import { NotAddedError } from '@ncotb/cad-brep';
 import { NotRigidError } from './errors.ts';
+import { giveSceneIds } from './scene-ids.ts';
 import { TRANSFORM_TOLERANCE } from './transforms.ts';
 
 /** Whether a transform is a rotation and a translation (column-major), to TRANSFORM_TOLERANCE. */
@@ -43,6 +44,12 @@ export function assertRigid(scene: Scene): void {
   });
 }
 
+/**
+ * A scene made a row at a time: each placement's transform checked rigid and each reference to a part, component or
+ * material checked added before.
+ *
+ * @throws NotRigidError for a placement that isn't rigid; NotAddedError for a reference to a row not added yet.
+ */
 export class SceneBuilder {
   private readonly scene: Scene;
 
@@ -68,11 +75,13 @@ export class SceneBuilder {
     }
   }
 
+  /** A material; returns its index. */
   addMaterial(m: Material): number {
     this.scene.materials.push(m);
     return this.scene.materials.length - 1;
   }
 
+  /** A layer, its members unchecked; returns its index. */
   addLayer(l: Layer): number {
     this.scene.layers.push(l);
     return this.scene.layers.length - 1;
@@ -118,18 +127,24 @@ export class SceneBuilder {
     }
   }
 
+  /** An instance override, its material checked added (not its path or face materials: validate checks them). */
   addOverride(o: InstanceOverride): void {
     this.index('materials', o.material, 'an override');
     this.scene.overrides.push(o);
   }
 
+  /** A diagnostic, kept in the scene's `diagnostics`. */
   addDiagnostic(d: Diagnostic): void {
     this.scene.diagnostics.push(d);
   }
 
-  /** The scene, its lists copied (the parts and materials shared): the builder can go on after it. */
+  /**
+   * The scene, its lists copied (the parts and materials shared): the builder can go on after it. Every node without
+   * an id is given one from the scene's counter first (giveSceneIds), so a later finish keeps them.
+   */
   finish(): Scene {
     const s = this.scene;
+    giveSceneIds(s);
     return { ...s, components: s.components.map((c) => ({ ...c, parts: [...c.parts], children: [...c.children] })),
       roots: [...s.roots], ...(s.rootParts ? { rootParts: [...s.rootParts] } : {}), parts: [...s.parts],
       materials: [...s.materials], layers: [...s.layers], overrides: [...s.overrides], properties: { ...s.properties },

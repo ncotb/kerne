@@ -21,7 +21,7 @@ let oracle: Promise<string | undefined> | undefined;
  * (a tidy re-records the faces it fills); any other thread that records or tidies results (a pool's caller tidying
  * itself, a backend run without a pool) before it does, else those throw MeshJudgeError (and AreaOracleError where
  * areas are asked). Where it fails to load, the area oracle is NO_AREA_ORACLE (no areas: faces unverified) and the
- * judge NO_MESH_JUDGE (the faces CHECK.noJudge); returns the error's words
+ * judge NO_MESH_JUDGE (the faces CHECK.unmeasured); returns the error's words
  * then (a worker says them in each result: pool.oracleFailed), else undefined. cad-geom's module is loaded with it
  * (geomModule: judging areas measures faces' chord bulges by its searches); where that fails, its words are returned.
  */
@@ -57,10 +57,11 @@ const threadCpu: (() => number) | undefined = (() => {
 function buffers(r: TessellationResult): ArrayBuffer[] {
   const out = new Set<ArrayBuffer>();
   for (const a of [r.positions, r.normals, r.indices, r.edgePositions, r.curvePositions, r.points,
-    r.outlinePositions, r.splitOf]) if (
+    r.outlinePositions, r.splitOf, r.reportedEdges?.entityId, r.reportedEdges?.bound]) if (
     a && a.buffer instanceof ArrayBuffer) out.add(a.buffer);
-  if (r.records) for (const a of Object.values(r.records)) if (ArrayBuffer.isView(a) && a.buffer instanceof ArrayBuffer)
-    out.add(a.buffer);
+  if (r.records) for (const a of [...Object.values(r.records), ...Object.values(r.records.edges ?? {})]) {
+    if (ArrayBuffer.isView(a) && a.buffer instanceof ArrayBuffer) out.add(a.buffer);
+  }
   return [...out];
 }
 

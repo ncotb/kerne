@@ -25,7 +25,7 @@ export interface RefusalData {
   badNumber: { option: string; rule: 'positive' | 'nonNegative' | 'whole' | 'range' | 'atMost'; min?: number;
     max?: number };
   /** An option that needs another, or a setting it lacks. */
-  needs: { option: string; needs: 'draco' | 'ap242' | 'cache' | 'meshes' | 'kerne' | 'extras' };
+  needs: { option: string; needs: 'draco' | 'ap242' | 'cache' | 'meshes' | 'kerne' | 'extras' | 'notDraco' };
   /** An option for other formats' output: glTF (glb and gltf), gltf alone (its separate buffer), 3MF or STEP. */
   onlyFor: { option: string; format: 'gltf' | 'gltfFile' | '3mf' | 'step' | 'stl' };
   /** An option that doesn't apply to this output's format. */
@@ -110,6 +110,8 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
       case 'meshes': return `--${d.option} applies to meshes: STEP output meshes nothing without --step-meshes`;
       case 'kerne': return `--${d.option} applies to the kerne backend (-b or --fallback)`;
       case 'extras': return `--${d.option} needs --extras (glTF's and 3MF's records are in our extras)`;
+      case 'notDraco': return `--${d.option} needs --gltf-compression meshopt or none (Draco renumbers each `
+        + 'primitive\'s vertices apart)';
     }
   },
   onlyFor: (d) => `--${d.option} applies to ${d.format === 'gltf' ? 'glb and gltf' : d.format === 'gltfFile'

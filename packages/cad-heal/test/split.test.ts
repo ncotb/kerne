@@ -1,70 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
+import { type BrepData } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { AGREE, APART, splitVertices } from '../src/fix/split.ts';
 import { hasCode, healFix } from '@ncotb/cad-scene';
 import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
+import { apart } from './fixtures.ts';
 
 const module = await init();
-
-interface Opts {
-  h?: number;
-  lean?: number;
-  keep?: 'A' | 'D';
-  sheet?: boolean;
-  sewn?: boolean;
-  broken?: boolean;
-  edgeTol?: number;
-  uncertainty?: number;
-}
-
-/**
- * Face 1 (id 1) on the plane z = 0, the rectangle A = (0, 0), B = (10, 0), C = (10, h), D = (0, h) (h 1 by default)
- * with one vertex V (id 5) for both A and D, at A (`keep` 'D': at D): the bottom (id 11) V to B, the right (id 12) B
- * to C, the top (id 13) C to V, its curve ending at D + (lean, 0) (lean 0 by default), and the left (id 14) from V
- * back to V, its curve from D down to A: trj3_s1-al #6704's #768. The part's uncertainty 1, its rows' tolerances
- * unset. `sheet`: face 2 (id 2), the square (0, 0), (0, -10), (-10, -10), (-10, 0), at V by edges of its own (ids 21
- * to 24). `sewn`: face 3 (id 3), the rectangle D, (0, 2h), (10, 2h), C below face 1's top, using it back, its left
- * edge (id 31) from (0, 2h) to V on a curve ending at D. `broken` (with `sheet`): face 2's last edge ends at a vertex
- * of its own at (0, 0), not V, so its loop doesn't close at V in topology. `edgeTol`: every edge's tolerance (unset by
- * default); `uncertainty` the part's (1 by default).
- */
-function apart({ h = 1, lean = 0, keep = 'A', sheet = false, sewn = false, broken = false, edgeTol = NaN,
-  uncertainty = 1 }: Opts = {}): BrepData {
-  const b = new BrepBuilder({ uncertainty });
-  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
-  const vx = (p: number[], id = 0) => b.addVertex({ point: [p[0]!, p[1]!, 0], ...(id ? { id } : {}) });
-  const V = vx(keep === 'A' ? [0, 0] : [0, h], 5), B = vx([10, 0]), C = vx([10, h]);
-  const edge = (from: number, to: number, p: number[], q: number[], id = 0) => {
-    const l = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!), dir = [(q[0]! - p[0]!) / l, (q[1]! - p[1]!) / l, 0];
-    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: [p[0]!, p[1]!, 0], direction: dir, magnitude: 1 }),
-      range: [0, l], start: from, end: to, sameSense: true, ...(Number.isFinite(edgeTol) ? { tolerance: edgeTol } : {}),
-      ...(id ? { id } : {}) });
-  };
-  const use = (e: number, orientation: 'forward' | 'reversed' = 'forward') => ({ edge: e, orientation });
-  const top = edge(C, V, [10, h], [lean, h], 13);
-  const faces: { face: number; sense: boolean }[] = [{ face: b.addFace({ surface: plane, sameSense: true, id: 1,
-    loops: [{ kind: 'edge', bound: 'outer', coedges: [use(edge(V, B, [0, 0], [10, 0], 11)),
-      use(edge(B, C, [10, 0], [10, h], 12)), use(top), use(edge(V, V, [0, h], [0, 0], 14))] }] }), sense: true }];
-  if (sheet) {
-    const Q1 = vx([0, -10]), Q2 = vx([-10, -10]), Q3 = vx([-10, 0]);
-    faces.push({ face: b.addFace({ surface: plane, sameSense: true, id: 2, loops: [{ kind: 'edge', bound: 'outer',
-      coedges: [use(edge(V, Q3, [0, 0], [-10, 0], 21)), use(edge(Q3, Q2, [-10, 0], [-10, -10], 22)),
-        use(edge(Q2, Q1, [-10, -10], [0, -10], 23)),
-        use(edge(Q1, broken ? vx([0, 0]) : V, [0, -10], [0, 0], 24))] }] }), sense: true });
-  }
-  if (sewn) {
-    const E = vx([0, 2 * h]), F = vx([10, 2 * h]);
-    faces.push({ face: b.addFace({ surface: plane, sameSense: true, id: 3, loops: [{ kind: 'edge', bound: 'outer',
-      coedges: [use(top, 'reversed'), use(edge(C, F, [10, h], [10, 2 * h])), use(edge(F, E, [10, 2 * h], [0, 2 * h])),
-        use(edge(E, V, [0, 2 * h], [0, h], 31))] }] }), sense: true });
-  }
-  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
-    sense: true }] }) });
-  return b.finish();
-}
 
 const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const row = (xs: ArrayLike<number>, id: number) => Array.from(xs).indexOf(id);

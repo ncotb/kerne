@@ -275,6 +275,14 @@ test('ids: a source id two parts share is kept by the first, renumbered in the s
   const { back, text } = await roundTrip(s);
   assert.equal(text.match(/#21=ADVANCED_FACE\(/g)?.length, 1);
   sameLooks(s, back);
+  // Read back, the first part's faces under their own ids, the second's renumbered past them (row ids are a part's
+  // own, so two parts may share them: the file's numbers are one space).
+  const faces = (name: string) => [...back.parts.find((p) => p.name === name)!.brep!.model.face.id];
+  const first = faces(s.parts[0]!.name), second = faces('plate');
+  assert.deepEqual(first.sort((x, y) => x - y), [21, 22, 23, 24, 25, 26]);
+  assert.ok(second.length === 6 && second.every((x) => x > 26), `${second}`);
+  // The same scene written again: the same bytes (which part keeps an id is the writing order's).
+  assert.equal((await roundTrip(s)).text, text);
 });
 
 /**

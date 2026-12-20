@@ -7,6 +7,7 @@
 // no edge angle at all (a backend's request made without a profile, an older recording) get edges at the profiles'
 // ratio of the faces' angle (EDGE_ANGLE_RATIO, edgeAngle).
 
+/** A meshing profile's name: MESH_PROFILES' deflections. */
 export type MeshProfile = 'coarse' | 'medium' | 'fine';
 
 /**
@@ -15,8 +16,11 @@ export type MeshProfile = 'coarse' | 'medium' | 'fine';
  * meshDeflections always give it).
  */
 export interface Deflections {
+  /** The largest distance of the mesh from the surface, in millimetres. */
   linearDeflection: number;
+  /** The largest angle between faces' normals, in radians. */
   angularDeflection: number;
+  /** The largest turn of an edge's tangent across a chord, in radians; absent: edgeAngle's default. */
   edgeAngularDeflection?: number;
 }
 
@@ -33,12 +37,14 @@ export function edgeAngle(d: { angularDeflection: number; edgeAngularDeflection?
 
 const deg = (d: number) => (d * Math.PI) / 180;
 
+/** Each profile's deflections: the one place their values are defined. */
 export const MESH_PROFILES: Readonly<Record<MeshProfile, Readonly<FullDeflections>>> = {
   coarse: { linearDeflection: 0.2, angularDeflection: deg(30), edgeAngularDeflection: deg(15) },
   medium: { linearDeflection: 0.1, angularDeflection: deg(15), edgeAngularDeflection: deg(7.5) },
   fine: { linearDeflection: 0.05, angularDeflection: deg(7.5), edgeAngularDeflection: deg(3.75) },
 };
 
+/** The profiles' names, coarsest first. */
 export const MESH_PROFILE_NAMES = Object.keys(MESH_PROFILES) as readonly MeshProfile[];
 
 /** The profile when none is named (the viewer's on phones and tablets is coarse: see its device.ts). */

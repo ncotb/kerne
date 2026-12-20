@@ -88,6 +88,8 @@ interface FormatOptions {
   compression: Compression;
   dracoBits: number;
   instancing: boolean;
+  /** glTF: EXT_mesh_manifold where a part mesh's classes are by topology. */
+  manifold: boolean;
   keepEmpty: boolean;
   stepSchema: StepSchema;
   /** STEP: the target its meshes are for, with --step-meshes; absent: no meshes written. */
@@ -198,8 +200,8 @@ const BREP_OPTIONS = ['backend', 'fallback', 'min-angle', 'cap-ceiling', 'keep-f
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
     unlitLines: o.unlitLines, extras: o.extras, meshRecords: o.meshRecords, compression: o.compression,
-    dracoPositionBits: o.dracoBits,
-    instancing: o.instancing, keepEmpty: o.keepEmpty, ...(o.unit !== undefined ? { unit: o.unit } : {}) };
+    dracoPositionBits: o.dracoBits, instancing: o.instancing, manifold: o.manifold, keepEmpty: o.keepEmpty,
+    ...(o.unit !== undefined ? { unit: o.unit } : {}) };
 }
 
 const BACKENDS: Record<string, { module: string; export: string }> = {
@@ -314,6 +316,9 @@ ${PROFILE_LINES}
                            a node per placement)
       --gltf-separate-bin  .gltf: the buffer in a .bin beside it, named after it, instead of embedded as base64
                            (a third bigger); not to standard output
+      --gltf-manifold      EXT_mesh_manifold on each part mesh whose vertices are one by the model's topology and
+                           form an oriented 2-manifold, so readers needn't weld (needs --gltf-compression
+                           meshopt or none)
       --3mf-colorgroup     3MF: colours as the Materials extension's colorgroup (print colours, opaque) instead
                            of basematerials (display colours)
       --3mf-assembly       3MF: one build item, the assembly as components, instead of an item per placed part
@@ -510,6 +515,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         'gltf-draco-bits': { type: 'string' },
         'gltf-separate-bin': { type: 'boolean', default: false },
         'gltf-instancing': { type: 'boolean', default: false },
+        'gltf-manifold': { type: 'boolean', default: false },
         '3mf-colorgroup': { type: 'boolean', default: false },
         '3mf-assembly': { type: 'boolean', default: false },
         '3mf-surfaces': { type: 'boolean', default: false },
@@ -584,7 +590,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     && (o as Record<string, unknown>)[f] !== false);
   if (!brepInput && brepOnly) return no('needsBrep', { option: brepOnly, format: inputFormat });
   const backendName = o.backend ?? 'kerne';
-  const gltfGiven = (['gltf-separate-bin', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing'] as const).find(
+  const gltfGiven = (['gltf-separate-bin', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing',
+    'gltf-manifold'] as const).find(
     (f) => o[f] !== undefined && o[f] !== false);
   if (gltfGiven && !format.gltf) return no('onlyFor', { option: gltfGiven, format: 'gltf' });
   const compression = (o['gltf-compression'] ?? 'draco') as Compression;
@@ -594,6 +601,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (o['gltf-draco-bits'] !== undefined && compression !== 'draco') {
     return no('needs', { option: 'gltf-draco-bits', needs: 'draco' });
   }
+  if (o['gltf-manifold'] && compression === 'draco') return no('needs', { option: 'gltf-manifold', needs: 'notDraco' });
   const dracoBits = Number(o['gltf-draco-bits'] ?? 14);
   if (!(Number.isInteger(dracoBits) && dracoBits >= 1 && dracoBits <= 30)) {
     return no('badNumber', { option: 'gltf-draco-bits', rule: 'range', min: 1, max: 30 });
@@ -795,7 +803,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   let triage: typeof triageJob = triageJob;
   // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
   // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
-  // are CHECK.noJudge, said once.)
+  // stay CHECK.unmeasured, said once.)
   let oracleFailed: string | undefined;
   // (Input without B-reps: nothing to mesh, so no backend.)
   if (meshing && brepInput) try {
@@ -980,8 +988,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       name, doubleSided: o['double-sided'], keepHidden: o['keep-hidden'], sidecar, unlitLines: o['unlit-lines'],
       colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
       meshRecords: o['mesh-records'],
-      compression, dracoBits, instancing: o['gltf-instancing'], keepEmpty: o['keep-empty'], stepSchema,
-      stlAscii: o['stl-ascii'],
+      compression, dracoBits, instancing: o['gltf-instancing'], manifold: o['gltf-manifold'],
+      keepEmpty: o['keep-empty'], stepSchema, stlAscii: o['stl-ascii'],
       // (STEP has a target only with --step-meshes.)
       ...(target ? { stepMeshes: target.name } : {}), ...(unit !== undefined ? { unit } : {}),
     });

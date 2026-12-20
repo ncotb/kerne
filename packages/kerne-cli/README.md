@@ -224,6 +224,9 @@ Options:
                            a node per placement)
       --gltf-separate-bin  .gltf: the buffer in a .bin beside it, named after it, instead of embedded as base64
                            (a third bigger); not to standard output
+      --gltf-manifold      EXT_mesh_manifold on each part mesh whose vertices are one by the model's topology and
+                           form an oriented 2-manifold, so readers needn't weld (needs --gltf-compression
+                           meshopt or none)
       --3mf-colorgroup     3MF: colours as the Materials extension's colorgroup (print colours, opaque) instead
                            of basematerials (display colours)
       --3mf-assembly       3MF: one build item, the assembly as components, instead of an item per placed part
