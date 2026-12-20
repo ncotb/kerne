@@ -10,15 +10,20 @@
 //     curves and points (nodes of their own under the root), the tree nodes left empty by them made again.
 //   other files' GPU instances (EXT_mesh_gpu_instancing): a node per instance (the viewer drew them all before it
 //     read glTF through here; read once, they'd be lost).
+//   EXT_mesh_manifold: a mesh's vertex classes by topology (cad-scene's splitOf), each vertex one with the vertex its
+//     merges (mergeIndices, mergeValues) make it at the corners they name, copies of the POSITION accessor its
+//     primitives share one (TreeMesh.vertexSource); a mesh whose entry breaks the extension's rules is welded by
+//     position, as without it, and said.
 //   materials: base colour factors are linear (glTF's specification), read back to sRGB, except Onshape's, which are
 //     sRGB already (as the viewer found); textures aren't supported (said, and ignored).
 
-import { WebIO, type Accessor, type Document, type Material as GltfMaterial, type Node,
-  type Primitive } from '@gltf-transform/core';
+import { Extension, WebIO, type Accessor, type Document, type Material as GltfMaterial, type Mesh as GltfMesh,
+  type Node, type Primitive, type ReaderContext } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { boundScene, closeTransforms, coded, dropEmptyAssemblies, dropSourceDegenerate, GENERATORS, giveSceneIds,
-  identity, multiply, rigidPlacements, sceneFromTree, transformKinds, Y_UP_METRES, type Diagnostic, type Mat4,
-  type Properties, type Scene, type TreeExtras, type TreeMaterial, type TreeMesh, type TreeNode,
+  identity, multiply, rigidPlacements, sceneFromTree, splitConcat, transformKinds, Y_UP_METRES, type Diagnostic,
+  type DiagnosticData, type Mat4, type Properties, type Scene, type TreeExtras, type TreeMaterial, type TreeMesh,
+  type TreeNode,
   type Vec3 } from '@ncotb/cad-scene';
 
 /** What `importGltf` read. */
@@ -60,7 +65,7 @@ async function io(used: readonly string[], diagnostics: Diagnostic[], opts: Gltf
   const say = (severity: Diagnostic['severity']) => (text: string) => diagnostics.push(coded(severity,
     'import.gltfLog', { text }));
   const io = new WebIO().setLogger({ debug: () => {}, info: () => {}, warn: say('info'), error: say('warning') })
-    .registerExtensions(ALL_EXTENSIONS);
+    .registerExtensions([...ALL_EXTENSIONS, ManifoldRead]);
   const deps: Record<string, unknown> = {};
   if (used.includes('KHR_draco_mesh_compression')) {
     draco ??= import('draco3dgltf').then((m) => m.default.createDecoderModule(opts.draco ?? {}));
@@ -71,6 +76,78 @@ async function io(used: readonly string[], diagnostics: Diagnostic[], opts: Gltf
     deps['meshopt.decoder'] = await meshopt;
   }
   return io.registerDependencies(deps);
+}
+
+/** A mesh's EXT_mesh_manifold entry, its accessors (null where the file names none or one that isn't there). */
+interface ManifoldEntry { positions: Accessor | null; indices: Accessor | null; mergeIndices: Accessor | null;
+  mergeValues: Accessor | null }
+
+/** EXT_mesh_manifold read (glTF-Transform doesn't know it): each mesh's entry, by mesh. */
+class ManifoldRead extends Extension {
+  static override readonly EXTENSION_NAME = 'EXT_mesh_manifold';
+  /** The extension's name. */
+  override readonly extensionName = 'EXT_mesh_manifold';
+  /** The entries read. */
+  readonly meshes = new Map<GltfMesh, ManifoldEntry>();
+  read(context: ReaderContext): this {
+    const at = (i: unknown) => (typeof i === 'number' ? context.accessors[i] ?? null : null);
+    (context.jsonDoc.json.meshes ?? []).forEach((def, i) => {
+      const e = def.extensions?.EXT_mesh_manifold as { manifoldPrimitive?: { attributes?: { POSITION?: unknown };
+        indices?: unknown }; mergeIndices?: unknown; mergeValues?: unknown } | undefined;
+      const mesh = context.meshes[i];
+      if (!e || !mesh) return;
+      this.meshes.set(mesh, { positions: at(e.manifoldPrimitive?.attributes?.POSITION),
+        indices: at(e.manifoldPrimitive?.indices), mergeIndices: at(e.mergeIndices), mergeValues: at(e.mergeValues) });
+    });
+    return this;
+  }
+  /** Writing is gltf-export's. */
+  write(): this { return this; }
+}
+
+/** Why a mesh's EXT_mesh_manifold was set aside (import.manifoldIgnored's `why`). */
+export type ManifoldIgnoredWhy = DiagnosticData['import.manifoldIgnored']['why'];
+
+/**
+ * A mesh's vertex classes from its EXT_mesh_manifold entry (`e`), over the POSITION accessor its triangle primitives
+ * share: each vertex one with what its merges make it (the representative each class's least vertex); or why not
+ * (`layout`: a primitive not TRIANGLES with indices on that accessor, or merges without both lists of one length;
+ * `range`: a merge naming a corner or vertex that isn't there; `positions`: a merge joining two positions).
+ */
+export function manifoldClasses(primitives: readonly Primitive[], e: ManifoldEntry): { splitOf: Uint32Array } |
+  { why: ManifoldIgnoredWhy } {
+  const pos = e.positions;
+  if (!pos || !primitives.length || primitives.some((p) => p.getMode() !== 4 || !p.getIndices()
+    || p.getAttribute('POSITION') !== pos) || !e.mergeIndices !== !e.mergeValues
+    || (e.mergeIndices && e.mergeIndices.getCount() !== e.mergeValues!.getCount())) return { why: 'layout' };
+  const n = pos.getCount(), parent = new Uint32Array(n);
+  for (let v = 0; v < n; v++) parent[v] = v;
+  const find = (v: number): number => {
+    while (parent[v] !== v) { parent[v] = parent[parent[v]!]!; v = parent[v]!; }
+    return v;
+  };
+  const corners = primitives.map((p) => p.getIndices()!.getArray() as ArrayLike<number>);
+  const total = corners.reduce((k, c) => k + c.length, 0);
+  const mi = e.mergeIndices?.getArray() as ArrayLike<number> | undefined;
+  const mv = e.mergeValues?.getArray() as ArrayLike<number> | undefined;
+  const p = floats(pos), same = (a: number, b: number) => p[3 * a] === p[3 * b] && p[3 * a + 1] === p[3 * b + 1]
+    && p[3 * a + 2] === p[3 * b + 2];
+  // (Corners named in order through the primitives laid end to end: a pointer into them, advanced.)
+  let prim = 0, base = 0;
+  for (let j = 0; j < (mi?.length ?? 0); j++) {
+    const k = mi![j]!, w = mv![j]!;
+    if (!(k >= 0 && k < total && w >= 0 && w < n)) return { why: 'range' };
+    if (k < base) { prim = 0; base = 0; }
+    while (k >= base + corners[prim]!.length) base += corners[prim++]!.length;
+    const v = corners[prim]![k - base]!;
+    if (!(v < n)) return { why: 'range' };
+    if (!same(v, w)) return { why: 'positions' };
+    const a = find(v), b = find(w);
+    if (a !== b) parent[Math.max(a, b)] = Math.min(a, b);
+  }
+  const splitOf = new Uint32Array(n);
+  for (let v = 0; v < n; v++) splitOf[v] = find(v);
+  return { splitOf };
 }
 
 /** An accessor's elements as floats (normalized integers read as glTF says: KHR_mesh_quantization's included). */
@@ -244,9 +321,27 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
     }
     return t;
   };
+  // Each mesh's classes from its EXT_mesh_manifold, once (a mesh placed by many nodes).
+  const manifold = root.listExtensionsUsed().find((x) => x instanceof ManifoldRead) as ManifoldRead | undefined;
+  const classes = new Map<GltfMesh, { splitOf?: Uint32Array } | undefined>();
+  const classesOf = (mesh: GltfMesh) => {
+    if (classes.has(mesh)) return classes.get(mesh);
+    const e = manifold?.meshes.get(mesh);
+    let c: { splitOf?: Uint32Array } | undefined;
+    if (e) {
+      const r = manifoldClasses(mesh.listPrimitives(), e);
+      if ('why' in r) {
+        diagnostics.push(coded('warning', 'import.manifoldIgnored', { mesh: root.listMeshes().indexOf(mesh),
+          why: r.why }));
+      } else c = r.splitOf.some((x, v) => x !== v) ? { splitOf: r.splitOf } : {};
+    }
+    classes.set(mesh, c);
+    return c;
+  };
   const meshesOf = (n: Node): TreeMesh[] => {
     const mesh = n.getMesh();
     if (!mesh) return [];
+    const c = classesOf(mesh);
     return mesh.listPrimitives().flatMap((p, k) => {
       const pos = p.getAttribute('POSITION');
       const mode = MODES[p.getMode()];
@@ -260,7 +355,8 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
       return [{ key: `${id(mesh)}:${k}`, mode, positions, ...(normal && mode === 'triangles'
         ? { normals: floats(normal) } : {}), indices, groups: [{ start: 0, count: indices.length,
         ...(m ? { material: m } : {}) }], ...(extras && Object.keys(extras).length ? { extras } : {}),
-      ...(face ? { vertexFaces: face.getArray() as ArrayLike<number> } : {}) }];
+      ...(face ? { vertexFaces: face.getArray() as ArrayLike<number> } : {}),
+      ...(c && mode === 'triangles' ? { ...c, splitOfBy: 'topology' as const, vertexSource: pos } : {}) }];
     });
   };
   // (In other files, a mesh's triangle primitives one tree mesh, a group each: one part, its primitives its faces,
@@ -283,7 +379,11 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
       i += m.indices!.length;
     }
     const key = tris.map((m) => m.key).join(',');
-    return [{ key, mode: 'triangles', positions, ...(normals ? { normals } : {}), indices, groups },
+    const split = splitConcat(tris.map((m) => ({ ...m.splitOf ? { splitOf: m.splitOf } : {},
+      ...m.splitOfBy ? { splitOfBy: m.splitOfBy } : {}, vertices: m.positions.length / 3,
+      ...m.vertexSource !== undefined ? { source: m.vertexSource } : {} })), positions, indices);
+    return [{ key, mode: 'triangles', positions, ...(normals ? { normals } : {}), indices, groups,
+      ...split.splitOfBy === 'topology' ? split : {} },
       ...list.filter((m) => m.mode !== 'triangles')];
   };
   const visible = (n: Node) => (n.getExtension('KHR_node_visibility') as { getVisible(): boolean } | null)

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exportView, hasCode, partInstances, validate, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { exportView, hasCode, partInstances, topologyProblems, validate, type Mesh, type Scene }
+  from '@ncotb/cad-scene';
 import { parseStep } from '@ncotb/step-parser';
 import { importStep } from '../src/index.ts';
 
@@ -128,6 +129,14 @@ test('a tessellated solid: faces by id, wound as Part 42 says (strips, fans), no
     assert.equal(segments(m, 'shared'), 6);
     assert.equal(segments(m, 'free'), 0);
     assert.equal(m.edges!.every((e) => e.source === null), true);
+    // Which vertices are one point, by position (the tetrahedron's 4 corners, each three faces' vertices): each its
+    // least vertex at that position; closed so.
+    const at = (v: number) => Array.from(m.positions.subarray(3 * v, 3 * v + 3)).join();
+    const least = new Map<string, number>();
+    for (let v = 0; v < 12; v++) if (!least.has(at(v))) least.set(at(v), v);
+    assert.deepEqual([m.splitOfBy, least.size], ['position', 4]);
+    assert.deepEqual(Array.from(m.splitOf!), Array.from({ length: 12 }, (_, v) => least.get(at(v))));
+    assert.deepEqual(topologyProblems(m), { by: 'position', problems: [] });
   });
 
 test('strips alternate, fans turn about their first point, repeated corners skipped; a shell says closed or not',

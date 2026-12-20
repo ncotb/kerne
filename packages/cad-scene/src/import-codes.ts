@@ -193,6 +193,13 @@ export interface ImportDiagnosticData {
   'import.notGltf': { error: string };
   /** What glTF-Transform's reader logged: `text`, its words, for people only. */
   'import.gltfLog': { text: string };
+  /**
+   * A glTF mesh's EXT_mesh_manifold set aside, the mesh welded by position as without it (`mesh`, its index): its
+   * primitives not TRIANGLES with indices on the manifold primitive's POSITION accessor, or its merge lists unpaired
+   * (`layout`); a merge naming a corner or vertex that isn't there (`range`); a merge joining two positions
+   * (`positions`).
+   */
+  'import.manifoldIgnored': { mesh: number; why: 'layout' | 'range' | 'positions' };
   /** glTF colours read as sRGB, as the file's writer (`generator`) writes them so (glTF's are linear). */
   'import.srgbColours': { generator: string };
   /** Our own glTF's root nodes and its tree of placements disagree: instances not restored. */
@@ -373,6 +380,9 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.filesMissing': ({ files }) => `files not given: ${files.join(', ')}`,
     'import.notGltf': ({ error }) => `not glTF, or not readable: ${error}`,
     'import.gltfLog': ({ text }) => `glTF reader: ${text}`,
+    'import.manifoldIgnored': ({ mesh, why }) => `mesh ${mesh}'s EXT_mesh_manifold set aside (${why === 'layout'
+      ? 'its primitives or merge lists aren\'t as the extension asks' : why === 'range'
+      ? 'a merge names a corner or vertex that isn\'t there' : 'a merge joins two positions'}): welded by position`,
     'import.srgbColours': ({ generator }) => `colours read as sRGB: ${generator} writes them so (glTF's are linear)`,
     'import.instancesNotRestored': () => 'the root\'s nodes and the tree disagree: instances not restored',
     'import.not3mf': ({ error }) => `not a 3MF package: ${error}`,

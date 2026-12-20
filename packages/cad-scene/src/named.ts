@@ -226,6 +226,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'import.filesMissing': none,
   'import.notGltf': none,
   'import.gltfLog': none,
+  'import.manifoldIgnored': none,
   'import.srgbColours': none,
   'import.instancesNotRestored': none,
   'import.not3mf': none,
@@ -267,6 +268,8 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'export.hiddenLeftOut': none,
   'export.transparentOpaque': none,
   'export.degenerateDropped': none,
+  'export.weldedByPosition': none,
+  'export.manifoldLeftOut': none,
 };
 
 function namedBy<C extends DiagnosticCode>(code: C, data: DiagnosticData[C]): Named[] {

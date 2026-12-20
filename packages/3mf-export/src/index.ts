@@ -1,13 +1,15 @@
 // Scene model -> 3MF (core specification 1.4.0), zipped with fflate. See the package's README.md (what it writes) and
 // docs/dev-notes.md.
 //
-//   meshes: each part mesh's vertices welded by position, exactly (OCCT gives a shared edge's nodes the same
-//     coordinates on both faces, and welding within a tolerance merges distinct vertices: the step 5 survey), and the
-//     triangles welding made degenerate dropped; then a mesh object per look, its triangles' properties its groups'
-//     materials. Vertices are in the model's unit (the option's, by default the source's where 3MF has a name for it,
-//     `unit="inch"`, else millimetres), relative to the part's origin; the transforms place them. A mesh that
-//     isn't a closed, oriented manifold of positive volume (what a `model` object must be), or whose part the source
-//     says is open (its `closed` false: an open shell), is left out with a warning, or written as a `surface` object.
+//   meshes: each part mesh's vertices one per point, by its classes where they're the model's topology (Mesh's
+//     `splitOf`, `splitOfBy` `topology`: vertex i written as its representative), else welded by position, exactly
+//     (said: OCCT gives a shared edge's nodes the same coordinates on both faces, and welding within a tolerance merges
+//     distinct vertices), and the triangles that made degenerate dropped; then a mesh object per look, its triangles'
+//     properties its groups' materials. Vertices are in the model's unit (the option's, by default the source's where
+//     3MF has a name for it, `unit="inch"`, else millimetres), relative to the part's origin; the transforms place
+//     them. A mesh that isn't a closed, oriented manifold of positive volume (what a `model` object must be), or whose
+//     part the source says is open (its `closed` false: an open shell), is left out with a warning, or written as a
+//     `surface` object.
 //   build: an item per placed part (the scene's root parts first) at its world transform, its path in the instance tree
 //     as its part number (`<path>:<index>`, the path empty for a root part) and, on request (`extras`), its names in
 //     our metadata, and the model's metadata the tree itself (`kerne:tree`: each node's name, transform and the extras
@@ -23,9 +25,8 @@
 
 import { Zip, ZipDeflate, strToU8 } from 'fflate';
 import { assertRigid, coded, drain, identity, manifoldProblems, multiply, paced, partExtras, partInstances, placedName,
-  placementJson,
-  sceneJson, standardMetadata, weld, type Diagnostic, type ExportNode, type ExportPart, type ExportView, type Look,
-  type ManifoldProblem,
+  placementJson, representative, sceneJson, standardMetadata, weld, type Diagnostic, type ExportNode, type ExportPart,
+  type ExportView, type Look, type ManifoldProblem,
   type Mat4, type Mesh, type PropertyValue, type Scene, type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
 /** How `threemf` writes a scene; every option has a default. */
@@ -147,6 +148,24 @@ interface Solid {
   problems: ManifoldProblem[];
 }
 
+/**
+ * A mesh's vertices one per class (Mesh's `splitOf`: every vertex of a class at one position), numbered in the order
+ * their representatives come: each vertex's new index, and the classes' positions.
+ */
+function byClasses(mesh: Mesh): { remap: Uint32Array; positions: Float32Array } {
+  const n = mesh.positions.length / 3, remap = new Uint32Array(n);
+  let count = 0;
+  for (let v = 0; v < n; v++) {
+    const r = representative(mesh, v);
+    remap[v] = r === v ? count++ : remap[r]!;
+  }
+  const positions = new Float32Array(3 * count);
+  for (let v = 0; v < n; v++) {
+    if (representative(mesh, v) === v) positions.set(mesh.positions.subarray(3 * v, 3 * v + 3), 3 * remap[v]!);
+  }
+  return { remap, positions };
+}
+
 /** The model part's text, compressed as it's written. */
 class ModelStream {
   private pieces: string[] = [];
@@ -183,6 +202,8 @@ class Writer {
   private readonly lookObjects = new Map<number, number | undefined>();
   private nextId = 2; // 1 is the material group
   private hiddenLeftOut = 0;
+  /** Part meshes welded by position (their classes not the model's topology). */
+  private welded = 0;
   private readonly failedParts = new Map<number, ManifoldProblem[]>();
   private readonly scene: Scene;
   private readonly view: ExportView;
@@ -374,12 +395,14 @@ class Writer {
     let degenerate = 0, parts = 0;
     for (const s of this.solids.values()) if (s.degenerate) { degenerate += s.degenerate; parts++; }
     if (degenerate) this.diagnostics.push(coded('info', 'export.degenerateDropped', { triangles: degenerate, parts }));
+    if (this.welded) this.diagnostics.push(coded('info', 'export.weldedByPosition', { parts: this.welded }));
   }
 
   private solid(mesh: Mesh): Solid {
     let s = this.solids.get(mesh);
     if (s) return s;
-    const { remap, positions } = weld(mesh.positions);
+    const { remap, positions } = mesh.splitOfBy === 'topology' ? byClasses(mesh) : weld(mesh.positions);
+    if (mesh.splitOfBy !== 'topology') this.welded++;
     const kept: number[] = [];
     let degenerate = 0;
     const ix = mesh.indices;

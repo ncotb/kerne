@@ -17,6 +17,11 @@
 //   extras (on request): names, source ids and properties; per triangle primitive its faces' sources, as index
 //     ranges, or with Draco (which reorders triangles) as a `_FACE` vertex attribute indexing them, for picking; with
 //     `meshRecords` too, each part's mesh records.
+//   manifold (on request): EXT_mesh_manifold on each faces' mesh whose part mesh's vertex classes are the model's
+//     topology and, merged, an oriented 2-manifold: its manifoldPrimitive the POSITION accessor with every corner by
+//     its class (indices dense, not sparse over the primitives'), and mergeIndices and mergeValues the corners that
+//     differ (positions in the primitives' indices laid end to end, in primitive order) with their classes. Not with
+//     Draco, which renumbers each primitive's vertices apart.
 //   compression: Draco by default (KHR_draco_mesh_compression, triangles only, positions to 14 bits over the part
 //     mesh's extent, normals to 10), meshopt by option (EXT_meshopt_compression on every buffer, with
 //     KHR_mesh_quantization: positions to 16 bits over each part mesh's extent, the scale and offset in the part's
@@ -35,7 +40,8 @@
 // instanced node's extras list each instance's tree path, names and occurrence sources in attribute order. The scene's
 // placements must be rigid (else a throw), so every node's matrix is a TRS.
 
-import { Document, Format, Logger, WebIO, type Accessor, type JSONDocument, type Buffer,
+import { Document, Extension, Format, Logger, PropertyType, WebIO, WriterContext, type Accessor, type JSONDocument,
+  type Buffer,
   type Material as GltfMaterial, type Mesh as GltfMesh, type Node, type TypedArray,
   type mat4 } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
@@ -99,6 +105,12 @@ export interface GltfOptions {
   /** Keep tree nodes with nothing to draw beneath them. Default false. */
   keepEmpty?: boolean;
   /**
+   * EXT_mesh_manifold on each faces' mesh whose part mesh's vertex classes are the model's topology (cad-scene's
+   * Mesh.splitOfBy) and form an oriented 2-manifold, so a reader takes its topology from the file rather than welding;
+   * the others said (export.manifoldLeftOut). Not with Draco compression (a GltfError). Default false.
+   */
+  manifold?: boolean;
+  /**
    * Settings for Draco's encoder module (draco3dgltf's Emscripten module), as a bundled page needs: `wasmBinary`, the
    * bytes of `draco_encoder.wasm`, or a `locateFile` finding it. The first encoding call's are kept.
    */
@@ -132,6 +144,8 @@ export interface GltfErrorData {
   unknownCompression: { compression: string };
   /** `dracoPositionBits` not a whole number from 1 to 30. */
   dracoPositionBits: { bits: number };
+  /** `manifold` with Draco compression, which renumbers each primitive's vertices apart. */
+  manifoldDraco: Record<string, never>;
   /** More faces in one of a part's primitives than Draco's `_FACE` attribute can number (with extras). */
   tooManyFaces: { part: string; faces: number; max: number };
 }
@@ -141,6 +155,8 @@ export type GltfErrorCode = keyof GltfErrorData;
 /** Each code's words, from its data: the error's message, which nothing reads back. */
 export const GLTF_ERROR_MESSAGES: { [C in GltfErrorCode]: (data: GltfErrorData[C]) => string } = {
   unknownCompression: ({ compression }) => `unknown compression '${compression}'`,
+  manifoldDraco: () => 'EXT_mesh_manifold needs compression \'meshopt\' or \'none\': Draco renumbers each primitive\'s '
+    + 'vertices apart',
   dracoPositionBits: ({ bits }) => `dracoPositionBits must be a whole number from 1 to 30, not ${bits}`,
   tooManyFaces: ({ part, faces, max }) => `part '${part}': ${faces} faces in one primitive, more than Draco's _FACE `
     + `attribute can number (${max}); write it without extras or with another compression`,
@@ -161,6 +177,75 @@ export class GltfError<C extends GltfErrorCode = GltfErrorCode> extends Error {
   }
 }
 
+/** A faces' mesh's EXT_mesh_manifold: its manifold primitive's accessors, and the merges where any corner differs. */
+interface ManifoldOf { positions: Accessor; indices: Accessor; mergeIndices?: Accessor; mergeValues?: Accessor }
+
+/**
+ * EXT_mesh_manifold (a vendor extension glTF-Transform doesn't know): the meshes' entries written into their JSON, the
+ * manifold indices with the primitives' indices (one buffer view, as the extension asks of those).
+ */
+class ManifoldExtension extends Extension {
+  static override readonly EXTENSION_NAME = 'EXT_mesh_manifold';
+  /** The extension's name. */
+  override readonly extensionName = 'EXT_mesh_manifold';
+  /** Its accessors' buffer view groups set before they're laid out. */
+  override readonly prewriteTypes = [PropertyType.ACCESSOR];
+  /** The faces' meshes to write it on. */
+  readonly meshes = new Map<GltfMesh, ManifoldOf>();
+  /** Reading is gltf-import's. */
+  read(): this { return this; }
+  override prewrite(context: WriterContext): this {
+    for (const m of this.meshes.values()) {
+      context.addAccessorToUsageGroup(m.indices, WriterContext.BufferViewUsage.ELEMENT_ARRAY_BUFFER);
+    }
+    return this;
+  }
+  write(context: WriterContext): this {
+    const json = context.jsonDoc.json, at = (a: Accessor) => context.accessorIndexMap.get(a)!;
+    for (const [mesh, m] of this.meshes) {
+      const i = context.meshIndexMap.get(mesh);
+      if (i === undefined) continue;
+      const def = json.meshes![i]!;
+      def.extensions = { ...def.extensions, EXT_mesh_manifold: { manifoldPrimitive: { indices: at(m.indices),
+        mode: 4, attributes: { POSITION: at(m.positions) } }, ...m.mergeIndices && m.mergeValues
+        ? { mergeIndices: at(m.mergeIndices), mergeValues: at(m.mergeValues) } : {} } };
+    }
+    return this;
+  }
+}
+
+/**
+ * Whether triangles (vertex triples) form an oriented 2-manifold, as EXT_mesh_manifold asks: no triangle with a
+ * vertex twice, and every directed edge used once with its reverse used once. One sort of the directed edges.
+ */
+export function orientedManifold(triangles: Uint32Array, vertices: number): boolean {
+  const n = triangles.length;
+  const keys = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const t = k - (k % 3), a = triangles[k]!, b = triangles[t + ((k % 3) + 1) % 3]!;
+    if (a === b) return false;
+    keys[k] = a * vertices + b;
+  }
+  keys.sort();
+  for (let k = 1; k < n; k++) if (keys[k] === keys[k - 1]) return false;
+  for (let k = 0; k < n; k++) {
+    const a = Math.floor(keys[k]! / vertices), b = keys[k]! % vertices;
+    if (!hasKey(keys, b * vertices + a)) return false;
+  }
+  return true;
+}
+
+/** Whether a sorted array holds a value (binary search). */
+function hasKey(sorted: Float64Array, x: number): boolean {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (sorted[mid]! < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < sorted.length && sorted[lo] === x;
+}
+
 /** The most faces a primitive can have with Draco and extras: `_FACE` is 16 bits, and 65535 marks unused vertices. */
 export const MAX_DRACO_FACES = 65535;
 
@@ -177,6 +262,7 @@ export async function gltfDocument(scene: Scene, view: ExportView, opts: GltfOpt
   if (!['draco', 'meshopt', 'none'].includes(compression)) throw new GltfError('unknownCompression', { compression });
   const bits = opts.dracoPositionBits ?? 14;
   if (!(Number.isInteger(bits) && bits >= 1 && bits <= 30)) throw new GltfError('dracoPositionBits', { bits });
+  if (opts.manifold && compression === 'draco') throw new GltfError('manifoldDraco', {});
   const reorder = compression === 'meshopt' ? (await meshoptEncoder()).reorderMesh : undefined;
   const steps = new Writer(scene, view, opts, reorder).write();
   return opts.pause ? paced(steps, opts.pause) : drain(steps);
@@ -246,7 +332,7 @@ async function encoders(document: Document, opts: GltfOptions): Promise<Record<s
 async function write(document: Document, format: Format, opts: GltfOptions): Promise<JSONDocument> {
   const out = await new WebIO().setLogger(new Logger(Logger.Verbosity.ERROR))
     .registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, EXTMeshGPUInstancing, KHRDracoMeshCompression,
-      EXTMeshoptCompression, KHRMeshQuantization])
+      EXTMeshoptCompression, KHRMeshQuantization, ManifoldExtension])
     .registerDependencies(await encoders(document, opts)).writeJSON(document, { format });
   const nodes = document.getRoot().listNodes(); // the writer's order
   out.json.nodes?.forEach((def, i) => {
@@ -474,6 +560,11 @@ class Writer {
   private orders = new Map<Mesh, Uint32Array>();
   private reordered = new Map<Uint32Array, Uint32Array>();
   private hiddenLeftOut = 0;
+  /** With `manifold`: the extension, and the parts whose faces' meshes go without it, by why. */
+  private manifoldExt?: ManifoldExtension;
+  private readonly manifoldLeftOut = { notByTopology: new Set<number>(), notManifold: new Set<number>() };
+  /** The manifold accessors made, by a look's index array as written (looks sharing it share these). */
+  private readonly manifolds = new Map<Uint32Array, ManifoldOf>();
   private readonly defaultColor: Vec3;
   private readonly edgeColor: Vec3;
   private readonly edgeKinds: ReadonlySet<string>;
@@ -565,6 +656,12 @@ class Writer {
       this.doc.createExtension(KHRMeshQuantization).setRequired(true);
       this.doc.createExtension(EXTMeshoptCompression).setRequired(true)
         .setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
+    }
+    const { notByTopology, notManifold } = this.manifoldLeftOut;
+    if (notByTopology.size || notManifold.size) {
+      const sorted = (x: Set<number>) => [...x].sort((a, b) => a - b);
+      this.diagnostics.push(coded('info', 'export.manifoldLeftOut', { notByTopology: sorted(notByTopology),
+        notManifold: sorted(notManifold) }));
     }
     if (this.hiddenLeftOut) {
       this.diagnostics.push(coded('warning', 'export.hiddenLeftOut', { count: this.hiddenLeftOut, format: 'glTF' }));
@@ -768,9 +865,60 @@ class Writer {
         }
         made.addPrimitive(p);
       }
+      if (this.opts.manifold) this.manifold(look, made, indices, order, name);
     }
     this.meshes.set(index, made);
     return made;
+  }
+
+  /**
+   * EXT_mesh_manifold on a look's faces' mesh (its primitives `look.groups`' ranges of `indices`, as written, the
+   * vertices in `order` where meshopt renumbered them), where its part mesh's classes are by topology and the merged
+   * triangles an oriented 2-manifold; else the part counted as left out.
+   */
+  private manifold(look: Look, made: GltfMesh, indices: Uint32Array, order: Uint32Array | undefined,
+    name: string): void {
+    const mesh = look.mesh, n = mesh.positions.length / 3;
+    if (mesh.splitOfBy !== 'topology') {
+      this.manifoldLeftOut.notByTopology.add(look.part);
+      return;
+    }
+    // Each written vertex's class, as written vertices.
+    const split = new Uint32Array(n);
+    for (let v = 0; v < n; v++) {
+      const r = mesh.splitOf ? mesh.splitOf[v]! : v;
+      if (order) split[order[v]!] = order[r]!;
+      else split[v] = r;
+    }
+    // (The groups partition `indices` in order, so the primitives laid end to end are `indices` itself.)
+    const merged = new Uint32Array(indices.length);
+    let differ = 0;
+    for (let k = 0; k < indices.length; k++) {
+      merged[k] = split[indices[k]!]!;
+      if (merged[k] !== indices[k]) differ++;
+    }
+    if (!orientedManifold(merged, n)) {
+      this.manifoldLeftOut.notManifold.add(look.part);
+      return;
+    }
+    const mergeIndices = new Uint32Array(differ), mergeValues = new Uint32Array(differ);
+    for (let k = 0, j = 0; k < indices.length; k++) {
+      if (merged[k] !== indices[k]) { mergeIndices[j] = k; mergeValues[j++] = merged[k]!; }
+    }
+    this.manifoldExt ??= this.doc.createExtension(ManifoldExtension);
+    const meshopt = this.compression === 'meshopt';
+    const known = this.manifolds.get(indices);
+    if (known) {
+      this.manifoldExt.meshes.set(made, known);
+      return;
+    }
+    const made2: ManifoldOf = {
+      positions: this.vec3(mesh.positions, name, mesh, meshopt, order),
+      indices: this.accessor(`${name} manifold`, 'SCALAR', indexArray(merged, n)),
+      ...differ ? { mergeIndices: this.accessor(`${name} merge indices`, 'SCALAR', mergeIndices),
+        mergeValues: this.accessor(`${name} merge values`, 'SCALAR', mergeValues) } : {} };
+    this.manifolds.set(indices, made2);
+    this.manifoldExt.meshes.set(made, made2);
   }
 
   /**

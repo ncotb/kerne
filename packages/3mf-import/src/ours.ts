@@ -69,8 +69,9 @@ export function oursFromTree(root: ModelFile, world: (item: number) => { object:
       return { start: f.start, count: f.count, ...(material ? { material } : {}) };
     });
     return [{ key: `${o.id}`, mode: 'triangles', positions: mesh.positions, normals: mesh.normals,
-      indices: mesh.indices, groups, extras: { faces: mesh.faces.map((f) => ({ source: f.source, start: f.start,
-        count: f.count })) } }];
+      indices: mesh.indices, ...mesh.splitOf ? { splitOf: mesh.splitOf } : {},
+      ...mesh.splitOfBy ? { splitOfBy: mesh.splitOfBy } : {}, groups,
+      extras: { faces: mesh.faces.map((f) => ({ source: f.source, start: f.start, count: f.count })) } }];
   };
   let bad = 0;
   const node = (j: unknown, parentWorld: Mat4): TreeNode | undefined => {

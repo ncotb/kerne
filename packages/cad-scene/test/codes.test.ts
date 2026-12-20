@@ -31,6 +31,9 @@ test('codes: each builder\'s message from its data', () => {
     edges: [{ kind: 'misoriented', uses: [[2, 1], [3, 1]], on: [9] }] }),
   'not a closed, oriented manifold over its closed shells: 1 mesh edge (1 used twice the same way: on edge #9, by #2 '
     + 'and #3) and 1 vertex whose triangles aren\'t one fan; faces #2');
+  assert.equal(messageOf('mesh.notManifold', { open: 8, misoriented: 0, nonManifold: 0, vertices: 0, faces: [21, 23],
+    edges: [], apart: 8 }), 'not a closed, oriented manifold over its closed shells: 8 mesh edges (8 used once (8 of '
+    + 'them closed only by position, not by the model)); faces #21, #23');
   assert.equal(messageOf('smlib.retried', { retried: 3, improved: 2 }), '3 faces meshed badly in their shells, meshed '
     + 'again alone, unhealed, healed, with shorter edges or larger (2 better so)');
   assert.equal(messageOf('smlib.folded', { count: 4 }),
