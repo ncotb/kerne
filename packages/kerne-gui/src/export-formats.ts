@@ -23,6 +23,11 @@ export interface ExportRequest {
   /** Hidden instances written hidden (glTF's KHR_node_visibility, 3MF's kept), else left out. */
   keepHidden: boolean;
   extras: boolean;
+  /**
+   * Each mesh's records (how it was made and judged: cad-scene's mesh-records.ts), so reading the file back needn't
+   * judge it again: glTF's and 3MF's in our extras (so only with them), STEP's beside its meshes (so only with them).
+   */
+  meshRecords: boolean;
   keepEmpty: boolean;
   compression: Compression;
   dracoBits: number;
@@ -96,6 +101,7 @@ export const EXPORT_FORMATS: Record<ExportFormat, { ext: string; mime: string; l
 /** kerne-cli convert's defaults (its options all off; Draco at 14 bits; .gltf embedded here, as the dialog offers). */
 export const DEFAULT_EXPORT: Omit<ExportRequest, 'name'> = {
   format: 'glb', edges: false, curves: false, doubleSided: false, unlitLines: false, keepHidden: false,
-  extras: false, keepEmpty: false, compression: 'draco', dracoBits: 14, instancing: false, embed: true,
+  extras: false, meshRecords: false, keepEmpty: false, compression: 'draco', dracoBits: 14, instancing: false,
+  embed: true,
   colorgroup: false, assembly: false, surfaces: false, stepSchema: 'ap242', stepMeshes: false, unit: 'default',
 };

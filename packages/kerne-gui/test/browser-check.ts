@@ -14361,6 +14361,7 @@ await check('export', async () => {
       }
       const shownBoxes = [...d.querySelectorAll('label.check')].filter((l) => !l.hidden)
         .map((l) => l.querySelector('input').dataset.key);
+      const recordsOff = d.querySelector('input[data-key=meshRecords]').disabled;
       const warning = [...d.querySelectorAll('p.warning')].filter((p) => !p.hidden).map((p) => p.textContent)
         .join(' ');
       d.querySelector(cancel ? 'button[value=cancel]' : 'button.primary').click();
@@ -14371,7 +14372,7 @@ await check('export', async () => {
       }
       await done;
       return { files: files.map((f) => ({ name: f.name, accept: f.accept, size: f.bytes?.length ?? 0 })),
-        bytes: files.map((f) => f.bytes), shownBoxes, warning, status: ui.outcomes().at(-1) };
+        bytes: files.map((f) => f.bytes), shownBoxes, recordsOff, warning, status: ui.outcomes().at(-1) };
     };
     const text = (b) => new TextDecoder().decode(b);
     // GLB's JSON chunk.
@@ -14439,6 +14440,19 @@ await check('export', async () => {
     // (An inch is defined by millimetres, so millimetres alone mean no inch written.)
     out.stepDefault = text(x.bytes[0]).includes('SI_UNIT(.MILLI.,.METRE.)')
       && !text(x.bytes[0]).includes('CONVERSION_BASED_UNIT');
+    // Mesh records: glTF's in our extras (the box off without them), STEP's beside its meshes (off without them).
+    const records = (x, t) => ({ boxes: x.shownBoxes.includes('meshRecords'), off: x.recordsOff,
+      written: /recordsVersion|kerne mesh records/.test(t) });
+    x = await run('glb', { extras: false, meshRecords: true }, 'none');
+    out.records = { glbNoExtras: records(x, glbJson(x.bytes[0])) };
+    x = await run('glb', { extras: true, meshRecords: true }, 'none');
+    out.records.glb = records(x, glbJson(x.bytes[0]));
+    x = await run('glb', { extras: true, meshRecords: false }, 'none');
+    out.records.glbNotAsked = records(x, glbJson(x.bytes[0]));
+    x = await run('step', { stepMeshes: false, meshRecords: true });
+    out.records.stepNoMeshes = records(x, text(x.bytes[0]));
+    x = await run('step', { stepMeshes: true, meshRecords: true });
+    out.records.step = records(x, text(x.bytes[0]));
     return { before, ...out };
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify({ ...a, plain: undefined });
@@ -14472,6 +14486,11 @@ await check('export', async () => {
   expect(/glTF readers take lengths for metres/.test(a.glbCm.warning) && Math.abs(a.glbCm.scale - 0.1) < 1e-6,
     `glTF in centimetres: ${j}`);
   expect(a.stepIn.inch && a.stepIn.warning === '' && a.stepDefault, `STEP in inches, then its default: ${j}`);
+  const rec = a.records, said = (x: { boxes: boolean; off: boolean; written: boolean }) => [x.boxes, x.off, x.written];
+  expect(a.draco.boxes.includes('meshRecords') && a.threemf.boxes.includes('meshRecords') && [rec.glbNoExtras,
+    rec.glb, rec.glbNotAsked, rec.stepNoMeshes, rec.step].map(said).join(';') ===
+    'true,true,false;true,false,true;true,false,false;true,true,false;true,false,true',
+  `mesh records: shown, enabled with extras or STEP's meshes, written only so: ${j}`);
   return undefined;
 });
 // The model worker lost during an export (detected by its heartbeat, the model made again): the export's message

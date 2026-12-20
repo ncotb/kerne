@@ -37,10 +37,11 @@ export function setExportMeshing(m: ExportMeshing | undefined): void {
 
 /**
  * The options the dialog shows, each with the formats it applies to (`lines`: those with lines; gltf; 3mf; `meshes`:
- * the mesh formats, not STEP; `stepMeshes`: STEP in AP242).
+ * the mesh formats, not STEP; `stepMeshes`: STEP in AP242; `records`: either, enabled only where it applies: with
+ * our extras, or STEP's meshes).
  */
 const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' | 'threemf' | 'meshes'
-  | 'stepMeshes'][] = [
+  | 'stepMeshes' | 'records'][] = [
   ['edges', 'B-rep edges', 'lines'],
   ['curves', 'Curves and points', 'lines'],
   ['doubleSided', 'Double-sided faces', 'lines'],
@@ -54,6 +55,7 @@ const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' 
   ['keepHidden', 'Keep hidden instances (written hidden)', 'meshes'],
   ['keepEmpty', 'Keep empty nodes', 'lines'],
   ['extras', "Our extras (kerne's metadata)", 'meshes'],
+  ['meshRecords', "Mesh records (how each mesh was made and judged)", 'records'],
   ['shown', "Apply the viewer's hiding and opacity", 'all'],
 ];
 
@@ -98,16 +100,19 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   sub.addEventListener('input', () => { c.subtree = sub.value.trim(); });
   sl.append(sub);
   box.append(sl);
-  const rows: { row: HTMLElement; when: (typeof BOXES)[number][2] }[] = [];
+  const rows: { row: HTMLElement; input: HTMLInputElement; when: (typeof BOXES)[number][2] }[] = [];
   for (const [key, text, when] of BOXES) {
     const row = document.createElement('label');
     row.className = 'check';
     const input = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!c[key] });
     input.dataset.key = key;
-    input.addEventListener('change', () => { (c as Record<string, unknown>)[key] = input.checked; });
+    input.addEventListener('change', () => {
+      (c as Record<string, unknown>)[key] = input.checked;
+      show();
+    });
     row.append(input, text);
     box.append(row);
-    rows.push({ row, when });
+    rows.push({ row, input, when });
   }
   // glTF's compression and Draco's bits.
   const comp = document.createElement('label');
@@ -157,9 +162,14 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
     meshingNote.textContent = !writesMeshes(c) ? 'no meshes written' : `meshes for ${m.target}, ${m.profile === 'custom'
       ? `${m.linearDeflection} mm, ${m.angularDeflection} deg` : m.profile}${c.meshing ? ' (chosen here)'
       : ' (the viewer\'s)'}`;
-    for (const { row, when } of rows) row.hidden = !(when === 'all' || (when === 'lines' && f.lines) ||
-      (when === 'gltf' && f.gltf) || (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf)
-      || (when === 'meshes' && !f.step) || (when === 'stepMeshes' && f.step && c.stepSchema === 'ap242'));
+    const ap242 = f.step && c.stepSchema === 'ap242';
+    for (const { row, input, when } of rows) {
+      row.hidden = !(when === 'all' || (when === 'lines' && f.lines) || (when === 'gltf' && f.gltf) ||
+        (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf) ||
+        ((when === 'meshes' || when === 'records') && !f.step) || ((when === 'stepMeshes' || when === 'records')
+          && ap242));
+      if (when === 'records') input.disabled = f.step ? !c.stepMeshes : !c.extras;
+    }
     schemaRow.hidden = !f.step;
     const metres = f.gltf;
     unit.options[0]!.text = metres ? 'Default: metre (the format\'s)' : 'Default: the source\'s, else millimetre';

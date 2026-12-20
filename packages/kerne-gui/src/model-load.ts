@@ -235,9 +235,6 @@ export function postable(scene: Scene, lent: ReadonlyMap<Mesh, MeshArrays> = new
     const q: Part = { ...p, ...(p.brep ? { brep: { model: undefined as never } } : {}) };
     if (p.meshesFromFile) q.meshesFromFile = p.meshesFromFile.map((m) => post(m)!);
     for (const k of SLOTS) if (p[k]) q[k] = post(p[k]);
-    // (Levels too, while parts have them: a file's level is one of its file meshes.)
-    const levels = (p as { lods?: { mesh: Mesh }[] }).lods;
-    if (levels) (q as { lods?: { mesh: Mesh }[] }).lods = levels.map((l) => ({ ...l, mesh: post(l.mesh)! }));
     return q;
   }) };
 }
@@ -759,7 +756,7 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
  * Each placed part's export mesh under `settings` (an export's meshing over the viewer's: export-formats.ts's
  * ExportMeshing): the coarsest of the meshes in its slots that meets them (by triage, as a file's meshes are chosen:
  * chooseFileMeshes), else of its file's meshes not in its slots, else one tessellated so, in `tessellation`'s pool
- * (its target's slot, its levels and measures and the scene's bounds put back as they were: only the export holds
+ * (its target's slot and measures and the scene's bounds put back as they were: only the export holds
  * that mesh); none where that fails. `progress` told as each part is tessellated. The meshes' arrays must be here
  * (borrowed: mesh-lending.ts), and the models. Returns the meshes by part, and the choice's and meshing's diagnostics.
  */
@@ -787,9 +784,7 @@ export async function chooseExportMeshes(scene: Scene, settings: TessellationSet
   const slot = SLOT_OF[limits.target], bounds = scene.bounds;
   const was = rest.map((i) => {
     const p = scene.parts[i]!;
-    // (Levels, while parts have them, copied: tessellateScene adds to the array itself.)
-    const lods = (p as { lods?: unknown[] }).lods;
-    return { mesh: p[slot], ...(lods ? { lods: [...lods] } : {}), measures: p.measures };
+    return { mesh: p[slot], measures: p.measures };
   });
   const min = minAngleOf(settings);
   let done = 0;
@@ -809,7 +804,6 @@ export async function chooseExportMeshes(scene: Scene, settings: TessellationSet
       delete p.meshForExport;
       if (w.mesh) p[slot] = w.mesh;
       else delete p[slot];
-      if (w.lods) (p as { lods?: unknown[] }).lods = w.lods;
       if (w.measures) p.measures = w.measures;
       else delete p.measures;
     });

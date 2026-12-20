@@ -90,6 +90,34 @@ test('exportModel: STEP, its B-rep models (empty here), the meshes beside them b
     assert.ok(hidden(shown) > hidden(plain), `${hidden(shown)} against ${hidden(plain)}`);
   });
 
+// (A mesh's records written are its own: the plate's, made all by the fallback.)
+test('exportModel: mesh records only when asked, and in glTF and 3MF only with our extras, in STEP only with its '
+  + 'meshes (AP242)', async () => {
+  const s = meshed();
+  s.parts[0]!.meshForExport = { ...plate(), facesFromFallback: 'all' };
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const text = async (o: Partial<ExportRequest>) => {
+    // (3MF: the plate, an open mesh, written as a surface.)
+    const c = (await exportModel(s, ask({ compression: 'none', surfaces: true, ...o }))).chunks;
+    if (o.format !== '3mf') return bytes(c).toString('latin1');
+    return Object.values(unzipSync(new Uint8Array(bytes(c)))).map((f) => strFromU8(f)).join('');
+  };
+  // (glTF and 3MF: our extras' `mesh`, its recordsVersion; STEP: the attribute's name.)
+  const has = (t: string) => /recordsVersion|kerne mesh records/.test(t);
+  for (const format of ['gltf', '3mf'] as const) {
+    assert.ok(has(await text({ format, extras: true, meshRecords: true })), format);
+    assert.ok(!has(await text({ format, extras: true })), `${format}: not asked`);
+    assert.ok(!has(await text({ format, meshRecords: true })), `${format}: without extras`);
+  }
+  assert.ok(has(await text({ format: 'step', stepMeshes: true, meshRecords: true })));
+  assert.ok(!has(await text({ format: 'step', stepMeshes: true })), 'STEP: not asked');
+  assert.ok(!has(await text({ format: 'step', meshRecords: true })), 'STEP: without meshes');
+  assert.ok(!has(await text({ format: 'step', stepSchema: 'ap214', stepMeshes: true, meshRecords: true })), 'AP214');
+  // (The export's target with STEP's meshes, where a meshing is given: one not a target refused.)
+  await assert.rejects(exportModel(s, ask({ format: 'step', stepMeshes: true, meshing: { target: 'nowhere' } as
+    unknown as ExportRequest['meshing'] })), TypeError);
+});
+
 test('exportModel: the unit asked for reaches every exporter, the format\'s default without it', async () => {
   const s = meshed();
   s.sourceUnit = 25.4;
