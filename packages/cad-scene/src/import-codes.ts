@@ -226,6 +226,11 @@ export interface ImportDiagnosticData {
    */
   'import.stlSize': { count: number; facets: number; extraBytes: number };
   /**
+   * A binary STL whose facets' two attribute bytes aren't zero, on `facets` of them, the first facet `first` (from 0):
+   * some writers keep a colour there, in conventions that disagree; not read.
+   */
+  'import.stlAttributes': { facets: number; first: number };
+  /**
    * An ASCII STL's text not read as STL, `count` times, the first at line `line`: a facet without three vertices
    * (`facet`, left out), a number that doesn't read (`number`, its facet left out), a word that isn't STL's
    * (`token`, skipped), or the file ending inside a solid (`end`).
@@ -422,6 +427,8 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.notStl': ({ size }) => `not STL: ${size} bytes, neither binary STL nor text starting with "solid"`,
     'import.stlSize': ({ count, facets, extraBytes }) => `the binary STL's header says ${count} facets, its size `
       + `holds ${facets}${extraBytes ? ` and ${extraBytes} bytes more` : ''}: ${facets} read`,
+    'import.stlAttributes': ({ facets, first }) => `${facets} facets have attribute bytes (the first facet ${first
+      }), which some writers use for colours: not read`,
     'import.stlText': ({ problem, count, line }) => `${count} ${STL_TEXT_WORDS[problem]} (the first at line ${line})`,
     'import.objText': ({ file, problem, count, line }) => `${file ? `${file}: ` : ''}${count} ${
       OBJ_TEXT_WORDS[problem]} (the first at line ${line})`,

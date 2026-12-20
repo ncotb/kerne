@@ -45,7 +45,7 @@ const { scene, diagnostics } = importStl(fs.readFileSync('bracket.stl'), { name:
 - **Units and axes:** STL states neither. `unit` is millimetres per the file's unit (default 1, millimetres; given, it is the scene's `sourceUnit`); `up: 'y'` turns a Y-up file to the scene's Z up (the root part's placement, and the scene's `fileAxes`), `'z'` (the default) leaves it.
 - **Problems:** ASCII text that isn't STL is counted by kind with the first one's line (`import.stlText`: a facet without three vertices or with a number that doesn't read, left out; a word that isn't STL's, skipped; the file ending inside a solid). Facets with two corners at one position are dropped as every importer drops them (`mesh.degenerate`, an info), unless `dropDegenerate: false`.
 - **Scale:** the bytes are read in one pass, words compared as bytes and only each number made a string, so an ASCII file past V8's longest string reads; the weld goes through cad-scene's `KeyIndex`, and the arrays are typed.
-- **Not read:** colours in a binary file's attribute bytes.
+- **Not read:** colours in a binary file's attribute bytes (writers' conventions for them disagree); where any facet's aren't zero, a warning says how many and the first (`import.stlAttributes`).
 
 ## More
 

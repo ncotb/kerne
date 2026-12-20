@@ -53,12 +53,12 @@ export function importStl(input: Uint8Array, opts: StlImportOptions = {}): StlIm
   const soup = new Soup();
   let name: string | undefined;
   const binary = binaryFacets(input);
-  if (binary !== undefined && binary.facets * 50 + 84 === input.length) readBinary(input, binary.facets, soup);
+  if (binary !== undefined && binary.facets * 50 + 84 === input.length) readBinary(input, binary.facets, soup, say);
   else if (startsWithSolid(input)) name = readAscii(input, soup, say);
   else if (binary !== undefined) {
     const facets = Math.floor((input.length - 84) / 50);
     say('warning', 'import.stlSize', { count: binary.facets, facets, extraBytes: input.length - 84 - 50 * facets });
-    readBinary(input, facets, soup);
+    readBinary(input, facets, soup, say);
   } else {
     say('error', 'import.notStl', { size: input.length });
     return { scene, diagnostics };
@@ -148,18 +148,24 @@ function grow<T extends Float64Array | Uint32Array>(a: T): T {
   return b;
 }
 
-function readBinary(input: Uint8Array, facets: number, soup: Soup): void {
+function readBinary(input: Uint8Array, facets: number, soup: Soup, say: Say): void {
   const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
   const corner = [0, 0, 0];
+  let attributed = 0, first = -1;
   for (let f = 0; f < facets; f++) {
-    // (Each facet: its normal, 12 bytes, unused: normals are made from the triangles; three corners; 2 bytes.)
+    // (Each facet: its normal, 12 bytes, unused: normals are made from the triangles; three corners; 2 attribute
+    // bytes, not read.)
     const at = 84 + 50 * f + 12;
+    if (view.getUint16(at + 36, true) !== 0) {
+      if (attributed++ === 0) first = f;
+    }
     for (let k = 0; k < 3; k++) {
       const o = at + 12 * k;
       corner[k] = soup.vertex(view.getFloat32(o, true), view.getFloat32(o + 4, true), view.getFloat32(o + 8, true));
     }
     soup.triangle(corner[0]!, corner[1]!, corner[2]!, 0);
   }
+  if (attributed) say('warning', 'import.stlAttributes', { facets: attributed, first });
 }
 
 type Say = <C extends DiagnosticCode>(severity: 'error' | 'warning', code: C, data: DiagnosticData[C]) => void;

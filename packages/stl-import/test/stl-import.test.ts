@@ -6,14 +6,15 @@ import { importStl } from '../src/index.ts';
 type Tri = [[number, number, number], [number, number, number], [number, number, number]];
 
 /** A binary STL of these facets; `count` the header's (default the facets'), `header` its first bytes. */
-function binary(facets: Tri[], opts: { count?: number; header?: string; attribute?: number; extra?: number } = {}) {
+function binary(facets: Tri[],
+  opts: { count?: number; header?: string; attribute?: (f: number) => number; extra?: number } = {}) {
   const out = new Uint8Array(84 + 50 * facets.length + (opts.extra ?? 0));
   const view = new DataView(out.buffer);
   if (opts.header) out.set(new TextEncoder().encode(opts.header));
   view.setUint32(80, opts.count ?? facets.length, true);
   facets.forEach((t, f) => {
     t.forEach((p, k) => p.forEach((x, j) => view.setFloat32(84 + 50 * f + 12 + 12 * k + 4 * j, x, true)));
-    view.setUint16(84 + 50 * f + 48, opts.attribute ?? 0, true);
+    view.setUint16(84 + 50 * f + 48, opts.attribute?.(f) ?? 0, true);
   });
   return out;
 }
@@ -81,6 +82,19 @@ test('binary with a header count its size doesn\'t hold: the whole facets read, 
   assert.deepEqual(codes(short.diagnostics),
     [['warning', 'import.stlSize', { count: 2, facets: 4, extraBytes: 0 }]]);
   assert.equal(meshOf(short.scene).indices.length, 12);
+});
+
+test('binary attribute bytes: not read, the facets with any counted, the first named; none, nothing said', () => {
+  // A high byte alone (0x8000, a colour's valid bit in one convention) counts too.
+  const r = importStl(binary(TET, { attribute: (f) => [0, 0x8000, 0, 0x7c1f][f]! }));
+  assert.deepEqual(codes(r.diagnostics), [['warning', 'import.stlAttributes', { facets: 2, first: 1 }]]);
+  assert.equal(r.scene.parts[0]!.meshesFromFile![0]!.indices.length, 12);
+  const one = importStl(binary(TET, { attribute: (f) => f === 3 ? 1 : 0 }));
+  assert.deepEqual(codes(one.diagnostics), [['warning', 'import.stlAttributes', { facets: 1, first: 3 }]]);
+  // A file whose size is off: the whole facets read are counted.
+  const short = importStl(binary(TET, { count: 9, attribute: () => 2 }));
+  assert.deepEqual(codes(short.diagnostics).map((c) => c[2]), [{ count: 9, facets: 4, extraBytes: 0 },
+    { facets: 4, first: 0 }]);
 });
 
 test('neither binary nor ASCII: an error, no part', () => {

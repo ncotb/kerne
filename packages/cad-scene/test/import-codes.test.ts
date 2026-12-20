@@ -94,6 +94,8 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
     [{ count: 5, facets: 3, extraBytes: 0 }, 'the binary STL\'s header says 5 facets, its size holds 3: 3 read'],
     [{ count: 5, facets: 3, extraBytes: 7 },
       'the binary STL\'s header says 5 facets, its size holds 3 and 7 bytes more: 3 read']],
+  'import.stlAttributes': [[{ facets: 4, first: 2 },
+    '4 facets have attribute bytes (the first facet 2), which some writers use for colours: not read']],
   'import.stlText': [
     [{ problem: 'facet', count: 2, line: 9 }, '2 facets without three vertices, left out (the first at line 9)'],
     [{ problem: 'number', count: 1, line: 3 },

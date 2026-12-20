@@ -216,6 +216,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'import.instancesNotRestored': [[{}, []]],
   'import.notStl': [[{ size: 3 }, []]],
   'import.stlSize': [[{ count: 2, facets: 1, extraBytes: 0 }, []]],
+  'import.stlAttributes': [[{ facets: 2, first: 0 }, []]],
   'import.stlText': [[{ problem: 'facet', count: 1, line: 4 }, []]],
   'import.objText': [[{ problem: 'face', count: 1, line: 4 }, []]],
   'import.not3mf': [[{ error: 'e' }, []]],
