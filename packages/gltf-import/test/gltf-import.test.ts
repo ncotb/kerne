@@ -47,6 +47,8 @@ async function roundTrip(s: Scene, o: GltfOptions, tolerance?: number) {
 test('our GLB with extras, uncompressed, hidden placements written: the scene it was written from', async () => {
   const { back, differences } = await roundTrip(scene(), { compression: 'none', hidden: 'extension' });
   assert.deepEqual(back.diagnostics, []);
+  // (Numbered: validate checks every node's id against the counter.)
+  assert.ok(back.scene.nextId !== undefined);
   assert.deepEqual(validate(back.scene), []);
   assert.deepEqual(differences, []);
   const s = scene();

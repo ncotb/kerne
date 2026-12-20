@@ -7,6 +7,7 @@ import type { Component, Diagnostic, InstanceOverride, Layer, Mat4, Material, Oc
   Scene } from './scene.ts';
 import { NotAddedError } from '@ncotb/cad-brep';
 import { NotRigidError } from './errors.ts';
+import { giveSceneIds } from './scene-ids.ts';
 import { TRANSFORM_TOLERANCE } from './transforms.ts';
 
 /** Whether a transform is a rotation and a translation (column-major), to TRANSFORM_TOLERANCE. */
@@ -127,9 +128,13 @@ export class SceneBuilder {
     this.scene.diagnostics.push(d);
   }
 
-  /** The scene, its lists copied (the parts and materials shared): the builder can go on after it. */
+  /**
+   * The scene, its lists copied (the parts and materials shared): the builder can go on after it. Every node without
+   * an id is given one from the scene's counter first (giveSceneIds), so a later finish keeps them.
+   */
   finish(): Scene {
     const s = this.scene;
+    giveSceneIds(s);
     return { ...s, components: s.components.map((c) => ({ ...c, parts: [...c.parts], children: [...c.children] })),
       roots: [...s.roots], ...(s.rootParts ? { rootParts: [...s.rootParts] } : {}), parts: [...s.parts],
       materials: [...s.materials], layers: [...s.layers], overrides: [...s.overrides], properties: { ...s.properties },

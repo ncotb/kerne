@@ -12,7 +12,7 @@ const module = await init();
 /**
  * Two faces (ids 1, 2) on the sphere of radius 10 about the origin, each a half of the cap about its north pole cut
  * along y = 0, each loop one use of a half circle at the polar angle `theta` (0.08 rad: its points 0.8 mm from the
- * pole) between V1 = (r, 0, z) and V2 = (-r, 0, z) (ids 1, 2): face 1's through +y (edge 11), face 2's through -y
+ * pole) between V1 = (r, 0, z) and V2 = (-r, 0, z) (ids 5, 6): face 1's through +y (edge 11), face 2's through -y
  * (edge 12), so each face's loop is open, its closure across the pole missing; and face 3 (id 3) the rest of the
  * sphere, bounded by both edges used back, its south pole a natural one, all one shell (`rest` false: without it, the
  * halves two shells sharing no edge). Uncertainty `tol` (1 mm by default); edge tolerances not given, vertices'
@@ -31,8 +31,8 @@ function halfCaps({ tol = 1, theta = 0.08, closed = false, rest = true, tilt = 0
   const circle = b.addCurve({ kind: 'circle', position: { origin: C, axis: n as [number, number, number],
     xDir: u as [number, number, number] }, radius: rho });
   const at = (s: number) => C.map((x, k) => x + s * rho * u[k]!) as [number, number, number];
-  const V1 = b.addVertex({ point: at(1), id: 1, tolerance: vertexTol });
-  const V2 = b.addVertex({ point: at(-1), id: 2, tolerance: vertexTol });
+  const V1 = b.addVertex({ point: at(1), id: 5, tolerance: vertexTol });
+  const V2 = b.addVertex({ point: at(-1), id: 6, tolerance: vertexTol });
   const e1 = b.addEdge({ curve: circle, range: [0, closed ? 2 * Math.PI : Math.PI], start: flip ? V2 : V1,
     end: closed ? V1 : flip ? V1 : V2, sameSense: !flip, id: 11 });
   const e2 = b.addEdge({ curve: circle, range: [Math.PI, 2 * Math.PI], start: V2, end: V1, sameSense: true, id: 12 });

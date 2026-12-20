@@ -79,6 +79,12 @@ export interface Scene {
    * Absent: the models' own ids are the only ones.
    */
   firstFreshId?: number;
+  /**
+   * The next id a scene node (component, placement, part, material, layer) takes: above every node's id, never
+   * lowered, so an id once given isn't given again (scene-ids.ts). Present, every node has an id (`validate`); absent,
+   * a scene built by hand, its nodes' ids not checked for being given.
+   */
+  nextId?: number;
   /** File-level metadata. */
   properties: Properties;
   diagnostics: Diagnostic[];
@@ -101,6 +107,11 @@ export interface SceneBounds extends Sphere {
 
 /** A product or assembly definition: its own parts, and occurrences of other components. */
 export interface Component {
+  /**
+   * The node's id, unique among the scene's components, placements, parts, materials and layers, below `Scene.nextId`
+   * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
+   */
+  id?: number;
   name: string;
   sources: SourceId[];
   properties: Properties;
@@ -115,6 +126,11 @@ export interface Component {
 
 /** One use of a component. */
 export interface Occurrence {
+  /**
+   * The node's id, unique among the scene's components, placements, parts, materials and layers, below `Scene.nextId`
+   * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
+   */
+  id?: number;
   /** Index into `Scene.components`. */
   component: number;
   /** From the component's coordinates to its parent's (or the scene's, for a root), in millimetres. */
@@ -125,6 +141,11 @@ export interface Occurrence {
 }
 
 export interface PartRef {
+  /**
+   * The node's id, unique among the scene's components, placements, parts, materials and layers, below `Scene.nextId`
+   * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
+   */
+  id?: number;
   /** Index into `Scene.parts`. */
   part: number;
   /** From the part's coordinates to the component's. */
@@ -161,6 +182,11 @@ export interface ExternalReference {
  * triangles. A part with neither is empty.
  */
 export interface Part {
+  /**
+   * The node's id, unique among the scene's components, placements, parts, materials and layers, below `Scene.nextId`
+   * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
+   */
+  id?: number;
   name: string;
   sources: SourceId[];
   properties: Properties;
@@ -387,6 +413,11 @@ export interface Mesh {
 export type EdgeKind = 'shared' | 'seam' | 'free' | 'degenerate';
 
 export interface Material {
+  /**
+   * The node's id, unique among the scene's components, placements, parts, materials and layers, below `Scene.nextId`
+   * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
+   */
+  id?: number;
   name?: string;
   /** RGB in [0, 1], as the source gives it (STEP colours are sRGB). */
   color: Vec3;
@@ -396,6 +427,11 @@ export interface Material {
 }
 
 export interface Layer {
+  /**
+   * The node's id, unique among the scene's components, placements, parts, materials and layers, below `Scene.nextId`
+   * (scene-ids.ts). Importers and SceneBuilder give every node one; absent in a scene built by hand without a counter.
+   */
+  id?: number;
   name: string;
   description?: string;
   visible: boolean;

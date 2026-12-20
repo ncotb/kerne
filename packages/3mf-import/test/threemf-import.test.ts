@@ -346,6 +346,8 @@ test('structure: a components object used twice, nested; the build of one item i
     + '</resources><build><item objectid="3" partnumber="T" transform="1 0 0 0 1 0 0 0 1 0 0 1"/></build>',
   'unit="centimeter" xml:lang="en"') }));
   assert.deepEqual(said(r), []);
+  // (Numbered: validate checks every node's id against the counter.)
+  assert.ok(r.scene.nextId !== undefined);
   assert.deepEqual(validate(r.scene), []);
   const { scene } = r;
   assert.deepEqual(scene.components.map((c) => [c.name, c.parts.length, c.children.length]), [['top', 0, 2],

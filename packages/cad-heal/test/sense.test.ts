@@ -25,7 +25,7 @@ function halfCylinder({ wrong = false, topFree = false, pcurve = false } = {}): 
   const cyl = b.addSurface({ kind: 'cylinder', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 5 });
   const v = (p: number[], id: number) => b.addVertex({ point: p, id });
-  const A = v([5, 0, 0], 1), B = v([-5, 0, 0], 2), C = v([-5, 0, 10], 3), D = v([5, 0, 10], 4);
+  const A = v([5, 0, 0], 101), B = v([-5, 0, 0], 102), C = v([-5, 0, 10], 103), D = v([5, 0, 10], 104);
   const circle = (z: number) => b.addCurve({ kind: 'circle', position: { origin: [0, 0, z], axis: [0, 0, 1],
     xDir: [1, 0, 0] }, radius: 5 });
   const line = (p: number[], d: number[]) => b.addCurve({ kind: 'line', point: p, direction: d, magnitude: 1 });
@@ -63,7 +63,7 @@ function sphereCap({ wrong = false, free = false } = {}): BrepData {
   const sphere = b.addSurface({ kind: 'sphere', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 10 });
   const c = Math.cos(0.2), s = Math.sin(0.2);
-  const V0 = b.addVertex({ point: [10 * c, 0, -10 * s], id: 1 }), S = b.addVertex({ point: [0, 0, -10], id: 2 });
+  const V0 = b.addVertex({ point: [10 * c, 0, -10 * s], id: 101 }), S = b.addVertex({ point: [0, 0, -10], id: 102 });
   const lat = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, -10 * s], axis: [0, 0, 1],
     xDir: [1, 0, 0] }, radius: 10 * c }), start: V0, end: V0, sameSense: true, range: [0, 2 * Math.PI], id: 21 });
   // (The meridian in the plane y = 0: (10 cos t, 0, 10 sin t), its axis -y; from the pole, t = -pi/2, up to V0.)
@@ -91,8 +91,8 @@ function halfCone(): BrepData {
   const b = new BrepBuilder({ uncertainty: 0.01 });
   const cone = b.addSurface({ kind: 'cone', position: { origin: [0, 0, 5], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 5, semiAngle: Math.PI / 4 });
-  const O = b.addVertex({ point: [0, 0, 0], id: 1 }), A = b.addVertex({ point: [5, 0, 5], id: 2 });
-  const B = b.addVertex({ point: [-5, 0, 5], id: 3 }), r2 = Math.SQRT1_2;
+  const O = b.addVertex({ point: [0, 0, 0], id: 101 }), A = b.addVertex({ point: [5, 0, 5], id: 102 });
+  const B = b.addVertex({ point: [-5, 0, 5], id: 103 }), r2 = Math.SQRT1_2;
   const up = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [r2, 0, r2], magnitude: 1 }),
     start: O, end: A, sameSense: true, range: [0, 5 * Math.SQRT2], id: 11 });
   const arc = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, 5], axis: [0, 0, 1],
@@ -110,7 +110,7 @@ function hemisphere(): BrepData {
   const b = new BrepBuilder({ uncertainty: 0.01 });
   const sphere = b.addSurface({ kind: 'sphere', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 10 });
-  const V = b.addVertex({ point: [0, 10, 0], id: 1 });
+  const V = b.addVertex({ point: [0, 10, 0], id: 101 });
   const e = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, 0], axis: [1, 0, 0],
     xDir: [0, 1, 0] }, radius: 10 }), start: V, end: V, sameSense: true, range: [0, 2 * Math.PI], id: 11 });
   b.addItem({ kind: 'face', ref: b.addFace({ surface: sphere, sameSense: true, id: 1, loops: [{ kind: 'edge',
@@ -218,7 +218,7 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none', twic
   twice?: boolean; disks?: boolean | 'spline'; split?: boolean } = {}): BrepData {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const axis = (z: number) => ({ origin: [0, 0, z], axis: [0, 0, 1], xDir: [1, 0, 0] });
-  const v0 = b.addVertex({ point: [2, 0, 0], id: 1 }), v1 = b.addVertex({ point: [2, 0, 5], id: 2 });
+  const v0 = b.addVertex({ point: [2, 0, 0], id: 101 }), v1 = b.addVertex({ point: [2, 0, 5], id: 102 });
   const circle = (z: number) => b.addCurve({ kind: 'circle', position: axis(z), radius: 2 });
   const e11 = b.addEdge({ curve: circle(0), start: v0, end: v0, sameSense: true, range: [0, 2 * Math.PI], id: 11 });
   const e12 = b.addEdge({ curve: circle(5), start: v1, end: v1, sameSense: true, range: [0, 2 * Math.PI], id: 12 });
@@ -242,7 +242,7 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none', twic
   };
   const faces = [];
   if (split) {
-    const vm = b.addVertex({ point: [2, 0, 2.5], id: 4 });
+    const vm = b.addVertex({ point: [2, 0, 2.5], id: 104 });
     const e15 = b.addEdge({ curve: circle(2.5), start: vm, end: vm, sameSense: true, range: [0, 2 * Math.PI], id: 15 });
     const seam = (s: number, e: number, z: number, id: number) => b.addEdge({ curve: b.addCurve({ kind: 'line',
       point: [2, 0, z], direction: [0, 0, 1], magnitude: 1 }), start: s, end: e, sameSense: true, range: [0, 2.5],
@@ -254,7 +254,7 @@ function can({ side = 'none', bottom = false, alone = false, dome = 'none', twic
       id: 3, loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e11, 'reversed')] },
         { kind: 'edge', bound: 'inner', coedges: [use(e12, 'reversed')] }] }), sense: true });
   } else if (!alone && dome !== 'none') {
-    const pole = b.addVertex({ point: [0, 0, 7], id: 3 });
+    const pole = b.addVertex({ point: [0, 0, 7], id: 103 });
     const meridian = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, 5], axis: [0, -1, 0],
       xDir: [1, 0, 0] }, radius: 2 }), start: v1, end: pole, sameSense: true, range: [0, Math.PI / 2], id: 14 });
     let cap = [use(e12, 'forward'), use(meridian, 'forward'), use(meridian, 'reversed')];

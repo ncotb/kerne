@@ -3,6 +3,7 @@
 
 import type { Mat4, Mesh, Part, PartRef, Scene } from './scene.ts';
 import { isRigid } from './scene-builder.ts';
+import { isNodeId, sceneNodes, type NodeAt } from './scene-ids.ts';
 
 /**
  * The scene's millimetres, Z up, to `unit` (millimetres per it), Y up: (x, y, z) mm -> (x, z, -y) / unit. Column-major.
@@ -157,7 +158,7 @@ export function* partInstances(scene: Scene): Generator<PartInstance> {
  */
 export type SceneProblemKind = 'componentRange' | 'partRange' | 'materialRange' | 'rootPartRefRange' | 'partRefRange'
   | 'transformNotFinite' | 'transformNotRigid' | 'pathNowhere' | 'cycle' | 'tessParams' | 'fileMeshProvenance'
-  | 'slotMesh';
+  | 'slotMesh' | 'idMissing' | 'idInvalid' | 'idDuplicate' | 'idPastCounter';
 
 /** A part's mesh slots, in the order they're checked. */
 const SLOTS = ['meshForRendering', 'meshForManufacturing', 'meshForAnalysis', 'meshForExport'] as const;
@@ -276,5 +277,37 @@ export function sceneProblems(scene: Scene): SceneProblem[] {
     state[c] = 2;
   };
   for (let c = 0; c < nc; c++) if (state[c] === 0) visit(c);
+  nodeIds(scene, say);
   return problems;
+}
+
+/**
+ * Scene node ids (scene-ids.ts): each a valid id, no two nodes sharing one; with a counter, every node has one below
+ * it. Duplicates by one sort, each node after the first holding an id said.
+ */
+function nodeIds(scene: Scene, say: (kind: SceneProblemKind, at: string, words: string) => void): void {
+  const counted = scene.nextId !== undefined;
+  if (counted && !isNodeId(scene.nextId)) say('idInvalid', 'nextId', `counter ${scene.nextId} isn't a valid id`);
+  const held: NodeAt[] = [];
+  for (const n of sceneNodes(scene)) {
+    const id = n.node.id;
+    if (id === undefined) {
+      if (counted) say('idMissing', n.at, 'no id');
+    } else if (!isNodeId(id)) say('idInvalid', n.at, `id ${id} isn't a valid id`);
+    else {
+      if (counted && isNodeId(scene.nextId) && id >= scene.nextId) {
+        say('idPastCounter', n.at, `id #${id} not below the counter, ${scene.nextId}`);
+      }
+      held.push(n);
+    }
+  }
+  const order = Uint32Array.from(held.keys());
+  // (A stable sort: the first holder in scene order comes first.)
+  order.sort((a, b) => held[a]!.node.id! - held[b]!.node.id!);
+  let first: NodeAt | undefined;
+  for (let k = 0; k < order.length; k++) {
+    const b = held[order[k]!]!;
+    if (first && first.node.id === b.node.id) say('idDuplicate', b.at, `id #${b.node.id!}, as ${first.at}`);
+    else first = b;
+  }
 }
