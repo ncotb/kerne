@@ -466,10 +466,11 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       previous = e.t;
       const now = performance.now();
       if (due > now) await sleep(due - now);
-      const was = due;
-      if (due <= now) due = now;
+      // (Late, before the wait or by a timer that fired late: the next gap from now, not caught up.)
+      const was = due, woke = performance.now();
+      due = Math.max(due, woke);
       if (signal?.aborted) return stopped();
-      timing.push({ event: k, due: was - start, at: performance.now() - start });
+      timing.push({ event: k, due: was - start, at: woke - start });
     }
     const at: At = { event: k, type: e.type, t: e.t };
     if (show && (e.type === 'pointer' || e.type === 'camera')) show.event(rec.events, k, maxPause);
