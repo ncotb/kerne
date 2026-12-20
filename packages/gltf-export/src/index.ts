@@ -1070,8 +1070,10 @@ class Writer {
     const comp = this.scene.components[n.component]!;
     const node = setMatrix(this.doc.createNode(n.name), n.transform);
     if (this.extras) {
-      const extras: Json = { ...this.sourced(n.occurrence.sources, n.occurrence.properties) };
-      extras.component = { index: n.component, name: comp.name, ...this.sourced(comp.sources, comp.properties) };
+      const extras: Json = { ...(n.occurrence.id !== undefined ? { id: n.occurrence.id } : {}),
+        ...this.sourced(n.occurrence.sources, n.occurrence.properties) };
+      extras.component = { index: n.component, ...(comp.id !== undefined ? { id: comp.id } : {}), name: comp.name,
+        ...this.sourced(comp.sources, comp.properties) };
       // (Its path in the tree, as instanced placements name theirs: where an importer puts them back.)
       extras.path = n.path;
       if (comp.external) extras.external = { uri: comp.external.uri,

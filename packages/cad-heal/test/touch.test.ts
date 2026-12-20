@@ -6,92 +6,9 @@ import { healPart } from '../src/index.ts';
 import { mendTouches, rowsFrom, TOUCH } from '../src/fix/touch.ts';
 import { healFix } from '@ncotb/cad-scene';
 import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
+import { touching } from './fixtures.ts';
 
 const module = await init();
-
-interface Opts {
-  at?: 'edge' | 'vertex';
-  gap?: number;
-  x?: number;
-  pcurve?: 'none' | 'edge' | 'own';
-  neighbour?: boolean;
-  joined?: boolean;
-  vloop?: boolean;
-  second?: boolean;
-}
-
-/**
- * Face 1 (id 1) on the plane z = 0: its outer loop the square (0, 0), (10, 0), (10, 10), (0, 10), its bottom edge
- * (id 11, from P1 = (0, 0) to P2 = (10, 0), parameter x) or, `at` 'vertex', two edges (11 to M = (x, 0), id 22; 12
- * from M on); its hole a triangle H (id 21) = (x, gap), (x + 1, 3), (x - 1, 3), run clockwise. `x` 5 by default. Vertex
- * and edge tolerances 1e-3, uncertainty 1e-6. `pcurve`: the bottom edge's use's p-curve ((u, v) is (x, y)), none with
- * a range: 'edge' a line at its edge's parameter, 'own' a B-spline segment over [0, 1]. `neighbour`: face 2 (id 2)
- * below, (0, 0), (0, -10), (10, -10), (10, 0), using the bottom edge(s) back. `joined`: an edge (id 19) from H to M,
- * used by no face. `vloop`: face 2 (`neighbour` on) has an inner vertex loop at H. `second`: a second hole, the
- * triangle (3, 10) (id 31), (4, 7), (2, 7), touching the top edge (id 13, from (10, 10) to (0, 10)) mid-span.
- */
-function touching({ at = 'edge', gap = 0, x = 5, pcurve = 'none', neighbour = false, joined = false, vloop = false,
-  second = false }: Opts = {}): BrepData {
-  const b = new BrepBuilder({ uncertainty: 1e-6 });
-  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
-  const vx = (p: number[], id = 0) => b.addVertex({ point: [p[0]!, p[1]!, 0], tolerance: 1e-3, ...(id ? { id } : {}) });
-  const P1 = vx([0, 0]), P2 = vx([10, 0]), P3 = vx([10, 10]), P4 = vx([0, 10]);
-  const H = vx([x, gap], 21), H2 = vx([x + 1, 3]), H3 = vx([x - 1, 3]);
-  const line = (p: number[], q: number[], id = 0, s = 0) => {
-    const l = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!), dir = [(q[0]! - p[0]!) / l, (q[1]! - p[1]!) / l, 0];
-    return { curve: b.addCurve({ kind: 'line', point: [p[0]! - s * dir[0]!, p[1]! - s * dir[1]!, 0], direction: dir,
-      magnitude: 1 }), range: [s, s + l] as [number, number], ...(id ? { id } : {}) };
-  };
-  const edge = (from: number, to: number, p: number[], q: number[], id = 0, s = 0) =>
-    b.addEdge({ ...line(p, q, id, s), start: from, end: to, sameSense: true, tolerance: 1e-3 });
-  const use = (e: number, orientation: 'forward' | 'reversed' = 'forward', pc = -1) =>
-    ({ edge: e, orientation, ...(pc >= 0 ? { pcurve: pc } : {}) });
-  // The bottom: one edge, or two meeting at M.
-  let bottom: number[];
-  let M = -1;
-  const pcOf = (p: number[], q: number[], s: number) => pcurve === 'edge' ? b.addCurve({ kind: 'line',
-    point: [p[0]! - s, 0], direction: [1, 0], magnitude: 1 }) : pcurve === 'own' ? b.addCurve({ kind: 'bspline',
-    degree: 1, knots: [0, 1], multiplicities: [2, 2], poles: [p, q], closed: false, selfIntersect: false,
-    form: 'unspecified' }) : -1;
-  const bottomUses: ReturnType<typeof use>[] = [];
-  if (at === 'edge') {
-    bottom = [edge(P1, P2, [0, 0], [10, 0], 11)];
-    bottomUses.push(use(bottom[0]!, 'forward', pcOf([0, 0], [10, 0], 0)));
-  } else {
-    M = vx([x, 0], 22);
-    bottom = [edge(P1, M, [0, 0], [x, 0], 11), edge(M, P2, [x, 0], [10, 0], 12, x)];
-    bottomUses.push(use(bottom[0]!, 'forward', pcOf([0, 0], [x, 0], 0)), use(bottom[1]!, 'forward', pcOf([x, 0],
-      [10, 0], x)));
-  }
-  const right = edge(P2, P3, [10, 0], [10, 10]), top = edge(P3, P4, [10, 10], [0, 10], 13);
-  const left = edge(P4, P1, [0, 10], [0, 0]);
-  // The hole, clockwise: H to H3 to H2 and back.
-  const h1 = edge(H, H3, [x, gap], [x - 1, 3]), h2 = edge(H3, H2, [x - 1, 3], [x + 1, 3]);
-  const h3 = edge(H2, H, [x + 1, 3], [x, gap]);
-  if (joined && M >= 0) edge(H, M, [x, gap], [x, 0], 19);
-  // The second hole, clockwise: (3, 10) to (4, 7) to (2, 7).
-  function secondHole() {
-    const S = vx([3, 10], 31), S2 = vx([4, 7]), S3 = vx([2, 7]);
-    return { kind: 'edge' as const, bound: 'inner' as const, coedges: [use(edge(S, S2, [3, 10], [4, 7])),
-      use(edge(S2, S3, [4, 7], [2, 7])), use(edge(S3, S, [2, 7], [3, 10]))] };
-  }
-  const faces: { face: number; sense: boolean }[] = [{ face: b.addFace({ surface: plane, sameSense: true, id: 1,
-    loops: [{ kind: 'edge', bound: 'outer', coedges: [...bottomUses, use(right), use(top), use(left)] },
-      { kind: 'edge', bound: 'inner', coedges: [use(h1), use(h2), use(h3)] },
-      ...(second ? [secondHole()] : [])] }), sense: true }];
-  if (neighbour) {
-    const Q1 = vx([0, -10]), Q2 = vx([10, -10]);
-    const a = edge(P1, Q1, [0, 0], [0, -10]), c = edge(Q1, Q2, [0, -10], [10, -10]);
-    const e2 = edge(Q2, P2, [10, -10], [10, 0]);
-    faces.push({ face: b.addFace({ surface: plane, sameSense: true, id: 2, loops: [{ kind: 'edge', bound: 'outer',
-      coedges: [use(a), use(c), use(e2), ...[...bottom].reverse().map((e) => use(e, 'reversed'))] },
-    ...(vloop ? [{ kind: 'vertex' as const, bound: 'inner' as const, sense: true, vertex: H }] : [])] }),
-    sense: true });
-  }
-  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
-    sense: true }] }) });
-  return b.finish();
-}
 
 const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const rows = (xs: ArrayLike<number>, id: number) => Array.from(xs).flatMap((x, i) => x === id ? [i] : []);

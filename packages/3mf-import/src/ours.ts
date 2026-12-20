@@ -104,6 +104,8 @@ export function oursFromTree(root: ModelFile, world: (item: number) => { object:
   return sceneFromTree({ name: '', matrix: identity(), visible: true, extras: { unit: 'millimetre', up: 'z',
     ...(obj(tree.properties) ? { properties: tree.properties } : {}),
     ...(tree.bounds !== undefined ? { bounds: tree.bounds } : {}),
-    ...(tree.sourceUnit !== undefined ? { sourceUnit: tree.sourceUnit } : {}) }, meshes: [], children: roots },
+    ...(tree.sourceUnit !== undefined ? { sourceUnit: tree.sourceUnit } : {}),
+    ...(tree.nextId !== undefined ? { nextId: tree.nextId } : {}),
+    ...(tree.materialIds !== undefined ? { materialIds: tree.materialIds } : {}) }, meshes: [], children: roots },
     { frame: identity(), properties: own });
 }

@@ -4,7 +4,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Document, WebIO } from '@gltf-transform/core';
 import { checkSplitOf, chooseFileMeshes, exportView, identity, multiply, partInstances, placedName, pruneView,
-  rigidPlacements, tessellateScene, validate, viewDifferences, type ExportView, type Mat4, type Mesh, type Occurrence,
+  rigidPlacements, sceneNodes, tessellateScene, validate, viewDifferences, type ExportView, type Mat4, type Mesh,
+  type Occurrence,
   type PartRef, type Scene, CHECK, hasCode, RECORDS_VERSION } from '@ncotb/cad-scene';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
 import { glb, gltfJson, type GltfOptions } from '@ncotb/gltf-export';
@@ -13,6 +14,7 @@ import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { importGltf as importAsRead, srgbFactorsFrom } from '../src/index.ts';
 import { scene } from './fixture.ts';
+import { idsOf, numbered } from '../../cad-scene/test/node-ids.ts';
 import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
 import { setMeshJudge } from '@ncotb/cad-scene';
 import '../../cad-scene/test/host-modules.ts';
@@ -748,6 +750,24 @@ test('a foreign glTF: a node\'s own mesh beside its children a file mesh too', a
   for (const p of s.parts) {
     assert.deepEqual([p.meshesFromFile?.length, 'lods' in p, p.meshesFromFile?.[0]!.provenance], [1, false, 'file']);
   }
+});
+
+test('our extras carry the scene\'s node ids and counter back as written; without extras, numbered afresh',
+  async () => {
+  const s = numbered(scene());
+  // (Written plain, as Draco (its own path for faces) and with every placement of the plate instanced.)
+  const all = numbered({ ...scene(), overrides: [] });
+  for (const [x, o] of [[s, { compression: 'none', hidden: 'extension' }],
+    [s, { compression: 'draco', hidden: 'extension' }],
+    [all, { compression: 'none', instancing: true, hidden: 'extension' }]] as [Scene, GltfOptions][]) {
+    const { back, differences } = await roundTrip(x, o, 0.01);
+    assert.deepEqual([back.diagnostics, differences, validate(back.scene)], [[], [], []]);
+    assert.deepEqual(idsOf(back.scene), idsOf(x), JSON.stringify(o));
+  }
+  // Without extras: the importer's own, from 1, the counter above them.
+  const plain = (await importGltf((await glb(s, exportView(s, lines), {})).bytes)).scene;
+  const ids = [...sceneNodes(plain)].map((n) => n.node.id!).sort((a, b) => a - b);
+  assert.deepEqual([ids[0], plain.nextId], [1, ids.at(-1)! + 1]);
 });
 
 test('a foreign glTF: which vertices are one point, by position once at import, apart where only a corner touches',

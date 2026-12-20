@@ -109,6 +109,24 @@ test('our tree: a part placed twice takes its file mesh from its first placement
   assert.deepEqual(Array.from(scene.parts[0]!.meshesFromFile![0]!.positions).slice(0, 3), [0, 0, 0]);
 });
 
+test('our tree\'s node ids: kept where valid, else none (giveSceneIds numbers the node above the counter)', () => {
+  const tri = { key: 't', mode: 'triangles' as const, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
+    groups: [{ start: 0, count: 3 }] };
+  // A component node and two of its placed parts, ids valid and not: 0, negative, fractional, past 2^53, a string.
+  const part = (partId: unknown, id: unknown, index: number): TreeNode => ({ name: `p${index}`, matrix: identity(),
+    visible: true, extras: { part: index, partId, placement: { index, id } }, meshes: [tri], children: [] });
+  const node = (id: unknown, compId: unknown): TreeNode => ({ name: 'c', matrix: identity(), visible: true,
+    extras: { id, component: { index: 0, id: compId } }, meshes: [], children: [part(7, 0, 0), part(-3, 1.5, 1)] });
+  const root = (nextId: unknown, child: TreeNode): TreeNode => ({ name: '', matrix: identity(), visible: true,
+    extras: { unit: 'millimetre', up: 'z', nextId }, meshes: [], children: [child] });
+  const ok = sceneFromTree(root(20, node(9, 8)), { frame: identity() }).scene;
+  assert.deepEqual([ok.nextId, ok.roots[0]!.id, ok.components[0]!.id, ok.parts.map((p) => p.id)],
+    [20, 9, 8, [7, undefined]]);
+  assert.deepEqual(ok.components[0]!.parts.map((r) => r.id), [undefined, undefined]);
+  const bad = sceneFromTree(root(2 ** 53, node('9', -8)), { frame: identity() }).scene;
+  assert.deepEqual([bad.nextId, bad.roots[0]!.id, bad.components[0]!.id], [undefined, undefined, undefined]);
+});
+
 test('a file\'s own classes (which vertices are one point) kept, laid end to end; meshes without, welded by position',
   () => {
   // Two triangles of a square, each its own 3 vertices: the file says 3 is 1 and 5 is 2 (`joined`), or only 3 is 1

@@ -6,57 +6,9 @@ import { healPart } from '../src/index.ts';
 import { joinSegments } from '../src/fix/join.ts';
 import { type Diagnostic, healFix } from '@ncotb/cad-scene';
 import { dataOf, healedAgain, rounded } from './util.ts';
+import { type Pt, joinFace as face } from './fixtures.ts';
 
 const module = await init();
-
-type Pt = [number, number];
-
-/**
- * A curve-bounded face (id 1) on the plane z = 0 (its normal +z, `sense` the face's), uncertainty 0.01: the square
- * (0, 0) (10, 0) (10, 10) (0, 10), its segments ids 11 to 14 counterclockwise, and with `hole` the square (4, 4) to
- * (6, 6), ids 21 to 24 clockwise; each segment a line trimmed to its length, with no vertices, as a source's
- * boundary curves give them. `turn`: the uses given against the way their loop runs (the source's wrong senses);
- * `order`: the outer loop's uses in this order (indices into the four); `holeAll`: the hole's uses turned and
- * listed in reverse (so it chains as given, running the way the outer loop does); `bound`: the hole's bound; `gap`:
- * segment 12 ending `gap` short of (10, 10); `trimmedAgainst`: segment 11 a trim of a line from (10, 0) to (0, 0)
- * with sense .F. (trims 10 to 0), which runs (0, 0) to (10, 0) by Part 42; `outerInner`: the outer loop said inner
- * too.
- */
-interface FaceOptions { turn?: number[]; order?: number[]; hole?: boolean; holeAll?: boolean;
-  bound?: 'inner' | 'unknown'; gap?: number; trimmedAgainst?: boolean; sense?: boolean; outerInner?: boolean }
-function face({ turn = [], order = [0, 1, 2, 3], hole = false, holeAll = false, bound = 'inner', gap = 0,
-  trimmedAgainst = false, sense = true, outerInner = false }: FaceOptions = {}): BrepData {
-  const b = new BrepBuilder({ uncertainty: 0.01 });
-  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
-  const seg = (p: Pt, q: Pt, id: number, against = false) => {
-    const d = [q[0] - p[0], q[1] - p[1]], l = Math.hypot(d[0]!, d[1]!);
-    if (against) {
-      const basis = b.addCurve({ kind: 'line', point: [q[0], q[1], 0], direction: [-d[0]! / l, -d[1]! / l, 0],
-        magnitude: 1 });
-      const curve = b.addCurve({ kind: 'trimmed', basis, trim1: { parameter: l }, trim2: { parameter: 0 },
-        sense: false, preference: 'parameter' });
-      return b.addEdge({ curve, sameSense: true, id });
-    }
-    const basis = b.addCurve({ kind: 'line', point: [p[0], p[1], 0], direction: [d[0]! / l, d[1]! / l, 0],
-      magnitude: 1 });
-    const curve = b.addCurve({ kind: 'trimmed', basis, trim1: { parameter: 0 }, trim2: { parameter: l - gapOf(id) },
-      sense: true, preference: 'parameter' });
-    return b.addEdge({ curve, sameSense: true, id });
-  };
-  const gapOf = (id: number) => id === 12 ? gap : 0;
-  const ring = (ps: Pt[], first: number, turned: (i: number) => boolean, against = -1) => ps.map((p, i) => ({
-    edge: seg(p, ps[(i + 1) % ps.length]!, first + i, i === against),
-    orientation: turned(i) ? 'reversed' as const : 'forward' as const }));
-  const outer = ring([[0, 0], [10, 0], [10, 10], [0, 10]], 11, (i) => turn.includes(i), trimmedAgainst ? 0 : -1);
-  const loops = [{ kind: 'edge' as const, bound: outerInner ? 'inner' as const : 'outer' as const,
-    coedges: order.map((i) => outer[i]!) }];
-  if (hole) {
-    const h = ring([[4, 4], [4, 6], [6, 6], [6, 4]], 21, () => holeAll);
-    loops.push({ kind: 'edge', bound: bound as 'inner', coedges: holeAll ? h.reverse() : h });
-  }
-  b.addItem({ kind: 'face', ref: b.addFace({ surface: plane, sameSense: sense, id: 1, loops }), id: 1 });
-  return b.finish();
-}
 
 /** Per loop of the model's one face: its uses' vertices in order, as points, or undefined where a use has none, and
  * whether each use ends where the next starts. */
