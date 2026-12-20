@@ -104,6 +104,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'fallback.failedToo': none,
   'smlib.retried': none,
   'smlib.folded': none,
+  'smlib.nativeUnavailable': none,
   'smlib.memoryCoarsened': none,
   'smlib.memoryRefused': none,
   'smlib.tessellateStatus': (x) => many('face', x.faces),

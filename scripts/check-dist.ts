@@ -44,8 +44,10 @@ const tess = ['packages/tess-kerne/native/include', 'packages/tess-kerne/native/
  * A Node-API binding's file name: for this host's platform and architecture, or KERNE_NATIVE_TARGET's
  * (`<platform>-<arch>`), which scripts/native-target.sh sets for its build's fresh and record.
  */
-export const nativeName = (name: string) =>
-  `${name}-${process.env.KERNE_NATIVE_TARGET ?? `${process.platform}-${process.arch}`}.node`;
+export const nativeName = (name: string) => `${name}-${nativeTargetName()}.node`;
+
+/** The `<platform>-<arch>` a native build is for: this host's, or KERNE_NATIVE_TARGET's. */
+const nativeTargetName = () => process.env.KERNE_NATIVE_TARGET ?? `${process.platform}-${process.arch}`;
 
 export type Artifact = {
   /** What build scripts and messages call it. */
@@ -98,6 +100,11 @@ export const ARTIFACTS: Artifact[] = [
     record: `packages/tess-kerne/dist/${nativeName('tess_kerne')}.inputs`, rebuild: 'tess-kerne (build.sh native)',
     inputs: [...tess, 'packages/tess-kerne/native/node', ...geom, ...brep, ...toolchain, ...nativeTarget],
     checked: true },
+  // (kerne-smlib's binding likewise: its inputs the module's, native/node among them.)
+  { name: 'kerne_smlib.node', outputs: () => [`packages/kerne-smlib/dist/${nativeName('kerne_smlib')}`],
+    record: `packages/kerne-smlib/dist/${nativeName('kerne_smlib')}.inputs`,
+    rebuild: 'kerne-smlib (build.sh native; T=native build-smlib.sh first if SMLib or its build changed)',
+    inputs: [...smlib, ...brep, ...toolchain, ...nativeTarget], checked: true },
   // (cad-geom's and cad-oracle's bindings likewise: their inputs the module's and the bindings' sources, cad-geom's
   // native/node in both, which cad-oracle's compiles too.)
   { name: 'cad_geom.node', outputs: () => [`packages/cad-geom/dist/${nativeName('cad_geom')}`],
@@ -125,7 +132,9 @@ export const ARTIFACTS: Artifact[] = [
   inputs: [...occtLibs, ...toolchain], checked: false },
   { ...library('kerne-smlib', 'smlib-wasm', 'libsmlib.a', [...smlibLib, ...toolchain]),
     rebuild: 'kerne-smlib (build-smlib.sh)' },
-  { ...library('kerne-smlib', 'smlib-native', 'libsmlib.a', [...smlibLib, 'third_party/pull.sh']),
+  // (SMLib built natively for this host, or KERNE_NATIVE_TARGET's: a directory per target.)
+  { ...library('kerne-smlib', `smlib-native-${nativeTargetName()}`, 'libsmlib.a',
+    [...smlibLib, 'third_party/pull.sh', ...nativeTarget]),
     rebuild: 'kerne-smlib (T=native build-smlib.sh)' },
 ];
 

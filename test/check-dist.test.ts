@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { ARTIFACTS, artifact, inputsHash, isFresh, MODULES, stale } from '../scripts/check-dist.ts';
 
 const smlib = artifact('kerne_smlib.wasm')!;
@@ -111,8 +112,8 @@ test('check-dist: every artifact\'s inputs are paths the repository tracks, its 
   () => {
     const root = path.join(import.meta.dirname, '..');
     assert.equal(new Set(ARTIFACTS.map(a => a.name)).size, ARTIFACTS.length);
-    assert.ok(MODULES.length === 9 && MODULES.every(m => m.checked));
-    for (const b of ['tess_kerne.node', 'cad_geom.node', 'cad_oracle.node']) {
+    assert.ok(MODULES.length === 10 && MODULES.every(m => m.checked));
+    for (const b of ['tess_kerne.node', 'cad_geom.node', 'cad_oracle.node', 'kerne_smlib.node']) {
       assert.ok(MODULES.includes(artifact(b)!), b);
     }
     for (const a of ARTIFACTS) {
@@ -185,3 +186,19 @@ test('check-dist: tess-kerne\'s binding, loaded by default where it\'s built: st
   assert.equal(r.code, 2);
   assert.ok(r.err.includes(node.rebuild));
 }));
+
+test('check-dist: SMLib\'s native library a directory per target, this host\'s or KERNE_NATIVE_TARGET\'s', () => {
+  const names = (target: string | undefined) => {
+    const env = { ...process.env };
+    delete env.KERNE_NATIVE_TARGET;
+    if (target) env.KERNE_NATIVE_TARGET = target;
+    const script = 'const { ARTIFACTS } = await import(process.argv[1]); console.log(JSON.stringify(ARTIFACTS'
+      + '.filter(a => a.name.includes("smlib-native")).map(a => [a.name, a.record, a.outputs("")])))';
+    return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script,
+      pathToFileURL(path.join(import.meta.dirname, '../scripts/check-dist.ts')).href], { encoding: 'utf8', env }));
+  };
+  const want = (t: string) => [[`kerne-smlib smlib-native-${t}`, `packages/kerne-smlib/build/smlib-native-${t}/inputs`,
+    [`packages/kerne-smlib/build/smlib-native-${t}/libsmlib.a`]]];
+  assert.deepEqual(names('darwin-x64'), want('darwin-x64'));
+  assert.deepEqual(names(undefined), want(`${process.platform}-${process.arch}`));
+});

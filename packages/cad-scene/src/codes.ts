@@ -219,6 +219,14 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   /** Triangles SMLib made twice or folded back on themselves, removed (kerne-smlib). */
   'smlib.folded': { count: number };
   /**
+   * The native build was asked for (runAs 'native', or a `native` file given) and not loaded, or by default its file
+   * was there and it failed to load or is of another API version, so the WebAssembly module meshes (kerne-smlib): no
+   * binary for this platform, one that failed to load (`reason`, the loader's words), one of another API version, or
+   * not Node.
+   */
+  'smlib.nativeUnavailable': { kind: 'missing' | 'loadFailed' | 'apiVersion' | 'notNode'; file: string;
+    reason: string };
+  /**
    * The part's estimated memory (bytes, from tess-kerne's expected triangles) passed its memory budget, so SMLib meshed
    * it at a coarser linear deflection, `from` -> `to` mm, its estimate there by the 1/d rule `estimate` (kerne-smlib).
    */
@@ -493,6 +501,10 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.retried': ({ retried, improved }) => `${retried} faces meshed badly in their shells, meshed again alone, `
     + `unhealed, healed, with shorter edges or larger (${improved} better so)`,
   'smlib.folded': ({ count }) => `${count} triangles SMLib made twice or folded back on themselves removed`,
+  'smlib.nativeUnavailable': ({ kind, file, reason }) => 'SMLib meshed with its WebAssembly module, not its native '
+    + `build: ${kind === 'missing' ? `no ${file} for this platform` : kind === 'notNode' ? 'not in Node'
+      : kind === 'apiVersion' ? `${file} is of another API version: rebuild it (build.sh native)`
+        : `${file} failed to load (${reason})`}`,
   'smlib.memoryCoarsened': ({ budget, estimate, from, to }) => `SMLib: the part's estimated memory passed its budget `
     + `(${gib(budget)} GiB, memoryBudget), so it was meshed at a linear deflection of ${num(to)} mm, not `
     + `${num(from)} mm (${gib(estimate)} GiB estimated)`,
