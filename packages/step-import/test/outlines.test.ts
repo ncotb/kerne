@@ -151,4 +151,42 @@ test("the part's origin without vertices: all its points' box centre", async () 
 #97=SHAPE_DEFINITION_REPRESENTATION(#96,#80);`;
   const { scene } = await importStep(file(points));
   assert.deepEqual(scene.parts[0]!.origin, [2, 1, 4]);
+  // A context stating no dimension (no geometric context): every point counted all the same.
+  const plain = points.replace(/#70=.*\n/, "#70=REPRESENTATION_CONTEXT('','');\n");
+  assert.notEqual(plain, points);
+  assert.deepEqual((await importStep(file(plain))).scene.parts[0]!.origin, [2, 1, 4]);
+});
+
+test("the part's origin without vertices: a p-curve's (u, v) points, in their own 2D context, not counted",
+  async () => {
+  // The set above plus a p-curve on the plane z = 0 through (0,0,0): a 2D line through (-1000, 500).
+  const pcurve = `
+#1=CARTESIAN_POINT('',(0.,0.,0.));
+#2=CARTESIAN_POINT('',(4.,2.,8.));
+#4=CARTESIAN_POINT('',(-1000.,500.));
+#5=DIRECTION('',(1.,0.));
+#6=VECTOR('',#5,1.);
+#7=LINE('',#4,#6);
+#8=DEFINITIONAL_REPRESENTATION('',(#7),#9);
+#9=(GEOMETRIC_REPRESENTATION_CONTEXT(2) PARAMETRIC_REPRESENTATION_CONTEXT() REPRESENTATION_CONTEXT('2D',''));
+#10=DIRECTION('',(0.,0.,1.));
+#11=DIRECTION('',(1.,0.,0.));
+#12=AXIS2_PLACEMENT_3D('',#1,#10,#11);
+#13=PLANE('',#12);
+#14=PCURVE('',#13,#8);
+#3=GEOMETRIC_SET('',(#1,#2,#14));
+#70=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNIT_ASSIGNED_CONTEXT((#71)) REPRESENTATION_CONTEXT('',''));
+#71=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
+#80=GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION('',(#3),#70);
+#90=APPLICATION_CONTEXT('');
+#91=PRODUCT_CONTEXT('',#90,'mechanical');
+#92=PRODUCT_DEFINITION_CONTEXT('part definition',#90,'design');
+#93=PRODUCT('P','P','',(#91));
+#94=PRODUCT_DEFINITION_FORMATION('','',#93);
+#95=PRODUCT_DEFINITION('','',#94,#92);
+#96=PRODUCT_DEFINITION_SHAPE('','',#95);
+#97=SHAPE_DEFINITION_REPRESENTATION(#96,#80);`;
+  const { scene } = await importStep(file(pcurve));
+  // The 3D points' box, (0,0,0) to (4,2,8); with (-1000, 500) as (-1000, 500, 0) it would be (-498, 250, 4).
+  assert.deepEqual(scene.parts[0]!.origin, [2, 1, 4]);
 });
