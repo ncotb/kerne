@@ -310,6 +310,10 @@ The scene and its export view as glTF/GLB, in chunks, deterministically: Draco o
 
 The scene and its export view as 3MF, in chunks, deterministically: an item per placed part or the assembly as components. [README](packages/3mf-export/README.md), [dev notes](packages/3mf-export/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene) and [`fflate`](https://www.npmjs.com/package/fflate).
 
+### `stl-export`
+
+The scene's export view as STL, binary or ASCII, in chunks, deterministically: every placed part's triangles in world coordinates, a facet normal each, in the export unit (default millimetres). [README](packages/stl-export/README.md). Depends on [`cad-scene`](#cad-scene).
+
 ### `kerne-cli`
 
 The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`gltf-export`](#gltf-export) and [`3mf-export`](#3mf-export).

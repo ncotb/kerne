@@ -663,7 +663,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `export.overrideUnplaced` | `{ path: number[]; ref?: number }` | An override at `path` (and part reference `ref`) STEP can't place (left out). |
 | `export.overrideFaceMissing` | `{ part: number; face: number }` | An override's face material for a face of a part that isn't written, or that it doesn't have (left out). |
 | `export.notManifold` | `{ part: number; name: string; problems: ManifoldProblem[]; sourceClosed?: boolean; surface: boolean }` | A part that can't be a 3MF `model` object (3mf-export): its mesh's problems, and `sourceClosed` what the source says of its shell where it says (false: open, itself a reason); `surface`, written as a surface object, else left out. |
-| `export.hiddenLeftOut` | `{ count: number; format: '3MF' \| 'glTF' }` | Hidden part instances left out, the format having no visibility (3MF; glTF without KHR_node_visibility). |
+| `export.hiddenLeftOut` | `{ count: number; format: '3MF' \| 'glTF' \| 'STL' \| 'OBJ' }` | Hidden part instances left out, the format having no visibility (3MF, STL, OBJ; glTF without KHR_node_visibility). |
 | `export.transparentOpaque` | `{ count: number }` | Transparent materials written opaque (3MF's colorgroup colours are opaque). |
 | `export.degenerateDropped` | `{ triangles: number; parts: number }` | Degenerate triangles (two corners at one position) dropped from `parts` part meshes (3mf-export). |
 | `kerne.unsplit` | `{ faces: number[] }` | Faces still wanting their edges split when the rounds ran out. |
