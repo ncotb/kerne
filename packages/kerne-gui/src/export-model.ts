@@ -8,12 +8,14 @@
 import { drain, exportView, LENGTH_UNITS, type Mesh, paced, type Diagnostic, type Scene } from '@ncotb/cad-scene';
 import { threemf, threemfAsync } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
+import { obj, objAsync } from '@ncotb/obj-export';
 import { exportStep } from '@ncotb/step-export';
+import { stl, stlAsync } from '@ncotb/stl-export';
 import { EXPORT_FORMATS, type ExportRequest } from './export-formats.ts';
 import { subtreeOf } from './subtree.ts';
 
 export interface Exported {
-  /** The file's pieces; a .gltf not embedded has its buffer in `bin`. */
+  /** The file's pieces, and the file beside it (EXPORT_FORMATS' `second`): a .gltf's buffer, an OBJ's MTL. */
   chunks: (string | Uint8Array)[];
   bin?: Uint8Array;
   diagnostics: Diagnostic[];
@@ -64,6 +66,18 @@ export async function exportModel(scene: Scene, r: ExportRequest,
         meshRecords: r.extras && r.meshRecords, ...unit };
       const o = pause ? await threemfAsync(s, view, pause, opts) : threemf(s, view, opts);
       return { chunks: [...o.chunks], diagnostics: o.diagnostics };
+    }
+    case 'stl': {
+      const opts = { name: r.name, encoding: r.stlEncoding, hidden: r.keepHidden ? 'keep' as const
+        : 'omit' as const, ...unit };
+      const o = pause ? await stlAsync(s, view, pause, opts) : stl(s, view, opts);
+      return { chunks: [...o.chunks], diagnostics: o.diagnostics };
+    }
+    case 'obj': {
+      const opts = { up: r.objUp, mtl: r.mtl ?? `${r.name}.mtl`, hidden: r.keepHidden ? 'keep' as const
+        : 'omit' as const, ...unit };
+      const o = pause ? await objAsync(s, view, pause, opts) : obj(s, view, opts);
+      return { chunks: [...o.chunks], ...(o.mtl ? { bin: o.mtl } : {}), diagnostics: o.diagnostics };
     }
   }
 }

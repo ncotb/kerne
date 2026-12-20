@@ -8,6 +8,7 @@
 // they're given alike (typedUrl).
 
 import { sha256 } from '@ncotb/cad-scene';
+import { resourcesNamed } from '@ncotb/importers';
 import { formatOf, type Format } from './formats.ts';
 import type { ModelInput } from './model-load.ts';
 import { filesOf, type FileHandle } from './file-handles.ts';
@@ -143,29 +144,31 @@ export async function readAgain(src: Source): Promise<{ bytes: ArrayBuffer; same
 
 /**
  * What the model worker is given for a model: its bytes (the source's own, to be transferred: the source keeps none),
- * and for a .gltf the buffers it names by URI (not data URIs, which it holds), from the local files given with it
- * (by the URI's last segment) or beside its URL. Images aren't fetched: textures aren't read. Throws if a buffer
- * can't be found, or the source has no bytes (read it again first).
+ * its name without its extension (an STL's part and an OBJ's root are named by it), and the files it names beside it
+ * (@ncotb/importers' resourcesNamed: a .gltf's buffers by URI, an OBJ's MTL files), from the local files given with
+ * it (by the name's last segment) or beside its URL. Images aren't fetched: textures aren't read. Throws if a .gltf's
+ * buffer can't be found, or the source has no bytes (read it again first); an OBJ's missing MTL is left to its
+ * importer, which warns and reads it uncoloured.
  */
 export async function modelInput(src: Source, format: Format): Promise<ModelInput> {
   if (!src.bytes || !src.bytes.byteLength && src.size) throw new Error(`${src.name}: not read (read it again first)`);
   const bytes = new Uint8Array(src.bytes);
-  if (format !== 'gltf') return { format, bytes };
-  let json: { buffers?: { uri?: string }[] };
-  try {
-    json = JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    // (The importer says it isn't glTF.)
-    return { format, bytes };
-  }
+  const name = src.name.replace(/\.[^.]*$/, '') || src.name;
   const resources: Record<string, Uint8Array> = {};
-  for (const uri of (json.buffers ?? []).flatMap((b) => (b.uri && !b.uri.startsWith('data:') ? [b.uri] : []))) {
+  for (const uri of resourcesNamed(format, bytes)) {
     const local = src.siblings?.get(decodeURIComponent(uri.split('/').pop() ?? ''));
     if (local) resources[uri] = new Uint8Array(await local.arrayBuffer());
-    else if (src.url) resources[uri] = new Uint8Array((await fetchBytes(new URL(uri, src.url).href)).bytes);
-    else throw new OpenError('missingResource', `${src.name} needs ${uri}: open it together with the .gltf`);
+    else if (src.url) {
+      try {
+        resources[uri] = new Uint8Array((await fetchBytes(new URL(uri, src.url).href)).bytes);
+      } catch (e) {
+        if (format === 'gltf') throw e;
+      }
+    } else if (format === 'gltf') {
+      throw new OpenError('missingResource', `${src.name} needs ${uri}: open it together with the .gltf`);
+    }
   }
-  return { format, bytes, resources };
+  return { format, bytes, name, ...(Object.keys(resources).length ? { resources } : {}) };
 }
 
 interface SaverWindow {

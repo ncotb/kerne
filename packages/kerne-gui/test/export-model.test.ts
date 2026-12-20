@@ -39,6 +39,34 @@ test('exportModel: each format, as kerne-cli convert writes it', async () => {
   assert.ok(lines(withLines) > lines(json) && lines(json) === 0);
 });
 
+test('exportModel: STL (binary or ASCII, millimetres) and OBJ (its MTL beside it, named as asked; Y up and metres by '
+  + 'default), as kerne-cli convert writes them', async () => {
+  const text = (c: (string | Uint8Array)[]) => bytes(c).toString('latin1');
+  const binary = await exportModel(meshed(), ask({ format: 'stl' }));
+  const b = bytes(binary.chunks);
+  // (Binary: an 80-byte header, the count, 50 bytes a facet.)
+  assert.equal(b.subarray(0, 16).toString(), 'kerne stl-export');
+  assert.equal(b.length, 84 + 50 * b.readUInt32LE(80));
+  assert.ok(b.readUInt32LE(80) > 0 && !binary.bin);
+  const ascii = text((await exportModel(meshed(), ask({ format: 'stl', stlEncoding: 'ascii' }))).chunks);
+  assert.match(ascii, /^solid model\n/);
+  assert.equal((ascii.match(/\bfacet normal\b/g) ?? []).length, b.readUInt32LE(80));
+  const o = await exportModel(meshed(), ask({ format: 'obj', mtl: 'parts.mtl' }));
+  const objText = text(o.chunks);
+  assert.match(objText, /^mtllib parts\.mtl$/m);
+  assert.ok(o.bin && /^newmtl /m.test(Buffer.from(o.bin).toString()));
+  // (Y up: the scene's z the file's y; metres: a thousandth of the millimetres.)
+  const zUp = text((await exportModel(meshed(), ask({ format: 'obj', objUp: 'z', unit: 'mm' }))).chunks);
+  const vs = (t: string) => [...t.matchAll(/^v (\S+) (\S+) (\S+)/gm)].map((m) => m.slice(1, 4).map(Number));
+  const [y, z] = [vs(objText), vs(zUp)];
+  assert.ok(y.length === z.length && y.length > 0);
+  y.forEach((p, i) => {
+    const q = z[i]!;
+    assert.ok(Math.abs(p[0]! * 1000 - q[0]!) < 1e-3 && Math.abs(p[1]! * 1000 - q[2]!) < 1e-3 &&
+      Math.abs(-p[2]! * 1000 - q[1]!) < 1e-3, `${p} against ${q}`);
+  });
+});
+
 test("exportModel: the viewer's hiding applied when asked, else the scene's", async () => {
   const s = meshed();
   const graph = new SceneGraph(s, 'model');

@@ -14862,6 +14862,65 @@ await check('triangle cap setting', async () => {
   expect(a.auto === 2e6 && a.five === 5e6 && a.back === 2e6, `the cap: ${JSON.stringify(a)}`);
   return undefined;
 });
+// STL and OBJ: Export... writes the assembly as each (the OBJ's MTL saved beside it, the second save), and each opens
+// back (the OBJ with its MTL given with it, coloured; without it, uncoloured with a warning), the same triangles drawn.
+await check('STL and OBJ', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    const files = [];
+    window.showSaveFilePicker = async (o) => {
+      const f = { name: o.suggestedName };
+      files.push(f);
+      return { createWritable: async () => ({ write: async (d) => { f.bytes = new Uint8Array(await d.arrayBuffer()); },
+        close: async () => {} }) };
+    };
+    const run = async (format, choose = {}) => {
+      files.length = 0;
+      const done = exp.getValue().call(exp.object);
+      const d = await waitFor(() => dialog('export'));
+      const s = d.querySelector('select[data-key=format]');
+      s.value = format; s.dispatchEvent(new Event('change'));
+      for (const [k, v] of Object.entries(choose)) {
+        const x = d.querySelector('select[data-key=' + k + ']'); x.value = v; x.dispatchEvent(new Event('change'));
+      }
+      const shown = ['stlEncoding', 'objUp', 'extras', 'doubleSided'].filter((k) =>
+        !d.querySelector('[data-key=' + k + ']').closest('label').hidden);
+      const unit = d.querySelector('select[data-key=unit]').options[0].text;
+      d.querySelector('button.primary').click();
+      if (format === 'obj') (await waitFor(() => dialog('saveBin'))).querySelector('button.primary').click();
+      await done;
+      return { shown, unit, files: files.map((f) => ({ name: f.name, bytes: f.bytes })) };
+    };
+    const drawn = viewer.stats().triangles;
+    const stl = await run('stl'), ascii = await run('stl', { stlEncoding: 'ascii' }), obj = await run('obj');
+    const reopen = async (fs) => { await ui.openFiles(fs); await cadViewer.idle();
+      return { triangles: viewer.stats().triangles,
+        warnings: viewer.model.diagnostics.filter((x) => x.severity === 'warning').map((x) => x.code) }; };
+    const asFile = (f) => new File([f.bytes], f.name);
+    const back = { stl: await reopen([asFile(stl.files[0])]), obj: await reopen(obj.files.map(asFile)),
+      objAlone: await reopen([asFile(obj.files[0])]) };
+    const text = (b) => new TextDecoder().decode(b.subarray(0, 200));
+    return { drawn, back, stl: { shown: stl.shown, unit: stl.unit, names: stl.files.map((f) => f.name),
+      head: text(stl.files[0].bytes).slice(0, 16), size: stl.files[0].bytes.length },
+    ascii: text(ascii.files[0].bytes).slice(0, 6),
+    obj: { shown: obj.shown, unit: obj.unit, names: obj.files.map((f) => f.name),
+      mtllib: /^mtllib (.*)$/m.exec(new TextDecoder().decode(obj.files[0].bytes))?.[1] } };
+  })()`) as { after: Record<string, any> };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.stl.names.join() === 'as1.stl' && a.stl.head === 'kerne stl-export' && a.stl.size === 84 + 50 * a.drawn
+    && a.ascii === 'solid ' && a.stl.shown.join() === 'stlEncoding' && /millimetre/.test(a.stl.unit), `STL: ${j}`);
+  expect(a.obj.names.join() === 'as1.obj,as1.mtl' && a.obj.mtllib === 'as1.mtl' && a.obj.shown.join() === 'objUp'
+    && /metre/.test(a.obj.unit) && !/milli/.test(a.obj.unit), `OBJ: ${j}`);
+  expect(a.back.stl.triangles === a.drawn, `STL back: ${j}`);
+  expect(a.back.obj.triangles === a.drawn && !a.back.obj.warnings.includes('import.filesMissing') &&
+    a.back.objAlone.triangles === a.drawn && a.back.objAlone.warnings.includes('import.filesMissing'),
+  `OBJ back, with and without its MTL: ${j}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

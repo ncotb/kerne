@@ -8,19 +8,22 @@ import type { TessellationSettings } from './tessellation.ts';
 /** glTF's geometry compression (gltf-export's Compression). */
 export type Compression = 'draco' | 'meshopt' | 'none';
 
-export type ExportFormat = 'glb' | 'gltf' | '3mf' | 'step';
+export type ExportFormat = 'glb' | 'gltf' | '3mf' | 'step' | 'stl' | 'obj';
 
 /** What the export dialog asks for (export-dialog.ts), as kerne-cli convert's options. */
 export interface ExportRequest {
   format: ExportFormat;
   /** The scene's name. */
   name: string;
-  /** B-rep edges, and curves and points (not 3MF). */
+  /** B-rep edges, and curves and points (glTF and OBJ: the formats with lines). */
   edges: boolean;
   curves: boolean;
   doubleSided: boolean;
   unlitLines: boolean;
-  /** Hidden instances written hidden (glTF's KHR_node_visibility, 3MF's kept), else left out. */
+  /**
+   * Hidden instances written hidden (glTF's KHR_node_visibility), or kept as ordinary parts (3MF, STL, OBJ), else left
+   * out.
+   */
   keepHidden: boolean;
   extras: boolean;
   /**
@@ -38,6 +41,11 @@ export interface ExportRequest {
   colorgroup: boolean;
   assembly: boolean;
   surfaces: boolean;
+  /** STL: binary or ASCII. */
+  stlEncoding: 'binary' | 'ascii';
+  /** OBJ: its up axis (Y, the usual, or the scene's Z), and its MTL's name beside it (default the model's). */
+  objUp: 'y' | 'z';
+  mtl?: string;
   /** STEP: the schema; B-rep parts' meshes beside them (AP242). */
   stepSchema: 'ap242' | 'ap214';
   stepMeshes: boolean;
@@ -80,22 +88,33 @@ export function exportMeshingOf(s: TessellationSettings, format: ExportFormat): 
   return { ...out, target: EXPORT_FORMATS[format].target };
 }
 
+/** A format's file beside the main one: a .gltf's buffer (not embedded), an OBJ's MTL. */
+export interface SecondFile { ext: string; mime: string; label: string }
+
 /**
- * Each format's file extension, MIME type and words, which options it takes, and the target its meshes meet unless
- * the export's B-rep meshing... says otherwise (kerne-cli convert's FORMATS' default target). (Every format holds the
- * model's placements: they're rigid, a mirror, scale or shear baked into its parts by the importer: cad-scene's
- * rigid.ts.)
+ * Each format's file extension, MIME type and words, which options it takes, its default unit's words (`unit`: the
+ * source's, else millimetres; metres; millimetres), the file it writes beside it (`second`), and the target its
+ * meshes meet unless the export's B-rep meshing... says otherwise (kerne-cli convert's FORMATS' default target).
+ * (Every format holds the model's placements: they're rigid, a mirror, scale or shear baked into its parts by the
+ * importer: cad-scene's rigid.ts.)
  */
 export const EXPORT_FORMATS: Record<ExportFormat, { ext: string; mime: string; label: string; lines: boolean;
-  gltf: boolean; threemf: boolean; step: boolean; target: TargetName }> = {
+  gltf: boolean; threemf: boolean; step: boolean; stl: boolean; obj: boolean; unit: 'source' | 'metre' | 'millimetre';
+  second?: SecondFile; target: TargetName }> = {
   glb: { ext: '.glb', mime: 'model/gltf-binary', label: 'glTF 2.0, binary (GLB)', lines: true, gltf: true,
-    threemf: false, step: false, target: 'rendering' },
+    threemf: false, step: false, stl: false, obj: false, unit: 'metre', target: 'rendering' },
   gltf: { ext: '.gltf', mime: 'model/gltf+json', label: 'glTF 2.0, JSON (.gltf)', lines: true, gltf: true,
-    threemf: false, step: false, target: 'rendering' },
+    threemf: false, step: false, stl: false, obj: false, unit: 'metre',
+    second: { ext: '.bin', mime: 'application/octet-stream', label: 'glTF buffer' }, target: 'rendering' },
   '3mf': { ext: '.3mf', mime: 'model/3mf', label: '3MF', lines: false, gltf: false, threemf: true, step: false,
-    target: 'manufacturing' },
+    stl: false, obj: false, unit: 'source', target: 'manufacturing' },
   step: { ext: '.stp', mime: 'model/step', label: 'STEP (exact geometry)', lines: false, gltf: false, threemf: false,
-    step: true, target: 'manufacturing' },
+    step: true, stl: false, obj: false, unit: 'source', target: 'manufacturing' },
+  stl: { ext: '.stl', mime: 'model/stl', label: 'STL (one triangle soup)', lines: false, gltf: false,
+    threemf: false, step: false, stl: true, obj: false, unit: 'millimetre', target: 'manufacturing' },
+  obj: { ext: '.obj', mime: 'model/obj', label: 'Wavefront OBJ (and its MTL)', lines: true, gltf: false,
+    threemf: false, step: false, stl: false, obj: true, unit: 'metre',
+    second: { ext: '.mtl', mime: 'model/mtl', label: 'OBJ materials' }, target: 'rendering' },
 };
 
 /** kerne-cli convert's defaults (its options all off; Draco at 14 bits; .gltf embedded here, as the dialog offers). */
@@ -103,5 +122,6 @@ export const DEFAULT_EXPORT: Omit<ExportRequest, 'name'> = {
   format: 'glb', edges: false, curves: false, doubleSided: false, unlitLines: false, keepHidden: false,
   extras: false, meshRecords: false, keepEmpty: false, compression: 'draco', dracoBits: 14, instancing: false,
   embed: true,
-  colorgroup: false, assembly: false, surfaces: false, stepSchema: 'ap242', stepMeshes: false, unit: 'default',
+  colorgroup: false, assembly: false, surfaces: false, stlEncoding: 'binary', objUp: 'y', stepSchema: 'ap242',
+  stepMeshes: false, unit: 'default',
 };

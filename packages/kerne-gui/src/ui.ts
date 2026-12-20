@@ -40,7 +40,7 @@ import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-i
 import { nodeLabel, TreePanel } from './tree-panel.ts';
 import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
-import { formatOf } from './formats.ts';
+import { formatOf, INPUT_FORMATS } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
 import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
@@ -661,7 +661,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       try {
         // (Its meshes meet the meshing chosen for it, else the viewer's with the format's target; parts with none
         // that do are meshed for it, told as they are.)
-        r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`,
+        r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`, mtl: `${base}.mtl`,
           ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}),
           ...(writesMeshes(options) ? { meshing: meshing ?? exportMeshingOf(viewer.settings, options.format) } : {}) },
         (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
@@ -674,18 +674,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const warnings = [...edits?.warnings ?? [], ...r.diagnostics.filter((d) => d.severity !== 'info')
         .map((d) => d.message)];
       let bin = '';
-      if (r.bin) {
-        // (A second click, for the save dialog of its .bin.)
-        const again = await showDialog({ key: 'saveBin', title: `Save ${base}.bin`,
-          body: [`${name} names its buffer ${base}.bin: ` +
-          'save it beside it, in the same folder.'], buttons: [{ label: 'Save .bin...', value: 'save', primary: true },
-          { label: 'Skip', value: 'skip' }] });
-        const t = again.button === 'save' ? await saveTarget(`${base}.bin`, { description: 'glTF buffer',
-          mime: 'application/octet-stream', ext: '.bin' }) : undefined;
+      const second = f.second;
+      if (r.bin && second) {
+        // (A second click, for the save dialog of the file beside it: a .gltf's .bin, an OBJ's .mtl.)
+        const file = `${base}${second.ext}`;
+        const again = await showDialog({ key: 'saveBin', title: `Save ${file}`,
+          body: [`${name} names its ${second.label} ${file}: save it beside it, in the same folder.`],
+          buttons: [{ label: `Save ${second.ext}...`, value: 'save', primary: true },
+            { label: 'Skip', value: 'skip' }] });
+        const t = again.button === 'save' ? await saveTarget(file, { description: second.label,
+          mime: second.mime, ext: second.ext }) : undefined;
         if (t) {
           await t.write([r.bin as BlobPart]);
-          bin = ` and ${base}.bin`;
-        } else bin = ` (not its ${base}.bin)`;
+          bin = ` and ${file}`;
+        } else bin = ` (not its ${file})`;
       }
       record({ op: 'export', name, ok: true, how: target.how === 'saved' ? 'saved' : 'downloaded', bytes: size,
         ...(r.bin ? { bin: bin.startsWith(' and') ? 'saved' as const : 'skipped' as const } : {}),
@@ -823,7 +825,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const openFiles = (files: File[], read?: Source, subtree?: string) => files.length ? (hooks.onEvent?.({
     type: 'load', files, ...(subtree ? { subtree } : {}) }), open(async () => {
     const src = read ?? await fromFiles(files);
-    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .p21, .stpz, .glb, .gltf, .3mf)');
+    if (!src) {
+      throw new OpenError('noModel', `no model among the files (${Object.values(INPUT_FORMATS)
+        .flatMap((f) => f.extensions).join(', ')})`);
+    }
     return subtree ? { ...src, subtree } : src;
   }, files.map((f) => f.name).join(', '))) : undefined;
   // Link to this view...'s option, off at first, kept for this page: the device's defaults spelled out in the link
@@ -921,7 +926,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const how = await saveFile(src.name, again.bytes);
       record({ op: 'save', name: src.name, how });
       if (how === 'cancelled') return;
-      const others = formatOf(src.name) === 'gltf' ? ' (only the .gltf: not its .bin or images)' : '';
+      const format = formatOf(src.name);
+      const others = format === 'gltf' ? ' (only the .gltf: not its .bin or images)' : format === 'obj'
+        ? ' (only the .obj: not its .mtl)' : '';
       say(`${how === 'saved' ? 'saved' : 'downloaded'} ${src.name}${others}`);
     } catch (e) {
       record({ op: 'save', name: src.name, how: 'failed' });

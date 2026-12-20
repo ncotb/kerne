@@ -37,15 +37,15 @@ export function setExportMeshing(m: ExportMeshing | undefined): void {
 }
 
 /**
- * The options the dialog shows, each with the formats it applies to (`lines`: those with lines; gltf; 3mf; `meshes`:
- * the mesh formats, not STEP; `stepMeshes`: STEP in AP242; `records`: either, enabled only where it applies: with
- * our extras, or STEP's meshes).
+ * The options the dialog shows, each with the formats it applies to (`lines`: those with lines, glTF and OBJ; gltf;
+ * 3mf; `meshes`: the mesh formats, not STEP; `extras`: those with our extras, glTF and 3MF; `stepMeshes`: STEP in
+ * AP242; `records`: extras' or STEP's in AP242, enabled only where it applies: with our extras, or STEP's meshes).
  */
-const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' | 'threemf' | 'meshes'
+const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' | 'threemf' | 'meshes' | 'extras'
   | 'stepMeshes' | 'records'][] = [
   ['edges', 'B-rep edges', 'lines'],
   ['curves', 'Curves and points', 'lines'],
-  ['doubleSided', 'Double-sided faces', 'lines'],
+  ['doubleSided', 'Double-sided faces', 'gltf'],
   ['unlitLines', 'Unlit lines', 'gltf'],
   ['instancing', 'GPU instancing (EXT_mesh_gpu_instancing)', 'gltf'],
   ['embed', 'Embed the buffer (else a .bin saved beside it)', 'gltfFile'],
@@ -53,9 +53,9 @@ const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' 
   ['assembly', 'The assembly as components (else an item per placed part)', 'threemf'],
   ['surfaces', 'Open meshes as surfaces (else left out)', 'threemf'],
   ['stepMeshes', "B-rep parts' meshes beside them", 'stepMeshes'],
-  ['keepHidden', 'Keep hidden instances (written hidden)', 'meshes'],
-  ['keepEmpty', 'Keep empty nodes', 'lines'],
-  ['extras', "Our extras (kerne's metadata)", 'meshes'],
+  ['keepHidden', 'Keep hidden instances (glTF: written hidden)', 'meshes'],
+  ['keepEmpty', 'Keep empty nodes', 'gltf'],
+  ['extras', "Our extras (kerne's metadata)", 'extras'],
   ['meshRecords', "Mesh records (how each mesh was made and judged)", 'records'],
   ['shown', "Apply the viewer's hiding and opacity", 'all'],
 ];
@@ -140,7 +140,23 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   schema.dataset.key = 'stepSchema';
   schemaRow.append(schema);
   box.append(schemaRow);
-  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's metres), or one chosen.
+  // STL's encoding, OBJ's up axis.
+  const pick = (key: 'stlEncoding' | 'objUp', label: string, options: [string, string][]) => {
+    const row = document.createElement('label');
+    row.textContent = label;
+    const s = document.createElement('select');
+    for (const [v, t] of options) s.add(new Option(t, v));
+    s.value = c[key];
+    s.dataset.key = key;
+    s.addEventListener('change', () => { (c as Record<string, unknown>)[key] = s.value; });
+    row.append(s);
+    box.append(row);
+    return row;
+  };
+  const stlRow = pick('stlEncoding', 'Encoding', [['binary', 'Binary'], ['ascii', 'ASCII (larger)']]);
+  const objRow = pick('objUp', 'Up axis', [['y', 'Y (as most OBJ readers take it)'], ['z', 'Z (the model\'s)']]);
+  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's and OBJ's metres, STL's millimetres),
+  // or one chosen.
   const unitRow = document.createElement('label');
   unitRow.textContent = 'Unit';
   const unit = document.createElement('select');
@@ -167,14 +183,16 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
     for (const { row, input, when } of rows) {
       row.hidden = !(when === 'all' || (when === 'lines' && f.lines) || (when === 'gltf' && f.gltf) ||
         (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf) ||
-        ((when === 'meshes' || when === 'records') && !f.step) || ((when === 'stepMeshes' || when === 'records')
-          && ap242));
+        (when === 'meshes' && !f.step) || ((when === 'extras' || when === 'records') && (f.gltf || f.threemf)) ||
+        ((when === 'stepMeshes' || when === 'records') && ap242));
       if (when === 'records') input.disabled = f.step ? !c.stepMeshes : !c.extras;
     }
     schemaRow.hidden = !f.step;
-    const metres = f.gltf;
-    unit.options[0]!.text = metres ? 'Default: metre (the format\'s)' : 'Default: the source\'s, else millimetre';
-    unitNote.textContent = metres && c.unit !== 'default' && c.unit !== 'm' ? 'glTF '
+    stlRow.hidden = !f.stl;
+    objRow.hidden = !f.obj;
+    unit.options[0]!.text = f.unit === 'source' ? 'Default: the source\'s, else millimetre'
+      : `Default: ${f.unit} (the format's)`;
+    unitNote.textContent = f.gltf && c.unit !== 'default' && c.unit !== 'm' ? 'glTF '
       + 'readers take lengths for metres whatever is written: other applications will show the model at the wrong '
       + 'size.' : '';
     unitNote.hidden = !unitNote.textContent;
