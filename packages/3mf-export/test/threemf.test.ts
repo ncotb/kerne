@@ -8,7 +8,7 @@ import { type Diagnostic, exportView, hasCode, identity, leafParts, type Mat4, t
 /** A NotRigidError naming `where`. */
 const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
   && (where === undefined || e.where === where);
-import { float32Text, threemf, threemfAsync, transformText, xmlText, type ThreeMfOptions } from '../src/index.ts';
+import { threemf, threemfAsync, transformText, xmlText, type ThreeMfOptions } from '../src/index.ts';
 import { OBJECT_TYPE, read3mf, type Read3mf } from './read3mf.ts';
 import { BrepBuilder } from '@ncotb/cad-brep';
 
@@ -352,20 +352,7 @@ test('a scene with nothing to draw, many vertices (written in pieces), the same 
   assert.deepEqual(bytes(write(t, {}, new Map([[0, big]])).chunks), bytes(out.chunks));
 });
 
-test('float32Text, transformText, xmlText', () => {
-  assert.equal(float32Text(Math.fround(0.1)), '0.1');
-  assert.equal(float32Text(Math.fround(1 / 3)), '0.33333334');
-  assert.equal(float32Text(Math.fround(-1e-7)), '-1e-7');
-  assert.equal(float32Text(16777216), '16777216');
-  const a = new Float32Array(1000);
-  for (let i = 0; i < a.length; i++) a[i] = Math.fround(Math.sin(i) * 10 ** ((i % 13) - 6));
-  for (const x of a) {
-    const s = float32Text(x);
-    assert.equal(Math.fround(Number(s)), x);
-    // The shortest: one digit fewer doesn't read back.
-    const digits = s.replace(/^-|e.*$|\./g, '').replace(/^0+/, '').replace(/0+$/, '').length;
-    if (digits > 1) assert.notEqual(Math.fround(Number(x.toPrecision(digits - 1))), x, s);
-  }
+test('transformText, xmlText', () => {
   // Rows of the row-vector matrix: the images of x, y and z, then the translation.
   assert.equal(transformText(turn(200)), '0 1 0 -1 0 0 0 0 1 200 0 0');
   assert.equal(transformText(Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -0, 0, 0, 1)),

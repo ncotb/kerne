@@ -45,7 +45,7 @@ import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.t
 interface Format {
   extensions: string[];
   description: string;
-  /** Needs a file beside the output (so can't write standard output), unless --gltf-embed. */
+  /** Its file beside the output with --gltf-separate-bin (so then not to standard output); else embedded. */
   sidecar?: string;
   /** Takes the --gltf-* options. */
   gltf?: boolean;
@@ -103,7 +103,7 @@ const FORMATS: Record<string, Format> = {
   },
   gltf: {
     extensions: ['.gltf'],
-    description: 'glTF 2.0, JSON with its buffer in a .bin beside it (or embedded: --gltf-embed)',
+    description: 'glTF 2.0, JSON with its buffer embedded (or in a .bin beside it: --gltf-separate-bin)',
     sidecar: '.bin',
     gltf: true,
     target: 'rendering',
@@ -203,6 +203,8 @@ Options:
                            smlib); the part keeps the better mesh (a face missing worst)
       --min-angle <deg>    kerne: the smallest angle its refinement aims for in the triangles, in degrees, 0 to
                            ${MAX_MIN_ANGLE_DEGREES} (default its own, 10; 0 none)
+      --cap-ceiling <n>    kerne: the most triangles one face may take (its point cap's ceiling), a whole number
+                           (default its own, 10,000,000); a face its refinement would take past it fails
       --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
@@ -246,7 +248,8 @@ ${PROFILE_LINES}
       --gltf-instancing    each part placed more than once as one node with EXT_mesh_gpu_instancing (required),
                            out of the assembly tree, losing its occurrence names (edges, curves and points stay
                            a node per placement)
-      --gltf-embed         .gltf: the buffer embedded as base64 instead of a .bin beside it (a third bigger)
+      --gltf-separate-bin  .gltf: the buffer in a .bin beside it, named after it, instead of embedded as base64
+                           (a third bigger); not to standard output
       --3mf-colorgroup     3MF: colours as the Materials extension's colorgroup (print colours, opaque) instead
                            of basematerials (display colours)
       --3mf-assembly       3MF: one build item, the assembly as components, instead of an item per placed part
@@ -381,6 +384,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         backend: { type: 'string', short: 'b', default: 'kerne' },
         fallback: { type: 'string' },
         'min-angle': { type: 'string' },
+        'cap-ceiling': { type: 'string' },
         'keep-failing': { type: 'boolean', default: false },
         'run-as': { type: 'string' },
         ...SWITCHES,
@@ -398,7 +402,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         'mesh-records': { type: 'boolean', default: false },
         'gltf-compression': { type: 'string' },
         'gltf-draco-bits': { type: 'string' },
-        'gltf-embed': { type: 'boolean', default: false },
+        'gltf-separate-bin': { type: 'boolean', default: false },
         'gltf-instancing': { type: 'boolean', default: false },
         '3mf-colorgroup': { type: 'boolean', default: false },
         '3mf-assembly': { type: 'boolean', default: false },
@@ -461,7 +465,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   const format = FORMATS[formatName];
   if (!format) return no('unknownFormat', { format: formatName });
-  const gltfGiven = (['gltf-embed', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing'] as const).find(
+  const gltfGiven = (['gltf-separate-bin', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing'] as const).find(
     (f) => o[f] !== undefined && o[f] !== false);
   if (gltfGiven && !format.gltf) return no('onlyFor', { option: gltfGiven, format: 'gltf' });
   const compression = (o['gltf-compression'] ?? 'draco') as Compression;
@@ -480,7 +484,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const notThreemf = (['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-empty'] as const).find(
     (f) => o[f]);
   if (notThreemf && format.threemf) return no('notFor', { option: notThreemf, format: '3mf' });
-  if (o['gltf-embed'] && !format.sidecar) return no('onlyFor', { option: 'gltf-embed', format: 'gltfFile' });
+  if (o['gltf-separate-bin'] && !format.sidecar) {
+    return no('onlyFor', { option: 'gltf-separate-bin', format: 'gltfFile' });
+  }
   const stepGiven = (['step-schema', 'step-meshes'] as const).find((f) => o[f] !== undefined && o[f] !== false);
   if (stepGiven && !format.step) return no('onlyFor', { option: stepGiven, format: 'step' });
   const meshOnly = ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-hidden', 'keep-empty'] as const;
@@ -511,7 +517,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // (Every mesh is made for a target; none only where nothing is meshed.)
   const target = meshing ? TARGETS[targetGiven?.[0] ?? format.target] : undefined;
   const keepFailingFaces = o['keep-failing-faces'] || o['keep-failing'];
-  const embed = o['gltf-embed'];
+  const embed = !o['gltf-separate-bin'];
   if (format.sidecar && !embed && o.output === '-') {
     return no('sidecarToStdout', { format: formatName, sidecar: format.sidecar });
   }
@@ -566,11 +572,16 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     bad ??= new ConvertRefusal('badNumber', { option: 'min-angle', rule: 'atMost', max: MAX_MIN_ANGLE_DEGREES });
   }
   const minAngle = minAngleText === undefined ? undefined : (minAngleDegrees * Math.PI) / 180;
+  const capCeilingText = o['cap-ceiling'];
+  const capCeiling = capCeilingText === undefined ? undefined : number('cap-ceiling', capCeilingText, 0, true);
   const timeout = number('timeout', o.timeout, DEFAULT_TIMEOUT_MS / 1000, false);
   const cacheMb = number('cache-size', o['cache-size'], DEFAULT_FILE_BYTES / 2 ** 20, false);
   const healFit = number('heal-fit', o['heal-fit'], PCURVE_FIT_TOLERANCE, true);
   if (bad) return refuse(bad);
   if (!Number.isInteger(workers)) return no('badNumber', { option: 'workers', rule: 'whole' });
+  if (capCeiling !== undefined && !Number.isInteger(capCeiling)) {
+    return no('badNumber', { option: 'cap-ceiling', rule: 'whole' });
+  }
   if (o['cache-size'] !== undefined && o.cache === undefined) {
     return no('needs', { option: 'cache-size', needs: 'cache' });
   }
@@ -579,7 +590,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (runAs !== undefined && runAs !== 'native' && runAs !== 'wasm') {
     return no('notAllowed', { option: 'run-as', given: runAs, allowed: ['native', 'wasm'] });
   }
-  for (const f of ['min-angle', 'keep-failing', 'run-as'] as const) {
+  for (const f of ['min-angle', 'cap-ceiling', 'keep-failing', 'run-as'] as const) {
     if (o[f] !== undefined && o[f] !== false && !kerne) return no('needs', { option: f, needs: 'kerne' });
   }
   if (o['keep-failing'] && o.cache !== undefined) return no('together', { options: ['keep-failing', 'cache'] });
@@ -665,8 +676,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     const store = o.cache === undefined ? undefined : new FileStore({ dir: o.cache, maxBytes: cacheMb * 2 ** 20 });
     const make = async (name: string, b: { module: string; export: string }): Promise<Tessellator> => {
       let t: Tessellator;
-      const options = name === 'kerne' && (o['keep-failing'] || runAs) ? { ...(o['keep-failing'] ? KEEP_FAILING : {}),
-        ...(runAs ? { runAs } : {}) } : undefined;
+      const options = name === 'kerne' && (o['keep-failing'] || runAs || capCeiling !== undefined) ? {
+        ...(o['keep-failing'] ? KEEP_FAILING : {}), ...(runAs ? { runAs } : {}),
+        ...(capCeiling !== undefined ? { capCeiling } : {}) } : undefined;
       if (workers > 0) {
         const p = new KernePool(
           { backend: { module: import.meta.resolve(b.module), export: b.export, ...(options ? { options } : {}) },

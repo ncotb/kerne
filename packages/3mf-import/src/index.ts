@@ -7,7 +7,7 @@
 // the model part it's written in, and an object in another model part (the Production extension) is converted from
 // that part's unit first (the extension doesn't say; each part's `unit` is honoured).
 //
-//   faces and normals: mesh.ts (a face per colour; normals by a crease angle).
+//   faces and normals: cad-scene's buildMesh (a face per colour; normals by a crease angle).
 //   closed: `type="model"` true (3MF requires a closed manifold), `surface` false, other types unknown.
 //   colours: basematerials (with alpha) and colorgroup, sRGB; other property groups (textures, composites,
 //     multiproperties) are noted, and what uses them has no colour of its own.
