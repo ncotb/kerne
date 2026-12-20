@@ -314,6 +314,10 @@ The scene and its export view as glTF/GLB, in chunks, deterministically: Draco o
 
 The scene and its export view as 3MF, in chunks, deterministically: an item per placed part or the assembly as components. [README](packages/3mf-export/README.md), [dev notes](packages/3mf-export/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene) and [`fflate`](https://www.npmjs.com/package/fflate).
 
+### `obj-export`
+
+The scene's export view as Wavefront OBJ and its MTL, in chunks, deterministically: an object per placed part named by its placed name, a group per face and `usemtl` per material, positions in world coordinates (OBJ can't instance) with the mesh's normals, edges and curves as lines and points as points where the view keeps them, each number its shortest float32 text; metres and Y up by default, as obj-import reads it. [README](packages/obj-export/README.md). Depends on [`cad-scene`](#cad-scene).
+
 ### `stl-export`
 
 The scene's export view as STL, binary or ASCII, in chunks, deterministically: every placed part's triangles in world coordinates, a facet normal each, in the export unit (default millimetres). [README](packages/stl-export/README.md). Depends on [`cad-scene`](#cad-scene).
