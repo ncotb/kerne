@@ -27,6 +27,7 @@ export interface MeshJudgement {
  * hold).
  */
 export interface EdgeJudgement {
+  /** Each row's edge id. */
   readonly entityId: ArrayLike<number>;
   /** crit-edge-distance's: the worst distance of its polyline from its 3D curve at samples, mm (a lower bound). */
   readonly deviation: ArrayLike<number>;

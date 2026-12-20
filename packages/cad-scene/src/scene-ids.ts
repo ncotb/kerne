@@ -5,7 +5,12 @@
 import type { Scene } from './scene.ts';
 
 /** An id-carrying node and where it is in the scene, for validation's words. */
-export interface NodeAt { node: { id?: number }; at: string }
+export interface NodeAt {
+  /** The node, with its id if it has one. */
+  node: { id?: number };
+  /** Its path in the scene (`components[3]`): for messages only, never read back. */
+  at: string;
+}
 
 /**
  * Every node of the scene with where it is, in the order ids are given: materials, layers, parts, then each

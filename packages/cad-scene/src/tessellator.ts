@@ -304,6 +304,7 @@ export interface FaceRecords {
  * columns per value: how far its polyline in the result lies from its 3D curve, and the faces it classes.
  */
 export interface EdgeRecords {
+  /** Each row's source edge id. */
   entityId: Uint32Array;
   /** The polyline's chords in the result (its pieces' summed); 0 where the result has none for it. */
   segments: Uint32Array;
@@ -317,9 +318,11 @@ export interface EdgeRecords {
    * has no value; 0 where not applicable: no 3D curve).
    */
   maxEdgeDeflectionMillimeters: Float64Array;
+  /** crit-edge-distance: how maxEdgeDeflectionMillimeters was found, as records.ts's CHECK. */
   edgeDeflectionCheck: Uint8Array;
   /** The ids of the faces using each edge: those of row k at `faceIds[faceStart[k]]` to `faceIds[faceStart[k + 1]]`. */
   faceStart: Uint32Array;
+  /** The faces' ids, row after row, as faceStart delimits them. */
   faceIds: Uint32Array;
 }
 
