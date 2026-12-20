@@ -1,7 +1,8 @@
-// tess-kerne's native build against its WebAssembly build, part by part: every B-rep part of every listed file
-// (healed at import, as by default) meshed by both, each in a kerne-workers pool of its own (the native one in child
-// processes, tess-kerne's workerIsolation), at the medium profile under the rendering target, with edges, measures
-// and records, and each part classified:
+// A backend's native build against its WebAssembly build (tess-kerne's, or with BACKEND=smlib SMLib's), part by
+// part: every B-rep part of every listed file (healed at import, as by default) meshed by both, each in a
+// kerne-workers pool of its own (the native one in child processes, the backend's workerIsolation), each part's CPU
+// time limited (MESH_CPU_MS; a part over it failed, on that build), at the medium profile under the rendering
+// target, with edges, measures and records, and each part classified:
 //   - sameBytes: positions, normals, indices and face ranges the same;
 //   - sameTriangles: indices and face ranges the same, positions within STEPS float32 steps (the normals other);
 //   - differ: other meshes of the same faces (refinement tipped by libm's last bits, docs/plans' native backends
@@ -14,6 +15,8 @@
 // The mesh cache isn't used: it keys both builds alike, so it would serve one build's mesh for the other's.
 // Times per build are summed but not compared: both pools run at once, sharing the cores.
 // Usage: node corpus_checks/native_wasm.ts [file-list.txt] [max MB, default 1000]   (progress on standard error)
+//   BACKEND=kerne|smlib  the backend (default kerne). SMLib's requests carry no expected counts, so neither build
+//               has a memory budget: the module stops at its 4 GB, the native build at nothing but the CPU limit
 //   WORKERS=<n> workers per build in each process (default: half the process's share, runner.ts)
 //   PLANT=<bug> a bug planted in the native build's results before they're compared, to prove the check sees it:
 //               fail (each file's first part failed), face (each part's first meshed face emptied), error (each
@@ -33,6 +36,13 @@ export const STEPS = 4;
 const EXAMPLES = 4;
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 const PLANT = process.env.PLANT ?? '';
+/** The backend compared (BACKEND), by its package and class. */
+const BACKENDS = { kerne: ['tess-kerne', 'KerneTessellator'], smlib: ['kerne-smlib', 'SmlibTessellator'] } as const;
+const BACKEND = process.env.BACKEND ?? 'kerne';
+if (!Object.hasOwn(BACKENDS, BACKEND)) throw new Error(`BACKEND=${BACKEND}: kerne or smlib`);
+const [PKG, CLS] = BACKENDS[BACKEND as keyof typeof BACKENDS];
+/** Each part's CPU limit, and its wall limit, a backstop (heal_effect.ts's). */
+const MESH_CPU_MS = 120_000, MESH_WALL_MS = Math.max(4 * MESH_CPU_MS, 60_000);
 type Build = 'native' | 'wasm';
 const BUILDS: readonly Build[] = ['native', 'wasm'];
 
@@ -223,8 +233,8 @@ export const check: FileCheck<undefined, Tallies> = {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
     const pool = (runAs: Build) => new PooledTessellator(new KernePool({
-      backend: { module: import.meta.resolve('../packages/tess-kerne/src/index.ts'), export: 'KerneTessellator',
-        options: { runAs } }, workers }));
+      backend: { module: import.meta.resolve(`../packages/${PKG}/src/index.ts`), export: CLS, options: { runAs } },
+      workers, cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS }));
     pools = { native: pool('native'), wasm: pool('wasm') };
     await Promise.all(BUILDS.map((b) => pools[b].init()));
   },
@@ -311,7 +321,7 @@ const pct = (a: number, b: number) => (b ? `${(100 * a / b).toFixed(1)}%` : '-')
 const bins = (b: Record<Bin, number>) => `within 0.1% ${b['0.1%']}, 1% ${b['1%']}, 5% ${b['5%']}, worse ${b.worse}`;
 
 if (import.meta.main) {
-  console.log(await checkHeader('tess-kerne: native against WebAssembly (each pool asks its build: runAs)'));
+  console.log(await checkHeader(`${PKG}: native against WebAssembly (each pool asks its build: runAs)`));
   maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();
