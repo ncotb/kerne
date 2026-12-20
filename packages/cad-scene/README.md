@@ -797,8 +797,10 @@ Each format has a package that reads it into a scene and one that writes scenes 
 | STEP (AP203, AP214, AP242; Part 21) | [`@ncotb/step-import`](https://github.com/ncotb/kerne/tree/main/packages/step-import): `importStep` | [`@ncotb/step-export`](https://github.com/ncotb/kerne/tree/main/packages/step-export): `exportStep` |
 | glTF 2.0 (GLB, `.gltf`; Draco, meshopt) | [`@ncotb/gltf-import`](https://github.com/ncotb/kerne/tree/main/packages/gltf-import): `importGltf` | [`@ncotb/gltf-export`](https://github.com/ncotb/kerne/tree/main/packages/gltf-export): `glb`, `gltfJson`, `gltfDocument` |
 | 3MF (core, Materials, Production) | [`@ncotb/3mf-import`](https://github.com/ncotb/kerne/tree/main/packages/3mf-import): `import3mf` | [`@ncotb/3mf-export`](https://github.com/ncotb/kerne/tree/main/packages/3mf-export): `threemf`, `threemfAsync` |
+| STL (binary, ASCII) | [`@ncotb/stl-import`](https://github.com/ncotb/kerne/tree/main/packages/stl-import): `importStl` | [`@ncotb/stl-export`](https://github.com/ncotb/kerne/tree/main/packages/stl-export): `stl`, `stlAsync` |
+| Wavefront OBJ (with MTL) | [`@ncotb/obj-import`](https://github.com/ncotb/kerne/tree/main/packages/obj-import): `importObj` | [`@ncotb/obj-export`](https://github.com/ncotb/kerne/tree/main/packages/obj-export): `obj`, `objAsync` |
 
-STEP's parts get their B-rep models (and file meshes where the file has AP242 tessellated geometry); the mesh formats' parts have file meshes alone (`meshesFromFile`). What each package reads and writes in detail is in its README.
+STEP's parts get their B-rep models (and file meshes where the file has AP242 tessellated geometry); the mesh formats' parts have file meshes alone (`meshesFromFile`). What each package reads and writes in detail is in its README. [`@ncotb/importers`](https://github.com/ncotb/kerne/tree/main/packages/importers) puts every importer behind one format table (`formatOf`, `resourcesNamed`, `importModel`), for hosts that open any model file.
 
 ### Reading
 

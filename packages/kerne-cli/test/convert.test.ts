@@ -476,11 +476,11 @@ test('convert: usage errors and failures', async () => {
   await usage([], 'inputs', { given: 0 });
   await usage([input], 'noOutput', {});
   await usage([input, '-o', '-'], 'stdoutNeedsFormat', {});
-  await usage([input, '-o', path.join(tmp, 'x.obj')], 'formatFromName', { name: '.obj' });
+  await usage([input, '-o', path.join(tmp, 'x.ply')], 'formatFromName', { name: '.ply' });
   // (three.js JSON, removed.)
   await usage([input, '-o', path.join(tmp, 'x.json')], 'formatFromName', { name: '.json' });
   await usage([input, '-o', scratch, '-f', 'threejs'], 'unknownFormat', { format: 'threejs' });
-  await usage([input, '-o', scratch, '-f', 'stl'], 'unknownFormat', { format: 'stl' });
+  await usage([input, '-o', scratch, '-f', 'ply'], 'unknownFormat', { format: 'ply' });
   await usage([input, '-o', scratch, '-b', 'nope'], 'notAllowed', { option: 'backend', given: 'nope',
     allowed: ['occt', 'smlib', 'kerne'] });
   await usage([input, '-o', scratch, '--encoding', 'ebcdic'], 'notAllowed', { option: 'encoding', given: 'ebcdic',

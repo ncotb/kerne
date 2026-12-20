@@ -6,8 +6,9 @@
 //   vertices: the look's mesh positions (and edges', curves' and points'), each placed at its world transform in
 //     double precision and written as the shortest text that reads back as that float32; `vn` the mesh's normals
 //     turned with it, where the mesh has them.
-//   faces: one `g` a face range (`face_<source id>`, `face` without one), its material by `usemtl` (named by the
-//     scene's material, `default` for faces without one), each triangle an `f`.
+//   faces: one `g` a face range (`face_<source id>`, `face` without one, and for a mesh without face ranges, as one
+//     read from a file has), its material by `usemtl` (named by the scene's material, `default` for faces without
+//     one), each triangle an `f`.
 //   lines and points: the view's edges (of `edgeKinds`) and curves as `l` polylines, isolated points as `p`, under
 //     `g edges`, `g curves` and `g points`; only where the view keeps them.
 //   MTL: each material used, in order of first use: `Kd` its colour, `d` its opacity.
@@ -173,7 +174,10 @@ function* write(scene: Scene, view: ExportView, opts: ObjOptions): Generator<voi
         normals += nv;
       }
       const idx = look.indices;
-      for (const f of look.faces) {
+      // (A mesh without face ranges, as one read from a file has: its triangles one range. Each range is within one
+      // material group: the view's groups are made of face ranges.)
+      const ranges = look.faces.length ? look.faces : [{ source: null, start: 0, count: look.indices.length }];
+      for (const f of ranges) {
         if (!f.count) continue;
         const material = groupAt(look, f.start)?.material;
         const name = materialName(scene, material);

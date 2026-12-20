@@ -164,7 +164,7 @@ Each package holds its TypeScript sources (`src/`), the JavaScript and declarati
 
 ## Command-Line Tools
 
-`kerne-cli` takes a subcommand: `kerne-cli convert` converts STEP to glTF/GLB, 3MF or STEP, meshing B-reps with a backend in a pool of workers through a mesh cache; `kerne-cli step2json` writes a STEP file as JSON, lossless (raw) or semantic (products, placements, units, styles); `kerne-cli --help` lists them, and `kerne-cli <subcommand> --help` gives each one's options. [`packages/kerne-cli`](packages/kerne-cli/README.md) documents every option, what each format holds, and the command as functions.
+`kerne-cli` takes a subcommand: `kerne-cli convert` converts STEP, glTF/GLB, 3MF, STL or OBJ to glTF/GLB, 3MF, STL, OBJ or STEP, meshing a STEP file's B-reps with a backend in a pool of workers through a mesh cache (the other formats' meshes pass through); `kerne-cli step2json` writes a STEP file as JSON, lossless (raw) or semantic (products, placements, units, styles); `kerne-cli --help` lists them, and `kerne-cli <subcommand> --help` gives each one's options. [`packages/kerne-cli`](packages/kerne-cli/README.md) documents every option, what each format holds, and the command as functions.
 
 ```sh
 npx kerne-cli convert model.step -o model.glb   # in a checkout, or with @ncotb/kerne-cli installed
@@ -328,7 +328,7 @@ Every importer behind one format table, for the hosts that open any model file (
 
 ### `kerne-cli`
 
-The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`gltf-export`](#gltf-export) and [`3mf-export`](#3mf-export).
+The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`importers`](#importers), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`stl-export`](#stl-export) and [`obj-export`](#obj-export).
 
 ### `kerne-gui`
 
