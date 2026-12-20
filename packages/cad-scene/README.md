@@ -149,7 +149,7 @@ Every importer leaves its scene in this form, and every consumer may count on it
 Every type of the scene, as `src/scene.ts` (and `src/tessellator.ts`, `src/records.ts`) declare them. A `?` after a field's name: optional. Types from cad-brep (`BrepData`, `BrepAnalysis`) are documented with [`@ncotb/cad-brep`](https://github.com/ncotb/kerne/blob/main/packages/cad-brep/README.md).
 
 - **The tree:** [`Scene`](#scene), [`Component`](#component), [`Occurrence`](#occurrence), [`PartRef`](#partref), [`Product`](#product), [`ExternalReference`](#externalreference), [`InstanceOverride`](#instanceoverride)
-- **Parts and geometry:** [`Part`](#part), [`Brep`](#brep), [`Measures`](#measures), [`FaceMeasures`](#facemeasures), [`WorkSpan`](#workspan), [`MeshedBy`](#meshedby), [`FaceRecords`](#facerecords), [`AREA`](#area), [`CHECK`](#check), [`EXPECTED`](#expected), [`ORIENTATION`](#orientation), [`Mesh`](#mesh), [`EdgeKind`](#edgekind)
+- **Parts and geometry:** [`Part`](#part), [`Brep`](#brep), [`Measures`](#measures), [`FaceMeasures`](#facemeasures), [`WorkSpan`](#workspan), [`MeshedBy`](#meshedby), [`FaceRecords`](#facerecords), [`AREA`](#area), [`CHECK`](#check), [`ORIENTATION`](#orientation), [`Mesh`](#mesh), [`EdgeKind`](#edgekind)
 - **Tables and metadata:** [`Material`](#material), [`Layer`](#layer), [`SourceId`](#sourceid), [`Diagnostic`](#diagnostic), [`DiagnosticCode`](#diagnosticcode), [`Properties`](#properties), [`PropertyValue`](#propertyvalue)
 - **Geometry values:** [`Box`](#box), [`Sphere`](#sphere), [`SceneBounds`](#scenebounds), [`Vec3`](#vec3), [`Mat4`](#mat4)
 
