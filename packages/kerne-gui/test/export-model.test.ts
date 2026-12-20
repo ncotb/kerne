@@ -167,12 +167,14 @@ test('exportModel: a sub-tree alone, in its own frame, its look kept', async () 
   await assert.rejects(exportModel(meshed(), ask({ format: 'glb', subtree: 'asm/nowhere' })), Error);
 });
 
-test('withExportMeshes: each part\'s export mesh the one given it (none given: an empty one) while writing, every '
+test('withExportMeshes: each part\'s export mesh the one given it (none given: none) while writing, every '
   + 'one cleared after, a failed write too', async () => {
   const s = scene(), given = plate();
+  // (One left from before: not the export's.)
+  s.parts[1]!.meshForExport = plate();
   const seen = await withExportMeshes(s, new Map([[0, given]]), async () => s.parts.map((p) => p.meshForExport));
   assert.equal(seen[0], given);
-  assert.deepEqual([seen[1]!.indices.length, seen[1]!.positions.length, seen[1]!.faces.length], [0, 0, 0]);
+  assert.equal(seen[1], undefined);
   assert.ok(s.parts.every((p) => !('meshForExport' in p)));
   await assert.rejects(withExportMeshes(s, new Map(), async () => { throw new RangeError('x'); }), RangeError);
   assert.ok(s.parts.every((p) => !('meshForExport' in p)));

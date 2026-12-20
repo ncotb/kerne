@@ -70,15 +70,17 @@ export async function exportModel(scene: Scene, r: ExportRequest,
 
 /**
  * `write` with each part's export mesh (Part.meshForExport) the one `meshes` gives it (the model worker's
- * chooseExportMeshes), or an empty one where it gives none (the export view then writes nothing of it),
- * every one cleared once `write` ends, however it ends: an export mesh lives only as long as its export.
+ * chooseExportMeshes), none where it gives none (each exporter then says the part wasn't written), every one cleared
+ * once `write` ends, however it ends: an export mesh lives only as long as its export.
  */
 export async function withExportMeshes<T>(scene: Scene, meshes: ReadonlyMap<number, Mesh>, write: () => Promise<T>):
   Promise<T> {
-  const none = (): Mesh => ({ origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(),
-    faces: [] });
   try {
-    scene.parts.forEach((p, i) => { p.meshForExport = meshes.get(i) ?? none(); });
+    scene.parts.forEach((p, i) => {
+      const m = meshes.get(i);
+      if (m) p.meshForExport = m;
+      else delete p.meshForExport;
+    });
     return await write();
   } finally {
     for (const p of scene.parts) delete p.meshForExport;
