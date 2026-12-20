@@ -14,6 +14,7 @@ const bitsOf = (x: number) => {
  * A Map's stand-in, its values in arrays by number; iterating the numbers in order goes as a Map's keys would.
  */
 export class KeyIndex {
+  /** How many 32-bit words each key has (one to six), fixed at construction. */
   readonly words: number;
   /** Per slot its key's number, -1 if empty. */
   private table = new Int32Array(16).fill(-1);
@@ -86,20 +87,28 @@ export class IdMap<V> {
   private readonly ids = new KeyIndex(1);
   private readonly vals: V[] = [];
 
+  /** How many keys it holds. */
   get size(): number { return this.ids.size; }
+  /** Whether `k` has a value. */
   has(k: number): boolean { return this.ids.get(k) >= 0; }
+  /** The value at `k`, undefined if none. */
   get(k: number): V | undefined { const n = this.ids.get(k); return n < 0 ? undefined : this.vals[n]; }
+  /** Sets the value at `k`; a new key goes last in the iteration order. */
   set(k: number, v: V): this { this.vals[this.ids.add(k)] = v; return this; }
   /** The value at `k`, `make()`'s set there if none. */
   getOr(k: number, make: () => V): V {
     const n = this.ids.get(k);
     return n >= 0 ? this.vals[n]! : (this.vals[this.ids.add(k)] = make());
   }
+  /** The keys, in the order they were first set. */
   *keys(): IterableIterator<number> { for (let n = 0; n < this.ids.size; n++) yield this.ids.word(n, 0); }
+  /** The values, in their keys' order. */
   values(): IterableIterator<V> { return this.vals.values(); }
+  /** The keys and their values, in the order the keys were first set. */
   *entries(): IterableIterator<[number, V]> {
     for (let n = 0; n < this.ids.size; n++) yield [this.ids.word(n, 0), this.vals[n]!];
   }
+  /** As `entries`. */
   [Symbol.iterator](): IterableIterator<[number, V]> { return this.entries(); }
   /** A copy (its values the same objects). */
   copy(): IdMap<V> {

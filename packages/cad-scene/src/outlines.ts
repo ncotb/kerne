@@ -11,6 +11,7 @@ import { Geometry, geomModule } from '@ncotb/cad-geom';
 
 type Vec = number[];
 
+/** How finely faceOutlines samples edges. */
 export interface OutlineOptions {
   /** Maximum distance between a polyline and its curve, in millimetres. */
   linearDeflection: number;
@@ -18,6 +19,7 @@ export interface OutlineOptions {
   angularDeflection: number;
 }
 
+/** Faces' outlines (faceOutlines): each face's edges as polylines. */
 export interface FaceOutlines {
   /** Every face's id (its row where it has none), in row order. */
   faces: number[];

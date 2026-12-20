@@ -15,7 +15,11 @@ export type SplitOfBy = 'topology' | 'position';
 
 /** A mesh's classes as its fields hold them. */
 export interface SplitClasses {
+  /**
+   * Vertex i is a split of `splitOf[i]`, its class's smallest index; absent with `splitOfBy`, every vertex its own.
+   */
   splitOf?: Uint32Array;
+  /** How the classes were made; absent (with `splitOf` absent too), the classes unknown. */
   splitOfBy?: SplitOfBy;
 }
 

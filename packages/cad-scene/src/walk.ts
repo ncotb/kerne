@@ -18,17 +18,20 @@ export function yUpFrame(unit: number): Mat4 {
  * viewer's export dialog offer. Each exporter's `unit` option takes the number; absent, its format's default.
  */
 export const LENGTH_UNITS = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 } as const;
+/** A name of `LENGTH_UNITS`: `mm`, `cm`, `m`, `in` or `ft`. */
 export type LengthUnitName = keyof typeof LENGTH_UNITS;
 
 /** Millimetres, Z up, to metres, Y up: glTF's convention. */
 export const Y_UP_METRES: Mat4 = yUpFrame(1000);
 
+/** A new identity matrix. */
 export function identity(): Mat4 {
   const m = new Float64Array(16);
   m[0] = m[5] = m[10] = m[15] = 1;
   return m;
 }
 
+/** A new matrix, the product `a * b` (`b` applied first). */
 export function multiply(a: Mat4, b: Mat4): Mat4 {
   const out = new Float64Array(16);
   for (let c = 0; c < 4; c++) {
@@ -41,6 +44,7 @@ export function multiply(a: Mat4, b: Mat4): Mat4 {
   return out;
 }
 
+/** A new matrix scaling evenly by `s` about the origin. */
 export function scaling(s: number): Mat4 {
   const m = identity();
   m[0] = m[5] = m[10] = s;
@@ -51,6 +55,7 @@ export function scaling(s: number): Mat4 {
 export interface ComponentInstance {
   /** Indices from the root: into `roots`, then into each component's `children`. */
   path: number[];
+  /** Index into `Scene.components`. */
   component: number;
   /** From the component's coordinates to the scene's, in millimetres. */
   transform: Mat4;
@@ -83,7 +88,9 @@ export function* instances(scene: Scene): Generator<ComponentInstance> {
 export interface PartInstance {
   /** The component instance's path; empty for a root part (`Scene.rootParts`). */
   path: number[];
+  /** Index into `Scene.parts`. */
   part: number;
+  /** The part reference that places it. */
   ref: PartRef;
   /** From the part's coordinates to the scene's. */
   transform: Mat4;
@@ -91,6 +98,7 @@ export interface PartInstance {
   material?: number;
   /** Per-face materials, by face source id. */
   faceMaterials: Map<number, number>;
+  /** False where an override on its path or its part reference hides it. */
   visible: boolean;
 }
 
@@ -162,7 +170,14 @@ export type SceneProblemKind = 'componentRange' | 'partRange' | 'materialRange' 
 /** A part's mesh slots, in the order they're checked. */
 const SLOTS = ['meshForRendering', 'meshForManufacturing', 'meshForAnalysis', 'meshForExport'] as const;
 /** A structural problem: its kind (what logic reads), where in the scene (`at`, a path for people) and its words. */
-export interface SceneProblem { kind: SceneProblemKind; at: string; message: string }
+export interface SceneProblem {
+  /** What's wrong: what logic reads. */
+  kind: SceneProblemKind;
+  /** Where in the scene, as a path for people (`components[2].parts[0]`); empty for a cycle. */
+  at: string;
+  /** For people: `at` and what's wrong in words; never read by logic. */
+  message: string;
+}
 
 /**
  * Structural problems in words: indices out of range, transforms not finite or not rigid (a rotation and a

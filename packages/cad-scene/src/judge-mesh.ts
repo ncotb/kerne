@@ -36,7 +36,9 @@ export interface JudgeMeshRequest {
 
 /** A judged mesh: its records, and the faces at a defect of its closed shells (shellDefects; none without a model). */
 export interface JudgedMesh {
+  /** Each face's triage record. */
   records: FaceRecords;
+  /** The faces (ids, ascending) at a defect of the model's closed shells (shellDefects); empty without a model. */
   defectFaces: number[];
   /** What measuring it said (`pool.recordInputsFailed` where cad-geom gave no part size). */
   diagnostics: Diagnostic[];

@@ -45,6 +45,7 @@ export const JOIN_SKIP_WORDS = {
  */
 export type SplitFlipsWhy = 'fanTurns' | 'moveTurns' | 'twoSplits' | 'cutOverlaps';
 
+/** What joinEdges did to a result's open edges, and why it left the rest. */
 export interface Joined {
   /** The result, joined (`r` itself where nothing was). */
   result: TessellationResult;

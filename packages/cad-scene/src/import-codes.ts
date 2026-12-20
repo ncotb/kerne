@@ -86,9 +86,13 @@ export type BrepProblem =
  * one edge curve no oriented edge uses joining the gap's `vertices`, used in its place.
  */
 export interface NestedRepaired {
+  /** The oriented edge's id (a coedge's in the model). */
   edge: number;
+  /** Its edge_element's id: the oriented edge nested in it. */
   element: number;
+  /** The id of the edge curve used in its place. */
   curve: number;
+  /** The ids of the gap's two vertices. */
   vertices: [number, number];
 }
 
@@ -126,7 +130,12 @@ export type XmlProblem =
  * A namespace of a 3MF model part: `namespace` its URI (none: no namespace), `name` the extension's where it's one we
  * know by name.
  */
-export interface ThreeMfNamespace { namespace?: string; name?: string }
+export interface ThreeMfNamespace {
+  /** The namespace's URI; absent for no namespace. */
+  namespace?: string;
+  /** The extension's name, where the namespace is one we know by name. */
+  name?: string;
+}
 
 /** Each importer code's data. */
 export interface ImportDiagnosticData {

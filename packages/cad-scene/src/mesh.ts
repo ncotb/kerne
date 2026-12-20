@@ -168,7 +168,9 @@ export type FaceFailure = 'failed' | 'partly' | 'excess' | 'unverified';
  * hide any mesh, so where the bulge is measured it replaces d x P for excess.
  */
 export const MISSING_FRACTION = 0.03;
+/** The excess allowed as a fraction of the face's area (the formula above). */
 export const EXCESS_FRACTION = 0.1;
+/** The boundary strip allowed, as a multiple of d x P (the formula above). */
 export const BOUNDARY_SLACK = 1;
 /**
  * How many times its boundary chords' bulge a face's mesh may be over its area: sound meshes reach 1.0-1.2 times it
