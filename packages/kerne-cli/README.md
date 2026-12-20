@@ -146,7 +146,7 @@ reads standard input; '-o -' writes standard output (with --format).
 
 Formats:
   glb        .glb         glTF 2.0, binary
-  gltf       .gltf        glTF 2.0, JSON with its buffer in a .bin beside it (or embedded: --gltf-embed)
+  gltf       .gltf        glTF 2.0, JSON with its buffer embedded (or in a .bin beside it: --gltf-separate-bin)
   step       .stp, .step  STEP AP242 (AP214: --step-schema), exact geometry; meshes with --step-meshes
   3mf        .3mf         3MF core, closed meshes (an item per placed part; colours as basematerials)
 
@@ -159,6 +159,8 @@ Options:
                            smlib); the part keeps the better mesh (a face missing worst)
       --min-angle <deg>    kerne: the smallest angle its refinement aims for in the triangles, in degrees, 0 to
                            30 (default its own, 10; 0 none)
+      --cap-ceiling <n>    kerne: the most triangles one face may take (its point cap's ceiling), a whole number
+                           (default its own, 10,000,000); a face its refinement would take past it fails
       --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
@@ -204,7 +206,8 @@ Options:
       --gltf-instancing    each part placed more than once as one node with EXT_mesh_gpu_instancing (required),
                            out of the assembly tree, losing its occurrence names (edges, curves and points stay
                            a node per placement)
-      --gltf-embed         .gltf: the buffer embedded as base64 instead of a .bin beside it (a third bigger)
+      --gltf-separate-bin  .gltf: the buffer in a .bin beside it, named after it, instead of embedded as base64
+                           (a third bigger); not to standard output
       --3mf-colorgroup     3MF: colours as the Materials extension's colorgroup (print colours, opaque) instead
                            of basematerials (display colours)
       --3mf-assembly       3MF: one build item, the assembly as components, instead of an item per placed part
@@ -297,7 +300,7 @@ kerne-cli convert --fine -d 0.02 part.stp -o part.glb                           
 kerne-cli convert motor.step -o motor.glb --gltf-compression meshopt --extras    # meshopt, with ids for picking
 kerne-cli convert motor.step -o motor.glb --gltf-instancing                      # repeated parts as GPU instances
 kerne-cli convert motor.step -o motor.glb --with-edges --with-curves             # with B-rep edges and wireframes
-kerne-cli convert motor.step -o motor.gltf --with-edges --unlit-lines            # motor.gltf + motor.bin
+kerne-cli convert motor.step -o motor.gltf --with-edges --gltf-separate-bin      # motor.gltf + motor.bin
 kerne-cli convert motor.step -o motor.3mf --3mf-assembly --3mf-colorgroup        # one item, components following the tree
 kerne-cli convert -b occt -d 0.05 --angular-deflection 15 part.stp -o part.glb   # OCCT, finer
 kerne-cli convert --cache ~/.cache/kerne big.stp -o big.glb                  # a second run reads the meshes from the cache

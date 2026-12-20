@@ -48,8 +48,9 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
     [{ option: 'mesh-records', needs: 'extras' },
       "--mesh-records needs --extras (glTF's and 3MF's records are in our extras)"]],
   onlyFor: [
-    [{ option: 'gltf-embed', format: 'gltf' }, '--gltf-embed applies to glb and gltf output'],
-    [{ option: 'gltf-embed', format: 'gltfFile' }, '--gltf-embed applies to gltf output (GLB holds its buffer)'],
+    [{ option: 'gltf-separate-bin', format: 'gltf' }, '--gltf-separate-bin applies to glb and gltf output'],
+    [{ option: 'gltf-separate-bin', format: 'gltfFile' },
+      '--gltf-separate-bin applies to gltf output (GLB holds its buffer)'],
     [{ option: '3mf-assembly', format: '3mf' }, '--3mf-assembly applies to 3mf output'],
     [{ option: 'step-meshes', format: 'step' }, '--step-meshes applies to step output']],
   notFor: [
