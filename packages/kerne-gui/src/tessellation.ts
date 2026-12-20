@@ -147,12 +147,23 @@ export const TRIAGE_MODULE = '@ncotb/kerne-workers/triage-job';
  */
 export const targetOf = (s: Partial<Pick<TessellationSettings, 'target'>>): TargetName => s.target ?? TARGET;
 
+/** A backend's default fallback, as kerne-cli convert's: tess-kerne for SMLib, else SMLib. */
+export const defaultFallback = (backend: Backend): Backend => backend === 'smlib' ? 'kerne' : 'smlib';
+
+/**
+ * A backend chosen in place of `was`: the fallback that goes with it, the new backend's default where `fallback` was
+ * the old one's (so SMLib chosen gets tess-kerne), else `fallback` as it is (one chosen, or none).
+ */
+export const fallbackFor = (backend: Backend, was: Backend, fallback: Backend | 'none'): Backend | 'none' =>
+  fallback === defaultFallback(was) ? defaultFallback(backend) : fallback;
+
 /**
  * The defaults: a profile (the device's: device.ts), tess-kerne with SMLib its fallback, cached, healed or not by
  * cad-heal's HEAL_BY_DEFAULT.
  */
 export function defaultSettings(profile: MeshProfile): TessellationSettings {
-  return { backend: 'kerne', fallback: 'smlib', ...profileSettings(profile), target: TARGET, cache: true,
+  return { backend: 'kerne', fallback: defaultFallback('kerne'), ...profileSettings(profile), target: TARGET,
+    cache: true,
     timeout: DEFAULT_TIMEOUT,
     heal: HEAL_BY_DEFAULT, healFixes: defaultFixes(), healFit: PCURVE_FIT_TOLERANCE,
     minAngle: DEFAULT_MIN_ANGLE_DEGREES, keepFailing: false };

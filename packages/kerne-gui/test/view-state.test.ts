@@ -84,7 +84,7 @@ test('backendsFromQuery: backend= and fallback= by name, minAngle= and keepFaili
   const { backendsFromQuery } = await import('../src/view-state.ts');
   const occt = { backend: 'occt', fallback: 'smlib' } as const;
   const kerne = { backend: 'kerne', fallback: 'smlib' } as const;
-  const q = (s: string, cur: { backend: 'occt' | 'kerne'; fallback: 'smlib' } = occt) =>
+  const q = (s: string, cur: { backend: 'occt' | 'kerne' | 'smlib'; fallback: 'smlib' | 'kerne' | 'none' } = occt) =>
     backendsFromQuery(new URLSearchParams(s), cur);
   assert.deepEqual(q(''), { problems: [] });
   assert.deepEqual(q('backend=kerne'), { meshing: { backend: 'kerne' }, problems: [] });
@@ -108,6 +108,15 @@ test('backendsFromQuery: backend= and fallback= by name, minAngle= and keepFaili
     assert.deepEqual(q(`minAngle=${v}`, kerne), { problems: [{ kind: 'malformed', param: 'minAngle', value: v,
       form: 'degreesFromZero', max: 30 }] });
   }
+  // SMLib named alone: tess-kerne its fallback where the settings' was the default (kerne-cli's), else as it was;
+  // named with a fallback, that one.
+  assert.deepEqual(q('backend=smlib'), { meshing: { backend: 'smlib', fallback: 'kerne' }, problems: [] });
+  assert.deepEqual(q('backend=smlib', { backend: 'occt', fallback: 'none' }), { meshing: { backend: 'smlib' },
+    problems: [] });
+  assert.deepEqual(q('backend=smlib&fallback=occt'), { meshing: { backend: 'smlib', fallback: 'occt' },
+    problems: [] });
+  assert.deepEqual(q('backend=occt', { backend: 'smlib', fallback: 'kerne' }), { meshing: { backend: 'occt',
+    fallback: 'smlib' }, problems: [] });
   assert.deepEqual(q('backend=ours&fallback=cad'), { problems: [notOneOf('backend', 'ours', BACKEND_NAMES),
     notOneOf('fallback', 'cad', [...BACKEND_NAMES, 'none'])] });
 });
@@ -276,4 +285,16 @@ test('healingOf: the fixes on, and the fit tolerance where it isn\'t cad-heal\'s
   assert.equal(healingOf(on), healingOf({ ...on, healFit: PCURVE_FIT_TOLERANCE }), 'the default: no fit said');
   assert.equal(healingOf({ ...on, healFit: 0.01 }), `${healingOf(on)};fit=0.01`);
   assert.equal(healingOf({ heal: false, healFit: 0.01 }), '');
+});
+
+test('fallbackFor: a backend chosen gets its default fallback (kerne-cli convert\'s: tess-kerne for SMLib, else SMLib) '
+  + 'where the fallback was the last backend\'s default, else the fallback as it was', async () => {
+  const { fallbackFor, defaultSettings } = await import('../src/tessellation.ts');
+  assert.equal(defaultSettings('medium').fallback, 'smlib');
+  assert.equal(fallbackFor('smlib', 'kerne', 'smlib'), 'kerne');
+  assert.equal(fallbackFor('occt', 'smlib', 'kerne'), 'smlib');
+  assert.equal(fallbackFor('occt', 'kerne', 'smlib'), 'smlib');
+  assert.equal(fallbackFor('smlib', 'kerne', 'none'), 'none');
+  assert.equal(fallbackFor('smlib', 'kerne', 'occt'), 'occt');
+  assert.equal(fallbackFor('kerne', 'smlib', 'occt'), 'occt');
 });

@@ -10,7 +10,7 @@ import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { showDialog } from './dialog.ts';
 import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest, writesMeshes }
   from './export-formats.ts';
-import { BACKEND_NAMES, profileSettings } from './tessellation.ts';
+import { BACKEND_NAMES, fallbackFor, profileSettings } from './tessellation.ts';
 
 /**
  * The dialog's choices: the request's options, and the viewer's hiding and opacity applied or not; `meshing` the
@@ -221,8 +221,14 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
   const m: ExportMeshing = { ...start };
   const gui = new GUI({ title: 'B-rep meshing', autoPlace: false });
   gui.domElement.classList.add('cv-settings');
-  gui.add(m, 'backend', [...BACKEND_NAMES]).name('Backend');
-  gui.add(m, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
+  // (A backend chosen moves a default fallback to the new backend's, as Settings' Backend: fallbackFor.)
+  let was = m.backend;
+  gui.add(m, 'backend', [...BACKEND_NAMES]).name('Backend').onChange((b: ExportMeshing['backend']) => {
+    m.fallback = fallbackFor(b, was, m.fallback);
+    was = b;
+    fallback.updateDisplay();
+  });
+  const fallback = gui.add(m, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
   gui.add(m, 'target', Object.fromEntries(TARGET_NAMES.map((t) => [t[0]!.toUpperCase() + t.slice(1), t])))
     .name('Target');
   const refresh = () => { for (const c of gui.controllersRecursive()) c.updateDisplay(); };
@@ -244,6 +250,7 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
   gui.add(m, 'keepFailing').name('Keep faces that would fail');
   gui.add({ viewers: () => {
     Object.assign(m, viewers());
+    was = m.backend;
     refresh();
   } }, 'viewers').name('The viewer\'s');
   const r = await showDialog({ key: 'exportMeshing', title: 'B-rep meshing for the export', body: ['The meshes '

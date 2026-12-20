@@ -14688,6 +14688,48 @@ await check('export meshing recorded', async () => {
     `replayed: the next export starts from it: ${JSON.stringify(replayed.after)}`);
   return undefined;
 });
+// SMLib chosen as the backend gets tess-kerne as its fallback where the fallback was the default (kerne-cli convert's),
+// and back to SMLib for another backend; a fallback chosen stays. In Settings and in Export's B-rep meshing....
+await check('fallback follows the backend', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const ctl = (k) => ui.controls().find((c) => c.key === k);
+    const settings = [];
+    for (const [k, v] of [['Backend', 'smlib'], ['Backend', 'occt'], ['Fallback', 'none'], ['Backend', 'smlib'],
+      ['Fallback', 'occt'], ['Backend', 'kerne']]) {
+      ctl(k).setValue(v);
+      settings.push(viewer.settings.backend + '/' + viewer.settings.fallback);
+    }
+    ctl('Fallback').setValue('smlib');
+    // Export's B-rep meshing...: its own Backend and Fallback (the viewer's kerne/smlib to start).
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    const done = ctl('Export...').getValue().call(ctl('Export...').object);
+    const d = await waitFor(() => dialog('export'));
+    d.querySelector('button[data-key=meshing]').click();
+    const m = await waitFor(() => dialog('exportMeshing'));
+    const select = (name) => [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')
+      ?.textContent === name).querySelector('select');
+    const exported = [];
+    for (const b of ['smlib', 'occt']) {
+      const s = select('Backend');
+      s.value = [...s.options].find((o) => o.textContent === b).value;
+      s.dispatchEvent(new Event('change'));
+      exported.push(b + '/' + select('Fallback').selectedOptions[0].textContent);
+    }
+    m.querySelector('button[value=cancel]').click();
+    await waitFor(() => !dialog('exportMeshing'));
+    d.querySelector('button[value=cancel]').click();
+    await done;
+    return { settings, exported, viewer: viewer.settings.backend + '/' + viewer.settings.fallback };
+  })()`) as { after: { settings: string[]; exported: string[]; viewer: string } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.settings.join() === 'smlib/kerne,occt/smlib,occt/none,smlib/none,smlib/occt,kerne/occt',
+    `Settings: ${j}`);
+  expect(a.exported.join() === 'smlib/kerne,occt/smlib' && a.viewer === 'kerne/smlib', `Export's meshing: ${j}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

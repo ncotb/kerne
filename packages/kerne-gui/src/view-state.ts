@@ -28,8 +28,8 @@ import type { PickLevel } from './selection.ts';
 import { fixesNamed, HEAL_FIXES, type HealFix } from '@ncotb/cad-heal/options';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import type { MeshProfile } from '@ncotb/cad-scene';
-import { BACKEND_NAMES, defaultFixes, profileSettings, TARGET_NAMES, usesKerne, withEdgeAngle, type Backend,
-  type TessellationSettings } from './tessellation.ts';
+import { BACKEND_NAMES, defaultFixes, fallbackFor, profileSettings, TARGET_NAMES, usesKerne, withEdgeAngle,
+  type Backend, type TessellationSettings } from './tessellation.ts';
 import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
 
 export type Vec3 = [number, number, number];
@@ -267,6 +267,11 @@ export function backendsFromQuery(params: URLSearchParams, current: Pick<Tessell
     if (fallback === 'none' || (BACKEND_NAMES as readonly string[]).includes(fallback)) {
       out.fallback = fallback as Backend | 'none';
     } else problems.push({ kind: 'notOneOf', param: 'fallback', value: fallback, allowed: [...BACKEND_NAMES, 'none'] });
+  }
+  // (A backend without a fallback: the one that goes with it, as Settings' Backend gives it.)
+  if (out.backend && fallback === null) {
+    const f = fallbackFor(out.backend, current.backend, current.fallback);
+    if (f !== current.fallback) out.fallback = f;
   }
   const target = params.get('target');
   if (target !== null) {

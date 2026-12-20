@@ -32,8 +32,8 @@ import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
 import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } from './input-modes.ts';
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
-import { BACKEND_NAMES, defaultSettings, knownBackends, profileSettings, TARGET_NAMES, type TessellationSettings }
-  from './tessellation.ts';
+import { BACKEND_NAMES, defaultSettings, fallbackFor, knownBackends, profileSettings, TARGET_NAMES,
+  type TessellationSettings } from './tessellation.ts';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
 import { nodeLabel, TreePanel } from './tree-panel.ts';
@@ -1219,7 +1219,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const settings = viewer.settings;
   // The deflections, taken only with the Custom profile (another profile sets them).
   const deflections: { enable(on: boolean): unknown }[] = [];
+  // (The backend before the Backend control's change: set at once, assign's, it's taken as chosen.)
+  let backendWas = settings.backend;
   const shown = () => {
+    backendWas = settings.backend;
     for (const c of sgui.controllersRecursive()) c.updateDisplay();
     for (const c of deflections) c.enable(settings.profile === 'custom');
   };
@@ -1245,9 +1248,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     relabelDetails();
     describe();
   });
-  step.add(settings, 'backend', [...BACKEND_NAMES]).name('Backend');
+  // (A backend chosen moves a default fallback to the new backend's: fallbackFor.)
+  step.add(settings, 'backend', [...BACKEND_NAMES]).name('Backend').onChange((b: typeof settings.backend) => {
+    const f = fallbackFor(b, backendWas, settings.fallback);
+    backendWas = b;
+    if (f !== settings.fallback) fallbackControl.setValue(f);
+  });
   // (For the parts the backend fails; the backend itself counts as none.)
-  step.add(settings, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
+  const fallbackControl = step.add(settings, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
   // What the meshes are for: each face judged by it, the fallback asked and a face in error withheld (tessellation.ts).
   step.add(settings, 'target', Object.fromEntries(TARGET_NAMES.map((t) => [t[0]!.toUpperCase() + t.slice(1), t])))
     .name('Target');
