@@ -1,7 +1,7 @@
 // Walking a scene: the expanded tree of instances with their world transforms and resolved appearance, and a
 // structural check.
 
-import type { Mat4, Part, PartRef, Scene } from './scene.ts';
+import type { Mat4, Mesh, Part, PartRef, Scene } from './scene.ts';
 import { isRigid } from './scene-builder.ts';
 
 /**
@@ -150,16 +150,24 @@ export function* partInstances(scene: Scene): Generator<PartInstance> {
 /**
  * A structural problem: an index out of range (of a component, a part, a material, a root part reference, an
  * override's part reference), a transform not finite or not rigid, an override's path that leads nowhere, a component
- * that contains itself.
+ * that contains itself; a mesh's `tessParams` missing where its `provenance` is 'tessellated', or present where it
+ * is neither that nor 'file' (`tessParams`), a mesh of `meshesFromFile` whose provenance isn't 'file'
+ * (`fileMeshProvenance`), a slot (`meshForRendering`, ...) holding a mesh neither tessellated nor one of the part's
+ * `meshesFromFile` (`slotMesh`).
  */
 export type SceneProblemKind = 'componentRange' | 'partRange' | 'materialRange' | 'rootPartRefRange' | 'partRefRange'
-  | 'transformNotFinite' | 'transformNotRigid' | 'pathNowhere' | 'cycle';
+  | 'transformNotFinite' | 'transformNotRigid' | 'pathNowhere' | 'cycle' | 'tessParams' | 'fileMeshProvenance'
+  | 'slotMesh';
+
+/** A part's mesh slots, in the order they're checked. */
+const SLOTS = ['meshForRendering', 'meshForManufacturing', 'meshForAnalysis', 'meshForExport'] as const;
 /** A structural problem: its kind (what logic reads), where in the scene (`at`, a path for people) and its words. */
 export interface SceneProblem { kind: SceneProblemKind; at: string; message: string }
 
 /**
  * Structural problems in words: indices out of range, transforms not finite or not rigid (a rotation and a
- * translation), components that contain themselves (sceneProblems' messages).
+ * translation), components that contain themselves, parts' meshes whose provenance and slots disagree
+ * (sceneProblems' messages).
  */
 export const validate = (scene: Scene): string[] => sceneProblems(scene).map((p) => p.message);
 
@@ -209,6 +217,30 @@ export function sceneProblems(scene: Scene): SceneProblem[] {
   scene.parts.forEach((p, i) => {
     material(p.material, `parts[${i}]`);
     for (const f of p.faceMaterials ?? []) material(f.material, `parts[${i}].faceMaterials`);
+    const params = (m: Mesh, at: string) => {
+      // (A file mesh may carry the parameters its file recorded, our own export read back; a mesh whose provenance
+      // isn't said may not.)
+      if (m.provenance === 'tessellated' ? m.tessParams === undefined
+        : m.provenance !== 'file' && m.tessParams !== undefined) {
+        say('tessParams', at, m.tessParams ? 'tessParams on a mesh neither tessellated nor from a file'
+          : 'tessellated mesh without tessParams');
+      }
+    };
+    const files = new Set(p.meshesFromFile ?? []);
+    (p.meshesFromFile ?? []).forEach((m, k) => {
+      if (m.provenance !== 'file') {
+        say('fileMeshProvenance', `parts[${i}].meshesFromFile[${k}]`, 'provenance isn\'t file');
+      }
+      params(m, `parts[${i}].meshesFromFile[${k}]`);
+    });
+    for (const slot of SLOTS) {
+      const m = p[slot];
+      if (!m) continue;
+      params(m, `parts[${i}].${slot}`);
+      if (!(m.provenance === 'tessellated' || (m.provenance === 'file' && files.has(m)))) {
+        say('slotMesh', `parts[${i}].${slot}`, 'neither tessellated nor one of the part\'s meshesFromFile');
+      }
+    }
   });
   // Overrides: a path that leads somewhere, a part reference that's there, materials in range.
   scene.overrides.forEach((o, i) => {

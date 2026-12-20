@@ -1133,20 +1133,40 @@ TEST_CASE("the criteria's metric: sizes from the principal curvatures, every dir
   // Thin triangles (twice the area over the longest side within the refinement floor, max(tolerance, 0.1 x d) = 0.1
   // at d 1): the facet not held to the angle, only to its corners' side. On the radius 2 cylinder three points round
   // it 0.2 rad apart, the middle 0.005 along it: about 0.011 thick, its facet 64 degrees off its corners' normals,
-  // which are within 0.2 rad of one another: accepted at 15 degrees; turned over, refused; as a smooth pole's fan
-  // (acceptFan), held to the angle however thin, refused. A thick one past the angle (0.2 rad round, 2 along, about
+  // which are within 0.2 rad of one another: past twice the angle (Deflections::thinTilt's default), refused, its
+  // corners on the surface; turned over, refused; as a smooth pole's fan (acceptFan), held to the angle however
+  // thin, refused. A thick one past the angle (0.2 rad round, 2 along, about
   // 0.4 mm thick, at 0.01 rad) refused for its facet.
   {
     auto t = criteria("seamCylinder", 0, {{0, 2 * M_PI}, {0, 5}}, 1.0, 0.26, s);
     const Vec2 thin[3] = {{1, 2}, {1.2, 2}, {1.1, 2.005}};
     const Vec2 thinOver[3] = {{1, 2}, {1.1, 2.005}, {1.2, 2}};
     CHECK(!t->belowFloor(thin));
-    CHECK(t->accept(thin));
-    CHECK(t->refusal(thin) == Refusal::none);
+    CHECK(!t->accept(thin));
+    CHECK(t->refusal(thin) == Refusal::normalFacet);
     CHECK(!t->accept(thinOver));
     CHECK(t->refusal(thinOver) == Refusal::normalFacet);
     CHECK(!t->acceptFan(thin));
     CHECK(t->refusal(thin, true, true) == Refusal::normalFacet);
+    // A corner's own point (which the output ships) off the surface by enough to tilt the facet past the angle by
+    // itself, its height x tan(angle), leaves it unbounded: accepted at 1.5 x that, along the surface's normal; at
+    // 0.5 x, refused as before. (Its tolerance large: the shipped facet's own turn isn't what's tested.)
+    {
+      Vec3 p[3], n;
+      for (int i = 0; i < 3; i++) {
+        cadgeom::SurfacePoint e;
+        REQUIRE(s->eval(thin[i].x, thin[i].y, 0, e) == cadgeom::Status::ok);
+        p[i] = e.p;
+      }
+      REQUIRE(s->normal(thin[0].x, thin[0].y, n) == cadgeom::Status::ok);
+      const double longest = std::max({norm(p[1] - p[0]), norm(p[2] - p[1]), norm(p[0] - p[2])});
+      const double reach = norm(cross(p[1] - p[0], p[2] - p[0])) / longest * std::tan(0.26);
+      for (double f : {1.5, 0.5}) {
+        t->setBoundaryPoints({{thin[0], p[0] + f * reach / norm(n) * n, 1.0}});
+        CHECK_EQ(t->accept(thin), f > 1);
+      }
+      t->setBoundaryPoints({});
+    }
     auto k = criteria("seamCylinder", 0, {{0, 2 * M_PI}, {0, 5}}, 1.0, 0.01, s);
     const Vec2 thick[3] = {{1, 2}, {1.2, 2}, {1, 4}};
     CHECK(!k->accept(thick));

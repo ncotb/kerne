@@ -1,45 +1,22 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.8; speed 5626 on 1 thread, 63837 on 18
-517 files (0 over the size limit), 3258 B-rep parts, 1348699 rows with an id column
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.4; speed 6089 on 1 thread, 74296 on 18
+517 files (0 over the size limit), 3258 B-rep parts, 1317376 rows with an id column
       325  STEP ids in two or more parts of a file
-        9  copy rows whose id no row has
-             e.g. gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp part #5699 #5702
-             e.g. gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp part #5699 #5703
-             e.g. gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp part #5753 #5847
-      304  fresh ids two parts of a file give different sources
-             e.g. gkv311-opencascade-dataset/step/bug30014.stp #135007
-             e.g. gkv311-opencascade-dataset/step/bug30014.stp #135010
-             e.g. gkv311-opencascade-dataset/step/bug30014.stp #135013
-     3737  fresh ids with a copy row
-    10661  items with the id of the row they refer to
-       17  parts whose ids reach past the file's largest by: 1-10
-       93  parts whose ids reach past the file's largest by: 11-1000
-     3148  parts whose ids reach past the file's largest by: none
-      110  parts with fresh ids
-    14772  rows without an id: coedge
-             e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp part #245 (row 0)
-             e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp part #245 (row 1)
-             e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp part #245 (row 2)
-    10949  rows without an id: curve, bspline 2D
-             e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp part #392938 (row 8)
-             e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp part #392938 (row 9)
-             e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp part #392624 (row 33)
-     2632  rows without an id: curve, line 2D
-             e.g. gkv311-opencascade-dataset/step/brep_wv2.stp part #949 (row 108)
-             e.g. gkv311-opencascade-dataset/step/brep_wv2.stp part #949 (row 109)
-             e.g. gkv311-opencascade-dataset/step/brep_wv2.stp part #949 (row 110)
-        8  rows without an id: curve, line 3D
-             e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp part #6704 (row 239)
-             e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp part #6704 (row 240)
-             e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp part #6704 (row 241)
-        8  rows without an id: edge, on a line without an id
-             e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp part #6704 (row 229)
-             e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp part #6704 (row 230)
-             e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp part #6704 (row 231)
-       54  rows without an id: shell
-             e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp part #392938 (row 1)
-             e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp part #6704 (row 3)
-             e.g. gkv311-opencascade-dataset/step/bug33665.step part #10 (row 1)
-    15583  rows without an id: vertex
-             e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp part #1926 (row 95)
-             e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp part #1926 (row 96)
-             e.g. gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp part #13456 (row 576)
+     3725  fresh ids two parts of a file give different sources
+             e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #430298
+             e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #430299
+             e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #430297
+     3209  fresh ids with a copy row
+    34494  fresh ids without a copy row
+             e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp part #1926 #1942 (vertex)
+             e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp part #1926 #1943 (vertex)
+             e.g. gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp part #13456 #15157 (vertex)
+      187  ids two or more rows of a part share: face + item
+             e.g. gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp part #542 #544
+             e.g. gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp part #542 #1233
+             e.g. gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp part #10298 #460
+     7146  items with the id of the row they refer to
+      180  parts whose ids reach past the file's largest by: 1-10
+      181  parts whose ids reach past the file's largest by: 11-1000
+     2892  parts whose ids reach past the file's largest by: none
+        5  parts whose ids reach past the file's largest by: over 1000
+      366  parts with fresh ids

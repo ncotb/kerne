@@ -147,7 +147,7 @@ reads standard input; '-o -' writes standard output (with --format).
 Formats:
   glb        .glb         glTF 2.0, binary
   gltf       .gltf        glTF 2.0, JSON with its buffer in a .bin beside it (or embedded: --gltf-embed)
-  step       .stp, .step  STEP AP242 (AP214: --step-schema), exact geometry; parts without it tessellated
+  step       .stp, .step  STEP AP242 (AP214: --step-schema), exact geometry; meshes with --step-meshes
   3mf        .3mf         3MF core, closed meshes (an item per placed part; colours as basematerials)
 
 Options:
@@ -192,7 +192,10 @@ Options:
       --keep-empty         keep assembly nodes with nothing to draw beneath them (default: left out; not 3MF,
                            which never writes them)
       --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras, 3MF
-                           metadata); default: left out, as other systems don't read them
+                           metadata; not STEP); default: left out, as other systems don't read them
+      --mesh-records       each mesh's records (how it was made and judged), so reading the file back needn't judge
+                           it again: glTF and 3MF in our extras (needs --extras), STEP beside its meshes (needs
+                           --step-meshes); default: left out
       --gltf-compression <draco|meshopt|none>
                            glTF geometry compression (default draco: KHR_draco_mesh_compression, triangles only,
                            lossy; meshopt: EXT_meshopt_compression, every buffer, 16-bit positions)
@@ -209,8 +212,9 @@ Options:
                            surface objects instead of left out
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
-      --step-meshes        STEP: B-rep parts meshed, and their meshes written as tessellated geometry beside their
-                           exact geometry, for readers that can't mesh it (AP242)
+      --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
+                           a B-rep part's beside its exact geometry, for readers that can't mesh it, a part without
+                           a B-rep's as its shape; without it, no meshes, and a part without a B-rep isn't written
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
@@ -225,7 +229,8 @@ Options:
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
-                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop (all on by default but
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
+                           curveFromFaces, edgeSew (all on by default but
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -247,7 +252,11 @@ Options:
                            no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
                            other, facing opposite ways, within the tolerance, enclosing no volume; finDrop drops a
                            fin, two faces back to back within the tolerance still joined to the shell, closing
-                           the shell along its root)
+                           the shell along its root; lineOnVertices gives an edge whose line lies off its faces
+                           while its vertices lie on them the line through its vertices, curveFromFaces the line
+                           or circle its two elementary faces meet in through them; edgeSew sews faces whose free
+                           edges lie on each other, joining the bodies and loose faces that connects, a closed
+                           shell a solid)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default 0.0025: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0:
@@ -276,7 +285,8 @@ Options:
   -q, --quiet              no summary on standard error
       --summary-json <file>
                            also write the summary as JSON to this file (the counts, times, failing parts and faces
-                           withheld by criterion: ConvertSummary), with --quiet too
+                           withheld by criterion, each part's mesh written and where it came from: ConvertSummary),
+                           with --quiet too
   -h, --help               show this help
 ```
 
@@ -302,10 +312,11 @@ The summary, for example:
 ```
 1 parts (1 of 1 brep parts tessellated), 1 placed; 5628 triangles; 0.1 MB written
 import 0.0 s, tessellation 0.5 s (medium: 0.1 mm, 15 deg), export 0.0 s
+meshes written: 1 tessellated (0 with faces by the fallback), 0 from the file; parts without one: 0
 0 errors, 0 warnings, 1 notes
 ```
 
-For programs, the same summary as data: `--summary-json <file>` writes it as JSON (with `-q` too), and `convert(argv, io, { onSummary })` hands it over in the same process (`ConvertSummary`): the exit code; the parts (all, B-rep, tessellated, placed; those that failed to tessellate, each with its errors' codes and data (a pool's time limit, for one, `errorCode` `cpuTimeout` or `timeout`), and those failing the target, each by index and source id); triangles; bytes written; the profile, deflections and target; the times in ms (import, tessellation with healing's overlapping time in it, export, and each phase's parts' time, `work`); each mesh cache's counts; the errors, warnings and notes counted, and every diagnostic said (`diagnostics.list`: each one's severity, code, data and source, the whole list, whatever the text lists: on a large model, a `face.verdict` for each of many faces), as `SaidDiagnostic`; under a target the faces withheld, with how many are in error by each criterion (a face under each it's past); whether `--keep-failing` kept faces; and the pool's time per part in ms (0: none; absent without a pool); and, meshed with a fallback backend, what it meshed: parts whole (by why: the first backend's problem's kind, a thrown one's `errorCode`), and the parts with faces by it and those faces. The JSON is written in pieces, the list an entry a line, so a long list never makes one string. Read it rather than the text, which is for people and may change. `convert(argv, io, { onProgress })` is told the progress as it goes (`ConvertProgress`: the parts healed and to heal, meshed and to mesh), each time a part is healed or meshed, as the terminal's progress line, but whatever `-q` and wherever standard error goes: a caller that watches for a hung run can tell a long one from it.
+For programs, the same summary as data: `--summary-json <file>` writes it as JSON (with `-q` too), and `convert(argv, io, { onSummary })` hands it over in the same process (`ConvertSummary`): the exit code; the parts (all, B-rep, tessellated, placed; those that failed to tessellate, each with its errors' codes and data (a pool's time limit, for one, `errorCode` `cpuTimeout` or `timeout`), and those failing the target, each by index and source id); triangles; bytes written; the profile, deflections and target; the times in ms (import, tessellation with healing's time in it, export, and each phase's parts' time, `work`); each mesh cache's counts; the errors, warnings and notes counted, and every diagnostic said (`diagnostics.list`: each one's severity, code, data and source, the whole list, whatever the text lists: on a large model, a `face.verdict` for each of many faces), as `SaidDiagnostic`; under a target the faces withheld, with how many are in error by each criterion (a face under each it's past); whether `--keep-failing` kept faces; and the pool's time per part in ms (0: none; absent without a pool); and, meshed with a fallback backend, what it meshed: parts whole (by why: the first backend's problem's kind, a thrown one's `errorCode`), and the parts with faces by it and those faces; and under a target, each part's mesh in the output and where it came from (`exportMeshes`, `ExportMeshRef`: tessellated, with the backend and its version, the fallback backend and how many faces it made, or `all`; read from the file; or none), with how many faces were withheld from it (the text counts them in a line). The JSON is written in pieces, the lists an entry a line, so a long list never makes one string. Read it rather than the text, which is for people and may change. `convert(argv, io, { onProgress })` is told the progress as it goes (`ConvertProgress`: the parts healed and to heal, meshed and to mesh), each time a part is healed or meshed, as the terminal's progress line, but whatever `-q` and wherever standard error goes: a caller that watches for a hung run can tell a long one from it.
 
 Where `convert` stops before converting, it says why as a code and data: a `ConvertRefusal` (`refusals.ts`), handed to `opts.onRefused` (`code`, `data`, `exit`: 1 for a usage refusal, such as `notAllowed` with the option, the value given and those allowed, or `onlyFor` with the option and the output format it applies to; 2 for a failure: `read`, `write`, `backendStart`, `heal`, with the file system's `nodeCode` where it gives one). Standard error says its words (`refusalMessage`, one builder per code), then for a usage refusal the usage.
 
@@ -327,7 +338,7 @@ What each format holds:
 
 **glTF instancing** (`--gltf-instancing`) and **glTF compression** (`--gltf-compression`, `--gltf-draco-bits`): what each does, and what it costs, is in [`gltf-export`'s README](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md#what-it-writes).
 
-Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF and for STEP with `--step-meshes` (`--target`, `--rendering`, `--manufacturing` or `--analysis` gives another; STEP without `--step-meshes` meshes nothing, so takes none). Best effort by default: a face in error under it is withheld, its part written with a hole; a part failing it (no mesh, or under manufacturing and analysis a face withheld or a mesh not a closed, oriented manifold) is written without meshes (glTF a node without a mesh, 3MF left out), a warning naming the parts; exit 0, or 3 with `--strict` where anything was withheld or left out. `--all-or-nothing` makes a part failing the target fail the run (exit 4, nothing written, the failing parts and faces in the summary); `--keep-failing-faces` keeps the faces in error in the mesh, each still said as an error. Faces withheld and warned of are counted in the summary per part (`--summary-json`: `parts.failing`, `parts.withheld`, `withheld`). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
+Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF and for STEP with `--step-meshes` (`--target`, `--rendering`, `--manufacturing` or `--analysis` gives another; STEP without `--step-meshes` meshes nothing, so takes none). Best effort by default: a face in error under it is withheld, its part written with a hole; a part failing it (no mesh, or under manufacturing and analysis a face withheld or a mesh not a closed, oriented manifold) is written without meshes (glTF a node without a mesh, 3MF left out), a warning naming the parts; exit 0, or 3 with `--strict` where anything was withheld or left out. `--all-or-nothing` makes a part failing the target fail the run (exit 4, nothing written, the failing parts and faces in the summary), a part without a B-rep among them where the file mesh it keeps has a face in error under the target (best effort writes it as it is, with a warning); `--keep-failing-faces` keeps the faces in error in the mesh, each still said as an error. Faces withheld and warned of are counted in the summary per part (`--summary-json`: `parts.failing`, `parts.withheld`, `withheld`). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
 
 ## As functions
 

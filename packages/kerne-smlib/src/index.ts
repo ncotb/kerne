@@ -4,8 +4,7 @@
 
 import { openBrep } from '@ncotb/cad-brep';
 import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
-import { BackendError, edgeAngle, oracleMeasures, sha256,
-  splitByPosition } from '@ncotb/cad-scene';
+import { BackendError, edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
 import { type BudgetPlan, DEFAULT_MEMORY_BUDGET, planBudget, surfaceKinds } from './budget.ts';
 
@@ -51,6 +50,8 @@ interface SmlibModule {
   _smlib_point_ids(): number;
   _smlib_num_points(): number;
   _smlib_diag(): number;
+  /** Per vertex, its class's smallest vertex: the vertices that are one point, by the model's edges. */
+  _smlib_split_of(): number;
   _smlib_free(): void;
   /** Present where the id arrays are uint32 with 0 for none (a module built before had int32 with -1). */
   _smlib_ids_u32(): number;
@@ -59,7 +60,7 @@ interface SmlibModule {
 const KINDS: EdgeKind[] = ['shared', 'seam', 'free', 'degenerate'];
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 14;
+const ADAPTER = 15;
 
 
 /** The upstream source the module is built from (third_party/pull.sh). */
@@ -73,7 +74,8 @@ export const REQUIRED_EXPORTS: readonly (keyof SmlibModule)[] = [
   '_smlib_indices', '_smlib_num_indices', '_smlib_faces', '_smlib_num_faces', '_smlib_edge_positions',
   '_smlib_num_edge_points', '_smlib_edges', '_smlib_edge_angles', '_smlib_num_edges', '_smlib_measures',
   '_smlib_num_measures', '_smlib_curve_positions', '_smlib_num_curve_points', '_smlib_curves', '_smlib_num_curves',
-  '_smlib_points', '_smlib_point_ids', '_smlib_num_points', '_smlib_ids_u32', '_smlib_diag', '_smlib_free',
+  '_smlib_points', '_smlib_point_ids', '_smlib_num_points', '_smlib_ids_u32', '_smlib_diag', '_smlib_split_of',
+  '_smlib_free',
 ];
 
 /** Emscripten's module factory: the default export of the JavaScript glue built with the module. */
@@ -104,6 +106,7 @@ export interface SmlibInitOptions {
   memoryBudget?: number;
 }
 
+/** An SmlibTessellator's options, fixed at construction and named in `info.version`. */
 export interface SmlibOptions {
   /** Run SMLib's healer on each B-rep built (default true). */
   heal?: boolean;
@@ -126,17 +129,27 @@ async function wasmId(bytes: BufferSource): Promise<string> {
   return Array.from(hash.subarray(0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * The SMLib backend: meshes a part's cad-brep buffer with SMLib built to WebAssembly, under the part's memory budget
+ * (budget.ts), reporting each triangle's face, edges and curves. Call `init` first.
+ */
 export class SmlibTessellator implements Tessellator {
+  /**
+   * The backend's name, license and formats ('cad-brep' only); `init` sets `version` to name the build, the module's
+   * hash (where it had its bytes), the adapter, and healing off or a scale where they differ from the defaults.
+   */
   readonly info: TessellatorInfo = {
     name: 'smlib', version: SOURCE, license: 'AGPL-3.0-only', formats: ['cad-brep'], supportsFaceIds: true,
     supportsEdges: true, supportsCurves: true,
   };
+  /** Whether SMLib's healer runs on each B-rep built (the option, else true). */
   readonly heal: boolean;
+  /** The power of two, 1 or more, each part's lengths are multiplied by for SMLib (the option, else 1). */
   readonly scale: number;
   private m?: SmlibModule;
   private times = false;
   private memoryBudget: number | undefined;
-  /** SMLib's printed messages during a call: dropped (it prints debugging text only). */
+  /** Throws a RangeError where `opts.scale` isn't a power of two, 1 or more. */
   constructor(opts: SmlibOptions = {}) {
     this.heal = opts.heal ?? true;
     this.scale = opts.scale ?? 1;
@@ -150,6 +163,8 @@ export class SmlibTessellator implements Tessellator {
     const { glue, wasm, version } = opts;
     this.times = opts.times ?? false;
     this.memoryBudget = opts.memoryBudget;
+    // (The budget planBudget meshes under where a request gives none.)
+    this.info.limits = { memoryBudget: opts.memoryBudget ?? DEFAULT_MEMORY_BUDGET };
     if (wasm instanceof WebAssembly.Module && version === undefined) throw new BackendError(
       'kerne-smlib: init({wasm}) with a compiled WebAssembly.Module needs a version, since it has no bytes to hash',
       'needsVersion');
@@ -172,6 +187,7 @@ export class SmlibTessellator implements Tessellator {
         WebAssembly.instantiate(module, imports).then(done, fail);
         return {};
       },
+      // SMLib's printed messages: dropped (it prints debugging text only).
       print: () => {},
       printErr: () => {},
     }), failed])) as SmlibModule;
@@ -243,9 +259,11 @@ export class SmlibTessellator implements Tessellator {
       faces.push({ entityId: id(faceData[i]!), start: faceData[i + 1]!,
         count: faceData[i + 2]! });
     }
-    // (Classes by position until the backend reports its own: split.ts.)
+    // (Classes by topology: the wrapper's, from the model's edges, native/smlib_tess.cpp. The array only where some
+    // vertex is a split of another.)
+    const splitOf = u32(m._smlib_split_of(), nv);
     const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
-      ...splitByPosition(positions), splitOfBy: 'position' };
+      ...(splitOf.some((x, v) => x !== v) ? { splitOf } : {}), splitOfBy: 'topology' };
     const nm = req.measures ? m._smlib_num_measures() : 0;
     if (nm) {
       const at = m._smlib_measures() >>> 3;
@@ -304,6 +322,7 @@ export class SmlibTessellator implements Tessellator {
     return this.m?.HEAPU8.buffer.byteLength ?? 0;
   }
 
+  /** Drops the module; `init` loads it again. */
   dispose(): void {
     this.m = undefined;
   }

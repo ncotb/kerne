@@ -12,6 +12,7 @@ import { coded, composeResults, type Diagnostic, edgeUsers, FallbackTessellator,
   ZIP_WIDTH, zipFaces, zipJoin, zipResult } from '../src/index.ts';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './host-modules.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);
@@ -184,7 +185,8 @@ test('zip: a face\'s corner off its edges\' end by more than JOIN_CORNER, within
   // Classes made again by position over the points it added: the cube closed over them.
   assert.deepEqual([checkSplitOf(z.result), topologyProblems(z.result)], [[], { by: 'position', problems: [] }]);
   // By topology: kept so, each point added made one with its neighbours' there; the cube closed over them.
-  const zt = zipFaces(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, D, new Set([21])).result;
+  const zt = zipFaces(d, { ...r, ...splitByPosition(r.positions, r.indices), splitOfBy: 'topology' }, D,
+    new Set([21])).result;
   assert.deepEqual([checkSplitOf(zt), topologyProblems(zt)], [[], { by: 'topology', problems: [] }]);
 });
 
@@ -471,10 +473,10 @@ test('zipJoin: a face zipped and another with an open edge of three or more face
   assert.equal(hasCode(said[0]!, 'mesh.zipped') && said[0]!.data.edges.length, 2);
   assert.deepEqual(hasCode(said[1]!, 'mesh.manyFaces') && said[1]!.data.edges.map((x) => [x.edge, x.polylines]),
     [[13, 1]]);
-  assert.deepEqual(hasCode(said[2]!, 'mesh.openEdges') && said[2]!.data, { count: 1, edges: [16] });
-  // (Face 22's corner moved along edge 13's line: the edge open by its mesh lacking the polyline's end, not by
-  // openEdges; edge 16 open by both.)
-  assert.deepEqual(openEdges(d, z.result).open, [16]);
+  // (Face 22's corner moved along edge 13's line, off its polyline's end: a gap off the polyline beside edge 13, which
+  // its other two faces' meshes still cover, so open by that rule alone; edge 16 open by both.)
+  assert.deepEqual(hasCode(said[2]!, 'mesh.openEdges') && said[2]!.data, { count: 2, edges: [16, 13] });
+  assert.deepEqual(openEdges(d, z.result).open, [16, 13]);
 });
 
 test('manyFacesMessage: one polyline, none, several edges (ten named at most); manyFacesGap: none, one, apart', () => {

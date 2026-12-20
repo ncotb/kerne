@@ -1,6 +1,6 @@
 # Plan: the TypeScript interrogation
 
-The backlog item ([`docs/backlog.md`](../backlog.md), "Geometry and tessellation"): "The TypeScript interrogation still sampled, moved onto cad-geom or kept with its limits stated". To be done after the 0.5.0 release. The findings below are from own-tessellator 89fdacf8 (2026-12-10) and the Lead's answers that day; check them against the branch the work starts from. Updated 2026-12-12 against viewer-refinement 9bd58f06, after its 0.5.0 merge: `Brep.outline` is gone (7977480e), and cad-geom's dependency on cad-brep is a runtime one.
+The backlog item, now closed ([`docs/backlog.md`](../../backlog.md), "Geometry and tessellation"): "The TypeScript interrogation still sampled, moved onto cad-geom or kept with its limits stated". To be done after the 0.5.0 release. The findings below are from own-tessellator 89fdacf8 (2026-12-10) and the Lead's answers that day; check them against the branch the work starts from. Updated 2026-12-12 against viewer-refinement 9bd58f06, after its 0.5.0 merge: `Brep.outline` is gone (7977480e), and cad-geom's dependency on cad-brep is a runtime one.
 
 <!--typst-begin-exclude-->
 Contents:
@@ -16,9 +16,16 @@ Contents:
 
 ## Status
 
-- The item is open. It hasn't changed since d86de86f, and cad-brep's dev notes still say "this layer stays sampled".
-- No lane has work in flight or planned on any of the code below (the Lead). A sphere-guard test merged on 2026-12-10 reads cad-scene's `area-oracle.ts` as a reference.
-- A failure is on record: off a surface, `nearestParams`'s Gauss-Newton can stop at its first sample (undamped steps). On a wavy bicubic surface it left a point 1.37 away 2e-4 farther than a dense search finds (cad-brep's dev notes).
+- **Done.** Decisions 1-6 are built, and the backlog item is closed. The commits:
+  - e3409309: cad-brep's searches leave it (decisions 2 and 6): `nearestParam`, `nearestParams`, `edgeParams`, `Patch` and `PATCH_TREE_MIN` to cad-geom's TypeScript layer, and the builder's private sampled search with its ambiguity guard;
+  - 7220f8f4: `faceOutlines` (with `FaceOutlines`, `MAX_OUTLINE_POINTS`, `OutlineOptions`) moved to cad-scene, each edge's parameters cad-geom's `Geometry.edgeParams`;
+  - 2f404f4f: cad-scene's crit-area bulge on cad-geom's `invertCurve` over each edge's parameters;
+  - b7be063a: step-export's edges with vertices and no range trimmed at cad-geom's `Geometry.edgeParams`;
+  - bba7c15c: cad-scene's area oracle retired (decision 4), the independent reference in cad-oracle's `test/reference/`;
+  - d1a820f1: cad-geom's `edgeParams` gives an edge with a 3D curve and no vertex at an end its curve's domain by its sense (decision 5);
+  - 64a7ac20: step 8's corpus logs (brep_geometry, geom_curves, oracle_corpus, smlib_occt).
+- **step-import's two judgements stay where they are** (the user's decision): which of a seam's two p-curves each use takes, and whether two p-curves on one surface coincide. They run while the file is read, before a model exists for cad-geom, and they evaluate at fixed parameters without a search. Their limits are stated in step-import's dev notes: the side test at the middle parameter, and 5 points of a bounded range or 3 of an unbounded one.
+- A failure was on record before the move: off a surface, the sampled `nearestParams`'s Gauss-Newton could stop at its first sample (undamped steps). On a wavy bicubic surface it left a point 1.37 away 2e-4 farther than a dense search finds (cad-brep's dev notes).
 
 ## What is sampled, and who calls it
 
@@ -44,7 +51,12 @@ Contents:
 | seam and p-curve judgements | `classifyOnFace`, `facePieces`, `edgeParams`, `projectionRecord` |
 | the area oracle | cad-oracle's face areas, with stated errors |
 
-Not yet checked: whether `invertCurve`'s batch form covers `edgeParams`' trim use as is.
+**Checked (step 2, 2026-12-15, on t5-develop 3666706e):** every 4th corpus file up to 10 MB (128 files, 305 parts), the probes and their output in `workdir/2026-12-15-interrogation-step2/`.
+
+- **`edgeParams`:** `Geometry.edgeParams` against cad-brep's on every edge (about 46,000). On the models as imported (healed) they agree everywhere: 9 differ by under 1e-7 relative, the sampled search the less accurate (up to 7e-8 mm in the points). Unhealed, 48 edges (all in `wgehaeuse_surface`) have a 3D curve and no vertices: cad-brep (and tess-kerne's `edges.cpp`) give them the curve's range by the edge's sense, cad-geom `noPcurveRange`, which cad-heal relies on (its `segmentJoin` runs first for that reason). cad-geom now gives them the curve's range too (decision 5).
+- **`nearestParams`:** `invertSurface` over the surface's domain against it, on every surface without a closed-form inverse, at its faces' vertices and at those moved off the surface along its normal by 1 % of the part's size. On the surface: the same distance or cad-geom nearer everywhere (32 nearer, by a few 1e-6 mm). Off it: cad-geom nearer at 2290 of 9349 points, the sampled search missing by up to 0.19 mm (`trj5_s1-in-214` surface #1303); cad-brep nearer at 38, by about 1e-5 mm, each where cad-geom says ambiguous, and on `bug25823_280612` the nearer foot not among its alternatives either; cad-geom `noConvergence` at 4 (`bug25287_bad_tess_face_plus`). The callers' points are on or near their surfaces (curve points, mesh vertices), where cad-geom is never farther.
+- **Curves' `param` fallback:** cad-scene's `bulge.ts` finds each boundary sample's nearest curve point by `param`, the sampled `nearestParam` for B-splines; moved onto `invertCurve` over each edge's parameters (`Geometry.edgeParams`), one search per edge for all of a face's samples, and its surface normal's parameters onto `Geometry.nearestParams`. `chordBulge` runs where records are made, in the pool's workers too, so they load cad-geom beside cad-oracle (`oracleHere`); its cache holds the model's `Geometry`, opened on the first face measured, and is disposable.
+- **step-import's seam judgements:** no search: the seam's choice evaluates both p-curves at the middle parameter, the coincidence test at 5 points of a bounded range. They run while the file is read, before there is a model for cad-geom to open, so they stay as they are.
 
 ## Dependencies
 
@@ -72,6 +84,9 @@ Not yet checked: whether `invertCurve`'s batch form covers `edgeParams`' trim us
 4. **The area oracles: decided (the user, 2026-12-13).**
    - **`corpus_checks/area_oracle.ts` stays sampled and independent of cad-geom, its limits stated.** It is the reference the oracle checks judge the others by, and moving it onto cad-geom would judge cad-geom by cad-geom ("expectations written independently"). It gets its own copy of the integral, which it now shares with cad-scene's `area-oracle.ts`. The alternative was (b) moving it onto cad-geom's searches: one search implementation in the repository, but a cad-geom bug could agree with itself and pass. **Where it lives (the user, 2026-12-13):** the independent reference, the file side (`corpus_checks/area_oracle.ts`'s reading of the STEP file) and the model side (`modelFaceArea`, with its own sampled edge parameters), with the integral, moves into cad-oracle's `test/reference/`, beside the tests that judge cad-oracle by it; the corpus checks import it from there, as `heal_again` imports cad-heal's test utilities and `step_roundtrip` step-export's `test/compare.ts`. A package test never imports from `corpus_checks/`. The alternative was dropping the model side (less code kept, but cad-oracle's tests and the corpus checks would compare against the file-side reference alone, which can't see faces healing changed).
    - **cad-scene's area oracle is retired: cad-oracle is the only one.** Every host that judges meshes loads it at startup, and a judge without it fails by its code rather than falling back. One oracle with stated errors, no second set of evaluators, and its `edgeParams` use goes. The alternatives were (b) keeping it as a second opinion and each thread's default, moved onto cad-geom's `edgeParams` (hosts without cad-oracle still judge analytic faces, but two oracles to keep and the second no longer independent), and (c) keeping it sampled outside the move (independent, but a sampled search left in cad-scene, named with its limits).
+
+5. **An edge with a 3D curve and no vertex at an end: decided (the user, 2026-12-15), cad-geom's native `edgeParams` gives it its curve's domain by its sense** (none where that's unbounded), the rule cad-brep's `edgeParams` and tess-kerne's `edges.cpp` already follow: one rule everywhere. The face API's answers for such edges change (they were `noPcurveRange`, which cad-heal's `segmentJoin` relied on), so cad-heal's order and comment are checked again by its lane, and heal_effect and heal_again are made again once, after the edge-curve merge. The alternative was (b) the moved TypeScript `edgeParams` adding the rule over the native answer: the face API and healing untouched, but the two answers differing for such edges.
+6. **cad-brep's own parameters at runtime: decided (the user, 2026-12-16), a private sampled search in cad-brep with an ambiguity guard.** The builder needs a point's parameter on a curve without a closed form in two places: `acrossJunction` (an edge's vertices on a closed B-spline, to split it at the junction) and trimmed curves' point trims (`curveRange`). These run inside the builder, synchronously, with no host module. cad-brep keeps a sampled search for them, not exported and used by nothing else, its limits stated. Where a second local minimum is also within tolerance of the point (the curve passes the point twice, so which one the source meant can't be told), the search gives no parameter rather than pick one, and the builder says so with a diagnostic (code and data). `nearestParam`, `nearestParams` and `edgeParams` leave cad-brep as decision 2 says, and the evaluators' public `param` no longer falls back to sampling: it gives a parameter only where a formula does. The alternatives were (b) the builder taking an inverter from its host (cad-geom's, through the C API: a builder that can't run without a loaded module, and new C API work) and (c) keeping the sampled fallback in `param` and removing only the exports (every evaluator's `param` still sampled, silently choosing on ambiguous points).
 
 ## Callers of the break
 

@@ -5,25 +5,34 @@ import { type Diagnostic, stepCoded } from './model.ts';
 import type { SyntaxProblem } from './codes.ts';
 import { stringEnd } from './strings.ts';
 
+/** A Part 21 section by its keyword; anchor, reference and signature sections (edition 3) are skipped. */
 export type SectionKind = 'header' | 'data' | 'anchor' | 'reference' | 'signature';
 
+/** One section of the file, as the scan found it. */
 export interface Section {
+  /** Which section, from its keyword. */
   kind: SectionKind;
-  /** Byte range from the section keyword to the end of its ENDSEC; */
+  /** Byte offset of the section keyword. */
   start: number;
+  /** Byte offset just past its `ENDSEC;`, or the input's length when the section isn't closed. */
   end: number;
   /** DATA sections (edition 3): byte range of the parameter list in `DATA(...);`, if present. */
   params?: { start: number; end: number };
   /** DATA sections: the range of instance positions [first, last) in the index. */
   first?: number;
+  /** DATA sections: the position just past the section's last instance (see `first`). */
   last?: number;
 }
 
+/** What pass 1 finds: the instance index, the header's statements, the sections and the problems met. */
 export interface ScanResult {
+  /** Every instance of every DATA section, in file order. */
   index: InstanceIndex;
   /** Byte ranges of the header entities (FILE_DESCRIPTION(...); and so on), each ending after its `;`. */
   header: { start: number; end: number }[];
+  /** Every section in file order, each DATA section with its range of positions. */
   sections: Section[];
+  /** Lexical and structural problems (`step.syntax`, `step.duplicateId`, `step.referenceBeyond`), never throws. */
   diagnostics: Diagnostic[];
 }
 
@@ -31,7 +40,9 @@ export interface ScanResult {
  * The instance index: parallel typed arrays in file order. Position `p` (0 <= p < count) identifies an instance.
  */
 export class InstanceIndex {
+  /** The number of instances. */
   readonly count: number;
+  /** Each instance's `#` id, by position; ids may repeat (the file's error, a `step.duplicateId` diagnostic). */
   readonly ids: Uint32Array;
   /** Byte offset of the instance's `#`. */
   readonly starts: Uint32Array;
@@ -43,6 +54,7 @@ export class InstanceIndex {
   readonly typeNames: readonly string[];
   /** The references of instance p are refs[refStarts[p] .. refStarts[p + 1]), in textual order, with repeats. */
   readonly refStarts: Uint32Array;
+  /** Every instance's references as `#` ids (not positions), concatenated; `refStarts` splits them. */
   readonly refs: Uint32Array;
 
   private dense?: Int32Array;
@@ -92,6 +104,7 @@ export class InstanceIndex {
     return t < 0 ? undefined : this.typeNames[t];
   }
 
+  /** The `#` ids instance `p` references, in textual order with repeats: a view into `refs`, not a copy. */
   refsOf(p: number): Uint32Array {
     return this.refs.subarray(this.refStarts[p]!, this.refStarts[p + 1]!);
   }
@@ -166,6 +179,10 @@ class Grow {
   }
 }
 
+/**
+ * Scan Part 21 bytes once into a `ScanResult`, decoding no values. Problems in the input are diagnostics.
+ * @throws Error for input over 4 GiB, which 32-bit offsets can't address.
+ */
 export function scan(bytes: Uint8Array): ScanResult {
   const n = bytes.length;
   if (n > 0xffffffff) throw new Error('inputs over 4 GiB are not supported');

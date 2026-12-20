@@ -5,6 +5,7 @@ import { dropDegenerate, faceFailures, manifoldProblems, type ManifoldProblem, m
   scalePart, tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './geom-module.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);
@@ -177,7 +178,7 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     diagnostics: [],
     parts: ['key', 'cube'].map(
       (name, i) => ({ name, sources: [{ format: 'step', id: 10 + i }], properties: {}, unit: 1,
-      origin: [0, 0, 0] as [number, number, number], lods: [],
+      origin: [0, 0, 0] as [number, number, number],
       brep: { model: tagged(i) } })),
   };
   const key = boxes({ turned: true, normals: 'winding' }, { lo: [3, 0, 0], turned: true, normals: 'winding' });
@@ -369,14 +370,12 @@ test('scaleMesh: positions of every kind, origin and box times k, normals and th
   assert.deepEqual([s.faces, s.edges, s.curves, s.pointSources, s.faceOutlines],
     [m.faces, m.edges, m.curves, m.pointSources, m.faceOutlines]);
   assert.equal(scaleMesh(m, 1), m);
-  // A part: its origin, its levels' meshes, its measures (areas times k^2, perimeters times k); deflections not.
-  const part: Part = { name: 'p', sources: [], properties: {}, origin: [5, 0, -1],
-    lods: [{ mesh: m, from: 'source', linearDeflection: 0.1 }],
+  // A part: its origin, its meshes, its measures (areas times k^2, perimeters times k).
+  const part: Part = { name: 'p', sources: [], properties: {}, origin: [5, 0, -1], meshForRendering: m,
     measures: { by: 't', faces: new Map([[4, { area: 2, perimeter: 3, valid: true, uses: 2 }]]) } };
   scalePart(part, 10);
   assert.deepEqual(part.origin, [50, 0, -10]);
-  assert.deepEqual(part.lods[0]!.mesh.origin, [10, -20, 30]);
-  assert.equal(part.lods[0]!.linearDeflection, 0.1);
+  assert.deepEqual(part.meshForRendering!.origin, [10, -20, 30]);
   assert.deepEqual(part.measures!.faces.get(4), { area: 200, perimeter: 30, valid: true, uses: 2 });
 });
 

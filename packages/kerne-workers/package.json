@@ -10,16 +10,17 @@
       "default": "./src/browser.ts"
     },
     "./web-worker": "./src/web-worker.ts",
+    "./triage-job": "./src/triage-job.ts",
     "./browser": "./src/browser.ts"
   },
   "dependencies": {
     "@ncotb/cad-brep": "0.5.0",
+    "@ncotb/cad-geom": "0.5.0",
     "@ncotb/cad-oracle": "0.5.0",
     "@ncotb/cad-scene": "0.5.0",
     "@ncotb/tess-kerne": "0.5.0"
   },
   "devDependencies": {
-    "@ncotb/cad-geom": "0.5.0",
     "@ncotb/cad-heal": "0.5.0",
     "@ncotb/step-import": "0.5.0",
     "@ncotb/kerne-occt": "0.5.0"

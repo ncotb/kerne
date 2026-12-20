@@ -91,9 +91,10 @@ if (import.meta.main) {
       if (box && qbox && ![...box.min, ...box.max].every((x, j) => close(x, [...qbox.min, ...qbox.max][j]!))) {
         fault('vertex box not times k', where);
       }
-      for (const [l, lod] of p.lods.entries()) {
-        const m = lod.mesh, n = q.lods[l]?.mesh;
-        if (!n || n.positions.length !== m.positions.length) { fault('a level differs', where); continue; }
+      // (Its meshes from the file, in the order read.)
+      for (const [l, m] of (p.meshesFromFile ?? []).entries()) {
+        const n = q.meshesFromFile?.[l];
+        if (!n || n.positions.length !== m.positions.length) { fault('a file mesh differs', where); continue; }
         // Positions are float32 of (point - origin): to float32's precision of the larger.
         const tol = 2 ** -22;
         if (!m.positions.every((x, j) => Math.abs(x * k - n.positions[j]!) <= tol * Math.max(Math.abs(x * k), 1e-3 * k,

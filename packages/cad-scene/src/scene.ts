@@ -14,7 +14,9 @@
 import type { BrepAnalysis, BrepData } from '@ncotb/cad-brep';
 import type { DiagnosticCode, DiagnosticData } from './codes.ts';
 import type { SplitOfBy } from './split.ts';
-import type { FaceRecords, MeshedBy } from './tessellator.ts';
+import type { TargetName } from './targets.ts';
+import type { FaceRecords } from './tessellator.ts';
+import type { ExpectedFrom } from './triage.ts';
 
 /** A 4x4 matrix, column-major (as three.js and glTF): element (row r, column c) is m[c * 4 + r]. */
 export type Mat4 = Float64Array;
@@ -153,10 +155,10 @@ export interface ExternalReference {
 }
 
 /**
- * A leaf of the scene: geometry with an origin, as exact geometry a backend can tessellate (`brep`), as
- * meshes (`lods`), or both (the package's README.md): meshes from the source file (glTF, JT's
- * levels of detail) or made from the B-rep by a tessellator (tessellateScene adds them). Curves and points alone are a
- * level whose mesh has no triangles. A part with neither is empty.
+ * A leaf of the scene: geometry with an origin, as exact geometry a backend can tessellate (`brep`), as meshes, or
+ * both (the package's README.md): meshes from the source file (`meshesFromFile`) or made from the B-rep by a
+ * tessellator for a purpose (the slots: tessellateScene fills them). Curves and points alone are a mesh with no
+ * triangles. A part with neither is empty.
  */
 export interface Part {
   name: string;
@@ -177,8 +179,17 @@ export interface Part {
   closed?: boolean;
   /** Exact geometry, tessellated on demand by a backend. */
   brep?: Brep;
-  /** Meshes, finest first (chooseLod picks one). */
-  lods: Lod[];
+  /** Every mesh the importer read for the part (each `provenance` 'file'). */
+  meshesFromFile?: Mesh[];
+  /**
+   * The part's mesh for each purpose: one of `meshesFromFile`, or one a tessellator made (`provenance` 'tessellated').
+   * tessellateScene writes its target's slot (and `meshForExport` where asked), and clears it where the part fails, so
+   * no older mesh stands for this run's. Absent: none for that purpose.
+   */
+  meshForRendering?: Mesh;
+  meshForManufacturing?: Mesh;
+  meshForAnalysis?: Mesh;
+  meshForExport?: Mesh;
   /**
    * Its faces' measures on the exact geometry, which meshes are judged by (faceFailures): from a backend that meshed
    * the B-rep, or read from one of our exports; kept when the B-rep isn't.
@@ -216,6 +227,11 @@ export interface Measures {
   by: string;
   /** By the face's source id, as `Mesh.faces` and `faceMaterials` are keyed. */
   faces: Map<number, FaceMeasures>;
+  /**
+   * The model the measures are of, with its analysis (`Mesh.sourceBrepHash`'s hash): a part's file meshes are judged
+   * against its unhealed model and a tessellation is made from the healed one. Absent: not known.
+   */
+  sourceBrepHash?: string;
 }
 
 /** One face's measures, in millimetres: summed over the pieces a backend's shape healing split it into. */
@@ -266,46 +282,64 @@ export interface Brep {
   vertexBox?: Box;
 }
 
-/** One level of detail of a part: a mesh, where it came from, and how fine it is where that's known. */
-export interface Lod {
-  mesh: Mesh;
-  /** The source file's, or made from the B-rep by a tessellator. */
-  from: 'source' | 'tessellated';
-  /** Maximum distance from the surface, millimetres: as tessellated, or as the source states it. */
-  linearDeflection?: number;
-  /** Maximum angle between adjacent normals, radians: likewise. */
-  angularDeflection?: number;
-  /** Maximum turn of an edge's tangent across a chord, radians: as tessellated (sources state none). */
-  edgeAngularDeflection?: number;
-  /** The smallest angle asked of its triangles, radians (TessellationRequest's minAngle), where one was given. */
-  minAngle?: number;
-  /** The tessellator that made it: its name and version (for people: `meshedBy` to count by). */
-  backend?: string;
-  /** Whose triangles its faces have, where FallbackTessellator made it (TessellationResult's meshedBy). */
-  meshedBy?: MeshedBy;
-  /**
-   * Its faces' triage records (packages/tess-kerne/docs/dev-notes.md), where tessellateScene was asked for them
-   * (`records`): as the backend's result had them, else measured on this thread (then without the part's size or
-   * expected counts).
-   */
-  records?: FaceRecords;
-  /**
-   * The target it was made for (tessellateScene's `target`: its name): its meshing limits asked and its faces in error
-   * withheld. Every level tessellateScene makes has one (TessellatedLod); a level read back from a file (our extras
-   * write none) has none. chooseLod takes it as an exact match only for that target; by deflection alone it may take
-   * any level.
-   */
-  target?: string;
-  /** The faces withheld from `mesh`, in error under `target` (their records still in `records`), by id. */
-  withheld?: number[];
+/**
+ * What a tessellated mesh was made with: the backends (each by its TessellatorInfo name, as `tess-kerne`, `occt`,
+ * `smlib`, and version; no fallback: none), the target, the limits asked (the linear deflection in millimetres, the
+ * angles in degrees, as a setting gives them: from radians rounded to 12 significant digits, so 15 reads back as 15)
+ * and whether faces in error were kept. Not what the target derives (its longest edge, stretch caps and budgets: a
+ * function of the target alone), the timeout (it decides nothing deterministically), nor the cap ceiling and memory
+ * budget (a mesh cache store's parameters).
+ */
+export interface TessellationParameters {
+  primaryBackend: string;
+  fallbackBackend?: string;
+  primaryBackendVersion: string;
+  fallbackBackendVersion?: string;
+  target: TargetName;
+  deflectionLimitMillimeters: number;
+  surfaceAngleLimitDegrees: number;
+  edgeAngleLimitDegrees: number;
+  minTriCornerLimitDegrees: number;
+  keepFailingFaces: boolean;
 }
 
-/** A level tessellateScene made: always for a target. */
-export type TessellatedLod = Lod & { from: 'tessellated'; target: string };
+/** A file mesh's accuracy as its source states it (STEP's chordal and angular deviation): shown, never deciding. */
+export interface StatedAccuracy {
+  /** Millimetres. */
+  chordal?: number;
+  /** Degrees. */
+  angular?: number;
+}
 
 /** A triangle mesh, with any wireframe curves and points, in the part's coordinates minus `origin`. */
 export interface Mesh {
   origin: Vec3;
+  /** Read from the part's file, or made from its B-rep by a tessellator; absent: not said (a mesh made by hand). */
+  provenance?: 'file' | 'tessellated';
+  /**
+   * What it was made with: present on every tessellated mesh; on a file mesh, where its file recorded them (our own
+   * export read back), else absent.
+   */
+  tessParams?: TessellationParameters;
+  /**
+   * The B-rep model and analysis it was made from (a file mesh judged against a model: those), as sourceBrepHash
+   * hashes them (brep-hash.ts): set by tessellateScene on every mesh it makes; absent where there's no B-rep, or it
+   * isn't known.
+   */
+  sourceBrepHash?: string;
+  /** Its faces' triage records (packages/tess-kerne/docs/dev-notes.md), where they were made. */
+  faceTriageRecords?: FaceRecords;
+  /** The faces whose triangles the fallback made, by id ascending, or 'all' for its whole result; absent: none. */
+  facesFromFallback?: 'all' | number[];
+  /** The faces withheld from it, in error under its target (their records still kept), by id; absent: none. */
+  withheldFaces?: number[];
+  /**
+   * Where the expected counts its faces were triaged by came from (TriageOutput's): set by tessellateScene on a mesh
+   * it triaged; absent where it wasn't.
+   */
+  expectedFrom?: ExpectedFrom;
+  /** A file mesh's accuracy as its source states it; absent: none stated, or a tessellated mesh. */
+  statedAccuracy?: StatedAccuracy;
   /** The box of everything it draws, in its coordinates (positions' frame); none if it draws nothing (meshBox). */
   box?: Box;
   positions: Float32Array;
@@ -332,7 +366,7 @@ export interface Mesh {
   pointSources?: (number | null)[];
   /**
    * Outlines of faces that failed to mesh (faceFailures), from the backend (a failed piece's edges) or else the
-   * B-rep model (cad-brep's faceOutlines): polylines, all concatenated, one or more a face (its edges).
+   * B-rep model (faceOutlines): polylines, all concatenated, one or more a face (its edges).
    */
   faceOutlinePositions?: Float32Array;
   faceOutlines?: { source: number; start: number; count: number }[];

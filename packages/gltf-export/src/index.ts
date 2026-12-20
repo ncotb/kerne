@@ -15,7 +15,8 @@
 //     three.js's MeshStandardMaterial defaults), alpha blended when transparent; edges, curves and points optionally
 //     KHR_materials_unlit.
 //   extras (on request): names, source ids and properties; per triangle primitive its faces' sources, as index
-//     ranges, or with Draco (which reorders triangles) as a `_FACE` vertex attribute indexing them, for picking.
+//     ranges, or with Draco (which reorders triangles) as a `_FACE` vertex attribute indexing them, for picking; with
+//     `meshRecords` too, each part's mesh records.
 //   compression: Draco by default (KHR_draco_mesh_compression, triangles only, positions to 14 bits over the part
 //     mesh's extent, normals to 10), meshopt by option (EXT_meshopt_compression on every buffer, with
 //     KHR_mesh_quantization: positions to 16 bits over each part mesh's extent, the scale and offset in the part's
@@ -39,7 +40,8 @@ import { Document, Format, Logger, WebIO, type Accessor, type JSONDocument, type
   type mat4 } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
   KHRMeshQuantization, KHRNodeVisibility } from '@gltf-transform/extensions';
-import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, paced, partExtras, placedName,
+import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, paced, partExtras, partInstances,
+  placedName,
   placementJson, pruneView, sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
   type ExportBare, type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue,
   type Scene,
@@ -48,6 +50,7 @@ import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, pa
 /** A part's `closed` for extras, where the source says it (cad-scene's Part.closed). */
 const closedOf = (part: Part): { closed?: boolean } => (part.closed === undefined ? {} : { closed: part.closed });
 
+/** How `glb`, `gltfJson` and `gltfDocument` write a scene; every option has a default. */
 export interface GltfOptions {
   /** Colour of faces, curves and points without a material (sRGB). Default light grey. */
   defaultColor?: Vec3;
@@ -85,6 +88,12 @@ export interface GltfOptions {
    * up axis. Default false: other systems don't read them.
    */
   extras?: boolean;
+  /**
+   * With `extras`, also each part's mesh records on its node (`mesh`: how the mesh was made and judged, cad-scene's
+   * meshRecordsJson), which gltf-import reads back so the mesh needn't be judged again. Default false: they're
+   * JSON, often larger than the geometry once compressed.
+   */
+  meshRecords?: boolean;
   /** Each look placed more than once as one node with EXT_mesh_gpu_instancing, out of the tree. Default false. */
   instancing?: boolean;
   /** Keep tree nodes with nothing to draw beneath them. Default false. */
@@ -101,10 +110,17 @@ export interface GltfOptions {
   pause?: () => Promise<void>;
 }
 
+/** What GltfOptions' `exclude` can leave out: B-rep edges, wireframe curves, points. */
 export type LineKind = 'edges' | 'curves' | 'points';
+/**
+ * The geometry's compression: 'draco' (KHR_draco_mesh_compression, triangles only), 'meshopt'
+ * (EXT_meshopt_compression with KHR_mesh_quantization, every buffer) or 'none'. Both codecs are lossy.
+ */
 export type Compression = 'draco' | 'meshopt' | 'none';
 
+/** A glTF-Transform document of the scene, and what writing it left out. */
 export interface GltfResult {
+  /** The document, with the compression's extensions set but not yet applied: writing it with them compresses. */
   document: Document;
   /** Hidden instances left out, as a warning. */
   diagnostics: Diagnostic[];
@@ -119,6 +135,7 @@ export interface GltfErrorData {
   /** More faces in one of a part's primitives than Draco's `_FACE` attribute can number (with extras). */
   tooManyFaces: { part: string; faces: number; max: number };
 }
+/** A GltfError's kinds, GltfErrorData's keys. */
 export type GltfErrorCode = keyof GltfErrorData;
 
 /** Each code's words, from its data: the error's message, which nothing reads back. */
@@ -131,8 +148,11 @@ export const GLTF_ERROR_MESSAGES: { [C in GltfErrorCode]: (data: GltfErrorData[C
 
 /** Options refused, or output they can't give: what (`code`, `data`). */
 export class GltfError<C extends GltfErrorCode = GltfErrorCode> extends Error {
+  /** 'GltfError'. */
   override name = 'GltfError';
+  /** What was refused: callers test this, never the message. */
   readonly code: C;
+  /** The facts of the refusal, as GltfErrorData gives them for `code`. */
   readonly data: GltfErrorData[C];
   constructor(code: C, data: GltfErrorData[C]) {
     super(GLTF_ERROR_MESSAGES[code](data));
@@ -302,6 +322,26 @@ export function decompose(m: Mat4): { t: Vec3; r: [number, number, number, numbe
 }
 
 /** A node's matrix (glTF-Transform keeps it as TRS: a shear would be lost, which rigid placements don't have). */
+/**
+ * The placed parts glTF leaves out: those the view draws nothing of (no export mesh, or nothing of it asked for) and
+ * holds no node without a mesh for (ExportViewOptions.bare), each once, by index.
+ */
+function partsLeftOut(scene: Scene, view: ExportView): number[] {
+  const drawn = new Uint8Array(scene.parts.length), out: number[] = [];
+  for (const l of view.looks) drawn[l.part] = 1;
+  const bare = (n: { bare?: ExportBare[]; children: ExportNode[] }) => {
+    for (const b of n.bare ?? []) drawn[b.part] = 1;
+    n.children.forEach(bare);
+  };
+  bare({ bare: view.bare ?? [], children: view.roots });
+  for (const pi of partInstances(scene)) {
+    if (drawn[pi.part]) continue;
+    drawn[pi.part] = 1;
+    out.push(pi.part);
+  }
+  return out.sort((a, b) => a - b);
+}
+
 function setMatrix(node: Node, m: Mat4): Node {
   return node.setMatrix(Array.from(m) as mat4);
 }
@@ -439,6 +479,8 @@ class Writer {
   private readonly edgeKinds: ReadonlySet<string>;
   private readonly compression: Compression;
   private readonly extras: boolean;
+  /** Each part's mesh records with its extras (meshRecords). */
+  private readonly records: boolean;
   private readonly scene: Scene;
   private readonly view: ExportView;
   private readonly opts: GltfOptions;
@@ -463,6 +505,7 @@ class Writer {
     this.exclude = new Set(opts.exclude ?? []);
     this.compression = opts.compression ?? 'draco';
     this.extras = opts.extras ?? false;
+    this.records = opts.meshRecords ?? false;
     this.buffer = this.doc.createBuffer();
     const asset = this.doc.getRoot().getAsset();
     asset.generator = GENERATORS.gltf;
@@ -525,6 +568,11 @@ class Writer {
     }
     if (this.hiddenLeftOut) {
       this.diagnostics.push(coded('warning', 'export.hiddenLeftOut', { count: this.hiddenLeftOut, format: 'glTF' }));
+    }
+    for (const part of partsLeftOut(this.scene, this.view)) {
+      const p = this.scene.parts[part]!;
+      this.diagnostics.push({ ...coded('warning', 'export.partNotWritten',
+        { part, name: p.name, why: 'nothingToDraw' }), ...(p.sources[0] ? { source: p.sources[0] } : {}) });
     }
     return { document: this.doc, diagnostics: this.diagnostics };
   }
@@ -770,7 +818,7 @@ class Writer {
     const part = this.scene.parts[p.part]!;
     const node = setMatrix(this.doc.createNode(placedName(this.scene, p.ref)), p.transform);
     if (this.extras) node.setExtras({ part: p.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, undefined, { box: false }),
+      ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false }),
       placement: placementJson(p.ref, p.index) as Json });
     if (!p.visible) this.hide(node);
     return node;
@@ -783,7 +831,8 @@ class Writer {
     const part = this.scene.parts[look.part]!;
     const node = this.doc.createNode(placed ? placedName(this.scene, placed.ref) : part.name);
     if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, look.lod, { box: false }),
+      ...this.sourced(part.sources, part.properties),
+      ...partExtras(part, { box: false, mesh: look.mesh, records: this.records }),
       ...(instance ? { instance } : {}),
       ...(placed ? { placement: placementJson(placed.ref, placed.index) as Json } : {}) });
     const mesh = faces ? this.mesh(lookIndex) : undefined;
@@ -856,7 +905,8 @@ class Writer {
       ...(item.node.occurrence.sources.length ? { sources: item.node.occurrence.sources.map((x) => ({
         format: x.format, id: x.id })) } : {}), placement: placementJson(item.placed.ref, item.placed.index) as Json });
     if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
-      ...this.sourced(part.sources, part.properties), ...partExtras(part, look.lod, { box: false }),
+      ...this.sourced(part.sources, part.properties),
+      ...partExtras(part, { box: false, mesh: look.mesh, records: this.records }),
       instances: g.items.map(instance) });
     if (!g.visible) this.hide(node);
     const out = [node];

@@ -1,7 +1,18 @@
 // The importers' diagnostic codes (step-import's producers): each code's data and the builder of its message, part
 // of the one union in codes.ts. Ids are the file's instance ids; types are entity types as the file gives them.
 
+import type { MeshRecordsRefusal } from './mesh-records.ts';
 import { namedIds } from './named-ids.ts';
+
+/** Why a mesh's records weren't read, in words. */
+const RECORDS_REFUSAL_WORDS: Record<MeshRecordsRefusal, string> = {
+  format: 'not a form of records this version reads',
+  recordsVersion: 'measured by another version of the records',
+  digest: 'the mesh or its model changed since they were written',
+  key: 'a face the file doesn\'t have, or one given twice',
+  line: 'a line that doesn\'t read',
+  truncated: 'cut short',
+};
 
 /** Each B-rep problem without data, in words. */
 const BREP_WORDS = {
@@ -146,6 +157,11 @@ export interface ImportDiagnosticData {
   'import.tessellationBeside': { breps: number };
   /** A tessellation claimed by B-rep parts of two products, kept as a part of its own. */
   'import.tessellationClaimed': Record<string, never>;
+  /**
+   * A mesh's records (our export's: STEP's text form, glTF's and 3MF's extras) not read, by `why`: the mesh kept
+   * without them, to be judged again.
+   */
+  'import.meshRecordsRefused': { why: MeshRecordsRefusal };
   /** A style by context, by `kind`. */
   'import.styleByContext': { kind: StyleByContext };
   /** Components with nothing drawn beneath them, `count` of them, left out (empty.ts). */
@@ -340,6 +356,8 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
       + 'to; kept as a part of its own',
     'import.tessellationClaimed': () => 'a tessellation claimed by B-rep parts of two products; kept as a part of its '
       + 'own',
+    'import.meshRecordsRefused': ({ why }) => `a mesh's records not read (${RECORDS_REFUSAL_WORDS[why]}); the mesh `
+      + 'kept without them',
     'import.styleByContext': ({ kind }) => STYLE_BY_CONTEXT_WORDS[kind],
     'import.emptyAssemblies': ({ count: n }) => `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
       + '(nothing drawn beneath) left out',

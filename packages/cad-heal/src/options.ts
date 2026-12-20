@@ -31,35 +31,42 @@ import type { HealProgress } from './progress.ts';
  * two loops of one face meeting at a point to rounding without a shared vertex there made to share one, the edge split
  * at the other loop's vertex, or two coincident vertices merged (fix/touch.ts). `vertexSplit` runs after strayPole,
  * before the curves' fixes: a vertex whose uses' joints each agree but meet at points apart given a vertex per point
- * (fix/split.ts). `looseSide` runs after orientShells: a loose face on a sphere or torus with one loop is given the
- * side its neighbours' regions say, its loop reversed where Part 42's side is the other, and a loose face on a surface
- * not closed both ways whose loops run against its sense (the oracle's orientation flag) has them reversed, the
- * region they bound its only bounded reading (fix/side.ts). `poleClose`
- * runs after vertexSplit, before the curves' fixes: a face whose one loop is one use of an edge between two vertices
- * within their tolerance of a pole closed through the pole by two lines (fix/close.ts). `shortEdgeCollapse` (off by
- * default) runs after poleClose: an edge shorter than its tolerance collapsed, its vertices merged, a face left with no
- * loop removed (fix/collapse.ts). `sliverCollapse` runs after shortEdgeCollapse: a face narrower than
- * its tolerance along its whole length removed, its long sides made one edge, its short ends collapsed to vertices
- * (fix/sliver.ts). `segmentJoin` runs after strayPole, before vertexSplit: a curve-bounded face whose
- * boundary's segments (edges without vertices) don't join as the source orders and turns them, but do in another
- * order and sense within the part's uncertainty, joined so (fix/join.ts). `loopSense` runs after
- * sliverCollapse: a face on a surface closed one way whose loops wind round the period as no face
- * can, mended where one edge of it alone, taken the other way round its closed curve, makes them bound a region
- * (fix/sense.ts); and, on the faces as healed, before orientShells, a face whose loops run against its sense by
- * cad-geom's loopSense turned or its loops reversed as its neighbours say (fix/sense.ts' faceBounds). `flatPieceDrop`
- * runs after the topology fixes and the ends' settling, before the face bounds and orientShells: a shell's detached
- * closed piece whose faces lie on each other, facing opposite ways, within the part's tolerance, enclosing no
- * volume (a slit narrower than the tolerance, its walls come off the solid once their slivers and edges are merged)
- * dropped (fix/flat.ts). `finDrop` runs after sliverCollapse, before loopSense: two faces of one shell lying on
- * each other, facing opposite ways, within the part's tolerance, sharing their rim and joined to the rest of the
- * shell along a root of coincident edge pairs (a plate thinner than the tolerance whose rims sliverCollapse removed)
- * both removed, the root's pairs merged so the shell closes where the fin stood (fix/fin.ts).
+ * (fix/split.ts). `looseSide`: a loose face on a sphere or torus with one loop is given the side its neighbours'
+ * regions say, its loop reversed where Part 42's side is the other, after vertexSplit and before edgeSew, on the faces
+ * loose as given; and a loose face on a surface not closed both ways whose loops run against its sense (the oracle's
+ * orientation flag) has them reversed, after orientShells, the region they bound its only bounded reading
+ * (fix/side.ts). `poleClose` runs after vertexSplit, before the curves' fixes: a face whose one loop is one use of an
+ * edge between two vertices within their tolerance of a pole closed through the pole by two lines (fix/close.ts).
+ * `shortEdgeCollapse` (off by default) runs after poleClose: an edge shorter than its tolerance collapsed, its vertices
+ * merged, a face left with no loop removed (fix/collapse.ts). `sliverCollapse` runs after shortEdgeCollapse: a face
+ * narrower than its tolerance along its whole length removed, its long sides made one edge, its short ends collapsed to
+ * vertices (fix/sliver.ts). `segmentJoin` runs after strayPole, before vertexSplit: a curve-bounded face whose
+ * boundary's segments (edges without vertices) don't join as the source orders and turns them, but do in another order
+ * and sense within the part's uncertainty, joined so (fix/join.ts). `loopSense` runs after sliverCollapse: a face on a
+ * surface closed one way whose loops wind round the period as no face can, mended where one edge of it alone, taken the
+ * other way round its closed curve, makes them bound a region (fix/sense.ts); and, on the faces as healed, before
+ * orientShells, a face whose loops run against its sense by cad-geom's loopSense turned or its loops reversed as its
+ * neighbours say (fix/sense.ts' faceBounds). `flatPieceDrop` runs after the topology fixes and the ends' settling,
+ * before the face bounds and orientShells: a shell's detached closed piece whose faces lie on each other, facing
+ * opposite ways, within the part's tolerance, enclosing no volume (a slit narrower than the tolerance, its walls come
+ * off the solid once their slivers and edges are merged) dropped (fix/flat.ts). `finDrop` runs after sliverCollapse,
+ * before loopSense: two faces of one shell lying on each other, facing opposite ways, within the part's tolerance,
+ * sharing their rim and joined to the rest of the shell along a root of coincident edge pairs (a plate thinner than the
+ * tolerance whose rims sliverCollapse removed) both removed, the root's pairs merged so the shell closes where the fin
+ * stood (fix/fin.ts). `lineOnVertices` and `curveFromFaces` run after loopSense, before the curves' fixes: an edge
+ * whose curve lies off its faces by more than its tolerance while both its vertices lie on them given the line through
+ * its vertices (a line along its chord) or the line or circle its two elementary faces meet in through them
+ * (fix/rebuild.ts). `edgeSew` runs after looseSide, before poleClose: faces whose free edges lie on each other (ends
+ * and midpoints within their tolerances, each the other's only candidate) sewn, the bodies and loose faces that joins
+ * made one sheet body, its shells re-formed by connectivity, a body of one closed shell a solid (fix/sew.ts).
  * (The order is also the healing row's bit order: a fix added goes last.)
  */
 export const HEAL_FIXES = ['strayPole', 'pcurveMissingOnPlane', 'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm',
   'pcurveReparam', 'pcurveReplace', 'pcurveEnds', 'edgeTolerance', 'vertexTolerance', 'orientShells', 'pcurveTight',
   'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose',
-  'shortEdgeCollapse', 'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop'] as const;
+  'shortEdgeCollapse', 'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop', 'lineOnVertices',
+  'curveFromFaces', 'edgeSew'] as const;
+/** A fix's name: one of HEAL_FIXES. */
 export type HealFix = (typeof HEAL_FIXES)[number];
 
 /**
@@ -90,6 +97,7 @@ export function fixesNamed(name: string): readonly HealFix[] {
  */
 export const HEAL_BY_DEFAULT: boolean = true;
 
+/** What healPart heals and how: healing on or off, each fix's switch, progress, the fit tolerance, fresh ids. */
 export interface HealOptions {
   /**
    * The master switch. Default true; false leaves every model as it is, with no analysis, but for a healed one given
@@ -128,7 +136,7 @@ export const PCURVE_FIT_TOLERANCE = 0.0025;
  * The version of what healing makes: bumped when the same model and options heal to other bytes, so a model healed by
  * another version is healed again rather than given back as healed (the analysis's healing row).
  */
-export const HEAL_VERSION = 33;
+export const HEAL_VERSION = 43;
 
 /** The fixes as the analysis's healing row holds them: a bit per fix, in HEAL_FIXES order. */
 export function fixesMask(fixes: Iterable<HealFix>): number {
@@ -139,6 +147,7 @@ export function fixesMask(fixes: Iterable<HealFix>): number {
 
 /** A fix named in HealOptions.fixes that isn't one of HEAL_FIXES (`fix` the name). Thrown: a bug of the caller. */
 export class UnknownFixError extends Error {
+  /** The name given, as it was given. */
   readonly fix: string;
 
   constructor(fix: string) {

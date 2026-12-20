@@ -15,11 +15,13 @@ import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { exportView, FallbackTessellator, meshDeflections, tessellateScene } from '@ncotb/cad-scene';
+import { exportView, FallbackTessellator, tessellateScene } from '@ncotb/cad-scene';
 import { glb } from '@ncotb/gltf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { KerneTessellator } from '@ncotb/tess-kerne';
+// (cad-oracle and cad-geom on this thread, for the reference meshed here: tessellateScene needs them.)
+import '../../cad-scene/test/host-modules.ts';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { hostLine } from '../../../scripts/host.ts';
 
@@ -57,9 +59,9 @@ fs.copyFileSync(step, path.join(content, 'as1.stp'));
   const tess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
     new StepTessellator(new SmlibTessellator()));
   await tess.init();
-  await tessellateScene(scene, tess, { edges: true, target: 'rendering' });
+  await tessellateScene(scene, tess, { edges: true, target: 'rendering', forExport: true });
   tess.dispose();
-  fs.writeFileSync(path.join(content, 'as1.glb'), (await glb(scene, exportView(scene, meshDeflections({})))).bytes);
+  fs.writeFileSync(path.join(content, 'as1.glb'), (await glb(scene, exportView(scene))).bytes);
 }
 
 const freePort = () => new Promise<number>((resolve) => {
@@ -264,7 +266,7 @@ await check('pick, screenshot, export', async () => {
     const x = await viewer.exportModel({ format: 'glb', name: 'as1', edges: false, curves: false, doubleSided: false,
       unlitLines: false, keepHidden: false, extras: false, keepEmpty: false, compression: 'draco', dracoBits: 14,
       instancing: false, embed: true, colorgroup: false, assembly: false, surfaces: false, stepSchema: 'ap242',
-      stepMeshes: false, unit: 'default' });
+      stepMeshes: false, meshRecords: false, unit: 'default' });
     const first = x.chunks.find((c) => typeof c !== 'string');
     return { pick, size: [img.width, img.height], colours: colours.size,
       bytes: x.chunks.reduce((n, c) => n + (typeof c === 'string' ? c.length : c.byteLength), 0),

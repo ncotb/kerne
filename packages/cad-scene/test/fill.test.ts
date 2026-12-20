@@ -9,6 +9,7 @@ import { classifyAll, coded, faceTolerance, FallbackTessellator, filledMessage, 
   from '../src/index.ts';
 import { checkSplitOf, splitByPosition } from '../src/split.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './host-modules.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);
@@ -54,7 +55,7 @@ test('fill: a sliver no backend meshed made of triangles between its rim\'s poin
   const s = f.result.splitOf!, base = r.positions.length / 3;
   for (let v = base; v < s.length; v++) assert.ok(s[v]! < base, `vertex ${v}`);
   // By topology: kept so, each point added made one with its neighbours' at it.
-  const ft = fillFaces(d, { ...r, ...splitByPosition(r.positions), splitOfBy: 'topology' }, 0.1).result;
+  const ft = fillFaces(d, { ...r, ...splitByPosition(r.positions, r.indices), splitOfBy: 'topology' }, 0.1).result;
   assert.deepEqual([ft.splitOfBy, checkSplitOf(ft)], ['topology', []]);
   for (let v = base; v < ft.splitOf!.length; v++) assert.ok(ft.splitOf![v]! < base, `vertex ${v}`);
   assert.ok(judgeResult(f.result, d, 0.1).ok, JSON.stringify(judgeResult(f.result, d, 0.1)));
@@ -144,14 +145,14 @@ test('tessellateScene fills (fill: false opts out); the fallback judges filled r
   const r = { ...without(quads(d), side), measures: oracleMeasures(d).map((m) => ({ ...m, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model: d } }] });
   const s = scene();
   const out = await tessellateScene(s, backend(r), { target: 'rendering', linearDeflection: 0.1 });
   // (The target's verdict on the face filled is the next test's.)
   const verdict = (x: { code?: string }) => x.code === 'face.verdict' || x.code === 'target.summary';
   assert.deepEqual(out.diagnostics.filter((x) => !verdict(x)).map((x) => [x.code, x.data]), [['mesh.filled',
     { faces: [side], wide: [], folded: [] }]]);
-  assert.ok(s.parts[0]!.lods[0]!.mesh.faces.some((f) => f.source === side && f.count > 0));
+  assert.ok(s.parts[0]!.meshForRendering!.faces.some((f) => f.source === side && f.count > 0));
   const off = await tessellateScene(scene(), backend(r), { target: 'rendering', linearDeflection: 0.1, fill: false });
   // (A face without triangles, said by the target's judge in place of the backend's error.)
   assert.ok(off.diagnostics.some((x) => hasCode(x, 'face.noTriangles') && x.data.face === side));
@@ -171,20 +172,22 @@ test('a target judges crit-complete on the filled mesh: a face only the fill mes
   const r = { ...without(quads(d), side), measures: oracleMeasures(d).map((m) => ({ ...m, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: d } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model: d } }] });
   const s = scene();
   const out = await tessellateScene(s, backend(r), { linearDeflection: 0.1, target: 'rendering' });
-  const lod = s.parts[0]!.lods[0]!;
-  assert.equal(lod.target, 'rendering');
-  assert.deepEqual(lod.withheld ?? [], []);
-  assert.ok(lod.mesh.faces.some((f) => f.source === side && f.count > 0));
+  const lod = s.parts[0]!.meshForRendering!;
+  assert.equal(lod.tessParams!.target, 'rendering');
+  assert.deepEqual(lod.withheldFaces ?? [], []);
+  assert.ok(lod.faces.some((f) => f.source === side && f.count > 0));
   assert.ok(!out.diagnostics.some((x) => x.severity === 'error'), JSON.stringify(out.diagnostics));
-  const k = [...lod.records!.entityId].indexOf(side);
-  assert.ok(lod.records!.triangles[k]! > 0 && lod.records!.filled[k] === 1);
-  assert.ok(Math.abs(lod.records!.area[k]! - 0.05) < 1e-6);
+  const k = [...lod.faceTriageRecords!.entityId].indexOf(side);
+  assert.ok(lod.faceTriageRecords!.triangles[k]! > 0 && lod.faceTriageRecords!.filled[k] === 1);
+  assert.ok(Math.abs(lod.faceTriageRecords!.area[k]! - 0.05) < 1e-6);
   // Its sewing the join's, which ran before the fill (a fresh measure has none: -1).
-  assert.ok([...lod.records!.unsewnEdges].every((x) => x >= 0), String([...lod.records!.unsewnEdges]));
-  const cls = classifyAll(lod.records!, TARGETS.rendering, { linearDeflection: 0.1, angularDeflection: 0.5 }).faces;
+  const unsewn = [...lod.faceTriageRecords!.unsewnEdges];
+  assert.ok(unsewn.every((x) => x >= 0), String(unsewn));
+  const cls = classifyAll(lod.faceTriageRecords!, TARGETS.rendering, { linearDeflection: 0.1, angularDeflection: 0.5 })
+    .faces;
   assert.equal(cls.find((f) => f.entityId === side)!.criteria['crit-complete'].class, 'warn');
   assert.ok(cls.filter((f) => f.entityId !== side).every((f) => f.criteria['crit-complete'].class === 'pass'));
   // Through the fallback: not asked. (Under analysis it is, but so it is for the slivers' smallest angles
@@ -287,7 +290,7 @@ test('fill: a sliver wider than the deflection filled where narrower than its to
   const rm = { ...r, measures: oracleMeasures(m).map((x) => ({ ...x, valid: true })) };
   const scene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], materials: [], layers: [],
     overrides: [], properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }],
-      properties: {}, origin: [0, 0, 0], lods: [], brep: { model: m } }] });
+      properties: {}, origin: [0, 0, 0], brep: { model: m } }] });
   const on = await tessellateScene(scene(), backend(rm), { target: 'rendering', linearDeflection: D });
   // (The target's verdict on the face filled aside: crit-complete's warning, as for any face the fill alone meshed.)
   const verdict = (x: { code?: string }) => x.code === 'face.verdict' || x.code === 'target.summary';

@@ -1,15 +1,15 @@
 // Faces' outlines from the B-rep model, whatever format it came from: where a face fails to mesh, or a whole part
 // does, a viewer can still show where its faces are. Each face's edges (once each per face) as polylines along their
-// 3D curves from start to end (`edgeParams`); circles and ellipses stepped by the deflections, other curves subdivided
-// until each segment's midpoint is within the linear deflection; an edge without a 3D curve along its p-curve on the
-// face's surface where both evaluate, else straight between its vertices. Approximate: for
-// finding a face, not meshing it. cad-scene's tessellateScene outlines faces that fail to mesh with it.
+// 3D curves from start to end (cad-geom's edgeParams); circles and ellipses stepped by the deflections, other curves
+// subdivided until each segment's midpoint is within the linear deflection; an edge without a 3D curve or parameters
+// along its p-curve on the face's surface where both evaluate, else straight between its vertices. Approximate: for
+// finding a face, not meshing it. tessellateScene outlines faces that fail to mesh with it.
 
-import { type BrepData, rowCount } from './data.ts';
-import { curve as decodeCurve } from './decode.ts';
-import { curveEvaluator, type CurveEvaluator, edgeParams, surfaceEvaluator, type SurfaceEvaluator,
-  type Vec } from './geometry.ts';
-import { LOOP_KIND } from './layout.ts';
+import { type BrepData, curveEvaluator, type CurveEvaluator, decode, LOOP_KIND, rowCount, surfaceEvaluator,
+  type SurfaceEvaluator } from '@ncotb/cad-brep';
+import { Geometry, geomModule } from '@ncotb/cad-geom';
+
+type Vec = number[];
 
 export interface OutlineOptions {
   /** Maximum distance between a polyline and its curve, in millimetres. */
@@ -67,7 +67,7 @@ function sample(at: (t: number) => Vec, t0: number, t1: number, conicRadius: num
  * ellipse by steps for its largest radius, anything else by subdivision.
  */
 function sampling(d: BrepData, c: number): { kind: 'line' | 'polyline' | 'other' } | { kind: 'conic'; radius: number } {
-  const x = decodeCurve(d, c);
+  const x = decode.curve(d, c);
   if (x.kind === 'trimmed') return sampling(d, x.basis);
   if (x.kind === 'line' || x.kind === 'polyline') return { kind: x.kind };
   if (x.kind === 'circle') return { kind: 'conic', radius: x.radius };
@@ -75,9 +75,17 @@ function sampling(d: BrepData, c: number): { kind: 'line' | 'polyline' | 'other'
   return { kind: 'other' };
 }
 
-/** The outlines of the faces whose ids `only` holds (all if absent), in the part's coordinates minus `origin`. */
-export function faceOutlines(d: BrepData, origin: Vec, o: OutlineOptions, only?: ReadonlySet<number>):
-  FaceOutlines {
+/**
+ * The outlines of the faces whose ids `only` holds (all if absent), in the part's coordinates minus `origin`. Each
+ * edge's parameters are cad-geom's, by `geometry` (a Geometry of `d`'s buffer, the caller's to dispose of) or, absent,
+ * one opened on the thread's module for the call (geomModule: GeometryError 'notReady' before cad-geom's init).
+ */
+export function faceOutlines(d: BrepData, origin: ArrayLike<number>, o: OutlineOptions, only?: ReadonlySet<number>,
+  geometry?: Geometry): FaceOutlines {
+  if (!geometry) {
+    using g = new Geometry(geomModule(), new Uint8Array(d.buffer));
+    return faceOutlines(d, origin, o, only, g);
+  }
   const curves = new Map<number, CurveEvaluator | undefined>();
   const surfaces = new Map<number, SurfaceEvaluator | undefined>();
   const flat: number[] = [], outlines: FaceOutlines['outlines'] = [], faces: number[] = [];
@@ -86,7 +94,7 @@ export function faceOutlines(d: BrepData, origin: Vec, o: OutlineOptions, only?:
     outlines.push({ source, start: flat.length / 3, count: pts.length });
     for (const q of pts) flat.push(q[0]! - origin[0]!, q[1]! - origin[1]!, q[2]! - origin[2]!);
   };
-  const vertex = (v: number) => Array.from(d.vertex.point.subarray(3 * v, 3 * v + 3));
+  const vertex = (v: number): Vec => Array.from(d.vertex.point.subarray(3 * v, 3 * v + 3));
   for (let f = 0; f < rowCount(d, 'face'); f++) {
     const id = d.face.id[f] || f;
     faces.push(id);
@@ -99,8 +107,8 @@ export function faceOutlines(d: BrepData, origin: Vec, o: OutlineOptions, only?:
         if (seen.has(e)) continue;
         seen.add(e);
         const c = d.edge.curve[e]!, s = d.edge.start[e]!, t = d.edge.end[e]!;
-        const ev = c >= 0 ? curveEvaluator(d, c, curves) : undefined;
-        const r = ev && edgeParams(d, e, ev);
+        const ev = c >= 0 ? curveEvaluator(d, c, curves) : undefined, ep = ev && geometry.edgeParams(e);
+        const r: [number, number] | undefined = ep && ep.status === 'ok' ? [ep.t0, ep.t1] : undefined;
         if (ev && r && r.every(Number.isFinite)) {
           const how = sampling(d, c);
           let pts: Vec[];

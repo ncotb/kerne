@@ -14,6 +14,7 @@ import { after, test } from 'node:test';
 import { hasCode, MESH_PROFILES, TARGETS, type TessellationResult } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bindingOf, KerneTessellator, VERSION, workerIsolation } from '../src/index.ts';
+import { ANALYSES, MODELS as TESS_MODELS } from '../native/test/models.ts';
 
 const pkg = path.join(import.meta.dirname, '..');
 const binding = path.join(pkg, 'dist', `tess_kerne-${process.platform}-${process.arch}.node`);
@@ -151,6 +152,58 @@ test('runAs native: the binding meshes each model as the WebAssembly module does
   }
   // (Most the same triangles: those that aren't are those with spheres.)
   assert.ok(differ.length <= 2, differ.join(', '));
+});
+
+test('the model and the analysis at any byte offset (a view deserialized from a worker\'s message) meshed as at '
+  + 'offset 0, natively and as WebAssembly, the analysis read; one that isn\'t an analysis refused with '
+  + 'kerne.analysisRefused, the part meshed without it', async (t) => {
+  // (poleLunes with lunesEdgePast's analysis meshes otherwise than without it: that the analysis was read shows.)
+  const model = new Uint8Array(TESS_MODELS.poleLunes().finish().buffer), analysis = ANALYSES.lunesEdgePast!.data();
+  const at = (b: Uint8Array, offset: number) => {
+    const out = new Uint8Array(new ArrayBuffer(offset + b.length + 8), offset, b.length);
+    out.set(b);
+    return out;
+  };
+  const refused = (r: TessellationResult) => r.diagnostics.filter((d) => hasCode(d, 'kerne.analysisRefused'))
+    .map((d) => hasCode(d, 'kerne.analysisRefused') ? d.data.size : -1);
+  const mesh = (r: TessellationResult) => [...r.indices].join(',') + '|' + [...r.positions].join(',');
+  for (const runAs of ['native', 'wasm'] as const) {
+    if (runAs === 'native' && !fs.existsSync(binding)) {
+      await t.test(runAs, (s) => s.skip(notBuilt));
+      continue;
+    }
+    await t.test(runAs, async () => {
+      const k = new KerneTessellator();
+      await k.init({ runAs });
+      const run = (data: Uint8Array, a?: Uint8Array) => k.tessellate({ ...req(data), linearDeflection: 0.01,
+        edgeAngularDeflection: 0.26, ...(a ? { analysis: a } : {}) });
+      const plain = await run(model), aligned = await run(at(model, 0), at(analysis, 0));
+      assert.equal(aligned.ranAs, runAs);
+      assert.deepEqual(refused(aligned), []);
+      assert.notEqual(mesh(aligned), mesh(plain));
+      for (const offset of [1, 4, 31]) {
+        for (const [m, a] of [[offset, 0], [0, offset], [offset, offset]] as const) {
+          const r = await run(at(model, m), at(analysis, a));
+          assert.deepEqual(refused(r), [], `model at ${m}, analysis at ${a}`);
+          assert.equal(mesh(r), mesh(aligned), `model at ${m}, analysis at ${a}`);
+        }
+      }
+      // (Every analysis fixture, its model with it: each at unaligned offsets as aligned, to its last byte.)
+      for (const [name, x] of Object.entries(ANALYSES)) {
+        const m = new Uint8Array(TESS_MODELS[x.model]().finish().buffer), d = x.data();
+        const at0 = mesh(await run(m, at(d, 0)));
+        for (const offset of [1, 31]) assert.equal(mesh(await run(m, at(d, offset))), at0, `${name} at ${offset}`);
+      }
+      // (Not an analysis: its magic overwritten, at an aligned and an unaligned offset.)
+      for (const offset of [0, 3]) {
+        const bad = at(analysis, offset);
+        bad[0] = 0;
+        const r = await run(model, bad);
+        assert.deepEqual(refused(r), [analysis.length]);
+        assert.equal(mesh(r), mesh(plain));
+      }
+    });
+  }
 });
 
 test('runAs native: progress reported; a progress function that throws stops the call, the error the caller\'s, '

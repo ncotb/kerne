@@ -55,6 +55,8 @@ interface OcctModule {
   /** The native route: a part's cad-brep buffer built by the builder (builds before phase 7 lack it). */
   _occt_tessellate_model?(data: number, len: number, lin: number, ang: number, ox: number, oy: number,
     oz: number): number;
+  /** Per vertex, its class's smallest vertex, by the model's edges (builds before classes by topology lack it). */
+  _occt_split_of?(): number;
   _occt_free(): void;
 }
 
@@ -66,16 +68,21 @@ const KINDS: EdgeKind[] = ['shared', 'seam', 'free', 'degenerate'];
  * 13 ***`, `**** ERR StepFile : Incorrect Syntax : ...`); see the package's docs/dev-notes.md.
  */
 export const MAX_MESSAGES = 10;
+/** The most characters of OCCT's messages kept per part, all messages together (MAX_MESSAGES). */
 export const MAX_MESSAGE_CHARS = 1000;
 
 /** Changes when this adapter's results change for the same module, so that cached results from before aren't read. */
-const ADAPTER = 8;
+const ADAPTER = 9;
 
 /** Collects one tessellate call's messages, within the limits. Exported for the tests. */
 export class Messages {
+  /** The messages kept, each with the characters cut from its end to stay within MAX_MESSAGE_CHARS. */
   readonly kept: { text: string; charsLeftOut: number }[] = [];
+  /** The characters kept so far, over all of `kept`. */
   chars = 0;
+  /** The messages left out whole, past MAX_MESSAGES or once MAX_MESSAGE_CHARS is reached. */
   dropped = 0;
+  /** Takes one printed message, less the asterisks around it; one empty without them is ignored. */
   add(text: string): void {
     const t = text.replace(/^\*+\s*|\s*\*+$/g, '');
     if (!t) return;
@@ -84,6 +91,7 @@ export class Messages {
     this.kept.push({ text: kept, charsLeftOut: t.length - kept.length });
     this.chars += kept.length;
   }
+  /** An 'occt.printed' warning per message kept, and one 'occt.printedLeftOut' counting those dropped, if any. */
   diagnostics(): Diagnostic[] {
     const d: Diagnostic[] = this.kept.map((k) => coded('warning', 'occt.printed', k));
     if (this.dropped) d.push(coded('warning', 'occt.printedLeftOut', { count: this.dropped }));
@@ -144,16 +152,28 @@ async function wasmId(bytes: BufferSource): Promise<string> {
  */
 export type OcctRoute = 'step' | 'native';
 
+/** An OcctTessellator's options, fixed at construction. */
 export interface OcctOptions {
   /** Default 'native'. */
   route?: OcctRoute;
 }
 
+/**
+ * The OCCT backend: meshes a part's cad-brep buffer (the native route) or STEP text with OCCT built to WebAssembly
+ * (this package's build unless `init` is given a host's), reporting each triangle's face, edges, curves and OCCT's
+ * printed messages. Call `init` first.
+ */
 export class OcctTessellator implements Tessellator {
+  /**
+   * The backend's name, license and formats ('cad-brep' and 'step' on the native route, 'step' alone on the STEP
+   * route); `init` sets `version` to name the build, the module's hash (where it had its bytes), the adapter and the
+   * native route, so cache keys tell builds apart.
+   */
   readonly info: TessellatorInfo = {
     name: 'occt', version: 'OCCT 8.1 (3d097a0328)', license: 'LGPL-2.1-only WITH OCCT-exception-1.0',
     formats: ['step'], supportsFaceIds: true, supportsEdges: true, supportsCurves: true,
   };
+  /** How parts reach OCCT (the option, else 'native'). */
   readonly route: OcctRoute;
 
   constructor(opts: OcctOptions = {}) {
@@ -294,9 +314,13 @@ export class OcctTessellator implements Tessellator {
       faces.push({ entityId: id(faceData[i]!), start: faceData[i + 1]!,
         count: faceData[i + 2]! });
     }
-    // (Classes by position until the backend reports its own: split.ts.)
-    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
-      ...splitByPosition(positions), splitOfBy: 'position' };
+    // (Classes by topology: the wrapper's, from the model's edges, native/occt_tess.cpp; the array only where some
+    // vertex is a split of another. A module built before has none: by position then, each fan of a point its own.)
+    const splitOf = m._occt_split_of ? u32(m._occt_split_of(), nv) : undefined;
+    const classes: Pick<TessellationResult, 'splitOf' | 'splitOfBy'> = splitOf
+      ? { ...(splitOf.some((x, v) => x !== v) ? { splitOf } : {}), splitOfBy: 'topology' }
+      : { ...splitByPosition(positions, indices), splitOfBy: 'position' };
+    const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics, ...classes };
     const nm = req.measures ? m._occt_num_measures?.() ?? 0 : 0;
     if (nm) {
       const at = m._occt_measures!() >> 3;
@@ -371,6 +395,7 @@ export class OcctTessellator implements Tessellator {
     return this.m?.HEAPU8.buffer.byteLength ?? 0;
   }
 
+  /** Drops the module; `init` loads it again. */
   dispose(): void {
     this.m = undefined;
     this.instantiate = undefined;

@@ -8,6 +8,7 @@ export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase,
   type RequestTimes, type RunOptions } from './pool.ts';
 export type { BackendSpec, JobSpec, KerneWorker } from './protocol.ts';
 export { NO_BACKEND, oracleHere } from './serve.ts';
+export { poolTriage, TRIAGE_JOB_EXPORT, type TriageRunner } from './triage.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
 /** A pool's handle on a module Web Worker whose entry serves the protocol (serveWebWorker). */
@@ -23,6 +24,7 @@ export function webWorkerHandle(w: Worker): KerneWorker {
   };
 }
 
+/** Starts a module Web Worker on this package's worker.browser.ts: KernePool's default spawn here. */
 export function spawnWebWorker(): KerneWorker {
   // In one expression, as bundlers (Vite) recognize a worker entry.
   return webWorkerHandle(new Worker(new URL('./worker.browser.ts', import.meta.url), { type: 'module' }));

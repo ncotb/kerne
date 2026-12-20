@@ -1,8 +1,8 @@
 // pcurveReplace: a source's p-curve off its edge's curve (its image farther than the tolerance, either way, or its
-// ends off the edge's vertices) replaced by the projection of the edge's curve where the projection is nearer (its
-// error, |S(p(t)) - C(t)| at the same parameter, bounds both ways). On a plane the p-curve is dropped instead: planes'
-// p-curves are exact for every consumer, so stay absent. A projection in several pieces (a pole's jump between
-// them) can't be one p-curve in the curve's parameter, so isn't used.
+// ends off the edge's vertices) replaced by the projection of the edge's curve where the projection is nearer by
+// `NEARER_BY` (its error, |S(p(t)) - C(t)| at the same parameter, bounds both ways). On a plane the p-curve is dropped
+// instead: planes' p-curves are exact for every consumer, so stay absent. A projection in several pieces (a pole's
+// jump between them) can't be one p-curve in the curve's parameter, so isn't used.
 
 import type { Geometry, Pcurve } from '@ncotb/cad-geom';
 import type { ProjectionWhy } from '@ncotb/cad-scene';
@@ -37,6 +37,13 @@ export function projected(g: Geometry, c: number, p: ReturnType<Geometry['projec
 }
 
 /**
+ * How much nearer, as a share of the given p-curve's deviation, the projection must be to replace it. A projection
+ * that replaced it before is fitted again with its knots an ulp apart, its poles moved by rounding, and measured
+ * nearer by as little: without a margin it replaces itself at every healing.
+ */
+export const NEARER_BY = 1e-6;
+
+/**
  * What replaces coedge `c`'s given p-curve, whose deviation (the larger of its image's and its ends') is `given`; a
  * curve is in the parameter of the projection's `range` (the face API's edge range), which the caller maps onto its
  * own.
@@ -44,8 +51,9 @@ export function projected(g: Geometry, c: number, p: ReturnType<Geometry['projec
 export function replacement(g: Geometry, c: number, onPlane: boolean, given: number): Replacement {
   const p = g.projectCoedge(c);
   if (!('pieces' in p) || !USABLE.has(p.status)) return { kind: 'none', why: 'notMade', error: NaN };
-  if (!((p as Pcurve).error < given)) return { kind: 'none', why: 'notNearer', error: (p as Pcurve).error };
-  if (onPlane) return { kind: 'drop', error: (p as Pcurve).error };
+  const error = (p as Pcurve).error;
+  if (!(error < given * (1 - NEARER_BY))) return { kind: 'none', why: 'notNearer', error };
+  if (onPlane) return { kind: 'drop', error };
   const r = projected(g, c, p);
   return 'why' in r ? { kind: 'none', ...r } : { kind: 'curve', ...r };
 }

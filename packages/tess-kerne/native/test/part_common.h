@@ -5,8 +5,8 @@
 #include <tess_kerne/criteria.h>
 #include <tess_kerne/edges.h>
 #include <tess_kerne/part.h>
-#include <tess_kerne/part_size.h>
 
+#include <cad_geom/part_size.h>
 #include <cad_geom/surface.h>
 #include <cad_geom/tolerance.h>
 

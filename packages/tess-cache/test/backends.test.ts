@@ -43,7 +43,7 @@ test("each backend's results from a directory, in a new process's store, equal t
     assert.deepEqual(await tessellateScene(scene, first, opts), expected);
     const second = new CachedTessellator(direct, new FileStore({ dir }));
     assert.deepEqual(await tessellateScene(scene, second, opts), expected);
-    assert.deepEqual(second.stats(), { hits: expected.meshes.size, failureHits: 0, misses: 0, errors: 0 });
+    assert.deepEqual(second.stats(), { hits: expected.meshes.size, misses: 0, errors: 0 });
     direct.dispose();
   }
 });
@@ -74,7 +74,7 @@ test('in front of a worker pool, a cached part never reaches a worker', { skip }
   }
 });
 
-test("through a worker pool, traps are cached, a timeout and a worker's exit aren't", async () => {
+test("through a worker pool, no failure is cached: a trap, a timeout, a worker's exit", async () => {
   const backend = { module: import.meta.resolve('../../kerne-workers/test/fake-backend.ts'),
     export: 'FakeTessellator' };
   const req = (...data: number[]): TessellationRequest => (
@@ -89,17 +89,16 @@ test("through a worker pool, traps are cached, a timeout and a worker's exit are
   await a.init();
   try {
     for (let i = 0; i < 2; i++) {
-      // (The timeout never from the cache; the trap from it the second time; the exit the pool's, never cached.)
       await assert.rejects(a.tessellate(req(1)), (e) => e instanceof TessellationError && e.code === 'timeout'
-        && e.timeoutMs === 300 && e.cachedAt === undefined);
+        && e.timeoutMs === 300);
       await assert.rejects(a.tessellate(req(2)), (e) => e instanceof TessellationError && e.code === 'trap'
-        && (e.cachedAt === undefined) === (i === 0) && /RuntimeError: unreachable/.test(e.message));
+        && /RuntimeError: unreachable/.test(e.message));
       await assert.rejects(a.tessellate(req(5)), (e) => e instanceof PoolError && e.code === 'workerLost'
         && /exited with code 3/.test(e.message));
     }
-    // The timeout and the exit sent twice each, the trap once.
-    assert.equal(c.sent, 5);
-    assert.deepEqual(a.stats(), { hits: 1, failureHits: 1, misses: 5, errors: 0 });
+    // Each sent twice.
+    assert.equal(c.sent, 6);
+    assert.deepEqual(a.stats(), { hits: 0, misses: 6, errors: 0 });
   } finally {
     a.dispose();
   }

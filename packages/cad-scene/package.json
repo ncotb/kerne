@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@ncotb/cad-brep": "0.5.0",
+    "@ncotb/cad-geom": "0.5.0",
     "@ncotb/cad-oracle": "0.5.0"
   }
 }

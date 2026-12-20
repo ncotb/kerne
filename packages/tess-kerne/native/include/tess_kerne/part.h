@@ -379,14 +379,30 @@ struct PartOptions {
    */
   double areaBalance = 0.02;
   /**
-   * A face whose mesh is over its patch (patchRatio's: its triangles' 3D area over their (u, v) area times |S_u x S_v|
-   * at each centroid) past 1 + this, after the rounds and areaBalance, meshed again with its triangles thinner than
-   * the refinement floor held to the angle too (SurfaceCriteria::setHoldThin): their facets, waived, tilt by up to
-   * the angle, each adding area by up to 1 / cos of its tilt. Kept where it's ok, not capped where it wasn't, and at
-   * most half as far over its patch (the triangles it still refuses judged as any face's); else put back as it was.
-   * Where any is kept, the rounds once more and areaBalance again (the neighbours whose edges they split). 0: never.
+   * Deflections::thinTilt's bound per face, at most this times its triangles without it (default 2); 0 or less: no
+   * limit. Where a stretched metric gives a face triangles thinner than the floor everywhere, refining those the bound
+   * refuses makes more of them, some tilted again, and the face's count and rounds grow without settling. Where a
+   * face's mesh under the bound, past thinTiltBudgetFloor triangles, passes this times its count without it (as last
+   * measured; before any, its expected count, FaceMesh::capExpected), that count is measured again on the face's
+   * boundary as it is: past this times it, the face is meshed without the bound for the rest of the part
+   * (FaceMesh::thinTiltDropped, an info), else under it again. A face whose count grows for other reasons (its edges
+   * split by its neighbours) keeps the bound.
    */
-  double thinTiltLimit = 0.02;
+  double thinTiltBudget = 2;
+  /**
+   * thinTiltBudget applies to faces past this many triangles under the bound; default 0, every face. A floor would
+   * spare small faces the measuring (a small torus's 200 triangles can double under the bound at the angle, k = 1),
+   * but leaves small stretched faces refining under the bound to a worse area than without it.
+   */
+  double thinTiltBudgetFloor = 0;
+  /**
+   * After the split rounds, a face thinTiltBudget left without the bound whose mesh is past 1 + this over its patch
+   * (its 3D area against its (u, v) area times |S_u x S_v|) gets the bound back, meshed again under it and the rounds
+   * run once more (FaceMesh::thinTiltRestored); default 0.05, half retryRatio; 0 or less, never. At the measure, a
+   * face's mesh without the bound is over its patch whether the bound would have run away on it or not; only after
+   * the rounds does a face that needed the bound stay over.
+   */
+  double thinTiltRestore = 0.05;
 };
 
 /** FaceMesh::thinByAngle's bins: under 1, 2, 5, 8 and 10 degrees, and the rest. */
@@ -400,6 +416,13 @@ bool failedForCrossing(FaceCause c);
 
 /** FaceMesh::inserted's kinds: size, thinness, mesh2d's refusal kinds 0 to 7, and kept from the last mesh. */
 constexpr int kInsertionKinds = 11;
+
+/**
+ * How a face's worst distance or angle is known (FaceMesh::deviationMeasure, angleMeasure): exact; bounded (an upper
+ * bound, within the limit the face was meshed to, so it proves the face within it); sampled (the worst at samples, a
+ * lower bound: past the limit, the face is past it; within it, within unproven); unmeasured (no value).
+ */
+enum class Measure : uint8_t { unmeasured, exact, bounded, sampled };
 
 struct FaceMesh {
   /**
@@ -432,6 +455,32 @@ struct FaceMesh {
   std::vector<Vec3> points;
   /** Unit normals, the face's (the surface's, turned where the face's sense is false); at a pole, the limit. */
   std::vector<Vec3> normals;
+  /**
+   * Each point's (u, v) on the face's surface: the mesher's own, the boundary's domain points (where an edge sample
+   * can lie off the surface: FaceMesh::offSurface), a pole's at its fan's middle.
+   */
+  std::vector<cadgeom::Vec2> uv;
+  /**
+   * Of `points`, the boundary's (edge samples, first) and those lifted from the mesher's (u, v) (after them, each
+   * exactly the surface's point there); past liftedPoints the copies and fans' poles.
+   */
+  size_t boundaryPoints = 0, liftedPoints = 0;
+  /**
+   * Its triangles' worst distance from its surface (mm) and worst angle between a facet's normal and its surface's
+   * (radians, the face's sense), each with how it's known (Measure; PartMesher's measureFaces): the distance between
+   * a point of a triangle and the surface's point at the same barycentric (u, v), and the angle between the facet's
+   * normal and the surface's normal there (the mesh judge's, at the nearest point, differs by about the distance times
+   * the curvature). Bounded only where every triangle's bound is within the limit the face was meshed to (max(d, tol);
+   * the angular deflection), else sampled; NaN where unmeasured.
+   */
+  Measure deviationMeasure = Measure::unmeasured, angleMeasure = Measure::unmeasured;
+  double deviationValue = NAN, angleValue = NAN;
+  /**
+   * The triangles the angle above leaves out by the crit-angle rule every backend's mesh is judged by (cad-geom's
+   * facet_rule.h): below the floor, at a pole or an apex, by a fold, a fold's sliver, unresolved in float32, loose at
+   * the boundary, or thin and uncertain in its rounding. Not measured, counted.
+   */
+  uint32_t angleExcluded = 0;
   /** Counterclockwise about the normal, 3 indices each; none with two corners at one point (a pole line's). */
   std::vector<int32_t> triangles;
   /**
@@ -541,6 +590,13 @@ struct FaceMesh {
   double cap = 0, capExpected = 0;
   /** The cap PartOptions::memoryBudget lowered its last meshing's from, else 0. */
   double capBeforeMemory = 0;
+  /**
+   * Where PartOptions::thinTiltBudget left it without the thin facets' tilt bound: its count under the bound that
+   * passed the budget, and its count without it that the budget is a multiple of; else 0 and 0.
+   */
+  double thinTiltDropped = 0, thinTiltFree = 0;
+  /** Left without the bound, then given it back after the rounds (PartOptions::thinTiltRestore). */
+  bool thinTiltRestored = false;
   /** The stretch cap PartOptions::elementaryStretchBudget raised its first criteria's to, else 0. */
   double gradedStretch = 0;
   /** Where PartOptions::freeFormStretchBudget left it its own stretch: its capped metric's expected count; else 0. */
@@ -558,17 +614,6 @@ struct FaceMesh {
   bool holesOnly = false;
   /** Its boundary's FaceBoundary::foldsRepaired. */
   int foldsRepaired = 0;
-};
-
-/**
- * What PartOptions::thinTiltLimit's pass saw of a face (record only): the patch ratio it judged (0: not judged, the
- * face not ok, frozen or without triangles), whether it held the face's thin triangles (0 no, 1 held and put back, 2
- * held and kept), and the face's triangles as the pass found it (the rounds after it may mesh the face again).
- */
-struct ThinRecord {
-  double ratio = 0;
-  int held = 0;
-  size_t trianglesBefore = 0;
 };
 
 class PartMesher {
@@ -589,20 +634,16 @@ public:
    */
   int ringsShrunk() const;
   int ringFacesRemeshed() const;
-  /** PartOptions::thinTiltLimit's faces meshed again, and those kept so. */
-  int thinRemeshed() const;
-  int thinKept() const;
   /** The most bytes the kept verdicts took at once, as estimated (PartOptions::verdictBudget): for tests. */
   size_t verdictPeak() const;
-  /** Face f's ThinRecord. */
-  const ThinRecord& thinRecord(int f) const;
   /**
    * Face f's points' topological keys, in FaceMesh::points' order, for the classes of output vertices that are one
-   * point (the C API's tc_split_of): a point at a model vertex's point that ends an edge the face uses, that vertex's
-   * key (v); else at a sample of an edge the face uses (a model edge or a pseudo-edge), that sample's
-   * (kEdgeKey | e << 32 | i); else kNoKey, the face's own. Matched by exact position (-0 as 0), the least key where
-   * several are there (a vertex's before an edge's). Faces share a point by sharing its key, so points that only
-   * coincide in space stay apart.
+   * point (the C API's tc_split_of): a point at a model vertex's point that ends an edge the face uses, the key of the
+   * vertex's fan the face is in (the faces at the vertex joined through the edges there: shells meeting only at the
+   * vertex, or one shell pinched there, a class each, so a mesh with classes by topology is manifold there); else at a
+   * sample of an edge the face uses (a model edge or a pseudo-edge), that sample's (kEdgeKey | e << 32 | i); else
+   * kNoKey, the face's own. Matched by exact position (-0 as 0), the least key where several are there (a vertex's
+   * before an edge's). Faces share a point by sharing its key, so points that only coincide in space stay apart.
    */
   static constexpr uint64_t kNoKey = ~uint64_t{0}, kEdgeKey = uint64_t{1} << 63;
   void boundaryKeys(int f, std::vector<uint64_t>& keys) const;

@@ -35,28 +35,40 @@ export const AREA_ORACLE_ID = `cad-oracle 9 (${JUDGE_RELATIVE}, relTol ${JUDGE_R
   : ', no projections'})`;
 
 /**
- * cad-oracle as the mesh judge (cad-scene's MeshJudge, matched structurally): `judge(model, r, deflection)` the faces
- * of `r` judged against the model (Oracle.judgeMesh), an Oracle opened for the call. kerne-workers' worker sets it
- * as cad-scene's mesh judge, so records give every backend's faces crit-distance and crit-angle.
+ * cad-oracle as the mesh judge (cad-scene's MeshJudge, matched structurally): `judge(model, r, deflection, angle)`
+ * the faces of `r` judged against the model (Oracle.judgeMesh), an Oracle opened for the call. kerne-workers' worker
+ * sets it as cad-scene's mesh judge, so records give every backend's faces crit-distance and crit-angle.
  */
 export function meshJudge(module: OracleModule): {
   readonly name: string;
-  judge(model: { buffer: ArrayBuffer }, r: JudgedMesh, deflection: number): MeshJudgement;
+  judge(model: { buffer: ArrayBuffer }, r: JudgedMesh, deflection: number, angle?: number): MeshJudgement;
 } {
   return {
     name: 'cad-oracle',
-    judge(model, r, deflection) {
+    judge(model, r, deflection, angle) {
       using o = new Oracle(module, model.buffer);
-      return o.judgeMesh(r, deflection);
+      return o.judgeMesh(r, deflection, angle);
     },
   };
 }
 
 /** A face's area and perimeter (the model's units) and the area's error estimate, as cad-scene's FaceArea. */
-export interface JudgedArea { area: number; perimeter: number; error: number }
+export interface JudgedArea {
+  /** The face's area (mm^2). */
+  area: number;
+  /** Its perimeter (mm), a seam counted twice. */
+  perimeter: number;
+  /** The area's error estimate (mm^2). */
+  error: number;
+}
 
 /** What the area oracle reads of a model: its buffer and its faces' ids (cad-brep's BrepData has both). */
-export interface ModelLike { buffer: ArrayBuffer; face: { id: ArrayLike<number> } }
+export interface ModelLike {
+  /** The model's buffer (cad-brep's format). */
+  buffer: ArrayBuffer;
+  /** Its faces' ids, by row. */
+  face: { id: ArrayLike<number> };
+}
 
 /**
  * Whether judging projects, itself, the coedges without p-curves of the faces it can't trust otherwise (no projection

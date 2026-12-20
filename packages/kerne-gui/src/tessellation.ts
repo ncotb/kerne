@@ -9,13 +9,15 @@
 // profiles.ts), or custom deflections.
 
 import { EDGE_ANGLE_RATIO, FallbackTessellator, MESH_PROFILES, meshDeflections, poolTidier, TARGET_NAMES, TARGETS,
-  type Deflections, type FullDeflections, type MeshProfile, type TargetName, type Tessellator } from '@ncotb/cad-scene';
+  type FullDeflections, type MeshProfile, type TargetName, type Tessellator } from '@ncotb/cad-scene';
 import { FIXES_OFF_BY_DEFAULT, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, PCURVE_FIT_TOLERANCE } from
   '@ncotb/cad-heal/options';
 import { DEFAULT_MIN_ANGLE_DEGREES, KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import type { DeviceClass } from './device.ts';
+import type { Slot } from './mesh-lending.ts';
 import { CachedTessellator, IndexedDbStore, storageLimit, type CacheStats } from '@ncotb/tess-cache/browser';
-import { DEFAULT_TIMEOUT_MS, KernePoolBase, PooledTessellator, webWorkerHandle } from '@ncotb/kerne-workers/browser';
+import { DEFAULT_TIMEOUT_MS, KernePoolBase, PooledTessellator, poolTriage, webWorkerHandle }
+  from '@ncotb/kerne-workers/browser';
 import { StepTessellator } from '@ncotb/step-export';
 
 export type Backend = 'occt' | 'smlib' | 'kerne';
@@ -135,6 +137,9 @@ export const TARGET: TargetName = 'rendering';
 /** cad-scene's module in the pool's workers: the key the viewer's tess-worker.ts gives it (for its tidyJob). */
 export const TIDY_MODULE = '@ncotb/cad-scene';
 
+/** kerne-workers' triage job in the pool's workers: the key tess-worker.ts gives it (poolTriage's module). */
+export const TRIAGE_MODULE = '@ncotb/kerne-workers/triage-job';
+
 /**
  * The target the settings mesh for: TARGET where they have none (an older recording's). Every meshing has one; with
  * tess-kerne's debugging switch on (keepsFailing) its faces in error are kept in the mesh (tessellateScene's
@@ -188,13 +193,21 @@ export function fallbackOf(s: Pick<TessellationSettings, 'backend' | 'fallback'>
 }
 
 /**
- * The level the settings make, as chooseLod is asked for it: their deflections (radians), the smallest angle they ask
- * (minAngleOf, else their target's, which tessellateScene asks then) and their target (targetOf).
+ * The limits a mesh from the file is chosen by under the settings (cad-scene's chooseFileMeshes and judgeFileMeshes):
+ * their target (targetOf) and deflections (millimetres and radians).
  */
-export function wantedOf(s: TessellationSettings): Deflections & { minAngle?: number; target: TargetName } {
-  const target = targetOf(s), min = minAngleOf(s) ?? TARGETS[target].meshing.minAngle;
-  return { ...meshDeflections(deflectionsOf(s)), ...(min !== undefined ? { minAngle: min } : {}), target };
+export function limitsOf(s: TessellationSettings): { target: TargetName; linearDeflection: number;
+  angularDeflection: number } {
+  const { linearDeflection, angularDeflection } = meshDeflections(deflectionsOf(s));
+  return { target: targetOf(s), linearDeflection, angularDeflection };
 }
+
+/** Each target's slot on a part, the one the viewer draws under that target (cad-scene's tessellateScene fills it). */
+export const SLOT_OF = { rendering: 'meshForRendering', manufacturing: 'meshForManufacturing',
+  analysis: 'meshForAnalysis' } as const satisfies Record<TargetName, Slot>;
+
+/** The slot the settings draw: their target's. */
+export const slotOf = (s: TessellationSettings): Slot => SLOT_OF[targetOf(s)];
 
 /**
  * What tessellateScene takes for the settings: the profile by name, or the custom deflections (in radians), both
@@ -275,10 +288,11 @@ export class Tessellation {
         return { pool, tess: cached ?? step };
       };
       const first = make(s.backend);
-      // (The fallback's tidying of a part (join, zip, fill, orient: seconds for some) in the primary's pool, not this
-      // worker, which would stop handing out parts meanwhile.)
+      // (The fallback's tidying of a part (join, zip, fill, orient: seconds for some) and its triage in the primary's
+      // pool, not this worker, which would stop handing out parts meanwhile.)
       const tess = fallback ? new FallbackTessellator(first.tess, make(fallback).tess,
-        { tidier: poolTidier(first.pool, TIDY_MODULE) }) : first.tess;
+        { tidier: poolTidier(first.pool, TIDY_MODULE), triage: poolTriage(first.pool, TRIAGE_MODULE) })
+        : first.tess;
       this.current = { key, tess, pool: first.pool, caches, debug, ...(store ? { limit: store.maxBytes } : {}) };
       this.pools++;
       try {
@@ -304,8 +318,7 @@ export class Tessellation {
     // (Each backend's cache's, the primary's first: counted since the pool was made.)
     const caches = c.caches.map((t) => ({ backend: t.info.name, stats: t.stats() }));
     const sum = (k: keyof CacheStats) => caches.reduce((n, x) => n + x.stats[k], 0);
-    const cache: CacheStats = { hits: sum('hits'), failureHits: sum('failureHits'), misses: sum('misses'),
-      errors: sum('errors') };
+    const cache: CacheStats = { hits: sum('hits'), misses: sum('misses'), errors: sum('errors') };
     return { backend, cache, caches, ...(c.limit !== undefined ? { cacheLimit: c.limit } : {}), pools: this.pools };
   }
 

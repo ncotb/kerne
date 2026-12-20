@@ -13,17 +13,20 @@
 // accept() bounds a triangle's deviation from the surface on planes, cylinders, B-splines and tori by the second
 // derivative bounds over its (u, v) box (Local::bounds), takes a sphere's exactly, a cone's and a torus's first by
 // their distance functions where those hold (distanceBound), and samples the rest, cones elsewhere among them (the
-// centroid and edges' middles: makeCriteria says why). The normals are sampled: the corners' within the angle of one
-// another and of the facet's own (a triangle turned over in 3D). No check of the facet's tilt for area: with its
-// corners on the surface and its normal within the angle of theirs, the patch it stands for is a graph over it, whose
-// area (the integral of 1 / cos of the normals' tilt) is at least the facet's. But a triangle thinner than the
-// refinement floor is held only to its corners' side, not to the angle (cornerNormalsRefusal), and its facet, tilted
-// past the angle, adds area by up to 1 / cos of its tilt: on a small torus (bug24383 #11's #11519, minor radius
-// 0.254 mm) such facets put the face over its area by percents (PartOptions::thinTiltLimit meshes such a face again
-// holding them). A mesh's area exceeds its face's also where the boundary's chords stand for a region past the boundary
-// curve (a band's on a sphere: PartOptions::areaBalance).
+// centroid and edges' middles: makeCriteria says why). A rational B-spline cad-geom proves exactly a cylinder, cone,
+// sphere or torus (exactlyElementary) takes that shape's closed form (a cylinder's as a cone's of semi-angle 0), on
+// its corners moved onto the shape, plus twice its residual (closedForm). The normals are sampled: the corners' within
+// the angle of one another and of the facet's own (a triangle turned over in 3D). No check of the facet's tilt for
+// area: with its corners on the surface and its normal within the angle of theirs, the patch it stands for is a graph
+// over it, whose area (the integral of 1 / cos of the normals' tilt) is at least the facet's. But a triangle thinner
+// than the refinement floor is held only to its corners' side, not to the angle (cornerNormalsRefusal), and its facet,
+// tilted past the angle, adds area by up to 1 / cos of its tilt: on a small torus (bug24383 #11's #11519, minor radius
+// 0.254 mm) such facets put the face over its area by percents, so their tilt is bounded too, at a multiple of the
+// angle (Deflections::thinTilt). A mesh's area exceeds its face's also where the boundary's chords stand for a region
+// past the boundary curve (a band's on a sphere: PartOptions::areaBalance).
 #include "tess_kerne/criteria.h"
 
+#include "cad_geom/elementary.h"
 #include "cad_geom/folds.h"
 #include "cad_geom/tolerance.h"
 
@@ -232,10 +235,13 @@ public:
   }
   Metric2 gridMetric(Vec2 p) const override { return interpolated(p); }
   void setCreases(std::vector<Crease> lines) override { creases_ = std::move(lines); }
-  void setHoldThin(bool hold) override { holdThin_ = hold; }
-  bool holdThin_ = false;
   /** Whether the surface is a plane (the narrow face's size cap, setBoundaryLoops). */
   void setPlane(bool plane) { plane_ = plane; }
+  /**
+   * The most the surface lies off the closed form's shape (cad-geom's Elementary::residual): a B-spline proven one. Its
+   * closed forms then take the corners moved onto the shape and add twice this (closedForm).
+   */
+  void setResidual(double residual) { residual_ = residual; }
   /** The face's folds (cad-geom's folds.h) as 3D polylines, the surface's points at their crossings. */
   void setFolds(std::vector<std::vector<Vec3>> folds) { folds_ = std::move(folds); }
 
@@ -337,11 +343,7 @@ public:
     Vec3 p[3];
     for (int i = 0; i < 3; i++)
       if (!corner(t[i], p[i])) return false;
-    if (kind_ == Kind::sphere) {
-      out = radius_ - pointTriangle(centre_, p);
-      return std::isfinite(out);
-    }
-    if (kind_ != Kind::none && distanceBound(p, out)) return true;
+    if (kind_ != Kind::none && closedForm(p, out)) return true;
     Bounds b;
     if (!bounded_ || !bounds(t, b, pieces)) return false;
     // (The least of the bounds the verdict takes: the sub-cells' too, cellDeviation.)
@@ -447,6 +449,10 @@ private:
     return it->second.st;
   }
   Status scaleNormal(Vec2 uv, Vec3& n, bool& folded) const override { return foldNormalAt(uv.x, uv.y, n, folded); }
+  void setThinTilt(bool on) override {
+    thinTiltOff_ = !on;
+    dropMemos();
+  }
   void dropMemos() const override {
     decltype(points_)().swap(points_);
     decltype(normals_)().swap(normals_);
@@ -692,14 +698,10 @@ private:
   /** The deviation within its limit (Refusal::none), in closed form, bounded or sampled, as the surface allows. */
   Refusal deviationWithin(const Vec2 t[3], const Vec3 p[3]) const {
     Bounds b;
-    double closedForm;
+    double closed;
     const double limit = deviationLimit(t, p);
-    if (kind_ == Kind::sphere) {
-      // (Every point of the flat triangle is inside the ball: its distance to the sphere is R - |x - c|.)
-      return radius_ - pointTriangle(centre_, p) <= limit ? Refusal::none : Refusal::deviationClosedForm;
-    }
-    if (kind_ != Kind::none && distanceBound(p, closedForm))
-      return closedForm <= limit ? Refusal::none : Refusal::deviationClosedForm;
+    if (kind_ != Kind::none && closedForm(p, closed))
+      return closed <= limit ? Refusal::none : Refusal::deviationClosedForm;
     if (bounded_) {
       // Sampled first, sparing the bound the many large triangles refinement refuses (what it measures, |S(x) - L(x)|
       // at the corners' barycentric (u, v), is at least the distance there, so its refusals err only to the strict
@@ -747,14 +749,29 @@ private:
     // (A facet with two corners on a pole line has rounding for a normal: no direction to judge.)
     double gl = norm(g), c = d_.angular > 0 ? std::cos(d_.angular) : 0;
     double longest = std::max({norm(p[1] - p[0]), norm(p[2] - p[1]), norm(p[0] - p[2])});
-    bool facet = gl > 1e-9 * longest * longest, thin = !fan && !holdThin_ && gl / longest <= floor_;
+    bool facet = gl > 1e-9 * longest * longest, thin = !fan && gl / longest <= floor_;
+    // (A thin facet's bound, Deflections::thinTilt; none without it or without an angle: -2 refuses no facet.)
+    const double thinC = !thinTiltOff_ && d_.thinTilt > 0 && d_.angular > 0
+      ? std::cos(std::min(d_.thinTilt * d_.angular, M_PI)) : -2;
     // (Near a fold the corners' normals turn back across it, so neither their facet nor their spread says anything:
     // refining there makes thinner triangles across it without end. Not a pole's fan, sized for its angle.)
     if (!fan && nearFold(p)) return Refusal::none;
     const bool deep = !fan && unresolved(t, p);
+    // (A thin triangle whose facet the output can't resolve stays unbounded: too thin for float32 (deep), or with a
+    // corner whose own point, which the output ships, is off the surface by enough to tilt its facet past the angle,
+    // its height x tan(angle). Refining there crowds points round the boundary point, whose triangles turn as
+    // shipped and which no collapse mends: lmp1NeedleOrder's #1040745.)
+    bool loose = false;
+    if (thin && !deep && thinC > -2) {
+      const double reach = gl / longest * std::tan(std::min(d_.angular, 0.5 * M_PI - 1e-9));
+      for (int i = 0; i < 3 && !loose; i++)
+        if (const Vec3* own = boundaryAt(t[i])) loose = norm(*own - p[i]) >= reach;
+    }
+    const double thinLimit = deep || loose ? -2 : thinC;
     for (int i = 0; i < 3; i++) {
       if (!has[i]) continue;
-      if (facet && ((!deep && facetAgainst(g, n[i])) || (!thin && dot(g, n[i]) < c * gl))) return Refusal::normalFacet;
+      if (facet && ((!deep && facetAgainst(g, n[i])) || dot(g, n[i]) < (thin ? thinLimit : c) * gl))
+        return Refusal::normalFacet;
       for (int j = i + 1; j < 3; j++)
         if (d_.angular > 0 && has[j] && dot(n[i], n[j]) < c) return Refusal::normalSpread;
     }
@@ -1034,6 +1051,41 @@ private:
     for (int i = 0; i < 3; i++)
       if (!std::isfinite(out[i]) || out[i] < 0) return false;
     return true;
+  }
+
+  /**
+   * The closed form's bound on the flat triangle p's distance from the surface, where it has one: a sphere's always
+   * (every point of the flat triangle is inside the ball, its distance to the sphere R - |x - c|), a cone's or torus's
+   * where distanceBound holds. On a B-spline proven the shape within residual_ (setResidual), the corners first moved
+   * onto the shape (each by at most residual_, so each point of the triangle by at most that), the bound taken there,
+   * and the surface at most residual_ off the shape: twice residual_ added.
+   */
+  bool closedForm(const Vec3 p[3], double& out) const {
+    Vec3 q[3] = {p[0], p[1], p[2]};
+    if (residual_ > 0)
+      for (Vec3& x : q) x = onShape(x);
+    if (kind_ == Kind::sphere) out = radius_ - pointTriangle(centre_, q);
+    else if (!distanceBound(q, out)) return false;
+    if (residual_ > 0) out += 2 * residual_;
+    return std::isfinite(out);
+  }
+
+  /** x's nearest point on the closed form's shape (x where that isn't one point: the centre, the axis). */
+  Vec3 onShape(Vec3 x) const {
+    const Vec3 d = x - centre_;
+    if (kind_ == Kind::sphere) return norm(d) > 0 ? centre_ + (radius_ / norm(d)) * d : x;
+    const double h = dot(d, axis_);
+    const Vec3 r = d - h * axis_;
+    const double rho = norm(r);
+    if (!(rho > 0)) return x;
+    const Vec3 rad = (1 / rho) * r;
+    if (kind_ == Kind::cone) {
+      // The foot on the generator rho = r0 + k h in the meridian plane.
+      const double k = second_, t = (h + k * (rho - radius_)) / (1 + k * k);
+      return centre_ + t * axis_ + (radius_ + k * t) * rad;
+    }
+    const Vec3 core = centre_ + radius_ * rad, e = x - core;
+    return norm(e) > 0 ? core + (second_ / norm(e)) * e : x;
   }
 
   /**
@@ -1497,6 +1549,8 @@ private:
   const Surface& s_;
   Box2 box_;
   Deflections d_;
+  /** Deflections::thinTilt's bound off for this face (setThinTilt). */
+  bool thinTiltOff_ = false;
   double hmax_, hmin_;
   /** Whether accept() bounds the deviation (Local::bounds), by a closed form (kind_), or samples it. */
   bool bounded_;
@@ -1521,6 +1575,8 @@ private:
   Kind kind_;
   Vec3 centre_, axis_;
   double radius_, second_;  // a cone's radius at v = 0 and tan of its semi-angle; a torus's major and minor radii
+  /** setResidual's: 0 on the elementary kinds themselves. */
+  double residual_ = 0;
   double spacing_ = 0;
   bool plane_ = false;
   /** The surface's poles' and apexes' points. */
@@ -1586,47 +1642,6 @@ std::vector<VanishingCorner> vanishingCorners(const Surface& s, Box2 uv, double 
   return out;
 }
 
-Status foldNormal(const Surface& s, double u, double v, double tol, Vec3& n, bool* folded) {
-  if (folded) *folded = false;
-  const Status st = s.normal(u, v, n);
-  if (st != Status::ok || !(tol > 0)) return st;
-  SurfacePoint q;
-  if (s.eval(u, v, 1, q) != Status::ok) return st;
-  const SurfaceDomain dom = s.domain();
-  Vec3 sum{0, 0, 0};
-  bool any = false;
-  for (int d = 0; d < 2; d++) {
-    const double speed = norm(d ? q.dv : q.du), x = d ? v : u, period = d ? dom.vPeriod : dom.uPeriod;
-    const Range r = d ? dom.v : dom.u;
-    if (!(speed > 0)) continue;
-    // (The side `sign` of x about tol away in 3D: the step halved or doubled towards it, within a bounded domain;
-    // along a period never past a quarter of it, as a tube thinner than the tolerance would find its own far side.)
-    const double cap = period > 0 ? 0.25 * period : std::numeric_limits<double>::infinity();
-    auto side = [&](double sign, Vec3& out) {
-      double h = std::min(tol / speed, cap), y = x;
-      for (int it = 0; it < 8; it++) {
-        y = x + sign * h;
-        if (!(period > 0)) y = std::clamp(y, std::isfinite(r.lo) ? r.lo : y, std::isfinite(r.hi) ? r.hi : y);
-        if (y == x) return false;
-        SurfacePoint p;
-        if (s.eval(d ? u : y, d ? y : v, 0, p) != Status::ok) return false;
-        const double dist = norm(p.p - q.p);
-        if (dist > 2 * tol) h *= 0.5;
-        else if (dist < 0.5 * tol && y == x + sign * h && h < cap) h = std::min(2 * h, cap);
-        else break;
-      }
-      return s.normal(d ? u : y, d ? y : v, out) == Status::ok;
-    };
-    Vec3 na, nb;
-    if (!side(-1, na) || !side(1, nb)) continue;
-    if (dot(na, nb) > 0 && dot(n, na) < 0 && dot(n, nb) < 0) sum = sum + na + nb, any = true;
-  }
-  if (!any || !(norm(sum) > 0)) return st;
-  n = (1 / norm(sum)) * sum;
-  if (folded) *folded = true;
-  return st;
-}
-
 std::unique_ptr<SurfaceCriteria> makeCriteria(const Model& m, int f, const Surface& s, Box2 uv, const Deflections& d,
   Status& status) {
   status = Status::unsupported;
@@ -1661,31 +1676,28 @@ std::unique_ptr<SurfaceCriteria> makeCriteria(const Model& m, int f, const Surfa
     : kind == CBR_SURFACE_TORUS ? Local::Kind::torus : Local::Kind::none;
   Vec3 centre = closed != Local::Kind::none ? Vec3{r[0], r[1], r[2]} : Vec3{};
   Vec3 axis = closed != Local::Kind::none ? Vec3{r[3], r[4], r[5]} : Vec3{};
+  double radius = closed != Local::Kind::none ? r[9] : 0;
   double second = closed == Local::Kind::cone ? std::tan(r[10]) : closed == Local::Kind::torus ? r[10] : 0;
-  const bool elementary = kind >= CBR_SURFACE_PLANE && kind <= CBR_SURFACE_TORUS;
-  auto c = std::make_unique<Local>(s, uv, d, extent, tight, closed, centre, axis,
-    closed != Local::Kind::none ? r[9] : 0, second, Tolerances(m).part(), Tolerances(m).face(f), elementary);
-  // A B-spline's folds over the box (every point counted in: a fold outside the face waives only triangles within the
-  // floor of it, at its boundary), the surface's points at their crossings. Not a band within the face's tolerance
-  // (0 < depth <= it): those are foldNormal's, whose normals the face ships (waiving the tests along LMP1 #172427's
-  // pleats, 4 um deep at a 0.2 mm tolerance, left them turned past the limits).
-  c->setPlane(kind == CBR_SURFACE_PLANE);
-  if (kind == CBR_SURFACE_BSPLINE) {
-    const double size = std::max(uv.x.hi - uv.x.lo, uv.y.hi - uv.y.lo);
-    const std::vector<Fold> folds = findFolds(s, {uv.x.lo, uv.x.hi}, {uv.y.lo, uv.y.hi},
-      [](const Vec2*, int n, int* side) { std::fill(side, side + n, 0); }, [&](Vec2) { return 1e-7 * size; });
-    std::vector<std::vector<Vec3>> lines;
-    for (const Fold& F : folds) {
-      if (F.depth > 0 && F.depth <= Tolerances(m).face(f)) continue;
-      std::vector<Vec3> L;
-      for (Vec2 x : F.uv) {
-        SurfacePoint q;
-        if (s.eval(x.x, x.y, 0, q) == Status::ok) L.push_back(q.p);
-      }
-      if (!L.empty()) lines.push_back(std::move(L));
-    }
-    c->setFolds(std::move(lines));
+  // A rational B-spline proven exactly elementary: its shape's closed form, the residual added (closedForm); its
+  // metric stays a B-spline's.
+  const Elementary ex = kind == CBR_SURFACE_BSPLINE ? exactlyElementary(m, m.faceSurface(f)) : Elementary{};
+  if (ex.kind != Elementary::Kind::none) {
+    closed = ex.kind == Elementary::Kind::sphere ? Local::Kind::sphere : ex.kind == Elementary::Kind::torus
+      ? Local::Kind::torus : Local::Kind::cone;
+    centre = ex.centre, axis = ex.axis, radius = ex.radius;
+    second = ex.kind == Elementary::Kind::cone ? std::tan(ex.second) : ex.kind == Elementary::Kind::torus ? ex.second
+      : 0;
   }
+  const bool elementary = kind >= CBR_SURFACE_PLANE && kind <= CBR_SURFACE_TORUS;
+  auto c = std::make_unique<Local>(s, uv, d, extent, tight, closed, centre, axis, radius, second,
+    Tolerances(m).part(), Tolerances(m).face(f), elementary);
+  if (ex.kind != Elementary::Kind::none) c->setResidual(ex.residual);
+  // A B-spline's folds over the box (foldLines: a fold outside the face waives only triangles within the floor of it,
+  // at its boundary). Not a band within the face's tolerance: those are foldNormal's, whose normals the face ships
+  // (waiving the tests along LMP1 #172427's pleats, 4 um deep at a 0.2 mm tolerance, left them turned past the limits).
+  c->setPlane(kind == CBR_SURFACE_PLANE);
+  if (kind == CBR_SURFACE_BSPLINE)
+    c->setFolds(foldLines(s, {uv.x.lo, uv.x.hi}, {uv.y.lo, uv.y.hi}, Tolerances(m).face(f)));
   return c;
 }
 

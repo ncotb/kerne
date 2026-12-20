@@ -13,9 +13,13 @@ import {
   type Diagnostic, type StepFile, TEXT_ENCODINGS, type TextEncoding,
 } from '@ncotb/step-parser';
 
+/** The streams every kerne-cli command runs on: the process's own from the CLI, others from tests. */
 export interface Io {
+  /** The output when it goes to standard output, and what `--help` asks for. */
   stdout: Writable;
+  /** Refusals, errors, progress and, unless `--quiet`, the summary. */
   stderr: Writable;
+  /** The input when it's named `-`. */
   stdin: Readable;
 }
 

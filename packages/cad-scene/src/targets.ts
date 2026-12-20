@@ -5,7 +5,7 @@
 // The one place the levels are defined.
 
 import type { BrepData } from '@ncotb/cad-brep';
-import { AREA, CHECK, EXPECTED, hasValue, ORIENTATION } from './records.ts';
+import { AREA, CHECK, hasValue, ORIENTATION } from './records.ts';
 import type { FaceRecords } from './tessellator.ts';
 
 export type TargetName = 'rendering' | 'manufacturing' | 'analysis';
@@ -60,14 +60,15 @@ export interface Target {
    * the smallest angle (f's true limit too), the longest edge as a fraction of the part's size (g's; absent: none),
    * elementary faces' size metric's stretch capped from the start and their size held to a multiple of their width,
    * free-form faces' stretch capped from the start, the budgets past which those caps give way, shape flips after
-   * meshing; sent in each request (TessellationRequest's minAngle, maxEdge, elementaryStretchCap,
-   * elementaryWidthSize, freeFormStretchCap, elementaryStretchBudget, freeFormStretchBudget, flipShape), which
+   * meshing, the thin facets' tilt bound; sent in each request (TessellationRequest's minAngle, maxEdge,
+   * elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, elementaryStretchBudget, freeFormStretchBudget,
+   * flipShape, thinTilt), which
    * backends that can't aim at one ignore. `deflectionFloor`: the linear deflection's floor as a fraction of the
    * part's size (deflectionFor), so a very large part meshes coarser; absent: none.
    */
   meshing: { minAngle: number; maxEdge?: number; elementaryStretchCap?: number; elementaryWidthSize?: number;
     freeFormStretchCap?: number; elementaryStretchBudget?: number; freeFormStretchBudget?: number;
-    flipShape?: boolean; deflectionFloor?: number };
+    flipShape?: boolean; thinTilt?: number; deflectionFloor?: number };
   /**
    * Where FallbackTessellator asks the fallback for a part: wherever a primary face is in error under the target
    * (`error`), or wherever one misses any true limit, warned of or in error (`warn`); and wherever the part failed.
@@ -90,25 +91,26 @@ export const H_FLOOR = 200_000;
 export const H_MULTIPLE = 64;
 
 // (Rendering: crit-smallest-angle neither warned of nor an error, as thin triangles draw as well as any; its minAngle
-// still asked.)
+// still asked. Its thinTilt 0: no bound on thin facets' tilt, whose refinement can take many times a face's time
+// for a few percent of its area; manufacturing and analysis ask 2, tess-kerne's per-face budget limiting its cost.)
 const common = { 'crit-complete': { error: 1 }, 'crit-oriented': { warn: 1 }, 'crit-turned': { warn: 1 },
   'crit-triangles': { error: 1 }, 'crit-degenerate': { warn: 1 }, 'crit-self-intersection': {} };
 export const TARGETS: Readonly<Record<TargetName, Target>> = {
   rendering: { name: 'rendering', ceiling: DESKTOP_CEILING, fallbackOn: 'error',
-    meshing: { minAngle: deg(10), deflectionFloor: 1e-5 },
+    meshing: { minAngle: deg(10), thinTilt: 0, deflectionFloor: 1e-5 },
     levels: { ...common, 'crit-manifold': { warn: 1 }, 'crit-area': { warn: 1, errorFraction: 0.25 },
       'crit-distance': { warn: 1, error: 10 }, 'crit-angle': { warn: 1 },
       'crit-folds': { warn: 1, warnFraction: 0.001, errorFraction: 0.05 }, 'crit-smallest-angle': {},
       'crit-longest-edge': { warn: 1 } } },
   manufacturing: { name: 'manufacturing', ceiling: DESKTOP_CEILING, fallbackOn: 'error',
-    meshing: { minAngle: deg(10), elementaryStretchCap: 16 },
+    meshing: { minAngle: deg(10), elementaryStretchCap: 16, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { warn: 1, errorFraction: 0.15 },
       'crit-distance': { warn: 1, error: 2 }, 'crit-angle': { warn: 1, error: 2 },
       'crit-folds': { warn: 1, errorFraction: 0.01 }, 'crit-smallest-angle': { warn: 1 },
       'crit-longest-edge': { warn: 1 } } },
   analysis: { name: 'analysis', ceiling: DESKTOP_CEILING, fallbackOn: 'warn', limits: { timeoutMs: 900_000 },
     meshing: { minAngle: deg(10), maxEdge: 0.05, elementaryStretchCap: 1, elementaryWidthSize: 1, freeFormStretchCap: 1,
-      elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000, flipShape: true },
+      elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000, flipShape: true, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { error: 1 },
       'crit-distance': { warn: 1, error: 2 }, 'crit-angle': { warn: 1, error: 2 },
       'crit-folds': { warn: 1, errorFraction: 0.001 }, 'crit-smallest-angle': { warn: 1, error: 1.5 },
@@ -138,8 +140,8 @@ export function modelSize(model: BrepData): number {
 
 /**
  * The linear deflection a part is meshed and judged at under `target`: the one asked, or the target's floor
- * (meshing.deflectionFloor x `size`, the part's: modelSize) where that's larger. Every request, judgement and choice
- * of a level under a target takes it from here, so triage judges against the deflection the mesh was made at.
+ * (meshing.deflectionFloor x `size`, the part's: modelSize) where that's larger. Every request and judgement under a
+ * target takes it from here, so triage judges against the deflection the mesh was made at.
  */
 export function deflectionFor(target: Target | undefined, linearDeflection: number, size: number): number {
   const f = target?.meshing.deflectionFloor;
@@ -164,12 +166,16 @@ export interface CriterionClass {
   limit?: number;
   ratio?: number;
   /**
-   * Past the limit by an amount not measured: crit-distance, crit-angle tess-kerne's "failed, unmeasured"; crit-area
-   * unmeasurable (no value, so the choice between two such meshes goes to the next criterion).
+   * crit-area unmeasurable: past the limit by an amount not measured (no value, so the choice between two such meshes
+   * goes to the next criterion).
    */
   unmeasured?: boolean;
   /** The value the worst at samples (CHECK.sampled): a lower bound on the face's worst. */
   sampled?: boolean;
+  /** The value an upper bound on the face's worst (CHECK.bounded). */
+  bounded?: boolean;
+  /** crit-distance, crit-angle: not applicable (CHECK.notApplicable: no triangles, or no B-rep), so passed. */
+  notApplicable?: boolean;
 }
 
 export interface FaceClasses {
@@ -179,8 +185,16 @@ export interface FaceClasses {
   overall: 'pass' | 'warn' | 'error';
 }
 
-/** What classify needs besides the record: the request's deflections (crit-distance's and crit-angle's true limits). */
-export interface ClassifyContext { linearDeflection: number; angularDeflection: number }
+/**
+ * What classify needs besides the record: the request's deflections (crit-distance's and crit-angle's true limits),
+ * and crit-triangles' expected counts by face id where triage has them (triagePart); a face without one has no
+ * count.
+ */
+export interface ClassifyContext {
+  linearDeflection: number;
+  angularDeflection: number;
+  expected?: ReadonlyMap<number, number>;
+}
 
 /** A magnitude's class by its ratio to the true limit: past error, past warn, else passed. */
 function byRatio(level: Level, ratio: number): FaceClass {
@@ -202,8 +216,16 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
   // crit-complete: a warning where only the sliver fill meshed it.
   c['crit-complete'] = { class: triangles > 0 ? (r('filled') ? 'warn' : 'pass') : past(L['crit-complete']),
     value: triangles };
-  // crit-manifold: within the face (holes where known) and sewn into its shell (where joined).
-  const within = r('nonManifoldEdges') + Math.max(0, r('holeEdges')), unsewn = r('unsewnEdges');
+  // crit-manifold: within the face (holes where known) and sewn into its shell (where joined); its non-manifold
+  // vertices, within the face and across faces, only where crit-manifold is an error (a mesh we call manifold must be
+  // so in its topology for slicers and kernels; a touching vertex doesn't spoil a rendering).
+  // Its edges wound against another face's likewise only where it's an error (a face flipped against its neighbours
+  // spoils a solid, not a rendering; -1, not measured, counts nothing).
+  const strict = L['crit-manifold'].error !== undefined;
+  const strictOnly = strict
+    ? r('nonManifoldVertices') + r('pinchedVertices') + Math.max(0, r('misorientedAcrossEdges')) : 0;
+  const within = r('overusedEdges') + r('misorientedEdges') + Math.max(0, r('holeEdges')) + strictOnly;
+  const unsewn = r('unsewnEdges');
   c['crit-manifold'] = within > 0 || unsewn > 0
     ? { class: past(L['crit-manifold']), value: within + Math.max(0, unsewn) }
     : unsewn < 0 ? { class: 'unverified', value: 0 } : { class: 'pass', value: 0 };
@@ -222,21 +244,21 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
       ? 'warn' : 'pass') : past(lb);
     c['crit-area'] = { class: cl, value: m, limit: a, ratio: off };
   }
-  // crit-distance, crit-angle: the backend's own checks (tess-kerne's) or the mesh judge's, else unchecked (no judge
-  // among the reasons).
+  // crit-distance, crit-angle: the backend's own values (tess-kerne's) or the mesh judge's; unchecked where unmeasured
+  // or unmeasurable; passed where not applicable (no triangles, which crit-complete judges, or no B-rep). A bound is
+  // classed by its value as a measure is (within the limit it proves a pass; past it, conservatively, as if exact).
   const check = (which: 'crit-distance' | 'crit-angle', code: number, value: number, limit: number): CriterionClass => {
-    if (code === CHECK.unchecked || code === CHECK.noJudge) return { class: 'unchecked' };
-    if (code === CHECK.passed) return { class: 'pass', limit };
-    // (Past the limit by an amount not measured: a warning, whatever the error level, which is a multiple we lack.)
-    if (code === CHECK.failedUnmeasured) return { class: 'warn', limit, unmeasured: true };
-    if (!hasValue(code)) return { class: 'unchecked' };
+    if (code === CHECK.notApplicable) return { class: 'pass', limit, notApplicable: true };
+    if (!hasValue(code) || Number.isNaN(value)) return { class: 'unchecked' };
     return { class: byRatio(L[which], value / limit), value, limit, ratio: value / limit,
-      ...(code === CHECK.sampled ? { sampled: true } : {}) };
+      ...(code === CHECK.sampled ? { sampled: true } : {}), ...(code === CHECK.bounded ? { bounded: true } : {}) };
   };
   const tol = r('tolerance');
-  c['crit-distance'] = check('crit-distance', r('deviationCheck'), r('deviation'),
+  c['crit-distance'] = check('crit-distance', r('deflectionCheck'), r('maxSurfaceDeflectionMillimeters'),
     Math.max(ctx.linearDeflection, Number.isFinite(tol) ? tol : 0));
-  c['crit-angle'] = check('crit-angle', r('normalCheck'), r('normalAngle'), ctx.angularDeflection);
+  // (In degrees, the records' unit; the context's deflection in radians.)
+  c['crit-angle'] = check('crit-angle', r('surfaceAngleCheck'), r('maxSurfaceAngleDeviationDegrees'),
+    ctx.angularDeflection * 180 / Math.PI);
   // crit-turned: turned against the shipped normals.
   const turned = r('turned');
   c['crit-turned'] = turned < 0 ? { class: 'unchecked' }
@@ -264,7 +286,8 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
       ratio: longest / (frac * size) };
   // crit-triangles: min(ceiling, max(floor, multiple x expected)); without a count, passed to the floor, an error past
   // the ceiling, unverified between.
-  const expected = r('expectedSource') === EXPECTED.none ? NaN : r('expected');
+  const counted = ctx.expected?.get(records.entityId[k]!);
+  const expected = counted !== undefined && counted > 0 ? counted : NaN;
   if (Number.isFinite(expected)) {
     const limit = Math.min(target.ceiling, Math.max(H_FLOOR, H_MULTIPLE * expected));
     c['crit-triangles'] = { class: byRatio(L['crit-triangles'], triangles / limit), value: triangles, limit,
@@ -300,7 +323,7 @@ export function classifyAll(records: FaceRecords, target: Target, ctx: ClassifyC
 const FORMULAS: Readonly<Record<Criterion, string>> = {
   'crit-complete': 'complete: the face has triangles (warned of where only the sliver fill meshed it)',
   'crit-manifold': 'manifold: within the face (no edge used 3+ times or twice one way, no hole) and sewn into its '
-    + 'shell',
+    + 'shell; where it is an error, no vertex of more than one fan (within the face or across faces)',
   'crit-oriented': 'oriented: a closed shell\'s mesh faces out (turned over where it faces in)',
   'crit-area': 'area: short by more than max(3 % of A, d x P), over by more than max(10 % of A, d x P) (within '
     + 'd x P, 1.5 x its boundary chords\' bulge where measured), A the oracle\'s; an error in every target where '
@@ -346,7 +369,9 @@ export function describeTarget(t: Target): string {
     + `${m.freeFormStretchCap !== undefined ? `, free-form faces' stretch capped at ${m.freeFormStretchCap}` : ''}`
     + `${m.freeFormStretchBudget ? ` (their own where an even mesh would take over ${m.freeFormStretchBudget} `
       + 'triangles)' : ''}`
-    + `${m.flipShape ? ', shape flips' : ''}`);
+    + `${m.flipShape ? ', shape flips' : ''}`
+    + `${m.thinTilt === undefined ? '' : `, thin facets' tilt ${m.thinTilt
+      ? `at most ${m.thinTilt} x the angle` : 'unbounded'}`}`);
   lines.push(`  fallback: asked where a face ${t.fallbackOn === 'error' ? 'is in error'
     : 'misses a true limit (warned of or in error)'}, or the part failed`);
   return lines.join('\n') + '\n';

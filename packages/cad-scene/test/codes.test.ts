@@ -75,10 +75,11 @@ test('codes: each builder\'s message from its data', () => {
     `2 parts fail ${fails}they are written without meshes: #100, #part 1`);
   assert.equal(messageOf('pool.oracleFailed', { error: 'E: x' }),
     'the area oracle (cad-oracle) failed to load, cad-scene\'s used: E: x');
+  assert.equal(messageOf('pool.measureFailed', { error: 'E: y', code: 'timeout' }),
+    'the part\'s face measures not made: E: y');
   assert.equal(messageOf('pool.recordInputsFailed', { error: 'E: y' }),
     'triage records without part size and expected counts: E: y');
-  assert.equal(messageOf('cache.cachedFailure', { at: '2026-12-07T00:00:00.000Z' }),
-    'a cached failure from 2026-12-07T00:00:00.000Z; retryFailures retries it');
+  assert.equal(messageOf('pool.judgeFailed', { error: 'E: z' }), 'a mesh from the file not judged: E: z');
 });
 
 test('codes: coded gives the code, its data and the builder\'s message; hasCode tells the code', () => {
@@ -99,14 +100,15 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   // Every code has a builder (healing's: heal-codes.test.ts; the importers': import-codes.test.ts; the exporters':
   // export-codes.test.ts; tess-kerne's: kerne-codes.test.ts).
   assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !/^(heal|import|export|kerne)\./.test(k))
-    .sort(), ['build.warning', 'cache.cachedFailure', 'face.noTriangles', 'face.verdict', 'fallback.faces',
+    .sort(), ['build.warning', 'face.noTriangles', 'face.verdict', 'fallback.faces',
     'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
     'mesh.partFailed',
     'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'occt.curvesNoPolygon',
-    'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.printed', 'occt.printedLeftOut', 'pool.oracleFailed',
-    'pool.recordInputsFailed',
+    'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.printed', 'occt.printedLeftOut', 'pool.judgeFailed',
+    'pool.measureFailed',
+    'pool.oracleFailed', 'pool.recordInputsFailed',
     'smlib.folded', 'smlib.memoryCoarsened', 'smlib.memoryRefused', 'smlib.retried', 'smlib.tessellateStatus',
     'target.partsFailing', 'target.summary',
     'tessellation.brepRefused', 'tessellation.failed']);
@@ -167,12 +169,8 @@ test('codes: the verdicts\' and the fallback\'s messages from their data', () =>
     'face #3: up to 0.5 mm off its surface, past 0.1; 1 edge not manifold or not sewn; its mesh\'s area 0.9 '
     + 'against 1 (10 % short) (a\'s mesh; an error under the rendering target\'s limits, so withheld); the '
     + 'fallback\'s (b) mesh of it is in error too (no triangles, its area off the measured area)');
-  assert.equal(m('face.verdict', { face: 3, target, error: false, by: 'a', findings: [{ criterion: 'crit-distance',
-    limit: 0.1, unmeasured: true }] }),
-    'face #3: off its surface past 0.1 mm (by how much not measured) (a\'s mesh; a warning under the rendering '
-    + 'target\'s limits)');
   assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'crit-distance',
-    value: 0.5, limit: 0.1, sampled: true }, { criterion: 'crit-angle', value: Math.PI / 4, limit: Math.PI / 12,
+    value: 0.5, limit: 0.1, sampled: true }, { criterion: 'crit-angle', value: 45, limit: 15,
     sampled: true }] }),
     'face #3: up to 0.5 mm off its surface where sampled, past 0.1; its normals up to 45 deg off where sampled, '
     + 'past 15 (a\'s mesh; an error under the rendering target\'s limits, so withheld)');

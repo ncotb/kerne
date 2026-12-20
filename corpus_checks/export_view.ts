@@ -11,13 +11,13 @@
 // Usage: node corpus_checks/export_view.ts [file-list.txt] [max MB, default 1000]  (progress per file on standard
 // error)
 import fs from 'node:fs';
-import { TARGETS, meshDeflections, exportView, identity, multiply, partInstances, tessellateScene, type ExportNode,
+import { meshDeflections, exportView, identity, multiply, partInstances, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, shortName, judgeHere } from './corpus.ts';
-import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { corpusFiles, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -56,19 +56,22 @@ export const check: FileCheck<undefined, Tallies> = {
         export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
-  async file(f) {
+  async file(f, _job, ctx) {
     const A = fresh(), { totals, problems } = A;
     const bytes = fs.readFileSync(f);
     if (bytes.length > maxBytes) { totals.skipped++; return A; }
     const name = shortName(f);
     totals.files++;
     const problem = (msg: string) => { totals.problems++; problems.push(`${name}: ${msg}`); };
-    const { scene } = await importStep(bytes);
-    const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { target: 'rendering', ...MESHING, edges: true, concurrency: workers });
-    const view = exportView(scene, { ...MESHING, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle,
-      edges: true,
-      curves: true });
+    // (Its progress, healing's within a part too, relayed: a slow heal isn't silent past the runner's watchdog.)
+    const { scene } = await importStep(bytes, importProgress(ctx));
+    // (Each part's export mesh: a file's for a part without a B-rep, as convert chooses it; the B-rep parts'
+    // tessellated.)
+    await fileMeshesForExport(scene, { target: 'rendering', ...MESHING });
+    const { meshes } = await tessellateScene(scene, cachedMesher(tess), { target: 'rendering', ...MESHING, edges: true,
+      concurrency: workers, triage: triageIn(tess), forExport: true,
+      onPart: (_i, _m, done, total) => ctx.progress(`meshed ${done}/${total}`) });
+    const view = exportView(scene, { edges: true, curves: true });
 
     // The view's placed parts, with world transforms, by path and position among the component's drawn parts.
     const placed = new Map<string, { look: number; world: Mat4; visible: boolean }[]>();
@@ -86,8 +89,8 @@ export const check: FileCheck<undefined, Tallies> = {
     const cursor = new Map<string, number>();
     for (const pi of partInstances(scene)) {
       totals.partInstances++;
-      const mesh = meshes.get(pi.part)
-        ?? (!scene.parts[pi.part]!.brep ? scene.parts[pi.part]!.lods[0]?.mesh : undefined);
+      // (A B-rep part's as tessellateScene returned it, not its slot, so a slot filled wrongly shows.)
+      const mesh = scene.parts[pi.part]!.brep ? meshes.get(pi.part) : scene.parts[pi.part]!.meshForExport;
       const drawable = mesh && (
         mesh.indices.length || mesh.edges?.length || mesh.curves?.length || mesh.pointSources?.length);
       if (!drawable) continue;

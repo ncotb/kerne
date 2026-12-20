@@ -1,7 +1,51 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BrepBuilder, faceOutlines } from '../src/index.ts';
-import { cube, everyKind, facetedAndWire, seamCylinder } from './models.ts';
+import { BrepBuilder } from '@ncotb/cad-brep';
+import { init } from '@ncotb/cad-geom';
+import { FallbackTessellator, faceOutlines, faceRecords, identity, type Scene, type TessellationResult, TARGETS,
+  tessellateScene }
+  from '../src/index.ts';
+import { cube, everyKind, facetedAndWire, seamCylinder } from '../../cad-brep/test/models.ts';
+
+// (First, before this process loads cad-geom: each edge's parameters are its, and nothing loads it for them.)
+test('before cad-geom is loaded: faceOutlines, tessellateScene outlining, and its records measured on this thread '
+  + '(the part\'s size; FallbackTessellator\'s too, never read as the backend\'s failure), throw its GeometryError '
+  + 'notReady (not a warning: the host\'s wiring, not the part); then '
+  + 'loaded for the tests below', async () => {
+  const model = seamCylinder().finish();
+  assert.throws(() => faceOutlines(model, [0, 0, 0], O), { code: 'notReady' });
+  // A backend that meshes no face of the part: each outlined. Its result carries its records (as a pool's does), so
+  // none are measured here; without them, the part's size for those measured here throws notReady too.
+  const scene: Scene = {
+    unit: 'millimetre', materials: [], layers: [], overrides: [], properties: {}, diagnostics: [],
+    components: [{ name: 'c', sources: [], properties: {}, parts: [{ part: 0, transform: identity() }],
+      children: [] }],
+    roots: [{ component: 0, transform: identity(), sources: [], properties: {} }],
+    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], brep: { model } }],
+  };
+  let recorded = true;
+  const t = { info: { name: 'fake', version: '1', license: 'x', formats: ['cad-brep' as const],
+    supportsFaceIds: true, supportsEdges: false, supportsCurves: false }, async init() {}, dispose() {},
+  async tessellate(req: { origin?: [number, number, number] }) {
+    const r: TessellationResult = { origin: req.origin ?? [0, 0, 0] as [number, number, number],
+      positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2]), faces: [],
+      splitOfBy: 'position' as const, diagnostics: [] };
+    return recorded ? { ...r, records: faceRecords({ linearDeflection: 0.1 }, r, model) } : r;
+  } };
+  const opts = { target: 'rendering' as const, linearDeflection: 0.1, angularDeflection: 0.4, orient: false,
+    join: false, fill: false, manifold: false };
+  await assert.rejects(tessellateScene(scene, t, { ...opts, outlines: true }), { code: 'notReady' });
+  // (Without outlines it meshes: the throw above outlining's.)
+  assert.ok((await tessellateScene(scene, t, opts)).meshes.has(0));
+  recorded = false;
+  await assert.rejects(tessellateScene(scene, t, opts), { code: 'notReady' });
+  await assert.rejects(new FallbackTessellator(t, t).tessellate({ format: 'cad-brep', target: TARGETS.rendering,
+    data: new Uint8Array(model.buffer), linearDeflection: 0.1, angularDeflection: 0.4 }), { code: 'notReady' });
+  await init();
+  const r = await tessellateScene(scene, t, { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.4,
+    orient: false, join: false, fill: false, manifold: false, outlines: true });
+  assert.ok(r.meshes.get(0)?.faceOutlines?.length);
+});
 
 const O = { linearDeflection: 0.01, angularDeflection: 0.5 };
 const pts = (o: ReturnType<typeof faceOutlines>, k: number) => {

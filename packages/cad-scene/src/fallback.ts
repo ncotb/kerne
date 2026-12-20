@@ -4,16 +4,17 @@
 // judgeResult, a result's soundness by the B-rep (faces missing or off their area, open edges, shells not manifold).
 
 import { type BrepData, openBrep } from '@ncotb/cad-brep';
-import { type FaceArea, oracleAreas } from './area-oracle.ts';
+import { GeometryError } from '@ncotb/cad-geom';
+import { AreaOracleError, type FaceArea, oracleAreas } from './area-oracle.ts';
 import { chordBulge, newBulgeCache } from './bulge.ts';
 import { coded, type MeshProblem } from './codes.ts';
 import { failedPart, thrownData } from './errors.ts';
 import { isFailedError } from './fill.ts';
 import { faceFailures } from './mesh.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
-import { faceRecords, shareExpected } from './records.ts';
-import { chooseFace, classifyAll, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback }
-  from './targets.ts';
+import { faceRecords, partSizeHere } from './records.ts';
+import { chooseFace, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback } from './targets.ts';
+import { reportedCounts, type Triage, type TriageOutput, triagePart, triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidied, type Tidier, tidyHere, type TidyOptions, type TidyRequest } from './tidy.ts';
 import { openEdgesCount } from './open-edges.ts';
@@ -102,7 +103,7 @@ export function badFaces(r: TessellationResult, model: BrepData | undefined, def
   // (The bulge only where the area is the oracle's: a backend's own measure can be short by half on healed faces,
   // trj7_b1's B-splines by OCCT 10-47 % with meshes within 3 % of the oracle's, and a bound that tight makes its
   // error a flag. d x P judges against those, as without a model.)
-  const cache = model && newBulgeCache(model);
+  using cache = model ? newBulgeCache(model) : undefined;
   const excessSlack = cache ? (id: number) => (oracle?.has(id) ? chordBulge(model!, mesh, id, cache) : undefined)
     : undefined;
   const measures = faces.size ? { measures: { by: '', faces }, deflection, ...(excessSlack ? { excessSlack } : {}) }
@@ -155,11 +156,12 @@ function facesMeshed(r: TessellationResult): number[] {
  * Both start at init (a worker pool starts one worker then, the rest as requests come).
  */
 /**
- * A backend's failure as a result to judge; a MeshJudgeError (no mesh judge on the thread recording it) rethrown, a
- * host's wiring bug that must stop the run, never read as the backend's failure.
+ * A backend's failure as a result to judge; a MeshJudgeError or AreaOracleError (no mesh judge or area oracle on the
+ * thread) rethrown, a host's wiring bug that must stop the run, never read as the backend's failure.
  */
 const failure = (e: unknown): Error => {
-  if (e instanceof MeshJudgeError) throw e;
+  if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
+  if (e instanceof GeometryError && e.code === 'notReady') throw e;
   return e instanceof Error ? e : new Error(String(e));
 };
 
@@ -186,10 +188,15 @@ export class FallbackTessellator implements Tessellator {
    * instead); none, on the calling thread, which holds up every other part's dispatch while a large part's tidy runs.
    */
   readonly tidier: Tidier | undefined;
+  /**
+   * Where each mesh is triaged when choosing between the two (triage.ts): a pool's triage job; none, triagePart on the
+   * calling thread (tessellateScene's `triage`).
+   */
+  readonly triage: Triage | undefined;
 
   constructor(primary: Tessellator, fallback: Tessellator,
     opts: { join?: boolean; fill?: boolean; fillTolerance?: boolean; zip?: boolean; orient?: boolean;
-      tidier?: Tidier } = {}) {
+      tidier?: Tidier; triage?: Triage } = {}) {
     this.primary = primary;
     this.fallback = fallback;
     this.join = opts.join ?? true;
@@ -198,12 +205,14 @@ export class FallbackTessellator implements Tessellator {
     this.zip = opts.zip ?? true;
     this.orient = opts.orient ?? true;
     this.tidier = opts.tidier;
+    this.triage = opts.triage;
   }
 
   get info(): TessellatorInfo {
     const p = this.primary.info, f = this.fallback.info;
     return {
-      name: `${p.name}+${f.name}`, backends: { primary: p.name, fallback: f.name },
+      name: `${p.name}+${f.name}`, backends: { primary: p.name, fallback: f.name,
+        primaryVersion: p.version, fallbackVersion: f.version },
       version: `${p.version}; fallback ${f.name} ${f.version}`,
       license: p.license === f.license ? p.license : `${p.license}; ${f.license}`,
       formats: p.formats.filter((x) => f.formats.includes(x)),
@@ -279,7 +288,8 @@ export class FallbackTessellator implements Tessellator {
     const tidy = async (r: TessellationResult, t: Tessellator | string, taken?: ReadonlySet<number>,
       more: { compose?: TidyRequest['compose'] } = {}): Promise<Tidied> => {
       if (!model) return { result: r };
-      const options: TidyOptions = { deflection: req.linearDeflection, zip: this.zip, join: this.join,
+      const options: TidyOptions = { deflection: req.linearDeflection, angularDeflection: req.angularDeflection,
+        zip: this.zip, join: this.join,
         fill: this.fill, fillTolerance: this.fillTolerance, orient: this.orient,
         ...(taken ? { taken: [...taken] } : {}),
         ...(healed ? { healed: { backend: typeof t === 'string' ? t : `${t.info.name} ${t.info.version}` } } : {}) };
@@ -287,7 +297,14 @@ export class FallbackTessellator implements Tessellator {
         ...(more.compose ? { compose: more.compose } : {}) };
       return this.tidier ? this.tidier(tr, req.meter) : tidyHere(model, tr);
     };
-    const recorded = (r: TessellationResult) => (!r.records ? { ...r, records: faceRecords(ask, r, model) } : r);
+    // (A backend that didn't measure them, run on this thread: measured here, with the part's size as a pool's worker
+    // takes it, so a part is judged alike with a pool and without; cad-geom's size failing, warned of.)
+    const recorded = (r: TessellationResult) => {
+      if (r.records) return r;
+      const diagnostics = [...r.diagnostics];
+      const partSize = model ? partSizeHere(model, diagnostics) : undefined;
+      return { ...r, diagnostics, records: faceRecords(ask, r, model, partSize !== undefined ? { partSize } : {}) };
+    };
     // (A backend's failure is a result to judge; a tidy's fails the part, thrown past the judging; a host's missing
     // mesh judge, recording here, fails the whole run.)
     const run = async (t: Tessellator, more: Partial<TessellationRequest> = {}):
@@ -313,25 +330,32 @@ export class FallbackTessellator implements Tessellator {
       more?: { compose?: TidyRequest['compose'] }) => Promise<Tidied>,
     held: Held): Promise<TessellationResult> {
     const ctx = { linearDeflection: req.linearDeflection, angularDeflection: req.angularDeflection };
-    const classes = (r: TessellationResult) => new Map<number, FaceClasses>(r.records
-      ? classifyAll(r.records, target, ctx).faces.map((f) => [f.entityId, f]) : []);
+    // (Every mesh of the part triaged by the primary's reported counts, the ones its mesh was capped by, else the
+    // fallback's where only it reports them: the meshes and the composite are of the same part under the same
+    // parameters.)
+    let reported: ReturnType<typeof reportedCounts>;
+    const triage = this.triage ?? triagePart;
+    const triaged = async (r: TessellationResult) => (r.records ? await triage({ request: triageRequestOf(req),
+      records: r.records, target, context: ctx, ...(reported ? { reported } : {}) }) : undefined);
+    const byFace = (t: TriageOutput | undefined) => new Map<number, FaceClasses>((t?.faces ?? [])
+      .map((x) => [x.entityId, x]));
+    const classes = async (r: TessellationResult) => byFace(await triaged(r));
     const p = this.primary.info.name, f = this.fallback.info.name;
-    let a = await run(this.primary);
+    const a = await run(this.primary);
     const aFailed = a instanceof Error || failedPart(a);
-    const wanting = aFailed ? [] : [...classes(a as TessellationResult).values()].filter((x) =>
-      wantsFallback(x, target));
+    if (!aFailed) reported = reportedCounts(a as TessellationResult);
+    // (The primary's triage: its faces' classes, and the expected counts they were classed by.)
+    const ta = aFailed ? undefined : await triaged(a as TessellationResult);
+    const wanting = (ta?.faces ?? []).filter((x) => wantsFallback(x, target));
     if (!aFailed && !wanting.length) return this.finish(a as TessellationResult, this.primary, req, []);
     const why: MeshProblem[] = [aFailed ? (a instanceof Error ? threw(a) : { kind: 'noTriangles' })
       : { kind: 'target', count: wanting.length, on: target.fallbackOn, target: target.name }];
-    // (The primary's expected counts, for the fallback's memory budget: none where it failed the part.)
-    const counted = aFailed ? undefined : (a as TessellationResult).records;
-    let b = await (held.fallback = run(this.fallback, counted ? { expectedTriangles: { entityId: counted.entityId,
-      expected: counted.expected, partSize: counted.partSize } } : {}));
-    if (!(a instanceof Error) && !(b instanceof Error) && a.records && b.records) {
-      const ra = a.records, rb = b.records;
-      a = { ...a, records: shareExpected(ra, rb) };
-      b = { ...b, records: shareExpected(rb, ra) };
-    }
+    // (The expected counts the primary's triage had, for the fallback's memory budget: none where it failed the part
+    // or nothing counted. The fallback's mesh is triaged by the primary's reported counts too, so neither needs the
+    // other's records.)
+    const e = ta?.expected, size = (a as TessellationResult).records?.partSize ?? NaN;
+    const b = await (held.fallback = run(this.fallback, e ? { expectedTriangles: { entityId: e.entityId,
+      expected: e.count, partSize: size } } : {}));
     if (aFailed) {
       // (The fallback's where it has triangles, or where the primary's threw: a result, if one without triangles.)
       if (!(b instanceof Error) && (a instanceof Error || !failedPart(b))) {
@@ -354,7 +378,10 @@ export class FallbackTessellator implements Tessellator {
       fallback: f, problems: why, target: target.name })]);
     if (b instanceof Error || failedPart(b)) return kept();
     const rb = b;
-    const ca = classes(ra), cb = classes(rb);
+    // (A primary that reported no counts triaged again by the fallback's, where it reports them.)
+    const theirs = reported ? undefined : reportedCounts(rb);
+    if (theirs) reported = theirs;
+    const ca = theirs ? await classes(ra) : byFace(ta), cb = await classes(rb);
     for (const x of ca.values()) {
       const y = cb.get(x.entityId);
       if (y && wantsFallback(x, target) && chooseFace(x, y) === 'withheld') fallbackErrors.set(x.entityId, inError(y));
@@ -367,7 +394,7 @@ export class FallbackTessellator implements Tessellator {
       faces: taken } })).result : undefined);
     let c = await compose();
     if (c) {
-      const cc = classes(c);
+      const cc = await classes(c);
       // (A face is taken only where its own mesh isn't in error.)
       const broken = taken.filter((x) => cc.get(x)?.overall === 'error');
       if (broken.length) {

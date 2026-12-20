@@ -40,7 +40,8 @@ export const WRITE_IDS_NAMED = 5;
  * than 4 triangles; or, closed and oriented, a negative volume (`insideOut`).
  */
 export type ManifoldProblem = { kind: 'boundary' | 'nonManifold' | 'misoriented'; edges: number }
-  | { kind: 'fewTriangles'; triangles: number } | { kind: 'insideOut' };
+  | { kind: 'nonManifoldVertices'; vertices: number } | { kind: 'fewTriangles'; triangles: number }
+  | { kind: 'insideOut' };
 
 const EDGE_KIND_WORDS = { boundary: 'boundary', nonManifold: 'non-manifold', misoriented: 'misoriented' } as const;
 
@@ -48,8 +49,18 @@ const EDGE_KIND_WORDS = { boundary: 'boundary', nonManifold: 'non-manifold', mis
 export function manifoldWords(p: ManifoldProblem): string {
   if (p.kind === 'fewTriangles') return `${p.triangles} triangles (a solid needs 4)`;
   if (p.kind === 'insideOut') return 'inside out (negative volume)';
+  if (p.kind === 'nonManifoldVertices') {
+    return `${p.vertices} non-manifold ${p.vertices === 1 ? 'vertex' : 'vertices'} (more than one fan)`;
+  }
   return `${p.edges} ${EDGE_KIND_WORDS[p.kind]} ${p.edges === 1 ? 'edge' : 'edges'}`;
 }
+
+/**
+ * Why a placed part isn't written: it has nothing the export draws (no export mesh, or one with nothing of what the
+ * options write); it has no B-rep and the STEP export wasn't asked for meshes; or it has no B-rep and AP214 can't hold
+ * its mesh.
+ */
+export type PartNotWrittenWhy = 'nothingToDraw' | 'meshesNotAsked' | 'ap214';
 
 /** Each exporter code's data. */
 export interface ExportDiagnosticData {
@@ -62,12 +73,19 @@ export interface ExportDiagnosticData {
     writing?: true };
   /** A root placing a component the scene doesn't have (left out). */
   'export.rootMissing': { component: number };
-  /** A part placed but not written: no B-rep, and no mesh or (`ap214Mesh`) a mesh AP214 can't hold. */
-  'export.partNotWritten': { part: number; name: string; ap214Mesh: boolean };
+  /**
+   * A part placed but left out of the output, by `why`: `nothingToDraw`, no export mesh (meshForExport) where the
+   * format writes one, or one with nothing of what the options write (curves only, curves not asked);
+   * `meshesNotAsked`, no B-rep and the STEP export not asked for meshes; `ap214`, no B-rep and a mesh AP214 can't
+   * hold.
+   */
+  'export.partNotWritten': { part: number; name: string; why: PartNotWrittenWhy };
   /** Meshes asked for beside B-reps, in AP214 (none written). */
   'export.meshesAp214': Record<string, never>;
   /** Meshes asked for beside B-reps, and a part without one. */
   'export.partNoMesh': { part: number; name: string };
+  /** Records asked for (meshRecords) with a face they name that has no place in the file's shells: none written. */
+  'export.recordsUnkeyed': { part: number; name: string };
   /** The top of the tree placed (`moved`) or styled per placement, written inside one assembly. */
   'export.topWrapped': { moved: boolean };
   /** A face material for a face the part doesn't have (left out). */
@@ -104,11 +122,15 @@ export const EXPORT_MESSAGES: { readonly [C in keyof ExportDiagnosticData]: (dat
       + (x.part === undefined ? '' : `part ${x.part} (${x.partName}): `) + stepWriteWords(x),
     'export.rootMissing': ({ component }) => `a root placing component ${component}, which the scene doesn't have; `
       + 'left out',
-    'export.partNotWritten': ({ part, name, ap214Mesh }) => `part ${part} (${name}) has no B-rep${ap214Mesh
-      ? ', and AP214 has no tessellated geometry for its mesh' : ' or mesh'}; not written`,
+    'export.partNotWritten': ({ part, name, why }) => `part ${part} (${name}) not written: ${why === 'ap214'
+      ? 'it has no B-rep, and AP214 has no tessellated geometry for its mesh' : why === 'meshesNotAsked'
+        ? 'it has no B-rep, and meshes weren\'t asked for'
+        : 'it has nothing to draw (no export mesh, or nothing of it asked for)'}`,
     'export.meshesAp214': () => 'B-rep parts\' meshes not written: AP214 has no tessellated geometry',
     'export.partNoMesh': ({ part, name }) => `part ${part} (${name}) has no mesh to write beside its B-rep `
       + '(not meshed)',
+    'export.recordsUnkeyed': ({ part, name }) => `part ${part} (${name}): its mesh's records name a face not in its `
+      + 'shells; records not written',
     'export.topWrapped': ({ moved }) => `the top of the tree is ${moved ? 'moved' : 'styled per placement'}, which `
       + 'STEP can\'t say without a parent: written inside one assembly',
     'export.faceMaterialMissing': ({ part, face }) => `part ${part}: a face material for face #${face}, which it `

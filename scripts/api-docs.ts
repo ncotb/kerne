@@ -9,6 +9,9 @@
 // there by this script with `npm ci` where it's missing): no TypeDoc release reads TypeScript 7, the repository's.
 // Its tsconfig (scripts/api-docs/tsconfig.json) is the repository's over the packages' sources.
 //
+// Every exported name and its members must have a doc comment, but in DOCS_PENDING's packages: it refuses to make the
+// reference otherwise (`undocumented`; test/api-docs.test.ts checks the same in npm test).
+//
 // Then the C and C++ reference, by Doxygen (scripts/api-docs/Doxyfile; fetched, pinned, by scripts/fetch-doxygen.sh
 // where it's missing), into c/ beside it: cad-brep's C headers and cad-geom's and cad-oracle's C++ contracts, which
 // those packages' module pages link (NATIVE).
@@ -77,21 +80,87 @@ export function entryPoints(root = repo): { file: string; name: string }[] {
   return found;
 }
 
-if (import.meta.main) {
-  const { values: o } = parseArgs({ options: { out: { type: 'string' }, json: { type: 'string' } } });
-  const out = path.resolve(o.out ?? path.join(repo, 'workdir/api-docs'));
+/**
+ * The packages whose exports may still lack doc comments, and why. Every other package's exported names, and their
+ * members, must each have one (`undocumented`): `npm run api-docs` refuses to make the reference otherwise, and
+ * test/api-docs.test.ts fails.
+ */
+export const DOCS_PENDING: Record<string, string> = {
+  'cad-scene': 'its API is reworked by the mesh slots (docs/plans/2026-12-11-mesh-slots-plan.md)',
+  'cad-brep': 'its TypeScript geometry moves onto cad-geom',
+};
+
+// (TypeDoc's own types live in its install, which the repository's typecheck doesn't see: what's used here.)
+type Part = { kind: 'text'; text: string };
+type Module = { name: string; sources?: { fullFileName: string }[]; comment?: { summary: Part[] } };
+type Project = { children?: Module[] };
+type App = { convert(): Promise<Project | undefined>; validate(p: Project): void;
+  generateDocs(p: Project, out: string): Promise<void>; generateJson(p: Project, out: string): Promise<void>;
+  serializer: { projectToObject(p: Project, root: string): unknown }; logger: { warningCount: number } };
+
+/** A reflection in TypeDoc's model as its serializer writes it (`--json`): what `undocumented` reads. */
+export interface Reflection {
+  name: string;
+  kind: number;
+  sources?: { fileName: string; line: number }[];
+  comment?: { summary?: { text: string }[]; blockTags?: unknown[] };
+  signatures?: Reflection[];
+  getSignature?: Reflection;
+  setSignature?: Reflection;
+  inheritedFrom?: unknown;
+  children?: Reflection[];
+  type?: { type: string; declaration?: { children?: Reflection[] } };
+}
+
+/** TypeDoc's ReflectionKind: those `undocumented` reads. */
+const KIND = { class: 128, interface: 256, property: 1024, method: 2048, accessor: 262144, typeAlias: 2097152,
+  reference: 4194304 };
+
+const commented = (r: Reflection | undefined): boolean => !!r && (!!r.comment?.summary?.some((x) => x.text.trim())
+  || !!r.comment?.blockTags?.length || !!r.signatures?.some(commented) || commented(r.getSignature)
+  || commented(r.setSignature));
+
+/**
+ * The exported names without a doc comment, and the members (properties, methods, accessors; not constructors or
+ * inherited ones) of exported classes, interfaces and object types without one, each once (a name re-exported from
+ * several entry points is one declaration), by its source file (relative to the repository) and `Owner.member`.
+ */
+export function undocumented(project: { children?: Reflection[] }): { file: string; name: string }[] {
+  const out: { file: string; name: string }[] = [];
+  const seen = new Set<string>();
+  const once = (r: Reflection, name: string) => {
+    const s = r.sources?.[0];
+    if (!s || seen.has(`${s.fileName}:${s.line}:${name}`)) return false;
+    seen.add(`${s.fileName}:${s.line}:${name}`);
+    if (!commented(r)) out.push({ file: s.fileName, name });
+    return true;
+  };
+  for (const m of project.children ?? []) {
+    for (const r of m.children ?? []) {
+      if (r.kind === KIND.reference || !once(r, r.name)) continue;
+      const members = r.kind === KIND.class || r.kind === KIND.interface ? r.children
+        : r.kind === KIND.typeAlias && r.type?.type === 'reflection' ? r.type.declaration?.children : undefined;
+      for (const c of members ?? []) {
+        if (c.inheritedFrom || ![KIND.property, KIND.method, KIND.accessor].includes(c.kind)) continue;
+        once(c, `${r.name}.${c.name}`);
+      }
+    }
+  }
+  return out;
+}
+
+/** The package a source file (as `undocumented` names it) belongs to. */
+export const packageOf = (file: string) => file.split('/')[1]!;
+
+/** TypeDoc over every entry point, installed in scripts/api-docs/ with `npm ci` first where it's missing. */
+export async function typedoc(): Promise<{ app: App; project: Project; entries: { file: string; name: string }[];
+  Comment: new (summary: Part[]) => { summary: Part[] } }> {
   if (!fs.existsSync(path.join(tools, 'node_modules/typedoc'))) {
     execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: tools, stdio: 'inherit' });
   }
-  // (TypeDoc's own types live in its install, which the repository's typecheck doesn't see: what's used here.)
-  type Part = { kind: 'text'; text: string };
-  type Module = { name: string; sources?: { fullFileName: string }[]; comment?: { summary: Part[] } };
-  type Project = { children?: Module[] };
   const { Application, Comment } = await import(path.join(tools, 'node_modules/typedoc/dist/index.js')) as {
-    Comment: new (summary: Part[]) => { summary: Part[] }; Application: {
-    bootstrap(o: Record<string, unknown>): Promise<{ convert(): Promise<Project | undefined>;
-      validate(p: Project): void; generateDocs(p: Project, out: string): Promise<void>;
-      generateJson(p: Project, out: string): Promise<void>; logger: { warningCount: number } }> } };
+    Comment: new (summary: Part[]) => { summary: Part[] };
+    Application: { bootstrap(o: Record<string, unknown>): Promise<App> } };
   const entries = entryPoints();
   const app = await Application.bootstrap({
     entryPoints: entries.map((e) => e.file),
@@ -105,11 +174,31 @@ if (import.meta.main) {
     basePath: repo,
     excludePrivate: true,
     excludeInternal: true,
+    // (TypeDoc's notDocumented says nothing of these entry points' gaps: `undocumented` finds them.)
     validation: { notExported: true, invalidLink: true, notDocumented: false },
     logLevel: 'Warn',
   });
   const project = await app.convert();
   if (!project) throw new Error('TypeDoc converted nothing (its errors above)');
+  return { app, project, entries, Comment };
+}
+
+/** Every gap `undocumented` finds, DOCS_PENDING's packages' included, from a fresh TypeDoc run. */
+export async function docGaps(): Promise<{ file: string; name: string }[]> {
+  const { app, project } = await typedoc();
+  return undocumented(app.serializer.projectToObject(project, repo) as { children?: Reflection[] });
+}
+
+if (import.meta.main) {
+  const { values: o } = parseArgs({ options: { out: { type: 'string' }, json: { type: 'string' } } });
+  const out = path.resolve(o.out ?? path.join(repo, 'workdir/api-docs'));
+  const { app, project, entries, Comment } = await typedoc();
+  const gaps = undocumented(app.serializer.projectToObject(project, repo) as { children?: Reflection[] })
+    .filter((g) => !(packageOf(g.file) in DOCS_PENDING));
+  if (gaps.length) {
+    throw new Error(`exported names or members without a doc comment (CLAUDE.md, Comments): ${gaps.map((g) =>
+      `${g.file} ${g.name}`).join(', ')}`);
+  }
   // Each module named as it's imported, not by its file's path, and linked to its package's README as a PDF
   // (scripts/docs-pdf.ts: pdf/ beside api/ in the site, the dev server's /pdf/), before its own comment if any.
   const byFile = new Map(entries.map((e) => [path.relative(repo, e.file), e]));

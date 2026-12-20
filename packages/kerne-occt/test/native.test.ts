@@ -19,6 +19,7 @@ import { importStep } from '@ncotb/step-import';
 import { KernePool, PooledTessellator } from '@ncotb/kerne-workers';
 import { box, MODELS } from '../../cad-brep/test/models.ts';
 import { OcctTessellator } from '../src/index.ts';
+import '../../cad-scene/test/host-modules.ts';
 
 /** A builder warning as a test expects it: its kind, the entity it's of and its id, its fields. */
 interface Warned { kind: string; entity: string; id: number; fields?: Record<string, string> }

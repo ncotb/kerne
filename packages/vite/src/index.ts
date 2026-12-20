@@ -71,8 +71,9 @@ const MODULES: { file: string; text: string }[] = [
   { file: 'tess_kerne', text: 'kerne\'s own tessellator (`assets/tess_kerne-*.wasm` and `tess_kerne-*.mjs`): ' +
     'AGPL-3.0-only, with kerne\'s geometry code, built with Eigen\'s headers (https://eigen.tuxfamily.org, MPL-2.0; ' +
     'its source in kerne\'s `packages/tess-kerne` and `packages/cad-geom`)' },
-  { file: 'cad_geom', text: 'kerne\'s geometry module, for healing (`assets/cad_geom-*.wasm` and `cad_geom-*.mjs`): ' +
-    'AGPL-3.0-only, built with Eigen\'s headers (https://eigen.tuxfamily.org, MPL-2.0; its source in kerne\'s ' +
+  { file: 'cad_geom', text: 'kerne\'s geometry module, for healing and judging meshes (`assets/cad_geom-*.wasm` ' +
+    'and `cad_geom-*.mjs`): AGPL-3.0-only, built with Eigen\'s headers (https://eigen.tuxfamily.org, MPL-2.0; its ' +
+    'source in kerne\'s ' +
     '`packages/cad-geom`, Eigen\'s at https://gitlab.com/libeigen/eigen)' },
   { file: 'cad_oracle', text: 'kerne\'s exact measures (`assets/cad_oracle-*.wasm` and `cad_oracle-*.mjs`): ' +
     'AGPL-3.0-only, built with Eigen\'s headers (https://eigen.tuxfamily.org, MPL-2.0; its source in kerne\'s ' +
@@ -82,6 +83,7 @@ const MODULES: { file: string; text: string }[] = [
 /** Where Vite writes its own list of the npm packages a build bundles (`build.license`), for `licenses()`. */
 export const VITE_LICENSES = '.vite/licenses.md';
 
+/** What `licenses()` adds of the app's own to the licenses.md it writes. */
 export interface LicensesOptions {
   /** The app's name, heading the file. */
   app: string;

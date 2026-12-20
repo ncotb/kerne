@@ -20,12 +20,17 @@ const WORDS: { [C in keyof ExportDiagnosticData]: [ExportDiagnosticData[C], stri
   ],
   'export.rootMissing': [[{ component: 3 }, 'a root placing component 3, which the scene doesn\'t have; left out']],
   'export.partNotWritten': [
-    [{ part: 2, name: 'mesh', ap214Mesh: true }, 'part 2 (mesh) has no B-rep, and AP214 has no tessellated geometry '
-      + 'for its mesh; not written'],
-    [{ part: 4, name: 'x', ap214Mesh: false }, 'part 4 (x) has no B-rep or mesh; not written'],
+    [{ part: 2, name: 'mesh', why: 'ap214' }, 'part 2 (mesh) not written: it has no B-rep, and AP214 has no '
+      + 'tessellated geometry for its mesh'],
+    [{ part: 3, name: 'y', why: 'meshesNotAsked' }, 'part 3 (y) not written: it has no B-rep, and meshes weren\'t '
+      + 'asked for'],
+    [{ part: 4, name: 'x', why: 'nothingToDraw' }, 'part 4 (x) not written: it has nothing to draw (no export mesh, '
+      + 'or nothing of it asked for)'],
   ],
   'export.meshesAp214': [[{}, 'B-rep parts\' meshes not written: AP214 has no tessellated geometry']],
   'export.partNoMesh': [[{ part: 1, name: 'b' }, 'part 1 (b) has no mesh to write beside its B-rep (not meshed)']],
+  'export.recordsUnkeyed': [[{ part: 1, name: 'b' },
+    'part 1 (b): its mesh\'s records name a face not in its shells; records not written']],
   'export.topWrapped': [
     [{ moved: true }, 'the top of the tree is moved, which STEP can\'t say without a parent: written inside one '
       + 'assembly'],

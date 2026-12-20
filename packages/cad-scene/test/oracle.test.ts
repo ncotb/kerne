@@ -10,10 +10,14 @@ import { coded, FallbackTessellator, ORACLE_DISAGREE, ORACLE_REPLACE, oracleArea
   type Scene,
   type TessellateOptions, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
-import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import { NO_MESH_JUDGE, setAreaOracle, setMeshJudge } from '../src/index.ts';
+import { areaOracle, init as initOracle } from '@ncotb/cad-oracle';
+import './geom-module.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);
+// cad-oracle as this thread's area oracle, as every host that judges sets it (cad-scene has none of its own).
+setAreaOracle(areaOracle(await initOracle()));
 
 const model = cube().finish();
 const FACES = [21, 22, 23, 24, 25, 26];
@@ -22,7 +26,7 @@ const FACES = [21, 22, 23, 24, 25, 26];
 function scene(measures?: Scene['parts'][number]['measures']): Scene {
   return { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { model }, ...(measures ? { measures } : {}) }] };
+      origin: [0, 0, 0], brep: { model }, ...(measures ? { measures } : {}) }] };
 }
 
 /** A backend answering with `r`, the cube's mesh (each face 1), its measures `areas` (by face; 1 if not given). */
@@ -61,7 +65,10 @@ test('measures: the oracle\'s where the backend\'s are off by more than ORACLE_D
   assert.deepEqual([m.faces.get(22)!.area, m.faces.get(22)!.valid], [1, true]);
   assert.equal(m.faces.get(23)!.area, 1 + ORACLE_DISAGREE * 0.99);
   // The oracle's area and error beside each face's, whichever is kept (for users).
-  for (const id of [22, 23, 24]) assert.deepEqual(m.faces.get(id)!.oracle, { area: 1, error: 0 });
+  for (const id of [22, 23, 24]) {
+    const o = m.faces.get(id)!.oracle!;
+    assert.ok(Math.abs(o.area - 1) < 1e-9 && o.error !== undefined && o.error <= 1e-6, JSON.stringify(o));
+  }
   assert.deepEqual([m.faces.get(24)!.area, m.faces.get(24)!.valid], [1, true]);
   assert.equal(m.by, 'fake 1, the area oracle\'s for 2 faces');
   assert.deepEqual(diagnostics.map(unworded), [{ severity: 'warning', code: 'mesh.measuresReplaced',
@@ -184,7 +191,9 @@ test('the measures name the backend that made the result, the oracle with it whe
   await t.init();
   const { part } = await run(t);
   assert.equal(part.measures!.by, 'b 1, the area oracle\'s for 1 face');
-  assert.equal(part.lods[0]!.backend, 'b 1');
+  // (The fallback meshed the whole part.)
+  const m = part.meshForRendering!;
+  assert.deepEqual([m.tessParams!.fallbackBackend, m.facesFromFallback], ['b', 'all']);
 });
 
 test('a face without triangles isn\'t an area error (the target says it has none)', async () => {
@@ -194,146 +203,19 @@ test('a face without triangles isn\'t an area error (the target says it has none
     [['face.noTriangles', { format: 'step', id: 23 }]]);
 });
 
-test('the oracle on a thin cone to its apex, the apex vertex a little off the axis (its points miss by more)',
-  async () => {
-  // A cone of radius 0.3 at v = 0 and semi-angle 0.5 degrees (its apex 34.4 from the origin), a face from the apex
-  // to an arc of 2 radians of the circle at v = 0, the apex vertex 3e-9 off the axis: its area r^2 / (2 sin a) * 2.
-  const { modelFaceArea } = await import('../src/index.ts');
-  const r = 0.3, a = 0.5 * Math.PI / 180, apex = -r / Math.tan(a), du = 2;
-  const b = new BrepBuilder();
-  const position = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
-  const cone = b.addSurface({ kind: 'cone', position, radius: r, semiAngle: a });
-  const A = b.addVertex({ point: [3e-9, 0, apex] }), B = b.addVertex({ point: [r, 0, 0] });
-  const C = b.addVertex({ point: [r * Math.cos(du), r * Math.sin(du), 0] });
-  const line = (p: number[], q: number[]) => b.addCurve({ kind: 'line', point: p,
-    direction: q.map((x, i) => x - p[i]!), magnitude: 1 });
-  const ab = b.addEdge({ curve: line([0, 0, apex], [r, 0, 0]), start: A, end: B, sameSense: true, id: 1 });
-  const ac = b.addEdge({ curve: line([0, 0, apex], [r * Math.cos(du), r * Math.sin(du), 0]), start: A, end: C,
-    sameSense: true, id: 2 });
-  const arc = b.addEdge({ curve: b.addCurve({ kind: 'circle', position, radius: r }), start: B, end: C,
-    sameSense: true, id: 3 });
-  const face = (orientations: ('forward' | 'reversed')[]) => b.addFace({ surface: cone, sameSense: true, id: 9,
-    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [{ edge: ab, orientation: orientations[0]! },
-      { edge: ac, orientation: orientations[1]! }, { edge: arc, orientation: orientations[2]! }] }] });
-  const f = face(['reversed', 'forward', 'reversed']);
-  b.addItem({ kind: 'face', ref: f });
-  const m = b.finish();
-  const got = modelFaceArea(m, [...m.face.id].indexOf(9));
-  const want = (r * r) / (2 * Math.sin(a)) * du;
-  assert.ok(got.ok && Math.abs(got.area - want) < 1e-6 * want, JSON.stringify({ got, want }));
-});
-
-test('the oracle on a cone: an edge off it taken to its nearest points, not to the cone at its height', async () => {
-  // A band of the cone of radius 2 at z = 0 and semi-angle b (70 degrees: shallow) up to z = H, its top circle moved d
-  // off along the cone's normal (radius r + d cos b at height H - d sin b): its nearest points are the cone's circle at
-  // H, so the area is the band's, pi (2 + r) H / cos b (the same height's is short by about d tan b times the circle's
-  // length: 0.2 at d = 1e-2). The seam's line from the bottom vertex to the top one.
-  const { modelFaceArea } = await import('../src/index.ts');
-  const b = 70 * Math.PI / 180, H = 1, r = 2 + H * Math.tan(b), want = Math.PI * (2 + r) * H / Math.cos(b);
-  for (const d of [0, 1e-3, 1e-2]) {
-    const B = new BrepBuilder({ uncertainty: 1e-6 });
-    const axis = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
-    const zt = H - d * Math.sin(b), rt = r + d * Math.cos(b), len = Math.hypot(rt - 2, zt);
-    const v0 = B.addVertex({ point: [2, 0, 0] }), v1 = B.addVertex({ point: [rt, 0, zt] });
-    const eb = B.addEdge({ curve: B.addCurve({ kind: 'circle', position: axis, radius: 2 }), start: v0, end: v0,
-      sameSense: true, id: 1 });
-    const et = B.addEdge({ curve: B.addCurve({ kind: 'circle', position: { ...axis, origin: [0, 0, zt] }, radius: rt }),
-      start: v1, end: v1, sameSense: true, id: 2 });
-    const es = B.addEdge({ curve: B.addCurve({ kind: 'line', point: [2, 0, 0], direction: [(rt - 2) / len, 0, zt / len],
-      magnitude: 1 }), start: v0, end: v1, sameSense: true, range: [0, len], id: 3 });
-    const cone = B.addSurface({ kind: 'cone', radius: 2, semiAngle: b, position: axis });
-    const face = B.addFace({ surface: cone, sameSense: true, id: 9, loops: [{ kind: 'edge', bound: 'outer', sense: true,
-      coedges: [{ edge: eb, orientation: 'forward' }, { edge: es, orientation: 'forward' },
-        { edge: et, orientation: 'reversed' }, { edge: es, orientation: 'reversed' }] }] });
-    const shell = B.addShell({ kind: 'open', faces: [{ face, sense: true }] });
-    B.addItem({ kind: 'body', ref: B.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
-    const m = B.finish(), got = modelFaceArea(m, 0);
-    assert.ok('area' in got && Math.abs(got.area - want) <= 1e-6 * want,
-      `d ${d}: ${JSON.stringify(got)} against ${want}`);
+test('no area oracle on the thread: tessellateScene and FallbackTessellator throw AreaOracleError (the host\'s '
+  + 'wiring), never a part\'s tessellation.failed nor a fallback', async () => {
+  const set = areaOracle(await initOracle());
+  setAreaOracle(undefined);
+  try {
+    await assert.rejects(run(fake()), { name: 'AreaOracleError', code: 'noAreaOracle' });
+    // The primary failing so: thrown, the fallback never asked.
+    const second = fake();
+    const t = new FallbackTessellator(fake(), second);
+    await t.init();
+    await assert.rejects(run(t), { name: 'AreaOracleError', code: 'noAreaOracle' });
+    assert.deepEqual(second.asked, []);
+  } finally {
+    setAreaOracle(set);
   }
-});
-
-test('the oracle on a cone beyond its apex (the other nappe), past a semi-angle of 45 degrees too', async () => {
-  // The sector between the apex and the circle at v = vb < -r / tan a (rho = r + vb tan a < 0, its points at angle
-  // u + pi), over beta: area beta rho^2 / (2 sin a). Past 45 degrees a point on this nappe has its foot on the near
-  // nappe's generator on that generator's own side of the apex.
-  const { modelFaceArea } = await import('../src/index.ts');
-  for (const [r, a, beta, vb] of [[1, Math.PI / 6, 1, -4], [1, 1.2, 1, -2], [2, Math.PI / 3, 2, -3]] as const) {
-    const B = new BrepBuilder();
-    const position = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
-    const s = B.addSurface({ kind: 'cone', radius: r, semiAngle: a, position });
-    const apex = [0, 0, -r / Math.tan(a)], rho = r + vb * Math.tan(a);
-    const rim = (u: number) => [rho * Math.cos(u), rho * Math.sin(u), vb];
-    const A = B.addVertex({ point: apex }), P0 = B.addVertex({ point: rim(0) }), Pb = B.addVertex({ point: rim(beta) });
-    const generator = (to: number[], end: number, id: number) => B.addEdge({ curve: B.addCurve({ kind: 'line',
-      point: apex, direction: to.map((x, i) => x - apex[i]!), magnitude: 1 }), start: A, end, sameSense: true, id });
-    const g0 = generator(rim(0), P0, 1), gb = generator(rim(beta), Pb, 2);
-    const arc = B.addEdge({ curve: B.addCurve({ kind: 'circle', position: { ...position, origin: [0, 0, vb] },
-      radius: -rho }), start: P0, end: Pb, sameSense: true, range: [Math.PI, Math.PI + beta], id: 3 });
-    const face = B.addFace({ surface: s, sameSense: true, id: 9, loops: [{ kind: 'edge', bound: 'outer', sense: true,
-      coedges: [{ edge: arc, orientation: 'forward' }, { edge: gb, orientation: 'reversed' },
-        { edge: g0, orientation: 'forward' }] }] });
-    const shell = B.addShell({ kind: 'open', faces: [{ face, sense: true }] });
-    B.addItem({ kind: 'body', ref: B.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
-    const m = B.finish(), got = modelFaceArea(m, 0), want = beta * rho * rho / (2 * Math.sin(a));
-    assert.ok('area' in got && Math.abs(got.area - want) <= 1e-6 * want, `${r} ${a} ${vb}: ${JSON.stringify(got)} `
-      + `against ${want}`);
-  }
-});
-
-test('the oracle on a sphere: a face over a hemisphere flagged (its loops bound its complement alike); a loose face '
-  + 'flagged', async () => {
-  const { modelFaceArea } = await import('../src/index.ts');
-  // A unit sphere's face (in a sheet's shell) bounded by the circle at latitude -0.5, its loop either way round: one
-  // side 2 pi (1 - sin 0.5) = 3.27, trusted; the other 2 pi (1 + sin 0.5) = 9.30, over a hemisphere, flagged. As a
-  // face item in no shell, either way flagged loose.
-  const face = (o: 'forward' | 'reversed', loose = false) => {
-    const b = new BrepBuilder();
-    const z = -Math.sin(0.5), rr = Math.cos(0.5);
-    const sphere = b.addSurface({ kind: 'sphere', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
-      radius: 1 });
-    const v = b.addVertex({ point: [rr, 0, z] });
-    const e = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, z], axis: [0, 0, 1],
-      xDir: [1, 0, 0] }, radius: rr }), start: v, end: v, sameSense: true, id: 1 });
-    const f = b.addFace({ surface: sphere, sameSense: true, id: 9, loops: [{ kind: 'edge', bound: 'outer',
-      sense: true, coedges: [{ edge: e, orientation: o }] }] });
-    if (loose) b.addItem({ kind: 'face', ref: f });
-    else {
-      const shell = b.addShell({ kind: 'open', faces: [{ face: f, sense: true }] });
-      b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
-    }
-    const m = b.finish();
-    return modelFaceArea(m, [...m.face.id].indexOf(9));
-  };
-  const areas = (['forward', 'reversed'] as const).map((o) => face(o));
-  for (const o of ['forward', 'reversed'] as const) {
-    const r = face(o, true);
-    assert.ok(r.ok && r.flags.includes('loose'), JSON.stringify(r));
-  }
-  const small = 2 * Math.PI * (1 - Math.sin(0.5)), big = 2 * Math.PI * (1 + Math.sin(0.5));
-  const byArea = [...areas].sort((x, y) => (x.ok ? x.area : 0) - (y.ok ? y.area : 0));
-  assert.ok(byArea[0]!.ok && Math.abs(byArea[0]!.area - small) < 1e-6 && byArea[0]!.flags.length === 0,
-    JSON.stringify(byArea[0]));
-  assert.ok(byArea[1]!.ok && Math.abs(byArea[1]!.area - big) < 1e-6 && byArea[1]!.flags.includes('sphere-side'),
-    JSON.stringify(byArea[1]));
-});
-
-test('trj6_k1-md-214 #10\'s cylinder #581, an edge across its closed B-spline\'s junction: measured once the '
-  + 'builder splits it there, as OCCT has it (3603.0)', () => {
-  const given = openBrep(new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, 'data', 'trj6-junction.cbr'))));
-  assert.deepEqual(oracleMeasures(given).filter((m) => m.entityId === 581), []);
-  // (The model given to a builder again, row by row: the canonical model's rules applied.)
-  const b = new BrepBuilder(decode.part(given));
-  for (let k = 0; k < rowCount(given, 'curve'); k++) b.addCurve(decode.curve(given, k));
-  for (let k = 0; k < rowCount(given, 'surface'); k++) b.addSurface(decode.surface(given, k));
-  for (let k = 0; k < rowCount(given, 'vertex'); k++) b.addVertex(decode.vertex(given, k));
-  for (let k = 0; k < rowCount(given, 'edge'); k++) b.addEdge(decode.edge(given, k));
-  for (let k = 0; k < rowCount(given, 'face'); k++) b.addFace(decode.face(given, k));
-  for (let k = 0; k < rowCount(given, 'shell'); k++) b.addShell(decode.shell(given, k));
-  for (let k = 0; k < rowCount(given, 'body'); k++) b.addBody(decode.body(given, k));
-  for (let k = 0; k < rowCount(given, 'item'); k++) b.addItem(decode.item(given, k));
-  const split = b.finish();
-  assert.equal(rowCount(split, 'edge'), rowCount(given, 'edge') + 1);
-  const [m] = oracleMeasures(split).filter((x) => x.entityId === 581);
-  assert.ok(m && Math.abs(m.area - 3603.0) < 0.5, `${m?.area}`);
 });

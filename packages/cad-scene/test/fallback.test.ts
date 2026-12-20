@@ -5,13 +5,17 @@ import { cube } from '../../cad-brep/test/models.ts';
 import { quads, withPoint } from './meshes.ts';
 import { areaOracle, coded, composeResults, failedError, FallbackTessellator, hasCode, judgeResult, type MeshProblem,
   openEdgesError, openEdgesMessage, oracleAreas, oracleMeasures, PoolError, type Scene, setAreaOracle, TARGETS,
-  tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator, TS_AREA_ORACLE }
-  from '../src/index.ts';
+  tessellateScene, type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { areaOracle as cadOracle, init as initOracle } from '@ncotb/cad-oracle';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
-import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import { NO_AREA_ORACLE, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import './geom-module.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);
+// cad-oracle as this thread's area oracle, as every host that judges sets it (cad-scene has none of its own).
+const ORACLE = cadOracle(await initOracle());
+setAreaOracle(ORACLE);
 
 const model = cube().finish();
 /** One face without triangles, meshed only in part, or over its area: a verdict's problem. */
@@ -81,9 +85,10 @@ test('judge: a sound result passes; each problem is counted and said', () => {
   assert.ok(judgeResult(measured(0.5, false), model, 0.01, none).ok);
   // The oracle's areas (the cube's planes: 1 each) where it has them, over the measures: those wrong measures then
   // don't count, ...
-  assert.deepEqual(oracleAreas(model), new Map(FACES.map((id) => [id, { area: 1, perimeter: 4, error: 0 }])));
+  assert.deepEqual([...oracleAreas(model)].map(([id, a]) => [id, Math.round(a.area * 1e9) / 1e9,
+    Math.round(a.perimeter * 1e9) / 1e9]), FACES.map((id) => [id, 1, 4]));
   // Another area oracle set on this thread is what oracleAreas and oracleMeasures use (given the analysis), until
-  // reset.
+  // set back.
   const seen: (Uint8Array | undefined)[] = [];
   setAreaOracle({ name: 'other', areas: (_m, a) => (seen.push(a),
     new Map([[21, { area: 2, perimeter: 5, error: 0.1 }]])) });
@@ -92,9 +97,18 @@ test('judge: a sound result passes; each problem is counted and said', () => {
     assert.deepEqual(oracleMeasures(model, new Uint8Array([7])), [{ entityId: 21, area: 2, perimeter: 5, error: 0.1 }]);
     assert.deepEqual(seen, [new Uint8Array([7])]);
   } finally {
-    setAreaOracle(undefined);
+    setAreaOracle(ORACLE);
   }
-  assert.equal(areaOracle(), TS_AREA_ORACLE);
+  assert.equal(areaOracle(), ORACLE);
+  // None set: asking throws AreaOracleError (noAreaOracle), there being no fallback; NO_AREA_ORACLE, no areas.
+  setAreaOracle(undefined);
+  try {
+    assert.throws(() => oracleAreas(model), { name: 'AreaOracleError', code: 'noAreaOracle' });
+    setAreaOracle(NO_AREA_ORACLE);
+    assert.equal(oracleAreas(model).size, 0);
+  } finally {
+    setAreaOracle(ORACLE);
+  }
   assert.equal(oracleAreas(model).size, FACES.length);
   assert.ok(judgeResult(measured(2), model, 0.01).ok);
   // ... and a face meshed wrongly and measured as wrongly is told: face 24's first corner pulled out along the
@@ -180,7 +194,8 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   const a = fake('a', failedPart), b = fake('b', sound);
   const t = new FallbackTessellator(a, b);
   await t.init();
-  assert.deepEqual(t.info, { name: 'a+b', backends: { primary: 'a', fallback: 'b' }, version: '1; fallback b 1',
+  assert.deepEqual(t.info, { name: 'a+b', backends: { primary: 'a', fallback: 'b',
+    primaryVersion: '1', fallbackVersion: '1' }, version: '1; fallback b 1',
     license: 'A; B', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true, supportsCurves: false });
   assert.equal(t.timeoutMs, 1000);
   assert.equal(new FallbackTessellator(fake('a', sound), fake('a', sound)).info.license, 'A');
@@ -201,12 +216,12 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   assert.equal('meshOptions' in new FallbackTessellator(opted('a', {}), opted('b', {})).info, false);
   const scene: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
-      origin: [0, 0, 0], lods: [], brep: { model } }] };
+      origin: [0, 0, 0], brep: { model } }] };
   const r = await tessellateScene(scene, t, { target: 'rendering' });
-  assert.equal(scene.parts[0]!.lods[0]!.backend, 'b 1');
-  // The part the primary failed: whose triangles every face the fallback's (its whole), on the level too.
-  const all = [...new Set(sound().faces.filter((x) => x.count > 0).map((x) => x.entityId!))].sort((x, y) => x - y);
-  assert.deepEqual(scene.parts[0]!.lods[0]!.meshedBy, { primary: 'a', fallback: 'b', faces: all, whole: true });
+  // The part the primary failed: every face's triangles the fallback's (its whole), on the mesh too.
+  const m = scene.parts[0]!.meshForRendering!;
+  assert.deepEqual([m.tessParams!.primaryBackend, m.tessParams!.fallbackBackend, m.facesFromFallback],
+    ['a', 'b', 'all']);
   assert.equal(scene.parts[0]!.measures!.by, 'b 1');
   assert.equal(r.diagnostics[0]!.severity, 'warning');
   t.dispose();
@@ -218,6 +233,7 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   const nested = await outer.tessellate(request());
   assert.equal(nested.backend, 'c 1');
   // (Whose by the outer one's backends: the inner one's meshedBy replaced.)
+  const all = [...new Set(sound().faces.filter((x) => x.count > 0).map((x) => x.entityId!))].sort((x, y) => x - y);
   assert.deepEqual(nested.meshedBy, { primary: 'a', fallback: 'b+c', faces: all, whole: true });
   // The primary's sound: none of its faces the fallback's.
   const own = await new FallbackTessellator(fake('a', sound), fake('b', sound)).tessellate(request());
@@ -252,6 +268,8 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
   // (Faces 21 and the face across its first edge: that edge only they use.)
   const across = [...model.face.id].find((f) => f !== 21 && sharesEdge(21, f))!;
   const c = composeResults(model, a, b, new Set([21, across]));
+  // (The primary's model named on the composite: both are of the one request.)
+  assert.equal(composeResults(model, { ...a, sourceBrepHash: 'p' }, b, new Set([21])).sourceBrepHash, 'p');
   assert.deepEqual(c.measures!.filter((m) => m.area === 7).map((m) => m.entityId).sort(), [21, across].sort());
   assert.equal(c.measures!.filter((m) => m.entityId === 21).length, 1);
   // The edge only those two faces use the second's polyline; every other edge the first's.
@@ -269,14 +287,14 @@ test('composeResults: the faces\' triangles, measures and edges the second\'s; f
     ['error', 'mesh.facesFailed', { count: 1, faces: [24] }]]);
   assert.equal(c.faces.reduce((n, f) => n + f.count, 0), c.indices.length);
   // Classes: both by topology, each side's kept (renumbered; the seam between them the join's); else by position.
-  const topo = (r: TessellationResult): TessellationResult => ({ ...r, ...splitByPosition(r.positions),
+  const topo = (r: TessellationResult): TessellationResult => ({ ...r, ...splitByPosition(r.positions, r.indices),
     splitOfBy: 'topology' });
   const ct = composeResults(model, topo(a), topo(b), new Set([21, across]));
   assert.deepEqual([ct.splitOfBy, checkSplitOf(ct)], ['topology', []]);
   const seam = topologyProblems(ct).problems;
   assert.ok(seam.length === 1 && seam[0]!.kind === 'boundary', JSON.stringify(seam));
   const cp = composeResults(model, topo(a), b, new Set([21, across]));
-  assert.deepEqual([cp.splitOfBy, cp.splitOf], ['position', splitByPosition(cp.positions).splitOf]);
+  assert.deepEqual([cp.splitOfBy, cp.splitOf], ['position', splitByPosition(cp.positions, cp.indices).splitOf]);
   // The second's coarsening (smlib.memoryCoarsened: its whole part meshed coarser) kept where its faces are taken,
   // after the first's; none taken, not.
   const coarsened = coded('warning', 'smlib.memoryCoarsened', { budget: 1, estimate: 1, from: 0.1, to: 0.2 });

@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '@ncotb/cad-brep';
+import { init as initGeom } from '@ncotb/cad-geom';
 import { cube } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { TARGETS, AREA, CHECK, composeRecords, edgeUsers, EXPECTED, FallbackTessellator, faceRecords, joinResult,
-  oracleMeasures, ORIENTATION, orientResult, recordsFromJson, recordSewn, recordsJson, shareExpected,
+import { TARGETS, AREA, CHECK, composeRecords, edgeUsers, FallbackTessellator, faceRecords, joinResult,
+  oracleMeasures, ORIENTATION, orientResult, recordsFromJson, recordSewn, recordsJson,
   type FaceRecords, MeshJudgeError, NO_MESH_JUDGE, setMeshJudge, type TessellationRequest, type TessellationResult,
-  type Tessellator } from '../src/index.ts';
+  type Scene, type Tessellator, classify, recordAcross, tessellateScene, triagePart, tidyResult, failedError,
+  judgeMeshHere, type MeshJudgement } from '../src/index.ts';
 
 import { plate, plateMesh, R } from './plate.ts';
+import './host-modules.ts';
 
-// (No mesh judge on this thread but where a test sets one: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread but where a test sets one: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 
 const model = cube().finish();
@@ -48,11 +51,13 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
   for (const id of FACES) {
     const x = of(rec, id);
     assert.deepEqual({ ...x, minAngle: Math.round(x.minAngle! * 1e9) / 1e9, longestEdge: Math.round(
-      x.longestEdge! * 1e6) / 1e6 }, { entityId: id, triangles: 2, degenerate: 0, nonManifoldEdges: 0, openEdges: 4,
-      holeEdges: 0, tolerance: 1e-6, area: 1, oracleArea: 1, areaClass: AREA.pass, deviation: NaN,
-      deviationCheck: CHECK.noJudge, normalAngle: NaN, normalCheck: CHECK.noJudge, turned: 0, folds: 0, foldArea: 0,
-      minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, belowMinAngle: 0, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
-      expected: NaN, expectedSource: EXPECTED.none, unsewnEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
+      x.longestEdge! * 1e6) / 1e6 }, { entityId: id, triangles: 2, degenerate: 0, overusedEdges: 0, misorientedEdges: 0,
+      openEdges: 4, holeEdges: 0, nonManifoldVertices: 0, pinchedVertices: 0, tolerance: 1e-6, area: 1, oracleArea: 1,
+      areaClass: AREA.pass, maxSurfaceDeflectionMillimeters: NaN, deflectionCheck: CHECK.unmeasured,
+      maxSurfaceAngleDeviationDegrees: NaN, surfaceAngleCheck: CHECK.unmeasured, angleExcludedTriangles: 0, turned: 0,
+      folds: 0, foldArea: 0,
+      minAngle: Math.round(Math.PI / 4 * 1e9) / 1e9, longestEdge: Math.round(Math.SQRT2 * 1e6) / 1e6,
+      unsewnEdges: -1, misorientedAcrossEdges: -1, orientation: ORIENTATION.asShipped, filled: 0 },
       `#${id}`);
   }
   // Without normals: crit-turned unchecked; without edge polylines: holes unknown; without the model: only the meshed
@@ -67,48 +72,64 @@ test('a sound mesh: every face its two triangles, manifold within it, its area t
 });
 
 test('crit-distance and crit-angle by the thread\'s mesh judge: the faces the backend doesn\'t report, sampled, a '
-  + 'face in pieces its pieces\' worst, NaN left unchecked; NO_MESH_JUDGE, no judge\'s; none set, thrown', () => {
+  + 'face in pieces its pieces\' worst, degrees, NaN unmeasurable; NO_MESH_JUDGE, unmeasured; none set, thrown', () => {
   const base = sound();
   const f22 = base.faces.find((f) => f.entityId === 22)!;
   // Face 22 in two pieces (a triangle each); 21 reported by the backend; 23's values NaN.
   const faces = [...base.faces.filter((f) => f.entityId !== 22), { ...f22, count: 3 },
     { ...f22, start: f22.start + 3, count: 3 }];
-  const r: TessellationResult = { ...base, faces, reported: [{ entityId: 21, deviationCheck: CHECK.measured,
-    deviation: 0.002, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 }] };
+  const r: TessellationResult = { ...base, faces, reported: [{ entityId: 21, deflectionCheck: CHECK.measured,
+    maxSurfaceDeflectionMillimeters: 0.002, surfaceAngleCheck: CHECK.bounded,
+    maxSurfaceAngleDeviationRadians: Math.PI / 36,
+    expected: 2, angleExcluded: 7 }] };
   const asked: { ids: (number | null)[]; deflection: number }[] = [];
   setMeshJudge({ name: 'test', judge: (m, x, deflection) => {
     assert.equal(m, model);
     asked.push({ ids: x.faces.map((f) => f.entityId), deflection });
     const v = x.faces.map((f, i) => f.entityId === 23 ? NaN : f.entityId === 22 ? [0.003, 0.001][i - 4]! : 0.0005);
-    return { entityId: x.faces.map((f) => f.entityId ?? 0), deviation: v, normalAngle: v.map((d) => 10 * d) };
+    // (Its excluded counts: 22's pieces 2 and 3, 24's 1, the rest none.)
+    const angleExcluded = x.faces.map((f, i) => f.entityId === 22 ? [2, 3][i - 4]! : f.entityId === 24 ? 1 : 0);
+    return { entityId: x.faces.map((f) => f.entityId ?? 0), deviation: v, normalAngle: v.map((d) => 10 * d),
+      angleExcluded };
   } });
   try {
     const rec = faceRecords(req, r, model);
     assert.deepEqual(asked, [{ ids: [23, 24, 25, 26, 22, 22], deflection: D }]);
-    const at = (id: number) => [of(rec, id).deviationCheck, of(rec, id).deviation, of(rec, id).normalCheck,
-      of(rec, id).normalAngle];
-    assert.deepEqual(at(21), [CHECK.measured, 0.002, CHECK.passed, NaN]);
-    assert.deepEqual(at(22), [CHECK.sampled, 0.003, CHECK.sampled, 0.03]);
-    assert.deepEqual(at(23), [CHECK.unchecked, NaN, CHECK.unchecked, NaN]);
-    assert.deepEqual(at(24), [CHECK.sampled, 0.0005, CHECK.sampled, 0.005]);
+    const at = (id: number) => [of(rec, id).deflectionCheck, of(rec, id).maxSurfaceDeflectionMillimeters,
+      of(rec, id).surfaceAngleCheck, of(rec, id).maxSurfaceAngleDeviationDegrees];
+    // (The judge's and the backend's angles radians, the records' degrees: pi / 36 is 5 degrees.)
+    const near = (x: (number | undefined)[], y: number[]) => assert.ok(x.every((v, i) => Object.is(v, y[i])
+      || Math.abs(v! - y[i]!) < 1e-12), `${x} ${y}`);
+    near(at(21), [CHECK.measured, 0.002, CHECK.bounded, 5]);
+    near(at(22), [CHECK.sampled, 0.003, CHECK.sampled, 0.03 * 180 / Math.PI]);
+    assert.deepEqual(at(23), [CHECK.unmeasurable, NaN, CHECK.unmeasurable, NaN]);
+    near(at(24), [CHECK.sampled, 0.0005, CHECK.sampled, 0.005 * 180 / Math.PI]);
+    // The triangles the angle leaves out: the backend's for the face it reports, the judge's for the rest (a face in
+    // pieces, its pieces' summed).
+    assert.deepEqual([21, 22, 23, 24, 25].map((id) => of(rec, id).angleExcludedTriangles), [7, 5, 0, 1, 0]);
     // Every face reported: the judge not asked.
     asked.length = 0;
-    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deviationCheck: CHECK.passed,
-      deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 })) }, model);
+    const all = faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId,
+      deflectionCheck: CHECK.bounded,
+      maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
+      expected: 2 })) }, model);
     assert.deepEqual(asked, []);
+    // (A backend's row without a count: none.)
+    assert.deepEqual([...all.angleExcludedTriangles], FACES.map(() => 0));
   } finally {
     setMeshJudge(NO_MESH_JUDGE);
   }
-  // NO_MESH_JUDGE: the faces a judge would take no judge's, the reported one as reported.
+  // NO_MESH_JUDGE: the faces a judge would take unmeasured, the reported one as reported.
   const none = faceRecords(req, r, model);
-  assert.deepEqual([of(none, 22).deviationCheck, of(none, 24).normalCheck, of(none, 21).deviationCheck],
-    [CHECK.noJudge, CHECK.noJudge, CHECK.measured]);
+  assert.deepEqual([of(none, 22).deflectionCheck, of(none, 24).surfaceAngleCheck, of(none, 21).deflectionCheck],
+    [CHECK.unmeasured, CHECK.unmeasured, CHECK.measured]);
   // None set: a host's wiring bug, thrown; not where every face is reported (nothing to judge).
   setMeshJudge(undefined);
   try {
     assert.throws(() => faceRecords(req, r, model), (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
-    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deviationCheck: CHECK.passed,
-      deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected: 2 })) }, model);
+    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deflectionCheck: CHECK.bounded,
+      maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
+      expected: 2 })) }, model);
   } finally {
     setMeshJudge(NO_MESH_JUDGE);
   }
@@ -172,7 +193,8 @@ test('crit-folds: a fold, its facets wound consistently and more than 90 degrees
   // The folded triangle's area: |(1,-1,0) x (0.2,-0.8,0.1)| / 2, the smaller.
   assert.ok(Math.abs(of(rec, 1).foldArea! - Math.hypot(0.1, 0.1, 0.6) / 2) < 1e-6);
   assert.deepEqual([of(rec, 2).foldArea, of(rec, 3).foldArea], [0, 0]);
-  assert.equal(of(rec, 3).nonManifoldEdges, 1);
+  // (Its two triangles wound against each other: their shared edge used twice one way, not three times.)
+  assert.deepEqual([of(rec, 3).misorientedEdges, of(rec, 3).overusedEdges], [1, 0]);
   // The folded (smaller) one first: still its area.
   const swapped = Uint32Array.from(indices);
   swapped.set(indices.slice(3, 6), 0), swapped.set(indices.slice(0, 3), 3);
@@ -236,9 +258,11 @@ test('crit-degenerate and crit-manifold (within the face): a degenerate triangle
     return { ...f, start, count: indices.length - start };
   });
   const rec = faceRecords(req, { ...r, positions, normals, indices: Uint32Array.from(indices), faces }, model);
-  assert.deepEqual([of(rec, 21).triangles, of(rec, 21).degenerate, of(rec, 21).nonManifoldEdges,
-    of(rec, 21).openEdges], [3, 1, 0, 4]);
-  assert.deepEqual([of(rec, 22).triangles, of(rec, 22).degenerate, of(rec, 22).nonManifoldEdges], [3, 0, 3]);
+  assert.deepEqual([of(rec, 21).triangles, of(rec, 21).degenerate, of(rec, 21).overusedEdges,
+    of(rec, 21).misorientedEdges, of(rec, 21).openEdges], [3, 1, 0, 0, 4]);
+  // (Its diagonal then used three times, its two sides twice the same way.)
+  assert.deepEqual([of(rec, 22).triangles, of(rec, 22).degenerate, of(rec, 22).overusedEdges,
+    of(rec, 22).misorientedEdges], [3, 0, 1, 2]);
   // A hole: an edge of the face's mesh used once that's on no edge's polyline (edge 9's taken away).
   const holed = { ...sound(), edges: sound().edges!.filter((e) => e.entityId !== 9) };
   const h = faceRecords(req, holed, model);
@@ -261,8 +285,6 @@ test('crit-turned, crit-smallest-angle and crit-longest-edge: turned facets agai
       splitOfBy: 'position', diagnostics: [] };
   const n = faceRecords(req, needle, undefined);
   assert.ok(Math.abs(n.minAngle[0]! - Math.atan(0.1)) < 1e-7);
-  assert.equal(n.belowMinAngle[0], 1);
-  assert.equal(faceRecords({ ...req, minAngle: 0.05 }, needle, undefined).belowMinAngle[0], 0);
   assert.ok(Math.abs(n.longestEdge[0]! - Math.hypot(10, 1)) < 1e-6);
   // Its corners in each order: the longest edge whichever side it is.
   for (const ix of [[1, 2, 0], [2, 0, 1], [0, 2, 1]]) assert.ok(Math.abs(faceRecords(req, { ...needle,
@@ -273,23 +295,23 @@ test('crit-turned, crit-smallest-angle and crit-longest-edge: turned facets agai
   assert.deepEqual(of(faceRecords(req, split, model), 26), of(faceRecords(req, sound(), model), 26));
 });
 
-test('crit-distance, crit-angle and crit-triangles: the backend\'s own checks and expected counts where it reports '
-  + 'them, else the first meshing\'s',
+test('crit-distance and crit-angle: the backend\'s own checks where it reports them; its expected counts not the '
+  + 'records\' (triage\'s)',
   () => {
-    const r = { ...sound(), reported: [{ entityId: 21, deviationCheck: CHECK.lowerBound, deviation: 0.3,
-      normalCheck: CHECK.failedUnmeasured, normalAngle: NaN, expected: 12 },
-    { entityId: 22, deviationCheck: CHECK.passed, deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN,
-      expected: 0 }] };
-    const rec = faceRecords(req, r, model, { expected: new Map([[21, 10], [22, 5], [23, 0]]) });
-    assert.deepEqual([of(rec, 21).deviationCheck, of(rec, 21).deviation, of(rec, 21).normalCheck],
-      [CHECK.lowerBound, 0.3, CHECK.failedUnmeasured]);
-    assert.deepEqual([of(rec, 21).expected, of(rec, 21).expectedSource], [12, EXPECTED.backend]);
-    // (The backend's count 0: none of its own, the first meshing's kept.)
-    assert.deepEqual([of(rec, 22).expected, of(rec, 22).expectedSource], [5, EXPECTED.firstMeshing]);
-    assert.deepEqual([of(rec, 22).deviationCheck, of(rec, 22).normalCheck], [CHECK.passed, CHECK.passed]);
-    // A count of 0 is no count.
-    assert.deepEqual([of(rec, 23).expected, of(rec, 23).expectedSource], [NaN, EXPECTED.none]);
-    assert.equal(of(rec, 24).deviationCheck, CHECK.noJudge);  // (no judge on this thread)
+    const r = { ...sound(), reported: [{ entityId: 21, deflectionCheck: CHECK.sampled,
+      maxSurfaceDeflectionMillimeters: 0.3, surfaceAngleCheck: CHECK.unmeasured, maxSurfaceAngleDeviationRadians: NaN,
+      expected: 12 },
+    { entityId: 22, deflectionCheck: CHECK.bounded, maxSurfaceDeflectionMillimeters: 0.001,
+      surfaceAngleCheck: CHECK.measured, maxSurfaceAngleDeviationRadians: Math.PI / 2, expected: 0 }] };
+    const rec = faceRecords(req, r, model);
+    assert.deepEqual([of(rec, 21).deflectionCheck, of(rec, 21).maxSurfaceDeflectionMillimeters,
+      of(rec, 21).surfaceAngleCheck, of(rec, 21).maxSurfaceAngleDeviationDegrees], [CHECK.sampled, 0.3,
+      CHECK.unmeasured, NaN]);
+    assert.ok(!('expected' in rec) && !('expectedSource' in rec));
+    assert.deepEqual([of(rec, 22).deflectionCheck, of(rec, 22).maxSurfaceDeflectionMillimeters,
+      of(rec, 22).surfaceAngleCheck, of(rec, 22).maxSurfaceAngleDeviationDegrees], [CHECK.bounded, 0.001,
+      CHECK.measured, 90]);
+    assert.equal(of(rec, 24).deflectionCheck, CHECK.unmeasured);  // (no judge on this thread)
   });
 
 test('crit-manifold (sewn) and crit-oriented: written by joinResult and orientResult where the result has records',
@@ -303,7 +325,7 @@ test('crit-manifold (sewn) and crit-oriented: written by joinResult and orientRe
   assert.deepEqual([...joinResult(model, bare, D).records!.unsewnEdges], [-1, -1, -1, -1, -1, -1]);
   // Edges left open: each face using one counts it.
   const users = edgeUsers(model);
-  const s = recordSewn(rec, model, [9, 10], true);
+  const s = recordSewn(rec, model, [9, 10], true, sound());
   for (const id of FACES) assert.equal(of(s, id).unsewnEdges,
     Number(users.get(9)!.includes(id)) + Number(users.get(10)!.includes(id)), `#${id}`);
   // A solid's shell meshed inside out: orientResult turns it, every face said turned; a sound one, none.
@@ -333,21 +355,11 @@ test('records compose as their meshes do, and survive JSON (NaN as null)', () =>
   assert.equal(recordsFromJson({ entityId: [1], triangles: [] }), undefined);
 });
 
-test('crit-triangles shared: a face without a count of its own takes the other backend\'s cap where it has one, as the '
-  + 'fallback composes the part', async () => {
-  const reported = (expected: number) => FACES.map((entityId) => ({ entityId, deviationCheck: CHECK.passed,
-    deviation: NaN, normalCheck: CHECK.passed, normalAngle: NaN, expected }));
-  const own = faceRecords(req, { ...sound(), reported: reported(7) }, model);
-  const foreign = faceRecords(req, sound(), model, { expected: new Map([[21, 3]]) });
-  const s = shareExpected(foreign, own);
-  assert.deepEqual([...s.expected], FACES.map(() => 7));
-  assert.deepEqual([...s.expectedSource], FACES.map(() => EXPECTED.otherCap));
-  assert.equal(shareExpected(own, foreign), own, 'its own cap kept');
-  const other = faceRecords(req, { ...sound(), reported: reported(9) }, model);
-  assert.deepEqual([...shareExpected(own, other).expected], FACES.map(() => 7), 'its own cap, not the other\'s');
-  assert.equal(shareExpected(foreign, foreign), foreign, 'nothing to take');
-  // Through FallbackTessellator: the primary (its own caps reported) leaves face 23 without triangles, the fallback's
-  // mesh of it taken with the primary's count.
+test('FallbackTessellator triages both meshes by the primary\'s reported counts (those its mesh was capped by), else '
+  + 'by the fallback\'s where only it reports them; the records carry none', async () => {
+  const reported = (expected: number) => FACES.map((entityId) => ({ entityId, deflectionCheck: CHECK.bounded,
+    maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
+    expected }));
   const backend = (name: string, answer: () => TessellationResult): Tessellator => ({
     info: { name, version: '1', license: 'A', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true,
       supportsCurves: false },
@@ -356,35 +368,138 @@ test('crit-triangles shared: a face without a count of its own takes the other b
       const r = answer();
       return q.records ? { ...r, records: faceRecords(q, r, model) } : r;
     } });
-  const primary = () => {
-    const r = sound();
-    return { ...r, faces: r.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f)), reported: reported(7) };
+  // Face 23 without triangles in the primary's mesh: the fallback asked, its mesh of 23 taken.
+  const holed = (r: TessellationResult) => ({ ...r, faces: r.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 }
+    : f)) });
+  // Each triage's counts: the reported ones it was given, by face (none: undefined).
+  const run = async (a: () => TessellationResult, b: () => TessellationResult) => {
+    const seen: (number[] | undefined)[] = [];
+    const t = new FallbackTessellator(backend('a', a), backend('b', b), { triage: async (input) => {
+      seen.push(input.reported && FACES.map((id) => input.reported!.count[[...input.reported!.entityId].indexOf(id)]!));
+      return triagePart(input);
+    } });
+    await t.init();
+    const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
+      linearDeflection: D, angularDeflection: 0.5, records: true });
+    assert.match(r.backend!, /with 1 face by b/);
+    assert.equal(of(r.records!, 23).triangles, 2);
+    assert.ok(!('expected' in r.records!));
+    return seen;
   };
-  const t = new FallbackTessellator(backend('a', primary), backend('b', sound));
-  await t.init();
-  const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
-    linearDeflection: D,
-    angularDeflection: 0.5, records: true });
-  assert.match(r.backend!, /with 1 face by b/);
-  assert.equal(of(r.records!, 23).triangles, 2);
-  assert.deepEqual([of(r.records!, 23).expected, of(r.records!, 23).expectedSource], [7, EXPECTED.otherCap]);
-  assert.deepEqual([of(r.records!, 21).expected, of(r.records!, 21).expectedSource], [7, EXPECTED.backend]);
-  // The other way round: a foreign primary, its faces the fallback's caps.
-  const foreignFirst = () => {
-    const x = sound();
-    return { ...x, faces: x.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f)) };
-  };
-  const u = new FallbackTessellator(backend('a', foreignFirst), backend('b', () => ({ ...sound(),
-    reported: reported(5) })));
-  await u.init();
-  const ru = await u.tessellate({ target: TARGETS.rendering, format: 'cad-brep', data: new Uint8Array(model.buffer),
-    linearDeflection: D,
-    angularDeflection: 0.5, records: true });
-  assert.match(ru.backend!, /with 1 face by b/);
-  assert.deepEqual([of(ru.records!, 21).expected, of(ru.records!, 21).expectedSource], [5, EXPECTED.otherCap]);
-  assert.deepEqual([of(ru.records!, 23).expected, of(ru.records!, 23).expectedSource], [5, EXPECTED.backend]);
+  const sevens = FACES.map(() => 7), fives = FACES.map(() => 5);
+  // The primary's (7) for its mesh, the fallback's and the composite's, though the fallback reports its own (5).
+  assert.deepEqual(await run(() => ({ ...holed(sound()), reported: reported(7) }), () => ({ ...sound(),
+    reported: reported(5) })), [sevens, sevens, sevens]);
+  // A primary reporting none: its mesh triaged without, then again with the fallback's, as the fallback's and the
+  // composite's.
+  assert.deepEqual(await run(() => holed(sound()), () => ({ ...sound(), reported: reported(5) })),
+    [undefined, fives, fives, fives]);
+  // Neither reporting: none.
+  assert.deepEqual(await run(() => holed(sound()), sound), [undefined, undefined, undefined]);
 });
 
+/** `r` with face `id`'s triangles wound the other way (each triangle's last two corners swapped). */
+function flipped(r: TessellationResult, id: number): TessellationResult {
+  const indices = r.indices.slice();
+  for (const f of r.faces) if (f.entityId === id) {
+    for (let t = f.start; t + 2 < f.start + f.count; t += 3) [indices[t + 1], indices[t + 2]] = [indices[t + 2]!,
+      indices[t + 1]!];
+  }
+  return { ...r, indices };
+}
+
+test('crit-manifold across faces: a face wound against its neighbours (a closed shell\'s face meshed the wrong way '
+  + 'round), its edges counted on it and on each neighbour, once tidied; an error under manufacturing and analysis',
+() => {
+  const tidy = (r: TessellationResult) => tidyResult(model, { ...r, records: faceRecords(req, r, model) },
+    { deflection: D, zip: false, join: false, fill: false, fillTolerance: false, orient: true }).records!;
+  assert.deepEqual([...tidy(sound()).misorientedAcrossEdges], FACES.map(() => 0));
+  // Face 21 flipped: its four boundary edges (one mesh edge each, the quads' diagonals inside) wound as its
+  // neighbours' are, each counted on 21 and on the neighbour across it; the face opposite 21, sharing no edge, none.
+  const users = edgeUsers(model);
+  const neighbours = new Set<number>();
+  for (const faces of users.values()) if (faces.includes(21)) for (const f of faces) if (f !== 21) neighbours.add(f);
+  assert.equal(neighbours.size, 4);
+  const rec = tidy(flipped(sound(), 21));
+  assert.deepEqual(FACES.map((id) => of(rec, id).misorientedAcrossEdges), FACES.map((id) => (id === 21 ? 4
+    : neighbours.has(id) ? 1 : 0)));
+  // (Inside one face it's not across faces: misorientedEdges's.)
+  assert.equal(of(rec, 21).misorientedEdges, 0);
+  // One of 21's two triangles flipped: the diagonal between them used twice the same way inside 21
+  // (misorientedEdges', not counted across), the flipped triangle's two sides against the neighbours across them.
+  const half = sound();
+  const f21 = half.faces.find((f) => f.entityId === 21)!;
+  const ix = half.indices.slice();
+  [ix[f21.start + 1], ix[f21.start + 2]] = [ix[f21.start + 2]!, ix[f21.start + 1]!];
+  const h = tidy({ ...half, indices: ix });
+  assert.equal(of(h, 21).misorientedEdges, 1);
+  assert.equal(of(h, 21).misorientedAcrossEdges, 2);
+  assert.equal(FACES.reduce((n, id) => n + of(h, id).misorientedAcrossEdges!, 0), 4);
+  // A triangle of 21's copied into 22 (wound alike): its edges used three times across faces (non-manifold, the
+  // over-used kind), not wound against each other: none across.
+  const s0 = sound();
+  const t21 = s0.faces.find((f) => f.entityId === 21)!.start;
+  const more = Uint32Array.from([...s0.indices, s0.indices[t21]!, s0.indices[t21 + 1]!, s0.indices[t21 + 2]!]);
+  const extra = tidy({ ...s0, indices: more, faces: [...s0.faces, { entityId: 22, start: s0.indices.length,
+    count: 3 }] });
+  assert.deepEqual([...extra.misorientedAcrossEdges], FACES.map(() => 0));
+  // Not tidied: not measured.
+  assert.deepEqual([...faceRecords(req, flipped(sound(), 21), model).misorientedAcrossEdges], FACES.map(() => -1));
+  // recordAcross on a result whose faces the records lack a row for: those left out, the rest counted.
+  const few = { ...rec, entityId: Uint32Array.of(21) } as FaceRecords;
+  for (const [name, v] of Object.entries(rec)) if (ArrayBuffer.isView(v) && name !== 'entityId')
+    (few as unknown as Record<string, unknown>)[name] = (v as Float64Array).slice(row(rec, 21), row(rec, 21) + 1);
+  assert.deepEqual([...recordAcross(few, model, flipped(sound(), 21)).misorientedAcrossEdges], [4]);
+  // (Not joined: the rest unverified, their sewing unknown.)
+  const ctx = { linearDeflection: D, angularDeflection: 0.5 };
+  for (const id of FACES) {
+    const want = id === 21 || neighbours.has(id) ? 'error' : 'unverified';
+    for (const t of [TARGETS.manufacturing, TARGETS.analysis]) {
+      assert.equal(classify(rec, row(rec, id), t, ctx).criteria['crit-manifold'].class, want, `#${id} ${t.name}`);
+    }
+    assert.equal(classify(rec, row(rec, id), TARGETS.rendering, ctx).criteria['crit-manifold'].class, 'unverified');
+  }
+});
+
+test('FallbackTessellator under manufacturing: the faces wound against each other the fallback\'s, per face, where '
+  + 'its mesh of them is sound', async () => {
+  const backend = (name: string, answer: () => TessellationResult): Tessellator => ({
+    info: { name, version: '1', license: 'A', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true,
+      supportsCurves: false },
+    init: async () => {}, dispose: () => {},
+    tessellate: async (q: TessellationRequest) => {
+      const r = answer();
+      return q.records ? { ...r, records: faceRecords(q, r, model) } : r;
+    } });
+  const t = new FallbackTessellator(backend('a', () => flipped(sound(), 21)), backend('b', sound));
+  await t.init();
+  const r = await t.tessellate({ target: TARGETS.manufacturing, format: 'cad-brep', data: new Uint8Array(model.buffer),
+    linearDeflection: D, angularDeflection: 0.5, records: true });
+  assert.match(r.backend!, /with 5 faces by b/);
+  assert.deepEqual([...r.records!.misorientedAcrossEdges], FACES.map(() => 0));
+});
+
+test('tessellateScene under manufacturing withholds the faces wound against each other (a part-level error no more '
+  + 'their only sign); under rendering keeps them', async () => {
+  const one = (): Tessellator => ({
+    info: { name: 'a', version: '1', license: 'A', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true,
+      supportsCurves: false },
+    init: async () => {}, dispose: () => {},
+    tessellate: async (q: TessellationRequest) => {
+      const r = flipped(sound(), 21);
+      return q.records ? { ...r, records: faceRecords(q, r, model) } : r;
+    } });
+  const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0],
+    brep: { model } }], diagnostics: [], materials: [] } as unknown as Scene);
+  const neighbours = new Set<number>();
+  for (const faces of edgeUsers(model).values()) if (faces.includes(21)) for (const f of faces) neighbours.add(f);
+  for (const [target, want] of [['manufacturing', [...neighbours].sort((x, y) => x - y)], ['rendering', []]] as const) {
+    const s = scene();
+    await tessellateScene(s, one(), { target, linearDeflection: D, angularDeflection: 0.5 });
+    const mesh = target === 'rendering' ? s.parts[0]!.meshForRendering : s.parts[0]!.meshForManufacturing;
+    assert.deepEqual([...(mesh!.withheldFaces ?? [])].sort((x, y) => x - y), want, target);
+  }
+});
 
 test('FallbackTessellator records a result without records on this thread: with no mesh judge set, a MeshJudgeError '
   + 'thrown, never read as the backend\'s failure (the fallback not asked)', async () => {
@@ -424,7 +539,8 @@ test('crit-distance\'s tolerance: the part\'s (its uncertainty), widened by the 
 
 test('crit-area over judged by the boundary chords\' bulge where the model lets it be measured, as the fallback\'s '
   + 'judge',
-  () => {
+  async () => {
+  await initGeom();  // (The bulge's searches are cad-geom's.)
   const rec = (radius: number, n: number, d: number, lift = 0, withModel = true, uses = 1) => {
     const m = plateMesh([0, 0, 0], 10, n, radius);
     // (Used by several shells: meshed once in each.)
@@ -458,4 +574,81 @@ test('crit-area over judged by the boundary chords\' bulge where the model lets 
     faces: [{ entityId: 10, start: 0, count: m.indices.length }],
     measures: [{ entityId: 10, area: 400 - Math.PI * R * R, perimeter: 80 + 2 * Math.PI * R, valid: true }] };
   assert.equal(faceRecords({ linearDeflection: 1 }, own, plate(R)).areaClass[0], AREA.unverified);
+});
+
+test('the mesh judge is given the angular deflection the mesh was made for: by faceRecords, the sliver fill\'s '
+  + 'records, orientResult\'s turned faces, judgeMeshHere, tessellateScene and FallbackTessellator', async () => {
+  const angles: (number | undefined)[] = [];
+  setMeshJudge({ name: 'spy', judge: (_m, x, _d, angle): MeshJudgement => {
+    angles.push(angle);
+    const z = x.faces.map(() => 0);
+    return { entityId: x.faces.map((f) => f.entityId ?? 0), deviation: z, normalAngle: z };
+  } });
+  const took = async (f: () => unknown) => { angles.length = 0; await f(); return [...new Set(angles)]; };
+  try {
+    // faceRecords: the request's, absent where it has none.
+    assert.deepEqual(await took(() => faceRecords(req, sound(), model)), [undefined]);
+    assert.deepEqual(await took(() => faceRecords({ ...req, angularDeflection: 0.3 }, sound(), model)), [0.3]);
+    // The sliver fill's records (tidyResult's fill): face 23 failed, filled from its neighbours (at a deflection of 2,
+    // the unit cube's faces slivers).
+    const holed = sound();
+    holed.faces = holed.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f));
+    holed.diagnostics = [failedError([23])];
+    const failed = { ...holed, records: faceRecords(req, holed, model) };
+    const tidy = { deflection: 2, zip: false, join: false, fill: true, fillTolerance: true, orient: false };
+    const filled = tidyResult(model, failed, tidy);
+    assert.equal(filled.faces.find((f) => f.entityId === 23 && f.count > 0) !== undefined, true);
+    assert.deepEqual(await took(() => tidyResult(model, failed, { ...tidy, angularDeflection: 0.4 })), [0.4]);
+    assert.deepEqual(await took(() => tidyResult(model, failed, tidy)), [undefined]);
+    // orientResult's turned faces (every face wound the other way: the shell turned), and tidyResult's orient.
+    let inside = sound();
+    for (const id of FACES) inside = flipped(inside, id);
+    const turned = { ...inside, records: faceRecords(req, inside, model) };
+    assert.deepEqual(await took(() => orientResult(model, turned, D, { backend: 'x' }, 0.6)), [0.6]);
+    assert.deepEqual(await took(() => tidyResult(model, turned, { ...tidy, deflection: D, fill: false, orient: true,
+      healed: { backend: 'x' }, angularDeflection: 0.7 })), [0.7]);
+    // judgeMeshHere: the request's.
+    const m = sound();
+    const mesh = { origin: m.origin, positions: m.positions, indices: m.indices,
+      faces: m.faces.map((f) => ({ source: f.entityId, start: f.start, count: f.count })) };
+    assert.deepEqual(await took(() => judgeMeshHere(model, { mesh: mesh as never, deflection: D,
+      angularDeflection: 0.8 })), [0.8]);
+    // tessellateScene and FallbackTessellator recording a backend's result on this thread: the request's.
+    const plain = (name: string): Tessellator => ({
+      info: { name, version: '1', license: 'A', formats: ['cad-brep'], supportsFaceIds: true, supportsEdges: true,
+        supportsCurves: false },
+      init: async () => {}, dispose: () => {}, tessellate: async () => sound() });
+    const scene = (): Scene => ({ roots: [], parts: [{ name: 'cube', sources: [{ id: 7 }], origin: [0, 0, 0],
+      lods: [], brep: { model } }], diagnostics: [], materials: [] } as unknown as Scene);
+    assert.deepEqual(await took(() => tessellateScene(scene(), plain('a'), { target: 'rendering',
+      linearDeflection: D, angularDeflection: 0.5 })), [0.5]);
+    const t = new FallbackTessellator(plain('a'), plain('b'));
+    await t.init();
+    assert.deepEqual(await took(() => t.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+      data: new Uint8Array(model.buffer), linearDeflection: D, angularDeflection: 0.9, records: true })), [0.9]);
+    // Their tidying too: face 23 failed, the sliver fill's records (at a deflection of 2) judged at the request's.
+    const failing = (name: string): Tessellator => ({ ...plain(name), tessellate: async () => {
+      const r = sound();
+      r.faces = r.faces.map((f) => (f.entityId === 23 ? { ...f, count: 0 } : f));
+      r.diagnostics = [failedError([23])];
+      return r;
+    } });
+    const fillAngles = async (f: () => Promise<unknown>) => {
+      angles.length = 0;
+      const out = await f();
+      return [angles.length, [...new Set(angles)], out];
+    };
+    const [n1, a1] = await fillAngles(() => tessellateScene(scene(), failing('a'), { target: 'rendering',
+      linearDeflection: 2, angularDeflection: 0.55 }));
+    assert.deepEqual([n1, a1], [2, [0.55]]);
+    const tf = new FallbackTessellator(failing('a'), failing('b'));
+    await tf.init();
+    const [n2, a2, out] = await fillAngles(() => tf.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
+      data: new Uint8Array(model.buffer), linearDeflection: 2, angularDeflection: 0.95, records: true }));
+    assert.deepEqual([(out as TessellationResult).faces.some((f) => f.entityId === 23 && f.count > 0), a2],
+      [true, [0.95]]);
+    assert.ok((n2 as number) >= 2);
+  } finally {
+    setMeshJudge(NO_MESH_JUDGE);
+  }
 });

@@ -1,4 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.1; speed 6016 on 1 thread, 76895 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 9.2; speed 6094 on 1 thread, 76265 on 18
+runner: IDLE_MS=0, the watchdog off
 517 files, 3258 B-rep parts, 248262 curves, with OCCT
 
 ## Curves made (cad-geom's status, geometry.ts's evaluator), by kind
@@ -115,9 +116,9 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
   131  composite 3D: at a break
   34  trimmed 3D: at a break
 
-## Vertices inverted: cad-geom against geometry.ts
+## Vertices inverted: cad-geom against the reference
   423186  the same foot
-  22  cad-geom nearer (geometry.ts's search missed)
+  22  cad-geom nearer (the reference's search missed)
 
 ## Vertices' distances from their curves (cad-geom)
   measured: 423208
@@ -151,7 +152,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/bug31711.stp #11 curve #35771 vertex #63758
   on a seam: 41104; alternatives given: 13
 
-## Edge ranges: cad-geom's vertex parameters against geometry.ts's
+## Edge ranges: cad-geom's vertex parameters against the reference's
   218126  the same
   1119  the same, a whole period apart
   18  parameters differ, the points they reach the same within the vertices' gaps (or 1e-9 mm: the speed small there)
@@ -228,8 +229,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
 
 ## Edge lengths: estimated errors, relative
   estimated: 219216
-    <= 1e-14: 156253
-    <= 1e-12: 57064
+    <= 1e-14: 156249
+    <= 1e-12: 57068
     <= 1e-10: 5899
     worst 9.996e-11  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 edge #17225
     worst 9.996e-11  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 edge #17203
@@ -250,7 +251,7 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
     worst 1.479e-10  gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13270 edge #74565
 
 ## Face perimeters: OCCT's against the sum of ours
-  76184  agree within 1e-6
+  76190  agree within 1e-6
   8940  a seam healing adds, counted twice (no edge used twice by the face, a closed surface)
       gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #2664: OCCT 141.9645943005142, ours 87.96459430051421
       gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #2676: OCCT 115.29943159629153, ours 106.81415022205297
@@ -1149,22 +1150,6 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/trj4_k1_top-md-203.stp #10 face #1021: OCCT 193.36573867690754, ours 193.24860141835424
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #978: OCCT 193.3657386769075, ours 193.2486014183542
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #1021: OCCT 193.36573867690754, ours 193.24860141835424
-  20  OCCT's differs by more than 1e-4 in a part of uncertainty 0.1 mm or more (healing's tolerances that coarse); ours within 1e-9 of chord sums
-      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #12338: OCCT 77.48611213688301, ours 77.91282882916963
-      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #13250: OCCT 311.19431162926537, ours 311.4655471117861
-      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #13482: OCCT 197.94616522959384, ours 198.48863656781313
-      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #15359: OCCT 311.1953401004307, ours 311.46657557739036
-      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17057: OCCT 51.50417993044815, ours 51.930896621857116
-      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #12324: OCCT 77.48611213688301, ours 77.91282882916963
-      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #13236: OCCT 311.19431162926537, ours 311.4655471117861
-      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #13468: OCCT 197.94616522959384, ours 198.48863656781313
-      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #15345: OCCT 311.1953401004307, ours 311.46657557739036
-      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #16297: OCCT 23.207031888531795, ours 23.16939459066766
-      gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1297: OCCT 117.60329190096616, ours 115.71329158625366
-      gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1298: OCCT 117.60329190096623, ours 115.71329158625373
-      gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1342: OCCT 82.0002864351863, ours 80
-      gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1344: OCCT 145.9563762643345, ours 144.95623252379892
-      gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1350: OCCT 12.014923303997172, ours 11.014780609346449
   15  OCCT's shorter by more than 1e-4 (not explained); ours within 1e-9 of chord sums
       gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61661: OCCT 31.83503786415644, ours 31.876228142454828
       gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61662: OCCT 156.3644845653682, ours 156.40567484366656
@@ -1179,6 +1164,19 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9938: OCCT 28.688026656169008, ours 34.182982075292756
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9942: OCCT 32.67934082601385, ours 32.753476994104794
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #34015: OCCT 11.58225429123493, ours 11.698444289410805
+  14  OCCT's differs by more than 1e-4 in a part of uncertainty 0.1 mm or more (healing's tolerances that coarse); ours within 1e-9 of chord sums
+      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #12338: OCCT 77.48611213688301, ours 77.91282882916963
+      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #13250: OCCT 311.19431162926537, ours 311.4655471117861
+      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #13482: OCCT 197.94616522959384, ours 198.48863656781313
+      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #15359: OCCT 311.1953401004307, ours 311.46657557739036
+      gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17057: OCCT 51.50417993044815, ours 51.930896621857116
+      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #12324: OCCT 77.48611213688301, ours 77.91282882916963
+      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #13236: OCCT 311.19431162926537, ours 311.4655471117861
+      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #13468: OCCT 197.94616522959384, ours 198.48863656781313
+      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #15345: OCCT 311.1953401004307, ours 311.46657557739036
+      gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #16297: OCCT 23.207031888531795, ours 23.16939459066766
+      gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1297: OCCT 117.60329190096616, ours 115.71329158625366
+      gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1298: OCCT 117.60329190096623, ours 115.71329158625373
   12  several outer loops: OCCT splits the face, its pieces summed
       gkv311-opencascade-dataset/step/bug30790.step #2448 face #4165: OCCT 12.713276366139274, ours 2.5132763505900844
       gkv311-opencascade-dataset/step/bug30790.step #2445 face #4817: OCCT 12.713276366139247, ours 2.5132763505900515
@@ -1209,8 +1207,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
       gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
 
 ## Perimeter differences (agreeing and unclassified), relative
-  compared: 76184
-    <= 1e-14: 57397
+  compared: 76190
+    <= 1e-14: 57403
     <= 1e-12: 11084
     <= 1e-10: 3966
     <= 1e-8: 2452

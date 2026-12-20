@@ -11,6 +11,10 @@ const loaders: Record<string, () => Promise<{ default: unknown }>> = {
   ap242: () => import('../dict/ap242.json', { with: { type: 'json' } }),
 };
 
+/**
+ * Load a shipped dictionary by its id (`DICTIONARIES`), uncached; `loadSchema` caches and wraps it.
+ * @throws Error for an id that isn't in `DICTIONARIES`.
+ */
 export async function loadDictionary(id: string): Promise<SchemaDictionary> {
   const load = loaders[id];
   if (!load || !DICTIONARIES.some((d) => d.id === id)) throw new Error(`unknown schema dictionary '${id}'`);

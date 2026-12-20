@@ -22,12 +22,14 @@
 #include <unordered_map>
 
 #include "cad_geom/creases.h"
+#include "cad_geom/facet_rule.h"
 #include "cad_geom/geom2d.h"
 #include "cad_geom/surface.h"
 #include "mesh2d_impl.h"
 #include "develop.h"
 #include "deviation.h"
 #include "flip.h"
+#include "measure.h"
 #include "poles.h"
 #include "strip.h"
 
@@ -287,7 +289,6 @@ struct PartMesher::Impl {
   static constexpr double kCrossingGrowth = 1.5;
   static constexpr int kCrossingRuns = 3;
   std::vector<double> capKeep, patchRatio;
-  std::vector<ThinRecord> thinRecords;
   /** The memos' bytes together (estimated; declared first, as their destructors count it down). */
   size_t memoBytes = 0, memoPeak = 0;
   /** Per face, its criteria's verdicts kept across its meshings (PartOptions::reuseVerdicts), made as first meshed. */
@@ -392,7 +393,7 @@ struct PartMesher::Impl {
   /** In the rounds: the poles whose rings were shrunk for a split asked inside them, the faces meshed again for it. */
   int ringsShrunk = 0, ringFacesRemeshed = 0;
   /** Faces meshed again by balanceArea, over its passes. */
-  int areaBalanced = 0, areaUndone = 0, thinRemeshed = 0, thinKept = 0;
+  int areaBalanced = 0, areaUndone = 0;
   /** The progress of the pass under way (PartOptions::progress). */
   PartProgress at;
   void report(const PartProgress& p) const {
@@ -1249,32 +1250,241 @@ struct PartMesher::Impl {
     if (f < static_cast<int>(memos.size())) memos[f].reset();
   }
 
-  /** PartOptions::thinTiltLimit's pass: each face far enough over its patch meshed again holding thin triangles. */
-  void holdThin() {
-    if (!(o.thinTiltLimit > 0)) return;
-    const int nf = m.faces();
-    for (int f = 0; f < nf; f++) {
-      const FaceMesh& fm = faces[f];
-      if (fm.status != Status::ok || isFrozen(f) || !criteria[f] || !surfaces[f] || fm.triangles.empty()) continue;
-      const double before = patchRatio[f];
-      ThinRecord& rec = thinRecords[f];
-      rec.ratio = before, rec.trianglesBefore = fm.triangles.size() / 3;
-      if (!(before > 1 + o.thinTiltLimit)) continue;
-      rec.held = 1;
-      const bool cappedBefore = fm.capped;
-      const FaceState was = saveFace(f);
-      criteria[f]->setHoldThin(true);
-      if (f < static_cast<int>(memos.size())) memos[f].reset();
-      meshFace(f), thinRemeshed++;
-      const FaceMesh& n = faces[f];
-      if (n.status == Status::ok && (!n.capped || cappedBefore) && patchRatio[f] - 1 <= 0.5 * (before - 1)) {
-        capCheck(f), thinKept++;
-        rec.held = 2;
+  /** The most of a face's triangles whose distance is sampled where it can't be bounded (measureFace). */
+  static constexpr size_t kSamples = 256;
+  /**
+   * Each meshed face's worst distance and angle (FaceMesh::deviationMeasure and the rest), over its triangles as they
+   * stand after the rounds and the checks. Distance: the criteria's bound (deviationBound, the box's, then its pieces'
+   * where that's past the limit) on the triangle of the surface's points at its corners' (u, v), plus how far its
+   * actual corners lie from those (an edge's samples can lie off the surface), exact on a plane or a sphere where
+   * that's rounding. Past the limit or unbounded, the face's distance is sampled: from that triangle on, at kSamples
+   * of its triangles at most, the point at the centroid inverted onto the surface, with the refused triangles'
+   * measured worst (checkDeviation) and its points' own distances, inverted. The mesh's distance only: the model's
+   * edges or vertices off the surface (offSurface) are left to their diagnostics. Each point taken at its (u, v)
+   * clamped to the domain where that isn't periodic (an edge's samples can land past a side by rounding). Angle:
+   * facetAngle (measure.h), exact on a plane and on a sphere whose facets are within a right angle of their corners'
+   * normals (the angle from the facet's normal then greatest at a corner); sampled at the corners alone where a corner
+   * is past the angle or a triangle can't be bounded within it. A corner at a pole or an apex (within the face's
+   * tolerance of one, as turnedAsShipped takes it) has one shipped normal, but the surface's normal there can depend on
+   * the way in (a cone's apex: each generator's own): a facet takes it as the limit along itself, on the pole's line at
+   * the middle of its other corners' coordinates along it. A degenerate facet, no normal, not judged.
+   */
+  void measureFaces() {
+    const cadgeom::Tolerances tols(m);
+    for (int f = 0; f < static_cast<int>(faces.size()); f++) {
+      FaceMesh& fm = faces[f];
+      fm.deviationMeasure = fm.angleMeasure = Measure::unmeasured, fm.deviationValue = fm.angleValue = NAN;
+      fm.angleExcluded = 0;
+      if (fm.status != Status::ok || fm.triangles.empty() || !surfaces[f] || !criteria[f] ||
+        fm.uv.size() != fm.points.size())
+        continue;
+      measureFace(f, std::fmax(o.d.linear, tols.face(f)), o.d.angular > 0 ? o.d.angular : INFINITY, tols.face(f));
+    }
+  }
+  void measureFace(int f, double within, double angLimit, double near) {
+    FaceMesh& fm = faces[f];
+    const Surface& s = *surfaces[f];
+    const SurfaceCriteria& c = *criteria[f];
+    const SurfaceDomain D = s.domain();
+    const int kind = m.surfaceKind(m.faceSurface(f));
+    const double sense = m.faceSameSense(f) ? 1 : -1;
+    const size_t np = fm.points.size();
+    // Each point's (u, v) within the domain where it isn't periodic: an edge's samples placed on the surface by
+    // inversion can land past its side by rounding, where it isn't evaluated, and the face would be only sampled.
+    // Clamped, the surface's point there is still one of the surface's, so the distances measured to it still bound.
+    std::vector<Vec2> at(np);
+    auto inside = [](double x, Range r, double period) {
+      return period > 0 || !std::isfinite(r.lo) || !std::isfinite(r.hi) ? x : std::clamp(x, r.lo, r.hi);
+    };
+    for (size_t v = 0; v < np; v++) at[v] = {inside(fm.uv[v].x, D.u, D.uPeriod), inside(fm.uv[v].y, D.v, D.vPeriod)};
+    std::vector<double> gap(np, 0);
+    for (size_t v = 0; v < np; v++)
+      if (v < fm.boundaryPoints || v >= fm.liftedPoints) {
+        SurfacePoint q;
+        gap[v] = s.eval(at[v].x, at[v].y, 0, q) == Status::ok ? norm(fm.points[v] - q.p) : INFINITY;
+      }
+    double devUpper = 0, devLower = fm.worstDeviation > 0 ? fm.worstDeviation : 0;
+    double angUpper = 0, angLower = 0;
+    bool devBounded = true, devExact = kind == CBR_SURFACE_PLANE || kind == CBR_SURFACE_SPHERE;
+    bool angBounded = true, angExact = kind == CBR_SURFACE_PLANE || kind == CBR_SURFACE_SPHERE, judged = false;
+    const size_t nt = fm.triangles.size() / 3;
+    long budget = 4 * static_cast<long>(nt) + 1000;
+    // (Once the face can't be bounded, its distance is sampled at every stride'th triangle from there, kSamples at
+    // most, and its angle at its triangles' corners alone.)
+    const size_t stride = std::max<size_t>(1, nt / kSamples);
+    size_t sampleFrom = 0;
+    // (Each point at a pole or an apex: its singularity's index, else -1.)
+    std::vector<Singularity> sing;
+    s.singularities(sing);
+    std::erase_if(sing, [](const Singularity& g) { return g.kind == Singularity::normalVanishes; });
+    std::vector<int> pole(np, -1);
+    if (!sing.empty())
+      for (size_t v = 0; v < np; v++)
+        for (size_t k = 0; k < sing.size() && pole[v] < 0; k++)
+          if (norm(fm.points[v] - sing[k].point) <= near) pole[v] = static_cast<int>(k);
+    // The corners' (u, v) and unit normals as facet ix takes them (a pole's corner on its line, along the facet);
+    // false where a normal can't be had.
+    auto corners = [&](const int32_t ix[3], Vec2 uv[3], Vec3 n[3]) {
+      for (int i = 0; i < 3; i++) {
+        uv[i] = at[ix[i]], n[i] = fm.normals[ix[i]];
+        if (pole[ix[i]] >= 0) {
+          const Singularity& g = sing[static_cast<size_t>(pole[ix[i]])];
+          const Vec2 a = at[ix[(i + 1) % 3]], b = at[ix[(i + 2) % 3]];
+          const double period = g.isoU ? D.vPeriod : D.uPeriod;
+          const double x = g.isoU ? a.y : a.x;
+          double y = g.isoU ? b.y : b.x;
+          // (The mesher cuts a periodic face at a seam, so its facets' corners are never a period apart: this is for
+          // (u, v) given otherwise.)
+          if (period > 0) y = x + std::remainder(y - x, period);
+          uv[i] = g.isoU ? Vec2{g.at, 0.5 * (x + y)} : Vec2{0.5 * (x + y), g.at};
+          // (Where the surface gives no limit there (a B-spline's collapsed row), the normal just inside the facet.)
+          if (!facetUnitNormal(s, uv[i], sense, n[i])) {
+            const Vec2 in = g.isoU ? Vec2{0.5 * (a.x + b.x), 0.5 * (x + y)} : Vec2{0.5 * (x + y), 0.5 * (a.y + b.y)};
+            if (!facetUnitNormal(s, uv[i] + 1e-6 * (in - uv[i]), sense, n[i])) return false;
+          }
+        } else if (!(std::fabs(norm(n[i]) - 1) < 1e-9) && !facetUnitNormal(s, uv[i], sense, n[i])) {
+          return false;
+        }
+      }
+      return true;
+    };
+    // Each triangle as the crit-angle rule every backend's mesh is judged by takes it (cad-geom's facet_rule.h; the
+    // rule in cad-oracle's dev notes): its corners as shipped (float32 minus the output's origin), the mesh's fans'
+    // ends the boundary points, each one's distance off the surface its nearest point's (inverted when first asked).
+    const double* oo = o.outputOrigin;
+    const Vec3 origin = std::isfinite(oo[0]) && std::isfinite(oo[1]) && std::isfinite(oo[2]) ? Vec3{oo[0], oo[1], oo[2]}
+      : Vec3{0, 0, 0};
+    const cadgeom::Tolerances tols(m);
+    const Box2& box = critBox[f];
+    const FacetRule rule = facetRule(s, {box.x.lo, box.x.hi}, {box.y.lo, box.y.hi}, tols.part(), tols.face(f),
+      o.d.linear, o.d.angular, origin, kind == CBR_SURFACE_BSPLINE);
+    const std::vector<uint8_t> end = fanEnds(static_cast<int64_t>(nt), static_cast<int>(np),
+      [&](int64_t k) { return fm.triangles[k]; });
+    std::vector<FacetCorner> fc(np);
+    for (size_t v = 0; v < np; v++) {
+      const Vec3 x = fm.points[v] - origin;
+      fc[v].shipped = {static_cast<double>(static_cast<float>(x.x)), static_cast<double>(static_cast<float>(x.y)),
+        static_cast<double>(static_cast<float>(x.z))};
+      fc[v].boundary = end[v] != 0;
+    }
+    std::vector<double> off(np, -1);
+    const auto offSurface = [&](size_t v) {
+      if (off[v] < 0) {
+        const SurfaceInversion inv = invertSurface(s, fc[v].shipped + origin, {box.x.lo, box.x.hi},
+          {box.y.lo, box.y.hi}, tols.part(), &fm.uv[v], nullptr, true);
+        off[v] = inv.status == Status::ok ? inv.distance : NAN;
+      }
+      return off[v];
+    };
+    std::vector<FacetHold> hold(nt);
+    for (size_t t = 0; t < nt; t++) {
+      const int32_t* ix = &fm.triangles[3 * t];
+      const FacetCorner tc[3] = {fc[ix[0]], fc[ix[1]], fc[ix[2]]};
+      hold[t] = rule.hold(tc, [&](int i) { return offSurface(ix[i]); });
+    }
+    uint32_t excluded = 0;
+    // The corners first (their normals at hand): one past the angle puts the face past it, sampled, unbounded.
+    for (size_t t = 0; t < nt && angBounded; t++) {
+      if (hold[t] != FacetHold::angle) continue;
+      const int32_t* ix = &fm.triangles[3 * t];
+      const Vec3 g = cross(fm.points[ix[1]] - fm.points[ix[0]], fm.points[ix[2]] - fm.points[ix[0]]);
+      Vec2 cuv[3];
+      Vec3 n[3];
+      if (!(norm(g) > 0) || !corners(ix, cuv, n)) continue;
+      for (int i = 0; i < 3; i++)
+        if (std::acos(std::clamp(dot(g, n[i]) / norm(g), -1.0, 1.0)) >= angLimit) angBounded = false;
+    }
+    for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+      const int32_t ix[3] = {fm.triangles[t], fm.triangles[t + 1], fm.triangles[t + 2]};
+      const Vec2 uv[3] = {at[ix[0]], at[ix[1]], at[ix[2]]};
+      const Vec3 p[3] = {fm.points[ix[0]], fm.points[ix[1]], fm.points[ix[2]]};
+      // Distance.
+      const double off = std::max({gap[ix[0]], gap[ix[1]], gap[ix[2]]});
+      double b = INFINITY, tighter;
+      if (devBounded && std::isfinite(off) && c.deviationBound(uv, b, false) && b + off > within &&
+        c.deviationBound(uv, tighter, true))
+        b = std::fmin(b, tighter);
+      if (devBounded && std::isfinite(b) && std::isfinite(off) && b + off <= within) {
+        devUpper = std::fmax(devUpper, b + off);
+        // (A corner off by rounding is on the surface: within 1e-12 of its size.)
+        for (int i = 0; i < 3 && devExact; i++) devExact = gap[ix[i]] <= 1e-12 * (1 + norm(p[i]));
+      } else {
+        if (devBounded) devBounded = devExact = false, sampleFrom = t / 3;
+        if ((t / 3 - sampleFrom) % stride == 0) {
+          const Vec3 x = (1.0 / 3) * (p[0] + p[1] + p[2]);
+          const Vec2 seed = (1.0 / 3) * (uv[0] + uv[1] + uv[2]);
+          const SurfaceInversion inv = invertSurface(s, x, D.u, D.v, o.d.linear, &seed, nullptr, true);
+          if (inv.status == Status::ok) devLower = std::fmax(devLower, inv.distance);
+        }
+      }
+      // Angle.
+      const Vec3 g = cross(p[1] - p[0], p[2] - p[0]);
+      if (!(norm(g) > 0)) continue;
+      const FacetHold h = hold[t / 3];
+      if (h != FacetHold::angle && h != FacetHold::thin) {
+        if (h != FacetHold::degenerate) excluded++;
         continue;
       }
-      criteria[f]->setHoldThin(false);
-      restoreFace(f, was);
+      Vec2 auv[3];
+      Vec3 n[3];
+      if (h == FacetHold::thin) {
+        // (Thin: counted only where its facet as shipped is turned over against a corner's normal beyond its
+        // rounding; where only the rounding could turn it, uncertain, left out.)
+        if (!corners(ix, auv, n)) continue;
+        const Vec3 q[3] = {fc[ix[0]].shipped, fc[ix[1]].shipped, fc[ix[2]].shipped};
+        const Vec3 gs = cross(q[1] - q[0], q[2] - q[0]);
+        const double nl = norm(gs), bound = facetRoundingBound(q, nl);
+        bool turned = false, uncertain = false;
+        double worst = 0;
+        for (int i = 0; i < 3; i++) {
+          const double d = dot(gs, n[i]);
+          if (d < -bound) turned = true, worst = std::fmax(worst, std::acos(std::clamp(d / nl, -1.0, 1.0)));
+          else if (d <= bound) uncertain = true;
+        }
+        if (turned) judged = true, angBounded = angExact = false, angLower = std::fmax(angLower, worst);
+        else if (uncertain) excluded++;
+        continue;
+      }
+      if (!corners(ix, auv, n)) {
+        angBounded = angExact = false;
+        continue;
+      }
+      judged = true;
+      double upper = 0, lower = 0;
+      const Vec3 unit = (1 / norm(g)) * g;
+      if (angExact) {
+        for (int i = 0; i < 3; i++) lower = std::fmax(lower, std::acos(std::clamp(dot(unit, n[i]), -1.0, 1.0)));
+        angExact = kind == CBR_SURFACE_PLANE || lower < 0.5 * M_PI;
+        upper = lower;
+      }
+      if (!angExact && !angBounded)
+        for (int i = 0; i < 3; i++) lower = std::fmax(lower, std::acos(std::clamp(dot(unit, n[i]), -1.0, 1.0)));
+      else if (!angExact && !facetAngle(s, sense, auv, n, unit, 0, angLimit, budget, upper, lower)) angBounded = false;
+      angLower = std::fmax(angLower, lower);
+      if (upper > angLimit) angBounded = false;
+      angUpper = std::fmax(angUpper, upper);
     }
+    if (devBounded) fm.deviationMeasure = devExact ? Measure::exact : Measure::bounded, fm.deviationValue = devUpper;
+    else {
+      // The mesh's points off the surface (an edge's samples) measured too, inverted, from the farthest at their
+      // (u, v) down (that's the most each can be off, so the first within the worst so far ends it), kSamples at most.
+      std::vector<uint32_t> far;
+      for (size_t v = 0; v < np; v++)
+        if (std::isfinite(gap[v]) && gap[v] > devLower) far.push_back(static_cast<uint32_t>(v));
+      std::sort(far.begin(), far.end(),
+        [&](uint32_t a, uint32_t b) { return gap[a] > gap[b] || (gap[a] == gap[b] && a < b); });
+      for (size_t k = 0; k < far.size() && k < kSamples && gap[far[k]] > devLower; k++) {
+        const SurfaceInversion inv = invertSurface(s, fm.points[far[k]], D.u, D.v, o.d.linear, &fm.uv[far[k]],
+          nullptr, true);
+        if (inv.status == Status::ok) devLower = std::fmax(devLower, inv.distance);
+      }
+      fm.deviationMeasure = Measure::sampled, fm.deviationValue = devLower;
+    }
+    fm.angleExcluded = excluded;
+    if (!judged) return;
+    if (angExact) fm.angleMeasure = Measure::exact, fm.angleValue = angLower;
+    else if (angBounded) fm.angleMeasure = Measure::bounded, fm.angleValue = angUpper;
+    else fm.angleMeasure = Measure::sampled, fm.angleValue = angLower;
   }
 
   void checkDeviation() {
@@ -2519,6 +2729,7 @@ struct PartMesher::Impl {
     if (!creaseLines[f].empty()) c->setCreases(creaseLines[f]);
     std::unique_ptr<SurfaceCriteria> own = std::move(criteria[f]);
     criteria[f] = std::move(c);
+    if (thinDropped[f] > 0 && !thinRestored[f]) criteria[f]->setThinTilt(false);
     if (f < static_cast<int>(memos.size())) memos[f].reset();
     meshFace(f);
     const bool better = faces[f].status == Status::ok && patchRatio[f] < ratioBefore;
@@ -2556,12 +2767,74 @@ struct PartMesher::Impl {
       // where the face's domain then isn't one (projected, such a use can run the pole line there and back, crossing
       // the loop), it is meshed again without them, from then on (EdgeMesh::dropPoleUses).
       if (faces[f].status == Status::invalidModel && em->dropPoleUses(f)) meshOnce(f);
-      if (!lantern[f] || !faces[f].capped) return;
-      lantern[f] = 0;
-      meshOnce(f);
+      if (lantern[f] && faces[f].capped) lantern[f] = 0, meshOnce(f);
+      thinTiltBudget(f);
     } catch (const std::exception& e) {
       failThrown(f, e);
     }
+  }
+
+  /**
+   * PartOptions::thinTiltBudget after face f's meshing: where its count under the bound passes the budget's multiple
+   * of its count without the bound (measured on an earlier boundary; before any, of its expected count), that count
+   * is measured again on its boundary as it is (a meshing without the bound, on a memo of its own). Past the multiple
+   * of it, the bound is dropped for the face, its mesh without it kept; else everything the measuring meshing changed
+   * is put back (saveFace's state, its counters of blocked rounds and dropped splits among them; the strip, the curl,
+   * the memo), so the face's meshings go on as without the budget.
+   */
+  void thinTiltBudget(int f) {
+    const double k = o.thinTiltBudget;
+    if (!(k > 0) || !(o.d.thinTilt > 0) || !(o.d.angular > 0) || o.expectedOnly || !criteria[f] || thinDropped[f])
+      return;
+    const double n = faces[f].triangles.size() / 3.0;
+    const double base = thinFree[f] > 0 ? thinFree[f] : std::max(faces[f].capExpected, 1.0);
+    if (!(n > o.thinTiltBudgetFloor) || !(n > k * base))
+      return;
+    // (Everything a meshing leaves for the face's next ones, saveFace's and the strip's and curl's: kept, the face is
+    // as if never measured.)
+    const FaceState saved = saveFace(f);
+    const char strip = strippable[f];
+    const Curl curl = curls[f];
+    std::unique_ptr<VerdictMemo> memo = f < static_cast<int>(memos.size()) ? std::move(memos[f]) : nullptr;
+    criteria[f]->setThinTilt(false);
+    meshOnce(f);
+    thinFree[f] = std::max(faces[f].triangles.size() / 3.0, 1.0);
+    if (n > k * thinFree[f]) {
+      thinDropped[f] = n;
+      faces[f].thinTiltDropped = n, faces[f].thinTiltFree = thinFree[f];
+      return;
+    }
+    criteria[f]->setThinTilt(true);
+    restoreFace(f, saved);
+    strippable[f] = strip, curls[f] = curl;
+    if (f < static_cast<int>(memos.size())) memos[f] = std::move(memo);
+  }
+  /**
+   * Per face (thinTiltBudget): its count without the thin tilt bound, as last measured (else 0); its count under the
+   * bound that passed the budget, the bound then dropped for it (else 0).
+   */
+  std::vector<double> thinFree, thinDropped;
+  /** Per face: whether restoreThinTilt gave it the bound back, its thinDropped kept (not measured again). */
+  std::vector<char> thinRestored;
+
+  /**
+   * PartOptions::thinTiltRestore after the split rounds: each face the budget left without the bound, ok and not
+   * frozen, past 1 + thinTiltRestore over its patch, meshed again under the bound, its verdicts made without the bound
+   * dropped (the memo's: else they'd give the same mesh). Whether any was.
+   */
+  bool restoreThinTilt() {
+    if (!(o.thinTiltRestore > 0)) return false;
+    bool any = false;
+    for (int f = 0; f < static_cast<int>(faces.size()); f++) {
+      if (!(thinDropped[f] > 0) || thinRestored[f] || !criteria[f] || faces[f].status != Status::ok || isFrozen(f)
+          || !(patchRatio[f] > 1 + o.thinTiltRestore))
+        continue;
+      thinRestored[f] = 1;
+      criteria[f]->setThinTilt(true);
+      if (f < static_cast<int>(memos.size())) memos[f].reset();
+      meshFace(f), capCheck(f), any = true;
+    }
+    return any;
   }
 
   /** Per face, whether its meshing threw (meshFace): failed, and not meshed again. */
@@ -2604,6 +2877,52 @@ struct PartMesher::Impl {
 
   /** Per model edge, the faces whose loops use it (shippedBeside's neighbours). */
   std::vector<std::vector<int>> facesOfEdge;
+  /**
+   * The fans at the model's vertices (fanOf), made when boundaryKeys first asks: each use of a vertex by a face (the
+   * vertex ends an edge the face's loops use), keyed vertex << 32 | face and sorted, and its parent in a union-find
+   * whose roots are each the least index among the uses joined with it (fanRootOf). Two uses of a vertex are one fan
+   * where an edge ending at the vertex is used by both faces, or through a chain of such: faces meeting at the vertex
+   * only (two shells touching at a point, one shell pinched there) are separate fans.
+   */
+  std::vector<uint64_t> fanUse;
+  std::vector<uint32_t> fanRoot;
+  bool fansMade = false;
+  void makeFans() {
+    fansMade = true;
+    auto use = [](int v, int f) { return static_cast<uint64_t>(v) << 32 | static_cast<uint32_t>(f); };
+    for (int e = 0; e < m.edges(); e++)
+      for (const int f : facesOfEdge[e])
+        for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+          if (v >= 0) fanUse.push_back(use(v, f));
+    std::sort(fanUse.begin(), fanUse.end());
+    fanUse.erase(std::unique(fanUse.begin(), fanUse.end()), fanUse.end());
+    fanRoot.resize(fanUse.size());
+    for (uint32_t k = 0; k < fanRoot.size(); k++) fanRoot[k] = k;
+    auto index = [&](uint64_t u) {
+      return static_cast<uint32_t>(std::lower_bound(fanUse.begin(), fanUse.end(), u) - fanUse.begin());
+    };
+    for (int e = 0; e < m.edges(); e++) {
+      const std::vector<int>& fs = facesOfEdge[e];
+      for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
+        for (size_t i = 1; v >= 0 && i < fs.size(); i++) {
+          const uint32_t a = fanRootOf(index(use(v, fs[0]))), b = fanRootOf(index(use(v, fs[i])));
+          if (a != b) fanRoot[std::max(a, b)] = std::min(a, b);
+        }
+    }
+  }
+  uint32_t fanRootOf(uint32_t k) {
+    while (fanRoot[k] != k) k = fanRoot[k] = fanRoot[fanRoot[k]];
+    return k;
+  }
+  /**
+   * Face f's fan at vertex v (makeFans): the same number for the faces of one fan, unique to it. Asked only of a vertex
+   * ending a model edge in edgesOf[f], whose model edges are its loops', a use makeFans listed from facesOfEdge.
+   */
+  uint32_t fanOf(int v, int f) {
+    if (!fansMade) makeFans();
+    const uint64_t u = static_cast<uint64_t>(v) << 32 | static_cast<uint32_t>(f);
+    return fanRootOf(static_cast<uint32_t>(std::lower_bound(fanUse.begin(), fanUse.end(), u) - fanUse.begin()));
+  }
   /**
    * Into `out`, as shipped (float32 minus PartOptions::outputOrigin where it's known, as the criteria's shippedAt):
    * the corners of each neighbour's current triangles with a corner exactly on one of face f's boundary points, the
@@ -2823,6 +3142,8 @@ struct PartMesher::Impl {
     // half as many; maxPointsPerFace, given, instead.
     out.capExpected = domainExpected(d, *criteria[f]);
     out.gradedStretch = graded[f];
+    out.thinTiltDropped = thinDropped[f], out.thinTiltFree = thinDropped[f] > 0 ? thinFree[f] : 0;
+    out.thinTiltRestored = thinRestored[f] != 0;
     out.overBudget = overBudget[f];
     const int surfaceKind = m.faceSurface(f) >= 0 ? m.surfaceKind(m.faceSurface(f)) : 0;
     const double multiple = o.freeFormStretchCap > 0 && !(overBudget[f] > 0) && !(surfaceKind >= CBR_SURFACE_PLANE &&
@@ -3305,6 +3626,8 @@ struct PartMesher::Impl {
     double sense = m.faceSameSense(f) ? 1 : -1;
     size_t n = mesh.points.size();
     out.points.resize(n);
+    out.uv.assign(mesh.points.begin(), mesh.points.begin() + static_cast<long>(n));
+    out.boundaryPoints = bp.size(), out.liftedPoints = n;
     out.normals.assign(n, Vec3{0, 0, 0});
     std::vector<char> regular(n, 0);
     std::vector<Vec2> ats(n);
@@ -3417,6 +3740,7 @@ struct PartMesher::Impl {
         if (!first) {
           c->second = static_cast<int32_t>(out.points.size());
           out.points.push_back(out.points[v]);
+          out.uv.push_back(out.uv[v]);
           out.normals.push_back(Vec3{0, 0, 0});
           regular.push_back(0);
         }
@@ -3470,6 +3794,7 @@ struct PartMesher::Impl {
       Vec3 nn{0, 0, 0};
       double q0 = freeOf(fan.first.uv, fan.isoU), q1 = freeOf(fan.last.uv, fan.isoU);
       Vec2 puv = uvOf(fan.at, 0.5 * (q0 + q1), fan.isoU);
+      out.uv.push_back(puv);
       Status ns = s.normal(puv.x, puv.y, nn);
       bool reg = (ns == Status::ok || ns == Status::singular) && std::isfinite(norm(nn)) &&
         std::fabs(norm(nn) - 1) < 1e-9;
@@ -3543,11 +3868,11 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.criteria.resize(nf);
   I.creaseLines.assign(nf, {}), I.critBox.assign(nf, {}), I.retried.assign(nf, 0), I.retriedKept.assign(nf, 0);
   I.graded.assign(nf, 0), I.firstStretch.assign(nf, 0), I.overBudget.assign(nf, 0);
+  I.thinFree.assign(nf, 0), I.thinDropped.assign(nf, 0), I.thinRestored.assign(nf, 0);
   I.loosened.assign(nf, 0);
   I.lantern.assign(nf, 0), I.sliver.assign(nf, 0), I.crossingsBefore.assign(nf, SIZE_MAX), I.crossingRuns.assign(nf, 0);
   I.curls.assign(nf, {});
   I.capKeep.assign(nf, 0), I.patchRatio.assign(nf, 0);
-  I.thinRecords.assign(nf, ThinRecord{});
   I.memos.resize(nf);
   I.meshedAt.assign(nf, 0);
   I.criteriaStatus.assign(nf, Status::unsupported);
@@ -3760,6 +4085,8 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     }
     if (any) runRounds(I.rounds + kRetryRounds);
   }
+  // (PartOptions::thinTiltRestore: before the retries, which judge the face as the bound leaves it.)
+  if (I.restoreThinTilt()) runRounds(I.rounds + kRetryRounds);
   {
     bool any = false;
     for (int f = 0; f < nf; f++)
@@ -3769,20 +4096,12 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   // (The faces balanceArea meshed again may want splits of their own: the rounds once more.)
   I.balanceArea();
   if (I.areaBalanced) runRounds(I.rounds + kRetryRounds);
-  I.holdThin();
-  if (I.thinKept) {
-    // (The faces kept ask splits of their neighbours, whose boundaries change: balanced once more.)
-    runRounds(I.rounds + kRetryRounds);
-    const int balanced = I.areaBalanced;
-    I.balanceArea();
-    if (I.areaBalanced > balanced) runRounds(I.rounds + kRetryRounds);
-  }
   I.meshFrozenAgain();
   I.stripFailed();
   I.memos.clear();
   for (int f = 0; f < nf; f++) I.dropCaches(f);
   if (I.o.collapseTurned) I.collapseTurned();
-  // (Once, on the meshes as the rounds, areaBalance, thinTiltLimit and collapseTurned leave them: inside every
+  // (Once, on the meshes as the rounds, areaBalance and collapseTurned leave them: inside every
   // meshing, collapsing changes the refused triangles and so the rounds' splits, and the meshes after can hold needles
   // it can't mend; before collapseTurned, a needle's collapse can take away the move that mends a turned triangle.)
   if (I.o.collapseNeedles)
@@ -3790,6 +4109,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
       if (I.faces[f].status == Status::ok && !I.isFrozen(f)) I.collapseNeedles(f);
   I.failCapped();
   I.checkDeviation();
+  I.measureFaces();
   I.checkOffSurface();
   I.checkFacing();
   I.checkFoldedFans();
@@ -3802,10 +4122,8 @@ const EdgeMesh& PartMesher::edges() const { return *impl_->em; }
 int PartMesher::rounds() const { return impl_->rounds; }
 int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
-int PartMesher::thinRemeshed() const { return impl_->thinRemeshed; }
-int PartMesher::thinKept() const { return impl_->thinKept; }
 void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
-  const Impl& I = *impl_;
+  Impl& I = *impl_;
   const Model& m = I.m;
   const FaceMesh& fm = I.faces[f];
   // (A point's exact position, -0 as 0, as three words.)
@@ -3824,7 +4142,8 @@ void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
       uint64_t key = kEdgeKey | static_cast<uint64_t>(e) << 32 | i;
       if (e < m.edges() && (i == 0 || i + 1 == P.size()))
         for (const int v : {m.edgeStart(e), m.edgeEnd(e)})
-          if (v >= 0 && bitsOf(m.vertexPoint(v)) == bitsOf(P[i])) key = std::min(key, static_cast<uint64_t>(v));
+          if (v >= 0 && bitsOf(m.vertexPoint(v)) == bitsOf(P[i]))
+            key = std::min(key, static_cast<uint64_t>(I.fanOf(v, f)));
       at.push_back({bitsOf(P[i]), key});
     }
   }
@@ -3838,7 +4157,6 @@ void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
     if (it != at.end() && it->first == b) keys[k] = it->second;
   }
 }
-const ThinRecord& PartMesher::thinRecord(int f) const { return impl_->thinRecords[f]; }
 size_t PartMesher::verdictPeak() const { return impl_->memoPeak; }
 
 } // namespace tesskerne

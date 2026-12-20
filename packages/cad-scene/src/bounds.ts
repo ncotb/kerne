@@ -26,24 +26,37 @@ export function meshBox(mesh: Mesh): Box | undefined {
 }
 
 /**
- * Gives every level's mesh its box (Mesh.box) where it has none: the importers call it for the levels they read, as
- * tessellateScene boxes its own. A mesh that draws nothing (only failure outlines, or empty) gets none.
+ * A part's meshes in the order its box is taken from: the drawn mesh first (meshForRendering), then meshForExport,
+ * the other targets' slots, and the file's first mesh; a mesh held in several places more than once.
+ */
+function partMeshes(part: Part): (Mesh | undefined)[] {
+  return [part.meshForRendering, part.meshForExport, part.meshForManufacturing, part.meshForAnalysis,
+    part.meshesFromFile?.[0]];
+}
+
+/**
+ * Gives every mesh of every part (its file meshes and slots) its box (Mesh.box) where it has none, each once wherever
+ * it's held: the importers call it for the meshes they read, as tessellateScene boxes its own. A mesh that draws
+ * nothing (only failure outlines, or empty) gets none.
  */
 export function boxMeshes(scene: Scene): void {
   for (const part of scene.parts) {
-    for (const lod of part.lods) {
-      if (lod.mesh.box) continue;
-      const box = meshBox(lod.mesh);
-      if (box) lod.mesh.box = box;
+    for (const mesh of [...partMeshes(part), ...part.meshesFromFile ?? []]) {
+      if (!mesh || mesh.box) continue;
+      const box = meshBox(mesh);
+      if (box) mesh.box = box;
     }
   }
 }
 
-/** A part's box in its own coordinates: its first level's mesh box (plus the mesh's origin), else its vertex box. */
+/** A part's first mesh with a box (partMeshes' order), if any. */
+const boxedMesh = (part: Part) => partMeshes(part).find((m) => m?.box);
+
+/** A part's box in its own coordinates: its first boxed mesh's box (plus the mesh's origin), else its vertex box. */
 function partBox(part: Part, meshesOnly: boolean): Box | undefined {
-  const lod = part.lods.find((l) => l.mesh.box);
-  if (lod) {
-    const { min, max } = lod.mesh.box!, o = lod.mesh.origin;
+  const mesh = boxedMesh(part);
+  if (mesh) {
+    const { min, max } = mesh.box!, o = mesh.origin;
     return { min: [min[0] + o[0], min[1] + o[1], min[2] + o[2]], max: [max[0] + o[0], max[1] + o[1], max[2] + o[2]] };
   }
   return meshesOnly ? undefined : part.brep?.vertexBox;
@@ -107,7 +120,7 @@ export function sceneBounds(scene: Scene, opts: { meshesOnly?: boolean } = {}): 
       const box = own[ref.part];
       if (!box) continue;
       placed.push({ box, matrix: multiply(inst.transform, ref.transform) });
-      if (!scene.parts[ref.part]!.lods.some((l) => l.mesh.box)) estimated = true;
+      if (!boxedMesh(scene.parts[ref.part]!)) estimated = true;
     }
   }
   const s = boxesSphere(placed);
@@ -115,7 +128,7 @@ export function sceneBounds(scene: Scene, opts: { meshesOnly?: boolean } = {}): 
 }
 
 /**
- * What an importer does last: every level's mesh boxed, and the model's sphere, unless the file gave one, estimated
+ * What an importer does last: every mesh boxed, and the model's sphere, unless the file gave one, estimated
  * from them and the B-reps' vertex boxes.
  */
 export function boundScene(scene: Scene): void {

@@ -54,9 +54,14 @@ export interface DefectEdgeUse {
 /** A criterion a face's mesh is past, and by how much (targets.ts's CriterionClass, as a message needs it). */
 export interface CriterionFinding {
   criterion: Criterion;
+  /**
+   * The face's value and its limit, in the records' units: millimetres (crit-distance), degrees (crit-angle), radians
+   * (crit-smallest-angle), square millimetres (crit-area), counts otherwise.
+   */
   value?: number;
   limit?: number;
   ratio?: number;
+  /** crit-area unmeasurable: past by an amount not measured. */
   unmeasured?: boolean;
   /** The value the worst at samples, a lower bound on the face's worst. */
   sampled?: boolean;
@@ -175,8 +180,15 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'target.partsFailing': { target: string; parts: { part: number; id?: number }[]; written: boolean };
   /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };
-  /** The triage records' inputs (part size, expected counts) couldn't be measured in a worker (kerne-workers). */
+  /**
+   * The triage records' inputs (part size, expected counts) couldn't be measured, in a worker (kerne-workers) or, for
+   * records tessellateScene measures itself, on the calling thread.
+   */
   'pool.recordInputsFailed': { error: string };
+  /** A file mesh's judging (judgeFileMeshes) failed or timed out: the mesh left without records, its error. */
+  'pool.judgeFailed': { error: string };
+  /** A part's measures not made without meshing (measureScene): the error, and its code where it has one. */
+  'pool.measureFailed': { error: string; code?: string };
   /** A face judged under a target: why (its findings), whose mesh, and how the fallback's mesh of it fails too. */
   'face.verdict': { face: number; target: TargetWords; error: boolean; by: string; findings: CriterionFinding[];
     fallback?: { by: string; criteria: Criterion[] }; kept?: true };
@@ -236,8 +248,6 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'occt.curvesUnmapped': { count: number };
   /** Wireframe curves OCCT failed to discretize, left out (kerne-occt). */
   'occt.curvesNoPolygon': { count: number };
-  /** A result from a mesh cache's failed entry (tess-cache), `at` when it was cached (ISO 8601). */
-  'cache.cachedFailure': { at: string };
 }
 
 /**
@@ -334,12 +344,9 @@ function reason(c: CriterionFinding, who: string): string {
     case 'crit-area': return c.unmeasured
       ? `its mesh can't be checked against its area (${who} finds its geometry unsound)`
       : `its mesh's area ${num(v)} against ${num(l)} (${pct(c.ratio ?? 0)} ${v < l ? 'short' : 'over'})`;
-    case 'crit-distance': return c.unmeasured ? `off its surface past ${num(l)} mm (by how much not measured)`
-      : `up to ${num(v)} mm off its surface${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
-    case 'crit-angle': return c.unmeasured
-      ? `its normals off past ${num(l * 180 / Math.PI)} deg (by how much not measured)`
-      : `its normals up to ${num(v * 180 / Math.PI)} deg off${c.sampled ? ' where sampled' : ''}, past `
-        + `${num(l * 180 / Math.PI)}`;
+    case 'crit-distance': return `up to ${num(v)} mm off its surface${c.sampled ? ' where sampled' : ''}, past `
+      + `${num(l)}`;
+    case 'crit-angle': return `its normals up to ${num(v)} deg off${c.sampled ? ' where sampled' : ''}, past ${num(l)}`;
     case 'crit-turned': return `${v} ${v === 1 ? 'triangle' : 'triangles'} turned against its normals`;
     case 'crit-folds': return `folded (${v} ${v === 1 ? 'fold' : 'folds'}, ${pct(c.ratio ?? 0)} of its mesh's area)`;
     case 'crit-smallest-angle': return `smallest angle ${num(v * 180 / Math.PI)} deg, under ${num(l * 180 / Math.PI)}`;
@@ -456,6 +463,8 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
     + (parts.length > 10 ? ', ...' : ''),
   'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,
   'pool.recordInputsFailed': ({ error }) => `triage records without part size and expected counts: ${error}`,
+  'pool.judgeFailed': ({ error }) => `a mesh from the file not judged: ${error}`,
+  'pool.measureFailed': ({ error }) => `the part's face measures not made: ${error}`,
   'face.verdict': ({ face, target, error, by, findings, fallback, kept }) => `face #${face}: `
     + `${findings.map((c) => reason(c, by)).join('; ')} (${by}'s mesh; ${error ? 'an error' : 'a warning'} under the `
     + `${target.name} target's limits${error ? (kept ? ', kept as asked' : ', so withheld') : ''})`
@@ -498,7 +507,6 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'occt.facesUnmapped': ({ count }) => `${count} faces without a STEP entity id`,
   'occt.curvesUnmapped': ({ count }) => `${count} curves without a STEP entity id`,
   'occt.curvesNoPolygon': ({ count }) => `${count} curves failed to discretize`,
-  'cache.cachedFailure': ({ at }) => `a cached failure from ${at}; retryFailures retries it`,
 };
 
 /** `code`'s message for `data`. */

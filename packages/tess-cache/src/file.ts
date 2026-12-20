@@ -11,8 +11,10 @@ import path from 'node:path';
 import { CacheError, type CacheStore } from './cache.ts';
 import { Gdsf, type Standing } from './evict.ts';
 
+/** A FileStore's default `maxBytes`: 1 GiB. */
 export const DEFAULT_FILE_BYTES = 2 ** 30;
 
+/** A FileStore's directory and size. */
 export interface FileStoreOptions {
   /** The directory (created if missing). Only entries' files in it are read or removed. */
   dir: string;
@@ -34,6 +36,10 @@ export class FileStore implements CacheStore {
     this.lru = new Gdsf(this.maxBytes);
   }
 
+  /**
+   * The entry's bytes, or undefined where it's missing (or the store disabled); marks it used, in its file's time and
+   * standing. Throws a CacheError 'badKey' for a key that can't name a file.
+   */
   async get(key: string): Promise<Uint8Array | undefined> {
     if (this.maxBytes <= 0) return undefined;
     await this.open();
@@ -79,6 +85,7 @@ export class FileStore implements CacheStore {
     await this.writeStanding(key);
   }
 
+  /** Removes the entry's files, if there are any. */
   async delete(key: string): Promise<void> {
     await this.open();
     this.lru.remove(key);
@@ -93,6 +100,7 @@ export class FileStore implements CacheStore {
     await this.unlink([...keys]);
   }
 
+  /** Removes every entry's files in the directory, other processes' too; other files stay. */
   async clear(): Promise<void> {
     await this.open();
     if (!(await fs.stat(this.dir).catch(() => undefined))) return;

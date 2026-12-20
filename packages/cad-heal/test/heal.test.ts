@@ -59,13 +59,13 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
     diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(scene, { progress: (p) => said.push(p) }, await (await import('@ncotb/cad-geom')).init());
   const at: (HealProgress | undefined)[] = [undefined, { fix: 'strayPole' }, { fix: 'segmentJoin' },
-    { fix: 'vertexSplit' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' }, { fix: 'finDrop' },
-    { fix: 'loopSense' },
+    { fix: 'vertexSplit' }, { fix: 'looseSide' }, { fix: 'edgeSew' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' },
+    { fix: 'finDrop' }, { fix: 'loopSense' }, { fix: 'lineOnVertices' },
     { fix: 'pcurveTight' }, { stage: 'ranges' }, { fix: 'coincidentEdges' }, { fix: 'trimOvershoot' },
     { fix: 'vertexOnEdge' }, { fix: 'flatPieceDrop' }, { fix: 'loopSense', stage: 'faceBounds', flagged: false },
     { fix: 'orientShells' }, { fix: 'orientShells', stage: 'faces' },
     { fix: 'loopSense', stage: 'faceBounds', flagged: true }, { fix: 'orientShells', stage: 'shells' },
-    { fix: 'looseSide' }, { stage: 'judging' }, { stage: 'finishing' }];
+    { stage: 'judging' }, { stage: 'finishing' }];
   assert.deepEqual(said, at.map((a) => ({ part: 0, parts: 1, ...(a ? { at: a } : {}) })),
     `fewer than ${PROGRESS_EVERY} coedges: no coedge line`);
 });
@@ -233,4 +233,25 @@ test('healing time: healPart\'s wall ms, set on each part healScene heals (healM
   const here = { parts: [part()], diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(here, {}, geom);
   assert.ok(here.parts[0]!.brep!.healMs! > 0 && here.parts[0]!.brep!.healMs !== 7);
+});
+
+test('healScene with parts: only the parts named heal and are told ready, the rest left as they are, healing on or off',
+  async () => {
+  const { healTestScene } = await import('./scene.ts');
+  for (const heal of [true, false]) {
+    const s = healTestScene();
+    assert.ok(s.parts.length >= 3);
+    const before = s.parts.map((p) => p.brep);
+    const asked: number[] = [], ready: number[] = [];
+    await healScene(s, { heal, parts: [2, 0], onReady: (i) => ready.push(i), healer: async (req, progress) => {
+      asked.push(req.source!.id - 100);
+      return healPart(req.model, { ...req.options, progress }, undefined, req.source);
+    } });
+    assert.deepEqual(asked.sort(), heal ? [0, 2] : [], `heal ${heal}`);
+    assert.deepEqual(ready.sort(), [0, 2], `heal ${heal}`);
+    for (let i = 1; i < s.parts.length; i++) {
+      if (i !== 2) assert.deepEqual([s.parts[i]!.brep, s.parts[i]!.brep!.analysis], [before[i], undefined]);
+    }
+    if (heal) assert.ok(s.parts[0]!.brep!.analysis && s.parts[2]!.brep!.analysis);
+  }
 });

@@ -28,8 +28,9 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
 import { AreaOracle, trusted, type OracleResult, unsupportedKey } from './area_oracle.ts';
-import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName, judgeHere } from './corpus.ts';
-import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { checkHeader, corpusFiles, partSubset, plantedPart, plantVerdict, shortName, judgeHere, triageIn }
+  from './corpus.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -51,7 +52,7 @@ const bin = (h: number[], x: number) => h[bins.findIndex((b) => x <= b)]!++;
 /**
  * A file's tallies, or the run's (addInto); `failed` the files that couldn't be imported, `meshFailed` the parts that
  * failed to mesh (a timeout, a backend error), whose faces OCCT doesn't measure; `withheld` the trusted faces left out
- * of the comparison because the target withheld their mesh (Lod.withheld), not losses.
+ * of the comparison because the target withheld their mesh (Mesh.withheldFaces), not losses.
  */
 const fresh = () => ({ files: 0, skipped: 0, parts: 0, compared: 0, planted: 0, plantedSeen: 0, plantedSlack: 0,
   unmeasured: 0, withheld: 0, coverage: new Map<string, number>(), areaHist: bins.map(() => 0),
@@ -124,14 +125,15 @@ export const check: FileCheck<undefined, Tallies> = {
         export: 'OcctTessellator' }, workers: meshWorkers }));
     await pool.init();
   },
-  async file(path) {
+  async file(path, _job, ctx) {
     const T = fresh(), { coverage, areaHist, perimHist, judged, offRows, undetectedRows, alarmRows } = T;
     const bytes = fs.readFileSync(path);
     if (bytes.length > maxBytes) { T.skipped++; return T; }
     const name = shortName(path);
     let scene: Scene, model: StepModel, semantics: Semantics;
     try {
-      ({ scene, model, semantics } = await importStep(bytes, { heal: { heal: true } }));
+      // (Its progress, healing's within a part too, relayed: a slow heal isn't silent past the runner's watchdog.)
+      ({ scene, model, semantics } = await importStep(bytes, { ...importProgress(ctx), heal: { heal: true } }));
     } catch (e) {
       T.failed.push(`${name}: import failed: ${(e as Error).message}`);
       return T;
@@ -140,7 +142,8 @@ export const check: FileCheck<undefined, Tallies> = {
     const meshes = new Map<number, Mesh | undefined>();
     const { diagnostics } = await tessellateScene(scene, new StepTessellator(pool), { target: 'manufacturing',
       linearDeflection: LINEAR_MM,
-      angularDeflection: ANGULAR, measures: true, oracle: false, onPart: (i, m) => { meshes.set(i, m); } });
+      angularDeflection: ANGULAR, measures: true, oracle: false, triage: triageIn(pool),
+      onPart: (i, m, done, total) => { meshes.set(i, m); ctx.progress(`meshed ${done}/${total}`); } });
     for (const d of diagnostics) {
       // (A part failed whole: thrown, or said by the backend in its result, as OCCT's abort is.)
       if (d.severity === 'error' && (hasCode(d, 'tessellation.failed') || hasCode(d, 'mesh.partFailed'))) {
@@ -172,9 +175,8 @@ export const check: FileCheck<undefined, Tallies> = {
       // The faces compared, in id order (deterministic planting).
       const trustedIds = [...results.keys()].filter((id) => { const r = results.get(id)!;
         return trusted(r, TRUST) && r.area >= d * d; }).sort((a, b) => a - b);
-      // (The faces in error under the target, their meshes withheld: counted apart, from the level's data.)
-      const withheld = new Set(part.lods.find((l) => l.from === 'tessellated' && l.target === 'manufacturing')
-        ?.withheld ?? []);
+      // (The faces in error under the target, their meshes withheld: counted apart, from the target's mesh's data.)
+      const withheld = new Set(part.meshForManufacturing?.withheldFaces ?? []);
       const ids = trustedIds.filter((id) => !withheld.has(id));
       T.withheld += trustedIds.length - ids.length;
       let mesh = meshes.get(i);

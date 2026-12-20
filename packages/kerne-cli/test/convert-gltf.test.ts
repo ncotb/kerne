@@ -21,7 +21,7 @@ test('convert: GLB and .gltf with its .bin, the same as the library; hidden inst
   const tess = new OcctTessellator();
   await tess.init();
   const { scene } = await importStep(fs.readFileSync(assembly));
-  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true });
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', edges: true, forExport: true });
   tess.dispose();
   const view = exportView(scene, { ...meshDeflections({}), edges: true });
   const out = path.join(tmp, 'as1.glb');
@@ -157,15 +157,15 @@ test('convert: --subtree, one node of the tree in its own frame', { skip }, asyn
   const { scene: whole } = await importStep(fs.readFileSync(assembly));
   const node = new TreePaths(whole).find('as1/rod-assembly_1')!;
   const scene = subScene(whole, node)!;
-  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering' });
+  await tessellateScene(scene, new StepTessellator(tess), { target: 'rendering', forExport: true });
   tess.dispose();
   const out = path.join(tmp, 'rod.glb');
   const r = await run([assembly, '-b', 'occt', '--no-heal', '-o', out, '--subtree', 'as1/rod-assembly_1', '-j', '0',
     '--gltf-compression', 'none']);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.summary!.parts.placed, 3);
-  assert.deepEqual(new Uint8Array(fs.readFileSync(out)), (await glb(scene, exportView(scene, { ...meshDeflections({}),
-    target: 'rendering' }), { name: 'as1-oc-214-mat', compression: 'none' })).bytes);
+  assert.deepEqual(new Uint8Array(fs.readFileSync(out)), (await glb(scene, exportView(scene),
+    { name: 'as1-oc-214-mat', compression: 'none' })).bytes);
   for (const given of ['as1/rod-assembly_9', 'as1/rod-assembly_1/nut_1/faces', 'nope']) {
     assert.deepEqual(refusal(await run([assembly, '-o', out, '--subtree', given, '-j', '0'])), [1, 'subtree',
       { given }], given);

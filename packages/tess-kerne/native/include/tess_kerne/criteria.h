@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 
+#include "cad_geom/folds.h"
 #include "cad_geom/interval.h"
 #include "cad_geom/model.h"
 #include "cad_geom/surface.h"
@@ -28,7 +29,8 @@ struct Deflections {
   /**
    * The longest a shipped triangle's edge may be, in model units (mm); 0: no limit. The size metric's principal sizes
    * are at most maxEdge / sqrt 2, since the mesher accepts an edge up to sqrt 2 in its metric; edges are sampled no
-   * farther apart than maxEdge (EdgeOptions::maxSpacing). Callers give it as a fraction of partSize (part_size.h).
+   * farther apart than maxEdge (EdgeOptions::maxSpacing). Callers give it as a fraction of partSize (cad-geom's
+   * part_size.h).
    */
   double maxEdge = 0;
   /**
@@ -44,6 +46,14 @@ struct Deflections {
    * PartOptions::elementaryWidthSize.
    */
   double widthSize = 0;
+  /**
+   * A triangle thinner than the refinement floor (its height across its longest edge), exempt from the angle between
+   * its facet and its corners' normals (refining it would go below the floor), stays exempt only while its facet
+   * tilts against each corner's normal by at most this times `angular`: past it, refused as any facet tilted past the
+   * angle. A tilted facet adds area by 1 / cos of its tilt; bounding the thin ones keeps a face's mesh near its patch's
+   * area, triangle by triangle. 0: exempt whatever its tilt.
+   */
+  double thinTilt = 2;
 };
 
 /**
@@ -111,11 +121,6 @@ public:
   };
   /** The face's creases, for the normals: a triangle's corner on one takes its normal from the triangle's side. */
   virtual void setCreases(std::vector<Crease> lines) = 0;
-  /**
-   * Hold a triangle thinner than the refinement floor to the angle too (PartOptions::thinTiltLimit's second
-   * meshing), not to its corners' side alone.
-   */
-  virtual void setHoldThin(bool hold) { (void)hold; }
   /** A boundary point the output has: its (u, v), its own 3D point, and how far off the surface its model allows. */
   struct OwnPoint {
     cadgeom::Vec2 uv;
@@ -148,6 +153,11 @@ public:
    * holds every face's criteria through its rounds, and each face's memos (up to a million points each) add up.
    */
   virtual void dropMemos() const {}
+  /**
+   * Deflections::thinTilt's bound on (the default) or off for this face's later judgements (PartOptions::
+   * thinTiltBudget); its memos dropped, verdicts made under the other setting not reused.
+   */
+  virtual void setThinTilt(bool on) { (void)on; }
   /** A boundary point in a loop's order: its (u, v), its own 3D point, whether a model edge's sample. */
   struct LoopPoint {
     cadgeom::Vec2 uv;
@@ -219,18 +229,8 @@ public:
   // and the surface's normals at its corners within `angular` of one another and of the triangle's own normal.
 };
 
-/**
- * The surface's normal at (u, v) at the tolerance's scale: where it is reversed (past 90 degrees) against the
- * surface's on both sides about `tol` away in 3D along u or along v, those two agreeing with each other, the point is
- * in a fold narrower than the tolerance (LMP1 #172427's #1039663, a B-spline pleat running back 3.2e-3 mm, its normal
- * reversed over a strip of it) and the normal is the mean of those sides' instead, `folded` true. Each side found from
- * a step of tol / |S_u| (or |S_v|), halved or doubled up to 8 times towards tol in 3D, never past a quarter of a
- * period; where the domain is bounded, a side past its edge is the edge's point, nearer (a pleat at a face's edge has
- * it), and a point on the edge has no side that way, the direction not counting. A tight fillet's two sides face
- * apart, so it isn't one; nor is a crease, whose sides face apart too, nor a tube thinner than the tolerance.
- */
-cadgeom::Status foldNormal(const cadgeom::Surface& s, double u, double v, double tol, cadgeom::Vec3& n,
-  bool* folded = nullptr);
+/** cad-geom's foldNormal (folds.h), which the criteria take a fold's sliver by. */
+using cadgeom::foldNormal;
 
 /**
  * The crossings of the surface's breaks (its knots, its domain's ends) within the face's (u, v) box (`uv`, widened by

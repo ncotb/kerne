@@ -3,6 +3,8 @@
 // (a kerne-workers pool, the coarse profile, edges), and exported with edges, curves and hidden instances
 // (KHR_node_visibility); then:
 //   - the validator's errors are problems; its warnings, infos and hints are tallied by code;
+//   - the exporter's diagnostics are problems, but a part left out with nothing to draw where its own tessellation
+//     said it failed (UNMESHED's codes): listed apart;
 //   - one node per placed part (extras.part), in tree order, hidden ones with KHR_node_visibility;
 //   - each one's world matrix (composed from the nodes' local matrices) equals the root transform times the view's
 //     (glTF-Transform keeps TRS, so this checks the decomposition too);
@@ -32,14 +34,14 @@ import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, K
 import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { MeshoptDecoder } from 'meshoptimizer';
-import { TARGETS, meshDeflections, exportView, identity, multiply, tessellateScene, type ExportNode, type Look,
-  type Mat4 } from '../packages/cad-scene/src/index.ts';
+import { meshDeflections, exportView, hasCode, identity, multiply, tessellateScene, type Diagnostic, type ExportNode,
+  type Look, type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { glb } from '../packages/gltf-export/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
-import { corpusFiles, shortName, judgeHere } from './corpus.ts';
-import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { corpusFiles, fileMeshesForExport, shortName, judgeHere, triageIn } from './corpus.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -127,6 +129,12 @@ function meshExtent(look: Look): number {
 const ROOT: Mat4 = Float64Array.of(0.001, 0, 0, 0, 0, 0, -0.001, 0, 0, 0.001, 0, 0, 0, 0, 0, 1);
 const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
+/**
+ * A part's own tessellation diagnostics that say it has no mesh to draw: the part failed whole, its faces failed, or
+ * its wireframe curves and points weren't meshed.
+ */
+const UNMESHED = new Set(['mesh.partFailed', 'mesh.facesFailed', 'mesh.wiresMissing']);
+
 /** A validator issue's tally: its count, the files it's in, an example from each file (the first is shown). */
 type Issue = { n: number, files: number, examples: string[] };
 /** The tallies, empty: a file's, added up into the run's (addInto). Problems uncapped per file. */
@@ -135,6 +143,8 @@ const fresh = () => ({
     nodesInstancing: 0, notTrs: 0, meshes: 0, primitives: 0, triangles: 0, segments: 0,
     points: 0, bytes: 0, exportMs: 0, validateMs: 0, problems: 0, lineVertices: 0 },
   problems: [] as string[],
+  /** Parts left out with nothing to draw, their tessellation having failed: file, part, and the codes said. */
+  unmeshed: [] as string[],
   issues: new Map<string, Issue>(),
   biggest: [] as [number, string, number][],
   compressedTotals: { draco: { bytes: 0, ms: 0, faces: 0 }, meshopt: { bytes: 0, ms: 0, faces: 0 } },
@@ -151,19 +161,30 @@ export const check: FileCheck<undefined, Tallies> = {
         export: 'OcctTessellator' }, workers }));
     await tess.init();
   },
-  async file(f) {
-    const A = fresh(), { totals, problems, issues, biggest, compressedTotals } = A;
+  async file(f, _job, ctx) {
+    const A = fresh(), { totals, problems, unmeshed, issues, biggest, compressedTotals } = A;
     const bytes = fs.readFileSync(f);
     if (bytes.length > maxBytes) { totals.skipped++; return A; }
     const name = shortName(f);
     totals.files++;
     const problem = (msg: string) => { totals.problems++; problems.push(`${name}: ${msg}`); };
-    const { scene } = await importStep(bytes);
-    const { meshes } = await tessellateScene(scene, cachedMesher(tess),
-      { target: 'rendering', ...MESHING, edges: true, concurrency: workers });
-    const view = exportView(scene, { ...MESHING, target: 'rendering', minAngle: TARGETS.rendering.meshing.minAngle,
-      edges: true,
-      curves: true });
+    const { scene } = await importStep(bytes, importProgress(ctx));
+    // (Each part's export mesh: a file's for a part without a B-rep, as convert chooses it; the B-rep parts'
+    // tessellated.)
+    await fileMeshesForExport(scene, { target: 'rendering', ...MESHING });
+    const meshed = await tessellateScene(scene, cachedMesher(tess), { target: 'rendering', ...MESHING, edges: true,
+      concurrency: workers, triage: triageIn(tess), forExport: true,
+      onPart: (_i, _m, done, total) => ctx.progress(`meshed ${done}/${total}`) });
+    // Each part's failure codes, by its source id (its diagnostics' source).
+    const failedBy = new Map<number, Set<string>>();
+    for (const d of meshed.diagnostics) {
+      if (!UNMESHED.has(d.code) || d.source?.id === undefined) continue;
+      const set = failedBy.get(d.source.id) ?? new Set<string>();
+      set.add(d.code);
+      failedBy.set(d.source.id, set);
+    }
+    const view = exportView(scene, { edges: true, curves: true });
+    ctx.progress('writing GLB');
 
     const te = performance.now();
     const out = await glb(scene, view, { hidden: 'extension', compression: 'none', extras: true });
@@ -171,8 +192,18 @@ export const check: FileCheck<undefined, Tallies> = {
     totals.exportMs += ms;
     totals.bytes += out.bytes.length;
     biggest.push([out.bytes.length, name, ms]);
-    if (out.diagnostics.length) problem(`diagnostics: ${out.diagnostics.map((d) => d.message).join('; ')}`);
+    const said: Diagnostic[] = [];
+    for (const d of out.diagnostics) {
+      const id = hasCode(d, 'export.partNotWritten') && d.data.why === 'nothingToDraw'
+        ? scene.parts[d.data.part]?.sources[0]?.id : undefined;
+      const codes = id === undefined ? undefined : failedBy.get(id);
+      if (codes && hasCode(d, 'export.partNotWritten')) {
+        unmeshed.push(`${name} part ${d.data.part} (${d.data.name}): ${[...codes].sort().join(', ')}`);
+      } else said.push(d);
+    }
+    if (said.length) problem(`diagnostics: ${said.map((d) => d.message).join('; ')}`);
 
+    ctx.progress('validating');
     const tv = performance.now();
     const report = await validator.validateBytes(out.bytes, { maxIssues: 0, ignoredIssues: [] });
     totals.validateMs += performance.now() - tv;
@@ -272,6 +303,7 @@ export const check: FileCheck<undefined, Tallies> = {
     // Compressed, read back with the decoders.
     for (const compression of ['draco', 'meshopt'] as const) {
       const cp = (msg: string) => problem(`${compression}: ${msg}`);
+      ctx.progress(compression);
       const tc = performance.now();
       let bytes: Uint8Array;
       try {
@@ -358,6 +390,7 @@ export const check: FileCheck<undefined, Tallies> = {
     // Instancing.
     {
       const ip = (msg: string) => problem(`instancing: ${msg}`);
+      ctx.progress('instancing');
       const out = await glb(scene, view, { hidden: 'extension', compression: 'none', extras: true, instancing: true });
       const idoc = await io.readBinary(out.bytes);
       // Expected: which placements are instanced, by look and visibility.
@@ -516,6 +549,8 @@ if (import.meta.main) {
   console.log('validator issues (count, files, code, an example):');
   for (const [k, e] of [...issues].sort((a, b) => b[1].n - a[1].n)) console.log(
     `  ${String(e.n).padStart(8)} ${String(e.files).padStart(4)} ${k}  e.g. ${e.examples[0]}`);
+  console.log(`parts left out with nothing to draw, their tessellation failed (not problems): ${all.unmeshed.length}`);
+  for (const u of all.unmeshed) console.log(`  ${u}`);
   console.log(`problems ${totals.problems}`);
   for (const p of problems) console.log(`  ${p}`);
 }

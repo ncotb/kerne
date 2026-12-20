@@ -111,7 +111,8 @@ test('check-dist: every artifact\'s inputs are paths the repository tracks, its 
   () => {
     const root = path.join(import.meta.dirname, '..');
     assert.equal(new Set(ARTIFACTS.map(a => a.name)).size, ARTIFACTS.length);
-    assert.ok(MODULES.length === 6 && MODULES.every(m => m.checked));
+    assert.ok(MODULES.length === 7 && MODULES.every(m => m.checked));
+    assert.ok(MODULES.includes(artifact('tess_kerne.node')!));
     for (const a of ARTIFACTS) {
       for (const p of a.inputs) {
         const listed = execFileSync('git', ['ls-files', '--', p], { cwd: root, encoding: 'utf8' });
@@ -155,4 +156,30 @@ test('check-dist: refuseStaleModules exits 2 on a stale module, unless SKIP_DIST
   assert.equal(r.code, 2);
   assert.ok(r.err.includes(smlib.rebuild));
   assert.equal(refusal(dir, { SKIP_DIST_CHECK: '1' }).code, 0);
+}));
+
+test('check-dist: tess-kerne\'s binding, loaded by default where it\'s built: stale, refused by npm test\'s check and '
+  + 'refuseStaleModules; not built, no refusal', () => inCheckout((dir) => {
+  const node = artifact('tess_kerne.node')!;
+  const source = 'packages/tess-kerne/native/src/part.cpp';
+  fs.mkdirSync(path.join(dir, 'packages/tess-kerne/native/src'), { recursive: true });
+  fs.writeFileSync(path.join(dir, source), 'void p() {}\n');
+  // Not built: skipped.
+  assert.deepEqual(stale(dir), []);
+  assert.equal(refusal(dir).code, 0);
+  // Built from the working tree's sources: fresh.
+  for (const f of node.outputs(dir)) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+    fs.writeFileSync(path.join(dir, f), 'built');
+  }
+  fs.writeFileSync(path.join(dir, node.record), `${inputsHash(node.inputs, dir)}\n`);
+  assert.deepEqual(stale(dir), []);
+  assert.equal(refusal(dir).code, 0);
+  // A source changed since: stale, in both.
+  fs.appendFileSync(path.join(dir, source), '// x\n');
+  assert.deepEqual(stale(dir).map(x => x.rebuild), [node.rebuild]);
+  assert.deepEqual(stale(dir, MODULES).map(x => x.rebuild), [node.rebuild]);
+  const r = refusal(dir);
+  assert.equal(r.code, 2);
+  assert.ok(r.err.includes(node.rebuild));
 }));

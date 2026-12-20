@@ -21,7 +21,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { chooseLod, type Diagnostic, exportView, FallbackTessellator, idsNamed, meshDeflections, multiply,
+import { type Diagnostic, exportView, FallbackTessellator, idsNamed, multiply,
   partInstances, tessellateScene } from '@ncotb/cad-scene';
 import { threemf, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
@@ -29,6 +29,8 @@ import { importGltf } from '@ncotb/gltf-import';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { KerneTessellator } from '@ncotb/tess-kerne';
+// (cad-oracle and cad-geom on this thread, for the reference meshed here: tessellateScene needs them.)
+import '../../cad-scene/test/host-modules.ts';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KEEP_FAILING } from '@ncotb/tess-kerne/options';
 import { HEAL_BY_DEFAULT, HEAL_FIXES } from '@ncotb/cad-heal/options';
@@ -59,9 +61,9 @@ const { scene } = await importStep(fs.readFileSync(step), { heal: { heal: false 
 const viewerTess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
   new StepTessellator(new SmlibTessellator()));
 await viewerTess.init();
-await tessellateScene(scene, viewerTess, { edges: true, target: 'rendering' });
-// (The scene holds both levels: exports at the medium profile's, the library's default.)
-const medium = meshDeflections({});
+// (Each part's medium mesh, the library's default profile, kept as its export mesh: the coarse one below takes its
+// slot, and the exports are of the medium.)
+await tessellateScene(scene, viewerTess, { edges: true, target: 'rendering', forExport: true });
 const placed = [...partInstances(scene)].filter((p) => p.visible);
 const coarseTriangles = [...(await tessellateScene(scene, viewerTess, { profile: 'coarse', target: 'rendering' }))
   .meshes].reduce((s, [part, m]) =>
@@ -74,7 +76,7 @@ const healedCount = async (profile: 'medium' | 'coarse') => [...(await tessellat
   s + healedPlaced.filter((p) => p.part === part).length * m.indices.length / 3, 0);
 const healedTriangles = await healedCount('medium'), healedCoarseTriangles = await healedCount('coarse');
 viewerTess.dispose();
-const view = exportView(scene, { ...medium, edges: true });
+const view = exportView(scene, { edges: true });
 // 3MF's bytes, open meshes as surfaces (so every part's there).
 const threemfBytesOf = (s: Parameters<typeof threemf>[0], v: Parameters<typeof threemf>[1], o: ThreeMfOptions) =>
   new Uint8Array(Buffer.concat(threemf(s, v, { nonManifold: 'surface', ...o }).chunks));
@@ -89,7 +91,7 @@ fs.writeFileSync(path.join(content, 'as1-extras.glb'), (await glb(scene, view, {
 // placements), picking what's drawn, Details and Model Details saying what's stretched.
 {
   const nut = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'nut_1')!;
-  const nutMesh = scene.parts[nut.part]!.lods[0]!.mesh;
+  const nutMesh = scene.parts[nut.part]!.meshForExport!;
   const cx = nutMesh.origin[0] + (nutMesh.box!.min[0] + nutMesh.box!.max[0]) / 2;
   const plate = scene.components.flatMap((c) => c.parts).find((p) => p.name === 'plate_1')!;
   const move = (o: readonly number[], k: number) => Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, k * o[0]!,
@@ -125,7 +127,7 @@ fs.writeFileSync(path.join(content, 'as1-extras.glb'), (await glb(scene, view, {
   files['3D/3dmodel.model'] = strToU8(xml);
   fs.writeFileSync(path.join(content, 'as1-transforms.3mf'), zipSync(files));
 }
-fs.writeFileSync(path.join(content, 'as1-noedges.glb'), (await glb(scene, exportView(scene, medium))).bytes);
+fs.writeFileSync(path.join(content, 'as1-noedges.glb'), (await glb(scene, exportView(scene))).bytes);
 // Its parts placed more than once as GPU instances (EXT_mesh_gpu_instancing), which gltf-import puts back.
 fs.writeFileSync(path.join(content, 'as1-instanced.glb'), (await glb(scene, view, { instancing: true })).bytes);
 // 3MF with our extras (the tree, faces) and without (anyone's: flat); open meshes as surfaces, so every part's there.
@@ -194,7 +196,7 @@ fs.writeFileSync(path.join(content, 'warned.stp'), fs.readFileSync(step, 'latin1
   "\n#999999=CARTESIAN_POINT('',(0.,0.,#99999999999));\nENDSEC;\nEND-ISO"), 'latin1');
 // Half transparent everywhere (a copy of the scene's materials at opacity 0.5).
 const clear = { ...scene, materials: scene.materials.map((m) => ({ ...m, opacity: 0.5 })) };
-fs.writeFileSync(path.join(content, 'as1-clear.glb'), (await glb(clear, exportView(clear, medium))).bytes);
+fs.writeFileSync(path.join(content, 'as1-clear.glb'), (await glb(clear, exportView(clear))).bytes);
 const bicycle = path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp');
 fs.copyFileSync(bicycle, path.join(content, 'bicycle.stp'));
 // A part in metres (its placement scales by 1000, as every part of a file in metres).
@@ -247,7 +249,7 @@ let segments = 0;
 const lo = [Infinity, Infinity, Infinity];
 const hi = [-Infinity, -Infinity, -Infinity];
 for (const p of partInstances(scene)) {
-  const m = chooseLod(scene.parts[p.part]!, medium)?.mesh;
+  const m = scene.parts[p.part]!.meshForExport;
   if (!p.visible || !m) continue;
   triangles += m.indices.length / 3;
   for (const e of m.edges ?? []) if (e.kind === 'shared' || e.kind === 'free') segments += e.count - 1;
@@ -332,6 +334,8 @@ interface PageOptions {
   asIs?: boolean;
   /** Healing as the viewer has it by default (page's default: heal=0 unless the query says, below). */
   healDefault?: boolean;
+  /** How long `after` may take, in minutes (3 by default). */
+  minutes?: number;
   /** The page focused, as a tab in front is (headless Chrome's tabs aren't). */
   focus?: boolean;
   /** The settings remembered by an earlier page kept (else the page starts with none: FRESH_SETTINGS). */
@@ -419,14 +423,16 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
         }
         const report = JSON.parse(r.result.value) as Record<string, unknown>;
         if (after) {
-          // Within 3 minutes: a promise in the page that never settles fails the check rather than hanging it.
+          // Within 3 minutes (or `minutes`): a promise in the page that never settles fails the check rather than
+          // hanging it.
           // (Camera flights at once, as checks read the camera right after zooming: 'camera flights' checks them.
           // `partOf(node)`: a placed part's node's part name, as nodes are named as their placements.)
           const e = await Promise.race([send('Runtime.evaluate', { expression: `(globalThis.viewer.flightMs = 0, `
             + 'globalThis.partOf = (n) => viewer.graph.scene.parts[n.object.userData.part].name, '
             + `${after})`, returnByValue: true,
             awaitPromise: true }, sessionId), new Promise<never>((_, reject) => setTimeout(() => reject(new Error(
-            'the page did not finish within 3 minutes')), 180_000))]) as { result: { value: unknown };
+            `the page did not finish within ${opts.minutes ?? 3} minutes`)), (opts.minutes ?? 3) * 60_000))]) as {
+            result: { value: unknown };
             exceptionDetails?: { exception?: { description?: string } } };
           if (e.exceptionDetails) throw new Error(`in the page: ${e.exceptionDetails.exception?.description}`);
           report.after = e.result.value;
@@ -600,6 +606,8 @@ await check('tree spinners', async () => {
       return out;
     };
     const load = await watch(() => ui.openUrl('/content/bicycle.stp'));
+    // (Another deflection: Mesh again's keep rule keeps a part's mesh made with the settings' own.)
+    ui.controls().find((c) => c.key === 'Deflection (mm)').setValue(v.settings.linearDeflection * 0.9);
     const remesh = await watch(() => ui.meshAgain(), true);
     return { load, remesh };
   })()`) as { after: Record<string, { compared: number; busy: number; healingRows: number; meshingRows: number;
@@ -997,9 +1005,9 @@ await check('edges off the page', async () => {
     const tess = new FallbackTessellator(new StepTessellator(new KerneTessellator()),
       new StepTessellator(new SmlibTessellator()));
     await tess.init();
-    await tessellateScene(petc, tess, { target: 'rendering' });
+    await tessellateScene(petc, tess, { target: 'rendering', forExport: true });
     tess.dispose();
-    fs.writeFileSync(path.join(content, 'petc.glb'), (await glb(petc, exportView(petc, medium))).bytes);
+    fs.writeFileSync(path.join(content, 'petc.glb'), (await glb(petc, exportView(petc))).bytes);
   }
   const r = await page('?check', `(async () => {
     const tasks = [], phases = [];
@@ -1298,9 +1306,9 @@ await check('override appearance', async () => {
   const j = JSON.stringify({ ...a, rec: undefined });
   type Read = { title: string; visibility: string; opacity: string; edges: string; options: string[];
     disabled: boolean; value: string; buttons: string[] };
-  expect(JSON.stringify(ownItems(a.items as string[])) === '["Expand all","Collapse all","Hide","Show","Reveal",' +
-      '"Hide others","Show others","Show all","Make transparent","Restore opacity","Override Appearance...",' +
-      '"Copy Tree Path","Export..."]' &&
+  expect(JSON.stringify(ownItems(a.items as string[])) === '["Copy Tree Path","Export...",' +
+      '"Expand all","Collapse all","Hide","Show","Reveal","Hide others","Show others","Show all",' +
+      '"Make transparent","Restore opacity","Override Appearance..."]' &&
     !!a.closed, `the menu (an assembly's: its subtree's folding first): ${j}`);
   const first = a.first as Read;
   expect(first.visibility === 'inherit' && first.opacity === 'inherit' && first.edges === 'inherit' &&
@@ -1328,9 +1336,9 @@ await check('override appearance', async () => {
   expect(!!a.xClosed && !!a.escKeptPanel && !!a.escKept, `closed by its x and a press elsewhere, not Escape: ${j}`);
   // (The child has an override of its own by then.)
   expect(JSON.stringify(ownItems(a.pressed as string[])) ===
-    '["Hide","Show","Reveal","Hide others",' +
+    '["Copy Tree Path","Export...","Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance...","Copy Tree Path","Export..."]',
+        '"Override Appearance..."]',
     `a long press: ${j}`);
   // Recorded once each change was made (the box's input not, its change yes), Hide and Show selected as buttons.
   expect(a.rec.events.filter((e) => e.type === 'appearance').length === 7, `recorded: ${JSON.stringify(
@@ -1479,9 +1487,11 @@ await check('reveal', async () => {
     // A node's menu (the tree's): its items, greyed or not; one chosen.
     const menu = async (id, choose) => {
       ui.panel().onContextMenu(id, 100, 100);
-      // (The node's own items: Details, an assembly's Expand all and Collapse all, and the groups' buttons left out.)
+      // (The node's visibility items: Details, Copy Tree Path, Export..., an assembly's Expand all and Collapse all,
+      // and the groups' buttons left out.)
       const items = [...document.querySelectorAll('.cv-menu button[role=menuitem]')].filter((b) => !['details',
-        'pick', 'expandAll', 'collapseAll', 'appearanceGroup', 'selectionGroup'].includes(b.dataset.action))
+        'pick', 'copyTreePath', 'exportNode', 'expandAll', 'collapseAll', 'appearanceGroup', 'selectionGroup']
+        .includes(b.dataset.action))
         .map((b) => (b.disabled ? '-' : '')
         + b.textContent);
       if (choose) [...document.querySelectorAll('.cv-menu button[role=menuitem]')].find((b) => b.dataset.action === choose).click();
@@ -1800,23 +1810,22 @@ await check('tree menu hide and show', async () => {
     drawn: boolean; panel?: string }> & { overrides: unknown; rec: { events: { type: string }[] }; multi: unknown } };
   const a = r.after;
   const j = JSON.stringify({ ...a, rec: undefined });
-  expect(JSON.stringify(ownItems(a.plain!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
-      '"Export..."]' && !a.plain!.open &&
+  expect(JSON.stringify(ownItems(a.plain!.items)) === '["Copy Tree Path","Export...",' +
+      '"Hide","Show","Reveal","Hide others","Show others","Show all","Make transparent","Restore opacity",' +
+      '"Override Appearance..."]' && !a.plain!.open &&
     JSON.stringify(a.plain!.own) === '{"hidden":true}' && a.plain!.hidden && !a.plain!.drawn, `Hide: ${j}`);
   expect(JSON.stringify(ownItems(a.shown!.items)) ===
-    '["Hide","Show","Reveal","Hide others",' +
+    '["Copy Tree Path","Export...","Hide","Show","Reveal","Hide others",' +
         '"Show others","Show all","Make transparent","Restore opacity","Remove Appearance Override",' +
-        '"Override Appearance...","Copy Tree Path",' +
-      '"Export..."]' &&
+        '"Override Appearance..."]' &&
     JSON.stringify(a.shown!.own) === '{"hidden":false}' && !a.shown!.hidden && a.shown!.drawn, `Show: ${j}`);
   expect(JSON.stringify(a.hidden!.own) === '{"transparent":true,"alpha":0.5,"triangleEdges":true,"hidden":true}' &&
     a.hidden!.panel === 'hide', `Hide keeping the rest, the panel following: ${j}`);
   expect(a.removed!.own === null && !a.removed!.hidden && a.removed!.drawn && a.removed!.panel === 'inherit',
     `removed: ${j}`);
-  expect(JSON.stringify(ownItems(a.after!.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
-      '"Export..."]',
+  expect(JSON.stringify(ownItems(a.after!.items)) === '["Copy Tree Path","Export...",' +
+      '"Hide","Show","Reveal","Hide others","Show others","Show all","Make transparent","Restore opacity",' +
+      '"Override Appearance..."]',
     `no Remove without: ${j}`);
   type Several = { items: string[]; open: boolean; owns: unknown[]; selected: number[]; focused: number };
   const mu = a.multi as unknown as { hide: Several; show: Several; remove: Several; outside: Several; opened: Several;
@@ -1836,9 +1845,9 @@ await check('tree menu hide and show', async () => {
       '"Show others","Show all","Make transparent 2","Restore opacity 2",' +
     '"Remove Appearance Override 2","Override Appearance..."]' && JSON.stringify(mu.remove.owns) === '[null,null,null]',
     `Remove on the selection: ${j}`);
-  expect(JSON.stringify(ownItems(mu.outside.items)) === '["Hide","Show","Reveal","Hide others",' +
-      '"Show others","Show all","Make transparent","Restore opacity","Override Appearance...","Copy Tree Path",' +
-      '"Export..."]' &&
+  expect(JSON.stringify(ownItems(mu.outside.items)) === '["Copy Tree Path","Export...",' +
+      '"Hide","Show","Reveal","Hide others","Show others","Show all","Make transparent","Restore opacity",' +
+      '"Override Appearance..."]' &&
     JSON.stringify(mu.outside.owns) === '[null,null,{"hidden":true}]' && JSON.stringify(mu.outside.selected) === both,
     `outside the selection, that one alone: ${j}`);
   // The focus (the outlined row) moved to each row right-clicked.
@@ -2038,6 +2047,9 @@ await check('menu details and groups', async () => {
   // (The details' Name line names the node: Details', the one right-clicked; Selected details', the selection's.)
   expect(a.details.shown && a.details.text.includes(`Name: ${a.names[1]} `) && JSON.stringify(a.details.selected)
     === JSON.stringify([a.ids[0]]), `Details: the node right-clicked's, with Selected details off: ${j}`);
+  // (Asked for from the menu: a part's mesh too, mesh-info.ts's lines.)
+  expect(a.details.text.includes('Mesh: tessellated by ') && a.selectedDetails.text.includes('Mesh: tessellated by '),
+    `Details and Selected details asked for: the part's mesh: ${j}`);
   expect(a.selectedDetails.shown && a.selectedDetails.text.includes(`Name: ${a.names[0]} `),
     `Selected details: the selection's: ${j}`);
   expect(a.afterSelecting, `gone (Selected details off) once the selection changes: ${j}`);
@@ -2297,11 +2309,12 @@ await check('view context menu', async () => {
     'left' | 'leftEmpty' | 'detail', { menu: string[]; focused: number | null; selected: number[]; lit: number }> };
   const a = r.after, j = JSON.stringify(a);
   const other = JSON.stringify([a.other]);
-  expect(a.right?.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance'
+  expect(a.right?.menu.slice(0, 5).join() === 'Pick...,Details,Copy Tree Path,Export...,Visibility and appearance'
     && a.right.menu.includes('Select children') && a.right.focused === a.part &&
     JSON.stringify(a.right.selected) === other, `a right-click on a part: ${j}`);
   expect(JSON.stringify(a.hid) === '{"part":true,"other":false}', `its Hide: ${j}`);
-  expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.slice(0, 2).join() === 'Details,Visibility and appearance' &&
+  expect(a.beforeEmpty.lit > 0 && a.rightEmpty.menu.slice(0, 4).join() ===
+    'Details,Copy Tree Path,Export...,Visibility and appearance' &&
     !a.rightEmpty.menu.includes('Pick...') && a.rightEmpty.focused === a.part && a.rightEmpty.lit === 0,
   `a right-click on nothing, something selected: the selection's menu, the cursor where it was, no highlight: ${j}`);
   const made = (x: unknown) => JSON.stringify(x);
@@ -2312,14 +2325,16 @@ await check('view context menu', async () => {
   expect(a.viewMenu.menu.join() === 'Show all,Select all,Select by ID...,Zoom all' &&
     a.viewPress.menu.join() === a.viewMenu.menu.join(), `on nothing, nothing selected: the view's menu: ${j}`);
   expect(a.drag.menu.length === 0, `a right-drag: ${j}`);
-  expect(a.press.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance' && a.press.focused === a.part
+  expect(a.press.menu.slice(0, 5).join() === 'Pick...,Details,Copy Tree Path,Export...,Visibility and appearance'
+    && a.press.focused === a.part
     && JSON.stringify(a.lifted.selected) === other &&
     (a.liftedAfter as number) < 600,
     `a long press: ${j}`);
   expect(a.turned.menu.length === 0, `a finger that moves: ${j}`);
   expect(a.left.focused === a.part && JSON.stringify(a.left.selected) === JSON.stringify([a.part]) &&
     a.leftEmpty.focused === a.part && a.leftEmpty.selected.length === 0, `left clicks: ${j}`);
-  expect(a.detail.menu.slice(0, 3).join() === 'Pick...,Details,Visibility and appearance'
+  // (A detail's menu has Copy Tree Path but no Export..., which is a part's or an assembly's.)
+  expect(a.detail.menu.slice(0, 4).join() === 'Pick...,Details,Copy Tree Path,Visibility and appearance'
     && ['face', 'edge', 'curve', 'vertex', 'point'].includes(a.detailKind as string) &&
     a.detail.selected.length === 0, `at the detail level: ${j}`);
   return undefined;
@@ -2610,9 +2625,10 @@ await check('pick list', async () => {
   const a = r.after, j = JSON.stringify({ ...a, rec: undefined });
   const ids = (x: number[]) => JSON.stringify(x);
   const menu = a.viewMenu as { text: string; divider: boolean }[];
-  // (Pick... first in the view's, Details after it, then Visibility and appearance, no lines between; Details first
-  // in the tree's.)
-  expect(menu.slice(0, 3).map((i) => i.text).join() === 'Pick...,Details,Visibility and appearance'
+  // (Pick... first in the view's, Details after it, then Copy Tree Path, Export... and Visibility and appearance, no
+  // lines between; Details first in the tree's.)
+  expect(menu.slice(0, 5).map((i) => i.text).join() === 'Pick...,Details,Copy Tree Path,Export...,'
+    + 'Visibility and appearance'
     && menu.every((i) => !i.divider) && !(a.treeMenu as string[]).includes('Pick...') &&
     (a.treeMenu as string[])[0] === 'Details',
   `the menus: ${j}`);
@@ -4364,18 +4380,32 @@ await check('depth peeling', async () => {
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); viewer.redraw(); const settled5 = await settle();
     const settling = recorded.splice(0);
     p.onMore = viewerMore;
-    // Moving, frames 100 ms apart: down to 1 layer; still again: the whole depth.
+    // Moving, frames 100 ms apart: down to 1 layer; once they stop, a frame with the whole depth (3 planes: 4), the
+    // peel asking for it; still: the whole depth.
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); await settle();
     const movingPeeled = [];
     for (let k = 0; k < 6; k++) { p.motion(true, 1e6 + 100 * k); c.render(); movingPeeled.push(p.peeled); }
+    recorded.length = 0;
+    await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
+    const afterRun = p.peeled, afterRunFrames = recorded.splice(0);
     p.motion(false, 1e6 + 1000); c.render(); const stillPeeled = p.peeled;
-    // Frames close together with the camera still (the pointer's hover redrawing): likewise down to 1; once they
-    // stop, a frame with the whole depth (3 planes: 4), the peel asking for it.
+    // Frames close together with the view still (a tap's, the pointer's hover): each the whole depth, and none after.
     const runPeeled = [];
     for (let k = 0; k < 6; k++) { p.motion(false, 2e6 + 100 * k); c.render(); runPeeled.push(p.peeled); }
     recorded.length = 0;
     await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
-    const afterRun = p.peeled, afterRunFrames = recorded.splice(0);
+    const afterStill = recorded.splice(0);
+    // The viewer's own frames, a shallow pace left from a run: a gesture under way with the view as it was (a tap)
+    // the whole depth; the camera moved, by its pace.
+    // (Interacting, the viewer draws on and is never idle: a frame waited for by time.)
+    const frame = () => new Promise((r) => setTimeout(r, 150));
+    // (Every frame recorded: interacting, the viewer draws on.)
+    p.movingLayers = 1; viewer.interacting = true; recorded.length = 0;
+    for (let k = 0; k < 3; k++) { viewer.redraw(); await frame(); }
+    const viewerStill = recorded.splice(0);
+    viewer.camera.position.x += 0.5; p.movingLayers = 1;
+    viewer.redraw(); await frame(); const viewerTurned = recorded.splice(0);
+    viewer.interacting = false; await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
     p.render = render;
     // An opaque plane in front of the far one, behind the near: the far one hidden, as sorted.
     viewer.display.remove(middle);
@@ -4391,11 +4421,13 @@ await check('depth peeling', async () => {
     viewer.materialsChanged(); await viewer.frames.whenIdle();
     const opaquePasses = passes();
     return { nearOnly, beforeResize, resizeError, settled5, settled2, hooked, asks, settling, afterRunFrames, movingPeeled, stillPeeled, runPeeled, afterRun,
+      afterStill, viewerStill, viewerTurned,
       right, wrong, peelPasses, peeledFarFirst, peeledNearFirst, three, twoLayers, threeLayers, walled,
       peeledWalled, offPasses, offTargets, opaquePasses, glError: gl.getError() };
   })()`) as { after?: { nearOnly: number[]; beforeResize: number; resizeError: number; settled5: { peeled: number; quiet: boolean }; settled2: { peeled: number; quiet: boolean };
     hooked: boolean; asks: number; settling: number[]; afterRunFrames: number[]; movingPeeled: number[];
-    stillPeeled: number; runPeeled: number[]; afterRun: number; right: number[]; wrong: number[]; peelPasses: string[];
+    stillPeeled: number; runPeeled: number[]; afterRun: number; afterStill: number[]; viewerStill: number[];
+    viewerTurned: number[]; right: number[]; wrong: number[]; peelPasses: string[];
     peeledFarFirst: number[];
     peeledNearFirst: number[]; three: number[]; twoLayers: number[]; threeLayers: number[]; walled: number[];
     peeledWalled: number[]; offPasses: string[]; offTargets: boolean; opaquePasses: string[]; glError: number } };
@@ -4416,8 +4448,11 @@ await check('depth peeling', async () => {
   expect(a.hooked && a.asks > 0, `a still frame finding more asks the viewer for another: ${j}`);
   expect(a.settling.length > 0 && a.settling.every((n, i) => i === 0 || n >= a.settling[i - 1]!),
     `the frames asked for drawn still, their layers only growing: ${j}`);
-  expect(a.afterRunFrames[0] === 4, `after a run, the first frame the whole depth: ${j}`);
-  expect(a.runPeeled.at(-1) === 1 && a.afterRun === 4, `a run of frames with the camera still, then still: ${j}`);
+  expect(a.afterRunFrames[0] === 4 && a.afterRun === 4, `after a moving run, a frame with the whole depth: ${j}`);
+  expect(a.runPeeled.every((n) => n === 4) && a.afterStill.length === 0,
+    `frames close together with the view still, each the whole depth, none after: ${j}`);
+  expect(a.viewerStill.length > 0 && a.viewerStill.every((n) => n === 4) && a.viewerTurned[0] === 1,
+    `the viewer's frames: a gesture with the view still the whole depth, the view moved by its pace: ${j}`);
   expect(a.movingPeeled.at(-1) === 1 && a.stillPeeled >= 3, `the layers while moving and still: ${j}`);
   expect(!a.offPasses.includes('peel') && a.offPasses.includes('transparent') && !a.offTargets,
     `peeling off: ${j}`);
@@ -4427,32 +4462,55 @@ await check('depth peeling', async () => {
 });
 // The rendering benchmark (bench.ts): every case in order, the sorted and opaque ones peeling nothing, the peeled
 // ones 1 to their maximum (the default, 8, for half the parts); after it, the render settings and the
-// opacity overrides as they were (one set before it kept); About links to it; `?bench` shows its results.
+// opacity overrides as they were (one set before it kept); About links to it, which runs it with its progress in a
+// busy note; `?bench=1` shows its results, of one round.
 await check('bench', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
     const before = JSON.stringify(viewer.render), m = ui.panel().model;
+    // The pose it measures from: the one the model loaded in; a view of the user's put back after.
+    const loaded = viewer.cameraState(), pose = viewer.loadPose();
+    const userView = { ...loaded, position: loaded.position.map((x, i) => x + (i === 0 ? 40 : 0)),
+      height: loaded.height / 3 };
+    viewer.setCamera(userView);
+    const userState = JSON.stringify(viewer.cameraState());
     const kept = m.nodes.find((n) => n.kind === 'part');
     m.setOpacity([kept.id], 0.5); viewer.appearanceChanged(); await viewer.frames.whenIdle();
     const overrides = JSON.stringify(m.overrides());
-    const b = await cadViewer.bench();
+    const b = await cadViewer.bench({ rounds: 2, frames: 5 });
+    const viewAfterBench = JSON.stringify(viewer.cameraState());
     // About's link to it.
     ui.controls().find((c) => c.key === 'About...').$button.click();
     await new Promise((r) => setTimeout(r, 300));
-    const link = !!document.querySelector('[data-key="about"] [data-action="benchmark"]');
-    document.querySelector('[data-key="about"] button[value="close"]')?.click();
-    return { cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
+    const a = document.querySelector('[data-key="about"] [data-action="benchmark"]');
+    // Run from there: the busy note's every text until the results show.
+    const said = [];
+    const watch = setInterval(() => {
+      const t = document.querySelector('[data-key="benchmarking"] p')?.textContent;
+      if (t && t !== said.at(-1)) said.push(t);
+    }, 5);
+    a?.click();
+    for (let i = 0; i < 900 && !document.querySelector('[data-key="bench"]'); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    clearInterval(watch);
+    document.querySelector('[data-key="bench"] button[value="close"]')?.click();
+    const close = (x, y) => x.every((v, i) => Math.abs(v - y[i]) <= 1e-6 * (1 + Math.abs(v)));
+    return { link: !!a, said, rounds: [b.rounds, b.frames],
+      pose: !!pose && ['position', 'target', 'up'].every((k) => close(pose[k], loaded[k])) &&
+        Math.abs(pose.height - loaded.height) <= 1e-6 * loaded.height && !loaded.pan,
+      viewBack: viewAfterBench === userState, cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
       peeled: b.rows.map((x) => x.peeled), times: b.rows.every((x) => x.median > 0 && x.p90 >= x.median),
       parts: b.parts, triangles: b.triangles, device: b.device, render: JSON.stringify(viewer.render) === before,
-      overrides: JSON.stringify(m.overrides()) === overrides && overrides.includes('0.5'), link };
-  })()`) as { after?: { cases: string[]; peeled: number[]; times: boolean; parts: number; triangles: number;
-    device: string; render: boolean; overrides: boolean; link: boolean } };
+      overrides: JSON.stringify(m.overrides()) === overrides && overrides.includes('0.5') };
+  })()`, { minutes: 8 }) as { after?: { cases: string[]; peeled: number[]; times: boolean; parts: number;
+    triangles: number; device: string; render: boolean; overrides: boolean; link: boolean; said: string[];
+    rounds: number[]; pose: boolean; viewBack: boolean } };
   const a = r.after!;
   const j = JSON.stringify(a);
   const general = ['as shown', 'defaults', 'no ambient occlusion', 'no SMAA', 'no edges', 'thin edges',
     'AO quality Performance', 'AO by GTAO', 'no AO, SMAA or edges'];
-  const peeledCases = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `all at 0.3, peeled:${k}`);
-  expect(a.cases.join() === [...general, 'all at 0.3, sorted', ...peeledCases, 'half at 0.3, sorted',
-    'half at 0.3, peeled:8'].join(), `the cases: ${j}`);
+  const peeledCases = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `all alpha=0.3, peeled:${k}`);
+  expect(a.cases.join() === [...general, 'all alpha=0.3, sorted', ...peeledCases, 'half alpha=0.3, sorted',
+    'half alpha=0.3, peeled:8'].join(), `the cases: ${j}`);
   // ('as shown' has a part at 0.5: peeled, up to the default 8.)
   const g = general.length;
   expect(a.peeled[0]! >= 1 && a.peeled[0]! <= 8 && a.peeled.slice(1, g + 1).every((p) => p === 0) &&
@@ -4462,14 +4520,25 @@ await check('bench', async () => {
     `the timings and model (${triangles} triangles): ${j}`);
   expect(a.render && a.overrides, `the settings and overrides as they were: ${j}`);
   expect(a.link, `About's link to it: ${j}`);
-  const d = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&bench`, `(async () => {
+  expect(a.rounds.join() === '2,5', `the rounds and frames asked: ${j}`);
+  expect(a.pose && a.viewBack, `measured from the pose the model loaded in, the user's view back after: ${j}`);
+  // Its busy note (3 rounds, the default, the second backwards): the share done, each round and case by name.
+  const names = a.cases.map((c) => c.replace(/:\d+$/, ''));
+  const what = 'Drawing the model in each case, in rounds: a few minutes.';
+  const told = [...names, ...[...names].reverse(), ...names].map((c, k) => `${what} ${Math.round(100 * k /
+    (3 * names.length))}% (round ${Math.floor(k / names.length) + 1} of 3: ${c})`);
+  expect(JSON.stringify(a.said.filter((t) => t !== what)) === JSON.stringify(told),
+    `the benchmark's progress: ${j}`);
+  const d = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&bench=1`, `(async () => {
     for (let i = 0; i < 900 && !document.querySelector('[data-key="bench"]'); i++)
       await new Promise((r) => setTimeout(r, 200));
     const dialog = document.querySelector('[data-key="bench"]');
     return { shown: !!dialog, rows: dialog ? dialog.querySelectorAll('tr').length : 0,
-      json: dialog ? JSON.parse(dialog.querySelector('textarea').value).rows.length : 0 };
-  })()`) as { after?: { shown: boolean; rows: number; json: number } };
-  expect(d.after!.shown && d.after!.rows === 21 && d.after!.json === 20, `?bench: ${JSON.stringify(d.after)}`);
+      json: dialog ? JSON.parse(dialog.querySelector('textarea').value).rows.length : 0,
+      rounds: dialog ? JSON.parse(dialog.querySelector('textarea').value).rounds : 0 };
+  })()`) as { after?: { shown: boolean; rows: number; json: number; rounds: number } };
+  expect(d.after!.shown && d.after!.rows === 21 && d.after!.json === 20 && d.after!.rounds === 1,
+    `?bench=1: ${JSON.stringify(d.after)}`);
   return undefined;
 });
 // Sections on the STEP assembly: a plane across X through the middle cuts the model (the renderer's clipping
@@ -4640,7 +4709,7 @@ await check('problems dialog', async () => {
   type Read = { title: string | null; error: boolean; first: string | null; errors: List; warnings: List; targets: List;
     copyErrors: boolean | null; copyWarnings: boolean | null; meshed: string | null };
   type Seen = { open: boolean; auto: Read | null; warnings: number; targets: number; errors: number; status: string;
-    meshedParts: number; total: number; cache: { hits: number; failureHits: number; misses: number } | null;
+    meshedParts: number; total: number; cache: { hits: number; misses: number } | null;
     fallbackWhole: number; fallbackFaces: number;
     closed: boolean;
     link: boolean; fromAbout: Read | null; fromAboutClosed?: boolean; aboutStill: boolean; console: string[] };
@@ -4681,13 +4750,13 @@ await check('problems dialog', async () => {
   const meshedOk = (s: Seen, text: string | null, name: string) => {
     const each = '\\((?:(\\d+) tess-kerne, (\\d+) smlib|tess-kerne)\\)';
     const m = new RegExp(`^${meshedText(s, name).replace(/[.()]/g, '\\$&')} The last meshing's (\\d+) mesh `
-      + `requests?: (\\d+) answered by the mesh cache ${each}(?:, (\\d+) of them cached failures)?, (\\d+) meshed `
+      + `requests?: (\\d+) answered by the mesh cache ${each}, (\\d+) meshed `
       + `anew ${each}\\.$`).exec(text ?? '');
     if (!m || !s.cache) return false;
-    const [all, hits, hitsP, hitsF, failures, misses, newP, newF] = [m[1], m[2], m[3] ?? m[2], m[4] ?? '0',
-      m[5] ?? '0', m[6], m[7] ?? m[6], m[8] ?? '0'].map(Number) as number[];
+    const [all, hits, hitsP, hitsF, misses, newP, newF] = [m[1], m[2], m[3] ?? m[2], m[4] ?? '0',
+      m[5], m[6] ?? m[5], m[7] ?? '0'].map(Number) as number[];
     return all === hits! + misses! && hits === s.cache.hits && misses === s.cache.misses
-      && failures === s.cache.failureHits && hitsP! + hitsF! === hits && newP! + newF! === misses
+      && hitsP! + hitsF! === hits && newP! + newF! === misses
       && hitsP! + newP! === s.total;
   };
   const said = (s: Seen) => counts(s) ? s.status.endsWith(`; ${counts(s)} (details from the About box)`)
@@ -4792,6 +4861,8 @@ await check('model ownership', async () => {
     // hand every model over afresh).
     const before = graph();
     let again = viewer.nextLoad();
+    // (Another profile each time: Mesh again's keep rule keeps meshes made with the settings' own.)
+    ui.setMeshing({ profile: 'fine' });
     void ui.meshAgain();
     await until(() => viewer.nextLoad() !== again);
     await ui.opened();
@@ -4802,9 +4873,11 @@ await check('model ownership', async () => {
     holding = true;
     again = viewer.nextLoad();
     const t0 = performance.now();
+    ui.setMeshing({ profile: 'coarse' });
     void ui.meshAgain();
     await until(() => kept.filter((e) => e.data.type === 'mesh').length >= 2);
     out.stale = kept.filter((e) => e.data.type === 'mesh').length;
+    ui.setMeshing({ profile: 'medium' });
     void ui.meshAgain();
     // (Released once the second has begun: the first's run is over, its listener gone.)
     await until(() => viewer.nextLoad() > again + 1);
@@ -5488,7 +5561,8 @@ await check('failed faces', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     await viewer.clearCache();
-    ui.setMeshing({ timeout: 0.001 });
+    // (Another profile too: Mesh again's keep rule keeps meshes made with the settings' own, the timeout not one.)
+    ui.setMeshing({ timeout: 0.001, profile: 'fine' });
     const before = viewer.nextLoad();
     void ui.meshAgain();
     for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
@@ -5676,6 +5750,8 @@ await check('meshing timeout', async () => {
     // (The cache emptied first: it answers with the meshes made at startup, and pages share it.)
     await viewer.clearCache();
     control.setValue(0.001);
+    // (Another profile too: Mesh again's keep rule keeps meshes made with the settings' own, the timeout not one.)
+    ui.setMeshing({ profile: 'fine' });
     const short = await again();
     control.setValue(60);
     const long = await again();
@@ -5717,18 +5793,35 @@ await check('tessellated STEP', async () => {
       await cadViewer.idle();
       return { parts: viewer.model.parts, triangles: viewer.stats().triangles };
     };
-    const first = { parts: viewer.model.parts, triangles: viewer.stats().triangles };
+    // (The file's mesh judged at the load: its records on the page.)
+    const file = viewer.graph.scene.parts.find((p) => p.brep)?.meshesFromFile?.[0];
+    const first = { parts: viewer.model.parts, triangles: viewer.stats().triangles,
+      judged: file?.faceTriageRecords?.entityId.length ?? -1, fileTriangles: (file?.indices.length ?? 0) / 3 };
     const control = (name) => ui.controls().find((c) => c.key.startsWith(name));
+    // Nothing changed: kept (Mesh again's keep rule), nothing meshed.
+    const same = await again();
+    const meshedBy = viewer.model.meshing?.meshedBy?.parts;
+    first.kept = { triangles: same.triangles, meshed: meshedBy ? meshedBy.primary + meshedBy.fallback
+      + meshedBy.mixed : -1, done: same.parts.done };
     await viewer.clearCache();
+    // (Another deflection too: Mesh again's keep rule keeps a mesh made with the settings' own, the timeout not one.)
     control('Timeout').setValue(0.001);
+    control('Deflection (mm)').setValue(viewer.settings.linearDeflection * 0.9);
     const failed = await again();
     control('Timeout').setValue(60);
     return { first, failed };
-  })()`) as { after: Record<string, { parts: { total: number; done: number; failed: number }; triangles: number }> };
+  })()`) as { after: Record<string, { parts: { total: number; done: number; failed: number }; triangles: number;
+    judged?: number; fileTriangles?: number; kept?: { triangles: number; meshed: number; done: number } }> };
   const { first, failed } = r.after, j = JSON.stringify(r.after);
+  // The file's 2 triangles cover 1 of the cube's 6 faces, so they never qualify for it (a B-rep part's file mesh is
+  // drawn only where triage chooses it): meshed, ours drawn; meshing failed, its outlines, neither the file's mesh
+  // nor the old tessellation.
   expect(first!.parts.total === 1 && first!.parts.failed === 0 && first!.triangles === 12,
     `the cube meshed: OCCT's 12 triangles in place of the file's 2: ${j}`);
-  expect(failed!.parts.failed === 1 && failed!.triangles === 2, `meshing failed: the file's 2 triangles kept: ${j}`);
+  expect(first!.fileTriangles === 2 && (first!.judged ?? 0) >= 1, `the file's mesh judged at the load: ${j}`);
+  expect(first!.kept?.triangles === 12 && first!.kept.meshed === 0 && first!.kept.done === 1,
+    `Mesh again with nothing changed: the mesh kept, nothing meshed: ${j}`);
+  expect(failed!.parts.failed === 1 && failed!.triangles === 0, `meshing failed: nothing drawn but outlines: ${j}`);
   return undefined;
 });
 // Two planes (a cap missing where another plane cuts): the plate cut across X through its middle (the side above cut
@@ -7137,7 +7230,8 @@ await check('mesh again in place', async () => {
     const fine = { same: viewer.nodes === nodes && viewer.graph === graph, least, meshed: graph.meshes.size,
       triangles: viewer.stats().triangles, parts: viewer.model.parts,
       importing: phases.includes('importing'), again: phases.includes('meshingAgain') };
-    ui.setMeshing({ timeout: 0.001 });
+    // (Another profile too: Mesh again's keep rule keeps meshes made with the settings' own, the timeout not one.)
+    ui.setMeshing({ timeout: 0.001, profile: 'medium' });
     await again();
     const failed = { same: viewer.nodes === nodes, parts: viewer.model.parts, meshed: graph.meshes.size,
       outlined: [...graph.meshes.values()].filter((m) => !m.indices.length && m.faceOutlines?.length).length,
@@ -8737,10 +8831,16 @@ await check('new model', async () => {
 await check('tree width', async () => {
   const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
     returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
-  const widths = `new Promise((r) => setTimeout(r, 200)).then(() => ({
-    side: document.getElementById('side').getBoundingClientRect().width,
-    view: viewer.renderer.domElement.getBoundingClientRect().width,
-    saved: localStorage.getItem('kerne-gui.side') }))`;
+  // (Once the canvas is as wide as its place in the layout, after the resize that follows a change: read at a fixed
+  // delay, the first could still be the canvas's width from before the tree opened, in a full run's narrower window.)
+  const widths = `(async () => {
+    const canvas = viewer.renderer.domElement, settled = () => Math.abs(canvas.getBoundingClientRect().width
+      - canvas.parentElement.getBoundingClientRect().width) < 1;
+    await new Promise((r) => setTimeout(r, 200));
+    for (let t = 0; t < 60 && !settled(); t++) await new Promise((r) => setTimeout(r, 50));
+    return { side: document.getElementById('side').getBoundingClientRect().width,
+      view: canvas.getBoundingClientRect().width, saved: localStorage.getItem('kerne-gui.side') };
+  })()`;
   type Widths = { side: number; view: number; saved: string | null };
   const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(() => {
     localStorage.removeItem('kerne-gui.side');
@@ -9105,6 +9205,8 @@ await check('status kept while loading', async () => {
       // (Its classes alone: a load not through the controls has no busy spinner once Mesh again's ends.)
       if (p.phase === 'importing') reading.push(kind().split(' ')[0]);
     };
+    // (Another profile: Mesh again's keep rule keeps meshes made with the settings' own, and would end at once.)
+    ui.setMeshing({ profile: 'fine' });
     void ui.meshAgain();
     await wait(30);
     out.meshingThen = viewer.loading;
@@ -10875,6 +10977,39 @@ await check('edges and vertices in the tree', async () => {
 // icon (named in its tooltip) and in the view's context menu's header for a face picked there; Details giving a
 // cylinder's and a circle's radius, a vertex's point; faces' areas the sum of each one's; a part's volume on the exact
 // geometry (healed: the analysis's) near its mesh's; an assembly's the sum of its placements'.
+// A part's mesh in Details (mesh-info.ts): ours, the backends and parameters it was made with and its records' worst; a
+// face's own row; a glTF part's, the file's, judged at the load (as1.glb names no faces).
+await check('mesh in details', async () => {
+  const lines = `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    ui.setTree({ open: true, detail: true });
+    const m = viewer.nodes;
+    const part = m.nodes.find((n) => n.kind === 'part' && n.object?.userData.part !== undefined);
+    const face = m.children(part.id).flatMap((g) => m.children(g)).find((id) => m.nodes[id].kind === 'face');
+    // (As the context menu's Details shows them; the panel that follows the selection, without them.)
+    const d = (ids) => { ui.select(ids); return ui.details(true); };
+    const plain = (ui.select([part.id]), ui.details());
+    return { part: d([part.id]), face: face === undefined ? [] : d([face]), plain };
+  })()`;
+  const step = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, lines) as
+    { after: { part: string[]; face: string[]; plain: string[] } };
+  const gltf = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, lines) as
+    { after: { part: string[]; face: string[]; plain: string[] } };
+  const has = (ls: string[], start: string) => ls.some((l) => l.startsWith(start));
+  const j = JSON.stringify({ step: step.after, gltf: gltf.after });
+  expect(has(step.after.part, 'Mesh: tessellated by tess-kerne')
+    && has(step.after.part, 'Made for rendering: deflection ') && has(step.after.part, 'Off the surfaces: worst ')
+    && has(step.after.part, 'Normals off the surfaces: worst '),
+  `a STEP part's mesh: ${j}`);
+  expect(!step.after.plain.some((l) => l.startsWith('Mesh: ')) && step.after.plain.length > 0,
+    `the panel that follows the selection without them: ${j}`);
+  expect(has(step.after.face, 'Off its surface: ') && has(step.after.face, 'Normals off its surface: '),
+    `a face's record: ${j}`);
+  // (as1.glb names no faces: its records have no rows.)
+  expect(has(gltf.after.part, 'Mesh: the file\'s') && has(gltf.after.part, 'Judged: no faces named')
+    && !has(gltf.after.part, 'Made for '), `a glTF part's mesh, judged: ${j}`);
+  return undefined;
+});
 await check('geometry in the tree and details', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/arm.stpZ')}&check&heal=1`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -14226,6 +14361,7 @@ await check('export', async () => {
       }
       const shownBoxes = [...d.querySelectorAll('label.check')].filter((l) => !l.hidden)
         .map((l) => l.querySelector('input').dataset.key);
+      const recordsOff = d.querySelector('input[data-key=meshRecords]').disabled;
       const warning = [...d.querySelectorAll('p.warning')].filter((p) => !p.hidden).map((p) => p.textContent)
         .join(' ');
       d.querySelector(cancel ? 'button[value=cancel]' : 'button.primary').click();
@@ -14236,7 +14372,7 @@ await check('export', async () => {
       }
       await done;
       return { files: files.map((f) => ({ name: f.name, accept: f.accept, size: f.bytes?.length ?? 0 })),
-        bytes: files.map((f) => f.bytes), shownBoxes, warning, status: ui.outcomes().at(-1) };
+        bytes: files.map((f) => f.bytes), shownBoxes, recordsOff, warning, status: ui.outcomes().at(-1) };
     };
     const text = (b) => new TextDecoder().decode(b);
     // GLB's JSON chunk.
@@ -14304,6 +14440,19 @@ await check('export', async () => {
     // (An inch is defined by millimetres, so millimetres alone mean no inch written.)
     out.stepDefault = text(x.bytes[0]).includes('SI_UNIT(.MILLI.,.METRE.)')
       && !text(x.bytes[0]).includes('CONVERSION_BASED_UNIT');
+    // Mesh records: glTF's in our extras (the box off without them), STEP's beside its meshes (off without them).
+    const records = (x, t) => ({ boxes: x.shownBoxes.includes('meshRecords'), off: x.recordsOff,
+      written: /recordsVersion|kerne mesh records/.test(t) });
+    x = await run('glb', { extras: false, meshRecords: true }, 'none');
+    out.records = { glbNoExtras: records(x, glbJson(x.bytes[0])) };
+    x = await run('glb', { extras: true, meshRecords: true }, 'none');
+    out.records.glb = records(x, glbJson(x.bytes[0]));
+    x = await run('glb', { extras: true, meshRecords: false }, 'none');
+    out.records.glbNotAsked = records(x, glbJson(x.bytes[0]));
+    x = await run('step', { stepMeshes: false, meshRecords: true });
+    out.records.stepNoMeshes = records(x, text(x.bytes[0]));
+    x = await run('step', { stepMeshes: true, meshRecords: true });
+    out.records.step = records(x, text(x.bytes[0]));
     return { before, ...out };
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify({ ...a, plain: undefined });
@@ -14319,7 +14468,9 @@ await check('export', async () => {
   // Read back with our importer: as many placed triangles as the viewer draws.
   const back = (await importGltf(Buffer.from(a.plain, 'base64'))).scene;
   let placed = 0;
-  for (const pi of partInstances(back)) placed += (back.parts[pi.part]!.lods[0]?.mesh.indices.length ?? 0) / 3;
+  for (const pi of partInstances(back)) {
+    placed += (back.parts[pi.part]!.meshesFromFile?.[0]?.indices.length ?? 0) / 3;
+  }
   expect(placed === a.drawn && placed > 0, `read back: ${placed} triangles placed, ${a.drawn} drawn`);
   expect(a.back.pick && a.back.positions && a.back.detached === 0 && a.back.attributes > 50, `the meshes back: ${j}`);
   expect(a.embedded.files.length === 1 && a.embedded.files[0].name === 'as1.gltf' &&
@@ -14335,12 +14486,208 @@ await check('export', async () => {
   expect(/glTF readers take lengths for metres/.test(a.glbCm.warning) && Math.abs(a.glbCm.scale - 0.1) < 1e-6,
     `glTF in centimetres: ${j}`);
   expect(a.stepIn.inch && a.stepIn.warning === '' && a.stepDefault, `STEP in inches, then its default: ${j}`);
+  const rec = a.records, said = (x: { boxes: boolean; off: boolean; written: boolean }) => [x.boxes, x.off, x.written];
+  expect(a.draco.boxes.includes('meshRecords') && a.threemf.boxes.includes('meshRecords') && [rec.glbNoExtras,
+    rec.glb, rec.glbNotAsked, rec.stepNoMeshes, rec.step].map(said).join(';') ===
+    'true,true,false;true,false,true;true,false,false;true,true,false;true,false,true',
+  `mesh records: shown, enabled with extras or STEP's meshes, written only so: ${j}`);
   return undefined;
 });
 // The model worker lost during an export (detected by its heartbeat, the model made again): the export's message
 // swallowed, its meshes handed away all the same (as a dead worker keeps them), the silence allowed 1.5 s: the watchdog
 // says so, an error dialog, the worker stopped, and the model loaded and meshed again as it was, its view and overrides
 // kept, its meshes back (no detached attributes), the controls' meshing as they were.
+// Export's B-rep meshing...: without it, the viewer's meshing (the format's target); with it, the session's choice
+// (here the fine profile: finer than every part's drawn mesh, so each placed B-rep part meshed for the export, told
+// in the busy dialog), the viewer's own settings untouched, later exports starting from it, The viewer's setting it
+// back; disabled where no meshes are written (STEP without them).
+/** One export in the export meshes check: its dialog's meshing note before and after B-rep meshing..., the file. */
+type ExportRun = { before: string; disabled: boolean; after?: string; size?: number; lines?: string[];
+  profileShown?: string };
+await check('export meshes', async () => {
+  const r = await page(`?check`, `(async () => {
+    await cadViewer.ready;
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    await ui.openUrl('/content/as1.stp');
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    const files = [];
+    window.showSaveFilePicker = async (o) => {
+      const f = { name: o.suggestedName };
+      files.push(f);
+      return { createWritable: async () => ({ write: async (d) => { f.bytes = new Uint8Array(await d.arrayBuffer()); },
+        close: async () => {} }) };
+    };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    // The busy dialog's lines while it's open.
+    const lines = [];
+    const watch = new MutationObserver(() => { const b = dialog('exporting');
+      const t = b?.querySelector('p')?.textContent; if (t && lines.at(-1) !== t) lines.push(t); });
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    const choose = (d, key, value) => { const s = d.querySelector('select[data-key=' + key + ']'); s.value = value;
+      s.dispatchEvent(new Event('change')); };
+    // Export... as GLB: with \`meshing\` set, B-rep meshing... opened first and its profile chosen (or The viewer's).
+    const run = async (format, meshing, peek) => {
+      files.length = 0;
+      lines.length = 0;
+      const done = exp.getValue().call(exp.object);
+      const d = await waitFor(() => dialog('export'));
+      choose(d, 'format', format);
+      const note = () => d.querySelector('[data-key=meshingNote]').textContent;
+      const out = { before: note(), disabled: d.querySelector('button[data-key=meshing]').disabled };
+      if (meshing) {
+        d.querySelector('button[data-key=meshing]').click();
+        const m = await waitFor(() => dialog('exportMeshing'));
+        out.opened = m.querySelector('select')?.value;
+        const profile = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+          === 'Profile');
+        out.profileShown = profile?.querySelector('select')?.selectedOptions[0]?.textContent;
+        if (meshing === 'viewers') [...m.querySelectorAll('button')].find((b) => b.textContent.trim()
+          === "The viewer's").click();
+        else { const s = profile.querySelector('select');
+          s.value = [...s.options].find((o) => o.textContent === meshing).value; s.dispatchEvent(new Event('change')); }
+        m.querySelector('button.primary').click();
+        await waitFor(() => !dialog('exportMeshing'));
+        out.after = note();
+      }
+      if (peek) { d.querySelector('button[value=cancel]').click(); await done; return out; }
+      d.querySelector('button.primary').click();
+      await done;
+      return { ...out, size: files[0]?.bytes?.length ?? 0, lines: [...lines] };
+    };
+    const settings = { ...viewer.settings };
+    const plain = await run('glb');
+    const fine = await run('glb', 'Fine');
+    const again = await run('glb', undefined, true);
+    const back = await run('glb', 'viewers');
+    const step = await run('step', undefined, true);
+    watch.disconnect();
+    return { plain, fine, again, back, step, parts: viewer.model.parts.total,
+      same: JSON.stringify(settings) === JSON.stringify(viewer.settings) };
+  })()`) as { after: Record<'plain' | 'fine' | 'again' | 'back' | 'step', ExportRun> & { parts: number;
+    same: boolean } };
+  const a = r.after, j = JSON.stringify(r.after);
+  expect(a.plain.before === 'meshes for rendering, medium (the viewer\'s)' && !a.plain.disabled,
+    `the viewer's meshing by default: ${j}`);
+  expect(a.fine.after === 'meshes for rendering, fine (chosen here)' && a.fine.profileShown === 'Medium',
+    `B-rep meshing... from the viewer's, fine chosen: ${j}`);
+  expect((a.fine.lines ?? []).includes(`Meshing ${a.parts} of ${a.parts} parts for the export; the view is paused `
+    + 'until the file is made.'), `every part meshed for the fine export, told: ${j}`);
+  expect(a.fine.size! > a.plain.size! && a.plain.size! > 0, `the fine export larger: ${j}`);
+  expect(a.again.before === 'meshes for rendering, fine (chosen here)', `the next export starts from it: ${j}`);
+  expect(a.back.after === 'meshes for rendering, medium (the viewer\'s)' || a.back.after
+    === 'meshes for rendering, medium (chosen here)', `The viewer's sets it back: ${j}`);
+  expect(a.step.disabled && a.step.before === 'no meshes written', `STEP without meshes: none: ${j}`);
+  expect(a.same, `the viewer's settings untouched: ${j}`);
+  return undefined;
+});
+// A STEP file with each B-rep part's mesh beside it (our own export, AP242 with meshes): each file mesh judged
+// against its model and chosen, so drawn, nothing meshed; Mesh again for manufacturing at 0.0035 mm (every file
+// mesh's measured distance more than twice that, manufacturing's error: rendering's is ten times), ours made; back to
+// rendering at medium, the file's chosen again.
+await check('B-rep parts from their file meshes', async () => {
+  const r = await page(`?check`, `(async () => {
+    await cadViewer.ready;
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    await ui.openUrl('/content/as1.stp');
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    let bytes;
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async (d) => {
+      bytes = new Uint8Array(await d.arrayBuffer()); }, close: async () => {} }) });
+    const done = exp.getValue().call(exp.object);
+    const d = await waitFor(() => document.querySelector('dialog.cv-dialog[data-key=export]'));
+    const s = d.querySelector('select[data-key=format]'); s.value = 'step'; s.dispatchEvent(new Event('change'));
+    const b = d.querySelector('input[data-key=stepMeshes]'); b.checked = true; b.dispatchEvent(new Event('change'));
+    d.querySelector('button.primary').click();
+    await done;
+    await ui.openFiles([new File([bytes], 'back.stp')]);
+    await cadViewer.idle();
+    // (The slot drawn: the target's.)
+    const slot = () => ({ rendering: 'meshForRendering', manufacturing: 'meshForManufacturing' })[viewer.settings.target];
+    const state = () => ({ parts: viewer.graph.scene.parts.filter((p) => p.brep).map((p) => ({
+      judged: !!p.meshesFromFile?.[0]?.faceTriageRecords, drawn: p[slot()]?.provenance ?? 'none',
+      shown: viewer.graph.meshes.get(viewer.graph.scene.parts.indexOf(p)) === p[slot()],
+      worst: Math.max(...Array.from(p.meshesFromFile[0].faceTriageRecords.maxSurfaceDeflectionMillimeters)
+        .filter(Number.isFinite)) })),
+      counts: { ...viewer.model.parts }, meshed: viewer.model.meshing?.meshedBy?.parts });
+    // (Settings by their controls' keys, in order.)
+    const again = async (set) => {
+      const before = viewer.nextLoad();
+      for (const [k, v] of set) ui.controls().find((c) => c.key === k).setValue(v);
+      void ui.meshAgain();
+      for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await cadViewer.idle();
+      return state();
+    };
+    const loaded = state();
+    const fine = await again([['Target', 'manufacturing'], ['Deflection (mm)', 0.0035]]);
+    const medium = await again([['Target', 'rendering'], ['Profile', 'medium']]);
+    return { loaded, fine, medium };
+  })()`) as { after: Record<'loaded' | 'fine' | 'medium', { parts: { judged: boolean; drawn: string;
+    shown: boolean; worst: number }[]; counts: { total: number; done: number; failed: number };
+    meshed?: { primary: number; fallback: number; mixed: number } }> };
+  const { loaded, fine, medium } = r.after, j = JSON.stringify(r.after);
+  const all = (x: typeof loaded, drawn: string) => x.parts.length === 5 && x.parts.every((p) => p.judged
+    && p.drawn === drawn && p.shown) && x.counts.done === 5 && x.counts.failed === 0;
+  const made = (x: typeof loaded) => (x.meshed?.primary ?? 0) + (x.meshed?.fallback ?? 0) + (x.meshed?.mixed ?? 0);
+  expect(all(loaded, 'file') && made(loaded) === 0, `loaded: every B-rep part its file's mesh, none meshed: ${j}`);
+  expect(loaded.parts.every((p) => p.worst > 2 * 0.0035), `the premise: every file mesh off by more than 0.007 mm: `
+    + j);
+  expect(all(fine, 'tessellated') && made(fine) === 5, `manufacturing, 0.0035 mm: ours made for every part: ${j}`);
+  expect(all(medium, 'file') && made(medium) === 0, `medium again: the file's chosen again: ${j}`);
+  return undefined;
+});
+// Export's B-rep meshing... recorded once an export takes it (exportMeshing); a replay sets it for the page's later
+// exports, the next Export... starting from it.
+await check('export meshing recorded', async () => {
+  const exportWith = `async (choose) => {
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async () => {},
+      close: async () => {} }) });
+    const done = exp.getValue().call(exp.object);
+    const d = await waitFor(() => dialog('export'));
+    if (choose) {
+      d.querySelector('button[data-key=meshing]').click();
+      const m = await waitFor(() => dialog('exportMeshing'));
+      const s = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+        === 'Profile').querySelector('select');
+      s.value = [...s.options].find((o) => o.textContent === 'Fine').value;
+      s.dispatchEvent(new Event('change'));
+      m.querySelector('button.primary').click();
+      await waitFor(() => !dialog('exportMeshing'));
+    }
+    const note = d.querySelector('[data-key=meshingNote]').textContent;
+    d.querySelector(choose ? 'button.primary' : 'button[value=cancel]').click();
+    await done;
+    return note;
+  }`;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    cadViewer.record(true);
+    await (${exportWith})(true);
+    return { rec: cadViewer.record(false) };
+  })()`) as { after: { rec: { events: Record<string, unknown>[] } } };
+  const ev = r.after.rec.events.filter((e) => e.type === 'exportMeshing');
+  expect(ev.length === 1 && (ev[0]!.meshing as { profile: string }).profile === 'fine',
+    `recorded: ${JSON.stringify(ev)}`);
+  const replayed = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const report = await cadViewer.replay(${JSON.stringify(r.after.rec)});
+    await cadViewer.idle();
+    return { divergences: report.divergences, note: await (${exportWith})(false) };
+  })()`) as { after: { divergences: unknown[]; note: string } };
+  expect(replayed.after.note === 'meshes for rendering, fine (chosen here)',
+    `replayed: the next export starts from it: ${JSON.stringify(replayed.after)}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

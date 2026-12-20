@@ -31,16 +31,16 @@ export function meshedByText(m: MeshedBy): string {
 
 /**
  * The mesh cache over the last load or Mesh again in words: its requests answered from the cache and meshed anew, each
- * backend's (the cached failures among the answers said); '' with no requests.
+ * backend's; '' with no requests.
  */
 export function cacheRunText(run: readonly CacheRun[]): string {
-  const sum = (k: 'hits' | 'misses' | 'failures') => run.reduce((n, r) => n + r[k], 0);
-  const hits = sum('hits'), misses = sum('misses'), failures = sum('failures');
+  const sum = (k: 'hits' | 'misses') => run.reduce((n, r) => n + r[k], 0);
+  const hits = sum('hits'), misses = sum('misses');
   if (!hits && !misses) return '';
   const each = (k: 'hits' | 'misses') => run.length > 1 ? ` (${run.map((r) => `${r[k]} ${r.backend}`).join(', ')})`
     : ` (${run[0]!.backend})`;
   return `The last meshing's ${count(hits + misses, 'mesh request')}: ${hits} answered by the mesh cache${each('hits')}`
-    + `${failures ? `, ${failures} of them cached failures` : ''}, ${misses} meshed anew${each('misses')}.`;
+    + `, ${misses} meshed anew${each('misses')}.`;
 }
 
 /** What the dialog lists, each kind in a list of its own: `target` the target's warnings, the other warnings apart. */

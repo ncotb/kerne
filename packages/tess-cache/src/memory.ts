@@ -3,6 +3,7 @@
 import type { CacheStore } from './cache.ts';
 import { Gdsf } from './evict.ts';
 
+/** A MemoryStore's default `maxBytes`: 256 MiB. */
 export const DEFAULT_MEMORY_BYTES = 256 * 2 ** 20;
 
 /** Keeps the values it's given (the caller mustn't change them afterwards). */
@@ -17,6 +18,7 @@ export class MemoryStore implements CacheStore {
     this.lru = new Gdsf(maxBytes);
   }
 
+  /** The value stored (not a copy), or undefined where it's missing; marks it used. */
   async get(key: string): Promise<Uint8Array | undefined> {
     const v = this.values.get(key);
     if (v) this.lru.touch(key);
@@ -33,6 +35,7 @@ export class MemoryStore implements CacheStore {
     this.values.set(key, value);
   }
 
+  /** Removes the entry, if it's there. */
   async delete(key: string): Promise<void> {
     this.lru.remove(key);
     this.values.delete(key);
@@ -42,6 +45,7 @@ export class MemoryStore implements CacheStore {
     for (const k of this.lru.keys()) if (drop(k)) await this.delete(k);
   }
 
+  /** Removes every entry. */
   async clear(): Promise<void> {
     this.lru.clear();
     this.values.clear();

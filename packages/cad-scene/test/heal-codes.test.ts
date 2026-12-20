@@ -61,7 +61,10 @@ test('heal codes: each builder\'s message from its data', () => {
     + 'time (last: step): the model as imported');
   assert.equal(m('heal.failed', { timeoutMs: 8, cpu: false }), 'healing timed out after 8 ms: the model as imported');
   assert.equal(m('heal.loopsLeft', { faces: [{ id: 4, row: 0 }] }), 'loopSense: 1 face whose loops run against its '
-    + 'sense left as built (the neighbours disagree): #4');
+    + 'sense left as built (the neighbours disagree, or none can say and the shared edges agree): #4');
+  assert.equal(m('heal.boundsCapped', { passes: 8, faces: [{ id: 4, row: 0 }, { id: 0, row: 2 }] }), 'loopSense: still '
+    + 'settling faces against their sense after 8 passes, stopped; 2 faces beside the last settled not read again, '
+    + 'which healing the result may settle: #4, row 2');
   assert.equal(m('heal.sensesLeft', { faces: [{ id: 1, row: 0 }, { id: 0, row: 5 }], why: 'unconfirmed' }),
     'orientShells: 2 faces whose loops\' signed sum runs against their sense left as built (their winding in 3D '
     + 'can\'t confirm it): #1, row 5');
@@ -136,6 +139,16 @@ test('heal codes: each builder\'s message from its data', () => {
     + 'face #1 (edge #11, its ends 0.80 and 0.80 mm from the pole, the lines at most 0.0080 mm off the surface, at a '
     + 'tolerance of 1.0 mm); face #2 (edge #12, its ends 0.80 and 0.80 mm from the pole, the lines at most 0.0080 mm '
     + 'off the surface, at a tolerance of 1.0 mm)');
+  assert.equal(m('heal.lineOnVertices', { edges: [{ edge: { id: 79, row: 3 }, kind: 'line', off: 2.39,
+    tolerance: 0.00001 }] }), 'lineOnVertices: 1 edge whose line lay off its faces while its vertices lay on them '
+    + 'given the line through its vertices: #79 (a line, 2.4 mm off at a tolerance of 0.000010 mm)');
+  const six = [1, 2, 3, 4, 5, 6].map((k) => ({ edge: { id: k === 2 ? 0 : 10 + k, row: k }, kind: 'circle' as const,
+    off: 0.93, tolerance: 0.005 }));
+  assert.equal(m('heal.curveFromFaces', { edges: six }), 'curveFromFaces: 6 edges whose curve lay off its faces '
+    + 'while its vertices lay on them given the curve its two faces meet in: #11 (a circle, 0.93 mm off at a '
+    + 'tolerance of 0.0050 mm), row 2 (a circle, 0.93 mm off at a tolerance of 0.0050 mm), #13 (a circle, 0.93 mm '
+    + 'off at a tolerance of 0.0050 mm), #14 (a circle, 0.93 mm off at a tolerance of 0.0050 mm), #15 (a circle, '
+    + '0.93 mm off at a tolerance of 0.0050 mm); 1 more');
   assert.equal(m('heal.segmentJoin', { face: 1, loops: 1, turned: 0, moved: 2, gap: 0, tolerance: 0.01 }),
     'segmentJoin: face #1\'s boundary segments joined in the order and senses they meet in (1 loop, 0 uses turned, 2 '
     + 'moved; the widest join 0.0 mm, within 0.010)');
@@ -145,6 +158,15 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.shellsTurned', { shells: [{ shell: { id: 0, row: 0 }, by: 'both', volume: -64 }] }),
     'orientShells: 1 shell of solids facing the wrong way turned (row 0: by its exact volume and point '
     + 'classification, volume -64.0000)');
+  assert.equal(m('heal.edgeSew', { sewn: [{ edge: 5, other: 6, gap: 0.002, tolerance: 0.01 }, { edge: 7, other: 8,
+    gap: 0.0041, tolerance: 0.01 }], unsewn: [9, 0], apart: [[10, 11]], joined: [{ body: 1, bodies: [2, 3] }],
+  made: [[20, 21]], shells: 3, closed: 2, solids: 1 }), 'edgeSew: 2 pairs of free edges sewn (the widest gap '
+    + '0.0041 mm), 2 sheet bodies joined into 1, 1 body made of loose faces; 3 shells re-formed, 2 closed, 1 body made '
+    + 'solids; 2 edges left with several candidates: #9, one without an id; 1 pair left whose vertices would spread '
+    + 'past their tolerances: #10');
+  assert.equal(m('heal.edgeSew', { sewn: [{ edge: 5, other: 6, gap: 0, tolerance: 0.01 }], unsewn: [], apart: [],
+    joined: [], made: [], shells: 1, closed: 0, solids: 0 }), 'edgeSew: 1 pair of free edges sewn (the widest gap '
+    + '0.0 mm); 1 shell re-formed, 0 closed, 0 bodies made solids');
   assert.equal(m('heal.shortEdgeCollapse', { collapsed: [{ edge: 16, length: 0.03 }, { edge: 17, length: 0.03 },
     { edge: 15, length: 0.04243 }], vertices: 2, removed: [2] }), 'shortEdgeCollapse: 3 edges shorter than the '
     + 'tolerance collapsed, 2 vertices merged, the longest 0.042 mm: #16 (0.030 mm), #17 (0.030 mm), #15 (0.042 mm); '

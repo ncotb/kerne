@@ -1,12 +1,11 @@
 // Exporting the model (File's Export...), in the model worker, which holds the scene as it was imported and meshed
-// (model-load.ts), B-rep models included (STEP writes them): its export view of the level it was meshed at (its
-// deflections, smallest angle and target: wantedOf), through the library's exporters, as kerne-cli convert writes them
+// (model-load.ts), B-rep models included (STEP writes them): its export view of each part's export mesh
+// (Part.meshForExport, the model worker's to set), through the library's exporters, as kerne-cli convert writes them
 // (packages/kerne-cli, its FORMATS), the same options and defaults. With `shown`, the viewer's hiding and opacity
 // applied first (export-shown.ts, on the page). The files come back as their pieces, for the page to save (a Blob of
 // them).
 
-import { drain, exportView, LENGTH_UNITS, paced, type Diagnostic, type LodWanted, type Scene
-  } from '@ncotb/cad-scene';
+import { drain, exportView, LENGTH_UNITS, type Mesh, paced, type Diagnostic, type Scene } from '@ncotb/cad-scene';
 import { threemf, threemfAsync } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { exportStep } from '@ncotb/step-export';
@@ -25,7 +24,7 @@ export interface Exported {
  * awaited now and then as it's made (the model worker's heartbeat goes out then: Viewer.exportModel), the exporters'
  * own work between pauses a part or a piece of the file at a time (Draco's and meshopt's encoding not paused).
  */
-export async function exportModel(scene: Scene, wanted: LodWanted, r: ExportRequest,
+export async function exportModel(scene: Scene, r: ExportRequest,
   draco: Record<string, unknown> = {}, pause?: () => Promise<void>): Promise<Exported> {
   const shown: Scene = r.shown ? { ...scene, materials: [...scene.materials, ...r.shown.materials],
     overrides: r.shown.overrides } : scene;
@@ -36,15 +35,17 @@ export async function exportModel(scene: Scene, wanted: LodWanted, r: ExportRequ
   const unit = r.unit === 'default' || r.unit === undefined ? {} : { unit: LENGTH_UNITS[r.unit] };
   if (r.format === 'step') {
     // The exact geometry (and, by option, the meshes made, at the deflections the scene was meshed with).
-    const x = exportStep(s, { name: r.name, schema: r.stepSchema, meshes: r.stepMeshes && r.stepSchema === 'ap242',
-      ...unit });
+    const meshes = r.stepMeshes && r.stepSchema === 'ap242';
+    const x = exportStep(s, { name: r.name, schema: r.stepSchema, meshes: meshes && r.meshing
+      ? { target: r.meshing.target } : meshes, meshRecords: meshes && r.meshRecords, ...unit });
     const steps = collect(x.chunks);
     return { chunks: pause ? await paced(steps, pause) : drain(steps), diagnostics: x.diagnostics };
   }
   const lines = EXPORT_FORMATS[r.format].lines;
-  const view = exportView(s, { ...wanted, edges: lines && r.edges, curves: lines && r.curves });
+  const view = exportView(s, { edges: lines && r.edges, curves: lines && r.curves });
   const gltf = { name: r.name, doubleSided: r.doubleSided, hidden: r.keepHidden ? 'extension' as const
-    : 'omit' as const, unlitLines: r.unlitLines, extras: r.extras, compression: r.compression,
+    : 'omit' as const, unlitLines: r.unlitLines, extras: r.extras, meshRecords: r.extras && r.meshRecords,
+  compression: r.compression,
   dracoPositionBits: r.dracoBits, instancing: r.instancing, keepEmpty: r.keepEmpty, draco,
   ...(pause ? { pause } : {}), ...unit };
   switch (r.format) {
@@ -59,10 +60,28 @@ export async function exportModel(scene: Scene, wanted: LodWanted, r: ExportRequ
     case '3mf': {
       const opts = { name: r.name, colors: r.colorgroup ? 'colorgroup' as const : 'basematerials' as const,
         build: r.assembly ? 'assembly' as const : 'parts' as const, nonManifold: r.surfaces ? 'surface' as const
-          : 'omit' as const, hidden: r.keepHidden ? 'keep' as const : 'omit' as const, extras: r.extras, ...unit };
+          : 'omit' as const, hidden: r.keepHidden ? 'keep' as const : 'omit' as const, extras: r.extras,
+        meshRecords: r.extras && r.meshRecords, ...unit };
       const o = pause ? await threemfAsync(s, view, pause, opts) : threemf(s, view, opts);
       return { chunks: [...o.chunks], diagnostics: o.diagnostics };
     }
+  }
+}
+
+/**
+ * `write` with each part's export mesh (Part.meshForExport) the one `meshes` gives it (the model worker's
+ * chooseExportMeshes), or an empty one where it gives none (the export view then writes nothing of it),
+ * every one cleared once `write` ends, however it ends: an export mesh lives only as long as its export.
+ */
+export async function withExportMeshes<T>(scene: Scene, meshes: ReadonlyMap<number, Mesh>, write: () => Promise<T>):
+  Promise<T> {
+  const none = (): Mesh => ({ origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(),
+    faces: [] });
+  try {
+    scene.parts.forEach((p, i) => { p.meshForExport = meshes.get(i) ?? none(); });
+    return await write();
+  } finally {
+    for (const p of scene.parts) delete p.meshForExport;
   }
 }
 

@@ -27,8 +27,6 @@ const ALLOWED: [string, string, string, string][] = [
     'qs.map((q) => Math.hypot(q[0] - pt[0], q[1] - pt[1], q[2] - pt[2]))', 'a handful of points named by the caller'],
   ['packages/cad-heal/src/fix/coincident.ts', 'Math.min', 'B', 'a range\'s two ends'],
   ['packages/cad-heal/src/fix/coincident.ts', 'Math.max', 'B', 'a range\'s two ends'],
-  ['packages/cad-heal/src/fix/domain.ts', 'spaced', 'window(isU ? si.v : si.u)', 'a range\'s two ends'],
-  ['packages/cad-heal/src/fix/domain.ts', 'uv.push', 'isU ? [x, y] : [y, x]', 'a point in (u, v)'],
   ['packages/cad-heal/src/fix/plane.ts', 'reals.push', 'point(at + nk + 3 * j)', 'a point'],
   ['packages/cad-heal/src/fix/plane.ts', 'reals.push', 'point(at + 3 * j)', 'a point'],
   ['packages/cad-heal/src/fix/side.ts', 'pts.push', 'p', 'a point'],
@@ -86,7 +84,6 @@ const ALLOWED: [string, string, string, string][] = [
   ['packages/step-export/src/geometry.ts', 'Math.max', 'r', 'a range\'s two ends'],
   ['packages/step-export/src/geometry.ts', 'out.push', 'stepContext(ids, contextId, U, info.uncertainty === '
     + 'undefined ? undefined : len(info.uncertainty), opts.derivedDimensions)', 'a context\'s few lines'],
-  ['packages/step-export/src/tessellated.ts', 'out.push', 'stepContext(ids, contextId, U)', 'a context\'s few lines'],
   ['packages/step-import/src/tessellated.ts', 'f.positions.push', 'at', 'a point'],
   ['packages/step-import/src/tessellated.ts', 'out.push', 'at', 'a point'],
   ['packages/step-import/src/tessellated.ts', 'pts.push', 'at', 'a point'],

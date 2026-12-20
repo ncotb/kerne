@@ -68,6 +68,8 @@ export const BREP_NAMED: { readonly [C in BrepDiagnosticCode]: (data: BrepDiagno
   'brep.faceSegmentsApart': at('face'),
   'brep.faceSegmentNoEnds': at('face'),
   'brep.edgeSplitAtJunction': at('edge'),
+  'brep.edgeEndAmbiguous': at('edge'),
+  'brep.trimAmbiguous': at('curve'),
   'brep.copiesWithoutIds': none,
   'brep.itemNotSimilarity': at('item'),
   'brep.instanceOfLeftOut': at('item'),

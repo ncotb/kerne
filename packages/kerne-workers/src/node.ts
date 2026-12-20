@@ -11,6 +11,7 @@ export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase,
   type RequestTimes, type RunOptions } from './pool.ts';
 export type { BackendSpec, JobSpec, KerneWorker } from './protocol.ts';
 export { NO_BACKEND, oracleHere } from './serve.ts';
+export { poolTriage, TRIAGE_JOB_EXPORT, type TriageRunner } from './triage.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
 const entry = new URL('./worker.node.ts', import.meta.url);
@@ -74,6 +75,10 @@ function startWorker(): Worker {
   }
 }
 
+/**
+ * Starts a worker thread on this package's worker.node.ts: KernePool's spawn here for isolation 'thread'. Its
+ * exit is reported to onError, with its exit code, unless an error or terminate came first.
+ */
 export function spawnNodeWorker(): KerneWorker {
   const w = startWorker();
   let failed = false;
@@ -161,6 +166,7 @@ export function spawnProcessWorker(): KerneWorker {
 /** Where a Node pool's workers run: worker threads, child processes, or as the backend asks ('auto'). */
 export type Isolation = 'thread' | 'process' | 'auto';
 
+/** KernePool's options in Node: the platform's, and where its workers run. */
 export interface NodePoolOptions extends KernePoolOptions {
   /**
    * Where the workers run, unless `spawn` gives them: 'thread' (worker_threads), 'process' (child processes,

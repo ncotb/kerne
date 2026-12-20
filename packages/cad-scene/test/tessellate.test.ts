@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { BrepBuilder } from '@ncotb/cad-brep';
+import { BrepBuilder, modelHash, writeAnalysis } from '@ncotb/cad-brep';
+import { init } from '@ncotb/cad-geom';
 import { tagged, tagOf } from './models.ts';
 import { coded, dispatchOrder, failedPart, faceRecords, hasCode, tessellateScene, type Scene, type TessellationRequest,
-  type TessellationResult, type Tessellator } from '../src/index.ts';
+  type Mesh, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { MeshJudgeError, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+
+// (Outlines ask cad-geom for edges' parameters.)
+await init();
 
 // (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
 setMeshJudge(NO_MESH_JUDGE);
@@ -15,7 +20,7 @@ const note = (text: string) => coded('info', 'occt.printed', { text, charsLeftOu
 // finish in reverse order, and fails part 2.
 function scene(): Scene {
   const brep = (i: number) => ({
-    brep: { model: tagged(i) }, lods: [],
+    brep: { model: tagged(i) },
     name: `p${i}`, sources: [{ format: 'step', id: 100 + i }], properties: {},
     origin: [i, 0, 0] as [number, number, number],
   });
@@ -23,7 +28,7 @@ function scene(): Scene {
     unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [],
     parts: [brep(0), brep(1), brep(2),
-      { name: 'm', sources: [], properties: {}, origin: [0, 0, 0], lods: [] }, brep(3), brep(4)],
+      { name: 'm', sources: [], properties: {}, origin: [0, 0, 0] }, brep(3), brep(4)],
   };
 }
 
@@ -177,7 +182,7 @@ test('tessellateScene: the meshing profile (default medium), its values replaced
   assert.ok(near(await requests({ target: 'rendering', angularDeflection: 0.5 }), [0.1, 0.5]), 'angle');
 });
 
-test('tessellateScene: minAngle passed to each request and kept on its level where given; else the target\'s',
+test('tessellateScene: minAngle passed to each request and kept on its mesh where given; else the target\'s',
   async () => {
   // (Each target's: 10 degrees.)
   for (const [minAngle, want] of [[undefined, Math.PI / 18], [0.2, 0.2]] as const) {
@@ -185,9 +190,10 @@ test('tessellateScene: minAngle passed to each request and kept on its level whe
     await tessellateScene(s, t, { target: 'rendering', ...(minAngle === undefined ? {} : { minAngle }) });
     const p3 = t.seen.find((q) => tagOf(q.data) === 3)!;
     assert.ok(Math.abs(p3.minAngle! - want) < 1e-15, `${p3.minAngle}`);
-    const lods = s.parts.flatMap((p) => p.lods).filter((l) => l.from === 'tessellated');
-    assert.ok(lods.length > 0);
-    for (const l of lods) assert.ok(Math.abs(l.minAngle! - want) < 1e-15);
+    const made = s.parts.flatMap((p) => (p.meshForRendering ? [p.meshForRendering] : []));
+    assert.ok(made.length > 0);
+    // (Kept in degrees, rounded to 12 significant digits.)
+    for (const m of made) assert.ok(Math.abs(m.tessParams!.minTriCornerLimitDegrees - want * 180 / Math.PI) < 1e-9);
   }
 });
 
@@ -410,4 +416,52 @@ test('tessellateScene: a MeshJudgeError (a thread recording results with no mesh
   };
   await assert.rejects(tessellateScene(scene(), t, { target: 'rendering', linearDeflection: 0.254,
     angularDeflection: 0.5 }), (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
+});
+
+test('tessellateScene with parts: the parts not named are left as they are, fed or not', async () => {
+  for (const feed of [false, true]) {
+    const s = scene();
+    // Part 2 (the fake fails it) and part 4 hold meshes from before; only parts 0 and 1 are named.
+    const old = { positions: new Float32Array(3), indices: new Uint32Array(), faces: [] } as unknown as Mesh;
+    const files = [old];
+    for (const i of [2, 5]) Object.assign(s.parts[i]!, { meshForExport: old, meshForManufacturing: old,
+      meshesFromFile: files });
+    const t = fake();
+    const ready = async function* () { for (const i of [5, 0, 2, 1]) yield i; };
+    const r = await tessellateScene(s, t, { target: 'manufacturing', linearDeflection: 1, angularDeflection: 0.5,
+      forExport: true, parts: [0, 1], ...(feed ? { ready: ready() } : {}) });
+    assert.deepEqual(t.seen.map((q) => tagOf(q.data)).sort(), [0, 1], `feed ${feed}`);
+    assert.deepEqual([...r.meshes.keys()], [0, 1]);
+    for (const i of [2, 5]) {
+      const p = s.parts[i]!;
+      assert.equal(p.meshForExport, old);
+      assert.equal(p.meshForManufacturing, old);
+      assert.deepEqual([p.meshesFromFile, p.meshesFromFile![0]], [files, old]);
+    }
+    for (const i of [0, 1]) assert.equal(s.parts[i]!.meshForExport, r.meshes.get(i));
+    assert.equal(s.parts[4]!.meshForExport, undefined);
+  }
+});
+
+test('tessellateScene names each mesh\'s model: a result\'s own sourceBrepHash (a pool\'s worker\'s), else hashed '
+  + 'here over the model and analysis as given', async () => {
+  const sha = (...xs: Uint8Array[]) => {
+    const h = createHash('sha256');
+    for (const x of xs) h.update(x);
+    return h.digest();
+  };
+  const s = scene();
+  s.parts = [s.parts[0]!, s.parts[1]!];
+  const model = s.parts[1]!.brep!.model;
+  s.parts[1]!.brep!.analysis = writeAnalysis({ analysis: { model: [...await modelHash(model)], uncertainty: [1e-6],
+    measureRelTol: [NaN], measureProject: [0] } });
+  const analysis = new Uint8Array(s.parts[1]!.brep!.analysis.buffer);
+  const t = fake();
+  const inner = t.tessellate.bind(t);
+  t.tessellate = async (req) => ({ ...await inner(req),
+    ...(tagOf(req.data) === 0 ? { sourceBrepHash: 'given' } : {}) });
+  const r = await tessellateScene(s, t, { target: 'rendering', linearDeflection: 0.254, angularDeflection: 0.5 });
+  assert.equal(r.meshes.get(0)!.sourceBrepHash, 'given');
+  const m = new Uint8Array(model.buffer);
+  assert.equal(r.meshes.get(1)!.sourceBrepHash, sha(sha(m), sha(analysis)).toString('hex'));
 });

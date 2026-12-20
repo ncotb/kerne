@@ -50,7 +50,7 @@ export const convertCacheArgs = (): string[] => {
 export function reportMeshCache(): void {
   for (const c of caches) {
     const s = c.stats();
-    process.stderr.write(`mesh cache (pid ${process.pid}): ${s.hits} hits (${s.failureHits} failures), `
-      + `${s.misses} misses, ${s.errors} errors\n`);
+    process.stderr.write(`mesh cache (pid ${process.pid}): ${s.hits} hits, ${s.misses} misses, `
+      + `${s.errors} errors\n`);
   }
 }

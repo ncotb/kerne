@@ -37,8 +37,9 @@ export function scene(): Scene {
   const occ = (component: number, t: Mat4, name?: string) => (
     { component, transform: t, sources: [], properties: {}, ...(name ? { name } : {}) });
   const brep = (name: string) => (
+    // (No levels, the empty list the library reads while parts have them: cast, so this holds once they're gone.)
     { name, sources: [], properties: {}, origin: [0, 0, 0] as [number, number, number], lods: [],
-    brep: { model: new BrepBuilder().finish() } });
+    brep: { model: new BrepBuilder().finish() } }) as unknown as Scene['parts'][number];
   return {
     unit: 'millimetre',
     components: [

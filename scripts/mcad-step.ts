@@ -47,7 +47,7 @@ export function parseTable(text: string): Row[] {
 }
 
 /** A field as a spreadsheet saves it: one holding a comma or quote in quotes, its quotes doubled. */
-function unquote(field: string): string {
+export function unquote(field: string): string {
   const s = field.trim();
   return /^"[^]*"$/.test(s) && s.length > 1 ? s.slice(1, -1).replace(/""/g, '"').trim() : s;
 }
@@ -127,7 +127,7 @@ export function withProvenance(bytes: Uint8Array, block: string): Uint8Array {
 }
 
 /** A file's text without our comment, and with a line break after `HEADER;`: what must not change. */
-function untouched(b: Uint8Array): string {
+export function untouched(b: Uint8Array): string {
   const text = latin1(b), at = text.indexOf('HEADER;') + 'HEADER;'.length;
   let rest = text.slice(at).replace(/^\r?\n/, '');
   if (rest.startsWith(MARK)) rest = rest.slice(rest.indexOf('*/') + 2).replace(/^\r?\n/, '');

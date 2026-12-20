@@ -11,5 +11,5 @@ flowchart TD
   rootParts --> refs
   refs -->|"part (index)"| parts
   parts --> brep["brep: Brep<br/>model (cad-brep), analysis"]
-  parts --> lods["lods: Lod[]<br/>a Mesh each, finest first"]
+  parts --> meshes["meshesFromFile: Mesh[]<br/>meshForRendering, ...Manufacturing,<br/>...Analysis, ...Export: Mesh"]
   parts --> measures["measures: by face id"]

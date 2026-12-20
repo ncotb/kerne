@@ -71,3 +71,11 @@ test('per fix: one off leaves what it would do undone, the others done; one off 
   assert.ok(on.said.includes('pcurveMissingOnElementary'), on.said.join());
   assert.ok(!(await imported({ heal: { heal: true } })).said.includes('pcurveMissingOnElementary'));
 });
+
+test('heal.parts: only the parts named heal, the progress counting those', async () => {
+  const h = await imported({ heal: { heal: true, parts: [2, 0] } });
+  assert.deepEqual(h.scene.parts.map((p) => !!p.brep!.analysis), [true, false, true, false]);
+  const counts = h.healing.filter((p) => p.healing === undefined);
+  assert.deepEqual(counts.map((p) => p.done), [0, 1, 2]);
+  assert.ok(h.healing.every((p) => p.total === 2));
+});

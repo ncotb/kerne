@@ -4,22 +4,25 @@
 //
 // Our files (with our extras: the root's says millimetres, Z up below it) are read as the inverse of exportView and
 // the exporters: tree nodes are component instances (`extras.component.index`), part nodes placed parts
-// (`extras.part`), their meshes the part's level with its faces (ranges, or Draco's per-vertex `_FACE`), and their
+// (`extras.part`), their meshes the part's file mesh with its faces (ranges, or Draco's per-vertex `_FACE`) and the
+// records its export mesh was written with where they were asked for (`extras.mesh`), and their
 // `edges`, `curves` and `points` children its B-rep edges, curves and points. A component's parts and children are
 // the union over its instances (an instance the exporter left out, a hidden one in glTF, comes back hidden), and
 // what one placement shows differently from the part's first (its colours, hidden) becomes an override for that
 // placement alone.
 //
 // Other files (nodes as components, meshes as parts): every node a component placed once, its meshes parts shared
-// wherever the file reuses them, a mesh's groups of triangles (glTF's primitives, as Onshape writes a face each)
-// its faces, numbered from 0, with their own materials; lines and points parts of curves
-// and points, except a child named `edges` of only lines beside one triangle mesh, its edges (as our exporters write
-// B-rep edges without extras); the root from metres, Y up, to millimetres, Z up.
+// wherever the file reuses them (each part's mesh its file mesh too, without records), a mesh's groups of triangles
+// (glTF's primitives, as Onshape writes a face each) its faces, numbered from 0, with their own materials; lines and
+// points parts of curves and points, except a child named `edges` of only lines beside one triangle mesh, its edges
+// (as our exporters write B-rep edges without extras); the root from metres, Y up, to millimetres, Z up.
 
-import type { Component, Diagnostic, Lod, Mat4, Material, Mesh, Occurrence, Part, PartRef, Properties, PropertyValue,
+import type { Component, Diagnostic, Mat4, Material, Mesh, Occurrence, Part, PartRef, Properties, PropertyValue,
   Scene, SourceId, Vec3 } from './scene.ts';
 import { coded } from './codes.ts';
-import { boundsFrom, levelFrom, measuresFrom, placementFrom, unitFrom } from './measures.ts';
+import { boundsFrom, measuresFrom, placementFrom, unitFrom } from './measures.ts';
+import { meshRecordsFromJson } from './mesh-records.ts';
+import { RECORDS_VERSION } from './records.ts';
 import { leafParts } from './leaf.ts';
 import { identity, multiply, scaling } from './walk.ts';
 import { scalePart } from './mesh.ts';
@@ -257,8 +260,8 @@ function triangles(meshes: TreeMesh[]): { mesh: Mesh; faceMaterial: Map<number, 
   return { mesh, faceMaterial, groups };
 }
 
-/** Our part node's level: its triangles, and its children's edges, curves and points. */
-function ourLevel(node: TreeNode, b: Builder): { lod: Lod; appearance: Appearance } {
+/** Our part node's mesh: its triangles, and its children's edges, curves and points. */
+function ourMesh(node: TreeNode, b: Builder): { mesh: Mesh; appearance: Appearance } {
   const tri = triangles(node.meshes.filter((m) => m.mode === 'triangles'));
   const mesh = tri.mesh;
   let lineMaterial: TreeMaterial | undefined;
@@ -295,7 +298,7 @@ function ourLevel(node: TreeNode, b: Builder): { lod: Lod; appearance: Appearanc
   if (!mesh.faces.length && new Set(tri.groups.map((g) => g.material?.key)).size > 1) {
     b.diagnostics.push(coded('warning', 'import.materialsMerged', { part: node.name }));
   }
-  return { lod: { mesh, from: 'source' }, appearance: { material, faces } };
+  return { mesh, appearance: { material, faces } };
 }
 
 /** A part node's placement: its part reference's own data from our extras, at the node's transform. */
@@ -309,7 +312,7 @@ function ourPart(ch: TreeNode, b: Builder): number {
   // (The node named as its placement is; the part's own name in our extras, from 2026-11-01.)
   const name = typeof ch.extras?.partName === 'string' ? ch.extras.partName : ch.name;
   const i = b.part(`ours:${num(ch.extras?.part)}`, () => ({ name, sources: sourcesOf(ch.extras?.sources),
-    properties: propertiesOf(ch.extras?.properties), origin: [0, 0, 0] as Vec3, lods: [],
+    properties: propertiesOf(ch.extras?.properties), origin: [0, 0, 0] as Vec3,
     ...(typeof ch.extras?.closed === 'boolean' ? { closed: ch.extras.closed } : {}),
     ...(measuresFrom(ch.extras?.measures) ? { measures: measuresFrom(ch.extras?.measures)! } : {}) }));
   const unit = unitFrom(ch.extras?.unit);
@@ -317,13 +320,40 @@ function ourPart(ch: TreeNode, b: Builder): number {
   return i;
 }
 
-/** A part node's level and appearance at a placement (path and reference), hidden as the node is. */
+/**
+ * A part node's file mesh (made at the part's first placement) and appearance at a placement (path and reference),
+ * hidden as the node is.
+ */
 function ourPlacement(ch: TreeNode, ref: PartRef, b: Builder, path: number[], r: number): void {
   const part = b.parts[ref.part]!;
-  const level = ourLevel(ch, b);
-  if (!part.lods.length) part.lods.push({ ...level.lod, ...levelFrom(ch.extras?.level) });
-  b.appearance(ref.part, level.appearance, path, r);
+  const read = ourMesh(ch, b);
+  part.meshesFromFile ??= [ourFileMesh(read.mesh, ch.extras?.mesh, b)];
+  b.appearance(ref.part, read.appearance, path, r);
   if (!ch.visible) b.overrides.push({ path, ref: r, visible: false, sources: [] });
+}
+
+/**
+ * A part node's mesh as the part's file mesh, with the records our extras carry for it (a part's `meshForExport`
+ * written with extras and meshRecords: meshRecordsJson), where they read; records of another version, or not records
+ * at all, are left out and said (the mesh judged again, as any file mesh without records). Without them, nothing said.
+ */
+function ourFileMesh(mesh: Mesh, j: unknown, b: Builder): Mesh {
+  mesh.provenance = 'file';
+  if (j === undefined) return mesh;
+  const read = meshRecordsFromJson(j);
+  if (!read) {
+    const version = j && typeof j === 'object' && !Array.isArray(j) ? (j as TreeExtras).recordsVersion : undefined;
+    const why = typeof version === 'number' && version !== RECORDS_VERSION ? 'recordsVersion' : 'format';
+    b.diagnostics.push(coded('warning', 'import.meshRecordsRefused', { why }));
+    return mesh;
+  }
+  const { tessParams, statedAccuracy, faceTriageRecords, facesFromFallback, withheldFaces } = read;
+  if (tessParams) mesh.tessParams = tessParams;
+  if (statedAccuracy) mesh.statedAccuracy = statedAccuracy;
+  if (faceTriageRecords) mesh.faceTriageRecords = faceTriageRecords;
+  if (facesFromFallback) mesh.facesFromFallback = facesFromFallback;
+  if (withheldFaces?.length) mesh.withheldFaces = withheldFaces;
+  return mesh;
 }
 
 /** Our tree: components by their index, parts by theirs, instances' differences as overrides. */
@@ -399,7 +429,7 @@ function fromOurs(root: TreeNode, b: Builder): { roots: Occurrence[]; rootParts:
   const rootParts = root.children.filter(isPart).map((ch) => placementOf(ch, ourPart(ch, b)));
   root.children.filter(isPart).forEach((ch, r) => ourPlacement(ch, rootParts[r]!, b, [], r));
 
-  // Each instance: its parts' levels (made at their first placement) and appearances, what it lacks hidden.
+  // Each instance: its parts' file meshes (made at their first placement) and appearances, what it lacks hidden.
   const visit = (n: TreeNode, path: number[]) => {
     const c = byNode.get(n)!;
     const present = new Set<number>();
@@ -456,8 +486,10 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
       const material = materials[0];
       const faceMaterials = materials.flatMap((x, face) => (face > 0 && x !== undefined && x !== material
         ? [{ face, material: x }] : []));
+      mesh.provenance = 'file';
       return { name: n.name || 'part', sources: [], properties: {}, origin: [0, 0, 0] as Vec3,
-        lods: [{ mesh, from: 'source' as const }], ...(material !== undefined ? { material } : {}),
+        meshesFromFile: [mesh],
+        ...(material !== undefined ? { material } : {}),
         ...(faceMaterials.length ? { faceMaterials } : {}) };
     });
     function mergedMesh(node: TreeNode): { mesh: Mesh; materials: (number | undefined)[] } {
@@ -553,8 +585,10 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
         const material = materials[0];
         const faceMaterials = materials.flatMap((x, face) => (face > 0 && x !== undefined && x !== material
           ? [{ face, material: x }] : []));
+        mesh.provenance = 'file';
         return { name: n.name || m.mode, sources: [], properties: {}, origin: [0, 0, 0] as Vec3,
-          lods: [{ mesh, from: 'source' as const }], ...(material !== undefined ? { material } : {}),
+          meshesFromFile: [mesh],
+          ...(material !== undefined ? { material } : {}),
           ...(faceMaterials.length ? { faceMaterials } : {}) };
       });
       comp.parts.push({ part, transform: identity() });
@@ -617,7 +651,7 @@ function edgesOf(nodes: TreeNode[]): Pick<Mesh, 'edgePositions' | 'edges'> {
 }
 
 /**
- * A foreign mesh as a level: its triangles, a face per group where it has several (in the groups' order), or its
+ * A foreign mesh as a file mesh: its triangles, a face per group where it has several (in the groups' order), or its
  * lines or points.
  */
 function otherMesh(m: TreeMesh): Mesh {

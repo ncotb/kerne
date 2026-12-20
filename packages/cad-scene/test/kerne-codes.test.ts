@@ -39,6 +39,8 @@ const WORDS: { [C in keyof KerneDiagnosticData]: [KerneDiagnosticData[C], string
     + 'triangles, as an even mesh of it would take about 5,266,210 triangles, past the free-form budget of 200,000 '
     + '(freeFormStretchBudget); it will likely miss the smallest angle. A screw thread, say: defeature it, or raise '
     + 'the budget for a slow, heavy tessellation']],
+  'kerne.analysisRefused': [[{ size: 1234 }, 'tess-kerne meshed the part without its analysis (healing\'s '
+    + 'p-curves and tolerances): its 1,234 bytes are not an analysis buffer']],
   'kerne.nativeUnavailable': [
     [{ kind: 'missing', file: 'tess_kerne-linux-x64.node', reason: '' }, 'tess-kerne meshed with its WebAssembly '
       + 'module, not its native build: no tess_kerne-linux-x64.node for this platform'],
@@ -60,6 +62,15 @@ const WORDS: { [C in keyof KerneDiagnosticData]: [KerneDiagnosticData[C], string
   ],
   'kerne.graded': [[{ faces: [{ face: 2, stretch: 1.5 }] }, '1 elementary faces whose size metric expected more '
     + 'triangles than the budget meshed at a larger stretch cap (elementaryStretchBudget): #2 (1.5)']],
+  'kerne.thinTiltDropped': [
+    [{ faces: [{ face: 3, bounded: 43905, unbounded: 6530, restored: false }] },
+      '1 face meshed without the thin facets\' tilt bound, '
+      + 'refining under it having grown them past the budget (thinTiltBudget): #3 (43,905 triangles under it, 6,530 '
+      + 'without)'],
+    [{ faces: [{ face: 3, bounded: 9.6, unbounded: 4, restored: false },
+      { face: 8, bounded: 30, unbounded: 12, restored: true }] }, '2 faces meshed without the thin facets\' tilt '
+      + 'bound, refining under it having grown them past the budget (thinTiltBudget): #3 (10 triangles under it, 4 '
+      + 'without), #8 (30 triangles under it, 12 without; given it back after the rounds, over its patch without it)']],
   'kerne.splitsDropped': [[{ faces: [{ face: 2, count: 3 }, { face: 6, count: 1 }] }, '2 faces with split requests '
     + 'dropped (no edge\'s, crease\'s or ring\'s segment): #2 (3), #6 (1)']],
   'kerne.sampled': [[{ faces: [1, 2] }, '2 faces meshed with their deviation from the surface sampled, not bounded '

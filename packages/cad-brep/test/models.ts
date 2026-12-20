@@ -44,9 +44,20 @@ export function keepCurves(b: BrepBuilder, rows: readonly { row: number; dim: nu
  */
 export function box(b: BrepBuilder, size: V3 = [1, 2, 3], offset: V3 = [0, 0, 0], idBase = 0,
   inside: (face: number) => boolean = () => false, asBuilt = false): number {
+  const { faces } = boxFaces(b, size, offset, idBase, inside);
+  return b.addShell({ kind: 'closed', faces: faces.map((face, j) => ({ face, sense: asBuilt || !inside(j) })) });
+}
+
+/**
+ * box's six faces, without their shell, and its eight corners' vertices (corner k: bit 0 x, bit 1 y, bit 2 z);
+ * `vertexAt` gives a corner a vertex already built, so two boxes can share it.
+ */
+export function boxFaces(b: BrepBuilder, size: V3, offset: V3, idBase = 0,
+  inside: (face: number) => boolean = () => false, vertexAt: (corner: number) => number | undefined = () => undefined):
+  { faces: number[]; vertices: number[] } {
   const corner = (k: number): V3 => [offset[0] + (k & 1 ? size[0] : 0), offset[1] + (k & 2 ? size[1] : 0),
     offset[2] + (k & 4 ? size[2] : 0)];
-  const vs = Array.from({ length: 8 }, (_, k) => b.addVertex({ point: corner(k), id: idBase + 1 + k }));
+  const vs = Array.from({ length: 8 }, (_, k) => vertexAt(k) ?? b.addVertex({ point: corner(k), id: idBase + 1 + k }));
   // Each face's corners counter-clockwise seen from outside.
   const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
   const edges = new Map<string, number>(), starts = new Map<string, number>();
@@ -72,7 +83,28 @@ export function box(b: BrepBuilder, size: V3 = [1, 2, 3], offset: V3 = [0, 0, 0]
     return b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges }],
       id: idBase + 21 + j });
   });
-  return b.addShell({ kind: 'closed', faces: faces.map((face, j) => ({ face, sense: asBuilt || !inside(j) })) });
+  return { faces, vertices: vs };
+}
+
+/**
+ * Two unit cubes sharing a corner, (1, 1, 1): the first's ids from 0, the second's from 100. Two solids of a closed
+ * shell each, two vertices at the corner; or `pinched`, one solid of one closed shell of both cubes' faces, the corner
+ * one vertex. Either way the corner's faces are two fans, three faces each, no edge between them.
+ */
+export function cornerCubes(pinched = false): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const first = boxFaces(b, [1, 1, 1], [0, 0, 0]), a = first.faces;
+  // (The first cube's corner 7 is the second's corner 0.)
+  const c = boxFaces(b, [1, 1, 1], [1, 1, 1], 100, () => false,
+    (k) => (pinched && k === 0 ? first.vertices[7] : undefined)).faces;
+  const uses = (fs: number[]) => fs.map((face) => ({ face, sense: true }));
+  const shells = pinched ? [b.addShell({ kind: 'closed', faces: uses([...a, ...c]) })]
+    : [b.addShell({ kind: 'closed', faces: uses(a) }), b.addShell({ kind: 'closed', faces: uses(c) })];
+  shells.forEach((shell, k) => {
+    const solid = b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }], id: 200 + k });
+    b.addItem({ kind: 'body', ref: solid, id: 210 + k });
+  });
+  return b;
 }
 
 /**
@@ -349,6 +381,114 @@ export function cone(flagged = true): BrepBuilder {
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
   b.addItem({ kind: 'surface', ref: b.addSurface({ kind: 'torus', position, majorRadius: 1, minorRadius: 3,
     selectOuter: false }) });
+  return b;
+}
+
+/**
+ * A closed cone with its apex at the origin, opening along z (`up`) or -z: its side (cone() with that apex, a seam,
+ * and a degenerate edge at the apex) and its base disk at z = 1 or -1 (radius 1), faces with ids from `idBase` + 1;
+ * `apex` a vertex already built for its apex. Its faces and its apex vertex.
+ */
+function closedCone(b: BrepBuilder, up: boolean, idBase: number, apex?: number): { faces: number[]; apex: number } {
+  const z = up ? 1 : -1;
+  const position = { origin: [0, 0, z], axis: [0, 0, z], xDir: [1, 0, 0] };
+  const surface = b.addSurface({ kind: 'cone', position, radius: 1, semiAngle: Math.PI / 4 });
+  const base = b.addCurve({ kind: 'circle', position, radius: 1 });
+  const seam = b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [Math.SQRT1_2, 0, z * Math.SQRT1_2],
+    magnitude: Math.SQRT2 });
+  const pApex = b.addCurve({ kind: 'line', point: [0, -1], direction: [1, 0], magnitude: 1 });
+  const vb = b.addVertex({ point: [1, 0, z], id: idBase + 10 });
+  const va = apex ?? b.addVertex({ point: [0, 0, 0], id: idBase + 11 });
+  const eBase = b.addEdge({ curve: base, start: vb, end: vb, sameSense: true, id: idBase + 20 });
+  const eSeam = b.addEdge({ curve: seam, start: va, end: vb, sameSense: true, id: idBase + 21 });
+  const eApex = b.addEdge({ start: va, end: va, sameSense: true, degenerate: true, tolerance: 1e-7, id: idBase + 22 });
+  const side = b.addFace({ surface, sameSense: true, id: idBase + 1, loops: [{ kind: 'edge', bound: 'outer',
+    sense: true, coedges: [{ edge: eApex, orientation: 'forward', pcurve: pApex, range: [0, 2 * Math.PI] },
+      { edge: eSeam, orientation: 'forward' }, { edge: eBase, orientation: 'reversed' },
+      { edge: eSeam, orientation: 'reversed' }] }] });
+  const plane = b.addSurface({ kind: 'plane', position });
+  const disk = b.addFace({ surface: plane, sameSense: true, id: idBase + 2, loops: [{ kind: 'edge', bound: 'outer',
+    sense: true, coedges: [{ edge: eBase, orientation: 'forward' }] }] });
+  return { faces: [side, disk], apex: va };
+}
+
+/**
+ * Two closed cones tip to tip at the origin, one opening up (face ids 1-2), one down (101-102): two solids of a closed
+ * shell each, an apex vertex each; or `pinched`, one solid of one closed shell of all four faces, one apex vertex.
+ * Either way the apex's faces are two fans, no edge between them.
+ */
+export function tipCones(pinched = false): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const a = closedCone(b, true, 0);
+  const c = closedCone(b, false, 100, pinched ? a.apex : undefined);
+  const uses = (fs: number[]) => fs.map((face) => ({ face, sense: true }));
+  const shells = pinched ? [b.addShell({ kind: 'closed', faces: uses([...a.faces, ...c.faces]) })]
+    : [b.addShell({ kind: 'closed', faces: uses(a.faces) }), b.addShell({ kind: 'closed', faces: uses(c.faces) })];
+  shells.forEach((shell, k) => {
+    const solid = b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }], id: 200 + k });
+    b.addItem({ kind: 'body', ref: solid, id: 210 + k });
+  });
+  return b;
+}
+
+/**
+ * Two unit squares on z = 0, (0, 0)-(1, 1) (face 10) and (1, 1)-(2, 2) (face 20), touching at the corner (1, 1): one
+ * open shell of both, one sheet, the part's one item, so a backend meshes them together; each square its own edges,
+ * and its own vertices, or with `shared` the corner one vertex of both. Either way the corner's faces are two fans.
+ */
+export function cornerSquares(shared = false): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  let corner: number | undefined;
+  const faces = [[0, 0], [1, 1]].map(([x, y], k) => {
+    const ps: V3[] = [[x!, y!, 0], [x! + 1, y!, 0], [x! + 1, y! + 1, 0], [x!, y! + 1, 0]];
+    // (The first square's corner 2 is the second's corner 0.)
+    const vs = ps.map((point, i) => (shared && k === 1 && i === 0 ? corner! : b.addVertex({ point })));
+    if (k === 0) corner = vs[2];
+    const coedges = ps.map((p, i) => ({ edge: b.addEdge({ curve: b.addCurve({ kind: 'line', point: p,
+      direction: sub(ps[(i + 1) % 4]!, p), magnitude: 1 }), start: vs[i]!, end: vs[(i + 1) % 4]!, sameSense: true,
+      range: [0, 1] }), orientation: 'forward' as const }));
+    return b.addFace({ surface: b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1],
+      xDir: [1, 0, 0] } }), sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges }],
+      id: 10 * (k + 1) });
+  });
+  const shell = b.addShell({ kind: 'open', faces: faces.map((face) => ({ face, sense: true })) });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: shell, sense: true }] }) });
+  return b;
+}
+
+/**
+ * A pyramid on a regular hexagon (radius 1 at z = 0, apex (0, 0, 1)) as a solid, its faces in the shell in the order
+ * side 0, 3, 1, 5, 2, 4 (side k from corner k to k + 1 counter-clockwise seen from above), then the base. The apex's
+ * six copies then join, edge by edge in the faces' order, as two groups before one: a union-find that links roots
+ * leaves side 2's copy two steps from its class's smallest unless it flattens after.
+ */
+export function hexPyramid(): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const at = (k: number): V3 => [Math.cos(k * Math.PI / 3), Math.sin(k * Math.PI / 3), 0];
+  const apex: V3 = [0, 0, 1];
+  const vs = [0, 1, 2, 3, 4, 5].map((k) => b.addVertex({ point: at(k) }));
+  const top = b.addVertex({ point: apex });
+  const line = (p: V3, q: V3, start: number, end: number) => {
+    const d = sub(q, p);
+    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: unit(d), magnitude: Math.hypot(...d) }),
+      start, end, sameSense: true, range: [0, 1] });
+  };
+  // (Base edge k from corner k to k + 1; side edge k from corner k to the apex.)
+  const base = [0, 1, 2, 3, 4, 5].map((k) => line(at(k), at((k + 1) % 6), vs[k]!, vs[(k + 1) % 6]!));
+  const side = [0, 1, 2, 3, 4, 5].map((k) => line(at(k), apex, vs[k]!, top));
+  const plane = (origin: V3, axis: V3, xDir: V3) => b.addSurface({ kind: 'plane',
+    position: { origin, axis: axis.map((c) => c + 0), xDir: xDir.map((c) => c + 0) } });
+  const face = (surface: number, coedges: { edge: number; orientation: 'forward' | 'reversed' }[], id: number) =>
+    b.addFace({ surface, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges }], id });
+  const faces = [0, 3, 1, 5, 2, 4].map((k) => {
+    const p = at(k), x = unit(sub(at((k + 1) % 6), p));
+    return face(plane(p, unit(cross(x, sub(apex, p))), x), [{ edge: base[k]!, orientation: 'forward' },
+      { edge: side[(k + 1) % 6]!, orientation: 'forward' }, { edge: side[k]!, orientation: 'reversed' }], 10 + k);
+  });
+  faces.push(face(plane([0, 0, 0], [0, 0, -1], [1, 0, 0]),
+    [5, 4, 3, 2, 1, 0].map((k) => ({ edge: base[k]!, orientation: 'reversed' as const })), 20));
+  const shell = b.addShell({ kind: 'closed', faces: faces.map((f) => ({ face: f, sense: true })) });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }] }) });
   return b;
 }
 

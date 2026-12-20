@@ -26,11 +26,14 @@ if (new URLSearchParams(location.search).get('controls') === '0') ui.gui.hide();
 // The automation interface (automation.ts); viewer and ui for the browser check and the console.
 const cadViewer = buildAutomation(viewer, ui, location);
 Object.assign(globalThis, { viewer, ui, cadViewer });
-// ?bench: once the model's loaded, the rendering benchmark (bench.ts), its results shown (a phone's too).
-if (new URLSearchParams(location.search).has('bench')) {
+// ?bench: once the model's loaded, the rendering benchmark (bench.ts), its results shown (a phone's too); ?bench=<n>
+// in n rounds (a whole number from 1; else its default).
+const benchRounds = new URLSearchParams(location.search).get('bench');
+if (benchRounds !== null) {
+  const n = Number(benchRounds);
   void (async () => {
     await cadViewer.ready;
     await cadViewer.idle();
-    await showBenchResults(await cadViewer.bench());
+    await showBenchResults(await cadViewer.bench(Number.isInteger(n) && n >= 1 ? { rounds: n } : {}));
   })();
 }

@@ -43,8 +43,8 @@ import { formatOf } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
 import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
-import { askExport, rememberedExport } from './export-dialog.ts';
-import { EXPORT_FORMATS } from './export-formats.ts';
+import { askExport, rememberedExport, setExportMeshing } from './export-dialog.ts';
+import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, writesMeshes } from './export-formats.ts';
 import { shownEdits } from './export-shown.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
@@ -109,8 +109,11 @@ export interface Ui {
    * faces through the tree's detail, turned on when an id is a face's. Says what wasn't found.
    */
   selectByIds(text: string): { selected: number; found: number[]; missing: number[]; bad: string[] };
-  /** The details panel's lines. */
-  details(): string[];
+  /**
+   * The selection's details as the details panel shows them; `meshes`, as the context menu's Details shows them (a
+   * part's mesh and a face's records too).
+   */
+  details(meshes?: boolean): string[];
   /**
    * Loads a model by URL, resolving with what the browser check's report has (`error` if it failed); `fetched`: its
    * bytes already fetched (from `fromUrl`), not fetched again; `subtree`: a node of its tree loaded alone (a tree
@@ -166,6 +169,8 @@ export interface Ui {
   edgeDetection(): EdgeDetection;
   /** Mesh edge detection's values set, remembered in this browser (valid ones: edges.ts's detectionProblem). */
   setEdgeDetection(d: EdgeDetection): void;
+  /** The B-rep meshing the page's later exports meet (Export's B-rep meshing...: a replay of its choice). */
+  setExportMeshing(m: ExportMeshing): void;
   /**
    * Mesh edge detection's Detect: edges detected again on every part with triangles, or (`selectionOnly`) the
    * selection's parts, those of them `on` says (by default those with no edges from the file); what it did, or why it
@@ -242,6 +247,8 @@ export type UiEvent =
   | { type: 'appearance'; id: number; override: AppearanceOverride }
   /** Mesh edge detection's values set. */
   | { type: 'detection'; detection: EdgeDetection }
+  /** Export's B-rep meshing... chosen, for the page's later exports (export-dialog.ts). */
+  | { type: 'exportMeshing'; meshing: ExportMeshing }
   /** A view along a corner or an edge of the view cube (Viewer.onCubeLook), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift: boolean }
   /** The view rolled by a click on the gnomon's origin box (Viewer.onGnomonRoll): degrees, Viewer.roll's sense. */
@@ -556,14 +563,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     }
   };
   // (With the model open: its file and author, objects and triangles, as they are now; its metadata.)
-  // About's rendering benchmark (bench.ts): a busy note while it runs, its progress on the status line.
+  // About's rendering benchmark (bench.ts): a busy note while it runs, its progress there (the share of cases done,
+  // the case being drawn) and on the status line.
   const benchmark = async () => {
     const model = panel?.model;
     if (!model || viewer.loading) return say('the benchmark needs the model loaded and meshed', true);
-    const done = showBusy('benchmarking', 'Rendering benchmark', 'Drawing the model in each case: up to a minute.');
+    const what = 'Drawing the model in each case, in rounds: a few minutes.';
+    const done = showBusy('benchmarking', 'Rendering benchmark', what);
     let r;
     try {
-      r = await bench(viewer, model, (k, n) => say(`benchmark: case ${k + 1} of ${n}`));
+      r = await bench(viewer, model, (p) => {
+        const pct = Math.round(100 * p.done / p.of);
+        done.tell(`${what} ${pct}% (round ${p.round} of ${p.rounds}: ${p.next})`);
+        say(`benchmark: ${pct}%`);
+      });
     } finally {
       done();
     }
@@ -616,9 +629,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!src || !nodes || !graph) return;
     if (viewer.loading) return say(`${src.name}: still loading; export once it's meshed`, true);
-    const choice = await askExport({ ...rememberedExport(), subtree });
+    const was = rememberedExport().meshing;
+    const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f));
     if (!choice) return;
-    const { shown, ...options } = choice;
+    // (B-rep meshing...'s choice, kept for the page's later exports: recorded, so a replay keeps it too.)
+    if (choice.meshing && JSON.stringify(choice.meshing) !== JSON.stringify(was)) {
+      hooks.onEvent?.({ type: 'exportMeshing', meshing: { ...choice.meshing } });
+    }
+    const { shown, meshing, ...options } = choice;
     const f = EXPORT_FORMATS[choice.format];
     // The model's name without its extension (.stpZ, .glb, ...), or the node's.
     const base = (nodeName && choice.subtree ? nodeName.replace(/[\\/:*?"<>|]/g, '_') : src.name.replace(/\.[^.]*$/,
@@ -640,8 +658,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const done = showBusy('exporting', `Exporting ${name}`, 'The view is paused until the file is made.');
       let r;
       try {
+        // (Its meshes meet the meshing chosen for it, else the viewer's with the format's target; parts with none
+        // that do are meshed for it, told as they are.)
         r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`,
-          ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}) });
+          ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}),
+          ...(writesMeshes(options) ? { meshing: meshing ?? exportMeshingOf(viewer.settings, options.format) } : {}) },
+        (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
+          + 'is made.'));
       } finally {
         done();
       }
@@ -1365,8 +1388,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (Nothing selected: what's highlighted, kept shown while it is.)
     const lit = !asked && !selected.length && hoveredNode !== undefined;
     const ids = asked?.ids ?? (lit ? [hoveredNode!] : selected);
+    // (A part's mesh and a face's records only where Details was asked for: several lines.)
     const text = details(viewer.nodes, ids, causes(), viewer.graph?.sources, asked?.heading ?? (lit ? 'Highlighted'
-      : 'Selected')).join('\n');
+      : 'Selected'), !!asked).join('\n');
     if (text !== detailsText.textContent || was) detailsShown(ids.length > 0);
     detailsText.textContent = text;
   };
@@ -1467,10 +1491,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const looks = targets.map((t) => nodes.look(t));
     const kind = nodes.nodes[id]!.kind, whole = kind === 'assembly' || kind === 'part';
     showMenu(x, y, [
-      // What it's for first: everything along the line of sight (the view's), its details.
+      // What it's for first: everything along the line of sight (the view's), its details, its path and export.
       ...(pick ? [{ key: 'pick', label: 'Pick...', action: pick }] : []),
       { key: 'details', label: 'Details', action: () => selection ? showDetailsOf(targets, 'Selected')
         : showDetailsOf([id], 'Details') },
+      // This node's path, and an export of it alone (an assembly or a part): on one node, not several.
+      ...(targets.length > 1 ? [] : [{ key: 'copyTreePath', label: 'Copy Tree Path',
+        action: () => void copyTreePath(id) },
+        ...(whole ? [{ key: 'exportNode', label: 'Export...', action: () => void exportFile(nodes.pathOf(id),
+          nodes.nodes[id]!.name) }] : [])]),
       // The tree's menu on a node with rows below it: its subtree's folding (this node's alone, not the selection's).
       ...(!header && nodes.hasChildren(id) ? [
         { key: 'expandAll', label: 'Expand all', action: () => panel?.expandAll(id) },
@@ -1502,11 +1531,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         ...(selection && targets.length > 1 ? [] : [{ key: 'overrideAppearance', label: 'Override Appearance...',
           action: () => editAppearance(id) }]),
       ] },
-      // This node's path, and an export of it alone (an assembly or a part): on one node, not several.
-      ...(targets.length > 1 ? [] : [{ key: 'copyTreePath', label: 'Copy Tree Path',
-        action: () => void copyTreePath(id) },
-        ...(whole ? [{ key: 'exportNode', label: 'Export...', action: () => void exportFile(nodes.pathOf(id),
-          nodes.nodes[id]!.name) }] : [])]),
       // What acts on the selection, folded. (Those acting on it greyed while nothing is selected, as their buttons
       // are; Exit reveal not.)
       { key: 'selectionGroup', label: 'Selection', items: [
@@ -1729,6 +1753,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       anchorTree();
     });
   };
+  viewer.onMeshFacts = () => describe();
   // Scrolling or clicking in the tree while meshing again ends keeping its top row.
   for (const e of ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const) {
     treeElement.addEventListener(e, () => { if (restore) delete restore.top; }, { passive: true });
@@ -1927,7 +1952,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       record({ op: 'selectById', found: [...hit], missing, bad });
       return { selected: found.length, found: [...hit], missing, bad };
     },
-    details: () => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources) : []),
+    details: (meshes = false) => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources,
+      'Selected', meshes) : []),
     openUrl,
     openFiles: async (files, read, subtree) => (await openFiles(files, read, subtree)) ?? { error: 'no files' },
     currentUrl: () => last?.url,
@@ -1986,6 +2012,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     },
     edgeDetection: () => ({ ...viewer.edgeDetection }),
     setEdgeDetection,
+    setExportMeshing: (m) => setExportMeshing(m),
     detectEdges,
     empty: () => {
       say('Open a file (or drop one here), or load one by URL; or try a demo model: File, Load Demo or URL...');

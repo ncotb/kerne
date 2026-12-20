@@ -22,11 +22,13 @@
 // The model part is written and compressed in pieces, so its size isn't bound by the longest string V8 allows.
 
 import { Zip, ZipDeflate, strToU8 } from 'fflate';
-import { assertRigid, coded, drain, identity, manifoldProblems, multiply, paced, partExtras, placedName, placementJson,
+import { assertRigid, coded, drain, identity, manifoldProblems, multiply, paced, partExtras, partInstances, placedName,
+  placementJson,
   sceneJson, standardMetadata, weld, type Diagnostic, type ExportNode, type ExportPart, type ExportView, type Look,
   type ManifoldProblem,
   type Mat4, type Mesh, type PropertyValue, type Scene, type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
+/** How `threemf` writes a scene; every option has a default. */
 export interface ThreeMfOptions {
   /** Colour of faces without a material (sRGB). Default light grey. */
   defaultColor?: Vec3;
@@ -47,15 +49,25 @@ export interface ThreeMfOptions {
    */
   extras?: boolean;
   /**
+   * With `extras`, also each placed part's mesh records in `kerne:tree` (`mesh`: how the mesh was made and judged,
+   * cad-scene's meshRecordsJson), which 3mf-import reads back so the mesh needn't be judged again. Default false.
+   */
+  meshRecords?: boolean;
+  /**
    * The model's unit, in millimetres per unit: one of 3MF's (micron 0.001, millimeter 1, centimeter 10, inch 25.4,
    * foot 304.8, meter 1000). Default the scene's `sourceUnit` where it's one of those, else millimetres.
    */
   unit?: number;
 }
 
+/** A 3MF package, and what writing it left out or changed. */
 export interface ThreeMfResult {
   /** The zip, in pieces. */
   chunks: Uint8Array[];
+  /**
+   * Warnings and notes on the scene as written: parts left out as not manifold, hidden instances left out,
+   * transparency dropped, degenerate triangles dropped.
+   */
   diagnostics: Diagnostic[];
 }
 
@@ -318,7 +330,8 @@ class Writer {
       return [{ name: placedName(this.scene, p.ref), matrix: Array.from(p.transform), item,
         ...(p.visible ? {} : { visible: false }), extras: { part: look.part, partName: part.name,
           ...(part.closed === undefined ? {}
-          : { closed: part.closed }), ...sourced(part.sources, part.properties), ...partExtras(part, look.lod),
+          : { closed: part.closed }), ...sourced(part.sources, part.properties),
+        ...partExtras(part, { mesh: look.mesh, records: this.opts.meshRecords === true }),
         placement: placementJson(p.ref, p.index) } }];
     });
     const node = (n: ExportNode): Record<string, unknown> => {
@@ -345,6 +358,11 @@ class Writer {
     }
     if (this.hiddenLeftOut) {
       this.diagnostics.push(coded('warning', 'export.hiddenLeftOut', { count: this.hiddenLeftOut, format: '3MF' }));
+    }
+    for (const part of partsLeftOut(this.scene, this.view)) {
+      const p = this.scene.parts[part]!;
+      this.diagnostics.push({ ...coded('warning', 'export.partNotWritten',
+        { part, name: p.name, why: 'nothingToDraw' }), ...(p.sources[0] ? { source: p.sources[0] } : {}) });
     }
     if (colorgroup) {
       const transparent = [...this.slots.keys()].filter(
@@ -553,6 +571,21 @@ function entry(zip: Zip, file: string): ZipDeflate {
   e.mtime = MTIME;
   zip.add(e);
   return e;
+}
+
+/**
+ * The placed parts 3MF leaves out for want of a mesh: those the view draws nothing of (no export mesh, or nothing of
+ * it asked for; a node without a mesh, which a view may hold, is nothing in 3MF), each once, by index.
+ */
+function partsLeftOut(scene: Scene, view: ExportView): number[] {
+  const drawn = new Uint8Array(scene.parts.length), out: number[] = [];
+  for (const l of view.looks) drawn[l.part] = 1;
+  for (const pi of partInstances(scene)) {
+    if (drawn[pi.part]) continue;
+    drawn[pi.part] = 1;
+    out.push(pi.part);
+  }
+  return out.sort((a, b) => a - b);
 }
 
 function component(id: number, transform: Mat4): string {

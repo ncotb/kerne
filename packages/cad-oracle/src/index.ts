@@ -9,13 +9,54 @@ import { BrepFormatError } from '@ncotb/cad-brep';
 
 /** result.h's Status, by code. */
 export const STATUS = ['ok', 'unsupported', 'outOfDomain', 'singular', 'noConvergence', 'invalidModel'] as const;
+/**
+ * Whether a computed value can be used: ok; unsupported (a kind or case not handled, not an error in the model);
+ * outOfDomain (a parameter outside its curve's or surface's range); singular (at a pole, an apex, a zero normal or
+ * speed, where it's undefined); noConvergence (an iteration short of its tolerance, the best found given);
+ * invalidModel (the model's rows don't make the geometry).
+ */
 export type Status = (typeof STATUS)[number];
 /** oracle.h's Method, by code. */
 export const METHOD = ['none', 'closedForm', 'extrusion', 'revolution', 'freeForm'] as const;
+/**
+ * How a face's area was computed: closedForm (elementary faces, from their loops), extrusion and revolution (swept
+ * faces, from their profiles), freeForm (a numeric double integral over the face's domain); none where it wasn't.
+ */
 export type Method = (typeof METHOD)[number];
 /** oracle.h's Flag bits. */
-export const FLAGS = { orientation: 1, sphereSide: 2, loose: 4, winds: 8, noLoops: 16, offSurface: 32,
-  projectedBoundary: 64, cells: 128, edgesPlaced: 256 } as const;
+export const FLAGS = {
+  /** The loops' signed integral came out negative (loops against the face's sense): the absolute value given. */
+  orientation: 1,
+  /**
+   * A sphere's area (or a revolution's closed by two poles) past half the surface's: the loops bound the face and its
+   * complement alike, so the area is known modulo the whole surface's.
+   */
+  sphereSide: 2,
+  /**
+   * A face in no shell on a surface closed both ways (a sphere, a torus), whose loops bound two regions with nothing
+   * to fix which is the face, unless healing's analysis settled it.
+   */
+  loose: 4,
+  /**
+   * A loop winds a period (round a torus's minor circle, a tube's profile): where the windings cancel the area takes
+   * the seam's term and is known modulo the whole surface's; elsewhere it's unsupported.
+   */
+  winds: 8,
+  /** No edge loops: area 0 given (a face bounded by nothing: a whole sphere, an unbounded plane). */
+  noLoops: 16,
+  /** A loop's point farther from the surface than 1 % of the loops' size: an edge not on its face. */
+  offSurface: 32,
+  /** The loops in (u, v) come, at least in part, from the face API's projection, not from given or healed p-curves. */
+  projectedBoundary: 64,
+  /**
+   * A free-form face integrated in bands, the surface not sound across its strips (an offset folding, a
+   * singularity).
+   */
+  cells: 128,
+  /** A projected p-curve not within its edge's tolerance, so the edge was placed on its feet, as the mesher does. */
+  edgesPlaced: 256,
+} as const;
+/** A FaceMeasure flag's name: why a computed area may still be wrong (FLAGS has each one's meaning). */
 export type OracleFlag = keyof typeof FLAGS;
 
 /**
@@ -63,10 +104,10 @@ export const ORACLE_WHY_WORDS: { readonly [W in OracleWhy]: string } = {
 const whyOf = (k: number): OracleWhy | undefined => (k > 0 && k < WHYS.length ? WHYS[k] as OracleWhy : undefined);
 
 /** Numbers per face co_judge_mesh writes (its kJudgeOut). */
-const OUT = 17;
+const OUT = 18;
 
 /** The module's C API version this layer speaks (co_api_version). */
-const API_VERSION = 13;
+const API_VERSION = 14;
 
 /** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
 /** What an Oracle refuses, a caller's bug, by OracleError's code: its data. */
@@ -83,6 +124,7 @@ export interface OracleErrorData {
   /** judgeMesh's face (by its place in the mesh's faces) whose triangles' range runs past the indices. */
   faceRange: { face: number; start: number; count: number; indices: number };
 }
+/** An OracleError's kind (OracleErrorData has each one's data). */
 export type OracleErrorCode = keyof OracleErrorData;
 
 const ORACLE_ERROR_MESSAGES: { readonly [C in OracleErrorCode]: (d: OracleErrorData[C]) => string } = {
@@ -97,7 +139,9 @@ const ORACLE_ERROR_MESSAGES: { readonly [C in OracleErrorCode]: (d: OracleErrorD
 
 /** An Oracle's refusal: `code` its kind, `data` its facts, the message made from them. */
 export class OracleError<C extends OracleErrorCode = OracleErrorCode> extends Error {
+  /** The refusal's kind, which callers test. */
   readonly code: C;
+  /** Its facts, by code (OracleErrorData). */
   readonly data: OracleErrorData[C];
 
   constructor(code: C, data: OracleErrorData[C]) {
@@ -108,17 +152,23 @@ export class OracleError<C extends OracleErrorCode = OracleErrorCode> extends Er
   }
 }
 
+/** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
 export interface Estimate {
+  /** The value; NaN where it wasn't computed. */
   value: number;
+  /** An estimate of the value's absolute error; Infinity where none could be made. */
   error: number;
+  /** Whether the value can be used: only ok is a value to rely on. */
   status: Status;
 }
 
+/** A face's area and perimeter (Oracle's face), how the area was computed and why it may still be wrong. */
 export interface FaceMeasure {
   /** In the model's units squared; its error the quadrature's plus `boundary` where that's known. */
   area: Estimate;
   /** Every edge of every edge loop, a seam twice. */
   perimeter: Estimate;
+  /** How the area was computed. */
   method: Method;
   /** Why the area may be wrong although computed (oracle.h's Flag). */
   flags: OracleFlag[];
@@ -175,6 +225,7 @@ export interface OracleInitOptions {
 
 /** A loaded module: pass it to Oracle (one module serves any number of models). */
 export interface OracleModule {
+  /** The module's C functions and memory, as Emscripten's glue gives them. */
   readonly exports: OracleExports;
 }
 
@@ -223,6 +274,7 @@ async function load(opts: OracleInitOptions): Promise<OracleModule> {
   return { exports };
 }
 
+/** How an Oracle measures and classifies, fixed for its life (oracle.h's Options). */
 export interface OracleOptions {
   /** The quadrature's relative tolerance on each edge's and loop's integral (default oracle.h's, 1e-10). */
   relTol?: number;
@@ -263,21 +315,26 @@ function faceMeasure(o: Float64Array, why: number): FaceMeasure {
     flags: flagsOf(o[7]!), offSurface: o[8]!, boundary: o[9]!, ...(w ? { why: w } : {}) };
 }
 
+/** A FaceMeasure's flag bits (the module's) as their names, in FLAGS' order. */
 export const flagsOf = (bits: number) => (Object.keys(FLAGS) as OracleFlag[]).filter((k) => bits & FLAGS[k]);
 
 /** One monomial's moments over a face: the integral of (p - c)^exponent n_j for j = x, y, z. */
 export interface Moment {
+  /** The monomial's exponents of x, y and z. */
   exponent: [number, number, number];
+  /** Its integrals against the normal's x, y and z components. */
   n: [Estimate, Estimate, Estimate];
 }
 
 /** The largest degree faceMoments takes (co_face_moments). */
 export const MAX_MOMENT_DEGREE = 4;
 
+/** A point or vector: x, y, z in the model's units. */
 export type Vec3 = [number, number, number];
 
 /** oracle.h's PointClass: a point against a closed shell by parity. */
 export interface PointClass {
+  /** inside or outside by the deciding ray's crossings; on, within the shell's tolerance; unknown, no ray decided. */
   side: 'inside' | 'outside' | 'on' | 'unknown';
   /** Why on or unknown, where it is. */
   why?: OracleWhy;
@@ -285,6 +342,10 @@ export interface PointClass {
   ray?: { direction: Vec3; length: number; crossings: number };
   /** Rays tried, and those set aside, by why. */
   tried: number;
+  /**
+   * The rays set aside, by why: meeting a face's boundary, touching a surface (tangency) or lying in one (overlap),
+   * the line's search out of budget, or a crossing too near the point.
+   */
   rejected: { boundary: number; tangency: number; overlap: number; budget: number; near: number };
   /** A second usable ray counted and agreeing (OracleOptions.checkSecondRay). */
   checked: boolean;
@@ -292,12 +353,20 @@ export interface PointClass {
 
 /** oracle.h's ShellSide for one face: which side of its closed shell a point just outside the face lies on. */
 export interface FaceSide {
+  /**
+   * outside: the face's normal (its sense applied) points out of the shell; inside: into it (rightly so for a void's
+   * faces); unknown: it couldn't be told.
+   */
   side: 'outside' | 'inside' | 'unknown';
+  /** Why unknown, where it is (ORACLE_WHY_WORDS its words). */
   why?: OracleWhy;
-  /** The point inside the face (well inside, else in at its tolerance), the point moved off it and its class. */
+  /** The point inside the face (well inside, else in at its tolerance). */
   from: Vec3;
+  /** `from` moved `eps` along the face's normal. */
   point: Vec3;
+  /** How far `point` is moved off the face. */
   eps: number;
+  /** `point` against the shell. */
   classified: PointClass;
 }
 
@@ -318,9 +387,13 @@ function pointClass(o: Float64Array, why: number): PointClass {
  * a triangle, each face's triangles a range of the indices (`start`, `count`) with its face's id.
  */
 export interface JudgedMesh {
+  /** What the positions are relative to (x, y, z). */
   readonly origin: ArrayLike<number>;
+  /** Three numbers a vertex. */
   readonly positions: Float32Array;
+  /** Three vertex indices a triangle. */
   readonly indices: Uint32Array;
+  /** Each face's triangles: its id (null: none, not judged) and its range of the indices. */
   readonly faces: readonly { readonly entityId: number | null; readonly start: number; readonly count: number }[];
 }
 
@@ -335,19 +408,38 @@ export interface JudgedMesh {
  * or a vertex's tolerance past the part's (`allowed`) and the work of finding them (`allowanceWork`).
  */
 export interface MeshJudgement {
+  /** Each face's id, in the mesh's order. */
   entityId: Uint32Array;
+  /** Each face's worst distance from its surface found (crit-distance, mm); NaN where not judged. */
   deviation: Float64Array;
+  /** Each face's worst angle between a facet and the surface's normal (crit-angle, radians); NaN where not judged. */
   normalAngle: Float64Array;
+  /** Each face's samples on an uncertain side of 90 degrees. */
   uncertain: Float64Array;
+  /**
+   * Each face's triangles the crit-angle rule leaves out of its angle (cad-geom's facet_rule.h: below the floor, at a
+   * pole or an apex, by a fold, a fold's sliver, unresolved, loose, or thin and of uncertain side), counted apart.
+   */
+  angleExcluded: Float64Array;
+  /** The samples judged, over every face. */
   samples: number;
+  /** The feet tried locally, from each sample's seed. */
   local: number;
+  /** The searches in a window round a failed local foot's seed. */
   windowed: number;
+  /** The searches over the surface's whole domain. */
   global: number;
+  /** The boundary test's steps. */
   boundaryWork: number;
+  /** The rectangles the windows' searches examined. */
   windowRects: number;
+  /** The rectangles the domain's searches examined. */
   globalRects: number;
+  /** The corners taken at their feet for their facets by an edge's or a vertex's tolerance past the part's. */
   allowed: number;
+  /** The work of finding those corners. */
   allowanceWork: number;
+  /** The samples or triangles whose angle went unjudged, by why. */
   skips: { degenerate: number; singular: number; thin: number; noNormal: number; uncertain: number };
 }
 
@@ -383,10 +475,15 @@ export class Oracle {
     return new Oracle(await init(), buffer, opts);
   }
 
+  /**
+   * Frees the model's copy in the module; using the Oracle after throws OracleError `disposed`. Calling it twice is
+   * fine.
+   */
   dispose(): void {
     if (this.h >= 0) this.x._co_model_free!(this.h);
     this.h = -1;
   }
+  /** dispose, for `using`. */
   [Symbol.dispose](): void { this.dispose(); }
   // WebKit (Safari, every iOS browser) has no Symbol.dispose: bundlers lower `using` to a helper that falls back to
   // Symbol.for('Symbol.dispose') there, where the method above is keyed "undefined" and every `using` would throw
@@ -507,11 +604,12 @@ export class Oracle {
 
   /**
    * A mesh judged against the model, face by face (oracle.h's judgeFace and FaceJudgement), `deflection` the linear
-   * deflection it was made for: per face of `mesh.faces`, in order, crit-distance's and crit-angle's values (NaN where
-   * not judged: no triangles, no surface, nothing resolved, or no face of that id or several), each a lower bound on
-   * the mesh's worst (samples); and the work, summed over the faces. Faces with no id aren't judged.
+   * deflection it was made for and `angle` the angular one (radians; absent, none: no loose corners left out): per face
+   * of `mesh.faces`, in order, crit-distance's and crit-angle's values (NaN where not judged: no triangles, no surface,
+   * nothing resolved, or no face of that id or several), each a lower bound on the mesh's worst (samples); and the
+   * work, summed over the faces. Faces with no id aren't judged.
    */
-  judgeMesh(mesh: JudgedMesh, deflection: number): MeshJudgement {
+  judgeMesh(mesh: JudgedMesh, deflection: number, angle?: number): MeshJudgement {
     const x = this.x, n = mesh.faces.length, ix = mesh.indices;
     for (let f = 0; f < n; f++) {
       const { start, count } = mesh.faces[f]!;
@@ -532,10 +630,11 @@ export class Oracle {
         F[3 * f] = g.entityId ?? 0, F[3 * f + 1] = g.start, F[3 * f + 2] = g.entityId === null ? 0 : g.count;
       }
       const [ox, oy, oz] = [mesh.origin[0]!, mesh.origin[1]!, mesh.origin[2]!];
-      x._co_judge_mesh!(this.live(), p, nv, ox, oy, oz, q, ix.length, r, n, deflection, o);
+      x._co_judge_mesh!(this.live(), p, nv, ox, oy, oz, q, ix.length, r, n, deflection, angle ?? NaN, o);
       const O = x.HEAPF64.subarray(o / 8, o / 8 + OUT * n);
       const out: MeshJudgement = { entityId: new Uint32Array(n), deviation: new Float64Array(n),
-        normalAngle: new Float64Array(n), uncertain: new Float64Array(n), samples: 0, local: 0, windowed: 0, global: 0,
+        normalAngle: new Float64Array(n), uncertain: new Float64Array(n), angleExcluded: new Float64Array(n),
+        samples: 0, local: 0, windowed: 0, global: 0,
         boundaryWork: 0, windowRects: 0, globalRects: 0, allowed: 0, allowanceWork: 0,
         skips: { degenerate: 0, singular: 0, thin: 0, noNormal: 0, uncertain: 0 } };
       // (A value not judged comes as NaN; the judged bits say the same.)
@@ -548,7 +647,7 @@ export class Oracle {
         out.windowRects += O[at + 8]!, out.globalRects += O[at + 9]!;
         out.skips.degenerate += O[at + 10]!, out.skips.singular += O[at + 11]!, out.skips.thin += O[at + 12]!;
         out.skips.noNormal += O[at + 13]!, out.skips.uncertain += O[at + 14]!, out.uncertain[f] = O[at + 14]!;
-        out.allowed += O[at + 15]!, out.allowanceWork += O[at + 16]!;
+        out.allowed += O[at + 15]!, out.allowanceWork += O[at + 16]!, out.angleExcluded[f] = O[at + 17]!;
       }
       return out;
     } finally {

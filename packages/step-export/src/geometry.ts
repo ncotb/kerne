@@ -15,12 +15,14 @@
 // under its fresh id (the model has no instancing to write back).
 
 import {
-  BODY_KIND, type BrepData, type Curve, curveEvaluator, decode, edgeParams, type Face, ITEM_KIND, LOOP_KIND,
+  BODY_KIND, type BrepData, type Curve, curveEvaluator, decode, type Face, ITEM_KIND, LOOP_KIND,
   type Logical, type Placement, type Point, rowCount, type Surface, SURFACE_KIND,
 } from '@ncotb/cad-brep';
+import { Geometry, geomModule } from '@ncotb/cad-geom';
 import { coded, type CodedDiagnostic, type Diagnostic, type StepWriteProblem } from '@ncotb/cad-scene';
 import { type EntityRecord, type Instance, makeList, type Value } from '@ncotb/step-parser';
 
+/** One B-rep model written as a shape representation's instances, with the ids a caller needs to refer to them. */
 export interface StepGeometry {
   /** The shape representation's id. */
   rootId: number;
@@ -28,11 +30,13 @@ export interface StepGeometry {
   instances: Iterable<Instance>;
   /** What couldn't be written as the model has it; complete once `instances` has been read through. */
   diagnostics: CodedDiagnostic<'export.stepWrite'>[];
-  /**
-   * Each written face's id by its source id (the model's `face.id`), and each surface's (a geometric set's surfaces
-   * are faces to a reader: step-import's); complete once `instances` is read.
-   */
+  /** Each written face's id by its source id (the model's `face.id`); complete once `instances` is read. */
   faceIds: Map<number, number>;
+  /**
+   * Each written surface's id by its source id (the model's `surface.id`), the first written under it: a geometric
+   * set's surfaces are faces to a reader (step-import's), styled and layered as faces are. Complete once `instances`
+   * is read.
+   */
   surfaceIds: Map<number, number>;
   /**
    * A face written twice (used both ways, so once turned over): the other entity, by the first's written id, for
@@ -55,9 +59,11 @@ export interface StepGeometry {
 }
 
 /** Instance ids shared by several writers into one file: a source id kept unless taken, new ones after the largest. */
+/** The ids of one file's instances, shared by every representation written into it, so none collide. */
 export interface StepIds {
   /** `id` if it's a positive safe integer not yet taken (it's then taken), else a new one. */
   claim(id: number | undefined): number;
+  /** A new id, above every source id and every id given out before. */
   fresh(): number;
 }
 
@@ -86,6 +92,7 @@ export function largestId(d: BrepData): number {
   return largest;
 }
 
+/** How `stepGeometry` writes a model. */
 export interface StepGeometryOptions {
   /** The file's ids, when the representation is one of several in it; by default the model's own (`stepIds`). */
   ids?: StepIds;
@@ -141,14 +148,22 @@ const ADVANCED_SURFACES = new Set(['plane', 'cylinder', 'cone', 'sphere', 'torus
 
 /**
  * Each face written as a CURVE_BOUNDED_SURFACE, its loops boundary curves of segments: a face whose edges all lack
- * vertices, and a loose face (a face item in no shell, its loops edge loops), which a geometric set can hold only so
- * (STEP has no face in one; OCCT's reader drops one). Their edges are written as segments only, their vertices not
- * at all.
+ * vertices, and a loose face (a face item in no written shell, its loops edge loops), which a geometric set can hold
+ * only so (STEP has no face in one; OCCT's reader drops one). A written shell is one of a body an item names: a face
+ * item whose face only a shell of an unnamed body uses is loose all the same, as nothing writes that shell. Their
+ * edges are written as segments only, their vertices not at all.
  */
 function curveBoundedFaces(d: BrepData): Uint8Array {
   const n = rowCount(d, 'face'), out = new Uint8Array(n), item = new Uint8Array(n), inShell = new Uint8Array(n);
-  for (let k = 0; k < rowCount(d, 'item'); k++) if (d.item.kind[k] === ITEM_KIND.face) item[d.item.ref[k]!] = 1;
-  for (let j = 0; j < rowCount(d, 'faceUse'); j++) inShell[d.faceUse.face[j]!] = 1;
+  for (let k = 0; k < rowCount(d, 'item'); k++) {
+    const r = d.item.ref[k]!;
+    if (d.item.kind[k] === ITEM_KIND.face) item[r] = 1;
+    if (d.item.kind[k] !== ITEM_KIND.body || d.body.kind[r] === BODY_KIND.wire) continue;
+    for (let j = d.body.first[r]!; j < d.body.first[r]! + d.body.count[r]!; j++) {
+      const sh = d.member.ref[j]!, end = d.shell.first[sh]! + d.shell.count[sh]!;
+      for (let u = d.shell.first[sh]!; u < end; u++) inShell[d.faceUse.face[u]!] = 1;
+    }
+  }
   for (let f = 0; f < n; f++) {
     let edges = 0, bare = true, all = d.face.loopCount[f]! > 0;
     for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
@@ -246,8 +261,26 @@ function reachable(d: BrepData) {
   return live;
 }
 
-/** The model as STEP: a shape representation with its items. */
+/**
+ * The model as STEP: a shape representation with its items. An edge with vertices and no range of its own is trimmed
+ * at cad-geom's parameters for it (Geometry.edgeParams), so the thread's cad-geom module must be loaded where a model
+ * has one (geomModule: GeometryError 'notReady' otherwise); the Geometry is opened for the first and closed after.
+ */
 export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepGeometry {
+  let g: Geometry | undefined;
+  try {
+    return writeGeometry(d, opts, (e) => {
+      const r = (g ??= new Geometry(geomModule(), new Uint8Array(d.buffer))).edgeParams(e);
+      return r.status === 'ok' ? [r.t0, r.t1] : undefined;
+    });
+  } finally {
+    g?.dispose();
+  }
+}
+
+/** stepGeometry, with each edge's parameters from start to end by `edgeParams`. */
+function writeGeometry(d: BrepData, opts: StepGeometryOptions,
+  edgeParams: (e: number) => [number, number] | undefined): StepGeometry {
   const live = reachable(d);
   const diagnostics: CodedDiagnostic<'export.stepWrite'>[] = [];
   // Problems said once each, in the order first met, with a count and their source ids.
@@ -689,7 +722,7 @@ export function stepGeometry(d: BrepData, opts: StepGeometryOptions = {}): StepG
         let trimmed: [number, number] | undefined;
         if (e.curve !== undefined && e.start !== undefined && e.end !== undefined) {
           const ev = curveEvaluator(d, e.curve);
-          const r = e.range ?? (ev ? edgeParams(d, c.edge, ev) : undefined);
+          const r = e.range ?? (ev ? edgeParams(c.edge) : undefined);
           // (The range in the edge's direction: from the composite's end to its start where the edge runs against it.)
           if (r && ev && curveKinds[e.curve] === 'composite' && Math.min(...r) === ev.range[0]
             && Math.max(...r) === ev.range[1]) {

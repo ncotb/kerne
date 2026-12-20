@@ -4,13 +4,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type BrepData, BrepBuilder, openAnalysis, openBrep } from '@ncotb/cad-brep';
-import { init as initOracle, shellVolumes } from '@ncotb/cad-oracle';
+import { type FaceMeasure, init as initOracle, shellVolumes } from '@ncotb/cad-oracle';
 import { box } from '../../cad-brep/test/models.ts';
 import { healPart } from '../src/index.ts';
-import { faceSenses, facesOf, loopTurns, loopWinding, shellVerdicts, turnShells } from '../src/fix/shells.ts';
+import { closedRound, confirmAgainst, faceSenses, facesOf, loopTurns, loopWinding, shellVerdicts, turnShells }
+  from '../src/fix/shells.ts';
 import { Geometry, init as initGeom } from '@ncotb/cad-geom';
 import { type Diagnostic, hasCode, healFix } from '@ncotb/cad-scene';
 import { dataOf, healedAgain } from './util.ts';
+import { cylinderSide } from './models.ts';
 
 const geom = await initGeom(), oracle = await initOracle();
 
@@ -321,30 +323,28 @@ test('loopWinding: the loops\' 3D winding about the face\'s normal, either sense
     disputed: [], refused: [], unconfirmed: [0] });
   assert.deepEqual(faceSenses(c, (f) => f === 0, all).inClosed, [0]);
   // Healing a cylinder's side beside its bottom disk, the side's sense flipped: the flag says its loops run against
-  // it and the disk agrees with them, but the side is seen edge-on, so the faces step leaves it, noted; loopSense's
-  // seam side says so too, so the face bounds turn it (the disk agreeing with the loops). Without loopSense, left.
+  // it; the side is seen edge-on, so its winding can't tell, but the disk shares its circle the other way and its own
+  // loop runs with its sense: the faces step flips it, loopSense on or off.
   const { cylinderSide } = await import('./models.ts');
   const side = openBrep(new Uint8Array(cylinderSide({}, 1e-6, 0, undefined, 2, undefined, true).finish().buffer
     .slice(0)));
   side.face.sameSense[0] = 0;
   const face9 = [{ id: 9, row: 0 }];
-  const unconfirmed = ['info', 'heal.sensesLeft', { faces: face9, why: 'unconfirmed' }];
-  const hs = await healPart(side, {}, geom);
+  const flippedSaid = ['warning', 'heal.sensesFlipped', { faces: face9, inClosed: 0, inSheets: 1 }];
   const said = (r: { diagnostics: Diagnostic[] }) => r.diagnostics.map((x) => [x.severity, x.code, x.data]);
-  assert.deepEqual(said(hs), [['warning', 'heal.loopsSettled', { turned: face9, reversed: [], alone: [] }],
-    unconfirmed]);
-  assert.equal(hs.model.face.sameSense[0], 1);
-  assert.equal(hs.analysis!.face.turned[0], 1);
-  const off = await healPart(side, { fixes: { loopSense: false } }, geom);
-  assert.deepEqual(said(off), [unconfirmed]);
-  assert.equal(off.model.face.sameSense[0], 0);
+  for (const opts of [{}, { fixes: { loopSense: false } }]) {
+    const hs = await healPart(side, opts, geom);
+    assert.deepEqual(said(hs), [flippedSaid], JSON.stringify(opts));
+    assert.equal(hs.model.face.sameSense[0], 1);
+    assert.equal(hs.analysis!.face.turned[0], 1);
+  }
   // Healing a cube whose face the flag would wrongly call against its sense: nothing flipped (the winding refuses).
   const h = await healPart(c, {}, geom);
   assert.ok(!h.diagnostics.some((x) => x.code === 'heal.sensesFlipped'), JSON.stringify(h.diagnostics));
 });
 
 /** A torus band (major radius 5, minor 1, about z) from its outer equator (v = 0) to its top circle (v = pi / 2). */
-function torusBand(): BrepData {
+function torusBand(lid = false, wall = false): BrepData {
   const b = new BrepBuilder();
   const axis = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
   const bottom = b.addCurve({ kind: 'circle', position: axis, radius: 6 });
@@ -359,10 +359,72 @@ function torusBand(): BrepData {
   const face = b.addFace({ surface: torus, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
     coedges: [{ edge: eBottom, orientation: 'forward' }, { edge: eSeam, orientation: 'forward' },
       { edge: eTop, orientation: 'reversed' }, { edge: eSeam, orientation: 'reversed' }] }], id: 9 });
-  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
-    faces: [{ face, sense: true }] }), sense: true }] }) });
+  const faces = [{ face, sense: true }];
+  if (lid) {
+    faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: { ...axis, origin: [0, 0, 1] } }),
+      sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges: [{ edge: eTop, orientation: 'forward' }] }],
+      id: 10 }), sense: true });
+  }
+  if (wall) {
+    const v2 = b.addVertex({ point: [6, 0, -5] });
+    const eLow = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { ...axis, origin: [0, 0, -5] },
+      radius: 6 }), start: v2, end: v2, sameSense: true, range: [0, 2 * Math.PI] });
+    const eUp = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [6, 0, -5], direction: [0, 0, 1],
+      magnitude: 1 }), start: v2, end: v0, sameSense: true, range: [0, 5] });
+    faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: axis, radius: 6 }),
+      sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges: [{ edge: eLow, orientation: 'forward' },
+        { edge: eUp, orientation: 'forward' }, { edge: eBottom, orientation: 'reversed' },
+        { edge: eUp, orientation: 'reversed' }] }], id: 11 }), sense: true });
+  }
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
+    sense: true }] }) });
   return b.finish();
 }
+
+test('confirmAgainst: the winding where it tells; else, off surfaces closing round, more neighbours whose loops run '
+  + 'with their senses than against', () => {
+  const measure = (flags: string[], value = 10, error = 0) => () =>
+    ({ area: { status: 'ok', value, error }, flags }) as unknown as FaceMeasure;
+  const clean = measure([]), no = () => false;
+  const open = (d: BrepData) => new Geometry(geom, new Uint8Array(d.buffer));
+  // A cylinder's side (row 0, seen edge-on: its winding can't tell) beside its bottom disk (row 1, a plane, told).
+  const side = () => openBrep(new Uint8Array(cylinderSide({}, 1e-6, 0, undefined, 2, undefined, true).finish().buffer
+    .slice(0)));
+  const s = side(), gs = open(s);
+  assert.deepEqual([loopWinding(gs, s, 0), loopWinding(gs, s, 1), closedRound(gs, s, 0)], [undefined, 1, false]);
+  assert.equal(confirmAgainst(gs, s, 0, [1], no, clean), true);
+  assert.equal(confirmAgainst(gs, s, 0, [], no, clean), undefined, 'no neighbour');
+  // The disk's sense flipped: its loop against it. Not flipped by this step (not flagged): against, so left; flagged
+  // (this step flips it): with.
+  const f = side();
+  f.face.sameSense[1] = 0;
+  const gf = open(f);
+  assert.equal(loopWinding(gf, f, 1), -1);
+  assert.equal(confirmAgainst(gf, f, 0, [1], no, clean), undefined);
+  assert.equal(confirmAgainst(gf, f, 0, [1], (n) => n === 1, clean), true);
+  // A face's own winding decides where it tells: the disk confirmed against its sense whatever its neighbours say.
+  assert.equal(confirmAgainst(gf, f, 1, [0], no, clean), true);
+  assert.equal(confirmAgainst(gs, s, 1, [0], no, clean), false);
+  // A neighbour that can't tell either (the side, seen edge-on) reads the oracle's measure: clean, with; flagged,
+  // against; its area within 4 x its error, or another flag, nothing. One each way ties: left.
+  const twice = (m: () => FaceMeasure) => confirmAgainst(gs, s, 0, [0, 1], no, m);
+  assert.equal(twice(clean), true, 'the side as its own neighbour, clean: with');
+  assert.equal(twice(measure(['orientation'])), undefined, 'one with, one against: a tie');
+  assert.equal(twice(measure(['orientation'], 10, 3)), true, 'its area unsure: no word');
+  assert.equal(twice(measure(['orientation', 'winds'])), true, 'another flag: no word');
+  // A torus band under a flat lid: the lid's loop with its sense, its edge used once each way, but the band's
+  // surface closes round what its loops leave out, so the oracle's flag can't be confirmed by neighbours: left.
+  const t = torusBand(true), gt = open(t);
+  assert.deepEqual([loopWinding(gt, t, 0), loopWinding(gt, t, 1), closedRound(gt, t, 0)], [undefined, 1, true]);
+  assert.equal(confirmAgainst(gt, t, 0, [1], no, clean), undefined);
+  // As a neighbour, it says nothing either, whatever its measure: a cylinder band below it (seen edge-on, its winding
+  // not told) with only the torus beside it is left.
+  const w = torusBand(false, true), gw = open(w);
+  assert.deepEqual([loopWinding(gw, w, 1), closedRound(gw, w, 1)], [undefined, false]);
+  assert.equal(confirmAgainst(gw, w, 1, [0], no, clean), undefined);
+  gw.dispose();
+  for (const x of [gs, gf, gt]) x.dispose();
+});
 
 /** A cylinder (radius 2 about z) face of one loop that runs round it once: z = 0 from 0 to pi, up, z = 5 on to 2 pi. */
 function roundOnce(): BrepData {

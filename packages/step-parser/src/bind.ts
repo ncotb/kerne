@@ -11,6 +11,7 @@ import type { StepFile } from './file.ts';
 import type { AttributeProblem, Expected, StepDiagnosticCode, StepDiagnosticData, ValueKind } from './codes.ts';
 import { listItems, ParseError, stepCoded, type Diagnostic, type Instance, type Value } from './model.ts';
 
+/** How `openModel` chooses dictionaries and binds instances. */
 export interface OpenOptions {
   /**
    * Dictionary id for entities the file's own schema doesn't define, and for files whose FILE_SCHEMA names no
@@ -36,6 +37,7 @@ export async function openModel(file: StepFile, opts: OpenOptions = {}): Promise
   return new StepModel(file, schema, fallback, { missingNames: opts.missingNames ?? true });
 }
 
+/** How `StepModel.bind` and `bindInstance` bind one instance. */
 export interface BindOptions {
   /** Check each value against its attribute's declared type, and references against their targets' types. */
   check?: boolean;
@@ -47,13 +49,17 @@ export interface BindOptions {
 export interface BoundAttribute {
   /** The entity whose record holds the value: the instance's type, or the partial of a complex instance. */
   record: string;
+  /** The attribute's declaration in the dictionary that bound it: its name, declaring entity, type, flags. */
   slot: AttributeSlot;
+  /** The value as written: `derived` for a derived attribute's `*`, `''` for a repaired missing name. */
   value: Value;
 }
 
 /** A caller's bug: `get` given a name that two supertypes declare, unqualified. */
 export class AmbiguousAttributeError extends Error {
+  /** The `#` id of the instance asked. */
   readonly id: number;
+  /** The name as given to `get`. */
   readonly attribute: string;
   constructor(id: number, attribute: string) {
     super(`#${id}: attribute '${attribute}' is ambiguous; qualify it with the declaring entity`);
@@ -63,8 +69,14 @@ export class AmbiguousAttributeError extends Error {
   }
 }
 
+/**
+ * A decoded instance with its attributes named by the schema, when it could be bound; made by `StepModel.bind` or
+ * `bindInstance`. What doesn't match the schema leaves it unbound (no `schema` or `attributes`), with a diagnostic.
+ */
 export class BoundInstance {
+  /** The decoded instance, as written (a repair is only in `attributes`). */
   readonly instance: Instance;
+  /** Its position in the file's index, or -1 for an instance bound with `bindInstance` from elsewhere. */
   readonly position: number;
   /** The entity types: one for a simple instance, the partials in file order for a complex one. */
   readonly types: readonly string[];
@@ -72,6 +84,10 @@ export class BoundInstance {
   readonly schema?: Schema;
   /** Every attribute in file order, when bound. */
   readonly attributes?: readonly BoundAttribute[];
+  /**
+   * What binding found (unknown entities, counts that don't match, values in derived slots and, with `check`, values
+   * that don't match their types), each with the instance's id. Decoding's warnings go to `BindOptions.warnings`.
+   */
   readonly diagnostics: Diagnostic[];
   /** The diagnostics of what binding repaired (also in `diagnostics`), for a reader of the values to report. */
   readonly repairs: Diagnostic[];
@@ -88,6 +104,7 @@ export class BoundInstance {
     this.repairs = repairs;
   }
 
+  /** The instance's `#` id. */
   get id(): number {
     return this.instance.id;
   }
@@ -112,7 +129,13 @@ export class BoundInstance {
   }
 }
 
+/**
+ * A parsed file joined with its schema's dictionaries (Layer 2): entity queries that know subtypes and complex
+ * instances, reverse references, and binding. Instances are addressed by position in the file's index. Make one with
+ * `openModel`.
+ */
 export class StepModel {
+  /** The parsed file the model reads. */
   readonly file: StepFile;
   /** The dictionary for the file's FILE_SCHEMA, if we ship one. */
   readonly schema?: Schema;

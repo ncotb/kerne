@@ -165,6 +165,10 @@ test('SmlibTessellator: the budget is the request\'s, else its init\'s, else the
     const fromReq = await t.tessellate(request(0.1, 1000, at * (1 + 1e-9)));
     assert.ok(!fromReq.diagnostics.some((d) => hasCode(d, 'smlib.memoryCoarsened')), 'the request\'s budget wins');
     assert.equal('memoryBudget' in (await smlib()).info, false);
+    // Its limits say the budget it meshes under where a request gives none: init's, else WebAssembly's 3.5 GiB; no
+    // cap ceiling (SMLib has none).
+    assert.deepEqual([t.info.limits, (await smlib()).info.limits, (await smlib(0)).info.limits],
+      [{ memoryBudget: at * (1 - 1e-9) }, { memoryBudget: 3.5 * 2 ** 30 }, { memoryBudget: 0 }]);
     const v = await smlib();
     const big = DEFAULT_MEMORY_BUDGET / BYTES_PER_TRIANGLE / ids.length * 2;
     const byDefault = await v.tessellate(request(0.1, big));

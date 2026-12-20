@@ -1,14 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type BrepData, BrepBuilder } from '@ncotb/cad-brep';
+import { init } from '@ncotb/cad-geom';
 import { chordBulge, newBulgeCache } from '../src/bulge.ts';
 import { badFaces } from '../src/fallback.ts';
 import { BULGE_FACTOR, EXCESS_FRACTION, faceFailures } from '../src/mesh.ts';
 import type { Mesh } from '../src/index.ts';
 import { N, plate, plateMesh, R, sheet, XY } from './plate.ts';
+import { areaOracle, init as initOracle } from '@ncotb/cad-oracle';
+import { setAreaOracle } from '../src/index.ts';
+
+// cad-oracle as this thread's area oracle (badFaces judges by it); cad-geom loaded by the first test, below.
+setAreaOracle(areaOracle(await initOracle()));
 
 /** The hole's segments between chords and circle: the circle's area less its polygon's. */
 const SEGMENTS = Math.PI * R * R - N / 2 * R * R * Math.sin(2 * Math.PI / N);
+
+// (First, before this process loads cad-geom: chordBulge's searches are its, and nothing loads it for them.)
+test('chordBulge before cad-geom is loaded: its GeometryError notReady; then loaded for the tests below', async () => {
+  assert.throws(() => chordBulge(plate(), plateMesh(), 10), { code: 'notReady' });
+  await init();
+});
 
 test('chordBulge: a hole\'s chords cut into it by the segments between them and the circle; lines add nothing', () => {
   const d = plate();
@@ -19,10 +31,19 @@ test('chordBulge: a hole\'s chords cut into it by the segments between them and 
   const polygon = N / 2 * R * R * Math.sin(2 * Math.PI / N);
   assert.ok(Math.abs((400 - polygon) - (400 - Math.PI * R * R) - SEGMENTS) < 1e-9);
   // Positions minus an origin far off, and with one cache for several calls: the same.
-  const cache = newBulgeCache(d);
-  const far = chordBulge(d, plateMesh([1000, -2000, 50]), 10, cache)!;
-  assert.ok(Math.abs(far - b) < 1e-3 * b, `${far} against ${b}`);
-  assert.equal(chordBulge(d, plateMesh(), 10, cache), chordBulge(d, plateMesh(), 10, cache));
+  {
+    using cache = newBulgeCache(d);
+    const far = chordBulge(d, plateMesh([1000, -2000, 50]), 10, cache)!;
+    assert.ok(Math.abs(far - b) < 1e-3 * b, `${far} against ${b}`);
+    // The model's Geometry opened once for them (not one per call, left open), and closed with the cache.
+    const g = cache.geometry!;
+    assert.ok(g);
+    assert.equal(chordBulge(d, plateMesh(), 10, cache), chordBulge(d, plateMesh(), 10, cache));
+    assert.equal(cache.geometry, g);
+    cache[Symbol.dispose]();
+    assert.equal(cache.geometry, undefined);
+    assert.throws(() => g.curveInfo(0), { code: 'disposed' });
+  }
   // Only the face's own ranges count: another face's triangles beside them change nothing.
   const m = plateMesh(), other = plateMesh([0, 0, -1], 11);
   const both: Mesh = { origin: [0, 0, 0], positions: Float32Array.from([...m.positions, ...other.positions]),
@@ -32,6 +53,33 @@ test('chordBulge: a hole\'s chords cut into it by the segments between them and 
   // A face the model doesn't have; a face with no triangles in the mesh: nothing to measure against, or nothing.
   assert.equal(chordBulge(d, plateMesh(), 99), undefined);
   assert.equal(chordBulge(d, { ...plateMesh(), faces: [] }, 10), 0);
+});
+
+test('chordBulge: an edge\'s nearest points are on its own part of its curve, not the rest', () => {
+  // Face 30: the rectangle [0, 10] x [0, 1] on z = 0; its bottom edge the first span, t 0 to 1, of a degree-1
+  // B-spline (0, 0) -> (10, 0) -> (10, 0.5) -> (0, 0.5), whose last span crosses the face at y = 0.5 outside the
+  // edge. The mesh's bottom side lifted to y = 0.4: its offsets 0.4 to the edge across the whole chord (the curve's
+  // last span 0.1 away, the top 0.6), Simpson's rule with its ends 0 giving 22/24 of 0.4 x 10.
+  const b = new BrepBuilder();
+  const [v0, v1, v2, v3] = [[0, 0], [10, 0], [10, 1], [0, 1]].map(([x, y]) => b.addVertex({ point: [x!, y!, 0] }));
+  const spline = b.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1, 2, 3], multiplicities: [2, 1, 1, 2],
+    poles: [[0, 0, 0], [10, 0, 0], [10, 0.5, 0], [0, 0.5, 0]], closed: false, selfIntersect: false,
+    form: 'polyline_form' });
+  const line = (p: number[], q: number[]) => b.addCurve({ kind: 'line', point: p,
+    direction: [q[0]! - p[0]!, q[1]! - p[1]!, 0], magnitude: 1 });
+  const edges = [b.addEdge({ curve: spline, start: v0!, end: v1!, sameSense: true, range: [0, 1] }),
+    b.addEdge({ curve: line([10, 0, 0], [10, 1, 0]), start: v1!, end: v2!, sameSense: true, range: [0, 1] }),
+    b.addEdge({ curve: line([10, 1, 0], [0, 1, 0]), start: v2!, end: v3!, sameSense: true, range: [0, 1] }),
+    b.addEdge({ curve: line([0, 1, 0], [0, 0, 0]), start: v3!, end: v0!, sameSense: true, range: [0, 1] })];
+  const face = b.addFace({ surface: b.addSurface({ kind: 'plane', position: XY }), sameSense: true, id: 30,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true,
+      coedges: edges.map((edge) => ({ edge, orientation: 'forward' as const })) }] });
+  const d = sheet(b, [face]);
+  const mesh: Mesh = { origin: [0, 0, 0], positions: Float32Array.from([0, 0.4, 0, 10, 0.4, 0, 10, 1, 0, 0, 1, 0]),
+    indices: Uint32Array.from([0, 1, 2, 0, 2, 3]), faces: [{ source: 30, start: 0, count: 6 }] };
+  // (The mesh's sides x = 0 and x = 10 lie on their edges' lines: nothing from them.)
+  const got = chordBulge(d, mesh, 30)!, want = 22 / 24 * 0.4 * 10;
+  assert.ok(Math.abs(got - want) < 1e-5, `${got} against ${want}`);
 });
 
 /** Face 20: the cylinder of radius R about z from z = 0 to 10, bounded by its two circles and a seam. */

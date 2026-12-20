@@ -299,6 +299,8 @@ test('judgeMesh: a triangle thinner than the refinement floor counts for the ang
     near(j.normalAngle[0]!, Math.PI / 24, 1e-3, `far ${turned}`);
     assert.equal(j.skips.uncertain, 7, `far ${turned}`);
     assert.equal(j.uncertain[0], 7);
+    // (Uncertain everywhere, turned nowhere: left out of the angle and counted.)
+    assert.equal(j.angleExcluded[0], 1);
     assert.equal(j.skips.thin + j.skips.degenerate + j.skips.singular + j.skips.noNormal, 0);
   }
   // A sliver at 90 deg (in the plane z = 1, across the surface's normal, its middle corner 1e-4 out), near the
@@ -310,6 +312,7 @@ test('judgeMesh: a triangle thinner than the refinement floor counts for the ang
     const j = o.judgeMesh(cylinderMesh(24, 3, { extra: { points: pts, tris: [wound] } }).mesh, 0.1);
     near(j.normalAngle[0]!, Math.PI / 24, 2e-6, `90 deg ${wound}`);
     assert.equal(j.skips.uncertain, 7, `90 deg ${wound}`);
+    assert.equal(j.angleExcluded[0], 1);
     assert.equal(j.skips.thin, 0);
   }
   // A sliver 1000 from its origin tilted so its facet's dot with the surface's normal (unnormalized, at its centroid,
@@ -393,6 +396,55 @@ function squareMesh(n: number, move: Map<string, V> = new Map()) {
       at(i, j + 1)]);
   return { mesh: meshOf(points, tris, 11), interior, at };
 }
+
+test('judgeMesh: the crit-angle rule\'s exclusions counted apart (angleExcluded): a turned triangle below the floor; '
+  + 'a thin one with a fan\'s end off the surface by its height x tan(angle) or more, given the angle', () => {
+  const d = seamCylinder().finish();
+  using o = new Oracle(module, d.buffer);
+  const on = (th: number, z: number, r = R): V => [r * Math.cos(th), r * Math.sin(th), z];
+  // A triangle on the side, 0.004 along and 0.004 up (its longest side 0.0057, under the floor 0.01 at 0.1): wound
+  // (along, up) it faces out (e_theta x e_z = e_r), the other way it's turned right over.
+  const small = (turned: boolean) => ({ points: [on(1, 1), on(1 + 0.002, 1), on(1, 1.004)],
+    tris: [turned ? [0, 2, 1] : [0, 1, 2]] });
+  for (const turned of [false, true]) {
+    const j = o.judgeMesh(cylinderMesh(24, 3, { extra: small(turned) }).mesh, 0.1);
+    near(j.normalAngle[0]!, Math.PI / 24, 2e-6, `below the floor ${turned}`);
+    assert.equal(j.angleExcluded[0], 1);
+    // (At 1e-5 the floor is 1e-5: held to the angle, turned or not.)
+    const k = o.judgeMesh(cylinderMesh(24, 3, { extra: small(turned) }).mesh, 1e-5);
+    assert.equal(k.angleExcluded[0], 0);
+    if (turned) assert.ok(k.normalAngle[0]! > 0.9 * Math.PI, `${k.normalAngle[0]}`);
+  }
+  // A sliver turned over (its corners 1 deg apart round the ring at z = 1, the middle one 0.0009 up, wound against
+  // the surface), its first corner, a fan's end, moved out off the surface by `off`.
+  const e = 0.5 * Math.PI / 180, angle = 0.26;
+  const sliver = (off: number) => ({ points: [on(1, 1, R + off), on(1 + e, 1.0009), on(1 + 2 * e, 1)],
+    tris: [[0, 1, 2]] });
+  const heightOf = (p: V[]) => {
+    const l = [len(sub(p[1]!, p[0]!)), len(sub(p[2]!, p[1]!)), len(sub(p[0]!, p[2]!))];
+    const c = cross(sub(p[1]!, p[0]!), sub(p[2]!, p[0]!));
+    return len(c) / Math.max(...l);
+  };
+  let loose = 0;
+  for (const off of [1e-6, 5e-5, 2e-4, 1e-3]) {
+    const s = sliver(off), h = heightOf(s.points);
+    assert.ok(h < 0.01, `thin ${h}`);
+    const isLoose = off >= h * Math.tan(angle);
+    loose += isLoose ? 1 : 0;
+    const c = cylinderMesh(24, 3, { extra: s }).mesh;
+    const j = o.judgeMesh(c, 0.1, angle);
+    assert.equal(j.angleExcluded[0], isLoose ? 1 : 0, `off ${off}, height ${h}`);
+    if (isLoose) near(j.normalAngle[0]!, Math.PI / 24, 2e-6, `loose ${off}`);
+    else assert.ok(j.normalAngle[0]! > Math.PI / 2, `turned ${off}: ${j.normalAngle[0]}`);
+    // (Without the angle, or with 0, no corner is loose: the sliver counts.)
+    for (const a of [undefined, 0]) {
+      const k = o.judgeMesh(c, 0.1, a);
+      assert.equal(k.angleExcluded[0], 0, `no angle ${a} at ${off}`);
+      assert.ok(k.normalAngle[0]! > Math.PI / 2, `no angle ${a} at ${off}`);
+    }
+  }
+  assert.ok(loose >= 1 && loose <= 3, `${loose}`);
+});
 
 test('judgeMesh: a corner within its edge\'s or vertex\'s tolerance of the surface taken at its foot for its facets; '
   + 'the part\'s tolerance elsewhere', () => {

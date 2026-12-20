@@ -338,7 +338,7 @@ export const filledMessage = (faces: number[], wide: number[] = [], folded: numb
  * one for those still without triangles, and a warning naming those filled. Others as they are.
  */
 export function fillResult(d: BrepData, r: TessellationResult, deflection: number,
-  opts: { byTolerance?: boolean } = {}): TessellationResult {
+  opts: { byTolerance?: boolean; angularDeflection?: number } = {}): TessellationResult {
   if (!r.diagnostics.some(isFailedError)) return r;
   const f = fillFaces(d, r, deflection, opts);
   if (!f.filled.length) return r;
@@ -349,6 +349,7 @@ export function fillResult(d: BrepData, r: TessellationResult, deflection: numbe
     ...r.diagnostics.filter((x) => !isFailedError(x))];
   if (left.length) diagnostics.push(failedError(left));
   // (Triage records judge crit-complete and the rest on the filled mesh: records.ts's recordFilled.)
-  return { ...f.result, diagnostics, ...(r.records ? { records: recordFilled(r.records, f.result, d, deflection) }
+  return { ...f.result, diagnostics, ...(r.records ? { records: recordFilled(r.records, f.result, d, deflection,
+    opts.angularDeflection) }
     : {}) };
 }

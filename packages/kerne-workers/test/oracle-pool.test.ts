@@ -1,5 +1,5 @@
 // The pool's area oracle: a worker measures with cad-oracle (B-spline faces too), loaded on the first request asking
-// for measures, and names it in the backend's version; this thread keeps cad-scene's own.
+// for measures, and names it in the backend's version; this thread sets none.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { init as initGeom } from '@ncotb/cad-geom';
@@ -10,11 +10,11 @@ import { bsplineCylinder, line2 } from '../../cad-heal/test/models.ts';
 import { KernePool, PooledTessellator } from '../src/node.ts';
 
 test('a worker\'s results with measures carry cad-oracle\'s areas, its version naming it', async () => {
-  // A B-spline cylinder of radius 2 and height 5, its face #9 (cad-scene's oracle doesn't take B-splines), its circles
-  // given p-curves by healing (judging doesn't project).
+  // A B-spline cylinder of radius 2 and height 5, its face #9, its circles given p-curves by healing (judging doesn't
+  // project). This thread has no area oracle, so the areas can only be the worker's.
   const model = (await healPart(bsplineCylinder(line2([1, 0], [0, 1])).finish(), { fixes: {
     pcurveMissingOnFreeForm: true } }, await initGeom())).model;
-  assert.deepEqual(oracleMeasures(model), []);
+  assert.throws(() => oracleMeasures(model), { name: 'AreaOracleError', code: 'noAreaOracle' });
   const pool = new PooledTessellator(new KernePool({
     backend: { module: new URL('./oracle-backend.ts', import.meta.url).href,
       export: 'OracleTessellator' }, workers: 1 }));

@@ -24,6 +24,8 @@
 #include "cad_geom/creases.h"
 #include "cad_geom/curve.h"
 #include "cad_geom/geom2d.h"
+#include "cad_geom/elementary.h"
+#include "cad_geom/part_size.h"
 #include "cad_geom/project.h"
 #include "cad_geom/sense.h"
 #include "cad_geom/surface.h"
@@ -120,7 +122,7 @@ void put(double* out, const Box3& b) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t cg_api_version() { return 4; }
+int32_t cg_api_version() { return 7; }
 
 /**
  * A model from `size` bytes at `buffer` (from malloc; owned by the model from now on, freed by cg_model_free or
@@ -160,6 +162,11 @@ void cg_model_free(int32_t h) {
 
 int32_t cg_model_curves(int32_t h) { return entry(h) ? entry(h)->model.curves() : -1; }
 int32_t cg_model_surfaces(int32_t h) { return entry(h) ? entry(h)->model.surfaces() : -1; }
+/**
+ * The part's size (part_size.h's partSize, about its box's diagonal): the length tess-kerne's maxEdge is a fraction
+ * of, and judging a mesh by it takes. -1 for a handle that isn't a model's.
+ */
+double cg_model_part_size(int32_t h) { return entry(h) ? partSize(entry(h)->model) : -1; }
 
 double* cg_scratch() { return scratch.data(); }
 int32_t cg_scratch_size() { return static_cast<int32_t>(scratch.size()); }
@@ -299,6 +306,38 @@ int32_t cg_surface_info(int32_t h, int32_t row, double* out) {
 }
 
 /**
+ * Surface `row` as an elementary surface where it's a rational B-spline proven exactly one (elementary.h): into
+ * out[0..9] its kind (Elementary::Kind: 0 none, 1 cylinder, 2 cone, 3 sphere, 4 torus), centre (3), axis (3), radius,
+ * second (the cone's semi-angle, the torus's minor radius) and residual (mm; infinite for none). 0, or invalidModel
+ * for a row out of range.
+ */
+int32_t cg_surface_elementary(int32_t h, int32_t row, double* out) {
+  Entry* e = entry(h);
+  if (!e || row < 0 || row >= e->model.surfaces()) return static_cast<int32_t>(Status::invalidModel);
+  const Elementary x = exactlyElementary(e->model, row);
+  out[0] = static_cast<double>(x.kind);
+  out[1] = x.centre.x, out[2] = x.centre.y, out[3] = x.centre.z, out[4] = x.axis.x, out[5] = x.axis.y,
+    out[6] = x.axis.z;
+  out[7] = x.radius, out[8] = x.second, out[9] = x.residual;
+  return 0;
+}
+
+/**
+ * The surface's periods (u, v) into out[0..1] as a consumer of a face at tol reads them (closeInFact at tol, the part's
+ * where tol isn't positive): its own, else its range where it closes in fact, else 0; makeSurface's status.
+ */
+int32_t cg_surface_closed(int32_t h, int32_t row, double tol, double* out) {
+  Status s;
+  Entry* e = entry(h);
+  if (!e || row < 0 || row >= e->model.surfaces()) return static_cast<int32_t>(Status::invalidModel);
+  std::unique_ptr<Surface> made = makeSurface(e->model, row, s);
+  if (!made) return static_cast<int32_t>(s);
+  SurfaceDomain d = closeInFact(std::move(made), tol > 0 ? tol : e->tols.part())->domain();
+  out[0] = d.uPeriod, out[1] = d.vPeriod;
+  return 0;
+}
+
+/**
  * S(u, v) and partials to `order` at n (u, v) pairs: out n x w x 3, w 1, 3 or 6 by order (p; du, dv; duu, duv, dvv),
  * status n.
  */
@@ -415,9 +454,10 @@ int32_t cg_surface_invert(int32_t h, int32_t row, const double* points, int32_t 
 // never does), it's derived as the p-curve's parameter is defined, the edge's 3D curve's (Part 42's SURFACE_CURVE;
 // cad-brep's README.md): the edge's range, or its vertices inverted onto its curve (a closed or periodic curve's range
 // a whole period apart where its vertices meet, else the way its sense runs, a vertex at a closed non-periodic
-// curve's junction taking the end its sense needs), then checked: the surface at the
-// p-curve's ends must reach the vertices. Past the 3D tolerance (a p-curve parameterized otherwise than its curve,
-// against Part 42: a B-spline fitted to a circle, say), the vertices' (u, v) are inverted onto the p-curve for its
+// curve's junction taking the end its sense needs), or without a vertex at an end its curve's whole domain the way
+// its sense runs; then checked: the surface at the p-curve's ends must reach the vertices. Past the 3D tolerance (a
+// p-curve parameterized otherwise than its curve, against Part 42: a B-spline fitted to a circle, say), the
+// vertices' (u, v) are inverted onto the p-curve for its
 // own parameters, taken where they land nearer (counted: cg_face_info); else the curve's, within 100 x the tolerance.
 // A coedge without a p-curve gets its edge's 3D curve projected onto the face's surface (projectCurve, at the edge's
 // tolerance, over the edge's parameters as above, the seam side its use takes by seamUseTakesTwin; made once per
@@ -503,7 +543,8 @@ void around(CurveDomain d, bool closed, bool forward, double t0, double& t1) {
 
 /**
  * The edge's curve parameters at its start and end (the file's comment): the edge's range, or its vertices inverted
- * onto its curve; NaN both where it has no 3D curve but has vertices. 0, or a face status.
+ * onto its curve, or without a vertex at an end its curve's domain (finite) by its sense; NaN both where it has no 3D
+ * curve but has vertices. 0, or a face status.
  */
 int32_t computeEdgeParams(int32_t h, int e, double& t0, double& t1);
 
@@ -528,6 +569,16 @@ int32_t computeEdgeParams(int32_t h, int e, double& t0, double& t1) {
   } else if (ci < 0 && vs >= 0 && ve >= 0) {
     // No 3D curve (trims in parameter space only): useRange takes the p-curve's own parameters at the vertices.
     t0 = t1 = NAN;
+  } else if (ci >= 0 && (vs < 0 || ve < 0)) {
+    // A curve and no vertex at an end (a face bounded by curve segments): the curve's whole domain, the way the edge
+    // runs, as tess-kerne's edges.cpp and cad-brep take it; none where the domain is unbounded.
+    Status s;
+    const Curve* c3 = curve(h, ci, s);
+    if (!c3) return static_cast<int32_t>(s);
+    const Range r = c3->domain().range;
+    if (!std::isfinite(r.lo) || !std::isfinite(r.hi)) return FACE_NO_RANGE;
+    const bool forward = m.edgeSameSense(e);
+    t0 = forward ? r.lo : r.hi, t1 = forward ? r.hi : r.lo;
   } else {
     if (ci < 0 || vs < 0 || ve < 0) return FACE_NO_RANGE;
     Status s;
@@ -1277,8 +1328,9 @@ int32_t cg_face_sense(int32_t h, int32_t face, int32_t* out) {
 /**
  * The edge's curve parameters at its start and end as the face API takes them (edgeParams: its range where the
  * model gives one, else its vertices inverted onto its curve, by its sense, a vertex at a closed non-periodic curve's
- * junction taking the end its sense needs) into out[0..1], NaN both for an edge without a 3D curve (its uses'
- * p-curves give their own); 0, or why not (makeCurve's status, a face status).
+ * junction taking the end its sense needs; without a vertex at an end, its curve's domain by its sense) into
+ * out[0..1], NaN both for an edge without a 3D curve (its uses' p-curves give their own); 0, or why not (makeCurve's
+ * status, a face status).
  */
 int32_t cg_edge_params(int32_t h, int32_t edge, double* out) {
   Entry* e = entry(h);
@@ -1374,10 +1426,22 @@ int32_t cg_face_nest(int32_t h, int32_t face, double tol3d, int32_t* parents, ui
   return 0;
 }
 
+/** A face's surface as geom2d's Lift, at the face's 3D tolerance. */
+struct SurfaceLift : Lift {
+  const Surface* surface = nullptr;
+  bool at(Vec2 uv, Vec3& p) const override {
+    SurfacePoint q;
+    if (surface->eval(uv.x, uv.y, 0, q) != Status::ok || !std::isfinite(q.p.x)) return false;
+    p = q.p;
+    return true;
+  }
+};
+
 /**
  * selfIntersect2 on the face's loop `loop` (its index among the face's loops; a vertex loop has none): counts[0]
  * crossings, counts[1] tangencies (touches), counts[2] overlaps; the crossings' (ta, tb, u, v, tangent) into the
- * scratch, 5 each.
+ * scratch, 5 each. Its contacts judged in 3D through the surface (geom2d's Lift), at the face's tolerance: the (u, v)
+ * tolerance, the 3D one over the surface's greatest stretch at one point, only finds them.
  */
 int32_t cg_face_self(int32_t h, int32_t face, int32_t loop, double tol3d, int32_t* counts, uint8_t* status) {
   FaceLoops f = faceLoops(h, face, tol3d);
@@ -1387,7 +1451,9 @@ int32_t cg_face_self(int32_t h, int32_t face, int32_t loop, double tol3d, int32_
   status[0] = 0;
   for (size_t i = 0; i < f.loops.size(); i++) {
     if (f.loopIndex[i] != loop) continue;
-    Intersections2 x = selfIntersect2(f.loops[i], uvTolerance(f, somePoint(f)));
+    SurfaceLift lift;
+    lift.surface = f.surface, lift.tol = f.tol3;
+    Intersections2 x = selfIntersect2(f.loops[i], uvTolerance(f, somePoint(f)), &lift);
     for (const Crossing& c : x.crossings) {
       counts[c.tangent ? 1 : 0]++;
       scratch.insert(scratch.end(), {c.ta, c.tb, c.p.x, c.p.y, c.tangent ? 1.0 : 0.0});

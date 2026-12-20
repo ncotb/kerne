@@ -6,12 +6,24 @@
 // is. The module's C API is native/src/tess_kerne_api.cpp.
 
 import type { Diagnostic, EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest,
-  TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
+  TessellationResult, Tessellator, TessellatorInfo, TessellatorLimits } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
-import { BackendError, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 32;
+const API_VERSION = 38;
+
+/** Numbers per face in the module's `reported` (tess_kerne_api.cpp's kReportedWidth). */
+const REPORTED = 7;
+/**
+ * How tess-kerne knows a face's worst distance or angle (tess_kerne_api.cpp's codes, part.h's Measure): exact, an
+ * upper bound within the limit the face was meshed to, the worst at samples (a lower bound), or not measurable (no
+ * triangle with a facet and normals, a surface not evaluated).
+ */
+const MEASURE = { exact: 1, bounded: 2, sampled: 3, unmeasured: 4 } as const;
+/** A MEASURE code as records.ts's CHECK: tess-kerne tried each face it meshed, so its unmeasured is unmeasurable. */
+const check = (code: number): number => code === MEASURE.exact ? CHECK.measured : code === MEASURE.bounded
+  ? CHECK.bounded : code === MEASURE.sampled ? CHECK.sampled : CHECK.unmeasurable;
 
 /**
  * With countInsertions, the result's `kerne.inserted`: the meshed faces' Steiner points by what queued the triangle
@@ -100,7 +112,10 @@ interface KerneExports {
   _tc_set_fail_capped: Fn;
   _tc_set_develop: Fn;
   _tc_set_area_balance: Fn;
-  _tc_set_thin_tilt_limit: Fn;
+  _tc_set_thin_tilt: Fn;
+  _tc_set_thin_tilt_budget: Fn;
+  _tc_set_thin_tilt_budget_floor: Fn;
+  _tc_set_thin_tilt_restore: Fn;
   _tc_set_collapse_needles: Fn;
   _tc_set_step_over_tangles: Fn;
   _tc_set_fan_under_tolerance: Fn;
@@ -171,7 +186,7 @@ const ARRAYS = {
   curvePositions: ['f32', '_tc_curve_positions', '_tc_num_curve_points', 3],
   points: ['f32', '_tc_points', '_tc_num_points', 3],
   pointIds: ['u32', '_tc_point_ids', '_tc_num_points', 1],
-  reported: ['f64', '_tc_reported', '_tc_num_reported', 6],
+  reported: ['f64', '_tc_reported', '_tc_num_reported', REPORTED],
   projections: ['f64', '_tc_projections', '_tc_num_projections', 1],
 } as const;
 type ArrayName = keyof typeof ARRAYS;
@@ -185,17 +200,29 @@ type Setters = { [K in keyof KerneExports as K extends `_tc_set_${string}` ? K e
  * result's arrays (copies) and diagnostics; its progress hook, set for a call.
  */
 export interface KerneCore extends Setters {
+  /** The build's C API version (tc_api_version), which init checks against this layer's. */
   apiVersion(): number;
+  /**
+   * Meshes the part in `data` at the deflections, positions minus (ox, oy, oz), its edges' polylines too where
+   * `edges` is 1 (tc_tessellate): 0, the result in `array` and `diag`; -1 where the part failed whole, `diag` saying
+   * why.
+   */
   tessellate(data: Uint8Array, analysis: Uint8Array | undefined, linear: number, angular: number, ox: number,
     oy: number, oz: number, edges: number): number;
   /** Each face's id and expected count, 2 numbers a face; null where the model is refused. */
   expectedCounts(data: Uint8Array, analysis: Uint8Array | undefined, linear: number, angular: number):
     Float64Array | null;
+  /** The part's size, the length maxEdge is a fraction of (tc_part_size); -1 where the bytes aren't a model. */
   partSize(data: Uint8Array): number;
+  /** A copy of one of the last result's arrays, by name. */
   array<N extends ArrayName>(name: N): ArrayOf<N>;
+  /** The last result's diagnostics, as JSON (tc_diag). */
   diag(): string;
+  /** Frees the last result. */
   free(): void;
+  /** The memory the build holds, in bytes: the module's linear memory; 0 for the native binding, which holds none. */
   memoryBytes(): number;
+  /** Called with the meshing's progress during a call, where set. */
   progress: ProgressHook | undefined;
 }
 
@@ -329,13 +356,19 @@ export type KerneFactory = (moduleArg: {
 }) => Promise<unknown>;
 
 /**
- * Init options that leave meshes as they are: the module's source, build and name, the counts said in info
- * diagnostics, and the memory budget, which no cache keys on (tess-cache's README says why). Every other option given
- * is in TessellatorInfo.meshOptions, a new one too: one wrongly there costs a cache only entries, one missing wrong
+ * Init options that aren't in TessellatorInfo.meshOptions: those that leave meshes as they are (the module's source,
+ * build and name, the counts said in info diagnostics), and the limits in TessellatorInfo.limits instead (the cap
+ * ceiling and the memory budget, which a cache clears on rather than keys: tess-cache's README says why). Every other
+ * option given is in meshOptions, a new one too: one wrongly there costs a cache only entries, one missing wrong
  * meshes.
  */
 const NOT_MESH_OPTIONS = new Set(['glue', 'wasm', 'version', 'runAs', 'native', 'countInsertions', 'countAngles',
-  'countRounds', 'listPoles', 'countExpected', 'memoryBudget']);
+  'countRounds', 'listPoles', 'countExpected', 'memoryBudget', 'capCeiling']);
+
+/** The point cap's ceiling where none is given (part.h's PartOptions::capCeiling), triangles. */
+const CAP_CEILING = 10_000_000;
+/** The WebAssembly module's memory budget where none is given (tess_kerne_api.cpp's kDefaultMemoryBudget), bytes. */
+const WASM_MEMORY_BUDGET = 3.5 * 2 ** 30;
 
 /** The init options given that change meshes, by name in order (TessellatorInfo.meshOptions). */
 function meshOptionsOf(opts: KerneInitOptions): Record<string, boolean | number | string> {
@@ -352,6 +385,7 @@ function meshOptionsOf(opts: KerneInitOptions): Record<string, boolean | number 
   return out;
 }
 
+/** What KerneTessellator's init takes: the build to load, and the options every later request is meshed with. */
 export interface KerneInitOptions {
   /** The Emscripten glue: its factory (the .mjs's default export), or its URL. Default dist/tess_kerne.mjs. */
   glue?: KerneFactory | URL | string;
@@ -416,6 +450,7 @@ export interface KerneInitOptions {
    * turned against its surface (failTurnedOver); default true each. False keeps them as meshed, for measuring.
    */
   failCapped?: boolean;
+  /** Fail a face with a triangle turned against its surface (failTurnedOver); default true. */
   failTurnedOver?: boolean;
   /**
    * Mesh each face's first triangulation in the plane its domain develops to (part.h's PartOptions::develop: a
@@ -430,11 +465,23 @@ export interface KerneInitOptions {
    */
   areaBalance?: number;
   /**
-   * How far over its patch a face's mesh may be (its triangles' 3D area over their (u, v) area times |S_u x S_v|, less
-   * 1) before it's meshed again with its triangles thinner than the refinement floor held to the angle too (part.h's
-   * PartOptions::thinTiltLimit: their facets, waived, tilt by up to the angle and add area); default 0.02, 0 for never.
+   * How far a triangle thinner than the refinement floor may tilt against its corners' normals, as a multiple of the
+   * angle, before it's refused as any facet past the angle (criteria.h's Deflections::thinTilt: a tilted facet adds
+   * area); default 2, 0 for no bound. A request's thinTilt takes its place for that request.
    */
-  thinTiltLimit?: number;
+  thinTilt?: number;
+  /**
+   * The thin tilt bound per face at most this times its triangles without it (part.h's PartOptions::thinTiltBudget:
+   * a face past it is meshed without the bound, said in an info, `kerne.thinTiltDropped`); default 2, 0 for no limit.
+   */
+  thinTiltBudget?: number;
+  /** The triangles past which a face's thin tilt budget applies (PartOptions::thinTiltBudgetFloor); default 0. */
+  thinTiltBudgetFloor?: number;
+  /**
+   * After the rounds, a face the budget left without the bound that is still past 1 + this over its patch gets the
+   * bound back (PartOptions::thinTiltRestore: said in kerne.thinTiltDropped's `restored`); default 0.05, 0 never.
+   */
+  thinTiltRestore?: number;
   /**
    * Collapse each face's needles once meshed (part.h's PartOptions::collapseNeedles: thinner than the refinement
    * floor, the corners' normals agreeing, the facet against all three); default true.
@@ -475,6 +522,7 @@ export interface KerneInitOptions {
    * tests and measuring, leaves a pole's fans as their normals choose them, or an apex's needle corners in.
    */
   consistentFans?: boolean;
+  /** Keep an apex's needle corners out of its faces' meshes (apexCorners); default true. */
   apexCorners?: boolean;
   /**
    * Steiner points per face at most (part.h's PartOptions::maxPointsPerFace), in place of each face's cap below: a
@@ -487,7 +535,9 @@ export interface KerneInitOptions {
    * a phone's or tablet's host passes a ceiling of 2M.
    */
   capFloor?: number;
+  /** The point cap's multiple of the face's expected triangles (capMultiple); default 64. */
   capMultiple?: number;
+  /** The point cap's most triangles a face (capCeiling); default 10M. */
   capCeiling?: number;
   /**
    * The smallest angle refinement aims for in each face's triangles, in radians (part.h's PartOptions::minAngle;
@@ -497,7 +547,7 @@ export interface KerneInitOptions {
   minAngle?: number;
   /**
    * The longest a triangle's edge may be, as a fraction of each part's size (criteria.h's Deflections::maxEdge,
-   * part_size.h's partSize: its box's diagonal, faces' surfaces included); 0 or absent: no limit. A request's maxEdge
+   * cad-geom's partSize: its box's diagonal, faces' surfaces included); 0 or absent: no limit. A request's maxEdge
    * takes its place for that request.
    */
   maxEdge?: number;
@@ -523,6 +573,10 @@ export interface KerneInitOptions {
    * freeFormStretchBudget); absent: 200,000 each; 0: none. A request's take their place for that request.
    */
   elementaryStretchBudget?: number;
+  /**
+   * Expected triangles past which a free-form face keeps its own stretch, with a warning (freeFormStretchBudget);
+   * absent: 200,000; 0: none.
+   */
   freeFormStretchBudget?: number;
   /**
    * Each face's interior sides flipped where that lowers its facets' tilt off the surface, then raises their least
@@ -547,6 +601,10 @@ async function fetchBytes(url: URL): Promise<Uint8Array> {
 const toBytes = (b: BufferSource): Uint8Array => b instanceof Uint8Array ? b
   : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b);
 
+/**
+ * tess-kerne as a cad-scene Tessellator: init loads a build (the native binding in Node where it's built, else the
+ * WebAssembly module) with options every later request is meshed with; tessellate meshes one part's B-rep model.
+ */
 export class KerneTessellator implements Tessellator {
   private project = true;
   private checkDeviation = true;
@@ -558,7 +616,10 @@ export class KerneTessellator implements Tessellator {
   private failCapped = true;
   private develop = true;
   private areaBalance = -1;
-  private thinTiltLimit = -1;
+  private thinTilt = -1;
+  private thinTiltBudget = -1;
+  private thinTiltBudgetFloor = -1;
+  private thinTiltRestore = -1;
   private collapseNeedles = true;
   private stepOverTangles = true;
   private fanUnderTolerance = true;
@@ -580,6 +641,7 @@ export class KerneTessellator implements Tessellator {
   private lastFreeFormBudget = STRETCH_BUDGET;
   private flipShape = false;
   private memoryBudget: number | undefined;
+  /** The backend's name, version, license and what it can do; init adds the options it was given that change meshes. */
   readonly info: TessellatorInfo = {
     name: 'tess-kerne', version: VERSION, license: 'AGPL-3.0-only', formats: ['cad-brep'], supportsFaceIds: true,
     supportsEdges: true, supportsCurves: true, readsAnalysis: true,
@@ -604,7 +666,10 @@ export class KerneTessellator implements Tessellator {
     this.failCapped = opts.failCapped ?? true;
     this.develop = opts.develop ?? true;
     this.areaBalance = opts.areaBalance ?? -1;
-    this.thinTiltLimit = opts.thinTiltLimit ?? -1;
+    this.thinTilt = opts.thinTilt ?? -1;
+    this.thinTiltBudget = opts.thinTiltBudget ?? -1;
+    this.thinTiltBudgetFloor = opts.thinTiltBudgetFloor ?? -1;
+    this.thinTiltRestore = opts.thinTiltRestore ?? -1;
     this.collapseNeedles = opts.collapseNeedles ?? true;
     this.stepOverTangles = opts.stepOverTangles ?? true;
     this.fanUnderTolerance = opts.fanUnderTolerance ?? true;
@@ -653,6 +718,7 @@ export class KerneTessellator implements Tessellator {
           ?.getBuiltinModule?.('node:os') as { totalmem(): number } | undefined;
         if (os) this.nativeBudget = os.totalmem() / 2;
         this.info.version = `${VERSION}, ${version ?? b.buildId}`;
+        this.info.limits = this.limitsOf(opts);
         return;
       }
     }
@@ -688,6 +754,18 @@ export class KerneTessellator implements Tessellator {
     this.info.version = `${VERSION}${id ? `, ${id}` : ''}`;
     this.m = wasmCore(m);
     this.ranAs = 'wasm';
+    this.info.limits = this.limitsOf(opts);
+  }
+
+  /**
+   * The cap ceiling and memory budget meshes are made under, as the core resolves them (tess_kerne_api.cpp): a ceiling
+   * not above 0 the default, a budget negative or not finite the build's (the native build's half the machine's
+   * memory, else the module's).
+   */
+  private limitsOf(opts: KerneInitOptions): TessellatorLimits {
+    const c = opts.capCeiling, b = this.memoryBudget;
+    return { capCeiling: c !== undefined && c > 0 ? c : CAP_CEILING,
+      memoryBudget: b !== undefined && Number.isFinite(b) && b >= 0 ? b : this.nativeBudget ?? WASM_MEMORY_BUDGET };
   }
 
   async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void):
@@ -713,6 +791,9 @@ export class KerneTessellator implements Tessellator {
     }
     const diag = JSON.parse(m.diag()) as Record<string, unknown>;
     const diagnostics: TessellationResult['diagnostics'] = this.nativeUnavailable ? [this.nativeUnavailable] : [];
+    if (diag.analysisRefused === true) {
+      diagnostics.push(coded('warning', 'kerne.analysisRefused', { size: req.analysis!.length }));
+    }
     if (rc !== 0) {
       m.free();
       const failedPart = { kind: String(diag.errorKind), reason: String(diag.error) };
@@ -734,12 +815,14 @@ export class KerneTessellator implements Tessellator {
     for (let v = 0; v < splitOf.length && !split; v++) split = splitOf[v] !== v;
     const result: TessellationResult = { origin, positions, normals, indices, faces, diagnostics,
       ...(split ? { splitOf } : {}), splitOfBy: 'topology', ranAs: this.ranAs };
-    // What the meshing measured of each meshed face, for its triage record (records.ts): 6 numbers each.
-    const x = m.array('reported'), nr = x.length / 6;
+    // What the meshing measured of each meshed face, for its triage record (records.ts): REPORTED numbers each, its
+    // checks in tess-kerne's codes (MEASURE), last the triangles its angle leaves out by the crit-angle rule.
+    const x = m.array('reported'), w = REPORTED, nr = x.length / w;
     if (nr) {
       result.reported = [];
-      for (let i = 0; i < nr; i++) result.reported.push({ entityId: x[6 * i]!, deviationCheck: x[6 * i + 1]!,
-        deviation: x[6 * i + 2]!, normalCheck: x[6 * i + 3]!, normalAngle: x[6 * i + 4]!, expected: x[6 * i + 5]! });
+      for (let i = 0; i < nr; i++) result.reported.push({ entityId: x[w * i]!, deflectionCheck: check(x[w * i + 1]!),
+        maxSurfaceDeflectionMillimeters: x[w * i + 2]!, surfaceAngleCheck: check(x[w * i + 3]!),
+        maxSurfaceAngleDeviationRadians: x[w * i + 4]!, expected: x[w * i + 5]!, angleExcluded: x[w * i + 6]! });
     }
     // With measures, the area oracle's areas (cad-scene's oracleMeasures; this backend measures none of its own),
     // through the projections this mesh made of the uses without p-curves where it made them (tc_projections),
@@ -861,11 +944,20 @@ export class KerneTessellator implements Tessellator {
       diagnostics.push(coded('warning', 'kerne.memoryCapped', { faces: memoryCapped.map((face, i) => ({ face,
         from: cappedFrom[i]!, to: cappedTo[i]! })), budget: Number(diag['memoryBudget']) }));
     }
-    const near = list('thinTrigger');
-    if (near.length) {
-      stats.thinTrigger = [];
-      for (let i = 0; i + 4 < near.length; i += 5) stats.thinTrigger.push({ entityId: near[i]!, ratio: near[i + 1]!,
-        held: near[i + 2] as 0 | 1 | 2, trianglesBefore: near[i + 3]!, trianglesAfter: near[i + 4]! });
+    const over = list('overPatch');
+    if (over.length) {
+      stats.overPatch = [];
+      for (let i = 0; i + 2 < over.length; i += 3) stats.overPatch.push({ entityId: over[i]!, ratio: over[i + 1]!,
+        triangles: over[i + 2]! });
+    }
+    const thinDropped = list('thinTiltDropped'), thinCounts = list('thinTiltDroppedCounts');
+    if (thinDropped.length) {
+      // (Three numbers a face: its count under the bound, without it, and 1 where the bound was given back.)
+      const faces = thinDropped.map((face, i) => ({ face, bounded: thinCounts[3 * i]!,
+        unbounded: thinCounts[3 * i + 1]!, restored: thinCounts[3 * i + 2] === 1 }));
+      stats.thinTiltDropped = faces.map((f) => ({ entityId: f.face, bounded: f.bounded, unbounded: f.unbounded,
+        restored: f.restored }));
+      diagnostics.push(coded('info', 'kerne.thinTiltDropped', { faces }));
     }
     const graded = list('graded'), gradedStretch = list('gradedStretch');
     stats.graded = graded.map((entityId, i) => ({ entityId, stretch: gradedStretch[i]! }));
@@ -947,12 +1039,12 @@ export class KerneTessellator implements Tessellator {
 
   /**
    * The module set to mesh as `req` asks (this tessellator's options, the request's minAngle, maxEdge,
-   * elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, the budgets and analysis), for tc_tessellate and
-   * tc_expected_counts alike (the analysis is set by the call that takes it).
+   * elementaryStretchCap, elementaryWidthSize, freeFormStretchCap, the budgets, flipShape, thinTilt and analysis), for
+   * tc_tessellate and tc_expected_counts alike (the analysis is set by the call that takes it).
    */
   private configure(req: Pick<TessellationRequest, 'angularDeflection' | 'edgeAngularDeflection' | 'minAngle'
     | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize' | 'freeFormStretchCap' | 'elementaryStretchBudget'
-    | 'freeFormStretchBudget' | 'flipShape' | 'memoryBudget' | 'measures'>): void {
+    | 'freeFormStretchBudget' | 'flipShape' | 'thinTilt' | 'memoryBudget' | 'measures'>): void {
     const m = this.m!;
     m._tc_set_project(this.project ? 1 : 0);
     m._tc_set_check_deviation(this.checkDeviation ? 1 : 0);
@@ -964,7 +1056,10 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_fail_capped(this.failCapped ? 1 : 0);
     m._tc_set_develop(this.develop ? 1 : 0);
     m._tc_set_area_balance(this.areaBalance);
-    m._tc_set_thin_tilt_limit(this.thinTiltLimit);
+    m._tc_set_thin_tilt(req.thinTilt ?? this.thinTilt);
+    m._tc_set_thin_tilt_budget(this.thinTiltBudget);
+    m._tc_set_thin_tilt_budget_floor(this.thinTiltBudgetFloor);
+    m._tc_set_thin_tilt_restore(this.thinTiltRestore);
     m._tc_set_collapse_needles(this.collapseNeedles ? 1 : 0);
     m._tc_set_step_over_tangles(this.stepOverTangles ? 1 : 0);
     m._tc_set_fan_under_tolerance(this.fanUnderTolerance ? 1 : 0);
@@ -1007,7 +1102,7 @@ export class KerneTessellator implements Tessellator {
   }
 
   /**
-   * The part's size as tess-kerne estimates it from the model (part_size.h's partSize, about its box's diagonal): the
+   * The part's size as tess-kerne estimates it from the model (cad-geom's partSize, about its box's diagonal): the
    * length init's maxEdge is a fraction of, to judge any backend's mesh of the part by the same limit.
    */
   partSize(data: Uint8Array): number {
@@ -1022,7 +1117,59 @@ export class KerneTessellator implements Tessellator {
     return this.m?.memoryBytes() ?? 0;
   }
 
+  /** Lets the build go: later requests need init again; results already returned stay valid (their arrays copies). */
   dispose(): void {
     this.m = undefined;
   }
+}
+
+/** What triage asks expectedCountsJob: a part's model and the meshing parameters its counts depend on. */
+export type ExpectedCountsRequest = Pick<TessellationRequest, 'data' | 'linearDeflection' | 'angularDeflection'
+  | 'edgeAngularDeflection' | 'minAngle' | 'maxEdge' | 'elementaryStretchCap' | 'elementaryWidthSize'
+  | 'freeFormStretchCap' | 'elementaryStretchBudget' | 'freeFormStretchBudget' | 'analysis'>;
+
+/** expectedCountsJob's answer: each counted face's id and expected triangles, in the same order. */
+export interface ExpectedCounts {
+  /** The counted faces' entity ids (faces that fail before the count left out). */
+  entityId: Float64Array;
+  /** Each face's expected triangle count, in step with `entityId`. */
+  count: Float64Array;
+}
+
+/** expectedCountsJob as kerne-workers' pool runs it: `pool.run(EXPECTED_COUNTS_JOB, req)`. */
+export const EXPECTED_COUNTS_JOB = { module: '@ncotb/tess-kerne', export: 'expectedCountsJob' } as const;
+
+/** This thread's tess-kerne for expectedCountsJob, with its defaults, made on the first call. */
+let counter: Promise<KerneTessellator> | undefined;
+/** expectedCountsJob's last answers by its request's key (the model's and analysis's SHA-256 and the parameters). */
+const countsKept = new Map<string, ExpectedCounts>();
+const COUNTS_KEPT = 16;
+
+/**
+ * Each face's expected triangles for `req` (KerneTessellator.expectedCounts, with tess-kerne's defaults), for triage
+ * wherever it runs: a pool's worker runs it as EXPECTED_COUNTS_JOB. Answers are kept by the request's key, the last
+ * COUNTS_KEPT, so a part judged again under the same parameters isn't counted again. Faces that fail before the count
+ * are left out.
+ */
+export async function expectedCountsJob(req: ExpectedCountsRequest): Promise<ExpectedCounts> {
+  const hex = async (u: Uint8Array) => Array.from(await sha256(new Uint8Array(u) as BufferSource),
+    (x) => x.toString(16).padStart(2, '0')).join('');
+  const key = [req.linearDeflection, req.angularDeflection, edgeAngle(req), req.minAngle, req.maxEdge,
+    req.elementaryStretchCap, req.elementaryWidthSize, req.freeFormStretchCap, req.elementaryStretchBudget,
+    req.freeFormStretchBudget].map((x) => x ?? '').join(',')
+    + `:${await hex(req.data)}:${req.analysis ? await hex(req.analysis) : ''}`;
+  const kept = countsKept.get(key);
+  if (kept) return { entityId: kept.entityId.slice(), count: kept.count.slice() };
+  const t = await (counter ??= (async () => {
+    const k = new KerneTessellator();
+    await k.init();
+    return k;
+  })());
+  const m = t.expectedCounts(req);
+  const out: ExpectedCounts = { entityId: new Float64Array(m.size), count: new Float64Array(m.size) };
+  let i = 0;
+  for (const [id, n] of m) out.entityId[i] = id, out.count[i++] = n;
+  countsKept.set(key, { entityId: out.entityId.slice(), count: out.count.slice() });
+  if (countsKept.size > COUNTS_KEPT) countsKept.delete(countsKept.keys().next().value!);
+  return out;
 }

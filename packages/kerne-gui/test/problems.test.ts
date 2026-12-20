@@ -110,29 +110,25 @@ test('a failed face\'s cause: its backend\'s, else the target\'s error on it, it
     [73, d[3]!.message]]);
 });
 
-test('whose meshes: by each level\'s meshedBy, the primary\'s, the fallback\'s whole, or the primary\'s with some of '
-  + 'its faces; the backends by the tessellator\'s info', () => {
-  const by = (faces: number[], whole?: true) => ({ primary: 'tess-kerne', fallback: 'smlib', faces,
-    ...(whole ? { whole } : {}) });
+test('whose meshes: by each mesh\'s facesFromFallback, the primary\'s (none), the fallback\'s whole (all), or the '
+  + 'primary\'s with some of its faces; the backends by the tessellator\'s info', () => {
   const info = { name: 'tess-kerne+smlib', backends: { primary: 'tess-kerne', fallback: 'smlib' } };
-  assert.deepEqual(meshedByOf(info, [by([]), by([1, 2], true), by([3], true), by([4]), by([5, 6]), undefined]), {
+  assert.deepEqual(meshedByOf(info, [undefined, 'all', 'all', [4], [5, 6], []]), {
     primary: 'tess-kerne', fallback: 'smlib', parts: { primary: 2, fallback: 2, mixed: 2 } });
-  // (A fallback's whole without faces, all failed: still the fallback's.)
-  assert.deepEqual(meshedByOf(info, [by([], true)]).parts, { primary: 0, fallback: 1, mixed: 0 });
   // No fallback: the backend's name, every mesh its.
   assert.deepEqual(meshedByOf({ name: 'tess-kerne' }, [undefined, undefined]), { primary: 'tess-kerne',
     parts: { primary: 2, fallback: 0, mixed: 0 } });
 });
 
-test("the mesh cache's part in the last meshing in words: each backend's answered and meshed anew, the cached "
-  + 'failures said; one backend; no requests, nothing', () => {
-  assert.equal(cacheRunText([{ backend: 'tess-kerne', hits: 10, failures: 0, misses: 59 },
-    { backend: 'smlib', hits: 2, failures: 1, misses: 3 }]),
-  "The last meshing's 74 mesh requests: 12 answered by the mesh cache (10 tess-kerne, 2 smlib), 1 of them cached "
-    + 'failures, 62 meshed anew (59 tess-kerne, 3 smlib).');
-  assert.equal(cacheRunText([{ backend: 'occt', hits: 0, failures: 0, misses: 1 }]),
+test("the mesh cache's part in the last meshing in words: each backend's answered and meshed anew; one backend; "
+  + 'no requests, nothing', () => {
+  assert.equal(cacheRunText([{ backend: 'tess-kerne', hits: 10, misses: 59 },
+    { backend: 'smlib', hits: 2, misses: 3 }]),
+  "The last meshing's 74 mesh requests: 12 answered by the mesh cache (10 tess-kerne, 2 smlib), "
+    + '62 meshed anew (59 tess-kerne, 3 smlib).');
+  assert.equal(cacheRunText([{ backend: 'occt', hits: 0, misses: 1 }]),
     "The last meshing's 1 mesh request: 0 answered by the mesh cache (occt), 1 meshed anew (occt).");
-  assert.equal(cacheRunText([{ backend: 'tess-kerne', hits: 0, failures: 0, misses: 0 }]), '');
+  assert.equal(cacheRunText([{ backend: 'tess-kerne', hits: 0, misses: 0 }]), '');
 });
 
 test('whose meshes in words: the counts, each backend named; one part, its; none meshed, nothing', () => {

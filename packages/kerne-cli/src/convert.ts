@@ -1,14 +1,15 @@
 // kerne-cli convert: STEP (Part 21, or gzipped .stpZ) to a tessellated format, or to STEP again. See the package's
 // README.md and each output format's package README.
 //
-//   import (step-import) -> heal the parts' models (cad-heal, --heal: in the pool's workers, or one without a backend
-//   when nothing is meshed) -> tessellate each part once it's healed, while others heal (a backend, in that pool
-//   unless --workers 0, cached with tess-cache when --cache names a directory; a fallback backend, its own pool and
-//   cache, for the parts the first fails: cad-scene's FallbackTessellator, its results tidied in the first's pool)
+//   import (step-import) -> heal every part's model (cad-heal, --heal: in the pool's workers, or one without a backend
+//   when nothing is meshed) -> judge and choose the file's meshes against the healed models (cad-scene's
+//   judgeFileMeshes, chooseFileMeshes) -> tessellate the parts left (a backend, in that pool unless --workers 0,
+//   cached with tess-cache when --cache names a directory; a fallback backend, its own pool and cache, for the parts
+//   the first fails: cad-scene's FallbackTessellator, its results tidied in the first's pool)
 //   -> the export view (cad-scene)
 //   -> an exporter, chosen by the output's extension or --format. STEP output writes the exact geometry, so nothing
-//   is meshed unless --step-meshes asks for B-rep parts' meshes beside it. A summary and the diagnostics go to
-//   standard error.
+//   is meshed or written as a mesh unless --step-meshes asks for meshes (without, a part without a B-rep isn't
+//   written). A summary and the diagnostics go to standard error.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,8 +19,10 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
   TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
-  partFeed, tessellateScene, classifyAll, CRITERIA, deflectionFor, modelSize, type Criterion, type Deflections,
-  type Lod, type Diagnostic,
+  chooseFileMeshes, judgeFileMeshes, judgeMeshJob, measureScene, type MeshJudger, poolJudge, poolMeasurer,
+  tessellateScene,
+  type Criterion, type Deflections,
+  type Diagnostic, type ExpectedFrom, type Mesh,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
@@ -31,8 +34,11 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator } from '@ncotb/kerne-workers';
+import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriage }
+  from '@ncotb/kerne-workers';
+import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
+import { init as initGeom } from '@ncotb/cad-geom';
 import type { Io } from './step2json.ts';
 import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
 
@@ -63,12 +69,15 @@ interface FormatOptions {
   assembly: boolean;
   surfaces: boolean;
   extras: boolean;
+  /** Each mesh's records: glTF and 3MF in our extras, STEP beside its meshes. */
+  meshRecords: boolean;
   compression: Compression;
   dracoBits: number;
   instancing: boolean;
   keepEmpty: boolean;
   stepSchema: StepSchema;
-  stepMeshes: boolean;
+  /** STEP: the target its meshes are for, with --step-meshes; absent: no meshes written. */
+  stepMeshes?: TargetName;
   /** Millimetres per unit written; absent: the format's default. */
   unit?: number;
 }
@@ -105,12 +114,13 @@ const FORMATS: Record<string, Format> = {
   },
   step: {
     extensions: ['.stp', '.step'],
-    description: 'STEP AP242 (AP214: --step-schema), exact geometry; parts without it tessellated',
+    description: 'STEP AP242 (AP214: --step-schema), exact geometry; meshes with --step-meshes',
     step: true,
     // (With --step-meshes; without, nothing is meshed.)
     target: 'manufacturing',
     write: (scene, _view, o) => {
-      const x = exportStep(scene, { name: o.name, schema: o.stepSchema, meshes: o.stepMeshes,
+      const x = exportStep(scene, { name: o.name, schema: o.stepSchema, meshRecords: o.meshRecords,
+        ...(o.stepMeshes ? { meshes: { target: o.stepMeshes } } : {}),
         ...(o.unit !== undefined ? { unit: o.unit } : {}) });
       return { chunks: x.chunks, diagnostics: x.diagnostics };
     },
@@ -124,6 +134,7 @@ const FORMATS: Record<string, Format> = {
       const r = threemf(scene, view, {
         name: o.name, colors: o.colorgroup ? 'colorgroup' : 'basematerials', build: o.assembly ? 'assembly' : 'parts',
         nonManifold: o.surfaces ? 'surface' : 'omit', hidden: o.keepHidden ? 'keep' : 'omit', extras: o.extras,
+        meshRecords: o.meshRecords,
         ...(o.unit !== undefined ? { unit: o.unit } : {}),
       });
       return { chunks: r.chunks, diagnostics: r.diagnostics };
@@ -133,7 +144,8 @@ const FORMATS: Record<string, Format> = {
 
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
-    unlitLines: o.unlitLines, extras: o.extras, compression: o.compression, dracoPositionBits: o.dracoBits,
+    unlitLines: o.unlitLines, extras: o.extras, meshRecords: o.meshRecords, compression: o.compression,
+    dracoPositionBits: o.dracoBits,
     instancing: o.instancing, keepEmpty: o.keepEmpty, ...(o.unit !== undefined ? { unit: o.unit } : {}) };
 }
 
@@ -222,7 +234,10 @@ ${PROFILE_LINES}
       --keep-empty         keep assembly nodes with nothing to draw beneath them (default: left out; not 3MF,
                            which never writes them)
       --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras, 3MF
-                           metadata); default: left out, as other systems don't read them
+                           metadata; not STEP); default: left out, as other systems don't read them
+      --mesh-records       each mesh's records (how it was made and judged), so reading the file back needn't judge
+                           it again: glTF and 3MF in our extras (needs --extras), STEP beside its meshes (needs
+                           --step-meshes); default: left out
       --gltf-compression <draco|meshopt|none>
                            glTF geometry compression (default draco: KHR_draco_mesh_compression, triangles only,
                            lossy; meshopt: EXT_meshopt_compression, every buffer, 16-bit positions)
@@ -239,8 +254,9 @@ ${PROFILE_LINES}
                            surface objects instead of left out
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
-      --step-meshes        STEP: B-rep parts meshed, and their meshes written as tessellated geometry beside their
-                           exact geometry, for readers that can't mesh it (AP242)
+      --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
+                           a B-rep part's beside its exact geometry, for readers that can't mesh it, a part without
+                           a B-rep's as its shape; without it, no meshes, and a part without a B-rep isn't written
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
@@ -255,7 +271,8 @@ ${PROFILE_LINES}
                            pcurveMissingOnElementary, pcurveMissingOnFreeForm, pcurveReparam, pcurveReplace,
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
-                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop (all on by default but
+                           sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
+                           curveFromFaces, edgeSew (all on by default but
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -277,7 +294,11 @@ ${PROFILE_LINES}
                            no face can; flatPieceDrop drops a shell's detached closed piece whose faces lie on each
                            other, facing opposite ways, within the tolerance, enclosing no volume; finDrop drops a
                            fin, two faces back to back within the tolerance still joined to the shell, closing
-                           the shell along its root)
+                           the shell along its root; lineOnVertices gives an edge whose line lies off its faces
+                           while its vertices lie on them the line through its vertices, curveFromFaces the line
+                           or circle its two elementary faces meet in through them; edgeSew sews faces whose free
+                           edges lie on each other, joining the bodies and loose faces that connects, a closed
+                           shell a solid)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:
@@ -306,7 +327,8 @@ ${PROFILE_LINES}
   -q, --quiet              no summary on standard error
       --summary-json <file>
                            also write the summary as JSON to this file (the counts, times, failing parts and faces
-                           withheld by criterion: ConvertSummary), with --quiet too
+                           withheld by criterion, each part's mesh written and where it came from: ConvertSummary),
+                           with --quiet too
   -h, --help               show this help
 `;
 
@@ -373,6 +395,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         'keep-hidden': { type: 'boolean', default: false },
         'keep-empty': { type: 'boolean', default: false },
         extras: { type: 'boolean', default: false },
+        'mesh-records': { type: 'boolean', default: false },
         'gltf-compression': { type: 'string' },
         'gltf-draco-bits': { type: 'string' },
         'gltf-embed': { type: 'boolean', default: false },
@@ -460,8 +483,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (o['gltf-embed'] && !format.sidecar) return no('onlyFor', { option: 'gltf-embed', format: 'gltfFile' });
   const stepGiven = (['step-schema', 'step-meshes'] as const).find((f) => o[f] !== undefined && o[f] !== false);
   if (stepGiven && !format.step) return no('onlyFor', { option: stepGiven, format: 'step' });
-  const meshOnly = ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-hidden', 'keep-empty',
-    'extras'] as const;
+  const meshOnly = ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-hidden', 'keep-empty'] as const;
   const notStep = meshOnly.find((f) => o[f]);
   if (notStep && format.step) return no('notFor', { option: notStep, format: 'step' });
   const stepSchema = (o['step-schema'] ?? 'ap242') as StepSchema;
@@ -469,6 +491,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('notAllowed', { option: 'step-schema', given: stepSchema, allowed: ['ap242', 'ap214'] });
   }
   if (o['step-meshes'] && stepSchema === 'ap214') return no('needs', { option: 'step-meshes', needs: 'ap242' });
+  // (STEP's only extras are the records, asked for by --mesh-records; glTF's and 3MF's records sit in our extras.)
+  if (o.extras && format.step) return no('notFor', { option: 'extras', format: 'step' });
+  if (o['mesh-records'] && !format.step && !o.extras) return no('needs', { option: 'mesh-records', needs: 'extras' });
   const unitName = o.unit;
   if (unitName !== undefined && !Object.hasOwn(LENGTH_UNITS, unitName)) {
     return no('notAllowed', { option: 'unit', given: unitName, allowed: Object.keys(LENGTH_UNITS) });
@@ -478,7 +503,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const meshing = !format.step || o['step-meshes'];
   const targetGiven = targetsGiven[0];
   if (targetGiven && !meshing) return no('needs', { option: targetGiven[1].split(' ')[0]!, needs: 'meshes' });
-  const meshOpt = (['all-or-nothing', 'keep-failing-faces'] as const).find((f) => o[f]);
+  const meshOpt = (['all-or-nothing', 'keep-failing-faces', 'mesh-records'] as const).find((f) => o[f]);
   if (meshOpt && !meshing) return no('needs', { option: meshOpt, needs: 'meshes' });
   if (o['all-or-nothing'] && o['keep-failing-faces']) {
     return no('together', { options: ['all-or-nothing', 'keep-failing-faces'] });
@@ -590,6 +615,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('read', { input, ...said(e) });
   }
   lap('import');
+  // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges).
+  await initGeom();
   // (A sub-tree right after the import, so only it is healed and meshed.)
   if (o.subtree !== undefined) {
     const node = new TreePaths(scene).find(o.subtree), sub = node && subScene(scene, node);
@@ -626,6 +653,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // The first backend's pool, which heals too, and tidies the results (the fallback's and tessellateScene's).
   let pool: KernePool | undefined;
   let tidier: Tidier | undefined;
+  // Where each part's mesh is triaged: the first backend's pool, else (--workers 0) here, tess-kerne counting either
+  // way.
+  let triage: typeof triageJob = triageJob;
   // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
   // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
   // are CHECK.noJudge, said once.)
@@ -645,8 +675,10 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         pool ??= p;
       } else {
         const mod = (await import(b.module)) as Record<string, new () => Tessellator>;
-        t = new mod[b.export]!();
-        if (options) t = new WithOptions(t, options);
+        const own = new mod[b.export]!();
+        // (Its records measured by FallbackTessellator or tessellateScene here as a pool's worker measures them, so
+        // the target judges alike either way.)
+        t = options ? new WithOptions(own, options) : own;
       }
       // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
       // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
@@ -661,8 +693,14 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     tess = await make(o.backend, backend);
     // (Results tidied in the primary's pool, the fallback's and tessellateScene's, so a large part's tidy doesn't
     // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
-    if (pool) tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
-    if (fallback) tess = new FallbackTessellator(tess, await make(fallbackName, fallback), tidier ? { tidier } : {});
+    if (pool) {
+      tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
+      triage = poolTriage(pool, import.meta.resolve('@ncotb/kerne-workers/triage-job'));
+    }
+    if (fallback) {
+      tess = new FallbackTessellator(tess, await make(fallbackName, fallback),
+        { triage, ...(tidier ? { tidier } : {}) });
+    }
     await tess.init();
   } catch (e) {
     abandon();
@@ -672,8 +710,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
 
   const progress = !o.quiet && (io.stderr as { isTTY?: boolean }).isTTY === true;
   lap('tessellate');
-  // Healing and meshing together: each part meshed once it's healed (a partFeed between them), in one pool. Their
-  // times by part (cad-scene's workTimes), from here.
+  // Every B-rep part heals first, and only then are file meshes judged and chosen, against the healed models (their
+  // measures too); the parts left mesh. Their times by part (cad-scene's workTimes), from here.
   const t0 = performance.now();
   const told = { healed: 0, healing: 0, meshed: 0, meshing: 0 };
   const tell = () => {
@@ -682,75 +720,92 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     io.stderr.write(`\r${healing ? `healing ${told.healed}/${told.healing}${tess ? ', ' : ''}` : ''}`
       + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
   };
-  const feed = healing && tess ? partFeed() : undefined;
   // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
   const own = healing && !pool && workers > 0 ? new KernePool({ workers }) : undefined;
-  const healed = !healing ? Promise.resolve() : (async () => {
+  if (healing) {
     const healer = pool ?? own;
     try {
       await own?.init();
       const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit,
         ...(healer ? { concurrency: workers, healer: poolHealer(healer, import.meta.resolve('@ncotb/cad-heal')) }
-          : {}), ...(feed ? { onReady: feed.push } : {}) };
+          : {}) };
       await healImported(scene, { heal, onProgress: (p) => {
         told.healed = p.done ?? told.healed, told.healing = p.total ?? told.healing;
         tell();
       } });
-      feed?.end();
     } catch (e) {
-      feed?.fail(e);
-      throw e;
+      if (progress) io.stderr.write('\r\x1b[K');
+      tess?.dispose();
+      abandon();
+      return no('heal', { said: (e as Error).message });
     } finally {
       own?.dispose();
     }
-  })();
-  const meshed = !tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
+  }
+  // Each part's export mesh from its file's meshes where one meets the target as its records say (chooseFileMeshes),
+  // those without records judged first against the model (judgeFileMeshes: in the pool, else here); the parts left
+  // mesh.
+  const judge: MeshJudger = pool ? poolJudge(pool, import.meta.resolve('@ncotb/cad-scene'))
+    : async (req) => judgeMeshJob(req);
+  const judged = meshing && target ? await judgeFileMeshes(scene, { judge, target,
+    linearDeflection: deflections.linearDeflection, angularDeflection: deflections.angularDeflection,
+    concurrency: Math.max(1, workers) }) : [];
+  const chosen = meshing && target ? await chooseFileMeshes(scene, { target, ...deflections, forExport: true, triage })
+    : undefined;
+  const parts = partsToMesh(scene);
+  // The B-rep parts written with a file's mesh: glTF's and 3MF's extras carry each part's measures, so with --extras
+  // those are measured without meshing (measureScene).
+  const measuring = meshing && o.extras && (format.gltf || format.threemf)
+    ? scene.parts.flatMap((p, i) => (p.brep && p.meshForExport ? [i] : [])) : [];
+  const [m] = await Promise.allSettled([!tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
-    concurrency: Math.max(1, workers), target: target!, keepFailingFaces, ...(feed ? { ready: feed } : {}),
-    ...(tidier ? { tidier } : {}),
+    concurrency: Math.max(1, workers), target: target!, keepFailingFaces, forExport: true, parts,
+    ...(tidier ? { tidier } : {}), triage,
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
       tell();
     },
-  });
-  const [h, m] = await Promise.allSettled([healed, meshed]);
+  })]);
   if (progress) io.stderr.write('\r\x1b[K');
-  if (h.status === 'rejected') {
-    tess?.dispose();
-    abandon();
-    return no('heal', { said: (h.reason as Error).message });
+  // (In the pool, before it goes; their warnings in the scene's diagnostics.)
+  if (measuring.length && m.status === 'fulfilled') {
+    await measureScene(scene, { parts: measuring, concurrency: Math.max(1, workers),
+      ...(pool ? { measurer: poolMeasurer(pool, import.meta.resolve('@ncotb/cad-scene')) } : {}) });
   }
   tess?.dispose();
   if (m.status === 'rejected') throw m.reason;
   const work = workTimes(scene, t0);
   // (Read after both: healing's are the scene's, meshing's its result's.)
-  const diagnostics: Diagnostic[] = [...scene.diagnostics];
+  const diagnostics: Diagnostic[] = [...scene.diagnostics, ...judged, ...chosen?.diagnostics ?? []];
   if (oracleFailed !== undefined) diagnostics.push(coded('warning', 'pool.oracleFailed', { error: oracleFailed }));
   let meshes = new Map<number, unknown>();
   if (m.value) {
     meshes = m.value.meshes;
     for (const d of m.value.diagnostics) diagnostics.push(d);
   }
-  // (Meshed: healing's wall time is in tessellation's, the two overlapping; `work` splits them.)
+  // (Meshed: healing's wall time is in tessellation's; `work` splits them.)
   lap(tess ? 'tessellate' : 'heal');
 
-  // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails.
+  // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails, the
+  // parts without a B-rep kept with a file mesh in error then among them (best effort writes those as they are).
   const asked = minAngle ?? target?.meshing.minAngle;
-  const wanted = { ...deflections, ...(asked !== undefined ? { minAngle: asked } : {}),
-    ...(target ? { target: target.name } : {}), edges: o['with-edges'], curves: o['with-curves'],
+  // (Each part drawn by its export mesh: the file's chosen, or the one tessellated with forExport.)
+  const wanted = { edges: o['with-edges'], curves: o['with-curves'],
     // (glTF writes a part failing its target as a node without a mesh.)
     bare: format.gltf === true };
-  const failing = target ? failingParts(scene, meshes, target.name, deflections, asked) : [];
-  // (Before the failing parts' levels go, read from them: those with faces withheld, for the summary and --strict;
-  // the faces withheld by criterion and the parts failing for their mesh, for the summary.)
-  const withheldParts = target ? scene.parts.flatMap((p, i) =>
-    (levelOf(p, target.name, deflections, asked)?.withheld?.length ? [i] : [])) : [];
-  const withheldFaces = target ? withheldOf(scene, target.name, deflections, asked) : undefined;
-  const notManifold = target ? notManifoldParts(scene, failing, target.name, deflections, asked) : [];
+  const failing = target ? failingParts(scene, target.name, o['all-or-nothing'] ? chosen?.failing : undefined) : [];
+  // (Before the failing parts' export meshes go, read from them: those with faces withheld, for the summary and
+  // --strict; where their triage's expected counts came from, and the parts failing for their mesh, for the summary.)
+  const withheldParts = target ? scene.parts.flatMap((p, i) => (p.meshForExport?.withheldFaces?.length ? [i] : []))
+    : [];
+  const withheldFaces = target ? withheldOf(diagnostics) : undefined;
+  const expectedFrom = target ? expectedFromOf(scene) : undefined;
+  const notManifold = target ? notManifoldParts(scene, failing, target.name) : [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
       deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
+      ...(expectedFrom ? { expectedFrom } : {}),
       ...(target ? { target: target.name } : {}),
       ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
       ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined });
@@ -777,16 +832,18 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     diagnostics.unshift(coded('warning', 'target.partsFailing', { target: target!.name, parts: failingRefs,
       written: true }));
   }
-  for (const i of failing) scene.parts[i]!.lods = [];
-  // Each part's level made at these deflections and target (the scene holds them, its parts' levels).
+  // (A failing part written without a mesh: its export mesh gone.)
+  for (const i of failing) delete scene.parts[i]!.meshForExport;
   const view = exportView(scene, wanted);
   let written = 0;
   try {
     const w = await format.write(scene, view, {
       name, doubleSided: o['double-sided'], keepHidden: o['keep-hidden'], sidecar, unlitLines: o['unlit-lines'],
       colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
+      meshRecords: o['mesh-records'],
       compression, dracoBits, instancing: o['gltf-instancing'], keepEmpty: o['keep-empty'], stepSchema,
-      stepMeshes: o['step-meshes'], ...(unit !== undefined ? { unit } : {}),
+      // (STEP has a target only with --step-meshes.)
+      ...(target ? { stepMeshes: target.name } : {}), ...(unit !== undefined ? { unit } : {}),
     });
     // (None when embedded, or when there's no buffer: a scene with nothing to draw.)
     if (sidecar && w.sidecar?.length) {
@@ -815,39 +872,53 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
 }
 
 /**
- * The brep parts failing the target named: not meshed at all, or, under a target whose crit-manifold is an error
- * (manufacturing, analysis), meshed at these deflections, smallest angle and target with a face withheld
- * (Lod.withheld: a hole) or not a closed, oriented manifold over its closed shells (Mesh.defectFaces); by index. Under
- * rendering a face withheld leaves its part written with a hole.
+ * The parts convert heals and meshes, by index: those with a B-rep and no export mesh yet (`meshForExport`, one chosen
+ * from the file's meshes); a part with one is written with it as it is.
  */
-export function failingParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, target: string, d: Deflections,
-  minAngle?: number): number[] {
+export function partsToMesh(scene: Scene): number[] {
+  return scene.parts.flatMap((p, i) => (p.brep && !p.meshForExport ? [i] : []));
+}
+
+/**
+ * The brep parts failing the target named, by their export mesh (`meshForExport`, which tessellateScene clears where a
+ * part fails): none, or, under a target whose crit-manifold is an error (manufacturing, analysis), one with a face
+ * withheld (`withheldFaces`: a hole) or not a closed, oriented manifold over its closed shells (`defectFaces`); by
+ * index. Under rendering a face withheld leaves its part written with a hole. `kept`, the parts without a B-rep kept
+ * with a file mesh that has a face in error (chooseFileMeshes' `failing`), are among them.
+ */
+export function failingParts(scene: Scene, target: string, kept?: readonly number[]): number[] {
   const out: number[] = [];
   const manifold = TARGETS[target as TargetName]?.levels['crit-manifold'].error !== undefined;
+  const meshOnly = new Set(kept);
   scene.parts.forEach((part, i) => {
-    if (!part.brep) return;
-    if (!meshes.has(i)) { out.push(i); return; }
-    const lod = levelOf(part, target, d, minAngle);
-    if (manifold && (lod?.withheld?.length || lod?.mesh.defectFaces?.length)) out.push(i);
+    if (!part.brep) {
+      if (meshOnly.has(i)) out.push(i);
+      return;
+    }
+    const m = part.meshForExport;
+    if (!m || (manifold && (m.withheldFaces?.length || m.defectFaces?.length))) out.push(i);
   });
   return out;
 }
 
 /**
- * Of the parts failing the target (failingParts), those failing it for a mesh not a closed, oriented manifold over its
- * closed shells (Mesh.defectFaces), under a target that makes that an error; by index.
+ * Of the parts failing the target (failingParts), those failing it for an export mesh not a closed, oriented manifold
+ * over its closed shells (Mesh.defectFaces), under a target that makes that an error; by index.
  */
-export function notManifoldParts(scene: Scene, failing: readonly number[], target: string, d: Deflections,
-  minAngle?: number): number[] {
+export function notManifoldParts(scene: Scene, failing: readonly number[], target: string): number[] {
   if (TARGETS[target as TargetName]?.levels['crit-manifold'].error === undefined) return [];
-  return failing.filter((i) => levelOf(scene.parts[i]!, target, d, minAngle)?.mesh.defectFaces?.length);
+  return failing.filter((i) => scene.parts[i]!.meshForExport?.defectFaces?.length);
 }
 
 /** A run's progress in healing and meshing: the parts done and the parts to do of each. */
 export interface ConvertProgress {
+  /** Parts healed so far. */
   healed: number;
+  /** Parts to heal; 0 where nothing is healed (--no-heal). */
   healing: number;
+  /** Parts meshed so far. */
   meshed: number;
+  /** Parts to mesh; 0 where nothing is meshed. */
   meshing: number;
 }
 
@@ -871,6 +942,7 @@ export interface ConvertOptions {
 export interface ConvertSummary {
   /** The exit code. */
   exit: number;
+  /** The scene's parts: how many, how many have a B-rep model, and what became of them. */
   parts: { total: number; brep: number;
     /** B-rep parts tessellated; absent when nothing was (STEP output without --step-meshes). */
     tessellated?: number;
@@ -889,20 +961,25 @@ export interface ConvertSummary {
      * a target that makes that an error (manufacturing, analysis), with or without a face withheld; empty without one.
      */
     notManifold: PartRef[] };
+  /** The triangles in the output, each placement of a part counted. */
   triangles: number;
+  /** The bytes written: the output and any files beside it (a .gltf's buffers). */
   bytesWritten: number;
-  /** The meshing profile (custom where the deflections are no profile's), the deflections, the target. */
+  /** The meshing profile; custom where the deflections are no profile's. */
   profile: string;
+  /** The deflections asked of the backends. */
   deflections: Deflections;
+  /** The target meshed for; absent where nothing was meshed. */
   target?: string;
+  /** Whether the parts' B-rep models were healed (--heal, the default). */
   healed: boolean;
   /**
-   * import, export; meshed, `tessellate` (healing's wall time in it: they overlap) and `work` (each phase's parts'
+   * import, export; meshed, `tessellate` (healing's wall time in it) and `work` (each phase's parts'
    * time, cad-scene's workTimes); not meshed, `heal` where healed.
    */
   times: { import: number; heal?: number; tessellate?: number; export?: number; work?: WorkTimes };
   /** Each mesh cache's counts (its name where there are several). */
-  caches: { name: string; hits: number; failureHits: number; misses: number; errors: number }[];
+  caches: { name: string; hits: number; misses: number; errors: number }[];
   /** The counts by severity, and every diagnostic said (the text's, all of them), as codes and data. */
   diagnostics: { errors: number; warnings: number; notes: number; list: SaidDiagnostic[] };
   /**
@@ -910,12 +987,57 @@ export interface ConvertSummary {
    * counted under each).
    */
   withheld?: { faces: number; byCriterion: Partial<Record<Criterion, number>> };
+  /**
+   * Under a target: the parts meshed, by where triage took crit-triangles' expected counts from (Mesh.expectedFrom):
+   * the backend's reported ones, counted by tess-kerne (the triage job, in the pool or here), or none.
+   */
+  expectedFrom?: Record<ExpectedFrom, number>;
   /** --keep-failing: kerne kept the faces it would fail, for debugging. */
   keptFailing: boolean;
   /** The backend's pool's time per part in ms (0: none); absent without a pool. */
   timeoutMs?: number;
   /** Meshed (a FallbackTessellator), what its fallback backend meshed: fallbackOf. */
   fallback?: FallbackCounts;
+  /** Under a target, each part's mesh in the output and where it came from (exportMeshesOf), in part order. */
+  exportMeshes?: ExportMeshRef[];
+}
+
+/** A part's mesh in the output (ConvertSummary.exportMeshes): where it came from, and how it was made. */
+export interface ExportMeshRef extends PartRef {
+  /** Meshed by this run, read from the input file, or none (the part written without a mesh, or not placed). */
+  from: 'tessellated' | 'file' | 'none';
+  /** Tessellated: the backend that meshed it (TessellationParameters.primaryBackend). */
+  backend?: string;
+  /** Tessellated: that backend's version. */
+  backendVersion?: string;
+  /** Tessellated with a fallback backend: its name; absent: none. */
+  fallbackBackend?: string;
+  /** Tessellated: how many of its faces the fallback made, or 'all' for the whole part; absent: none. */
+  fromFallback?: number | 'all';
+  /** How many faces were withheld from it (in error under the target); absent: none. */
+  withheld?: number;
+}
+
+/**
+ * Each part's mesh in the output, as the view writes it, and where it came from: a mesh tessellateScene made
+ * (`provenance` 'tessellated', its `tessParams`), else the file's (the only other meshes convert writes), else none.
+ */
+export function exportMeshesOf(scene: Scene, view: ExportView): ExportMeshRef[] {
+  const written = new Map<number, Mesh>();
+  for (const l of view.looks) written.set(l.part, l.mesh);
+  return scene.parts.map((p, i) => {
+    const id = p.sources[0]?.id, m = written.get(i);
+    const ref: PartRef = { part: i, ...(id !== undefined ? { id } : {}) };
+    if (!m) return { ...ref, from: 'none' };
+    const withheld = m.withheldFaces?.length ? { withheld: m.withheldFaces.length } : {};
+    const t = m.provenance === 'tessellated' ? m.tessParams : undefined;
+    if (!t) return { ...ref, from: 'file', ...withheld };
+    const fb = m.facesFromFallback;
+    return { ...ref, from: 'tessellated', backend: t.primaryBackend, backendVersion: t.primaryBackendVersion,
+      ...(t.fallbackBackend !== undefined ? { fallbackBackend: t.fallbackBackend } : {}),
+      ...(fb === 'all' ? { fromFallback: 'all' as const } : fb?.length ? { fromFallback: fb.length } : {}),
+      ...withheld };
+  });
 }
 
 /**
@@ -923,36 +1045,64 @@ export interface ConvertSummary {
  * thrown one's as `threw:` and its `errorCode`, else `threw`), and the parts with faces by it (`fallback.faces`) and
  * those faces.
  */
-export interface FallbackCounts { whole: number; wholeBy: Record<string, number>; parts: number; faces: number }
+export interface FallbackCounts {
+  /** The parts the fallback meshed whole. */
+  whole: number;
+  /** `whole` by why, keyed as this type's comment says. */
+  wholeBy: Record<string, number>;
+  /** The parts with some of their faces meshed by the fallback. */
+  parts: number;
+  /** Those faces, over all those parts. */
+  faces: number;
+}
 
-/** Where summaryJson puts the diagnostics' list: a value no summary has. */
-const LIST_HOLE = '\u0000list';
+/** Where summaryJson puts the diagnostics' list and the export meshes: values no summary has. */
+const LIST_HOLE = '\u0000list', MESHES_HOLE = '\u0000exportMeshes';
 
 /**
- * --summary-json's text in pieces: the summary as JSON, indented, its diagnostics' list one entry a line, so a
- * long list never makes one string.
+ * --summary-json's text in pieces: the summary as JSON, indented, its diagnostics' list and its export meshes one
+ * entry a line, so a long list never makes one string.
  */
 export function* summaryJson(s: ConvertSummary): Generator<string> {
   const { list, ...counts } = s.diagnostics;
-  const text = JSON.stringify({ ...s, diagnostics: { ...counts, list: LIST_HOLE } }, null, 2);
-  const hole = `"list": ${JSON.stringify(LIST_HOLE)}`, at = text.indexOf(hole);
-  yield `${text.slice(0, at)}"list": [`;
-  for (let i = 0; i < list.length; i++) yield `${i ? ',' : ''}\n      ${JSON.stringify(list[i])}`;
-  yield `${list.length ? '\n    ' : ''}]${text.slice(at + hole.length)}\n`;
+  const text = JSON.stringify({ ...s, diagnostics: { ...counts, list: LIST_HOLE },
+    ...(s.exportMeshes ? { exportMeshes: MESHES_HOLE } : {}) }, null, 2);
+  // (Each list where its hole is, in the text's order, entries indented one level below the key's.)
+  const holes = [{ key: 'list', hole: LIST_HOLE, items: list as readonly unknown[], pad: '    ' },
+    ...(s.exportMeshes ? [{ key: 'exportMeshes', hole: MESHES_HOLE, items: s.exportMeshes, pad: '  ' }] : [])]
+    .map((h) => ({ ...h, text: `"${h.key}": ${JSON.stringify(h.hole)}` }))
+    .map((h) => ({ ...h, at: text.indexOf(h.text) })).sort((a, b) => a.at - b.at);
+  let from = 0;
+  for (const h of holes) {
+    const key = h.text, at = h.at;
+    yield `${text.slice(from, at)}"${h.key}": [`;
+    for (let i = 0; i < h.items.length; i++) yield `${i ? ',' : ''}\n${h.pad}  ${JSON.stringify(h.items[i])}`;
+    yield `${h.items.length ? `\n${h.pad}` : ''}]`;
+    from = at + key.length;
+  }
+  yield `${text.slice(from)}\n`;
 }
 
 /** A diagnostic in the summary: what code reads of it (its message is for people: the text's). */
 export type SaidDiagnostic = Pick<Diagnostic, 'severity' | 'code' | 'data' | 'source'>;
 
 /** A part in the summary: its index in the scene, and its source's id (a STEP part's representation). */
-export interface PartRef { part: number; id?: number | string }
+export interface PartRef {
+  /** Its index in the scene's parts. */
+  part: number;
+  /** Its source's id; absent where it has none. */
+  id?: number | string;
+}
 
 /**
  * A B-rep part without a mesh: its errors (severity error, the part their source), each its code and the whole of its
  * data (`mesh.partFailed`'s backend and kind; `tessellation.failed`'s and `fallback.failedToo`'s `errorCode`, a
  * pool's `cpuTimeout` or `timeout`), in the order said.
  */
-export interface FailedPart extends PartRef { errors: { code: string; data: unknown }[] }
+export interface FailedPart extends PartRef {
+  /** Its errors, as this type's comment says. */
+  errors: { code: string; data: unknown }[];
+}
 
 /** The B-rep parts without a mesh, by index, each with its errors (by its source: the part's first). */
 export function failedParts(scene: Scene, meshes: ReadonlyMap<number, unknown>, diagnostics: readonly Diagnostic[]) {
@@ -988,13 +1138,14 @@ export function fallbackOf(diagnostics: readonly Diagnostic[]): FallbackCounts {
   return out;
 }
 
-/** The summary's facts, from the run; what it reads from the parts' levels read before the failing parts' go. */
+/** The summary's facts, from the run; what it reads of the export meshes read before the failing parts' go. */
 export function summaryOf(scene: Scene, r: { exit: number; meshed: number | undefined;
   meshes: ReadonlyMap<number, unknown>; view: ExportView;
   written: number; times: Record<string, number>; healed: boolean; work?: WorkTimes;
   cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
   failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
-  withheldFaces?: ConvertSummary['withheld']; target?: string; minAngle?: number;
+  withheldFaces?: ConvertSummary['withheld']; expectedFrom?: ConvertSummary['expectedFrom']; target?: string;
+  minAngle?: number;
   keptFailing: boolean; timeoutMs?: number; fallback?: boolean }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
@@ -1028,48 +1179,42 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
       ...(r.exit === 4 ? {} : { export: t.export! }), ...(meshed && r.healed && r.work ? { work: r.work } : {}) },
     caches: [...r.cached].map(([name, c]) => {
       const s = c.stats();
-      return { name, hits: s.hits, failureHits: s.failureHits, misses: s.misses, errors: s.errors };
+      return { name, hits: s.hits, misses: s.misses, errors: s.errors };
     }),
     diagnostics: { errors: count('error'), warnings: count('warning'), notes: count('info'),
       list: r.diagnostics.map((d) => ({ severity: d.severity, code: d.code, data: d.data,
         ...(d.source ? { source: d.source } : {}) })) },
     ...(r.withheldFaces ? { withheld: r.withheldFaces } : {}),
+    ...(r.expectedFrom ? { expectedFrom: r.expectedFrom } : {}),
     keptFailing: r.keptFailing,
     ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
     ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
+    ...(r.target ? { exportMeshes: exportMeshesOf(scene, r.view) } : {}),
   };
 }
 
-/** The level a part was meshed at for these deflections, smallest angle and target (failingParts', the summary's). */
-function levelOf(part: Scene['parts'][number], target: string, d: Deflections, minAngle?: number): Lod | undefined {
-  return part.lods.find((l) => l.from === 'tessellated' && l.target === target
-    && l.linearDeflection === d.linearDeflection && l.angularDeflection === d.angularDeflection
-    && l.edgeAngularDeflection === edgeAngle(d) && l.minAngle === minAngle);
+/** The parts with an export mesh, by where its triage took its expected counts from (Mesh.expectedFrom). */
+function expectedFromOf(scene: Scene): Record<ExpectedFrom, number> {
+  const out: Record<ExpectedFrom, number> = { reported: 0, counted: 0, none: 0 };
+  for (const p of scene.parts) {
+    const from = p.meshForExport?.expectedFrom;
+    if (from) out[from]++;
+  }
+  return out;
 }
 
 /**
- * The faces withheld under the target (each level's Lod.withheld), and how many are in error by each criterion: their
- * records classed again as the target's judge classed them (cad-scene's classifyAll, at the level's deflections, the
- * linear one floored as the target floors it).
+ * The faces withheld under the target, and how many are in error by each criterion, as tessellateScene's triage
+ * classed them: each part's `target.summary` (its withheld faces, and its faces in error by criterion: the same faces
+ * wherever any are withheld, none being kept).
  */
-export function withheldOf(scene: Scene, target: string, d: Deflections, minAngle?: number): NonNullable<
-  ConvertSummary['withheld']> {
-  const t = TARGETS[target as TargetName]!;
+export function withheldOf(diagnostics: readonly Diagnostic[]): NonNullable<ConvertSummary['withheld']> {
   const by: Partial<Record<Criterion, number>> = {};
   let faces = 0;
-  for (const part of scene.parts) {
-    const lod = levelOf(part, target, d, minAngle);
-    if (!lod?.withheld?.length || !lod.records) continue;
-    const withheld = new Set(lod.withheld);
-    faces += withheld.size;
-    // (Judged as tessellateScene judged it: at the deflection the target floors the part's to.)
-    const lin = part.brep ? deflectionFor(t, lod.linearDeflection!, modelSize(part.brep.model)) : lod.linearDeflection!;
-    const { faces: classed } = classifyAll(lod.records, t, { linearDeflection: lin,
-      angularDeflection: lod.angularDeflection! });
-    for (const f of classed) {
-      if (!withheld.has(f.entityId)) continue;
-      for (const x of CRITERIA) if (f.criteria[x].class === 'error') by[x] = (by[x] ?? 0) + 1;
-    }
+  for (const d of diagnostics) {
+    if (!hasCode(d, 'target.summary') || !d.data.withheld.length) continue;
+    faces += d.data.withheld.length;
+    for (const e of d.data.errors) if (e.faces.length) by[e.criterion] = (by[e.criterion] ?? 0) + e.faces.length;
   }
   return { faces, byCriterion: by };
 }
@@ -1101,8 +1246,18 @@ export function summaryText(d: ConvertSummary, diagnostics: readonly Diagnostic[
         + `(${pc(1 - t.work.healShare)})\n`;
     }
   }
+  if (d.exportMeshes) {
+    const n = { tessellated: 0, file: 0, none: 0 };
+    let fallback = 0;
+    for (const m of d.exportMeshes) {
+      n[m.from]++;
+      if (m.fromFallback !== undefined) fallback++;
+    }
+    text += `meshes written: ${n.tessellated} tessellated (${fallback} with faces by the fallback), ${n.file} from `
+      + `the file; parts without one: ${n.none}\n`;
+  }
   for (const c of d.caches) {
-    text += `cache${d.caches.length > 1 ? ` (${c.name})` : ''}: ${c.hits} hits (${c.failureHits} failures), `
+    text += `cache${d.caches.length > 1 ? ` (${c.name})` : ''}: ${c.hits} hits, `
       + `${c.misses} misses${c.errors ? `, ${c.errors} errors` : ''}\n`;
   }
   if (d.keptFailing) text += 'debugging (--keep-failing): kerne kept the faces it would fail for their mesh\n';

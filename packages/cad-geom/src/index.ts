@@ -9,9 +9,11 @@ import { BrepFormatError } from '@ncotb/cad-brep';
 
 /** result.h's Status, by code. */
 export const STATUS = ['ok', 'unsupported', 'outOfDomain', 'singular', 'noConvergence', 'invalidModel'] as const;
+/** A result's status: 'ok', or why there's no answer (result.h's Status). */
 export type Status = (typeof STATUS)[number];
 /** result.h's Certainty, by code. */
 export const CERTAINTY = ['unique', 'ambiguous', 'none'] as const;
+/** Whether an answer is the only one within tolerance ('unique'), one of several ('ambiguous'), or unknown ('none'). */
 export type Certainty = (typeof CERTAINTY)[number];
 /** surface.h's Singularity kinds, by code. */
 export const SINGULARITY = ['pole', 'apex', 'normalVanishes'] as const;
@@ -19,10 +21,13 @@ export const SINGULARITY = ['pole', 'apex', 'normalVanishes'] as const;
 export const PCURVE_METHOD = ['none', 'planeAffine', 'isoLine', 'affineFeet', 'traced'] as const;
 /** Why a trace stopped short (project.h's StopWhy). */
 export const STOP_WHY = ['none', 'noConvergence', 'jump', 'poleLine', 'degenerate', 'fold'] as const;
+/** Why a trace stopped short of its curve's end, by name (STOP_WHY). */
 export type StopWhy = (typeof STOP_WHY)[number];
 /** project.h's EndCheck: a traced result's end against the end search's feet there. */
 export const END_CHECK = ['unchecked', 'same', 'periods', 'seamOther', 'different', 'vertexOff'] as const;
+/** A traced projection's end against its vertex's feet, by name (END_CHECK). */
 export type EndCheck = (typeof END_CHECK)[number];
+/** How a p-curve was made, by name (PCURVE_METHOD): none, a plane's map, an iso-line, fitted to feet, or traced. */
 export type PcurveMethod = (typeof PCURVE_METHOD)[number];
 
 /** What a Geometry refuses, a caller's bug, by GeometryError's code: its data. */
@@ -30,17 +35,36 @@ export interface GeometryErrorData {
   /** Used after dispose(). */
   disposed: Record<string, never>;
   /** setDeflection's deflection, not a number at least 0. */
-  deflection: { deflection: number };
+  deflection: {
+    /** The value refused. */
+    deflection: number;
+  };
   /** paramAtLength's lengths, not one per parameter. */
-  lengths: { params: number; lengths: number };
+  lengths: {
+    /** How many parameters were given. */
+    params: number;
+    /** How many lengths were given. */
+    lengths: number;
+  };
   /**
    * The module isn't the one this layer speaks to (stale, or its glue from another build): a function it lacks
    * (cg_api_version where it has none), or its API version and this layer's.
    */
-  module: { missing?: string; version?: { have: number; want: number } };
+  module: {
+    /** The function the module lacks. */
+    missing?: string;
+    /** The module's API version (`have`) and this layer's (`want`). */
+    version?: {
+      /** The module's. */
+      have: number;
+      /** This layer's. */
+      want: number;
+    };
+  };
   /** geomModule() called before a host loaded the module (init). */
   notReady: Record<string, never>;
 }
+/** A GeometryError's kind: a key of GeometryErrorData. */
 export type GeometryErrorCode = keyof GeometryErrorData;
 
 const GEOMETRY_ERROR_MESSAGES: { readonly [C in GeometryErrorCode]: (d: GeometryErrorData[C]) => string } = {
@@ -53,9 +77,16 @@ const GEOMETRY_ERROR_MESSAGES: { readonly [C in GeometryErrorCode]: (d: Geometry
   notReady: () => 'cad-geom: the module is not loaded: await init() at startup, before geomModule()',
 };
 
-/** A Geometry's refusal: `code` its kind, `data` its facts, the message made from them. */
+/**
+ * A Geometry's refusal, a caller's bug (problems in a model are statuses, never throws): `code` its kind, `data` its
+ * facts (GeometryErrorData: 'disposed' a call after dispose(), 'deflection' setDeflection's below 0, 'lengths'
+ * paramAtLength's lengths not one per parameter, 'module' a module this layer doesn't speak to, stale or its glue from
+ * another build, 'notReady' geomModule() before init()), the message made from them.
+ */
 export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> extends Error {
+  /** The kind of refusal. */
   readonly code: C;
+  /** Its facts, by kind (GeometryErrorData). */
   readonly data: GeometryErrorData[C];
 
   constructor(code: C, data: GeometryErrorData[C]) {
@@ -67,7 +98,7 @@ export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> exte
 }
 
 /** The module's C API version this layer speaks (cg_api_version). */
-const API_VERSION = 4;
+const API_VERSION = 7;
 
 type Fn = (...args: number[]) => number;
 interface GeomExports {
@@ -96,6 +127,7 @@ export interface GeomInitOptions {
 
 /** A loaded module: pass it to Geometry (one module serves any number of models). */
 export interface GeomModule {
+  /** The module's memory and its C API's functions, for this layer's use. */
   readonly exports: GeomExports;
 }
 
@@ -165,11 +197,15 @@ export interface Batch {
   statuses: Uint8Array;
 }
 
+/** A curve row's domain (curveInfo). */
 export interface CurveInfo {
+  /** 'ok', or why the row's curve couldn't be made (then the rest is meaningless). */
   status: Status;
+  /** 3 for a 3D curve, 2 for a p-curve. */
   dim: number;
   /** The natural range; infinite ends as infinities. */
   lo: number;
+  /** The range's end; see `lo`. */
   hi: number;
   /** 0 where not periodic. */
   period: number;
@@ -193,6 +229,7 @@ export interface Bounds extends Batch {
 export interface Inversions extends Batch {
   /** Per point: the parameter (curves: 1 each; surfaces: u, v). */
   params: Float64Array;
+  /** Per point: its distance from its foot (mm). */
   distance: Float64Array;
   /** Per point, 3: the foot. */
   foot: Float64Array;
@@ -200,22 +237,54 @@ export interface Inversions extends Batch {
   certainty: Uint8Array;
   /** Per point: how many alternatives; they are in `alternatives`, point by point (surfaces' as u, v pairs). */
   alternativeCount: Int32Array;
+  /**
+   * The parameters of other feet (more than tol from the best) whose distance is within tol of the best's; the same
+   * foot at another parameter (a seam, a pole) is a flag, not an alternative.
+   */
   alternatives: Float64Array;
   /** Curves: 1 where on the seam. Surfaces: 1 onSeamU, 2 onSeamV, 4 atSingularity. */
   flags: Uint8Array;
 }
 
+/** Results computed to a relative tolerance (arcLength, paramAtLength), with each one's error estimate. */
 export interface Estimates extends Batch {
+  /** Per item: the value (a length, or a parameter). */
   value: Float64Array;
+  /** Per item: its error's estimate, in the value's units. */
   error: Float64Array;
 }
 
+/** A surface row's domain (surfaceInfo). */
 export interface SurfaceInfo {
+  /** 'ok', or why the row's surface couldn't be made (then the rest is meaningless). */
   status: Status;
+  /** The u range; infinite ends as infinities. */
   u: [number, number];
+  /** The v range; infinite ends as infinities. */
   v: [number, number];
+  /** 0 where not periodic in u. */
   uPeriod: number;
+  /** 0 where not periodic in v. */
   vPeriod: number;
+}
+
+/** The kinds a rational B-spline can be proven exactly (Geometry.elementary). */
+export const ELEMENTARY_KIND = ['cylinder', 'cone', 'sphere', 'torus'] as const;
+
+/** A rational B-spline surface proven exactly elementary (Geometry.elementary). */
+export interface ElementarySurface {
+  /** Which shape the surface is. */
+  kind: (typeof ELEMENTARY_KIND)[number];
+  /** A point on the axis: the sphere's and torus's centre, the cone's at `radius` from its axis. */
+  centre: [number, number, number];
+  /** The axis's unit direction (a cone's radius grows along it); for a sphere (0, 0, 1), meaning nothing. */
+  axis: [number, number, number];
+  /** The cylinder's or sphere's radius, the cone's at `centre`, the torus's major radius (mm). */
+  radius: number;
+  /** The cone's semi-angle (radians), the torus's minor radius (mm); 0 otherwise. */
+  second: number;
+  /** An upper bound on how far any point of the B-spline lies from the elementary surface (mm). */
+  residual: number;
 }
 
 export interface SurfaceEvals extends Batch {
@@ -223,10 +292,19 @@ export interface SurfaceEvals extends Batch {
   values: Float64Array;
 }
 
+/**
+ * A place where a surface's parameterization degenerates (surface.h's Singularity): along an iso-line every point is
+ * one 3D point (a sphere's pole, a cone's apex, collapsed rows of B-spline poles), or the normal vanishes without a
+ * collapse.
+ */
 export interface Singularity {
+  /** pole or apex: an iso-line collapsed to `point`; normalVanishes: S_u x S_v = 0 with no collapse. */
   kind: (typeof SINGULARITY)[number];
+  /** The iso-line is u = at (v free); else v = at (u free). */
   isoU: boolean;
+  /** The fixed parameter's value. */
   at: number;
+  /** The 3D point the iso-line collapses to (unused for normalVanishes). */
   point: [number, number, number];
 }
 
@@ -243,16 +321,29 @@ function faceStatus(code: number): FaceStatus {
   return code >= 100 ? FACE_STATUS[code - 100]! : STATUS[code]!;
 }
 
+/** Whether a point's x, y and (where given) z are finite. */
+const finitePoint = (p: ArrayLike<number>) =>
+  Number.isFinite(p[0]) && Number.isFinite(p[1]) && (p.length < 3 || Number.isFinite(p[2]));
+
+/** A face's loops as the face API reads them (faceInfo). */
 export interface FaceInfo {
+  /** 'ok', or why the face can't be read (then the rest is zero or NaN). */
   status: FaceStatus;
   /** The 3D tolerance its (u, v) ones come from. */
   tolerance: number;
+  /** Its surface's u period as it closes in fact (0 where it doesn't). */
   uPeriod: number;
+  /** Its surface's v period as it closes in fact (0 where it doesn't). */
   vPeriod: number;
   /** Its edge loops (vertex loops aside). */
   loops: number;
   /** Its pole lines: u = at (isoU) or v = at. */
-  poles: { isoU: boolean; at: number }[];
+  poles: {
+    /** The line is u = at; else v = at. */
+    isoU: boolean;
+    /** The fixed parameter's value. */
+    at: number;
+  }[];
   /** Its coedges whose p-curve range is the p-curve's own, its curve's parameters missing its vertices. */
   ownRanges: number;
   /** Its coedges without a p-curve, or with one wholly off the surface's domain, their edges' curves projected. */
@@ -264,12 +355,15 @@ export interface FaceInfo {
    * mesher's rule): the curve off the surface, or no fit within it; and the worst such p-curve's deviation.
    */
   placedOffSurface: number;
+  /** Of those placed, the ones whose fit wasn't within the edge's tolerance. */
   placedUnfitted: number;
+  /** The worst placed p-curve's deviation (mm). */
   placedError: number;
 }
 
 /** One piece of a p-curve (project.h's PcurvePiece): a 2D curve over t, or a jump along a pole line. */
 export interface PcurvePiece {
+  /** The 3D curve's parameters the piece covers. */
   t: [number, number];
   /**
    * The curve in the model's form (cad-brep's CURVE_LAYOUTS, dim 2): its kind, reals and ints; kind 0 where it has
@@ -277,13 +371,19 @@ export interface PcurvePiece {
    * o = affine[6..8]).
    */
   kind: number;
+  /** The curve's reals, as a model's pool holds them. */
   reals: Float64Array;
+  /** The curve's integers, as a model's pool holds them. */
   ints: Int32Array;
+  /** Where kind is 0: the plane's map, 9 numbers (above). */
   affine: Float64Array;
   /** A jump along a pole line at t[0] == t[1], from `from` to `to`, with no curve. */
   poleLine: boolean;
+  /** A pole line's (u, v) at its start. */
   from: [number, number];
+  /** A pole line's (u, v) at its end. */
   to: [number, number];
+  /** unique where the piece's feet are one branch throughout. */
   certainty: Certainty;
   /** The largest 3D distance from the surface at the piece to the curve (mm, measured between samples too). */
   error: number;
@@ -291,26 +391,36 @@ export interface PcurvePiece {
 
 /** localFoot's results, per point (Geometry.localFoot). */
 export interface LocalFeet {
+  /** 'ok', or why the row's surface couldn't be made (then the arrays are empty). */
   status: Status;
+  /** Per point, 2: the foot's (u, v), continued from its start (periodic parameters not reduced). */
   uv: Float64Array;
+  /** Per point, 3: the surface's point at `uv`. */
   point: Float64Array;
+  /** Per point: its distance from that point (mm). */
   distance: Float64Array;
   /** A STATUS code each. */
   statuses: Uint8Array;
+  /** Per point, where ok against a side of a direction that isn't periodic: 0 u lo, 1 u hi, 2 v lo, 3 v hi; else -1. */
   side: Int32Array;
 }
 
+/** project.h's EndFoot kinds, by code. */
 export const END_FOOT_KIND = ['point', 'seamPair', 'pole'] as const;
 
 /** A foot of a vertex on a face (project.h's EndFoot). */
 export interface EndFoot {
   /** point: one (u, v); seamPair: on a seam, `twin` the other side's copy; pole: its free coordinate any in `free`. */
   kind: (typeof END_FOOT_KIND)[number];
+  /** The foot's (u, v). */
   uv: [number, number];
+  /** A seamPair's other copy, a period over. */
   twin: [number, number];
   /** A pole's free coordinate is u (else v), over `free`. */
   poleU: boolean;
+  /** A pole's free coordinate's range. */
   free: [number, number];
+  /** The vertex's distance from the foot (mm). */
   distance: number;
   /** unique: the only foot within tol of the nearest. */
   certainty: Certainty;
@@ -318,11 +428,19 @@ export interface EndFoot {
 
 /** A projection (project.h's Pcurve): its status ok promises error <= tol. */
 export interface Pcurve {
+  /**
+   * ok: every piece made, error <= tol. invalidModel: the curve is off the surface by more than tol (`offSurface`), the
+   * feet's p-curve given still. noConvergence: one was made but its error stays above tol. singular: the whole range is
+   * at one singular point. unsupported: none made.
+   */
   status: Status;
+  /** How it was made. */
   method: PcurveMethod;
+  /** unique where the feet are one branch throughout; ambiguous where another foot is within tol (`tAmbiguous`). */
   certainty: Certainty;
   /** On a seam: `seamTwin` is the other side's copy, a period up. */
   seamU: boolean;
+  /** As seamU, on a v seam. */
   seamV: boolean;
   /**
    * The largest distance from the curve to the surface (mm, measured; where a span's control hull leaves the surface's
@@ -336,8 +454,11 @@ export interface Pcurve {
    * No pieces then; offSurface covers the feet it had (a lower bound).
    */
   stopped: boolean;
+  /** Where the trace stopped (the curve's parameter). */
   stopAt: number;
+  /** Its last foot's distance from the curve (mm). */
   stopDistance: number;
+  /** Why it stopped. */
   stopWhy: StopWhy;
   /**
    * projectCoedge, traced (and affineFeet) results: the start's and end's check against their vertices' feet (the
@@ -346,10 +467,16 @@ export interface Pcurve {
    * ambiguous); `endAlternatives` the feet's (u, v) for the last two, (u, v) pairs.
    */
   endCheck: [EndCheck, EndCheck];
+  /** At the start and the end: the feet's (u, v) pairs where the check is different or vertexOff, else empty. */
   endAlternatives: [Float64Array, Float64Array];
+  /** The largest distance in 3D between the p-curve's points on the surface and the curve, measured between samples
+   * (status ok promises error <= tol). */
   error: number;
+  /** The curve's parameters where another foot is within tol of the traced one (a fold, another sheet). */
   tAmbiguous: Float64Array;
+  /** The p-curve: one piece, or several where it's cut at poles. */
   pieces: PcurvePiece[];
+  /** Where the curve lies on a seam (seamU, seamV): the other side's copy, a period up; else none. */
   seamTwin: PcurvePiece[];
   /** projectCoedge: the coedge's use takes `seamTwin`. */
   takesTwin: boolean;
@@ -357,6 +484,7 @@ export interface Pcurve {
   range: [number, number];
   /** Per sample parameter asked: (u, v) of `pieces` (NaN where none covers it), and of `seamTwin` where on a seam. */
   uv: Float64Array;
+  /** As `uv`, of `seamTwin`; empty where there's no twin. */
   twinUv: Float64Array;
 }
 
@@ -392,31 +520,53 @@ function readPcurve(v: Float64Array, n: number): Pcurve {
     twinUv: seamTwin.length ? v.slice(at, at + 2 * n) : new Float64Array() };
 }
 
+/** What project's p-curve must meet: its ends' (u, v), and the parameters to sample it at. */
 export interface ProjectOptions {
-  /** (u, v) the p-curve must start or end at (a period's difference is unwrapped; a pole's free parameter). */
+  /** (u, v) the p-curve must start at (a period's difference is unwrapped; a pole's free parameter). */
   start?: [number, number];
+  /** (u, v) the p-curve must end at, as `start`. */
   end?: [number, number];
   /** Parameters to give the p-curve's (u, v) at (`uv`, `twinUv`). */
   samples?: ArrayLike<number>;
 }
 
+/** Points classified against a face's loops (classifyOnFace). */
 export interface FaceSides {
+  /** 'ok', or why the face can't be read (then the arrays are empty). */
   status: FaceStatus;
   /** Per point: a SIDE code. */
   sides: Uint8Array;
+  /** Per point: a STATUS code. */
   statuses: Uint8Array;
   /** Per point: the (u, v) tolerance it was classified at. */
   tolerance: Float64Array;
 }
 
+/** One of a face's loops against itself (selfIntersectFace). */
 export interface FaceSelf {
+  /** 'ok', or why the face can't be read (then the counts are 0). */
   status: FaceStatus;
   /** selfIntersect2's status. */
   self: Status;
+  /** Where the loop crosses itself. */
   crossings: number;
+  /** Where it touches itself without crossing. */
   touches: number;
+  /** Stretches where it runs over itself. */
   overlaps: number;
-  points: { ta: number; tb: number; u: number; v: number; tangent: boolean }[];
+  /** The crossings and touches. */
+  points: {
+    /** The loop's parameter at the first passage. */
+    ta: number;
+    /** The loop's parameter at the second passage. */
+    tb: number;
+    /** The point's u. */
+    u: number;
+    /** The point's v. */
+    v: number;
+    /** The passages meet tangentially. */
+    tangent: boolean;
+  }[];
 }
 
 /** An argument of a call: input numbers copied in, or an output of a type and size allocated for it. */
@@ -425,11 +575,15 @@ type Out = { out: 'f64' | 'u8' | 'i32'; n: number };
 type Arg = number | In | Out;
 
 /**
- * The queries on one model's buffer, copied into the module once. `dispose` frees it (the module's memory isn't
- * collected with the object).
+ * The queries on one model's buffer, copied into the module once: each for a curve or surface row over a batch of
+ * parameters or points, results in typed arrays, statuses and certainties per item as codes (STATUS, CERTAINTY); a row
+ * that can't be made says why in `status` rather than throwing. `dispose` (or `using`) frees it (the module's memory
+ * isn't collected with the object).
  */
 export class Geometry {
+  /** The model's curve rows. */
   readonly curves: number;
+  /** The model's surface rows. */
   readonly surfaces: number;
   private readonly x: GeomExports;
   private handle: number;
@@ -452,10 +606,12 @@ export class Geometry {
     return new Geometry(await init(), buffer);
   }
 
+  /** Frees the model's copy in the module; any call after throws GeometryError 'disposed'. Calling it again is safe. */
   dispose(): void {
     if (this.handle >= 0) this.fn('model_free')(this.handle);
     this.handle = -1;
   }
+  /** dispose(), for `using`. */
   [Symbol.dispose](): void {
     this.dispose();
   }
@@ -469,8 +625,18 @@ export class Geometry {
     }
   }
 
+  /**
+   * The part's size, about its box's diagonal (part_size.h's partSize: vertices, edges' curves and faces' surfaces
+   * sampled, surface items over their domains): the length tess-kerne's maxEdge is a fraction of, the one definition
+   * judging any backend's mesh by that limit takes. 0 for a part with no geometry it samples.
+   */
+  partSize(): number {
+    return this.fn('model_part_size')(this.live());
+  }
+
   // -- Curves.
 
+  /** Curve `row`'s dimension, natural range and period. */
   curveInfo(row: number): CurveInfo {
     const [s, out] = this.call('curve_info', row, { out: 'f64', n: 4 });
     const o = out as Float64Array;
@@ -486,12 +652,22 @@ export class Geometry {
   }
 
   /** The breaks in [lo, hi] (r's ends included), or empty with the status where there's no curve. */
-  curveBreaks(row: number, lo: number, hi: number): { status: Status; breaks: Float64Array } {
+  curveBreaks(row: number, lo: number, hi: number): {
+    /** 'ok', or why the row's curve couldn't be made. */
+    status: Status;
+    /** In increasing order. */
+    breaks: Float64Array;
+  } {
     return this.list('curve_breaks', row, lo, hi);
   }
 
   /** The speed's zeros in [lo, hi]. */
-  curveSingular(row: number, lo: number, hi: number): { status: Status; params: Float64Array } {
+  curveSingular(row: number, lo: number, hi: number): {
+    /** 'ok', or why the row's curve couldn't be made. */
+    status: Status;
+    /** The parameters where the speed is zero. */
+    params: Float64Array;
+  } {
     const r = this.list('curve_singular', row, lo, hi);
     return { status: r.status, params: r.breaks };
   }
@@ -525,6 +701,24 @@ export class Geometry {
   }
 
   /**
+   * The parameter of curve `row`'s point nearest `p` (x, y, z) over `range` (default the curve's domain), within tol
+   * (mm): invertCurve's global search for one point. Undefined where the range is unbounded, the point isn't finite
+   * (invertCurve answers a NaN point with the range's start, status ok) or the search finds no foot (a status other
+   * than ok); where several are as near (certainty ambiguous), the one invertCurve gives.
+   */
+  nearestParam(row: number, p: ArrayLike<number>, tol: number, range?: readonly [number, number]): number | undefined {
+    let lo = range?.[0], hi = range?.[1];
+    if (lo === undefined || hi === undefined) {
+      const info = this.curveInfo(row);
+      if (info.status !== 'ok') return undefined;
+      lo = info.lo, hi = info.hi;
+    }
+    if (!Number.isFinite(lo) || !Number.isFinite(hi) || !finitePoint(p)) return undefined;
+    const inv = this.invertCurve(row, [p[0]!, p[1]!, p[2] ?? 0], lo, hi, tol);
+    return inv.status === 'ok' && inv.statuses[0] === 0 ? inv.params[0]! : undefined;
+  }
+
+  /**
    * localFoot (surface.h) for each point (x, y, z triples) from its start ((u, v) pairs) on surface `row`: Gauss-Newton
    * continued from the start, no global search. Per point: uv, the surface's point there, its distance, a status
    * (ok, noConvergence, singular) and the domain's side it's held on where ok there (0 u lo, 1 u hi, 2 v lo, 3 v hi;
@@ -534,7 +728,6 @@ export class Geometry {
     return this.localFeet('surface_local_foot', row, points, starts);
   }
 
-  /** As localFoot on a face's surface as it closes in fact (its periods the face's). */
   /**
    * evalSurface on face `face`'s surface as it closes in fact (its periods the face's: (u, v) a period past its domain
    * reduced, as a projection's p-curve unwrapped past it needs). Status invalidModel for no such face.
@@ -553,8 +746,27 @@ export class Geometry {
    * any other inside the face, where the jump falls to minAngle.
    */
   faceCreases(face: number, minAngle: number, tol3d = NaN):
-    { status: FaceStatus; creases: { isoU: boolean; at: number; lo: number; hi: number; jump: number;
-      loOnBoundary: boolean; hiOnBoundary: boolean }[] } {
+    {
+      /** 'ok', or why the face can't be read. */
+      status: FaceStatus;
+      /** Its creases. */
+      creases: {
+        /** The crease is u = at for v in [lo, hi]; else v = at for u in [lo, hi]. */
+        isoU: boolean;
+        /** The fixed parameter's value. */
+        at: number;
+        /** Where the crease starts along its line, within the face. */
+        lo: number;
+        /** Where it ends. */
+        hi: number;
+        /** The largest jump of the normals across it (radians). */
+        jump: number;
+        /** The start lies on the face's boundary; else the jump falls to minAngle there. */
+        loOnBoundary: boolean;
+        /** The end lies on the face's boundary; else the jump falls to minAngle there. */
+        hiOnBoundary: boolean;
+      }[];
+    } {
     const [n] = this.call('face_creases', face, minAngle, tol3d);
     if (n! < 0) return { status: faceStatus(-n!), creases: [] };
     const v = this.scratch(), creases = [];
@@ -564,6 +776,7 @@ export class Geometry {
     return { status: 'ok', creases };
   }
 
+  /** As localFoot on face `face`'s surface as it closes in fact (its periods the face's). */
   faceLocalFoot(face: number, points: ArrayLike<number>, starts: ArrayLike<number>): LocalFeet {
     return this.localFeet('face_local_foot', face, points, starts);
   }
@@ -597,10 +810,44 @@ export class Geometry {
 
   // -- Surfaces.
 
+  /** Surface `row`'s ranges and periods. */
   surfaceInfo(row: number): SurfaceInfo {
     const [s, out] = this.call('surface_info', row, { out: 'f64', n: 6 });
     const o = out as Float64Array;
     return { status: STATUS[s]!, u: [o[0]!, o[1]!], v: [o[2]!, o[3]!], uPeriod: o[4]!, vPeriod: o[5]! };
+  }
+
+  /**
+   * The surface's periods (u, v) as a consumer of a face at `tol` (mm) reads them, the face API's rule (closeInFact):
+   * its own, else its range where its two ends are one curve within `tol` and it's wide across that way, else 0.
+   * `tol` not positive means the part's.
+   */
+  surfaceClosed(row: number, tol: number): {
+    /** 'ok', or why the row's surface couldn't be made. */
+    status: Status;
+    /** The u period as read (0 where none). */
+    uPeriod: number;
+    /** The v period as read (0 where none). */
+    vPeriod: number;
+  } {
+    const [s, out] = this.call('surface_closed', row, tol, { out: 'f64', n: 2 });
+    const o = out as Float64Array;
+    return { status: STATUS[s]!, uPeriod: o[0]!, vPeriod: o[1]! };
+  }
+
+  /**
+   * Surface `row` as the cylinder, cone, sphere or torus it is exactly, where it's a rational B-spline proven so (its
+   * implicit equation's Bernstein coefficients over the surface's patches, within 1e-9 of the shape's size); undefined
+   * otherwise, and for a row out of range.
+   */
+  elementary(row: number): ElementarySurface | undefined {
+    const [s, out] = this.call('surface_elementary', row, { out: 'f64', n: 10 });
+    if (s !== 0) return undefined;
+    const o = out as Float64Array;
+    const kind = ELEMENTARY_KIND[o[0]! - 1];
+    if (!kind) return undefined;
+    return { kind, centre: [o[1]!, o[2]!, o[3]!], axis: [o[4]!, o[5]!, o[6]!], radius: o[7]!, second: o[8]!,
+      residual: o[9]! };
   }
 
   /** S and its partials to `order` at each (u, v) pair. */
@@ -635,7 +882,13 @@ export class Geometry {
     return { status: STATUS[s]!, bounds: bounds as Float64Array, statuses: statuses as Uint8Array };
   }
 
-  surfaceSingularities(row: number): { status: Status; singularities: Singularity[] } {
+  /** Where surface `row`'s parameterization degenerates: its poles, apexes and places where its normal vanishes. */
+  surfaceSingularities(row: number): {
+    /** 'ok', or why the row's surface couldn't be made. */
+    status: Status;
+    /** Its singularities. */
+    singularities: Singularity[];
+  } {
     const n = this.fn('surface_singularities')(this.live(), row);
     if (n < 0) return { status: STATUS[-n]!, singularities: [] };
     const v = this.scratch(), out: Singularity[] = [];
@@ -658,14 +911,34 @@ export class Geometry {
       flags: flags as Uint8Array };
   }
 
+  /**
+   * The (u, v) of surface `row`'s point nearest `p` (x, y, z) over its domain, within tol (mm): invertSurface's global
+   * search for one point. Undefined where the domain is unbounded (a plane's, a cylinder's along its axis), the point
+   * isn't finite or the search finds no foot; where several are as near (certainty ambiguous), the one invertSurface
+   * gives.
+   */
+  nearestParams(row: number, p: ArrayLike<number>, tol: number): [number, number] | undefined {
+    const info = this.surfaceInfo(row);
+    const box = [...info.u, ...info.v];
+    if (info.status !== 'ok' || !box.every(Number.isFinite) || !finitePoint([p[0]!, p[1]!, p[2]!])) return undefined;
+    const inv = this.invertSurface(row, [p[0]!, p[1]!, p[2]!], box, tol);
+    return inv.status === 'ok' && inv.statuses[0] === 0 ? [inv.params[0]!, inv.params[1]!] : undefined;
+  }
+
   // -- Projection: a 3D curve's p-curve on a surface (project.h).
 
   /**
    * projectCurve of curve row `row` over [lo, hi] onto surface row `surface` (as it closes in fact at tol), within
-   * tol (mm); only a status where the curve or surface can't be made.
+   * tol (mm): the curve's p-curve, parameterized by the curve's own parameter; in closed form where a table allows
+   * (curves on planes, elementary surfaces' iso-lines), else traced and fitted with a 2D B-spline, its `error`
+   * measured in 3D between samples (status ok promises error <= tol), cut at poles, with the other copy where it lies
+   * on a seam (`seamTwin`). Only a status where the curve or surface can't be made.
    */
   project(row: number, surface: number, lo: number, hi: number, tol: number, opts: ProjectOptions = {}):
-    Pcurve | { status: Status } {
+    Pcurve | {
+      /** Why the curve or surface couldn't be made. */
+      status: Status;
+    } {
     const t = opts.samples ?? [], { start, end } = opts;
     const ends = start || end ? { f64: [start ? 1 : 0, start?.[0] ?? 0, start?.[1] ?? 0, end ? 1 : 0, end?.[0] ?? 0,
       end?.[1] ?? 0] } : 0;
@@ -678,10 +951,13 @@ export class Geometry {
    * seam side its use takes), whether or not the model gives it a p-curve: at `tol` where given (> 0), else the
    * edge's tolerance; at the edge's tolerance the face API's own, made once and kept. `within` (> tol): ok while
    * within it (project.h's projectCurve), so a curve off its surface by more than `tol` gets a p-curve fitted as
-   * tightly as `tol`'s, not none.
+   * tightly as `tol`'s, not none (as tess-kerne projects).
    */
   projectCoedge(coedge: number, tol = NaN, samples: ArrayLike<number> = [], within = NaN):
-    Pcurve | { status: FaceStatus } {
+    Pcurve | {
+      /** Why there's no projection. */
+      status: FaceStatus;
+    } {
     const [s] = this.call('coedge_project_within', coedge, tol, within, { f64: samples }, samples.length);
     return s !== 0 ? { status: faceStatus(s) } : readPcurve(this.scratch(), samples.length);
   }
@@ -692,7 +968,10 @@ export class Geometry {
    * OracleOptions.projections): its row, the count that follows, the p-curve's numbers (project.h's writePcurve);
    * records concatenated are several. Only a status where there's none.
    */
-  projectionRecord(coedge: number): Float64Array | { status: FaceStatus } {
+  projectionRecord(coedge: number): Float64Array | {
+    /** Why there's none. */
+    status: FaceStatus;
+  } {
     const [n] = this.call('coedge_projection_record', coedge);
     return n! < 0 ? { status: faceStatus(-n!) } : this.scratch().slice(0, n);
   }
@@ -702,7 +981,12 @@ export class Geometry {
    * search (project.h's EndSearchCache, per model, by vertex and face: the search runs once per pair, at the largest
    * tol asked).
    */
-  endFeet(face: number, vertex: number, tol: number): { status: Status; feet: EndFoot[] } {
+  endFeet(face: number, vertex: number, tol: number): {
+    /** 'ok', or why there are none. */
+    status: Status;
+    /** Those within tol of the nearest. */
+    feet: EndFoot[];
+  } {
     const [n] = this.call('face_end_feet', face, vertex, tol);
     if (n! < 0) return { status: STATUS[-n!]!, feet: [] };
     const v = this.scratch(), feet: EndFoot[] = [];
@@ -719,14 +1003,25 @@ export class Geometry {
    * as evalCurve's.
    */
   evalCoedge(coedge: number, t: ArrayLike<number>, order: 0 | 1 | 2 = 1):
-    { status: FaceStatus; values: Float64Array; statuses: Uint8Array } {
+    {
+      /** 'ok', or why the coedge has no p-curve. */
+      status: FaceStatus;
+      /** Per parameter, (order + 1) vectors of 3: the (u, v, 0) point, then its derivatives. */
+      values: Float64Array;
+      /** Per parameter: a STATUS code. */
+      statuses: Uint8Array;
+    } {
     const n = t.length;
     const [s, values, statuses] = this.call('coedge_eval', coedge, { f64: t }, n, order,
       { out: 'f64', n: n * 3 * (order + 1) }, { out: 'u8', n });
     return { status: faceStatus(s), values: values as Float64Array, statuses: statuses as Uint8Array };
   }
 
-  /** Whether the face API projects coedges without p-curves (on by default; off, their faces are 'noPcurve'). */
+  /**
+   * Whether the face API projects the p-curves a model lacks (STEP files without them) and those wholly off the
+   * surface's domain (faceInfo's offDomain): each coedge's edge curve over its edge's range, the seam copy its use
+   * takes. On by default; off, their faces are 'noPcurve', or 'pcurveRangeOff' where a p-curve is off the domain.
+   */
   setProjectMissingPcurves(on: boolean): void {
     this.fn('model_options')(this.live(), on ? 0 : 1);
   }
@@ -754,9 +1049,17 @@ export class Geometry {
   /**
    * The edge's curve parameters at its start and end as the face API takes them: its range where the model gives
    * one, else its vertices inverted onto its curve, by its sense (a vertex at a closed non-periodic curve's junction
-   * taking the end its sense needs); NaN both for an edge without a 3D curve.
+   * taking the end its sense needs), or without a vertex at an end its curve's domain by its sense (noPcurveRange
+   * where that's unbounded); NaN both for an edge without a 3D curve.
    */
-  edgeParams(edge: number): { status: FaceStatus; t0: number; t1: number } {
+  edgeParams(edge: number): {
+    /** 'ok', or why there's no range. */
+    status: FaceStatus;
+    /** The curve's parameter at the edge's start. */
+    t0: number;
+    /** The curve's parameter at the edge's end. */
+    t1: number;
+  } {
     const [s, out] = this.call('edge_params', edge, { out: 'f64', n: 2 });
     const o = out as Float64Array;
     return s !== 0 ? { status: faceStatus(s), t0: NaN, t1: NaN } : { status: 'ok', t0: o[0]!, t1: o[1]! };
@@ -779,7 +1082,14 @@ export class Geometry {
    * The face's loops' pieces as classifyOnFace takes them, the face on each one's left: per piece its coedge (a coedge
    * two pieces where its use crosses a closed p-curve's ends), the p-curve's parameters where it starts and ends.
    */
-  facePieces(face: number): { status: FaceStatus; coedge: Int32Array; travel: Float64Array } {
+  facePieces(face: number): {
+    /** 'ok', or why the face can't be read. */
+    status: FaceStatus;
+    /** Per piece: its coedge row. */
+    coedge: Int32Array;
+    /** Per piece, 2: the p-curve's parameters where the piece starts and ends. */
+    travel: Float64Array;
+  } {
     const n = this.fn('face_pieces')(this.live(), face);
     if (n < 0) return { status: faceStatus(-n), coedge: new Int32Array(), travel: new Float64Array() };
     const v = this.scratch(), coedge = new Int32Array(n), travel = new Float64Array(2 * n);
@@ -803,7 +1113,14 @@ export class Geometry {
    * that disagree), 0 agrees or nothing to say, else bits: 1 a seam use's side says against, 2 a jump along a pole
    * line between two uses of one edge does. `periodic` false where the surface isn't periodic (every loop 0).
    */
-  faceSense(face: number, loops: number): { status: FaceStatus; periodic: boolean; against: Int32Array } {
+  faceSense(face: number, loops: number): {
+    /** 'ok', or why the face can't be read. */
+    status: FaceStatus;
+    /** The surface is periodic. */
+    periodic: boolean;
+    /** Per loop: -1 undecided, 0 agrees, else the bits above. */
+    against: Int32Array;
+  } {
     const [s, out] = this.call('face_sense', face, { out: 'i32', n: loops + 1 });
     const o = out as Int32Array;
     return s !== 0 ? { status: faceStatus(s), periodic: false, against: new Int32Array(loops) }
@@ -812,7 +1129,14 @@ export class Geometry {
 
   /** nest2 on the face's loops: each loop's parent among the face's loops (-1 outermost, and vertex loops). */
   nestFace(face: number, loops: number, tol3d = NaN):
-    { status: FaceStatus; nest: Status; parents: Int32Array } {
+    {
+      /** 'ok', or why the face can't be read. */
+      status: FaceStatus;
+      /** nest2's own status. */
+      nest: Status;
+      /** Per loop: its parent loop, or -1. */
+      parents: Int32Array;
+    } {
     const [s, parents, status] = this.call('face_nest', face, tol3d, { out: 'i32', n: loops },
       { out: 'u8', n: 1 });
     return { status: faceStatus(s), nest: STATUS[(status as Uint8Array)[0] ?? 0]!, parents: parents as Int32Array };
