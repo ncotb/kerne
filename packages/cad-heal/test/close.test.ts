@@ -1,55 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrepBuilder, type BrepData, validateBrep } from '@ncotb/cad-brep';
+import { type BrepData, validateBrep } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { closeAtPoles } from '../src/fix/close.ts';
 import { healFix } from '@ncotb/cad-scene';
 import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
+import { halfCaps } from './fixtures.ts';
 
 const module = await init();
-
-/**
- * Two faces (ids 1, 2) on the sphere of radius 10 about the origin, each a half of the cap about its north pole cut
- * along y = 0, each loop one use of a half circle at the polar angle `theta` (0.08 rad: its points 0.8 mm from the
- * pole) between V1 = (r, 0, z) and V2 = (-r, 0, z) (ids 5, 6): face 1's through +y (edge 11), face 2's through -y
- * (edge 12), so each face's loop is open, its closure across the pole missing; and face 3 (id 3) the rest of the
- * sphere, bounded by both edges used back, its south pole a natural one, all one shell (`rest` false: without it, the
- * halves two shells sharing no edge). Uncertainty `tol` (1 mm by default); edge tolerances not given, vertices'
- * `vertexTol` (not given by default). `closed`: face 1's edge a whole circle from V1 back to V1 instead (a loop
- * that's closed), alone. `tilt`: the circle's plane turned about y by that angle (rad), V1 then nearer the pole than
- * V2. `flip`: edge 11 from V2 to V1 against its curve, face 1 using it reversed (the same loop).
- */
-function halfCaps({ tol = 1, theta = 0.08, closed = false, rest = true, tilt = 0, flip = false,
-  vertexTol = undefined as number | undefined } = {}): BrepData {
-  const b = new BrepBuilder({ uncertainty: tol });
-  const R = 10, rho = R * Math.sin(theta), h = R * Math.cos(theta);
-  const n = [Math.sin(tilt), 0, Math.cos(tilt)], u = [Math.cos(tilt), 0, -Math.sin(tilt)];
-  const C = n.map((x) => h * x) as [number, number, number];
-  const sphere = b.addSurface({ kind: 'sphere', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
-    radius: R });
-  const circle = b.addCurve({ kind: 'circle', position: { origin: C, axis: n as [number, number, number],
-    xDir: u as [number, number, number] }, radius: rho });
-  const at = (s: number) => C.map((x, k) => x + s * rho * u[k]!) as [number, number, number];
-  const V1 = b.addVertex({ point: at(1), id: 5, tolerance: vertexTol });
-  const V2 = b.addVertex({ point: at(-1), id: 6, tolerance: vertexTol });
-  const e1 = b.addEdge({ curve: circle, range: [0, closed ? 2 * Math.PI : Math.PI], start: flip ? V2 : V1,
-    end: closed ? V1 : flip ? V1 : V2, sameSense: !flip, id: 11 });
-  const e2 = b.addEdge({ curve: circle, range: [Math.PI, 2 * Math.PI], start: V2, end: V1, sameSense: true, id: 12 });
-  // (Seen from outside the sphere above the pole, each loop counterclockwise about the region nearer the pole.)
-  const face = (e: number, id: number, orientation: 'forward' | 'reversed') => b.addFace({ surface: sphere,
-    sameSense: true, id, loops: [{ kind: 'edge', bound: 'outer', coedges: [{ edge: e, orientation }] }] });
-  const faces = [{ face: face(e1, 1, flip ? 'reversed' : 'forward'), sense: true },
-    ...closed ? [] : [{ face: face(e2, 2, 'forward'), sense: true }]];
-  if (rest && !closed) {
-    faces.push({ face: b.addFace({ surface: sphere, sameSense: true, id: 3, loops: [{ kind: 'edge', bound: 'outer',
-      coedges: [{ edge: e2, orientation: 'reversed' }, { edge: e1, orientation: flip ? 'forward' : 'reversed' }] }] }),
-      sense: true });
-  }
-  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
-    sense: true }] }) });
-  return b.finish();
-}
 
 const errors = (d: BrepData) => fixErrors(d).map((x) => x.message);
 const rows = (xs: ArrayLike<number>, id: number) => Array.from(xs).flatMap((x, i) => x === id ? [i] : []);

@@ -6,30 +6,9 @@ import { healPart } from '../src/index.ts';
 import { chained, tightFaces } from '../src/fix/tight.ts';
 import { healFix } from '@ncotb/cad-scene';
 import { dataOf, rounded } from './util.ts';
+import { type P, strip } from './fixtures.ts';
 
 const module = await init();
-type P = [number, number, number];
-
-/**
- * A strip 10 mm long and 0.0004 mm wide (a bilinear B-spline, (10 u, 0.0004 v, 0)) and a face on it whose one loop
- * is two chains meeting at (0, 0.0004, 0) and (10, 0.0004, 0): A along the side v = 1 (a line), B a quadratic whose
- * middle pole is `b` (into the strip by y, off it by z). No p-curves; edges' tolerance `tol`.
- */
-function strip(b: P, tol = 0.1): BrepData {
-  const w = 0.0004, k = new BrepBuilder({ uncertainty: 1e-6 });
-  const surface = k.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [0, 1], vKnots: [0, 1],
-    uMultiplicities: [2, 2], vMultiplicities: [2, 2], poles: [[[0, 0, 0], [0, w, 0]], [[10, 0, 0], [10, w, 0]]],
-    uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
-  const p0 = k.addVertex({ point: [0, w, 0] }), p1 = k.addVertex({ point: [10, w, 0] });
-  const ea = k.addEdge({ curve: k.addCurve({ kind: 'line', point: [0, w, 0], direction: [1, 0, 0], magnitude: 1 }),
-    start: p0, end: p1, sameSense: true, range: [0, 10], tolerance: tol, id: 21 });
-  const eb = k.addEdge({ curve: k.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1], multiplicities: [3, 3],
-    poles: [[0, w, 0], b, [10, w, 0]], closed: false, selfIntersect: false, form: 'unspecified' }), start: p0, end: p1,
-  sameSense: true, range: [0, 1], tolerance: tol, id: 22 });
-  k.addFace({ surface, sameSense: true, id: 9, loops: [{ kind: 'edge', bound: 'outer', coedges: [
-    { edge: ea, orientation: 'forward' }, { edge: eb, orientation: 'reversed' }] }] });
-  return k.finish();
-}
 
 /** The face's loop's (u, v) image area as the face API takes it (p-curves, else its projections). */
 function imageArea(d: BrepData): number {
