@@ -1,7 +1,7 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 9.1; speed 5127 on 1 thread, 52340 on 18
-517 files imported in 1671.2 s: 683 components (and 2944 leaf products placed as parts, 2123 root parts), 3264 parts, 5036 part instances (8 hidden)
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 6.1; speed 6085 on 1 thread, 75265 on 18
+517 files imported in 1864.4 s: 683 components (and 2944 leaf products placed as parts, 2123 root parts), 3264 parts, 5036 part instances (8 hidden)
 696 materials; 0 component materials; 118 parts with per-face materials (5486 faces); 14 instance overrides; 3169 layers; 68 external components
-models: 116.2 MB
+models: 113.3 MB
      14 components and placed products != products  e.g. gkv311-opencascade-dataset/step/xr1-db-214_2.stp
       1 diagnostic: warning import.noLengthUnit  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938: representation without a length unit; read as millimetres
       1 occurrences != semantic occurrences  e.g. gkv311-opencascade-dataset/step/mat.stp

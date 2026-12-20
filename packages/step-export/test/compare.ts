@@ -157,3 +157,15 @@ function diff(a: unknown, b: unknown, path: string, steps: (string | number)[], 
 
 /** A difference in an id (renumbered), not in what it identifies. */
 export const isIdDifference = (d: Difference): boolean => !d.length && d.steps.at(-1) === 'id';
+
+/**
+ * A difference in the sense of a loose face (a face item of the walk `a`) whose id is among `faces`: a
+ * CURVE_BOUNDED_SURFACE has no sense of its own, so such a face reads back with its surface's (step-export's
+ * faceAgainstSense, whose ids `faces` takes).
+ */
+export function isSenseDifference(d: Difference, a: unknown[], faces: ReadonlySet<number>): boolean {
+  const [i, ref, key] = d.steps;
+  if (d.length || d.steps.length !== 3 || typeof i !== 'number' || ref !== 'ref' || key !== 'sameSense') return false;
+  const item = a[i] as { kind?: string; ref?: { id?: number } } | undefined;
+  return item?.kind === 'face' && item.ref?.id !== undefined && faces.has(item.ref.id);
+}

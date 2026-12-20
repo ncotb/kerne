@@ -69,6 +69,8 @@ interface FormatOptions {
   assembly: boolean;
   surfaces: boolean;
   extras: boolean;
+  /** Each mesh's records: glTF and 3MF in our extras, STEP beside its meshes. */
+  meshRecords: boolean;
   compression: Compression;
   dracoBits: number;
   instancing: boolean;
@@ -117,7 +119,7 @@ const FORMATS: Record<string, Format> = {
     // (With --step-meshes; without, nothing is meshed.)
     target: 'manufacturing',
     write: (scene, _view, o) => {
-      const x = exportStep(scene, { name: o.name, schema: o.stepSchema, extras: o.extras,
+      const x = exportStep(scene, { name: o.name, schema: o.stepSchema, meshRecords: o.meshRecords,
         ...(o.stepMeshes ? { meshes: { target: o.stepMeshes } } : {}),
         ...(o.unit !== undefined ? { unit: o.unit } : {}) });
       return { chunks: x.chunks, diagnostics: x.diagnostics };
@@ -132,6 +134,7 @@ const FORMATS: Record<string, Format> = {
       const r = threemf(scene, view, {
         name: o.name, colors: o.colorgroup ? 'colorgroup' : 'basematerials', build: o.assembly ? 'assembly' : 'parts',
         nonManifold: o.surfaces ? 'surface' : 'omit', hidden: o.keepHidden ? 'keep' : 'omit', extras: o.extras,
+        meshRecords: o.meshRecords,
         ...(o.unit !== undefined ? { unit: o.unit } : {}),
       });
       return { chunks: r.chunks, diagnostics: r.diagnostics };
@@ -141,7 +144,8 @@ const FORMATS: Record<string, Format> = {
 
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
-    unlitLines: o.unlitLines, extras: o.extras, compression: o.compression, dracoPositionBits: o.dracoBits,
+    unlitLines: o.unlitLines, extras: o.extras, meshRecords: o.meshRecords, compression: o.compression,
+    dracoPositionBits: o.dracoBits,
     instancing: o.instancing, keepEmpty: o.keepEmpty, ...(o.unit !== undefined ? { unit: o.unit } : {}) };
 }
 
@@ -230,8 +234,10 @@ ${PROFILE_LINES}
       --keep-empty         keep assembly nodes with nothing to draw beneath them (default: left out; not 3MF,
                            which never writes them)
       --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras, 3MF
-                           metadata), and each mesh's records (STEP with --step-meshes: a user defined attribute);
-                           default: left out, as other systems don't read them
+                           metadata; not STEP); default: left out, as other systems don't read them
+      --mesh-records       each mesh's records (how it was made and judged), so reading the file back needn't judge
+                           it again: glTF and 3MF in our extras (needs --extras), STEP beside its meshes (needs
+                           --step-meshes); default: left out
       --gltf-compression <draco|meshopt|none>
                            glTF geometry compression (default draco: KHR_draco_mesh_compression, triangles only,
                            lossy; meshopt: EXT_meshopt_compression, every buffer, 16-bit positions)
@@ -389,6 +395,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         'keep-hidden': { type: 'boolean', default: false },
         'keep-empty': { type: 'boolean', default: false },
         extras: { type: 'boolean', default: false },
+        'mesh-records': { type: 'boolean', default: false },
         'gltf-compression': { type: 'string' },
         'gltf-draco-bits': { type: 'string' },
         'gltf-embed': { type: 'boolean', default: false },
@@ -484,6 +491,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('notAllowed', { option: 'step-schema', given: stepSchema, allowed: ['ap242', 'ap214'] });
   }
   if (o['step-meshes'] && stepSchema === 'ap214') return no('needs', { option: 'step-meshes', needs: 'ap242' });
+  // (STEP's only extras are the records, asked for by --mesh-records; glTF's and 3MF's records sit in our extras.)
+  if (o.extras && format.step) return no('notFor', { option: 'extras', format: 'step' });
+  if (o['mesh-records'] && !format.step && !o.extras) return no('needs', { option: 'mesh-records', needs: 'extras' });
   const unitName = o.unit;
   if (unitName !== undefined && !Object.hasOwn(LENGTH_UNITS, unitName)) {
     return no('notAllowed', { option: 'unit', given: unitName, allowed: Object.keys(LENGTH_UNITS) });
@@ -493,7 +503,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const meshing = !format.step || o['step-meshes'];
   const targetGiven = targetsGiven[0];
   if (targetGiven && !meshing) return no('needs', { option: targetGiven[1].split(' ')[0]!, needs: 'meshes' });
-  const meshOpt = (['all-or-nothing', 'keep-failing-faces'] as const).find((f) => o[f]);
+  const meshOpt = (['all-or-nothing', 'keep-failing-faces', 'mesh-records'] as const).find((f) => o[f]);
   if (meshOpt && !meshing) return no('needs', { option: meshOpt, needs: 'meshes' });
   if (o['all-or-nothing'] && o['keep-failing-faces']) {
     return no('together', { options: ['all-or-nothing', 'keep-failing-faces'] });
@@ -830,6 +840,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     const w = await format.write(scene, view, {
       name, doubleSided: o['double-sided'], keepHidden: o['keep-hidden'], sidecar, unlitLines: o['unlit-lines'],
       colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
+      meshRecords: o['mesh-records'],
       compression, dracoBits, instancing: o['gltf-instancing'], keepEmpty: o['keep-empty'], stepSchema,
       // (STEP has a target only with --step-meshes.)
       ...(target ? { stepMeshes: target.name } : {}), ...(unit !== undefined ? { unit } : {}),

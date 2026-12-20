@@ -84,7 +84,7 @@ export interface ExportDiagnosticData {
   'export.meshesAp214': Record<string, never>;
   /** Meshes asked for beside B-reps, and a part without one. */
   'export.partNoMesh': { part: number; name: string };
-  /** Records asked for (extras) with a face they name that has no place in the file's shells: none written. */
+  /** Records asked for (meshRecords) with a face they name that has no place in the file's shells: none written. */
   'export.recordsUnkeyed': { part: number; name: string };
   /** The top of the tree placed (`moved`) or styled per placement, written inside one assembly. */
   'export.topWrapped': { moved: boolean };

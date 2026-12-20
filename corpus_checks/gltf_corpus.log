@@ -1,16 +1,20 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 18.9; speed 4673 on 1 thread, 43113 on 18
-files 517 (0 over 1000 MB skipped), 948 s
-part nodes 5026 (8 hidden), meshes 3129, triangle primitives 5149, triangles 10481602, segments 1702504, points 1064
-GLB 300.7 MB; export 1.73 s; validation 4.09 s
-draco: 83.2 MB (27.7%), export 7.11 s; faces checked 111545
-meshopt: 90.9 MB (30.2%), export 4.20 s; faces checked 111545, line and point vertices 2038116
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.2; speed 5757 on 1 thread, 72937 on 18
+files 517 (0 over 1000 MB skipped), 417 s
+part nodes 5026 (8 hidden), meshes 3128, triangle primitives 5148, triangles 8024112, segments 1605831, points 1064
+GLB 242.9 MB; export 1.37 s; validation 2.93 s
+draco: 76.7 MB (31.6%), export 4.76 s; faces checked 111528
+meshopt: 80.9 MB (33.3%), export 3.01 s; faces checked 111528, line and point vertices 1931856
 instancing: 2146 placements in 421 instanced nodes; 3301 part nodes against 5026; 0 placements not TRS
 largest:
-  67.6 MB, 0.2 s  gkv311-opencascade-dataset/step/as1_motor.step
   47.5 MB, 0.1 s  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
-  13.7 MB, 0.1 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-  12.8 MB, 0.1 s  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
-  11.7 MB, 0.1 s  gkv311-opencascade-dataset/step/bug30790.step
+  14.3 MB, 0.0 s  gkv311-opencascade-dataset/step/as1_motor.step
+  13.6 MB, 0.0 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+  12.5 MB, 0.1 s  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
+  10.8 MB, 0.0 s  gkv311-opencascade-dataset/step/bug24024_slow_import.stp
 validator issues (count, files, code, an example):
          7    7 info UNSUPPORTED_EXTENSION  e.g. gkv311-opencascade-dataset/step/trj12_is1-oc-214.stp /extensionsUsed/0: Cannot validate an extension as it is not supported by the validator: 'KHR_node_visibility'.
+parts left out with nothing to draw, their tessellation failed (not problems): 3
+  gkv311-opencascade-dataset/step/bug31292.stp part 4 (nut): mesh.partFailed
+  gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp part 1071 (685): mesh.facesFailed
+  gkv311-opencascade-dataset/step/bug27333_simple.stp part 0 (wireframe_rep_0): mesh.wiresMissing
 problems 0

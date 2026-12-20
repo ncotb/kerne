@@ -44,7 +44,8 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
 import { init as initGeom } from '../packages/cad-geom/src/index.ts';
 import { listItems, openModel, parseStep, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
-import { differences, isIdDifference, modelSize, walk } from '../packages/step-export/test/compare.ts';
+import { differences, isIdDifference, isSenseDifference, modelSize, walk }
+  from '../packages/step-export/test/compare.ts';
 import { AreaOracle, trusted, unsupportedKey } from './area_oracle.ts';
 import { checkHeader, corpusDir, corpusFiles, diagnosticKey, fileMeshesForExport, partSubset, plantedPart,
   plantVerdict, shortName } from './corpus.ts';
@@ -69,7 +70,8 @@ let maxMB = 1000;
 type Tally = Map<string, { n: number; ex: string[] }>;
 const PROBE_BINS = [1e-12, 1e-9, 1e-6, 1e-3, Infinity];
 // (probeFarthest: each part's farthest point apart and where, as rows: merged by appending.)
-const fresh = () => ({ probeParts: 0, probePoints: 0, probeHist: PROBE_BINS.map(() => 0),
+const fresh = () => ({ probeParts: 0, probePoints: 0, probeHist: PROBE_BINS.map(() => 0), probeRebuiltEdges: 0,
+  probeRebuiltPoints: 0, probeDefaultedPoints: 0,
   probeFarthest: [] as string[], files: 0, skipped: 0, placed: 0, same: 0, parts: 0, modelsSame: 0, bytes: 0,
   exportMs: 0,
   occtFiles: 0, occtVertices: 0, occtFound: 0, occtMeshes: 0, occtSame: 0, oracleBoth: 0, oracleAgree: 0, planted: 0,
@@ -368,8 +370,12 @@ export const check: FileCheck<undefined, Result> = {
     R.bytes += written.length;
     for (const d of x.diagnostics) {
       const healedOnly = hasCode(d, 'export.stepWrite') && HEALED_ONLY.has(d.data.problem);
-      note(`export ${healedOnly ? '(expected: healing\'s, not in STEP) ' : ''}${diagnosticKey(d)}`,
-        `${name}: ${d.message}`);
+      // (Meshes are asked for the parts without a B-rep, written as their file mesh; the B-rep parts aren't meshed
+      // here, so each says it has none.)
+      const unmeshed = hasCode(d, 'export.partNoMesh') && a.parts[d.data.part]?.brep !== undefined;
+      const why = healedOnly ? '(expected: healing\'s, not in STEP) '
+        : unmeshed ? '(expected: B-rep parts not meshed here) ' : '';
+      note(`export ${why}${diagnosticKey(d)}`, `${name}: ${d.message}`);
     }
     const bound = await openModel(parseStep(written));
     for (const d of bound.diagnostics) note(`bind: ${diagnosticKey(d)}`, `${name}: ${d.message}`);
@@ -402,11 +408,25 @@ export const check: FileCheck<undefined, Result> = {
     if (a.components.length !== b.components.length) fail1('component counts differ', name);
     else if (a.components.some((c, i) => c.name !== b.components[i]!.name)) fail1('components differ', name);
     const byId = new Map(b.parts.map((q) => [q.sources[0]?.id, q]));
+    // By part source id, the faces written against their surface's sense (export.stepWrite faceAgainstSense: a loose
+    // face as a CURVE_BOUNDED_SURFACE, which has no sense of its own): each reads back with the surface's sense, a
+    // difference expected (step-export's dev notes) where it's the only one.
+    const againstSense = new Map<number | undefined, Set<number>>();
+    for (const d of x.diagnostics) {
+      if (!hasCode(d, 'export.stepWrite') || d.data.problem !== 'faceAgainstSense' || d.data.part === undefined) {
+        continue;
+      }
+      const id = a.parts[d.data.part]?.sources[0]?.id;
+      const faces = againstSense.get(id) ?? new Set<number>();
+      for (const f of d.data.ids) faces.add(f);
+      againstSense.set(id, faces);
+    }
     for (const [id, m] of models) {
       R.parts++;
       const q = byId.get(id)?.brep?.model;
       if (!q) { fail1('a part not read back by its id', `${name} #${id}`); continue; }
-      const diffs = differences(walk(m), walk(q), '', [], modelSize(m));
+      const wm = walk(m);
+      const diffs = differences(wm, walk(q), '', [], modelSize(m));
       if (diffs.some((y) => y.nearZero)) note('(1) points within 1e-12 of the model\'s size only (computed again on '
         + 'reading: joined vertices)', `${name} #${id}`);
       const d = diffs.filter((y) => !y.bits);
@@ -414,7 +434,13 @@ export const check: FileCheck<undefined, Result> = {
       if (d.length === ids.length) R.modelsSame++;
       if (ids.length && ids.length === d.length) note('(1) model the same but for ids renumbered (shared with another '
         + 'part)', `${name} #${id}`);
-      else if (d.length) fail1('models differ', `${name} #${id}: ${d.find((y) => !isIdDifference(y))!.path}`);
+      else if (d.length) {
+        const at = `${name} #${id}: ${d.find((y) => !isIdDifference(y))!.path}`;
+        const faces = againstSense.get(id);
+        if (faces && !planted && d.every((y) => isIdDifference(y) || isSenseDifference(y, wm, faces))) {
+          note('(1) models differ (expected: a face written against its surface\'s sense, faceAgainstSense)', at);
+        } else fail1('models differ', at);
+      }
     }
 
     // (2) OCCT: the written file as our scene has it (vertices placed, colours); its two readings compared.
@@ -568,6 +594,15 @@ export const check: FileCheck<undefined, Result> = {
     // (2d) OCCT's points at the same parameters, part by part.
     if (probe) {
       const readerA = new Reader(modelA);
+      // Edges healing gave a new curve (lineOnVertices, curveFromFaces): the written file holds the new curve, on which
+      // the original's parameters name other points, so theirs are counted apart and not compared. (STEP ids, which
+      // the healed edges keep.)
+      const rebuilt = new Set<number>();
+      for (const d of a.diagnostics) {
+        if (hasCode(d, 'heal.lineOnVertices') || hasCode(d, 'heal.curveFromFaces')) {
+          for (const e of d.data.edges) rebuilt.add(e.edge.id);
+        }
+      }
       const fail = (k: string, ex: string) => { if (planted) seen[1] = true; else note(`(2d) ${k}`, ex); };
       for (const part of a.parts) {
         const id = part.sources[0]?.id;
@@ -611,6 +646,7 @@ export const check: FileCheck<undefined, Result> = {
         let size = 0;
         for (const v of pa) if (Number.isFinite(v)) size = Math.max(size, Math.abs(v));
         let over = 0, worst = 0, worstAt = '', defaulted = 0, renumbered = 0;
+        const rebuiltHere = new Set<number>();
         for (let k = 0; k < pa.length; k += 3) {
           if (!Number.isFinite(pa[k]!) || !Number.isFinite(pa[k + 1]!) || !Number.isFinite(pa[k + 2]!)) continue;
           const qid = qs[(k / 3) * 4 + 1]!;
@@ -620,6 +656,11 @@ export const check: FileCheck<undefined, Result> = {
                 + `edge #${qid}`);
             }
             skipped.add(qid);
+            continue;
+          }
+          if (qs[(k / 3) * 4] === 1 && rebuilt.has(qid)) {
+            rebuiltHere.add(qid);
+            R.probeRebuiltPoints++;
             continue;
           }
           // (None in the written part under that id: renumbered, its id another part's: (1) says which.)
@@ -638,13 +679,17 @@ export const check: FileCheck<undefined, Result> = {
             worstAt = `${qs[(k / 3) * 4] === 0 ? 'face' : 'edge'} #${qs[(k / 3) * 4 + 1]}`;
           }
         }
+        R.probeRebuiltEdges += rebuiltHere.size;
         if (!planted && worst > 0) R.probeFarthest.push(`${worst.toExponential(1)} ${name} #${id} ${worstAt}`);
         if (over) fail('points at the same parameters over 1e-9 of the part\'s size apart', `${name} #${id}: ${over} `
           + `(the farthest ${worst.toExponential(1)} on ${worstAt})`);
         if (renumbered && !planted) note('(2d) faces or edges the written part has under other ids', `${name} #${id}: `
           + `${renumbered} points`);
-        if (defaulted && !planted) note('(2d) points apart on geometry placed without a ref_direction (OCCT\'s x axis '
-          + 'there, Part 42\'s written)', `${name} #${id}: ${defaulted}`);
+        if (!planted) R.probeDefaultedPoints += defaulted;
+        if (defaulted && !planted) {
+          note('(2d) parts with points apart on geometry placed without a ref_direction (OCCT\'s x axis there, Part '
+            + '42\'s written)', `${name} #${id}: ${defaulted}`);
+        }
       }
     }
 
@@ -713,7 +758,9 @@ if (import.meta.main) {
     : PROBE_BINS[k]!.toExponential(0)}: ${n}`).join(', ');
   console.log(`(2d) OCCT's points at the same parameters: ${all.probeParts} parts, ${all.probePoints} points; apart by `
     + `(relative to the part's size) ${hist}; the farthest ${all.probeFarthest.sort((x, y) => parseFloat(y)
-      - parseFloat(x))[0] ?? 'none'}`);
+      - parseFloat(x))[0] ?? 'none'}; not compared, on edges whose curve healing rebuilt: ${all.probeRebuiltEdges} `
+    + `edges, ${all.probeRebuiltPoints} points; apart over 1e-9 on geometry placed without a ref_direction (not in `
+    + `the farthest): ${all.probeDefaultedPoints} points`);
   console.log(`(3) the area oracle: ${all.oracleBoth} faces trusted on both files, ${all.oracleAgree} agreeing`);
   if (plant) {
     console.log(`PLANT=${plant}: ${all.planted} files planted, seen by (1) in ${all.plantedSeen[0]}, (2) in `

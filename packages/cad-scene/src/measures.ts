@@ -5,8 +5,9 @@
 //   measures: { by: string, faces: { "<face source id>": [area, perimeter, valid (1 or 0), uses?] } }  mm^2 and mm;
 //             uses (FaceMeasures.uses) only where over 1; the area oracle's area and error (FaceMeasures.oracle)
 //             not written, so a part read back shows only the area
-//   level: not written, nor read; files of earlier versions have it (a mesh level's settings); `mesh`
-//          (meshRecordsJson) says how the mesh written was made
+//   level: not written, nor read; files of earlier versions have it (a mesh level's settings)
+//   mesh: the mesh written's records (meshRecordsJson: how it was made and judged), only where asked
+//         (partExtras' `records`); read where present, a mesh without them judged again where it's used
 //   unit: not written; files of earlier versions have it, the part's unit in mm where it isn't 1, its vertices,
 //         measures and node transforms in that unit (read: unitFrom, the part then scaled to mm)
 //   box: [[x, y, z], [x, y, z]]   the exported mesh's box (Mesh.box), in its coordinates, where the format has no
@@ -51,12 +52,12 @@ export function measuresFrom(j: unknown): Measures | undefined {
 
 /**
  * What our extras say of a part beyond its node's own: its measures (the importers read them back with measuresFrom),
- * the box of the mesh written (`opts.mesh`) unless `box` is false, and where that mesh is the part's `meshForExport`,
- * its records, as `mesh` (meshRecordsJson; meshRecordsFromJson reads them).
+ * the box of the mesh written (`opts.mesh`) unless `box` is false, and with `records`, where that mesh is the part's
+ * `meshForExport`, its records, as `mesh` (meshRecordsJson; meshRecordsFromJson reads them).
  */
-export function partExtras(part: Part, opts: { box?: boolean; mesh?: Mesh } = {}): Json {
+export function partExtras(part: Part, opts: { box?: boolean; mesh?: Mesh; records?: boolean } = {}): Json {
   const box = (opts.box ?? true) ? opts.mesh?.box : undefined;
-  const slot = opts.mesh !== undefined && opts.mesh === part.meshForExport ? opts.mesh : undefined;
+  const slot = opts.records && opts.mesh !== undefined && opts.mesh === part.meshForExport ? opts.mesh : undefined;
   const records = slot && meshRecordsJson(slot);
   return { ...(part.measures ? { measures: measuresJson(part.measures) } : {}),
     ...(box ? { box: [box.min, box.max] } : {}),

@@ -192,8 +192,10 @@ Options:
       --keep-empty         keep assembly nodes with nothing to draw beneath them (default: left out; not 3MF,
                            which never writes them)
       --extras             our ids for picking and lookup: source ids, properties and face ranges (glTF extras, 3MF
-                           metadata), and each mesh's records (STEP with --step-meshes: a user defined attribute);
-                           default: left out, as other systems don't read them
+                           metadata; not STEP); default: left out, as other systems don't read them
+      --mesh-records       each mesh's records (how it was made and judged), so reading the file back needn't judge
+                           it again: glTF and 3MF in our extras (needs --extras), STEP beside its meshes (needs
+                           --step-meshes); default: left out
       --gltf-compression <draco|meshopt|none>
                            glTF geometry compression (default draco: KHR_draco_mesh_compression, triangles only,
                            lossy; meshopt: EXT_meshopt_compression, every buffer, 16-bit positions)

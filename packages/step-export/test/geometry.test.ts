@@ -11,7 +11,7 @@ import { cone, cube, everyKind, facetedAndWire, idsClearedAbove, reversedUses, s
 import type { CodedDiagnostic } from '@ncotb/cad-scene';
 import { stepPartBytes } from '../src/index.ts';
 import { init } from '@ncotb/cad-geom';
-import { differences, isIdDifference, modelSize, walk } from './compare.ts';
+import { differences, isIdDifference, isSenseDifference, modelSize, walk } from './compare.ts';
 import { readBack } from './readback.ts';
 
 /** A model written: its instances by id, the root, the diagnostics. */
@@ -1081,6 +1081,41 @@ async () => {
   assert.doesNotMatch(wu.text, /ADVANCED_FACE|FACE_SURFACE|SHELL_BASED_SURFACE_MODEL/);
   assert.match(wu.text, /GEOMETRIC_SET\('',\(#40\)\)/);
   assert.match(render(wu, 40, new Set([0])), /^CURVE_BOUNDED_SURFACE\(/);
+});
+
+test('a loose face against its surface\'s sense written with the surface\'s (faceAgainstSense, its id in the data), '
+  + 'read back differing in that sense alone; another difference on it not taken for that', async () => {
+  // A 2 x 1 rectangle on z = 0 as a loose face against the plane's sense (its loop's coedges reversed), its corner
+  // (2, 1) at `z`.
+  const square = (z: number) => {
+    const b = new BrepBuilder({ uncertainty: 1e-6 });
+    const c = [[0, 0, 0], [2, 0, 0], [2, 1, z], [0, 1, 0]];
+    const vs = c.map((point) => b.addVertex({ point }));
+    const es = c.map((p, k) => {
+      const q = c[(k + 1) % 4]!, v = q.map((x, j) => x - p[j]!), n = Math.hypot(v[0]!, v[1]!, v[2]!);
+      return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: v.map((x) => x / n), magnitude: n }),
+        start: vs[k]!, end: vs[(k + 1) % 4]!, sameSense: true, range: [0, n], id: 10 + k });
+    });
+    const f = b.addFace({ surface: b.addSurface({ kind: 'plane', position: P }), sameSense: false, id: 20,
+      loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [...es].reverse().map((edge) => ({ edge,
+        orientation: 'reversed' as const })) }] });
+    b.addItem({ kind: 'face', ref: f });
+    return b.finish();
+  };
+  const d = square(0);
+  const w = written(d);
+  assert.deepEqual(said(w).map((x) => [x.problem, x.ids]), [['faceAgainstSense', [20]]]);
+  const a = walk(d);
+  const apart = async (m: BrepData) => differences(a, walk((await readBack(written(m).data, w.rootId)).brep), '', [],
+    modelSize(d)).filter((x) => !x.bits && !isIdDifference(x));
+  const same = await apart(d);
+  assert.deepEqual(same.map((x) => x.path), ['[1].ref.sameSense']);
+  assert.ok(same.every((x) => isSenseDifference(x, a, new Set([20]))));
+  // Not where the face isn't the one named.
+  assert.ok(!same.some((x) => isSenseDifference(x, a, new Set([21]))));
+  // The corner moved too (planted): its difference is no sense difference.
+  const moved = await apart(square(0.5));
+  assert.ok(moved.some((x) => !isSenseDifference(x, a, new Set([20]))), JSON.stringify(moved.map((x) => x.path)));
 });
 
 test('a loose face\'s edges with vertices and no range trimmed at their vertices\' parameters on their curves '

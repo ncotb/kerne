@@ -225,14 +225,18 @@ test('exportView: a part\'s meshForExport over its other meshes; an empty one dr
     && n.bare?.some((b) => b.part === 1)));
 });
 
-test('partExtras: records only for the part\'s meshForExport, and only where it has some', () => {
+test('partExtras: records only where asked, for the part\'s meshForExport, and only where it has some', () => {
   const slot: Mesh = { ...plate(), withheldFaces: [7] };
   const part = { ...scene().parts[0]!, meshForExport: slot };
-  assert.deepEqual(partExtras(part, { mesh: slot }).mesh, { recordsVersion: RECORDS_VERSION, withheldFaces: [7] });
+  assert.deepEqual(partExtras(part, { mesh: slot, records: true }).mesh,
+    { recordsVersion: RECORDS_VERSION, withheldFaces: [7] });
+  // Not asked: none.
+  assert.equal(partExtras(part, { mesh: slot }).mesh, undefined);
+  assert.equal(partExtras(part, { mesh: slot, records: false }).mesh, undefined);
   // Another mesh written (an equal one that isn't the slot's, or none): none.
-  assert.equal(partExtras(part, { mesh: { ...slot } }).mesh, undefined);
-  assert.equal(partExtras(part).mesh, undefined);
+  assert.equal(partExtras(part, { mesh: { ...slot }, records: true }).mesh, undefined);
+  assert.equal(partExtras(part, { records: true }).mesh, undefined);
   // An export mesh without records: none.
   const bare = { ...part, meshForExport: plate() };
-  assert.equal(partExtras(bare, { mesh: bare.meshForExport }).mesh, undefined);
+  assert.equal(partExtras(bare, { mesh: bare.meshForExport, records: true }).mesh, undefined);
 });

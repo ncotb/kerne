@@ -5,7 +5,7 @@
 // Our files (with our extras: the root's says millimetres, Z up below it) are read as the inverse of exportView and
 // the exporters: tree nodes are component instances (`extras.component.index`), part nodes placed parts
 // (`extras.part`), their meshes the part's file mesh with its faces (ranges, or Draco's per-vertex `_FACE`) and the
-// records its export mesh was written with (`extras.mesh`), and their
+// records its export mesh was written with where they were asked for (`extras.mesh`), and their
 // `edges`, `curves` and `points` children its B-rep edges, curves and points. A component's parts and children are
 // the union over its instances (an instance the exporter left out, a hidden one in glTF, comes back hidden), and
 // what one placement shows differently from the part's first (its colours, hidden) becomes an override for that
@@ -333,9 +333,9 @@ function ourPlacement(ch: TreeNode, ref: PartRef, b: Builder, path: number[], r:
 }
 
 /**
- * A part node's mesh as the part's file mesh, with the records our extras carry for it (a part's
- * `meshForExport` written with extras: meshRecordsJson), where they read; records of another version, or not records
- * at all, are left out and said (the mesh judged again, as any file mesh without records).
+ * A part node's mesh as the part's file mesh, with the records our extras carry for it (a part's `meshForExport`
+ * written with extras and meshRecords: meshRecordsJson), where they read; records of another version, or not records
+ * at all, are left out and said (the mesh judged again, as any file mesh without records). Without them, nothing said.
  */
 function ourFileMesh(mesh: Mesh, j: unknown, b: Builder): Mesh {
   mesh.provenance = 'file';
