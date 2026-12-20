@@ -403,7 +403,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | 0 | `unmeasured` | nobody measured it, so it can be judged later without meshing again: a thread without a mesh judge (`NO_MESH_JUDGE`), or a check not run (a turned face's angle on an unhealed model); classed unchecked |
 | 1 | `measured` | the face's worst, exactly |
 | 2 | `bounded` | an upper bound on the face's worst (tess-kerne's derivative bounds): within the limit it proves a pass; classed by its value |
-| 3 | `sampled` | the worst at samples, a lower bound on the face's worst: past the limit it proves a failure (the mesh judge's values; tess-kerne's where it sampled a face) |
+| 3 | `sampled` | the worst at samples, a lower bound on the face's worst: past the limit it proves a failure (the mesh judge's values; tess-kerne's where it sampled a face); the judge's `crit-distance` within the deflection may overstate (a sample's nearest point found on a farther part of the surface), never past it |
 | 4 | `unmeasurable` | a measurement was tried and can't be made (no evaluable surface, every sample at a pole; the judge refusing the face); classed unchecked |
 | 5 | `notApplicable` | no triangles (`crit-complete` judges the face), or no B-rep (the mesh is the shape: the value 0 by definition, not measured); classed passed |
 
