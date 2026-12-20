@@ -14747,6 +14747,38 @@ await check('fallback and timeout follow', async () => {
     `Export's meshing: ${j}`);
   return undefined;
 });
+// B-Rep Meshing's boxes take what kerne-cli takes past their sliders (any deflection above 0, angles to 180 degrees), a
+// value outside left as it was; remembered so, and set again on a reload.
+await check('meshing typed past the sliders', async () => {
+  const typing = `(async () => {
+    await cadViewer.ready;
+    const input = (name) => ui.controls().find((c) => c.key === name).domElement.querySelector('input');
+    const type = (name, v) => { const i = input(name); i.value = v; i.dispatchEvent(new Event('input'));
+      i.dispatchEvent(new Event('change')); i.dispatchEvent(new Event('blur')); };
+    // (The deflections taken only with Custom, as a person sets them.)
+    ui.controls().find((c) => c.key === 'Profile').setValue('custom');
+    const s = viewer.settings, seen = [], now = () => [s.linearDeflection, s.angularDeflection,
+      s.edgeAngularDeflection].join('/');
+    const start = now();
+    for (const [name, v] of [['Deflection (mm)', '25'], ['Deflection (mm)', '0'], ['Deflection (mm)', '0.0002'],
+      ['Surface angle (degrees)', '170'], ['Surface angle (degrees)', '200'], ['Edge angle (degrees)', '180']]) {
+      type(name, v);
+      seen.push(now());
+    }
+    return { start, seen, stored: localStorage.getItem('kerne-gui.settings') };
+  })()`;
+  const r = await page('?check', typing) as { after: { start: string; seen: string[]; stored: string } };
+  const a = r.after, [, angle, edge] = a.start.split('/');
+  // (0 left as it was, 200 too.)
+  expect(a.seen.join() === [`25/${angle}/${edge}`, `25/${angle}/${edge}`, `0.0002/${angle}/${edge}`,
+    `0.0002/170/${edge}`, `0.0002/170/${edge}`, '0.0002/170/180'].join(), `typed: ${JSON.stringify(a)}`);
+  const back = await page('?check', `(async () => { await cadViewer.ready; const s = viewer.settings;
+    return [s.linearDeflection, s.angularDeflection, s.edgeAngularDeflection].join('/'); })()`,
+  { first: `try { localStorage.setItem('kerne-gui.settings', ${JSON.stringify(a.stored)}); } catch {}` }) as
+    { after: string };
+  expect(back.after === '0.0002/170/180', `remembered: ${back.after} from ${a.stored}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

@@ -10,7 +10,8 @@ import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { showDialog } from './dialog.ts';
 import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest, writesMeshes }
   from './export-formats.ts';
-import { BACKEND_NAMES, fallbackFor, profileSettings, timeoutFor } from './tessellation.ts';
+import { BACKEND_NAMES, fallbackFor, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings, timeoutFor }
+  from './tessellation.ts';
 
 /**
  * The dialog's choices: the request's options, and the viewer's hiding and opacity applied or not; `meshing` the
@@ -211,6 +212,20 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   return c;
 }
 
+/** A number control with its typed values' range where it's wider than its slider's (`typed`), else the slider's. */
+export type TypedRange = { _typed?: { min: number; max: number } };
+
+/**
+ * A number control whose box takes any value above 0 and at most `max` (kerne-cli's ranges), its slider as it was;
+ * a value typed outside left as it was. (lil-gui clamps a typed value to the slider's range: its `_clamp`, replaced.)
+ */
+export function typedPast<C extends object>(c: C, max = Infinity): C {
+  const n = c as unknown as { _clamp(v: number): number; getValue(): number } & TypedRange;
+  n._clamp = (v) => v > 0 && v <= max ? v : n.getValue();
+  n._typed = { min: Number.MIN_VALUE, max };
+  return c;
+}
+
 /**
  * B-rep meshing...: a copy of B-Rep Meshing's settings (Settings' folder, its names and ranges) for an export,
  * starting from `start`; The viewer's sets them back to `viewers()`. Undefined if cancelled; the viewer's own settings
@@ -246,9 +261,11 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
     m.profile = 'custom';
     refresh();
   };
-  gui.add(m, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom);
-  gui.add(m, 'angularDeflection', 1, 90).name('Surface angle (degrees)').onChange(custom);
-  gui.add(m, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom);
+  // (Typed values past the sliders, as Settings': typedPast.)
+  const deg = MAX_DEFLECTION_ANGLE_DEGREES;
+  typedPast(gui.add(m, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom));
+  typedPast(gui.add(m, 'angularDeflection', 1, deg).name('Surface angle (degrees)').onChange(custom), deg);
+  typedPast(gui.add(m, 'edgeAngularDeflection', 1, deg).name('Edge angle (degrees)').onChange(custom), deg);
   gui.add(m, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
   const timeout = gui.add(m, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   gui.add(m, 'keepFailing').name('Keep faces that would fail');

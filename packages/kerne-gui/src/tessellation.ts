@@ -147,6 +147,9 @@ export const TRIAGE_MODULE = '@ncotb/kerne-workers/triage-job';
  */
 export const targetOf = (s: Partial<Pick<TessellationSettings, 'target'>>): TargetName => s.target ?? TARGET;
 
+/** The largest surface and edge angle (degrees) the settings take, as kerne-cli convert's. */
+export const MAX_DEFLECTION_ANGLE_DEGREES = 180;
+
 /** A target's default timeout, seconds: its own limit (analysis's longer), else the pool's, as kerne-cli convert's. */
 export const defaultTimeout = (target: TargetName): number =>
   (TARGETS[target].limits?.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000;

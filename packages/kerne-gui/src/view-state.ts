@@ -28,8 +28,8 @@ import type { PickLevel } from './selection.ts';
 import { fixesNamed, HEAL_FIXES, type HealFix } from '@ncotb/cad-heal/options';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import type { MeshProfile } from '@ncotb/cad-scene';
-import { BACKEND_NAMES, defaultFixes, fallbackFor, profileSettings, timeoutFor, TARGET_NAMES, usesKerne, withEdgeAngle,
-  type Backend, type TessellationSettings } from './tessellation.ts';
+import { BACKEND_NAMES, defaultFixes, fallbackFor, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings, TARGET_NAMES,
+  timeoutFor, usesKerne, withEdgeAngle, type Backend, type TessellationSettings } from './tessellation.ts';
 import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
 
 export type Vec3 = [number, number, number];
@@ -307,8 +307,8 @@ export function backendsFromQuery(params: URLSearchParams, current: Pick<Tessell
 const PROFILES = ['coarse', 'medium', 'fine', 'custom'] as const;
 /** The settings' deflections, in millimetres and degrees. */
 type Deflections = Pick<TessellationSettings, 'linearDeflection' | 'angularDeflection' | 'edgeAngularDeflection'>;
-/** The largest angle (degrees) `angularDeflection=` and `edgeAngularDeflection=` take: the controls'. */
-const MAX_ANGLE_DEGREES = 90;
+/** The largest angle (degrees) `angularDeflection=` and `edgeAngularDeflection=` take: the settings'. */
+const MAX_ANGLE_DEGREES = MAX_DEFLECTION_ANGLE_DEGREES;
 
 /**
  * The meshing's deflections from the address, for the model it opens (address only, as healing): `profile=` one of

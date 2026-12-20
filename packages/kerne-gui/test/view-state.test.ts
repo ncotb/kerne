@@ -150,10 +150,12 @@ test('deflectionFromQuery: profile= by name, linearDeflection=, angularDeflectio
     'custom'])] });
   const mm = (v: string) => ({ kind: 'malformed', param: 'linearDeflection', value: v, form: 'positiveMillimetres' });
   const degrees = (k: string, v: string) => ({ kind: 'malformed', param: k, value: v, form: 'degreesAboveZero',
-    max: 90 });
+    max: 180 });
   for (const v of ['0', '-1', 'x', '', 'Infinity']) assert.deepEqual(q(`linearDeflection=${v}`), { problems: [mm(v)] });
   for (const k of ['angularDeflection', 'edgeAngularDeflection']) {
-    for (const v of ['0', '91', 'x']) assert.deepEqual(q(`${k}=${v}`), { problems: [degrees(k, v)] });
+    for (const v of ['0', '181', 'x']) assert.deepEqual(q(`${k}=${v}`), { problems: [degrees(k, v)] });
+    // (To 180 degrees, as kerne-cli's.)
+    assert.equal(q(`${k}=180`).meshing?.[k as 'angularDeflection'], 180);
   }
   // A bad deflection beside a good one: the good one, custom.
   assert.deepEqual(q('linearDeflection=x&angularDeflection=30'), { meshing: { profile: 'custom', linearDeflection: 0.1,

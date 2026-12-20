@@ -32,8 +32,8 @@ import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
 import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } from './input-modes.ts';
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
-import { BACKEND_NAMES, defaultSettings, fallbackFor, knownBackends, profileSettings, TARGET_NAMES, timeoutFor,
-  type TessellationSettings } from './tessellation.ts';
+import { BACKEND_NAMES, defaultSettings, fallbackFor, knownBackends, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings,
+  TARGET_NAMES, timeoutFor, type TessellationSettings } from './tessellation.ts';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
 import { nodeLabel, TreePanel } from './tree-panel.ts';
@@ -43,7 +43,7 @@ import { formatOf } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
 import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
-import { askExport, rememberedExport, setExportMeshing } from './export-dialog.ts';
+import { askExport, rememberedExport, setExportMeshing, typedPast, type TypedRange } from './export-dialog.ts';
 import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, writesMeshes } from './export-formats.ts';
 import { shownEdits } from './export-shown.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
@@ -1275,9 +1275,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     settings.profile = 'custom';
     shown();
   };
-  deflections.push(step.add(settings, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom),
-    step.add(settings, 'angularDeflection', 1, 90).name('Surface angle (degrees)').onChange(custom),
-    step.add(settings, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom));
+  // (Typed values past the sliders, as kerne-cli takes them: any deflection above 0, angles to 180 degrees.)
+  const deg = MAX_DEFLECTION_ANGLE_DEGREES;
+  deflections.push(typedPast(step.add(settings, 'linearDeflection', 0.001, 10).name('Deflection (mm)')
+    .onChange(custom)),
+  typedPast(step.add(settings, 'angularDeflection', 1, deg).name('Surface angle (degrees)').onChange(custom), deg),
+  typedPast(step.add(settings, 'edgeAngularDeflection', 1, deg).name('Edge angle (degrees)').onChange(custom), deg));
   // (Read by tess-kerne alone, where it's the backend or the fallback; so is the debugging switch below.)
   step.add(settings, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
   // (Up to twice the longest target's default, analysis's.)
@@ -2197,7 +2200,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     return names.join('/');
   };
   type Setting = ReturnType<GUI['controllersRecursive']>[number] & { _values?: unknown[]; _min?: number;
-    _max?: number; _format?: unknown };
+    _max?: number; _format?: unknown } & TypedRange;
   const valued = () => (sgui.controllersRecursive() as Setting[]).filter((c) => typeof c.getValue() !== 'function');
   const values = () => new Map(valued().map((c) => [pathIn(c), c.getValue()] as const));
   const defaults = values();
@@ -2214,7 +2217,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       for (const c of valued()) {
         const path = pathIn(c), v = to(path);
         if (v === undefined || c._disabled || v === c.getValue()) continue;
-        if (fits(v, { default: defaults.get(path), options: c._values, min: c._min, max: c._max,
+        if (fits(v, { default: defaults.get(path), options: c._values, min: c._typed?.min ?? c._min,
+          max: c._typed?.max ?? c._max,
           color: c._format !== undefined })) c.setValue(v);
       }
     } finally {
