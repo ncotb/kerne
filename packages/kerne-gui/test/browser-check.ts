@@ -21,7 +21,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { type Diagnostic, exportView, FallbackTessellator, idsNamed, multiply,
+import { describeTarget, type Diagnostic, exportView, FallbackTessellator, idsNamed, multiply, TARGETS,
   partInstances, tessellateScene } from '@ncotb/cad-scene';
 import { threemf, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
@@ -14777,6 +14777,32 @@ await check('meshing typed past the sliders', async () => {
   { first: `try { localStorage.setItem('kerne-gui.settings', ${JSON.stringify(a.stored)}); } catch {}` }) as
     { after: string };
   expect(back.after === '0.0002/170/180', `remembered: ${back.after} from ${a.stored}`);
+  return undefined;
+});
+// Describe the target...: kerne-cli's --describe-target text for the target chosen, in a dialog; not replayed (a
+// recording that pressed it opens nothing).
+await check('describe the target', async () => {
+  const r = await page('?check', `(async () => {
+    await cadViewer.ready;
+    const ctl = (k) => ui.controls().find((c) => c.key === k);
+    const dialog = () => document.querySelector('dialog.cv-dialog[data-key=describeTarget]');
+    ctl('Target').setValue('analysis');
+    ctl('Describe the target...').getValue().call(ctl('Describe the target...').object);
+    for (let i = 0; i < 100 && !dialog(); i++) await new Promise((res) => setTimeout(res, 20));
+    const d = dialog(), text = d?.querySelector('pre')?.textContent ?? '', title = d?.querySelector('h2, .title')
+      ?.textContent ?? '';
+    d?.querySelector('button[value=close]')?.click();
+    for (let i = 0; i < 100 && dialog(); i++) await new Promise((res) => setTimeout(res, 20));
+    const report = await cadViewer.replay({ format: 'kerne-gui-recording', version: 1, started: '', userAgent: '',
+      page: location.href, window: { width: innerWidth, height: innerHeight, scale: 1 }, view: { width: 100,
+        height: 100 }, events: [{ t: 0, type: 'control', path: 'B-Rep Meshing/Describe the target...' }] });
+    await new Promise((res) => setTimeout(res, 200));
+    return { text, title, replayed: !!dialog(), steps: report.steps };
+  })()`) as { after: { text: string; title: string; replayed: boolean; steps: number } };
+  const a = r.after, j = JSON.stringify(a);
+  // (Its words are describeTarget's, cad-scene's, tested there: here that it's that text, of the target chosen.)
+  expect(a.text === describeTarget(TARGETS.analysis), `the text: ${j}`);
+  expect(!a.replayed && a.steps === 0, `not replayed: ${j}`);
   return undefined;
 });
 await check('export: the worker lost', async () => {

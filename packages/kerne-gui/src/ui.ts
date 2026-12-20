@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
+import { describeTarget, TARGETS } from '@ncotb/cad-scene';
 import { controlPath, installControlKeys, keyed, keyOf } from './control-keys.ts';
 import { OpenError, openErrorCode, type Outcome } from './outcomes.ts';
 import { AXIS_VIEWS, type Look, type LookMotion, type ViewName } from './camera.ts';
@@ -1265,6 +1266,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       targetWas = t;
       if (s !== settings.timeout) timeoutControl.setValue(s);
     });
+  // The target's levels, criteria, meshing limits and fallback, as kerne-cli convert's --describe-target prints them.
+  step.add({ describe: () => {
+    const text = Object.assign(document.createElement('pre'), { className: 'cv-target',
+      textContent: describeTarget(TARGETS[settings.target]) });
+    void showDialog({ key: 'describeTarget', title: `The ${settings.target} target`, body: [text],
+      buttons: [{ label: 'Close', value: 'close', primary: true }] });
+  } }, 'describe').name('Describe the target...');
   step.add(settings, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' })
     .name('Profile').onChange((p: typeof settings.profile) => {
       if (p !== 'custom') Object.assign(settings, profileSettings(p));
