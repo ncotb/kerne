@@ -18,7 +18,7 @@ setMeshJudge(NO_MESH_JUDGE);
 const d = cube().finish();
 /** The cube's faces (cad-brep's test cube): 21 the bottom (z 0), 22 the top, 23 to 26 the sides. */
 const PRISTINE = { shells: 1, open: 0, misoriented: 0, nonManifold: 0, vertices: 0, faces: [],
-  facesBy: { open: [], edges: [], vertices: [] }, edges: [], openEnds: [] };
+  facesBy: { open: [], edges: [], vertices: [] }, edges: [], openEnds: [], apart: 0 };
 
 /** The error for the cube with face 21 wound against its neighbours (flipped). */
 const WOUND = 'not a closed, oriented manifold over its closed shells: 4 mesh edges (4 used twice the same way: '
@@ -276,4 +276,68 @@ test('manifold: repeats, a triangle wound the same way from any corner a repeat;
   assert.deepEqual(Array.from(repeats([])), []);
   // (Two corners the same, the third not.)
   assert.deepEqual(Array.from(repeats([1, 2, 3, 1, 2, 4, 2, 4, 1])), [0, 0, 1]);
+});
+
+/**
+ * `r` with vertex classes by topology: every vertex one with the first at its position, but face `apart`'s, each its
+ * own (its points only coincide with its neighbours').
+ */
+function classed(r: TessellationResult, apart?: number): TessellationResult {
+  const n = r.positions.length / 3, splitOf = new Uint32Array(n), own = new Uint8Array(n), first = new Map<string,
+    number>();
+  const f = r.faces.find((x) => x.entityId === apart);
+  if (f) for (let t = f.start; t < f.start + f.count; t++) own[r.indices[t]!] = 1;
+  for (let v = 0; v < n; v++) {
+    const key = Array.from(r.positions.subarray(3 * v, 3 * v + 3)).join();
+    if (own[v]) splitOf[v] = v;
+    else splitOf[v] = first.get(key) ?? (first.set(key, v), v);
+  }
+  return { ...r, splitOf, splitOfBy: 'topology' };
+}
+
+test('manifold by topology: a mesh closed by position whose classes keep a face apart is open along its sides, ' +
+  'said as closed only by position; an error under manufacturing and analysis, a warning under rendering', async () => {
+  // Face 21 (the bottom) apart: its four sides and each neighbour's side along them used once, all 8 closed when
+  // welded by position.
+  const x = shellDefects(d, classed(quads(d), 21));
+  assert.deepEqual([x.open, x.apart, x.misoriented, x.nonManifold], [8, 8, 0, 0]);
+  assert.deepEqual(x.facesBy.open, [[21, 4], [23, 1], [24, 1], [25, 1], [26, 1]]);
+  // Every face's points one with its neighbours': closed and oriented. By position (or none): welded, closed.
+  assert.ok(shellsManifold(shellDefects(d, classed(quads(d)))));
+  assert.deepEqual(shellDefects(d, classed(quads(d))).apart, 0);
+  assert.ok(shellsManifold(shellDefects(d, { ...classed(quads(d), 21), splitOfBy: 'position' })));
+  // By topology with no splits stored: every vertex its own, every face apart, its every side open.
+  const each = shellDefects(d, { ...quads(d), splitOfBy: 'topology' });
+  assert.deepEqual([each.open, each.apart], [24, 24]);
+  // A triangle with two corners at one position isn't judged, whatever their classes: face 22's first triangle given
+  // a fourth corner's copy (a class of its own) at its first corner, then a sliver with it.
+  const q = classed(quads(d));
+  const f22 = q.faces.find((f) => f.entityId === 22)!, a = q.indices[f22.start]!, b = q.indices[f22.start + 1]!;
+  const n = q.positions.length / 3;
+  const sliver: TessellationResult = { ...q, positions: Float32Array.of(...q.positions, ...q.positions.subarray(3 * a,
+    3 * a + 3)), splitOf: Uint32Array.of(...q.splitOf!, n), indices: Uint32Array.of(...q.indices.subarray(0,
+    f22.start + f22.count), a, n, b, ...q.indices.subarray(f22.start + f22.count)), faces: q.faces.map((f) =>
+    f.entityId === 22 ? { ...f, count: f.count + 3 } : f.start > f22.start ? { ...f, start: f.start + 3 } : f) };
+  assert.ok(shellsManifold(shellDefects(d, sliver)));
+  // Apart and wound against its neighbours too: open, not misoriented (no edge is shared to be wound against), and
+  // none closed by position (welded, each pair runs the same way).
+  const both = shellDefects(d, classed(flipped(quads(d), 21), 21));
+  assert.deepEqual([both.open, both.apart, both.misoriented], [8, 0, 0]);
+  // An edge open by position as well isn't closed only by position: face 24's corner moved, face 21 apart.
+  const moved = shellDefects(d, classed(quads(d, { face: 24, corner: 0, by: [0, 0, 1e-3] }), 21));
+  assert.ok(moved.open > moved.apart && moved.apart > 0, `${moved.open} ${moved.apart}`);
+  const data = notManifoldData(reported(x, false));
+  assert.equal(data.apart, 8);
+  assert.equal(notManifoldData(reported(x, true)).apart, undefined);
+  assert.equal(notManifoldData(reported(shellDefects(d, flipped(quads(d), 21)), false)).apart, undefined);
+  const opts = { keepFailingFaces: true, measures: false, join: false, fill: false, orient: false,
+    linearDeflection: 0.1 };
+  for (const [target, severity] of [['rendering', 'warning'], ['manufacturing', 'error'], ['analysis', 'error']] as
+    const) {
+    const t = await tessellateScene(scene(), backend(classed(quads(d), 21)), { ...opts, target });
+    assert.deepEqual(t.diagnostics.filter((y) => hasCode(y, 'mesh.notManifold')).map((y) => [y.severity,
+      hasCode(y, 'mesh.notManifold') && y.data.apart]), [[severity, 8]], target);
+    const good = await tessellateScene(scene(), backend(classed(quads(d))), { ...opts, target });
+    assert.ok(!good.diagnostics.some((y) => hasCode(y, 'mesh.notManifold')), target);
+  }
 });

@@ -126,10 +126,11 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   /**
    * A mesh not a closed, oriented manifold over its closed shells: its mesh edges used once, used twice the same way
    * and used more than twice, its vertices whose triangles aren't one fan, the faces at them (ids, most first), and
-   * the edges used twice the same way or more than twice.
+   * the edges used twice the same way or more than twice; `apart`, where any, the open edges closed by position but
+   * not by the mesh's vertex classes (the model's topology: faces whose points only coincide).
    */
   'mesh.notManifold': { open: number; misoriented: number; nonManifold: number; vertices: number; faces: number[];
-    edges: DefectEdgeUse[] };
+    edges: DefectEdgeUse[]; apart?: number };
   /** Each face that failed to mesh, with its status and cause (tess-kerne's). */
   'mesh.causes': { causes: FaceCause[] };
   /** Each face kept with defects (tess-kerne's keepDefects). */
@@ -387,7 +388,8 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
     + 'is open there',
   'mesh.notManifold': (x) => {
     const edges = x.open + x.misoriented + x.nonManifold;
-    const kinds = [[x.open, 'used once'], [x.misoriented, 'used twice the same way'], [x.nonManifold,
+    const kinds = [[x.open, `used once${x.apart ? ` (${x.apart} of them closed only by position, not by the model)`
+      : ''}`], [x.misoriented, 'used twice the same way'], [x.nonManifold,
       'used more than twice']].filter(([k]) => k).map(([k, w]) => `${k} ${w}`);
     const described = x.edges.slice(0, EDGES_DESCRIBED).map(edgeWords).join('; ')
       + (x.edges.length > EDGES_DESCRIBED ? '; ...' : '');

@@ -75,10 +75,9 @@ export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, 
 export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, partMeshesMapped, scaleMesh, scalePart, weld,
   dropSourceDegenerate, type FaceFailure } from './mesh.ts';
-export { checkSplitOf, faceNeighbours, fansOf, mergedIndices, mergePairs, representative, splitAfterCopies,
-  splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, topologyProblems, vertexFaces,
-  withSplit,
-  type SplitClasses, type SplitOfBy, type SplitOfProblem } from './split.ts';
+export { checkSplitOf, classesByPosition, faceNeighbours, fansOf, mergedIndices, mergePairs, representative,
+  splitAfterCopies, splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, topologyProblems,
+  vertexFaces, withSplit, type SplitClasses, type SplitOfBy, type SplitOfProblem } from './split.ts';
 export { exportView, placedName, pruneView, type ExportBare, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
 export { closeTransforms, isOurTree, MM_Z_UP, propertiesFrom, sceneFromTree, type TreeExtras, type TreeMaterial,
