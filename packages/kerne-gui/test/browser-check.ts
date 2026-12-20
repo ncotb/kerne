@@ -14836,6 +14836,31 @@ await check('workers setting', async () => {
   expect(a.replayed === 0, `not replayed: ${j}`);
   return undefined;
 });
+// Settings' Triangle cap: tess-kerne's most triangles a face, Auto the device's, else the one chosen, as tess-kerne's
+// init resolves it, from the next Mesh again. On a phone, whose Auto (2M) isn't tess-kerne's own default (10M).
+await check('triangle cap setting', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const ctl = ui.controls().find((c) => c.key === 'Triangle cap');
+    const again = async () => {
+      const before = viewer.nextLoad();
+      void ui.meshAgain();
+      for (let t = 0; t < 1200 && (viewer.nextLoad() === before || !viewer.model?.meshing); t++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await cadViewer.idle();
+      return viewer.model.meshing.capCeiling;
+    };
+    const auto = viewer.model.meshing.capCeiling;
+    ctl.setValue(5e6);
+    const five = await again();
+    ctl.setValue(0);
+    return { auto, five, back: await again() };
+  })()`, { phone: true }) as { after: { auto: number; five: number; back: number } };
+  const a = r.after;
+  expect(a.auto === 2e6 && a.five === 5e6 && a.back === 2e6, `the cap: ${JSON.stringify(a)}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

@@ -1295,6 +1295,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const timeoutControl = step.add(settings, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   step.add(settings, 'keepFailing').name('Keep faces that would fail');
   step.add(settings, 'cache').name('Cache (IndexedDB)');
+  // tess-kerne's most triangles a face: Auto (the device's, capCeilingOf: its own 10M, 2M on phones and tablets) or one
+  // chosen; read only where kerne meshes.
+  step.add({ capCeiling: 0 }, 'capCeiling', { Auto: 0, ...Object.fromEntries([1e6, 2e6, 5e6, 1e7, 2e7].map((n) =>
+    [`${n / 1e6}M triangles a face`, n])) }).name('Triangle cap').onChange((n: number) => {
+    viewer.capCeiling = n || undefined;
+  });
   // Parts meshed at once, each in a worker: Auto (the device's, workerCount) or a count up to the cores; the viewer's
   // own, not the meshing's (not in links or replayed: a machine's).
   const cores = Math.max(1, navigator.hardwareConcurrency || 2);

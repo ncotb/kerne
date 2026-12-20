@@ -84,9 +84,9 @@ export interface TessellationSettings {
    */
   keepFailing: boolean;
   /**
-   * tess-kerne's most triangles a face may take (init's capCeiling), or its own default (10M): set by the page from its
-   * device for each load (capCeilingOf), never in the address or a recording. Meshes are cached under the request, not
-   * this, which is the same for every load in one browser.
+   * tess-kerne's most triangles a face may take (init's capCeiling), or its own default (10M): set by the page for each
+   * load, Settings' Triangle cap or the device's (capCeilingOf), never in the address. Meshes are cached under the
+   * request, not this: the cache empties tess-kerne's entries when it changes (tess-cache's limitsOf).
    */
   capCeiling?: number;
   /**
@@ -273,7 +273,7 @@ export function capCeilingOf(device: DeviceClass): number | undefined {
 
 export class Tessellation {
   private current?: { key: string; tess: Tessellator; pool: KernePoolBase; caches: CachedTessellator[];
-    debug: boolean; limit?: number };
+    debug: boolean; limit?: number; kerne?: Tessellator };
   /** Pools made so far. */
   private pools = 0;
 
@@ -295,6 +295,7 @@ export class Tessellation {
       const store = s.cache ? new IndexedDbStore({ name: CACHE_NAME, maxBytes: await storageLimit(!!s.handheld) })
         : undefined;
       const caches: CachedTessellator[] = [];
+      let kerne: Tessellator | undefined;
       const make = (b: Backend) => {
         const kept = debug && b === 'kerne';
         const options = b !== 'kerne' ? undefined : { ...(kept ? KEEP_FAILING : {}),
@@ -310,6 +311,7 @@ export class Tessellation {
         const step = new StepTessellator(new PooledTessellator(pool));
         const cached = store && !kept ? new CachedTessellator(step, store) : undefined;
         if (cached) caches.push(cached);
+        if (b === 'kerne') kerne = step;
         return { pool, tess: cached ?? step };
       };
       const first = make(s.backend);
@@ -318,7 +320,8 @@ export class Tessellation {
       const tess = fallback ? new FallbackTessellator(first.tess, make(fallback).tess,
         { tidier: poolTidier(first.pool, TIDY_MODULE), triage: poolTriage(first.pool, TRIAGE_MODULE) })
         : first.tess;
-      this.current = { key, tess, pool: first.pool, caches, debug, ...(store ? { limit: store.maxBytes } : {}) };
+      this.current = { key, tess, pool: first.pool, caches, debug, ...(store ? { limit: store.maxBytes } : {}),
+        ...(kerne ? { kerne } : {}) };
       this.pools++;
       try {
         await tess.init();
@@ -332,19 +335,23 @@ export class Tessellation {
 
   /**
    * The backend's name and version (and the fallback's), the cache's counts (if it's on: both backends' summed, and
-   * each's) and its limit in bytes, and the times new pools were made, once a pool exists.
+   * each's) and its limit in bytes, the times new pools were made and tess-kerne's cap in effect, once a pool exists.
    */
   describe(): { backend: string; cache?: CacheStats; caches?: { backend: string; stats: CacheStats }[];
-    cacheLimit?: number; pools: number } | undefined {
+    cacheLimit?: number; pools: number; capCeiling?: number } | undefined {
     const c = this.current;
     if (!c) return undefined;
     const backend = `${c.tess.info.name} ${c.tess.info.version}${c.debug ? ` ${KEPT_FAILING}` : ''}`;
-    if (!c.caches.length) return { backend, pools: this.pools };
+    // (tess-kerne's cap in effect, as its init resolved it, where it meshes.)
+    const cap = c.kerne?.info.limits?.capCeiling;
+    const capped = cap !== undefined ? { capCeiling: cap } : {};
+    if (!c.caches.length) return { backend, pools: this.pools, ...capped };
     // (Each backend's cache's, the primary's first: counted since the pool was made.)
     const caches = c.caches.map((t) => ({ backend: t.info.name, stats: t.stats() }));
     const sum = (k: keyof CacheStats) => caches.reduce((n, x) => n + x.stats[k], 0);
     const cache: CacheStats = { hits: sum('hits'), misses: sum('misses'), errors: sum('errors') };
-    return { backend, cache, caches, ...(c.limit !== undefined ? { cacheLimit: c.limit } : {}), pools: this.pools };
+    return { backend, cache, caches, ...(c.limit !== undefined ? { cacheLimit: c.limit } : {}), pools: this.pools,
+      ...capped };
   }
 
   /** Stops the workers; pending requests fail. */

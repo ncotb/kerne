@@ -41,6 +41,8 @@ export interface Meshing { backend: string; workers: number; cache?: CacheStats;
   cacheRun?: CacheRun[];
   /** The mesh cache's limit in bytes (tess-cache's storageLimit: the browser's quota's share, the device's cap). */
   cacheLimit?: number;
+  /** tess-kerne's most triangles a face, as its init resolved it (Settings' Triangle cap), where it meshes. */
+  capCeiling?: number;
   /** The faces of the parts meshed (facesOf), and how many of them the fallback meshed. */
   faces?: number; fallbackFaces?: number;
   /**

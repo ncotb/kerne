@@ -446,6 +446,11 @@ export class Viewer {
    */
   workers?: number;
   /**
+   * tess-kerne's most triangles a face (Settings' Triangle cap, from the next load or Mesh again); undefined: the
+   * device's (capCeilingOf). Not in links; a change empties tess-kerne's mesh cache once (tess-cache's limitsOf).
+   */
+  capCeiling?: number;
+  /**
    * The text encoding a STEP file's raw non-ASCII text is read in (step-import's `encoding`): auto guesses it per file.
    * Taken at a load; Mesh again reads the file again where it's changed since.
    */
@@ -1801,7 +1806,8 @@ export class Viewer {
     this.meshing = true;
     try {
       const msg: ToModelWorker = { type: 'load', load: gen, input, settings: { ...this.settings,
-        capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: this.workerCount(),
+        capCeiling: this.capCeiling ?? capCeilingOf(this.device), handheld: this.device !== 'desktop' },
+        workers: this.workerCount(),
         edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}),
         ...(src.subtree !== undefined ? { subtree: src.subtree } : {}) };
       for await (const ev of this.events(gen, msg, [input.bytes.buffer as ArrayBuffer,
@@ -2026,7 +2032,8 @@ export class Viewer {
       const meshes: LentMeshes = graph.scene.parts.flatMap((p, part) => (p.brep ? meshKeys(p) : [])
         .filter(([key]) => key.startsWith('f')).map(([key, m]) => [part, key, arraysOf(m)] as LentMeshes[number]));
       const msg: ToModelWorker = { type: 'remesh', load: gen, settings: { ...this.settings,
-        capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: this.workerCount(),
+        capCeiling: this.capCeiling ?? capCeilingOf(this.device), handheld: this.device !== 'desktop' },
+        workers: this.workerCount(),
         models, edges: { ...this.edgeDetection }, meshes };
       for await (const ev of this.events(gen, msg, [...models.flatMap(([, b]) => partModelBuffers(b)),
         ...arrayBuffers(meshes.map(([, , a]) => a))])) {
