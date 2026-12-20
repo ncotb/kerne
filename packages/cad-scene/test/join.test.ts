@@ -11,7 +11,7 @@ import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts
 import { fansOf, mergedIndices, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 import './geom-module.ts';
 
-// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 
 const d = cube().finish();
