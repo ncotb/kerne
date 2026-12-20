@@ -27,6 +27,10 @@
 //   RUN_AS=native|wasm tess-kerne's build (run_as.ts; unset its default), named in the header
 //   PLANT=queued  MODE=kerne's meshing timed from submission to result, as the pool's times aren't: the files whose
 //     summed wall passes their workers x time must be reported (the run's exit code 1 if none)
+//   PLANT=cpuCap  MODE=kerne's CPU limit 1 ms: parts not meshed for it must be reported (exit code 1 if none)
+// tess-kerne's pool limits each part's CPU time (MESH_CPU_MS), its wall time a backstop past it, so a part queued
+// behind others, or on a slower core, isn't failed for the wait; a part not meshed is tallied by why (the pool's
+// error code, else failed).
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { FaceRecords, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
@@ -34,7 +38,7 @@ import { CHECK, classify, failedPart, hasValue, MESH_PROFILES, TARGET_NAMES, TAR
   from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
-import { KernePool, PooledTessellator, type RequestTimes } from '../packages/kerne-workers/src/node.ts';
+import { KernePool, PoolError, PooledTessellator, type RequestTimes } from '../packages/kerne-workers/src/node.ts';
 import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
 import { checkHeader, corpusFiles, plantVerdict, shortName } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
@@ -54,6 +58,8 @@ let maxBytes = 1000e6;
 let pools: { name: string; t: PooledTessellator }[] = [];
 let workersEach = 1;
 const PLANT = process.env.PLANT ?? '';
+/** tess-kerne's CPU limit per part, and its wall limit, a backstop (heal_effect.ts's). */
+const MESH_CPU_MS = PLANT === 'cpuCap' ? 1 : 120_000, MESH_WALL_MS = Math.max(4 * MESH_CPU_MS, 60_000);
 let oracleModule: OracleModule;
 
 type Bins = Record<string, number>;
@@ -62,7 +68,8 @@ const ratioBin = (x: number) => (x <= 1 ? '<=1' : x <= 1.1 ? '<=1.1' : x <= 2 ? 
 const bump = (b: Bins, k: string) => { b[k] = (b[k] ?? 0) + 1; };
 
 const fresh = () => ({
-  files: 0, skippedBig: 0, parts: 0, failedParts: 0, faces: 0, unjudged: { distance: 0, angle: 0 },
+  files: 0, skippedBig: 0, parts: 0, failedParts: 0, notMeshed: {} as Bins, faces: 0,
+  unjudged: { distance: 0, angle: 0 },
   // MODE=kerne: by tess-kerne's check, the judge's distance over the limit, binned; the judge against tess-kerne's
   // value where it has one; angles the same against the angular deflection.
   distanceBy: {} as Record<string, Bins>, angleBy: {} as Record<string, Bins>, ratioToKerne: {} as Bins,
@@ -124,7 +131,8 @@ export const check: FileCheck<undefined, Tallies> = {
     workersEach = workers;
     pools = names.map(([pkg, cls]) => ({ name: pkg!, t: new PooledTessellator(new KernePool({
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls!,
-        ...backendOptions(pkg!) }, workers })) }));
+        ...backendOptions(pkg!) }, workers,
+      ...pkg === 'tess-kerne' ? { cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS } : {} })) }));
     await Promise.all(pools.map((p) => p.t.init()));
     if (MODE === 'kerne') oracleModule = await initOracle();
   },
@@ -162,7 +170,9 @@ export const check: FileCheck<undefined, Tallies> = {
         T.parts++;
         if (r instanceof Error || failedPart(r) || !r.records) {
           T.failedParts++;
-          note(`${who}: part not meshed`, where);
+          const why = r instanceof PoolError ? r.code : r instanceof Error ? 'error' : 'failed';
+          bump(T.notMeshed, why);
+          note(`${who}: part not meshed (${why})`, where);
           continue;
         }
         if (MODE === 'kerne') {
@@ -319,7 +329,8 @@ if (import.meta.main) {
   const bins = (b: Bins) => ['<=1', '<=1.1', '<=2', '>2'].map((k) => `${k} ${b[k] ?? 0}`).join(', ');
   const healing = process.env.HEAL === '0' ? 'off' : 'on';
   console.log(`judge ${MODE}, medium profile (${D} mm, ${ANG} rad), healing ${healing}: ${T.files} files `
-    + `(${T.skippedBig} skipped), ${T.parts} part meshings (${T.failedParts} not meshed), ${T.faces} faces with `
+    + `(${T.skippedBig} skipped), ${T.parts} part meshings (${T.failedParts} not meshed${T.failedParts ? `: ${
+      Object.entries(T.notMeshed).sort().map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}), ${T.faces} faces with `
     + 'triangles');
   if (MODE === 'kerne') {
     console.log(`  not judged: distance ${T.unjudged.distance}, angle ${T.unjudged.angle}`);
@@ -348,6 +359,7 @@ if (import.meta.main) {
     for (const x of T.largest) console.log(`    ${x.where}: ${x.triangles} triangles, judge ${s(x.judgeMs)}, `
       + `boundary ${(100 * x.boundaryMs / x.judgeMs).toFixed(2)} %, meshing ${s(x.meshMs)} wall`);
     if (PLANT === 'queued') plantVerdict(1, T.overCapacity > 0 ? 1 : 0);
+    if (PLANT === 'cpuCap') plantVerdict(1, (T.notMeshed.cpuTimeout ?? 0) > 0 ? 1 : 0);
   } else {
     for (const [who, F] of Object.entries(T.foreign)) {
       console.log(`  ${who}: ${F.faces} faces, ${F.judged} judged`);
