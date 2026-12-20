@@ -68,6 +68,7 @@ export { meshingLimits, TARGET_SLOTS, tessellateScene, tessellationParameters, t
   type TessellateResult } from './tessellate.ts';
 export { chooseFileMeshes, type FileChoice, type FileChoiceOptions, type FileJudgeOptions, judgeFileMeshes }
   from './file-choice.ts';
+export { buildMesh, type RawMesh } from './build-mesh.ts';
 export { faceOutlines, type FaceOutlines, MAX_OUTLINE_POINTS, type OutlineOptions } from './outlines.ts';
 export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections,
   meshProfileOf, type Deflections, type FullDeflections, type MeshProfile } from './profiles.ts';
