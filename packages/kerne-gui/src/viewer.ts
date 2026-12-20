@@ -2295,7 +2295,7 @@ export class Viewer {
     const s = this.modelSphere();
     if (s.isEmpty()) return undefined;
     const at = s.center.toArray();
-    return fitCamera({ position: new THREE.Vector3(...VIEWS.iso.dir).add(s.center).toArray(), target: at,
+    return fitCamera({ position: new THREE.Vector3().fromArray(VIEWS.iso.dir).add(s.center).toArray(), target: at,
       up: [...VIEWS.iso.up], height: 1 }, s, this.fitAspect());
   }
 
