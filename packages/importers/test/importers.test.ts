@@ -18,7 +18,8 @@ const join = (chunks: Iterable<Uint8Array>) => {
 };
 
 test('formatOf: each format by its extensions, in any case; none for others, a dot in a directory, or none', () => {
-  const want: [string, InputFormat | undefined][] = [['a.stp', 'step'], ['A.STEP', 'step'], ['m.stpZ', 'step'],
+  const want: [string, InputFormat | undefined][] = [['a.stp', 'step'], ['A.STEP', 'step'], ['x.p21', 'step'],
+    ['m.stpZ', 'step'],
     ['m.glb', 'glb'], ['dir/m.gltf', 'gltf'], ['m.3mf', '3mf'], ['m.Stl', 'stl'], ['m.OBJ', 'obj'],
     ['m.json', undefined], ['m', undefined], ['dir.stl/m', undefined], ['dir.obj\\m', undefined], ['.', undefined]];
   assert.deepEqual(want.map(([n]) => [n, formatOf(n)]), want);

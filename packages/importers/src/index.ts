@@ -26,7 +26,8 @@ export interface InputFormatInfo {
 
 /** Every format, in the order a list shows them. */
 export const INPUT_FORMATS: Readonly<Record<InputFormat, InputFormatInfo>> = {
-  step: { extensions: ['.stp', '.step', '.stpz'], description: 'STEP AP203, AP214 or AP242 (.stpZ gzipped)',
+  step: { extensions: ['.stp', '.step', '.p21', '.stpz'],
+    description: 'STEP AP203, AP214 or AP242 (.stpZ gzipped)',
     brep: true, resources: false },
   glb: { extensions: ['.glb'], description: 'glTF 2.0, binary', brep: false, resources: false },
   gltf: { extensions: ['.gltf'], description: 'glTF 2.0, JSON (its buffers embedded or beside it)', brep: false,

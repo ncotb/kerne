@@ -49,7 +49,7 @@ const scene = await importModel({ format, bytes, resources, name: path.parse(fil
 ```
 
 - **`INPUT_FORMATS`:** each format (`step`, `glb`, `gltf`, `3mf`, `stl`, `obj`; `INPUT_FORMAT_NAMES` in a list's order) with its extensions (the first the usual one), a description, whether its parts hold B-rep models (`brep`: STEP only; healing and meshing apply to those, the other formats' meshes pass through) and whether a file of it may name files beside it (`resources`: .gltf and OBJ).
-- **`formatOf(name)`:** the format a file name's extension says, in any case (`.stpZ`, `.STL`), else none.
+- **`formatOf(name)`:** the format a file name's extension says, in any case (`.stpZ`, `.p21`, `.STL`), else none.
 - **`resourcesNamed(format, bytes)`:** the files a file names beside it, by the names it writes, each once: a .gltf's buffers by URI (not data URIs, which it holds; images aren't read: textures aren't supported), an OBJ's MTL files (obj-import's `objLibraries`). The host reads them (beside the file, from the files given with it, or beside its URL) and passes them as `resources`; one it can't find is the host's to say (obj-import warns of a missing MTL itself, `import.filesMissing`; a .gltf without its buffer doesn't read).
 - **`importModel(input, options)`:** the scene the file holds, by its format's importer, in millimetres and Z up, its problems the scene's diagnostics (never a throw for a bad file). `input.name`, the file's name without its extension, names an STL's part and an OBJ's root assembly where the file doesn't; `options` holds each importer's own, by format (`step`: step-import's, healing and progress among them; `gltf`, `3mf`, `stl`, `obj`), each with its defaults (STL millimetres and Z up, OBJ metres and Y up).
 
