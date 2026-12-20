@@ -8,7 +8,7 @@
 //   materials: `usemtl` names one of the MTL files' (`mtllib`, given as resources, by the name the OBJ writes):
 //     its `Kd` colour, and opacity from `d` or else `Tr` (1 - Tr).
 //   scale: read from the bytes in one pass, without a string of the file, the arrays typed and grown by doubling.
-//   units and axes: OBJ states neither; `unit` and `up` say them.
+//   units and axes: OBJ states neither; taken as metres and Y up (most modelers' OBJ), else as `unit` and `up` say.
 
 import { boundScene, buildMesh, coded, dropSourceDegenerate, identity, KeyIndex, numberText, type Component,
   type Diagnostic, type DiagnosticCode, type DiagnosticData, type Mat4, type Mesh, type Part, type Scene,
@@ -23,9 +23,9 @@ export interface ObjImportOptions {
    * and its materials' faces have none.
    */
   resources?: Record<string, Uint8Array>;
-  /** Millimetres per the file's unit. Default 1. */
+  /** Millimetres per the file's unit. Default 1000: metres. */
   unit?: number;
-  /** The file's up axis: 'z' (the scene's), or 'y' (turned to the scene's Z up). Default 'z'. */
+  /** The file's up axis: 'y' (turned to the scene's Z up), or 'z' (the scene's). Default 'y'. */
   up?: 'z' | 'y';
   /** Edges between triangles whose normals differ by more than this (radians) shade sharp. Default 30 degrees. */
   creaseAngle?: number;
@@ -44,6 +44,8 @@ export interface ObjImport {
   diagnostics: Diagnostic[];
 }
 
+/** The default `unit`: OBJ's taken as metres, in millimetres. */
+export const DEFAULT_UNIT = 1000;
 /** The default `creaseAngle`: 30 degrees, in radians. */
 export const DEFAULT_CREASE_ANGLE = Math.PI / 6;
 /** The file's Y up turned to the scene's Z up: (x, y, z) -> (x, -z, y). */
@@ -218,7 +220,7 @@ export function importObj(input: Uint8Array, opts: ObjImportOptions = {}): ObjIm
   if (textures) say('warning', 'import.texturesIgnored', {});
 
   // Each object a part of the root assembly.
-  const unit = opts.unit ?? 1;
+  const unit = opts.unit ?? DEFAULT_UNIT, up = opts.up ?? 'y';
   const root: Component = { name: fileName, sources: [], properties: {}, parts: [], children: [] };
   const local = new Int32Array(nv).fill(-1);
   for (const o of objects) {
@@ -227,10 +229,11 @@ export function importObj(input: Uint8Array, opts: ObjImportOptions = {}): ObjIm
     root.parts.push({ part: scene.parts.push(part) - 1, transform: identity() });
   }
   scene.components.push(root);
-  scene.roots.push({ component: 0, transform: opts.up === 'y' ? Float64Array.from(Y_UP) : identity(), sources: [],
+  scene.roots.push({ component: 0, transform: up === 'y' ? Float64Array.from(Y_UP) : identity(), sources: [],
     properties: {} });
-  if (opts.unit !== undefined) scene.sourceUnit = unit;
-  if (opts.up === 'y') scene.fileAxes = Float64Array.from(Y_UP);
+  // (The file's unit and axes as taken, given or by default: what exports in the source's unit and frame use.)
+  scene.sourceUnit = unit;
+  if (up === 'y') scene.fileAxes = Float64Array.from(Y_UP);
   for (const p of problems.values()) say('warning', 'import.objText', p);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
   boundScene(scene);

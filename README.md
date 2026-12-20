@@ -280,7 +280,7 @@ glTF 2.0 (GLB, or `.gltf` with its buffers) to a scene, through glTF-Transform, 
 
 ### `obj-import`
 
-Wavefront OBJ, with its MTL materials, to a scene: a root assembly of the file's objects, each a part, each group and material a face, polygons triangulated (fanned where convex, else ear-clipped), lines and points as curves and points, normals by a crease angle (cad-scene's `buildMesh`), read from the bytes in one pass; units and the up axis as options, since OBJ states neither. [README](packages/obj-import/README.md). Depends on [`cad-scene`](#cad-scene).
+Wavefront OBJ, with its MTL materials, to a scene: a root assembly of the file's objects, each a part, each group and material a face, polygons triangulated (fanned where convex, else ear-clipped), lines and points as curves and points, normals by a crease angle (cad-scene's `buildMesh`), read from the bytes in one pass; metres and Y up by default (turned to the scene's Z up), since OBJ states neither, other units and axes as options. [README](packages/obj-import/README.md). Depends on [`cad-scene`](#cad-scene).
 
 ### `stl-import`
 

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Mesh, Scene } from '@ncotb/cad-scene';
-import { importObj, triangulate } from '../src/index.ts';
+import { DEFAULT_UNIT, importObj, type ObjImportOptions, triangulate } from '../src/index.ts';
 
 const text = (s: string) => new TextEncoder().encode(s);
+/** A file read as millimetres and Z up, its coordinates as they are (the defaults are its own test's). */
+const read = (s: string, opts: ObjImportOptions = {}) => importObj(text(s), { unit: 1, up: 'z', ...opts });
 
 /** A mesh's triangles as their corners' positions (positions plus origin), rounded to 1e-6. */
 function corners(m: Mesh, face?: number): number[][][] {
@@ -46,7 +48,7 @@ Kd 0 1 0
 `;
 
 test('objects as parts of a root assembly, each group and material a face, materials from the MTL file', () => {
-  const r = importObj(text(CUBE_SIDE), { name: 'f.obj', resources: { 'mats.mtl': text(MTL) } });
+  const r = read(CUBE_SIDE, { name: 'f.obj', resources: { 'mats.mtl': text(MTL) } });
   assert.deepEqual(codes(r), []);
   const s = r.scene;
   assert.equal(s.unit, 'millimetre');
@@ -76,16 +78,16 @@ test('objects as parts of a root assembly, each group and material a face, mater
 
 test('MTL: d before Tr wins, Tr after d ignored; missing MTL a warning; textures ignored', () => {
   const obj = 'mtllib a.mtl b.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nusemtl m\nf 1/1 2/1 3/1\n';
-  const r = importObj(text(obj), { resources: { 'a.mtl': text('newmtl m\nKd 0.5 0.5 0.5\nd 0.5\nTr 0.9\n') } });
+  const r = read(obj, { resources: { 'a.mtl': text('newmtl m\nKd 0.5 0.5 0.5\nd 0.5\nTr 0.9\n') } });
   assert.deepEqual(codes(r), [['import.filesMissing', { files: ['b.mtl'] }], ['import.texturesIgnored', {}]]);
   assert.deepEqual(r.scene.materials.map((m) => [m.color, m.opacity]), [[[0.5, 0.5, 0.5], 0.5]]);
   // A texture map in an MTL file is warned of too; v//vn names no texture.
   // A file named twice is missing once.
-  assert.deepEqual(codes(importObj(text('mtllib b.mtl b.mtl\n'))), [['import.filesMissing', { files: ['b.mtl'] }]]);
-  const r2 = importObj(text('mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1//1 2//1 3//1\n'),
+  assert.deepEqual(codes(read('mtllib b.mtl b.mtl\n')), [['import.filesMissing', { files: ['b.mtl'] }]]);
+  const r2 = read('mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1//1 2//1 3//1\n',
     { resources: { 'a.mtl': text('newmtl m\nmap_Kd x.png\n') } });
   assert.deepEqual(codes(r2), [['import.texturesIgnored', {}]]);
-  const r3 = importObj(text('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1//1 2//1 3//1\n'));
+  const r3 = read('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1//1 2//1 3//1\n');
   assert.deepEqual(codes(r3), []);
 });
 
@@ -97,7 +99,7 @@ test('problems counted by kind with the first one\'s line; what\'s left read', (
     'curv 0 1 1 2', 'parm u 0 1', 'end', 'frob 1', 'f 0 1 2', 'f 1 2 -9', 'l 1', 'Kd 1', // 11-18
     's 1', 'vn 0 0 1', 'usemtl nowhere', 'f 1 2 3', // 19-22: ignored statements; nowhere again
   ].join('\n');
-  const r = importObj(text(obj));
+  const r = read(obj);
   assert.deepEqual(codes(r), [
     ['import.objText', { problem: 'number', count: 2, line: 4 }],
     ['import.objText', { problem: 'index', count: 2, line: 5 }],
@@ -113,11 +115,11 @@ test('problems counted by kind with the first one\'s line; what\'s left read', (
   assert.deepEqual(r.scene.materials, []);
   assert.equal(r.scene.parts[0]!.faceMaterials, undefined);
   // Kept with dropDegenerate false.
-  assert.equal(meshOf(importObj(text(obj), { dropDegenerate: false }).scene, 0).indices.length, 9);
+  assert.equal(meshOf(read(obj, { dropDegenerate: false }).scene, 0).indices.length, 9);
 });
 
 test('an MTL file\'s problems name it', () => {
-  const r = importObj(text('mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl a\nf 1 2 3\n'),
+  const r = read('mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl a\nf 1 2 3\n',
     { resources: { 'm.mtl': text('newmtl a\nKd 1 q 0\nd\nKd 0 1 0\n') } });
   assert.deepEqual(codes(r), [['import.objText', { file: 'm.mtl', problem: 'number', count: 2, line: 2 }]]);
   assert.deepEqual(r.scene.materials.map((m) => [m.color, m.opacity]), [[[0, 1, 0], 1]]);
@@ -125,7 +127,7 @@ test('an MTL file\'s problems name it', () => {
 
 test('lines and points: curves and points of their object; comments and continued lines', () => {
   const obj = 'v 0 0 0 # a comment\nv 2 0 0\nv 2 2 0\n# whole line\no wire\nl 1 2 \\\n 3\np 1 3\n\np 2\nl 3 1\n';
-  const r = importObj(text(obj));
+  const r = read(obj);
   assert.deepEqual(codes(r), []);
   const m = meshOf(r.scene, 0);
   assert.equal(r.scene.parts[0]!.name, 'wire');
@@ -139,23 +141,29 @@ test('lines and points: curves and points of their object; comments and continue
   assert.deepEqual(m.pointSources, [null, null, null]);
 });
 
-test('unit scales; up y turns the root; no o: the object named by the option, else obj', () => {
+test('units and axes: metres and Y up by default, said as the source\'s; given, as given; no o: the object named by '
+  + 'the option, else obj', () => {
   const obj = 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n';
-  const r = importObj(text(obj), { unit: 25.4, up: 'y', name: 'n' });
+  const yUp = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
+  const plain = importObj(text(obj)).scene;
+  assert.equal(DEFAULT_UNIT, 1000);
+  assert.equal(plain.parts[0]!.name, 'obj');
+  assert.equal(plain.sourceUnit, 1000);
+  assert.deepEqual(Array.from(plain.roots[0]!.transform), yUp);
+  assert.deepEqual(Array.from(plain.fileAxes!), yUp);
+  assert.deepEqual(corners(meshOf(plain, 0)), [[[0, 0, 0], [1000, 0, 0], [0, 1000, 0]]]);
+  const r = importObj(text(obj), { unit: 25.4, up: 'z', name: 'n' });
   assert.equal(r.scene.parts[0]!.name, 'n');
   assert.equal(r.scene.components[0]!.name, 'n');
   assert.equal(r.scene.sourceUnit, 25.4);
-  const yUp = [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1];
-  assert.deepEqual(Array.from(r.scene.roots[0]!.transform), yUp);
-  assert.deepEqual(Array.from(r.scene.fileAxes!), yUp);
+  assert.deepEqual(Array.from(r.scene.roots[0]!.transform), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  assert.equal(r.scene.fileAxes, undefined);
   assert.deepEqual(corners(meshOf(r.scene, 0)), [[[0, 0, 0], [25.4, 0, 0], [0, 25.4, 0]]]);
-  const plain = importObj(text(obj)).scene;
-  assert.equal(plain.parts[0]!.name, 'obj');
-  assert.equal(plain.sourceUnit, undefined);
-  assert.equal(plain.fileAxes, undefined);
+  // Y up given, the unit by default.
+  const y = importObj(text(obj), { up: 'y' }).scene;
+  assert.deepEqual([y.sourceUnit, Array.from(y.fileAxes!)], [1000, yUp]);
   // An object with no elements is no part.
-  assert.deepEqual(importObj(text('o empty\n' + obj.replace('f', 'o full\nf'))).scene.parts.map((p) => p.name),
-    ['full']);
+  assert.deepEqual(read('o empty\n' + obj.replace('f', 'o full\nf')).scene.parts.map((p) => p.name), ['full']);
 });
 
 /** Twice the signed area of triangle (a, b, c) of `xy`. */
@@ -191,7 +199,7 @@ test('triangulate: convex fanned; concave ear-clipped, every triangle counter-cl
 
 test('a concave face read from a file keeps its outline', () => {
   const obj = 'v 1 1 0\nv 1 2 0\nv 0 2 0\nv 0 0 0\nv 2 0 0\nv 2 1 0\nf 1 2 3 4 5 6\n';
-  const m = meshOf(importObj(text(obj)).scene, 0);
+  const m = meshOf(read(obj).scene, 0);
   const tris = corners(m).map((t) => t.map((p) => [p[0]!, p[1]!]));
   const total = tris.reduce((s, t) => s + area2(t, [0, 1, 2]), 0);
   assert.equal(total, 6);
@@ -200,7 +208,7 @@ test('a concave face read from a file keeps its outline', () => {
 
 test('an object starts in the default group; an unnamed o takes the file\'s name; vertices shared in a part', () => {
   const obj = 'v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\ng x\nf 1 2 3\no\nf 1 2 3\ng x\nf 1 3 4\n';
-  const s = importObj(text(obj), { name: 'n' }).scene;
+  const s = read(obj, { name: 'n' }).scene;
   assert.deepEqual(s.parts.map((p) => p.name), ['n', 'n']);
   // The second object: a face of the default group, then one of x (coplanar: no crease, vertices 1 and 3 shared).
   const m = meshOf(s, 1);
