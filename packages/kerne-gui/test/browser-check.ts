@@ -8776,9 +8776,10 @@ await check('control folders', async () => {
       'Ambient occlusion', 'AO method', 'AO quality', 'AO intensity', 'AO radius (pixels)', 'Depth-peeled transparency',
       'Maximum layers', 'Reset lighting to defaults']],
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
-    ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile', 'Deflection (mm) (off)',
-      'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)', 'Min triangle corner (degrees)',
-      'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)', 'Defaults']]]),
+    ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Describe the target...', 'Profile',
+      'Deflection (mm) (off)', 'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)',
+      'Min triangle corner (degrees)', 'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)',
+      'Triangle cap', 'Workers', 'Defaults']]]),
     `Settings: its controls, then Interaction, Section, Appearances, Lighting (antialiasing first, its defaults ` +
     `last), B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
