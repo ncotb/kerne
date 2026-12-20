@@ -334,6 +334,8 @@ interface PageOptions {
   asIs?: boolean;
   /** Healing as the viewer has it by default (page's default: heal=0 unless the query says, below). */
   healDefault?: boolean;
+  /** How long `after` may take, in minutes (3 by default). */
+  minutes?: number;
   /** The page focused, as a tab in front is (headless Chrome's tabs aren't). */
   focus?: boolean;
   /** The settings remembered by an earlier page kept (else the page starts with none: FRESH_SETTINGS). */
@@ -421,14 +423,16 @@ async function page(query: string, after?: string, opts: PageOptions = {}): Prom
         }
         const report = JSON.parse(r.result.value) as Record<string, unknown>;
         if (after) {
-          // Within 3 minutes: a promise in the page that never settles fails the check rather than hanging it.
+          // Within 3 minutes (or `minutes`): a promise in the page that never settles fails the check rather than
+          // hanging it.
           // (Camera flights at once, as checks read the camera right after zooming: 'camera flights' checks them.
           // `partOf(node)`: a placed part's node's part name, as nodes are named as their placements.)
           const e = await Promise.race([send('Runtime.evaluate', { expression: `(globalThis.viewer.flightMs = 0, `
             + 'globalThis.partOf = (n) => viewer.graph.scene.parts[n.object.userData.part].name, '
             + `${after})`, returnByValue: true,
             awaitPromise: true }, sessionId), new Promise<never>((_, reject) => setTimeout(() => reject(new Error(
-            'the page did not finish within 3 minutes')), 180_000))]) as { result: { value: unknown };
+            `the page did not finish within ${opts.minutes ?? 3} minutes`)), (opts.minutes ?? 3) * 60_000))]) as {
+            result: { value: unknown };
             exceptionDetails?: { exception?: { description?: string } } };
           if (e.exceptionDetails) throw new Error(`in the page: ${e.exceptionDetails.exception?.description}`);
           report.after = e.result.value;
@@ -4376,18 +4380,32 @@ await check('depth peeling', async () => {
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); viewer.redraw(); const settled5 = await settle();
     const settling = recorded.splice(0);
     p.onMore = viewerMore;
-    // Moving, frames 100 ms apart: down to 1 layer; still again: the whole depth.
+    // Moving, frames 100 ms apart: down to 1 layer; once they stop, a frame with the whole depth (3 planes: 4), the
+    // peel asking for it; still: the whole depth.
     viewer.setRender({ ...viewer.render, peel: true, peelLayers: 5 }); await settle();
     const movingPeeled = [];
     for (let k = 0; k < 6; k++) { p.motion(true, 1e6 + 100 * k); c.render(); movingPeeled.push(p.peeled); }
+    recorded.length = 0;
+    await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
+    const afterRun = p.peeled, afterRunFrames = recorded.splice(0);
     p.motion(false, 1e6 + 1000); c.render(); const stillPeeled = p.peeled;
-    // Frames close together with the camera still (the pointer's hover redrawing): likewise down to 1; once they
-    // stop, a frame with the whole depth (3 planes: 4), the peel asking for it.
+    // Frames close together with the view still (a tap's, the pointer's hover): each the whole depth, and none after.
     const runPeeled = [];
     for (let k = 0; k < 6; k++) { p.motion(false, 2e6 + 100 * k); c.render(); runPeeled.push(p.peeled); }
     recorded.length = 0;
     await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
-    const afterRun = p.peeled, afterRunFrames = recorded.splice(0);
+    const afterStill = recorded.splice(0);
+    // The viewer's own frames, a shallow pace left from a run: a gesture under way with the view as it was (a tap)
+    // the whole depth; the camera moved, by its pace.
+    // (Interacting, the viewer draws on and is never idle: a frame waited for by time.)
+    const frame = () => new Promise((r) => setTimeout(r, 150));
+    // (Every frame recorded: interacting, the viewer draws on.)
+    p.movingLayers = 1; viewer.interacting = true; recorded.length = 0;
+    for (let k = 0; k < 3; k++) { viewer.redraw(); await frame(); }
+    const viewerStill = recorded.splice(0);
+    viewer.camera.position.x += 0.5; p.movingLayers = 1;
+    viewer.redraw(); await frame(); const viewerTurned = recorded.splice(0);
+    viewer.interacting = false; await new Promise((r) => setTimeout(r, 600)); await viewer.frames.whenIdle();
     p.render = render;
     // An opaque plane in front of the far one, behind the near: the far one hidden, as sorted.
     viewer.display.remove(middle);
@@ -4403,11 +4421,13 @@ await check('depth peeling', async () => {
     viewer.materialsChanged(); await viewer.frames.whenIdle();
     const opaquePasses = passes();
     return { nearOnly, beforeResize, resizeError, settled5, settled2, hooked, asks, settling, afterRunFrames, movingPeeled, stillPeeled, runPeeled, afterRun,
+      afterStill, viewerStill, viewerTurned,
       right, wrong, peelPasses, peeledFarFirst, peeledNearFirst, three, twoLayers, threeLayers, walled,
       peeledWalled, offPasses, offTargets, opaquePasses, glError: gl.getError() };
   })()`) as { after?: { nearOnly: number[]; beforeResize: number; resizeError: number; settled5: { peeled: number; quiet: boolean }; settled2: { peeled: number; quiet: boolean };
     hooked: boolean; asks: number; settling: number[]; afterRunFrames: number[]; movingPeeled: number[];
-    stillPeeled: number; runPeeled: number[]; afterRun: number; right: number[]; wrong: number[]; peelPasses: string[];
+    stillPeeled: number; runPeeled: number[]; afterRun: number; afterStill: number[]; viewerStill: number[];
+    viewerTurned: number[]; right: number[]; wrong: number[]; peelPasses: string[];
     peeledFarFirst: number[];
     peeledNearFirst: number[]; three: number[]; twoLayers: number[]; threeLayers: number[]; walled: number[];
     peeledWalled: number[]; offPasses: string[]; offTargets: boolean; opaquePasses: string[]; glError: number } };
@@ -4428,8 +4448,11 @@ await check('depth peeling', async () => {
   expect(a.hooked && a.asks > 0, `a still frame finding more asks the viewer for another: ${j}`);
   expect(a.settling.length > 0 && a.settling.every((n, i) => i === 0 || n >= a.settling[i - 1]!),
     `the frames asked for drawn still, their layers only growing: ${j}`);
-  expect(a.afterRunFrames[0] === 4, `after a run, the first frame the whole depth: ${j}`);
-  expect(a.runPeeled.at(-1) === 1 && a.afterRun === 4, `a run of frames with the camera still, then still: ${j}`);
+  expect(a.afterRunFrames[0] === 4 && a.afterRun === 4, `after a moving run, a frame with the whole depth: ${j}`);
+  expect(a.runPeeled.every((n) => n === 4) && a.afterStill.length === 0,
+    `frames close together with the view still, each the whole depth, none after: ${j}`);
+  expect(a.viewerStill.length > 0 && a.viewerStill.every((n) => n === 4) && a.viewerTurned[0] === 1,
+    `the viewer's frames: a gesture with the view still the whole depth, the view moved by its pace: ${j}`);
   expect(a.movingPeeled.at(-1) === 1 && a.stillPeeled >= 3, `the layers while moving and still: ${j}`);
   expect(!a.offPasses.includes('peel') && a.offPasses.includes('transparent') && !a.offTargets,
     `peeling off: ${j}`);
@@ -4439,32 +4462,55 @@ await check('depth peeling', async () => {
 });
 // The rendering benchmark (bench.ts): every case in order, the sorted and opaque ones peeling nothing, the peeled
 // ones 1 to their maximum (the default, 8, for half the parts); after it, the render settings and the
-// opacity overrides as they were (one set before it kept); About links to it; `?bench` shows its results.
+// opacity overrides as they were (one set before it kept); About links to it, which runs it with its progress in a
+// busy note; `?bench=1` shows its results, of one round.
 await check('bench', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check`, `(async () => {
     const before = JSON.stringify(viewer.render), m = ui.panel().model;
+    // The pose it measures from: the one the model loaded in; a view of the user's put back after.
+    const loaded = viewer.cameraState(), pose = viewer.loadPose();
+    const userView = { ...loaded, position: loaded.position.map((x, i) => x + (i === 0 ? 40 : 0)),
+      height: loaded.height / 3 };
+    viewer.setCamera(userView);
+    const userState = JSON.stringify(viewer.cameraState());
     const kept = m.nodes.find((n) => n.kind === 'part');
     m.setOpacity([kept.id], 0.5); viewer.appearanceChanged(); await viewer.frames.whenIdle();
     const overrides = JSON.stringify(m.overrides());
-    const b = await cadViewer.bench();
+    const b = await cadViewer.bench({ rounds: 2, frames: 5 });
+    const viewAfterBench = JSON.stringify(viewer.cameraState());
     // About's link to it.
     ui.controls().find((c) => c.key === 'About...').$button.click();
     await new Promise((r) => setTimeout(r, 300));
-    const link = !!document.querySelector('[data-key="about"] [data-action="benchmark"]');
-    document.querySelector('[data-key="about"] button[value="close"]')?.click();
-    return { cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
+    const a = document.querySelector('[data-key="about"] [data-action="benchmark"]');
+    // Run from there: the busy note's every text until the results show.
+    const said = [];
+    const watch = setInterval(() => {
+      const t = document.querySelector('[data-key="benchmarking"] p')?.textContent;
+      if (t && t !== said.at(-1)) said.push(t);
+    }, 5);
+    a?.click();
+    for (let i = 0; i < 900 && !document.querySelector('[data-key="bench"]'); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    clearInterval(watch);
+    document.querySelector('[data-key="bench"] button[value="close"]')?.click();
+    const close = (x, y) => x.every((v, i) => Math.abs(v - y[i]) <= 1e-6 * (1 + Math.abs(v)));
+    return { link: !!a, said, rounds: [b.rounds, b.frames],
+      pose: !!pose && ['position', 'target', 'up'].every((k) => close(pose[k], loaded[k])) &&
+        Math.abs(pose.height - loaded.height) <= 1e-6 * loaded.height && !loaded.pan,
+      viewBack: viewAfterBench === userState, cases: b.rows.map((x) => x.case + (x.maxLayers ? ':' + x.maxLayers : '')),
       peeled: b.rows.map((x) => x.peeled), times: b.rows.every((x) => x.median > 0 && x.p90 >= x.median),
       parts: b.parts, triangles: b.triangles, device: b.device, render: JSON.stringify(viewer.render) === before,
-      overrides: JSON.stringify(m.overrides()) === overrides && overrides.includes('0.5'), link };
-  })()`) as { after?: { cases: string[]; peeled: number[]; times: boolean; parts: number; triangles: number;
-    device: string; render: boolean; overrides: boolean; link: boolean } };
+      overrides: JSON.stringify(m.overrides()) === overrides && overrides.includes('0.5') };
+  })()`, { minutes: 8 }) as { after?: { cases: string[]; peeled: number[]; times: boolean; parts: number;
+    triangles: number; device: string; render: boolean; overrides: boolean; link: boolean; said: string[];
+    rounds: number[]; pose: boolean; viewBack: boolean } };
   const a = r.after!;
   const j = JSON.stringify(a);
   const general = ['as shown', 'defaults', 'no ambient occlusion', 'no SMAA', 'no edges', 'thin edges',
     'AO quality Performance', 'AO by GTAO', 'no AO, SMAA or edges'];
-  const peeledCases = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `all at 0.3, peeled:${k}`);
-  expect(a.cases.join() === [...general, 'all at 0.3, sorted', ...peeledCases, 'half at 0.3, sorted',
-    'half at 0.3, peeled:8'].join(), `the cases: ${j}`);
+  const peeledCases = [1, 2, 3, 4, 5, 6, 7, 8].map((k) => `all alpha=0.3, peeled:${k}`);
+  expect(a.cases.join() === [...general, 'all alpha=0.3, sorted', ...peeledCases, 'half alpha=0.3, sorted',
+    'half alpha=0.3, peeled:8'].join(), `the cases: ${j}`);
   // ('as shown' has a part at 0.5: peeled, up to the default 8.)
   const g = general.length;
   expect(a.peeled[0]! >= 1 && a.peeled[0]! <= 8 && a.peeled.slice(1, g + 1).every((p) => p === 0) &&
@@ -4474,14 +4520,25 @@ await check('bench', async () => {
     `the timings and model (${triangles} triangles): ${j}`);
   expect(a.render && a.overrides, `the settings and overrides as they were: ${j}`);
   expect(a.link, `About's link to it: ${j}`);
-  const d = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&bench`, `(async () => {
+  expect(a.rounds.join() === '2,5', `the rounds and frames asked: ${j}`);
+  expect(a.pose && a.viewBack, `measured from the pose the model loaded in, the user's view back after: ${j}`);
+  // Its busy note (3 rounds, the default, the second backwards): the share done, each round and case by name.
+  const names = a.cases.map((c) => c.replace(/:\d+$/, ''));
+  const what = 'Drawing the model in each case, in rounds: a few minutes.';
+  const told = [...names, ...[...names].reverse(), ...names].map((c, k) => `${what} ${Math.round(100 * k /
+    (3 * names.length))}% (round ${Math.floor(k / names.length) + 1} of 3: ${c})`);
+  expect(JSON.stringify(a.said.filter((t) => t !== what)) === JSON.stringify(told),
+    `the benchmark's progress: ${j}`);
+  const d = await page(`?url=${encodeURIComponent('/content/as1.glb')}&check&bench=1`, `(async () => {
     for (let i = 0; i < 900 && !document.querySelector('[data-key="bench"]'); i++)
       await new Promise((r) => setTimeout(r, 200));
     const dialog = document.querySelector('[data-key="bench"]');
     return { shown: !!dialog, rows: dialog ? dialog.querySelectorAll('tr').length : 0,
-      json: dialog ? JSON.parse(dialog.querySelector('textarea').value).rows.length : 0 };
-  })()`) as { after?: { shown: boolean; rows: number; json: number } };
-  expect(d.after!.shown && d.after!.rows === 21 && d.after!.json === 20, `?bench: ${JSON.stringify(d.after)}`);
+      json: dialog ? JSON.parse(dialog.querySelector('textarea').value).rows.length : 0,
+      rounds: dialog ? JSON.parse(dialog.querySelector('textarea').value).rounds : 0 };
+  })()`) as { after?: { shown: boolean; rows: number; json: number; rounds: number } };
+  expect(d.after!.shown && d.after!.rows === 21 && d.after!.json === 20 && d.after!.rounds === 1,
+    `?bench=1: ${JSON.stringify(d.after)}`);
   return undefined;
 });
 // Sections on the STEP assembly: a plane across X through the middle cuts the model (the renderer's clipping
@@ -14304,6 +14361,7 @@ await check('export', async () => {
       }
       const shownBoxes = [...d.querySelectorAll('label.check')].filter((l) => !l.hidden)
         .map((l) => l.querySelector('input').dataset.key);
+      const recordsOff = d.querySelector('input[data-key=meshRecords]').disabled;
       const warning = [...d.querySelectorAll('p.warning')].filter((p) => !p.hidden).map((p) => p.textContent)
         .join(' ');
       d.querySelector(cancel ? 'button[value=cancel]' : 'button.primary').click();
@@ -14314,7 +14372,7 @@ await check('export', async () => {
       }
       await done;
       return { files: files.map((f) => ({ name: f.name, accept: f.accept, size: f.bytes?.length ?? 0 })),
-        bytes: files.map((f) => f.bytes), shownBoxes, warning, status: ui.outcomes().at(-1) };
+        bytes: files.map((f) => f.bytes), shownBoxes, recordsOff, warning, status: ui.outcomes().at(-1) };
     };
     const text = (b) => new TextDecoder().decode(b);
     // GLB's JSON chunk.
@@ -14382,6 +14440,19 @@ await check('export', async () => {
     // (An inch is defined by millimetres, so millimetres alone mean no inch written.)
     out.stepDefault = text(x.bytes[0]).includes('SI_UNIT(.MILLI.,.METRE.)')
       && !text(x.bytes[0]).includes('CONVERSION_BASED_UNIT');
+    // Mesh records: glTF's in our extras (the box off without them), STEP's beside its meshes (off without them).
+    const records = (x, t) => ({ boxes: x.shownBoxes.includes('meshRecords'), off: x.recordsOff,
+      written: /recordsVersion|kerne mesh records/.test(t) });
+    x = await run('glb', { extras: false, meshRecords: true }, 'none');
+    out.records = { glbNoExtras: records(x, glbJson(x.bytes[0])) };
+    x = await run('glb', { extras: true, meshRecords: true }, 'none');
+    out.records.glb = records(x, glbJson(x.bytes[0]));
+    x = await run('glb', { extras: true, meshRecords: false }, 'none');
+    out.records.glbNotAsked = records(x, glbJson(x.bytes[0]));
+    x = await run('step', { stepMeshes: false, meshRecords: true });
+    out.records.stepNoMeshes = records(x, text(x.bytes[0]));
+    x = await run('step', { stepMeshes: true, meshRecords: true });
+    out.records.step = records(x, text(x.bytes[0]));
     return { before, ...out };
   })()`) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify({ ...a, plain: undefined });
@@ -14415,6 +14486,11 @@ await check('export', async () => {
   expect(/glTF readers take lengths for metres/.test(a.glbCm.warning) && Math.abs(a.glbCm.scale - 0.1) < 1e-6,
     `glTF in centimetres: ${j}`);
   expect(a.stepIn.inch && a.stepIn.warning === '' && a.stepDefault, `STEP in inches, then its default: ${j}`);
+  const rec = a.records, said = (x: { boxes: boolean; off: boolean; written: boolean }) => [x.boxes, x.off, x.written];
+  expect(a.draco.boxes.includes('meshRecords') && a.threemf.boxes.includes('meshRecords') && [rec.glbNoExtras,
+    rec.glb, rec.glbNotAsked, rec.stepNoMeshes, rec.step].map(said).join(';') ===
+    'true,true,false;true,false,true;true,false,false;true,true,false;true,false,true',
+  `mesh records: shown, enabled with extras or STEP's meshes, written only so: ${j}`);
   return undefined;
 });
 // The model worker lost during an export (detected by its heartbeat, the model made again): the export's message

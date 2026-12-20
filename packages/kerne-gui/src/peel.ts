@@ -9,9 +9,11 @@
 // How many layers: an occlusion query on each says whether it drew anything, answered a frame or two later (polled
 // without drawing). A frame peels as deep as the last answer needed plus one, to see whether there's more; where that
 // last layer still drew something, the viewer is asked for another frame (`onMore`), up to the Maximum layers. While
-// frames come one after another (the camera moving, or anything else redrawing: the pointer's hover; `motion`), the
-// layers also follow the frames' pace: one fewer while frames come slower than 45 ms apart, one more while they keep
-// the 30 a second the viewer draws at most; once they stop, one more frame with the whole depth (`onMore` again).
+// the view moves (the camera's frames one after another: `motion`), the layers also follow the frames' pace: one fewer
+// while frames come slower than 45 ms apart, one more while they keep the 30 a second the viewer draws at most; once
+// they stop, one more frame with the whole depth (`onMore` again). Only the view's moving does: a frame with the view
+// as it was (a tap, the pointer's hover, a selection) has the whole depth however close after the last, or the
+// picture would flicker between the two depths where it hasn't moved (every part transparent, a slow phone).
 // The discards are a patch on the transparent materials' fragment shaders (`peelPatched`), put on a material the
 // first frame it's peeled, inert unless PEEL.peelOn is set, so the same materials draw as before elsewhere. Works in
 // linear colour, before the output pass, as TransparentPass.
@@ -27,11 +29,11 @@ import type { TransparentFaces } from './transparent.ts';
  */
 const PEEL_EPSILON = 1e-6;
 
-/** Frames further apart than this while the camera moves: one layer fewer. */
+/** Frames further apart than this while the view moves: one layer fewer. */
 const SLOW_MS = 45;
 /** Frames this close while it moves (the 30 a second the viewer draws at most, and a little): one layer more. */
 const PACED_MS = 36;
-/** Frames further apart than this aren't one run's: the next is drawn with the whole depth. */
+/** Moving frames further apart than this aren't one run's (the pace isn't taken from the gap). */
 const MOTION_GAP_MS = 250;
 
 /** A peeled frame's queries, a layer each, and whether it was drawn still (its answer then may ask for more). */
@@ -136,17 +138,17 @@ export class PeelPass extends Pass {
   }
 
   /**
-   * The frame about to be drawn, at `now`: `moving` while the camera moves or flies. Frames close after one another
-   * count as moving too, whatever draws them (the file's comment).
+   * The frame about to be drawn, at `now`: `moving` where its view isn't the last frame's (the camera moved or flies).
+   * Only moving frames peel fewer layers than the whole depth, by their pace (the file's comment).
    */
   motion(moving: boolean, now: number): void {
     const gap = now - this.lastFrame;
-    this.lastFrame = now;
-    if (gap < MOTION_GAP_MS) {
+    this.lastFrame = moving ? now : -Infinity;
+    if (moving && gap < MOTION_GAP_MS) {
       if (gap > SLOW_MS) this.movingLayers = Math.max(1, Math.min(this.movingLayers, this.peeled) - 1);
       else if (gap < PACED_MS) this.movingLayers = Math.min(this.layers, this.movingLayers + 1);
     }
-    this.moving = moving || gap < MOTION_GAP_MS;
+    this.moving = moving;
   }
 
 

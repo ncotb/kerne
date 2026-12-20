@@ -107,9 +107,9 @@ export interface CadViewer {
   /**
    * The rendering benchmark on the model shown (bench.ts): what a frame costs as shown and with each of rendering's
    * costly parts away or added, transparency sorted and depth-peeled; the settings and overrides as they were after.
-   * Rejects with no model.
+   * Rejects with no model. `rounds` (3) times through the cases, `frames` (30) timed in each case each time.
    */
-  bench(): Promise<BenchResult>;
+  bench(opts?: { rounds?: number; frames?: number }): Promise<BenchResult>;
   /** Starts recording (recorder.ts), or stops and returns the recording. */
   record(on: boolean): Recording | undefined;
   /** The recording going on (a copy), else the last one stopped. */
@@ -461,10 +461,10 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
         ...(hit.cap ? { cap: hit.cap } : {}) };
     },
     screenshot: (opts) => viewer.snapshot(opts),
-    bench: async () => {
+    bench: async (opts) => {
       const model = ui.panel()?.model;
       if (!model) throw new Error('no model');
-      return bench(viewer, model);
+      return bench(viewer, model, undefined, opts);
     },
     record: () => undefined,
     recording: () => undefined,

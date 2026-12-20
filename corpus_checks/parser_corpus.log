@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 8.1; speed 5511 on 1 thread, 59733 on 18
-4925008 instances, 421 MB; scan 2.0 s, decode 3.0 s (decode time includes the schema check); 3 decode errors
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.1; speed 6044 on 1 thread, 76329 on 18
+4925008 instances, 421 MB; scan 1.8 s, decode 2.6 s (decode time includes the schema check); 3 decode errors
 ┌─────────┬───────┬─────────┬─────────┬──────┐
 │ (index) │ files │ inst    │ ok      │ bad  │
 ├─────────┼───────┼─────────┼─────────┼──────┤

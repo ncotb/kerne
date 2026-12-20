@@ -1,37 +1,39 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.0; speed 6082 on 1 thread, 74677 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.4; speed 5746 on 1 thread, 56260 on 18
 runner: IDLE_MS=0, the watchdog off
 tess-kerne: native (RUN_AS unset, its default)
-517 files (0 over the size limit), 3258 B-rep parts, 86142 faces; the run 1964.5 s
+517 files (0 over the size limit), 3258 B-rep parts, 86142 faces; the run 2153.5 s
 
 Healing with cad-heal's default fixes.
-Cost: healing 1827.5 s of CPU (the importing process's, its healing pool included), 1167.9 s of wall time summed over files; importing (without healing) 28.8 s of CPU
+Cost: healing 1704.5 s of CPU (the importing process's, its healing pool included), 1125.5 s of wall time summed over files; importing (without healing) 32.4 s of CPU
   parts whose healing failed (kept as imported): 0
   the slowest files to heal (wall):
-     199.2 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-      84.8 s  gkv311-opencascade-dataset/step/OCC5157.stp
-      75.6 s  gkv311-opencascade-dataset/step/bug31711.stp
-      36.2 s  gkv311-opencascade-dataset/step/bug32239.STEP
-      28.5 s  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
-      28.3 s  gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp
-      27.6 s  gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp
-      27.6 s  gkv311-opencascade-dataset/step/bug30790.step
-      27.5 s  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
-      26.7 s  gkv311-opencascade-dataset/step/bug24383_224013.stp
+     163.4 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+      88.4 s  gkv311-opencascade-dataset/step/OCC5157.stp
+      60.3 s  gkv311-opencascade-dataset/step/bug31711.stp
+      35.0 s  gkv311-opencascade-dataset/step/bug32239.STEP
+      29.8 s  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
+      28.7 s  gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp
+      27.7 s  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
+      27.2 s  gkv311-opencascade-dataset/step/bug24383_224013.stp
+      26.8 s  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
+      26.8 s  gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp
 
-kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not meshed: 142 / 142), faces meshed 86024 / 85833, triangles 21882292 / 20219252, valid measures 0 / 0, meshing 1682.7 s / 1457.7 s (each request's wall time, summed)
-  faces gained 36, lost 227; parts gained 4, lost 0
-    part failed as imported: gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #1944 (row 32), split round 11, 0 of 6 faces done)
+kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not meshed: 142 / 142), faces meshed 86024 / 85832, triangles 21708363 / 20360752, valid measures 0 / 0, meshing 2059.5 s / 1836.3 s (each request's wall time, summed)
+  faces gained 33, lost 225; parts gained 4, lost 0
+    part failed as imported: gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #1944 (row 32), split round 10, 0 of 6 faces done)
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: 1 faces failed to mesh: #20441
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: 1 faces failed to mesh: #20203
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705: 1 faces failed to mesh: #19941
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775: 1 faces failed to mesh: #19169
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11240: 1 faces failed to mesh: #18555
-    part failed as imported: gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 10, 2 of 7 faces done)
+    part failed as imported: gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 8, 3 of 8 faces done)
     part failed as imported: gkv311-opencascade-dataset/step/bug25013_25013face.stp #2003: 1 faces failed to mesh: #4157
-    part failed healed:      gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #2491 (row 33), split round 9, 1 of 8 faces done)
+    part failed healed:      gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #3228 (row 35), split round 8, 3 of 8 faces done)
     part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: 1 faces failed to mesh: #20441
     part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775: 1 faces failed to mesh: #19169
-    part failed healed:      gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 10, 2 of 7 faces done)
+    part failed healed:      gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 8, 3 of 8 faces done)
+    gained: gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 (as imported: unsupported: its edge loops all holes, and its surface has no natural extent to bound them)
+    gained: gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504 (as imported: unsupported: its edge loops all holes, and its surface has no natural extent to bound them)
     gained: gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #54 (as imported: invalidModel: two of its boundary's points at one (u, v) (an edge, an edge))
     gained: gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #125 (as imported: invalidModel: two of its boundary's points at one (u, v) (an edge, an edge))
     gained: gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #156 (as imported: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge))
@@ -62,12 +64,7 @@ kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not 
     gained: gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 (as imported: unsupported: a loop winding round a period with no pole on the face's side to cut to)
     gained: gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 (as imported: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge))
     gained: gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 (as imported: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge))
-    gained: gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #15243 (as imported: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge))
-    gained: gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #24735 (as imported: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge))
-    gained: gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #16023 (as imported: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge))
-    gained: gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21663 (as imported: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge))
     gained: gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #20653 (as imported: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge))
-    gained: gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #20063 (as imported: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge))
     lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11627: not in the healed model (healing removed it or merged it into another)
@@ -285,8 +282,6 @@ kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not 
     lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #17153: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #17203: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #18368: not in the healed model (healing removed it or merged it into another)
-    lost:   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 face #23931: not in the healed model (healing removed it or merged it into another)
-    lost:   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 face #24665: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #6387: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #6561: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #8091: not in the healed model (healing removed it or merged it into another)
@@ -296,46 +291,45 @@ kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not 
     lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #18929: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #19527: not in the healed model (healing removed it or merged it into another)
   the faces lost, by the mesher's cause healed (where it gives one):
-       227  not in the healed model (healing removed it or merged it into another)  (gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439: not in the healed model (healing removed it or merged it into another))
-  shells meshed facing into the material (the mesh rule, joined): as imported 52, healed 2 (against the corrected model); the rule's time 10.7 s
-    healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #56 (row 11, mesh volume -9306.68)
-    healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #58 (row 13, mesh volume -9306.68)
+       225  not in the healed model (healing removed it or merged it into another)  (gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439: not in the healed model (healing removed it or merged it into another))
+  shells meshed facing into the material (the mesh rule, joined): as imported 52, healed 2 (against the corrected model); the rule's time 12.2 s
+    healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #56 (row 8, mesh volume -9306.68)
+    healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #58 (row 10, mesh volume -9306.68)
   the files losing the most faces (lost, gained, triangles as imported -> healed):
-        90     0  167700 -> 166744  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
-        83     0  25226 -> 19634  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
-         8     0  24786 -> 24680  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
-         8     0  33886 -> 33462  gkv311-opencascade-dataset/step/OCC5099.stp
-         8     0  24764 -> 24658  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
-         8     0  25908 -> 24906  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
-         6     0  127910 -> 127926  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp
-         6     2  130754 -> 130777  gkv311-opencascade-dataset/step/bug24383_224013.stp
-         4     0  24868 -> 24842  gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
-         2     0  90162 -> 90170  gkv311-opencascade-dataset/step/bug24593_285330.stp
-         2     0  31539 -> 31159  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
-         2     6  1053660 -> 1055100  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
+        90     0  173208 -> 172524  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
+        83     0  25388 -> 19796  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
+         8     0  24778 -> 24674  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
+         8     0  33964 -> 33474  gkv311-opencascade-dataset/step/OCC5099.stp
+         8     0  24756 -> 24652  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
+         8     0  25954 -> 24952  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
+         6     0  127944 -> 127960  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp
+         6     2  119393 -> 119394  gkv311-opencascade-dataset/step/bug24383_224013.stp
+         4     0  24868 -> 24848  gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
+         2     0  108392 -> 108400  gkv311-opencascade-dataset/step/bug24593_285330.stp
+         2     0  31539 -> 31178  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
   the files changing most in triangles:
-    2278881 -> 600723  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
-    19025 -> 35355  gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp
-    20238 -> 35399  gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp
-    146740 -> 152786  gkv311-opencascade-dataset/step/OCC8228.stp
-    16602 -> 10906  gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp
-    25226 -> 19634  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
-    13628 -> 9412  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp
-    13628 -> 9412  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp
+    1909596 -> 530573  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
+    24248 -> 45968  gkv311-opencascade-dataset/step/OCC22459-TEST2.stp
+    19036 -> 35514  gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp
+    20238 -> 35433  gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp
+    13632 -> 6324  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp
+    13632 -> 6324  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp
+    166717 -> 172894  gkv311-opencascade-dataset/step/OCC8228.stp
+    16612 -> 10976  gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp
 
-orientShells: 61 shells turned; faces: 18 senses flipped to their loops', 8 turned whole to agree with their shells
+orientShells: 86 shells turned; faces: 878 senses flipped to their loops', 133 turned whole to agree with their shells
     gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 shell #22 (row 0, volume -8916.34)
     gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 shell #13 (row 0, volume NaN)
     gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp #1947 shell #1946 (row 0, volume -8916.34)
     gkv311-opencascade-dataset/step/brep_wv1.stp #949 shell #931 (row 1, volume 3000.00)
+    gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 (sense flipped)
     gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3283 (turned whole)
     gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3364 (turned whole)
     gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3418 (turned whole)
-    gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3472 (turned whole)
 
-cad-oracle: faces trusted (1e-6) as imported / healed: 60538 / 60879
+cad-oracle: faces trusted (1e-6) as imported / healed: 60544 / 60923
 
-Healing's diagnostics: 1135 warnings, 1014 infos, 5 errors
+Healing's diagnostics: 1255 warnings, 1024 infos, 5 errors
      498  info heal.tolerancesGrownSmall
             gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":3812}: tolerances grown within 0.00100 mm: 12 edges (edgeTolerance 12 edges), each to 1.1 times what's measured; the largest 2.84e-5 mm (edge #4176, from 1.00e-5 mm)
             gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp {"format":"step","id":1933}: tolerances grown within 0.00100 mm: 8 edges (edgeTolerance 8 edges), each to 1.1 times what's measured; the largest 2.84e-5 mm (edge #2611, from 5.00e-6 mm)
@@ -356,17 +350,17 @@ Healing's diagnostics: 1135 warnings, 1014 infos, 5 errors
             gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #12435 removed (3.00 mm long, 0.21 mm wide at most, its tolerance 1.0 mm): edge #2553 made #12439, #12448, #12454 collapsed; edges' ends moved up to 0.21 mm
             gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #17677 removed (2.31 mm long, 0.10 mm wide at most, its tolerance 1.0 mm): edge #17563 made #17682, #14554, #15876 collapsed; edges' ends moved up to 0.10 mm
             gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp {"format":"step","id":10}: sliverCollapse: face #16961 removed (2.31 mm long, 0.10 mm wide at most, its tolerance 1.0 mm): edge #16935 made #16874, #13987, #12400 collapsed; edges' ends moved up to 0.10 mm
-     178  warning heal.tracesKept
+     179  warning heal.tracesKept
             gkv311-opencascade-dataset/step/trj6_k1-id-203.stp {"format":"step","id":127}: edgeTolerance: 1 coedges' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, 1 of them with their edges' tolerances grown to cover it (up to 0.0148 mm): coedge #2256 (edge #2049)
             gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp {"format":"step","id":1489}: edgeTolerance: 4 coedges' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, 4 of them with their edges' tolerances grown to cover it (up to 0.000213 mm): coedge #507 (edge #366), coedge #508 (edge #367), coedge #648 (edge #370), coedge #654 (edge #376)
             gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}: edgeTolerance: 73 coedges' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, 73 of them with their edges' tolerances grown to cover it (up to 0.00386 mm): coedge #143 (edge #141), coedge #144 (edge #142), coedge #467 (edge #455), coedge #466 (edge #454), coedge #465 (edge #453), 68 more
             gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}: edgeTolerance: 73 coedges' curves traced onto their surfaces (the grid not bounding them within the tolerance) given the trace's p-curve, 73 of them with their edges' tolerances grown to cover it (up to 0.00386 mm): coedge #193 (edge #191), coedge #194 (edge #192), coedge #517 (edge #505), coedge #516 (edge #504), coedge #515 (edge #503), 68 more
      131  warning heal.pcurvesOnDomain fix=edgeTolerance
-            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}: edgeTolerance: 5 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000534 in (u, v), moving them up to 6.43e-7 mm, which their edges' tolerances cover): coedge #779 (edge #775), coedge #1686 (edge #1682), coedge #2406 (edge #2402), coedge #2408 (edge #2404), coedge #2813 (edge #2809)
-            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}: edgeTolerance: 5 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000534 in (u, v), moving them up to 6.43e-7 mm, which their edges' tolerances cover): coedge #829 (edge #825), coedge #1736 (edge #1732), coedge #2456 (edge #2452), coedge #2458 (edge #2454), coedge #2863 (edge #2859)
+            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}: edgeTolerance: 5 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000534 in (u, v), moving them up to 6.43e-7 mm, which their edges' tolerances cover): coedge #779 (edge #775), coedge #1686 (edge #451), coedge #2406 (edge #453), coedge #2408 (edge #2404), coedge #2813 (edge #1683)
+            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}: edgeTolerance: 5 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000534 in (u, v), moving them up to 6.43e-7 mm, which their edges' tolerances cover): coedge #829 (edge #825), coedge #1736 (edge #501), coedge #2456 (edge #503), coedge #2458 (edge #2454), coedge #2863 (edge #1733)
             gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":61091}: edgeTolerance: 2 of its p-curves put on their surfaces' domains (poles past a side by up to 0.000933 in (u, v), moving them up to 0.00000540 mm, which their edges' tolerances cover): coedge #68506 (edge #10688), coedge #37391 (edge #126044)
             gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":65953}: edgeTolerance: 9 of its p-curves put on their surfaces' domains (poles past a side by up to 0.00000894 in (u, v), moving them up to 1.79e-7 mm, which their edges' tolerances cover): coedge #114482 (edge #55063), coedge #32327 (edge #27139), coedge #65861 (edge #72861), coedge #114331 (edge #126017), coedge #10227 (edge #99397), 4 more
-     109  warning heal.coincidentEdges
+      97  warning heal.coincidentEdges
             gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp {"format":"step","id":1926}: coincidentEdges: 2 stretches of consecutive edges within their tolerance of each other merged, up to 0.0141 mm long (face #1619's #1576 and #1495 (0.0141 mm, within 0.00010 of 0.0010); face #1619's #1602 and #1608 (0.0141 mm, within 0.00010 of 0.0010))
             gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp {"format":"step","id":13456}: coincidentEdges: 4 stretches of consecutive edges within their tolerance of each other merged, up to 0.0433 mm long (face #6042's #6023 and #717 (0.0433 mm, within 0.00050 of 0.0050); face #6042's #15136 and #6031 (0.0433 mm, within 0.00050 of 0.0050); face #6112's #6093 and #682 (0.0433 mm, within 0.00050 of 0.0050); face #6112's #15148 and #6101 (0.0433 mm, within 0.00050 of 0.0050))
             gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp {"format":"step","id":2173}: coincidentEdges: 4 stretches of consecutive edges within their tolerance of each other merged, up to 0.0524 mm long (face #2147's #1439 and #1455 (0.0524 mm, within 0.0014 of 0.014); face #2147's #1455 and #2141 (0.0524 mm, within 0.0014 of 0.014); face #2147's #2096 and #1508 (0.0524 mm, within 0.0014 of 0.014); face #2147's #1508 and #1292 (0.0524 mm, within 0.0014 of 0.014))
@@ -386,21 +380,41 @@ Healing's diagnostics: 1135 warnings, 1014 infos, 5 errors
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392624}: pcurveReparam: 4 p-curves given their edges' curves' parameter (theirs an affine function of it): coedge #392658 (edge #392659), coedge #392684 (edge #392685), coedge #392761 (edge #392659), coedge #392889 (edge #392890)
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":392310}: pcurveReparam: 2 p-curves given their edges' curves' parameter (theirs an affine function of it): coedge #392524 (edge #392525), coedge #392602 (edge #392525)
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp {"format":"step","id":391996}: pcurveReparam: 5 p-curves given their edges' curves' parameter (theirs an affine function of it): coedge #392030 (edge #392031), coedge #392056 (edge #392057), coedge #392133 (edge #392031), coedge #392210 (edge #392211), coedge #392288 (edge #392211)
+      65  warning heal.edgeSew
+            gkv311-opencascade-dataset/step/t4mec.stp {"format":"step","id":9}: edgeSew: 7 pairs of free edges sewn (the widest gap 0.0017 mm), 7 sheet bodies joined into 1; 1 shell re-formed, 0 closed, 0 bodies made solids
+            gkv311-opencascade-dataset/step/trj6_k1-id-203.stp {"format":"step","id":127}: edgeSew: 1 pair of free edges sewn (the widest gap 9.0e-15 mm); 1 shell re-formed, 0 closed, 0 bodies made solids
+            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}: edgeSew: 150 pairs of free edges sewn (the widest gap 0.0 mm), 58 sheet bodies joined into 1; 1 shell re-formed, 1 closed, 1 body made solids
+            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}: edgeSew: 150 pairs of free edges sewn (the widest gap 0.0 mm), 58 sheet bodies joined into 1; 1 shell re-formed, 1 closed, 1 body made solids
       44  warning heal.pcurvesReplaced
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}: pcurveReplace: 0 p-curves replaced by their edges' curves projected, 12 on planes dropped (the projection nearer: the given ones up to 67.1 mm off, the projections up to 5.68e-11 mm): coedge #3144 (edge #3145), coedge #3179 (edge #3180), coedge #3212 (edge #3213), coedge #3245 (edge #3246), coedge #3278 (edge #3079)
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2743}: pcurveReplace: 0 p-curves replaced by their edges' curves projected, 2 on planes dropped (the projection nearer: the given ones up to 1.03e-11 mm off, the projections up to 1.17e-13 mm): coedge #2749 (edge #2750), coedge #3036 (edge #3003)
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2631}: pcurveReplace: 0 p-curves replaced by their edges' curves projected, 2 on planes dropped (the projection nearer: the given ones up to 1.03e-11 mm off, the projections up to 0.00 mm): coedge #2726 (edge #2638), coedge #2730 (edge #2692)
             gkv311-opencascade-dataset/step/trj2_io1-ec-214.stp {"format":"step","id":9}: pcurveReplace: 0 p-curves replaced by their edges' curves projected, 22 on planes dropped (the projection nearer: the given ones up to 25.5 mm off, the projections up to 0.00 mm): coedge #15 (edge #16), coedge #54 (edge #55), coedge #252 (edge #253), coedge #286 (edge #287), coedge #320 (edge #321)
-      36  warning heal.looseSide how=againstSense
-            gkv311-opencascade-dataset/step/trj9_c2-pe-203.stp {"format":"step","id":113}: looseSide: 1 loose face on surfaces not closed both ways whose loops ran against its sense (the region they bound the only bounded one there) given that region, its loops reversed: #67
-            gkv311-opencascade-dataset/step/trj9_c2-pe-214.stp {"format":"step","id":113}: looseSide: 1 loose face on surfaces not closed both ways whose loops ran against its sense (the region they bound the only bounded one there) given that region, its loops reversed: #67
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp {"format":"step","id":6268}: looseSide: 32 loose faces on surfaces not closed both ways whose loops ran against their sense (the region they bound the only bounded one there) given that region, their loops reversed: #2404, #3246, #3565, #3802, #3909, #4006, #4111, #4310, #4415, #4520, ...
-            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp {"format":"step","id":6272}: looseSide: 32 loose faces on surfaces not closed both ways whose loops ran against their sense (the region they bound the only bounded one there) given that region, their loops reversed: #2408, #3250, #3569, #3806, #3913, #4010, #4115, #4314, #4419, #4524, ...
-      23  warning heal.shellOrientedBy by=side why.kind=areaUntrusted
+      42  warning heal.shellsTurned
+            gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp {"format":"step","id":1926}: orientShells: 1 shell of solids facing the wrong way turned (#22: by its exact volume and point classification, volume -8916.34)
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: 1 shell of solids facing the wrong way turned (#13: by point classification)
+            gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp {"format":"step","id":1947}: orientShells: 1 shell of solids facing the wrong way turned (#1946: by its exact volume and point classification, volume -8916.34)
+            gkv311-opencascade-dataset/step/brep_wv1.stp {"format":"step","id":949}: orientShells: 2 shells of solids facing the wrong way turned (#931: by its exact volume and point classification, volume 3000.00; #932: by its exact volume and point classification, volume 16000.0)
+      39  warning heal.sensesFlipped
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}: orientShells: 2 faces' sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 2 in closed shells, 0 in sheets): #3141, #3504
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2631}: orientShells: 1 face's sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 1 in closed shells, 0 in sheets): #2727
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: 3 faces' sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 3 in closed shells, 0 in sheets): #264, #2106, #2241
+            gkv311-opencascade-dataset/step/PRO7071.stp {"format":"step","id":403}: orientShells: 2 faces' sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 2 in closed shells, 0 in sheets): #370, #382
+      26  warning heal.shellOrientedBy by=side why.kind=areaUntrusted
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: shell #13 oriented by point classification alone (its exact volume unsure: face row 0's area isn't trusted)
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp {"format":"step","id":6268}: orientShells: shell row 0 oriented by point classification alone (its exact volume unsure: face row 2's area isn't trusted)
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp {"format":"step","id":6272}: orientShells: shell row 0 oriented by point classification alone (its exact volume unsure: face row 2's area isn't trusted)
             gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step {"format":"step","id":93397}: orientShells: shell #90115 oriented by point classification alone (its exact volume unsure: face row 2553's area isn't trusted)
-            gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step {"format":"step","id":93397}: orientShells: shell #90225 oriented by point classification alone (its exact volume unsure: face row 2557's area isn't trusted)
-            gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step {"format":"step","id":93397}: orientShells: shell #90335 oriented by point classification alone (its exact volume unsure: face row 2561's area isn't trusted)
+      21  warning heal.facesTurned
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}: orientShells: 4 faces of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #3051
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2631}: orientShells: 1 face of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #2633
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: 3 faces of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #13
+            gkv311-opencascade-dataset/step/trj6_k1-id-203.stp {"format":"step","id":127}: orientShells: 1 face of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #2277
+      20  warning heal.loopsSettled
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp {"format":"step","id":6268}: loopSense: 2 faces whose loops ran against their sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by their neighbours; loops reversed, the sense kept (the neighbours agreeing with it): #3666, #4694
+            gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp {"format":"step","id":6272}: loopSense: 2 faces whose loops ran against their sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by their neighbours; loops reversed, the sense kept (the neighbours agreeing with it): #3670, #4698
+            gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: loopSense: 6 faces whose loops ran against their sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by their neighbours; loops reversed, the sense kept (the neighbours agreeing with it): #9574, #10732, #10986, #11661, #12111, #12307
+            gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: loopSense: 1 face whose loops ran against its sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by its neighbours; loops reversed, the sense kept (the neighbours agreeing with it): #11034
       19  warning heal.segmentJoin
             gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp {"format":"step","id":877}: segmentJoin: face #68's boundary segments joined in the order and senses they meet in (1 loop, 1 use turned, 0 moved; the widest join 1.5e-10 mm, within 0.34)
             gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp {"format":"step","id":877}: segmentJoin: face #132's boundary segments joined in the order and senses they meet in (1 loop, 0 uses turned, 2 moved; the widest join 0.0 mm, within 0.34)
@@ -411,21 +425,16 @@ Healing's diagnostics: 1135 warnings, 1014 infos, 5 errors
             gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp {"format":"step","id":11}: finDrop: a fin of faces #478 and #479, lying on each other within the tolerance (0.051 mm), dropped; its root's 2 edge pairs merged (up to 0.0010 mm apart, edges' ends moved up to 0.0 mm)
             gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp {"format":"step","id":11}: finDrop: a fin of faces #483 and #484, lying on each other within the tolerance (0.051 mm), dropped; its root's 2 edge pairs merged (up to 0.0010 mm apart, edges' ends moved up to 0.0 mm)
             gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp {"format":"step","id":11}: finDrop: a fin of faces #488 and #489, lying on each other within the tolerance (0.051 mm), dropped; its root's 2 edge pairs merged (up to 0.0010 mm apart, edges' ends moved up to 0.0 mm)
-      17  warning heal.shellsTurned
-            gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp {"format":"step","id":1926}: orientShells: 1 shell of solids facing the wrong way turned (#22: by its exact volume and point classification, volume -8916.34)
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: 1 shell of solids facing the wrong way turned (#13: by point classification)
-            gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp {"format":"step","id":1947}: orientShells: 1 shell of solids facing the wrong way turned (#1946: by its exact volume and point classification, volume -8916.34)
-            gkv311-opencascade-dataset/step/brep_wv1.stp {"format":"step","id":949}: orientShells: 2 shells of solids facing the wrong way turned (#931: by its exact volume and point classification, volume 3000.00; #932: by its exact volume and point classification, volume 16000.0)
       16  warning heal.pcurvesReparamKind
             gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":12543}: pcurveReparam: 28 p-curves parameterized as an affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: coedge #11907 (edge #11906), coedge #11905 (edge #11904), coedge #11903 (edge #11902), coedge #11901 (edge #11900), coedge #11942 (edge #11941), 23 more
             gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":11613}: pcurveReparam: 12 p-curves parameterized as an affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: coedge #11314 (edge #11313), coedge #11312 (edge #11311), coedge #11310 (edge #11309), coedge #11359 (edge #11311), coedge #11358 (edge #11357), 7 more
             gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":11087}: pcurveReparam: 9 p-curves parameterized as an affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: coedge #10141 (edge #10140), coedge #10137 (edge #9913), coedge #10128 (edge #9860), coedge #10258 (edge #9858), coedge #10252 (edge #10251), 4 more
             gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp {"format":"step","id":9256}: pcurveReparam: 8 p-curves parameterized as an affine function of their edges' curves not reparameterized (a kind other than a line or B-spline), so replaced where they can be: coedge #8366 (edge #8261), coedge #8365 (edge #8364), coedge #8361 (edge #8360), coedge #8357 (edge #8356), coedge #8529 (edge #8304), 3 more
-      14  info heal.tolerancesGrownSmall afterTopology=true
-            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}: after the topology fixes: tolerances grown within 0.00100 mm: 4 vertices (vertexTolerance 4 vertices, pcurveEnds 4 vertices), each to 1.1 times what's measured; the largest 2.65e-4 mm (vertex without an id, from 7.65e-5 mm)
-            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}: after the topology fixes: tolerances grown within 0.00100 mm: 4 vertices (vertexTolerance 4 vertices, pcurveEnds 4 vertices), each to 1.1 times what's measured; the largest 2.65e-4 mm (vertex without an id, from 7.65e-5 mm)
-            gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":11367}: after the topology fixes: tolerances grown within 0.00100 mm: 1 edge (vertexTolerance 1 edge), each to 1.1 times what's measured; the largest 3.95e-5 mm (edge #135007, from 1.00e-5 mm)
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":324164}: after the topology fixes: tolerances grown within 0.00100 mm: 8 edges (vertexTolerance 8 edges), each to 1.1 times what's measured; the largest 2.92e-5 mm (edge #536954, from 1.00e-5 mm)
+      15  info heal.loopsLeft
+            gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp {"format":"step","id":2080}: loopSense: 2 faces whose loops run against their sense left as built (the neighbours disagree, or none can say and the shared edges agree): #1711, #1793
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":94529}: loopSense: 2 faces whose loops run against their sense left as built (the neighbours disagree, or none can say and the shared edges agree): #93973, #94051
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":94529}: loopSense: 2 faces whose loops run against their sense left as built (the neighbours disagree, or none can say and the shared edges agree): #93995, #94073
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":85932}: loopSense: 2 faces whose loops run against their sense left as built (the neighbours disagree, or none can say and the shared edges agree): #83788, #83956
       14  warning heal.looseSide how=byNeighbours
             gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp {"format":"step","id":6268}: looseSide: 5 loose faces on spheres or tori whose one loop ran the other way from the side their neighbours say (Part 42 puts a face to its loop's left) given that side, their loops reversed: #2055, #2116, #3615, #4646, #4741
             gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp {"format":"step","id":6272}: looseSide: 5 loose faces on spheres or tori whose one loop ran the other way from the side their neighbours say (Part 42 puts a face to its loop's left) given that side, their loops reversed: #2059, #2120, #3619, #4650, #4745
@@ -436,16 +445,16 @@ Healing's diagnostics: 1135 warnings, 1014 infos, 5 errors
             gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":329592}: curveFromFaces: 29 edges whose curve lay off its faces while its vertices lay on them given the curve its two faces meet in: #14351 (a circle, 0.00055 mm off at a tolerance of 0.000010 mm), #511429 (a circle, 0.00055 mm off at a tolerance of 0.000010 mm), #272015 (a circle, 0.00055 mm off at a tolerance of 0.000010 mm), #268631 (a circle, 0.00055 mm off at a tolerance of 0.000010 mm), #301989 (a circle, 0.00055 mm off at a tolerance of 0.000010 mm); 24 more
             gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":231952}: curveFromFaces: 1 edge whose curve lay off its faces while its vertices lay on them given the curve its two faces meet in: #474717 (a circle, 0.00083 mm off at a tolerance of 0.000010 mm)
             gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":168383}: curveFromFaces: 3 edges whose curve lay off its faces while its vertices lay on them given the curve its two faces meet in: #65370 (a circle, 0.00039 mm off at a tolerance of 0.000010 mm), #59034 (a circle, 0.00057 mm off at a tolerance of 0.000010 mm), #142186 (a circle, 0.00039 mm off at a tolerance of 0.000010 mm)
+      11  info heal.tolerancesGrownSmall afterTopology=true
+            gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp {"format":"step","id":5699}: after the topology fixes: tolerances grown within 0.00100 mm: 4 vertices (vertexTolerance 4 vertices, pcurveEnds 4 vertices), each to 1.1 times what's measured; the largest 4.98e-4 mm (vertex without an id, from 9.93e-5 mm)
+            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp {"format":"step","id":5753}: after the topology fixes: tolerances grown within 0.00100 mm: 4 vertices (vertexTolerance 4 vertices, pcurveEnds 4 vertices), each to 1.1 times what's measured; the largest 4.98e-4 mm (vertex without an id, from 9.93e-5 mm)
+            gkv311-opencascade-dataset/step/bug30014.stp {"format":"step","id":11367}: after the topology fixes: tolerances grown within 0.00100 mm: 1 edge (vertexTolerance 1 edge), each to 1.1 times what's measured; the largest 3.95e-5 mm (edge #135007, from 1.00e-5 mm)
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":324164}: after the topology fixes: tolerances grown within 0.00100 mm: 8 edges (vertexTolerance 8 edges), each to 1.1 times what's measured; the largest 2.92e-5 mm (edge #536954, from 1.00e-5 mm)
       10  warning heal.trimOvershoot
             gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP {"format":"step","id":787}: trimOvershoot: 1 pair of consecutive edges crossing near their vertex trimmed at the crossing, the vertex moved there, up to 0.0000394 mm (face #846's #811 and #892 at #5786 (moved 0.0000394 mm, tails 0.000039 and 0.0000029, tolerance 0.0000437 -> 0.0000443))
             gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":329592}: trimOvershoot: 1 pair of consecutive edges crossing near their vertex trimmed at the crossing, the vertex moved there, up to 0.00367 mm (face #50880's #5670 and #399475 at #66479 (moved 0.00367 mm, tails 0.0000022 and 0.000039, tolerance 0.00403 -> 0.00807))
             gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":206858}: trimOvershoot: 12 pairs of consecutive edges crossing near their vertex trimmed at the crossing, the vertex moved there, up to 0.00463 mm (face #330400's #58406 and #200619 at #10725 (moved 0.000312 mm, tails 0.0000011 and 0.000014, tolerance 0.000691 -> 0.00103); face #208477's #401485 and #243736 at #472786 (moved 0.0000268 mm, tails 2.9e-7 and 0.000027, tolerance 0.00674 -> 0.00674); face #384842's #164066 and #65999 at #237046 (moved 0.0000268 mm, tails 2.9e-7 and 0.000027, tolerance 0.00674 -> 0.00674); face #492930's #480483 and #456825 at #47096 (moved 0.0000268 mm, tails 2.9e-7 and 0.000027, tolerance 0.00674 -> 0.00674); face #244956's #412982 and #422796 at #100736 (moved 0.0000268 mm, tails 2.9e-7 and 0.000027, tolerance 0.00674 -> 0.00674); 7 more)
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16185}: trimOvershoot: 1 pair of consecutive edges crossing near their vertex trimmed at the crossing, the vertex moved there, up to 0.00000734 mm (face #20533's #77630 and #77631 at #94415 (moved 0.00000734 mm, tails 0.0000049 and 1.7e-9, tolerance 0.00000808 -> 5.63e-13))
-       6  warning heal.sensesFlipped
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2631}: orientShells: 1 face's sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 1 in closed shells, 0 in sheets): #2727
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: 3 faces' sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 3 in closed shells, 0 in sheets): #264, #2106, #2241
-            gkv311-opencascade-dataset/step/PRO7071.stp {"format":"step","id":403}: orientShells: 2 faces' sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 2 in closed shells, 0 in sheets): #370, #382
-            gkv311-opencascade-dataset/step/bug25013_25013faces.stp {"format":"step","id":821282}: orientShells: 1 face's sense flipped to their loops' (the loops ran against it, the neighbours agreeing with the loops; 0 in closed shells, 1 in sheets): #799366
        6  warning heal.tolerancesGrown afterTopology=true
             gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP {"format":"step","id":787}: after the topology fixes: tolerances grown: 2 edges and 2 vertices (vertexTolerance 2 edges and 2 vertices, pcurveEnds 2 edges and 2 vertices), each to 1.1 times what's measured; the largest 8.36 x its starting tolerance (edge #1006: 0.00188 mm to 0.0157 mm); the largest growth 0.0138 mm (edge #1006)
             gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":329592}: after the topology fixes: tolerances grown: 2 edges (vertexTolerance 2 edges, pcurveEnds 2 edges), each to 1.1 times what's measured; the largest 1.99 x its starting tolerance (edge #56379: 0.00406 mm to 0.00807 mm); the largest growth 0.00401 mm (edge #56379)
@@ -481,14 +490,11 @@ Healing's diagnostics: 1135 warnings, 1014 infos, 5 errors
             gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":463}: orientShells: shell #377 uses an edge twice the same way, left as built: a face to turn is another shell's too
             gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":462}: orientShells: shell #263 uses an edge twice the same way, left as built: a face to turn is another shell's too
             gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":462}: orientShells: shell #377 uses an edge twice the same way, left as built: a face to turn is another shell's too
-       3  warning heal.facesTurned
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}: orientShells: 4 faces of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #3051
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":2631}: orientShells: 1 face of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #2633
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: orientShells: 3 faces of 1 shell turned to agree with their shells' other faces (an edge used twice the same way): #13
-       3  info heal.sensesLeft why=unconfirmed
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}: orientShells: 2 faces whose loops' signed sum runs against their sense left as built (their winding in 3D can't confirm it): #3141, #3504
-            gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP {"format":"step","id":5594}: orientShells: 2 faces whose loops' signed sum runs against their sense left as built (their winding in 3D can't confirm it): #8428, #8454
-            gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp {"format":"step","id":10}: orientShells: 1 face whose loops' signed sum runs against their sense left as built (their winding in 3D can't confirm it): #18689
+       4  info heal.sensesLeft why=disputed
+            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":463}: orientShells: 2 faces whose loops run against their sense left as built (a neighbour uses a shared edge the same way): #190, #304
+            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":462}: orientShells: 2 faces whose loops run against their sense left as built (a neighbour uses a shared edge the same way): #190, #304
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":85932}: orientShells: 5 faces whose loops run against their sense left as built (a neighbour uses a shared edge the same way): #83741, #83788, #83864, #83956, #84032
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":71291}: orientShells: 120 faces whose loops run against their sense left as built (a neighbour uses a shared edge the same way): #30119, #30876, #31216, #32286, #32630, #32643, #32666, #32854, #33692, #35211, ...
        3  warning heal.pcurvesOnDomain fix=pcurveEnds
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":11}: pcurveEnds: 8 of its p-curves put on their surfaces' domains (poles past a side by up to 0.0000820 in (u, v), moving them up to 0.00193 mm, which their edges' tolerances cover): coedge #387 (edge #388), coedge #740 (edge #741), coedge #1089 (edge #1090), coedge #1295 (edge #1296), coedge #1551 (edge #1552), 3 more
             gkv311-opencascade-dataset/step/ec_soapbox-A.stp {"format":"step","id":11}: pcurveEnds: 1 of its p-curves put on their surfaces' domains (poles past a side by up to 0.000433 in (u, v), moving them up to 0.00 mm, which their edges' tolerances cover): coedge #13694 (edge #10171)
@@ -501,38 +507,37 @@ Healing's diagnostics: 1135 warnings, 1014 infos, 5 errors
             gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp {"format":"step","id":542}: vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex there: 2 pairs of vertices of two loops of a face at one point merged (face #1923's #2444 into #2440 (0.0 mm); face #1923's #2445 into #2439 (1.4e-14 mm))
             gkv311-opencascade-dataset/step/OCC8228.stp {"format":"step","id":10}: vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex there: 1 pair of vertices of two loops of a face at one point merged (face #75991's #76273 into #75996 (0.0 mm))
             gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex there: 1 edge split at a vertex of another loop of the face lying on it (face #384's #391 at #19 (6.4e-16 mm))
-       3  warning heal.loopsSettled
-            gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: loopSense: 6 faces whose loops ran against their sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by their neighbours; loops reversed, the sense kept (the neighbours agreeing with it): #9574, #10732, #10986, #11661, #12111, #12307
-            gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: loopSense: 1 face whose loops ran against its sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by its neighbours; loops reversed, the sense kept (the neighbours agreeing with it): #11034
-            gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp {"format":"step","id":10}: loopSense: 1 face whose loops ran against its sense (a seam use's side or a jump along a pole line, cad-geom's loopSense) settled by its neighbours; turned, the loops agreeing with the neighbours': #18689
+       3  warning heal.shellOrientedBy by=volume why=noClearOffset
+            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp {"format":"step","id":6704}: orientShells: shell #54 oriented by its exact volume alone (point classification unsure: no offset clear of the shell's other faces)
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":98359}: orientShells: shell row 0 oriented by its exact volume alone (point classification unsure: no offset clear of the shell's other faces)
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":91028}: orientShells: shell row 0 oriented by its exact volume alone (point classification unsure: no offset clear of the shell's other faces)
+       3  warning heal.looseSide how=againstSense
+            gkv311-opencascade-dataset/step/trj9_c2-pe-203.stp {"format":"step","id":113}: looseSide: 1 loose face on surfaces not closed both ways whose loops ran against its sense (the region they bound the only bounded one there) given that region, its loops reversed: #67
+            gkv311-opencascade-dataset/step/trj9_c2-pe-214.stp {"format":"step","id":113}: looseSide: 1 loose face on surfaces not closed both ways whose loops ran against its sense (the region they bound the only bounded one there) given that region, its loops reversed: #67
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":85932}: looseSide: 18 loose faces on surfaces not closed both ways whose loops ran against their sense (the region they bound the only bounded one there) given that region, their loops reversed: #84063, #84113, #84163, #84213, #84263, #84313, #84363, #84413, #84463, #84513, ...
        2  warning heal.tracesBare why=severalPieces
             gkv311-opencascade-dataset/step/bug29979_firetherm_12.step {"format":"step","id":329592}: edgeTolerance: 5 coedges' curves traced onto their surfaces left without a p-curve (several pieces): coedge #469531 (edge #3263), coedge #309195 (edge #185014), coedge #292097 (edge #53085), coedge #245847 (edge #78672), coedge #309699 (edge #380910)
             gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step {"format":"step","id":2134}: edgeTolerance: 4 coedges' curves traced onto their surfaces left without a p-curve (several pieces): coedge #9360 (edge #9917), coedge #10470 (edge #10351), coedge #13269 (edge #6534), coedge #1588 (edge #12600)
        2  warning heal.loopWound
             gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP {"format":"step","id":5594}: loopSense: face #8480's loops wound 1.00 times round its surface's period, bounding no region: edge #13616 taken the other way round its curve
             gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP {"format":"step","id":5594}: loopSense: face #8400's loops wound 1.00 times round its surface's period, bounding no region: edge #13568 taken the other way round its curve
-       2  info heal.sensesLeft why=disputed
-            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":463}: orientShells: 2 faces whose loops run against their sense left as built (a neighbour uses a shared edge the same way): #190, #304
-            gkv311-opencascade-dataset/step/trj9_ap209-mp.stp {"format":"step","id":462}: orientShells: 2 faces whose loops run against their sense left as built (a neighbour uses a shared edge the same way): #190, #304
        2  info heal.faceLeft fix=loopSense why.kind=noEdgeAlone
             gkv311-opencascade-dataset/step/ec_turbine-A.stp {"format":"step","id":11}: loopSense: face #11034 left (no edge of it alone on a closed curve makes it bound a region taken the other way)
             gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp {"format":"step","id":10}: loopSense: face #18689 left (no edge of it alone on a closed curve makes it bound a region taken the other way)
+       1  warning heal.shellDisagrees side=outside
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp {"format":"step","id":3049}: orientShells: shell #3051 left as built: its exact volume (-1.53672e+6) and point classification (outside) disagree on which way it faces
        1  warning heal.lineOnVertices
             gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp {"format":"step","id":418}: lineOnVertices: 6 edges whose line lay off its faces while its vertices lay on them given the line through its vertices: #23 (a line, 0.44 mm off at a tolerance of 0.000010 mm), #39 (a line, 0.44 mm off at a tolerance of 0.000010 mm), #79 (a line, 2.4 mm off at a tolerance of 0.000010 mm), #110 (a line, 0.44 mm off at a tolerance of 0.000010 mm), #134 (a line, 0.44 mm off at a tolerance of 0.000010 mm); 1 more
        1  warning heal.vertexSplit
             gkv311-opencascade-dataset/step/trj3_s1-al-214.stp {"format":"step","id":6704}: vertexSplit: 4 vertices whose uses meet at points apart, each given a vertex of its own: #574 (a vertex 1.00 mm from it at a tolerance of 1.00, for #768, #769, #801); #575 (a vertex 1.00 mm from it at a tolerance of 1.00, for #770, #771, #778, #784); #614 (a vertex 1.00 mm from it at a tolerance of 1.00, for #826, #827, #859); #615 (a vertex 1.00 mm from it at a tolerance of 1.00, for #828, #829, #836, #842)
        1  warning heal.poleClose
             gkv311-opencascade-dataset/step/trj3_s1-al-214.stp {"format":"step","id":6704}: poleClose: 8 faces whose one loop was left open at a pole closed through it by two lines: face #1311 (edge #708, its ends 0.81 and 0.82 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); face #1312 (edge #713, its ends 0.82 and 0.81 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); face #1317 (edge #718, its ends 0.81 and 0.82 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); face #1318 (edge #723, its ends 0.82 and 0.81 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); face #1323 (edge #728, its ends 0.81 and 0.82 mm from the pole, the lines at most 7.1e-15 mm off the surface, at a tolerance of 1.0 mm); 3 more
-       1  info heal.finLeft why.kind=shellEmptied
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp {"format":"step","id":6704}: finDrop: a fin of faces #1296 and #1300 left: it would leave its shell with no faces
-       1  warning heal.shellOrientedBy by=volume why=noClearOffset
-            gkv311-opencascade-dataset/step/trj3_s1-al-214.stp {"format":"step","id":6704}: orientShells: shell #54 oriented by its exact volume alone (point classification unsure: no offset clear of the shell's other faces)
        1  info heal.sensesLeft why=alone
             gkv311-opencascade-dataset/step/bug28414_bug_toroidal_surface.stp {"format":"step","id":163}: orientShells: 1 face whose loops run against their sense left as built (no neighbour to tell which is right): #329
+       1  info heal.edgeTwiceLeft why=noTurning
+            gkv311-opencascade-dataset/step/trj7_k1-id-214.stp {"format":"step","id":44}: orientShells: shell #2247 uses an edge twice the same way, left as built: no turning of its faces uses every edge once each way
        1  warning heal.strayPoles
             gkv311-opencascade-dataset/step/bug24383_224013.stp {"format":"step","id":11}: strayPole: 15 poles of 15 curves moved onto their neighbours' common point (each over 1000 x the part's size of 123 mm outside it, acting on under 0.0001 of its curve's knot range; up to 5.25e+7 mm out): curve #3106 pole 1 (5.25e+7 mm out), curve #3202 pole 1 (5.25e+7 mm out), curve #3298 pole 1 (5.25e+7 mm out), curve #3394 pole 1 (5.25e+7 mm out), curve #3490 pole 1 (5.25e+7 mm out), 10 more
-       1  info heal.faceLeft fix=loopSense why.kind=edgesEach
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp {"format":"step","id":71291}: loopSense: face #63458 left (3 edges each make it bound a region taken the other way)
   errors, for example:
     gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":16440}: tolerances grown: 5 edges and 3 vertices (edgeTolerance 5 edges, vertexTolerance 1 edge and 1 vertex, pcurveEnds 5 edges and 3 vertices), each to 1.1 times what
     gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp {"format":"step","id":14805}: tolerances grown: 5 edges and 3 vertices (edgeTolerance 5 edges, vertexTolerance 1 edge and 1 vertex, pcurveEnds 5 edges and 3 vertices), each to 1.1 times what

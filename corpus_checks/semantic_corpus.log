@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 10.7; speed 5351 on 1 thread, 57358 on 18
-517 files; extraction 1.0 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.1; speed 6056 on 1 thread, 76295 on 18
+517 files; extraction 0.8 s
 3732 product definitions, 2448 roots, 4549 shape representations reached
 2576 NAUO occurrences + 23 mapped-item occurrences, 2599 with a placement; 71 external documents
 38646 styled items, 3169 layers, 2713 validation properties

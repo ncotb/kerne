@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 11.8; speed 5255 on 1 thread, 53964 on 18
-files 517, 0 over 1000 MB skipped; 11 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.3; speed 6060 on 1 thread, 75996 on 18
+files 517, 0 over 1000 MB skipped; 9 s
 
 ## faces
     81114  456 files  ADVANCED_FACE  (gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #341)

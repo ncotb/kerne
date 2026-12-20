@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { main, parseArgs } from '../bin/viewer.ts';
+import { type Io, main, parseArgs } from '../bin/viewer.ts';
 import { contentFile, contentMiddleware, contentUrl } from '../server/content.ts';
 import { DEFAULTS, envFromOptions, OptionError, optionsFromEnv } from '../server/options.ts';
 import type { CameraState } from '../src/view-state.ts';
@@ -374,19 +374,39 @@ test('kerne-gui: start, status, open, conflicting options, stop', { timeout: 60_
   });
   let out = '';
   let err = '';
-  const io = { out: (s: string) => void (out += s), err: (s: string) => void (err += s), runDir: path.join(tmp, 'run'),
-    noBrowser: true };
+  const runDir = path.join(tmp, 'run');
+  const io: Io = { out: (s: string) => void (out += s), err: (s: string) => void (err += s),
+    runDir, noBrowser: true };
   const run = async (...argv: string[]) => { out = ''; err = ''; return main(argv, io); };
   try {
     assert.equal(await run('status'), 0);
     assert.match(out, /not running/);
     // A state file left by a server that died: not running, and the file goes.
-    fs.mkdirSync(io.runDir, { recursive: true });
-    const stale = path.join(io.runDir, 'server.json');
+    fs.mkdirSync(runDir, { recursive: true });
+    const stale = path.join(runDir, 'server.json');
     fs.writeFileSync(stale, JSON.stringify({ ...DEFAULTS, port, pid: 2 ** 22 + 1, url: 'http://localhost:1/' }));
     assert.equal(await run('status'), 0);
     assert.match(out, /not running/);
     assert.equal(fs.existsSync(stale), false);
+    // A live process whose port opens later (Vite restarting itself): running, and the file kept; one whose port stays
+    // closed past the wait (another process with the pid): not running, and the file goes.
+    const later = { ...DEFAULTS, port, pid: process.pid, url: `http://localhost:${port}/` };
+    fs.writeFileSync(stale, JSON.stringify(later));
+    const opened = net.createServer();
+    const opening = setTimeout(() => opened.listen(port, '127.0.0.1'), 400);
+    try {
+      assert.equal(await run('status'), 0);
+      assert.match(out, /^running /);
+      assert.equal(fs.existsSync(stale), true);
+    } finally {
+      clearTimeout(opening);
+      await new Promise((r) => opened.close(r));
+    }
+    io.restartMs = 300;
+    assert.equal(await run('status'), 0);
+    assert.match(out, /not running/);
+    assert.equal(fs.existsSync(stale), false);
+    delete io.restartMs;
     assert.equal(await run('start', '--content-root', content, '--port', String(port)), 0);
     assert.match(out, new RegExp(`started http://localhost:${port}/`));
     assert.equal((await fetch(`http://localhost:${port}/content/m.glb`)).status, 200);
