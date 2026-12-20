@@ -9,7 +9,7 @@
 //     longest string), the weld through cad-scene's KeyIndex, the arrays typed and grown by doubling.
 //   units and axes: STL states neither; `unit` and `up` say them.
 
-import { boundScene, buildMesh, coded, dropSourceDegenerate, identity, KeyIndex, type Diagnostic,
+import { boundScene, buildMesh, coded, dropSourceDegenerate, identity, KeyIndex, numberText, type Diagnostic,
   type DiagnosticCode, type DiagnosticData, type Mat4, type Part, type Scene } from '@ncotb/cad-scene';
 
 /** How `importStl` reads a file; every option has a default. */
@@ -192,12 +192,7 @@ function readAscii(input: Uint8Array, soup: Soup, say: Say): string | undefined 
   };
   const is = (w: [number, number], text: string) => w[1] - w[0] === text.length
     && [...text].every((c, k) => input[w[0] + k] === c.charCodeAt(0));
-  const number = (w: [number, number]): number => {
-    let s = '';
-    for (let k = w[0]; k < w[1] && k - w[0] < 64; k++) s += String.fromCharCode(input[k]!);
-    const x = w[1] - w[0] < 64 && /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s) ? Number(s) : NaN;
-    return x;
-  };
+  const number = (w: [number, number]): number => numberText(input, w[0], w[1]);
 
   let first: string | undefined;
   let solid = -1, inSolid = false;

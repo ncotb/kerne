@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { float32Text } from '../src/index.ts';
+import { float32Text, numberText } from '../src/index.ts';
 
 test('float32Text: the shortest decimal that reads back as the same float32', () => {
   assert.equal(float32Text(Math.fround(0.1)), '0.1');
@@ -16,4 +16,17 @@ test('float32Text: the shortest decimal that reads back as the same float32', ()
     const digits = s.replace(/^-|e.*$|\./g, '').replace(/^0+/, '').replace(/0+$/, '').length;
     if (digits > 1) assert.notEqual(Math.fround(Number(x.toPrecision(digits - 1))), x, s);
   }
+});
+
+test('numberText: a decimal number in a range of bytes, else NaN', () => {
+  const b = (s: string) => new TextEncoder().encode(s);
+  const n = (s: string) => numberText(b(s), 0, s.length);
+  assert.deepEqual(['1', '-2.5', '+.5', '3.', '1e3', '-1.5E-2', '0'].map(n), [1, -2.5, 0.5, 3, 1000, -0.015, 0]);
+  for (const bad of ['', 'x', '1.2.3', '1e', 'e5', '--1', '1 2', '0x10', 'Infinity', 'NaN', '.', '-']) {
+    assert.ok(Number.isNaN(n(bad)), bad);
+  }
+  assert.ok(Number.isNaN(n('1'.repeat(65))));
+  assert.equal(n('1'.repeat(64)), Number('1'.repeat(64)));
+  // A range within a longer text.
+  assert.equal(numberText(b('v 12.5 7'), 2, 6), 12.5);
 });

@@ -100,6 +100,17 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
       '1 numbers that don\'t read, their facets left out (the first at line 3)'],
     [{ problem: 'token', count: 4, line: 1 }, '4 words that aren\'t STL\'s, skipped (the first at line 1)'],
     [{ problem: 'end', count: 1, line: 20 }, '1 times the file ended inside a solid (the first at line 20)']],
+  'import.objText': [
+    [{ problem: 'index', count: 2, line: 7 }, '2 vertex indices out of range, their elements left out (the first at '
+      + 'line 7)'],
+    [{ problem: 'number', count: 1, line: 3 },
+      '1 numbers that don\'t read, their lines left out (the first at line 3)'],
+    [{ problem: 'face', count: 3, line: 9 },
+      '3 faces of fewer than three vertices or repeating one, left out (the first at line 9)'],
+    [{ file: 'a.mtl', problem: 'material', count: 1, line: 2 },
+      'a.mtl: 1 materials not defined, their faces without one (the first at line 2)'],
+    [{ problem: 'freeForm', count: 5, line: 11 }, '5 free-form statements, not read (the first at line 11)'],
+    [{ problem: 'keyword', count: 4, line: 1 }, '4 statements OBJ doesn\'t have, skipped (the first at line 1)']],
   'import.not3mf': [[{ error: 'no zip' }, 'not a 3MF package: no zip']],
   'import.noModel': [[{ path: 'a/b.model' }, 'no model: the package\'s model part a/b.model could not be read']],
   'import.relationshipsUnread': [[{ error: 'bad' }, 'the package\'s relationships could not be read: bad']],

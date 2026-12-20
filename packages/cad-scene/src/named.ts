@@ -231,6 +231,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'import.notStl': none,
   'import.stlSize': none,
   'import.stlText': none,
+  'import.objText': none,
   'import.not3mf': none,
   'import.noModel': none,
   'import.relationshipsUnread': none,
