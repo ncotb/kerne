@@ -61,6 +61,8 @@ test('the plants: the last face line removed; a corner pushed off its triangle\'
   assert.deepEqual(pushedOut([0, 0, 0], [0, 1, 0], [1, 1, 0], 1, 10), [0, 0, -40]);
   assert.ok(half([0, 1, 40], [1, 1, 40]) >= 20);
   assert.deepEqual(pushedOut([0, 0, 0], [0, 1, 0], [1, 1, 0], 100, 10), [0, 0, -100]);
+  // Twice the size: the cross product (0, 0, -4), not a unit; the opposite edge 2, so 4 x 10 / 2 = 20.
+  assert.deepEqual(pushedOut([0, 0, 0], [0, 2, 0], [2, 2, 0], 1, 10), [0, 0, -20]);
   assert.equal(pushedOut([0, 0, 0], [1, 1, 1], [2, 2, 2], 1, 10), undefined);
   assert.equal(pushedOut([0, 0, 0], [1, 1, 0], [1, 1, 0], 1, 10), undefined);
   // The STL: the first facet with area (the first one has none), its first corner; the others as they were.

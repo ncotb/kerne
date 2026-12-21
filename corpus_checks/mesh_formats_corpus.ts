@@ -137,7 +137,8 @@ export function pushedOut(a: number[], b: number[], c: number[], least: number, 
   const u = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!], v = [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!];
   const n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
   const len = Math.hypot(n[0]!, n[1]!, n[2]!), e = dist(b, c);
-  if (!(len > 0 && e > 0 && Number.isFinite(len))) return undefined;
+  // (No opposite edge, b = c, makes u = v and the normal exactly zero.)
+  if (!(len > 0 && Number.isFinite(len))) return undefined;
   const d = Math.max(least, 4 * budget / e) / len;
   return [a[0]! + d * n[0]!, a[1]! + d * n[1]!, a[2]! + d * n[2]!];
 }
