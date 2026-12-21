@@ -15,8 +15,11 @@
 //   - the importers' errors and warnings are problems (OBJ's MTL is given; STL's attributes are written zero).
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 // PLANT=drop: in about one file in 10 (corpus.ts's plantedPart), the binary STL's and the OBJ's last triangle removed
-// before reading back: each a problem in both. PLANT=move: the binary STL's first corner and the OBJ's first vertex
-// moved by a metre: an area problem in both.
+// before reading back: each a problem in both. PLANT=move: in the binary STL and the OBJ, the first corner of the first
+// triangle with area moved off its plane, along its normal, at least a metre and far enough that this one triangle's
+// area alone is twice the file's area and bound (pushedOut): an area problem in both. (A move within the plane can
+// leave the area as it was: one parallel to the opposite edge is a shear.) A planted run lists each planted file and
+// which of the two saw it.
 // Prints the sizes and the export and read times. Usage:
 //   node --max-old-space-size=8192 corpus_checks/mesh_formats_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
@@ -44,6 +47,8 @@ const fresh = () => ({
   totals: { files: 0, skipped: 0, placed: 0, triangles: 0, stlBytes: 0, asciiBytes: 0, objBytes: 0, exportMs: 0,
     readMs: 0, problems: 0, planted: 0, seen: 0 },
   problems: [] as string[],
+  /** Each planted file and whether the binary STL's and the OBJ's comparisons saw its plant. */
+  plants: [] as { name: string; stl: boolean; obj: boolean }[],
 });
 type Tallies = ReturnType<typeof fresh>;
 
@@ -123,15 +128,60 @@ export function dropLastFace(bytes: Uint8Array): Uint8Array {
   const end = bytes.indexOf(10, at + 1);
   return join([bytes.subarray(0, at + 1), bytes.subarray(end < 0 ? bytes.length : end + 1)]);
 }
-/** The OBJ with its first `v` line's first coordinate a metre further (PLANT=move). */
-export function moveFirstVertex(bytes: Uint8Array): Uint8Array {
-  const text = Buffer.from(bytes);
-  const at = text.indexOf('\nv ');
-  if (at < 0) return bytes;
-  const end = text.indexOf('\n', at + 1);
-  const words = text.subarray(at + 1, end).toString('latin1').split(' ');
-  words[1] = String(Number(words[1]) + 1);
-  return join([bytes.subarray(0, at + 1), Buffer.from(words.join(' '), 'latin1'), bytes.subarray(end)]);
+/**
+ * The triangle's corner `a` moved off its plane along its unit normal by at least `least`, and by at least
+ * 4 `budget` / |c - b|, so that the moved triangle's area alone is at least twice `budget` (its height over the
+ * opposite edge then at least that distance). Undefined where the triangle has no area or no opposite edge.
+ */
+export function pushedOut(a: number[], b: number[], c: number[], least: number, budget: number): number[] | undefined {
+  const u = [b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!], v = [c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!];
+  const n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+  const len = Math.hypot(n[0]!, n[1]!, n[2]!), e = dist(b, c);
+  if (!(len > 0 && e > 0 && Number.isFinite(len))) return undefined;
+  const d = Math.max(least, 4 * budget / e) / len;
+  return [a[0]! + d * n[0]!, a[1]! + d * n[1]!, a[2]! + d * n[2]!];
+}
+
+/** The binary STL's first facet with area, its first corner pushedOut, in place (PLANT=move); false if none has. */
+export function moveStlCorner(binary: Uint8Array, least: number, budget: number): boolean {
+  const dv = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
+  const n = dv.getUint32(80, true);
+  for (let t = 0; t < n; t++) {
+    const at = 84 + 50 * t + 12;
+    const corner = (k: number) => [0, 1, 2].map((j) => dv.getFloat32(at + 12 * k + 4 * j, true));
+    const moved = pushedOut(corner(0), corner(1), corner(2), least, budget);
+    if (!moved) continue;
+    for (let j = 0; j < 3; j++) dv.setFloat32(at + 4 * j, moved[j]!, true);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * The OBJ with the first corner of its first `f` line with area pushedOut (PLANT=move), that corner's `v` line
+ * rewritten; undefined if no face has area. Faces' positions as obj-export writes them (positive, `v//vn` or `v`).
+ */
+export function moveObjCorner(bytes: Uint8Array, least: number, budget: number): Uint8Array | undefined {
+  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const lineEnd = (i: number) => { const e = text.indexOf(10, i); return e < 0 ? text.length : e; };
+  const words = (i: number) => text.toString('latin1', i, lineEnd(i)).split(' ');
+  let vAt = new Float64Array(1024), nv = 0;
+  for (let i = 0; i < text.length; i = lineEnd(i) + 1) {
+    if (text[i] === 118 && text[i + 1] === 32) {
+      if (nv === vAt.length) { const grown = new Float64Array(2 * nv); grown.set(vAt); vAt = grown; }
+      vAt[nv++] = i;
+    } else if (text[i] === 102 && text[i + 1] === 32) {
+      const k = words(i).slice(1, 4).map((w) => Number(w.split('/')[0]) - 1);
+      if (k.length < 3 || !k.every((x) => Number.isInteger(x) && x >= 0 && x < nv)) continue;
+      const [a, b, c] = k.map((x) => words(vAt[x]!).slice(1, 4).map(Number));
+      const moved = pushedOut(a!, b!, c!, least, budget);
+      if (!moved) continue;
+      const start = vAt[k[0]!]!;
+      return join([bytes.subarray(0, start), Buffer.from(`v ${moved.join(' ')}`, 'latin1'),
+        bytes.subarray(lineEnd(start))]);
+    }
+  }
+  return undefined;
 }
 
 export const check: FileCheck<undefined, Tallies> = {
@@ -179,16 +229,18 @@ export const check: FileCheck<undefined, Tallies> = {
 
     // The planted bug, in what's read back.
     const planted = PLANT !== undefined && want > 0 && plantedPart(name);
+    const area = placed.reduce((s, p) => s + p.area, 0), bound = placed.reduce((s, p) => s + p.bound, 0);
     if (planted) {
       totals.planted++;
-      const dv = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
       if (PLANT === 'drop') {
+        const dv = new DataView(binary.buffer, binary.byteOffset, binary.byteLength);
         dv.setUint32(80, dv.getUint32(80, true) - 1, true);
         binary = binary.subarray(0, binary.length - 50);
         objBytes = dropLastFace(objBytes);
       } else {
-        dv.setFloat32(96, dv.getFloat32(96, true) + 1000, true);
-        objBytes = moveFirstVertex(objBytes);
+        // (STL in millimetres, OBJ in metres: the exporters' defaults.)
+        moveStlCorner(binary, 1000, area + bound);
+        objBytes = moveObjCorner(objBytes, 1, (area + bound) / 1e6) ?? objBytes;
       }
     }
     const before = totals.problems;
@@ -218,7 +270,6 @@ export const check: FileCheck<undefined, Tallies> = {
     said(fromStl[0]!, 'binary STL');
     said(fromStl[1]!, 'ASCII STL');
     said(fromObj, 'OBJ');
-    const area = placed.reduce((s, p) => s + p.area, 0), bound = placed.reduce((s, p) => s + p.bound, 0);
     const near = (got: number, wanted: number, allowed: number) => Math.abs(got - wanted) <= allowed + 1e-12;
     for (const [k, s] of fromStl.entries()) {
       const what = k ? 'ASCII STL' : 'binary STL';
@@ -250,6 +301,7 @@ export const check: FileCheck<undefined, Tallies> = {
       }
     }
     if (planted && seen.stl && seen.obj) totals.seen++;
+    if (planted) A.plants.push({ name, stl: seen.stl, obj: seen.obj });
     // (A planted file's problems are the plant's, not the code's.)
     if (planted) { totals.problems = before; problems.length = Math.min(problems.length, before); }
     return A;
@@ -277,7 +329,12 @@ if (import.meta.main) {
   console.log(`placed parts ${totals.placed}, triangles ${totals.triangles}`);
   console.log(`STL ${mb(totals.stlBytes)} MB (ASCII ${mb(totals.asciiBytes)} MB), OBJ ${mb(totals.objBytes)} MB; `
     + `export ${(totals.exportMs / 1000).toFixed(2)} s; read back ${(totals.readMs / 1000).toFixed(2)} s`);
-  if (PLANT) console.log(`PLANT=${PLANT}: ${totals.planted} files planted, ${totals.seen} seen`);
+  if (PLANT) {
+    console.log(`PLANT=${PLANT}: ${totals.planted} files planted, ${totals.seen} seen`);
+    const by = (x: { name: string }, y: { name: string }) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0);
+    const said = (seen: boolean) => (seen ? 'seen' : 'MISSED');
+    for (const p of all.plants.sort(by)) console.log(`  planted ${p.name}: STL ${said(p.stl)}, OBJ ${said(p.obj)}`);
+  }
   console.log(`problems ${totals.problems}`);
   for (const p of all.problems.slice(0, 200)) console.log(`  ${p}`);
   if (PLANT) plantVerdict(totals.planted, totals.seen);
