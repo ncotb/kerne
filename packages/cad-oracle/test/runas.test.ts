@@ -106,8 +106,12 @@ test('runAs native: the binding answers each test model as the WebAssembly modul
   assert.deepEqual([native.ranAs, native.nativeUnavailable, wasm.ranAs], ['native', undefined, 'wasm']);
   let judged = 0, edgesJudged = 0;
   for (const [name, make] of Object.entries(MODELS)) {
-    const bytes = new Uint8Array(make().finish().buffer), a = answers(native, bytes);
-    close(a, answers(wasm, bytes), name);
+    const bytes = new Uint8Array(make().finish().buffer), a = answers(native, bytes), b = answers(wasm, bytes);
+    // (The edge searches' steps: each build's arithmetic can take another step to the same distance.)
+    const steps = (x: unknown[]) => (x.at(-1) as { work: number }).work;
+    assert.ok(Math.abs(steps(a) - steps(b)) <= 0.01 * steps(b), `${name}: ${steps(a)} steps against ${steps(b)}`);
+    (a.at(-1) as { work: number }).work = (b.at(-1) as { work: number }).work = 0;
+    close(a, b, name);
     const j = a.at(-2) as { deviation: Float64Array }, je = a.at(-1) as { deviation: Float64Array };
     judged += j.deviation.filter((x) => x > 0).length;
     edgesJudged += je.deviation.filter((x) => x > 0).length;
