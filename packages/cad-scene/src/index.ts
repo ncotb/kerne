@@ -7,6 +7,7 @@ export { BackendError, type BackendErrorCode, failedPart, INVARIANT_WORDS, type 
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
 export { giveSceneIds, isNodeId, sceneNodes, type NodeAt } from './scene-ids.ts';
+export { giveMeshIds, isMeshId } from './mesh-ids.ts';
 export { appendScene, type Appended } from './append.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,

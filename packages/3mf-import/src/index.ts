@@ -14,9 +14,10 @@
 //   properties: an object's or item's type, part number, Production UUID and metadata (by name as written).
 //   our files with extras: the scene they were written from, as far as 3MF holds it (ours.ts).
 
-import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, giveSceneIds, leafParts, multiply,
-  propertiesFrom, rigidPlacements, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData, type Mat4,
-  type Material, type Occurrence, type Part, type Properties, type Scene, type SourceId } from '@ncotb/cad-scene';
+import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, giveMeshIds, giveSceneIds, leafParts,
+  multiply, propertiesFrom, rigidPlacements, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
+  type Mat4, type Material, type Occurrence, type Part, type Properties, type Scene, type SourceId }
+  from '@ncotb/cad-scene';
 import { readModel, type ItemDef, type ModelFile, type ObjectDef } from './model.ts';
 import { oursFromTree } from './ours.ts';
 import { XmlTokenizer } from './xml.ts';
@@ -60,6 +61,7 @@ export function import3mf(input: Uint8Array, opts: ThreeMfImportOptions = {}): T
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(r.scene);
   boundScene(r.scene);
   giveSceneIds(r.scene);
+  giveMeshIds(r.scene);
   return r;
 }
 
