@@ -27,7 +27,7 @@ import { leafParts } from './leaf.ts';
 import { identity, multiply, scaling } from './walk.ts';
 import { scalePart } from './mesh.ts';
 import { classesByPosition, splitConcat, type SplitOfBy } from './split.ts';
-import { isNodeId } from './scene-ids.ts';
+import { dropRepeatedIds, isNodeId } from './scene-ids.ts';
 
 /** A node id from our extras, as a node's spread: absent where it isn't a valid one (isNodeId). */
 const idOf = (v: unknown): { id?: number } => (isNodeId(v) ? { id: v } : {});
@@ -786,6 +786,9 @@ export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: 
       if (m && isNodeId(id)) m.id = id;
     });
   }
+  // A node made again under each placement of a pruned component (restored instances) holds the ids written for the
+  // one: every copy but the first given fresh ones.
+  if (ours) dropRepeatedIds(scene);
   const bounds = ours ? boundsFrom(root.extras?.bounds) : undefined;
   if (bounds) scene.bounds = bounds;
   // The source's unit: our extras' (the file we exported from), else the format's (metres; `frame` scales by it).

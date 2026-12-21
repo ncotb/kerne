@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { dropRepeatedIds } from '../src/scene-ids.ts';
 import { giveSceneIds, identity, leafParts, SceneBuilder, sceneNodes, sceneProblems, validate, type Part,
   type Scene } from '../src/index.ts';
 
@@ -48,6 +49,24 @@ test('giveSceneIds: every node one, in order (materials, layers, parts, each com
   giveSceneIds(u);
   assert.equal(u.layers[0]!.id, 100);
   assert.equal(u.nextId, 110);
+});
+
+test('dropRepeatedIds: each id kept by its first holder in scene order, a repeat of any kind dropped (three '
+  + 'holders, two), then given fresh ids above the counter', () => {
+  const s = scene();
+  // #5 on a material, a part and a placement; #9 on both roots; the rest unique.
+  const given = [5, 2, 5, 4, 6, 5, 7, 8, 9, 9, 11];
+  [...sceneNodes(s)].forEach((n, k) => { n.node.id = given[k]; });
+  s.nextId = 20;
+  assert.equal(dropRepeatedIds(s), 3);
+  assert.deepEqual(ids(s), { 'materials[0]': 5, 'layers[0]': 2, 'parts[0]': undefined, 'parts[1]': 4,
+    'components[0]': 6, 'components[0].parts[0]': undefined, 'components[1]': 7, 'components[1].children[0]': 8,
+    'roots[0]': 9, 'roots[1]': undefined, 'rootParts[0]': 11 });
+  giveSceneIds(s);
+  assert.deepEqual([s.parts[0]!.id, s.components[0]!.parts[0]!.id, s.roots[1]!.id, s.nextId], [20, 21, 22, 23]);
+  assert.deepEqual(validate(s), []);
+  // None repeated: none dropped.
+  assert.equal(dropRepeatedIds(s), 0);
 });
 
 test('validate: with a counter, every node an id, valid, below it, no two nodes one whatever their kinds; ' +
