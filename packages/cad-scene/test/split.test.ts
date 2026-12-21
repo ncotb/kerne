@@ -2,9 +2,9 @@
 // concatenation; expectations worked out by hand on a cube of 24 split vertices.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkSplitOf, faceNeighbours, fansOf, manifoldProblems, mergedIndices, mergePairs, splitAfterCopies,
-  splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, toMesh, topologyProblems, withSplit }
-  from '../src/index.ts';
+import { checkSplitOf, classesByPosition, faceNeighbours, fansOf, manifoldProblems, mergedIndices, mergePairs,
+  splitAfterCopies, splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, toMesh,
+  topologyProblems, withSplit } from '../src/index.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 
 // The unit cube's corners, then its faces by corner (each wound outward), each face its own 4 vertices.
@@ -24,6 +24,20 @@ test('splitByPosition: each vertex a split of the first at its position; none st
   assert.deepEqual(one, { splitOfBy: 'position' });
   // -0 and 0 one position.
   assert.deepEqual(Array.from(splitByPosition(Float32Array.of(0, 0, 0, -0, 0, 0), new Uint32Array()).splitOf!), [0, 0]);
+});
+
+test('classesByPosition: a mesh without classes welded once, in place; one with classes, by topology or the '
+  + 'identity, left as it is', () => {
+  const m: { positions: Float32Array; indices: Uint32Array; splitOf?: Uint32Array; splitOfBy?: 'topology' | 'position' }
+    = { positions, indices };
+  assert.equal(classesByPosition(m), m);
+  assert.deepEqual([Array.from(m.splitOf!), m.splitOfBy], [EXPECTED, 'position']);
+  const own = { positions, indices, splitOfBy: 'topology' as const };
+  classesByPosition(own);
+  assert.deepEqual(own, { positions, indices, splitOfBy: 'topology' });
+  // None shared: only the field.
+  const one = { positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0), indices: Uint32Array.of(0, 1, 2) };
+  assert.deepEqual(Object.keys(classesByPosition(one)).sort(), ['indices', 'positions', 'splitOfBy']);
 });
 
 test('mergedIndices and topologyProblems: the split cube closed by its classes, open without them', () => {

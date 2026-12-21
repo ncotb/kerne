@@ -34,6 +34,9 @@ function placed(occ: Occurrence, c: Component): PartRef {
   const properties = { ...own.properties, ...occ.properties };
   if (Object.keys(properties).length) ref.properties = properties;
   ref.product = { name: c.name, sources: c.sources, properties: c.properties };
+  // (The occurrence's placement, so its id; the leaf's own reference's, shared by every occurrence, isn't.)
+  if (occ.id !== undefined) ref.id = occ.id;
+  else delete ref.id;
   return ref;
 }
 

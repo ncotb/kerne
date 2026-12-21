@@ -57,10 +57,11 @@ const threadCpu: (() => number) | undefined = (() => {
 function buffers(r: TessellationResult): ArrayBuffer[] {
   const out = new Set<ArrayBuffer>();
   for (const a of [r.positions, r.normals, r.indices, r.edgePositions, r.curvePositions, r.points,
-    r.outlinePositions, r.splitOf]) if (
+    r.outlinePositions, r.splitOf, r.reportedEdges?.entityId, r.reportedEdges?.bound]) if (
     a && a.buffer instanceof ArrayBuffer) out.add(a.buffer);
-  if (r.records) for (const a of Object.values(r.records)) if (ArrayBuffer.isView(a) && a.buffer instanceof ArrayBuffer)
-    out.add(a.buffer);
+  if (r.records) for (const a of [...Object.values(r.records), ...Object.values(r.records.edges ?? {})]) {
+    if (ArrayBuffer.isView(a) && a.buffer instanceof ArrayBuffer) out.add(a.buffer);
+  }
   return [...out];
 }
 

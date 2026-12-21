@@ -12,10 +12,13 @@ export interface PartMeter extends WorkMeter {
   ms: number;
   /** How many jobs were told. */
   jobs: number;
+  /** The first job's start (performance.now()); Infinity with no jobs. */
   startMs: number;
+  /** The last job's end (performance.now()); -Infinity with no jobs. */
   endMs: number;
 }
 
+/** A new meter, with no jobs told. */
 export function partMeter(): PartMeter {
   const m: PartMeter = {
     ms: 0, jobs: 0, startMs: Infinity, endMs: -Infinity,
@@ -41,12 +44,15 @@ export function spanOf(m: PartMeter, t0: number, t1: number, hereMs = 0): WorkSp
 export interface WorkTimes {
   /** From `startMs` to the last part's meshing's (else healing's) end. */
   wallMs: number;
+  /** The parts' healing times summed (WorkSpan.ms), in milliseconds. */
   healMs: number;
+  /** The parts' meshing times summed (WorkSpan.ms), in milliseconds. */
   meshMs: number;
   /** healMs / (healMs + meshMs); 0 with neither. */
   healShare: number;
-  /** The parts healed and meshed (those with a span). */
+  /** The parts healed (those with a healing span). */
   healed: number;
+  /** The parts meshed (those with a meshing span). */
   meshed: number;
 }
 

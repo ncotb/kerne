@@ -138,11 +138,13 @@ test('parts build: valid; an item per placed part at its world transform, welded
       { kind: 'fewTriangles', triangles: 2 }], surface: false }],
     ['export.hiddenLeftOut', { count: 1, format: '3MF' }],
     ['export.degenerateDropped', { triangles: 1, parts: 1 }],
+    // (The fixtures' meshes say nothing of which vertices are one point.)
+    ['export.weldedByPosition', { parts: 2 }],
   ]);
   // (A degenerate triangle in each of two parts' meshes.)
-  assert.deepEqual(said(write(scene(), {}, new Map([[0, cube()], [1, cube()]]))).at(-1),
+  assert.deepEqual(said(write(scene(), {}, new Map([[0, cube()], [1, cube()]]))).at(-2),
     ['export.degenerateDropped', { triangles: 2, parts: 2 }]);
-  assert.deepEqual(out.diagnostics.map((d) => d.severity), ['warning', 'warning', 'info']);
+  assert.deepEqual(out.diagnostics.map((d) => d.severity), ['warning', 'warning', 'info', 'info']);
   assert.deepEqual(out.diagnostics[0]!.source, { format: 'step', id: 50 });
   const r = await read3mf(bytes(out.chunks));
   assert.deepEqual(r.warnings, []);
@@ -318,6 +320,41 @@ test('hidden: keep writes hidden instances as ordinary parts', async () => {
   assert.equal(a.components.get(a.items[0]!.object)!.components.length, 3);
 });
 
+test('vertices one per class where the classes are the model\'s topology, not by position; else welded, said',
+  async () => {
+  // The unit cube, each face its own 4 vertices (24), wound outward; its classes the corners (each vertex a split
+  // of the first at its corner).
+  const C = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  const F = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const corner = F.flat(), first = corner.map((c) => corner.indexOf(c));
+  const box = (splitOf: number[]): Mesh => ({ origin: [0, 0, 0],
+    positions: Float32Array.from(corner.flatMap((c) => C[c]!)),
+    indices: Uint32Array.from(F.flatMap((_, f) => [4 * f, 4 * f + 1, 4 * f + 2, 4 * f, 4 * f + 2, 4 * f + 3])),
+    faces: [{ source: 1, start: 0, count: 36 }], splitOf: Uint32Array.from(splitOf), splitOfBy: 'topology' });
+  const vertices = async (m: Mesh, opts: ThreeMfOptions = {}) => {
+    const out = write(scene(), opts, new Map([[0, m], [1, m]]));
+    const r = await read3mf(bytes(out.chunks));
+    return { said: said(out), counts: [...new Set([...r.meshes.values()].map((x) => x.positions.length / 3))] };
+  };
+  // By topology: 8 vertices, closed, nothing said of welding.
+  const closed = await vertices(box(first));
+  assert.deepEqual(closed.counts, [8]);
+  assert.ok(!closed.said.some(([code]) => code === 'export.weldedByPosition'), JSON.stringify(closed.said));
+  // The bottom face's vertex at corner 0 (vertex 0) a class of its own, the other two there (8, 21) another: 9
+  // vertices, the bottom open along its two sides there, though every position is shared.
+  const apart = await vertices(box(first.map((r, v) => r === 0 && v !== 0 ? 8 : r)), { nonManifold: 'surface' });
+  assert.deepEqual(apart.counts, [9]);
+  assert.deepEqual(apart.said.find(([code]) => code === 'export.notManifold')?.[1],
+    { part: 0, name: 'cube & co', problems: [{ kind: 'boundary', edges: 4 }], surface: true });
+  // Without classes, or with classes by position: welded (8 vertices), said per part mesh.
+  const { splitOf: _, splitOfBy: __, ...unknown } = box(first);
+  const welded = await vertices(unknown);
+  assert.deepEqual(welded.counts, [8]);
+  assert.deepEqual(welded.said.at(-1), ['export.weldedByPosition', { parts: 1 }]);
+  assert.deepEqual((await vertices({ ...box(first), splitOfBy: 'position' })).said.at(-1),
+    ['export.weldedByPosition', { parts: 1 }]);
+});
+
 test('a scene with nothing to draw, many vertices (written in pieces), the same bytes twice', async () => {
   const s = scene();
   s.roots = [];
@@ -338,7 +375,7 @@ test('a scene with nothing to draw, many vertices (written in pieces), the same 
       2 * i + 1, 2 * j + 1);
   }
   const big: Mesh = { origin: [0, 0, 0], positions: Float32Array.from(positions), indices: Uint32Array.from(indices),
-    faces: [{ source: 1, start: 0, count: indices.length }] };
+    faces: [{ source: 1, start: 0, count: indices.length }], splitOfBy: 'topology' };
   const t = scene({ override: false });
   t.components[0]!.children = [t.components[0]!.children[0]!];
   const out = write(t, {}, new Map([[0, big]]));

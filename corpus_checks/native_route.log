@@ -1,22 +1,22 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.1; speed 6075 on 1 thread, 76189 on 18
-runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.9; speed 5866 on 1 thread, 72238 on 18
+runner: IDLE_MS=0, the watchdog off
 517 files, 3258 B-rep parts, 3255 built by the native route
-(a) 83676 faces meshed by both routes, 83515 with the same triangles, areas, measures, validity and orientation; 3705 curves, 3705 with the same points; 59 parts with loose points, 59 the same; meshing 494.8 s by the STEP route, 714.7 s natively
-(b) OCCT's points at the same parameters: 3257 parts, 1140228 points; apart by (relative to the part's size) <= 0: 1125733, <= 1e-15: 14451, <= 1e-12: 44, <= 1e-9: 0, <= 0.000001: 0, <= 0.001: 0, <= inf: 0; the farthest none
+(a) 83678 faces meshed by both routes, 82991 with the same triangles, areas, measures, validity and orientation; 3705 curves, 3705 with the same points; 59 parts with loose points, 59 the same; meshing 509.6 s by the STEP route, 755.5 s natively
+(b) OCCT's points at the same parameters: 3257 parts, 1159245 points; apart by (relative to the part's size) <= 0: 1144240, <= 1e-15: 14961, <= 1e-12: 44, <= 1e-9: 0, <= 0.000001: 0, <= 0.001: 0, <= inf: 0; the farthest none
 (b) points under ids the writer made (rows without an id): 0
-   14756 (b) curve-bounded faces' edges, by their segments' ids natively (none read)  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/tr8_ha1_ug.stp #2510; gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542; gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298
+     486 triangle counts differ (mesh areas within 1e-3)  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5356; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #16921; gkv311-opencascade-dataset/step/bug30790.step #2448 face #2737
+     208 (b) curve-bounded faces' edges, by their segments' ids natively (none read)  e.g. gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #245; gkv311-opencascade-dataset/step/tr8_ha1_ug.stp #2510; gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542; gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298
      199 (b) composite curve items not compared (their segments' edges share its id)  e.g. gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7829 edge #457; gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7829 edge #485; gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7829 edge #529; gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7829 edge #641
-      68 OCCT's measured area differs (over 1e-6)  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18496; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5356; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18817
-      65 triangle counts differ (mesh areas within 1e-3)  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5356; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #16921; gkv311-opencascade-dataset/step/bug30790.step #2448 face #2737
-      53 triangle counts and mesh areas (over 1e-3) differ  e.g. gkv311-opencascade-dataset/step/bug30790.step #2448 face #4265; gkv311-opencascade-dataset/step/bug30790.step #2448 face #6535; gkv311-opencascade-dataset/step/bug30790.step #2448 face #2803; gkv311-opencascade-dataset/step/bug30790.step #2445 face #7139
+     142 triangle counts and mesh areas (over 1e-3) differ  e.g. gkv311-opencascade-dataset/step/bug30790.step #2448 face #4265; gkv311-opencascade-dataset/step/bug30790.step #2448 face #6535; gkv311-opencascade-dataset/step/bug30790.step #2448 face #2803; gkv311-opencascade-dataset/step/bug30790.step #2445 face #7139
+      78 OCCT's measured area differs (over 1e-6)  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18496; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5356; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18817
       31 native warning build.warning kind=lineMoved  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: native builder: edge #522684: its line moved through its vertices (as OCCT's STEP reader moves it); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: native builder: edge #409499: its line moved through its vertices (as OCCT's STEP reader moves it); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: native builder: edge #41388: its line moved through its vertices (as OCCT's STEP reader moves it); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: native builder: edge #45174: its line moved through its vertices (as OCCT's STEP reader moves it)
-      16 native error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: 1 faces failed to mesh; gkv311-opencascade-dataset/step/bug30790.step #2448: 15 faces failed to mesh; gkv311-opencascade-dataset/step/bug30790.step #2445: 12 faces failed to mesh; gkv311-opencascade-dataset/step/bug30790.step #2442: 14 faces failed to mesh
-      10 failed by STEP only  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #5551; gkv311-opencascade-dataset/step/bug30790.step #2445 face #2751; gkv311-opencascade-dataset/step/bug30790.step #2436 face #5445; gkv311-opencascade-dataset/step/bug30790.step #2421 face #3145
-       9 native error mesh.openEdges  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: 1 edges along which the meshes of the faces they join don't meet: the mesh is open there; gkv311-opencascade-dataset/step/bug28118_18547.stp #11: 2 edges along which the meshes of the faces they join don't meet: the mesh is open there; gkv311-opencascade-dataset/step/bug32596_abc_0_13.step #113: 4 edges along which the meshes of the faces they join don't meet: the mesh is open there; gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964: 2 edges along which the meshes of the faces they join don't meet: the mesh is open there
-       9 mesh areas differ  e.g. gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10276; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10280; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10283; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10284
+      21 mesh areas differ  e.g. gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10276; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10280; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10283; gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10284
+      17 native error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: 1 faces failed to mesh; gkv311-opencascade-dataset/step/bug30790.step #2448: 15 faces failed to mesh; gkv311-opencascade-dataset/step/bug30790.step #2445: 12 faces failed to mesh; gkv311-opencascade-dataset/step/bug30790.step #2442: 14 faces failed to mesh
+      12 native error mesh.openEdges  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: 1 edges along which the meshes of the faces they join don't meet: the mesh is open there; gkv311-opencascade-dataset/step/bug28118_18547.stp #11: 2 edges along which the meshes of the faces they join don't meet: the mesh is open there; gkv311-opencascade-dataset/step/bug32596_abc_0_13.step #113: 4 edges along which the meshes of the faces they join don't meet: the mesh is open there; gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594: 1 edges along which the meshes of the faces they join don't meet: the mesh is open there
+      11 validity: STEP route true, native false  e.g. gkv311-opencascade-dataset/step/bug30790.step #2433 face #3203; gkv311-opencascade-dataset/step/bug30790.step #2433 face #3031; gkv311-opencascade-dataset/step/bug30790.step #2421 face #6477; gkv311-opencascade-dataset/step/bug30790.step #2421 face #4943
        8 failed natively only  e.g. gkv311-opencascade-dataset/step/bug30790.step #2448 face #6535; gkv311-opencascade-dataset/step/bug30790.step #2442 face #5389; gkv311-opencascade-dataset/step/bug30790.step #2430 face #5719; gkv311-opencascade-dataset/step/bug30790.step #2421 face #6477
-       8 validity: STEP route true, native false  e.g. gkv311-opencascade-dataset/step/bug30790.step #2433 face #3203; gkv311-opencascade-dataset/step/bug30790.step #2433 face #3031; gkv311-opencascade-dataset/step/bug30790.step #2421 face #6477; gkv311-opencascade-dataset/step/bug30790.step #2421 face #4943
-       6 validity: STEP route false, native true  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #2751; gkv311-opencascade-dataset/step/bug30790.step #2433 face #3051; gkv311-opencascade-dataset/step/bug30790.step #2418 face #3329; gkv311-opencascade-dataset/step/bug30790.step #2409 face #5563
+       8 failed by STEP only  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #5551; gkv311-opencascade-dataset/step/bug30790.step #2445 face #2751; gkv311-opencascade-dataset/step/bug30790.step #2436 face #5445; gkv311-opencascade-dataset/step/bug30790.step #2421 face #3145
+       5 validity: STEP route false, native true  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #2751; gkv311-opencascade-dataset/step/bug30790.step #2433 face #3051; gkv311-opencascade-dataset/step/bug30790.step #2418 face #3329; gkv311-opencascade-dataset/step/bug30790.step #2409 face #5563
        4 face from the native route only  e.g. gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #463 face #190; gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #463 face #304; gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #462 face #190; gkv311-opencascade-dataset/step/trj9_ap209-mp.stp #462 face #304
        2 native warning build.warning kind=noLengthLine  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: native builder: edge #12239: of no length along its curve; a line between its vertices (as OCCT's STEP reader makes it); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: native builder: edge #16332: of no length along its curve; a line between its vertices (as OCCT's STEP reader makes it)
        2 native warning build.warning kind=vertexLoop fields.on=torus  e.g. gkv311-opencascade-dataset/step/pr1sy.stp #293: native builder: face #206: a vertex loop on a torus left out (as OCCT's STEP reader leaves it out); gkv311-opencascade-dataset/step/pr_3-sy.stp #303: native builder: face #185: a vertex loop on a torus left out (as OCCT's STEP reader leaves it out)
@@ -30,6 +30,509 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
        1 both fail: STEP route TessellationError timeout; native error mesh.partFailed kind=aborted  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: tessellation timed out after 120000 ms; OCCT: aborted inside OCCT
 
 (a) faces differing, by file:
+     502 gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
+            #29153 triangle counts differ (mesh areas within 1e-3)
+            #30290 triangle counts differ (mesh areas within 1e-3)
+            #30259 triangle counts differ (mesh areas within 1e-3)
+            #67622 triangle counts differ (mesh areas within 1e-3)
+            #31102 triangle counts differ (mesh areas within 1e-3)
+            #30915 triangle counts differ (mesh areas within 1e-3)
+            #67723 triangle counts differ (mesh areas within 1e-3)
+            #67688 triangle counts differ (mesh areas within 1e-3)
+            #31036 triangle counts differ (mesh areas within 1e-3)
+            #31069 triangle counts differ (mesh areas within 1e-3)
+            #31192 triangle counts differ (mesh areas within 1e-3)
+            #31520 triangle counts differ (mesh areas within 1e-3)
+            #47942 triangle counts and mesh areas (over 1e-3) differ
+            #47973 triangle counts differ (mesh areas within 1e-3)
+            #47553 triangle counts differ (mesh areas within 1e-3)
+            #47425 triangle counts differ (mesh areas within 1e-3)
+            #43745 triangle counts differ (mesh areas within 1e-3)
+            #43706 triangle counts differ (mesh areas within 1e-3)
+            #60878 triangle counts differ (mesh areas within 1e-3)
+            #41730 triangle counts differ (mesh areas within 1e-3)
+            #41699 triangle counts differ (mesh areas within 1e-3)
+            #61870 triangle counts differ (mesh areas within 1e-3)
+            #35228 triangle counts differ (mesh areas within 1e-3)
+            #38133 triangle counts differ (mesh areas within 1e-3)
+            #37381 triangle counts differ (mesh areas within 1e-3)
+            #37504 triangle counts differ (mesh areas within 1e-3)
+            #37517 triangle counts differ (mesh areas within 1e-3)
+            #37627 triangle counts differ (mesh areas within 1e-3)
+            #37414 triangle counts differ (mesh areas within 1e-3)
+            #63261 triangle counts differ (mesh areas within 1e-3)
+            #63296 triangle counts differ (mesh areas within 1e-3)
+            #63331 triangle counts differ (mesh areas within 1e-3)
+            #35347 triangle counts differ (mesh areas within 1e-3)
+            #34278 triangle counts differ (mesh areas within 1e-3)
+            #37305 triangle counts differ (mesh areas within 1e-3)
+            #63401 triangle counts differ (mesh areas within 1e-3)
+            #35560 triangle counts differ (mesh areas within 1e-3)
+            #34114 mesh areas differ
+            #60587 triangle counts differ (mesh areas within 1e-3)
+            #51900 triangle counts differ (mesh areas within 1e-3)
+            #58864 triangle counts and mesh areas (over 1e-3) differ
+            #58802 triangle counts differ (mesh areas within 1e-3)
+            #52927 triangle counts and mesh areas (over 1e-3) differ
+            #52936 triangle counts differ (mesh areas within 1e-3)
+            #50876 triangle counts differ (mesh areas within 1e-3)
+            #53347 triangle counts differ (mesh areas within 1e-3)
+            #53177 triangle counts differ (mesh areas within 1e-3)
+            #55823 triangle counts differ (mesh areas within 1e-3)
+            #55733 triangle counts differ (mesh areas within 1e-3)
+            #55359 triangle counts differ (mesh areas within 1e-3)
+            #55588 triangle counts differ (mesh areas within 1e-3)
+            #55462 triangle counts and mesh areas (over 1e-3) differ
+            #52343 triangle counts and mesh areas (over 1e-3) differ
+            #52265 triangle counts and mesh areas (over 1e-3) differ
+            #56994 triangle counts and mesh areas (over 1e-3) differ
+            #57087 triangle counts differ (mesh areas within 1e-3)
+            #54973 triangle counts and mesh areas (over 1e-3) differ
+            #55304 triangle counts differ (mesh areas within 1e-3)
+            #55172 triangle counts differ (mesh areas within 1e-3)
+            #53200 triangle counts differ (mesh areas within 1e-3)
+            #54911 triangle counts and mesh areas (over 1e-3) differ
+            #55004 triangle counts differ (mesh areas within 1e-3)
+            #55203 triangle counts differ (mesh areas within 1e-3)
+            #55102 triangle counts and mesh areas (over 1e-3) differ
+            #55999 triangle counts differ (mesh areas within 1e-3)
+            #56069 triangle counts differ (mesh areas within 1e-3)
+            #56100 triangle counts differ (mesh areas within 1e-3)
+            #56131 triangle counts differ (mesh areas within 1e-3)
+            #57598 triangle counts and mesh areas (over 1e-3) differ
+            #32923 triangle counts differ (mesh areas within 1e-3)
+            #56400 triangle counts differ (mesh areas within 1e-3)
+            #56342 triangle counts and mesh areas (over 1e-3) differ
+            #56260 triangle counts differ (mesh areas within 1e-3)
+            #57154 triangle counts differ (mesh areas within 1e-3)
+            #57200 triangle counts and mesh areas (over 1e-3) differ
+            #57870 triangle counts differ (mesh areas within 1e-3)
+            #57820 triangle counts differ (mesh areas within 1e-3)
+            #33285 triangle counts differ (mesh areas within 1e-3)
+            #33183 triangle counts differ (mesh areas within 1e-3)
+            #33148 triangle counts and mesh areas (over 1e-3) differ
+            #51460 triangle counts and mesh areas (over 1e-3) differ
+            #51541 triangle counts and mesh areas (over 1e-3) differ
+            #58141 triangle counts and mesh areas (over 1e-3) differ
+            #57958 triangle counts differ (mesh areas within 1e-3)
+            #51753 triangle counts differ (mesh areas within 1e-3)
+            #51683 OCCT's measured area differs (over 1e-6), triangle counts and mesh areas (over 1e-3) differ
+            #51608 triangle counts differ (mesh areas within 1e-3)
+            #59513 triangle counts and mesh areas (over 1e-3) differ
+            #59471 triangle counts and mesh areas (over 1e-3) differ
+            #59393 triangle counts differ (mesh areas within 1e-3)
+            #59428 triangle counts differ (mesh areas within 1e-3)
+            #51320 triangle counts and mesh areas (over 1e-3) differ
+            #51282 triangle counts differ (mesh areas within 1e-3)
+            #51193 triangle counts differ (mesh areas within 1e-3)
+            #51039 triangle counts and mesh areas (over 1e-3) differ
+            #51098 triangle counts differ (mesh areas within 1e-3)
+            #54109 triangle counts differ (mesh areas within 1e-3)
+            #54074 triangle counts differ (mesh areas within 1e-3)
+            #54043 triangle counts and mesh areas (over 1e-3) differ
+            #53977 triangle counts and mesh areas (over 1e-3) differ
+            #53903 triangle counts and mesh areas (over 1e-3) differ
+            #54450 triangle counts and mesh areas (over 1e-3) differ
+            #54697 triangle counts differ (mesh areas within 1e-3)
+            #54337 triangle counts differ (mesh areas within 1e-3)
+            #53778 triangle counts differ (mesh areas within 1e-3)
+            #53688 triangle counts differ (mesh areas within 1e-3)
+            #53609 triangle counts differ (mesh areas within 1e-3)
+            #53512 triangle counts differ (mesh areas within 1e-3)
+            #53469 triangle counts differ (mesh areas within 1e-3)
+            #53434 triangle counts differ (mesh areas within 1e-3)
+            #58536 triangle counts and mesh areas (over 1e-3) differ
+            #58591 triangle counts differ (mesh areas within 1e-3)
+            #58473 triangle counts differ (mesh areas within 1e-3)
+            #58409 triangle counts differ (mesh areas within 1e-3)
+            #53189 triangle counts differ (mesh areas within 1e-3)
+            #58350 triangle counts differ (mesh areas within 1e-3)
+            #58319 triangle counts differ (mesh areas within 1e-3)
+            #59073 triangle counts and mesh areas (over 1e-3) differ
+            #58670 triangle counts differ (mesh areas within 1e-3)
+            #59198 triangle counts differ (mesh areas within 1e-3)
+            #53574 triangle counts and mesh areas (over 1e-3) differ
+            #54368 triangle counts differ (mesh areas within 1e-3)
+            #54197 triangle counts differ (mesh areas within 1e-3)
+            #54644 triangle counts and mesh areas (over 1e-3) differ
+            #53233 triangle counts differ (mesh areas within 1e-3)
+            #54523 triangle counts and mesh areas (over 1e-3) differ
+            #54399 triangle counts differ (mesh areas within 1e-3)
+            #53836 triangle counts differ (mesh areas within 1e-3)
+            #51111 mesh areas differ
+            #59439 mesh areas differ
+            #59330 triangle counts differ (mesh areas within 1e-3)
+            #54135 triangle counts differ (mesh areas within 1e-3)
+            #58203 triangle counts differ (mesh areas within 1e-3)
+            #53222 triangle counts differ (mesh areas within 1e-3)
+            #58079 triangle counts and mesh areas (over 1e-3) differ
+            #58172 triangle counts differ (mesh areas within 1e-3)
+            #51572 triangle counts differ (mesh areas within 1e-3)
+            #57719 triangle counts and mesh areas (over 1e-3) differ
+            #57660 triangle counts differ (mesh areas within 1e-3)
+            #57629 triangle counts differ (mesh areas within 1e-3)
+            #56182 triangle counts and mesh areas (over 1e-3) differ
+            #53211 triangle counts differ (mesh areas within 1e-3)
+            #57110 triangle counts differ (mesh areas within 1e-3)
+            #57231 triangle counts differ (mesh areas within 1e-3)
+            #57294 triangle counts differ (mesh areas within 1e-3)
+            #57364 triangle counts differ (mesh areas within 1e-3)
+            #56575 OCCT's measured area differs (over 1e-6), triangle counts and mesh areas (over 1e-3) differ
+            #56618 triangle counts differ (mesh areas within 1e-3)
+            #56755 triangle counts differ (mesh areas within 1e-3)
+            #56814 triangle counts and mesh areas (over 1e-3) differ
+            #56873 triangle counts differ (mesh areas within 1e-3)
+            #56908 triangle counts differ (mesh areas within 1e-3)
+            #57329 mesh areas differ
+            #57318 triangle counts differ (mesh areas within 1e-3)
+            #57059 triangle counts and mesh areas (over 1e-3) differ
+            #56939 triangle counts differ (mesh areas within 1e-3)
+            #54849 triangle counts and mesh areas (over 1e-3) differ
+            #50939 triangle counts differ (mesh areas within 1e-3)
+            #52769 triangle counts differ (mesh areas within 1e-3)
+            #50957 triangle counts differ (mesh areas within 1e-3)
+            #50980 triangle counts differ (mesh areas within 1e-3)
+            #51343 triangle counts differ (mesh areas within 1e-3)
+            #52607 triangle counts differ (mesh areas within 1e-3)
+            #52616 triangle counts differ (mesh areas within 1e-3)
+            #51362 triangle counts differ (mesh areas within 1e-3)
+            #51393 triangle counts differ (mesh areas within 1e-3)
+            #56495 triangle counts differ (mesh areas within 1e-3)
+            #57496 mesh areas differ
+            #57505 triangle counts differ (mesh areas within 1e-3)
+            #56514 triangle counts differ (mesh areas within 1e-3)
+            #56537 triangle counts differ (mesh areas within 1e-3)
+            #52153 triangle counts differ (mesh areas within 1e-3)
+            #59635 triangle counts differ (mesh areas within 1e-3)
+            #52171 triangle counts differ (mesh areas within 1e-3)
+            #52202 triangle counts differ (mesh areas within 1e-3)
+            #52381 triangle counts differ (mesh areas within 1e-3)
+            #52463 triangle counts differ (mesh areas within 1e-3)
+            #53002 triangle counts differ (mesh areas within 1e-3)
+            #59766 triangle counts differ (mesh areas within 1e-3)
+            #60145 triangle counts differ (mesh areas within 1e-3)
+            #60037 triangle counts differ (mesh areas within 1e-3)
+            #59990 triangle counts differ (mesh areas within 1e-3)
+            #59935 triangle counts differ (mesh areas within 1e-3)
+            #63566 triangle counts differ (mesh areas within 1e-3)
+            #63519 triangle counts differ (mesh areas within 1e-3)
+            #63646 triangle counts differ (mesh areas within 1e-3)
+            #63695 triangle counts differ (mesh areas within 1e-3)
+            #63448 triangle counts differ (mesh areas within 1e-3)
+            #30767 triangle counts differ (mesh areas within 1e-3)
+            #30806 triangle counts differ (mesh areas within 1e-3)
+            #36159 mesh areas differ
+            #36198 triangle counts differ (mesh areas within 1e-3)
+            #63076 triangle counts and mesh areas (over 1e-3) differ
+            #62953 triangle counts and mesh areas (over 1e-3) differ
+            #30491 triangle counts differ (mesh areas within 1e-3)
+            #30417 triangle counts and mesh areas (over 1e-3) differ
+            #45104 triangle counts and mesh areas (over 1e-3) differ
+            #42582 triangle counts and mesh areas (over 1e-3) differ
+            #32275 triangle counts differ (mesh areas within 1e-3)
+            #32317 triangle counts differ (mesh areas within 1e-3)
+            #32352 triangle counts differ (mesh areas within 1e-3)
+            #32438 triangle counts differ (mesh areas within 1e-3)
+            #44820 triangle counts differ (mesh areas within 1e-3)
+            #44692 triangle counts differ (mesh areas within 1e-3)
+            #44629 triangle counts differ (mesh areas within 1e-3)
+            #44493 triangle counts differ (mesh areas within 1e-3)
+            #45004 triangle counts differ (mesh areas within 1e-3)
+            #44946 triangle counts differ (mesh areas within 1e-3)
+            #44196 triangle counts differ (mesh areas within 1e-3)
+            #49923 triangle counts differ (mesh areas within 1e-3)
+            #49896 triangle counts differ (mesh areas within 1e-3)
+            #48228 triangle counts differ (mesh areas within 1e-3)
+            #48181 triangle counts differ (mesh areas within 1e-3)
+            #48154 triangle counts differ (mesh areas within 1e-3)
+            #48107 triangle counts differ (mesh areas within 1e-3)
+            #47612 triangle counts differ (mesh areas within 1e-3)
+            #47741 triangle counts differ (mesh areas within 1e-3)
+            #44018 triangle counts differ (mesh areas within 1e-3)
+            #43956 triangle counts differ (mesh areas within 1e-3)
+            #43894 triangle counts differ (mesh areas within 1e-3)
+            #47817 triangle counts and mesh areas (over 1e-3) differ
+            #44104 triangle counts differ (mesh areas within 1e-3)
+            #45684 triangle counts differ (mesh areas within 1e-3)
+            #45637 triangle counts differ (mesh areas within 1e-3)
+            #45552 triangle counts differ (mesh areas within 1e-3)
+            #45478 triangle counts differ (mesh areas within 1e-3)
+            #45920 triangle counts differ (mesh areas within 1e-3)
+            #38996 triangle counts differ (mesh areas within 1e-3)
+            #38965 triangle counts differ (mesh areas within 1e-3)
+            #46256 triangle counts differ (mesh areas within 1e-3)
+            #46221 triangle counts differ (mesh areas within 1e-3)
+            #40601 triangle counts differ (mesh areas within 1e-3)
+            #40570 triangle counts differ (mesh areas within 1e-3)
+            #46168 triangle counts differ (mesh areas within 1e-3)
+            #46044 triangle counts differ (mesh areas within 1e-3)
+            #46374 triangle counts differ (mesh areas within 1e-3)
+            #46333 triangle counts differ (mesh areas within 1e-3)
+            #40729 triangle counts differ (mesh areas within 1e-3)
+            #45752 triangle counts differ (mesh areas within 1e-3)
+            #45787 triangle counts differ (mesh areas within 1e-3)
+            #40488 triangle counts differ (mesh areas within 1e-3)
+            #40670 triangle counts differ (mesh areas within 1e-3)
+            #40824 triangle counts differ (mesh areas within 1e-3)
+            #40785 triangle counts differ (mesh areas within 1e-3)
+            #61455 triangle counts differ (mesh areas within 1e-3)
+            #40976 triangle counts differ (mesh areas within 1e-3)
+            #40987 triangle counts differ (mesh areas within 1e-3)
+            #39883 triangle counts differ (mesh areas within 1e-3)
+            #40156 triangle counts and mesh areas (over 1e-3) differ
+            #41082 triangle counts differ (mesh areas within 1e-3)
+            #41094 triangle counts differ (mesh areas within 1e-3)
+            #40269 triangle counts differ (mesh areas within 1e-3)
+            #40308 triangle counts differ (mesh areas within 1e-3)
+            #41235 triangle counts differ (mesh areas within 1e-3)
+            #41340 triangle counts differ (mesh areas within 1e-3)
+            #41009 triangle counts differ (mesh areas within 1e-3)
+            #40113 triangle counts differ (mesh areas within 1e-3)
+            #41519 triangle counts and mesh areas (over 1e-3) differ
+            #41266 triangle counts differ (mesh areas within 1e-3)
+            #41040 triangle counts differ (mesh areas within 1e-3)
+            #61362 triangle counts differ (mesh areas within 1e-3)
+            #37832 triangle counts differ (mesh areas within 1e-3)
+            #37868 mesh areas differ
+            #38878 triangle counts and mesh areas (over 1e-3) differ
+            #38580 triangle counts differ (mesh areas within 1e-3)
+            #39262 triangle counts differ (mesh areas within 1e-3)
+            #38687 triangle counts differ (mesh areas within 1e-3)
+            #38751 triangle counts differ (mesh areas within 1e-3)
+            #38782 triangle counts differ (mesh areas within 1e-3)
+            #39420 triangle counts differ (mesh areas within 1e-3)
+            #39492 triangle counts differ (mesh areas within 1e-3)
+            #46396 mesh areas differ
+            #46407 triangle counts differ (mesh areas within 1e-3)
+            #46442 triangle counts differ (mesh areas within 1e-3)
+            #46473 triangle counts differ (mesh areas within 1e-3)
+            #46604 triangle counts and mesh areas (over 1e-3) differ
+            #45166 triangle counts and mesh areas (over 1e-3) differ
+            #45312 triangle counts differ (mesh areas within 1e-3)
+            #45361 triangle counts differ (mesh areas within 1e-3)
+            #45408 triangle counts differ (mesh areas within 1e-3)
+            #60962 triangle counts and mesh areas (over 1e-3) differ
+            #62573 triangle counts and mesh areas (over 1e-3) differ
+            #61159 triangle counts differ (mesh areas within 1e-3)
+            #61051 triangle counts differ (mesh areas within 1e-3)
+            #39124 triangle counts differ (mesh areas within 1e-3)
+            #39596 triangle counts differ (mesh areas within 1e-3)
+            #39631 triangle counts and mesh areas (over 1e-3) differ
+            #46530 triangle counts differ (mesh areas within 1e-3)
+            #39373 triangle counts differ (mesh areas within 1e-3)
+            #38628 triangle counts differ (mesh areas within 1e-3)
+            #46384 triangle counts differ (mesh areas within 1e-3)
+            #39222 triangle counts differ (mesh areas within 1e-3)
+            #39666 triangle counts differ (mesh areas within 1e-3)
+            #39065 triangle counts differ (mesh areas within 1e-3)
+            #45711 triangle counts differ (mesh areas within 1e-3)
+            #47782 triangle counts differ (mesh areas within 1e-3)
+            #48070 triangle counts differ (mesh areas within 1e-3)
+            #48039 triangle counts differ (mesh areas within 1e-3)
+            #32701 triangle counts differ (mesh areas within 1e-3)
+            #49825 triangle counts differ (mesh areas within 1e-3)
+            #32617 triangle counts and mesh areas (over 1e-3) differ
+            #32095 triangle counts differ (mesh areas within 1e-3)
+            #32148 triangle counts differ (mesh areas within 1e-3)
+            #32179 triangle counts differ (mesh areas within 1e-3)
+            #44351 triangle counts differ (mesh areas within 1e-3)
+            #46692 triangle counts differ (mesh areas within 1e-3)
+            #46773 triangle counts differ (mesh areas within 1e-3)
+            #46816 triangle counts differ (mesh areas within 1e-3)
+            #46921 triangle counts differ (mesh areas within 1e-3)
+            #48359 triangle counts and mesh areas (over 1e-3) differ
+            #48409 triangle counts differ (mesh areas within 1e-3)
+            #48462 triangle counts differ (mesh areas within 1e-3)
+            #48509 triangle counts differ (mesh areas within 1e-3)
+            #48770 triangle counts differ (mesh areas within 1e-3)
+            #48723 triangle counts and mesh areas (over 1e-3) differ
+            #48793 triangle counts differ (mesh areas within 1e-3)
+            #49667 triangle counts differ (mesh areas within 1e-3)
+            #49728 triangle counts and mesh areas (over 1e-3) differ
+            #42666 triangle counts and mesh areas (over 1e-3) differ
+            #42731 triangle counts differ (mesh areas within 1e-3)
+            #49210 triangle counts differ (mesh areas within 1e-3)
+            #49179 triangle counts differ (mesh areas within 1e-3)
+            #49113 triangle counts differ (mesh areas within 1e-3)
+            #48890 triangle counts differ (mesh areas within 1e-3)
+            #48649 triangle counts differ (mesh areas within 1e-3)
+            #48591 triangle counts differ (mesh areas within 1e-3)
+            #49794 triangle counts differ (mesh areas within 1e-3)
+            #49572 triangle counts differ (mesh areas within 1e-3)
+            #49463 triangle counts differ (mesh areas within 1e-3)
+            #43381 triangle counts and mesh areas (over 1e-3) differ
+            #43338 triangle counts differ (mesh areas within 1e-3)
+            #43591 triangle counts and mesh areas (over 1e-3) differ
+            #42875 triangle counts differ (mesh areas within 1e-3)
+            #43517 triangle counts differ (mesh areas within 1e-3)
+            #43459 triangle counts differ (mesh areas within 1e-3)
+            #50664 triangle counts differ (mesh areas within 1e-3)
+            #43005 triangle counts differ (mesh areas within 1e-3)
+            #43040 triangle counts differ (mesh areas within 1e-3)
+            #43119 triangle counts differ (mesh areas within 1e-3)
+            #43196 triangle counts differ (mesh areas within 1e-3)
+            #43239 triangle counts and mesh areas (over 1e-3) differ
+            #50253 triangle counts differ (mesh areas within 1e-3)
+            #50206 triangle counts differ (mesh areas within 1e-3)
+            #50288 triangle counts differ (mesh areas within 1e-3)
+            #50128 triangle counts differ (mesh areas within 1e-3)
+            #50540 triangle counts differ (mesh areas within 1e-3)
+            #50159 triangle counts differ (mesh areas within 1e-3)
+            #43270 triangle counts differ (mesh areas within 1e-3)
+            #43150 triangle counts differ (mesh areas within 1e-3)
+            #50602 triangle counts differ (mesh areas within 1e-3)
+            #43548 triangle counts differ (mesh areas within 1e-3)
+            #43281 triangle counts differ (mesh areas within 1e-3)
+            #43412 triangle counts differ (mesh areas within 1e-3)
+            #49251 triangle counts differ (mesh areas within 1e-3)
+            #48680 triangle counts differ (mesh areas within 1e-3)
+            #48540 triangle counts differ (mesh areas within 1e-3)
+            #46997 triangle counts differ (mesh areas within 1e-3)
+            #47071 triangle counts differ (mesh areas within 1e-3)
+            #47376 triangle counts differ (mesh areas within 1e-3)
+            #47302 triangle counts differ (mesh areas within 1e-3)
+            #46847 triangle counts and mesh areas (over 1e-3) differ
+            #32218 triangle counts differ (mesh areas within 1e-3)
+            #44392 triangle counts differ (mesh areas within 1e-3)
+            #32732 triangle counts and mesh areas (over 1e-3) differ
+            #44223 triangle counts differ (mesh areas within 1e-3)
+            #44292 triangle counts differ (mesh areas within 1e-3)
+            #44853 triangle counts differ (mesh areas within 1e-3)
+            #32516 triangle counts differ (mesh areas within 1e-3)
+            #32485 triangle counts differ (mesh areas within 1e-3)
+            #44843 triangle counts differ (mesh areas within 1e-3)
+            #42615 triangle counts differ (mesh areas within 1e-3)
+            #44919 triangle counts differ (mesh areas within 1e-3)
+            #33895 triangle counts and mesh areas (over 1e-3) differ
+            #33966 triangle counts and mesh areas (over 1e-3) differ
+            #33977 mesh areas differ
+            #34015 OCCT's measured area differs (over 1e-6), validity: STEP route true, native false, triangle counts differ (mesh areas within 1e-3)
+            #34054 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
+            #65603 triangle counts differ (mesh areas within 1e-3)
+            #65711 triangle counts differ (mesh areas within 1e-3)
+            #65750 triangle counts differ (mesh areas within 1e-3)
+            #65788 triangle counts differ (mesh areas within 1e-3)
+            #65861 triangle counts and mesh areas (over 1e-3) differ
+            #65947 triangle counts differ (mesh areas within 1e-3)
+            #65514 triangle counts differ (mesh areas within 1e-3)
+            #65459 triangle counts differ (mesh areas within 1e-3)
+            #65411 triangle counts differ (mesh areas within 1e-3)
+            #65368 triangle counts differ (mesh areas within 1e-3)
+            #33927 triangle counts differ (mesh areas within 1e-3)
+            #65893 triangle counts differ (mesh areas within 1e-3)
+            #30861 triangle counts differ (mesh areas within 1e-3)
+            #63458 triangle counts differ (mesh areas within 1e-3)
+            #35451 mesh areas differ
+            #33593 mesh areas differ
+            #64788 triangle counts differ (mesh areas within 1e-3)
+            #64827 triangle counts differ (mesh areas within 1e-3)
+            #64866 triangle counts differ (mesh areas within 1e-3)
+            #65121 triangle counts differ (mesh areas within 1e-3)
+            #33679 triangle counts differ (mesh areas within 1e-3)
+            #64749 triangle counts differ (mesh areas within 1e-3)
+            #64605 triangle counts differ (mesh areas within 1e-3)
+            #64956 triangle counts differ (mesh areas within 1e-3)
+            #64905 triangle counts differ (mesh areas within 1e-3)
+            #65156 triangle counts differ (mesh areas within 1e-3)
+            #65211 triangle counts differ (mesh areas within 1e-3)
+            #65303 triangle counts differ (mesh areas within 1e-3)
+            #34089 triangle counts differ (mesh areas within 1e-3)
+            #35619 triangle counts and mesh areas (over 1e-3) differ
+            #36631 triangle counts differ (mesh areas within 1e-3)
+            #36304 triangle counts differ (mesh areas within 1e-3)
+            #35506 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
+            #37266 triangle counts differ (mesh areas within 1e-3)
+            #37231 triangle counts differ (mesh areas within 1e-3)
+            #34245 triangle counts differ (mesh areas within 1e-3)
+            #63370 triangle counts differ (mesh areas within 1e-3)
+            #35304 triangle counts differ (mesh areas within 1e-3)
+            #37717 triangle counts and mesh areas (over 1e-3) differ
+            #38208 triangle counts differ (mesh areas within 1e-3)
+            #35255 triangle counts differ (mesh areas within 1e-3)
+            #38549 triangle counts differ (mesh areas within 1e-3)
+            #61424 triangle counts differ (mesh areas within 1e-3)
+            #61524 triangle counts differ (mesh areas within 1e-3)
+            #61582 triangle counts differ (mesh areas within 1e-3)
+            #61644 triangle counts differ (mesh areas within 1e-3)
+            #61706 triangle counts differ (mesh areas within 1e-3)
+            #41387 triangle counts differ (mesh areas within 1e-3)
+            #42146 triangle counts differ (mesh areas within 1e-3)
+            #62105 triangle counts differ (mesh areas within 1e-3)
+            #39998 triangle counts differ (mesh areas within 1e-3)
+            #40998 triangle counts differ (mesh areas within 1e-3)
+            #62315 triangle counts differ (mesh areas within 1e-3)
+            #62475 triangle counts and mesh areas (over 1e-3) differ
+            #42325 triangle counts differ (mesh areas within 1e-3)
+            #42398 triangle counts and mesh areas (over 1e-3) differ
+            #42185 triangle counts differ (mesh areas within 1e-3)
+            #62424 triangle counts and mesh areas (over 1e-3) differ
+            #62389 triangle counts differ (mesh areas within 1e-3)
+            #62358 triangle counts and mesh areas (over 1e-3) differ
+            #39695 mesh areas differ
+            #62179 triangle counts differ (mesh areas within 1e-3)
+            #41814 triangle counts differ (mesh areas within 1e-3)
+            #41853 triangle counts differ (mesh areas within 1e-3)
+            #42059 triangle counts differ (mesh areas within 1e-3)
+            #62226 triangle counts differ (mesh areas within 1e-3)
+            #62284 triangle counts differ (mesh areas within 1e-3)
+            #62681 triangle counts differ (mesh areas within 1e-3)
+            #62627 triangle counts differ (mesh areas within 1e-3)
+            #41445 triangle counts differ (mesh areas within 1e-3)
+            #62010 triangle counts differ (mesh areas within 1e-3)
+            #41476 triangle counts differ (mesh areas within 1e-3)
+            #41771 triangle counts differ (mesh areas within 1e-3)
+            #42314 triangle counts and mesh areas (over 1e-3) differ
+            #60844 triangle counts differ (mesh areas within 1e-3)
+            #49302 triangle counts and mesh areas (over 1e-3) differ
+            #49385 triangle counts differ (mesh areas within 1e-3)
+            #49510 triangle counts and mesh areas (over 1e-3) differ
+            #42934 triangle counts differ (mesh areas within 1e-3)
+            #50778 triangle counts differ (mesh areas within 1e-3)
+            #42993 triangle counts and mesh areas (over 1e-3) differ
+            #50820 triangle counts differ (mesh areas within 1e-3)
+            #50841 triangle counts differ (mesh areas within 1e-3)
+            #60552 triangle counts differ (mesh areas within 1e-3)
+            #60517 triangle counts differ (mesh areas within 1e-3)
+            #60506 triangle counts differ (mesh areas within 1e-3)
+            #60471 triangle counts differ (mesh areas within 1e-3)
+            #60436 triangle counts differ (mesh areas within 1e-3)
+            #60425 triangle counts differ (mesh areas within 1e-3)
+            #60390 triangle counts differ (mesh areas within 1e-3)
+            #60355 triangle counts differ (mesh areas within 1e-3)
+            #60344 triangle counts differ (mesh areas within 1e-3)
+            #52061 triangle counts differ (mesh areas within 1e-3)
+            #52026 triangle counts differ (mesh areas within 1e-3)
+            #52015 triangle counts differ (mesh areas within 1e-3)
+            #60309 triangle counts differ (mesh areas within 1e-3)
+            #60274 triangle counts differ (mesh areas within 1e-3)
+            #60263 triangle counts differ (mesh areas within 1e-3)
+            #60228 triangle counts differ (mesh areas within 1e-3)
+            #59783 triangle counts differ (mesh areas within 1e-3)
+            #53039 triangle counts differ (mesh areas within 1e-3)
+            #53166 triangle counts differ (mesh areas within 1e-3)
+            #50471 triangle counts differ (mesh areas within 1e-3)
+            #50330 triangle counts and mesh areas (over 1e-3) differ
+            #50066 triangle counts differ (mesh areas within 1e-3)
+            #47387 triangle counts differ (mesh areas within 1e-3)
+            #43812 triangle counts and mesh areas (over 1e-3) differ
+            #47459 triangle counts differ (mesh areas within 1e-3)
+            #47653 triangle counts differ (mesh areas within 1e-3)
+            #48004 triangle counts and mesh areas (over 1e-3) differ
+            #32666 triangle counts differ (mesh areas within 1e-3)
+            #31821 triangle counts differ (mesh areas within 1e-3)
+            #31532 mesh areas differ
+            #31205 triangle counts differ (mesh areas within 1e-3)
+            #31315 triangle counts differ (mesh areas within 1e-3)
+            #30947 triangle counts differ (mesh areas within 1e-3)
+            #30985 triangle counts differ (mesh areas within 1e-3)
+            #31746 triangle counts differ (mesh areas within 1e-3)
+            #30136 triangle counts differ (mesh areas within 1e-3)
+            #30163 triangle counts differ (mesh areas within 1e-3)
+            #31405 triangle counts and mesh areas (over 1e-3) differ
+            #29126 mesh areas differ
+            #30213 triangle counts differ (mesh areas within 1e-3)
+            #29186 triangle counts differ (mesh areas within 1e-3)
+            #30344 triangle counts differ (mesh areas within 1e-3)
       77 gkv311-opencascade-dataset/step/bug30790.step
             #4265 OCCT's measured area differs (over 1e-6), triangle counts and mesh areas (over 1e-3) differ
             #6535 failed natively only, OCCT's measured area differs (over 1e-6), triangle counts and mesh areas (over 1e-3) differ
@@ -123,6 +626,27 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
             #10284 mesh areas differ
             #12142 triangle counts differ (mesh areas within 1e-3)
             #12144 triangle counts differ (mesh areas within 1e-3)
+      12 gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
+            #1283 triangle counts differ (mesh areas within 1e-3)
+            #1284 triangle counts differ (mesh areas within 1e-3)
+            #1291 triangle counts and mesh areas (over 1e-3) differ
+            #1292 triangle counts and mesh areas (over 1e-3) differ
+            #1313 triangle counts and mesh areas (over 1e-3) differ
+            #1314 triangle counts and mesh areas (over 1e-3) differ
+            #1319 triangle counts and mesh areas (over 1e-3) differ
+            #1320 triangle counts and mesh areas (over 1e-3) differ
+            #1325 triangle counts and mesh areas (over 1e-3) differ
+            #1326 triangle counts and mesh areas (over 1e-3) differ
+            #1331 triangle counts and mesh areas (over 1e-3) differ
+            #1332 triangle counts and mesh areas (over 1e-3) differ
+       7 gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp
+            #729 OCCT's measured area differs (over 1e-6)
+            #1556 OCCT's measured area differs (over 1e-6)
+            #3078 OCCT's measured area differs (over 1e-6), validity: STEP route true, native false, triangle counts and mesh areas (over 1e-3) differ
+            #3355 triangle counts differ (mesh areas within 1e-3)
+            #4284 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
+            #4544 OCCT's measured area differs (over 1e-6), triangle counts and mesh areas (over 1e-3) differ
+            #4679 OCCT's measured area differs (over 1e-6), validity: STEP route true, native false, inverted, triangle counts and mesh areas (over 1e-3) differ
        5 gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
             #64 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
             #18496 OCCT's measured area differs (over 1e-6)
@@ -135,27 +659,26 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
             #5349 OCCT's measured area differs (over 1e-6), triangle counts differ (mesh areas within 1e-3)
             #16899 triangle counts differ (mesh areas within 1e-3)
             #18793 OCCT's measured area differs (over 1e-6)
-       5 gkv311-opencascade-dataset/step/trj4_k1_geo-tc-214.stp
-            #1114 failed by STEP only, triangle counts and mesh areas (over 1e-3) differ
-            #3078 triangle counts and mesh areas (over 1e-3) differ
-            #3683 failed by STEP only, triangle counts and mesh areas (over 1e-3) differ
-            #4544 OCCT's measured area differs (over 1e-6), validity: STEP route false, native true, triangle counts and mesh areas (over 1e-3) differ
-            #4679 OCCT's measured area differs (over 1e-6), inverted, triangle counts and mesh areas (over 1e-3) differ
        4 gkv311-opencascade-dataset/step/trj9_ap209-mp.stp
             #102 triangle counts and mesh areas (over 1e-3) differ
             #136 triangle counts and mesh areas (over 1e-3) differ
             #102 triangle counts and mesh areas (over 1e-3) differ
             #136 triangle counts and mesh areas (over 1e-3) differ
+       4 gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp
+            #834 triangle counts differ (mesh areas within 1e-3)
+            #895 triangle counts differ (mesh areas within 1e-3)
+            #938 triangle counts differ (mesh areas within 1e-3)
+            #355 triangle counts and mesh areas (over 1e-3) differ
+       4 gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp
+            #763 triangle counts differ (mesh areas within 1e-3)
+            #823 triangle counts differ (mesh areas within 1e-3)
+            #314 triangle counts and mesh areas (over 1e-3) differ
+            #865 triangle counts differ (mesh areas within 1e-3)
        4 gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
             #15243 OCCT's measured area differs (over 1e-6)
             #20653 OCCT's measured area differs (over 1e-6)
             #20837 OCCT's measured area differs (over 1e-6)
             #16057 OCCT's measured area differs (over 1e-6)
-       4 gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
-            #36159 mesh areas differ
-            #42934 triangle counts differ (mesh areas within 1e-3)
-            #49302 triangle counts differ (mesh areas within 1e-3)
-            #63695 OCCT's measured area differs (over 1e-6), mesh areas differ
        4 gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_04_asme1_ap242.stp
             #10766 OCCT's measured area differs (over 1e-6)
             #11323 OCCT's measured area differs (over 1e-6)
@@ -185,15 +708,24 @@ runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
             #13024 mesh areas differ
             #13366 triangle counts differ (mesh areas within 1e-3)
             #16095 triangle counts differ (mesh areas within 1e-3)
+       2 gkv311-opencascade-dataset/step/t4mec.stp
+            #2317 triangle counts differ (mesh areas within 1e-3)
+            #2614 triangle counts differ (mesh areas within 1e-3)
        2 gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp
             #3530 failed by STEP only, OCCT's measured area differs (over 1e-6), validity: STEP route true, native false, triangle counts and mesh areas (over 1e-3) differ
             #3742 failed by STEP only, OCCT's measured area differs (over 1e-6), validity: STEP route true, native false, triangle counts and mesh areas (over 1e-3) differ
+       2 gkv311-opencascade-dataset/step/trj1_t4m-pe.stp
+            #446 triangle counts differ (mesh areas within 1e-3)
+            #550 triangle counts differ (mesh areas within 1e-3)
        2 gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp
             #2313 OCCT's measured area differs (over 1e-6)
             #2398 OCCT's measured area differs (over 1e-6)
        2 gkv311-opencascade-dataset/step/bug31685_1.stp
             #19539 triangle counts differ (mesh areas within 1e-3)
             #19727 triangle counts differ (mesh areas within 1e-3)
+       2 gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp
+            #1996 OCCT's measured area differs (over 1e-6)
+            #2077 OCCT's measured area differs (over 1e-6)
        2 gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp
             #50786 triangle counts differ (mesh areas within 1e-3)
             #94461 triangle counts differ (mesh areas within 1e-3)

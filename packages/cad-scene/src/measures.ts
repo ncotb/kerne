@@ -67,7 +67,6 @@ export function partExtras(part: Part, opts: { box?: boolean; mesh?: Mesh; recor
 /** A part's unit from our extras of earlier versions: a positive number, else 1 (millimetres). */
 export const unitFrom = (j: unknown) => (typeof j === 'number' && Number.isFinite(j) && j > 0 ? j : 1);
 
-/** The model's sphere as our root extras' JSON, where the scene has one. */
 /**
  * What our extras say of the whole scene (glTF's scene, 3MF's `kerne:tree`): its frame
  * (millimetres, Z up; for 3MF the nodes', its model in the model's unit), the unit the file's top nodes turn to where
@@ -82,6 +81,7 @@ export function sceneJson(scene: Scene, opts: { fileUnit?: number } = {}): Json 
     ...(scene.sourceUnit !== undefined ? { sourceUnit: scene.sourceUnit } : {}), ...boundsJson(scene) };
 }
 
+/** The model's sphere as our root extras' JSON (`bounds`, millimetres), where the scene has one; else empty. */
 export function boundsJson(scene: Scene): Json {
   const b = scene.bounds;
   return b ? { bounds: { center: [...b.center], radius: b.radius } } : {};

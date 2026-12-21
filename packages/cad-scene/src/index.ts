@@ -6,12 +6,13 @@ export { BackendError, type BackendErrorCode, failedPart, INVARIANT_WORDS, type 
   from './errors.ts';
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
+export { giveSceneIds, isNodeId, sceneNodes, type NodeAt } from './scene-ids.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
   partInstances, sceneProblems, type SceneProblem, type SceneProblemKind, validate, type ComponentInstance,
   type PartInstance } from './walk.ts';
 export { badFaces, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';
-export { MESH_JUDGE_ERROR_WORDS, type MeshJudge, meshJudge, type MeshJudgement, MeshJudgeError,
+export { type EdgeJudgement, MESH_JUDGE_ERROR_WORDS, type MeshJudge, meshJudge, type MeshJudgement, MeshJudgeError,
   type MeshJudgeErrorCode, NO_MESH_JUDGE, requiredMeshJudge, setMeshJudge } from './mesh-judge.ts';
 export { AREA_ORACLE_ERROR_WORDS, areaOracle, type AreaOracle, AreaOracleError, type AreaOracleErrorCode,
   type FaceArea, NO_AREA_ORACLE, ORACLE_DISAGREE, ORACLE_REPLACE, oracleAreas, oracleMeasures, setAreaOracle }
@@ -36,14 +37,16 @@ export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMe
 export { composeResults } from './compose.ts';
 export { failedError, failedMessage, FILL_SKIP_WORDS, type FillSkip, faceTolerance, FILL_WIDTH, filledMessage,
   fillFaces, fillResult, type Filled, isFailedError } from './fill.ts';
-export { AREA, CHECK, RECORDS_VERSION, composeRecords, faceRecords, ORIENTATION,
-  type RecordInputs, hasValue, recordFilled, recordAcross, recordOriented, recordsFromJson, recordSewn, recordsJson }
+export { AREA, CHECK, RECORDS_VERSION, composeRecords, edgeRecords, emptyEdgeRecords, faceRecords, ORIENTATION,
+  recordEdgesAgain, type RecordInputs, hasValue, recordFilled, recordAcross, recordOriented, recordsFromJson,
+  recordSewn, recordsJson }
   from './records.ts';
 export { MESH_RECORDS_ATTRIBUTE, MESH_RECORDS_TAG, MESH_RECORDS_TEXT_VERSION, type MeshRecords,
   type MeshRecordsRefusal, meshRecordsFromJson, meshRecordsFromText, meshRecordsJson, meshRecordsText,
   statedAccuracyFrom, tessParamsFrom } from './mesh-records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
-  type CriterionClass, deflectionFor, describeTarget, type FaceClass, type FaceClasses, H_FLOOR, H_MULTIPLE, type Level,
+  type CriterionClass, deflectionFor, describeTarget, edgesByFace, type FaceClass, type FaceClasses, H_FLOOR,
+  H_MULTIPLE, type Level,
   modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
 export { type CountExpected, type ExpectedFrom, type TriageCounts, type TriageInput, type TriageOutput, triagePart,
@@ -74,10 +77,9 @@ export { DEFAULT_MESH_PROFILE, EDGE_ANGLE_RATIO, edgeAngle, MESH_PROFILE_NAMES, 
 export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifoldProblems,
   MAX_PLAUSIBLE_AREA, MISSING_FRACTION, orientShells, partMeshesMapped, scaleMesh, scalePart, weld,
   dropSourceDegenerate, type FaceFailure } from './mesh.ts';
-export { checkSplitOf, faceNeighbours, fansOf, mergedIndices, mergePairs, representative, splitAfterCopies,
-  splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, topologyProblems, vertexFaces,
-  withSplit,
-  type SplitClasses, type SplitOfBy, type SplitOfProblem } from './split.ts';
+export { checkSplitOf, classesByPosition, faceNeighbours, fansOf, mergedIndices, mergePairs, representative,
+  splitAfterCopies, splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan, topologyProblems,
+  vertexFaces, withSplit, type SplitClasses, type SplitOfBy, type SplitOfProblem } from './split.ts';
 export { exportView, placedName, pruneView, type ExportBare, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
 export { closeTransforms, isOurTree, MM_Z_UP, propertiesFrom, sceneFromTree, type TreeExtras, type TreeMaterial,

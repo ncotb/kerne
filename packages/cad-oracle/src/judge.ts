@@ -3,8 +3,8 @@
 // kerne-workers' worker sets it as cad-scene's area oracle, so every backend's adapter gives these in its results.
 
 import { analysisRowCount, openAnalysis, sha256WordsJs } from '@ncotb/cad-brep';
-import { type FaceMeasure, flagsOf, type JudgedMesh, type MeshJudgement, METHOD, type OracleModule, Oracle,
-  type OracleWhy, STATUS, trusted } from './index.ts';
+import { type EdgeJudgement, type FaceMeasure, flagsOf, type JudgedEdges, type JudgedMesh, type MeshJudgement, METHOD,
+  type OracleModule, Oracle, type OracleWhy, STATUS, trusted } from './index.ts';
 
 /**
  * The relative error (the boundary's bound included) a face's area must be within to judge a mesh by it: a third of
@@ -36,18 +36,24 @@ export const AREA_ORACLE_ID = `cad-oracle 9 (${JUDGE_RELATIVE}, relTol ${JUDGE_R
 
 /**
  * cad-oracle as the mesh judge (cad-scene's MeshJudge, matched structurally): `judge(model, r, deflection, angle)`
- * the faces of `r` judged against the model (Oracle.judgeMesh), an Oracle opened for the call. kerne-workers' worker
- * sets it as cad-scene's mesh judge, so records give every backend's faces crit-distance and crit-angle.
+ * the faces of `r` judged against the model (Oracle.judgeMesh), and `judgeEdges(model, r)` its edges' polylines
+ * (Oracle.judgeEdges), an Oracle opened for each call. kerne-workers' worker sets it as cad-scene's mesh judge, so
+ * records give every backend's faces crit-distance and crit-angle, and its edges crit-edge-distance.
  */
 export function meshJudge(module: OracleModule): {
   readonly name: string;
   judge(model: { buffer: ArrayBuffer }, r: JudgedMesh, deflection: number, angle?: number): MeshJudgement;
+  judgeEdges(model: { buffer: ArrayBuffer }, r: JudgedEdges): EdgeJudgement;
 } {
   return {
     name: 'cad-oracle',
     judge(model, r, deflection, angle) {
       using o = new Oracle(module, model.buffer);
       return o.judgeMesh(r, deflection, angle);
+    },
+    judgeEdges(model, r) {
+      using o = new Oracle(module, model.buffer);
+      return o.judgeEdges(r);
     },
   };
 }

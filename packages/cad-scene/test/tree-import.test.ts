@@ -108,3 +108,30 @@ test('our tree: a part placed twice takes its file mesh from its first placement
   assert.equal(scene.parts.length, 1);
   assert.deepEqual(Array.from(scene.parts[0]!.meshesFromFile![0]!.positions).slice(0, 3), [0, 0, 0]);
 });
+
+test('a file\'s own classes (which vertices are one point) kept, laid end to end; meshes without, welded by position',
+  () => {
+  // Two triangles of a square, each its own 3 vertices: the file says 3 is 1 and 5 is 2 (`joined`), or only 3 is 1
+  // (`apart`: 5 another point at 2's position).
+  const square = (key: string, splitOf?: number[]) => ({ key, mode: 'triangles' as const,
+    positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0),
+    indices: Uint32Array.of(0, 1, 2, 3, 4, 5), groups: [{ start: 0, count: 6 }],
+    ...splitOf ? { splitOf: Uint32Array.from(splitOf), splitOfBy: 'topology' as const } : {} });
+  const joined = [0, 1, 2, 1, 4, 2], apart = [0, 1, 2, 1, 4, 5];
+  const node = (name: string, meshes: TreeNode['meshes'], extras?: TreeNode['extras']): TreeNode => ({ name,
+    matrix: identity(), visible: true, meshes, children: [], ...extras ? { extras } : {} });
+  const classes = (root: TreeNode) => sceneFromTree(root, { frame: identity() }).scene.parts.map((p) => {
+    const m = p.meshesFromFile![0]!;
+    return [m.splitOfBy, m.splitOf && Array.from(m.splitOf)];
+  });
+  // Anyone else's: one mesh as it is; two laid end to end (the second's 6 on); none welded by position, where the
+  // file's 5 and 2 are one.
+  const others = { ...node('', []), children: [node('a', [square('a', apart)]),
+    node('b', [square('b', joined), square('c', apart)]), node('c', [square('d')])] };
+  assert.deepEqual(classes(others), [['topology', apart], ['topology', [...joined, ...apart.map((v) => v + 6)]],
+    ['position', joined]]);
+  // Ours (a part node's meshes joined, our extras' layout): the same.
+  const ours: TreeNode = { ...node('', []), extras: { unit: 'millimetre', up: 'z' }, children: [
+    node('p', [square('e', apart), square('f', joined)], { part: 0, partName: 'p' })] };
+  assert.deepEqual(classes(ours), [['topology', [...apart, ...joined.map((v) => v + 6)]]]);
+});

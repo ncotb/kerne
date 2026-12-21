@@ -74,6 +74,8 @@ interface FormatOptions {
   compression: Compression;
   dracoBits: number;
   instancing: boolean;
+  /** glTF: EXT_mesh_manifold where a part mesh's classes are by topology. */
+  manifold: boolean;
   keepEmpty: boolean;
   stepSchema: StepSchema;
   /** STEP: the target its meshes are for, with --step-meshes; absent: no meshes written. */
@@ -145,8 +147,8 @@ const FORMATS: Record<string, Format> = {
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
     unlitLines: o.unlitLines, extras: o.extras, meshRecords: o.meshRecords, compression: o.compression,
-    dracoPositionBits: o.dracoBits,
-    instancing: o.instancing, keepEmpty: o.keepEmpty, ...(o.unit !== undefined ? { unit: o.unit } : {}) };
+    dracoPositionBits: o.dracoBits, instancing: o.instancing, manifold: o.manifold, keepEmpty: o.keepEmpty,
+    ...(o.unit !== undefined ? { unit: o.unit } : {}) };
 }
 
 const BACKENDS: Record<string, { module: string; export: string }> = {
@@ -246,6 +248,9 @@ ${PROFILE_LINES}
       --gltf-instancing    each part placed more than once as one node with EXT_mesh_gpu_instancing (required),
                            out of the assembly tree, losing its occurrence names (edges, curves and points stay
                            a node per placement)
+      --gltf-manifold      EXT_mesh_manifold on each part mesh whose vertices are one by the model's topology and
+                           form an oriented 2-manifold, so readers needn't weld (needs --gltf-compression
+                           meshopt or none)
       --gltf-embed         .gltf: the buffer embedded as base64 instead of a .bin beside it (a third bigger)
       --3mf-colorgroup     3MF: colours as the Materials extension's colorgroup (print colours, opaque) instead
                            of basematerials (display colours)
@@ -400,6 +405,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         'gltf-draco-bits': { type: 'string' },
         'gltf-embed': { type: 'boolean', default: false },
         'gltf-instancing': { type: 'boolean', default: false },
+        'gltf-manifold': { type: 'boolean', default: false },
         '3mf-colorgroup': { type: 'boolean', default: false },
         '3mf-assembly': { type: 'boolean', default: false },
         '3mf-surfaces': { type: 'boolean', default: false },
@@ -461,7 +467,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   const format = FORMATS[formatName];
   if (!format) return no('unknownFormat', { format: formatName });
-  const gltfGiven = (['gltf-embed', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing'] as const).find(
+  const gltfGiven = (['gltf-embed', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing', 'gltf-manifold'] as
+    const).find(
     (f) => o[f] !== undefined && o[f] !== false);
   if (gltfGiven && !format.gltf) return no('onlyFor', { option: gltfGiven, format: 'gltf' });
   const compression = (o['gltf-compression'] ?? 'draco') as Compression;
@@ -471,6 +478,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (o['gltf-draco-bits'] !== undefined && compression !== 'draco') {
     return no('needs', { option: 'gltf-draco-bits', needs: 'draco' });
   }
+  if (o['gltf-manifold'] && compression === 'draco') return no('needs', { option: 'gltf-manifold', needs: 'notDraco' });
   const dracoBits = Number(o['gltf-draco-bits'] ?? 14);
   if (!(Number.isInteger(dracoBits) && dracoBits >= 1 && dracoBits <= 30)) {
     return no('badNumber', { option: 'gltf-draco-bits', rule: 'range', min: 1, max: 30 });
@@ -841,7 +849,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       name, doubleSided: o['double-sided'], keepHidden: o['keep-hidden'], sidecar, unlitLines: o['unlit-lines'],
       colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
       meshRecords: o['mesh-records'],
-      compression, dracoBits, instancing: o['gltf-instancing'], keepEmpty: o['keep-empty'], stepSchema,
+      compression, dracoBits, instancing: o['gltf-instancing'], manifold: o['gltf-manifold'],
+      keepEmpty: o['keep-empty'], stepSchema,
       // (STEP has a target only with --step-meshes.)
       ...(target ? { stepMeshes: target.name } : {}), ...(unit !== undefined ? { unit } : {}),
     });

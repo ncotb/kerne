@@ -62,7 +62,7 @@ interface Opts {
 
 /**
  * The faces as a part, each face's edges and vertices its own (ids: face k is 100 k, its edges 100 k + 1.., its body
- * 1000 + k), the part's uncertainty 0.01 unless given, the rows' tolerances unset.
+ * 20000 + k), the part's uncertainty 0.01 unless given, the rows' tolerances unset.
  */
 function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copies = false, uncertainty = 0.01,
   shift = () => [0, 0, 0], lineShift = () => [0, 0, 0], spline = -1, holes = [], unbounded = [] }: Opts = {}):
@@ -104,10 +104,10 @@ function part(quads: Quad[], { hold = 'bodies', inside = [], items = false, copi
     }
     const face = b.addFace({ surface, sameSense: true, id: 100 * (k + 1), loops });
     if (hold === 'bodies') {
-      const body = b.addBody({ kind: 'sheet', id: 1000 + k, members: [{ ref: b.addShell({ kind: 'open',
+      const body = b.addBody({ kind: 'sheet', id: 20000 + k, members: [{ ref: b.addShell({ kind: 'open',
         faces: [{ face, sense: true }] }), sense: true }] });
       if (items) b.addItem({ kind: 'body', ref: body });
-      if (copies) b.addCopy({ id: 1000 + k, source: 5000 + k, path: [] });
+      if (copies) b.addCopy({ id: 20000 + k, source: 5000 + k, path: [] });
     } else if (items) b.addItem({ kind: 'face', ref: face, id: 8000 + k });
   });
   if (items) b.addItem({ kind: 'point', point: [1, 2, 3], id: 9000 });
@@ -181,7 +181,7 @@ test('edgeSew: a box of six sheet bodies, one face each, sewn into one closed sh
   assert.equal(r.sewn.length, 12);
   assert.deepEqual(r.unsewn, []);
   assert.deepEqual(r.apart, []);
-  assert.deepEqual(r.joined, [{ body: 1000, bodies: [1001, 1002, 1003, 1004, 1005] }]);
+  assert.deepEqual(r.joined, [{ body: 20000, bodies: [20001, 20002, 20003, 20004, 20005] }]);
   assert.deepEqual(r.made, []);
   assert.equal(r.shells, 1);
   assert.equal(r.closed, 1);
@@ -192,7 +192,7 @@ test('edgeSew: a box of six sheet bodies, one face each, sewn into one closed sh
   assert.equal(rowCount(m, 'vertex'), 8);
   assert.equal(rowCount(m, 'body'), 1);
   assert.equal(m.body.kind[0], BODY_KIND.solid);
-  assert.equal(m.body.id[0], 1000);
+  assert.equal(m.body.id[0], 20000);
   assert.equal(rowCount(m, 'shell'), 1);
   assert.equal(m.shell.kind[0], SHELL_KIND.closed);
   assert.equal(m.shell.count[0], 6);
@@ -424,7 +424,7 @@ test('edgeSew: of the items naming the bodies it joins, the first kept naming th
   assert.deepEqual(Array.from(m.pool.itemReal.subarray(m.item.ref[1]!, m.item.ref[1]! + 3)), [1, 2, 3]);
   // A kept item's copy row kept with the kept body's.
   const c = sewEdges(module, part(boxFaces(), { items: true, copies: true }))!.model;
-  assert.deepEqual([Array.from(c.copy.id), Array.from(c.copy.source)], [[1000, 9000], [5000, 9500]]);
+  assert.deepEqual([Array.from(c.copy.id), Array.from(c.copy.source)], [[20000, 9000], [5000, 9500]]);
   // Two boxes, each sewn into a solid: an item each.
   const two = [...boxFaces(), ...boxFaces().map((q) => ({ ...q, corners: q.corners.map((c) => [c[0] + 10, c[1] + 10,
     c[2] + 10] as P) }))];
@@ -477,9 +477,9 @@ test('edgeSew: a loose face sewn into a shell has its unknown bounds inner where
 
 test('edgeSew: the copy table keeps only the rows still there (the kept body\'s, not those joined away)', () => {
   const d = part(boxFaces(), { copies: true });
-  assert.deepEqual(Array.from(d.copy.id), [1000, 1001, 1002, 1003, 1004, 1005]);
+  assert.deepEqual(Array.from(d.copy.id), [20000, 20001, 20002, 20003, 20004, 20005]);
   const m = sewEdges(module, d)!.model;
-  assert.deepEqual(Array.from(m.copy.id), [1000]);
+  assert.deepEqual(Array.from(m.copy.id), [20000]);
   assert.deepEqual(Array.from(m.copy.source), [5000]);
   assert.deepEqual(fixErrors(m), []);
 });

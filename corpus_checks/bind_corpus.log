@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 9.5; speed 5132 on 1 thread, 52395 on 18
-4925008 instances bound (3 malformed); bind+check 5.2 s; reverse index 0.1 s, 5653627 entries; type index 0.6 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.5; speed 6022 on 1 thread, 76496 on 18
+4925008 instances bound (3 malformed); bind+check 4.0 s; reverse index 0.1 s, 5653627 entries; type index 0.5 s
 ┌────────────────────────────────────────────────────────────────────────────────────┬───────┬─────────┬──────────┬────────────┬─────────┐
 │ (index)                                                                            │ files │ inst    │ bySchema │ byFallback │ unbound │
 ├────────────────────────────────────────────────────────────────────────────────────┼───────┼─────────┼──────────┼────────────┼─────────┤

@@ -1,15 +1,16 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 13.6; speed 4944 on 1 thread, 51375 on 18
-517 files, 3258 B-rep parts, 86142 faces, 411866 coedges, 219234 edges with 3D curves; 264 s wall, 527 s in files; SAMPLES=17
-Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step; 23.1 s gkv311-opencascade-dataset/step/bug30790.step; 19.4 s gkv311-opencascade-dataset/step/bug25166_piston.stp; 15.6 s gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp; 15.4 s gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp; 15.0 s gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp; 14.8 s gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp; 14.8 s gkv311-opencascade-dataset/step/bug32239.STEP
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.2; speed 6041 on 1 thread, 75935 on 18
+runner: IDLE_MS=0, the watchdog off
+517 files, 3258 B-rep parts, 86142 faces, 411866 coedges, 219234 edges with 3D curves; 117 s wall, 467 s in files; SAMPLES=17
+Slowest files: 117.1 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step; 19.9 s gkv311-opencascade-dataset/step/bug30790.step; 17.2 s gkv311-opencascade-dataset/step/bug25166_piston.stp; 14.3 s gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp; 13.8 s gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp; 13.3 s gkv311-opencascade-dataset/step/bug31711.stp; 13.1 s gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp; 12.9 s gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp
 
 ## Faces by the face API's status and surface
-  28164  ok (plane)
-  27439  ok (cylinder)
-  16554  ok (bspline)
-  4900  ok (cone)
+  28166  ok (plane)
+  27451  ok (cylinder)
+  16556  ok (bspline)
+  4903  ok (cone)
   3652  ok (torus)
-  2254  ok (sphere)
-  1314  ok (extrusion)
+  2256  ok (sphere)
+  1319  ok (extrusion)
   605  ok (revolution)
   568  pcurveProjectionFailed (bspline)
       gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp #5699 face #797
@@ -216,14 +217,6 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #911
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #1175
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #1187
-  12  noPcurveRange (cylinder)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90296
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #89629 face #89605
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #89629 face #89616
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #88817 face #88793
   11  pcurveRangeOff (bspline)
       gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3441
       gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3620
@@ -245,37 +238,19 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #481
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #531
       gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #5297
-  5  pcurveRangeOff (extrusion)
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1529
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1759
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2269
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4421
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4586
-  4  noPcurveRange (plane)
+  2  noPcurveRange (plane)
       gkv311-opencascade-dataset/step/bug31292.stp #62 face #65
       gkv311-opencascade-dataset/step/bug31292.stp #62 face #423
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132
-  3  noPcurveRange (cone)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92597
-  2  pcurveRangeOff (sphere)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314
-  2  noPcurveRange (bspline)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763
 
 ## Projection of each coedge's 3D curve (status, method; p-curve given or missing; surface)
   161093  ok planeAffine (missing, plane)
-  87193  ok isoLine (missing, cylinder)
+  87221  ok isoLine (missing, cylinder)
   32931  ok affineFeet (missing, bspline)
   23145  ok traced (missing, bspline)
-  13525  ok traced (missing, cylinder)
-  12750  ok isoLine (missing, cone)
+  13527  ok traced (missing, cylinder)
+  12756  ok isoLine (missing, cone)
   11452  ok isoLine (missing, torus)
-  10842  ok planeAffine (given, plane)
+  10849  ok planeAffine (given, plane)
   9468  invalidModel traced (missing, bspline)
       gkv311-opencascade-dataset/step/trj6_k1-id-203.stp #127 face #2276 coedge 217: off 1.48e-2, error 1.48e-2, tol 1.0e-2
       gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489 face #1485 coedge 190: off 1.13e-6, error 1.13e-6, tol 1.0e-6
@@ -438,9 +413,9 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/MAINBODY_FRONT.stp #1124 face #491 coedge 31: off 5.56e-3, error 6.22e-3, tol 5.0e-3
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/MAINBODY_FRONT.stp #1124 face #663 coedge 39: off 6.43e-3, error 6.47e-3, tol 5.0e-3
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/MAINBODY_FRONT.stp #1124 face #757 coedge 43: off 6.43e-3, error 6.47e-3, tol 5.0e-3
-  5471  ok affineFeet (missing, cylinder)
+  5481  ok affineFeet (missing, cylinder)
   4853  ok affineFeet (missing, extrusion)
-  4713  ok isoLine (given, cylinder)
+  4719  ok isoLine (given, cylinder)
   4171  invalidModel traced (missing, cylinder)
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #4119 face #3497 coedge 7: off 1.85e-3, error 1.85e-3, tol 2.5e-5
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #4119 face #3497 coedge 11: off 1.85e-3, error 1.85e-3, tol 2.5e-5
@@ -616,8 +591,8 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp #593 face #387 coedge 23: off 7.94e-2, error 7.94e-2, tol 5.0e-3
   3841  ok traced (missing, cone)
   3765  ok isoLine (missing, sphere)
-  3603  ok affineFeet (given, bspline)
-  2972  ok affineFeet (missing, cone)
+  3605  ok affineFeet (given, bspline)
+  2974  ok affineFeet (missing, cone)
   1948  ok traced (missing, sphere)
   1540  invalidModel affineFeet (missing, bspline)
       gkv311-opencascade-dataset/step/bug30014.stp #61091 face #24027 coedge 221: off 1.34e-5, error 1.34e-5, tol 1.0e-5
@@ -650,7 +625,7 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #11346 coedge 7966: off 2.33e+7, error 2.33e+7, tol 5.1e-2
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 face #17257 coedge 222: off 3.27e-3, error 3.27e-3, tol 1.0e-3
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 face #20857 coedge 231: off 3.27e-3, error 3.27e-3, tol 1.0e-3
-  1370  ok traced (given, bspline)
+  1382  ok traced (given, bspline)
   1308  ok traced (missing, torus)
   1163  ok traced (given, cylinder)
   1094  ok affineFeet (missing, revolution)
@@ -902,7 +877,7 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       occt-import-js/test/testfiles/cax-if/as1-oc-214.stp #3812 face #5664 coedge 42: off 2.59e-5, error 2.59e-5, tol 1.0e-5
       occt-import-js/test/testfiles/cax-if/as1-oc-214.stp #3812 face #5735 coedge 46: off 2.59e-5, error 2.59e-5, tol 1.0e-5
       occt-import-js/test/testfiles/cax-if/as1-oc-214.stp #3812 face #5764 coedge 50: off 2.59e-5, error 2.59e-5, tol 1.0e-5
-  242  ok isoLine (given, cone)
+  246  ok isoLine (given, cone)
   160  ok isoLine (given, sphere)
   139  invalidModel traced (missing, revolution)
       gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp #5699 face #482 coedge 3: off 1.13e-5, error 1.13e-5, tol 1.0e-5
@@ -973,7 +948,7 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #911 coedge 126: off 4.12e-5, error 4.13e-5, tol 2.1e-6
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 face #911 coedge 127: off 1.89e-4, error 1.89e-4, tol 2.1e-6
   89  ok traced (given, sphere)
-  78  ok affineFeet (given, cylinder)
+  80  ok affineFeet (given, cylinder)
   54  ok traced (given, cone)
   48  no 3D curve (not measured)
       gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3441 coedge 9
@@ -1016,12 +991,6 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1405 coedge 107: off 8.02e-4, error 8.02e-4, tol 2.1e-6
       gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1512 coedge 109: off 5.99e-4, error 5.99e-4, tol 2.1e-6
       gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1512 coedge 111: off 5.99e-4, error 5.99e-4, tol 2.1e-6
-  40  not made: noPcurveRange (missing, cylinder)
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285 coedge 60
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285 coedge 61
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285 coedge 62
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285 coedge 63
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90296 coedge 64
   36  ok affineFeet (given, revolution)
   33  ok affineFeet (given, torus)
   29  ok traced (given, extrusion)
@@ -1071,20 +1040,6 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_04_asme1_ap242-e1.stp #18027 face #11285 coedge 1492: off 5.06e-2, error 5.06e-2, tol 5.0e-3
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_04_asme1_ap242-e1.stp #18027 face #11629 coedge 1534: off 5.06e-2, error 5.06e-2, tol 5.0e-3
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_04_asme1_ap242-e1.stp #18027 face #11727 coedge 1545: off 5.06e-2, error 5.06e-2, tol 5.0e-3
-  14  not made: noPcurveRange (given, bspline)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 18
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 19
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 20
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 21
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 22
-  9  not made: noPcurveRange (given, plane)
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 0
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #423 coedge 7
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 0
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 1
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 2
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132 coedge 3
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132 coedge 4
   8  singular traced (missing, bspline)
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #8550 coedge 825: off 0.00e+0, error 0.00e+0, tol 1.0e+0
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #8550 coedge 826: off 0.00e+0, error 0.00e+0, tol 1.0e+0
@@ -1100,18 +1055,6 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #961 face #1208 coedge 9: off 1.69e-7, error 1.72e-7, tol 1.3e-7
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #961 face #1208 coedge 11: off 1.69e-7, error 1.72e-7, tol 1.3e-7
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #62 face #491 coedge 19: off 1.69e-7, error 1.72e-7, tol 1.5e-7
-  8  not made: noPcurveRange (given, cylinder)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 7
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 8
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 9
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 10
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 coedge 11
-  8  not made: noPcurveRange (missing, cone)
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586 coedge 206
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586 coedge 207
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586 coedge 208
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586 coedge 209
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92597 coedge 210
   5  invalidModel affineFeet (missing, sphere)
       gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1087 coedge 80: off 2.78e-4, error 2.78e-4, tol 2.1e-6
       gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542 face #1087 coedge 82: off 2.78e-4, error 2.78e-4, tol 2.1e-6
@@ -1123,11 +1066,6 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #16362 coedge 497: off 8.83e-6, error 9.00e-6, tol 2.0e-6
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #19323 coedge 627: off 3.04e-6, error 3.11e-6, tol 2.0e-6
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #28583 coedge 1067: off 1.19e-5, error 1.23e-5, tol 2.0e-6
-  4  not made: noPcurveRange (given, cone)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 38
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 39
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 40
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 41
   3  invalidModel affineFeet (missing, revolution)
       gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp #5699 face #5695 coedge 292: off 1.50e-5, error 1.60e-5, tol 1.0e-5
       gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp #5753 face #5745 coedge 292: off 1.50e-5, error 1.60e-5, tol 1.0e-5
@@ -1136,6 +1074,9 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj8_k1-db-214.stp #5 face #2665 coedge 22: off 1.00e-3, error 1.03e-3, tol 1.0e-3
       gkv311-opencascade-dataset/step/trj8_k1-db-214.stp #5 face #10062 coedge 257: off 5.26e-3, error 5.26e-3, tol 1.0e-3
       gkv311-opencascade-dataset/step/trj8_k1-db-214.stp #5 face #10101 coedge 266: off 5.26e-3, error 5.26e-3, tol 1.0e-3
+  2  not made: noPcurveRange (given, plane)
+      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 0
+      gkv311-opencascade-dataset/step/bug31292.stp #62 face #423 coedge 7
   2  invalidModel affineFeet (given, cylinder)
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #35447 coedge 1482: off 1.46e-4, error 1.46e-4, tol 2.0e-6
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #36344 coedge 1667: off 7.01e-3, error 7.01e-3, tol 1.0e-3
@@ -1151,11 +1092,11 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
   305  missing: invalidModel planeAffine
 
 ## Given p-curves: deviation from the 3D curve (sampled), by surface
-  10826  <= 1 x tol (plane)
-  5947  <= 1 x tol (cylinder)
-  4886  <= 1 x tol (bspline)
+  10832  <= 1 x tol (plane)
+  5951  <= 1 x tol (cylinder)
+  4896  <= 1 x tol (bspline)
   1309  <= 1 x tol (torus)
-  294  <= 1 x tol (cone)
+  296  <= 1 x tol (cone)
   249  1-10 x tol (bspline)
       gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 face #5564 coedge 34: 2.55e-5 at tol 1.0e-5
       gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 face #5635 coedge 38: 2.55e-5 at tol 1.0e-5
@@ -1226,8 +1167,8 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       occt-import-js/test/testfiles/cax-if/as1-oc-214.stp #3812 face #5664 coedge 42: 2.55e-5 at tol 1.0e-5
       occt-import-js/test/testfiles/cax-if/as1-oc-214.stp #3812 face #5735 coedge 46: 2.55e-5 at tol 1.0e-5
       occt-import-js/test/testfiles/cax-if/as1-oc-214.stp #3812 face #5764 coedge 50: 2.55e-5 at tol 1.0e-5
-  243  <= 1 x tol (sphere)
-  128  <= 1 x tol (extrusion)
+  249  <= 1 x tol (sphere)
+  144  <= 1 x tol (extrusion)
   48  not measured: face pcurveRangeOff (bspline)
       gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3441 coedge 10
       gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 face #3441 coedge 12
@@ -1259,7 +1200,7 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/OCC623.step #11 face #291 coedge 19: 9.02e-5 at tol 2.0e-5
       gkv311-opencascade-dataset/step/OCC623.step #11 face #4146 coedge 54: 2.08e-5 at tol 2.0e-5
   36  <= 1 x tol (revolution)
-  30  not measured: an evaluation outside the domain (bspline)
+  34  not measured: an evaluation outside the domain (bspline)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #264 coedge 6
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #264 coedge 11
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #264 coedge 16
@@ -1284,6 +1225,10 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj8_k1-hc-214.stp #66910 face #80 coedge 15
       gkv311-opencascade-dataset/step/trj8_k1-hc-214.stp #66910 face #280 coedge 168
       gkv311-opencascade-dataset/step/trj8_k1-hc-214.stp #66910 face #280 coedge 170
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 21
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 22
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 23
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 24
   23  10-100 x tol (bspline)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #14 coedge 1: 1.97e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #2241 coedge 70: 2.13e-2 at tol 1.0e-3
@@ -1301,12 +1246,6 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/OCC623.step #11 face #12610 coedge 115: 3.51e-4 at tol 2.0e-5
       gkv311-opencascade-dataset/step/OCC623.step #11 face #14726 coedge 117: 3.55e-4 at tol 2.0e-5
       gkv311-opencascade-dataset/step/OCC623.step #11 face #14726 coedge 119: 6.39e-4 at tol 2.0e-5
-  20  not measured: face pcurveRangeOff (extrusion)
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1529 coedge 16
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1529 coedge 17
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1529 coedge 18
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1529 coedge 19
-      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #1759 coedge 26
   19  > 1000 x tol (bspline)
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #8950 coedge 251: 4.34e-3 at tol 1.0e-6
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #9250 coedge 261: 4.34e-3 at tol 1.0e-6
@@ -1318,34 +1257,7 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/OCC22962-dm1-oc-214.stp #1731 face #2078 coedge 10: 1.83e-3 at tol 1.0e-7
       gkv311-opencascade-dataset/step/OCC22962-dm1-oc-214.stp #1731 face #2078 coedge 11: 1.22e-3 at tol 1.0e-7
       gkv311-opencascade-dataset/step/OCC22962-dm1-oc-214.stp #1231 face #1648 coedge 20: 1.22e-3 at tol 1.0e-7
-  17  not measured: face noPcurveRange (plane)
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 0
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 1
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 2
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 3
-      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 4
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 0
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 1
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 2
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132 coedge 3
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132 coedge 4
-  14  not measured: face noPcurveRange (bspline)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 18
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 19
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 20
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 21
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 22
-  11  1-10 x tol (torus)
-      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #17192 coedge 535: 8.75e-6 at tol 2.0e-6
-      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #28918 coedge 1085: 3.01e-6 at tol 2.0e-6
-      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #40021 coedge 2065: 4.39e-6 at tol 2.0e-6
-      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #40192 coedge 2113: 8.60e-6 at tol 2.0e-6
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #18820 coedge 841: 2.25e-3 at tol 1.0e-3
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #18820 coedge 845: 5.10e-3 at tol 1.0e-3
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #22400 coedge 986: 1.72e-3 at tol 1.0e-3
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #43408 coedge 1972: 3.23e-3 at tol 1.0e-3
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #45642 coedge 2117: 1.19e-3 at tol 1.0e-3
-  10  not measured: an evaluation outside the domain (cylinder)
+  14  not measured: an evaluation outside the domain (cylinder)
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #4624 coedge 183
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #8643 coedge 228
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #30387 coedge 1180
@@ -1356,6 +1268,36 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #1660 face #1894 coedge 15
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #62 face #407 coedge 13
       gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #3891 coedge 35
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 7
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 9
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 coedge 11
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 coedge 13
+  11  1-10 x tol (torus)
+      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #17192 coedge 535: 8.75e-6 at tol 2.0e-6
+      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #28918 coedge 1085: 3.01e-6 at tol 2.0e-6
+      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #40021 coedge 2065: 4.39e-6 at tol 2.0e-6
+      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #40192 coedge 2113: 8.60e-6 at tol 2.0e-6
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #18820 coedge 841: 2.25e-3 at tol 1.0e-3
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #18820 coedge 845: 5.10e-3 at tol 1.0e-3
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #22400 coedge 986: 1.72e-3 at tol 1.0e-3
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #43408 coedge 1972: 3.23e-3 at tol 1.0e-3
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #45642 coedge 2117: 1.19e-3 at tol 1.0e-3
+  10  not measured: face noPcurveRange (plane)
+      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 0
+      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 1
+      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 2
+      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 3
+      gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 coedge 4
+  9  not measured: an evaluation outside the domain (plane)
+      gkv311-opencascade-dataset/step/bug30053.stp #11 face #257 coedge 5
+      gkv311-opencascade-dataset/step/OCC623.step #11 face #18540 coedge 204
+      gkv311-opencascade-dataset/step/screw.step #11 face #257 coedge 5
+      gkv311-opencascade-dataset/step/bm2_ec_lever-A.stp #9 face #3125 coedge 216
+      gkv311-opencascade-dataset/step/bm2_ec_lever-A.stp #9 face #3292 coedge 226
+      gkv311-opencascade-dataset/step/bm2_ec_lever-A.stp #9 face #3292 coedge 228
+      gkv311-opencascade-dataset/step/r103ec.stp #9 face #3107 coedge 145
+      gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #384 coedge 4
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 1
   8  100-1000 x tol (bspline)
       gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #2491 coedge 135: 3.64e+0 at tol 1.5e-2
       gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3502 coedge 147: 3.44e+0 at tol 1.5e-2
@@ -1365,27 +1307,12 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1037 coedge 23: 3.17e-4 at tol 1.0e-6
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1312 coedge 27: 3.17e-4 at tol 1.0e-6
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1312 coedge 31: 3.17e-4 at tol 1.0e-6
-  8  not measured: an evaluation outside the domain (plane)
-      gkv311-opencascade-dataset/step/bug30053.stp #11 face #257 coedge 5
-      gkv311-opencascade-dataset/step/OCC623.step #11 face #18540 coedge 204
-      gkv311-opencascade-dataset/step/screw.step #11 face #257 coedge 5
-      gkv311-opencascade-dataset/step/bm2_ec_lever-A.stp #9 face #3125 coedge 216
-      gkv311-opencascade-dataset/step/bm2_ec_lever-A.stp #9 face #3292 coedge 226
-      gkv311-opencascade-dataset/step/bm2_ec_lever-A.stp #9 face #3292 coedge 228
-      gkv311-opencascade-dataset/step/r103ec.stp #9 face #3107 coedge 145
-      gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #384 coedge 4
   8  1-10 x tol (revolution)
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #961 face #964 coedge 1: 1.83e-7 at tol 1.3e-7
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #961 face #964 coedge 3: 1.83e-7 at tol 1.3e-7
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #961 face #1208 coedge 9: 1.72e-7 at tol 1.3e-7
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #961 face #1208 coedge 11: 1.72e-7 at tol 1.3e-7
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #62 face #491 coedge 19: 1.72e-7 at tol 1.5e-7
-  8  not measured: face noPcurveRange (cylinder)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 7
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 8
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 9
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 10
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 coedge 11
   6  10-100 x tol (cylinder)
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #2441 coedge 49: 4.89e-5 at tol 2.0e-6
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #35447 coedge 1482: 1.46e-4 at tol 2.0e-6
@@ -1400,35 +1327,30 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/screw.step #11 face #709 coedge 14: 5.73e-4 at tol 1.0e-6
       gkv311-opencascade-dataset/step/screw.step #11 face #803 coedge 18: 5.73e-4 at tol 1.0e-6
       gkv311-opencascade-dataset/step/screw.step #11 face #874 coedge 20: 2.00e-4 at tol 1.0e-6
-  6  not measured: face pcurveRangeOff (sphere)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355 coedge 15
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355 coedge 16
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355 coedge 17
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314 coedge 15
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314 coedge 16
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #314 coedge 17
   4  1-10 x tol (cone)
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #8376 coedge 236: 3.02e-6 at tol 2.0e-6
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #16362 coedge 497: 9.01e-6 at tol 2.0e-6
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #19323 coedge 627: 3.01e-6 at tol 2.0e-6
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #28583 coedge 1067: 1.23e-5 at tol 2.0e-6
+  4  not measured: an evaluation outside the domain (extrusion)
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2269 coedge 55
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #2269 coedge 56
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4421 coedge 254
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4421 coedge 255
   4  10-100 x tol (torus)
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #18820 coedge 847: 6.59e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #22400 coedge 985: 1.22e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #23492 coedge 1039: 1.71e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #91496 coedge 4009: 1.77e-2 at tol 1.0e-3
-  4  not measured: face noPcurveRange (cone)
+  3  not measured: an evaluation outside the domain (cone)
+      gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #10986 coedge 154
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 38
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 39
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 40
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 41
   2  not measured: an evaluation outside the domain (sphere)
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #1660 face #1663 coedge 0
       gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #1660 face #1945 coedge 20
   1  100-1000 x tol (cone)
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1336: 2.03e-1 at tol 1.0e-3
-  1  not measured: an evaluation outside the domain (cone)
-      gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #10986 coedge 154
 
 ## Given p-curves: ends against the edge's vertices
   10825  <= 1 x tol (plane)
@@ -1436,8 +1358,8 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
   5123  <= 1 x tol (bspline)
   1324  <= 1 x tol (torus)
   299  <= 1 x tol (cone)
-  243  <= 1 x tol (sphere)
-  128  <= 1 x tol (extrusion)
+  249  <= 1 x tol (sphere)
+  144  <= 1 x tol (extrusion)
   54  1-10 x tol (bspline)
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #21628 coedge 719: 2.14e-6
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #21628 coedge 722: 3.70e-6
@@ -1485,9 +1407,9 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #36494 coedge 1689: 1.25e-2
 
 ## Given p-curves: same parameter (an affine map of the ranges), by the image
-  8122  image within tol, the same parameter (plane)
-  5198  image within tol, the same parameter (cylinder)
-  3870  image within tol, the same parameter (bspline)
+  8128  image within tol, the same parameter (plane)
+  5202  image within tol, the same parameter (cylinder)
+  3873  image within tol, the same parameter (bspline)
   1369  image within tol, not affine (plane)
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 coedge 5: identical 7.80e+0, affine 4.87e+0 at tol 5.0e-4
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 coedge 6: identical 1.56e+0, affine 1.93e+0 at tol 5.0e-4
@@ -1977,8 +1899,8 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823 coedge 35: identical Infinity, affine 1.60e-12 at tol 3.4e-1
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823 coedge 36: identical Infinity, affine 3.56e-10 at tol 3.4e-1
   229  several pieces, not measured (plane)
-  221  image within tol, the same parameter (cone)
-  180  image within tol, not affine (bspline)
+  223  image within tol, the same parameter (cone)
+  187  image within tol, not affine (bspline)
       gkv311-opencascade-dataset/step/t4mec.stp #9 face #1825 coedge 71: identical 1.71e-2, affine 1.71e-2 at tol 6.0e-3
       gkv311-opencascade-dataset/step/t4mec.stp #9 face #1825 coedge 72: identical 5.35e-2, affine 5.35e-2 at tol 6.0e-3
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #855 coedge 26: identical 2.56e-6, affine 2.56e-6 at tol 2.0e-6
@@ -2029,6 +1951,12 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #834 coedge 24: identical Infinity, affine 1.58e+1 at tol 3.4e-1
       gkv311-opencascade-dataset/step/trj8_c2-db-214.stp #5 face #317 coedge 1: identical Infinity, affine 1.29e-3 at tol 1.0e-3
       gkv311-opencascade-dataset/step/trj8_c2-db-214.stp #5 face #317 coedge 3: identical 1.44e-3, affine 1.44e-3 at tol 1.0e-3
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 18: identical 3.93e+1, affine 3.93e+1 at tol 3.4e-1
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 25: identical 1.47e+1, affine 1.47e+1 at tol 3.4e-1
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 26: identical 1.64e+1, affine 1.64e+1 at tol 3.4e-1
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 27: identical 1.63e+1, affine 1.63e+1 at tol 3.4e-1
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 28: identical 1.80e+1, affine 1.80e+1 at tol 3.4e-1
+  142  image within tol, the same parameter (extrusion)
   131  image within tol, an affine reparameterization (sphere)
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #38569 coedge 1215: identical Infinity, affine 1.31e-8 at tol 5.0e-3
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #38569 coedge 1216: identical Infinity, affine 7.14e-8 at tol 5.0e-3
@@ -2069,8 +1997,7 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1640 coedge 28: identical Infinity, affine 2.22e-16 at tol 1.0e-3
       gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #3166 coedge 53: identical Infinity, affine 7.94e-10 at tol 1.0e-3
       gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #7409 coedge 133: identical Infinity, affine 7.37e-10 at tol 1.0e-3
-  128  image within tol, the same parameter (extrusion)
-  106  image within tol, the same parameter (sphere)
+  112  image within tol, the same parameter (sphere)
   73  image within tol, an affine reparameterization (cone)
       gkv311-opencascade-dataset/step/trj2_io1-ec-214.stp #9 face #86 coedge 3: identical Infinity, affine 1.28e-11 at tol 2.0e-6
       gkv311-opencascade-dataset/step/trj2_io1-ec-214.stp #9 face #86 coedge 5: identical Infinity, affine 1.79e-12 at tol 2.0e-6
@@ -2138,30 +2065,34 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2059 coedge 0: identical 7.91e-1, affine 7.91e-1 at tol 1.4e-2
       gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2120 coedge 3: identical 4.46e-1, affine 4.46e-1 at tol 1.4e-2
   5  image off (cone)
+  2  image within tol, not affine (extrusion)
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4586 coedge 263: identical Infinity, affine 3.27e-1 at tol 1.4e-2
+      gkv311-opencascade-dataset/step/trj4_k1_top-pe-214.stp #4779 face #4586 coedge 267: identical Infinity, affine 3.27e-1 at tol 1.4e-2
   2  image within tol, an affine reparameterization (revolution)
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #85468 coedge 3788: identical Infinity, affine 8.66e-8 at tol 1.0e-3
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #85572 coedge 3804: identical Infinity, affine 8.66e-8 at tol 1.0e-3
 
 ## Given p-curves farther the other way (the curve's points from the p-curve's image)
   619  <= 1 x tol, <= 0.001 mm, forward <= 1 x tol (plane)
-  342  <= 1 x tol, <= 0.001 mm, forward <= 1 x tol (bspline)
+  344  <= 1 x tol, <= 0.001 mm, forward <= 1 x tol (bspline)
   211  <= 1 x tol, <= 0.001 mm, forward <= 1 x tol (cylinder)
-  43  <= 1 x tol, <= 0.001 mm, forward <= 1 x tol (cone)
+  45  <= 1 x tol, <= 0.001 mm, forward <= 1 x tol (cone)
   20  <= 1 x tol, 0.001-0.01 mm, forward <= 1 x tol (bspline)
   4  100-1000 x tol, <= 0.001 mm, forward 100-1000 x tol (bspline)
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1037 coedge 19: 3.17e-4 back, 2.91e-4 forward, chords 1.6e-6
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1037 coedge 23: 3.17e-4 back, 2.91e-4 forward, chords 1.6e-6
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1312 coedge 27: 3.17e-4 back, 2.91e-4 forward, chords 1.6e-6
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1312 coedge 31: 3.17e-4 back, 2.91e-4 forward, chords 1.6e-6
+  2  <= 1 x tol, <= 0.001 mm, forward <= 1 x tol (extrusion)
   2  > 1000 x tol, 0.001-0.01 mm, forward > 1000 x tol (bspline)
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #8950 coedge 251: 4.34e-3 back, 4.23e-3 forward, chords 4.3e-5
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #9250 coedge 261: 4.34e-3 back, 4.23e-3 forward, chords 4.3e-5
   2  10-100 x tol, <= 0.001 mm, forward <= 1 x tol (bspline)
       gkv311-opencascade-dataset/step/OCC623.step #11 face #12610 coedge 115: 3.51e-4 back, 2.58e-13 forward, chords 5.8e-7
       gkv311-opencascade-dataset/step/OCC623.step #11 face #14726 coedge 117: 3.55e-4 back, 4.85e-13 forward, chords 2.7e-7
+  2  <= 1 x tol, 0.01-0.1 mm, forward <= 1 x tol (bspline)
   1  10-100 x tol, <= 0.001 mm, forward 10-100 x tol (bspline)
       gkv311-opencascade-dataset/step/OCC623.step #11 face #17221 coedge 139: 8.94e-4 back, 8.39e-4 forward, chords 2.0e-5
-  1  <= 1 x tol, 0.01-0.1 mm, forward <= 1 x tol (bspline)
 
 ## Edges' vertices against their 3D curves (per coedge)
   410064  <= 1 x tol
@@ -2312,45 +2243,6 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/screw.step #11 face #803 coedge 18
 
 ## Coedges projected singular or without a range: classified
-  46  noPcurveRange: trimmed, 0 vertices, range not given, length > tol, surface without singularities (cylinder)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 7: length 7.85e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 8: length 2.50e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 9: length 7.85e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 10: length 2.50e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 coedge 11: length 3.14e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285 coedge 60: length 2.80e+1, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285 coedge 61: length 1.28e+1, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285 coedge 62: length 2.80e+1, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90285 coedge 63: length 1.28e+1, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #90309 face #90296 coedge 64: length 2.80e+1, nearest singularity Infinity
-  12  noPcurveRange: trimmed, 0 vertices, range not given, length > tol, vertices off its singularities (cone)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 38: length 7.85e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 39: length 5.00e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 40: length 3.14e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #865 coedge 41: length 5.00e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586 coedge 206: length 4.70e+1, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586 coedge 207: length 4.72e+1, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586 coedge 208: length 4.70e+1, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92586 coedge 209: length 4.57e+1, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #92610 face #92597 coedge 210: length 4.70e+1, nearest singularity Infinity
-  8  noPcurveRange: bspline, 0 vertices, range not given, length > tol, surface without singularities (bspline)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 18: length 8.27e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 25: length 3.53e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 26: length 3.37e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 27: length 3.46e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 28: length 3.44e+2, nearest singularity Infinity
-  7  noPcurveRange: trimmed, 0 vertices, range not given, length > tol, surface without singularities (plane)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 0: length 5.00e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 1: length 7.85e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 2: length 5.00e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132 coedge 3: length 2.50e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #132 coedge 4: length 5.00e+2, nearest singularity Infinity
-  6  noPcurveRange: trimmed, 0 vertices, range not given, length > tol, surface without singularities (bspline)
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 19: length 6.87e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #413 coedge 20: length 6.87e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 21: length 1.57e+3, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 22: length 7.85e+2, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #763 coedge 23: length 7.85e+2, nearest singularity Infinity
   4  singular: bspline, two vertices, range not given, length <= tol, vertex at the surface's pole (bspline)
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #8550 coedge 825: length 1.24e-2, nearest singularity 0.00e+0
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #8550 coedge 826: length 8.56e-3, nearest singularity 0.00e+0
@@ -2367,12 +2259,9 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
   2  singular: bspline, two vertices, range given, length <= tol, vertex at the surface's pole (bspline)
       gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #52 coedge 427: length 2.05e-12, nearest singularity 3.97e-16
       gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #53 coedge 431: length 0.00e+0, nearest singularity 3.97e-16
-  2  noPcurveRange: bspline, 0 vertices, range not given, length > tol, surface without singularities (cylinder)
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70893 coedge 8512: length 2.52e+1, nearest singularity Infinity
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #70904 coedge 8516: length 2.51e+1, nearest singularity Infinity
 
 ## Edges: tolerance needed keeping the source's p-curves (grow)
-  206957  <= 1 x tol
+  207047  <= 1 x tol
   5648  10-100 x tol
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 1: 3.02e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 48: 2.30e-2 at tol 1.0e-3
@@ -2938,10 +2827,10 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj4_k1_top-md-203.stp #10 edge 71: 4.14e-3 at tol 2.1e-6
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 edge 68: 4.14e-3 at tol 2.1e-6
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 edge 71: 4.14e-3 at tol 2.1e-6
-  214  not measured
+  124  not measured
 
 ## Edges: tolerance needed replacing given p-curves where the projection is nearer
-  207091  <= 1 x tol
+  207172  <= 1 x tol
   5651  10-100 x tol
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 1: 3.02e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 48: 2.30e-2 at tol 1.0e-3
@@ -3502,7 +3391,7 @@ Slowest files: 137.4 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.ste
       gkv311-opencascade-dataset/step/trj4_k1_top-md-203.stp #10 edge 71: 4.14e-3 at tol 2.1e-6
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 edge 68: 4.14e-3 at tol 2.1e-6
       gkv311-opencascade-dataset/step/trj5_k1-md-203.stp #10 edge 71: 4.14e-3 at tol 2.1e-6
-  88  not measured
+  7  not measured
 
 ## Edges needing growth (keep), by the tolerance they need
   9988  <= 0.001 mm

@@ -8,7 +8,9 @@ import type { BrepData } from '@ncotb/cad-brep';
 import { AREA, CHECK, hasValue, ORIENTATION } from './records.ts';
 import type { FaceRecords } from './tessellator.ts';
 
+/** A target's name: the purpose a mesh is made for. */
 export type TargetName = 'rendering' | 'manufacturing' | 'analysis';
+/** Every target's name. */
 export const TARGET_NAMES: readonly TargetName[] = ['rendering', 'manufacturing', 'analysis'];
 
 /** The criteria, in the package's README.md's order (the tie-break's too). */
@@ -17,6 +19,7 @@ export type Criterion = 'crit-complete'
   | 'crit-oriented'
   | 'crit-area'
   | 'crit-distance'
+  | 'crit-edge-distance'
   | 'crit-angle'
   | 'crit-turned'
   | 'crit-folds'
@@ -25,12 +28,14 @@ export type Criterion = 'crit-complete'
   | 'crit-triangles'
   | 'crit-degenerate'
   | 'crit-self-intersection';
+/** Every criterion, in the package's README.md's order, which compareFaces's tie-break follows. */
 export const CRITERIA: readonly Criterion[] = [
   'crit-complete',
   'crit-manifold',
   'crit-oriented',
   'crit-area',
   'crit-distance',
+  'crit-edge-distance',
   'crit-angle',
   'crit-turned',
   'crit-folds',
@@ -41,6 +46,11 @@ export const CRITERIA: readonly Criterion[] = [
   'crit-self-intersection',
 ];
 
+/**
+ * A face's class under one criterion: within its limit, warned of, in error; `unchecked` where it wasn't measured or
+ * can't be, `unverified` where the reference to judge it by is missing (the oracle's area, the part's size, an
+ * expected count). Unchecked and unverified don't make a face's overall class worse.
+ */
 export type FaceClass = 'pass' | 'warn' | 'error' | 'unchecked' | 'unverified';
 
 /**
@@ -50,10 +60,22 @@ export type FaceClass = 'pass' | 'warn' | 'error' | 'unchecked' | 'unverified';
  * the face's area (`errorFraction`) where the target sets one, else their true limit; crit-folds' warning too
  * (`warnFraction`: a fold covering no more is passed).
  */
-export interface Level { warn?: number; error?: number; errorFraction?: number; warnFraction?: number }
+export interface Level {
+  /** Warned of past this multiple of the true limit; absent, never. */
+  warn?: number;
+  /** In error past this multiple of the true limit; absent, never. */
+  error?: number;
+  /** crit-area, crit-folds: in error past this fraction of the face's area, in place of `error`. */
+  errorFraction?: number;
+  /** crit-folds: warned of only past this fraction of the face's area. */
+  warnFraction?: number;
+}
 
+/** What one consumer tolerates of a face's mesh, and what it asks of the backends (the package's README.md). */
 export interface Target {
+  /** Which target it is. */
   name: TargetName;
+  /** Each criterion's warn and error levels. */
   levels: Readonly<Record<Criterion, Level>>;
   /**
    * What the target asks of the backends' meshing (the package's README.md: backends are told the true limits):
@@ -88,6 +110,7 @@ const deg = (d: number) => (d * Math.PI) / 180;
 const DESKTOP_CEILING = 10_000_000;
 /** crit-triangles' floor and multiple: min(ceiling, max(H_FLOOR, H_MULTIPLE x the face's expected count)). */
 export const H_FLOOR = 200_000;
+/** crit-triangles' multiple of the face's expected count (H_FLOOR's formula). */
 export const H_MULTIPLE = 64;
 
 // (Rendering: crit-smallest-angle neither warned of nor an error, as thin triangles draw as well as any; its minAngle
@@ -95,24 +118,27 @@ export const H_MULTIPLE = 64;
 // for a few percent of its area; manufacturing and analysis ask 2, tess-kerne's per-face budget limiting its cost.)
 const common = { 'crit-complete': { error: 1 }, 'crit-oriented': { warn: 1 }, 'crit-turned': { warn: 1 },
   'crit-triangles': { error: 1 }, 'crit-degenerate': { warn: 1 }, 'crit-self-intersection': {} };
+/** The targets, by name: the one place their levels and meshing limits are defined. */
 export const TARGETS: Readonly<Record<TargetName, Target>> = {
   rendering: { name: 'rendering', ceiling: DESKTOP_CEILING, fallbackOn: 'error',
     meshing: { minAngle: deg(10), thinTilt: 0, deflectionFloor: 1e-5 },
     levels: { ...common, 'crit-manifold': { warn: 1 }, 'crit-area': { warn: 1, errorFraction: 0.25 },
-      'crit-distance': { warn: 1, error: 10 }, 'crit-angle': { warn: 1 },
+      'crit-distance': { warn: 1, error: 10 }, 'crit-edge-distance': { warn: 1, error: 10 }, 'crit-angle': { warn: 1 },
       'crit-folds': { warn: 1, warnFraction: 0.001, errorFraction: 0.05 }, 'crit-smallest-angle': {},
       'crit-longest-edge': { warn: 1 } } },
   manufacturing: { name: 'manufacturing', ceiling: DESKTOP_CEILING, fallbackOn: 'error',
     meshing: { minAngle: deg(10), elementaryStretchCap: 16, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { warn: 1, errorFraction: 0.15 },
-      'crit-distance': { warn: 1, error: 2 }, 'crit-angle': { warn: 1, error: 2 },
+      'crit-distance': { warn: 1, error: 2 }, 'crit-edge-distance': { warn: 1, error: 2 },
+      'crit-angle': { warn: 1, error: 2 },
       'crit-folds': { warn: 1, errorFraction: 0.01 }, 'crit-smallest-angle': { warn: 1 },
       'crit-longest-edge': { warn: 1 } } },
   analysis: { name: 'analysis', ceiling: DESKTOP_CEILING, fallbackOn: 'warn', limits: { timeoutMs: 900_000 },
     meshing: { minAngle: deg(10), maxEdge: 0.05, elementaryStretchCap: 1, elementaryWidthSize: 1, freeFormStretchCap: 1,
       elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000, flipShape: true, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { error: 1 },
-      'crit-distance': { warn: 1, error: 2 }, 'crit-angle': { warn: 1, error: 2 },
+      'crit-distance': { warn: 1, error: 2 }, 'crit-edge-distance': { warn: 1, error: 2 },
+      'crit-angle': { warn: 1, error: 2 },
       'crit-folds': { warn: 1, errorFraction: 0.001 }, 'crit-smallest-angle': { warn: 1, error: 1.5 },
       'crit-longest-edge': { warn: 1, error: 1.5 } } },
 };
@@ -161,9 +187,14 @@ export function targetTimeoutMs(target: Target | undefined, hostMs?: number): nu
 
 /** One criterion's class for a face: with the measured value, its true limit and their ratio where it has them. */
 export interface CriterionClass {
+  /** The face's class under the criterion. */
   class: FaceClass;
+  /** The measured value (a count, an area, a distance in mm, an angle in degrees, the smallest angle in radians). */
   value?: number;
+  /** The true limit the value is judged against, in the value's unit. */
   limit?: number;
+  /** How far past the limit: the value over the limit (crit-smallest-angle the limit over the value; crit-area and
+   * crit-folds the fraction of the area off or folded). */
   ratio?: number;
   /**
    * crit-area unmeasurable: past the limit by an amount not measured (no value, so the choice between two such meshes
@@ -174,12 +205,20 @@ export interface CriterionClass {
   sampled?: boolean;
   /** The value an upper bound on the face's worst (CHECK.bounded). */
   bounded?: boolean;
-  /** crit-distance, crit-angle: not applicable (CHECK.notApplicable: no triangles, or no B-rep), so passed. */
+  /**
+   * crit-distance, crit-angle, crit-edge-distance: not applicable (CHECK.notApplicable: no triangles, or no B-rep; an
+   * edge without a 3D curve, a face without edges), so passed.
+   */
   notApplicable?: boolean;
+  /** crit-edge-distance: the face's edge whose value it is classed by (the worst against its limit). */
+  edge?: number;
 }
 
+/** One face classed under a target (classify). */
 export interface FaceClasses {
+  /** The face's source id. */
   entityId: number;
+  /** Its class under each criterion. */
   criteria: Record<Criterion, CriterionClass>;
   /** The worst of pass, warn and error over the criteria; unchecked and unverified ones don't make it worse. */
   overall: 'pass' | 'warn' | 'error';
@@ -191,8 +230,11 @@ export interface FaceClasses {
  * count.
  */
 export interface ClassifyContext {
+  /** The linear deflection the mesh was made at (deflectionFor's), in mm. */
   linearDeflection: number;
+  /** The angular deflection, in radians. */
   angularDeflection: number;
+  /** crit-triangles' expected count by face id; absent, or a face missing or at 0: no count. */
   expected?: ReadonlyMap<number, number>;
 }
 
@@ -207,8 +249,52 @@ function byRatio(level: Level, ratio: number): FaceClass {
 const past = (level: Level): FaceClass => (level.error !== undefined ? 'error' : level.warn !== undefined ? 'warn'
   : 'pass');
 
-/** Face row `k` of `records` classed under `target`: each criterion as the package's README.md defines it. */
-export function classify(records: FaceRecords, k: number, target: Target, ctx: ClassifyContext): FaceClasses {
+/**
+ * Each face's edge rows of `records.edges` (by face id), for crit-edge-distance; undefined where the records have no
+ * edges.
+ */
+export function edgesByFace(records: FaceRecords): Map<number, number[]> | undefined {
+  const e = records.edges;
+  if (!e) return undefined;
+  const out = new Map<number, number[]>();
+  for (let k = 0; k < e.entityId.length; k++) for (let q = e.faceStart[k]!; q < e.faceStart[k + 1]!; q++) {
+    const f = e.faceIds[q]!;
+    (out.get(f) ?? out.set(f, []).get(f)!).push(k);
+  }
+  return out;
+}
+
+/**
+ * crit-edge-distance for a face: its edges' rows (`rows`, of `records.edges`), each against max(d, the edge's
+ * tolerance); the face classed by the worst of those with a value; unchecked where none has one but some is measured
+ * by nobody or can't be; passed as not applicable where every edge is (no 3D curve), it has none, or no triangles.
+ */
+function edgeClass(records: FaceRecords, rows: readonly number[] | undefined, triangles: number, level: Level,
+  d: number): CriterionClass {
+  const e = records.edges;
+  if (!e) return triangles > 0 ? { class: 'unchecked' } : { class: 'pass', notApplicable: true };
+  if (!triangles) return { class: 'pass', notApplicable: true };
+  let worst = -1, ratio = -Infinity, unknown = false;
+  for (const k of rows ?? []) {
+    const code = e.edgeDeflectionCheck[k]!, v = e.maxEdgeDeflectionMillimeters[k]!;
+    if (code === CHECK.notApplicable) continue;
+    if (!hasValue(code) || Number.isNaN(v)) { unknown = true; continue; }
+    const t = e.tolerance[k]!, x = v / Math.max(d, Number.isFinite(t) ? t : 0);
+    if (x > ratio) ratio = x, worst = k;
+  }
+  if (worst < 0) return unknown ? { class: 'unchecked' } : { class: 'pass', notApplicable: true };
+  const code = e.edgeDeflectionCheck[worst]!, t = e.tolerance[worst]!, limit = Math.max(d, Number.isFinite(t) ? t : 0);
+  return { class: byRatio(level, ratio), value: e.maxEdgeDeflectionMillimeters[worst]!, limit, ratio,
+    edge: e.entityId[worst]!, ...(code === CHECK.sampled ? { sampled: true } : {}),
+    ...(code === CHECK.bounded ? { bounded: true } : {}) };
+}
+
+/**
+ * Face row `k` of `records` classed under `target`: each criterion as the package's README.md defines it. `byFace`,
+ * edgesByFace(records), where the caller classes many faces (else made here, a pass over the edges).
+ */
+export function classify(records: FaceRecords, k: number, target: Target, ctx: ClassifyContext,
+  byFace = edgesByFace(records)): FaceClasses {
   const L = target.levels;
   const r = <K extends keyof FaceRecords>(name: K) => (records[name] as unknown as ArrayLike<number>)[k]!;
   const c: Partial<Record<Criterion, CriterionClass>> = {};
@@ -256,6 +342,9 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
   const tol = r('tolerance');
   c['crit-distance'] = check('crit-distance', r('deflectionCheck'), r('maxSurfaceDeflectionMillimeters'),
     Math.max(ctx.linearDeflection, Number.isFinite(tol) ? tol : 0));
+  // crit-edge-distance: the face's edges' polylines against their 3D curves.
+  c['crit-edge-distance'] = edgeClass(records, byFace?.get(records.entityId[k]!), triangles, L['crit-edge-distance'],
+    ctx.linearDeflection);
   // (In degrees, the records' unit; the context's deflection in radians.)
   c['crit-angle'] = check('crit-angle', r('surfaceAngleCheck'), r('maxSurfaceAngleDeviationDegrees'),
     ctx.angularDeflection * 180 / Math.PI);
@@ -312,7 +401,8 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
 export function classifyAll(records: FaceRecords, target: Target, ctx: ClassifyContext): {
   faces: FaceClasses[]; counts: Record<Criterion, Record<FaceClass, number>>;
 } {
-  const faces = Array.from(records.entityId, (_, k) => classify(records, k, target, ctx));
+  const byFace = edgesByFace(records);
+  const faces = Array.from(records.entityId, (_, k) => classify(records, k, target, ctx, byFace));
   const counts = Object.fromEntries(CRITERIA.map((x) => [x, { pass: 0, warn: 0, error: 0, unchecked: 0,
     unverified: 0 }])) as Record<Criterion, Record<FaceClass, number>>;
   for (const f of faces) for (const x of CRITERIA) counts[x][f.criteria[x].class]++;
@@ -329,6 +419,8 @@ const FORMULAS: Readonly<Record<Criterion, string>> = {
     + 'd x P, 1.5 x its boundary chords\' bulge where measured), A the oracle\'s; an error in every target where '
     + 'the backend finds the face unsound and the oracle has no area',
   'crit-distance': 'distance from the surface: max(d, the face\'s tolerance) (unchecked for foreign backends)',
+  'crit-edge-distance': 'distance of its edges\' polylines from their curves: max(d, the edge\'s tolerance), the '
+    + 'worst of its edges (unchecked where no judge measures them)',
   'crit-angle': 'angle between normals: the angular deflection (unchecked for foreign backends)',
   'crit-turned': 'turned triangles (a facet against its corners\' normals): none',
   'crit-folds': 'folds (neighbour facets, wound consistently, more than 90 degrees apart): none; the smaller '

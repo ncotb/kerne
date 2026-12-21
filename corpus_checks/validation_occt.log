@@ -1,4 +1,4 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.6; speed 5670 on 1 thread, 68069 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.7; speed 6077 on 1 thread, 75529 on 18
 *** ERR StepReaderData : Unresolved Reference : Fails Count : 1 ***
 *** ERR StepReaderData : Unresolved Reference : Fails Count : 5 ***
 *** ERR StepReaderData : Unresolved Reference : Fails Count : 1 ***

@@ -7,6 +7,7 @@ import { placedName, type ExportNode, type ExportPart, type ExportView } from '.
 import type { Mat4, Scene } from './scene.ts';
 import { identity, multiply } from './walk.ts';
 
+/** How viewDifferences compares two scenes' export views. */
 export interface CompareOptions {
   /** Millimetres two positions may differ by. Default 1e-4 (float32 positions through two products of transforms). */
   tolerance?: number;

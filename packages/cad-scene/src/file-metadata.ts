@@ -31,12 +31,19 @@ export function authorOf(names: readonly string[]): string | undefined {
 
 /** The fields formats have a place for, by 3MF's names for them. */
 export interface StandardMetadata {
+  /** The title (a 3MF source's). */
   Title?: string;
+  /** The author the file names (`author`), placeholders left out. */
   Designer?: string;
+  /** The description (a 3MF source's). */
   Description?: string;
+  /** The copyright (a 3MF source's, else a glTF source's `asset.copyright`). */
   Copyright?: string;
+  /** The license terms (a 3MF source's). */
   LicenseTerms?: string;
+  /** The rating (a 3MF source's). */
   Rating?: string;
+  /** When it was made (a 3MF source's, or a STEP source's time stamp), as the source writes it. */
   CreationDate?: string;
 }
 

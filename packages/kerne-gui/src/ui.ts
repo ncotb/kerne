@@ -563,14 +563,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     }
   };
   // (With the model open: its file and author, objects and triangles, as they are now; its metadata.)
-  // About's rendering benchmark (bench.ts): a busy note while it runs, its progress on the status line.
+  // About's rendering benchmark (bench.ts): a busy note while it runs, its progress there (the share of cases done,
+  // the case being drawn) and on the status line.
   const benchmark = async () => {
     const model = panel?.model;
     if (!model || viewer.loading) return say('the benchmark needs the model loaded and meshed', true);
-    const done = showBusy('benchmarking', 'Rendering benchmark', 'Drawing the model in each case: up to a minute.');
+    const what = 'Drawing the model in each case, in rounds: a few minutes.';
+    const done = showBusy('benchmarking', 'Rendering benchmark', what);
     let r;
     try {
-      r = await bench(viewer, model, (k, n) => say(`benchmark: case ${k + 1} of ${n}`));
+      r = await bench(viewer, model, (p) => {
+        const pct = Math.round(100 * p.done / p.of);
+        done.tell(`${what} ${pct}% (round ${p.round} of ${p.rounds}: ${p.next})`);
+        say(`benchmark: ${pct}%`);
+      });
     } finally {
       done();
     }

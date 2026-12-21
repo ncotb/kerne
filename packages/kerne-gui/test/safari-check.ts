@@ -266,7 +266,7 @@ await check('pick, screenshot, export', async () => {
     const x = await viewer.exportModel({ format: 'glb', name: 'as1', edges: false, curves: false, doubleSided: false,
       unlitLines: false, keepHidden: false, extras: false, keepEmpty: false, compression: 'draco', dracoBits: 14,
       instancing: false, embed: true, colorgroup: false, assembly: false, surfaces: false, stepSchema: 'ap242',
-      stepMeshes: false, unit: 'default' });
+      stepMeshes: false, meshRecords: false, unit: 'default' });
     const first = x.chunks.find((c) => typeof c !== 'string');
     return { pick, size: [img.width, img.height], colours: colours.size,
       bytes: x.chunks.reduce((n, c) => n + (typeof c === 'string' ? c.length : c.byteLength), 0),

@@ -105,6 +105,38 @@ export async function remoteFiles(repo = DATASET, rev = 'main'): Promise<RemoteF
   return out;
 }
 
+/**
+ * Prepares the dataset in `dir` from the table, updates its catalog, and compares it with the host's files: what it
+ * found to add, change and remove, and whether it uploaded them (with `upload`) or the host had them already.
+ */
+export async function publish(table: string, licenses: string, dir: string, opts: { upload?: boolean;
+  previews?: boolean; say?: (line: string) => void } = {}): Promise<{ plan: Plan; current: boolean }> {
+  const say = opts.say ?? (() => {});
+  const prepared = prepare(table, licenses, dir);
+  for (const f of prepared.written) say(`wrote ${f}`);
+  for (const s of prepared.skipped) say(`left out ${s.name}: ${s.why.join(', ')}`);
+  const host = execFileSync(process.execPath, [path.join(ROOT, 'scripts/host.ts')], { encoding: 'utf8' })
+    .split('\n')[0]!.replace(/^host: /, '');
+  await updateCatalog(table, dir, { host, previews: opts.previews !== false, say });
+  const local = new Map(datasetFiles(dir).map((f) => {
+    const b = fs.readFileSync(path.join(dir, f));
+    return [f, { sha1: gitBlobSha1(b), sha256: createHash('sha256').update(b).digest('hex') }];
+  }));
+  const plan = uploadPlan(local, await remoteFiles());
+  const m = commitMessage(plan);
+  if (!m.description) {
+    say(`${DATASET} is up to date`);
+    return { plan, current: true };
+  }
+  say(`${m.title}\n${m.description}`);
+  if (!opts.upload) {
+    say('(not uploaded: --upload to)');
+    return { plan, current: false };
+  }
+  execFileSync('hf', hfArgs(plan, dir), { stdio: 'inherit' });
+  return { plan, current: true };
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const flags = new Set(args.filter((a) => a.startsWith('--')));
@@ -115,24 +147,6 @@ if (import.meta.main) {
       '<dataset-dir>');
     process.exit(2);
   }
-  const dir = path.resolve(dataset);
-  const prepared = prepare(table, licenses, dir);
-  for (const f of prepared.written) console.log(`wrote ${f}`);
-  for (const s of prepared.skipped) console.log(`left out ${s.name}: ${s.why.join(', ')}`);
-  const host = execFileSync(process.execPath, [path.join(ROOT, 'scripts/host.ts')], { encoding: 'utf8' })
-    .split('\n')[0]!.replace(/^host: /, '');
-  await updateCatalog(table, dir, { host, previews: !flags.has('--no-previews'), say: (l) => console.log(l) });
-  const local = new Map(datasetFiles(dir).map((f) => {
-    const b = fs.readFileSync(path.join(dir, f));
-    return [f, { sha1: gitBlobSha1(b), sha256: createHash('sha256').update(b).digest('hex') }];
-  }));
-  const plan = uploadPlan(local, await remoteFiles());
-  const m = commitMessage(plan);
-  if (!m.description) {
-    console.log(`${DATASET} is up to date`);
-    process.exit(0);
-  }
-  console.log(`${m.title}\n${m.description}`);
-  if (!flags.has('--upload')) console.log('(not uploaded: --upload to)');
-  else execFileSync('hf', hfArgs(plan, dir), { stdio: 'inherit' });
+  await publish(table, licenses, path.resolve(dataset), { upload: flags.has('--upload'),
+    previews: !flags.has('--no-previews'), say: (l) => console.log(l) });
 }

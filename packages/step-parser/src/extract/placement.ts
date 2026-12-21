@@ -93,7 +93,9 @@ export function operator(r: Reader, p: number): Mat4 | undefined {
  *
  * Given the two representations, an item_defined_transformation whose items lie in the opposite representations
  * (transform_item_1 in the second, transform_item_2 in the first) has them swapped back, as OCCT does, unless
- * `keepItemOrder` is set: Alibre writes them that way but means the order as written (see products.ts).
+ * `keepItemOrder` is set: Alibre writes them that way but means the order as written (see products.ts). As OCCT's,
+ * the test is that an item is missing from its own representation and each is in the other's, so an item in both
+ * counts: HOOPS Exchange (Onshape's STEP) puts its identity placement in the assembly's and every component's.
  */
 export function transformation(
   r: Reader, p: number, unitScale = 1, reps?: [number, number], keepItemOrder = false,
@@ -102,7 +104,7 @@ export function transformation(
     let a = r.ref(p, 'transform_item_1'), b = r.ref(p, 'transform_item_2');
     if (reps) {
       const [in1, in2] = reps.map((q) => new Set(r.refs(q, 'items')));
-      if (!in1!.has(a) && !in2!.has(b) && in1!.has(b) && in2!.has(a)) {
+      if ((!in1!.has(a) || !in2!.has(b)) && in1!.has(b) && in2!.has(a)) {
         if (keepItemOrder) {
           r.warn('step.placement', { kind: 'itemsOpposite', kept: true }, p, 'info');
         } else {

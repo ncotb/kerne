@@ -54,7 +54,13 @@ Options (start, open and shot; a running server keeps its own):
   -h, --help           this help
 `;
 
-export interface Io { out: (s: string) => void; err: (s: string) => void; runDir?: string; noBrowser?: boolean }
+/**
+ * Where the CLI writes and what it may do; `restartMs` how long a live server's port may stay closed before it's taken
+ * for another process that has its pid (Vite closes the port while it restarts itself on a change to its config).
+ */
+export interface Io {
+  out: (s: string) => void; err: (s: string) => void; runDir?: string; noBrowser?: boolean; restartMs?: number;
+}
 
 interface State extends ServerOptions { pid: number; url: string }
 
@@ -178,17 +184,25 @@ async function lanUrls(s: State): Promise<string[]> {
     .map((h) => `${s.https === 'none' ? 'http' : 'https'}://${h}:${s.port}/`);
 }
 
-async function running(stateFile: string): Promise<State | undefined> {
+/**
+ * The running server's state, else none, its state file removed. A live process whose port is closed is waited for:
+ * the server restarting itself, not gone.
+ */
+async function running(stateFile: string, restartMs = 5000): Promise<State | undefined> {
   if (!fs.existsSync(stateFile)) return undefined;
   const s = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as State;
-  if (alive(s.pid) && await listening(s.port)) return s;
+  for (const end = Date.now() + restartMs; alive(s.pid);) {
+    if (await listening(s.port)) return s;
+    if (Date.now() > end) break;
+    await pause(100);
+  }
   fs.rmSync(stateFile, { force: true });
   return undefined;
 }
 
 async function start(opts: ServerOptions, runDir: string, io: Io, given: Args['given']): Promise<State> {
   const stateFile = path.join(runDir, 'server.json');
-  const now = await running(stateFile);
+  const now = await running(stateFile, io.restartMs);
   if (now) {
     const differ = given.filter((k) => now[k] !== opts[k]);
     if (differ.length) throw new Error(`the server is running with another ${differ.join(', ')}: ` +
@@ -225,7 +239,7 @@ async function start(opts: ServerOptions, runDir: string, io: Io, given: Args['g
 
 async function stop(runDir: string, io: Io): Promise<void> {
   const stateFile = path.join(runDir, 'server.json');
-  const s = await running(stateFile);
+  const s = await running(stateFile, io.restartMs);
   if (!s) return io.out('not running\n');
   // The server was started detached, as its own process group: stop the group.
   try { process.kill(-s.pid, 'SIGTERM'); } catch { process.kill(s.pid, 'SIGTERM'); }
@@ -377,7 +391,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   try {
     if (args.command === 'stop') await stop(runDir, io);
     else if (args.command === 'status') {
-      const s = await running(path.join(runDir, 'server.json'));
+      const s = await running(path.join(runDir, 'server.json'), io.restartMs);
       io.out(s ? `running ${[s.url, ...await lanUrls(s)].join(' ')} (content root ${s.contentRoot}; https ${s.https})\n`
         : 'not running\n');
     } else {

@@ -1,5 +1,5 @@
 // A model's three.js graph, from its scene whatever the file's format (docs/dev-notes.md): the assembly tree from
-// the scene at once, mesh parts' levels with it, then each B-rep part's mesh attached to every placement of the part as
+// the scene at once, mesh parts' meshes with it, then each B-rep part's mesh attached to every placement of the part as
 // tessellation delivers it, so the model appears part by part.
 //
 //   root -> a Group per component instance (its occurrence's transform) -> ... -> a Group per placed part (the part

@@ -362,6 +362,31 @@ test('less common placements: swapped items, mapped items without CDSR or NAUO',
     [['info', 'step.placement', { kind: 'itemsOpposite', kept: false }, 253]]);
 });
 
+test('swapped items where the second is in both representations (HOOPS Exchange: one identity placement shared by ' +
+  'the assembly and its components) are swapped back, as OCCT does; items in their own representations are not',
+async () => {
+  const shared = DATA2.replace("#104=SHAPE_REPRESENTATION('',(#23,#25,#301,#401),#16);",
+    "#104=SHAPE_REPRESENTATION('',(#23,#25,#26,#301,#401),#16);");
+  assert.notEqual(shared, DATA2);
+  const one = async (data: string) => {
+    const { structure: s, diagnostics } = extractSemantics(await openModel(file(data)));
+    return { at: point(s.occurrences[0]!.transform!, [0, 0, 0]), said: diagnostics.map((d) => [d.code, d.data, d.id]) };
+  };
+  const swapped = await one(shared);
+  close(swapped.at, [10, 0, 0]);
+  assert.deepEqual(swapped.said, [['step.placement', { kind: 'itemsOpposite', kept: false }, 253]]);
+  // Both items in both representations: as written, and nothing said.
+  const both = await one(shared.replace("#205=SHAPE_REPRESENTATION('',(#26),#16);",
+    "#205=SHAPE_REPRESENTATION('',(#25,#26),#16);"));
+  close(both.at, [-10, 0, 0]);
+  assert.deepEqual(both.said, []);
+  // The first item in neither: not swapped, and said.
+  const neither = await one(shared.replace('#253=ITEM_DEFINED_TRANSFORMATION(\'\',\'\',#25,#26);',
+    '#253=ITEM_DEFINED_TRANSFORMATION(\'\',\'\',#28,#26);'));
+  close(neither.at, [0, -20, 0]);
+  assert.deepEqual(neither.said, [['step.placement', { kind: 'itemNotInRepresentation' }, 253]]);
+});
+
 test('Alibre: transformation items in the opposite representations are kept in the order written', async () => {
   const header = (system: string) => `ISO-10303-21;HEADER;FILE_NAME('a.stp','',(''),(''),'ST-DEVELOPER v7','${system}',`
     + `'');FILE_SCHEMA(('${AP214}'));ENDSEC;DATA;\n${DATA2}\nENDSEC;END-ISO-10303-21;`;

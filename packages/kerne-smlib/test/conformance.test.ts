@@ -5,11 +5,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { FallbackTessellator } from '@ncotb/cad-scene';
+import { FallbackTessellator, NO_MESH_JUDGE, setMeshJudge } from '@ncotb/cad-scene';
 import { conformance, touchingConformance } from '../../cad-scene/test/conformance.ts';
 import { KerneTessellator } from '../../tess-kerne/src/index.ts';
 import { SmlibTessellator } from '../src/index.ts';
 import '../../cad-scene/test/host-modules.ts';
+
+// (FallbackTessellator records the primary's results on this thread, its edges among them: with no judge, unmeasured.)
+setMeshJudge(NO_MESH_JUDGE);
 
 const built = fs.existsSync(path.join(import.meta.dirname, '../dist/kerne_smlib.wasm'))
   && fs.existsSync(path.join(import.meta.dirname, '../../tess-kerne/dist/tess_kerne.wasm'));

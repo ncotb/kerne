@@ -213,6 +213,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'import.filesMissing': [[{ files: ['a.bin'] }, []]],
   'import.notGltf': [[{ error: 'e' }, []]],
   'import.gltfLog': [[{ text: 't' }, []]],
+  'import.manifoldIgnored': [[{ mesh: 0, why: 'range' }, []]],
   'import.srgbColours': [[{ generator: 'g' }, []]],
   'import.instancesNotRestored': [[{}, []]],
   'import.not3mf': [[{ error: 'e' }, []]],
@@ -264,6 +265,8 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'export.hiddenLeftOut': [[{ count: 2, format: '3MF' }, []]],
   'export.transparentOpaque': [[{ count: 2 }, []]],
   'export.degenerateDropped': [[{ triangles: 2, parts: 1 }, []]],
+  'export.weldedByPosition': [[{ parts: 2 }, []]],
+  'export.manifoldLeftOut': [[{ notByTopology: [1], notManifold: [2] }, []]],
 };
 
 const each = (f: (code: DiagnosticCode, data: never, want: Named[]) => void) => {

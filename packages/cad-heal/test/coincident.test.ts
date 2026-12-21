@@ -590,13 +590,13 @@ test('coincidentEdges: a crossing within AT_VERTEX x the tolerance of the vertex
 
 /**
  * Two cusps' three faces each, as cusp(0.001, 1e-7) has them, in one sheet: the second 100 along x, its face and edge
- * ids 10 more. Each its own merge, so two rounds.
+ * ids 100 more. Each its own merge, so two rounds.
  */
 function twoCusps(): BrepData {
   const b = new BrepBuilder({ uncertainty: 1e-6 }), k = 0.001, tol = 1e-7, L = 10, h = k * L * L, top = h + 5;
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const faces: { face: number; sense: boolean }[] = [];
-  for (const [dx, n] of [[0, 0], [100, 10]] as const) {
+  for (const [dx, n] of [[0, 0], [100, 100]] as const) {
     const pts = new Map<number, number[]>();
     const P = (x: number, y: number) => { const v = b.addVertex({ point: [x + dx, y, 0] }); pts.set(v, [x + dx, y, 0]);
       return v; };
@@ -674,13 +674,13 @@ test('coincidentEdges: a pair measured alike in its mirror copy (its loop\'s ord
 
 test('Topo.split: the second piece and each use\'s second copies with fresh ids, above every id, sources through '
   + 'copies', () => {
-  // A unit cube whose coedges have ids (30 on), its edge row 0 (id 9) given id 400, a copy of 9 through instance 77
-  // (the given copy table's row), and face 21 given `faceId`.
+  // A unit cube whose coedges have ids (100 on, above the fresh ids its other rows were given), its edge row 0 (id 9)
+  // given id 400, a copy of 9 through instance 77 (the given copy table's row), and face 21 given `faceId`.
   const cube = (faceId: number, copyId: number) => {
     const b = new BrepBuilder();
     b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: box(b, [1, 1, 1]), sense: true }] }) });
     const j = brepToJson(b.finish());
-    let k = 30;
+    let k = 100;
     for (const f of j.faces) for (const l of f.loops) if (l.kind === 'edge') for (const c of l.coedges) c.id = k++;
     j.edges[0]!.id = copyId, j.faces[0]!.id = faceId;
     j.copies = [{ id: copyId, source: 9, path: [77] }];
