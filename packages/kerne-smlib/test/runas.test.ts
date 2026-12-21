@@ -201,16 +201,19 @@ test('one thread of a process holds the binding: another gets the module, said; 
     const again = new SmlibTessellator();
     await again.init();
     assert.equal((await again.tessellate(req(cube()))).ranAs, 'native');
+    // Both listeners before the first wait: a worker that ended has its messages delivered and 'exit' emitted in one
+    // callback, before an await after 'message' could listen for 'exit'.
     const worker = new Worker(new URL('./fixtures/hold-worker.ts', import.meta.url));
+    const exited = new Promise((resolve) => worker.once('exit', resolve));
     const got = await new Promise((resolve, reject) => {
       worker.once('message', resolve);
       worker.once('error', reject);
     });
-    await new Promise((resolve) => worker.once('exit', resolve));
+    await exited;
     assert.deepEqual(got, { ranAs: 'wasm', triangles: 12, said: [['smlib.nativeUnavailable', 'loadFailed']] });
     // In a process whose worker held it and ended, the main thread gets it.
     const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'fixtures', 'hold-release.ts')],
-      { encoding: 'utf8' });
+      { encoding: 'utf8', timeout: 120_000 });
     assert.deepEqual(JSON.parse(out), { worker: { ranAs: 'native', triangles: 12, said: [] },
       main: { ranAs: 'native', triangles: 12 } });
   });
