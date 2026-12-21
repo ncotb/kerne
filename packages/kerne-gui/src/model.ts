@@ -14,8 +14,9 @@
 // cad-scene's tree paths (its tree-paths.ts: each node's name, `/`, `:` and `%` escaped as in URLs, `:k` for the k-th
 // sibling of one name (k > 1), the siblings in the tree's order), so a path names the same node in kerne-cli; the tree
 // is built in that order (scene-graph.ts). Below a part the paths are the viewer's own: `faces`, `edges` or `vertices`,
-// and below those `face#<source id>`, `edge#<id>`, `curve#<id>`, `vertex#<id>`, `point#<id>` (the kind alone where
-// there's no id), or `detected` for the detected mesh edges (beside the groups), numbered by the same `:k` rule
+// and below those `face#<source id>`, `edge#<id>`, `curve#<id>`, `vertex#<id>`, `point#<id>` (the part's ids: every
+// importer gives a mesh-only part's, cad-scene's giveMeshIds; the kind alone for a mesh made without them), or
+// `detected` for the detected mesh edges (beside the groups), numbered by the same `:k` rule
 // (`as1/l-bracket-assembly:2/nut/faces/face#78`). A path finds its node whether or not the tree shows detail. Older
 // paths are read too (legacyDetail): a face's straight below its part (`nut/face#78`), the one-node `curves` and
 // `points`, read as the edges and vertices groups, and the edges found from the triangles in the edges group

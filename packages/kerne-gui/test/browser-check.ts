@@ -143,9 +143,9 @@ fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-data
 // (A face tess-kerne fails past its deflection, alone in its part: the demo 6dof-arm-concept's #119's cylinder #1231
 // (test_corpus/demos/pull.sh); conical-surface for the address's part= and face=.)
 fs.copyFileSync(path.join(repo, 'test_corpus/demos/6dof-arm-concept.stpZ'), path.join(content, 'arm.stpZ'));
-// A part whose mesh isn't a closed manifold, healed (#7827: mesh edges used four times).
-fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/'
-  + 'bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp'), path.join(content, 'sheet.stp'));
+// A part whose mesh isn't a closed manifold, healed (#10: mesh edges used once, and one used four times).
+fs.copyFileSync(path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp'),
+  path.join(content, 'defect.stp'));
 fs.copyFileSync(path.join(repo, 'test_corpus/third_party/occt-import-js/test/testfiles/conical-surface/'
   + 'conical-surface.step'), path.join(content, 'conical-surface.step'));
 // as1 with its nut-bolt assemblies' nut (its occurrence: the tree's name for it, three levels down, so no row of it is
@@ -7009,11 +7009,11 @@ await check('fallback tidied in the pool', async () => {
     `meshed, a face by SMLib, tidied in the pool: ${JSON.stringify(a)}`);
   return undefined;
 });
-// Mesh edges at a defect (Mesh.defectEdgePositions: sheet.stp's part #7827, healed, has edges used more than
+// Mesh edges at a defect (Mesh.defectEdgePositions: defect.stp's part #10, healed, has edges used once and more than
 // twice): under manufacturing, where a mesh not a closed manifold is an error, each part's drawn as alerts, as many as
 // its error counts; under rendering, a warning, nothing drawn and no faces marked.
 await check('defect edges', async () => {
-  const see = (target: string) => page(`?url=${encodeURIComponent('/content/sheet.stp')}&target=${target}&heal=1`
+  const see = (target: string) => page(`?url=${encodeURIComponent('/content/defect.stp')}&target=${target}&heal=1`
     + '&check',
     `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -7032,9 +7032,9 @@ await check('defect edges', async () => {
     counted: number; marked: number; parts: number[] } }>;
   const m = (await see('manufacturing')).after, r = (await see('rendering')).after;
   const j = JSON.stringify({ m, r });
-  expect(m.parts.includes(7827) && m.severities.every((x) => x === 'error') && m.objects > 0 && m.alerted
+  expect(m.parts.includes(10) && m.severities.every((x) => x === 'error') && m.objects > 0 && m.alerted
     && m.segments === m.counted && m.marked > 0, `manufacturing: drawn as alerts, as counted: ${j}`);
-  expect(r.parts.includes(7827) && r.severities.every((x) => x === 'warning') && r.objects === 0 && r.marked === 0,
+  expect(r.parts.includes(10) && r.severities.every((x) => x === 'warning') && r.objects === 0 && r.marked === 0,
     `rendering: a warning, nothing drawn or marked: ${j}`);
   return undefined;
 });
@@ -11006,9 +11006,12 @@ await check('mesh in details', async () => {
     `the panel that follows the selection without them: ${j}`);
   expect(has(step.after.face, 'Off its surface: ') && has(step.after.face, 'Normals off its surface: '),
     `a face's record: ${j}`);
-  // (as1.glb names no faces: its records have no rows.)
-  expect(has(gltf.after.part, 'Mesh: the file\'s') && has(gltf.after.part, 'Judged: no faces named')
-    && !has(gltf.after.part, 'Made for '), `a glTF part's mesh, judged: ${j}`);
+  // (as1.glb names no faces: its importer gives each part's mesh one face, id 1, which has no B-rep to be off.)
+  expect(has(gltf.after.part, 'Mesh: the file\'s') && has(gltf.after.part, 'Off the surfaces: worst 0 mm (1 not ')
+    && !has(gltf.after.part, 'Judged: no faces named') && !has(gltf.after.part, 'Made for '),
+  `a glTF part's mesh, judged: ${j}`);
+  expect(has(gltf.after.face, 'Name: face #1 (face)') && has(gltf.after.face, 'Off its surface: 0 mm (not '),
+    `a glTF part's face, by its id: ${j}`);
   return undefined;
 });
 await check('geometry in the tree and details', async () => {
@@ -14584,7 +14587,7 @@ await check('export meshes', async () => {
   return undefined;
 });
 // A STEP file with each B-rep part's mesh beside it (our own export, AP242 with meshes): each file mesh judged
-// against its model and chosen, so drawn, nothing meshed; Mesh again for manufacturing at 0.0035 mm (every file
+// against its model and chosen, so drawn, nothing meshed; Mesh again for manufacturing at 0.002 mm (every file
 // mesh's measured distance more than twice that, manufacturing's error: rendering's is ten times), ours made; back to
 // rendering at medium, the file's chosen again.
 await check('B-rep parts from their file meshes', async () => {
@@ -14626,7 +14629,7 @@ await check('B-rep parts from their file meshes', async () => {
       return state();
     };
     const loaded = state();
-    const fine = await again([['Target', 'manufacturing'], ['Deflection (mm)', 0.0035]]);
+    const fine = await again([['Target', 'manufacturing'], ['Deflection (mm)', 0.002]]);
     const medium = await again([['Target', 'rendering'], ['Profile', 'medium']]);
     return { loaded, fine, medium };
   })()`) as { after: Record<'loaded' | 'fine' | 'medium', { parts: { judged: boolean; drawn: string;
@@ -14637,9 +14640,9 @@ await check('B-rep parts from their file meshes', async () => {
     && p.drawn === drawn && p.shown) && x.counts.done === 5 && x.counts.failed === 0;
   const made = (x: typeof loaded) => (x.meshed?.primary ?? 0) + (x.meshed?.fallback ?? 0) + (x.meshed?.mixed ?? 0);
   expect(all(loaded, 'file') && made(loaded) === 0, `loaded: every B-rep part its file's mesh, none meshed: ${j}`);
-  expect(loaded.parts.every((p) => p.worst > 2 * 0.0035), `the premise: every file mesh off by more than 0.007 mm: `
+  expect(loaded.parts.every((p) => p.worst > 2 * 0.002), `the premise: every file mesh off by more than 0.004 mm: `
     + j);
-  expect(all(fine, 'tessellated') && made(fine) === 5, `manufacturing, 0.0035 mm: ours made for every part: ${j}`);
+  expect(all(fine, 'tessellated') && made(fine) === 5, `manufacturing, 0.002 mm: ours made for every part: ${j}`);
   expect(all(medium, 'file') && made(medium) === 0, `medium again: the file's chosen again: ${j}`);
   return undefined;
 });
