@@ -249,6 +249,12 @@ export interface Part {
   closed?: boolean;
   /** Exact geometry, tessellated on demand by a backend. */
   brep?: Brep;
+  /**
+   * A part without a B-rep model: the next id its file meshes' faces, edges, curves and points may take (mesh-ids.ts),
+   * above every id they hold and never lowered, as a B-rep model's counter (cad-brep's `part.nextId`) is for its rows.
+   * Absent where the part has a B-rep model (its counter is the model's) or was built by hand without one.
+   */
+  nextId?: number;
   /** Every mesh the importer read for the part (each `provenance` 'file'). */
   meshesFromFile?: Mesh[];
   /**

@@ -8,9 +8,10 @@ import '../../cad-scene/test/host-modules.ts';
 import type { Mesh, MeshedBy as FacesMeshedBy, Scene, TessellationRequest, TessellationResult, Tessellator }
   from '@ncotb/cad-scene';
 import { cacheRunOf, chooseExportMeshes, countingFaces, defectsInError, edgeJobs, edgesOf, facesOf, fileBuffers,
-  handOver, healIn, healingOfPart, importModel, isLent, LentError, loadModelIn, meshable, meshBuffers, meshModelIn,
+  handOver, healIn, healingOfPart, isLent, LentError, loadModelIn, meshable, meshBuffers, meshModelIn,
   needModels, needsEdges, ownBuffers, postable, remeshModelIn, takeBack, type ModelEvent, type ModelInput }
   from '../src/model-load.ts';
+import { importModel } from '@ncotb/importers';
 import { OpenError } from '../src/outcomes.ts';
 import { isLentMesh, lendMesh } from '../src/mesh-lending.ts';
 import type { PartModel } from '../src/part-model.ts';
@@ -579,7 +580,7 @@ test('meshModelIn: the scene kept by a load meshed again (Mesh again): a mesh pe
 
 test('handOver and takeBack: one copy, moved; the stand-in throws on any use; the model taken back readable; parts '
   + 'sharing a buffer given their own', { skip }, async () => {
-  const scene = await importModel(stepInput(), {}, { heal: { heal: false } });
+  const scene = await importModel(stepInput(), { step: { heal: { heal: false } } });
   const part = meshable(scene)[0]!, brep = scene.parts[part]!.brep!;
   const before = [...new Uint8Array(brep.model.buffer)].join();
   const o = { linearDeflection: 0.5, angularDeflection: 0.5 };
@@ -933,7 +934,7 @@ async () => {
 
 test('healIn: each part\'s healing recorded (healingOfPart) by the time it\'s told ready, before the rest end',
   async () => {
-  const scene = await importModel(await healInput(), {}, { heal: { heal: false } });
+  const scene = await importModel(await healInput(), { step: { heal: { heal: false } } });
   const settings = { ...DEFAULT_SETTINGS, heal: true };
   const seen: [number, string][] = [];
   const { tessellation } = fake();

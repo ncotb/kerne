@@ -63,13 +63,13 @@ test('objects as parts of a root assembly, each group and material a face, mater
   const base = meshOf(s, 0);
   assert.equal(base.provenance, 'file');
   assert.deepEqual(corners(base), [[[0, 0, 0], [0, 1, 0], [1, 1, 0]], [[0, 0, 0], [1, 1, 0], [1, 0, 0]]]);
-  assert.deepEqual(s.parts[0]!.faceMaterials, [{ face: 0, material: 0 }]);
+  assert.deepEqual(s.parts[0]!.faceMaterials, [{ face: 1, material: 0 }]);
   // wall: its default group with blue, then group other with blue (the vertices -6.. counted back from the last).
   const wall = meshOf(s, 1);
-  assert.deepEqual(wall.faces.map((f) => [f.source, f.count]), [[0, 6], [1, 3]]);
+  assert.deepEqual(wall.faces.map((f) => [f.source, f.count]), [[1, 6], [2, 3]]);
   assert.deepEqual(corners(wall, 0), [[[0, 0, 0], [1, 0, 0], [1, 0, 1]], [[0, 0, 0], [1, 0, 1], [0, 0, 1]]]);
   assert.deepEqual(corners(wall, 1), [[[0, 0, 0], [1, 0, 0], [1, 1, 0]]]);
-  assert.deepEqual(s.parts[1]!.faceMaterials, [{ face: 0, material: 1 }, { face: 1, material: 1 }]);
+  assert.deepEqual(s.parts[1]!.faceMaterials, [{ face: 1, material: 1 }, { face: 2, material: 1 }]);
   // Each part's vertices those its elements use: base 4, wall 5 (as distinct points: shading splits some).
   const points = (m: Mesh) => new Set(Array.from({ length: m.positions.length / 3 },
     (_, k) => Array.from(m.positions.subarray(3 * k, 3 * k + 3)).join())).size;
@@ -136,9 +136,11 @@ test('lines and points: curves and points of their object; comments and continue
   const world = (a: Float32Array) => Array.from({ length: a.length / 3 }, (_, k) => [0, 1, 2].map((j) =>
     a[3 * k + j]! + m.origin[j]!));
   assert.deepEqual(world(m.curvePositions!), [[0, 0, 0], [2, 0, 0], [2, 2, 0], [2, 2, 0], [0, 0, 0]]);
-  assert.deepEqual(m.curves, [{ source: null, start: 0, count: 3 }, { source: null, start: 3, count: 2 }]);
+  // (No faces: the curves numbered from 1, the points after them; cad-scene's mesh-ids.ts.)
+  assert.deepEqual(m.curves, [{ source: 1, start: 0, count: 3 }, { source: 2, start: 3, count: 2 }]);
   assert.deepEqual(world(m.points!), [[0, 0, 0], [2, 2, 0], [2, 0, 0]]);
-  assert.deepEqual(m.pointSources, [null, null, null]);
+  assert.deepEqual(m.pointSources, [3, 4, 5]);
+  assert.equal(r.scene.parts[0]!.nextId, 6);
 });
 
 test('units and axes: metres and Y up by default, said as the source\'s; given, as given; no o: the object named by '
@@ -212,7 +214,7 @@ test('an object starts in the default group; an unnamed o takes the file\'s name
   assert.deepEqual(s.parts.map((p) => p.name), ['n', 'n']);
   // The second object: a face of the default group, then one of x (coplanar: no crease, vertices 1 and 3 shared).
   const m = meshOf(s, 1);
-  assert.deepEqual(m.faces.map((f) => [f.source, f.count]), [[0, 3], [1, 3]]);
+  assert.deepEqual(m.faces.map((f) => [f.source, f.count]), [[1, 3], [2, 3]]);
   assert.equal(m.positions.length / 3, 4);
 });
 

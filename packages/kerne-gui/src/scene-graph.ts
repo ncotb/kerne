@@ -559,7 +559,7 @@ export class SceneGraph implements Looks {
     const look = this.looks.get(instance);
     const runs: { start: number; count: number; material: number | undefined | 'hidden'; alpha?: number;
       ghost?: boolean }[] = [];
-    // (A mesh without faces, a foreign file's of one material: all its triangles in the part's.)
+    // (A mesh without face ranges, made without the importers, which give one: all its triangles in the part's.)
     const faces = meshed.mesh.faces.length ? meshed.mesh.faces : [{ source: null, start: 0,
       count: meshed.mesh.indices.length }];
     for (const f of faces) {

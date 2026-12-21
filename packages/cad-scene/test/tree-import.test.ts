@@ -32,8 +32,8 @@ test('our layout without extras: a node\'s `edges` child of lines its mesh\'s ed
     assert.deepEqual(two.components, []);
     assert.equal(two.parts.length, 1);
     const merged = two.parts[0]!.meshesFromFile![0]!;
-    assert.deepEqual(merged.faces, [{ source: 0, start: 0, count: 3 }, { source: 1, start: 3, count: 3 },
-      { source: 2, start: 6, count: 3 }]);
+    assert.deepEqual(merged.faces, [{ source: 1, start: 0, count: 3 }, { source: 2, start: 3, count: 3 },
+      { source: 3, start: 6, count: 3 }]);
     assert.deepEqual(Array.from(merged.indices), [0, 1, 2, 3, 4, 5, 3, 5, 4]);
     assert.deepEqual(Array.from(merged.edgePositions!), [0, 0, 2, 1, 0, 2]);
     // With normals, each mesh's with its positions; without them on one mesh, or of another length, none.

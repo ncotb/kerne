@@ -13,9 +13,10 @@
 //
 // Other files (nodes as components, meshes as parts): every node a component placed once, its meshes parts shared
 // wherever the file reuses them (each part's mesh its file mesh too, without records), a mesh's groups of triangles
-// (glTF's primitives, as Onshape writes a face each) its faces, numbered from 0, with their own materials; lines and
-// points parts of curves and points, except a child named `edges` of only lines beside one triangle mesh, its edges
-// (as our exporters write B-rep edges without extras); the root from metres, Y up, to millimetres, Z up.
+// (glTF's primitives, as Onshape writes a face each) its faces, numbered from 1 (mesh-ids.ts: the part's counter, its
+// lines and points numbered after them), with their own materials; lines and points parts of curves and points,
+// except a child named `edges` of only lines beside one triangle mesh, its edges (as our exporters write B-rep edges
+// without extras); the root from metres, Y up, to millimetres, Z up.
 
 import type { Component, Diagnostic, Mat4, Material, Mesh, Occurrence, Part, PartRef, Properties, PropertyValue,
   Scene, SourceId, Vec3 } from './scene.ts';
@@ -28,6 +29,7 @@ import { identity, multiply, scaling } from './walk.ts';
 import { scalePart } from './mesh.ts';
 import { classesByPosition, splitConcat, type SplitOfBy } from './split.ts';
 import { dropRepeatedIds, isNodeId } from './scene-ids.ts';
+import { isMeshId } from './mesh-ids.ts';
 
 /** A node id from our extras, as a node's spread: absent where it isn't a valid one (isNodeId). */
 const idOf = (v: unknown): { id?: number } => (isNodeId(v) ? { id: v } : {});
@@ -353,7 +355,8 @@ function placementOf(ch: TreeNode, part: number): PartRef {
 function ourPart(ch: TreeNode, b: Builder): number {
   // (The node named as its placement is; the part's own name in our extras, from 2026-11-01.)
   const name = typeof ch.extras?.partName === 'string' ? ch.extras.partName : ch.name;
-  const i = b.part(`ours:${num(ch.extras?.part)}`, () => ({ ...idOf(ch.extras?.partId), name,
+  const i = b.part(`ours:${num(ch.extras?.part)}`, () => ({ ...idOf(ch.extras?.partId),
+    ...(isMeshId(ch.extras?.partNextId) ? { nextId: ch.extras.partNextId } : {}), name,
     sources: sourcesOf(ch.extras?.sources),
     properties: propertiesOf(ch.extras?.properties), origin: [0, 0, 0] as Vec3,
     ...(typeof ch.extras?.closed === 'boolean' ? { closed: ch.extras.closed } : {}),
@@ -514,7 +517,7 @@ function fromOurs(root: TreeNode, b: Builder): { roots: Occurrence[]; rootParts:
  * `curves` and `points`, as our exporters write a placed part) is a placed part, a part reference in its parent's
  * component, its meshes one part (merged: shared wherever the file reuses the same meshes); every other node a
  * component placed once, its own meshes parts. A mesh's triangle groups (a glTF mesh's primitives) are its part's
- * faces, numbered from 0 in order, each with its material. `container`: the root is the file's scene, its children the
+ * faces, numbered from 1 in order, each with its material. `container`: the root is the file's scene, its children the
  * roots (glTF's scene), each turned by `frame`; else the root is a node, turned by it.
  */
 function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4, container: boolean): {
@@ -530,7 +533,7 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
       const { mesh, materials } = mergedMesh(n);
       const material = materials[0];
       const faceMaterials = materials.flatMap((x, face) => (face > 0 && x !== undefined && x !== material
-        ? [{ face, material: x }] : []));
+        ? [{ face: face + 1, material: x }] : []));
       mesh.provenance = 'file';
       return { name: n.name || 'part', sources: [], properties: {}, origin: [0, 0, 0] as Vec3,
         meshesFromFile: [mesh],
@@ -570,7 +573,7 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
           at += m.positions.length;
           const all = m.indices ?? Uint32Array.from({ length: m.positions.length / 3 }, (_, i) => i);
           for (const g of groupsOf(m)) {
-            faces.push({ source: faces.length, start: used, count: g.count });
+            faces.push({ source: faces.length + 1, start: used, count: g.count });
             for (let k = g.start; k < g.start + g.count; k++) ix[used++] = base + all[k]!;
             materials.push(b.material((g as { material?: TreeMaterial }).material));
           }
@@ -630,7 +633,7 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
           .map((g) => b.material(g.material));
         const material = materials[0];
         const faceMaterials = materials.flatMap((x, face) => (face > 0 && x !== undefined && x !== material
-          ? [{ face, material: x }] : []));
+          ? [{ face: face + 1, material: x }] : []));
         mesh.provenance = 'file';
         return { name: n.name || m.mode, sources: [], properties: {}, origin: [0, 0, 0] as Vec3,
           meshesFromFile: [mesh],
@@ -718,7 +721,7 @@ function otherMesh(m: TreeMesh): Mesh {
   let at = 0;
   groups.forEach((g, k) => {
     indices.set(ix.subarray(g.start, g.start + g.count), at);
-    faces.push({ source: k, start: at, count: g.count });
+    faces.push({ source: k + 1, start: at, count: g.count });
     at += g.count;
   });
   const mesh: Mesh = { origin: [0, 0, 0], positions: m.positions, indices, faces: m.groups.length > 1 ? faces : [] };

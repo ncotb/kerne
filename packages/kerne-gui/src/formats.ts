@@ -1,15 +1,4 @@
-// Which importer a file goes to, by its extension; each importer gives the scene in millimetres, Z up
-// (each importer's README).
+// Which importer a file goes to, by its extension: @ncotb/importers' format table (every importer gives the scene in
+// millimetres, Z up: each importer's README), under the names the viewer uses.
 
-export type Format = 'step' | 'gltf' | 'glb' | '3mf';
-
-export const EXTENSIONS: Record<string, Format> = {
-  '.stp': 'step', '.step': 'step', '.stpz': 'step', '.glb': 'glb', '.gltf': 'gltf', '.3mf': '3mf',
-};
-
-/** The format a file name's extension says, or undefined. */
-export function formatOf(name: string): Format | undefined {
-  const dot = name.lastIndexOf('.');
-  return dot < 0 ? undefined : EXTENSIONS[name.slice(dot).toLowerCase()];
-}
-
+export { formatOf, INPUT_FORMATS, type InputFormat as Format } from '@ncotb/importers';
