@@ -1,9 +1,9 @@
 // SmlibTessellator's builds: the native binding (by default, or runAs 'native'; build.sh native) where it loads,
 // else the WebAssembly module, with smlib.nativeUnavailable on each result where the binding was asked for or failed
-// to load; each result's ranAs. Where the binding is built: both builds mesh every cad-brep test model with the same
-// faces, triangle counts and vertices (the triangles between them may be chosen otherwise, ties broken another way by
-// another compiler's arithmetic); one thread of a process holds the binding, others get the module; a part's mesh is
-// the same whatever the process meshed before.
+// to load; each result's ranAs. Where the binding is built: one of another API version refused; both builds mesh
+// every cad-brep test model with the same faces, triangle counts and vertices (the triangles between them may be
+// chosen otherwise, ties broken another way by another compiler's arithmetic); one thread of a process holds the
+// binding, others get the module; a part's mesh is the same whatever the process meshed before.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -92,13 +92,15 @@ test('no binding: the module, nothing said unless native was asked for; a file t
     await b.init();
     const rb = await b.tessellate(req(cube()));
     assert.deepEqual([rb.ranAs, kindOf(rb)], ['wasm', 'loadFailed']);
-    // A binding of another API version: refused, said.
-    const other = await copy(binding, (src) => src.replace('const API_VERSION = 1;', 'const API_VERSION = 2;'));
-    const o = new other.SmlibTessellator();
-    await o.init();
-    const ro = await o.tessellate(req(cube()));
-    assert.deepEqual([ro.ranAs, kindOf(ro)], ['wasm', 'apiVersion']);
   });
+
+test('a binding of another API version: refused, the module, said', { skip }, async () => {
+  const other = await copy(binding, (src) => src.replace('const API_VERSION = 1;', 'const API_VERSION = 2;'));
+  const o = new other.SmlibTessellator();
+  await o.init();
+  const ro = await o.tessellate(req(cube()));
+  assert.deepEqual([ro.ranAs, kindOf(ro)], ['wasm', 'apiVersion']);
+});
 
 test('the binding: by default and asked for, nothing said; the module with runAs wasm or a module given; the pool '
   + 'isolates it in processes', { skip }, async () => {
