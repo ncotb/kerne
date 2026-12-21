@@ -15,8 +15,9 @@
 //     errors are problems; it knows no Draco) and glTF-Transform with the Draco decoder for GLB and for glTF with its
 //     .bin; lib3mf in strict mode for 3MF;
 //   - its placed parts, in tree order, with their names and triangle counts (the defaults write no extras, so no part
-//     indices), as the format's defaults have them: glTF the visible ones; 3MF the visible ones whose welded mesh is
-//     a closed, oriented manifold of positive volume (the others are left out with warnings);
+//     indices), as the format's defaults have them: glTF the visible ones; 3MF the visible ones whose mesh, one
+//     vertex per class where its classes are the model's topology (3MF's manifold is by vertex index), else welded by
+//     position, is a closed, oriented manifold of positive volume (the others are left out with warnings);
 //   - in the sample, the bin's outputs byte-identical to main's, its exit code, standard output and summary
 //     (--summary-json, but for times and caches' counts) the same; its wall time against its times gives the startup.
 // A part failed on a pool's time limit (an error whose data's errorCode is cpuTimeout or timeout: the summary's
@@ -46,7 +47,8 @@ import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { chooseFileMeshes, DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, judgeFileMeshes, TARGETS,
   type TargetName, manifoldProblems, meshDeflections, type MeshJudger, placedName, poolJudge, poolTidier,
-  tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef, type Scene, type Tidier }
+  representative, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef, type Scene,
+  type Tidier }
   from '../packages/cad-scene/src/index.ts';
 import { convert, type ConvertSummary, type FallbackCounts } from '../packages/kerne-cli/src/convert.ts';
 import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';
@@ -129,11 +131,13 @@ function placedParts(view: ExportView, scene: Scene): { part: number; ref: PartR
   const isSolid = (l: number) => {
     let s = solid.get(l);
     if (s === undefined) {
-      const look = view.looks[l]!;
-      const w = weld(look.mesh.positions);
-      const tris = Uint32Array.from(look.indices, (v) => w.remap[v]!);
+      const look = view.looks[l]!, m = look.mesh;
+      // A vertex per class where the classes are the model's topology (coincident sheets stay apart, as 3MF's
+      // manifold by index allows), else welded by position.
+      const w = m.splitOfBy === 'topology' ? undefined : weld(m.positions);
+      const tris = Uint32Array.from(look.indices, (v) => w ? w.remap[v]! : representative(m, v));
       // (And not said to be open by the source: then never a model.)
-      solid.set(l, (s = manifoldProblems(w.positions, tris).length === 0 &&
+      solid.set(l, (s = manifoldProblems(w ? w.positions : m.positions, tris).length === 0 &&
         scene.parts[look.part]!.closed !== false));
     }
     return s;
