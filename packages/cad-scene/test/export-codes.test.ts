@@ -57,6 +57,7 @@ const WORDS: { [C in keyof ExportDiagnosticData]: [ExportDiagnosticData[C], stri
     [{ count: 1, format: '3MF' }, '1 hidden part instance left out (3MF has no visibility)'],
     [{ count: 2, format: 'glTF' }, '2 hidden part instances left out (glTF has no visibility without '
       + 'KHR_node_visibility)'],
+    [{ count: 3, format: 'STL' }, '3 hidden part instances left out (STL has no visibility)'],
   ],
   'export.transparentOpaque': [[{ count: 1 }, '1 transparent material written opaque (colorgroup colours are opaque)'],
     [{ count: 2 }, '2 transparent materials written opaque (colorgroup colours are opaque)']],

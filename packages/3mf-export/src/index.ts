@@ -24,9 +24,9 @@
 // The model part is written and compressed in pieces, so its size isn't bound by the longest string V8 allows.
 
 import { Zip, ZipDeflate, strToU8 } from 'fflate';
-import { assertRigid, coded, drain, identity, manifoldProblems, multiply, paced, partExtras, partInstances, placedName,
-  placementJson, representative, sceneJson, standardMetadata, weld, type Diagnostic, type ExportNode, type ExportPart,
-  type ExportView, type Look, type ManifoldProblem,
+import { assertRigid, coded, drain, float32Text, identity, manifoldProblems, multiply, paced, partExtras,
+  partInstances, placedName, placementJson, representative, sceneJson, standardMetadata, weld, type Diagnostic,
+  type ExportNode, type ExportPart, type ExportView, type Look, type ManifoldProblem,
   type Mat4, type Mesh, type PropertyValue, type Scene, type SourceId, type Vec3 } from '@ncotb/cad-scene';
 
 /** How `threemf` writes a scene; every option has a default. */
@@ -104,15 +104,6 @@ export async function threemfAsync(scene: Scene, view: ExportView, pause: () => 
   opts: ThreeMfOptions = {}): Promise<ThreeMfResult> {
   assertRigid(scene);
   return paced(new Writer(scene, view, opts).write(), pause);
-}
-
-/** The shortest decimal that reads back as the same float32. */
-export function float32Text(x: number): string {
-  for (let p = 6; p < 9; p++) {
-    const s = Number(x.toPrecision(p));
-    if (Math.fround(s) === x) return String(s);
-  }
-  return String(Number(x.toPrecision(9)));
 }
 
 /** A transform as 3MF writes it: the first three rows of the row-vector matrix, so our column-major columns 0-3. */

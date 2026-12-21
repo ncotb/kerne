@@ -2,7 +2,7 @@
 
 > **Alpha.** Part of [kerne](https://github.com/ncotb/kerne), early and changing: no stable API, no compatibility between versions, and not yet meant for others to depend on. Use it knowing that.
 
-The `kerne-cli` command, with two subcommands: `convert` (STEP to glTF, 3MF or STEP) and `step2json` (STEP to JSON).
+The `kerne-cli` command, with two subcommands: `convert` (STEP, glTF, 3MF, STL or OBJ to glTF, 3MF, STL, OBJ or STEP) and `step2json` (STEP to JSON).
 
 **API reference:** [@ncotb/kerne-cli](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-cli.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
 
@@ -14,7 +14,7 @@ Contents:
 * [The API](#the-api)
 * [Commands](#commands)
 * [kerne-cli step2json: STEP to JSON](#kerne-cli-step2json-step-to-json)
-* [kerne-cli convert: STEP to glTF, 3MF or STEP](#kerne-cli-convert-step-to-gltf-3mf-or-step)
+* [kerne-cli convert: a model to glTF, 3MF, STL, OBJ or STEP](#kerne-cli-convert-a-model-to-gltf-3mf-stl-obj-or-step)
 * [As functions](#as-functions)
 * [More](#more)
 * [License](#license)
@@ -31,7 +31,8 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 ## Dependencies
 
 - [`step-parser`](https://github.com/ncotb/kerne/blob/main/packages/step-parser/README.md): `step2json`: reading the file, the semantic layer and the JSON writers; the text encodings.
-- [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md): `convert`'s input: STEP to a scene, healed.
+- [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md): `convert`'s STEP input: STEP to a scene, healed.
+- [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md): `convert`'s other inputs (glTF, 3MF, STL, OBJ): the input format by its extension, the files a .gltf or an OBJ names beside it, the scene.
 - [`step-export`](https://github.com/ncotb/kerne/blob/main/packages/step-export/README.md): `convert`'s STEP output, and OCCT's STEP route.
 - [`cad-scene`](https://github.com/ncotb/kerne/blob/main/packages/cad-scene/README.md): the scene, `tessellateScene`, the meshing profiles and targets, the fallback, and `exportView`.
 - [`cad-heal`](https://github.com/ncotb/kerne/blob/main/packages/cad-heal/README.md): the healing options and healing in the pool's workers.
@@ -39,7 +40,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 - [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md): the other backends, loaded by name only when chosen (`--backend`, `--fallback`).
 - [`kerne-workers`](https://github.com/ncotb/kerne/blob/main/packages/kerne-workers/README.md): running the backends in a pool of workers.
 - [`tess-cache`](https://github.com/ncotb/kerne/blob/main/packages/tess-cache/README.md): the mesh cache in a directory (`--cache`).
-- [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md): `convert`'s outputs.
+- [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md), [`stl-export`](https://github.com/ncotb/kerne/blob/main/packages/stl-export/README.md), [`obj-export`](https://github.com/ncotb/kerne/blob/main/packages/obj-export/README.md): `convert`'s mesh outputs.
 
 Its tests also use [`@3mfconsortium/lib3mf`](https://www.npmjs.com/package/@3mfconsortium/lib3mf), [`@types/three`](https://www.npmjs.com/package/@types/three), [`fflate`](https://www.npmjs.com/package/fflate) and [`three`](https://www.npmjs.com/package/three).
 
@@ -52,7 +53,7 @@ Its tests also use [`@3mfconsortium/lib3mf`](https://www.npmjs.com/package/@3mfc
 What the package exports, by kind:
 
 - **The command and its subcommands:** [`kerneCli`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.kerneCli.html), [`convert`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.convert.html), [`step2json`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.step2json.html) ([Commands](#commands)).
-- **`convert`'s options and summary:** its options and progress for programs ([`ConvertOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.ConvertOptions.html), [`ConvertProgress`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.ConvertProgress.html)), the run's summary as data ([`ConvertSummary`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.ConvertSummary.html)) and as text or JSON ([`summaryText`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.summaryText.html), [`summaryJson`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.summaryJson.html)) ([kerne-cli convert](#kerne-cli-convert-step-to-gltf-3mf-or-step)).
+- **`convert`'s options and summary:** its options and progress for programs ([`ConvertOptions`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.ConvertOptions.html), [`ConvertProgress`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.ConvertProgress.html)), the run's summary as data ([`ConvertSummary`](https://ncotb.github.io/kerne/api/interfaces/_ncotb_kerne-cli.ConvertSummary.html)) and as text or JSON ([`summaryText`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.summaryText.html), [`summaryJson`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.summaryJson.html)) ([kerne-cli convert](#kerne-cli-convert-a-model-to-gltf-3mf-stl-obj-or-step)).
 - **Refusals:** why `convert` stopped before converting, a class with a code and data ([`ConvertRefusal`](https://ncotb.github.io/kerne/api/classes/_ncotb_kerne-cli.ConvertRefusal.html), [`RefusalCode`](https://ncotb.github.io/kerne/api/types/_ncotb_kerne-cli.RefusalCode.html), [`refusalMessage`](https://ncotb.github.io/kerne/api/functions/_ncotb_kerne-cli.refusalMessage.html)).
 
 ## Commands
@@ -63,16 +64,16 @@ One command, `kerne-cli` (`bin/kerne-cli.ts`), its first argument the subcommand
 Usage: kerne-cli <subcommand> [options] ...
 
 Subcommands:
-  convert    STEP to a tessellated format (glTF, 3MF), or to STEP again
+  convert    a model file (STEP, glTF, 3MF, STL, OBJ) to a tessellated format (glTF, 3MF, STL, OBJ) or STEP
   step2json  STEP to JSON: every instance losslessly, or the product structure
 
 'kerne-cli <subcommand> --help' shows a subcommand's options.
 ```
 
-- `kerne-cli convert`: STEP to glTF/GLB, 3MF or STEP (`kerne-cli convert model.step -o model.glb`; `kerne-cli convert --help`).
+- `kerne-cli convert`: STEP, glTF/GLB, 3MF, STL or OBJ to glTF/GLB, 3MF, STL, OBJ or STEP (`kerne-cli convert model.step -o model.glb`; `kerne-cli convert --help`).
 - `kerne-cli step2json`: STEP to JSON, lossless or semantic (`kerne-cli step2json model.step`).
 
-Without a subcommand, or with one it doesn't know, `kerne-cli` prints the usage above on standard error and exits with 1. Both subcommands read a file or standard input (`-`), plain or gzipped (`.stpZ`, detected by content), write a summary and the diagnostics to standard error (`convert` the counts, then the first 20 errors and warnings, errors first, or with `-v` every one and the notes; `-q` silences it), and exit with 0 on success, 1 for a usage error, 2 when the input can't be read or the output can't be written. Problems in the file are diagnostics, not failures.
+Without a subcommand, or with one it doesn't know, `kerne-cli` prints the usage above on standard error and exits with 1. Both subcommands read a file or standard input (`-`), STEP plain or gzipped (`.stpZ`, detected by content; `convert` the other formats too, by the input's extension or `--input-format`), write a summary and the diagnostics to standard error (`convert` the counts, then the first 20 errors and warnings, errors first, or with `-v` every one and the notes; `-q` silences it), and exit with 0 on success, 1 for a usage error, 2 when the input can't be read or the output can't be written. Problems in the file are diagnostics, not failures.
 
 ## `kerne-cli step2json`: STEP to JSON
 
@@ -136,29 +137,46 @@ It is standard JSON (any parser reads it, though `JSON.parse` merges ints and re
 
 On the largest corpus file (59 MB, 537k instances), raw output takes 1.2 s and semantic 0.4 s.
 
-## `kerne-cli convert`: STEP to glTF, 3MF or STEP
+## `kerne-cli convert`: a model to glTF, 3MF, STL, OBJ or STEP
 
 ```
-Usage: kerne-cli convert [options] <file.stp | file.stpZ | -> -o <output>
+Usage: kerne-cli convert [options] <input | -> -o <output>
 
-Converts a STEP file to a tessellated format, or to STEP again, chosen by the output's extension or --format. '-'
-reads standard input; '-o -' writes standard output (with --format).
+Converts a model file to a tessellated format, or to STEP, chosen by the output's extension or --format. The input's
+format is its extension's, or --input-format's (else STEP); '-' reads standard input; '-o -' writes standard output
+(with --format). A STEP file's B-rep parts are healed and meshed; the other formats' parts are meshes, written as
+the file has them (judged under the target), so the B-rep options don't apply to them.
 
-Formats:
+Input formats:
+  step       .stp, .step, .p21, .stpz  STEP AP203, AP214 or AP242 (.stpZ gzipped)
+  glb        .glb                      glTF 2.0, binary
+  gltf       .gltf                     glTF 2.0, JSON (its buffers embedded or beside it)
+  3mf        .3mf                      3MF
+  stl        .stl                      STL, binary or ASCII (millimetres, Z up)
+  obj        .obj                      Wavefront OBJ, its materials in MTL files beside it (metres, Y up)
+
+Output formats:
   glb        .glb         glTF 2.0, binary
-  gltf       .gltf        glTF 2.0, JSON with its buffer in a .bin beside it (or embedded: --gltf-embed)
+  gltf       .gltf        glTF 2.0, JSON with its buffer embedded (or in a .bin beside it: --gltf-separate-bin)
   step       .stp, .step  STEP AP242 (AP214: --step-schema), exact geometry; meshes with --step-meshes
   3mf        .3mf         3MF core, closed meshes (an item per placed part; colours as basematerials)
+  stl        .stl         STL, binary (ASCII: --stl-ascii): triangles in world coordinates, no names or colours
+  obj        .obj         Wavefront OBJ, an object per placed part, its colours in an .mtl beside it
 
 Options:
   -o, --output <file>      the output file
   -f, --format <format>    the output format, whatever the extension
+  -i, --input-format <format>
+                           the input's format, whatever its extension (standard input: default STEP); a .gltf's
+                           buffers and an OBJ's MTL files are read beside it
   -b, --backend <name>     kerne (our own tessellator, tess-kerne; the default), occt or smlib
       --fallback <name>    the backend for parts the first fails (faces without triangles or wrong by their
                            measures, open edges, errors): occt, smlib, kerne or none (default smlib, kerne for
                            smlib); the part keeps the better mesh (a face missing worst)
       --min-angle <deg>    kerne: the smallest angle its refinement aims for in the triangles, in degrees, 0 to
                            30 (default its own, 10; 0 none)
+      --cap-ceiling <n>    kerne: the most triangles one face may take (its point cap's ceiling), a whole number
+                           (default its own, 10,000,000); a face its refinement would take past it fails
       --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
@@ -181,8 +199,8 @@ Options:
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
       --unit <mm|cm|m|in|ft>
-                           the length unit written (default: STEP and 3MF the source's, else mm; glTF m, its
-                           convention, which other readers assume whatever is written)
+                           the length unit written (default: STEP and 3MF the source's, else mm; glTF and OBJ m,
+                           their convention, which other readers assume whatever is written; STL mm)
       --with-edges         write B-rep edges (not 3MF, which has no lines)
       --with-curves        write wireframe curves and points (not 3MF)
       --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (not 3MF)
@@ -204,20 +222,23 @@ Options:
       --gltf-instancing    each part placed more than once as one node with EXT_mesh_gpu_instancing (required),
                            out of the assembly tree, losing its occurrence names (edges, curves and points stay
                            a node per placement)
+      --gltf-separate-bin  .gltf: the buffer in a .bin beside it, named after it, instead of embedded as base64
+                           (a third bigger); not to standard output
       --gltf-manifold      EXT_mesh_manifold on each part mesh whose vertices are one by the model's topology and
                            form an oriented 2-manifold, so readers needn't weld (needs --gltf-compression
                            meshopt or none)
-      --gltf-embed         .gltf: the buffer embedded as base64 instead of a .bin beside it (a third bigger)
       --3mf-colorgroup     3MF: colours as the Materials extension's colorgroup (print colours, opaque) instead
                            of basematerials (display colours)
       --3mf-assembly       3MF: one build item, the assembly as components, instead of an item per placed part
       --3mf-surfaces       3MF: meshes that aren't closed manifolds, and parts the source says are open, as
                            surface objects instead of left out
+      --stl-ascii          STL: ASCII rather than binary
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
       --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
                            a B-rep part's beside its exact geometry, for readers that can't mesh it, a part without
                            a B-rep's as its shape; without it, no meshes, and a part without a B-rep isn't written
+                           (always on from input without B-reps)
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
@@ -300,11 +321,14 @@ kerne-cli convert --fine -d 0.02 part.stp -o part.glb                           
 kerne-cli convert motor.step -o motor.glb --gltf-compression meshopt --extras    # meshopt, with ids for picking
 kerne-cli convert motor.step -o motor.glb --gltf-instancing                      # repeated parts as GPU instances
 kerne-cli convert motor.step -o motor.glb --with-edges --with-curves             # with B-rep edges and wireframes
-kerne-cli convert motor.step -o motor.gltf --with-edges --unlit-lines            # motor.gltf + motor.bin
+kerne-cli convert motor.step -o motor.gltf --with-edges --gltf-separate-bin      # motor.gltf + motor.bin
 kerne-cli convert motor.step -o motor.3mf --3mf-assembly --3mf-colorgroup        # one item, components following the tree
 kerne-cli convert -b occt -d 0.05 --angular-deflection 15 part.stp -o part.glb   # OCCT, finer
 kerne-cli convert --cache ~/.cache/kerne big.stp -o big.glb                  # a second run reads the meshes from the cache
 cat part.stp | kerne-cli convert - -f glb -o - > part.glb                        # standard input to standard output
+kerne-cli convert scan.stl -o scan.3mf                                           # a mesh, as it is, into 3MF
+kerne-cli convert model.gltf -o model.obj --unit mm                              # model.obj + model.mtl, in millimetres
+cat part.obj | kerne-cli convert - -i obj -f stl -o - > part.stl                 # standard input in a mesh format
 kerne-cli convert --strict part.stp -o part.glb || echo "something left out"    # exit 3 if a face or part was left out
 kerne-cli convert part.stp -o part.3mf --all-or-nothing                          # nothing written if a part fails manufacturing
 kerne-cli convert part.stp -o part.glb --analysis                                # the analysis target, its stricter limits
@@ -336,6 +360,10 @@ What each format holds:
 | Hidden instances | left out (or `KHR_node_visibility` with `--keep-hidden`) | left out (or kept) |
 | Edges, curves, points | `LINES`, `POINTS` child nodes, on request (lit, or unlit with `--unlit-lines`) | none (3MF has no lines) |
 | Open shells (meshes that aren't closed manifolds, and parts the STEP file says are open shells) | written | left out with a warning (or `surface` objects with `--3mf-surfaces`) |
+
+**STL and OBJ** hold less: no tree, names or instancing. STL (manufacturing target, millimetres unless `--unit`, Z up) has every placed part's triangles in world coordinates with a facet normal each, no colours, binary unless `--stl-ascii` ([`stl-export`](https://github.com/ncotb/kerne/blob/main/packages/stl-export/README.md)). OBJ (rendering target, metres unless `--unit`, Y up) has an object per placed part by its placed name, a group per face, its colours in an MTL file written beside it and named after it (so not to standard output), edges and curves as polylines on request ([`obj-export`](https://github.com/ncotb/kerne/blob/main/packages/obj-export/README.md)).
+
+**Mesh input** (glTF, GLB, 3MF, STL, OBJ: [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md)) has no B-reps, so nothing is healed or meshed and no backend starts: each part is written with its file's mesh, judged under the target as a STEP file's meshes are, and the options that apply to B-reps alone (the backends, profiles and deflections, healing, `--with-edges`, `--timeout`, `--cache`, `--encoding`) are refused (`needsBrep`). STEP output from it writes its meshes as AP242 tessellated geometry without `--step-meshes`. A .gltf's buffers and an OBJ's MTL files are read from beside it (from standard input, none: a .gltf naming a buffer doesn't read, an OBJ is written uncoloured, warned of).
 
 **Empty assembly nodes**, those with nothing to draw beneath them (only parts that failed to tessellate, external references, hidden parts left out), are left out of glTF output unless `--keep-empty`; 3MF never writes them.
 

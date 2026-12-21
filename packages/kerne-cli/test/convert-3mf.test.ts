@@ -31,7 +31,7 @@ test('convert: --extras in every format, --mesh-records with them; --gltf-compre
   assert.match(model(), /recordsVersion/);
   // glTF: Draco by default, no extras; with --extras, faces by _FACE.
   const gltf = async (args: string[]) => {
-    await ok(['-o', out('.gltf'), '--gltf-embed', ...args]);
+    await ok(['-o', out('.gltf'), ...args]);
     return JSON.parse(fs.readFileSync(out('.gltf'), 'utf8'));
   };
   const d = await gltf([]);

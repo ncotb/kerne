@@ -14,6 +14,24 @@ const RECORDS_REFUSAL_WORDS: Record<MeshRecordsRefusal, string> = {
   truncated: 'cut short',
 };
 
+/** Each ASCII STL problem, in words (plural: they're counted). */
+const STL_TEXT_WORDS = {
+  facet: 'facets without three vertices, left out',
+  number: 'numbers that don\'t read, their facets left out',
+  token: 'words that aren\'t STL\'s, skipped',
+  end: 'times the file ended inside a solid',
+} as const;
+
+/** Each OBJ problem, in words (plural: they're counted). */
+const OBJ_TEXT_WORDS = {
+  index: 'vertex indices out of range, their elements left out',
+  number: 'numbers that don\'t read, their lines left out',
+  face: 'faces of fewer than three vertices or repeating one, left out',
+  material: 'materials not defined, their faces without one',
+  freeForm: 'free-form statements, not read',
+  keyword: 'statements OBJ doesn\'t have, skipped',
+} as const;
+
 /** Each B-rep problem without data, in words. */
 const BREP_WORDS = {
   idZero: 'an instance #0 in the model (its row without a source id: the model\'s ids start at 1)',
@@ -213,6 +231,37 @@ export interface ImportDiagnosticData {
   'import.srgbColours': { generator: string };
   /** Our own glTF's root nodes and its tree of placements disagree: instances not restored. */
   'import.instancesNotRestored': Record<string, never>;
+  /**
+   * Input that is neither a binary STL (84 + 50 n bytes, n the count in its header, or at least 84 bytes) nor an
+   * ASCII one (starting with `solid`): `size` its bytes. Nothing read.
+   */
+  'import.notStl': { size: number };
+  /**
+   * A binary STL whose header's facet count (`count`) isn't what its size holds: the whole facets there (`facets`)
+   * read, `extraBytes` after them left.
+   */
+  'import.stlSize': { count: number; facets: number; extraBytes: number };
+  /**
+   * A binary STL whose facets' two attribute bytes aren't zero, on `facets` of them, the first facet `first` (from 0):
+   * some writers keep a colour there, in conventions that disagree; not read.
+   */
+  'import.stlAttributes': { facets: number; first: number };
+  /**
+   * An ASCII STL's text not read as STL, `count` times, the first at line `line`: a facet without three vertices
+   * (`facet`, left out), a number that doesn't read (`number`, its facet left out), a word that isn't STL's
+   * (`token`, skipped), or the file ending inside a solid (`end`).
+   */
+  'import.stlText': { problem: 'facet' | 'number' | 'token' | 'end'; count: number; line: number };
+  /**
+   * An OBJ file's text (or its MTL file's, `file` as the OBJ names it) not read, `count` times, the first at line
+   * `line`: a vertex index out of range (`index`, its element left out), a number that doesn't read (`number`, its
+   * line left out), a face of fewer than three vertices or repeating one, or a line of fewer than two (`face`, left
+   * out), a material not defined (`material`, its
+   * faces without one), free-form geometry (`freeForm`: `curv`, `surf` and their statements, not read), or a
+   * statement OBJ doesn't have (`keyword`, skipped).
+   */
+  'import.objText': { file?: string; problem: 'index' | 'number' | 'face' | 'material' | 'freeForm' | 'keyword';
+    count: number; line: number };
   /** Input that isn't a zip archive 3MF can be read from: `error`, the zip reader's words, for people only. */
   'import.not3mf': { error: string };
   /** The 3MF package's root model part (`path`) couldn't be read: nothing read. */
@@ -394,6 +443,14 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
       ? 'a merge names a corner or vertex that isn\'t there' : 'a merge joins two positions'}): welded by position`,
     'import.srgbColours': ({ generator }) => `colours read as sRGB: ${generator} writes them so (glTF's are linear)`,
     'import.instancesNotRestored': () => 'the root\'s nodes and the tree disagree: instances not restored',
+    'import.notStl': ({ size }) => `not STL: ${size} bytes, neither binary STL nor text starting with "solid"`,
+    'import.stlSize': ({ count, facets, extraBytes }) => `the binary STL's header says ${count} facets, its size `
+      + `holds ${facets}${extraBytes ? ` and ${extraBytes} bytes more` : ''}: ${facets} read`,
+    'import.stlAttributes': ({ facets, first }) => `${facets} facets have attribute bytes (the first facet ${first
+      }), which some writers use for colours: not read`,
+    'import.stlText': ({ problem, count, line }) => `${count} ${STL_TEXT_WORDS[problem]} (the first at line ${line})`,
+    'import.objText': ({ file, problem, count, line }) => `${file ? `${file}: ` : ''}${count} ${
+      OBJ_TEXT_WORDS[problem]} (the first at line ${line})`,
     'import.not3mf': ({ error }) => `not a 3MF package: ${error}`,
     'import.noModel': ({ path }) => `no model: the package's model part ${path} could not be read`,
     'import.relationshipsUnread': ({ error }) => `the package's relationships could not be read: ${error}`,

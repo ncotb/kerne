@@ -20,16 +20,21 @@ export interface RefusalData {
   unknownFormat: { format: string };
   /** A value not among those an option takes. */
   notAllowed: { option: 'gltf-compression' | 'step-schema' | 'unit' | 'heal-on' | 'heal-off' | 'encoding' | 'backend'
-    | 'fallback' | 'profile' | 'run-as'; given: string; allowed: string[] };
+    | 'fallback' | 'profile' | 'run-as' | 'input-format'; given: string; allowed: string[] };
   /** A number an option refuses: not positive, negative, not whole, out of its range, past its most. */
   badNumber: { option: string; rule: 'positive' | 'nonNegative' | 'whole' | 'range' | 'atMost'; min?: number;
     max?: number };
   /** An option that needs another, or a setting it lacks. */
   needs: { option: string; needs: 'draco' | 'ap242' | 'cache' | 'meshes' | 'kerne' | 'extras' | 'notDraco' };
   /** An option for other formats' output: glTF (glb and gltf), gltf alone (its separate buffer), 3MF or STEP. */
-  onlyFor: { option: string; format: 'gltf' | 'gltfFile' | '3mf' | 'step' };
+  onlyFor: { option: string; format: 'gltf' | 'gltfFile' | '3mf' | 'step' | 'stl' };
   /** An option that doesn't apply to this output's format. */
-  notFor: { option: string; format: '3mf' | 'step' };
+  notFor: { option: string; format: '3mf' | 'step' | 'stl' | 'obj' };
+  /**
+   * An option for B-rep parts (healing, meshing, the backends, B-rep edges, STEP's text encoding) with input in a
+   * format whose parts are meshes (`format`, @ncotb/importers' name).
+   */
+  needsBrep: { option: string; format: string };
   /** Two options given together that exclude each other. */
   together: { options: [string, string] };
   /** More than one meshing profile (each as given: `coarse`, `profile fine`). */
@@ -112,6 +117,8 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
   onlyFor: (d) => `--${d.option} applies to ${d.format === 'gltf' ? 'glb and gltf' : d.format === 'gltfFile'
     ? 'gltf' : d.format} output${d.format === 'gltfFile' ? ' (GLB holds its buffer)' : ''}`,
   notFor: (d) => `--${d.option} doesn't apply to ${d.format} output`,
+  needsBrep: (d) => `--${d.option} applies to B-rep parts (STEP input); ${d.format} input holds meshes, written as `
+    + 'they are',
   together: (d) => (d.options[0] === 'keep-failing' && d.options[1] === 'cache'
     ? '--keep-failing with --cache: its meshes aren\'t to be cached as normal ones'
     : `--${d.options[0]} and --${d.options[1]} together`),

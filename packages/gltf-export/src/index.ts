@@ -277,8 +277,10 @@ export async function glb(scene: Scene, view: ExportView, opts: GltfOptions = {}
 }
 
 /**
- * The scene's export view as .gltf JSON and its buffer, which the JSON names `bin` (a URI relative to the JSON); with
- * `bin` undefined, the buffer is embedded in the JSON as a base64 data URI (a third bigger; the JSON is one string,
+ * The scene's export view as .gltf JSON and its buffer, which the JSON names `bin`: the buffer's file name, or a path
+ * relative to the JSON's with `/` between directories, written as glTF requires its URIs, an RFC 3986 relative
+ * reference (each segment percent-encoded, its non-ASCII as UTF-8: `my model.bin` as `my%20model.bin`); with `bin`
+ * undefined, the buffer is embedded in the JSON as a base64 data URI (a third bigger; the JSON is one string,
  * so a buffer beyond about 400 MB exceeds V8's string limit) and `bin` is empty.
  */
 export async function gltfJson(scene: Scene, view: ExportView, bin: string | undefined,
@@ -288,9 +290,21 @@ export async function gltfJson(scene: Scene, view: ExportView, bin: string | und
   for (const b of document.getRoot().listBuffers()) b.setURI(uri);
   const { json, resources } = await write(document, Format.GLTF, opts);
   const bytes = resources[uri] ?? new Uint8Array();
-  if (bin !== undefined) return { json: JSON.stringify(json), bin: bytes, diagnostics };
+  if (bin !== undefined) {
+    for (const b of json.buffers ?? []) b.uri = uriOf(bin);
+    return { json: JSON.stringify(json), bin: bytes, diagnostics };
+  }
   for (const b of json.buffers ?? []) b.uri = `data:application/octet-stream;base64,${base64(bytes)}`;
   return { json: JSON.stringify(json), bin: new Uint8Array(), diagnostics };
+}
+
+/**
+ * A relative path (segments joined by `/`) as an RFC 3986 relative reference: each segment percent-encoded
+ * (encodeURIComponent: a space, `%`, `?`, `#`, `:` and non-ASCII as UTF-8 escaped, so no segment reads as a scheme,
+ * query or fragment).
+ */
+export function uriOf(path: string): string {
+  return path.split('/').map(encodeURIComponent).join('/');
 }
 
 /** Base64, in pieces (String.fromCharCode takes a limited number of arguments). */

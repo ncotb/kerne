@@ -164,7 +164,7 @@ Each package holds its TypeScript sources (`src/`), the JavaScript and declarati
 
 ## Command-Line Tools
 
-`kerne-cli` takes a subcommand: `kerne-cli convert` converts STEP to glTF/GLB, 3MF or STEP, meshing B-reps with a backend in a pool of workers through a mesh cache; `kerne-cli step2json` writes a STEP file as JSON, lossless (raw) or semantic (products, placements, units, styles); `kerne-cli --help` lists them, and `kerne-cli <subcommand> --help` gives each one's options. [`packages/kerne-cli`](packages/kerne-cli/README.md) documents every option, what each format holds, and the command as functions.
+`kerne-cli` takes a subcommand: `kerne-cli convert` converts STEP, glTF/GLB, 3MF, STL or OBJ to glTF/GLB, 3MF, STL, OBJ or STEP, meshing a STEP file's B-reps with a backend in a pool of workers through a mesh cache (the other formats' meshes pass through); `kerne-cli step2json` writes a STEP file as JSON, lossless (raw) or semantic (products, placements, units, styles); `kerne-cli --help` lists them, and `kerne-cli <subcommand> --help` gives each one's options. [`packages/kerne-cli`](packages/kerne-cli/README.md) documents every option, what each format holds, and the command as functions.
 
 ```sh
 npx kerne-cli convert model.step -o model.glb   # in a checkout, or with @ncotb/kerne-cli installed
@@ -200,7 +200,7 @@ An npm workspace of 23 packages, in seven groups. Arrows point from a group to t
 
 - **`step-parser`:** Layers 1 to 3 of STEP reading, the Part 21 writer and raw JSON. **`step-schemas`:** the EXPRESS dictionaries, generated from stepcode's EXPRESS schemas. **`lexical-json`:** JSON that keeps integers and reals apart.
 - **`cad-brep`:** a part's B-rep (curves, surfaces, topology) as one typed buffer, with its builder, views, validation, geometry and JSON, and a C header for backends and kernels ([its README](packages/cad-brep/README.md)); `step-import` builds it. **`step-export`:** a part's B-rep model written as STEP, what OCCT is to mesh from the model.
-- **`cad-scene`:** the scene model, the tessellator interface, `tessellateScene`, `exportView`, the mesh helpers, and `sceneFromTree`, the core of the importer of glTF (and of 3MF files with our extras). **`gltf-import`:** glTF and GLB to a scene. **`3mf-import`:** 3MF to a scene.
+- **`cad-scene`:** the scene model, the tessellator interface, `tessellateScene`, `exportView`, the mesh helpers, and `sceneFromTree`, the core of the importer of glTF (and of 3MF files with our extras). **`gltf-import`:** glTF and GLB to a scene. **`3mf-import`:** 3MF to a scene. **`stl-import`:** STL, binary or ASCII, to a scene. **`obj-import`:** Wavefront OBJ, with its MTL materials, to a scene. **`importers`:** every importer behind one format table, for the applications: a file's format by its extension, the files it names beside it, its scene.
 - **`kerne-cli`:** the command, with `convert` and `step2json` (see [Command-Line Tools](#command-line-tools)). **`kerne-gui`:** the interactive viewer (see [Viewer](#viewer)), on the importers, the tessellation packages and three.js. **`vite`** (`@ncotb/vite`): the Vite preset browser apps build with. **`cad-kinematics`:** rigid motions (the exponential and logarithm maps of SO(3) and SE(3), screw interpolation), which the viewer's camera moves along.
 - **The tessellation packages:** `kerne-workers` runs any backend in a pool of workers with a time limit, `tess-cache` keeps a backend's results (memory, a directory or IndexedDB), and cad-scene's `FallbackTessellator` combines two backends.
 - **The backends:** `tess-kerne` is our own tessellator, in C++ as WebAssembly; `kerne-occt` is our build of OCCT 8.1 (`third_party/OCCT`) as WebAssembly; `kerne-smlib` is our C++ wrapper over SMLib (NVIDIA's usd-brep, `third_party/usd-brep`), likewise, building each part's model into SMLib's B-rep.
@@ -278,6 +278,14 @@ glTF 2.0 (GLB, or `.gltf` with its buffers) to a scene, through glTF-Transform, 
 
 3MF (core, the Materials extension's colours, the Production extension's model parts) to a scene, by our own streaming zip and XML readers: our files with extras back as they were written, others as their build's items and components. [README](packages/3mf-import/README.md). Depends on [`cad-scene`](#cad-scene) and [`fflate`](https://www.npmjs.com/package/fflate).
 
+### `obj-import`
+
+Wavefront OBJ, with its MTL materials, to a scene: a root assembly of the file's objects, each a part, each group and material a face, polygons triangulated (fanned where convex, else ear-clipped), lines and points as curves and points, normals by a crease angle (cad-scene's `buildMesh`), read from the bytes in one pass; metres and Y up by default (turned to the scene's Z up), since OBJ states neither, other units and axes as options. [README](packages/obj-import/README.md). Depends on [`cad-scene`](#cad-scene).
+
+### `stl-import`
+
+STL, binary or ASCII, to a scene: one part, its facets welded, a face per ASCII `solid`, normals by a crease angle (cad-scene's `buildMesh`), read from the bytes in one pass; units and the up axis as options, since STL states neither. [README](packages/stl-import/README.md). Depends on [`cad-scene`](#cad-scene).
+
 ### `tess-kerne`
 
 Our own tessellator, a `Tessellator` in C++ as WebAssembly on `cad-geom`'s interrogation: kerne's default backend. [README](packages/tess-kerne/README.md), [dev notes](packages/tess-kerne/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene) and [`cad-brep`](#cad-brep) (its C headers too, at build time); compiled in: [`cad-geom`](#cad-geom)'s library and [Eigen](https://gitlab.com/libeigen/eigen)'s headers.
@@ -306,9 +314,21 @@ The scene and its export view as glTF/GLB, in chunks, deterministically: Draco o
 
 The scene and its export view as 3MF, in chunks, deterministically: an item per placed part or the assembly as components. [README](packages/3mf-export/README.md), [dev notes](packages/3mf-export/docs/dev-notes.md). Depends on [`cad-scene`](#cad-scene) and [`fflate`](https://www.npmjs.com/package/fflate).
 
+### `obj-export`
+
+The scene's export view as Wavefront OBJ and its MTL, in chunks, deterministically: an object per placed part named by its placed name, a group per face and `usemtl` per material, positions in world coordinates (OBJ can't instance) with the mesh's normals, edges and curves as lines and points as points where the view keeps them, each number its shortest float32 text; metres and Y up by default, as obj-import reads it. [README](packages/obj-export/README.md). Depends on [`cad-scene`](#cad-scene).
+
+### `stl-export`
+
+The scene's export view as STL, binary or ASCII, in chunks, deterministically: every placed part's triangles in world coordinates, a facet normal each, in the export unit (default millimetres). [README](packages/stl-export/README.md). Depends on [`cad-scene`](#cad-scene).
+
+### `importers`
+
+Every importer behind one format table, for the hosts that open any model file (kerne-cli, the viewer): `INPUT_FORMATS` (each format's extensions, whether its parts are B-reps, whether a file names others beside it), `formatOf` a file name's format, `resourcesNamed` the files a .gltf (its buffers) or an OBJ (its MTL files) names, and `importModel` its scene by its format's importer. [README](packages/importers/README.md). Depends on [`step-import`](#step-import), [`gltf-import`](#gltf-import), [`3mf-import`](#3mf-import), [`stl-import`](#stl-import), [`obj-import`](#obj-import) and [`cad-scene`](#cad-scene).
+
 ### `kerne-cli`
 
-The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`gltf-export`](#gltf-export) and [`3mf-export`](#3mf-export).
+The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`importers`](#importers), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`stl-export`](#stl-export) and [`obj-export`](#obj-export).
 
 ### `kerne-gui`
 

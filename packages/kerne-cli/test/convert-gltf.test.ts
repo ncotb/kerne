@@ -16,7 +16,7 @@ import { oracleHere } from '@ncotb/kerne-workers';
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
 await oracleHere();
 
-test('convert: GLB and .gltf with its .bin, the same as the library; hidden instances; standard output', { skip },
+test('convert: GLB and .gltf with --gltf-separate-bin\'s .bin, the same as the library; standard output', { skip },
   async () => {
   const tess = new OcctTessellator();
   await tess.init();
@@ -28,29 +28,30 @@ test('convert: GLB and .gltf with its .bin, the same as the library; hidden inst
   const r = await run([assembly, '-b', 'occt', '-o', out, '--with-edges', '-j', '2']);
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(new Uint8Array(fs.readFileSync(out)), (await glb(scene, view, { name: 'as1-oc-214-mat' })).bytes);
-  // .gltf: the JSON names a .bin beside it, named after the output.
+  // .gltf with --gltf-separate-bin: the JSON names a .bin beside it, named after the output.
   const json = path.join(tmp, 'model.gltf');
-  assert.equal((await run([assembly, '-b', 'occt', '-o', json, '--with-edges', '-j', '2'])).code, 0);
+  assert.equal((await run([assembly, '-b', 'occt', '-o', json, '--with-edges', '-j', '2', '--gltf-separate-bin']))
+    .code, 0);
   const expected = await gltfJson(scene, view, 'model.bin', { name: 'as1-oc-214-mat' });
   assert.equal(fs.readFileSync(json, 'utf8'), expected.json);
   assert.deepEqual(new Uint8Array(fs.readFileSync(path.join(tmp, 'model.bin'))), expected.bin);
   assert.match(expected.json, /"uri":"model.bin"/);
-  // GLB to standard output; .gltf can't go there.
+  // GLB to standard output; a .gltf with its .bin can't go there.
   const stdout = spawnSync(process.execPath,
     [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'glb', '-j', '0', '-q']);
   assert.equal(stdout.status, 0);
   assert.equal(stdout.stdout.subarray(0, 4).toString('latin1'), 'glTF');
   // (In the temporary directory, so that a broken check writes its '-.bin' there.)
   const usage = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'gltf'],
-    { cwd: tmp, encoding: 'utf8' });
-  const inProcess = await run([cube, '-o', '-', '-f', 'gltf']);
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'gltf',
+      '--gltf-separate-bin'], { cwd: tmp, encoding: 'utf8' });
+  const inProcess = await run([cube, '-o', '-', '-f', 'gltf', '--gltf-separate-bin']);
   assert.deepEqual([usage.status, usage.stderr], [1, inProcess.stderr]);
   assert.deepEqual(refusal(inProcess), [1, 'sidecarToStdout', { format: 'gltf', sidecar: '.bin' }]);
   // If the .bin can't be written, neither file is left.
   const blocked = path.join(tmp, 'blocked.gltf');
   fs.mkdirSync(path.join(tmp, 'blocked.bin'));
-  const failed = await run([cube, '-o', blocked, '-j', '0']);
+  const failed = await run([cube, '-o', blocked, '-j', '0', '--gltf-separate-bin']);
   const write = refusedWith(failed, 'write');
   assert.deepEqual([failed.code, write?.output, write?.nodeCode], [2, blocked, 'EISDIR']);
   assert.ok(!fs.existsSync(blocked) && fs.statSync(path.join(tmp, 'blocked.bin')).isDirectory());
@@ -59,12 +60,12 @@ test('convert: GLB and .gltf with its .bin, the same as the library; hidden inst
 // A solid with a curve set and points beside it: edges, curves and points.
 const mixed = path.join(root, 'test_corpus/third_party/gkv311-opencascade-dataset/step/trj6_as1-td-214.stp');
 
-test('convert: glTF with --with-edges, --with-curves, --unlit-lines, --gltf-embed',
+test('convert: glTF with --with-edges, --with-curves, --unlit-lines; .gltf embedded by default',
   { skip: skip || (!fs.existsSync(mixed) && 'corpus not fetched') }, async () => {
   const out = path.join(tmp, 'flags.gltf');
-  // Each run embedded, so the .gltf alone has everything.
+  // Each run embedded (the default), so the .gltf alone has everything.
   const kinds = async (file: string, args: string[]) => {
-    const r = await run([file, '-o', out, '--gltf-embed', '-j', '2', ...args]);
+    const r = await run([file, '-o', out, '-j', '2', ...args]);
     assert.equal(r.code, 0, r.stderr);
     const json = JSON.parse(fs.readFileSync(out, 'utf8'));
     return { names: [...new Set<string>(
@@ -90,15 +91,15 @@ test('convert: glTF with --with-edges, --with-curves, --unlit-lines, --gltf-embe
   assert.deepEqual(unlitMaterials, [unlit.meshes[edgeMesh].primitives[0].material]);
   // Embedded .gltf to standard output.
   const stdout = spawnSync(process.execPath,
-    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'gltf', '--gltf-embed',
+    [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', cube, '-o', '-', '-f', 'gltf',
       '-j', '0', '-q'], { cwd: tmp, encoding: 'utf8' });
   assert.equal(stdout.status, 0);
   assert.equal(JSON.parse(stdout.stdout).asset.version, '2.0');
-  // --gltf-embed with other formats.
-  assert.deepEqual(refusal(await run([cube, '-o', path.join(tmp, 'usage.3mf'), '--gltf-embed'])), [1, 'onlyFor',
-    { option: 'gltf-embed', format: 'gltf' }]);
-  assert.deepEqual(refusal(await run([cube, '-o', path.join(tmp, 'usage.glb'), '--gltf-embed'])), [1, 'onlyFor',
-    { option: 'gltf-embed', format: 'gltfFile' }]);
+  // --gltf-separate-bin with other formats.
+  assert.deepEqual(refusal(await run([cube, '-o', path.join(tmp, 'usage.3mf'), '--gltf-separate-bin'])),
+    [1, 'onlyFor', { option: 'gltf-separate-bin', format: 'gltf' }]);
+  assert.deepEqual(refusal(await run([cube, '-o', path.join(tmp, 'usage.glb'), '--gltf-separate-bin'])),
+    [1, 'onlyFor', { option: 'gltf-separate-bin', format: 'gltfFile' }]);
 });
 
 test('convert: glTF leaves hidden instances out, with a warning, unless --keep-hidden',
@@ -119,7 +120,7 @@ test('convert: glTF leaves hidden instances out, with a warning, unless --keep-h
 test('convert: --gltf-instancing; --keep-empty', { skip }, async () => {
   const out = path.join(tmp, 'instancing.gltf');
   const gltf = async (args: string[]) => {
-    const r = await run([assembly, '-o', out, '--gltf-embed', '-j', '2', '-q', ...args]);
+    const r = await run([assembly, '-o', out, '-j', '2', '-q', ...args]);
     assert.equal(r.code, 0, r.stderr);
     return JSON.parse(fs.readFileSync(out, 'utf8'));
   };
@@ -176,7 +177,7 @@ test('convert: --gltf-manifold, EXT_mesh_manifold on the part meshes closed by t
   'other formats', { skip }, async () => {
   const out = path.join(tmp, 'manifold.gltf');
   const gltf = async (args: string[]) => {
-    const r = await run([cube, '-o', out, '--gltf-embed', '-j', '0', '-q', ...args]);
+    const r = await run([cube, '-o', out, '-j', '0', '-q', ...args]);
     assert.equal(r.code, 0, r.stderr);
     return JSON.parse(fs.readFileSync(out, 'utf8'));
   };
