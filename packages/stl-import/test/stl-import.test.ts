@@ -55,7 +55,9 @@ test('binary: one part, one face, its facets as triangles; the header\'s name no
     [[0, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]]]);
   const m = meshOf(r.scene);
   assert.equal(m.provenance, 'file');
-  assert.deepEqual(m.faces, [{ source: 0, start: 0, count: 12 }]);
+  assert.deepEqual(m.faces, [{ source: 1, start: 0, count: 12 }]);
+  // (The part's counter above its one face: cad-scene's mesh-ids.ts.)
+  assert.equal(p.nextId, 2);
   // The box's centre: (5, 5, 5).
   assert.deepEqual(m.origin, [5, 5, 5]);
   close(corners(r.scene), TET);
@@ -144,7 +146,7 @@ test('ASCII: named by its first solid, each solid a face, numbers in any of thei
   assert.deepEqual(codes(r.diagnostics), []);
   assert.equal(r.scene.parts[0]!.name, 'tetra');
   const m = meshOf(r.scene);
-  assert.deepEqual(m.faces, [{ source: 0, start: 0, count: 6 }, { source: 1, start: 6, count: 6 }]);
+  assert.deepEqual(m.faces, [{ source: 1, start: 0, count: 6 }, { source: 2, start: 6, count: 6 }]);
   close(corners(r.scene), TET);
 });
 
@@ -276,8 +278,8 @@ endsolid b
     ['warning', 'import.stlText', { problem: 'number', count: 1, line: 4 }],
     ['warning', 'import.stlText', { problem: 'end', count: 1, line: 9 }]]);
   close(corners(r.scene), [[[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 0, 1], [1, 0, 1], [0, 1, 1]]]);
-  // Only solid b has facets: one face, faces numbered in order of first use.
-  assert.deepEqual(meshOf(r.scene).faces, [{ source: 0, start: 0, count: 6 }]);
+  // Only solid b has facets: one face, faces numbered from 1 in order of first use.
+  assert.deepEqual(meshOf(r.scene).faces, [{ source: 1, start: 0, count: 6 }]);
 });
 
 test('ASCII: a facet left open at its solid\'s end is that solid\'s', () => {
@@ -300,5 +302,5 @@ endfacet
 endsolid b
 `));
   assert.deepEqual(codes(r.diagnostics), []);
-  assert.deepEqual(meshOf(r.scene).faces, [{ source: 0, start: 0, count: 3 }, { source: 1, start: 3, count: 3 }]);
+  assert.deepEqual(meshOf(r.scene).faces, [{ source: 1, start: 0, count: 3 }, { source: 2, start: 3, count: 3 }]);
 });

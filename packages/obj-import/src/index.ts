@@ -10,9 +10,9 @@
 //   scale: read from the bytes in one pass, without a string of the file, the arrays typed and grown by doubling.
 //   units and axes: OBJ states neither; taken as metres and Y up (most modelers' OBJ), else as `unit` and `up` say.
 
-import { boundScene, buildMesh, coded, dropSourceDegenerate, identity, KeyIndex, numberText, type Component,
-  type Diagnostic, type DiagnosticCode, type DiagnosticData, type Mat4, type Mesh, type Part, type Scene,
-  type Vec3 } from '@ncotb/cad-scene';
+import { boundScene, buildMesh, coded, dropSourceDegenerate, giveMeshIds, giveSceneIds, identity, KeyIndex, numberText,
+  type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData, type Mat4, type Mesh, type Part,
+  type Scene, type Vec3 } from '@ncotb/cad-scene';
 
 /** How `importObj` reads a file; every option has a default. */
 export interface ObjImportOptions {
@@ -254,6 +254,8 @@ export function importObj(input: Uint8Array, opts: ObjImportOptions = {}): ObjIm
   for (const p of problems.values()) say('warning', 'import.objText', p);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
   boundScene(scene);
+  giveSceneIds(scene);
+  giveMeshIds(scene);
   return { scene, diagnostics };
 }
 

@@ -225,7 +225,7 @@ for (const [label, opts] of [['an item per placed part, basematerials', {}],
     const cubePart = back.scene.parts.find((p) => p.name === 'cube')!;
     assert.equal(cubePart.closed, true);
     const faces = cubePart.meshesFromFile![0]!.faces;
-    assert.deepEqual(faces.map((f) => f.source), [0, 1, 2]);
+    assert.deepEqual(faces.map((f) => f.source), [1, 2, 3]);
     assert.deepEqual(faces.map((f) => f.count / 3).sort(), [2, 2, 8]);
     assert.equal(back.scene.parts.find((p) => p.name === 'sheet')?.closed, sheetLeftOut ? undefined : false);
     if (opts.build === 'assembly') {
@@ -337,12 +337,12 @@ test('colours: faces by colour wherever their triangles are, per-triangle proper
   assert.deepEqual(said(r), [['info', 'import.meshBad', { path: '3D/3dmodel.model', object: 3, problem: 'gradients',
     count: 1 }]]);
   const box = r.scene.parts[0]!;
-  assert.deepEqual(box.meshesFromFile![0]!.faces.map((f) => [f.source, f.count / 3]), [[0, 7], [1, 4], [2, 1]]);
+  assert.deepEqual(box.meshesFromFile![0]!.faces.map((f) => [f.source, f.count / 3]), [[1, 7], [2, 4], [3, 1]]);
   assert.deepEqual(r.scene.materials.map((m) => [m.name, m.color.map((c) => Math.round(c * 255)).join(),
     Math.round(m.opacity * 255)]), [['steel', '128,128,128', 255], ['glass', '0,0,255', 128],
     [undefined, '255,0,0', 255]]);
   assert.equal(box.material, 0);
-  assert.deepEqual(box.faceMaterials, [{ face: 1, material: 1 }, { face: 2, material: 2 }]);
+  assert.deepEqual(box.faceMaterials, [{ face: 2, material: 1 }, { face: 3, material: 2 }]);
   assert.deepEqual(box.properties, { type: 'model', partNumber: 'B-1', uuid: 'u-3' });
   assert.equal(box.closed, true);
   assert.equal(r.scene.parts[1]!.closed, undefined);
@@ -654,7 +654,9 @@ test('our 3MF without extras: read as anyone\'s, the placed parts flat under the
   const back = import3mf(exported(source(), {}));
   assert.deepEqual(back.scene.components, []);
   assert.equal(back.scene.rootParts!.length, 2);
-  assert.deepEqual(back.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [0, 1, 2]);
+  assert.deepEqual(back.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [1, 2, 3]);
+  // The part's counter above them (cad-scene's mesh-ids.ts).
+  assert.equal(back.scene.parts[0]!.nextId, 4);
 });
 
 test('our faces that don\'t match the triangles: faces by colour, said', () => {
@@ -663,7 +665,7 @@ test('our faces that don\'t match the triangles: faces by colour, said', () => {
     '><metadatagroup><metadata name="kerne:faces">[[7,5]]</metadata></metadatagroup><mesh>')}</resources>`
     + '<build><item objectid="1"/></build>') }));
   assert.deepEqual(said(r), [['warning', 'import.ourFaces', { path: '3D/3dmodel.model', object: 1 }]]);
-  assert.deepEqual(r.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [0]);
+  assert.deepEqual(r.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [1]);
 });
 
 const assembly = path.resolve(import.meta.dirname,

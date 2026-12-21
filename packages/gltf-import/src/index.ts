@@ -20,11 +20,10 @@
 import { Extension, WebIO, type Accessor, type Document, type Material as GltfMaterial, type Mesh as GltfMesh,
   type Node, type Primitive, type ReaderContext } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { boundScene, closeTransforms, coded, dropEmptyAssemblies, dropSourceDegenerate, GENERATORS, giveSceneIds,
-  identity, multiply, rigidPlacements, sceneFromTree, splitConcat, transformKinds, Y_UP_METRES, type Diagnostic,
-  type DiagnosticData, type Mat4, type Properties, type Scene, type TreeExtras, type TreeMaterial, type TreeMesh,
-  type TreeNode,
-  type Vec3 } from '@ncotb/cad-scene';
+import { boundScene, closeTransforms, coded, dropEmptyAssemblies, dropSourceDegenerate, GENERATORS, giveMeshIds,
+  giveSceneIds, identity, multiply, rigidPlacements, sceneFromTree, splitConcat, transformKinds, Y_UP_METRES,
+  type Diagnostic, type DiagnosticData, type Mat4, type Properties, type Scene, type TreeExtras, type TreeMaterial,
+  type TreeMesh, type TreeNode, type Vec3 } from '@ncotb/cad-scene';
 
 /** What `importGltf` read. */
 export interface GltfImport {
@@ -429,6 +428,7 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(built.scene);
   boundScene(built.scene);
   giveSceneIds(built.scene);
+  giveMeshIds(built.scene);
   return { scene: built.scene, diagnostics: built.scene.diagnostics };
 }
 

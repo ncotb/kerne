@@ -4,6 +4,7 @@
 import type { Mat4, Mesh, Part, PartRef, Scene } from './scene.ts';
 import { isRigid } from './scene-builder.ts';
 import { isNodeId, sceneNodes, type NodeAt } from './scene-ids.ts';
+import { isMeshId } from './mesh-ids.ts';
 
 /**
  * The scene's millimetres, Z up, to `unit` (millimetres per it), Y up: (x, y, z) mm -> (x, z, -y) / unit. Column-major.
@@ -166,7 +167,8 @@ export function* partInstances(scene: Scene): Generator<PartInstance> {
  */
 export type SceneProblemKind = 'componentRange' | 'partRange' | 'materialRange' | 'rootPartRefRange' | 'partRefRange'
   | 'transformNotFinite' | 'transformNotRigid' | 'pathNowhere' | 'cycle' | 'tessParams' | 'fileMeshProvenance'
-  | 'slotMesh' | 'idMissing' | 'idInvalid' | 'idDuplicate' | 'idPastCounter';
+  | 'slotMesh' | 'idMissing' | 'idInvalid' | 'idDuplicate' | 'idPastCounter' | 'meshIdMissing' | 'meshIdInvalid'
+  | 'meshIdPastCounter' | 'meshIdShared';
 
 /** A part's mesh slots, in the order they're checked. */
 const SLOTS = ['meshForRendering', 'meshForManufacturing', 'meshForAnalysis', 'meshForExport'] as const;
@@ -293,7 +295,63 @@ export function sceneProblems(scene: Scene): SceneProblem[] {
   };
   for (let c = 0; c < nc; c++) if (state[c] === 0) visit(c);
   nodeIds(scene, say);
+  meshIds(scene, say);
   return problems;
+}
+
+/**
+ * Mesh-only parts' ids (mesh-ids.ts), for a part with a counter (Part.nextId) and no B-rep model: every face, edge,
+ * curve and point of its file meshes has a valid id below the counter (a mesh of triangles with no face ranges, a face
+ * without one, as are points without sources), and no id is held by two kinds (a face's and an edge's, say); one
+ * kind may hold an id more than once (a face in several ranges, a curve in several meshes). By one sort of each
+ * part's ids, not a hash.
+ */
+function meshIds(scene: Scene, say: (kind: SceneProblemKind, at: string, words: string) => void): void {
+  const KINDS = ['faces', 'edges', 'curves', 'points'] as const;
+  scene.parts.forEach((part, p) => {
+    const next = part.nextId;
+    if (part.brep || next === undefined) return;
+    if (!isMeshId(next) && next !== 2 ** 32) say('meshIdInvalid', `parts[${p}].nextId`, `counter ${next} isn't valid`);
+    const meshes = part.meshesFromFile ?? [];
+    const listsOf = (m: Mesh): ArrayLike<number | null>[] => [m.faces.map((f) => f.source),
+      (m.edges ?? []).map((e) => e.source), (m.curves ?? []).map((c) => c.source), m.pointSources ?? []];
+    const lists = meshes.map(listsOf);
+    let n = 0;
+    for (const ls of lists) for (const l of ls) n += l.length;
+    // Each valid id with its kind (id * 4 + kind) and its place (mesh, index), typed: a part's points can be many.
+    const keys = new Float64Array(n), mesh = new Uint32Array(n), index = new Uint32Array(n);
+    const at = (k: number, kind: number, i: number) => `parts[${p}].meshesFromFile[${k}].${KINDS[kind]}[${i}]`;
+    let m = 0;
+    lists.forEach((ls, k) => {
+      if (!meshes[k]!.faces.length && meshes[k]!.indices.length) {
+        say('meshIdMissing', `parts[${p}].meshesFromFile[${k}].faces`, 'triangles of no face');
+      }
+      if (meshes[k]!.points?.length && !meshes[k]!.pointSources) {
+        say('meshIdMissing', `parts[${p}].meshesFromFile[${k}].pointSources`, 'points without sources');
+      }
+      ls.forEach((ids, kind) => {
+        for (let i = 0; i < ids.length; i++) {
+          const id = ids[i]!;
+          if (id === null) say('meshIdMissing', at(k, kind, i), 'no id');
+          else if (!isMeshId(id)) say('meshIdInvalid', at(k, kind, i), `id ${id} isn't a valid id`);
+          else {
+            if (isMeshId(next) && id >= next) {
+              say('meshIdPastCounter', at(k, kind, i), `id #${id} not below the counter, ${next}`);
+            }
+            keys[m] = id * 4 + kind, mesh[m] = k, index[m] = i, m++;
+          }
+        }
+      });
+    });
+    const order = Uint32Array.from({ length: m }, (_, i) => i).sort((a, b) => keys[a]! - keys[b]!);
+    for (let k = 1; k < order.length; k++) {
+      const a = order[k - 1]!, b = order[k]!, x = keys[a]!, y = keys[b]!;
+      if (Math.floor(x / 4) === Math.floor(y / 4) && x !== y) {
+        say('meshIdShared', at(mesh[b]!, y % 4, index[b]!), `id #${Math.floor(y / 4)}, as ${at(mesh[a]!, x % 4,
+          index[a]!)}`);
+      }
+    }
+  });
 }
 
 /**

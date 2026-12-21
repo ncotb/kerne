@@ -1,7 +1,7 @@
 // A triangle soup as a scene mesh, for the importers of formats that give triangles and no normals (3MF, STL, OBJ):
 //
 //   faces: every triangle of one property (a colour, a group: the importer's) is one face, regrouped by it, faces
-//     numbered from 0 in order of first use;
+//     numbered from 1 in order of first use (mesh-ids.ts: the part's counter);
 //   normals: each corner's normal is the angle-weighted sum of the normals of the triangles around its vertex within
 //     the crease angle of its own triangle's, so smooth surfaces shade smooth and edges sharper than the angle stay
 //     sharp (as three.js's toCreasedNormals, but corners with the same normal keep sharing a vertex); vertices at one
@@ -148,7 +148,7 @@ export function buildMesh(raw: RawMesh, creaseAngle: number, unit = 1): { mesh: 
     }
   }
 
-  const faces = faceProperties.map((_, f) => ({ source: f, start: 3 * starts[f]!, count: 3 * counts[f]! }));
+  const faces = faceProperties.map((_, f) => ({ source: f + 1, start: 3 * starts[f]!, count: 3 * counts[f]! }));
   let split = false;
   for (let i = 0; i < count && !split; i++) split = splitOf[i] !== i;
   return { mesh: { origin, positions: positions.slice(0, 3 * count), normals: normals.slice(0, 3 * count), indices,
