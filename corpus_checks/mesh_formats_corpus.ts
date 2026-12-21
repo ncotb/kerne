@@ -36,6 +36,12 @@ import { checkHeader, corpusFiles, fileMeshesForExport, judgeHere, plantedPart, 
   triageIn } from './corpus.ts';
 import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
+import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+
+/** What its logs were made with (log-args.ts): its defaults. */
+export const logs: CheckLogs = {
+  mesh_formats_corpus: { args: FULL },
+};
 
 const MESHING = meshDeflections({ profile: 'coarse' });
 const PLANT = process.env.PLANT;
@@ -314,7 +320,7 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
-  const argv = process.argv.slice(2);
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader(runAsLine()));
   const maxMb = Number(argv[1] ?? 1000);
   const all = fresh(), { totals } = all;
