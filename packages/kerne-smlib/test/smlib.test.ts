@@ -397,9 +397,14 @@ test('the deflection: honoured, and finer meshes finer; the same bytes the same 
   assert.deepEqual(a.indices, b.indices);
   assert.deepEqual(a.faces, b.faces);
   // Whatever the module built before: a part 0.01 times the test model's size (the healer's smallest bands) alone in
-  // a fresh module, and after one 1,000 times it (its largest) in another.
+  // a fresh module, and after one 1,000 times it (its largest) in another. (The module's: the large part at this
+  // deflection fails at the module's 4 GB; the native build, which no such limit stops, is runas.test.ts's.)
   const k = (s: number) => transformBrep(MODELS.everyKind().finish(), [s, 0, 0, 0, s, 0, 0, 0, s, 0, 0, 0]).data;
-  const small = k(0.01), fresh = async () => { const t = new SmlibTessellator(); await t.init(); return t; };
+  const small = k(0.01), fresh = async () => {
+    const t = new SmlibTessellator();
+    await t.init({ runAs: 'wasm' });
+    return t;
+  };
   const t1 = await fresh(), alone = await t1.tessellate(request(small, 0.0005));
   const t2 = await fresh();
   await t2.tessellate(request(k(1000), 0.0005));
@@ -563,7 +568,11 @@ test('a real part (trj3_s1-id-203.stp): a face healing spoils, meshed again alon
 test('the module: its version names the build; init without a version for a compiled module is a caller bug',
   { skip }, async () => {
     const t = await backend();
-    assert.match(t.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), wasm [0-9a-f]{12}, adapter \d+$/);
+    // (The build id, the same for both builds of the same sources.)
+    assert.match(t.info.version, /^SMLib \(usd-brep 1\.0\.1, 3fd5b95\), [0-9a-f]{12}, adapter \d+$/);
+    const module = new SmlibTessellator();
+    await module.init({ runAs: 'wasm' });
+    assert.equal(module.info.version, t.info.version);
     const unhealed = new SmlibTessellator({ heal: false });
     await unhealed.init();
     assert.match(unhealed.info.version, /, unhealed$/);

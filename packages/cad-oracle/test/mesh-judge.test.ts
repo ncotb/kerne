@@ -990,3 +990,56 @@ test('judgeEdges: a chord on the curve just past a cusp at one of the judge\'s s
     near(j, ref, 1e-6);
   }
 });
+
+/**
+ * A face on an extrusion along z of a polyline folded back on itself: the leg y = 0 from x 0 to 1, then back to
+ * (0, 0.01): two walls a wedge apart, face id 3, no loops (judged against the surface's whole domain).
+ */
+function foldedWalls(): BrepData {
+  const b = new BrepBuilder();
+  const c = b.addCurve({ kind: 'polyline', points: [[0, 0, 0], [1, 0, 0], [0, 0.01, 0]] });
+  b.addFace({ surface: b.addSurface({ kind: 'extrusion', curve: c, direction: [0, 0, 1], magnitude: 1 }),
+    sameSense: true, loops: [] });
+  const d = b.finish();
+  d.face.id[0] = 3;
+  return d;
+}
+
+/** A point's distance from the segment from a to b. */
+function fromSegment(x: V, a: V, b: V): number {
+  const ab = sub(b, a), t = Math.min(1, Math.max(0, dot(sub(x, a), ab) / dot(ab, ab)));
+  return len(sub(x, add(a, mul(t, ab))));
+}
+
+test('judgeMesh exact: a mesh on the folded walls\' second wall, its middle vertex moved near the first: each '
+  + 'sample\'s distance from the nearer wall, as a reference has it, where the default judge takes the farther wall\'s '
+  + 'local foot (within the deflection) and overstates; every foot by the search over the domain', () => {
+  using o = new Oracle(module, foldedWalls().buffer);
+  const n = 4, m = 4, points: V[] = [], tris: number[][] = [], interior = new Set<number>();
+  const at = (i: number, j: number) => j * (n + 1) + i;
+  for (let j = 0; j <= m; j++)
+    for (let i = 0; i <= n; i++) {
+      const x = 0.2 + (0.6 * i) / n;
+      points.push([x, i === 2 && j === 2 ? 0.001 : 0.01 * (1 - x), j / m]);
+      if (i > 0 && i < n && j > 0 && j < m) interior.add(at(i, j));
+    }
+  for (let j = 0; j < m; j++)
+    for (let i = 0; i < n; i++) tris.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1),
+      at(i, j + 1)]);
+  const mesh = meshOf(points, tris, 3);
+  // (In the plane z = 0: every sample's z is within the extrusion's, so only its x and y count.)
+  const walls = (x: V) => {
+    const p: V = [x[0], x[1], 0];
+    return { distance: Math.min(fromSegment(p, [0, 0, 0], [1, 0, 0]), fromSegment(p, [1, 0, 0], [0, 0.01, 0])),
+      normal: [0, 1, 0] as V };
+  };
+  const ref = reference(mesh, interior, walls, 1, floorOf(0.1)).deviation;
+  const exact = o.judgeMesh(mesh, 0.1, undefined, { exact: true });
+  near(exact.deviation[0]!, ref, 1e-6);
+  assert.equal(exact.local, 0);
+  assert.equal(exact.windowed, 0);
+  assert.equal(exact.global, exact.samples);
+  // (The case the option is for: the default's value past the reference by more than the search's tolerance.)
+  const fast = o.judgeMesh(mesh, 0.1);
+  assert.ok(fast.deviation[0]! > ref + 1e-3, `${fast.deviation[0]} ${ref}`);
+});

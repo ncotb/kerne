@@ -4,21 +4,83 @@
 // maps, which point back into src/, so a dependent's "go to definition" lands in our source; apart from src/, as
 // TypeScript resolves `./x.js` to an `x.ts` beside it before `x.d.ts`); bin/ and server/ compiled beside their sources
 // (they aren't imported, only run), their `../src/` imports to `../lib/`; its WebAssembly modules
-// (dist/, not the check-only probes), its license files (the root's LICENSE.txt where it has none of its own) and
-// README, and a package.json for publishing: exports and bins to the JavaScript and its declarations, public access,
-// the repository and the minimum Node. The repository's own package.json files keep pointing at the sources: a
-// dependent working on a local checkout (npm link, file:) gets the live sources with no build.
+// (dist/, not the check-only probes) and its Node-API bindings, every platform's in dist/ (bindingsToStage: each
+// fresh by its record, only PLATFORMS'; init picks this host's by name at load), its license files (the root's
+// LICENSE.txt where it has none of its own) and README, and a package.json for publishing: exports and bins to the
+// JavaScript and its declarations, public access, the repository and the minimum Node. The repository's own
+// package.json files keep pointing at the sources: a dependent working on a local checkout (npm link, file:) gets the
+// live sources with no build.
 //   node scripts/npm-stage.ts        (after the modules are built: check-dist must pass)
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { artifact, inputsHash } from './check-dist.ts';
 
 const repo = path.resolve(import.meta.dirname, '..');
 const out = path.join(repo, '.npm');
 const NODE = '>=24.6.0';
 
-/** What a package directory may publish beside src/: kept where present. */
+/**
+ * The platforms a package's Node-API bindings ship for, every one inside the package (`dist/<name>-<platform>.node`,
+ * as Node names them: process.platform and process.arch); elsewhere (Windows, musl's Linux, browsers) its
+ * WebAssembly module.
+ */
+export const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'] as const;
+
+/**
+ * The platforms whose bindings a release can't go without: npm-check fails without them, and only warns of the
+ * rest of PLATFORMS, whose installs load the WebAssembly module instead (the same results, slower).
+ */
+export const REQUIRED_PLATFORMS: readonly (typeof PLATFORMS)[number][] = ['darwin-arm64'];
+
+/** A file name as a binding's: its module's name and platform, or undefined for any other file. */
+export function bindingFile(f: string): { name: string; platform: string } | undefined {
+  const m = /^([a-z0-9_]+)-([a-z0-9]+-[a-z0-9]+)\.node$/.exec(f);
+  return m ? { name: m[1]!, platform: m[2]! } : undefined;
+}
+
+/** Why a binding in dist/ can't be staged. */
+export type BindingProblem = { file: string; why: 'platform' | 'unknown' | 'unrecorded' | 'stale' };
+
+/**
+ * Of a dist/'s files, the bindings to stage, and the problems that refuse staging: a binding of a platform not
+ * shipped, of a module check-dist doesn't know, without its record (`<file>.inputs`, written by build.sh native
+ * beside it, copied with it from the host that built it), or whose record isn't the inputs hash of the tree
+ * (`hashOf`, by the module's name: built from other sources).
+ */
+export function bindingsToStage(files: string[], hashOf: (name: string) => string | undefined,
+  recordOf: (file: string) => string | undefined): { stage: string[]; problems: BindingProblem[] } {
+  const stage: string[] = [], problems: BindingProblem[] = [];
+  for (const file of [...files].sort()) {
+    const b = bindingFile(file);
+    if (!b) continue;
+    const hash = hashOf(b.name), record = recordOf(file);
+    const why = !(PLATFORMS as readonly string[]).includes(b.platform) ? 'platform' : hash === undefined ? 'unknown'
+      : record === undefined ? 'unrecorded' : record !== hash ? 'stale' : undefined;
+    if (why) problems.push({ file, why });
+    else stage.push(file);
+  }
+  return { stage, problems };
+}
+
+/**
+ * The platforms of `among` missing among a staged dist/'s bindings, by module name (only modules with one at least).
+ */
+export function missingPlatforms(files: string[], among: readonly string[] = PLATFORMS): Record<string, string[]> {
+  const have = new Map<string, Set<string>>();
+  for (const f of files) {
+    const b = bindingFile(f);
+    if (b) (have.get(b.name) ?? have.set(b.name, new Set()).get(b.name)!).add(b.platform);
+  }
+  const out: Record<string, string[]> = {};
+  for (const [name, platforms] of [...have].sort(([a], [b]) => a < b ? -1 : 1)) {
+    const missing = among.filter((p) => !platforms.has(p));
+    if (missing.length) out[name] = missing;
+  }
+  return out;
+}
+
 /**
  * A package README's relative images (`![...](diagrams/x.svg)`) as their raw GitHub URLs at the release's tag
  * (`V<version>`, which publish-npm.ts publishes from, pushed), the rest as it is.
@@ -84,13 +146,28 @@ export function stage(): string[] {
     // only from absolute URLs, and they aren't in the package.
     const readme = path.join(to, 'README.md');
     fs.writeFileSync(readme, rawImages(fs.readFileSync(readme, 'utf8'), dir, pkg.version));
-    // The WebAssembly modules, not the probes (checks only) or the build records.
+    // The WebAssembly modules, not the probes (checks only) or the build records; the bindings, every platform's.
     if (fs.existsSync(path.join(src, 'dist')) && dir !== 'kerne-gui') {
       fs.mkdirSync(path.join(to, 'dist'));
-      for (const f of fs.readdirSync(path.join(src, 'dist'))) {
+      const files = fs.readdirSync(path.join(src, 'dist'));
+      for (const f of files) {
         if (/\.(mjs|wasm)$/.test(f) && !f.startsWith('occt_probe')) fs.copyFileSync(path.join(src, 'dist', f),
           path.join(to, 'dist', f));
       }
+      const record = (f: string) => {
+        const r = path.join(src, 'dist', `${f}.inputs`);
+        return fs.existsSync(r) ? fs.readFileSync(r, 'utf8').trim() : undefined;
+      };
+      const hashOf = (name: string) => {
+        const a = artifact(`${name}.node`);
+        return a && inputsHash(a.inputs);
+      };
+      const bindings = bindingsToStage(files, hashOf, record);
+      if (bindings.problems.length) {
+        throw new Error(`${pkg.name}: bindings not staged: ${bindings.problems.map((p) => `${p.file} (${p.why})`)
+          .join(', ')}`);
+      }
+      for (const f of bindings.stage) fs.copyFileSync(path.join(src, 'dist', f), path.join(to, 'dist', f));
     }
     // The compiled JavaScript and declarations (placed), their maps pointing at the staged sources; workers and
     // modules found by `new URL('./x.ts', import.meta.url)` found as .js; bin/'s and server/'s imports of src/ to lib/.

@@ -145,10 +145,13 @@ test('surfaceKinds: each face\'s by its id, each surface item\'s by its own id, 
   assert.deepEqual(surfaceKinds(m), want);
 });
 
-/** An SMLib backend with init's `memoryBudget`. */
+/**
+ * An SMLib backend with init's `memoryBudget`: the module's, whose default is DEFAULT_MEMORY_BUDGET (runas.test.ts has
+ * the native build's).
+ */
 async function smlib(memoryBudget?: number) {
   const t = new SmlibTessellator();
-  await t.init(memoryBudget !== undefined ? { memoryBudget } : {});
+  await t.init(memoryBudget !== undefined ? { memoryBudget, runAs: 'wasm' } : { runAs: 'wasm' });
   return t;
 }
 

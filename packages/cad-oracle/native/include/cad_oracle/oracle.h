@@ -308,13 +308,15 @@ struct JudgedTriangles {
  * any other surface its domain, the feet clamped to it), found at the samples: the middles of the sides inside the
  * mesh, the centroids and the vertices inside the mesh (a vertex on its boundary only seeds its neighbours' feet: its
  * distance is the model's gap, an edge within its tolerance of the surface; a side on it, one triangle's, is an
- * edge's chord, crit-edge-distance's), a lower bound on the mesh's worst. `angle` (crit-angle) the worst angle
- * between a facet's normal and the surface's, turned by the face's sense, at the triangle's samples (corners
- * included), 0 to pi, over the triangles the crit-angle rule every backend is judged by takes (cad-geom's
- * facet_rule.h): a thin one (twice its area over its longest side under the refinement floor) only where turned past
- * pi / 2 beyond its rounding; those it leaves out (below the floor, at a pole or an apex, by a fold, a fold's sliver,
- * unresolved, loose, or thin and of uncertain side) not at all, counted (`excluded`). Each judged where some sample
- * resolved (else NaN, not judged). The vertices are visited across the mesh's adjacency; a sample's
+ * edge's chord, crit-edge-distance's), a lower bound on the mesh's worst but where a local foot within the
+ * deflection lands on a farther part of the surface (a fold, a cone's other nappe): then an overstatement of the
+ * samples' worst, within the deflection (judgeFace's `exact` searches every foot over the domain instead). `angle`
+ * (crit-angle) the worst angle between a facet's normal and the surface's, turned by the face's sense, at the
+ * triangle's samples (corners included), 0 to pi, over the triangles the crit-angle rule every backend is judged by
+ * takes (cad-geom's facet_rule.h): a thin one (twice its area over its longest side under the refinement floor) only
+ * where turned past pi / 2 beyond its rounding; those it leaves out (below the floor, at a pole or an apex, by a fold,
+ * a fold's sliver, unresolved, loose, or thin and of uncertain side) not at all, counted (`excluded`). Each judged
+ * where some sample resolved (else NaN, not judged). The vertices are visited across the mesh's adjacency; a sample's
  * foot is found locally from a neighbour's (u, v) (a vertex's: the one that reached it), taken where within the
  * deflection, else by the global search in a window round that (u, v) where that lands within it, else over the
  * surface's domain (the first vertex of each connected piece so). The counts: samples, feet tried locally, windows
@@ -428,9 +430,12 @@ public:
    * Face `face`'s (a row of the face table) triangles `m` judged against its surface (FaceJudgement), `deflection` the
    * linear deflection the mesh was made for (the thin-triangle floor's, and the searches' tolerances' scale), `angle`
    * the angular deflection it was made for (radians; the rule's loose corners; 0 or NaN for none). Nothing judged where
-   * the face has no surface, no triangles, an index past the vertices or the deflection isn't positive.
+   * the face has no surface, no triangles, an index past the vertices or the deflection isn't positive. `exact`: every
+   * sample's foot by the global search over the domain, no local foot or window taken, so the distance is the
+   * samples' own (at the global search's tolerance) and never an overestimate, at a search's work per sample.
    */
-  FaceJudgement judgeFace(int face, const JudgedTriangles& m, double deflection, double angle, JudgeScratch& scratch);
+  FaceJudgement judgeFace(int face, const JudgedTriangles& m, double deflection, double angle, JudgeScratch& scratch,
+    bool exact = false);
   /** Edge `edge`'s (a row of the edge table) polyline `p` judged against its 3D curve (EdgeJudgement). */
   EdgeJudgement judgeEdge(int edge, const JudgedPolyline& p);
   /** The model's views. */

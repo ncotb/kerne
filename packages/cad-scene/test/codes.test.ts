@@ -38,6 +38,15 @@ test('codes: each builder\'s message from its data', () => {
     + 'again alone, unhealed, healed, with shorter edges or larger (2 better so)');
   assert.equal(messageOf('smlib.folded', { count: 4 }),
     '4 triangles SMLib made twice or folded back on themselves removed');
+  const unavailable = (kind: 'missing' | 'loadFailed' | 'apiVersion' | 'notNode', reason = '') =>
+    messageOf('smlib.nativeUnavailable', { kind, file: 'k.node', reason });
+  assert.deepEqual([unavailable('missing'), unavailable('notNode'), unavailable('apiVersion'),
+    unavailable('loadFailed', 'bad')], [
+    'SMLib meshed with its WebAssembly module, not its native build: no k.node for this platform',
+    'SMLib meshed with its WebAssembly module, not its native build: not in Node',
+    'SMLib meshed with its WebAssembly module, not its native build: k.node is of another API version: rebuild it '
+      + '(build.sh native)',
+    'SMLib meshed with its WebAssembly module, not its native build: k.node failed to load (bad)']);
   assert.equal(messageOf('smlib.memoryCoarsened', { budget: 2 ** 31, estimate: 1.5 * 2 ** 30, from: 0.1, to: 0.4237 }),
     'SMLib: the part\'s estimated memory passed its budget (2.00 GiB, memoryBudget), so it was meshed at a linear '
     + 'deflection of 0.424 mm, not 0.1 mm (1.50 GiB estimated)');
@@ -112,7 +121,8 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.printed', 'occt.printedLeftOut', 'pool.judgeFailed',
     'pool.measureFailed',
     'pool.oracleFailed', 'pool.recordInputsFailed',
-    'smlib.folded', 'smlib.memoryCoarsened', 'smlib.memoryRefused', 'smlib.retried', 'smlib.tessellateStatus',
+    'smlib.folded', 'smlib.memoryCoarsened', 'smlib.memoryRefused', 'smlib.nativeUnavailable', 'smlib.retried',
+    'smlib.tessellateStatus',
     'target.partsFailing', 'target.summary',
     'tessellation.brepRefused', 'tessellation.failed']);
 });

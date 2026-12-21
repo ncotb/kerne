@@ -1370,7 +1370,8 @@ test('a module this layer doesn\'t speak to: GeometryError \'module\', with the 
   await assert.rejects(init({ glue: glue({ _cg_api_version: () => 99 }), wasm }),
     (e) => module(e)?.version?.have === 99 && module(e)?.version?.want !== 99 && module(e)?.missing === undefined);
   // A module that answers its version but lacks a function a query needs.
-  const fake = { exports: { HEAPU8: new Uint8Array(8), _malloc: () => 0, _free: () => {} } } as unknown as GeomModule;
+  const fake: GeomModule = { ranAs: 'wasm', core: { ranAs: 'wasm', has: () => false, call: () => 0,
+    scratch: () => new Float64Array() } };
   assert.throws(() => new Geometry(fake, new Uint8Array(8)), (e) => module(e)?.missing === 'cg_model_new');
 });
 

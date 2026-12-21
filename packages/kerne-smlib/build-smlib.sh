@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Build SMLib and its SM_API layer (NVIDIA's usd-brep, third_party/usd-brep, fetched by third_party/pull.sh) as one
-# static library, with oneTBB replaced by the serial stand-in in native/tbb/. Output: build/smlib-<target>/libsmlib.a.
-#   T=wasm (default; Emscripten, -Os, WebAssembly exceptions as build.sh links) or T=native (the host's compiler, -O2,
-#     for the probe and checks)
+# static library, with oneTBB replaced by the serial stand-in in native/tbb/. Output: build/smlib-wasm/libsmlib.a, or
+# natively build/smlib-native-<platform>-<arch>/libsmlib.a.
+#   T=wasm (default; Emscripten, -Os, WebAssembly exceptions as build.sh links) or T=native (the pinned compiler, -O2,
+#     for the binding build.sh native links, the probe and checks: scripts/native-target.sh, which on macOS takes
+#     ARCH=x64|arm64 for a cross build and builds for its oldest macOS, so the binding loads there too)
 #   J=<parallel jobs> (default 4)
 # Nothing is done when the library is fresh: built from the working tree's inputs (this script, native/tbb/, the pinned
 # SMLib and Emscripten), by the record scripts/check-dist.ts keeps (scripts/fresh.sh; FORCE=1 rebuilds); else every
@@ -21,12 +23,19 @@ case $T in
     # The project's Emscripten (scripts/emsdk-env.sh), whatever emcc the shell has.
     . ../../scripts/emsdk-env.sh "$(cd ../.. && pwd)"
     CXX=em++; AR=emar; OPT=(-Os -fwasm-exceptions) ;;
-  native) CXX=c++; AR=ar; OPT=(-O2) ;;
+  native)
+    NODE=$(command -v node || true)
+    [ -n "$NODE" ] || { echo "no node on PATH, for scripts/native-target.sh" >&2; exit 1; }
+    # (TARGET, TFLAGS; KERNE_NATIVE_TARGET, which names the record.)
+    . ../../scripts/native-target.sh
+    CXX=c++; AR=ar; OPT=(-O2 "${TFLAGS[@]}") ;;
   *) echo "T must be wasm or native" >&2; exit 1 ;;
 esac
-B=build/smlib-$T
+DIR=smlib-$T
+[ "$T" = wasm ] || DIR=smlib-native-$TARGET
+B=build/$DIR
 . ../../scripts/fresh.sh
-if fresh "kerne-smlib smlib-$T" INPUTS; then exit 0; fi
+if fresh "kerne-smlib $DIR" INPUTS; then exit 0; fi
 rm -rf "$B/obj"
 mkdir -p "$B/obj"
 # -w: SMLib's sources warn heavily under clang; its own build silences most of them too.
@@ -42,5 +51,5 @@ ls "$S"/SMLib/src/*.cpp "$S"/SM_API/src/*.cpp | grep -v '/StdAfx\.cpp$' | xargs 
   $CXX $FLAGS_STR $inc -c "$src" -o "$o" || { echo "FAILED $src" >&2; exit 255; }' _
 rm -f "$B/libsmlib.a"
 $AR rcs "$B/libsmlib.a" "$B"/obj/*.o
-record "kerne-smlib smlib-$T" "$INPUTS"
+record "kerne-smlib $DIR" "$INPUTS"
 ls -la "$B/libsmlib.a"
