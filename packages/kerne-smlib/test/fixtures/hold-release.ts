@@ -6,8 +6,10 @@ import { MODELS } from '../../../cad-brep/test/models.ts';
 import { SmlibTessellator } from '../../src/index.ts';
 
 const worker = new Worker(new URL('./hold-worker.ts', import.meta.url));
+// Both listeners before the first wait: a worker that ended can have 'message' and 'exit' emitted in one callback.
+const exited = new Promise((resolve) => worker.once('exit', resolve));
 const first = await new Promise((resolve) => worker.once('message', resolve));
-await new Promise((resolve) => worker.once('exit', resolve));
+await exited;
 const t = new SmlibTessellator();
 await t.init();
 const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
