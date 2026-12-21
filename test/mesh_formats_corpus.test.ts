@@ -11,7 +11,7 @@ import { exportStep } from '../packages/step-export/src/index.ts';
 import { stl } from '../packages/stl-export/src/index.ts';
 import { importStl } from '../packages/stl-import/src/index.ts';
 import { scene } from '../packages/importers/test/placed.ts';
-import { check, dropLastFace, linesStarting, moveFirstVertex, placedParts, readParts }
+import { check, dropLastFace, linesStarting, moveObjCorner, moveStlCorner, placedParts, pushedOut, readParts }
   from '../corpus_checks/mesh_formats_corpus.ts';
 
 const text = (s: string) => new TextEncoder().encode(s);
@@ -49,10 +49,45 @@ test('readParts: a read-back scene\'s parts, their triangles and areas in mm; li
   assert.equal(linesStarting(text(''), 'f '), 0);
 });
 
-test('the plants: the last face line removed; the first vertex a metre along x', () => {
+test('the plants: the last face line removed; a corner pushed off its triangle\'s plane', () => {
   assert.equal(back(dropLastFace(text('v 0 0 0\nf 1 2 3\ng x\nf 3 2 1\nl 1 2\n'))), 'v 0 0 0\nf 1 2 3\ng x\nl 1 2\n');
   assert.equal(back(dropLastFace(text('v 0 0 0\nf 1 2 3'))), 'v 0 0 0\n');
-  assert.equal(back(moveFirstVertex(text('o a\nv 0.5 2 3\nv 1 1 1\n'))), 'o a\nv 1.5 2 3\nv 1 1 1\n');
+  // A cube's corner (0, 0, 0) with its opposite edge (0, 1, 0) (1, 1, 0) along x: a move along x is a shear, the
+  // area 1/2 before and after ((-1, 1, 0) x (0, 1, 0) = (0, 0, -1)). Along the normal (0, 0, -1) instead, by
+  // 4 x 10 / 1 = 40 (more than 1): the area 1/2 x 1 x sqrt(1 + 40^2), at least twice 10.
+  const half = (p: number[], q: number[]) => Math.hypot(p[1]! * q[2]! - p[2]! * q[1]!,
+    p[2]! * q[0]! - p[0]! * q[2]!, p[0]! * q[1]! - p[1]! * q[0]!) / 2;
+  assert.equal(half([-1, 1, 0], [0, 1, 0]), 0.5);
+  assert.deepEqual(pushedOut([0, 0, 0], [0, 1, 0], [1, 1, 0], 1, 10), [0, 0, -40]);
+  assert.ok(half([0, 1, 40], [1, 1, 40]) >= 20);
+  assert.deepEqual(pushedOut([0, 0, 0], [0, 1, 0], [1, 1, 0], 100, 10), [0, 0, -100]);
+  // Twice the size: the cross product (0, 0, -4), not a unit; the opposite edge 2, so 4 x 10 / 2 = 20.
+  assert.deepEqual(pushedOut([0, 0, 0], [0, 2, 0], [2, 2, 0], 1, 10), [0, 0, -20]);
+  assert.equal(pushedOut([0, 0, 0], [1, 1, 1], [2, 2, 2], 1, 10), undefined);
+  assert.equal(pushedOut([0, 0, 0], [1, 1, 0], [1, 1, 0], 1, 10), undefined);
+  // The STL: the first facet with area (the first one has none), its first corner; the others as they were.
+  const corners = [[0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 1, 0, 1, 1, 0]];
+  const bin = new Uint8Array(84 + 50 * corners.length), dv = new DataView(bin.buffer);
+  dv.setUint32(80, corners.length, true);
+  for (const [t, c] of corners.entries()) for (const [k, x] of c.entries()) dv.setFloat32(96 + 50 * t + 4 * k, x, true);
+  const before = bin.slice();
+  assert.equal(moveStlCorner(bin, 1, 10), true);
+  const read = (t: number) => Array.from({ length: 9 }, (_, k) => dv.getFloat32(96 + 50 * t + 4 * k, true));
+  assert.deepEqual(read(0), corners[0]);
+  assert.deepEqual(read(1), [0, 0, -40, 0, 1, 0, 1, 1, 0]);
+  assert.deepEqual([...bin.subarray(0, 96)], [...before.subarray(0, 96)]);
+  const flat = new Uint8Array(84 + 50);
+  new DataView(flat.buffer).setUint32(80, 1, true);
+  assert.equal(moveStlCorner(flat, 1, 10), false);
+  // The OBJ: the first face with area (the first repeats a corner), its first corner's v line; normals' indices too.
+  const objText = 'o a\nv 0 0 0\nv 0 1 0\nvn 0 0 1\nv 1 1 0\nf 1//1 1//1 2//1\nf 1//1 2//1 3//1\n';
+  assert.equal(back(moveObjCorner(text(objText), 1, 10)!),
+    'o a\nv 0 0 -40\nv 0 1 0\nvn 0 0 1\nv 1 1 0\nf 1//1 1//1 2//1\nf 1//1 2//1 3//1\n');
+  // (A face not starting at its first vertex: (0, 1, 0)'s normal (1, 0, 0) x (0, -1, 0) = (0, 0, -1); the least 40
+  // more than 4 x 1 / sqrt(2).)
+  assert.equal(back(moveObjCorner(text('v 0 0 0\nv 0 1 0\nv 1 1 0\nf 2 3 1\n'), 40, 1)!),
+    'v 0 0 0\nv 0 1 -40\nv 1 1 0\nf 2 3 1\n');
+  assert.equal(moveObjCorner(text('v 0 0 0\nf 1 1 1\n'), 1, 10), undefined);
 });
 
 test('check.file: a mesh-only STEP file through STL and OBJ, no problem', async () => {

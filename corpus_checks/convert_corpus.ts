@@ -1,5 +1,5 @@
 // Phase 4 step 6: every corpus file through kerne-cli convert, with its defaults, in each format (GLB, glTF with its
-// .bin, 3MF): convert() in this process for every file, and the bin spawned for a sample.
+// buffer embedded as a data URI, 3MF): convert() in this process for every file, and the bin spawned for a sample.
 // Each file is also imported, its B-rep parts healed, its file meshes judged and chosen, and the B-rep parts left
 // tessellated here (as kerne-cli convert's defaults: kerne-workers pools of tess-kerne with SMLib its fallback, each
 // cached, the medium profile, no edges or curves) for the export view each output should come from; then, per format:
@@ -12,8 +12,8 @@
 //     mesh, those failing the target and those failing it for their mesh, the faces withheld (each counted under a
 //     criterion), healing as the default heals, and a tessellation time with healing's in it;
 //   - the output read back with that format's own tools: the Khronos glTF-Validator (its
-//     errors are problems; it knows no Draco) and glTF-Transform with the Draco decoder for GLB and for glTF with its
-//     .bin; lib3mf in strict mode for 3MF;
+//     errors are problems; it knows no Draco) and glTF-Transform with the Draco decoder for GLB and for glTF (a .bin
+//     beside it read and counted where one is written); lib3mf in strict mode for 3MF;
 //   - its placed parts, in tree order, with their names and triangle counts (the defaults write no extras, so no part
 //     indices), as the format's defaults have them: glTF the visible ones; 3MF the visible ones whose welded mesh is
 //     a closed, oriented manifold of positive volume (the others are left out with warnings);
@@ -229,7 +229,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     gltfIo = new NodeIO().registerExtensions([KHRMaterialsUnlit, KHRNodeVisibility, KHRDracoMeshCompression])
       .registerDependencies({ 'draco3d.decoder': await draco3d.createDecoderModule() });
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-corpus-'));
-    // The bin writes into a directory of its own, under the same names (a .gltf names its .bin).
+    // The bin writes into a directory of its own, under the same names (a .gltf with --gltf-separate-bin names its
+    // .bin).
     binDir = path.join(dir, 'bin');
     fs.mkdirSync(binDir);
   },
