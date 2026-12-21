@@ -35,6 +35,27 @@ export function* sceneNodes(scene: Scene): Generator<NodeAt> {
 export const isNodeId = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) > 0;
 
 /**
+ * Drops every repeat of an id among the scene's nodes, the first holder in sceneNodes' order keeping it, so
+ * giveSceneIds gives the others fresh ones: for an importer whose file names one node several times (ours, where it
+ * makes a pruned component again under each of its placements, every copy holding the ids written for the one).
+ * Returns how many were dropped. By a sort of the ids, not a hash per node.
+ */
+export function dropRepeatedIds(scene: Scene): number {
+  const nodes: { id?: number }[] = [];
+  for (const { node } of sceneNodes(scene)) if (isNodeId(node.id)) nodes.push(node);
+  const order = Uint32Array.from(nodes.keys());
+  // (A stable sort: equal ids in scene order, the first the one kept.)
+  order.sort((a, b) => nodes[a]!.id! - nodes[b]!.id!);
+  let dropped = 0, last = 0;
+  for (const k of order) {
+    const node = nodes[k]!;
+    if (node.id === last) delete node.id, dropped++;
+    else last = node.id!;
+  }
+  return dropped;
+}
+
+/**
  * Gives every node without an id the next from the scene's counter, in sceneNodes' order, and raises the counter
  * above every id: what importers and SceneBuilder run last. The counter starts at 1 where the scene has none, and is
  * never lowered. Ids already given are kept (a duplicate among them is validate's to say); one that isn't a valid id

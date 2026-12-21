@@ -308,11 +308,19 @@ test('nodes made again under a component placed twice: one component each, share
     { component: 0, transform: identity(), sources: [], properties: {} },
     { component: 0, transform: shifted, sources: [], properties: {} }] });
   s.roots[0]!.component = 2;
+  numbered(s);
   const view = exportView(s, lines);
   const back = (await importGltf((await glb(s, view, { extras: true, compression: 'none', instancing: true }))
     .bytes)).scene;
   assert.deepEqual(viewDifferences({ scene: s, view: pruneView(view) }, { scene: back,
     view: exportView(back, lines) }), []);
+  // The ids written for the subassembly's plates, held by each copy made again: the first copy's kept, the second's
+  // given fresh ones above the counter (validate: no id held twice).
+  assert.deepEqual(validate(back), []);
+  const written = new Set([...sceneNodes(s)].map((n) => n.node.id));
+  const ids = [...sceneNodes(back)].map((n) => n.node.id!);
+  assert.deepEqual(ids.filter((x) => !written.has(x)).every((x) => x >= 5000), true);
+  assert.ok(ids.some((x) => x >= 5000));
   // Every component placed somewhere: the asm's three children, made again, three components.
   const placed = new Set(back.roots.map((r) => r.component));
   for (const c of back.components) for (const ch of c.children) placed.add(ch.component);
