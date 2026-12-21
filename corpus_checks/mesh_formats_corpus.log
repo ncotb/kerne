@@ -1,0 +1,7 @@
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.4; speed 6047 on 1 thread, 76803 on 18
+runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
+tess-kerne: native (RUN_AS unset, its default)
+files 517 (0 over 1000 MB skipped), 551 s
+placed parts 4861, triangles 9901299
+STL 495.1 MB (ASCII 1750.1 MB), OBJ 916.4 MB; export 31.86 s; read back 37.21 s
+problems 0
