@@ -2632,6 +2632,44 @@ export function knotAtEnd(): BrepBuilder {
 }
 
 /**
+ * A disk of radius 5 on z = 0 bounded by one closed edge (its vertex (0, -5, 0)): a rational quadratic B-spline
+ * circle in three arcs, its knots at a third and two thirds of its range [0, 1] as a STEP file writes them, to 12
+ * digits (0.333333333333, 0.666666666667: OCC22962-dm1-oc-214 #1231's), the arcs' joins 3e-13 in parameter from
+ * the range's thirds. The curve runs clockwise about +z, so its coedge is reversed. No p-curves.
+ */
+export function knotThirdDisk(): BrepBuilder {
+  const b = new BrepBuilder();
+  const s = 8.660254037844, h = 4.330127018922;
+  const curve = b.addCurve({ kind: 'bspline', degree: 2,
+    knots: [-0.333333333333, 0, 0.333333333333, 0.666666666667, 1, 1.333333333333],
+    multiplicities: [1, 2, 2, 2, 2, 1],
+    poles: [[0, -5, 0], [-s, -5, 0], [-h, 2.5, 0], [0, 10, 0], [h, 2.5, 0], [s, -5, 0], [0, -5, 0]],
+    weights: [1, 0.5, 1, 0.5, 1, 0.5, 1], closed: true, selfIntersect: false, form: 'unspecified' });
+  const v = b.addVertex({ point: [0, -5, 0] });
+  const edge = b.addEdge({ curve, start: v, end: v, sameSense: true, range: [0, 1] });
+  sheet(b, b.addFace({ surface: b.addSurface({ kind: 'plane', position: AXIS }), sameSense: true,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [{ edge, orientation: 'reversed' }] }] }));
+  return b;
+}
+
+/**
+ * A plane face on z = 0 bounded by one closed edge (its vertex at the origin): a quadratic B-spline loop through
+ * (0, 0), (3, 1) and (1, 3), counterclockwise about +z, its one break (a double knot) at 0.3 of its range [0, 1].
+ * No p-curves.
+ */
+export function oneBreakLoop(): BrepBuilder {
+  const b = new BrepBuilder();
+  const curve = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 0.3, 1], multiplicities: [3, 2, 3],
+    poles: [[0, 0, 0], [2, -1, 0], [3, 1, 0], [1, 3, 0], [0, 0, 0]], closed: true, selfIntersect: false,
+    form: 'unspecified' });
+  const v = b.addVertex({ point: [0, 0, 0] });
+  const edge = b.addEdge({ curve, start: v, end: v, sameSense: true, range: [0, 1] });
+  sheet(b, b.addFace({ surface: b.addSurface({ kind: 'plane', position: AXIS }), sameSense: true,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [{ edge, orientation: 'forward' }] }] }));
+  return b;
+}
+
+/**
  * A ball of radius 2 (axis z) with a flat at x = 1.2 (the bicycle's #1486 kind), its sphere face and its plane face
  * sharing the circle there (radius 1.6, about x: a loop that doesn't wind round the sphere's period), no p-curves, a
  * closed shell: the sphere face the ball less its cap (its loop a hole, clockwise about its normal in (u, v)), or
@@ -4651,7 +4689,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   seamEdgePair: () => seamEdgePair(false), seamEdgePairPole: () => seamEdgePair(true),
   offPoleRestLoose: () => offPoleRest(1e-3), wigglyBand, notchBand, bsplineTube, tubeQuarterPeriodUp, coarseProjection,
   farProjection,
-  fineProjection, knotAtEnd, kinkAtEnd: () => kinkAtEnd(), kinkAtEndPlain: () => kinkAtEnd(0), cornerFold,
+  fineProjection, knotAtEnd, knotThirdDisk, oneBreakLoop, kinkAtEnd: () => kinkAtEnd(),
+  kinkAtEndPlain: () => kinkAtEnd(0), cornerFold,
   sphereBelt: () => sphereBelt(3, 1, true), sphereBeltInward: () => sphereBelt(3, 1, false),
   sphereBeltEven: () => sphereBelt(3, 2, true), sphereBeltEvenInward: () => sphereBelt(3, 2, false),
   planeHoleOnly, cornerFoldTightAgainst, skewPatch, quarterDiscSkew: () => quarterDiscPatch(true),

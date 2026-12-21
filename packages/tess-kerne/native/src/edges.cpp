@@ -301,27 +301,38 @@ bool refine(const Geom& g, double a, double b, const Criteria& k, std::vector<do
 /** Parameters from t0 to t1 (either way round), each span within the criteria; a closed edge in at least 3 spans. */
 std::vector<double> sample(const Geom& g, double t0, double t1, bool closed, const Criteria& k, Status& status) {
   double lo = std::min(t0, t1), hi = std::max(t0, t1);
-  std::vector<double> cuts;
-  g.breaks(lo, hi, cuts);
-  if (closed) cuts.insert(cuts.end(), {lo + (hi - lo) / 3, lo + 2 * (hi - lo) / 3});
-  std::sort(cuts.begin(), cuts.end());
+  std::vector<double> breaks;
+  g.breaks(lo, hi, breaks);
+  std::sort(breaks.begin(), breaks.end());
   // A break at the last kept one or at the range's end in 3D, within the coordinates' rounding, is that point: a
   // B-spline's knot 1e-13 from where its vertex inverts (LMP1 #505096's, 3e-14 off) would make a span of rounding,
   // a spike in (u, v) that refinement beside it runs into.
   const Vec3 end = g.at(hi);
   auto one = [](Vec3 x, Vec3 y) { return norm(x - y) <= 1e-12 * (1 + std::fmax(norm(x), norm(y))); };
-  std::vector<double> t{lo};
-  bool ok = true;
-  double a = lo;
+  std::vector<double> cuts{lo};
   Vec3 pa = g.at(lo);
-  for (double b : cuts) {
-    if (!(b > a) || !(b < hi)) continue;
+  for (double b : breaks) {
+    if (!(b > cuts.back()) || !(b < hi)) continue;
     const Vec3 pb = g.at(b);
     if (one(pb, pa) || one(pb, end)) continue;
-    ok = refine(g, a, b, k, t, 0) && ok;
-    a = b, pa = pb;
+    cuts.push_back(b), pa = pb;
   }
-  if (hi > a) ok = refine(g, a, hi, k, t, 0) && ok;
+  if (hi > cuts.back()) cuts.push_back(hi);
+  // A closed edge in at least 3 spans: where the breaks make fewer, the longest span in equal pieces, as many as
+  // make 3 (no break: thirds). Never a fixed fraction of the range beside the breaks: a closed B-spline's knot
+  // written to 12 digits (0.333333333333) beside the range's third would be a span of rounding, two samples one point
+  // in any output precision yet apart by the classes.
+  if (closed && cuts.size() < 4 && hi > lo) {
+    size_t i = 0;
+    for (size_t j = 1; j + 1 < cuts.size(); j++)
+      if (cuts[j + 1] - cuts[j] > cuts[i + 1] - cuts[i]) i = j;
+    const double a = cuts[i], s = cuts[i + 1] - a;
+    const int n = static_cast<int>(5 - cuts.size());
+    for (int j = n - 1; j >= 1; j--) cuts.insert(cuts.begin() + static_cast<long>(i) + 1, a + j * s / n);
+  }
+  std::vector<double> t{lo};
+  bool ok = true;
+  for (size_t i = 0; i + 1 < cuts.size(); i++) ok = refine(g, cuts[i], cuts[i + 1], k, t, 0) && ok;
   status = ok ? Status::ok : Status::noConvergence;
   if (t0 > t1) std::reverse(t.begin(), t.end());
   return t;

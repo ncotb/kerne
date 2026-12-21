@@ -2371,6 +2371,27 @@ test('splitOf by topology: a cube\'s corners three faces\' each, a void\'s box a
   assert.deepEqual(roof.splitOf, splitByPosition(roof.positions, roof.indices).splitOf);
 });
 
+test('a closed B-spline edge with knots to 12 digits beside its range\'s thirds: no two classes at one float32 '
+  + 'position (OCC22962-dm1-oc-214 #1231)', { skip }, async () => {
+  // knotThirdDisk: a disk inside one closed circle edge, its knots 3e-13 from the range's thirds. Every class one
+  // float32 position and every position one class, at the medium profile and finer, with or without an origin.
+  const t = await tessellator();
+  const data = new Uint8Array(TESS_MODELS.knotThirdDisk().finish().buffer);
+  for (const [lin, origin] of [[0.1, [0, 0, 0]], [0.01, [0, 0, 0]], [0.1, [100, -50, 7]]] as const) {
+    const r = await t.tessellate({ ...req('cube'), data, linearDeflection: lin,
+      origin: [...origin] as [number, number, number] });
+    const n = r.positions.length / 3, root = (v: number) => r.splitOf ? r.splitOf[v]! : v;
+    const at = new Map<string, number>();
+    for (let v = 0; v < n; v++) {
+      const key = `${r.positions[3 * v]},${r.positions[3 * v + 1]},${r.positions[3 * v + 2]}`;
+      const c = at.get(key);
+      if (c === undefined) at.set(key, root(v));
+      else assert.equal(root(v), c, `${lin} ${origin}: vertex ${v} at ${key}`);
+    }
+    assert.equal(new Set(Array.from({ length: n }, (_, v) => root(v))).size, at.size, `${lin} ${origin}`);
+  }
+});
+
 test('splitOf by topology, a class per fan at a model vertex: two cubes meeting at a corner and two cones tip to tip, '
   + 'as two shells or one pinched there, leave each fan\'s points at the vertex a class of their own', { skip },
 async () => {
