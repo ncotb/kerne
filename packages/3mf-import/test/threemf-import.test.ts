@@ -8,14 +8,14 @@ import { exportView, identity, leafParts, multiply, partInstances, placedName, p
   type Occurrence, type PartRef, type Diagnostic, type Scene, CHECK } from '@ncotb/cad-scene';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
 import { idsOf, numbered } from '../../cad-scene/test/node-ids.ts';
-import { float32Text, threemf, transformText, type ThreeMfOptions } from '@ncotb/3mf-export';
+import { threemf, transformText, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { import3mf as importAsRead } from '../src/index.ts';
 import { XmlTokenizer } from '../src/xml.ts';
 import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
-import { setMeshJudge } from '@ncotb/cad-scene';
+import { float32Text, setMeshJudge } from '@ncotb/cad-scene';
 import '../../cad-scene/test/host-modules.ts';
 
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)

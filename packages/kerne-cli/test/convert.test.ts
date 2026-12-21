@@ -168,8 +168,8 @@ test('convert: --strict exits 3 when a part fails, with the output written', { s
   assert.deepEqual(counted(lax).slice(0, 3), [1, 0, 1]);
   fs.rmSync(out);
   assert.equal((await run([broken, '-o', out, '-j', '0', '--strict'])).code, 3);
-  // Nothing to draw: a .gltf without a buffer, so no .bin.
-  assert.equal((await run([broken, '-o', path.join(tmp, 'empty.gltf'), '-j', '0'])).code, 0);
+  // Nothing to draw: a .gltf without a buffer, so no .bin even when asked for.
+  assert.equal((await run([broken, '-o', path.join(tmp, 'empty.gltf'), '-j', '0', '--gltf-separate-bin'])).code, 0);
   assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'empty.gltf'), 'utf8')).buffers, undefined);
   assert.ok(!fs.existsSync(path.join(tmp, 'empty.bin')));
   // (A GLB with nothing to draw: no meshes.)
@@ -380,8 +380,8 @@ test('convert: smlib', { skip: skip || (!smlibBuilt && 'kerne-smlib not built') 
 // minAngle; --keep-failing keeps a face failed by construction, seen as meshed: conical-surface's face #77 at a
 // deflection of 1.2e-6 mm, past its point cap (it meshes within the cap from 3e-6 up), whatever the mesher's other
 // failures.
-test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt && 'tess-kerne not built') },
-  async () => {
+test('convert: kerne, --min-angle, --cap-ceiling, --keep-failing',
+  { skip: skip || (!kerneBuilt && 'tess-kerne not built') }, async () => {
   const expected = async (minAngle?: number) => {
     const tess = new KerneTessellator();
     await tess.init();
@@ -405,6 +405,15 @@ test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt
       workers, ...NONE]);
     assert.equal(m.code, 0, m.stderr);
     assert.deepEqual(new Uint8Array(fs.readFileSync(out)), none, `--min-angle 0, workers ${workers}`);
+  }
+  // --cap-ceiling reaches tess-kerne, in the pool and here: faces at their point cap (kept as defects under
+  // rendering), more of them under a ceiling of 1 triangle than of 20.
+  for (const workers of ['1', '0']) {
+    const capped = async (...flags: string[]) => saidWith(await run([assembly, '-o', out, '-b', 'kerne', '--fallback',
+      'none', '-j', workers, ...NONE, ...flags]), 'mesh.keptDefects').reduce((n, d) => n
+      + d.data.defects.filter((f) => f.capped).length, 0);
+    const [one, twenty] = [await capped('--cap-ceiling', '1'), await capped('--cap-ceiling', '20')];
+    assert.ok(one > twenty && twenty > 0, `workers ${workers}: ${one}, ${twenty}`);
   }
   // HEAD_BACK.stp #593 under analysis: kerne's faces in error withheld, the part failing; either switch keeps them.
   if (fs.existsSync(overArea)) {
@@ -467,11 +476,11 @@ test('convert: usage errors and failures', async () => {
   await usage([], 'inputs', { given: 0 });
   await usage([input], 'noOutput', {});
   await usage([input, '-o', '-'], 'stdoutNeedsFormat', {});
-  await usage([input, '-o', path.join(tmp, 'x.obj')], 'formatFromName', { name: '.obj' });
+  await usage([input, '-o', path.join(tmp, 'x.ply')], 'formatFromName', { name: '.ply' });
   // (three.js JSON, removed.)
   await usage([input, '-o', path.join(tmp, 'x.json')], 'formatFromName', { name: '.json' });
   await usage([input, '-o', scratch, '-f', 'threejs'], 'unknownFormat', { format: 'threejs' });
-  await usage([input, '-o', scratch, '-f', 'stl'], 'unknownFormat', { format: 'stl' });
+  await usage([input, '-o', scratch, '-f', 'ply'], 'unknownFormat', { format: 'ply' });
   await usage([input, '-o', scratch, '-b', 'nope'], 'notAllowed', { option: 'backend', given: 'nope',
     allowed: ['occt', 'smlib', 'kerne'] });
   await usage([input, '-o', scratch, '--encoding', 'ebcdic'], 'notAllowed', { option: 'encoding', given: 'ebcdic',
@@ -489,7 +498,8 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', scratch, '--unit', 'furlong'], 'notAllowed', { option: 'unit', given: 'furlong',
     allowed: ['mm', 'cm', 'm', 'in', 'ft'] });
   // Options renamed or removed since 0.1.0 are unknown.
-  for (const old of ['--edges', '--curves', '--gltf-no-edges', '--gltf-faces-only', '--gltf-unlit-lines']) {
+  for (const old of ['--edges', '--curves', '--gltf-no-edges', '--gltf-faces-only', '--gltf-unlit-lines',
+    '--gltf-embed']) {
     await unknown([input, '-o', scratch, old]);
   }
   await unknown([input, '-o', scratch, '--angular', '10']);
@@ -497,7 +507,7 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', scratch, '-j', '1.5'], 'badNumber', { option: 'workers', rule: 'whole' });
   await usage([input, '-o', scratch, '--timeout=-3'], 'badNumber', nonNegative('timeout'));
   await usage([input, '-o', scratch, '--cache-size', '5'], 'needs', { option: 'cache-size', needs: 'cache' });
-  for (const f of [['--min-angle', '5'], ['--keep-failing'], ['--run-as', 'native']]) {
+  for (const f of [['--min-angle', '5'], ['--cap-ceiling', '1000'], ['--keep-failing'], ['--run-as', 'native']]) {
     const needs = { option: f[0]!.slice(2), needs: 'kerne' };
     await usage([input, '-o', scratch, '-b', 'occt', ...f], 'needs', needs);
     // (SMLib's fallback is tess-kerne by default, which takes them.)
@@ -509,6 +519,9 @@ test('convert: usage errors and failures', async () => {
   }
   await usage([input, '-o', scratch, '-b', 'kerne', '--min-angle', '31'], 'badNumber', atMost('min-angle', 30));
   await usage([input, '-o', scratch, '-b', 'kerne', '--min-angle=-1'], 'badNumber', nonNegative('min-angle'));
+  await usage([input, '-o', scratch, '--cap-ceiling', '0'], 'badNumber', positive('cap-ceiling'));
+  await usage([input, '-o', scratch, '--cap-ceiling', 'x'], 'badNumber', positive('cap-ceiling'));
+  await usage([input, '-o', scratch, '--cap-ceiling', '1.5'], 'badNumber', { option: 'cap-ceiling', rule: 'whole' });
   await usage([input, '-o', scratch, '-b', 'kerne', '--keep-failing', '--cache', tmp], 'together',
     { options: ['keep-failing', 'cache'] });
   await usage([input, '-o', scratch, '-b', 'kerne', '--fallback', 'kerne'], 'fallbackIsBackend', { backend: 'kerne' });

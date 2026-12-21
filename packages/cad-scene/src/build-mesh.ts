@@ -1,20 +1,22 @@
-// A 3MF mesh object's triangles as a scene mesh (the package's README.md):
+// A triangle soup as a scene mesh, for the importers of formats that give triangles and no normals (3MF, STL, OBJ):
 //
-//   faces: all of the object's triangles of one property (colour) are one face, regrouped by it, faces numbered from
-//     0 in order of first use (decision 2);
-//   normals: 3MF has none, and shares vertices across sharp edges, so each corner's normal is the angle-weighted sum
-//     of the normals of the triangles around its vertex within the crease angle of its own triangle's, so smooth
-//     surfaces shade smooth and edges sharper than the angle stay sharp (decision 3; as three.js's
-//     toCreasedNormals, but corners with the same normal keep sharing a vertex); vertices at one position count as
-//     one (a writer that gives each triangle its own vertices still shades smooth);
+//   faces: every triangle of one property (a colour, a group: the importer's) is one face, regrouped by it, faces
+//     numbered from 0 in order of first use;
+//   normals: each corner's normal is the angle-weighted sum of the normals of the triangles around its vertex within
+//     the crease angle of its own triangle's, so smooth surfaces shade smooth and edges sharper than the angle stay
+//     sharp (as three.js's toCreasedNormals, but corners with the same normal keep sharing a vertex); vertices at one
+//     position count as one (a writer that gives each triangle its own vertices still shades smooth);
 //   positions in millimetres, relative to the centre of the box of the vertices the triangles use, scaled and
 //     subtracted in double precision;
 //   which vertices are one point (`splitOf`, `topology`): the file's own, one vertex per point, so the vertices a
 //     file vertex is split into by normal are one class, its first the representative; two file vertices at one
 //     position stay apart (the file says they're two points).
 
-import { KeyIndex, weld, type Mesh, type Vec3 } from '@ncotb/cad-scene';
+import { KeyIndex } from './coincident.ts';
+import { weld } from './mesh.ts';
+import type { Mesh, Vec3 } from './scene.ts';
 
+/** A soup of triangles over shared vertices, each triangle with its property. */
 export interface RawMesh {
   /** x, y, z per vertex, in the file's unit. */
   vertices: Float64Array;
@@ -24,7 +26,10 @@ export interface RawMesh {
   properties: Uint32Array;
 }
 
-/** The scene mesh, in millimetres (`unit`: millimetres per the file's), and each face's property (by index). */
+/**
+ * The scene mesh, in millimetres (`unit`: millimetres per the file's), and each face's property (by index); edges
+ * whose triangles' normals differ by more than `creaseAngle` (radians) shade sharp.
+ */
 export function buildMesh(raw: RawMesh, creaseAngle: number, unit = 1): { mesh: Mesh; faceProperties: number[] } {
   const { vertices: v, triangles: tri, properties: prop } = raw;
   const n = tri.length / 3;

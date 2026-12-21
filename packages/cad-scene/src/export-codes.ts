@@ -101,8 +101,11 @@ export interface ExportDiagnosticData {
    */
   'export.notManifold': { part: number; name: string; problems: ManifoldProblem[]; sourceClosed?: boolean;
     surface: boolean };
-  /** Hidden part instances left out, the format having no visibility (3MF; glTF without KHR_node_visibility). */
-  'export.hiddenLeftOut': { count: number; format: '3MF' | 'glTF' };
+  /**
+   * Hidden part instances left out, the format having no visibility (3MF, STL, OBJ; glTF without
+   * KHR_node_visibility).
+   */
+  'export.hiddenLeftOut': { count: number; format: '3MF' | 'glTF' | 'STL' | 'OBJ' };
   /** Transparent materials written opaque (3MF's colorgroup colours are opaque). */
   'export.transparentOpaque': { count: number };
   /** Degenerate triangles (two corners at one position) dropped from `parts` part meshes (3mf-export). */
@@ -155,7 +158,7 @@ export const EXPORT_MESSAGES: { readonly [C in keyof ExportDiagnosticData]: (dat
         ...problems.map(manifoldWords)].join(', ')})${sourceClosed ? ', though the source says it\'s closed' : ''}; `
       + (surface ? 'written as a surface object' : 'left out'),
     'export.hiddenLeftOut': ({ count: n, format }) => `${n} hidden part ${n === 1 ? 'instance' : 'instances'} left `
-      + `out (${format === '3MF' ? '3MF has no visibility' : 'glTF has no visibility without KHR_node_visibility'})`,
+      + `out (${format} has no visibility${format === 'glTF' ? ' without KHR_node_visibility' : ''})`,
     'export.transparentOpaque': ({ count: n }) => `${n} transparent ${n === 1 ? 'material' : 'materials'} written `
       + 'opaque (colorgroup colours are opaque)',
     'export.degenerateDropped': ({ triangles: t, parts: p }) => `${t} degenerate ${t === 1 ? 'triangle' : 'triangles'} `

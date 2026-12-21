@@ -4,9 +4,8 @@
 // each with its metadata. Elements of extensions that aren't read are skipped, counted and said once a kind
 // (the package's README.md).
 
-import { coded, type Diagnostic, type DiagnosticCode, type DiagnosticData, identity, type Mat4, type Mesh,
+import { buildMesh, coded, type Diagnostic, type DiagnosticCode, type DiagnosticData, identity, type Mat4, type Mesh,
   type ThreeMfNamespace, type Vec3, type XmlProblem } from '@ncotb/cad-scene';
-import { buildMesh } from './mesh.ts';
 import { Scopes, XmlTokenizer } from './xml.ts';
 
 export const CORE = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
