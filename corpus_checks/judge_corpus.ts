@@ -11,7 +11,7 @@
 //     with both values and not counted against tess-kerne. PLANT=overstate raises the judge's distance on the first
 //     bounded face of about one part in 10 (corpus.ts's plantedPart) past tess-kerne's bound (each must be found the
 //     judge overstating), PLANT=bound halves tess-kerne's bound on its first bounded face the judge puts past
-//     4 x the rounding (each must be confirmed). The judge's angle past 1.1 x
+//     4 x the rounding (each must be confirmed; exit code 1 unless every plant is). The judge's angle past 1.1 x
 //     where tess-kerne passed it, by surface kind and by whether tess-kerne's record counts turned triangles on the
 //     face (a real turn, else to look at); faces the judge can't judge counted, the angle's by why (the judge's skips
 //     on the face alone: no area, a pole or apex, thin, the normal refused, the side of 90 deg uncertain), and the
@@ -407,6 +407,7 @@ if (import.meta.main) {
       + `boundary ${(100 * x.boundaryMs / x.judgeMs).toFixed(2)} %, meshing ${s(x.meshMs)} wall`);
     if (PLANT === 'queued') plantVerdict(1, T.overCapacity > 0 ? 1 : 0);
     if (PLANT === 'cpuCap') plantVerdict(1, (T.notMeshed.cpuTimeout ?? 0) > 0 ? 1 : 0);
+    if (RECHECK_PLANT) plantVerdict(T.planted, T.plantedCaught);
   } else {
     for (const [who, F] of Object.entries(T.foreign)) {
       console.log(`  ${who}: ${F.faces} faces, ${F.judged} judged`);
