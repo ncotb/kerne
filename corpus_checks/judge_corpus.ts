@@ -40,7 +40,7 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { FaceRecords, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { CHECK, classify, failedPart, hasValue, MESH_PROFILES, TARGET_NAMES, TARGETS }
+import { CHECK, classify, failedPart, hasValue, MESH_PROFILES, TARGET_NAMES, TARGETS, TessellationError }
   from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
@@ -108,6 +108,14 @@ type Tallies = ReturnType<typeof fresh>;
  * workers within `elapsedMs`: a worker meshes one request at a time, so it can't pass workers x elapsed. Time spent
  * queued, counted as meshing, passes it wherever more requests than workers wait.
  */
+/**
+ * Why a request left its part not meshed, as tallied: an error's code where it has one (a job's limits reject with
+ * PoolError, a request's own with TessellationError: `cpuTimeout`, `timeout`, `trap`), `error` for another error,
+ * `failed` for a result failing its part.
+ */
+export const whyNotMeshed = (r: unknown): string =>
+  r instanceof PoolError || r instanceof TessellationError ? r.code : r instanceof Error ? 'error' : 'failed';
+
 export function withinCapacity(wallMs: number, workers: number, elapsedMs: number): boolean {
   return wallMs <= workers * elapsedMs;
 }
@@ -184,7 +192,7 @@ export const check: FileCheck<undefined, Tallies> = {
         T.parts++;
         if (r instanceof Error || failedPart(r) || !r.records) {
           T.failedParts++;
-          const why = r instanceof PoolError ? r.code : r instanceof Error ? 'error' : 'failed';
+          const why = whyNotMeshed(r);
           bump(T.notMeshed, why);
           note(`${who}: part not meshed (${why})`, where);
           continue;
