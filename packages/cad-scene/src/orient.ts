@@ -16,8 +16,15 @@ import { splitAfterCopies, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { FaceRecords, TessellationResult } from './tessellator.ts';
 
-/** A shell whose mesh was turned over: its row, its id (null without one), the signed volume found. */
-export interface Turned { shell: number; id: number | null; volume: number }
+/** A shell whose mesh was turned over. */
+export interface Turned {
+  /** The shell's row in the model. */
+  shell: number;
+  /** The shell's source id; null without one. */
+  id: number | null;
+  /** The signed volume its mesh enclosed before it was turned (mm^3). */
+  volume: number;
+}
 
 /**
  * The shells of `d`'s solids whose meshes in `r` enclose volume of the wrong sign: the first member of each solid

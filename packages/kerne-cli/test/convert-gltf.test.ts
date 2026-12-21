@@ -172,3 +172,23 @@ test('convert: --subtree, one node of the tree in its own frame', { skip }, asyn
       { given }], given);
   }
 });
+
+test('convert: --gltf-manifold, EXT_mesh_manifold on the part meshes closed by topology; refused with Draco and for ' +
+  'other formats', { skip }, async () => {
+  const out = path.join(tmp, 'manifold.gltf');
+  const gltf = async (args: string[]) => {
+    const r = await run([cube, '-o', out, '-j', '0', '-q', ...args]);
+    assert.equal(r.code, 0, r.stderr);
+    return JSON.parse(fs.readFileSync(out, 'utf8'));
+  };
+  type M = { extensions?: { EXT_mesh_manifold?: { manifoldPrimitive: { mode: number } } } };
+  const j = await gltf(['--gltf-manifold', '--gltf-compression', 'none']);
+  assert.ok(j.extensionsUsed.includes('EXT_mesh_manifold'));
+  assert.deepEqual(j.meshes.filter((m: M) => m.extensions?.EXT_mesh_manifold).map((m: M) =>
+    m.extensions!.EXT_mesh_manifold!.manifoldPrimitive.mode), [4]);
+  assert.ok(!(await gltf(['--gltf-compression', 'none'])).extensionsUsed?.includes('EXT_mesh_manifold'));
+  assert.deepEqual(refusal(await run([cube, '-o', out, '--gltf-manifold'])), [1, 'needs',
+    { option: 'gltf-manifold', needs: 'notDraco' }]);
+  assert.deepEqual(refusal(await run([cube, '-o', path.join(tmp, 'usage.3mf'), '--gltf-manifold'])), [1, 'onlyFor',
+    { option: 'gltf-manifold', format: 'gltf' }]);
+});

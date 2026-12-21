@@ -1,10 +1,12 @@
-// kerne-cli convert: STEP (Part 21, or gzipped .stpZ) to a tessellated format, or to STEP again. See the package's
-// README.md and each output format's package README.
+// kerne-cli convert: a model file (STEP, glTF, 3MF, STL or OBJ: @ncotb/importers' formats) to a tessellated format,
+// or to STEP. See the package's README.md and each format's package README.
 //
-//   import (step-import) -> heal every part's model (cad-heal, --heal: in the pool's workers, or one without a backend
-//   when nothing is meshed) -> judge and choose the file's meshes against the healed models (cad-scene's
-//   judgeFileMeshes, chooseFileMeshes) -> tessellate the parts left (a backend, in that pool unless --workers 0,
-//   cached with tess-cache when --cache names a directory; a fallback backend, its own pool and cache, for the parts
+//   import (step-import; the others by @ncotb/importers, their meshes passing through: nothing healed or tessellated,
+//   each part's export mesh its file's, judged under the target) -> heal every part's model (cad-heal, --heal: in the
+//   pool's workers, or one without a backend when nothing is meshed) -> judge and choose the file's meshes against
+//   the healed models (cad-scene's judgeFileMeshes, chooseFileMeshes) -> tessellate the parts left (a backend, in
+//   that pool unless --workers 0, cached with tess-cache when --cache names a directory; a fallback backend, its own
+//   pool and cache, for the parts
 //   the first fails: cad-scene's FallbackTessellator, its results tidied in the first's pool)
 //   -> the export view (cad-scene)
 //   -> an exporter, chosen by the output's extension or --format. STEP output writes the exact geometry, so nothing
@@ -27,6 +29,10 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
+import { formatOf, importModel, INPUT_FORMAT_NAMES, INPUT_FORMATS, type InputFormat, type ModelInput,
+  resourcesNamed } from '@ncotb/importers';
+import { obj } from '@ncotb/obj-export';
+import { stl } from '@ncotb/stl-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
 import { fixesNamed, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, type HealSceneOptions, PCURVE_FIT_TOLERANCE,
   poolHealer } from '@ncotb/cad-heal';
@@ -45,8 +51,16 @@ import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.t
 interface Format {
   extensions: string[];
   description: string;
-  /** Its file beside the output with --gltf-separate-bin (so then not to standard output); else embedded. */
+  /**
+   * Its file beside the output (so then not to standard output): with --gltf-separate-bin (else embedded), or
+   * always (`sidecarAlways`: OBJ's MTL).
+   */
   sidecar?: string;
+  sidecarAlways?: boolean;
+  /** Options that don't apply to it, refused as notFor (STL's and OBJ's: 3MF's and STEP's are their own rules). */
+  refuses?: readonly ConvertOption[];
+  /** The name notFor gives it. */
+  notForName?: 'stl' | 'obj';
   /** Takes the --gltf-* options. */
   gltf?: boolean;
   /** Takes the --3mf-* options; has no lines (no --with-edges, --with-curves, --unlit-lines), no double-sided faces. */
@@ -74,12 +88,16 @@ interface FormatOptions {
   compression: Compression;
   dracoBits: number;
   instancing: boolean;
+  /** glTF: EXT_mesh_manifold where a part mesh's classes are by topology. */
+  manifold: boolean;
   keepEmpty: boolean;
   stepSchema: StepSchema;
   /** STEP: the target its meshes are for, with --step-meshes; absent: no meshes written. */
   stepMeshes?: TargetName;
   /** Millimetres per unit written; absent: the format's default. */
   unit?: number;
+  /** STL: ASCII rather than binary. */
+  stlAscii: boolean;
 }
 
 interface Written {
@@ -140,13 +158,50 @@ const FORMATS: Record<string, Format> = {
       return { chunks: r.chunks, diagnostics: r.diagnostics };
     },
   },
+  stl: {
+    extensions: ['.stl'],
+    description: 'STL, binary (ASCII: --stl-ascii): triangles in world coordinates, no names or colours',
+    target: 'manufacturing',
+    refuses: ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-empty', 'extras'],
+    notForName: 'stl',
+    write: (scene, view, o) => {
+      const r = stl(scene, view, { encoding: o.stlAscii ? 'ascii' : 'binary', hidden: o.keepHidden ? 'keep' : 'omit',
+        name: o.name, ...(o.unit !== undefined ? { unit: o.unit } : {}) });
+      return { chunks: r.chunks, diagnostics: r.diagnostics };
+    },
+  },
+  obj: {
+    extensions: ['.obj'],
+    description: 'Wavefront OBJ, an object per placed part, its colours in an .mtl beside it',
+    sidecar: '.mtl',
+    sidecarAlways: true,
+    target: 'rendering',
+    refuses: ['unlit-lines', 'double-sided', 'keep-empty', 'extras'],
+    notForName: 'obj',
+    write: (scene, view, o) => {
+      const r = obj(scene, view, { mtl: o.sidecar, hidden: o.keepHidden ? 'keep' : 'omit',
+        ...(o.unit !== undefined ? { unit: o.unit } : {}) });
+      return { chunks: r.chunks, ...(r.mtl ? { sidecar: r.mtl } : {}), diagnostics: r.diagnostics };
+    },
+  },
 };
+
+/** The command line's options that a format may refuse (Format's `refuses`), by name. */
+type ConvertOption = 'with-edges' | 'with-curves' | 'unlit-lines' | 'double-sided' | 'keep-empty' | 'extras';
+
+/**
+ * The options that apply to B-rep parts alone (healing, meshing, the backends, STEP's text), refused with input whose
+ * parts are meshes (an input format without B-reps: needsBrep). --with-edges writes B-rep edges.
+ */
+const BREP_OPTIONS = ['backend', 'fallback', 'min-angle', 'cap-ceiling', 'keep-failing', 'run-as', 'profile',
+  ...MESH_PROFILE_NAMES, 'deflection', 'angular-deflection', 'edge-angular-deflection', 'with-edges', 'heal',
+  'no-heal', 'heal-on', 'heal-off', 'heal-fit', 'timeout', 'cache', 'cache-size', 'encoding'] as const;
 
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
     unlitLines: o.unlitLines, extras: o.extras, meshRecords: o.meshRecords, compression: o.compression,
-    dracoPositionBits: o.dracoBits,
-    instancing: o.instancing, keepEmpty: o.keepEmpty, ...(o.unit !== undefined ? { unit: o.unit } : {}) };
+    dracoPositionBits: o.dracoBits, instancing: o.instancing, manifold: o.manifold, keepEmpty: o.keepEmpty,
+    ...(o.unit !== undefined ? { unit: o.unit } : {}) };
 }
 
 const BACKENDS: Record<string, { module: string; export: string }> = {
@@ -176,6 +231,9 @@ const degrees = (rad: number) => (rad * 180) / Math.PI;
 const describe = (d: Deflections) => `${d.linearDeflection} mm, ${+degrees(d.angularDeflection).toFixed(2)} deg, `
   + `edges ${+degrees(edgeAngle(d)).toFixed(2)} deg`;
 
+const INPUT_LINES = INPUT_FORMAT_NAMES
+  .map((k) => `  ${k.padEnd(10)} ${INPUT_FORMATS[k].extensions.join(', ').padEnd(25)} ${INPUT_FORMATS[k].description}`)
+  .join('\n');
 const FORMAT_LINES = Object.entries(FORMATS)
   .map(([k, f]) => `  ${k.padEnd(10)} ${f.extensions.join(', ').padEnd(12)} ${f.description}`).join('\n');
 /** parseArgs' options for the profiles' and targets' switches (--coarse, --rendering, ...), from their names. */
@@ -186,17 +244,25 @@ const TARGET_SWITCHES = TARGET_NAMES.map((n) => `--${n}`).join(', ');
 const PROFILE_LINES = MESH_PROFILE_NAMES.map((n) => `${' '.repeat(29)}${n.padEnd(8)}${describe(MESH_PROFILES[n])}`)
   .join('\n');
 
-const USAGE = `Usage: kerne-cli convert [options] <file.stp | file.stpZ | -> -o <output>
+const USAGE = `Usage: kerne-cli convert [options] <input | -> -o <output>
 
-Converts a STEP file to a tessellated format, or to STEP again, chosen by the output's extension or --format. '-'
-reads standard input; '-o -' writes standard output (with --format).
+Converts a model file to a tessellated format, or to STEP, chosen by the output's extension or --format. The input's
+format is its extension's, or --input-format's (else STEP); '-' reads standard input; '-o -' writes standard output
+(with --format). A STEP file's B-rep parts are healed and meshed; the other formats' parts are meshes, written as
+the file has them (judged under the target), so the B-rep options don't apply to them.
 
-Formats:
+Input formats:
+${INPUT_LINES}
+
+Output formats:
 ${FORMAT_LINES}
 
 Options:
   -o, --output <file>      the output file
   -f, --format <format>    the output format, whatever the extension
+  -i, --input-format <format>
+                           the input's format, whatever its extension (standard input: default STEP); a .gltf's
+                           buffers and an OBJ's MTL files are read beside it
   -b, --backend <name>     kerne (our own tessellator, tess-kerne; the default), occt or smlib
       --fallback <name>    the backend for parts the first fails (faces without triangles or wrong by their
                            measures, open edges, errors): occt, smlib, kerne or none (default smlib, kerne for
@@ -225,8 +291,8 @@ ${PROFILE_LINES}
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
       --unit <mm|cm|m|in|ft>
-                           the length unit written (default: STEP and 3MF the source's, else mm; glTF m, its
-                           convention, which other readers assume whatever is written)
+                           the length unit written (default: STEP and 3MF the source's, else mm; glTF and OBJ m,
+                           their convention, which other readers assume whatever is written; STL mm)
       --with-edges         write B-rep edges (not 3MF, which has no lines)
       --with-curves        write wireframe curves and points (not 3MF)
       --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (not 3MF)
@@ -250,16 +316,21 @@ ${PROFILE_LINES}
                            a node per placement)
       --gltf-separate-bin  .gltf: the buffer in a .bin beside it, named after it, instead of embedded as base64
                            (a third bigger); not to standard output
+      --gltf-manifold      EXT_mesh_manifold on each part mesh whose vertices are one by the model's topology and
+                           form an oriented 2-manifold, so readers needn't weld (needs --gltf-compression
+                           meshopt or none)
       --3mf-colorgroup     3MF: colours as the Materials extension's colorgroup (print colours, opaque) instead
                            of basematerials (display colours)
       --3mf-assembly       3MF: one build item, the assembly as components, instead of an item per placed part
       --3mf-surfaces       3MF: meshes that aren't closed manifolds, and parts the source says are open, as
                            surface objects instead of left out
+      --stl-ascii          STL: ASCII rather than binary
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
       --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
                            a B-rep part's beside its exact geometry, for readers that can't mesh it, a part without
                            a B-rep's as its shape; without it, no meshes, and a part without a B-rep isn't written
+                           (always on from input without B-reps)
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
@@ -336,12 +407,51 @@ ${PROFILE_LINES}
 `;
 
 /**
- * The scene of a STEP file, the file dropped. In a function of its own: a local of convert's, though dead, stays in
- * its suspended frame's registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
+ * The scene of the input (a file, or `-` standard input) in its format, the file dropped; `name` names an STL's part
+ * and an OBJ's root. A STEP file is read as it streams in, unhealed; another format's whole, with the files it names
+ * beside it (resourcesNamed; a .gltf's by URI, decoded) that are there (none from standard input): one missing is the
+ * importer's to say. In a function of its own: a local of convert's, though dead, stays in its suspended frame's
+ * registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
  */
-async function importScene(source: Parameters<typeof readStep>[0], encoding: TextEncoding | 'auto'):
-  Promise<Scene> {
-  return (await importStep(await readStep(source, { encoding }), { heal: { heal: false } })).scene;
+async function importScene(input: string, stdin: Readable, format: InputFormat, name: string,
+  encoding: TextEncoding | 'auto'): Promise<Scene> {
+  if (format === 'step') {
+    const source = input === '-' ? (Readable.toWeb(stdin) as ReadableStream<Uint8Array>) : fs.readFileSync(input);
+    return (await importStep(await readStep(source, { encoding }), { heal: { heal: false } })).scene;
+  }
+  // (Copies: a Buffer from readFileSync may view a pooled ArrayBuffer, which glTF-Transform reads whole.)
+  const bytes = input === '-' ? await bytesOf(stdin) : new Uint8Array(fs.readFileSync(input));
+  const resources: Record<string, Uint8Array> = {};
+  if (input !== '-') {
+    for (const named of resourcesNamed(format, bytes)) {
+      let file: string;
+      try {
+        file = path.join(path.dirname(input), format === 'gltf' ? decodeURIComponent(named) : named);
+      } catch {
+        continue;  // (A URI that doesn't decode: missing.)
+      }
+      if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+        resources[named] = new Uint8Array(fs.readFileSync(file));
+      }
+    }
+  }
+  const model: ModelInput = { format, bytes, resources, name };
+  return importModel(model);
+}
+
+/** A stream's bytes, whole. */
+async function bytesOf(stream: Readable): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for await (const c of stream) {
+    const b = typeof c === 'string' ? Buffer.from(c) : c as Uint8Array;
+    chunks.push(b);
+    n += b.length;
+  }
+  const out = new Uint8Array(n);
+  let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.length; }
+  return out;
 }
 
 /** --heal-on's or --heal-off's fixes (an alias, cad-heal's FIX_ALIASES, as its fixes), or the usage error. */
@@ -381,7 +491,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       options: {
         output: { type: 'string', short: 'o' },
         format: { type: 'string', short: 'f' },
-        backend: { type: 'string', short: 'b', default: 'kerne' },
+        'input-format': { type: 'string', short: 'i' },
+        backend: { type: 'string', short: 'b' },
         fallback: { type: 'string' },
         'min-angle': { type: 'string' },
         'cap-ceiling': { type: 'string' },
@@ -404,11 +515,13 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         'gltf-draco-bits': { type: 'string' },
         'gltf-separate-bin': { type: 'boolean', default: false },
         'gltf-instancing': { type: 'boolean', default: false },
+        'gltf-manifold': { type: 'boolean', default: false },
         '3mf-colorgroup': { type: 'boolean', default: false },
         '3mf-assembly': { type: 'boolean', default: false },
         '3mf-surfaces': { type: 'boolean', default: false },
+        'stl-ascii': { type: 'boolean', default: false },
         'step-schema': { type: 'string' },
-        encoding: { type: 'string', default: 'auto' },
+        encoding: { type: 'string' },
         subtree: { type: 'string' },
         'step-meshes': { type: 'boolean', default: false },
         heal: { type: 'boolean', default: false },
@@ -465,7 +578,20 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   const format = FORMATS[formatName];
   if (!format) return no('unknownFormat', { format: formatName });
-  const gltfGiven = (['gltf-separate-bin', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing'] as const).find(
+  const input = args.positionals[0]!;
+  const inputText = o['input-format'];
+  if (inputText !== undefined && !Object.hasOwn(INPUT_FORMATS, inputText)) {
+    return no('notAllowed', { option: 'input-format', given: inputText, allowed: [...INPUT_FORMAT_NAMES] });
+  }
+  // (A name with no format's extension, or standard input (`-`, which has none), is read as STEP.)
+  const inputFormat = (inputText as InputFormat | undefined) ?? formatOf(input) ?? 'step';
+  const brepInput = INPUT_FORMATS[inputFormat].brep;
+  const brepOnly = BREP_OPTIONS.find((f) => (o as Record<string, unknown>)[f] !== undefined
+    && (o as Record<string, unknown>)[f] !== false);
+  if (!brepInput && brepOnly) return no('needsBrep', { option: brepOnly, format: inputFormat });
+  const backendName = o.backend ?? 'kerne';
+  const gltfGiven = (['gltf-separate-bin', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing',
+    'gltf-manifold'] as const).find(
     (f) => o[f] !== undefined && o[f] !== false);
   if (gltfGiven && !format.gltf) return no('onlyFor', { option: gltfGiven, format: 'gltf' });
   const compression = (o['gltf-compression'] ?? 'draco') as Compression;
@@ -475,6 +601,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (o['gltf-draco-bits'] !== undefined && compression !== 'draco') {
     return no('needs', { option: 'gltf-draco-bits', needs: 'draco' });
   }
+  if (o['gltf-manifold'] && compression === 'draco') return no('needs', { option: 'gltf-manifold', needs: 'notDraco' });
   const dracoBits = Number(o['gltf-draco-bits'] ?? 14);
   if (!(Number.isInteger(dracoBits) && dracoBits >= 1 && dracoBits <= 30)) {
     return no('badNumber', { option: 'gltf-draco-bits', rule: 'range', min: 1, max: 30 });
@@ -487,6 +614,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (o['gltf-separate-bin'] && !format.sidecar) {
     return no('onlyFor', { option: 'gltf-separate-bin', format: 'gltfFile' });
   }
+  if (o['stl-ascii'] && formatName !== 'stl') return no('onlyFor', { option: 'stl-ascii', format: 'stl' });
+  const refused = format.refuses?.find((f) => o[f]);
+  if (refused) return no('notFor', { option: refused, format: format.notForName! });
   const stepGiven = (['step-schema', 'step-meshes'] as const).find((f) => o[f] !== undefined && o[f] !== false);
   if (stepGiven && !format.step) return no('onlyFor', { option: stepGiven, format: 'step' });
   const meshOnly = ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-hidden', 'keep-empty'] as const;
@@ -496,7 +626,11 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (!['ap242', 'ap214'].includes(stepSchema)) {
     return no('notAllowed', { option: 'step-schema', given: stepSchema, allowed: ['ap242', 'ap214'] });
   }
-  if (o['step-meshes'] && stepSchema === 'ap214') return no('needs', { option: 'step-meshes', needs: 'ap242' });
+  // (Input without B-reps has only meshes to write.)
+  const stepMeshes = o['step-meshes'] || !brepInput;
+  if (stepMeshes && format.step && stepSchema === 'ap214') {
+    return no('needs', { option: o['step-meshes'] ? 'step-meshes' : 'step-schema', needs: 'ap242' });
+  }
   // (STEP's only extras are the records, asked for by --mesh-records; glTF's and 3MF's records sit in our extras.)
   if (o.extras && format.step) return no('notFor', { option: 'extras', format: 'step' });
   if (o['mesh-records'] && !format.step && !o.extras) return no('needs', { option: 'mesh-records', needs: 'extras' });
@@ -506,7 +640,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   const unit = unitName === undefined ? undefined : LENGTH_UNITS[unitName as LengthUnitName];
   // Whether parts are meshed: always, but for STEP without --step-meshes.
-  const meshing = !format.step || o['step-meshes'];
+  const meshing = !format.step || stepMeshes;
   const targetGiven = targetsGiven[0];
   if (targetGiven && !meshing) return no('needs', { option: targetGiven[1].split(' ')[0]!, needs: 'meshes' });
   const meshOpt = (['all-or-nothing', 'keep-failing-faces', 'mesh-records'] as const).find((f) => o[f]);
@@ -517,18 +651,18 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // (Every mesh is made for a target; none only where nothing is meshed.)
   const target = meshing ? TARGETS[targetGiven?.[0] ?? format.target] : undefined;
   const keepFailingFaces = o['keep-failing-faces'] || o['keep-failing'];
-  const embed = !o['gltf-separate-bin'];
-  if (format.sidecar && !embed && o.output === '-') {
-    return no('sidecarToStdout', { format: formatName, sidecar: format.sidecar });
+  const separate = format.sidecar !== undefined && (format.sidecarAlways || o['gltf-separate-bin']);
+  if (separate && o.output === '-') {
+    return no('sidecarToStdout', { format: formatName, sidecar: format.sidecar! });
   }
-  const backend = BACKENDS[o.backend];
-  if (!backend) return no('notAllowed', { option: 'backend', given: o.backend, allowed: Object.keys(BACKENDS) });
-  const fallbackName = o.fallback ?? (o.backend === 'smlib' ? 'kerne' : 'smlib');
+  const backend = BACKENDS[backendName];
+  if (!backend) return no('notAllowed', { option: 'backend', given: backendName, allowed: Object.keys(BACKENDS) });
+  const fallbackName = o.fallback ?? (backendName === 'smlib' ? 'kerne' : 'smlib');
   const fallback = fallbackName === 'none' ? undefined : BACKENDS[fallbackName];
   if (fallbackName !== 'none' && !fallback) {
     return no('notAllowed', { option: 'fallback', given: fallbackName, allowed: [...Object.keys(BACKENDS), 'none'] });
   }
-  if (fallbackName === o.backend) return no('fallbackIsBackend', { backend: o.backend });
+  if (fallbackName === backendName) return no('fallbackIsBackend', { backend: backendName });
   // (The first number refused, said after all are read.)
   let bad: ConvertRefusal | undefined;
   const number = (name: string, text: string | undefined, fallback: number, positive: boolean) => {
@@ -585,7 +719,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (o['cache-size'] !== undefined && o.cache === undefined) {
     return no('needs', { option: 'cache-size', needs: 'cache' });
   }
-  const kerne = o.backend === 'kerne' || fallbackName === 'kerne';
+  const kerne = backendName === 'kerne' || fallbackName === 'kerne';
   const runAs = o['run-as'];
   if (runAs !== undefined && runAs !== 'native' && runAs !== 'wasm') {
     return no('notAllowed', { option: 'run-as', given: runAs, allowed: ['native', 'wasm'] });
@@ -596,7 +730,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (o['keep-failing'] && o.cache !== undefined) return no('together', { options: ['keep-failing', 'cache'] });
   if (o.verbose && o.quiet) return no('together', { options: ['verbose', 'quiet'] });
   if (o.heal && o['no-heal']) return no('together', { options: ['heal', 'no-heal'] });
-  const encoding = o.encoding as TextEncoding | 'auto';
+  const encoding = (o.encoding ?? 'auto') as TextEncoding | 'auto';
   if (encoding !== 'auto' && !(TEXT_ENCODINGS as readonly string[]).includes(encoding)) {
     return no('notAllowed', { option: 'encoding', given: encoding, allowed: ['auto', ...TEXT_ENCODINGS] });
   }
@@ -608,20 +742,20 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   const both = healOn.find((f) => healOff.includes(f));
   if (both) return no('fixTwice', { fix: both });
-  const healing = !o['no-heal'] && (o.heal || healOn.length > 0 || healOff.length > 0 || o['heal-fit'] !== undefined
+  const healing = brepInput && !o['no-heal'] && (o.heal || healOn.length > 0 || healOff.length > 0
+    || o['heal-fit'] !== undefined
     || HEAL_BY_DEFAULT);
   const fixes = Object.fromEntries([...healOn.map((f) => [f, true]), ...healOff.map((f) => [f, false])]);
 
-  const input = args.positionals[0]!;
-  const name = input === '-' ? 'stdin' : path.basename(input).replace(/\.(stp|step|p21|stpz)$/i, '');
+  const name = input === '-' ? 'stdin' : formatOf(input) ? path.basename(input, path.extname(input))
+    : path.basename(input);
   const times = { import: 0, heal: 0, tessellate: 0, export: 0 };
   let t = performance.now();
   const lap = (k: keyof typeof times) => { const now = performance.now(); times[k] += now - t; t = now; };
 
   let scene: Scene;
   try {
-    scene = await importScene(input === '-' ? (Readable.toWeb(io.stdin) as ReadableStream<Uint8Array>)
-      : fs.readFileSync(input), encoding);
+    scene = await importScene(input, io.stdin, inputFormat, name, encoding);
   } catch (e) {
     return no('read', { input, ...said(e) });
   }
@@ -645,7 +779,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   if (out !== io.stdout) out.on('error', (e: Error) => { outError = e; out.emit('drain'); });
   // The sidecar (glTF's .bin): beside the output, named after it.
-  const sidecar = format.sidecar && !embed ? `${path.basename(o.output, path.extname(o.output))}${format.sidecar}` : '';
+  const sidecar = separate ? `${path.basename(o.output, path.extname(o.output))}${format.sidecar}` : '';
   const sidecarPath = path.join(path.dirname(o.output), sidecar);
   let sidecarWritten = false;
   // On a failure after this, no partial file is left (and nothing removed that this run didn't write).
@@ -669,9 +803,10 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   let triage: typeof triageJob = triageJob;
   // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
   // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
-  // are CHECK.noJudge, said once.)
+  // stay CHECK.unmeasured, said once.)
   let oracleFailed: string | undefined;
-  if (meshing) try {
+  // (Input without B-reps: nothing to mesh, so no backend.)
+  if (meshing && brepInput) try {
     oracleFailed = await oracleHere();
     const store = o.cache === undefined ? undefined : new FileStore({ dir: o.cache, maxBytes: cacheMb * 2 ** 20 });
     const make = async (name: string, b: { module: string; export: string }): Promise<Tessellator> => {
@@ -702,7 +837,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       }
       return t;
     };
-    tess = await make(o.backend, backend);
+    tess = await make(backendName, backend);
     // (Results tidied in the primary's pool, the fallback's and tessellateScene's, so a large part's tidy doesn't
     // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
     if (pool) {
@@ -716,7 +851,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     await tess.init();
   } catch (e) {
     abandon();
-    return no('backendStart', { backend: o.backend, ...(fallback ? { fallback: fallbackName } : {}),
+    return no('backendStart', { backend: backendName, ...(fallback ? { fallback: fallbackName } : {}),
       said: (e as Error).message });
   }
 
@@ -853,7 +988,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       name, doubleSided: o['double-sided'], keepHidden: o['keep-hidden'], sidecar, unlitLines: o['unlit-lines'],
       colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
       meshRecords: o['mesh-records'],
-      compression, dracoBits, instancing: o['gltf-instancing'], keepEmpty: o['keep-empty'], stepSchema,
+      compression, dracoBits, instancing: o['gltf-instancing'], manifold: o['gltf-manifold'],
+      keepEmpty: o['keep-empty'], stepSchema, stlAscii: o['stl-ascii'],
       // (STEP has a target only with --step-meshes.)
       ...(target ? { stepMeshes: target.name } : {}), ...(unit !== undefined ? { unit } : {}),
     });

@@ -15,7 +15,11 @@ export type SplitOfBy = 'topology' | 'position';
 
 /** A mesh's classes as its fields hold them. */
 export interface SplitClasses {
+  /**
+   * Vertex i is a split of `splitOf[i]`, its class's smallest index; absent with `splitOfBy`, every vertex its own.
+   */
   splitOf?: Uint32Array;
+  /** How the classes were made; absent (with `splitOf` absent too), the classes unknown. */
   splitOfBy?: SplitOfBy;
 }
 
@@ -198,6 +202,19 @@ export function splitByPosition(positions: Float32Array, indices: Uint32Array): 
   return splitPerFan(stored(splitOf, 'position'), indices);
 }
 
+/**
+ * A mesh read from a file without a model (no topology to say which vertices are one point) given its classes by
+ * welding exact positions, once (splitByPosition; `position`); one whose classes are known is left as it is. In place.
+ */
+export function classesByPosition<T extends SplitClasses & { positions: Float32Array; indices: Uint32Array }>(m: T):
+  T {
+  if (m.splitOfBy) return m;
+  const c = splitByPosition(m.positions, m.indices);
+  if (c.splitOf) m.splitOf = c.splitOf;
+  m.splitOfBy = 'position';
+  return m;
+}
+
 /** Each vertex's representative: `splitOf[v]`, or v itself where the classes are the identity or unknown. */
 export function representative(m: SplitClasses, v: number): number {
   return m.splitOf ? m.splitOf[v]! : v;
@@ -293,18 +310,32 @@ export function splitAfterRenumber(m: SplitClasses, renum: Int32Array, count: nu
 /**
  * The classes of meshes laid end to end (each one's vertices after the ones before it; `positions` all of them):
  * known only where every one's are. Where all are by topology, each keeps its own (points shared across them are the
- * join's to pair); else they're welded again by position, since a weld's classes span the whole mesh.
+ * join's to pair), but meshes with one `source` are copies of one vertex array (glTF primitives sharing a POSITION
+ * accessor): vertex i of each a split of the first's vertex i's representative. Else they're welded again by
+ * position, since a weld's classes span the whole mesh.
  */
-export function splitConcat(parts: readonly (SplitClasses & { vertices: number })[], positions: Float32Array,
-  indices: Uint32Array): SplitClasses {
+export function splitConcat(parts: readonly (SplitClasses & { vertices: number; source?: unknown })[],
+  positions: Float32Array, indices: Uint32Array): SplitClasses {
   if (!parts.every((p) => p.splitOfBy)) return {};
   if (!parts.every((p) => p.splitOfBy === 'topology')) return splitByPosition(positions, indices);
   const by: SplitOfBy = 'topology';
-  if (!parts.some((p) => p.splitOf)) return { splitOfBy: by };
-  const out = new Uint32Array(parts.reduce((n, p) => n + p.vertices, 0));
-  let base = 0;
+  const firstOf = new Map<unknown, { base: number; vertices: number }>();
+  const shares = (p: (typeof parts)[number]) => p.source !== undefined
+    && firstOf.get(p.source)?.vertices === p.vertices;
+  let base = 0, shared = false;
   for (const p of parts) {
-    if (p.splitOf) for (let v = 0; v < p.vertices; v++) out[base + v] = base + p.splitOf[v]!;
+    if (shares(p)) shared = true;
+    else if (p.source !== undefined && !firstOf.has(p.source)) firstOf.set(p.source, { base, vertices: p.vertices });
+    base += p.vertices;
+  }
+  if (!shared && !parts.some((p) => p.splitOf)) return { splitOfBy: by };
+  const out = new Uint32Array(base);
+  base = 0;
+  for (const p of parts) {
+    const first = p.source !== undefined ? firstOf.get(p.source) : undefined;
+    if (first && first.base !== base && first.vertices === p.vertices) {
+      for (let v = 0; v < p.vertices; v++) out[base + v] = out[first.base + v]!;
+    } else if (p.splitOf) for (let v = 0; v < p.vertices; v++) out[base + v] = base + p.splitOf[v]!;
     else for (let v = 0; v < p.vertices; v++) out[base + v] = base + v;
     base += p.vertices;
   }

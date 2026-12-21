@@ -26,15 +26,24 @@ import { RECORDS_VERSION } from './records.ts';
 import { leafParts } from './leaf.ts';
 import { identity, multiply, scaling } from './walk.ts';
 import { scalePart } from './mesh.ts';
+import { classesByPosition, splitConcat, type SplitOfBy } from './split.ts';
+import { dropRepeatedIds, isNodeId } from './scene-ids.ts';
 
+/** A node id from our extras, as a node's spread: absent where it isn't a valid one (isNodeId). */
+const idOf = (v: unknown): { id?: number } => (isNodeId(v) ? { id: v } : {});
+
+/** A node's or mesh's extras, as the file holds them (glTF's `extras`); ours where the file is ours. */
 export type TreeExtras = { [key: string]: unknown };
 
 /** A material as the file has it: sRGB colour and opacity; our extras' scene material index where present. */
 export interface TreeMaterial {
   /** The file's identity for it (shared materials, one scene material). */
   key: string;
+  /** Its name. */
   name?: string;
+  /** RGB in [0, 1], sRGB. */
   color: Vec3;
+  /** 1 opaque, 0 invisible. */
   opacity: number;
   /** Our extras: the scene material it was. */
   index?: number;
@@ -44,8 +53,11 @@ export interface TreeMaterial {
 export interface TreeMesh {
   /** The file's identity for the geometry and its materials (the same key: one part, shared). */
   key: string;
+  /** What it draws. */
   mode: 'triangles' | 'lines' | 'points';
+  /** 3 numbers a vertex, in the node's coordinates. */
   positions: Float32Array;
+  /** 3 numbers a vertex: its normal. */
   normals?: Float32Array;
   /** Triangles or segments (pairs); absent: the vertices in order. */
   indices?: Uint32Array;
@@ -58,15 +70,33 @@ export interface TreeMesh {
   extras?: TreeExtras;
   /** Draco with our extras: each vertex's face, an index into `extras.faces` (65535: none). */
   vertexFaces?: ArrayLike<number>;
+  /**
+   * Which vertices are one point where the file says (Mesh's fields, split.ts): vertex i a split of `splitOf[i]`.
+   * Absent: the file doesn't say, and the scene's mesh is welded by position.
+   */
+  splitOf?: Uint32Array;
+  /** How the file's classes were made (with `splitOf`, or alone: every vertex its own). */
+  splitOfBy?: SplitOfBy;
+  /**
+   * Meshes with one `vertexSource` are copies of one vertex array (glTF primitives sharing a POSITION accessor), with
+   * the same classes: where they're joined, vertex i of each is one point with vertex i of the first (splitConcat).
+   */
+  vertexSource?: unknown;
 }
 
+/** A node of the file's tree: its transform, what it draws and its children. */
 export interface TreeNode {
+  /** Its name. */
   name: string;
   /** Its transform within its parent, column-major, in the file's units. */
   matrix: Mat4;
+  /** False: hidden (glTF's KHR_node_visibility). */
   visible: boolean;
+  /** The file's extras on it. */
   extras?: TreeExtras;
+  /** What it draws itself. */
   meshes: TreeMesh[];
+  /** Its children, in the file's order. */
   children: TreeNode[];
 }
 
@@ -257,7 +287,19 @@ function triangles(meshes: TreeMesh[]): { mesh: Mesh; faceMaterial: Map<number, 
   const known = faces.some((f) => f.source !== null);
   const mesh: Mesh = { origin: [0, 0, 0], positions, indices: Uint32Array.from(indices), faces: known ? faces : [] };
   if (normals) mesh.normals = normals;
+  Object.assign(mesh, joinedClasses(meshes, mesh));
   return { mesh, faceMaterial, groups };
+}
+
+/**
+ * The classes of meshes laid end to end in `mesh` (their vertices in order, as triangles() and a node of several
+ * foreign meshes lay them): where every one's file says (splitConcat).
+ */
+function joinedClasses(meshes: TreeMesh[], mesh: Mesh): Pick<Mesh, 'splitOf' | 'splitOfBy'> {
+  return splitConcat(meshes.map((m) => ({ ...m.splitOf ? { splitOf: m.splitOf } : {},
+    ...m.splitOfBy ? { splitOfBy: m.splitOfBy } : {}, vertices: m.positions.length / 3,
+    ...m.vertexSource !== undefined ? { source: m.vertexSource } : {} })), mesh.positions,
+  mesh.indices);
 }
 
 /** Our part node's mesh: its triangles, and its children's edges, curves and points. */
@@ -311,7 +353,8 @@ function placementOf(ch: TreeNode, part: number): PartRef {
 function ourPart(ch: TreeNode, b: Builder): number {
   // (The node named as its placement is; the part's own name in our extras, from 2026-11-01.)
   const name = typeof ch.extras?.partName === 'string' ? ch.extras.partName : ch.name;
-  const i = b.part(`ours:${num(ch.extras?.part)}`, () => ({ name, sources: sourcesOf(ch.extras?.sources),
+  const i = b.part(`ours:${num(ch.extras?.part)}`, () => ({ ...idOf(ch.extras?.partId), name,
+    sources: sourcesOf(ch.extras?.sources),
     properties: propertiesOf(ch.extras?.properties), origin: [0, 0, 0] as Vec3,
     ...(typeof ch.extras?.closed === 'boolean' ? { closed: ch.extras.closed } : {}),
     ...(measuresFrom(ch.extras?.measures) ? { measures: measuresFrom(ch.extras?.measures)! } : {}) }));
@@ -364,7 +407,8 @@ function fromOurs(root: TreeNode, b: Builder): { roots: Occurrence[]; rootParts:
   const byNode = new Map<TreeNode, Comp>();
   const isPart = (n: TreeNode) => num(n.extras?.part) !== undefined;
   const compOf = (n: TreeNode): number | undefined => num(obj(n.extras?.component)?.index);
-  const occurrence = (n: TreeNode, component: number, compName: string): Occurrence => ({ component,
+  const occurrence = (n: TreeNode, component: number, compName: string): Occurrence => ({ ...idOf(n.extras?.id),
+    component,
     transform: n.matrix, ...(n.name !== compName ? { name: n.name } : {}),
     sources: sourcesOf(n.extras?.sources), properties: propertiesOf(n.extras?.properties) });
   // (A child's index in its parent component, the last of its path, where it has one: siblings alike in name and
@@ -383,7 +427,8 @@ function fromOurs(root: TreeNode, b: Builder): { roots: Occurrence[]; rootParts:
     if (!c) {
       const ce = obj(n.extras?.component);
       const external = obj(n.extras?.external);
-      const comp: Component = { name: typeof ce?.name === 'string' ? ce.name : n.name, sources: sourcesOf(ce?.sources),
+      const comp: Component = { ...idOf(ce?.id), name: typeof ce?.name === 'string' ? ce.name : n.name,
+        sources: sourcesOf(ce?.sources),
         properties: propertiesOf(ce?.properties), parts: [], children: [],
         ...(external && typeof external.uri === 'string' ? { external: { uri: external.uri,
           ...(typeof external.format === 'string' ? { format: external.format } : {}) } } : {}) };
@@ -532,6 +577,7 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
         }
         mesh = { origin: [0, 0, 0], positions: pos, indices: ix, faces };
         if (nor) mesh.normals = nor;
+        Object.assign(mesh, joinedClasses(tris, mesh));
       }
       if (edges.length && mesh.indices.length) Object.assign(mesh, edgesOf(edges));
       const placed = (list: { m: TreeMesh; matrix: Mat4 }[], pairs: boolean): number[] => list.flatMap(({ m,
@@ -677,6 +723,8 @@ function otherMesh(m: TreeMesh): Mesh {
   });
   const mesh: Mesh = { origin: [0, 0, 0], positions: m.positions, indices, faces: m.groups.length > 1 ? faces : [] };
   if (m.normals) mesh.normals = m.normals;
+  if (m.splitOf) mesh.splitOf = m.splitOf;
+  if (m.splitOfBy) mesh.splitOfBy = m.splitOfBy;
   return mesh;
 }
 
@@ -729,6 +777,18 @@ export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: 
     if (k !== undefined) r.transform = multiply(r.transform, scaling(1 / k));
   };
   if (b.partUnits.size) for (const r of [...b.components.flatMap((c) => c.parts), ...rootParts]) unscale(r);
+  // Ours: the written ids' counter (the importers give the nodes without an id theirs above it, giveSceneIds), and
+  // the materials' ids by their index.
+  if (ours && isNodeId(root.extras?.nextId)) scene.nextId = root.extras.nextId;
+  if (ours && Array.isArray(root.extras?.materialIds)) {
+    root.extras.materialIds.forEach((id: unknown, i: number) => {
+      const m = b.materials[i];
+      if (m && isNodeId(id)) m.id = id;
+    });
+  }
+  // A node made again under each placement of a pruned component (restored instances) holds the ids written for the
+  // one: every copy but the first given fresh ones.
+  if (ours) dropRepeatedIds(scene);
   const bounds = ours ? boundsFrom(root.extras?.bounds) : undefined;
   if (bounds) scene.bounds = bounds;
   // The source's unit: our extras' (the file we exported from), else the format's (metres; `frame` scales by it).
@@ -738,5 +798,7 @@ export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: 
   if (axes) scene.fileAxes = axes;
   // (Our files written before 2026-11-01 placed a leaf product as a component holding its part.)
   leafParts(scene);
+  // Which vertices are one point: the file's meshes say only by position.
+  for (const part of scene.parts) for (const mesh of part.meshesFromFile ?? []) classesByPosition(mesh);
   return { scene, diagnostics: b.diagnostics };
 }

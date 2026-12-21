@@ -14,7 +14,7 @@ import { coded, messageOf } from './codes.ts';
 import { InvariantError } from './errors.ts';
 import { edgeUsers, openEdges, openEdgesCount, openEdgesError } from './open-edges.ts';
 import { nearestOnPolyline } from './nearest.ts';
-import { recordSewn } from './records.ts';
+import { recordEdgesAgain, recordSewn } from './records.ts';
 import { faceNeighbours, splitAfterTouch, withSplit } from './split.ts';
 import type { Diagnostic } from './scene.ts';
 import type { TessellationResult } from './tessellator.ts';
@@ -45,6 +45,7 @@ export const JOIN_SKIP_WORDS = {
  */
 export type SplitFlipsWhy = 'fanTurns' | 'moveTurns' | 'twoSplits' | 'cutOverlaps';
 
+/** What joinEdges did to a result's open edges, and why it left the rest. */
 export interface Joined {
   /** The result, joined (`r` itself where nothing was). */
   result: TessellationResult;
@@ -646,13 +647,26 @@ export const joinedMessage = (edges: number[]): string => messageOf('mesh.joined
  */
 export function joinResult(d: BrepData, r: TessellationResult, deflection: number, joined?: Joined):
   TessellationResult {
-  const sewn = (x: TessellationResult, open: readonly number[]): TessellationResult => (x.records
-    ? { ...x, records: recordSewn(x.records, d, open, !!(x.edges && x.edgePositions), x) } : x);
+  // (The edges whose polylines the join made again, of the points it joined, are measured again: crit-edge-distance.)
+  const sewn = (x: TessellationResult, open: readonly number[], rewritten: readonly number[] = []):
+    TessellationResult => {
+    if (!x.records) return x;
+    const records = recordSewn(x.records, d, open, !!(x.edges && x.edgePositions), x);
+    return { ...x, records: records.edges && rewritten.length
+      ? { ...records, edges: recordEdgesAgain(records.edges, d, x, rewritten) } : records };
+  };
   if (!openEdgesCount(r.diagnostics)) return sewn(r, []);
   const j = joined ?? joinEdges(d, r, deflection);
   if (!j.joined.length) return sewn(r, j.open);
   const diagnostics: Diagnostic[] = [coded('info', 'mesh.joined', { edges: j.joined }),
     ...r.diagnostics.filter((x) => !openEdgesCount([x]))];
   if (j.open.length) diagnostics.push(openEdgesError(j.open));
-  return sewn({ ...j.result, diagnostics }, j.open);
+  return sewn({ ...j.result, diagnostics }, j.open, rewrittenEdges(j));
+}
+
+/** The edges whose polylines a join made again: those it joined, and those joined but still open. */
+export function rewrittenEdges(j: Pick<Joined, 'joined' | 'skipped'>): number[] {
+  const out = [...j.joined];
+  for (const [id, why] of j.skipped) if (why === 'stillOpen') out.push(id);
+  return out.sort((a, b) => a - b);
 }

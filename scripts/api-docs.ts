@@ -86,7 +86,6 @@ export function entryPoints(root = repo): { file: string; name: string }[] {
  * test/api-docs.test.ts fails.
  */
 export const DOCS_PENDING: Record<string, string> = {
-  'cad-scene': 'its API is reworked by the mesh slots (docs/plans/2026-12-11-mesh-slots-plan.md)',
   'cad-brep': 'its TypeScript geometry moves onto cad-geom',
 };
 

@@ -476,11 +476,11 @@ test('convert: usage errors and failures', async () => {
   await usage([], 'inputs', { given: 0 });
   await usage([input], 'noOutput', {});
   await usage([input, '-o', '-'], 'stdoutNeedsFormat', {});
-  await usage([input, '-o', path.join(tmp, 'x.obj')], 'formatFromName', { name: '.obj' });
+  await usage([input, '-o', path.join(tmp, 'x.ply')], 'formatFromName', { name: '.ply' });
   // (three.js JSON, removed.)
   await usage([input, '-o', path.join(tmp, 'x.json')], 'formatFromName', { name: '.json' });
   await usage([input, '-o', scratch, '-f', 'threejs'], 'unknownFormat', { format: 'threejs' });
-  await usage([input, '-o', scratch, '-f', 'stl'], 'unknownFormat', { format: 'stl' });
+  await usage([input, '-o', scratch, '-f', 'ply'], 'unknownFormat', { format: 'ply' });
   await usage([input, '-o', scratch, '-b', 'nope'], 'notAllowed', { option: 'backend', given: 'nope',
     allowed: ['occt', 'smlib', 'kerne'] });
   await usage([input, '-o', scratch, '--encoding', 'ebcdic'], 'notAllowed', { option: 'encoding', given: 'ebcdic',
@@ -609,9 +609,11 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
       proven.set(rd.str(brep, 'name')!, worst === 0 ? undefined : worst);
     }
     assert.equal(proven.size, back.parts.length);
+    // The stated chordal deviation takes the faces' edges too (tess-kerne bounds each edge's polyline), whose records
+    // the file's text form doesn't carry: every part's faces proven here, so each states one, at least their worst.
     for (const part of back.parts) {
       const want = proven.get(part.name), got = part.meshesFromFile![0]!.statedAccuracy?.chordal;
-      assert.ok(want === undefined ? got === undefined : Math.abs(got! - want) <= 1e-9 * want, `${part.name}: ${got}`);
+      assert.ok(want !== undefined && got !== undefined && got >= want * (1 - 1e-9), `${part.name}: ${want} ${got}`);
     }
     // Converted again under the same target and limits: a part whose mesh's records cover every face of its model,
     // each distance and angle measured, nothing withheld, writes that mesh from the file, unmeshed; the others are

@@ -6,17 +6,11 @@ import { init } from '@ncotb/cad-geom';
 import { compactCurves, healPart, trimsAsBases } from '../src/index.ts';
 import { ModelEdit } from '../src/edit.ts';
 import { assertRebuilt, cylinderSide, line2, unreferencedCurves, withoutUnreferenced } from './models.ts';
+import { seamTrimmed } from './fixtures.ts';
 
 const module = await init();
 const TWO_PI = 2 * Math.PI;
 
-// The cylinder's side whose seam-up use's p-curve is a trimmed line: the seam's edge has no range (its vertices give
-// [0, 5]) and no use range, the trim over [0, end] on the line u = 2 pi. A trim's end short of 5 by rounding has
-// healing write the edge's range onto it (the p-curve's domain): the trims are then the edge's range, and rule 4 takes
-// the basis. One farther off is kept, as the builder keeps it.
-const seamTrimmed = (end: number, start = 0) => cylinderSide({ seamUp: {
-  pcurve: { kind: 'trimmed', basis: 0, trim1: { parameter: start }, trim2: { parameter: end }, sense: true,
-    preference: 'unspecified' }, basis: line2([TWO_PI, 0], [0, 1]) } }).finish();
 const seamUp = (d: BrepData) => {
   for (let c = 0; c < rowCount(d, 'coedge'); c++) if (d.coedge.id[c] === 22) return c;
   throw new Error('no seam-up use');

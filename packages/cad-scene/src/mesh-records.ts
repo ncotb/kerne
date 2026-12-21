@@ -4,7 +4,7 @@
 // faces are keyed by their position in the file, since a re-import numbers faces by the file's instance ids. Decoding
 // is whole or nothing: a file whose records don't decode reads as unmeasured, never as records partly right.
 
-import { emptyRecords, RECORDS_VERSION, recordsJson } from './records.ts';
+import { edgesFromJson, emptyRecords, RECORDS_VERSION, recordsJson } from './records.ts';
 import type { Mesh, StatedAccuracy, TessellationParameters } from './scene.ts';
 import { TARGET_NAMES } from './targets.ts';
 import type { FaceRecords } from './tessellator.ts';
@@ -133,7 +133,10 @@ export function meshRecordsFromJson(j: unknown): MeshRecords | undefined {
     ...(withheld ? { withheldFaces: Array.from(withheld) } : {}) };
 }
 
-/** Records from meshRecordsJson's `records`: every column of this version's, as long as `entityId`, each fitting. */
+/**
+ * Records from meshRecordsJson's `records`: every column of this version's, as long as `entityId`, each fitting; its
+ * edges where it has them (absent: none, so crit-edge-distance is unchecked).
+ */
 function recordsFrom(j: unknown): FaceRecords | undefined {
   if (!j || typeof j !== 'object' || Array.isArray(j)) return undefined;
   const o = j as Record<string, unknown>, ids = o.entityId;
@@ -153,6 +156,11 @@ function recordsFrom(j: unknown): FaceRecords | undefined {
       c[k] = x;
     }
     out[name] = c;
+  }
+  if (o.edges !== undefined) {
+    const edges = edgesFromJson(o.edges);
+    if (!edges) return undefined;
+    out.edges = edges;
   }
   return out as unknown as FaceRecords;
 }

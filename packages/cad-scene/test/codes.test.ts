@@ -31,6 +31,9 @@ test('codes: each builder\'s message from its data', () => {
     edges: [{ kind: 'misoriented', uses: [[2, 1], [3, 1]], on: [9] }] }),
   'not a closed, oriented manifold over its closed shells: 1 mesh edge (1 used twice the same way: on edge #9, by #2 '
     + 'and #3) and 1 vertex whose triangles aren\'t one fan; faces #2');
+  assert.equal(messageOf('mesh.notManifold', { open: 8, misoriented: 0, nonManifold: 0, vertices: 0, faces: [21, 23],
+    edges: [], apart: 8 }), 'not a closed, oriented manifold over its closed shells: 8 mesh edges (8 used once (8 of '
+    + 'them closed only by position, not by the model)); faces #21, #23');
   assert.equal(messageOf('smlib.retried', { retried: 3, improved: 2 }), '3 faces meshed badly in their shells, meshed '
     + 'again alone, unhealed, healed, with shorter edges or larger (2 better so)');
   assert.equal(messageOf('smlib.folded', { count: 4 }),
@@ -174,6 +177,12 @@ test('codes: the verdicts\' and the fallback\'s messages from their data', () =>
     sampled: true }] }),
     'face #3: up to 0.5 mm off its surface where sampled, past 0.1; its normals up to 45 deg off where sampled, '
     + 'past 15 (a\'s mesh; an error under the rendering target\'s limits, so withheld)');
+  assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion:
+    'crit-edge-distance', value: 0.3, limit: 0.1, sampled: true, edge: 12 }, { criterion: 'crit-edge-distance',
+    value: 0.2, limit: 0.1 }], fallback: { by: 'b', criteria: ['crit-edge-distance'] } }),
+    'face #3: its edge #12 up to 0.3 mm off its curve where sampled, past 0.1; its edge up to 0.2 mm off its curve, '
+    + 'past 0.1 (a\'s mesh; an error under the rendering target\'s limits, so withheld); the fallback\'s (b) mesh of '
+    + 'it is in error too (an edge off its curve past the linear deflection)');
   assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'crit-manifold',
     value: 2 }], kept: true }),
     'face #3: 2 edges not manifold or not sewn (a\'s mesh; an error under the rendering target\'s limits, kept as '

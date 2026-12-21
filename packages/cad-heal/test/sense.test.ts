@@ -9,6 +9,7 @@ import { type FaceMeasure, init as initOracle } from '@ncotb/cad-oracle';
 import { cylinderSide, line2 } from './models.ts';
 import { type Diagnostic, healFix } from '@ncotb/cad-scene';
 import { freshIdsApart, healedAgain, rounded } from './util.ts';
+import { can } from './fixtures.ts';
 
 const module = await init();
 const on = { fixes: { loopSense: true } };
@@ -25,7 +26,7 @@ function halfCylinder({ wrong = false, topFree = false, pcurve = false } = {}): 
   const cyl = b.addSurface({ kind: 'cylinder', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 5 });
   const v = (p: number[], id: number) => b.addVertex({ point: p, id });
-  const A = v([5, 0, 0], 1), B = v([-5, 0, 0], 2), C = v([-5, 0, 10], 3), D = v([5, 0, 10], 4);
+  const A = v([5, 0, 0], 101), B = v([-5, 0, 0], 102), C = v([-5, 0, 10], 103), D = v([5, 0, 10], 104);
   const circle = (z: number) => b.addCurve({ kind: 'circle', position: { origin: [0, 0, z], axis: [0, 0, 1],
     xDir: [1, 0, 0] }, radius: 5 });
   const line = (p: number[], d: number[]) => b.addCurve({ kind: 'line', point: p, direction: d, magnitude: 1 });
@@ -63,7 +64,7 @@ function sphereCap({ wrong = false, free = false } = {}): BrepData {
   const sphere = b.addSurface({ kind: 'sphere', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 10 });
   const c = Math.cos(0.2), s = Math.sin(0.2);
-  const V0 = b.addVertex({ point: [10 * c, 0, -10 * s], id: 1 }), S = b.addVertex({ point: [0, 0, -10], id: 2 });
+  const V0 = b.addVertex({ point: [10 * c, 0, -10 * s], id: 101 }), S = b.addVertex({ point: [0, 0, -10], id: 102 });
   const lat = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, -10 * s], axis: [0, 0, 1],
     xDir: [1, 0, 0] }, radius: 10 * c }), start: V0, end: V0, sameSense: true, range: [0, 2 * Math.PI], id: 21 });
   // (The meridian in the plane y = 0: (10 cos t, 0, 10 sin t), its axis -y; from the pole, t = -pi/2, up to V0.)
@@ -91,8 +92,8 @@ function halfCone(): BrepData {
   const b = new BrepBuilder({ uncertainty: 0.01 });
   const cone = b.addSurface({ kind: 'cone', position: { origin: [0, 0, 5], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 5, semiAngle: Math.PI / 4 });
-  const O = b.addVertex({ point: [0, 0, 0], id: 1 }), A = b.addVertex({ point: [5, 0, 5], id: 2 });
-  const B = b.addVertex({ point: [-5, 0, 5], id: 3 }), r2 = Math.SQRT1_2;
+  const O = b.addVertex({ point: [0, 0, 0], id: 101 }), A = b.addVertex({ point: [5, 0, 5], id: 102 });
+  const B = b.addVertex({ point: [-5, 0, 5], id: 103 }), r2 = Math.SQRT1_2;
   const up = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [0, 0, 0], direction: [r2, 0, r2], magnitude: 1 }),
     start: O, end: A, sameSense: true, range: [0, 5 * Math.SQRT2], id: 11 });
   const arc = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, 5], axis: [0, 0, 1],
@@ -110,7 +111,7 @@ function hemisphere(): BrepData {
   const b = new BrepBuilder({ uncertainty: 0.01 });
   const sphere = b.addSurface({ kind: 'sphere', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 10 });
-  const V = b.addVertex({ point: [0, 10, 0], id: 1 });
+  const V = b.addVertex({ point: [0, 10, 0], id: 101 });
   const e = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, 0], axis: [1, 0, 0],
     xDir: [0, 1, 0] }, radius: 10 }), start: V, end: V, sameSense: true, range: [0, 2 * Math.PI], id: 11 });
   b.addItem({ kind: 'face', ref: b.addFace({ surface: sphere, sameSense: true, id: 1, loops: [{ kind: 'edge',
@@ -196,86 +197,6 @@ test('left: faces that bound a region, and a face two changes would each mend', 
   assert.deepEqual(said(await healPart(halfCylinder({ wrong: true, topFree: true }), on, module)),
     [{ code: 'heal.faceLeft', fix: 'loopSense', face: 1, why: { kind: 'edgesEach', edges: 2 } }]);
 });
-
-/**
- * A can: the cylinder r 2 about z from z = 0 to 5 (face 1: the bottom circle (edge 11) forward, the seam (13) up at
- * u = 2 pi, the top circle (12) back, the seam down at u = 0), the top disk (face 2, the plane z = 5 facing +z, the top
- * circle forward) and the bottom disk (face 3, the plane z = 0 facing -z, the bottom circle back), a solid's closed
- * shell, every face's loops with its sense. `side`: the side's sense flipped ('sense'), its loop reversed ('loops'),
- * both; `bottom`: the bottom disk turned whole (sense and loop: its own loop with its sense, the shell's edge used
- * twice the same way); `alone`: the side alone in a sheet. `dome`: the top a hemisphere (face 2, the sphere r 2 about
- * (0, 0, 5): the top circle forward, then the meridian in y = 0 (edge 14) up to the pole and back down, as
- * ec_turbine-A #11034's cap), its loop reversed where `dome` is 'loops'. `twice`: in place of the disks one face (3,
- * the plane z = 0) meeting the side at both circles, a loop each, both used back (the bottom circle as the bottom disk
- * uses it, the top against the top disk's use): a neighbour sharing two edges, one each way where the side's loop is
- * reversed. `disks`: both disks' senses flipped (their loops against them); 'spline' too, each disk on a flat bilinear
- * B-spline patch (4 x 4 about the axis, its normal as the plane's). `split`: the side two bands (face 1 below, face 4
- * above, each with its own seam), parted by the circle z = 2.5 (edge 15), `side` applied to both.
- */
-function can({ side = 'none', bottom = false, alone = false, dome = 'none', twice = false, disks = false,
-  split = false }: {
-  side?: 'none' | 'sense' | 'loops' | 'both'; bottom?: boolean; alone?: boolean; dome?: 'none' | 'built' | 'loops';
-  twice?: boolean; disks?: boolean | 'spline'; split?: boolean } = {}): BrepData {
-  const b = new BrepBuilder({ uncertainty: 1e-6 });
-  const axis = (z: number) => ({ origin: [0, 0, z], axis: [0, 0, 1], xDir: [1, 0, 0] });
-  const v0 = b.addVertex({ point: [2, 0, 0], id: 1 }), v1 = b.addVertex({ point: [2, 0, 5], id: 2 });
-  const circle = (z: number) => b.addCurve({ kind: 'circle', position: axis(z), radius: 2 });
-  const e11 = b.addEdge({ curve: circle(0), start: v0, end: v0, sameSense: true, range: [0, 2 * Math.PI], id: 11 });
-  const e12 = b.addEdge({ curve: circle(5), start: v1, end: v1, sameSense: true, range: [0, 2 * Math.PI], id: 12 });
-  const e13 = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [2, 0, 0], direction: [0, 0, 1], magnitude: 1 }),
-    start: v0, end: v1, sameSense: true, range: [0, 5], id: 13 });
-  const use = (edge: number, o: 'forward' | 'reversed') => ({ edge, orientation: o });
-  // (The patch's u along x, v along y; at z = 0 facing -z, v along -y.)
-  const flat = (z: number, up: boolean) => disks === 'spline' ? b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1,
-    uKnots: [-2, 2], vKnots: [-2, 2], uMultiplicities: [2, 2], vMultiplicities: [2, 2], uClosed: false,
-    vClosed: false, selfIntersect: false, form: 'unspecified',
-    poles: [-2, 2].map((x) => [-2, 2].map((y) => [x, up ? y : -y, z])) })
-    : b.addSurface({ kind: 'plane',
-      position: up ? axis(z) : { origin: [0, 0, z], axis: [0, 0, -1], xDir: [1, 0, 0] } });
-  const flip = (o: 'forward' | 'reversed') => o === 'forward' ? 'reversed' as const : 'forward' as const;
-  const band = (lo: number, up: number, seam: number, id: number) => {
-    let uses = [use(lo, 'forward'), use(seam, 'forward'), use(up, 'reversed'), use(seam, 'reversed')];
-    if (side === 'loops' || side === 'both') uses = uses.reverse().map((u) => use(u.edge, flip(u.orientation)));
-    return { face: b.addFace({ surface: b.addSurface({ kind: 'cylinder', position: axis(0), radius: 2 }),
-      sameSense: side !== 'sense' && side !== 'both', id, loops: [{ kind: 'edge', bound: 'outer', coedges: uses }] }),
-    sense: true };
-  };
-  const faces = [];
-  if (split) {
-    const vm = b.addVertex({ point: [2, 0, 2.5], id: 4 });
-    const e15 = b.addEdge({ curve: circle(2.5), start: vm, end: vm, sameSense: true, range: [0, 2 * Math.PI], id: 15 });
-    const seam = (s: number, e: number, z: number, id: number) => b.addEdge({ curve: b.addCurve({ kind: 'line',
-      point: [2, 0, z], direction: [0, 0, 1], magnitude: 1 }), start: s, end: e, sameSense: true, range: [0, 2.5],
-    id });
-    faces.push(band(e11, e15, seam(v0, vm, 0, 16), 1), band(e15, e12, seam(vm, v1, 2.5, 17), 4));
-  } else faces.push(band(e11, e12, e13, 1));
-  if (twice) {
-    faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'plane', position: axis(0) }), sameSense: true,
-      id: 3, loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e11, 'reversed')] },
-        { kind: 'edge', bound: 'inner', coedges: [use(e12, 'reversed')] }] }), sense: true });
-  } else if (!alone && dome !== 'none') {
-    const pole = b.addVertex({ point: [0, 0, 7], id: 3 });
-    const meridian = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, 0, 5], axis: [0, -1, 0],
-      xDir: [1, 0, 0] }, radius: 2 }), start: v1, end: pole, sameSense: true, range: [0, Math.PI / 2], id: 14 });
-    let cap = [use(e12, 'forward'), use(meridian, 'forward'), use(meridian, 'reversed')];
-    if (dome === 'loops') cap = cap.reverse().map((u) => use(u.edge, flip(u.orientation)));
-    faces.push({ face: b.addFace({ surface: b.addSurface({ kind: 'sphere', position: axis(5), radius: 2 }),
-      sameSense: true, id: 2, loops: [{ kind: 'edge', bound: 'outer', coedges: cap }] }), sense: true });
-  } else if (!alone) {
-    faces.push({ face: b.addFace({ surface: flat(5, true), sameSense: !disks, id: 2,
-      loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e12, 'forward')] }] }), sense: true });
-  }
-  if (!alone && !twice) {
-    faces.push({ face: b.addFace({ surface: flat(0, false), sameSense: !bottom !== !!disks,
-      id: 3,
-      loops: [{ kind: 'edge', bound: 'outer', coedges: [use(e11, bottom ? 'forward' : 'reversed')] }] }),
-      sense: true });
-  }
-  const shell = b.addShell({ kind: alone ? 'open' : 'closed', faces });
-  b.addItem({ kind: 'body', ref: b.addBody({ kind: alone ? 'sheet' : 'solid',
-    members: [{ ref: shell, sense: true }] }) });
-  return b.finish();
-}
 
 /**
  * A tower: `n` cylinder bands r 2 about z, band k (face id 100 + k) from z = k to k + 1 with its own seam, each loop

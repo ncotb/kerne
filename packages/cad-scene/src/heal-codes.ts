@@ -8,17 +8,25 @@ import type { PoolErrorCode } from './errors.ts';
 
 /** An entity by its id, or by its row where its id is 0. */
 export interface Row {
+  /** The model's id for the entity; 0 where it has none. */
   id: number;
+  /** The entity's row (index) in the model's table of its kind. */
   row: number;
 }
 
 /** A tolerance grown by healing, an edge's or a vertex's, from `start` to `grown` by `fixes`; `error` by the rule. */
 export interface HealGrowth {
+  /** Whether it's an edge's tolerance or a vertex's. */
   kind: 'edge' | 'vertex';
+  /** The edge's or vertex's id. */
   id: number;
+  /** Its tolerance before healing grew it, in millimetres. */
   start: number;
+  /** Its tolerance as grown, in millimetres. */
   grown: number;
+  /** The names of the fixes that grew it (`edgeTolerance`, `vertexTolerance`, `pcurveEnds`). */
   fixes: string[];
+  /** Whether the growth is an error by the rule (heal.tolerancesGrown's `errorRatio` and `sizeShare`). */
   error: boolean;
 }
 
@@ -33,13 +41,17 @@ export interface RebuiltEdge {
 
 /** A coedge by its id and its edge's id. */
 export interface CoedgeRef {
+  /** The coedge's id. */
   coedge: number;
+  /** Its edge's id. */
   edge: number;
 }
 
 /** A trace stopped: its coedge, the curve's parameter it stopped at, and why (TRACE_STOP's name). */
 export interface StopRef extends CoedgeRef {
+  /** The edge's curve's parameter where the trace stopped. */
   at: number;
+  /** Why it stopped: TRACE_STOP's name for the reason (cad-brep). */
   stop: string;
 }
 

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AREA, CHECK, chooseFace, classify, classifyAll, compareFaces, CRITERIA, type Criterion, describeTarget,
-  type FaceClass, type FaceRecords, H_FLOOR, hasValue, type Level, ORIENTATION, resolveTarget, TARGET_NAMES,
+  type EdgeRecords, type FaceClass, type FaceRecords, H_FLOOR, hasValue, type Level, ORIENTATION, resolveTarget,
+  TARGET_NAMES,
   TARGETS, type TargetName, targetTimeoutMs, wantsFallback } from '../src/index.ts';
 
 const D = 0.1, ANGLE = 0.26;
@@ -24,7 +25,18 @@ function one(x: Partial<Record<keyof FaceRecords, number>> = {}): FaceRecords {
     ...x };
   const { partSize = 100, ...cols } = v as Record<string, number>;
   return { entityId: Uint32Array.of(7), partSize,
-    ...Object.fromEntries(Object.entries(cols).map(([k, n]) => [k, Float64Array.of(n)])) } as unknown as FaceRecords;
+    ...Object.fromEntries(Object.entries(cols).map(([k, n]) => [k, Float64Array.of(n)])),
+    edges: edgesOf([[70, CHECK.bounded, 0.05, 1e-5, [7]]]) } as unknown as FaceRecords;
+}
+
+/** Edge records of rows [id, check, value, tolerance, the faces using it]. */
+function edgesOf(rows: [number, number, number, number, number[]][]): EdgeRecords {
+  const faceStart = new Uint32Array(rows.length + 1);
+  rows.forEach(([, , , , f], k) => { faceStart[k + 1] = faceStart[k]! + f.length; });
+  return { entityId: Uint32Array.from(rows, (r) => r[0]), segments: Uint32Array.from(rows, () => 4),
+    edgeDeflectionCheck: Uint8Array.from(rows, (r) => r[1]), maxEdgeDeflectionMillimeters: Float64Array.from(rows,
+      (r) => r[2]), tolerance: Float64Array.from(rows, (r) => r[3]), faceStart,
+    faceIds: Uint32Array.from(rows.flatMap((r) => r[4])) };
 }
 
 /** The criterion's class under each target, in TARGET_NAMES' order. */
@@ -246,6 +258,7 @@ test('the targets as tess-kerne\'s README has them; describeTarget names each cr
     ['crit-oriented', { warn: 1 }, { warn: 1 }, { warn: 1 }],
     ['crit-area', { warn: 1, errorFraction: 0.25 }, { warn: 1, errorFraction: 0.15 }, { error: 1 }],
     ['crit-distance', { warn: 1, error: 10 }, { warn: 1, error: 2 }, { warn: 1, error: 2 }],
+    ['crit-edge-distance', { warn: 1, error: 10 }, { warn: 1, error: 2 }, { warn: 1, error: 2 }],
     ['crit-angle', { warn: 1 }, { warn: 1, error: 2 }, { warn: 1, error: 2 }],
     ['crit-turned', { warn: 1 }, { warn: 1 }, { warn: 1 }],
     ['crit-folds', { warn: 1, warnFraction: 0.001, errorFraction: 0.05 }, { warn: 1, errorFraction: 0.01 },

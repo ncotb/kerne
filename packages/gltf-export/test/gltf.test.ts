@@ -15,7 +15,7 @@ import { emptyRecords } from '../../cad-scene/src/records.ts';
 const notRigid = (where?: string) => (e: unknown) => e instanceof NotRigidError
   && (where === undefined || e.where === where);
 import { base64, decompose, glb as glbOf, gltfJson as gltfJsonOf, GLTF_ERROR_MESSAGES, GltfError, MAX_DRACO_FACES,
-  reorderWithinFaces, ROOT_TRANSFORM, srgbToLinear, type GltfOptions } from '../src/index.ts';
+  orientedManifold, reorderWithinFaces, ROOT_TRANSFORM, srgbToLinear, type GltfOptions, uriOf } from '../src/index.ts';
 import { BrepBuilder } from '@ncotb/cad-brep';
 
 // Most tests check the structure: uncompressed, with extras (the defaults, compressed and without, are tested last).
@@ -340,6 +340,20 @@ test('.gltf: JSON naming its .bin, valid, the same as the GLB; deterministic; 32
   const fromEmbedded = await io.readJSON({ json: ej, resources: {} });
   assert.deepEqual(fromEmbedded.getRoot().listAccessors().map((a) => Array.from(a.getArray()!)),
     fromJson.getRoot().listAccessors().map((a) => Array.from(a.getArray()!)));
+  // A name with a space and non-ASCII (and a directory): its URI percent-encoded, UTF-8 (RFC 3986), which the
+  // validator reads (decoding it to find the file) without a warning.
+  const odd = 'sub dir/mod\u00e8le #1.bin';
+  const encoded = 'sub%20dir/mod%C3%A8le%20%231.bin';
+  assert.equal(uriOf(odd), encoded);
+  const named = await gltfJson(s, view, odd);
+  assert.deepEqual(JSON.parse(named.json).buffers, [{ uri: encoded, byteLength: out.bin.length }]);
+  assert.deepEqual(named.bin, out.bin);
+  const asked: string[] = [];
+  const report = await validator.validateBytes(new TextEncoder().encode(named.json), { maxIssues: 0,
+    externalResourceFunction: async (uri: string) => { asked.push(uri); return named.bin; } });
+  assert.deepEqual(report.issues.messages.map((m) => m.code), []);
+  assert.equal(asked.length, 1);
+  assert.equal(decodeURIComponent(asked[0]!), odd);
   // 70,002 vertices, three to a triangle (x along a strip, y alternating, so none is degenerate): indices need 32 bits.
   const big = plate();
   const n = 70002;
@@ -697,13 +711,16 @@ test('reorderWithinFaces: each face keeps its triangles, reordered', () => {
 test('GltfError: its words from its code and data', () => {
   assert.deepEqual([new GltfError('unknownCompression', { compression: 'zip' }),
     new GltfError('dracoPositionBits', { bits: 31 }),
-    new GltfError('tooManyFaces', { part: 'p', faces: 70000, max: 65535 })].map((e) => [e.name, e.message]), [
+    new GltfError('tooManyFaces', { part: 'p', faces: 70000, max: 65535 }), new GltfError('manifoldDraco', {})]
+    .map((e) => [e.name, e.message]), [
     ['GltfError', "unknown compression 'zip'"],
     ['GltfError', 'dracoPositionBits must be a whole number from 1 to 30, not 31'],
     ['GltfError', "part 'p': 70000 faces in one primitive, more than Draco's _FACE attribute can number (65535); write "
-      + 'it without extras or with another compression']]);
+      + 'it without extras or with another compression'],
+    ['GltfError', 'EXT_mesh_manifold needs compression \'meshopt\' or \'none\': Draco renumbers each primitive\'s '
+      + 'vertices apart']]);
   assert.deepEqual(Object.keys(GLTF_ERROR_MESSAGES).sort(),
-    ['dracoPositionBits', 'tooManyFaces', 'unknownCompression']);
+    ['dracoPositionBits', 'manifoldDraco', 'tooManyFaces', 'unknownCompression']);
 });
 
 test('options: an unknown compression, Draco bits out of range', async () => {
@@ -940,4 +957,144 @@ test('extras with meshRecords: a part\'s meshForExport written with its records 
   const without = await glb(s, exportView(s));
   assert.deepEqual(byName((await io.readBinary(without.bytes)).getRoot().listNodes(), 'plate'), []);
   assert.deepEqual(leftOut(without.diagnostics), [[0, 'nothingToDraw'], [1, 'nothingToDraw']]);
+});
+
+/**
+ * The unit cube, each face its own 4 vertices wound outward (24), faces 1 to 6, the first three in one material and
+ * the rest in another (two primitives); its classes the corners, by topology, or as `splitOfBy` says.
+ */
+function cube(splitOfBy?: 'topology' | 'position', apart?: number): Mesh {
+  const C = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]];
+  const F = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const corner = F.flat();
+  // (Face `apart`'s vertices each their own class: its points only coincide with its neighbours'.)
+  const splitOf = Uint32Array.from(corner, (c, v) => (Math.floor(v / 4) === apart ? v : corner.indexOf(c)));
+  return { origin: [0, 0, 0], positions: Float32Array.from(corner.flatMap((c) => C[c]!)),
+    indices: Uint32Array.from(F.flatMap((_, f) => [4 * f, 4 * f + 1, 4 * f + 2, 4 * f, 4 * f + 2, 4 * f + 3])),
+    faces: F.map((_, f) => ({ source: f + 1, start: 6 * f, count: 6 })),
+    ...splitOfBy ? { splitOfBy, ...splitOfBy === 'topology' ? { splitOf } : {} } : {} };
+}
+/** A scene of the cube (part 0, faces 4 to 6 in another material) and the plate (part 1), one root each. */
+function cubeScene(): Scene {
+  const s = scene();
+  return { ...s, components: [{ name: 'c', sources: [], properties: {}, parts: [{ part: 0, transform: identity() },
+    { part: 1, transform: translation(5, 0, 0) }], children: [] }], roots: [{ component: 0, transform: identity(),
+    sources: [], properties: {} }], overrides: [], parts: [{ name: 'cube', sources: [], properties: {},
+    origin: [0, 0, 0], material: 1, faceMaterials: [4, 5, 6].map((face) => ({ face, material: 2 })) },
+  { ...s.parts[0]!, faceMaterials: [] }] };
+}
+
+/** An accessor's elements from a .gltf's JSON and its buffer (no sparse, no strides). */
+function accessorOf(j: GltfJsonDoc, bin: Uint8Array, i: number): number[] {
+  const a = j.accessors[i]!, v = j.bufferViews[a.bufferView]!;
+  const at = bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0);
+  const size = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type]!;
+  const Type = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType]!;
+  return Array.from(new Type(Uint8Array.from(bin.subarray(at - bin.byteOffset, at - bin.byteOffset
+    + a.count * size * Type.BYTES_PER_ELEMENT)).buffer));
+}
+type GltfJsonDoc = { accessors: { bufferView: number; byteOffset?: number; count: number; type: 'SCALAR' | 'VEC2' |
+  'VEC3' | 'VEC4'; componentType: 5121 | 5123 | 5125 | 5126; sparse?: unknown }[]; bufferViews: { byteOffset?:
+  number }[]; meshes: { name?: string; primitives: { attributes: Record<string, number>; indices: number;
+  material?: number; mode?: number }[]; extensions?: { EXT_mesh_manifold?: { manifoldPrimitive: { indices: number;
+  mode: number; attributes: Record<string, number>; material?: number }; mergeIndices?: number;
+  mergeValues?: number } } }[]; extensionsUsed?: string[]; extensionsRequired?: string[] };
+
+test('manifold: EXT_mesh_manifold where a part mesh\'s classes are by topology and an oriented 2-manifold, its ' +
+  'merges the corners its classes change; the others left out, said; not with Draco', async () => {
+  const s = cubeScene();
+  const write = async (m: Mesh, o: GltfOptions = {}) => {
+    const out = await gltfJson(s, viewOf(s, new Map([[0, m], [1, plate()]])), 'x.bin', { manifold: true, ...o });
+    return { j: JSON.parse(out.json) as GltfJsonDoc, bin: out.bin, said: out.diagnostics };
+  };
+  const { j, bin, said } = await write(cube('topology'));
+  assert.ok(j.extensionsUsed!.includes('EXT_mesh_manifold'));
+  assert.ok(!(j.extensionsRequired ?? []).includes('EXT_mesh_manifold'));
+  const mesh = j.meshes.find((m) => m.name === 'cube')!;
+  const e = mesh.extensions!.EXT_mesh_manifold!;
+  // Two primitives (two materials), sharing POSITION and one index buffer view; the manifold primitive POSITION only,
+  // triangles, no material.
+  assert.equal(mesh.primitives.length, 2);
+  const pos = mesh.primitives[0]!.attributes.POSITION!;
+  assert.ok(mesh.primitives.every((p) => p.attributes.POSITION === pos));
+  // (The manifold indices in that buffer view too, as the extension asks.)
+  assert.deepEqual([...new Set([...mesh.primitives.map((p) => p.indices), e.manifoldPrimitive.indices].map((i) =>
+    j.accessors[i]!.bufferView))].length, 1);
+  assert.deepEqual(e.manifoldPrimitive.attributes, { POSITION: pos });
+  assert.equal(e.manifoldPrimitive.mode, 4);
+  assert.equal(e.manifoldPrimitive.material, undefined);
+  // The primitives' indices laid end to end, with the merges applied, are the manifold indices: 8 vertices, every
+  // directed edge once with its reverse once; each merge to a vertex at the same position.
+  const combined = mesh.primitives.flatMap((p) => accessorOf(j, bin, p.indices));
+  const merged = combined.slice();
+  const mi = accessorOf(j, bin, e.mergeIndices!), mv = accessorOf(j, bin, e.mergeValues!);
+  assert.equal(mi.length, mv.length);
+  mi.forEach((k, i) => { merged[k] = mv[i]!; });
+  assert.deepEqual(accessorOf(j, bin, e.manifoldPrimitive.indices), merged);
+  assert.equal(new Set(merged).size, 8);
+  const p = accessorOf(j, bin, pos), at = (v: number) => p.slice(3 * v, 3 * v + 3).join();
+  mi.forEach((k, i) => assert.equal(at(combined[k]!), at(mv[i]!)));
+  assert.ok(mi.every((k, i) => i === 0 || k > mi[i - 1]!), 'ascending');
+  assert.ok(mi.every((k) => combined[k] !== merged[k]), 'only corners that change');
+  const directed = new Map<string, number>();
+  for (let t = 0; t < merged.length; t += 3) {
+    for (let c = 0; c < 3; c++) {
+      const key = `${merged[t + c]},${merged[t + (c + 1) % 3]}`;
+      directed.set(key, (directed.get(key) ?? 0) + 1);
+    }
+  }
+  assert.ok([...directed].every(([key, n]) => n === 1 && directed.get(key.split(',').reverse().join()) === 1));
+  // The plate (classes unknown) without it, said.
+  assert.equal(j.meshes.find((m) => m.name === 'plate')!.extensions?.EXT_mesh_manifold, undefined);
+  assert.deepEqual(said.filter((d) => hasCode(d, 'export.manifoldLeftOut')).map((d) => d.data),
+    [{ notByTopology: [1], notManifold: [] }]);
+  // Classes by position: left out. One face's points apart: not a 2-manifold, left out.
+  for (const [m, data] of [[cube('position'), { notByTopology: [0, 1], notManifold: [] }],
+    [cube('topology', 2), { notByTopology: [1], notManifold: [0] }]] as const) {
+    const w = await write(m);
+    assert.equal(w.j.meshes.find((x) => x.name === 'cube')!.extensions?.EXT_mesh_manifold, undefined);
+    assert.deepEqual(w.said.filter((d) => hasCode(d, 'export.manifoldLeftOut')).map((d) => d.data), [data]);
+  }
+  // By topology with none stored (every vertex its own): its faces apart, left out.
+  const { splitOf: _, ...apart } = cube('topology');
+  assert.deepEqual((await write(apart)).said.filter((d) => hasCode(d, 'export.manifoldLeftOut')).map((d) => d.data),
+    [{ notByTopology: [1], notManifold: [0] }]);
+  // Its faces sharing the 8 corners' vertices (none a split of another): written, no merges.
+  const c = cube('topology');
+  const shared = { ...c, splitOf: undefined, indices: Uint32Array.from(c.indices, (v) => c.splitOf![v]!) };
+  const w = await write(shared);
+  const e2 = w.j.meshes.find((x) => x.name === 'cube')!.extensions!.EXT_mesh_manifold!;
+  assert.deepEqual([e2.mergeIndices, e2.mergeValues], [undefined, undefined]);
+  assert.deepEqual(accessorOf(w.j, w.bin, e2.manifoldPrimitive.indices), Array.from(shared.indices));
+  // The cube in one colour placed again in another (another look and glTF mesh, the same index array): the same
+  // manifold accessors.
+  const twice = cubeScene();
+  twice.parts[0]!.faceMaterials = [];
+  twice.components[0]!.parts.push({ part: 0, transform: translation(0, 5, 0), material: 0 });
+  const t = await gltfJson(twice, viewOf(twice, new Map([[0, cube('topology')], [1, plate()]])), 'x.bin',
+    { manifold: true });
+  const entries = (JSON.parse(t.json) as GltfJsonDoc).meshes.filter((m) => m.name === 'cube')
+    .map((m) => m.extensions!.EXT_mesh_manifold!);
+  assert.equal(entries.length, 2);
+  assert.deepEqual(entries[0], entries[1]);
+  // Not asked: none.
+  const plain = await gltfJson(s, viewOf(s, new Map([[0, cube('topology')], [1, plate()]])), 'x.bin');
+  assert.ok(!(JSON.parse(plain.json) as GltfJsonDoc).extensionsUsed?.includes('EXT_mesh_manifold'));
+  assert.ok(!plain.diagnostics.some((d) => hasCode(d, 'export.manifoldLeftOut')));
+  await assert.rejects(glbOf(s, viewOf(s, new Map([[0, cube('topology')]])), { manifold: true }),
+    (x) => x instanceof GltfError && x.code === 'manifoldDraco');
+});
+
+test('manifold: orientedManifold, each directed edge once and its reverse once, no triangle with a vertex twice',
+  () => {
+  const tetra = Uint32Array.of(0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3);
+  assert.equal(orientedManifold(tetra, 4), true);
+  assert.equal(orientedManifold(tetra.subarray(0, 9), 4), false);
+  const flipped = tetra.slice();
+  [flipped[1], flipped[2]] = [flipped[2]!, flipped[1]!];
+  assert.equal(orientedManifold(flipped, 4), false);
+  assert.equal(orientedManifold(Uint32Array.of(...tetra, ...tetra), 4), false);
+  assert.equal(orientedManifold(Uint32Array.of(0, 0, 1, 0, 1, 0), 2), false);
+  assert.equal(orientedManifold(Uint32Array.of(0, 0, 1), 2), false);
+  assert.equal(orientedManifold(new Uint32Array(0), 0), true);
 });

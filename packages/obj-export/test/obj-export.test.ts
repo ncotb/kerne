@@ -191,3 +191,17 @@ test('usemtl only where the material changes, across objects too; normals turned
   const cl = lines(text(obj(c, exportView(c, { curves: true }), { unit: 1, up: 'z' }).chunks));
   assert.ok(!cl.includes('g curves'));
 });
+
+test('a mesh without face ranges (read from a file) written whole, under g face, by its material', () => {
+  const mesh: Mesh = { origin: [0, 0, 0], positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0),
+    indices: Uint32Array.of(0, 1, 2, 1, 3, 2), faces: [] };
+  const one = (material?: number): Scene => ({ unit: 'millimetre', components: [], roots: [],
+    rootParts: [{ part: 0, transform: identity() }],
+    parts: [{ name: 'p', sources: [], properties: {}, origin: [0, 0, 0], meshForExport: mesh,
+      ...(material !== undefined ? { material } : {}) }],
+    materials: [{ name: 'r', color: [1, 0, 0], opacity: 1, sources: [] }], layers: [], overrides: [], properties: {},
+    diagnostics: [] });
+  const faces = (s: Scene) => lines(text(obj(s, exportView(s)).chunks)).filter((l) => /^(g|f|usemtl) /.test(l));
+  assert.deepEqual(faces(one()), ['g face', 'usemtl default', 'f 1 2 3', 'f 2 4 3']);
+  assert.deepEqual(faces(one(0)), ['g face', 'usemtl r_0', 'f 1 2 3', 'f 2 4 3']);
+});

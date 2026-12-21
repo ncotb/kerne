@@ -33,6 +33,7 @@ export const FILL_SKIP_WORDS = {
   offArea: 'its fill off its exact area',
 } as const;
 
+/** What fillFaces did to a result's faces without triangles, and why it left the rest. */
 export interface Filled {
   /** The result, filled (`r` itself where nothing was). */
   result: TessellationResult;

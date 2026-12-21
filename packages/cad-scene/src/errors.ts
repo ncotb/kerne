@@ -31,6 +31,7 @@ export interface PoolErrorFields {
  * failure or timeout, a worker lost, the pool disposed. `code` says which.
  */
 export class PoolError extends Error implements PoolErrorFields {
+  /** What stopped the request or job. */
   readonly code: PoolErrorCode;
   readonly job?: string;
   readonly timeoutMs?: number;
@@ -56,6 +57,7 @@ export class PoolError extends Error implements PoolErrorFields {
  * the machine's load as much as the part's.
  */
 export class TessellationError extends Error implements PoolErrorFields {
+  /** What stopped the request: a backend trap, or the wall-time or CPU-time limit. */
   readonly code: 'timeout' | 'cpuTimeout' | 'trap';
   readonly timeoutMs?: number;
   readonly lastProgress?: TessellationProgress;
@@ -83,9 +85,13 @@ export type BackendErrorCode = 'notInitialized' | 'formatRefused' | 'needsVersio
  * version; `moduleLacks`, a module `missing` the exports it needs; `badOption`, an init `option` of the wrong type.
  */
 export class BackendError extends Error {
+  /** How the tessellator was used wrongly. */
   readonly code: BackendErrorCode;
+  /** `formatRefused`'s: the request's format, which the tessellator doesn't take. */
   readonly format?: string;
+  /** `moduleLacks`'s: the names of the exports the module lacks. */
   readonly missing?: string[];
+  /** `badOption`'s: the name of the init option of the wrong type. */
   readonly option?: string;
 
   constructor(message: string, code: BackendErrorCode, data: { format?: string; missing?: string[]; option?: string }
@@ -104,7 +110,9 @@ export class BackendError extends Error {
  * `component 2 (asm), child 1`), `transform` its matrix. Thrown: a bug of the caller (assertRigid, SceneBuilder).
  */
 export class NotRigidError extends RangeError {
+  /** Which placement, for people (`root 0`, `component 2 (asm), child 1`): nothing should parse it. */
   readonly where: string;
+  /** The placement's matrix, column-major. */
   readonly transform: Mat4;
 
   constructor(message: string, where: string, transform: Mat4) {
@@ -131,7 +139,9 @@ export const INVARIANT_WORDS = {
  * Thrown so a change that breaks the invariant fails loudly.
  */
 export class InvariantError extends Error {
+  /** Which invariant broke. */
   readonly code: InvariantCode;
+  /** The model's entity id it broke at. */
   readonly id: number;
 
   constructor(code: InvariantCode, id: number) {

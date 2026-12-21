@@ -11,7 +11,7 @@ import { checkSplitOf, splitByPosition } from '../src/split.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 import './host-modules.ts';
 
-// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 
 /** A box 1 x 1 x 0.05: its four sides slivers 0.05 wide. */

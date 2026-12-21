@@ -7,7 +7,7 @@ import {
   brepFromJson, brepToJson, COLUMNS, decode, type GeometryProblem, ID_TABLES, largestId, MAX_DIAGNOSTICS, NotAddedError,
   openBrep,
   rowCount,
-  SHELL_KIND, validateBrep,
+  ITEM_KIND, SHELL_KIND, validateBrep,
 } from '../src/index.ts';
 import { box, cone, cube, everyKind, keepCurves, MODELS, seamCylinder } from './models.ts';
 
@@ -582,11 +582,16 @@ test('validateBrep finds each kind of defect', () => {
     ['copy path range', INST, (d) => { d.copy.count[0] = 99; }, want('brep.copyPath', { row: 0, first: 0, count: 99 })],
     ['copy path id', INST, (d) => { d.pool.copyPath[0] = 0; }, want('brep.copyPathId', { row: 26 })],
     ['duplicate face ids', cube, (d) => { d.face.id[3] = 21; },
-      want('brep.duplicateId', { table: 'face', row: 3, id: 21, first: 0 })],
+      want('brep.duplicateId', { table: 'face', row: 3, id: 21, firstTable: 'face', first: 0 })],
     ['duplicate edge ids', cube, (d) => { d.edge.id[3] = 9; },
-      want('brep.duplicateId', { table: 'edge', row: 3, id: 9, first: 0 })],
+      want('brep.duplicateId', { table: 'edge', row: 3, id: 9, firstTable: 'edge', first: 0 })],
     ['duplicate vertex ids', cube, (d) => { d.vertex.id[7] = 1; },
-      want('brep.duplicateId', { table: 'vertex', row: 7, id: 1, first: 0 })],
+      want('brep.duplicateId', { table: 'vertex', row: 7, id: 1, firstTable: 'vertex', first: 0 })],
+    // The cube's ids (models.ts' box): vertices 1-8, edges 9-20, faces 21-26, the solid 100, its item 101.
+    ['an edge with a vertex\'s id', cube, (d) => { d.edge.id[0] = 1; },
+      want('brep.duplicateId', { table: 'edge', row: 0, id: 1, firstTable: 'vertex', first: 0 })],
+    ['an item with a face\'s id, not its body\'s', cube, (d) => { d.item.id[0] = 21; },
+      want('brep.duplicateId', { table: 'item', row: 0, id: 21, firstTable: 'face', first: 0 })],
     ['curve without id', cube, (d) => { d.curve.id[2] = 0; }, want('brep.noId', { table: 'curve', row: 2 })],
     ['coedge without id', cube, (d) => { d.coedge.id[5] = 0; }, want('brep.noId', { table: 'coedge', row: 5 })],
     ['item without id', cube, (d) => { d.item.id[0] = 0; }, want('brep.noId', { table: 'item', row: 0 })],
@@ -612,10 +617,33 @@ test('validateBrep finds each kind of defect', () => {
   assert.deepEqual(missed, []);
 });
 
+test('validateBrep: no two rows share an id, whatever their tables, but an item its row\'s', () => {
+  // The cube's ids (models.ts' box): vertices 1-8, edges 9-20, faces 21-26, the solid 100, its item 101.
+  const d = copy(cube().finish());
+  const dup = (x: BrepData) => validateBrep(x).filter((y) => y.code === 'brep.duplicateId').map((y) => y.data);
+  // The item given its body's id: as importers give it, no duplicate.
+  d.item.id[0] = 100;
+  assert.deepEqual(dup(d), []);
+  // One id on three rows of three tables: the later two said, each against the first, in table then row order.
+  d.face.id[2] = 3;
+  d.edge.id[5] = 3;
+  assert.deepEqual(dup(d), [{ table: 'edge', row: 5, id: 3, firstTable: 'vertex', first: 2 },
+    { table: 'face', row: 2, id: 3, firstTable: 'vertex', first: 2 }]);
+  // An item of a face carrying the face's id is no duplicate; one carrying another face's is.
+  const e = copy(cube().finish());
+  e.item.kind[0] = ITEM_KIND.face;
+  e.item.ref[0] = 4;
+  e.item.id[0] = 25;
+  assert.deepEqual(dup(e), []);
+  e.item.id[0] = 24;
+  assert.deepEqual(dup(e), [{ table: 'item', row: 0, id: 24, firstTable: 'face', first: 3 }]);
+});
+
 test('validateBrep: warnings are warnings, and the count is capped', () => {
   const d = copy(cube().finish());
+  // (Two rows with one id are an error: ids must tell rows apart.)
   d.face.id[3] = 21;
-  assert.deepEqual(validateBrep(d).map((x) => x.severity), ['warning']);
+  assert.deepEqual(validateBrep(d).map((x) => [x.severity, x.code]), [['error', 'brep.duplicateId']]);
   // Two outer bounds on a face: kept from files that have them, so a warning.
   const two = copy(MODELS.spheres().finish());
   two.loop.bound[1] = 1;

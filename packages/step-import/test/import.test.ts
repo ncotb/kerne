@@ -209,6 +209,8 @@ test('the scene keeps nothing of the import: not the file', async () => {
 
 test('components, parts, units and placements', async () => {
   const { scene, partOf } = await importStep(file(DATA));
+  // (Numbered: validate checks every node's id against the counter.)
+  assert.ok(scene.nextId !== undefined);
   assert.deepEqual(validate(scene), []);
   assert.equal(scene.unit, 'millimetre');
   assert.deepEqual(scene.components.map(

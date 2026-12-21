@@ -1,4 +1,5 @@
-// Oracle::judgeFace (oracle.h): a face's mesh against its surface, sampled. Written from the criteria's definitions
+// Oracle::judgeFace (oracle.h): a face's mesh against its surface, sampled; Oracle::judgeEdge an edge's polyline
+// against its curve. Written from the criteria's definitions
 // (cad-scene's records: crit-distance, crit-angle), never from tess-kerne's code, so a check of one's measuring against
 // the other's stays independent; which triangles the angle takes is the crit-angle rule every backend is judged by,
 // cad-geom's facet_rule.h, which tess-kerne's measure shares (its reasons in this package's dev notes).
@@ -8,6 +9,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "cad_geom/elementary.h"
 #include "cad_geom/facet_rule.h"
 #include "oracle_impl.h"
 
@@ -92,18 +94,22 @@ bool sampleEdge(NearEdge& e) {
 
 /**
  * x's distance from the edge's curve, no more than its nearest sample's: from each sample nearer than both its
- * neighbours (a local least, where the curve may come nearest), damped Newton steps on (C(t) - x) . C'(t) within the
- * range, a step that doesn't come nearer halved (a fast-turning curve's full step overshoots), the least kept.
+ * neighbours (a local least), and from inside each span between samples whose chord x falls across (its foot on the
+ * chord strictly inside it), at the parameter of x's share of the chord: a least between two samples, which at a
+ * cusp or a fold the other branch can take from both ends (its samples nearer; C' at a sample, a break, the other
+ * branch's, or 0 at a cusp, Newton from it going there or nowhere), damped Newton steps on (C(t) - x) . C'(t)
+ * within the range, a step that doesn't come nearer halved (a fast-turning curve's full step overshoots), the least
+ * kept.
  */
 double edgeDistance(const NearEdge& e, Vec3 x, int64_t& work) {
   const size_t n = e.at.size();
   std::vector<double> ds(n);
-  for (size_t i = 0; i < n; i++) ds[i] = norm(e.at[i] - x);
   double best = INFINITY;
-  for (size_t i = 0; i < n; i++) {
-    if ((i > 0 && ds[i - 1] < ds[i]) || (i + 1 < n && ds[i + 1] < ds[i])) continue;
+  for (size_t i = 0; i < n; i++) ds[i] = norm(e.at[i] - x);
+  const auto least = [&](size_t i) { return !((i > 0 && ds[i - 1] < ds[i]) || (i + 1 < n && ds[i + 1] < ds[i])); };
+  // Newton from t (its distance d), the least kept.
+  const auto descend = [&](double t, double d) {
     work++;
-    double t = e.ts[i], d = ds[i];
     cadgeom::CurvePoint q;
     for (int it = 0; it < kEdgeNewton; it++) {
       if (e.curve->eval(t, 2, q) != Status::ok) break;
@@ -121,8 +127,42 @@ double edgeDistance(const NearEdge& e, Vec3 x, int64_t& work) {
       if (!nearer) break;
     }
     best = std::fmin(best, d);
+  };
+  for (size_t i = 0; i < n; i++) {
+    if (least(i)) descend(e.ts[i], ds[i]);
+    if (i + 1 == n) continue;
+    // (From inside the span, at x's share of the chord: C' at a sample can be the other branch's, or 0 at a cusp.)
+    const Vec3 c = e.at[i + 1] - e.at[i];
+    const double cc = dot(c, c), w = dot(x - e.at[i], c);
+    cadgeom::CurvePoint q;
+    if (!(cc > 0 && w > 0 && w < cc)) continue;
+    const double t = e.ts[i] + (w / cc) * (e.ts[i + 1] - e.ts[i]);
+    if (e.curve->eval(t, 0, q) == Status::ok) descend(t, norm(q.p - x));
   }
   return best;
+}
+
+/**
+ * x's distance from the infinite shape a B-spline is proven to be (`e`, kind not none), in closed form: a cylinder, a
+ * sphere, a torus whole; a cone its nappe the patch is on (exactlyElementary fits it there), from its apex on, as the
+ * judge clips a cone's domain at its apex. In the plane through the axis and x, with rho >= 0 its distance from the
+ * axis, the nappe's nearer generator is the ray from the apex at the semi-angle a to the axis (the other's mirror
+ * image is never nearer).
+ */
+double shapeDistance(const cadgeom::Elementary& e, Vec3 x) {
+  const Vec3 w = x - e.centre;
+  if (e.kind == cadgeom::Elementary::Kind::sphere) return std::fabs(norm(w) - e.radius);
+  const double h = dot(w, e.axis), rho = norm(w - h * e.axis);
+  switch (e.kind) {
+    case cadgeom::Elementary::Kind::cylinder: return std::fabs(rho - e.radius);
+    case cadgeom::Elementary::Kind::torus: return std::fabs(std::hypot(rho - e.radius, h) - e.second);
+    case cadgeom::Elementary::Kind::cone: {
+      const double sa = std::sin(e.second), ca = std::cos(e.second), apex = -e.radius / std::tan(e.second);
+      const double qr = rho, qh = h - apex, along = qr * sa + qh * ca;
+      return along <= 0 ? std::hypot(qr, qh) : std::fabs(qr * ca - qh * sa);
+    }
+    default: return NAN;
+  }
 }
 
 /** b moved by whole periods to within half a period of a, in each periodic direction. */
@@ -245,8 +285,14 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     return f;
   };
   double worst = -1;
-  const auto count = [&](const Foot& f) {
-    if (!std::isnan(f.distance)) worst = std::fmax(worst, f.distance);
+  // A rational B-spline proven exactly elementary is judged against its shape, unbounded (shapeDistance); any other
+  // surface by the feet, clamped to its domain.
+  const cadgeom::Elementary ex = I.model.surfaceKind(I.model.faceSurface(face)) == CBR_SURFACE_BSPLINE
+    ? cadgeom::exactlyElementary(I.model, I.model.faceSurface(face)) : cadgeom::Elementary{};
+  const bool proven = ex.kind != cadgeom::Elementary::Kind::none;
+  const auto count = [&](const Foot& f, Vec3 rel) {
+    const double d = proven ? shapeDistance(ex, rel + m.origin) : f.distance;
+    if (!std::isnan(d)) worst = std::fmax(worst, d);
   };
 
   // The vertices, across the mesh's adjacency (each seeded by the neighbour that reached it; the first of each
@@ -263,7 +309,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   const auto visit = [&](int v, const Vec2* seed) {
     vf[v] = foot(P(verts[v]), seed), found[v] = 1;
     out.samples++;
-    if (!end[v]) count(vf[v]);
+    if (!end[v]) count(vf[v], P(verts[v]));
     queue.push_back(v);
   };
   for (int v0 = 0; v0 < nv; v0++) {
@@ -355,7 +401,19 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     }
   std::vector<uint64_t> keys(sides);
   std::sort(keys.begin(), keys.end());
-  keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+  // A side one triangle uses is on the face's boundary (its loops, a seam's two sides): its middle is the edge's
+  // chord's, judged against the edge's curve (crit-edge-distance), not here; still sampled, for the angle.
+  std::vector<uint8_t> boundarySide;
+  {
+    size_t n = 0;
+    for (size_t k = 0; k < keys.size();) {
+      size_t e = k + 1;
+      while (e < keys.size() && keys[e] == keys[k]) e++;
+      keys[n++] = keys[k], boundarySide.push_back(e - k == 1);
+      k = e;
+    }
+    keys.resize(n);
+  }
   const auto mean = [&](std::initializer_list<int> cs, Vec2& seed) {
     bool first = true;
     Vec2 s{0, 0}, a{0, 0};
@@ -374,9 +432,10 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     const int a = static_cast<int>(keys[k] >> 32), b = static_cast<int>(keys[k] & 0xffffffffu);
     Vec2 seed;
     const bool seeded = mean({a, b}, seed);
-    mf[k] = foot(0.5 * (P(verts[a]) + P(verts[b])), seeded ? &seed : nullptr);
+    const Vec3 x = 0.5 * (P(verts[a]) + P(verts[b]));
+    mf[k] = foot(x, seeded ? &seed : nullptr);
     out.samples++;
-    count(mf[k]);
+    if (!boundarySide[k]) count(mf[k], x);
   }
 
   // The crit-angle rule (cad-geom's facet_rule.h) over the face's loops' box: each vertex as shipped, a fan's end
@@ -396,9 +455,10 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
     const Vec3 p0 = P(verts[c[0]]), p1 = P(verts[c[1]]), p2 = P(verts[c[2]]);
     Vec2 seed;
     const bool seeded = mean({c[0], c[1], c[2]}, seed);
-    const Foot cf = foot((1.0 / 3) * (p0 + p1 + p2), seeded ? &seed : nullptr);
+    const Vec3 centroid = (1.0 / 3) * (p0 + p1 + p2);
+    const Foot cf = foot(centroid, seeded ? &seed : nullptr);
     out.samples++;
-    count(cf);
+    count(cf, centroid);
     const Vec3 n0 = cross(p1 - p0, p2 - p0);
     const double twiceArea = norm(n0);
     // (The facet's normal from the corners as allowed; the triangle as meshed where those make none.)
@@ -451,6 +511,38 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   for (uint32_t w : verts) local[w] = -1;
   if (worst >= 0) out.deviation = worst, out.distanceJudged = true;
   if (angle >= 0) out.angle = angle, out.angleJudged = true;
+  return out;
+}
+
+EdgeJudgement Oracle::judgeEdge(int edge, const JudgedPolyline& p) {
+  Impl& I = *impl_;
+  EdgeJudgement out;
+  double tol = I.tols.edge(edge);
+  for (const int v : {I.model.edgeStart(edge), I.model.edgeEnd(edge)})
+    if (v >= 0 && std::isfinite(I.model.f64(CBR_VERTEX_TOLERANCE)[v]))
+      tol = std::fmax(tol, I.model.f64(CBR_VERTEX_TOLERANCE)[v]);
+  out.tolerance = tol;
+  double t0, t1;
+  NearEdge e;
+  if (p.points < 2 || I.model.edgeCurve(edge) < 0 || !(e.curve = I.curve(I.model.edgeCurve(edge))) ||
+      !I.edgeParams(edge, t0, t1))
+    return out;
+  e.range = {std::fmin(t0, t1), std::fmax(t0, t1)}, e.tol = tol;
+  if (!sampleEdge(e)) return out;
+  const auto at = [&](int64_t i) {
+    return Vec3{p.positions[3 * i], p.positions[3 * i + 1], p.positions[3 * i + 2]} + p.origin;
+  };
+  double worst = -1;
+  for (int64_t i = 0; i + 1 < p.points; i++) {
+    const Vec3 a = at(i), b = at(i + 1);
+    out.segments++;
+    // (The point at the chord's start, but the polyline's first; its middle and quarter points.)
+    for (int k = i == 0 ? 1 : 0; k < 4; k++) {
+      worst = std::fmax(worst, edgeDistance(e, a + (0.25 * k) * (b - a), out.work));
+      out.samples++;
+    }
+  }
+  if (worst >= 0) out.deviation = worst, out.judged = true;
   return out;
 }
 

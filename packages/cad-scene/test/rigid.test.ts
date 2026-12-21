@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type BrepAnalysis, BrepBuilder, rowCount } from '@ncotb/cad-brep';
 import { cube } from '../../cad-brep/test/models.ts';
-import { describeStretched, hasCode, identity, partInstances, rigidPart, rigidPlacements, stretchWords, type Mat4,
-  type Mesh, type Part, type Scene } from '../src/index.ts';
+import { describeStretched, giveSceneIds, hasCode, identity, partInstances, rigidPart, rigidPlacements, sceneNodes,
+  sceneProblems, stretchWords, type Mat4, type Mesh, type Part, type Scene } from '../src/index.ts';
 
 const M = (l: number[], t = [0, 0, 0]): Mat4 => Float64Array.of(l[0]!, l[1]!, l[2]!, 0, l[3]!, l[4]!, l[5]!, 0, l[6]!,
   l[7]!, l[8]!, 0, t[0]!, t[1]!, t[2]!, 1);
@@ -323,4 +323,43 @@ test('a stretch handed down composes before the child\'s turn; part origins stre
   // The component no root reaches: rigid too.
   const loose = s.components.find((c) => c.name === 'loose')!;
   assert.ok(det(loose.parts[0]!.transform) > 0);
+});
+
+const ID_KINDS = new Set(['idMissing', 'idInvalid', 'idDuplicate', 'idPastCounter']);
+/** The scene's problems with its node ids (the fixtures' meshes are without provenance, which validate says too). */
+const idProblems = (s: Scene) => sceneProblems(s).filter((p) => ID_KINDS.has(p.kind));
+
+test('ids in a numbered scene: copies (components, their placements, stretched parts) take fresh ones from the ' +
+  'counter; a part stretched in place keeps its own', () => {
+  const s = scene();
+  giveSceneIds(s);
+  const before = new Set([...sceneNodes(s)].map((n) => n.node.id));
+  const counter = s.nextId!;
+  const named = (x: Scene) => new Map([...sceneNodes(x)].map((n) => [n.at, n.node.id]));
+  const was = named(s);
+  rigidPlacements(s);
+  assert.deepEqual(idProblems(s), []);
+  const now = named(s);
+  // The originals (top, the first sub, their placements, the roots) keep theirs; every node past them is fresh.
+  for (const [at, id] of now) {
+    if (was.has(at) && !/^components\[2\]|^parts\[[2-9]\]/.test(at)) assert.equal(id, was.get(at), at);
+    else assert.ok(id! >= counter && !before.has(id), at);
+  }
+  assert.ok(s.components.length === 3 && s.parts.length > 2);
+  assert.equal(s.nextId, counter + (now.size - was.size));
+  // Stretched in place (a part placed at one stretch only): its own id.
+  const t = scene();
+  t.components = [];
+  t.roots = [];
+  t.rootParts = [{ part: 0, transform: M(MIRROR_X, [1, 2, 3]) }];
+  giveSceneIds(t);
+  const id = t.parts[0]!.id;
+  rigidPlacements(t);
+  assert.ok(t.parts[0]!.stretched);
+  assert.equal(t.parts[0]!.id, id);
+  assert.deepEqual(idProblems(t), []);
+  // Unnumbered (no counter): no ids given.
+  const u = scene();
+  rigidPlacements(u);
+  assert.ok([...sceneNodes(u)].every((n) => n.node.id === undefined));
 });

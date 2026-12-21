@@ -16,13 +16,13 @@ import { shellDefects } from './manifold.ts';
 import { edgeUsers } from './open-edges.ts';
 import { fansOf, mergedIndices, splitByPosition } from './split.ts';
 import type { Diagnostic, Mesh } from './scene.ts';
-import type { FaceRecords, TessellationRequest, TessellationResult } from './tessellator.ts';
+import type { EdgeRecords, FaceRecords, TessellationRequest, TessellationResult } from './tessellator.ts';
 
 /**
  * Names how faceRecords measures: bumped whenever a record's values change for some result, so a cache holding
  * records (tess-cache) measures again rather than answer with old ones.
  */
-export const RECORDS_VERSION = 13;
+export const RECORDS_VERSION = 14;
 
 /**
  * A part's size for records measured on this thread (tessellateScene's, FallbackTessellator's where a backend gave
@@ -54,7 +54,8 @@ export const AREA = { pass: 0, short: 1, over: 2, unverified: 3, unmeasurable: 4
  *   NO_MESH_JUDGE; a check not run);
  * - measured: the face's worst, exactly;
  * - bounded: an upper bound on the face's worst (tess-kerne's derivative bounds): within the limit it proves a pass;
- * - sampled: the worst at samples, a lower bound on the face's worst: past the limit it proves a failure;
+ * - sampled: the worst at samples, a lower bound on the face's worst: past the limit it proves a failure (the mesh
+ *   judge's crit-distance within the deflection may overstate it: mesh-judge.ts);
  * - unmeasurable: a measurement was tried and can't be made (no evaluable surface, every sample at a pole; the judge
  *   refusing the face);
  * - notApplicable: no triangles, or no B-rep (the mesh is the shape: its value 0 by definition, not measured).
@@ -63,7 +64,10 @@ export const AREA = { pass: 0, short: 1, over: 2, unverified: 3, unmeasurable: 4
  */
 export const CHECK = { unmeasured: 0, measured: 1, bounded: 2, sampled: 3, unmeasurable: 4, notApplicable: 5 } as const;
 
-/** Whether a crit-distance or crit-angle check carries its value: measured, bounded, sampled or not applicable. */
+/**
+ * Whether a crit-distance, crit-angle or crit-edge-distance check carries its value: measured, bounded, sampled or not
+ * applicable.
+ */
 export const hasValue = (check: number): boolean => check === CHECK.measured || check === CHECK.bounded
   || check === CHECK.sampled || check === CHECK.notApplicable;
 
@@ -81,7 +85,10 @@ export const ORIENTATION = { asShipped: 0, turned: 1 } as const;
  * crit-triangles' expected counts aren't the records': triage counts them (triage.ts).
  */
 export interface RecordInputs {
+  /** The part's size (cad-geom's partSize); absent, unknown: the records' partSize NaN. */
   partSize?: number;
+  /** false: no edge records (a caller keeping its own, recordFilled's). */
+  edges?: false;
 }
 
 /**
@@ -206,6 +213,139 @@ export function faceRecords(req: Pick<TessellationRequest, 'linearDeflection'>
   takeReported(out, r, rowOf);
   if (model) takeJudged(out, model, r, rowOf, req.linearDeflection, req.angularDeflection);
   notApplicable(out, model === undefined);
+  if (inputs.edges !== false) out.edges = model ? edgeRecords(model, r) : emptyEdgeRecords();
+  return out;
+}
+
+/** Edge records with no rows: a model without edges, or no model (the mesh is the shape). */
+export function emptyEdgeRecords(): EdgeRecords {
+  return { entityId: new Uint32Array(0), segments: new Uint32Array(0), tolerance: new Float64Array(0),
+    maxEdgeDeflectionMillimeters: new Float64Array(0), edgeDeflectionCheck: new Uint8Array(0),
+    faceStart: new Uint32Array(1), faceIds: new Uint32Array(0) };
+}
+
+/**
+ * The part's tolerance as tess-kerne's Tolerances has it: its uncertainty (else 1e-5), at least 1e-9 x its vertices'
+ * box diagonal.
+ */
+function partTolerance(model: BrepData): number {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const p = model.vertex.point;
+  let any = false;
+  for (let v = 0; v < p.length / 3; v++) {
+    const x = [p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!];
+    if (!x.every(Number.isFinite)) continue;
+    any = true;
+    for (let c = 0; c < 3; c++) lo[c] = Math.min(lo[c]!, x[c]!), hi[c] = Math.max(hi[c]!, x[c]!);
+  }
+  const floor = any ? 1e-9 * Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) : 0;
+  const u = model.part.uncertainty[0]!;
+  return Math.max(Number.isFinite(u) && u > 0 ? u : 1e-5, floor);
+}
+
+/** A tolerance where the model gives one: finite and positive; else 0. */
+const given = (t: number | undefined) => (t !== undefined && Number.isFinite(t) && t > 0 ? t : 0);
+
+/**
+ * The record of every edge `model`'s faces use (by id; an id on several rows of the model one record), measured on
+ * `r`'s polylines as shipped: not applicable where the edge has no 3D curve; else bounded where the backend bounds it
+ * (TessellationResult.reportedEdges), sampled by this thread's mesh judge (judgeEdges) where it doesn't, unmeasurable
+ * where the judge gives NaN, and unmeasured where nothing measures it (no polyline in the result, a judge without
+ * judgeEdges, NO_MESH_JUDGE). With no judge set and edges to judge, MeshJudgeError, as for faces.
+ */
+export function edgeRecords(model: BrepData, r: TessellationResult): EdgeRecords {
+  const users = edgeUsers(model);
+  const ids = [...users.keys()];
+  const n = ids.length, rowOf = new Map<number, number>();
+  ids.forEach((id, k) => rowOf.set(id, k));
+  const faceStart = new Uint32Array(n + 1);
+  let total = 0;
+  // (edgeUsers names each face once, a seam's included.)
+  ids.forEach((id, k) => { total += users.get(id)!.length; faceStart[k + 1] = total; });
+  const faceIds = new Uint32Array(total);
+  ids.forEach((id, k) => { faceIds.set(users.get(id)!, faceStart[k]!); });
+  // Tolerances and whether any row of the id has a 3D curve.
+  const part = partTolerance(model), tolerance = new Float64Array(n).fill(part), curved = new Uint8Array(n);
+  const e = model.edge, vt = model.vertex.tolerance;
+  for (let row = 0; row < e.id.length; row++) {
+    const k = rowOf.get(e.id[row]!);
+    if (k === undefined) continue;
+    const s = e.start[row]!, t = e.end[row]!;
+    tolerance[k] = Math.max(tolerance[k]!, given(e.tolerance[row]), s >= 0 ? given(vt[s]) : 0,
+      t >= 0 ? given(vt[t]) : 0);
+    if (e.curve[row]! >= 0) curved[k] = 1;
+  }
+  const out: EdgeRecords = { entityId: Uint32Array.from(ids), segments: new Uint32Array(n), tolerance,
+    maxEdgeDeflectionMillimeters: new Float64Array(n).fill(NaN), edgeDeflectionCheck: new Uint8Array(n),
+    faceStart, faceIds };
+  const meshed = new Uint8Array(n);
+  for (const x of r.edges && r.edgePositions ? r.edges : []) {
+    const k = x.entityId === null ? undefined : rowOf.get(x.entityId);
+    if (k === undefined || x.count < 2) continue;
+    out.segments[k] = out.segments[k]! + x.count - 1;
+    meshed[k] = 1;
+  }
+  for (let k = 0; k < n; k++) {
+    if (curved[k]) continue;
+    out.edgeDeflectionCheck[k] = CHECK.notApplicable, out.maxEdgeDeflectionMillimeters[k] = 0;
+  }
+  const rep = r.reportedEdges;
+  if (rep) for (let i = 0; i < rep.entityId.length; i++) {
+    const k = rowOf.get(rep.entityId[i]!), b = rep.bound[i]!;
+    if (k === undefined || !curved[k] || !meshed[k] || Number.isNaN(b)) continue;
+    out.edgeDeflectionCheck[k] = CHECK.bounded, out.maxEdgeDeflectionMillimeters[k] = b;
+  }
+  const want = (k: number | undefined) => k !== undefined && curved[k] === 1 && meshed[k] === 1
+    && out.edgeDeflectionCheck[k] === CHECK.unmeasured;
+  const polylines = (r.edges ?? []).filter((x) => x.entityId !== null && x.count >= 2 && want(rowOf.get(x.entityId)));
+  if (polylines.length) judgeEdgesInto(out, model, r, polylines, rowOf);
+  return out;
+}
+
+/**
+ * crit-edge-distance by this thread's mesh judge for `polylines` (pieces of `r`'s edges): sampled, unmeasurable where
+ * it gives NaN; unmeasured where the judge has no judgeEdges or is NO_MESH_JUDGE.
+ */
+function judgeEdgesInto(out: EdgeRecords, model: BrepData, r: TessellationResult,
+  polylines: NonNullable<TessellationResult['edges']>, rowOf: ReadonlyMap<number, number>): void {
+  const judge = requiredMeshJudge();
+  if (!judge?.judgeEdges) return;
+  const j = judge.judgeEdges(model, { origin: r.origin, edgePositions: r.edgePositions!, edges: polylines });
+  for (let i = 0; i < j.entityId.length; i++) {
+    const k = rowOf.get(j.entityId[i]!);
+    if (k === undefined) continue;
+    const d = j.deviation[i]!;
+    out.edgeDeflectionCheck[k] = Number.isNaN(d) ? CHECK.unmeasurable : CHECK.sampled;
+    out.maxEdgeDeflectionMillimeters[k] = d;
+  }
+}
+
+/**
+ * The edge records with the edges `ids` measured again on `r` (the joined result, whose polylines along them the join
+ * made of the points it joined): by this thread's mesh judge, sampled, as a backend's own bound no longer holds for
+ * them; unmeasured where nothing measures them.
+ */
+export function recordEdgesAgain(records: EdgeRecords, model: BrepData, r: TessellationResult,
+  ids: readonly number[]): EdgeRecords {
+  if (!ids.length) return records;
+  const rowOf = new Map<number, number>();
+  records.entityId.forEach((id, k) => rowOf.set(id, k));
+  const out = { ...records, maxEdgeDeflectionMillimeters: records.maxEdgeDeflectionMillimeters.slice(),
+    edgeDeflectionCheck: records.edgeDeflectionCheck.slice(), segments: records.segments.slice() };
+  const again = new Set<number>();
+  for (const id of ids) {
+    const k = rowOf.get(id);
+    if (k === undefined || out.edgeDeflectionCheck[k] === CHECK.notApplicable) continue;
+    again.add(id);
+    out.edgeDeflectionCheck[k] = CHECK.unmeasured, out.maxEdgeDeflectionMillimeters[k] = NaN, out.segments[k] = 0;
+  }
+  const polylines = (r.edges && r.edgePositions ? r.edges : []).filter((x) => x.entityId !== null && x.count >= 2
+    && again.has(x.entityId));
+  for (const x of polylines) {
+    const k = rowOf.get(x.entityId!)!;
+    out.segments[k] = out.segments[k]! + x.count - 1;
+  }
+  if (polylines.length) judgeEdgesInto(out, model, r, polylines, rowOf);
   return out;
 }
 
@@ -316,18 +456,7 @@ export function emptyRecords(ids: number[], partSize: number | undefined): FaceR
  * id on several rows of the model takes the largest.
  */
 function faceTolerances(out: FaceRecords, model: BrepData): void {
-  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  const p = model.vertex.point;
-  let any = false;
-  for (let v = 0; v < p.length / 3; v++) {
-    const x = [p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!];
-    if (!x.every(Number.isFinite)) continue;
-    any = true;
-    for (let c = 0; c < 3; c++) lo[c] = Math.min(lo[c]!, x[c]!), hi[c] = Math.max(hi[c]!, x[c]!);
-  }
-  const floor = any ? 1e-9 * Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) : 0;
-  const u = model.part.uncertainty[0]!;
-  const part = Math.max(Number.isFinite(u) && u > 0 ? u : 1e-5, floor);
+  const part = partTolerance(model);
   const rowOf = new Map<number, number>();
   out.entityId.forEach((id, k) => rowOf.set(id, k));
   for (let f = 0; f < model.face.id.length; f++) {
@@ -442,10 +571,11 @@ export function recordFilled(records: FaceRecords, filled: TessellationResult, m
   records.entityId.forEach((id, k) => { if (records.triangles[k] === 0 && meshed.has(id)) ids.add(id); });
   if (!ids.size) return records;
   const fresh = faceRecords({ linearDeflection, ...(angularDeflection !== undefined ? { angularDeflection } : {}) },
-    filled, model);
-  const keep = new Set(['unsewnEdges', 'misorientedAcrossEdges', 'orientation']);
+    filled, model, { edges: false });
+  const keep = new Set(['unsewnEdges', 'misorientedAcrossEdges', 'orientation', 'edges']);
   const out = composeRecords(records, fresh, ids) as unknown as Record<string, unknown>;
   for (const name of keep) out[name] = (records as unknown as Record<string, unknown>)[name];
+  if (!records.edges) delete out.edges;
   const mark = records.filled.slice();
   records.entityId.forEach((id, k) => { if (ids.has(id)) mark[k] = 1; });
   return { ...(out as unknown as FaceRecords), filled: mark };
@@ -479,12 +609,16 @@ export function recordOriented(records: FaceRecords, faces: ReadonlySet<number>)
 
 /**
  * `a`'s records with the faces `faces` (ids) `b`'s rows, as composeResults takes those faces' meshes from `b`; the
- * part's size `a`'s. A face `b` has no row for keeps `a`'s.
+ * part's size `a`'s. A face `b` has no row for keeps `a`'s. Edges (where both have them, else none): an edge only
+ * those faces use `b`'s record, one none of them uses `a`'s, one used by both sides the worse of the two
+ * (composeEdges).
  */
 export function composeRecords(a: FaceRecords, b: FaceRecords, faces: ReadonlySet<number>): FaceRecords {
   const rowOf = new Map<number, number>();
   b.entityId.forEach((id, k) => rowOf.set(id, k));
   const out = { ...a } as Record<string, unknown>;
+  if (a.edges && b.edges) out.edges = composeEdges(a.edges, b.edges, faces);
+  else delete out.edges;
   for (const [name, col] of Object.entries(a)) {
     if (!ArrayBuffer.isView(col) || name === 'entityId') continue;
     const from = (b as unknown as Record<string, ArrayLike<number>>)[name]!;
@@ -498,16 +632,86 @@ export function composeRecords(a: FaceRecords, b: FaceRecords, faces: ReadonlySe
   return out as unknown as FaceRecords;
 }
 
-/** Records as JSON (each column a plain array, NaN as null), for a cache's entry; recordsFromJson reads it back. */
-export function recordsJson(r: FaceRecords): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [name, col] of Object.entries(r)) out[name] = ArrayBuffer.isView(col)
-    ? Array.from(col as unknown as ArrayLike<number>, (x) => (Number.isNaN(x) ? null : x))
-    : Number.isNaN(col) ? null : col;
+/**
+ * The edge records of a composite (composeRecords): each edge's row from `b` where only `faces` use it, from `a` where
+ * none of them does, else the worse of the two (the larger value where both have one, the one with a value where one
+ * has, else `a`'s), with its check. Rows and faces `a`'s (one model); an edge `b` has no row for keeps `a`'s.
+ */
+function composeEdges(a: EdgeRecords, b: EdgeRecords, faces: ReadonlySet<number>): EdgeRecords {
+  const rowOf = new Map<number, number>();
+  b.entityId.forEach((id, k) => rowOf.set(id, k));
+  const out = { ...a, segments: a.segments.slice(), maxEdgeDeflectionMillimeters:
+    a.maxEdgeDeflectionMillimeters.slice(), edgeDeflectionCheck: a.edgeDeflectionCheck.slice() };
+  const take = (k: number, j: number) => {
+    out.segments[k] = b.segments[j]!;
+    out.maxEdgeDeflectionMillimeters[k] = b.maxEdgeDeflectionMillimeters[j]!;
+    out.edgeDeflectionCheck[k] = b.edgeDeflectionCheck[j]!;
+  };
+  for (let k = 0; k < a.entityId.length; k++) {
+    const j = rowOf.get(a.entityId[k]!);
+    if (j === undefined) continue;
+    let mine = 0, theirs = 0;
+    for (let q = a.faceStart[k]!; q < a.faceStart[k + 1]!; q++) {
+      if (faces.has(a.faceIds[q]!)) theirs++;
+      else mine++;
+    }
+    if (!theirs) continue;
+    if (!mine) { take(k, j); continue; }
+    const va = a.maxEdgeDeflectionMillimeters[k]!, vb = b.maxEdgeDeflectionMillimeters[j]!;
+    const ha = hasValue(a.edgeDeflectionCheck[k]!) && !Number.isNaN(va);
+    const hb = hasValue(b.edgeDeflectionCheck[j]!) && !Number.isNaN(vb);
+    if (hb && (!ha || vb > va)) take(k, j);
+  }
   return out;
 }
 
-/** Records from recordsJson's JSON; undefined if it isn't that. */
+/** The edge records' columns of one row per edge (all but the face lists), for the JSON form. */
+const EDGE_ROWS = ['segments', 'tolerance', 'maxEdgeDeflectionMillimeters', 'edgeDeflectionCheck'] as const;
+
+/** A column as JSON: a plain array, NaN as null. */
+const columnJson = (col: ArrayLike<number>) => Array.from(col, (x) => (Number.isNaN(x) ? null : x));
+
+/**
+ * Records as JSON (each column a plain array, NaN as null; the edges' as an object of such columns), for a cache's
+ * entry and our files' extras; recordsFromJson reads it back.
+ */
+export function recordsJson(r: FaceRecords): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, col] of Object.entries(r)) {
+    if (name === 'edges') continue;
+    out[name] = ArrayBuffer.isView(col) ? columnJson(col as unknown as ArrayLike<number>)
+      : Number.isNaN(col) ? null : col;
+  }
+  if (r.edges) {
+    const e = r.edges;
+    out.edges = { entityId: columnJson(e.entityId), faceStart: columnJson(e.faceStart),
+      faceIds: columnJson(e.faceIds), ...Object.fromEntries(EDGE_ROWS.map((x) => [x, columnJson(e[x])])) };
+  }
+  return out;
+}
+
+/** Edge records from recordsJson's JSON; undefined if it isn't that. */
+export function edgesFromJson(j: unknown): EdgeRecords | undefined {
+  if (!j || typeof j !== 'object') return undefined;
+  const o = j as Record<string, unknown>;
+  const nums = (v: unknown) => Array.isArray(v) && v.every((x) => x === null || typeof x === 'number');
+  if (!nums(o.entityId) || !nums(o.faceStart) || !nums(o.faceIds)) return undefined;
+  const n = (o.entityId as unknown[]).length, starts = o.faceStart as number[];
+  if (starts.length !== n + 1 || starts[n] !== (o.faceIds as unknown[]).length) return undefined;
+  const of = (v: unknown) => (v as (number | null)[]).map((x) => (x === null ? NaN : x));
+  const template = emptyEdgeRecords() as unknown as Record<string, unknown>;
+  const out: Record<string, unknown> = { entityId: Uint32Array.from(of(o.entityId)),
+    faceStart: Uint32Array.from(of(o.faceStart)), faceIds: Uint32Array.from(of(o.faceIds)) };
+  for (const name of EDGE_ROWS) {
+    const v = o[name];
+    if (!nums(v) || (v as unknown[]).length !== n) return undefined;
+    const C = (template[name] as { constructor: new (a: ArrayLike<number>) => unknown }).constructor;
+    out[name] = new C(of(v));
+  }
+  return out as unknown as EdgeRecords;
+}
+
+/** Records from recordsJson's JSON; undefined if it isn't that (its edges absent: none). */
 export function recordsFromJson(j: unknown): FaceRecords | undefined {
   if (!j || typeof j !== 'object') return undefined;
   const o = j as Record<string, unknown>, ids = o.entityId;
@@ -523,6 +727,11 @@ export function recordsFromJson(j: unknown): FaceRecords | undefined {
     if (!Array.isArray(v) || v.length !== ids.length) return undefined;
     const C = (col as unknown as { constructor: new (a: ArrayLike<number>) => unknown }).constructor;
     out[name] = new C(v.map((x) => (x === null ? NaN : Number(x))));
+  }
+  if (o.edges !== undefined) {
+    const edges = edgesFromJson(o.edges);
+    if (!edges) return undefined;
+    out.edges = edges;
   }
   return out as unknown as FaceRecords;
 }

@@ -7,7 +7,10 @@
 //     sharp (as three.js's toCreasedNormals, but corners with the same normal keep sharing a vertex); vertices at one
 //     position count as one (a writer that gives each triangle its own vertices still shades smooth);
 //   positions in millimetres, relative to the centre of the box of the vertices the triangles use, scaled and
-//     subtracted in double precision.
+//     subtracted in double precision;
+//   which vertices are one point (`splitOf`, `topology`): the file's own, one vertex per point, so the vertices a
+//     file vertex is split into by normal are one class, its first the representative; two file vertices at one
+//     position stay apart (the file says they're two points).
 
 import { KeyIndex } from './coincident.ts';
 import { weld } from './mesh.ts';
@@ -93,11 +96,11 @@ export function buildMesh(raw: RawMesh, creaseAngle: number, unit = 1): { mesh: 
   // Each corner's normal, and the vertices of the result: one per file vertex and distinct normal.
   const cos = Math.cos(creaseAngle);
   let positions = new Float32Array(3 * Math.max(16, v.length / 3)), normals = new Float32Array(positions.length);
-  let next = new Int32Array(positions.length / 3);
+  let next = new Int32Array(positions.length / 3), splitOf = new Uint32Array(next.length);
   let count = 0;
   const indices = new Uint32Array(tri.length);
-  // Each file vertex's result vertices, as a list through `next`.
-  const head = new Int32Array(v.length / 3).fill(-1);
+  // Each file vertex's result vertices, as a list through `next`; its first, which the others are splits of.
+  const head = new Int32Array(v.length / 3).fill(-1), first = new Int32Array(v.length / 3).fill(-1);
   const sum = [0, 0, 0];
   for (let o = 0; o < n; o++) {
     const t = order[o]!;
@@ -127,13 +130,17 @@ export function buildMesh(raw: RawMesh, creaseAngle: number, unit = 1): { mesh: 
           const grow = (a: Float32Array) => { const b = new Float32Array(2 * a.length); b.set(a); return b; };
           positions = grow(positions);
           normals = grow(normals);
-          const b = new Int32Array(2 * next.length);
+          const b = new Int32Array(2 * next.length), c = new Uint32Array(b.length);
           b.set(next);
           next = b;
+          c.set(splitOf);
+          splitOf = c;
         }
         out = count++;
         next[out] = head[vi]!;
         head[vi] = out;
+        if (first[vi]! < 0) first[vi] = out;
+        splitOf[out] = first[vi]!;
         positions.set(local.subarray(3 * vi, 3 * vi + 3), 3 * out);
         normals[3 * out] = fx; normals[3 * out + 1] = fy; normals[3 * out + 2] = fz;
       }
@@ -142,6 +149,8 @@ export function buildMesh(raw: RawMesh, creaseAngle: number, unit = 1): { mesh: 
   }
 
   const faces = faceProperties.map((_, f) => ({ source: f, start: 3 * starts[f]!, count: 3 * counts[f]! }));
+  let split = false;
+  for (let i = 0; i < count && !split; i++) split = splitOf[i] !== i;
   return { mesh: { origin, positions: positions.slice(0, 3 * count), normals: normals.slice(0, 3 * count), indices,
-    faces }, faceProperties };
+    faces, ...split ? { splitOf: splitOf.slice(0, count) } : {}, splitOfBy: 'topology' }, faceProperties };
 }

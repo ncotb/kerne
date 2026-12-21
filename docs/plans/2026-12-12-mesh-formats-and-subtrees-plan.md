@@ -163,7 +163,7 @@ Partial import is the same call right after the importer, before tessellation: t
 
 - **Fixtures:** unit tests with hand-written expectations (ASCII and binary STL, a binary file starting with `solid`, OBJ with negative indices, n-gons, a missing MTL).
 - **Corpus check:** `mesh_formats_corpus`, the corpus exported to STL and OBJ and read back, triangle counts and areas against the export view.
-- **OCCT's STL files:** read as a small extra list.
+- **OCCT's STL files:** read as a small extra list. Not done, dropped for now: they're in OCCT's data under `third_party/OCCT`, which the clean-room rules (`docs/licensing.md`) keep the lanes that write this code from opening or listing; the corpus check and the fixtures cover the formats meanwhile.
 - **Planted bugs**, as always.
 - **Browser check:** cases for **Copy Tree Path**, **Export...** from the menu, and a partial load by link.
 
