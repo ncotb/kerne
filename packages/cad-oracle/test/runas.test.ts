@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { loadNative } from '../src/core.ts';
-import { openBrep, rowCount, surfaceEvaluator } from '../../cad-brep/src/index.ts';
+import { curveEvaluator, openBrep, rowCount, surfaceEvaluator } from '../../cad-brep/src/index.ts';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { init, Oracle, type OracleModule } from '../src/index.ts';
 
@@ -45,8 +45,9 @@ function close(a: unknown, b: unknown, where: string): void {
 
 /**
  * What the test asks of each model, by the build: every edge's length, every face's measure and flux, points
- * classified against every closed shell (the cube's corners, its middle, far off), every body's shells nested, and a
- * mesh judged: per face with an id, a 3 x 3 grid of its surface's points (cad-brep's evaluator) in 8 triangles.
+ * classified against every closed shell (the cube's corners, its middle, far off), every body's shells nested, a
+ * mesh judged: per face with an id, a 3 x 3 grid of its surface's points (cad-brep's evaluator) in 8 triangles, and
+ * its edges judged: per edge with an id and a bounded curve, 5 points along it, the inner ones moved off it.
  */
 function answers(module: OracleModule, buffer: Uint8Array): unknown[] {
   using o = new Oracle(module, buffer);
@@ -82,6 +83,19 @@ function answers(module: OracleModule, buffer: Uint8Array): unknown[] {
   }
   out.push(o.judgeMesh({ origin, positions: Float32Array.from(points), indices: Uint32Array.from(indices), faces },
     0.01, 0.3));
+  const edgePositions: number[] = [], edges: { entityId: number; start: number; count: number }[] = [];
+  for (let e = 0; e < rowCount(d, 'edge'); e++) {
+    const c = d.edge.curve[e]! >= 0 ? curveEvaluator(d, d.edge.curve[e]!) : undefined;
+    const [t0, t1] = [d.edge.range[2 * e]!, d.edge.range[2 * e + 1]!];
+    if (!c || !d.edge.id[e] || !Number.isFinite(t0) || !Number.isFinite(t1)) continue;
+    const start = edgePositions.length / 3;
+    for (let k = 0; k <= 4; k++) {
+      const q = c.point(t0 + (t1 - t0) * k / 4), off = k % 4 ? 0.002 * k : 0;
+      edgePositions.push(q[0]! + off - origin[0]!, q[1]! - origin[1]!, q[2]! - off - origin[2]!);
+    }
+    edges.push({ entityId: d.edge.id[e]!, start, count: 5 });
+  }
+  out.push(o.judgeEdges({ origin, edgePositions: Float32Array.from(edgePositions), edges }));
   return out;
 }
 
@@ -90,15 +104,17 @@ test('runAs native: the binding answers each test model as the WebAssembly modul
   if (!fs.existsSync(binding)) return t.skip(notBuilt);
   const native = await init({ runAs: 'native' }), wasm = await init({ runAs: 'wasm' });
   assert.deepEqual([native.ranAs, native.nativeUnavailable, wasm.ranAs], ['native', undefined, 'wasm']);
-  let judged = 0;
+  let judged = 0, edgesJudged = 0;
   for (const [name, make] of Object.entries(MODELS)) {
     const bytes = new Uint8Array(make().finish().buffer), a = answers(native, bytes);
     close(a, answers(wasm, bytes), name);
-    const j = a.at(-1) as { deviation: Float64Array };
+    const j = a.at(-2) as { deviation: Float64Array }, je = a.at(-1) as { deviation: Float64Array };
     judged += j.deviation.filter((x) => x > 0).length;
+    edgesJudged += je.deviation.filter((x) => x > 0).length;
   }
-  // (Faces judged, some off their surface: the mesh's numbers reached both builds.)
+  // (Faces and edges judged, some off their surface or curve: the mesh's numbers reached both builds.)
   assert.ok(judged > 10, `${judged} faces judged`);
+  assert.ok(edgesJudged > 10, `${edgesJudged} edges judged`);
   // Strings from the C API: oracle.h's Why's names.
   const names = (m: OracleModule) => Array.from({ length: 4 }, (_, k) => m.core.text('why_name', k));
   assert.deepEqual(names(native), names(wasm));
