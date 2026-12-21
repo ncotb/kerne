@@ -54,7 +54,8 @@ export const AREA = { pass: 0, short: 1, over: 2, unverified: 3, unmeasurable: 4
  *   NO_MESH_JUDGE; a check not run);
  * - measured: the face's worst, exactly;
  * - bounded: an upper bound on the face's worst (tess-kerne's derivative bounds): within the limit it proves a pass;
- * - sampled: the worst at samples, a lower bound on the face's worst: past the limit it proves a failure;
+ * - sampled: the worst at samples, a lower bound on the face's worst: past the limit it proves a failure (the mesh
+ *   judge's crit-distance within the deflection may overstate it: mesh-judge.ts);
  * - unmeasurable: a measurement was tried and can't be made (no evaluable surface, every sample at a pole; the judge
  *   refusing the face);
  * - notApplicable: no triangles, or no B-rep (the mesh is the shape: its value 0 by definition, not measured).

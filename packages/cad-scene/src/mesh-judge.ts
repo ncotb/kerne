@@ -13,7 +13,11 @@ import type { TessellationResult } from './tessellator.ts';
 export interface MeshJudgement {
   /** Each face's source id. */
   readonly entityId: ArrayLike<number>;
-  /** crit-distance's: the worst distance from the face's surface at samples, mm (a lower bound). */
+  /**
+   * crit-distance's: the worst distance from the face's surface at samples, mm. Past the deflection it's the global
+   * search's, a lower bound on the face's worst, so pass or fail is right; within it, it may overstate, where a
+   * sample's nearest point was taken on a farther part of the surface (cad-oracle's judgeMesh).
+   */
   readonly deviation: ArrayLike<number>;
   /** crit-angle's: the worst angle between a facet's normal and the surface's, turned by the face's sense, radians. */
   readonly normalAngle: ArrayLike<number>;
