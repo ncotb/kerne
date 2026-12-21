@@ -10,12 +10,17 @@ import { giveSceneIds, isNodeId, sceneNodes } from './scene-ids.ts';
 export interface Appended {
   /** Added to each of its node ids (every valid one: isNodeId). */
   idOffset: number;
-  /** Added to its indices into `components`, `parts`, `materials`, `layers`, `roots` and `rootParts`. */
+  /** Added to its indices into `components`. */
   components: number;
+  /** Added to its indices into `parts`. */
   parts: number;
+  /** Added to its indices into `materials`. */
   materials: number;
+  /** Added to its indices into `layers`. */
   layers: number;
+  /** Added to its indices into `roots`. */
   roots: number;
+  /** Added to its indices into `rootParts`. */
   rootParts: number;
 }
 
