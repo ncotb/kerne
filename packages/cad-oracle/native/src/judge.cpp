@@ -177,7 +177,7 @@ Vec2 unwrap(Vec2 a, Vec2 b, const SurfaceDomain& d) {
 const cadgeom::Model& Oracle::model() const { return impl_->model; }
 
 FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double deflection, double angleLimit,
-  JudgeScratch& scratch) {
+  JudgeScratch& scratch, bool exact) {
   Impl& I = *impl_;
   FaceJudgement out;
   const Surface* S = I.faceSurface(face);
@@ -242,9 +242,9 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   out.boundaryWork += 3 * m.triangles;
 
   // A point's foot: from `seed` locally where that lands within localLimit; else the global search in a window round
-  // the seed, where that lands within it; else the global search over the domain. Each global search is for the
-  // distance alone (a point at it, the normal's there): a window's distance is never less than the domain's, so a
-  // foot taken from a window can only overstate a distance, as a local one can.
+  // the seed, where that lands within it; else the global search over the domain (`exact`: that alone). Each global
+  // search is for the distance alone (a point at it, the normal's there): a window's distance is never less than the
+  // domain's, so a foot taken from a window can only overstate a distance, as a local one can.
   const auto global = [&](Vec3 x, Range ru, Range rv, const Vec2* seed, Foot& f, int64_t& rects) {
     const SurfaceInversion inv = cadgeom::invertSurface(*S, x, ru, rv, tol, seed, nullptr, true);
     rects += inv.rects;
@@ -255,7 +255,7 @@ FaceJudgement Oracle::judgeFace(int face, const JudgedTriangles& m, double defle
   const auto foot = [&](Vec3 rel, const Vec2* seed) {
     const Vec3 x = rel + m.origin;
     Foot f;
-    if (seed) {
+    if (seed && !exact) {
       const LocalFoot lf = cadgeom::localFoot(*S, x, *seed, true);
       out.local++;
       if (lf.status == Status::ok && lf.distance <= localLimit && inside(lf.uv)) {

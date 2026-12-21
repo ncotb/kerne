@@ -109,7 +109,7 @@ const OUT = 18;
 const EDGE_OUT = 6;
 
 /** The module's C API version this layer speaks (co_api_version). */
-const API_VERSION = 15;
+const API_VERSION = 16;
 
 /** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
 /** What an Oracle refuses, a caller's bug, by OracleError's code: its data. */
@@ -644,10 +644,13 @@ export class Oracle {
    * A mesh judged against the model, face by face (oracle.h's judgeFace and FaceJudgement), `deflection` the linear
    * deflection it was made for and `angle` the angular one (radians; absent, none: no loose corners left out): per face
    * of `mesh.faces`, in order, crit-distance's and crit-angle's values (NaN where not judged: no triangles, no surface,
-   * nothing resolved, or no face of that id or several), each a lower bound on the mesh's worst (samples); and the
-   * work, summed over the faces. Faces with no id aren't judged.
+   * nothing resolved, or no face of that id or several), each the worst at its samples (a lower bound on the mesh's
+   * worst), except that a distance within the deflection may overstate where a sample's local foot landed on a
+   * farther part of the surface; and the work, summed over the faces. `exact`: every foot by the search over the
+   * surface's domain (no local foot or window), so no distance overstates, at a search's work per sample (for
+   * re-checking a few faces). Faces with no id aren't judged.
    */
-  judgeMesh(mesh: JudgedMesh, deflection: number, angle?: number): MeshJudgement {
+  judgeMesh(mesh: JudgedMesh, deflection: number, angle?: number, opts: { exact?: boolean } = {}): MeshJudgement {
     const x = this.x, n = mesh.faces.length, ix = mesh.indices;
     for (let f = 0; f < n; f++) {
       const { start, count } = mesh.faces[f]!;
@@ -668,7 +671,8 @@ export class Oracle {
         F[3 * f] = g.entityId ?? 0, F[3 * f + 1] = g.start, F[3 * f + 2] = g.entityId === null ? 0 : g.count;
       }
       const [ox, oy, oz] = [mesh.origin[0]!, mesh.origin[1]!, mesh.origin[2]!];
-      x._co_judge_mesh!(this.live(), p, nv, ox, oy, oz, q, ix.length, r, n, deflection, angle ?? NaN, o);
+      x._co_judge_mesh!(this.live(), p, nv, ox, oy, oz, q, ix.length, r, n, deflection, angle ?? NaN,
+        opts.exact ? 1 : 0, o);
       const O = x.HEAPF64.subarray(o / 8, o / 8 + OUT * n);
       const out: MeshJudgement = { entityId: new Uint32Array(n), deviation: new Float64Array(n),
         normalAngle: new Float64Array(n), uncertain: new Float64Array(n), angleExcluded: new Float64Array(n),

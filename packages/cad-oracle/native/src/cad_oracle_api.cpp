@@ -54,7 +54,7 @@ Integrand fluxIntegrand(Vec3 c) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t co_api_version() { return 15; }
+int32_t co_api_version() { return 16; }
 
 /** Why `k`'s name (oracle.h's whyName), "" past the last: for the wrapper's test of its numbering. */
 const char* co_why_name(int32_t k) { return k >= 0 ? whyName(static_cast<Why>(k)) : ""; }
@@ -225,7 +225,8 @@ constexpr int32_t kJudgeOut = 18;
 /**
  * A mesh judged against the model (Oracle::judgeFace), face by face: `vertices` positions (3 floats each) relative to
  * (ox, oy, oz), triangles' indices, and `faces` faces as (face id, first index, index count) triples, `deflection` the
- * linear deflection it was made for, `angle` its angular deflection (radians; 0 or NaN none). Into out[kJudgeOut f ..]:
+ * linear deflection it was made for, `angle` its angular deflection (radians; 0 or NaN none), `exact` nonzero for
+ * every foot by the search over the domain (judgeFace's `exact`). Into out[kJudgeOut f ..]:
  * deviation, angle, judged (bit 1 the distance, 2 the angle; 4 no face row of that id, or several), samples, feet tried
  * locally, windows searched, searches over the domain, the boundary test's steps, the rectangles the windows' searches
  * examined, the domain's; for the angle, triangles skipped of no area and at a pole or apex, samples skipped thin, with
@@ -235,7 +236,7 @@ constexpr int32_t kJudgeOut = 18;
  */
 int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, double ox, double oy, double oz,
   const uint32_t* indices, uint32_t indexCount, const uint32_t* faces, uint32_t faceCount, double deflection,
-  double angle, double* out) {
+  double angle, int32_t exact, double* out) {
   Entry* e = entry(h);
   if (!e) return -1;
   for (uint32_t f = 0; f < faceCount; f++)
@@ -257,7 +258,7 @@ int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, doub
       continue;
     }
     const JudgedTriangles t{positions, vertices, {ox, oy, oz}, indices + faces[3 * f + 1], faces[3 * f + 2] / 3};
-    const FaceJudgement j = e->oracle->judgeFace(it->second, t, deflection, angle, scratch);
+    const FaceJudgement j = e->oracle->judgeFace(it->second, t, deflection, angle, scratch, exact != 0);
     o[0] = j.deviation, o[1] = j.angle, o[2] = (j.distanceJudged ? 1 : 0) | (j.angleJudged ? 2 : 0);
     o[3] = static_cast<double>(j.samples), o[4] = static_cast<double>(j.local);
     o[5] = static_cast<double>(j.windowed), o[6] = static_cast<double>(j.global);

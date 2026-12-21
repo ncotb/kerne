@@ -5,7 +5,13 @@
 //     reported crit-distance and crit-angle (its records): where tess-kerne bounded or measured a face's distance the
 //     judge's must be within tess-kerne's value, up to float32's rounding (every such face past it listed); where it
 //     sampled, the two side by side (the judge over the limit, max(d, the face's tolerance), where tess-kerne's samples
-//     were within it: a tess-kerne finding). The judge's angle past 1.1 x
+//     were within it: a tess-kerne finding). Each face the judge puts past either is judged again by the search over
+//     the surface's domain alone (judgeMesh's exact: the judge's local feet, taken within the deflection, can land on
+//     a farther part of the surface and overstate): confirmed, a tess-kerne finding, or the judge overstating, listed
+//     with both values and not counted against tess-kerne. PLANT=overstate raises the judge's distance on the first
+//     bounded face of about one part in 10 (corpus.ts's plantedPart) past tess-kerne's bound (each must be found the
+//     judge overstating), PLANT=bound halves tess-kerne's bound on its first bounded face the judge puts past
+//     4 x the rounding (each must be confirmed). The judge's angle past 1.1 x
 //     where tess-kerne passed it, by surface kind and by whether tess-kerne's record counts turned triangles on the
 //     face (a real turn, else to look at); faces the judge can't judge counted, the angle's by why (the judge's skips
 //     on the face alone: no area, a pole or apex, thin, the normal refused, the side of 90 deg uncertain), and the
@@ -31,7 +37,7 @@ import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
-import { checkHeader, corpusFiles, shortName } from './corpus.ts';
+import { checkHeader, corpusFiles, plantedPart, shortName } from './corpus.ts';
 import { backendOptions, runAsLine } from './run_as.ts';
 import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
@@ -45,6 +51,8 @@ export const logs: CheckLogs = {
 const MODE = logEnv(import.meta.filename, logs)('MODE') === 'foreign' ? 'foreign' : 'kerne';
 const { linearDeflection: D, angularDeflection: ANG } = MESH_PROFILES.medium;
 const EXAMPLES = 6;
+const PLANT = process.env.PLANT;
+if (PLANT && PLANT !== 'overstate' && PLANT !== 'bound') throw new Error(`PLANT=${PLANT}: expected overstate or bound`);
 let maxBytes = 1000e6;
 let pools: { name: string; t: PooledTessellator }[] = [];
 let oracleModule: OracleModule;
@@ -59,7 +67,10 @@ const fresh = () => ({
   // MODE=kerne: by tess-kerne's check, the judge's distance over the limit, binned; the judge against tess-kerne's
   // value where it has one; angles the same against the angular deflection.
   distanceBy: {} as Record<string, Bins>, angleBy: {} as Record<string, Bins>, ratioToKerne: {} as Bins,
-  pastBound: 0, pastSampledPass: 0,
+  // Faces the judge puts past tess-kerne's bound or measure, or past the limit where tess-kerne's samples passed:
+  // confirmed by the search over the domain, or the judge overstating; the re-checks' time; the planted bugs.
+  pastBound: 0, pastSampledPass: 0, overstatedBound: 0, overstatedSampled: 0, recheckMs: 0,
+  planted: 0, plantedCaught: 0,
   // The judge's angle past 1.1 x where tess-kerne passed it: by surface kind and whether tess-kerne's record counts
   // turned triangles on the face; the faces whose angle isn't judged, by why (the judge's skips on the face alone).
   highBy: {} as Bins, angleWhy: {} as Bins, windowed: 0, uncertainFaces: 0, uncertainSamples: 0,
@@ -186,14 +197,34 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
   }
   // (float32's rounding of a mesh point: a few units in the last place of the part's coordinates.)
   const slack = 1e-6 * (rec.partSize > 0 ? rec.partSize : 1);
+  // The face's distance by the search over the domain alone, its pieces' worst.
+  const exactly = (id: number) => {
+    const t1 = performance.now();
+    const e = o.judgeMesh({ ...r, faces: r.faces.filter((f) => f.entityId === id) }, D, undefined, { exact: true });
+    T.recheckMs += performance.now() - t1;
+    let worst = NaN;
+    for (const x of e.deviation) if (!Number.isNaN(x)) worst = Number.isNaN(worst) ? x : Math.max(worst, x);
+    return worst;
+  };
+  let plant = PLANT !== undefined && plantedPart(where);
   for (let k = 0; k < rec.entityId.length; k++) {
     if (!rec.triangles[k]) continue;
     const id = rec.entityId[k]!;
     T.faces++;
     const limit = Math.max(D, Number.isFinite(rec.tolerance[k]!) ? rec.tolerance[k]! : 0);
     const dc = rec.deflectionCheck[k]!, nc = rec.surfaceAngleCheck[k]!;
-    const v = rec.maxSurfaceDeflectionMillimeters[k]!, va = rec.maxSurfaceAngleDeviationDegrees[k]! * Math.PI / 180;
-    const d = dev.get(id), a = ang.get(id);
+    let v = rec.maxSurfaceDeflectionMillimeters[k]!;
+    const va = rec.maxSurfaceAngleDeviationDegrees[k]! * Math.PI / 180;
+    let d = dev.get(id);
+    const a = ang.get(id);
+    const bounded = (dc === CHECK.bounded || dc === CHECK.measured) && Number.isFinite(v);
+    // (Planted on a face the judge puts within the bound: what the re-check finds is the plant's alone.)
+    let planted = false;
+    if (plant && bounded && d !== undefined && d <= v + slack) {
+      if (PLANT === 'overstate') d = v + Math.max(D / 2, 10 * slack), planted = true;
+      else if (d > 4 * slack) v = d / 2, planted = true;
+      if (planted) plant = false, T.planted++;
+    }
     const key = (c: number, s: boolean) => `${Object.keys(CHECK).find((n) => CHECK[n as keyof typeof CHECK] === c)}`
       + (s ? ' (sampled face)' : ' (bounded face)');
     if (d === undefined) {
@@ -202,15 +233,24 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
     } else {
       const kk = key(dc, sampled.has(id));
       bump(T.distanceBy[kk] ??= {}, ratioBin(d / limit));
-      if ((dc === CHECK.bounded || dc === CHECK.measured) && d > v + slack) {
-        T.pastBound++;
-        note('the judge past tess-kerne\'s bound', `${where} face #${id}: ${d.toPrecision(4)} > `
-          + `${v.toPrecision(4)}`);
+      if (bounded && d > v + slack) {
+        const e = exactly(id), confirmed = e > v + slack;
+        if (confirmed) T.pastBound++;
+        else T.overstatedBound++;
+        if (planted && confirmed === (PLANT === 'bound')) T.plantedCaught++;
+        note(confirmed ? 'the judge past tess-kerne\'s bound, confirmed by the search over the domain'
+          : 'the judge overstating past tess-kerne\'s bound (within it by the search over the domain)',
+        `${where} face #${id}: ${d.toPrecision(4)} (exact ${e.toPrecision(4)}) against ${v.toPrecision(4)}`
+          + (planted ? ' (planted)' : ''));
       }
       if (dc === CHECK.sampled && v <= limit && d > limit + slack) {
-        T.pastSampledPass++;
-        note('the judge past the limit where tess-kerne passed by samples', `${where} face #${id}: `
-          + `${d.toPrecision(4)} > ${limit.toPrecision(4)}`);
+        const e = exactly(id), confirmed = e > limit + slack;
+        if (confirmed) T.pastSampledPass++;
+        else T.overstatedSampled++;
+        note(confirmed ? 'the judge past the limit where tess-kerne passed by samples, confirmed by the search over '
+          + 'the domain' : 'the judge overstating past the limit where tess-kerne passed by samples (within it by the '
+          + 'search over the domain)', `${where} face #${id}: ${d.toPrecision(4)} (exact ${e.toPrecision(4)}) `
+          + `against ${limit.toPrecision(4)}`);
       }
       if (Number.isFinite(v) && v > 0) bump(T.ratioToKerne, ratioBin(d / v));
     }
@@ -292,8 +332,12 @@ if (import.meta.main) {
     console.log(`  not judged: distance ${T.unjudged.distance}, angle ${T.unjudged.angle}`);
     console.log('  the judge\'s distance over the limit max(d, tol), by tess-kerne\'s check:');
     for (const [k, b] of Object.entries(T.distanceBy).sort()) console.log(`    ${k}: ${bins(b)}`);
-    console.log(`  past tess-kerne's bound or measure: ${T.pastBound}; past where it passed by samples: `
-      + `${T.pastSampledPass}`);
+    console.log(`  past tess-kerne's bound or measure, confirmed by the search over the domain: ${T.pastBound}; `
+      + `past the limit where it passed by samples, confirmed: ${T.pastSampledPass}; the judge overstating `
+      + `(within them by that search): ${T.overstatedBound} and ${T.overstatedSampled}; re-checked in `
+      + `${s(T.recheckMs)}`);
+    if (PLANT) console.log(`  PLANT=${PLANT}: ${T.planted} faces planted, ${T.plantedCaught} found `
+      + (PLANT === 'overstate' ? 'the judge overstating' : 'confirmed'));
     console.log(`  the judge's distance over tess-kerne's value where it has one: ${bins(T.ratioToKerne)}`);
     console.log('  the judge\'s angle over the angular deflection, by tess-kerne\'s normal check:');
     for (const [k, b] of Object.entries(T.angleBy).sort()) console.log(`    ${k}: ${bins(b)}`);
