@@ -28,6 +28,7 @@
 // (the summary's: parts whole by why, a time limit's errorCode among them, and faces in parts), the exits by code, the
 // runs with parts failing their target, with the criteria their withheld faces are in error by, the parts not
 // manifold and without a mesh, and the parts over a time limit.
+// Known fails (KNOWN_FAILS) are not run: a file with a part that runs out of memory, as the tests' policy has it.
 // PLANT=cap: in about one file in 10 (corpus.ts's plantedPart), the expectation's first B-rep part made failed on the
 // CPU cap: each must be named timing-dependent, none a problem. PLANT=fail: the same failed for another reason: each a
 // problem.
@@ -95,6 +96,15 @@ interface Result {
 }
 
 const PLANT = process.env.PLANT;
+
+/**
+ * Files not run, by their short name, with why: each has a part that runs out of memory (SMLib's outOfMemory as
+ * WebAssembly, its 4 GB; natively about 8 GB alone, too much beside the other runs), so its result depends on the host
+ * and on what else runs. kerne-cli convert can't leave out one part, so the whole file is left out.
+ */
+const KNOWN_FAILS: Record<string, string> = {
+  'gkv311-opencascade-dataset/step/as1_motor.step': 'part #6322 out of memory (as WebAssembly; about 8 GB natively)',
+};
 
 /** Whether an error says a pool's time limit (CPU or wall): its data's errorCode, whatever the code carrying it. */
 function timeLimited(d: { data?: unknown }): boolean {
@@ -466,8 +476,10 @@ if (import.meta.main) {
   console.log(await checkHeader(undefined, { backends: ['tess-kerne', 'kerne-smlib'] }));
   const maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const sampleSize = Number(argv[2] ?? 20);
-  const files = corpusFiles(argv[0]).filter((f) => fs.statSync(f).size <= maxBytes);
-  const skipped = corpusFiles(argv[0]).length - files.length;
+  const listed = corpusFiles(argv[0]);
+  const known = listed.filter((f) => Object.hasOwn(KNOWN_FAILS, shortName(f)));
+  const files = listed.filter((f) => !known.includes(f) && fs.statSync(f).size <= maxBytes);
+  const skipped = listed.length - known.length - files.length;
   // The sample: spread evenly over the list.
   const sample = new Set(Array.from({ length: Math.min(sampleSize, files.length) },
     (_, k) => files[Math.floor((k * files.length) / Math.min(sampleSize, files.length))]!));
@@ -520,6 +532,8 @@ if (import.meta.main) {
   const s1 = (x: number) => `${x.toFixed(1)} s`;
   console.log(`files ${counts.files} (${counts.skipped} over ${maxBytes / 1e6} MB skipped), `
     + `${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  console.log(`known fails, not run: ${known.length}`);
+  for (const f of known) console.log(`  ${shortName(f)}: ${KNOWN_FAILS[shortName(f)]}`);
   console.log(`placed parts with triangles ${counts.placed} (${counts.hidden} hidden; ${counts.notSolid} visible ones `
     + `not closed solids); triangles placed ${counts.triangles}`);
   console.log(`B-rep parts written with the file's mesh: ${[...new Set(Object.values(TARGET))].map((x) =>
