@@ -191,9 +191,10 @@ test('the key changes with the backend, every request option and the payload, an
   const built = await prefixOf({ 'tess-kerne': 'native', 'cad-oracle': 'native' });
   assert.notEqual(built, p.version);
   assert.equal(await prefixOf({ 'cad-oracle': 'native', 'tess-kerne': 'native' }), built);
-  for (const builds of [{ 'tess-kerne': 'wasm', 'cad-oracle': 'native' }, { 'tess-kerne': 'native',
-    'cad-oracle': 'wasm' }, { 'tess-kerne': 'native' }, { 'tess-kerne': 'native', 'cad-oracle': 'native',
-    'cad-geom': 'native' }, { 'tess-kerne': 'native', 'fallback.cad-oracle': 'native' }] as const) {
+  const unlike: Record<string, 'native' | 'wasm'>[] = [{ 'tess-kerne': 'wasm', 'cad-oracle': 'native' },
+    { 'tess-kerne': 'native', 'cad-oracle': 'wasm' }, { 'tess-kerne': 'native' }, { 'tess-kerne': 'native',
+      'cad-oracle': 'native', 'cad-geom': 'native' }, { 'tess-kerne': 'native', 'fallback.cad-oracle': 'native' }];
+  for (const builds of unlike) {
     assert.notEqual(await prefixOf(builds), built, JSON.stringify(builds));
   }
   const builtKey = await cacheKey({ ...info, builds: { 'tess-kerne': 'native', 'cad-oracle': 'native' } }, req);
@@ -323,7 +324,7 @@ test('another build is another version: a store filled by a native backend is pu
   const prefixes = async (store: MemoryStore) => {
     const keys: string[] = [];
     await store.deleteWhere((key) => { keys.push(key); return false; });
-    return new Set(keys.filter((key) => /_[0-9a-f]{64}$/.test(key)).map((key) => key.slice(0, -65)));
+    return new Set(keys.filter((key) => /_[0-9a-f]{64}$/.test(key)).map((key) => key.slice(0, -64)));
   };
   const nativePrefix = (await keyPrefix(as('native').info)).version;
   const wasmPrefix = (await keyPrefix(as('wasm').info)).version;

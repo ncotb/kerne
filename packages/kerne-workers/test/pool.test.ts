@@ -14,6 +14,7 @@ import path from 'node:path';
 import { cube } from '../../cad-brep/test/models.ts';
 import { KernePool, PooledTessellator, spawnNodeWorker, type KernePoolOptions } from '../src/node.ts';
 import { init as initGeom } from '@ncotb/cad-geom';
+import { init as initOracle } from '@ncotb/cad-oracle';
 
 // (cad-geom on this thread, as every host that meshes loads it: tessellateScene measures here the records of a result
 // that comes without them, a part the pools failed, taking the part's size from it.)
@@ -591,7 +592,8 @@ test("serve: the builds asked loaded first, each module's build said in 'ready'"
   for (let t = 0; t < 100 && posted.length < 2; t++) await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual([posted[1]?.type, posted[1]?.ranAs], ['ready', undefined]);
   // With a backend, its info names the builds its results are made by: its own (none, the fake's) and this thread's
-  // cad-geom and cad-oracle, loaded as asked above (each thread's first module), for a cache to key on.
+  // cad-geom and cad-oracle, each this thread's first module (whichever build an earlier test loaded), for a cache to
+  // key on.
   const { FakeTessellator } = await import('./fake-backend.ts');
   const withBackend: { type: string; info?: { builds?: unknown } }[] = [];
   serve({ post: (msg: never) => void withBackend.push(msg), onMessage: (cb: (msg: never) => void) => {
@@ -599,7 +601,7 @@ test("serve: the builds asked loaded first, each module's build said in 'ready'"
   send({ type: 'init', backend: { module: 'fake', export: 'FakeTessellator' } });
   for (let t = 0; t < 500 && !withBackend.length; t++) await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual([withBackend[0]?.type, withBackend[0]?.info?.builds],
-    ['ready', { 'cad-geom': 'wasm', 'cad-oracle': 'wasm' }]);
+    ['ready', { 'cad-geom': (await initGeom()).ranAs, 'cad-oracle': (await initOracle()).ranAs }]);
 });
 
 test('a pool\'s builds go to each worker; a worker whose module loaded as another build is refused: init rejects '
