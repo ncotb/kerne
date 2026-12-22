@@ -58,7 +58,7 @@ import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node
 import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName, judgeHere, triageIn }
   from './corpus.ts';
-import { backendOptions, poolBuilds, runAsArgs } from './run_as.ts';
+import { backendOptions, poolBuilds, runAsArgs, runAsAsked } from './run_as.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -363,6 +363,16 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       if (code !== 0) fp(`exit ${code}, expected 0: ${stderr.text().split('\n')[0]}`);
       if (stdout.text()) fp('standard output not empty');
       if (!s) { fp('no summary'); continue; }
+      // (RUN_AS asked: the builds the run says it and its workers loaded, those the header names.)
+      const runAs = runAsAsked();
+      if (runAs) {
+        const want = { geom: runAs, oracle: runAs };
+        const got = s.builds;
+        if (JSON.stringify(got?.here) !== JSON.stringify(want)
+          || (workers > 0 && JSON.stringify(got?.workers) !== JSON.stringify(want))) {
+          fp(`builds ${JSON.stringify(got)}, RUN_AS=${runAs}`);
+        }
+      }
       // (Healed as kerne-cli convert's default heals; each withheld face in error by one criterion at least, so counted
       // once at least over them.)
       const byCriterion = Object.values(s.withheld?.byCriterion ?? {}).reduce((n, x) => n + x, 0);

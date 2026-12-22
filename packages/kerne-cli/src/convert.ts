@@ -40,7 +40,7 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriage }
+import { DEFAULT_TIMEOUT_MS, KernePool, type ModuleBuilds, oracleHere, PooledTessellator, poolTriage }
   from '@ncotb/kerne-workers';
 import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
@@ -770,11 +770,16 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // and cad-oracle's, both as --run-as asks: loaded first, so every plain load here answers them. A thread whose first
   // module (what its plain loads answer) is another build, an earlier convert's in this process, is refused too.
   const build = runAs ? { runAs } : undefined;
-  for (const [module, init] of [['cad-geom', initGeom], ['cad-oracle', initOracle]] as const) {
+  // (What this thread's plain loads answer, for the summary.)
+  const here: Record<'geom' | 'oracle', 'native' | 'wasm'> = { geom: 'wasm', oracle: 'wasm' };
+  for (const [module, key, init] of [['cad-geom', 'geom', initGeom], ['cad-oracle', 'oracle', initOracle]] as const) {
     const own = (await init(build)).ranAs, thread = (await init()).ranAs;
     if (runAs && own !== runAs) return no('build', { module, asked: runAs, ranAs: own, why: 'binding' });
     if (runAs && thread !== runAs) return no('build', { module, asked: runAs, ranAs: thread, why: 'thread' });
+    here[key] = thread;
   }
+  // (What the first pool's workers said they loaded, where --run-as asked: the summary's.)
+  let workerBuilds: ModuleBuilds | undefined;
   // (A sub-tree right after the import, so only it is healed and meshed.)
   if (o.subtree !== undefined) {
     const node = new TreePaths(scene).find(o.subtree), sub = node && subScene(scene, node);
@@ -886,6 +891,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     const healer = pool ?? own;
     try {
       await own?.init();
+      workerBuilds ??= own?.workerBuilds;
       const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit,
         ...(healer ? { concurrency: workers, healer: poolHealer(healer, import.meta.resolve('@ncotb/cad-heal')) }
           : {}) };
@@ -963,12 +969,14 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const notManifold = target ? notManifoldParts(scene, failing, target.name) : [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
+    workerBuilds ??= pool?.workerBuilds;
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
       deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
       ...(expectedFrom ? { expectedFrom } : {}),
       ...(target ? { target: target.name } : {}),
       ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
-      ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined });
+      ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined,
+      builds: { here, ...(workerBuilds ? { workers: workerBuilds } : {}) } });
     opts.onSummary?.(data);
     if (o['summary-json'] !== undefined) {
       const fd = fs.openSync(o['summary-json'], 'w');
@@ -1161,6 +1169,12 @@ export interface ConvertSummary {
   fallback?: FallbackCounts;
   /** Under a target, each part's mesh in the output and where it came from (exportMeshesOf), in part order. */
   exportMeshes?: ExportMeshRef[];
+  /**
+   * The builds cad-geom's and cad-oracle's modules ran as: `here`, this thread's (what its plain loads answer); and
+   * `workers`, what the first worker of the backend's pool (or healing's own) said it loaded, where --run-as asked
+   * (absent where it didn't, or no pool started).
+   */
+  builds?: { here: { geom: 'native' | 'wasm'; oracle: 'native' | 'wasm' }; workers?: ModuleBuilds };
 }
 
 /** A part's mesh in the output (ConvertSummary.exportMeshes): where it came from, and how it was made. */
@@ -1307,7 +1321,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
   withheldFaces?: ConvertSummary['withheld']; expectedFrom?: ConvertSummary['expectedFrom']; target?: string;
   minAngle?: number;
-  keptFailing: boolean; timeoutMs?: number; fallback?: boolean }): ConvertSummary {
+  keptFailing: boolean; timeoutMs?: number; fallback?: boolean; builds?: ConvertSummary['builds'] }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
   const walk = (n: ExportView['roots'][number]) => {
@@ -1351,6 +1365,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
     ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
     ...(r.target ? { exportMeshes: exportMeshesOf(scene, r.view) } : {}),
+    ...(r.builds ? { builds: r.builds } : {}),
   };
 }
 
