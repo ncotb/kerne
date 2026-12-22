@@ -1691,6 +1691,41 @@ TEST_CASE("a curve's break at an end's point within rounding is that point: no s
   CHECK(em.face(0).status == cadgeom::Status::ok);
 }
 
+TEST_CASE("a closed edge's 3 spans not beside its breaks: a circle's knots to 12 digits, no span of rounding") {
+  // knotThirdDisk's circle, its arcs' joins 3e-13 in parameter from its range's thirds: at any deflection, no two
+  // samples nearer than the circle's own rounding could make them (a radius of 5: 1e-9 is far above it), and at a
+  // deflection that asks for nothing, its three arcs' ends alone.
+  cadgeom::Model m = load("knotThirdDisk");
+  REQUIRE(m.ok());
+  for (const double d : {100.0, 0.1, 0.01}) {
+    EdgeOptions o;
+    o.deflection = d;
+    EdgeMesh em(m, o);
+    const EdgeSamples& es = em.edge(0);
+    double closest = INFINITY;
+    for (size_t i = 0; i + 1 < es.points.size(); i++)
+      closest = std::fmin(closest, cadgeom::norm(es.points[i + 1] - es.points[i]));
+    if (!(closest > 1e-9)) std::printf("  knotThirdDisk at %g: samples %.3g apart\n", d, closest);
+    CHECK(closest > 1e-9);
+    if (d == 100.0) CHECK_EQ(es.t.size(), 4u);
+    CHECK(em.face(0).status == cadgeom::Status::ok);
+  }
+}
+
+TEST_CASE("a closed edge with one break: the break's two spans, the longer halved, so 3 at least") {
+  // oneBreakLoop's break at 0.3 of [0, 1]: at a deflection that asks for nothing, samples at 0, 0.3, 0.65 and 1.
+  cadgeom::Model m = load("oneBreakLoop");
+  REQUIRE(m.ok());
+  EdgeOptions o;
+  o.deflection = 100;
+  EdgeMesh em(m, o);
+  const EdgeSamples& es = em.edge(0);
+  REQUIRE(es.t.size() == 4u);
+  const double want[4] = {0, 0.3, 0.65, 1};
+  for (int i = 0; i < 4; i++) CHECK(std::fabs(es.t[i] - want[i]) < 1e-12);
+  CHECK(em.face(0).status == cadgeom::Status::ok);
+}
+
 TEST_CASE("a projected use's inside samples at their points' feet, not the p-curve's: past the tight tolerance or "
   "not, counted so") {
   // coarseProjection's bottom edge, 0.004 off its cylinder under a tolerance of 0.01: fitted at the mesh's (5e-4),
