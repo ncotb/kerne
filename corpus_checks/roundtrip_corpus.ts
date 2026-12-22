@@ -349,5 +349,6 @@ if (import.meta.main) {
     console.log(`PLANT=${plant}: ${planted} files and forms planted, ${seen} seen`);
     console.log(`  not seen: ${unseen.slice(0, 20).join('; ') || 'none'}`);
     plantVerdict(planted, seen);
-  }
+  // (A planted run's problems are its plants': plantVerdict decides.)
+  } else if (problems.length) process.exitCode = 1;
 }

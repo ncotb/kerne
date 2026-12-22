@@ -344,5 +344,7 @@ if (import.meta.main) {
   }
   console.log(`problems ${totals.problems}`);
   for (const p of all.problems.slice(0, 200)) console.log(`  ${p}`);
+  // (A planted run's problems are its plants': plantVerdict decides.)
   if (PLANT) plantVerdict(totals.planted, totals.seen);
+  else if (totals.problems) process.exitCode = 1;
 }

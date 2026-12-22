@@ -555,4 +555,5 @@ if (import.meta.main) {
   for (const u of all.unmeshed) console.log(`  ${u}`);
   console.log(`problems ${totals.problems}`);
   for (const p of problems) console.log(`  ${p}`);
+  if (totals.problems) process.exitCode = 1;
 }
