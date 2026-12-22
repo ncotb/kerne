@@ -301,7 +301,9 @@ export class SceneGraph implements Looks {
       const st = scene.parts[pi.part]!.stretched, words = st ? stretchWords(st.stretch).join(' and ') : '';
       const stretched = !words ? undefined : st!.of === undefined ? words
         : `a ${words} copy of ${scene.parts[st!.of]?.name || 'a part'}`;
+      // (firstFresh: ids from there up are the part's own, made after the file was read, no entity of it.)
       g.userData = { cad: 'part', part: pi.part, path: pi.path, sources, stepFaces: own.length > 0,
+        ...(scene.firstFreshId !== undefined ? { firstFresh: scene.firstFreshId } : {}),
         ...(stretched ? { stretched } : {}) };
       g.visible = pi.visible;
       setMatrix(g, pi.ref.transform);
