@@ -650,6 +650,20 @@ TEST_CASE("deviationBound on a cone past its apex: at least the distance to the 
     double bound;
     CHECK(crit->deviationBound(wide, bound));
     CHECK(bound > 0.05);
+    // A fan at the apex (v = -1) whose apex corner is 1e-12 to the other side of it from its other corners, on each
+    // nappe: bounded, at least its distance, and within 2 x on most, as a fan whose apex corner is exact.
+    int fans = 0, fansTight = 0, fansBad = 0;
+    for (const double side : {1.0, -1.0})
+      for (int n = 0; n < 20; n++) {
+        const double u = 2 * M_PI * unit(rng), du = 0.05 + 0.1 * unit(rng), v = -1 + side * (0.1 + 0.1 * unit(rng));
+        const cadgeom::Vec2 fan[3] = {{u, -1 - side * 1e-12}, {std::fmax(u - du, 0.0), v},
+          {std::fmin(u + du, 2 * M_PI), v}};
+        fansBad += under(*s, *crit, fan, {0, 2 * M_PI}, {-10, 10}, fans, &fansTight);
+      }
+    if (fans < 40 || fansTight < fans / 2) std::printf("  apex fans: %d of 40 bounded, %d tight\n", fans, fansTight);
+    CHECK_EQ(fansBad, 0);
+    CHECK_EQ(fans, 40);
+    CHECK(fansTight >= fans / 2);
   }
 }
 
