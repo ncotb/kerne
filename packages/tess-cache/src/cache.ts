@@ -39,7 +39,7 @@ export interface CacheStore {
  * whenever what a request asks for changes for the same scene and options (cad-scene's targets: rendering's deflection
  * floor, its factor included).
  */
-const FORMAT = 14;
+const FORMAT = 15;
 const MAGIC = 0x38524354; // "TCR8", little-endian
 /**
  * The start of every key of this format. Keys of earlier formats never start so (those before 4 are lower case), so a
@@ -86,8 +86,9 @@ export function limitsOf(info: TessellatorInfo, req: TessellationRequest): strin
  * elementaryWidthSize, freeFormStretchCap, the stretch budgets, flipShape and thinTilt where given; not its target,
  * which no backend reads, nor its memory budget, the backend's cap ceiling (its limits, `limitsOf`, whose change
  * deletes the backend's entries instead) or the counts a budget is judged by, expectedTriangles: the package's README
- * says why), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions),
- * its payload, and its analysis where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's
+ * says why), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions), the
+ * builds its results were made by (TessellatorInfo.builds: a native build's and WebAssembly's differ in their last
+ * bits), its payload, and its analysis where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's
  * meshes don't change). Not whether it asks for edges or measures: a backend's triangles don't depend on them
  * (`Tessellator`), so one entry serves requests with and without.
  */
@@ -109,6 +110,9 @@ export async function cacheKey(info: TessellatorInfo, req: TessellationRequest):
     // (The options the backend's init was given that change meshes, sorted by name: TessellatorInfo.meshOptions.)
     ...(info.meshOptions && Object.keys(info.meshOptions).length
       ? [['meshOptions', Object.keys(info.meshOptions).sort().map((k) => [k, info.meshOptions![k]])]] : []),
+    // (The builds its results were made by, sorted by module: TessellatorInfo.builds.)
+    ...(info.builds && Object.keys(info.builds).length
+      ? [['builds', Object.keys(info.builds).sort().map((k) => [k, info.builds![k]])]] : []),
   ]));
   // (After the payload, as a key without one ends there: unchanged without it.)
   const an = info.readsAnalysis && req.analysis?.length ? req.analysis : undefined;

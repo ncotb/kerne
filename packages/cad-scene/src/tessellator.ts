@@ -55,6 +55,14 @@ export interface TessellatorInfo {
    */
   meshOptions?: Record<string, boolean | number | string>;
   /**
+   * The builds its results were made by, by module (a FallbackTessellator's fallback's under `fallback.` before the
+   * name): the backend's own module as it ran ('native' or 'wasm', where it has both), and where its results carry
+   * measures or records, cad-oracle's and cad-geom's in the thread making them (kerne-workers' pool adds those). A
+   * cache keys on them: one build's meshes and measures differ from the other's in their last bits. Absent: one build
+   * only.
+   */
+  builds?: Record<string, 'native' | 'wasm'>;
+  /**
    * The limits the backend's init resolved and meshes under, set and unset ones alike (an unset one as the default
    * it actually uses): the most triangles a face's point cap allows (tess-kerne's capCeiling) and the part's memory
    * budget in bytes (a request's memoryBudget takes its place for that request). A cache clears the backend's

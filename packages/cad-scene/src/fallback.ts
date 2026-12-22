@@ -231,6 +231,8 @@ export class FallbackTessellator implements Tessellator {
       ...(p.readsAnalysis || f.readsAnalysis ? { readsAnalysis: true } : {}),
       ...(p.meshOptions || f.meshOptions ? { meshOptions: { ...p.meshOptions,
         ...Object.fromEntries(Object.entries(f.meshOptions ?? {}).map(([k, v]) => [`fallback.${k}`, v])) } } : {}),
+      ...(p.builds || f.builds ? { builds: { ...p.builds,
+        ...Object.fromEntries(Object.entries(f.builds ?? {}).map(([k, v]) => [`fallback.${k}`, v])) } } : {}),
     };
   }
 

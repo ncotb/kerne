@@ -357,6 +357,7 @@ export class SmlibTessellator implements Tessellator {
       } else {
         this.m = { ...b, memoryBytes: () => 0 };
         this.ranAs = 'native';
+        this.info.builds = { [this.info.name]: 'native' };
         const os = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process
           ?.getBuiltinModule?.('node:os') as { totalmem(): number } | undefined;
         if (os) this.defaultBudget = os.totalmem() / 2;
@@ -400,6 +401,7 @@ export class SmlibTessellator implements Tessellator {
     this.info.version = named(id);
     this.m = wasmCore(m);
     this.ranAs = 'wasm';
+    this.info.builds = { [this.info.name]: 'wasm' };
   }
 
   async tessellate(req: TessellationRequest): Promise<TessellationResult> {

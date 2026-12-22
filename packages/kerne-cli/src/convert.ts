@@ -226,6 +226,20 @@ class WithOptions implements Tessellator {
 }
 
 
+/** A backend run on this thread, its info naming this thread's cad-geom and cad-oracle builds besides its own. */
+class WithBuilds implements Tessellator {
+  private readonly inner: Tessellator;
+  private readonly builds: Record<string, 'native' | 'wasm'>;
+  constructor(inner: Tessellator, builds: Record<string, 'native' | 'wasm'>) {
+    this.inner = inner;
+    this.builds = builds;
+  }
+  get info() { return { ...this.inner.info, builds: { ...this.inner.info.builds, ...this.builds } }; }
+  init(opts?: Record<string, unknown>) { return this.inner.init(opts); }
+  tessellate(...a: Parameters<Tessellator['tessellate']>) { return this.inner.tessellate(...a); }
+  dispose() { this.inner.dispose(); }
+}
+
 const defaultWorkers = () => Math.max(1, os.availableParallelism() - 1);
 const degrees = (rad: number) => (rad * 180) / Math.PI;
 /** Deflections as the summary and the usage show them: millimetres, and degrees to at most 2 decimals. */
@@ -844,6 +858,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         // (Its records measured by FallbackTessellator or tessellateScene here as a pool's worker measures them, so
         // the target judges alike either way.)
         t = options ? new WithOptions(own, options) : own;
+        // (Its measures and records made here, by this thread's cad-oracle and cad-geom: their builds in the info a
+        // cache keys on, as a pool's workers name theirs.)
+        t = new WithBuilds(t, { 'cad-geom': here.geom, 'cad-oracle': here.oracle });
       }
       // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
       // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
