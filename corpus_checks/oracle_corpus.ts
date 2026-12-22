@@ -42,7 +42,7 @@ import { type FaceMeasure, init, Oracle, type OracleModule, trusted } from '../p
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName, judgeHere, triageIn } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
-import { poolBuilds } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {

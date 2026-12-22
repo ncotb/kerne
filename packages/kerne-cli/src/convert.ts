@@ -723,10 +723,11 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('needs', { option: 'cache-size', needs: 'cache' });
   }
   const kerne = backendName === 'kerne' || fallbackName === 'kerne';
-  const runAs = o['run-as'];
-  if (runAs !== undefined && runAs !== 'native' && runAs !== 'wasm') {
-    return no('notAllowed', { option: 'run-as', given: runAs, allowed: ['native', 'wasm'] });
+  const given = o['run-as'];
+  if (given !== undefined && given !== 'native' && given !== 'wasm') {
+    return no('notAllowed', { option: 'run-as', given, allowed: ['native', 'wasm'] });
   }
+  const runAs: 'native' | 'wasm' | undefined = given;
   // (Every pool's workers load cad-geom's and cad-oracle's modules as asked, first.)
   const builds = runAs ? { builds: { geom: runAs, oracle: runAs } } : {};
   for (const f of ['min-angle', 'cap-ceiling', 'keep-failing'] as const) {
@@ -768,9 +769,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges),
   // and cad-oracle's, both as --run-as asks: loaded first, so every plain load here answers them. A thread whose first
   // module (what its plain loads answer) is another build, an earlier convert's in this process, is refused too.
-  const asked = runAs ? { runAs } : undefined;
+  const build = runAs ? { runAs } : undefined;
   for (const [module, init] of [['cad-geom', initGeom], ['cad-oracle', initOracle]] as const) {
-    const own = (await init(asked)).ranAs, thread = (await init()).ranAs;
+    const own = (await init(build)).ranAs, thread = (await init()).ranAs;
     if (runAs && own !== runAs) return no('build', { module, asked: runAs, ranAs: own, why: 'binding' });
     if (runAs && thread !== runAs) return no('build', { module, asked: runAs, ranAs: thread, why: 'thread' });
   }
