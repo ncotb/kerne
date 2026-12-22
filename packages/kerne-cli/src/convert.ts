@@ -766,11 +766,13 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   lap('import');
   // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges),
-  // and cad-oracle's, both as --run-as asks: loaded first, so every plain load here answers them.
+  // and cad-oracle's, both as --run-as asks: loaded first, so every plain load here answers them. A thread whose first
+  // module (what its plain loads answer) is another build, an earlier convert's in this process, is refused too.
   const asked = runAs ? { runAs } : undefined;
   for (const [module, init] of [['cad-geom', initGeom], ['cad-oracle', initOracle]] as const) {
-    const ranAs = (await init(asked)).ranAs;
-    if (runAs && ranAs !== runAs) return no('build', { module, asked: runAs, ranAs });
+    const own = (await init(asked)).ranAs, thread = (await init()).ranAs;
+    if (runAs && own !== runAs) return no('build', { module, asked: runAs, ranAs: own, why: 'binding' });
+    if (runAs && thread !== runAs) return no('build', { module, asked: runAs, ranAs: thread, why: 'thread' });
   }
   // (A sub-tree right after the import, so only it is healed and meshed.)
   if (o.subtree !== undefined) {

@@ -82,8 +82,10 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
     [{ backend: 'occt', said: 'no module' }, "can't start the occt backend: no module"],
     [{ backend: 'occt', fallback: 'smlib', said: 'no module' }, "can't start the occt or smlib backend: no module"]],
   heal: [[{ said: 'boom' }, "can't heal: boom"]],
-  build: [[{ module: 'cad-geom', asked: 'native', ranAs: 'wasm' },
-    '--run-as native: cad-geom runs as wasm here (its native binding not built, or not loading)']],
+  build: [[{ module: 'cad-geom', asked: 'native', ranAs: 'wasm', why: 'binding' },
+    '--run-as native: cad-geom runs as wasm here (its native binding not built, or not loading)'],
+  [{ module: 'cad-oracle', asked: 'wasm', ranAs: 'native', why: 'thread' },
+    '--run-as wasm: cad-oracle runs as native here (this thread loaded it so first)']],
 };
 
 test('convert refusals: each code\'s words from its data; the failures exit 2, the rest 1', () => {
