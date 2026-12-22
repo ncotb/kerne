@@ -5,12 +5,12 @@
 // 5 ms, 10 wait data[1] x 10 ms with little CPU, reporting progress every 20 ms, 11 abort the process, 12 end the
 // process with SIGSEGV, as a native crash does (11 and 12 end the whole test run unless in a child process), 13
 // hang with SIGTERM handled (a handler that can't run while the thread is busy, as in native code), its process id
-// reported first as a progress's faceId.
+// reported first as a progress's faceId, 14 throw a MeshJudgeError.
 // Every result names its backend instance (as its backend, and in words), so the tests can tell when a worker was
 // replaced. Init fails with the option `fail`, or after the time `failAfter`.
 
-import { coded, TessellationError, type TessellationProgress, type TessellationRequest, type TessellationResult,
-  type Tessellator } from '@ncotb/cad-scene';
+import { AreaOracleError, coded, MeshJudgeError, TessellationError, type TessellationProgress, type TessellationRequest,
+  type TessellationResult, type Tessellator } from '@ncotb/cad-scene';
 
 export class FakeTessellator implements Tessellator {
   readonly info = { name: 'fake', version: '1', license: 'Apache-2.0', formats: ['step' as const],
@@ -58,6 +58,7 @@ export class FakeTessellator implements Tessellator {
     if (mode === 5) process.exit(3);
     if (mode === 11) process.abort();
     if (mode === 12) process.kill(process.pid, 'SIGSEGV');
+    if (mode === 14) throw new MeshJudgeError('noMeshJudge');
     if (mode === 6) throw new Error('ordinary');
     if (mode === 7) throw new TessellationError('own limit', 'timeout', { timeoutMs: 50 });
     return {
@@ -86,12 +87,16 @@ export function workerIsolation(options?: Record<string, unknown>): 'process' | 
  * A job for the pool's `run`: `input.mode` 'echo' gives back its input with a Float64Array of its `n`, after
  * `input.progress` progress messages; 'throw' throws; 'hang' never ends (after its progress); 'wait' waits
  * `input.ms`; 'spin' keeps its thread busy for `input.ms`, saying 'spin k' every 5 ms; 'idle' waits `input.ms` with
- * little CPU, saying 'idle k' every 20 ms. Every output names the worker's instance of this module.
+ * little CPU, saying 'idle k' every 20 ms; 'judge' throws a MeshJudgeError, 'oracle' an AreaOracleError, 'coded' an
+ * Error with the code 'fakeCode'. Every output names the worker's instance of this module.
  */
 const jobInstance = Math.random().toString(36).slice(2);
 export async function fakeJob(input: { mode: string; n?: number; progress?: number; ms?: number },
   progress: (message: string, data?: unknown) => void): Promise<unknown> {
   if (input.mode === 'throw') throw new Error('job refused');
+  if (input.mode === 'judge') throw new MeshJudgeError('noMeshJudge');
+  if (input.mode === 'oracle') throw new AreaOracleError('noAreaOracle');
+  if (input.mode === 'coded') throw Object.assign(new Error('job refused'), { code: 'fakeCode' });
   for (let k = 1; k <= (input.progress ?? 0); k++) progress(`step ${k}`, { step: k });
   if (input.mode === 'hang') for (;;);
   if (input.mode === 'wait') await new Promise((r) => setTimeout(r, input.ms));

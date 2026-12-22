@@ -28,6 +28,11 @@ export interface PoolErrorFields {
   exitCode?: number;
   /** A refused build's: the module, the build the pool asked, and the one the worker loaded. */
   build?: { module: 'geom' | 'oracle'; asked: 'native' | 'wasm'; ranAs: 'native' | 'wasm' | undefined };
+  /**
+   * A 'jobFailed''s: the code of what the job or request threw, where it had one (a string `code`), since the error
+   * itself can't cross the thread. A MeshJudgeError or AreaOracleError is rethrown as itself instead (kerne-workers).
+   */
+  thrownCode?: string;
 }
 
 /**
@@ -43,6 +48,7 @@ export class PoolError extends Error implements PoolErrorFields {
   readonly signal?: string;
   readonly exitCode?: number;
   readonly build?: PoolErrorFields['build'];
+  readonly thrownCode?: string;
 
   constructor(message: string, code: PoolErrorCode, fields: PoolErrorFields = {}) {
     super(message);
@@ -54,6 +60,7 @@ export class PoolError extends Error implements PoolErrorFields {
     if (fields.signal !== undefined) this.signal = fields.signal;
     if (fields.exitCode !== undefined) this.exitCode = fields.exitCode;
     if (fields.build !== undefined) this.build = fields.build;
+    if (fields.thrownCode !== undefined) this.thrownCode = fields.thrownCode;
   }
 }
 

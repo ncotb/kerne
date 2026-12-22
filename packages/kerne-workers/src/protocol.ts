@@ -60,9 +60,18 @@ export type FromWorker =
   | { type: 'jobProgress'; id: number; message: string; data?: unknown; cpuMs?: number }
   /**
    * `code`: 'trap' (a WASM trap), or a TessellationError's own (with its `timeoutMs`): the part's failure; else
-   * 'jobFailed', the job or request threw.
+   * 'jobFailed', the job or request threw, `thrown` what it threw where that had a code (ThrownCode).
    */
-  | { type: 'error'; id: number; message: string; code: PoolErrorCode; timeoutMs?: number };
+  | { type: 'error'; id: number; message: string; code: PoolErrorCode; timeoutMs?: number; thrown?: ThrownCode };
+
+/**
+ * A job's or request's error's code, which the error itself can't carry across the thread; `class` where it's one the
+ * pool rethrows as itself (a MeshJudgeError or AreaOracleError: a wiring bug its caller must not read as the part's).
+ */
+export interface ThrownCode {
+  class?: 'MeshJudgeError' | 'AreaOracleError';
+  code: string;
+}
 
 /** One worker, as the pool sees it. */
 export interface KerneWorker {
