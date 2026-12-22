@@ -38,6 +38,7 @@ import { DEFAULT_MEMORY_BUDGET, surfaceKinds } from '../packages/kerne-smlib/src
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
+import { poolBuilds } from './run_as.ts';
 
 /** Float32 steps two builds' positions may differ by and still be the same triangles. */
 export const STEPS = 4;
@@ -270,12 +271,12 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
-    const pool = (runAs: Build) => new PooledTessellator(new KernePool({
+    const pool = (runAs: Build) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${PKG}/src/index.ts`), export: CLS, options: { runAs } },
       workers, cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS }));
     pools = { native: pool('native'), wasm: pool('wasm') };
     if (BACKEND === 'smlib') {
-      counter = new PooledTessellator(new KernePool({ backend: { module: import.meta.resolve(
+      counter = new PooledTessellator(new KernePool({ ...poolBuilds(), backend: { module: import.meta.resolve(
         '../packages/tess-kerne/src/index.ts'), export: 'KerneTessellator', options: { runAs: 'wasm' } }, workers,
       cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS }));
       await counter.init();

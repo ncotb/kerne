@@ -58,7 +58,7 @@ import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node
 import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName, judgeHere, triageIn }
   from './corpus.ts';
-import { backendOptions, runAsArgs, runAsLine } from './run_as.ts';
+import { backendOptions, poolBuilds, runAsArgs } from './run_as.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -219,8 +219,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     await judgeHere();
     const pools: KernePool[] = [];
     const pool = (p: string, e: string) => {
-      const kp = new KernePool({ backend: { module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e,
-        ...backendOptions(p) }, workers });
+      const kp = new KernePool({ ...poolBuilds(), backend: {
+        module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e, ...backendOptions(p) }, workers });
       pools.push(kp);
       return cachedMesher(new PooledTessellator(kp));
     };
@@ -453,7 +453,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(undefined, { backends: ['tess-kerne', 'kerne-smlib'] }));
   const maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const sampleSize = Number(argv[2] ?? 20);
   const files = corpusFiles(argv[0]).filter((f) => fs.statSync(f).size <= maxBytes);

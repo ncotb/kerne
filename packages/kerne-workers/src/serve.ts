@@ -9,7 +9,7 @@ import { coded, faceRecords, sourceBrepHash, NO_AREA_ORACLE, NO_MESH_JUDGE, type
   type TessellatorInfo } from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle, meshJudge } from '@ncotb/cad-oracle';
 import { Geometry, geomModule, init as initGeom } from '@ncotb/cad-geom';
-import type { WorkerPort } from './protocol.ts';
+import type { ModuleBuilds, WorkerPort } from './protocol.ts';
 
 // oracleHere's load, started once per thread.
 let oracle: Promise<string | undefined> | undefined;
@@ -34,6 +34,15 @@ export const oracleHere = (): Promise<string | undefined> => oracle ??= Promise.
   setMeshJudge(NO_MESH_JUDGE);
   return message(e);
 }), initGeom().then(() => undefined, (e: unknown) => message(e))]).then(([a, b]) => a ?? b);
+
+/** Loads cad-geom's and cad-oracle's modules as `builds` asks, each one named; the build each loaded as. */
+async function loadBuilds(builds: ModuleBuilds | undefined): Promise<ModuleBuilds | undefined> {
+  if (!builds) return undefined;
+  const out: ModuleBuilds = {};
+  if (builds.geom) out.geom = (await initGeom({ runAs: builds.geom })).ranAs;
+  if (builds.oracle) out.oracle = (await initOracle({ runAs: builds.oracle })).ranAs;
+  return out;
+}
 
 /** A pool without a backend's info: it only runs jobs. */
 export const NO_BACKEND: TessellatorInfo = { name: 'none', version: '', license: '', formats: [],
@@ -123,8 +132,16 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
     modules[spec.module] ?? (await import(spec.module)) as Record<string, unknown>;
   port.onMessage(async (msg) => {
     if (msg.type === 'init') {
+      // (The builds asked first: each package's plain init() answers its thread's first module from then on.)
+      let ranAs: ModuleBuilds | undefined;
+      try {
+        ranAs = await loadBuilds(msg.builds);
+      } catch (e) {
+        port.post({ type: 'initError', message: message(e) }, []);
+        return;
+      }
       if (!msg.backend) {
-        port.post({ type: 'ready', info: NO_BACKEND }, []);
+        port.post({ type: 'ready', info: NO_BACKEND, ...(ranAs ? { ranAs } : {}) }, []);
         return;
       }
       try {
@@ -135,7 +152,7 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         await t.init(msg.backend.options);
         // (Its results' areas are cad-oracle's, so a cache keyed on the version misses when those change.)
         const info = { ...tess.info, version: `${tess.info.version}, area oracle ${AREA_ORACLE_ID}` };
-        port.post({ type: 'ready', info }, []);
+        port.post({ type: 'ready', info, ...(ranAs ? { ranAs } : {}) }, []);
       } catch (e) {
         port.post({ type: 'initError', message: message(e) }, []);
       }

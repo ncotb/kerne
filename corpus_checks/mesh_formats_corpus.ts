@@ -35,7 +35,7 @@ import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, fileMeshesForExport, judgeHere, plantedPart, plantVerdict, shortName,
   triageIn } from './corpus.ts';
 import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
-import { backendOptions, runAsLine } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -196,7 +196,7 @@ export const check: FileCheck<undefined, Tallies> = {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
-    tess = new PooledTessellator(new KernePool({
+    tess = new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve('../packages/tess-kerne/src/index.ts'), export: 'KerneTessellator',
         ...backendOptions('tess-kerne') }, workers }));
     await tess.init();
@@ -321,7 +321,7 @@ export const check: FileCheck<undefined, Tallies> = {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(undefined, { backends: ['tess-kerne'] }));
   const maxMb = Number(argv[1] ?? 1000);
   const all = fresh(), { totals } = all;
   const t0 = Date.now();

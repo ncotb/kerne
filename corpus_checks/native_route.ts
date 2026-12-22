@@ -36,6 +36,7 @@ import { stepPartBytes } from '../packages/step-export/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+import { poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -275,7 +276,7 @@ async function mesh(req: TessellationRequest):
 export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    pool = new PooledTessellator(new KernePool({
+    pool = new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
         export: 'OcctTessellator' }, workers: meshWorkers }));
     await pool.init();
