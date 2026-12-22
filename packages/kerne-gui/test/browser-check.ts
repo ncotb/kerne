@@ -531,6 +531,9 @@ await check('tree spinners', async () => {
     const v = globalThis.viewer;
     v.settings.cache = false;
     v.settings.heal = true;
+    // (Four workers, whatever the host's cores: rows are compared only after two frames with no news, and with a
+    // worker a core the news comes every frame while healing, so no comparison falls between its start and end.)
+    v.workers = 4;
     const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     const status = document.getElementById('status');
     const mask = (el, pseudo) => {
@@ -3458,8 +3461,14 @@ await check('tap marks and cube faces', async () => {
       }
       return out;
     })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
-    const results: { face: string; at: number[]; back: number[] }[] = [];
-    for (const f of faces) for (const p of f.points) {
+    const results: { face: string; at: number[]; back: number[]; held: number }[] = [];
+    // (The time between a finger's down and up as the page saw it: on a loaded host the two touch events can arrive
+    // further apart than a tap may take (LONG_PRESS_MS, then the cube's menu), so such a tap is tried again.)
+    await evaluate(sid, `(() => { const c = viewer.renderer.domElement; globalThis.held = undefined;
+      c.addEventListener('pointerdown', (e) => { globalThis.downAt = e.timeStamp; }, true);
+      c.addEventListener('pointerup', (e) => { globalThis.held = e.timeStamp - globalThis.downAt; }, true);
+      return true; })()`);
+    for (const f of faces) for (const p of f.points) for (let tries = 0; ; tries++) {
       // (Once the viewer has drawn the pose, the cube's with it: it draws at most 30 frames a second, so under load two
       // animation frames may pass without a draw, and a tap then picks the cube as it was.)
       const b = await evaluate(sid, `(async () => { viewer.setCamera(${JSON.stringify(f.pose)});
@@ -3468,10 +3477,14 @@ await check('tap marks and cube faces', async () => {
         const b = viewer.gnomonBox.getBoundingClientRect(); return [b.left, b.bottom]; })()`) as number[];
       await touch('touchStart', [[p[0]! + b[0]!, p[1]! + b[1]!]]);
       await touch('touchEnd', []);
-      const back = await evaluate(sid, `(async () => { await cadViewer.idle();
+      const { back, held } = await evaluate(sid, `(async () => { await cadViewer.idle();
         const s = viewer.cameraState(), v = s.position.map((c, k) => c - s.target[k]), n = Math.hypot(...v);
-        return v.map((c) => c / n); })()`) as number[];
-      results.push({ face: f.face, at: p, back });
+        const held = globalThis.held;
+        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        return { back: v.map((c) => c / n), held }; })()`) as { back: number[]; held: number };
+      if (held >= 500 && tries < 3) continue;
+      results.push({ face: f.face, at: p, back, held });
+      break;
     }
     // Settings' Tap mark ms, then Tap marks off.
     const control = (name: string, v: unknown) => evaluate(sid, `(() => {
@@ -3503,7 +3516,7 @@ await check('tap marks and cube faces', async () => {
     return { tapped, shown, slipped, left, faces: faces.map((f) => ({ face: f.face, count: f.count })), results,
       held, slower, off, before, stored };
   } }) as { then: { tapped: Mark[]; shown: boolean; slipped: Mark[]; left: number;
-    faces: { face: string; count: number }[]; results: { face: string; at: number[]; back: number[] }[];
+    faces: { face: string; count: number }[]; results: { face: string; at: number[]; back: number[]; held: number }[];
     held?: Mark; slower?: Mark; off: number; before: number; stored: { marks: boolean; markMs: number } } };
   const a = r.then;
   const j = JSON.stringify(a);
