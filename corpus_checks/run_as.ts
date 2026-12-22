@@ -1,10 +1,11 @@
 // The build of every module with a native one, in every corpus check: RUN_AS=native or RUN_AS=wasm (each module's
 // init option runAs), unset each one's own default (native where its binding is built, else the WebAssembly
-// module). The modules: the backends tess-kerne and kerne-smlib (a pool's backend options, backendOptions; kerne-cli
-// convert runs get runAsArgs, tess-kerne's), and cad-geom and cad-oracle (healing, the mesh judge, the area oracle,
-// records), which load in every thread that uses them: loadBuilds in a check's own processes (checkHeader in its main
-// one, runner-child.ts in its children) before anything else loads them, so each package's plain init() answers that
-// module from then on, and poolBuilds in each pool, whose workers load them first. A module that can't run as asked
+// module). kerne-cli convert runs get runAsArgs, its --run-as, which sets every module's build as this does. The
+// modules: the backends tess-kerne and kerne-smlib (a pool's backend options, backendOptions), and cad-geom and
+// cad-oracle (healing, the mesh judge, the area oracle, records), which load in every thread that uses them:
+// loadBuilds in a check's own processes (checkHeader in its main one, runner-child.ts in its children) before
+// anything else loads them, so each package's plain init() answers that module from then on, and poolBuilds in each
+// pool, whose workers load them first. A module that can't run as asked
 // (its binding not built, or failing to load) stops the check: RunAsError where its own init loads another build or
 // a backend's binding isn't there, a pool's PoolError 'buildRefused' where a worker's does. The header says which
 // build each module runs (buildsLine, checkHeader's). round.ts passes RUN_AS to its checks with the rest of its
@@ -70,7 +71,7 @@ export function poolBuilds(): { builds?: ModuleBuilds } {
   return runAs ? { builds: { geom: runAs, oracle: runAs } } : {};
 }
 
-/** kerne-cli convert's arguments for the build asked (tess-kerne's). */
+/** kerne-cli convert's arguments for the build asked (its --run-as: every module's). */
 export function runAsArgs(): string[] {
   const runAs = runAsAsked();
   return runAs ? ['--run-as', runAs] : [];

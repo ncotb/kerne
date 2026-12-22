@@ -38,6 +38,7 @@ import { DEFAULT_MEMORY_BUDGET, surfaceKinds } from '../packages/kerne-smlib/src
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 import { poolBuilds } from './run_as.ts';
 
 /** Float32 steps two builds' positions may differ by and still be the same triangles. */
@@ -47,7 +48,13 @@ const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 const PLANT = process.env.PLANT ?? '';
 /** The backend compared (BACKEND), by its package and class. */
 const BACKENDS = { kerne: ['tess-kerne', 'KerneTessellator'], smlib: ['kerne-smlib', 'SmlibTessellator'] } as const;
-const BACKEND = process.env.BACKEND ?? 'kerne';
+/** What its logs were made with (log-args.ts): its defaults, tess-kerne's, and SMLib's. */
+export const logs: CheckLogs = {
+  native_wasm: { args: FULL },
+  native_wasm_smlib: { args: FULL, env: { BACKEND: 'smlib' } },
+};
+
+const BACKEND = logEnv(import.meta.filename, logs)('BACKEND') ?? 'kerne';
 if (!Object.hasOwn(BACKENDS, BACKEND)) throw new Error(`BACKEND=${BACKEND}: kerne or smlib`);
 const [PKG, CLS] = BACKENDS[BACKEND as keyof typeof BACKENDS];
 /** Each part's CPU limit, and its wall limit, a backstop (heal_effect.ts's). */
@@ -388,14 +395,15 @@ const pct = (a: number, b: number) => (b ? `${(100 * a / b).toFixed(1)}%` : '-')
 const bins = (b: Record<Bin, number>) => `within 0.1% ${b['0.1%']}, 1% ${b['1%']}, 5% ${b['5%']}, worse ${b.worse}`;
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader(`${PKG}: native against WebAssembly (each pool asks its build: runAs)`));
-  maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
+  maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();
   const t0 = performance.now();
   const failedFiles: string[] = [];
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })), argv,
+    (f, out) => {
       if ('error' in out) { failedFiles.push(`${shortName(f)}: ${out.error.split('\n')[0]}`); return; }
       const r = out.result;
       for (const [k, t] of r.tally) {

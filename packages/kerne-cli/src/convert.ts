@@ -45,6 +45,7 @@ import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriag
 import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
 import { init as initGeom } from '@ncotb/cad-geom';
+import { init as initOracle } from '@ncotb/cad-oracle';
 import type { Io } from './step2json.ts';
 import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
 
@@ -275,11 +276,13 @@ Options:
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
                            not with --cache
-      --run-as <build>     kerne: native, its Node-API binding for this platform (build.sh native), the
-                           WebAssembly module where it can't be loaded (each part warned of); or wasm, its
-                           WebAssembly module, as the viewer meshes. Default native where the binding's file is
-                           there, its pool's workers then child processes (on this thread with --workers 0), else
-                           wasm
+      --run-as <build>     the build of every module with a native one: native, its Node-API binding for this
+                           platform (build.sh native), or wasm, its WebAssembly module, as the viewer runs. The
+                           backends kerne and smlib mesh with the WebAssembly module where their binding can't be
+                           loaded (each part warned of), their pool's workers child processes where it's there;
+                           cad-geom and cad-oracle (healing, the mesh judge, the area oracle), here and in every
+                           worker, refuse to start where theirs can't. Default each module's own: native where
+                           its binding's file is there, else wasm
 ${PROFILE_SWITCHES}, --profile <name>
                            the meshing profile (default ${DEFAULT_MESH_PROFILE}), with its deflections:
 ${PROFILE_LINES}
@@ -724,7 +727,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (runAs !== undefined && runAs !== 'native' && runAs !== 'wasm') {
     return no('notAllowed', { option: 'run-as', given: runAs, allowed: ['native', 'wasm'] });
   }
-  for (const f of ['min-angle', 'cap-ceiling', 'keep-failing', 'run-as'] as const) {
+  // (Every pool's workers load cad-geom's and cad-oracle's modules as asked, first.)
+  const builds = runAs ? { builds: { geom: runAs, oracle: runAs } } : {};
+  for (const f of ['min-angle', 'cap-ceiling', 'keep-failing'] as const) {
     if (o[f] !== undefined && o[f] !== false && !kerne) return no('needs', { option: f, needs: 'kerne' });
   }
   if (o['keep-failing'] && o.cache !== undefined) return no('together', { options: ['keep-failing', 'cache'] });
@@ -760,8 +765,13 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('read', { input, ...said(e) });
   }
   lap('import');
-  // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges).
-  await initGeom();
+  // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges),
+  // and cad-oracle's, both as --run-as asks: loaded first, so every plain load here answers them.
+  const asked = runAs ? { runAs } : undefined;
+  for (const [module, init] of [['cad-geom', initGeom], ['cad-oracle', initOracle]] as const) {
+    const ranAs = (await init(asked)).ranAs;
+    if (runAs && ranAs !== runAs) return no('build', { module, asked: runAs, ranAs });
+  }
   // (A sub-tree right after the import, so only it is healed and meshed.)
   if (o.subtree !== undefined) {
     const node = new TreePaths(scene).find(o.subtree), sub = node && subScene(scene, node);
@@ -813,11 +823,11 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       let t: Tessellator;
       const options = name === 'kerne' && (o['keep-failing'] || runAs || capCeiling !== undefined) ? {
         ...(o['keep-failing'] ? KEEP_FAILING : {}), ...(runAs ? { runAs } : {}),
-        ...(capCeiling !== undefined ? { capCeiling } : {}) } : undefined;
+        ...(capCeiling !== undefined ? { capCeiling } : {}) } : name === 'smlib' && runAs ? { runAs } : undefined;
       if (workers > 0) {
         const p = new KernePool(
           { backend: { module: import.meta.resolve(b.module), export: b.export, ...(options ? { options } : {}) },
-            workers, ...(timeoutMs === undefined ? {} : { timeoutMs }) });  // else the pool's default
+            workers, ...builds, ...(timeoutMs === undefined ? {} : { timeoutMs }) });  // else the pool's default
         t = new PooledTessellator(p);
         pool ??= p;
       } else {
@@ -868,7 +878,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
   };
   // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
-  const own = healing && !pool && workers > 0 ? new KernePool({ workers }) : undefined;
+  const own = healing && !pool && workers > 0 ? new KernePool({ workers, ...builds }) : undefined;
   if (healing) {
     const healer = pool ?? own;
     try {

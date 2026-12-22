@@ -196,6 +196,25 @@ test('convert: --run-as reaches tess-kerne, in the pool and on the main thread: 
   }
 });
 
+test('convert: --run-as reaches SMLib and, here and in the workers, cad-geom and cad-oracle: wasm, nothing said, '
+  + 'whatever the backend; native where cad-geom\'s or cad-oracle\'s binding isn\'t built refused, saying which',
+  { skip }, async () => {
+  const out = path.join(tmp, 'runas-all.glb');
+  const warned = (r: Run) => r.summary!.diagnostics.list.filter((d) => d.code === 'smlib.nativeUnavailable').length;
+  const w = await run([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '--run-as', 'wasm', '-j', '1']);
+  assert.deepEqual([w.code, warned(w)], [0, 0]);
+  // (Any backend takes it now: OCCT's run has cad-geom and cad-oracle as asked.)
+  assert.equal((await run([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', 'wasm', '-j', '1']))
+    .code, 0);
+  const binding = (p: string, f: string) => fs.existsSync(path.join(root, 'packages', p, 'dist',
+    `${f}-${process.platform}-${process.arch}.node`));
+  const missing = !binding('cad-geom', 'cad_geom') ? 'cad-geom' : !binding('cad-oracle', 'cad_oracle') ? 'cad-oracle'
+    : undefined;
+  const n = await run([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', 'native', '-j', '1']);
+  assert.deepEqual(missing ? refusal(n) : n.code, missing
+    ? [2, 'build', { module: missing, asked: 'native', ranAs: 'wasm' }] : 0);
+});
+
 test('convert: wireframe curves on request; --workers 0 starts no worker, -j 1 one per backend',
   { skip: skip || (!fs.existsSync(wireframe) && 'corpus not fetched') }, async () => {
   const out = path.join(tmp, 'wire.glb');
@@ -507,7 +526,7 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', scratch, '-j', '1.5'], 'badNumber', { option: 'workers', rule: 'whole' });
   await usage([input, '-o', scratch, '--timeout=-3'], 'badNumber', nonNegative('timeout'));
   await usage([input, '-o', scratch, '--cache-size', '5'], 'needs', { option: 'cache-size', needs: 'cache' });
-  for (const f of [['--min-angle', '5'], ['--cap-ceiling', '1000'], ['--keep-failing'], ['--run-as', 'native']]) {
+  for (const f of [['--min-angle', '5'], ['--cap-ceiling', '1000'], ['--keep-failing']]) {
     const needs = { option: f[0]!.slice(2), needs: 'kerne' };
     await usage([input, '-o', scratch, '-b', 'occt', ...f], 'needs', needs);
     // (SMLib's fallback is tess-kerne by default, which takes them.)
