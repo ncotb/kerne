@@ -254,6 +254,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       runs: [], exits: [], fromFile: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
+    // (The formats with a problem, read by the plant's verdict.)
+    const flagged = new Set<Format>();
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
     // (As kerne-cli convert reads, per target: every B-rep part healed (as its default heals), then each part's export
     // mesh from the file where one meets the target, those without records judged first on the healed model; the
@@ -355,7 +357,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
           onProgress: (p) => ctx.progress(`${format}: healed ${p.healed}/${p.healing}, `
             + `meshed ${p.meshed}/${p.meshing}`) });
       const wall = performance.now() - t;
-      const fp = (m: string) => problem(`${format}: ${m}`);
+      const fp = (m: string) => { flagged.add(format); problem(`${format}: ${m}`); };
       const tv = byTarget.get(TARGET[format])!;
       r.exits.push([format, code]);
       // (Parts failed on a time limit: by their errors' data, in the run and here.)
@@ -460,7 +462,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     if (planted) {
       const differ = FORMATS.filter((x) => r.timed.some(([y, d]) => y === x && d)).length;
       r.seen = PLANT === 'cap' ? differ === FORMATS.length && !r.problems.length
-        : FORMATS.every((x) => r.problems.some((m) => m.startsWith(`${x}: `)));
+        : FORMATS.every((x) => flagged.has(x));
     }
     return r;
   },
@@ -489,7 +491,7 @@ if (import.meta.main) {
   const issues = new Map<string, number>();
   const problems: string[] = [];
   const slowest: [number, string, Format][] = [];
-  const exits = new Map<string, number>();
+  const exits = new Map(FORMATS.map((x) => [x, new Map<number, number>()]));
   const failing: string[] = [];
   const timed: string[] = [];
   const fallback = new Map(FORMATS.map((x) => [x, { whole: 0, wholeBy: {}, parts: 0, faces: 0 } as FallbackCounts]));
@@ -513,7 +515,7 @@ if (import.meta.main) {
       }
       for (const [k, n] of r.issues) issues.set(k, (issues.get(k) ?? 0) + n);
       for (const [ms, x] of r.runs) slowest.push([ms, name, x]);
-      for (const [x, code] of r.exits) exits.set(`${x} ${code}`, (exits.get(`${x} ${code}`) ?? 0) + 1);
+      for (const [x, code] of r.exits) exits.get(x)!.set(code, (exits.get(x)!.get(code) ?? 0) + 1);
       for (const [x, why] of r.failing) failing.push(`${name} ${x}: ${why}`);
       for (const [x, n] of r.fromFile) if (n) fromFile.set(x, { parts: (fromFile.get(x)?.parts ?? 0) + n,
         files: (fromFile.get(x)?.files ?? 0) + 1 });
@@ -556,8 +558,8 @@ if (import.meta.main) {
   console.log('slowest runs of main:');
   for (const [ms, name, format] of slowest.sort((a, b) => b[0] - a[0]).slice(0, 6)) console.log(
     `  ${s1(ms / 1000)}  ${format}  ${name}`);
-  console.log(`exits: ${FORMATS.map((x) => `${x} ${[...exits].filter(([k]) => k.startsWith(`${x} `))
-    .map(([k, n]) => `${k.split(' ')[1]}: ${n}`).sort().join(', ')}`).join('; ')}`);
+  console.log(`exits: ${FORMATS.map((x) => `${x} ${[...exits.get(x)!].sort(([a], [b]) => a - b)
+    .map(([code, n]) => `${code}: ${n}`).join(', ')}`).join('; ')}`);
   console.log(`runs with parts failing their default target, written without meshes, a file in a format (the `
     + `withheld faces by criterion, over the parts, the parts not a closed manifold, and those without a mesh): `
     + `${failing.length} of `
