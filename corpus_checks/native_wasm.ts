@@ -259,7 +259,7 @@ const fresh = () => ({
   files: 0, skippedBig: 0, parts: 0, plantedParts: 0, plantedSeen: 0,
   kinds: { sameBytes: 0, sameTriangles: 0, differ: 0, bothFailed: 0, nativeOnlyFailed: 0, wasmOnlyFailed: 0 } as
     Record<Kind, number>,
-  triangles: { native: 0, wasm: 0 }, ms: { native: 0, wasm: 0 },
+  triangles: { native: 0, wasm: 0 }, ms: { native: 0, wasm: 0, parts: 0 },
   /** Over the parts both meshed: the part's triangle count's relative difference, binned. */
   partTris: { '0.1%': 0, '1%': 0, '5%': 0, worse: 0 } as Record<Bin, number>,
   faces: { both: 0, sameCount: 0 },
@@ -327,10 +327,10 @@ export const check: FileCheck<undefined, Tallies> = {
         }
         asked = { ...req, expectedTriangles: e, memoryBudget: DEFAULT_MEMORY_BUDGET };
       }
+      // (Each result's worker CPU time, as the pool measured it: a wall time from here would count the queue's wait.)
       const run = async (b: Build) => {
-        const t0 = performance.now();
         const r: Outcome = await pools[b].tessellate(asked).catch((e: Error) => e);
-        return { r, ms: performance.now() - t0 };
+        return { r, ms: r instanceof Error ? undefined : pools[b].pool.timesOf(r)?.cpuMs };
       };
       const [n, w] = await Promise.all([run('native'), run('wasm')]);
       ctx.progress(`meshed ${++done}/${parts.length}`);
@@ -347,8 +347,12 @@ export const check: FileCheck<undefined, Tallies> = {
         return;
       }
       T.parts++;
-      T.ms.native += n.ms;
-      T.ms.wasm += w.ms;
+      // (Only parts both builds meshed with a CPU time, so the two sums are over the same parts.)
+      if (n.ms !== undefined && w.ms !== undefined) {
+        T.ms.native += n.ms;
+        T.ms.wasm += w.ms;
+        T.ms.parts++;
+      }
       const planted = plant(n.r, i === 0);
       if (planted.changed) T.plantedParts++;
       const c = comparePart({ native: planted.o, wasm: w.r });
@@ -430,8 +434,8 @@ if (import.meta.main) {
   console.log(`  each face's area's difference: ${bins(all.areas)}`);
   console.log(`faces warned of under the rendering target by one build only: natively ${all.warnOnly.native}, as `
     + `WebAssembly ${all.warnOnly.wasm}`);
-  console.log(`meshing time (both pools at once, not compared): natively ${(all.ms.native / 1000).toFixed(0)} s, as `
-    + `WebAssembly ${(all.ms.wasm / 1000).toFixed(0)} s`);
+  console.log(`meshing CPU time (the workers', over the ${all.ms.parts} parts both builds meshed; both pools at once): `
+    + `natively ${(all.ms.native / 1000).toFixed(0)} s, as WebAssembly ${(all.ms.wasm / 1000).toFixed(0)} s`);
   if (BACKEND === 'smlib') {
     console.log(`parts left out, without tess-kerne's count for every face and surface item (SMLib's budget would be `
       + `none): ${all.uncounted.length}`);

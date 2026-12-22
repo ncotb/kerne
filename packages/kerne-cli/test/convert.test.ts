@@ -226,6 +226,14 @@ test('convert: --run-as reaches SMLib and, here and in the workers, cad-geom and
     .filter((d) => d.code === 'smlib.nativeUnavailable').length;
   const w = apart([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '--run-as', 'wasm', '-j', '1']);
   assert.deepEqual([w.code, warned(w)], [0, 0]);
+  // (The summary says the builds here and in the pool's workers, which said them as they started.)
+  const wasm = { geom: 'wasm', oracle: 'wasm' };
+  assert.deepEqual(w.summary!.builds, { here: wasm, workers: wasm });
+  // Not asked: this process's defaults here, the workers' not said; on this thread (-j 0) no workers either way.
+  const plain = apart([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '-j', '1']).summary!.builds!;
+  assert.equal(plain.workers, undefined);
+  assert.deepEqual(apart([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '--run-as', 'wasm', '-j', '0'])
+    .summary!.builds, { here: wasm });
   // (Any backend takes it now: OCCT's run has cad-geom and cad-oracle as asked.)
   assert.equal(apart([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', 'wasm', '-j', '1']).code, 0);
   const binding = (p: string, f: string) => fs.existsSync(path.join(root, 'packages', p, 'dist',

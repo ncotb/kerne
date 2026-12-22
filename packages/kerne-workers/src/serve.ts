@@ -159,8 +159,18 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         if (typeof C !== 'function') throw new Error(`${msg.backend.module} has no export '${msg.backend.export}'`);
         const t = tess = new C();
         await t.init(msg.backend.options);
-        // (Its results' areas are cad-oracle's, so a cache keyed on the version misses when those change.)
-        const info = { ...tess.info, version: `${tess.info.version}, area oracle ${AREA_ORACLE_ID}` };
+        // (Its results' areas are cad-oracle's, and its records judged by cad-oracle and cad-geom, so a cache keys on
+        // their version and builds: loaded now, not at the first request that measures, so 'ready' can name them.
+        // Each is this thread's first module, what the plain loads measuring and judging answer; one that failed to
+        // load measures nothing, so names no build.)
+        await oracleHere();
+        const here: Record<string, 'native' | 'wasm'> = {};
+        for (const [name, init] of [['cad-geom', initGeom], ['cad-oracle', initOracle]] as const) {
+          const ranAs = await init().then((m) => m.ranAs, () => undefined);
+          if (ranAs) here[name] = ranAs;
+        }
+        const info = { ...tess.info, version: `${tess.info.version}, area oracle ${AREA_ORACLE_ID}`,
+          builds: { ...tess.info.builds, ...here } };
         port.post({ type: 'ready', info, ...(ranAs ? { ranAs } : {}) }, []);
       } catch (e) {
         port.post({ type: 'initError', message: message(e) }, []);

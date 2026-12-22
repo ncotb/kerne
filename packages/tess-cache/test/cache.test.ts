@@ -129,22 +129,27 @@ test('keys are the same where crypto.subtle is missing (insecure contexts), and 
     assert.equal(await cacheKey(info, req), k);
     assert.deepEqual(await keyPrefix(info), p);
   } finally { Object.defineProperty(globalThis, 'crypto', own); }
-  const prefix = createHash('sha256').update(JSON.stringify([14, 'fake', '1'])).digest('hex').slice(0, 12);
-  assert.equal(p.version, `F14_fake_${prefix}_`);
-  assert.equal(FORMAT_TAG, 'F14_');
+  const prefix = createHash('sha256').update(JSON.stringify([15, 'fake', '1'])).digest('hex').slice(0, 12);
+  assert.equal(p.version, `F15_fake_${prefix}_`);
+  assert.equal(FORMAT_TAG, 'F15_');
+  // With the builds its results were made by (TessellatorInfo.builds), sorted by module, after the version.
+  const builtPrefix = createHash('sha256').update(JSON.stringify([15, 'fake', '1',
+    [['cad-oracle', 'wasm'], ['tess-kerne', 'native']]])).digest('hex').slice(0, 12);
+  assert.equal((await keyPrefix({ ...info, builds: { 'tess-kerne': 'native', 'cad-oracle': 'wasm' } })).version,
+    `F15_fake_${builtPrefix}_`);
 });
 
 test('the key changes with the backend, every request option and the payload, and only with them', async () => {
   const k = await cacheKey(info, req);
-  assert.match(k, /^F14_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
+  assert.match(k, /^F15_fake_[0-9a-f]{12}_[0-9a-f]{64}$/);
   const p = await keyPrefix(info);
-  assert.equal(p.backend, 'F14_fake_');
+  assert.equal(p.backend, 'F15_fake_');
   assert.ok(k.startsWith(p.version) && p.version.startsWith(p.backend));
-  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F14_fake_');
+  assert.equal((await keyPrefix({ ...info, version: '2' })).backend, 'F15_fake_');
   assert.notEqual((await keyPrefix({ ...info, version: '2' })).version, p.version);
-  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F14_occt-8-1-x-y_');
-  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F14_-_');
-  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F14_${'a'.repeat(32)}_`);
+  assert.equal((await keyPrefix({ ...info, name: 'OCCT 8.1 (x)_y' })).backend, 'F15_occt-8-1-x-y_');
+  assert.equal((await keyPrefix({ ...info, name: '' })).backend, 'F15_-_');
+  assert.equal((await keyPrefix({ ...info, name: 'a'.repeat(40) })).backend, `F15_${'a'.repeat(32)}_`);
   assert.equal(await cacheKey({ ...info }, { ...req, data: new Uint8Array([1, 2, 3]) }), k);
   // Nor do edges and measures (an entry records whether its request asked for them).
   assert.equal(await cacheKey(info, { ...req, measures: true }), k);
@@ -176,6 +181,25 @@ test('the key changes with the backend, every request option and the payload, an
   for (const meshOptions of others) {
     assert.notEqual(await cacheKey({ ...info, meshOptions }, req), opted, JSON.stringify(meshOptions));
   }
+  // The builds its results were made by (TessellatorInfo.builds) are the version's (keyPrefix), not the entry's: each
+  // module and build makes another version, in any order; none, or an empty set, keys as before. The entry's hash
+  // after the prefix is the same whatever the builds.
+  const tail = (key: string) => key.slice(key.lastIndexOf('_') + 1);
+  const prefixOf = async (builds?: Record<string, 'native' | 'wasm'>) => (await keyPrefix({ ...info,
+    ...(builds ? { builds } : {}) })).version;
+  assert.equal(await cacheKey({ ...info, builds: {} }, req), k);
+  const built = await prefixOf({ 'tess-kerne': 'native', 'cad-oracle': 'native' });
+  assert.notEqual(built, p.version);
+  assert.equal(await prefixOf({ 'cad-oracle': 'native', 'tess-kerne': 'native' }), built);
+  const unlike: Record<string, 'native' | 'wasm'>[] = [{ 'tess-kerne': 'wasm', 'cad-oracle': 'native' },
+    { 'tess-kerne': 'native', 'cad-oracle': 'wasm' }, { 'tess-kerne': 'native' }, { 'tess-kerne': 'native',
+      'cad-oracle': 'native', 'cad-geom': 'native' }, { 'tess-kerne': 'native', 'fallback.cad-oracle': 'native' }];
+  for (const builds of unlike) {
+    assert.notEqual(await prefixOf(builds), built, JSON.stringify(builds));
+  }
+  const builtKey = await cacheKey({ ...info, builds: { 'tess-kerne': 'native', 'cad-oracle': 'native' } }, req);
+  assert.ok(builtKey.startsWith(built));
+  assert.equal(tail(builtKey), tail(k));
   // A request without an edges' angle keys as one naming its default, half the faces' (edgeAngle).
   assert.equal(await cacheKey(info, { ...req, edgeAngularDeflection: req.angularDeflection / 2 }), k);
   // An analysis only for a backend that reads it (TessellatorInfo.readsAnalysis): ignored by another's, and a
@@ -287,6 +311,38 @@ test('holds: whether the store has the request\'s key (another backend\'s or oth
   const fb = new FallbackTessellator(t, new CachedTessellator(other, new MemoryStore()));
   assert.deepEqual([await fb.holds(r0()), await fb.holds(r0(9))], [true, false]);
   assert.equal(await new FallbackTessellator(fake, t).holds(r0()), false);
+});
+
+test('another build is another version: a store filled by a native backend is purged on a WebAssembly one\'s first '
+  + 'use, its entries deleted, not only missed; with keepOtherVersions each build keeps and answers its own',
+  async () => {
+  const as = (build: 'native' | 'wasm') => {
+    const f = new Fake();
+    f.info = { ...f.info, builds: { [f.info.name]: build, 'cad-oracle': build, 'cad-geom': build } };
+    return f;
+  };
+  const prefixes = async (store: MemoryStore) => {
+    const keys: string[] = [];
+    await store.deleteWhere((key) => { keys.push(key); return false; });
+    return new Set(keys.filter((key) => /_[0-9a-f]{64}$/.test(key)).map((key) => key.slice(0, -64)));
+  };
+  const nativePrefix = (await keyPrefix(as('native').info)).version;
+  const wasmPrefix = (await keyPrefix(as('wasm').info)).version;
+  for (const keep of [false, true]) {
+    const store = new MemoryStore(), opts = { keepOtherVersions: keep };
+    const native = as('native'), wasm = as('wasm');
+    await new CachedTessellator(native, store, opts).tessellate(r0());
+    assert.deepEqual([...await prefixes(store)], [nativePrefix]);
+    const w = new CachedTessellator(wasm, store, opts);
+    await w.tessellate(r0());
+    assert.equal(wasm.calls, 1, `keep ${keep}`);
+    // (Purged by default: only the WebAssembly entry is left; kept, both. By default a native cache's first use then
+    // purges the WebAssembly entry, so each is meshed again.)
+    assert.deepEqual([...await prefixes(store)].sort(), keep ? [nativePrefix, wasmPrefix].sort() : [wasmPrefix]);
+    await new CachedTessellator(native, store, opts).tessellate(r0());
+    await w.tessellate(r0());
+    assert.deepEqual([native.calls, wasm.calls], keep ? [1, 1] : [2, 2], `keep ${keep}`);
+  }
 });
 
 test('an entry stored with its cost: the miss\'s time, which the store ranks it by; the limits record past any',
@@ -414,7 +470,7 @@ test('an entry stored under format 8\'s key (diagnostics without the target\'s, 
     const store = new MemoryStore();
     const fake = new Fake();
     const now = await cacheKey(fake.info, r0());
-    const old = now.replace(/^F14_/, 'F13_');
+    const old = now.replace(/^F15_/, 'F14_');
     assert.notEqual(old, now);
     // (A well-formed entry, so only its key keeps it from being read.)
     await store.set(old, encodeEntry({ at: 1, result: result(true), edges: true, measures: true }));
@@ -520,7 +576,7 @@ test("the backend's entries deleted where its limits change, its cap ceiling or 
   const has = async (k: string) => (await store.get(k)) !== undefined;
   // The record says them as limitsOf does, each backend's own.
   const recA = limitsKey((await keyPrefix(a.info)).backend);
-  assert.equal(recA, 'F14_fake_limits');
+  assert.equal(recA, 'F15_fake_limits');
   assert.equal(new TextDecoder().decode((await store.get(recA))!), limitsOf(a.info, r0(1)));
   assert.deepEqual(JSON.parse(limitsOf(a.info, r0(1))), { capCeiling: 100, memoryBudget: 1000 });
   assert.deepEqual(JSON.parse(limitsOf(b.info, { ...r0(1), memoryBudget: 3 })), { capCeiling: null,

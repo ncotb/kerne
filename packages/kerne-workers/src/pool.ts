@@ -145,6 +145,7 @@ export class KernePoolBase {
   private disposed = false;
   private spawnBlocked = false;
   private infoValue?: TessellatorInfo;
+  private workerBuildsValue?: ModuleBuilds;
   private initWait?: { resolve: () => void; reject: (e: Error) => void };
   private initPromise?: Promise<void>;
 
@@ -164,6 +165,14 @@ export class KernePoolBase {
   get info(): TessellatorInfo {
     if (!this.infoValue) throw new BackendError('KernePool: call init() first', 'notInitialized');
     return this.infoValue;
+  }
+
+  /**
+   * The builds the first worker to start said it loaded cad-geom's and cad-oracle's modules as (its 'ready'): those
+   * `builds` asked, so any other refused it; undefined before then, or where none were asked.
+   */
+  get workerBuilds(): ModuleBuilds | undefined {
+    return this.workerBuildsValue;
   }
 
   /** Start the first worker and load the backend in it; the others start as requests arrive. */
@@ -259,6 +268,7 @@ export class KernePoolBase {
           break;
         }
         this.infoValue ??= msg.info;
+        this.workerBuildsValue ??= msg.ranAs;
         this.spawnBlocked = false;
         this.initWait?.resolve();
         this.initWait = undefined;
