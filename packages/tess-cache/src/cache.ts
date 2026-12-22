@@ -94,8 +94,9 @@ export function limitsOf(info: TessellatorInfo, req: TessellationRequest): strin
  * deletes the backend's entries instead) or the counts a budget is judged by, expectedTriangles: the package's README
  * says why), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions), its payload,
  * and its analysis where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's meshes don't
- * change). The builds its results were made by are in the prefix (TessellatorInfo.builds: keyPrefix). Not whether it asks for edges or measures: a backend's triangles don't depend on them
- * (`Tessellator`), so one entry serves requests with and without.
+ * change). The builds its results were made by are in the prefix (TessellatorInfo.builds: keyPrefix). Not whether it
+ * asks for edges or measures: a backend's triangles don't depend on them (`Tessellator`), so one entry serves requests
+ * with and without.
  */
 export async function cacheKey(info: TessellatorInfo, req: TessellationRequest): Promise<string> {
   const head = new TextEncoder().encode(JSON.stringify([
