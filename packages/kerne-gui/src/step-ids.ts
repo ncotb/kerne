@@ -2,7 +2,8 @@
 // the problems dialog's Copy IDs (problems.ts), whose list Select by ID reads back. A node's ids: an assembly's
 // occurrence's and its component's (scene-graph.ts's `userData.sources`: NAUOs, product definitions), a part's (its
 // shape representation), a face's, an edge's, a curve's, a vertex's or a point's (its own, where its part is from
-// STEP); the groups (faces, edges, vertices) none.
+// STEP and it's below the scene's firstFreshId: those from there up are made after reading); the groups (faces, edges,
+// vertices) none.
 // A part's B-rep model holds the ids of everything in it (modelIds), where the page holds the model.
 
 import type { BrepData } from '@ncotb/cad-brep';
@@ -15,7 +16,9 @@ export function nodeStepIds(model: NodeModel, id: number): number[] {
   // (A detail node's as people are shown it: a healed split edge's its source's.)
   const own = model.shownSource(id);
   if (own !== undefined) {
-    return own !== null && model.nodes[model.partOf(id)]!.object!.userData.stepFaces ? [own] : [];
+    // (Not one the ids made after the file was read: a mesh edge with no model edge numbered by the part's counter.)
+    const part = model.nodes[model.partOf(id)]!.object!.userData, fresh = part.firstFresh as number | undefined;
+    return own !== null && part.stepFaces && (fresh === undefined || own < fresh) ? [own] : [];
   }
   if (n.kind !== 'assembly' && n.kind !== 'part') return [];
   return (n.object?.userData.sources as number[] | undefined) ?? [];
