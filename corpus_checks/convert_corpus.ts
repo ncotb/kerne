@@ -555,5 +555,7 @@ if (import.meta.main) {
   if (PLANT) console.log(`PLANT=${PLANT}: ${planted} files planted, ${seen} seen`);
   console.log(`problems ${counts.problems}`);
   for (const p of problems) console.log(`  ${p}`);
+  // (A planted run's problems are its plants': plantVerdict decides.)
+  if (!PLANT && counts.problems) process.exitCode = 1;
   if (PLANT) plantVerdict(planted, seen);
 }
