@@ -53,13 +53,19 @@ const sha256 = async (b: Uint8Array<ArrayBuffer>) => hex(await digest(b));
 /**
  * The start of a backend's keys: the format's tag (`FORMAT_TAG`), then `<name>_` for every version of the backend
  * (its name in lower case, other characters than letters and digits as `-`, at most 32), then `<version>_` for this
- * version (12 hex digits of a hash of the cache format, the name and the version). An entry's key goes on with 64 hex
+ * version (12 hex digits of a hash of the cache format, the name, the version and, where given, the builds its results
+ * are made by, sorted by module: TessellatorInfo.builds, since a native build's results and WebAssembly's differ in
+ * their last bits though their version is the same; so another build is another version, its entries deleted as
+ * another version's are unless keepOtherVersions). An entry's key goes on with 64 hex
  * digits (`cacheKey`); the backend's limits record is `<name>_` then `limits` (`limitsKey`).
  */
 export async function keyPrefix(info: TessellatorInfo): Promise<{ backend: string; version: string }> {
   const backend = `${FORMAT_TAG}${info.name.toLowerCase().replace(/[^0-9a-z]+/g, '-').slice(0, 32) || '-'}_`;
+  // (Builds only where given: a backend naming none keys its version as before.)
+  const builds = info.builds && Object.keys(info.builds).length
+    ? [Object.keys(info.builds).sort().map((k) => [k, info.builds![k]])] : [];
   const version = (await sha256(
-    new TextEncoder().encode(JSON.stringify([FORMAT, info.name, info.version])))).slice(0, 12);
+    new TextEncoder().encode(JSON.stringify([FORMAT, info.name, info.version, ...builds])))).slice(0, 12);
   return { backend, version: `${backend}${version}_` };
 }
 
@@ -86,10 +92,9 @@ export function limitsOf(info: TessellatorInfo, req: TessellationRequest): strin
  * elementaryWidthSize, freeFormStretchCap, the stretch budgets, flipShape and thinTilt where given; not its target,
  * which no backend reads, nor its memory budget, the backend's cap ceiling (its limits, `limitsOf`, whose change
  * deletes the backend's entries instead) or the counts a budget is judged by, expectedTriangles: the package's README
- * says why), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions), the
- * builds its results were made by (TessellatorInfo.builds: a native build's and WebAssembly's differ in their last
- * bits), its payload, and its analysis where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's
- * meshes don't change). Not whether it asks for edges or measures: a backend's triangles don't depend on them
+ * says why), the options the backend's init was given that change meshes (TessellatorInfo.meshOptions), its payload,
+ * and its analysis where given to a backend that reads it (TessellatorInfo.readsAnalysis; another's meshes don't
+ * change). The builds its results were made by are in the prefix (TessellatorInfo.builds: keyPrefix). Not whether it asks for edges or measures: a backend's triangles don't depend on them
  * (`Tessellator`), so one entry serves requests with and without.
  */
 export async function cacheKey(info: TessellatorInfo, req: TessellationRequest): Promise<string> {
@@ -110,9 +115,6 @@ export async function cacheKey(info: TessellatorInfo, req: TessellationRequest):
     // (The options the backend's init was given that change meshes, sorted by name: TessellatorInfo.meshOptions.)
     ...(info.meshOptions && Object.keys(info.meshOptions).length
       ? [['meshOptions', Object.keys(info.meshOptions).sort().map((k) => [k, info.meshOptions![k]])]] : []),
-    // (The builds its results were made by, sorted by module: TessellatorInfo.builds.)
-    ...(info.builds && Object.keys(info.builds).length
-      ? [['builds', Object.keys(info.builds).sort().map((k) => [k, info.builds![k]])]] : []),
   ]));
   // (After the payload, as a key without one ends there: unchanged without it.)
   const an = info.readsAnalysis && req.analysis?.length ? req.analysis : undefined;
@@ -291,8 +293,10 @@ const RECORD_COST = 2 ** 40;
 /** A CachedTessellator's options. */
 export interface CachedTessellatorOptions {
   /**
-   * Keep the entries of this backend's other versions. By default they're deleted when the cache first sees a version
-   * (once per CachedTessellator), since they'd never be read again; other backends' entries are kept either way. (A
+   * Keep the entries of this backend's other versions (another build, TessellatorInfo.builds, being another version).
+   * By default they're deleted when the cache first sees a version (once per CachedTessellator), since they'd never be
+   * read again; other backends' entries are kept either way. Processes running different builds that share a store
+   * (a FileStore's directory) need it, or each deletes the other's entries. (A
    * store holding entries of an older cache format is cleared whatever this says.)
    */
   keepOtherVersions?: boolean;
