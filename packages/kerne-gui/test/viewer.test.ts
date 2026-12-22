@@ -217,6 +217,7 @@ test('formats: by extension, any case', () => {
   assert.equal(formatOf('a.STP'), 'step');
   assert.equal(formatOf('dir.x/a.step'), 'step');
   assert.equal(formatOf('a.stpZ'), 'step');
+  assert.equal(formatOf('a.P21'), 'step');
   assert.equal(formatOf('a.glb'), 'glb');
   assert.equal(formatOf('a.gltf'), 'gltf');
   assert.equal(formatOf('a.json'), undefined);

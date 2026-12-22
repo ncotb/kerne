@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
+import { describeTarget, TARGETS } from '@ncotb/cad-scene';
 import { controlPath, installControlKeys, keyed, keyOf } from './control-keys.ts';
 import { OpenError, openErrorCode, type Outcome } from './outcomes.ts';
 import { AXIS_VIEWS, type Look, type LookMotion, type ViewName } from './camera.ts';
@@ -32,18 +33,18 @@ import { DEVICE_PROFILES, type DeviceClass } from './device.ts';
 import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } from './input-modes.ts';
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
-import { BACKEND_NAMES, defaultSettings, knownBackends, profileSettings, TARGET_NAMES, type TessellationSettings }
-  from './tessellation.ts';
+import { BACKEND_NAMES, defaultSettings, fallbackFor, knownBackends, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings,
+  TARGET_NAMES, timeoutFor, type TessellationSettings } from './tessellation.ts';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
 import { nodeLabel, TreePanel } from './tree-panel.ts';
 import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
-import { formatOf } from './formats.ts';
+import { formatOf, INPUT_FORMATS } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
 import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
-import { askExport, rememberedExport, setExportMeshing } from './export-dialog.ts';
+import { askExport, rememberedExport, setExportMeshing, typedPast, type TypedRange } from './export-dialog.ts';
 import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, writesMeshes } from './export-formats.ts';
 import { shownEdits } from './export-shown.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
@@ -660,7 +661,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       try {
         // (Its meshes meet the meshing chosen for it, else the viewer's with the format's target; parts with none
         // that do are meshed for it, told as they are.)
-        r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`,
+        r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`, mtl: `${base}.mtl`,
           ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}),
           ...(writesMeshes(options) ? { meshing: meshing ?? exportMeshingOf(viewer.settings, options.format) } : {}) },
         (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
@@ -673,18 +674,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const warnings = [...edits?.warnings ?? [], ...r.diagnostics.filter((d) => d.severity !== 'info')
         .map((d) => d.message)];
       let bin = '';
-      if (r.bin) {
-        // (A second click, for the save dialog of its .bin.)
-        const again = await showDialog({ key: 'saveBin', title: `Save ${base}.bin`,
-          body: [`${name} names its buffer ${base}.bin: ` +
-          'save it beside it, in the same folder.'], buttons: [{ label: 'Save .bin...', value: 'save', primary: true },
-          { label: 'Skip', value: 'skip' }] });
-        const t = again.button === 'save' ? await saveTarget(`${base}.bin`, { description: 'glTF buffer',
-          mime: 'application/octet-stream', ext: '.bin' }) : undefined;
+      const second = f.second;
+      if (r.bin && second) {
+        // (A second click, for the save dialog of the file beside it: a .gltf's .bin, an OBJ's .mtl.)
+        const file = `${base}${second.ext}`;
+        const again = await showDialog({ key: 'saveBin', title: `Save ${file}`,
+          body: [`${name} names its ${second.label} ${file}: save it beside it, in the same folder.`],
+          buttons: [{ label: `Save ${second.ext}...`, value: 'save', primary: true },
+            { label: 'Skip', value: 'skip' }] });
+        const t = again.button === 'save' ? await saveTarget(file, { description: second.label,
+          mime: second.mime, ext: second.ext }) : undefined;
         if (t) {
           await t.write([r.bin as BlobPart]);
-          bin = ` and ${base}.bin`;
-        } else bin = ` (not its ${base}.bin)`;
+          bin = ` and ${file}`;
+        } else bin = ` (not its ${file})`;
       }
       record({ op: 'export', name, ok: true, how: target.how === 'saved' ? 'saved' : 'downloaded', bytes: size,
         ...(r.bin ? { bin: bin.startsWith(' and') ? 'saved' as const : 'skipped' as const } : {}),
@@ -822,7 +825,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const openFiles = (files: File[], read?: Source, subtree?: string) => files.length ? (hooks.onEvent?.({
     type: 'load', files, ...(subtree ? { subtree } : {}) }), open(async () => {
     const src = read ?? await fromFiles(files);
-    if (!src) throw new OpenError('noModel', 'no model among the files (.stp, .step, .stpz, .glb, .gltf, .3mf)');
+    if (!src) {
+      throw new OpenError('noModel', `no model among the files (${Object.values(INPUT_FORMATS)
+        .flatMap((f) => f.extensions).join(', ')})`);
+    }
     return subtree ? { ...src, subtree } : src;
   }, files.map((f) => f.name).join(', '))) : undefined;
   // Link to this view...'s option, off at first, kept for this page: the device's defaults spelled out in the link
@@ -920,7 +926,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const how = await saveFile(src.name, again.bytes);
       record({ op: 'save', name: src.name, how });
       if (how === 'cancelled') return;
-      const others = formatOf(src.name) === 'gltf' ? ' (only the .gltf: not its .bin or images)' : '';
+      const format = formatOf(src.name);
+      const others = format === 'gltf' ? ' (only the .gltf: not its .bin or images)' : format === 'obj'
+        ? ' (only the .obj: not its .mtl)' : '';
       say(`${how === 'saved' ? 'saved' : 'downloaded'} ${src.name}${others}`);
     } catch (e) {
       record({ op: 'save', name: src.name, how: 'failed' });
@@ -1219,7 +1227,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const settings = viewer.settings;
   // The deflections, taken only with the Custom profile (another profile sets them).
   const deflections: { enable(on: boolean): unknown }[] = [];
+  // (The backend before the Backend control's change: set at once, assign's, it's taken as chosen.)
+  let backendWas = settings.backend, targetWas = settings.target;
   const shown = () => {
+    backendWas = settings.backend;
+    targetWas = settings.target;
     for (const c of sgui.controllersRecursive()) c.updateDisplay();
     for (const c of deflections) c.enable(settings.profile === 'custom');
   };
@@ -1245,12 +1257,29 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     relabelDetails();
     describe();
   });
-  step.add(settings, 'backend', [...BACKEND_NAMES]).name('Backend');
+  // (A backend chosen moves a default fallback to the new backend's: fallbackFor.)
+  step.add(settings, 'backend', [...BACKEND_NAMES]).name('Backend').onChange((b: typeof settings.backend) => {
+    const f = fallbackFor(b, backendWas, settings.fallback);
+    backendWas = b;
+    if (f !== settings.fallback) fallbackControl.setValue(f);
+  });
   // (For the parts the backend fails; the backend itself counts as none.)
-  step.add(settings, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
+  const fallbackControl = step.add(settings, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
   // What the meshes are for: each face judged by it, the fallback asked and a face in error withheld (tessellation.ts).
+  // (A target chosen moves a default timeout to the new target's: timeoutFor.)
   step.add(settings, 'target', Object.fromEntries(TARGET_NAMES.map((t) => [t[0]!.toUpperCase() + t.slice(1), t])))
-    .name('Target');
+    .name('Target').onChange((t: typeof settings.target) => {
+      const s = timeoutFor(t, targetWas, settings.timeout);
+      targetWas = t;
+      if (s !== settings.timeout) timeoutControl.setValue(s);
+    });
+  // The target's levels, criteria, meshing limits and fallback, as kerne-cli convert's --describe-target prints them.
+  step.add({ describe: () => {
+    const text = Object.assign(document.createElement('pre'), { className: 'cv-target',
+      textContent: describeTarget(TARGETS[settings.target]) });
+    void showDialog({ key: 'describeTarget', title: `The ${settings.target} target`, body: [text],
+      buttons: [{ label: 'Close', value: 'close', primary: true }] });
+  } }, 'describe').name('Describe the target...');
   step.add(settings, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' })
     .name('Profile').onChange((p: typeof settings.profile) => {
       if (p !== 'custom') Object.assign(settings, profileSettings(p));
@@ -1261,14 +1290,31 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     settings.profile = 'custom';
     shown();
   };
-  deflections.push(step.add(settings, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom),
-    step.add(settings, 'angularDeflection', 1, 90).name('Surface angle (degrees)').onChange(custom),
-    step.add(settings, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom));
+  // (Typed values past the sliders, as kerne-cli takes them: any deflection above 0, angles to 180 degrees.)
+  const deg = MAX_DEFLECTION_ANGLE_DEGREES;
+  deflections.push(typedPast(step.add(settings, 'linearDeflection', 0.001, 10).name('Deflection (mm)')
+    .onChange(custom)),
+  typedPast(step.add(settings, 'angularDeflection', 1, deg).name('Surface angle (degrees)').onChange(custom), deg),
+  typedPast(step.add(settings, 'edgeAngularDeflection', 1, deg).name('Edge angle (degrees)').onChange(custom), deg));
   // (Read by tess-kerne alone, where it's the backend or the fallback; so is the debugging switch below.)
   step.add(settings, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
-  step.add(settings, 'timeout', 0, 600, 1).name('Timeout (s, 0: none)');
+  // (Up to twice the longest target's default, analysis's.)
+  const timeoutControl = step.add(settings, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   step.add(settings, 'keepFailing').name('Keep faces that would fail');
   step.add(settings, 'cache').name('Cache (IndexedDB)');
+  // tess-kerne's most triangles a face: Auto (the device's, capCeilingOf: its own 10M, 2M on phones and tablets) or one
+  // chosen; read only where kerne meshes.
+  step.add({ capCeiling: 0 }, 'capCeiling', { Auto: 0, ...Object.fromEntries([1e6, 2e6, 5e6, 1e7, 2e7].map((n) =>
+    [`${n / 1e6}M triangles a face`, n])) }).name('Triangle cap').onChange((n: number) => {
+    viewer.capCeiling = n || undefined;
+  });
+  // Parts meshed at once, each in a worker: Auto (the device's, workerCount) or a count up to the cores; the viewer's
+  // own, not the meshing's (not in links or replayed: a machine's).
+  const cores = Math.max(1, navigator.hardwareConcurrency || 2);
+  step.add({ workers: 0 }, 'workers', { Auto: 0, ...Object.fromEntries(Array.from({ length: cores },
+    (_, i) => [String(i + 1), i + 1])) }).name('Workers').onChange((n: number) => {
+    viewer.workers = n || undefined;
+  });
   // Each folder's defaults button sets its own settings alone (the device's defaults; keyed as it was first named).
   const defaultsOf = () => defaultSettings(DEVICE_PROFILES[viewer.device]);
   keyed(step.add({ defaults: () => {
@@ -2182,7 +2228,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     return names.join('/');
   };
   type Setting = ReturnType<GUI['controllersRecursive']>[number] & { _values?: unknown[]; _min?: number;
-    _max?: number; _format?: unknown };
+    _max?: number; _format?: unknown } & TypedRange;
   const valued = () => (sgui.controllersRecursive() as Setting[]).filter((c) => typeof c.getValue() !== 'function');
   const values = () => new Map(valued().map((c) => [pathIn(c), c.getValue()] as const));
   const defaults = values();
@@ -2199,7 +2245,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       for (const c of valued()) {
         const path = pathIn(c), v = to(path);
         if (v === undefined || c._disabled || v === c.getValue()) continue;
-        if (fits(v, { default: defaults.get(path), options: c._values, min: c._min, max: c._max,
+        if (fits(v, { default: defaults.get(path), options: c._values, min: c._typed?.min ?? c._min,
+          max: c._typed?.max ?? c._max,
           color: c._format !== undefined })) c.setValue(v);
       }
     } finally {

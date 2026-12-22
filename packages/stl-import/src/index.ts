@@ -9,8 +9,8 @@
 //     longest string), the weld through cad-scene's KeyIndex, the arrays typed and grown by doubling.
 //   units and axes: STL states neither; `unit` and `up` say them.
 
-import { boundScene, buildMesh, coded, dropSourceDegenerate, identity, KeyIndex, numberText, type Diagnostic,
-  type DiagnosticCode, type DiagnosticData, type Mat4, type Part, type Scene } from '@ncotb/cad-scene';
+import { boundScene, buildMesh, coded, dropSourceDegenerate, giveMeshIds, giveSceneIds, identity, KeyIndex, numberText,
+  type Diagnostic, type DiagnosticCode, type DiagnosticData, type Mat4, type Part, type Scene } from '@ncotb/cad-scene';
 
 /** How `importStl` reads a file; every option has a default. */
 export interface StlImportOptions {
@@ -74,6 +74,8 @@ export function importStl(input: Uint8Array, opts: StlImportOptions = {}): StlIm
   if (opts.up === 'y') scene.fileAxes = Float64Array.from(Y_UP);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
   boundScene(scene);
+  giveSceneIds(scene);
+  giveMeshIds(scene);
   return { scene, diagnostics };
 }
 

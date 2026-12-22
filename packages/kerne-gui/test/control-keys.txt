@@ -149,6 +149,7 @@ Settings/B-Rep Healing/Healing fixes/Fit (mm)
 Settings/B-Rep Meshing/Backend
 Settings/B-Rep Meshing/Fallback
 Settings/B-Rep Meshing/Target
+Settings/B-Rep Meshing/Describe the target...
 Settings/B-Rep Meshing/Profile
 Settings/B-Rep Meshing/Deflection (mm)
 Settings/B-Rep Meshing/Surface angle (degrees)
@@ -157,4 +158,6 @@ Settings/B-Rep Meshing/Min triangle corner (degrees)
 Settings/B-Rep Meshing/Timeout (s, 0: none)
 Settings/B-Rep Meshing/Keep faces that would fail
 Settings/B-Rep Meshing/Cache (IndexedDB)
+Settings/B-Rep Meshing/Triangle cap
+Settings/B-Rep Meshing/Workers
 Settings/B-Rep Meshing/Defaults

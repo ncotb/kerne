@@ -52,7 +52,11 @@ Each one makes one side do what the other already does.
 8. Workers: a viewer setting with Auto (today's count) as its default.
 9. Describing a target: the viewer shows `describeTarget`'s text beside the Target setting, as `--describe-target` prints it.
 
+**As built, the viewer's side (viewer-refinement, 2026-12-20):** 1 `.p21` in `formats.ts`; 3 `fallbackFor` (Settings' Backend, `backend=` without `fallback=`, the export's B-rep meshing: a fallback that was the last backend's default becomes the new one's); 5 `timeoutFor` likewise with the target (`defaultTimeout`: analysis's 900 s, else 120; the slider to 1800 s); 6 `typedPast` (typed values past the sliders: any deflection above 0, angles to 180; `angularDeflection=`/`edgeAngularDeflection=` to 180); 7 Settings' **Triangle cap** (Auto the device's, or 1M to 20M; `Meshing.capCeiling` the cap in effect): kerne-cli's `--cap-ceiling` is still to do; 8 Settings' **Workers** (Auto or 1 to the cores, not replayed); 9 **Describe the target...** under Target. Browser checks `fallback and timeout follow`, `meshing typed past the sliders`, `triangle cap setting`, `workers setting`, `describe the target`.
+
 Decision 2 (within this phase): whether the differences that look deliberate stay so: the mesh cache on by default in the viewer and off in kerne-cli; a .gltf's buffer embedded by default in the viewer (a browser can't save two files in one go) and beside it in kerne-cli; kerne-cli's workers uncapped.
+
+**Decided (the user, 2026-12-20):** the mesh cache stays on in the viewer and off in kerne-cli (alternatives: on in both, off in both); a .gltf's buffer embedded by default in both, with an option not to in both (the viewer's Embed box already; kerne-cli's default to change, a flag for the .bin beside it: the lanes'; alternatives: as it was, beside it in both); the viewer's desktop workers uncapped, one less than the cores as kerne-cli's, phones and tablets still at most 3 (alternatives: as it was, kerne-cli capped at 8).
 
 ## Phase 3: every input format in kerne-cli (medium)
 

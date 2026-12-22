@@ -441,6 +441,16 @@ export class Viewer {
   /** The class used: detected, or Settings' Device (ui.ts); it caps the workers (from the next load). */
   device: DeviceClass = this.detectedDevice;
   /**
+   * Parts meshed at once, each in a worker (Settings' Workers, from the next load or Mesh again); undefined: the
+   * device's (workerCount). A machine's setting: not in links or recordings.
+   */
+  workers?: number;
+  /**
+   * tess-kerne's most triangles a face (Settings' Triangle cap, from the next load or Mesh again); undefined: the
+   * device's (capCeilingOf). Not in links; a change empties tess-kerne's mesh cache once (tess-cache's limitsOf).
+   */
+  capCeiling?: number;
+  /**
    * The text encoding a STEP file's raw non-ASCII text is read in (step-import's `encoding`): auto guesses it per file.
    * Taken at a load; Mesh again reads the file again where it's changed since.
    */
@@ -1520,6 +1530,11 @@ export class Viewer {
    * page has no meshes on the CPU (picking, caps and the like would find none), so the caller blocks the page
    * (showBusy). Rejects when nothing's loaded there, or the exporter fails; the meshes come back either way.
    */
+  /** The workers a load, Mesh again or export meshes with: Settings' Workers, else the device's. */
+  workerCount(): number {
+    return this.workers ?? workerCount(this.device);
+  }
+
   async exportModel(request: ExportRequest, progress?: (done: number, total: number) => void): Promise<Exported> {
     // (A cancelled run's models all come first, as for Mesh again.)
     await this.quiet;
@@ -1570,7 +1585,7 @@ export class Viewer {
         if (m.type === 'exported') resolve(m.result);
         else reject(new Error(m.message));
       });
-      const msg: ToModelWorker = { type: 'export', id, request, meshes, models, workers: workerCount(this.device) };
+      const msg: ToModelWorker = { type: 'export', id, request, meshes, models, workers: this.workerCount() };
       worker.postMessage(msg, [...buffers, ...models.flatMap(([, b]) => partModelBuffers(b))]);
     });
   }
@@ -1791,7 +1806,8 @@ export class Viewer {
     this.meshing = true;
     try {
       const msg: ToModelWorker = { type: 'load', load: gen, input, settings: { ...this.settings,
-        capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: workerCount(this.device),
+        capCeiling: this.capCeiling ?? capCeilingOf(this.device), handheld: this.device !== 'desktop' },
+        workers: this.workerCount(),
         edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}),
         ...(src.subtree !== undefined ? { subtree: src.subtree } : {}) };
       for await (const ev of this.events(gen, msg, [input.bytes.buffer as ArrayBuffer,
@@ -2016,7 +2032,8 @@ export class Viewer {
       const meshes: LentMeshes = graph.scene.parts.flatMap((p, part) => (p.brep ? meshKeys(p) : [])
         .filter(([key]) => key.startsWith('f')).map(([key, m]) => [part, key, arraysOf(m)] as LentMeshes[number]));
       const msg: ToModelWorker = { type: 'remesh', load: gen, settings: { ...this.settings,
-        capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: workerCount(this.device),
+        capCeiling: this.capCeiling ?? capCeilingOf(this.device), handheld: this.device !== 'desktop' },
+        workers: this.workerCount(),
         models, edges: { ...this.edgeDetection }, meshes };
       for await (const ev of this.events(gen, msg, [...models.flatMap(([, b]) => partModelBuffers(b)),
         ...arrayBuffers(meshes.map(([, , a]) => a))])) {

@@ -147,10 +147,10 @@ test('a foreign glTF: its tree, a part per mesh (its primitives faces), shared, 
   // (Each part's mesh a file mesh, without records.)
   for (const p of s.parts) assert.deepEqual([p.meshesFromFile?.length, p.meshesFromFile?.[0]!.provenance], [1, 'file']);
   const two = s.parts[0]!;
-  assert.deepEqual(two.meshesFromFile![0]!.faces, [{ source: 0, start: 0, count: 3 },
-    { source: 1, start: 3, count: 3 }]);
+  assert.deepEqual(two.meshesFromFile![0]!.faces, [{ source: 1, start: 0, count: 3 },
+    { source: 2, start: 3, count: 3 }]);
   assert.deepEqual(Array.from(two.meshesFromFile![0]!.indices), [0, 1, 2, 5, 7, 6]);
-  assert.deepEqual([two.material, two.faceMaterials], [0, [{ face: 1, material: 1 }]]);
+  assert.deepEqual([two.material, two.faceMaterials], [0, [{ face: 2, material: 1 }]]);
   assert.equal(s.parts[1]!.meshesFromFile![0]!.curves!.length, 3);
   // Linear colours to sRGB; the root turned from Y up, its metres made millimetres in the meshes (a placement holds no
   // scale: cad-scene's rigid.ts), its translation in millimetres.
@@ -776,6 +776,28 @@ test('our extras carry the scene\'s node ids and counter back as written; withou
   const plain = (await importGltf((await glb(s, exportView(s, lines), {})).bytes)).scene;
   const ids = [...sceneNodes(plain)].map((n) => n.node.id!).sort((a, b) => a - b);
   assert.deepEqual([ids[0], plain.nextId], [1, ids.at(-1)! + 1]);
+});
+
+test('mesh ids: our extras carry a part\'s counter, so what the file holds without an id is numbered above it; '
+  + 'without extras, faces from 1 and lines after them', async () => {
+  const s = scene();
+  // The plate a mesh-only part with a counter above its ids (faces 8, 7, 9, an edge 4; a seam, not written).
+  s.parts[0]!.nextId = 40;
+  const ours = (await importGltf((await glb(s, exportView(s, lines), { extras: true })).bytes)).scene;
+  assert.deepEqual(validate(ours), []);
+  const plate = (x: Scene) => x.parts.find((p) => p.name === 'plate')!;
+  const ids = (x: Scene) => { const m = plate(x).meshesFromFile![0]!;
+    return [m.faces.map((f) => f.source), m.edges!.map((e) => e.source), plate(x).nextId]; };
+  // (Its faces in the order written, by material.) The counter as written, not the largest id's next.
+  assert.deepEqual(ids(ours), [[8, 9, 7], [4], 40]);
+  // The wire, without a counter: above its ids (a curve 9, a point 11).
+  const wire = ours.parts.find((p) => p.name === 'wire')!;
+  assert.deepEqual([wire.meshesFromFile![0]!.curves!.map((c) => c.source), wire.meshesFromFile![0]!.pointSources,
+    wire.nextId], [[9], [11], 12]);
+  // Without extras: the plate's faces its primitives (one per material: two), 1 and 2, its edge 3.
+  const plain = (await importGltf((await glb(s, exportView(s, lines), {})).bytes)).scene;
+  assert.deepEqual(validate(plain), []);
+  assert.deepEqual(ids(plain), [[1, 2], [3], 4]);
 });
 
 test('a foreign glTF: which vertices are one point, by position once at import, apart where only a corner touches',

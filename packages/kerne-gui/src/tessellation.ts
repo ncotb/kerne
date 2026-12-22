@@ -57,9 +57,9 @@ export interface TessellationSettings {
   /** The IndexedDB cache. */
   cache: boolean;
   /**
-   * Seconds a part may take before its worker is stopped and the part counted failed; 0: no limit. The pool's default,
-   * 120. A timeout cached answers only while the limit is no longer than the one that ran out, so a longer limit tries
-   * the part again.
+   * Seconds a part may take before its worker is stopped and the part counted failed; 0: no limit. By default the
+   * target's (defaultTimeout: the pool's, 120, or analysis's, 900). A timeout cached answers only while the limit is
+   * no longer than the one that ran out, so a longer limit tries the part again.
    */
   timeout: number;
   /**
@@ -84,9 +84,9 @@ export interface TessellationSettings {
    */
   keepFailing: boolean;
   /**
-   * tess-kerne's most triangles a face may take (init's capCeiling), or its own default (10M): set by the page from its
-   * device for each load (capCeilingOf), never in the address or a recording. Meshes are cached under the request, not
-   * this, which is the same for every load in one browser.
+   * tess-kerne's most triangles a face may take (init's capCeiling), or its own default (10M): set by the page for each
+   * load, Settings' Triangle cap or the device's (capCeilingOf), never in the address. Meshes are cached under the
+   * request, not this: the cache empties tess-kerne's entries when it changes (tess-cache's limitsOf).
    */
   capCeiling?: number;
   /**
@@ -101,7 +101,7 @@ export function defaultFixes(): Record<HealFix, boolean> {
   return Object.fromEntries(HEAL_FIXES.map((f) => [f, !FIXES_OFF_BY_DEFAULT.includes(f)])) as Record<HealFix, boolean>;
 }
 
-/** The default timeout, seconds: the pool's. */
+/** The pool's default timeout, seconds (a target without its own: defaultTimeout). */
 export const DEFAULT_TIMEOUT = DEFAULT_TIMEOUT_MS / 1000;
 
 /** A profile's settings: its deflections shown in millimetres and degrees. */
@@ -147,13 +147,38 @@ export const TRIAGE_MODULE = '@ncotb/kerne-workers/triage-job';
  */
 export const targetOf = (s: Partial<Pick<TessellationSettings, 'target'>>): TargetName => s.target ?? TARGET;
 
+/** The largest surface and edge angle (degrees) the settings take, as kerne-cli convert's. */
+export const MAX_DEFLECTION_ANGLE_DEGREES = 180;
+
+/** A target's default timeout, seconds: its own limit (analysis's longer), else the pool's, as kerne-cli convert's. */
+export const defaultTimeout = (target: TargetName): number =>
+  (TARGETS[target].limits?.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 1000;
+
+/**
+ * A target chosen in place of `was`: the timeout that goes with it, the new target's default where `timeout` was the
+ * old one's, else `timeout` as it is (one chosen, or 0: none).
+ */
+export const timeoutFor = (target: TargetName, was: TargetName, timeout: number): number =>
+  timeout === defaultTimeout(was) ? defaultTimeout(target) : timeout;
+
+/** A backend's default fallback, as kerne-cli convert's: tess-kerne for SMLib, else SMLib. */
+export const defaultFallback = (backend: Backend): Backend => backend === 'smlib' ? 'kerne' : 'smlib';
+
+/**
+ * A backend chosen in place of `was`: the fallback that goes with it, the new backend's default where `fallback` was
+ * the old one's (so SMLib chosen gets tess-kerne), else `fallback` as it is (one chosen, or none).
+ */
+export const fallbackFor = (backend: Backend, was: Backend, fallback: Backend | 'none'): Backend | 'none' =>
+  fallback === defaultFallback(was) ? defaultFallback(backend) : fallback;
+
 /**
  * The defaults: a profile (the device's: device.ts), tess-kerne with SMLib its fallback, cached, healed or not by
  * cad-heal's HEAL_BY_DEFAULT.
  */
 export function defaultSettings(profile: MeshProfile): TessellationSettings {
-  return { backend: 'kerne', fallback: 'smlib', ...profileSettings(profile), target: TARGET, cache: true,
-    timeout: DEFAULT_TIMEOUT,
+  return { backend: 'kerne', fallback: defaultFallback('kerne'), ...profileSettings(profile), target: TARGET,
+    cache: true,
+    timeout: defaultTimeout(TARGET),
     heal: HEAL_BY_DEFAULT, healFixes: defaultFixes(), healFit: PCURVE_FIT_TOLERANCE,
     minAngle: DEFAULT_MIN_ANGLE_DEGREES, keepFailing: false };
 }
@@ -231,11 +256,11 @@ const BACKENDS: Record<Backend, { module: string; export: string }> = {
 };
 
 /**
- * Workers: one less than the cores, at most 8; at most 3 on phones and tablets (device.ts: they have less memory, and
- * each worker holds its own backend heap).
+ * Workers: one less than the cores, as kerne-cli convert's; at most 3 on phones and tablets (device.ts: they have less
+ * memory, and each worker holds its own backend heap).
  */
 export function workerCount(device: DeviceClass, cores = navigator.hardwareConcurrency || 2): number {
-  return Math.max(1, Math.min(cores - 1, device === 'desktop' ? 8 : 3));
+  return Math.max(1, device === 'desktop' ? cores - 1 : Math.min(cores - 1, 3));
 }
 
 /** tess-kerne's ceiling on a face's triangles on phones and tablets (they have less memory); desktops its own. */
@@ -248,7 +273,7 @@ export function capCeilingOf(device: DeviceClass): number | undefined {
 
 export class Tessellation {
   private current?: { key: string; tess: Tessellator; pool: KernePoolBase; caches: CachedTessellator[];
-    debug: boolean; limit?: number };
+    debug: boolean; limit?: number; kerne?: Tessellator };
   /** Pools made so far. */
   private pools = 0;
 
@@ -270,6 +295,7 @@ export class Tessellation {
       const store = s.cache ? new IndexedDbStore({ name: CACHE_NAME, maxBytes: await storageLimit(!!s.handheld) })
         : undefined;
       const caches: CachedTessellator[] = [];
+      let kerne: Tessellator | undefined;
       const make = (b: Backend) => {
         const kept = debug && b === 'kerne';
         const options = b !== 'kerne' ? undefined : { ...(kept ? KEEP_FAILING : {}),
@@ -285,6 +311,7 @@ export class Tessellation {
         const step = new StepTessellator(new PooledTessellator(pool));
         const cached = store && !kept ? new CachedTessellator(step, store) : undefined;
         if (cached) caches.push(cached);
+        if (b === 'kerne') kerne = step;
         return { pool, tess: cached ?? step };
       };
       const first = make(s.backend);
@@ -293,7 +320,8 @@ export class Tessellation {
       const tess = fallback ? new FallbackTessellator(first.tess, make(fallback).tess,
         { tidier: poolTidier(first.pool, TIDY_MODULE), triage: poolTriage(first.pool, TRIAGE_MODULE) })
         : first.tess;
-      this.current = { key, tess, pool: first.pool, caches, debug, ...(store ? { limit: store.maxBytes } : {}) };
+      this.current = { key, tess, pool: first.pool, caches, debug, ...(store ? { limit: store.maxBytes } : {}),
+        ...(kerne ? { kerne } : {}) };
       this.pools++;
       try {
         await tess.init();
@@ -307,19 +335,23 @@ export class Tessellation {
 
   /**
    * The backend's name and version (and the fallback's), the cache's counts (if it's on: both backends' summed, and
-   * each's) and its limit in bytes, and the times new pools were made, once a pool exists.
+   * each's) and its limit in bytes, the times new pools were made and tess-kerne's cap in effect, once a pool exists.
    */
   describe(): { backend: string; cache?: CacheStats; caches?: { backend: string; stats: CacheStats }[];
-    cacheLimit?: number; pools: number } | undefined {
+    cacheLimit?: number; pools: number; capCeiling?: number } | undefined {
     const c = this.current;
     if (!c) return undefined;
     const backend = `${c.tess.info.name} ${c.tess.info.version}${c.debug ? ` ${KEPT_FAILING}` : ''}`;
-    if (!c.caches.length) return { backend, pools: this.pools };
+    // (tess-kerne's cap in effect, as its init resolved it, where it meshes.)
+    const cap = c.kerne?.info.limits?.capCeiling;
+    const capped = cap !== undefined ? { capCeiling: cap } : {};
+    if (!c.caches.length) return { backend, pools: this.pools, ...capped };
     // (Each backend's cache's, the primary's first: counted since the pool was made.)
     const caches = c.caches.map((t) => ({ backend: t.info.name, stats: t.stats() }));
     const sum = (k: keyof CacheStats) => caches.reduce((n, x) => n + x.stats[k], 0);
     const cache: CacheStats = { hits: sum('hits'), misses: sum('misses'), errors: sum('errors') };
-    return { backend, cache, caches, ...(c.limit !== undefined ? { cacheLimit: c.limit } : {}), pools: this.pools };
+    return { backend, cache, caches, ...(c.limit !== undefined ? { cacheLimit: c.limit } : {}), pools: this.pools,
+      ...capped };
   }
 
   /** Stops the workers; pending requests fail. */

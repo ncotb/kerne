@@ -28,8 +28,8 @@ import type { PickLevel } from './selection.ts';
 import { fixesNamed, HEAL_FIXES, type HealFix } from '@ncotb/cad-heal/options';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import type { MeshProfile } from '@ncotb/cad-scene';
-import { BACKEND_NAMES, defaultFixes, profileSettings, TARGET_NAMES, usesKerne, withEdgeAngle, type Backend,
-  type TessellationSettings } from './tessellation.ts';
+import { BACKEND_NAMES, defaultFixes, fallbackFor, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings, TARGET_NAMES,
+  timeoutFor, usesKerne, withEdgeAngle, type Backend, type TessellationSettings } from './tessellation.ts';
 import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
 
 export type Vec3 = [number, number, number];
@@ -254,10 +254,12 @@ export function renderChanges(r: RenderSettings): Partial<RenderSettings> {
  * backends then the address's, else the settings' `current`).
  */
 export function backendsFromQuery(params: URLSearchParams, current: Pick<TessellationSettings, 'backend' |
-  'fallback'>): { meshing?: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'minAngle' |
-  'keepFailing'>>; problems: AddressProblem[] } {
+  'fallback'> & Partial<Pick<TessellationSettings, 'target' | 'timeout'>>): { meshing?: Partial<Pick<
+  TessellationSettings, 'backend' | 'fallback' | 'target' | 'timeout' | 'minAngle' | 'keepFailing'>>;
+  problems: AddressProblem[] } {
   const problems: AddressProblem[] = [];
-  const out: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'minAngle' | 'keepFailing'>> = {};
+  const out: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'timeout' | 'minAngle' |
+    'keepFailing'>> = {};
   const backend = params.get('backend'), fallback = params.get('fallback');
   if (backend !== null) {
     if ((BACKEND_NAMES as readonly string[]).includes(backend)) out.backend = backend as Backend;
@@ -268,10 +270,20 @@ export function backendsFromQuery(params: URLSearchParams, current: Pick<Tessell
       out.fallback = fallback as Backend | 'none';
     } else problems.push({ kind: 'notOneOf', param: 'fallback', value: fallback, allowed: [...BACKEND_NAMES, 'none'] });
   }
+  // (A backend without a fallback: the one that goes with it, as Settings' Backend gives it.)
+  if (out.backend && fallback === null) {
+    const f = fallbackFor(out.backend, current.backend, current.fallback);
+    if (f !== current.fallback) out.fallback = f;
+  }
   const target = params.get('target');
   if (target !== null) {
     if ((TARGET_NAMES as readonly string[]).includes(target)) out.target = target as TessellationSettings['target'];
     else problems.push({ kind: 'notOneOf', param: 'target', value: target, allowed: TARGET_NAMES });
+  }
+  // (The timeout that goes with the target, as Settings' Target gives it.)
+  if (out.target && current.target && current.timeout !== undefined) {
+    const t = timeoutFor(out.target, current.target, current.timeout);
+    if (t !== current.timeout) out.timeout = t;
   }
   const kerne = usesKerne({ backend: out.backend ?? current.backend, fallback: out.fallback ?? current.fallback });
   const min = params.get('minAngle');
@@ -295,8 +307,8 @@ export function backendsFromQuery(params: URLSearchParams, current: Pick<Tessell
 const PROFILES = ['coarse', 'medium', 'fine', 'custom'] as const;
 /** The settings' deflections, in millimetres and degrees. */
 type Deflections = Pick<TessellationSettings, 'linearDeflection' | 'angularDeflection' | 'edgeAngularDeflection'>;
-/** The largest angle (degrees) `angularDeflection=` and `edgeAngularDeflection=` take: the controls'. */
-const MAX_ANGLE_DEGREES = 90;
+/** The largest angle (degrees) `angularDeflection=` and `edgeAngularDeflection=` take: the settings'. */
+const MAX_ANGLE_DEGREES = MAX_DEFLECTION_ANGLE_DEGREES;
 
 /**
  * The meshing's deflections from the address, for the model it opens (address only, as healing): `profile=` one of
