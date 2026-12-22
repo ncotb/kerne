@@ -9,7 +9,9 @@
 
 import { openBrep, type BrepData } from '@ncotb/cad-brep';
 import { composeResults } from './compose.ts';
+import { AreaOracleError } from './area-oracle.ts';
 import { PoolError } from './errors.ts';
+import { MeshJudgeError } from './mesh-judge.ts';
 import { fillResult } from './fill.ts';
 import { joinEdges, joinResult } from './join.ts';
 import { orientResult } from './orient.ts';
@@ -143,13 +145,15 @@ export function tidyingOf(req: TidyRequest): string {
  * A Tidier running tidyJob in `pool`'s workers under the pool's limits; `module` the specifier the workers import
  * cad-scene by (a URL, or the key a bundled worker entry gives it). Its errors are the pool's PoolErrors, code and
  * fields kept, their messages naming the tidying as a backend's timeout names the tessellation (`tidying (join,
- * fill, orient) timed out after 900000 ms of CPU time`).
+ * fill, orient) timed out after 900000 ms of CPU time`). A MeshJudgeError or AreaOracleError (the pool's rethrown) is
+ * thrown as itself: a thread's wiring, which FallbackTessellator and tessellateScene stop on.
  */
 export function poolTidier(pool: TidyRunner, module: string): Tidier {
   const job = { module, export: 'tidyJob' };
   return (req, meter) => pool.run<Tidied>(job, req, { ...(meter ? { meter } : {}),
     ...(pool.timeoutMs ? { timeoutMs: pool.timeoutMs } : {}), ...(pool.cpuTimeoutMs ? { cpuTimeoutMs:
     pool.cpuTimeoutMs } : {}) }).catch((e: unknown) => {
+    if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
     const what = tidyingOf(req);
     if (!(e instanceof PoolError)) throw new PoolError(`${what} failed: ${e instanceof Error ? e.message : e}`,
       'jobFailed', { job: job.export });

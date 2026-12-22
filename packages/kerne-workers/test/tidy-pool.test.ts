@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { openBrep } from '@ncotb/cad-brep';
-import { hasCode, FallbackTessellator, openEdges, openEdgesError, poolTidier, type Scene, type TessellationResult,
-  tessellateScene, type Tessellator, type TidyOptions, tidyResult } from '../../cad-scene/src/index.ts';
+import { AreaOracleError, hasCode, FallbackTessellator, MeshJudgeError, openEdges, openEdgesError, poolTidier,
+  type Scene, type TessellationResult, tessellateScene, type Tessellator, type TidyOptions,
+  tidyResult } from '../../cad-scene/src/index.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 import { PoolError, type PoolErrorCode, KernePool, PooledTessellator } from '../src/node.ts';
 
@@ -127,4 +128,12 @@ test('poolTidier: each tidy run with the pool\'s limits and the meter; the pool\
   is('workerLost', 'tidying (compose, zip, join, orient, report) failed: worker failed: gone'));
   fail = new Error('not the pool\'s');
   await assert.rejects(t(req), is('jobFailed', 'tidying (join, orient) failed: not the pool\'s'));
+  // A thrown code kept; a MeshJudgeError or AreaOracleError (the pool's rethrown) passed on as itself.
+  fail = new PoolError('x', 'jobFailed', { job: 'tidyJob', thrownCode: 'someCode' });
+  await assert.rejects(t(req), (e: unknown) => e instanceof PoolError && e.code === 'jobFailed'
+    && e.thrownCode === 'someCode');
+  for (const thrown of [new MeshJudgeError('noMeshJudge'), new AreaOracleError('noAreaOracle')]) {
+    fail = thrown;
+    await assert.rejects(t(req), (e: unknown) => e === thrown);
+  }
 });

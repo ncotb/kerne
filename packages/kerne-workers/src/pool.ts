@@ -5,8 +5,10 @@
 // is the Tessellator over a pool. Written against KerneWorker; node.ts and browser.ts each export a KernePool whose
 // workers are theirs by default.
 
-import { BackendError, PoolError, TessellationError, type TessellationProgress, type TessellationRequest,
-  type TessellationResult, type Tessellator, type TessellatorInfo, type WorkMeter } from '@ncotb/cad-scene';
+import { AREA_ORACLE_ERROR_WORDS, AreaOracleError, type AreaOracleErrorCode, BackendError, MESH_JUDGE_ERROR_WORDS,
+  MeshJudgeError, type MeshJudgeErrorCode, PoolError, TessellationError, type TessellationProgress,
+  type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo,
+  type WorkMeter } from '@ncotb/cad-scene';
 import type { BackendSpec, FromWorker, JobSpec, KerneWorker, ModuleBuilds, ToWorker } from './protocol.ts';
 
 /** A pool's options: its backend, workers, limits and recycling. */
@@ -467,11 +469,23 @@ function timedOut(job: Job, code: 'timeout' | 'cpuTimeout', limit: number): Erro
     : new TessellationError(m, code, fields);
 }
 
-/** A worker's error for `job`, by its code: the part's (a TessellationError), or the job's or request's own. */
+/**
+ * A worker's error for `job`, by its code: the part's (a TessellationError), or the job's or request's own: a
+ * MeshJudgeError or AreaOracleError as itself (a thread's wiring, which its caller stops on), else a PoolError, the
+ * code of what was thrown in its `thrownCode`.
+ */
 function errorOf(msg: Extract<FromWorker, { type: 'error' }>, job: Job): Error {
   const fields = { ...(msg.timeoutMs === undefined ? {} : { timeoutMs: msg.timeoutMs }),
     ...(job.last ? { lastProgress: job.last } : {}) };
-  return msg.code === 'trap' || msg.code === 'timeout' || msg.code === 'cpuTimeout'
-    ? new TessellationError(msg.message, msg.code, fields)
-    : new PoolError(msg.message, msg.code, { ...jobOf(job), ...fields });
+  if (msg.code === 'trap' || msg.code === 'timeout' || msg.code === 'cpuTimeout') {
+    return new TessellationError(msg.message, msg.code, fields);
+  }
+  const t = msg.code === 'jobFailed' ? msg.thrown : undefined;
+  if (t?.class === 'MeshJudgeError' && Object.hasOwn(MESH_JUDGE_ERROR_WORDS, t.code)) {
+    return new MeshJudgeError(t.code as MeshJudgeErrorCode);
+  }
+  if (t?.class === 'AreaOracleError' && Object.hasOwn(AREA_ORACLE_ERROR_WORDS, t.code)) {
+    return new AreaOracleError(t.code as AreaOracleErrorCode);
+  }
+  return new PoolError(msg.message, msg.code, { ...jobOf(job), ...fields, ...(t ? { thrownCode: t.code } : {}) });
 }

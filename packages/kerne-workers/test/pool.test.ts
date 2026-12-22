@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TARGETS, BackendError, type BackendErrorCode, FallbackTessellator, failedPart, hasCode, PoolError,
-  type PoolErrorCode, tessellateScene, TessellationError, type Scene, type TessellationRequest }
-  from '@ncotb/cad-scene';
+import { AreaOracleError, TARGETS, BackendError, type BackendErrorCode, FallbackTessellator, failedPart, hasCode,
+  PoolError, MeshJudgeError, type PoolErrorCode, tessellateScene, TessellationError, type Scene,
+  type TessellationRequest } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
 const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
@@ -113,6 +113,22 @@ test('run: a job that throws rejects with its message (not as a part failure), t
     await assert.rejects(t.run(job, { mode: 'hang', progress: 2 }, { timeoutMs: 300 }),
       pooled('timeout', (e) => e.lastProgress?.message === 'step 2'
         && e.message === 'job fakeJob timed out after 300 ms (last: step 2)'));
+  } finally {
+    t.dispose();
+  }
+});
+
+test('run: what a job throws crosses the thread by its code: a MeshJudgeError or AreaOracleError as itself, any '
+  + 'other with a code a jobFailed with that code, one without none', async () => {
+  const t = await pool({ workers: 1 });
+  try {
+    await assert.rejects(t.run(job, { mode: 'judge' }), (e: unknown) => e instanceof MeshJudgeError
+      && e.code === 'noMeshJudge');
+    await assert.rejects(t.run(job, { mode: 'oracle' }), (e: unknown) => e instanceof AreaOracleError
+      && e.code === 'noAreaOracle');
+    await assert.rejects(t.run(job, { mode: 'coded' }), pooled('jobFailed', (e) => e.thrownCode === 'fakeCode'
+      && e.job === 'fakeJob'));
+    await assert.rejects(t.run(job, { mode: 'throw' }), pooled('jobFailed', (e) => e.thrownCode === undefined));
   } finally {
     t.dispose();
   }
@@ -389,6 +405,9 @@ test("only the part's failures reject with a TessellationError, which keeps its 
   try {
     await assert.rejects(t.tessellate(req(6)),
       pooled('jobFailed', (e) => /Error: ordinary/.test(e.message)));
+    // (A thread's missing judge, as itself: not the part's, nor the backend's.)
+    await assert.rejects(t.tessellate(req(14)), (e: unknown) => e instanceof MeshJudgeError
+      && e.code === 'noMeshJudge');
     await assert.rejects(t.tessellate(req(7)),
       parts('timeout', (e) => /own limit/.test(e.message) && e.timeoutMs === 50));
     assert.equal(t.timeoutMs, 120_000);  // DEFAULT_TIMEOUT_MS
