@@ -132,7 +132,8 @@ test('coverage_corpus: ROUNDS= tallies our split rounds per part and lists those
     const o = spawnSync(process.execPath, [SCRIPT, list], { encoding: 'utf8',
       env: { ...process.env, CHILDREN: '1', ROUNDS: path.join(dir, 'rounds'), CPU_MS: '1', RUN_AS: 'wasm' } });
     assert.equal(o.status, 0, said(o));
-    assert.match(o.stdout, /^tess-kerne: WebAssembly \(RUN_AS=wasm\)$/m, said(o));
+    assert.match(o.stdout, new RegExp('^builds: tess-kerne WebAssembly, kerne-smlib WebAssembly, cad-geom WebAssembly, '
+      + 'cad-oracle WebAssembly \\(RUN_AS=wasm\\)$', 'm'), said(o));
     assert.match(o.stdout,
       /at the cap of 48 0, 16 to 47 0, under 16 0, over 0\.001 s CPU \(by the last round seen\) 1,/, said(o));
     const over = fs.readdirSync(dir).filter((f) => /^rounds\.\d+\.tsv$/.test(f));

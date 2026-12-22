@@ -147,24 +147,34 @@ async function fetchBytes(url: URL): Promise<BufferSource> {
 }
 
 let defaultModule: Promise<GeomModule> | undefined;
+/** The thread's first init's load, cleared where it fails: what a plain init() answers once there is one. */
+let first: Promise<GeomModule> | undefined;
 /** The module geomModule() answers: the first one init loaded. */
 let loaded: GeomModule | undefined;
 
 /**
  * Loads the module: a host's glue and wasm (a bundler's URLs, bytes, a compiled module), or the package's dist/ by
- * default, that one loaded once and shared. The first module loaded is the one geomModule() answers from then on: a
- * host awaits init once at startup, and code that can't wait (synchronous callers) takes it from there.
+ * default, that one loaded once and shared. A plain init() (no options) answers the thread's first module, whatever
+ * options loaded it, so code that loads its module plainly (cad-heal's healPart, kerne-workers' workers) follows the
+ * build its host chose by loading first; only where nothing was loaded yet is it the default. A plain init() while the
+ * first load is still pending waits for it, and fails where it fails. The first module loaded is also the one
+ * geomModule() answers from then on: a host awaits init once at startup, and code that can't wait (synchronous
+ * callers) takes it from there.
  */
-export async function init(opts?: GeomInitOptions): Promise<GeomModule> {
-  const m = await (opts === undefined || (opts.glue === undefined && opts.wasm === undefined
-    && opts.runAs === undefined && opts.native === undefined)
-    ? defaultModule ??= load({}).catch((e) => {
-      defaultModule = undefined;
-      throw e;
-    })
-    : load(opts));
-  loaded ??= m;
-  return m;
+export function init(opts?: GeomInitOptions): Promise<GeomModule> {
+  const plain = opts === undefined || (opts.glue === undefined && opts.wasm === undefined
+    && opts.runAs === undefined && opts.native === undefined);
+  if (plain && first) return first;
+  const p = (plain ? defaultModule ??= load({}).catch((e) => {
+    defaultModule = undefined;
+    throw e;
+  }) : load(opts)).then((m) => (loaded ??= m, m));
+  if (first) return p;
+  const f: Promise<GeomModule> = p.catch((e) => {
+    if (first === f) first = undefined;
+    throw e;
+  });
+  return first = f;
 }
 
 /**

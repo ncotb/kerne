@@ -576,6 +576,61 @@ test("serve: a backend module passed in `modules` is used as it is, not imported
   assert.equal(posted[1]?.type, 'initError');
 });
 
+test("serve: the builds asked loaded first, each module's build said in 'ready'", async () => {
+  const { serve } = await import('../src/serve.ts');
+  const posted: { type: string; ranAs?: unknown }[] = [];
+  let send!: (msg: unknown) => void;
+  const port = { post: (msg: never) => void posted.push(msg), onMessage: (cb: (msg: never) => void) => {
+    send = cb as (msg: unknown) => void; } };
+  serve(port as never);
+  send({ type: 'init', builds: { geom: 'wasm', oracle: 'wasm' } });
+  for (let t = 0; t < 500 && !posted.length; t++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([posted[0]?.type, posted[0]?.ranAs], ['ready', { geom: 'wasm', oracle: 'wasm' }]);
+  // None asked: none said.
+  send({ type: 'init' });
+  for (let t = 0; t < 100 && posted.length < 2; t++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([posted[1]?.type, posted[1]?.ranAs], ['ready', undefined]);
+});
+
+test('a pool\'s builds go to each worker; a worker whose module loaded as another build is refused: init rejects '
+  + 'with PoolError buildRefused, the module and both builds said', async () => {
+  const { NO_BACKEND } = await import('../src/serve.ts');
+  /** A worker answering init with `ranAs`, recording what it's sent. */
+  const fake = (ranAs: KernePoolOptions['builds'], sent: unknown[]) => {
+    let cb!: (msg: never) => void;
+    return { post: (m: { type: string }) => {
+      sent.push(m);
+      if (m.type === 'init') {
+        setTimeout(() => cb({ type: 'ready', info: NO_BACKEND, ...ranAs ? { ranAs } : {} } as never));
+      }
+    }, onMessage: (c: (msg: never) => void) => { cb = c; }, onError: () => {}, terminate: () => {} };
+  };
+  const sent: unknown[] = [];
+  const ok = new KernePool({ builds: { geom: 'wasm', oracle: 'native' }, workers: 1,
+    spawn: () => fake({ geom: 'wasm', oracle: 'native' }, sent) });
+  await ok.init();
+  assert.deepEqual(sent, [{ type: 'init', builds: { geom: 'wasm', oracle: 'native' } }]);
+  ok.dispose();
+  for (const [ranAs, build] of [
+    [{ geom: 'native', oracle: 'native' }, { module: 'geom', asked: 'wasm', ranAs: 'native' }],
+    [{ geom: 'wasm', oracle: 'wasm' }, { module: 'oracle', asked: 'native', ranAs: 'wasm' }],
+    [undefined, { module: 'geom', asked: 'wasm', ranAs: undefined }]] as const) {
+    const refused = new KernePool({ builds: { geom: 'wasm', oracle: 'native' }, workers: 1,
+      spawn: () => fake(ranAs, []) });
+    await assert.rejects(refused.init(), pooled('buildRefused', (e) => {
+      assert.deepEqual(e.build, build);
+      return true;
+    }));
+    refused.dispose();
+  }
+  // No builds asked: whatever the worker loaded, unchecked, and none sent.
+  const unasked: unknown[] = [];
+  const free = new KernePool({ workers: 1, spawn: () => fake({ geom: 'native' }, unasked) });
+  await free.init();
+  assert.deepEqual(unasked, [{ type: 'init' }]);
+  free.dispose();
+});
+
 test('a FallbackTessellator over two pools that both hang: each times out, and the part is a failed result with both '
   + 'errors, not an exception; tessellateScene keeps them as the part\'s errors', async () => {
   const a = await pool({ workers: 1, timeoutMs: 200 }), b = await pool({ workers: 1, timeoutMs: 200 });

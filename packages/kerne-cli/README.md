@@ -181,11 +181,13 @@ Options:
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
                            not with --cache
-      --run-as <build>     kerne: native, its Node-API binding for this platform (build.sh native), the
-                           WebAssembly module where it can't be loaded (each part warned of); or wasm, its
-                           WebAssembly module, as the viewer meshes. Default native where the binding's file is
-                           there, its pool's workers then child processes (on this thread with --workers 0), else
-                           wasm
+      --run-as <build>     the build of every module with a native one: native, its Node-API binding for this
+                           platform (build.sh native), or wasm, its WebAssembly module, as the viewer runs. The
+                           backends kerne and smlib mesh with the WebAssembly module where their binding can't be
+                           loaded (each part warned of), their pool's workers child processes where it's there;
+                           cad-geom and cad-oracle (healing, the mesh judge, the area oracle), here and in every
+                           worker, refuse to start where theirs can't. Default each module's own: native where
+                           its binding's file is there, else wasm
       --coarse, --medium, --fine, --profile <name>
                            the meshing profile (default medium), with its deflections:
                              coarse  0.2 mm, 30 deg, edges 15 deg

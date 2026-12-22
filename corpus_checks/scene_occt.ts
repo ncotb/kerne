@@ -19,6 +19,7 @@ import { corpusDir, corpusFiles, shortName, judgeHere } from './corpus.ts';
 import { triageJob } from '../packages/kerne-workers/src/triage-job.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { buildsLine } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -212,6 +213,7 @@ export const check: FileCheck<undefined, Tallies> = {
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
+  console.log(await buildsLine());
   const all = fresh(), { totals, rows } = all;
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
     argv, (f, out) => {

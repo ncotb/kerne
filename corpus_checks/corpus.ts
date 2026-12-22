@@ -10,6 +10,7 @@ import { type KernePoolBase, oracleHere, type PooledTessellator, poolTriage }
   from '../packages/kerne-workers/src/node.ts';
 import { refuseStaleModules } from '../scripts/check-dist.ts';
 import { hostLine } from '../scripts/host.ts';
+import { type BuiltBackend, buildsLine } from './run_as.ts';
 
 export const repoDir = path.resolve(import.meta.dirname, '..');
 export const corpusDir = path.join(repoDir, 'test_corpus/third_party');
@@ -94,12 +95,15 @@ export function idleLine(env: NodeJS.ProcessEnv = process.env): string {
 
 /**
  * A check's first lines: the host's, then the runner's watchdog (idleLine; `runner: false` in a check that doesn't run
- * its files through runner.ts), then `extra` where given (run_as.ts's line, in the checks that mesh with tess-kerne),
- * then on a planted run (PLANT set) the banner that keeps its log from passing for a reference one.
+ * its files through runner.ts), then the build each module runs as (run_as.ts's buildsLine: `backends` the ones the
+ * check meshes with whose build RUN_AS sets, with cad-geom and cad-oracle, which it loads in this thread as RUN_AS
+ * asks, so call this before anything else loads them; a RunAsError where one can't), then `extra` where given, then
+ * on a planted run (PLANT set) the banner that keeps its log from passing for a reference one.
  */
-export async function checkHeader(extra?: string, opts: { runner?: boolean } = {}): Promise<string> {
-  const lines = [await hostLine(), ...(opts.runner ?? true ? [idleLine()] : []), ...(extra ? [extra] : []),
-    ...(process.env.PLANT ? [PLANTED_BANNER] : [])];
+export async function checkHeader(extra?: string, opts: { runner?: boolean; backends?: BuiltBackend[] } = {}):
+  Promise<string> {
+  const lines = [await hostLine(), ...(opts.runner ?? true ? [idleLine()] : []), await buildsLine(opts.backends),
+    ...(extra ? [extra] : []), ...(process.env.PLANT ? [PLANTED_BANNER] : [])];
   return lines.join('\n');
 }
 export const PLANTED_BANNER = 'PLANTED RUN: not a reference log';

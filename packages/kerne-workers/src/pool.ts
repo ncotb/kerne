@@ -7,12 +7,18 @@
 
 import { BackendError, PoolError, TessellationError, type TessellationProgress, type TessellationRequest,
   type TessellationResult, type Tessellator, type TessellatorInfo, type WorkMeter } from '@ncotb/cad-scene';
-import type { BackendSpec, FromWorker, JobSpec, KerneWorker, ToWorker } from './protocol.ts';
+import type { BackendSpec, FromWorker, JobSpec, KerneWorker, ModuleBuilds, ToWorker } from './protocol.ts';
 
 /** A pool's options: its backend, workers, limits and recycling. */
 export interface KernePoolOptions {
   /** None: the pool only runs jobs (`run`), and its info is serve.ts's NO_BACKEND. */
   backend?: BackendSpec;
+  /**
+   * The builds each worker loads cad-geom and cad-oracle as, first (ModuleBuilds): a worker whose module loads as
+   * another build (its binding not built, or failing to load) is refused, the pool's init rejected with a PoolError
+   * 'buildRefused'. Unset: each package's default, unchecked.
+   */
+  builds?: ModuleBuilds;
   /** Starts a worker. Default: the platform's (node.ts: worker_threads; browser.ts: module Web Workers). */
   spawn?: () => KerneWorker;
   /** Number of workers. Default: one less than the hardware concurrency, at least 1. */
@@ -121,6 +127,7 @@ export class KernePoolBase {
   readonly workers: number;
   private readonly spawnWorker: () => KerneWorker;
   private readonly backend: BackendSpec | undefined;
+  private readonly builds: ModuleBuilds | undefined;
   /** Each request's limit on wall time in ms (the option, else DEFAULT_TIMEOUT_MS); 0: none. */
   readonly timeoutMs: number;
   /** Each request's limit on its worker thread's CPU time in ms (the option, else 0); 0: none. */
@@ -142,6 +149,7 @@ export class KernePoolBase {
   constructor(spawnWorker: () => KerneWorker, opts: KernePoolOptions) {
     this.spawnWorker = spawnWorker;
     this.backend = opts.backend;
+    this.builds = opts.builds;
     this.workers = Math.max(1, Math.floor(opts.workers ?? defaultWorkers()));
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.cpuTimeoutMs = opts.cpuTimeoutMs ?? 0;
@@ -234,19 +242,27 @@ export class KernePoolBase {
       if (starting) this.afterStartFailure(new PoolError(`worker failed to start: ${err.message}`, 'workerLost'));
       this.pump();
     });
-    s.h.post(this.backend ? { type: 'init', backend: this.backend } : { type: 'init' });
+    s.h.post({ type: 'init', ...(this.backend ? { backend: this.backend } : {}),
+      ...(this.builds ? { builds: this.builds } : {}) });
   }
 
   private onMessage(s: Slot, msg: FromWorker): void {
     if (s.state === 'dead') return;
     switch (msg.type) {
-      case 'ready':
+      case 'ready': {
+        const refused = buildRefused(this.builds, msg.ranAs);
+        if (refused) {
+          this.kill(s);
+          this.afterStartFailure(refused);
+          break;
+        }
         this.infoValue ??= msg.info;
         this.spawnBlocked = false;
         this.initWait?.resolve();
         this.initWait = undefined;
         this.idle(s);
         break;
+      }
       case 'initError': {
         this.kill(s);
         this.afterStartFailure(new PoolError(`backend init failed: ${msg.message}`, 'workerLost'));
@@ -422,6 +438,18 @@ export class PooledTessellator implements Tessellator {
 }
 
 const disposedError = () => new PoolError('KernePool: disposed', 'disposed');
+
+/** The refusal of a worker whose modules loaded as other builds than `asked`, the first such module's; else none. */
+function buildRefused(asked: ModuleBuilds | undefined, ranAs: ModuleBuilds | undefined): PoolError | undefined {
+  for (const module of ['geom', 'oracle'] as const) {
+    const want = asked?.[module], got = ranAs?.[module];
+    if (want !== undefined && got !== want) {
+      return new PoolError(`worker's ${module} module ran as ${got ?? 'nothing'}, asked ${want}`, 'buildRefused',
+        { build: { module, asked: want, ranAs: got } });
+    }
+  }
+  return undefined;
+}
 
 /** A job's name for its errors (none for a tessellation request). */
 const jobOf = (job: Job): { job?: string } => (job.msg.type === 'run' ? { job: job.msg.job.export } : {});

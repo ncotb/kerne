@@ -250,20 +250,30 @@ async function fetchBytes(url: URL): Promise<BufferSource> {
 }
 
 let defaultModule: Promise<OracleModule> | undefined;
+/** The thread's first init's load, cleared where it fails: what a plain init() answers once there is one. */
+let first: Promise<OracleModule> | undefined;
 
 /**
  * Loads the module: a host's glue and wasm (a bundler's URLs, bytes, a compiled module), or the package's dist/ by
- * default, that one loaded once and shared.
+ * default, that one loaded once and shared. A plain init() (no options) answers the thread's first module, whatever
+ * options loaded it, so code that loads its module plainly (kerne-workers' workers) follows the build its host chose
+ * by loading first; only where nothing was loaded yet is it the default. A plain init() while the first load is still
+ * pending waits for it, and fails where it fails.
  */
 export function init(opts?: OracleInitOptions): Promise<OracleModule> {
-  if (opts === undefined || (opts.glue === undefined && opts.wasm === undefined && opts.runAs === undefined
-    && opts.native === undefined)) {
-    return defaultModule ??= load({}).catch((e) => {
-      defaultModule = undefined;
-      throw e;
-    });
-  }
-  return load(opts);
+  const plain = opts === undefined || (opts.glue === undefined && opts.wasm === undefined
+    && opts.runAs === undefined && opts.native === undefined);
+  if (plain && first) return first;
+  const p = plain ? defaultModule ??= load({}).catch((e) => {
+    defaultModule = undefined;
+    throw e;
+  }) : load(opts);
+  if (first) return p;
+  const f: Promise<OracleModule> = p.catch((e) => {
+    if (first === f) first = undefined;
+    throw e;
+  });
+  return first = f;
 }
 
 /**

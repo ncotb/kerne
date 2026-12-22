@@ -29,14 +29,27 @@ export interface JobSpec {
   export: string;
 }
 
+/**
+ * The builds a pool's workers load cad-geom's and cad-oracle's modules as (their init's `runAs`), before the backend
+ * and anything else: a plain init() answers a thread's first module (cad-geom's and cad-oracle's), so healing, the
+ * mesh judge and the area oracle in the worker run as asked. Unset: each package's default.
+ */
+export interface ModuleBuilds {
+  /** cad-geom's build. */
+  geom?: 'native' | 'wasm';
+  /** cad-oracle's build. */
+  oracle?: 'native' | 'wasm';
+}
+
 export type ToWorker =
-  /** No backend: a pool that only runs jobs. */
-  | { type: 'init'; backend?: BackendSpec }
+  /** No backend: a pool that only runs jobs. `builds`: what the worker loads first (ModuleBuilds). */
+  | { type: 'init'; backend?: BackendSpec; builds?: ModuleBuilds }
   | { type: 'tessellate'; id: number; req: TessellationRequest }
   | { type: 'run'; id: number; job: JobSpec; input: unknown };
 
 export type FromWorker =
-  | { type: 'ready'; info: TessellatorInfo }
+  /** `ranAs`: the build each module the init's `builds` named loaded as. */
+  | { type: 'ready'; info: TessellatorInfo; ranAs?: ModuleBuilds }
   | { type: 'initError'; message: string }
   /** `cpuMs` (here and on progress): the worker thread's CPU time on the request so far, where the host gives it. */
   | { type: 'result'; id: number; result: TessellationResult; memory?: number; cpuMs?: number }

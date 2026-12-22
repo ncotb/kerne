@@ -63,12 +63,19 @@ export interface RefusalData {
   backendStart: { backend: string; fallback?: string; said: string };
   /** A failure: healing the imported models failing (`said`: the error's message). */
   heal: { said: string };
+  /**
+   * A failure: cad-geom's or cad-oracle's module running as another build than --run-as asks: `why` 'binding', its
+   * native binding not built or not loading; 'thread', this thread's first module of it (what its plain loads answer,
+   * an earlier convert's in this process) another build.
+   */
+  build: { module: 'cad-geom' | 'cad-oracle'; asked: 'native' | 'wasm'; ranAs: 'native' | 'wasm';
+    why: 'binding' | 'thread' };
 }
 /** The kinds of refusal, `ConvertRefusal`'s `code`. */
 export type RefusalCode = keyof RefusalData;
 
 /** The failures (exit 2); the rest are usage refusals (exit 1). */
-const FAILURES: ReadonlySet<RefusalCode> = new Set(['read', 'write', 'backendStart', 'heal']);
+const FAILURES: ReadonlySet<RefusalCode> = new Set(['read', 'write', 'backendStart', 'heal', 'build']);
 
 const list = (xs: readonly string[], last = ' or ') => (xs.length < 2 ? xs.join('')
   : `${xs.slice(0, -1).join(', ')}${last}${xs[xs.length - 1]}`);
@@ -132,6 +139,8 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
   write: (d) => `can't write ${d.output}: ${d.said}`,
   backendStart: (d) => `can't start the ${d.backend}${d.fallback ? ` or ${d.fallback}` : ''} backend: ${d.said}`,
   heal: (d) => `can't heal: ${d.said}`,
+  build: (d) => `--run-as ${d.asked}: ${d.module} runs as ${d.ranAs} here (${d.why === 'binding'
+    ? 'its native binding not built, or not loading' : 'this thread loaded it so first'})`,
 };
 
 /** A refusal's words, as standard error says them, from its code and data (`REFUSAL_MESSAGES`). */
