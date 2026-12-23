@@ -3423,8 +3423,13 @@ await check('tap marks and cube faces', async () => {
     // All gone after their time.
     await wait(2600);
     const left = await evaluate(sid, `document.querySelectorAll('.cv-tap-mark').length`) as number;
-    // The cube: from the iso and from its opposite (below, behind, left), a tap at each face's points.
+    // The cube: from the iso and from its opposite (below, behind, left), a tap at each face's points. (Once the
+    // status has faded: the load's summary stays a while, and as it fades the cube's box drops below where a tap
+    // measured it a moment before, the tap then off its face.)
     const faces = await evaluate(sid, `(async () => {
+      const s = document.getElementById('status'), settled = () => s.classList.contains('faded') || !s.textContent;
+      if (!settled()) await new Promise((res) => new MutationObserver((_, o) => { if (settled()) { o.disconnect();
+        res(); } }).observe(s, { attributes: true, childList: true, subtree: true, characterData: true }));
       const out = [];
       const t = viewer.cameraState(), d = Math.hypot(...t.position.map((c, k) => c - t.target[k]));
       for (const dir of [[1, -1, 1], [-1, 1, -1]]) {
@@ -3461,11 +3466,12 @@ await check('tap marks and cube faces', async () => {
       }
       return out;
     })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
-    const results: { face: string; at: number[]; back: number[]; held: number }[] = [];
+    const results: { face: string; at: number[]; back: number[]; held: number; moved: number[] }[] = [];
     // (The time between a finger's down and up as the page saw it: on a loaded host the two touch events can arrive
     // further apart than a tap may take (LONG_PRESS_MS, then the cube's menu), so such a tap is tried again.)
     await evaluate(sid, `(() => { const c = viewer.renderer.domElement; globalThis.held = undefined;
-      c.addEventListener('pointerdown', (e) => { globalThis.downAt = e.timeStamp; }, true);
+      c.addEventListener('pointerdown', (e) => { globalThis.downAt = e.timeStamp;
+        const b = viewer.gnomonBox.getBoundingClientRect(); globalThis.boxAt = [b.left, b.bottom]; }, true);
       c.addEventListener('pointerup', (e) => { globalThis.held = e.timeStamp - globalThis.downAt; }, true);
       return true; })()`);
     for (const f of faces) for (const p of f.points) for (let tries = 0; ; tries++) {
@@ -3477,13 +3483,14 @@ await check('tap marks and cube faces', async () => {
         const b = viewer.gnomonBox.getBoundingClientRect(); return [b.left, b.bottom]; })()`) as number[];
       await touch('touchStart', [[p[0]! + b[0]!, p[1]! + b[1]!]]);
       await touch('touchEnd', []);
-      const { back, held } = await evaluate(sid, `(async () => { await cadViewer.idle();
+      const { back, held, boxAt } = await evaluate(sid, `(async () => { await cadViewer.idle();
         const s = viewer.cameraState(), v = s.position.map((c, k) => c - s.target[k]), n = Math.hypot(...v);
-        const held = globalThis.held;
+        const held = globalThis.held, boxAt = globalThis.boxAt;
         document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-        return { back: v.map((c) => c / n), held }; })()`) as { back: number[]; held: number };
+        return { back: v.map((c) => c / n), held, boxAt }; })()`) as { back: number[]; held: number; boxAt: number[] };
       if (held >= 500 && tries < 3) continue;
-      results.push({ face: f.face, at: p, back, held });
+      // (Where the box had moved by when the finger came down, from where the tap was aimed: [0, 0].)
+      results.push({ face: f.face, at: p, back, held, moved: [boxAt[0]! - b[0]!, boxAt[1]! - b[1]!] });
       break;
     }
     // Settings' Tap mark ms, then Tap marks off.
@@ -3516,7 +3523,8 @@ await check('tap marks and cube faces', async () => {
     return { tapped, shown, slipped, left, faces: faces.map((f) => ({ face: f.face, count: f.count })), results,
       held, slower, off, before, stored };
   } }) as { then: { tapped: Mark[]; shown: boolean; slipped: Mark[]; left: number;
-    faces: { face: string; count: number }[]; results: { face: string; at: number[]; back: number[]; held: number }[];
+    faces: { face: string; count: number }[];
+    results: { face: string; at: number[]; back: number[]; held: number; moved: number[] }[];
     held?: Mark; slower?: Mark; off: number; before: number; stored: { marks: boolean; markMs: number } } };
   const a = r.then;
   const j = JSON.stringify(a);
