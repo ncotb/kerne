@@ -1,11 +1,11 @@
 // The build of every module with a native one, in every corpus check: RUN_AS=native or RUN_AS=wasm (each module's
 // init option runAs), unset each one's own default (native where its binding is built, else the WebAssembly
 // module). kerne-cli convert runs get runAsArgs, its --run-as, which sets every module's build as this does. The
-// modules: the backends tess-kerne and kerne-smlib (a pool's backend options, backendOptions), and cad-geom and
-// cad-oracle (healing, the mesh judge, the area oracle, records), which load in every thread that uses them:
-// loadBuilds in a check's own processes (checkHeader in its main one, runner-child.ts in its children) before
-// anything else loads them, so each package's plain init() answers that module from then on, and poolBuilds in each
-// pool, whose workers load them first. A module that can't run as asked
+// modules: the backends tess-kerne, kerne-smlib and kerne-occt (a pool's backend options, backendOptions, or a
+// backend's own init, kerneOptions), and cad-geom and cad-oracle (healing, the mesh judge, the area oracle,
+// records), which load in every thread that uses them: loadBuilds in a check's own processes (checkHeader in its main
+// one, runner-child.ts in its children) before anything else loads them, so each package's plain init() answers that
+// module from then on, and poolBuilds in each pool, whose workers load them first. A module that can't run as asked
 // (its binding not built, or failing to load) stops the check: RunAsError where its own init loads another build or
 // a backend's binding isn't there, a pool's PoolError 'buildRefused' where a worker's does. The header says which
 // build each module runs (buildsLine, checkHeader's). round.ts passes RUN_AS to its checks with the rest of its
@@ -15,11 +15,12 @@ import { init as initGeom } from '../packages/cad-geom/src/index.ts';
 import { init as initOracle } from '../packages/cad-oracle/src/index.ts';
 import { workerIsolation as kerneIsolation } from '../packages/tess-kerne/src/index.ts';
 import { workerIsolation as smlibIsolation } from '../packages/kerne-smlib/src/index.ts';
+import { workerIsolation as occtIsolation } from '../packages/kerne-occt/src/index.ts';
 
 export type RunAs = 'native' | 'wasm';
 
 /** The backends whose build RUN_AS sets (a pool's backend options). */
-export type BuiltBackend = 'tess-kerne' | 'kerne-smlib';
+export type BuiltBackend = 'tess-kerne' | 'kerne-smlib' | 'kerne-occt';
 
 /** RUN_AS parsed: undefined where unset or empty. */
 export function parseRunAs(value: string | undefined): RunAs | undefined {
@@ -51,18 +52,16 @@ export class RunAsError extends Error {
   }
 }
 
-/** tess-kerne's or kerne-smlib's init options for the build asked (none where RUN_AS is unset). */
+/** A backend's init options for the build asked (none where RUN_AS is unset). */
 export function kerneOptions(): { runAs?: RunAs } {
   const runAs = runAsAsked();
   return runAs ? { runAs } : {};
 }
 
-/**
- * A pool backend's `options` for package `pkg`: its build where it's tess-kerne or kerne-smlib and RUN_AS is set,
- * else none.
- */
+/** A pool backend's `options` for package `pkg`: its build where it's a BuiltBackend and RUN_AS is set, else none. */
 export function backendOptions(pkg: string): { options?: { runAs?: RunAs } } {
-  return (pkg === 'tess-kerne' || pkg === 'kerne-smlib') && runAsAsked() ? { options: kerneOptions() } : {};
+  return (pkg === 'tess-kerne' || pkg === 'kerne-smlib' || pkg === 'kerne-occt') && runAsAsked()
+    ? { options: kerneOptions() } : {};
 }
 
 /** A pool's `builds` for the build asked: cad-geom's and cad-oracle's in its workers (none where RUN_AS is unset). */
@@ -94,7 +93,7 @@ export async function loadBuilds(): Promise<{ geom: RunAs; oracle: RunAs }> {
  * fails to load still falls back, warned on each result); RunAsError where RUN_AS asks native and it isn't built.
  */
 export function backendBuild(pkg: BuiltBackend, runAs = runAsAsked()): RunAs {
-  const isolation = pkg === 'tess-kerne' ? kerneIsolation : smlibIsolation;
+  const isolation = { 'tess-kerne': kerneIsolation, 'kerne-smlib': smlibIsolation, 'kerne-occt': occtIsolation }[pkg];
   const build = isolation(runAs ? { runAs } : {}) === 'process' ? 'native' : 'wasm';
   if (runAs && build !== runAs) throw new RunAsError(pkg, runAs, build);
   return build;

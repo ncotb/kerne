@@ -22,13 +22,10 @@ test('OCCT conforms', { skip }, async () => {
   } finally { t.dispose(); }
 });
 
-test('OCCT\'s classes are by topology, from its edges', { skip }, async (t) => {
+test('OCCT\'s classes are by topology, from its edges', { skip }, async () => {
   const o = new OcctTessellator();
   await o.init();
   try {
-    if (!(o as unknown as { m: { _occt_split_of?: unknown } }).m._occt_split_of) {
-      return t.skip('kerne-occt built before its classes by topology (./build.sh)');
-    }
     const r = await o.tessellate({ ...MESH_PROFILES.coarse, target: TARGETS.rendering, format: 'cad-brep',
       data: new Uint8Array(cube().finish().buffer) });
     assert.equal(r.splitOfBy, 'topology');

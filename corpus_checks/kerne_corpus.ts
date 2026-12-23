@@ -378,7 +378,7 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
-  console.log(await checkHeader(undefined, { backends: ['tess-kerne'] }));
+  console.log(await checkHeader(undefined, { backends: ['tess-kerne', 'kerne-occt'] }));
   maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();

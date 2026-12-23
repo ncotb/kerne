@@ -108,6 +108,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'smlib.memoryCoarsened': none,
   'smlib.memoryRefused': none,
   'smlib.tessellateStatus': (x) => many('face', x.faces),
+  'occt.nativeUnavailable': none,
   'occt.printed': none,
   'occt.printedLeftOut': none,
   'occt.facesUnmapped': none,

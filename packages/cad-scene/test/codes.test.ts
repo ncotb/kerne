@@ -47,6 +47,13 @@ test('codes: each builder\'s message from its data', () => {
     'SMLib meshed with its WebAssembly module, not its native build: k.node is of another API version: rebuild it '
       + '(build.sh native)',
     'SMLib meshed with its WebAssembly module, not its native build: k.node failed to load (bad)']);
+  assert.deepEqual((['missing', 'notNode', 'apiVersion', 'loadFailed'] as const).map((kind) =>
+    messageOf('occt.nativeUnavailable', { kind, file: 'o.node', reason: kind === 'loadFailed' ? 'bad' : '' })), [
+    'OCCT meshed with its WebAssembly module, not its native build: no o.node for this platform',
+    'OCCT meshed with its WebAssembly module, not its native build: not in Node',
+    'OCCT meshed with its WebAssembly module, not its native build: o.node is of another API version: rebuild it '
+      + '(build.sh native)',
+    'OCCT meshed with its WebAssembly module, not its native build: o.node failed to load (bad)']);
   assert.equal(messageOf('smlib.memoryCoarsened', { budget: 2 ** 31, estimate: 1.5 * 2 ** 30, from: 0.1, to: 0.4237 }),
     'SMLib: the part\'s estimated memory passed its budget (2.00 GiB, memoryBudget), so it was meshed at a linear '
     + 'deflection of 0.424 mm, not 0.1 mm (1.50 GiB estimated)');
@@ -118,7 +125,8 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
     'mesh.partFailed',
     'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'occt.curvesNoPolygon',
-    'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.printed', 'occt.printedLeftOut', 'pool.judgeFailed',
+    'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.nativeUnavailable', 'occt.printed', 'occt.printedLeftOut',
+    'pool.judgeFailed',
     'pool.measureFailed',
     'pool.oracleFailed', 'pool.recordInputsFailed',
     'smlib.folded', 'smlib.memoryCoarsened', 'smlib.memoryRefused', 'smlib.nativeUnavailable', 'smlib.retried',

@@ -90,6 +90,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'smlib.memoryRefused': [[{ budget: 1, estimate: 2, linearDeflection: 1 }, []]],
   'smlib.tessellateStatus': [[{ statuses: [{ status: 1001, count: 2 }], faces: [5, 6] }, face(5, 6)],
     [{ statuses: [{ status: 1001, count: 1 }], faces: [] }, []]],
+  'occt.nativeUnavailable': [[{ kind: 'missing', file: 'o.node', reason: '' }, []]],
   'occt.printed': [[{ text: 't', charsLeftOut: 5 }, []]],
   'occt.printedLeftOut': [[{ count: 1 }, []]],
   'occt.facesUnmapped': [[{ count: 2 }, []]],

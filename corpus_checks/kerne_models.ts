@@ -178,7 +178,7 @@ if (import.meta.main) {
   const NONE_IN_ERROR = 'no criterion in error';
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 
-  console.log(await checkHeader(undefined, { runner: false, backends: ['tess-kerne', 'kerne-smlib'] }));
+  console.log(await checkHeader(undefined, { runner: false, backends: ['tess-kerne', 'kerne-smlib', 'kerne-occt'] }));
   console.log(`profile medium (linear ${PROFILE.linearDeflection} mm, angular ${PROFILE.angularDeflection}), healed, `
     + `chain ours -> SMLib -> OCCT; WORKERS=${WORKERS} CPU_MS=${CPU_MS}${PLANT ? ` PLANT=${PLANT}` : ''}`
     + `${Object.keys(healOn).length ? ` HEAL_ON=${Object.keys(healOn).join(',')}` : ''}`);

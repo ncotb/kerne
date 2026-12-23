@@ -25,6 +25,7 @@ import {
 } from './corpus.ts';
 import { addInto, type FileCheck, type FileContext, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+import { kerneOptions } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -217,14 +218,14 @@ export const check: FileCheck<undefined, Tallies> = {
     occt = new OcctTessellator();
     // (OCCT's own measures compared, never an oracle's: no area oracle on this thread, so none is computed.)
     setAreaOracle(NO_AREA_ORACLE);
-    await occt.init();
+    await occt.init(kerneOptions());
   },
   file: (f, _job, ctx) => bakeFile(f, ctx),
 };
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader());
+  console.log(await checkHeader(undefined, { backends: ['kerne-occt'] }));
   maxMB = Number(argv[1] ?? 1000);
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
