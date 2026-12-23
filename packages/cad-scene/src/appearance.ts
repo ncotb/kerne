@@ -21,24 +21,33 @@ import { instances, partInstances } from './walk.ts';
  * revealed (true: drawn as it is while the rest is a ghost) or not. Absent: inherited.
  */
 export interface AppearanceOverride {
+  /** Hidden (true) or shown (false). */
   hidden?: boolean;
+  /** Transparent at `alpha` (true), or the file's own opacity (false). */
   transparent?: boolean;
+  /** The opacity while transparent, 0 to 1; absent: 1. */
   alpha?: number;
+  /** Its triangles' edges drawn (true) or not (false): the viewer's alone, which no format writes. */
   triangleEdges?: boolean;
+  /** Revealed (true: drawn as it is while the rest is a ghost), or not (false). */
   reveal?: boolean;
 }
 
 /** An override of the node a key names (the file's comment). */
 export interface AppearanceEntry extends AppearanceOverride {
+  /** The key of the node it overrides. */
   node: string;
 }
 
 /** An appearance file: its overrides in order (a later one's slots over an earlier one's), and the model it's for. */
 export interface AppearanceFile {
+  /** What the file is. */
   kerne: 'appearance';
+  /** Its format's version (APPEARANCE_VERSION). */
   version: number;
   /** The model the overrides were made on: its file's name and SHA-256, where known; another model's warned of. */
   model?: { name?: string; sha256?: string };
+  /** The overrides, in order. */
   overrides: AppearanceEntry[];
 }
 
@@ -108,6 +117,7 @@ export function readAppearance(text: string): { file?: AppearanceFile; diagnosti
 
 /** What a key names: tree nodes (a placement in each instance of its component), and the path below a part. */
 export interface KeyTarget {
+  /** The tree nodes, in the tree's order (a placement in every instance of its component). */
   nodes: TreeNodeRef[];
   /** Below a part: its detail's path (`faces/face#12`); absent: the nodes themselves. */
   detail?: string;
@@ -115,6 +125,7 @@ export interface KeyTarget {
 
 /** Keys resolved against one scene (its tree paths and its ids, each worked out once). */
 export class AppearanceKeys {
+  /** The scene's tree paths. */
   readonly paths: TreePaths;
   private readonly scene: Scene;
   private byId?: Map<number, TreeNodeRef[]>;
