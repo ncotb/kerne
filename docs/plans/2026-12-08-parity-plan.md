@@ -93,6 +93,7 @@ The work: the export dialog's target and failing-parts options; the manifold che
 6. The viewer: "Copy as kerne-cli command": the command line that makes the same export with the same settings (and the appearance file saved beside it).
 
 Decision 5: the node key (names, indices or source ids, and what happens when a file has two siblings of one name), and the appearance file's format.
+- Decided (the user, 2026-12-23): a node is named either by its persistent id or by a path of names (an index only between same-named siblings), and one appearance file or one kerne-cli run may mix the two. Scene node ids are unique across the scene, but a part's row ids (faces, edges and so on) only within their part, so anything below a part is named by its part's key (id or path) together with the row's id. The appearance file is versioned JSON.
 
 Not part of parity: colour overrides. Neither side has them; adding them would be new work on both.
 
