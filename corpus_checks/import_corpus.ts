@@ -5,9 +5,13 @@
 // Several files at once (runner.ts), each child importing and healing in its own process; the log as from one process
 // but for the time, the sum of the files' imports. Usage: node corpus_checks/import_corpus.ts [file-list.txt]
 // [model checks: all | none, default all; anything else, such as the size a round passes every check, is all]
+// Empty assemblies the import leaves out (import.emptyAssemblies: their count and ids) are accounted for in the
+// products and occurrences compared, and a model whose only errors are brep.loopOpen at loops the import named
+// loopNotChained is the file's: both tallied, marked not failures. PENDING: no exit status yet; it fails on the
+// other problems once a corpus run has classified the files they name.
 import fs from 'node:fs';
-import { rowCount, validateBrep } from '../packages/cad-brep/src/index.ts';
-import { instances, partInstances, sceneProblems } from '../packages/cad-scene/src/index.ts';
+import { brepHasCode, rowCount, validateBrep } from '../packages/cad-brep/src/index.ts';
+import { hasCode, instances, partInstances, sceneProblems } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, diagnosticKey, shortName as short } from './corpus.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
@@ -61,10 +65,24 @@ export const check: FileCheck<undefined, Result> = {
     const leafPlacements = scene.components.reduce((n, c) => n + c.parts.filter((r) => r.product).length, 0);
     t.leafProducts += new Set(placedProducts).size;
     t.rootParts += scene.rootParts?.length ?? 0;
-    if (scene.components.length + new Set(placedProducts).size !== semantics.structure.products.length) note(
+    // (Empty assemblies left out, by import.emptyAssemblies's data: their products, and the occurrences placing
+    // them, accounted for. Every child of an empty component is one, so an occurrence goes with its child.)
+    const st = semantics.structure, emptyIds = new Set<number>();
+    let empty = 0;
+    for (const d of scene.diagnostics) {
+      if (!hasCode(d, 'import.emptyAssemblies')) continue;
+      empty += d.data.count;
+      for (const id of d.data.ids) emptyIds.add(id);
+    }
+    const emptyPlaced = st.occurrences.filter((o) => emptyIds.has(st.products[o.child]!.id)).length;
+    if (empty) {
+      note('products left out as empty assemblies (import.emptyAssemblies; not failures)', name, empty);
+      if (emptyPlaced) note('occurrences of them left out (not failures)', name, emptyPlaced);
+    }
+    if (scene.components.length + new Set(placedProducts).size + empty !== st.products.length) note(
       'components and placed products != products', name);
     const occurrences = scene.components.reduce((n, c) => n + c.children.length, 0) + leafPlacements;
-    if (occurrences !== semantics.structure.occurrences.length) note('occurrences != semantic occurrences', name);
+    if (occurrences + emptyPlaced !== st.occurrences.length) note('occurrences != semantic occurrences', name);
     t.components += scene.components.length;
     t.parts += scene.parts.length;
     t.materials += scene.materials.length;
@@ -78,7 +96,14 @@ export const check: FileCheck<undefined, Result> = {
         const m = p.brep.model;
         t.modelBytes += m.buffer.byteLength;
         if (!rowCount(m, 'item')) note('a model with no items', `${name} #${p.sources[0]?.id}`);
-        if (validateBrep(m).some((x) => x.severity === 'error')) note('a model with errors (validateBrep)',
+        // (A loop open where the import said its file's edges don't chain, import.brep loopNotChained: the file's.)
+        const unchained = new Set(scene.diagnostics.flatMap((d) => d.source?.id === p.sources[0]?.id
+          && hasCode(d, 'import.brep') && 'problem' in d.data && d.data.problem.kind === 'loopNotChained'
+          ? d.data.ids : []));
+        const errors = validateBrep(m).filter((x) => x.severity === 'error');
+        const files = errors.filter((x) => brepHasCode(x, 'brep.loopOpen') && unchained.has(x.data.id)).length;
+        if (errors.length > files) note('a model with errors (validateBrep)', `${name} #${p.sources[0]?.id}`);
+        else if (files) note('a model whose only errors are loops its file leaves open (not failures)',
           `${name} #${p.sources[0]?.id}`);
       }
       if (!p.origin.every(Number.isFinite)) note('non-finite origin', `${name} #${p.sources[0]?.id}`);
