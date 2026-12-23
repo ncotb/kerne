@@ -2,16 +2,21 @@
 // model checked by validateBrep, its face, edge and vertex ids against the STEP instances of those kinds in the part's
 // closure (none lost but what a diagnostic says, none made up), a JSON round trip to the same bytes; the rows tallied
 // by kind (to compare with step_geometry.log), the import's B-rep diagnostics by kind; the import's time, and the
-// models' size against the STEP subsets' they replace. PLANT=face drops one face from every 10th part's
-// model (each must show as a lost face), PLANT=edge points one edge of every 10th part at another vertex (each must
-// fail validation).
+// models' size against the STEP subsets' they replace. A row with a fresh id (scene.firstFreshId or above, not a
+// copy's) is one the importer made (curve-bounded surfaces' vertices), tallied; the closure expected leaves out the
+// faces an import.brep diagnostic's data names as left out (faceNoSurface, a face missing or unsupported), and what
+// only they reach. Failures, exit 1: an id made up or lost, a JSON round trip that changes the model, and a
+// validateBrep error but brep.loopOpen at a loop the import named as not chaining (loopNotChained: the file's);
+// the rest (warnings, the import's diagnostics) is the input's, tallied. PLANT=face drops one face from every 10th
+// part's model (each must show as a lost face), PLANT=edge points one edge of every 10th part at another vertex (each
+// must fail validation).
 // Usage: node --max-old-space-size=12000 corpus_checks/brep_corpus.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
-import { type BrepData, brepFromJson, brepToJson, COLUMNS, CURVE_KIND, decode,
+import { type BrepData, brepFromJson, brepHasCode, brepToJson, COLUMNS, CURVE_KIND, decode,
   ITEM_KIND, LOOP_KIND, openBrep, rowCount, SHELL_KIND, SURFACE_KIND, BODY_KIND, validateBrep }
   from '../packages/cad-brep/src/index.ts';
 import { buildSubset, closure, readStep } from '../packages/step-parser/src/index.ts';
-import { brepWords, hasCode } from '../packages/cad-scene/src/index.ts';
+import { brepWords, type BrepProblem, hasCode } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, plantVerdict, shortName } from './corpus.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -30,7 +35,9 @@ if (import.meta.main) {
   const tally = new Map<string, number>();
   const add = (k: string, n = 1) => tally.set(k, (tally.get(k) ?? 0) + n);
   const problems = new Map<string, { n: number; ex: string[] }>();
-  const note = (k: string, ex: string, n = 1) => {
+  let failures = 0;
+  const note = (k: string, ex: string, n = 1, fails = true) => {
+    if (fails) failures += n;
     const p = problems.get(k) ?? { n: 0, ex: [] };
     p.n += n;
     if (p.ex.length < 3) p.ex.push(ex);
@@ -80,7 +87,7 @@ if (import.meta.main) {
     importTime += performance.now() - t;
     for (const d of scene.diagnostics) {
       if (!hasCode(d, 'import.brep')) continue;
-      note(`import ${diagnosticKey(d)}`, `${name} #${d.source?.id}: ${brepWords(d.data)}`);
+      note(`import ${diagnosticKey(d)}`, `${name} #${d.source?.id}: ${brepWords(d.data)}`, 1, false);
     }
 
     for (const part of scene.parts) {
@@ -97,8 +104,17 @@ if (import.meta.main) {
       if (isPlanted) plantedParts++;
       let caught = false;
 
+      // (The import's diagnostics on this part that name what it left out or read as the file gives it, by data.)
+      const said = (kinds: (p: BrepProblem) => boolean) => new Set(scene.diagnostics.flatMap((x) =>
+        x.source?.id === repId && hasCode(x, 'import.brep') && 'problem' in x.data && kinds(x.data.problem)
+          ? x.data.ids : []));
+      const unchained = said((p) => p.kind === 'loopNotChained');
+      const facesLeftOut = said((p) => p.kind === 'faceNoSurface'
+        || (p.kind === 'missing' || p.kind === 'unsupported') && p.what === 'face');
       for (const x of validateBrep(check)) {
-        note(`validate ${diagnosticKey(x)}`, `${where}: ${x.message}`);
+        const files = x.severity === 'error' && !(brepHasCode(x, 'brep.loopOpen') && unchained.has(x.data.id));
+        note(`validate ${diagnosticKey(x)}${files ? '' : x.severity === 'error' ? ' (a loop the file\'s)' : ''}`,
+          `${where}: ${x.message}`, 1, files);
         if (x.severity === 'error') caught = true;
       }
       // Through JSON objects, the same bytes; through JSON text, the same values (text loses the sign of zero).
@@ -121,7 +137,11 @@ if (import.meta.main) {
       // The importer's closure: the representation's own mapped items left out (what they map is placed apart).
       const exclude = new Set<number>();
       for (const q of closure(model.file, [root])) if (model.isInstanceOf(q, 'MAPPED_ITEM')) exclude.add(q);
-      const inClosure = closure(model.file, [root], exclude);
+      // (The faces the import says it left out, and what only they reach: not expected in the model.)
+      const leftOut = new Set(exclude);
+      for (const id of facesLeftOut) { const q = model.resolve(id); if (q >= 0) leftOut.add(q); }
+      if (facesLeftOut.size) add('faces the import left out (a diagnostic names them)', facesLeftOut.size);
+      const inClosure = closure(model.file, [root], leftOut);
       // The subset this model replaces, for its size.
       t = performance.now();
       subsetBytes += buildSubset(model.file, [root], { exclude }).bytes.length;
@@ -171,6 +191,8 @@ if (import.meta.main) {
               add('edges from curve-bounded surfaces');
             } else if (kind === 'edge' && repairUsed.has(id)) {
               add('edges the nested-edge repair used (outside the closure)');
+            } else if (scene.firstFreshId !== undefined && id >= scene.firstFreshId) {
+              add(`${kind === 'vertex' ? 'vertices' : `${kind}s`} the importer made (fresh ids)`);
             }
             else note(`a ${kind} whose id isn't a ${kind} of the part's closure`, `${where} -> #${id}`);
           }
@@ -217,6 +239,9 @@ if (import.meta.main) {
     console.log(`PLANT=${plant}: ${plantedParts} parts planted, ${plantedCaught} caught`);
     plantVerdict(plantedParts, plantedCaught);
   }
+  console.log(`failures ${failures}`);
+  // (A planted run's failures are its plants': plantVerdict decides.)
+  if (!plant && failures) process.exitCode = 1;
   console.log('\n## rows by kind');
   for (const [k, n] of [...tally].sort()) console.log(String(n).padStart(9), k);
   console.log('\n## problems');

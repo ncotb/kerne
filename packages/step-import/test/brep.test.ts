@@ -577,14 +577,14 @@ ${GEOMETRY.replace(/#(\d+)/g, (_, n) => `#${Number(n) + 1000}`)}
 const problem = (d: Diagnostic): BrepProblem | undefined => (hasCode(d, 'import.brep') && 'problem' in d.data
   ? d.data.problem : undefined);
 
-test('problems said once each by their data: a count, the first five ids; unsupported and missing apart', async () => {
-  // Seven directions and a vector among the items, not in the model: one problem per type; the directions' first
-  // five ids named. A face whose surface is the first instance of the file, a direction; another's, none.
+test('problems said once each by their data: a count, every id; unsupported and missing apart', async () => {
+  // Seven directions and a vector among the items, not in the model: one problem per type; every direction's id in
+  // its data (the words name five: cad-scene's import-codes). A face whose surface is the first instance of the file, a direction; another's, none.
   const dirs = [1, 2, 3, 4, 5, 6, 7].map((i) => `#${i}=DIRECTION('',(0.,0.,1.));`).join('\n');
   const { warnings } = await convert(`${dirs}\n#8=VECTOR('',#1,1.);\n#9=FACE_SURFACE('',(),#1,.T.);\n`
     + '#10=FACE_SURFACE(\'\',(),#99,.T.);', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   assert.deepEqual(warnings, [
-    { problem: { kind: 'itemNotInModel', types: ['DIRECTION'] }, count: 7, ids: [1, 2, 3, 4, 5] },
+    { problem: { kind: 'itemNotInModel', types: ['DIRECTION'] }, count: 7, ids: [1, 2, 3, 4, 5, 6, 7] },
     { problem: { kind: 'itemNotInModel', types: ['VECTOR'] }, count: 1, ids: [8] },
     { problem: { kind: 'unsupported', what: 'surface', types: ['DIRECTION'] }, count: 1, ids: [1] },
     { problem: { kind: 'faceNoSurface' }, count: 2, ids: [9, 10] },
@@ -1076,15 +1076,21 @@ test('an oriented edge of an oriented edge where its loop doesn\'t chain: the on
 test('nested oriented edges read as the file gives them: opted out, no single unused candidate, or chaining',
   async () => {
     const asRead = [[42, 'forward'], [47, 'forward'], [44, 'forward'], [45, 'forward']];
+    // (Read as the file gives them, both loops don't chain: said, by their bounds' ids, as validateBrep's
+    // brep.loopOpen finds them.)
+    const unchained = { problem: { kind: 'loopNotChained' }, count: 2, ids: [65, 77] };
+    const open = (d: BrepData) => validateBrep(d).filter((x) => x.code === 'brep.loopOpen').map((x) =>
+      (x.data as { id: number }).id).sort((a, b) => a - b);
     // Opted out.
     let r = await convert(NESTED, [66, 78], 1, { repairNestedEdges: false });
     assert.deepEqual(loopsOf(r.brep).get(66), asRead);
-    assert.deepEqual(r.warnings, []);
+    assert.deepEqual(r.warnings, [unchained]);
+    assert.deepEqual(open(r.brep), [65, 77]);
     // Two unused edge curves across the gap, or the only one used by an oriented edge elsewhere: kept, said once.
     for (const extra of ['#49=EDGE_CURVE(\'\',#13,#12,#32,.F.);', '#79=ORIENTED_EDGE(\'\',*,*,#43,.T.);']) {
       r = await convert(NESTED + extra, [66, 78]);
       assert.deepEqual(loopsOf(r.brep).get(66), asRead, extra);
-      assert.deepEqual(r.warnings, [{ problem: { kind: 'nestedUnjoined' }, count: 2, ids: [61, 75] }]);
+      assert.deepEqual(r.warnings, [{ problem: { kind: 'nestedUnjoined' }, count: 2, ids: [61, 75] }, unchained]);
     }
     // A gap from a vertex to itself (#84 between #60, ending at #12, and #85, starting there): an unused closed edge
     // curve there (#83) isn't taken, its direction unknown.
@@ -1102,6 +1108,28 @@ test('nested oriented edges read as the file gives them: opted out, no single un
     assert.deepEqual(loopsOf(r.brep).get(66), [[42, 'forward'], [43, 'forward'], [44, 'forward'], [45, 'forward']]);
     assert.deepEqual(loopsOf(r.brep).get(78), [[46, 'forward'], [47, 'forward'], [48, 'forward'], [43, 'reversed']]);
     assert.deepEqual(r.warnings, []);
+  });
+
+test('an edge loop whose edges don\'t meet at a shared vertex: said by its bound\'s id, as validateBrep finds it',
+  async () => {
+    // (Face #66's second edge #47, 15 to 16, where the loop needs 12 to 13: the loop open at both its ends.)
+    const open = NESTED.replace('#61=ORIENTED_EDGE(\'\',*,*,#73,.T.);', '#61=ORIENTED_EDGE(\'\',*,*,#47,.T.);');
+    const r = await convert(open, [66]);
+    assert.deepEqual(r.warnings, [{ problem: { kind: 'loopNotChained' }, count: 1, ids: [65] }]);
+    assert.deepEqual(validateBrep(r.brep).filter((x) => x.code === 'brep.loopOpen').map((x) =>
+      (x.data as { id: number }).id), [65]);
+    // The same face with its own edge (#43, 12 to 13): it chains, nothing said.
+    const shut = await convert(NESTED.replace('#61=ORIENTED_EDGE(\'\',*,*,#73,.T.);',
+      '#61=ORIENTED_EDGE(\'\',*,*,#43,.T.);'), [66]);
+    assert.deepEqual(shut.warnings, []);
+    assert.deepEqual(validateBrep(shut.brep).filter((x) => x.severity === 'error'), []);
+    // An edge without its start vertex (#44's unset): no vertex to meet there, so not said (the vertex's own
+    // warning is).
+    const unset = await convert(NESTED.replace('#61=ORIENTED_EDGE(\'\',*,*,#73,.T.);',
+      '#61=ORIENTED_EDGE(\'\',*,*,#43,.T.);').replace('#44=EDGE_CURVE(\'\',#13,#14,#33,.T.);',
+      '#44=EDGE_CURVE(\'\',$,#14,#33,.T.);'), [66]);
+    assert.deepEqual(unset.warnings.filter((w) => 'problem' in w && w.problem.kind === 'loopNotChained'), []);
+    assert.ok(unset.warnings.some((w) => 'problem' in w && w.problem.kind === 'missing'));
   });
 
 test('importStep passes repairNestedEdges on', async () => {

@@ -49,8 +49,8 @@ const PROBLEM_KIND: { readonly [K in Exclude<BrepProblem['kind'], 'missing' | 'u
   offsetSurfaceNoBasis: 'surface', trimmedSurfaceNoBasis: 'surface', sweptIncomplete: 'surface',
   pcurveOnTurnedTorus: 'curve', pcurveNoCurve: 'curve', pcurveNot2d: 'curve', vertexNoPoint: 'vertex',
   edgeNot3d: 'edge', edgeIncomplete: 'edge', nestedUnjoined: 'coedge', loopEdgeUnread: 'loop', edgePcurves: 'edge',
-  loopEmpty: 'loop', vertexLoopNoVertex: 'loop', polyLoopNoPoints: 'loop', faceNoSurface: 'face',
-  faceOuters: 'face', boundedNoSurface: 'surface', boundedBoundary: 'surface', bodyEmpty: 'body',
+  loopEmpty: 'loop', loopNotChained: 'loop', vertexLoopNoVertex: 'loop', polyLoopNoPoints: 'loop',
+  faceNoSurface: 'face', faceOuters: 'face', boundedNoSurface: 'surface', boundedBoundary: 'surface', bodyEmpty: 'body',
   pointNot3d: 'point', pcurveItem: 'item', curve2dItem: 'item', tessellatedItem: 'item', unequalScale: 'curve',
   implicitKnots: 'entity', itemNotInModel: 'item', seams: 'edge',
 };
