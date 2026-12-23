@@ -24,7 +24,8 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   chooseFileMeshes, judgeFileMeshes, judgeMeshJob, measureScene, type MeshJudger, poolJudge, poolMeasurer,
   tessellateScene,
   type Criterion, type Deflections,
-  type Diagnostic, type ExpectedFrom, type Mesh, applyFailing, type FailingParts,
+  type Diagnostic, type ExpectedFrom, type Mesh, applyFailing, type FailingParts, appearanceEdits, type AppearanceEntry,
+  type AppearanceFile, readAppearance, type TreeNodeRef,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
@@ -359,6 +360,12 @@ ${PROFILE_LINES}
                            than as the edge that joins its loop's gap (default: repaired, a warning each)
       --crease-angle <deg> 3MF, STL and OBJ input: edges between triangles whose normals differ by more than this
                            shade sharp, 0 to 180 (default ${DEFAULT_IMPORT_CHOICES.creaseAngle})
+      --appearance <file>  the viewer's hiding, opacity and reveal (its Save Appearance...): overrides by node key,
+                           the whole of the appearance (the file's own hiding replaced); a key naming nothing
+                           warned of and left out
+      --hide <key>         hide this node (repeatable), after --appearance's: a key is a tree path (as
+                           --subtree's), or #<id> a scene id's placements, with a part's faces/face#<id> below it
+      --only <key>         only these nodes shown (repeatable): every other top hidden, in the model's frame
       --subtree <path>     only this node of the model's tree and what's beneath it, in its own frame (its placement
                            the identity); a tree path, as the viewer's Copy Tree Path gives it: names from the top
                            joined by /, the k-th sibling of a name name:k; only it is healed, meshed and written
@@ -407,7 +414,8 @@ ${PROFILE_LINES}
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default ${DEFAULT_FILE_BYTES / 2 ** 20})
       --strict             exit 3 if anything was withheld or left out: a face in error withheld, a part
-                           written without meshes (the output is written all the same)
+                           written without meshes, an appearance key naming nothing (the output is written all the
+                           same)
       --target <name>, ${TARGET_SWITCHES}
                            what the meshes are for (cad-scene's README): the target's meshing limits asked of the
                            backends, each face's mesh chosen between the backend's and the fallback's by its
@@ -571,6 +579,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         target: { type: 'string' },
         'all-or-nothing': { type: 'boolean', default: false },
         'failing-parts': { type: 'string' },
+        appearance: { type: 'string' },
+        hide: { type: 'string', multiple: true },
+        only: { type: 'string', multiple: true },
         'keep-failing-faces': { type: 'boolean', default: false },
         'describe-target': { type: 'string' },
         verbose: { type: 'boolean', short: 'v', default: false },
@@ -768,6 +779,20 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     ...(o['no-repair-nested-edges'] ? { repairNestedEdges: false } : {}),
     ...(o['crease-angle'] !== undefined ? { creaseAngle } : {}) };
   if (bad) return refuse(bad);
+  // The appearance (--appearance's file, then --hide's and --only's keys): the file read before anything else is.
+  let appearance: AppearanceFile | undefined;
+  if (o.appearance !== undefined) {
+    let text: string;
+    try {
+      text = fs.readFileSync(o.appearance, 'utf8');
+    } catch (e) {
+      return no('read', { input: o.appearance, ...said(e) });
+    }
+    const r = readAppearance(text);
+    const problem = r.diagnostics.find((d) => d.severity === 'error');
+    if (problem) return no('appearance', { file: o.appearance, problem });
+    appearance = r.file;
+  }
   if (!Number.isInteger(workers)) return no('badNumber', { option: 'workers', rule: 'whole' });
   if (capCeiling !== undefined && !Number.isInteger(capCeiling)) {
     return no('badNumber', { option: 'cap-ceiling', rule: 'whole' });
@@ -1052,6 +1077,28 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return 4;
   }
   if (applied?.diagnostic) diagnostics.unshift(applied.diagnostic);
+  // The appearance: the file's overrides the whole of it (else the scene's own hiding kept), then --hide's keys hidden,
+  // then with --only every top hidden but the keys' nodes (cad-scene's appearanceEdits, as the viewer's export).
+  const hides = o.hide ?? [], onlys = o.only ?? [];
+  let noMatch = false;
+  if (appearance || hides.length || onlys.length) {
+    const paths = new TreePaths(scene);
+    const tops: TreeNodeRef[] = [...(scene.rootParts ?? []).map((_, r) => ({ path: [], ref: r })),
+      ...scene.roots.map((_, i) => ({ path: [i] }))];
+    const topsHidden = onlys.length ? tops.flatMap((t) => {
+      const node = paths.pathOf(t);
+      return node ? [{ node, hidden: true }] : [];
+    }) : [];
+    const entries: AppearanceEntry[] = [...appearance?.overrides ?? [],
+      ...hides.map((node) => ({ node, hidden: true })), ...topsHidden,
+      ...onlys.map((node) => ({ node, hidden: false }))];
+    const edits = appearanceEdits(scene, entries, { keepScene: !appearance,
+      ...(appearance?.revealAlpha !== undefined ? { revealAlpha: appearance.revealAlpha } : {}) });
+    scene.materials.push(...edits.materials);
+    scene.overrides = edits.overrides;
+    for (const d of edits.diagnostics) diagnostics.push(d);
+    noMatch = edits.diagnostics.some((d) => d.code === 'appearance.noMatch');
+  }
   const view = exportView(scene, wanted);
   let written = 0;
   try {
@@ -1085,7 +1132,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   lap('export');
 
   // (The parts without a mesh are among the failing: meshed, every part has a target.)
-  const code = o.strict && (failing.length || withheldParts.length) ? 3 : 0;
+  const code = o.strict && (failing.length || withheldParts.length || noMatch) ? 3 : 0;
   report(code, meshing ? meshes.size : undefined, view, written);
   return code;
 }

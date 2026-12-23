@@ -171,6 +171,14 @@ test('readAppearance and writeAppearance: the file round trip, each malformed pa
   assert.equal(read({ kerne: 'appearance', version: 2, overrides: [] }).file, undefined);
   assert.deepEqual(said({ kerne: 'appearance', version: 1 }), [['error', 'appearance.malformed', { at: 'overrides',
     reason: 'notList' }]]);
+  // The reveal alpha: written where it isn't the default, read back; out of range or not a number refused.
+  assert.equal(JSON.parse(writeAppearance([], undefined, 0.25)).revealAlpha, undefined);
+  const r = writeAppearance([], undefined, 0.4);
+  assert.deepEqual([JSON.parse(r).revealAlpha, readAppearance(r).file?.revealAlpha], [0.4, 0.4]);
+  assert.deepEqual(said({ kerne: 'appearance', version: 1, revealAlpha: 1.5, overrides: [] }), [['error',
+    'appearance.malformed', { at: 'revealAlpha', reason: 'range' }]]);
+  assert.deepEqual(said({ kerne: 'appearance', version: 1, revealAlpha: 'x', overrides: [] }), [['error',
+    'appearance.malformed', { at: 'revealAlpha', reason: 'type' }]]);
   // Each bad override said and left out, the good ones kept.
   const mixed = read({ kerne: 'appearance', version: 1, overrides: [{ node: 3 }, { node: 'a', hidden: 'yes' },
     { node: 'b', alpha: 2 }, { node: 'c', colour: 'red' }, { node: 'd', reveal: true }] });

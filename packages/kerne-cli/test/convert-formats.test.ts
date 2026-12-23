@@ -181,3 +181,46 @@ test('convert: the importers\' choices: a degenerate facet kept, a fold smooth, 
   assert.equal(await repaired(), 2);
   assert.equal(await repaired('--no-repair-nested-edges'), 0);
 });
+
+test('convert: --appearance, --hide and --only: placements hidden, made transparent, a key naming nothing said',
+  async () => {
+  // The tetrahedron placed twice in asm (asm/tet and asm/tet:2), as a GLB.
+  const s = scene();
+  s.components[0]!.parts.push({ part: 0, transform: s.components[0]!.parts[0]!.transform.map((v, i) => i === 13 ? 5
+    : v) });
+  const input = at('twice.glb');
+  fs.writeFileSync(input, (await glb(s, exportView(s), { compression: 'none' })).bytes);
+  const out = at('twice-out.glb');
+  // Each run's output read back: its placed parts' triangles, and its materials' opacities.
+  const written = async (...args: string[]) => {
+    const r = await run([input, '-o', out, '-q', '--gltf-compression', 'none', ...args]);
+    assert.equal(r.code, 0, r.stderr);
+    const back = await importModel({ format: 'glb', bytes: new Uint8Array(fs.readFileSync(out)) });
+    return { triangles: placedTriangles(back).length, opacities: back.materials.map((m) => m.opacity), r };
+  };
+  assert.deepEqual((await written()).triangles, 8);
+  assert.deepEqual((await written('--hide', 'asm/tet')).triangles, 4);
+  assert.deepEqual((await written('--hide', 'asm/tet', '--hide', 'asm/tet:2')).triangles, 0);
+  assert.deepEqual((await written('--only', 'asm/tet:2')).triangles, 4);
+  // A file: tet at 0.5, the other as it was.
+  const file = at('look.json');
+  fs.writeFileSync(file, JSON.stringify({ kerne: 'appearance', version: 1, overrides: [{ node: 'asm/tet',
+    transparent: true, alpha: 0.5 }] }));
+  const t = await written('--appearance', file);
+  assert.deepEqual([t.triangles, t.opacities.sort()], [8, [0.5, 1]]);
+  // A key naming nothing: said, the rest applied; --strict exit 3.
+  const none = await written('--hide', 'asm/nothing', '--hide', 'asm/tet');
+  assert.deepEqual([none.triangles, saidWith(none.r, 'appearance.noMatch').map((d) => d.data)], [4,
+    [{ key: 'asm/nothing' }]]);
+  assert.equal((await run([input, '-o', out, '-q', '--hide', 'asm/nothing', '--strict'])).code, 3);
+  // A file of another version, or not JSON: refused before anything is read; one that isn't there: unreadable.
+  fs.writeFileSync(file, JSON.stringify({ kerne: 'appearance', version: 9, overrides: [] }));
+  const v = refusal(await run([input, '-o', out, '--appearance', file]));
+  assert.deepEqual([v[0], v[1], (v[2] as { problem: { code: string } }).problem.code], [1, 'appearance',
+    'appearance.version']);
+  fs.writeFileSync(file, '{');
+  const j = refusal(await run([input, '-o', out, '--appearance', file]));
+  assert.deepEqual([j[1], (j[2] as { problem: { code: string; data: unknown } }).problem.data], ['appearance',
+    { at: '', reason: 'json' }]);
+  assert.deepEqual(refusal(await run([input, '-o', out, '--appearance', at('none.json')])).slice(0, 2), [2, 'read']);
+});

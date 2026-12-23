@@ -47,6 +47,8 @@ export interface AppearanceFile {
   version: number;
   /** The model the overrides were made on: its file's name and SHA-256, where known; another model's warned of. */
   model?: { name?: string; sha256?: string };
+  /** The alpha ghosts draw at while something is revealed; absent: DEFAULT_REVEAL_ALPHA. */
+  revealAlpha?: number;
   /** The overrides, in order. */
   overrides: AppearanceEntry[];
 }
@@ -62,9 +64,14 @@ export const DEFAULT_REVEAL_ALPHA = 0.25;
 const DETAIL = /^((faces|edges|vertices)(\/(face|edge|curve|vertex|point)(#\d+)?(:\d+)?)?|detected(:\d+)?)$/;
 const SLOTS = ['hidden', 'transparent', 'alpha', 'triangleEdges', 'reveal'] as const;
 
-/** The file's text for these overrides (each with only the slots it sets), and the model they're for. */
-export function writeAppearance(overrides: readonly AppearanceEntry[], model?: AppearanceFile['model']): string {
+/**
+ * The file's text for these overrides (each with only the slots it sets), the model they're for, and the reveal alpha
+ * where it isn't the default.
+ */
+export function writeAppearance(overrides: readonly AppearanceEntry[], model?: AppearanceFile['model'],
+  revealAlpha?: number): string {
   const file: AppearanceFile = { kerne: 'appearance', version: APPEARANCE_VERSION, ...(model ? { model } : {}),
+    ...(revealAlpha !== undefined && revealAlpha !== DEFAULT_REVEAL_ALPHA ? { revealAlpha } : {}),
     overrides: overrides.map((o) => ({ node: o.node, ...Object.fromEntries(SLOTS.flatMap((k) => o[k] === undefined ? []
       : [[k, o[k]]])) })) };
   return `${JSON.stringify(file, null, 2)}\n`;
@@ -91,6 +98,10 @@ export function readAppearance(text: string): { file?: AppearanceFile; diagnosti
       supported: [APPEARANCE_VERSION] })] };
   }
   if (!Array.isArray(o.overrides)) return { diagnostics: [bad('overrides', 'notList')] };
+  const reveal = o.revealAlpha;
+  if (reveal !== undefined && (typeof reveal !== 'number' || !(reveal >= 0 && reveal <= 1))) {
+    return { diagnostics: [bad('revealAlpha', typeof reveal === 'number' ? 'range' : 'type')] };
+  }
   const overrides: AppearanceEntry[] = [];
   o.overrides.forEach((e: unknown, i) => {
     const at = `overrides[${i}]`, x = e as Record<string, unknown> | null;
@@ -111,7 +122,8 @@ export function readAppearance(text: string): { file?: AppearanceFile; diagnosti
   });
   const model = o.model && typeof o.model === 'object' ? { ...typeof o.model.name === 'string' ? { name: o.model.name }
     : {}, ...typeof o.model.sha256 === 'string' ? { sha256: o.model.sha256 } : {} } : undefined;
-  return { file: { kerne: 'appearance', version: APPEARANCE_VERSION, ...(model ? { model } : {}), overrides },
+  return { file: { kerne: 'appearance', version: APPEARANCE_VERSION, ...(model ? { model } : {}),
+    ...(reveal !== undefined ? { revealAlpha: reveal } : {}), overrides },
     diagnostics };
 }
 

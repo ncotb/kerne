@@ -2,6 +2,8 @@
 // message builder (REFUSAL_MESSAGES, refusalMessage), whose words are what standard error says. A usage refusal (the
 // command line, exit 1) is followed there by the usage text; a failure (exit 2) isn't.
 
+import { type Diagnostic, messageOf } from '@ncotb/cad-scene';
+
 /** Each refusal's data. Options are named without their dashes. */
 export interface RefusalData {
   /** The command line refused by Node's parseArgs: its words, and its error code where it gives one. */
@@ -10,6 +12,8 @@ export interface RefusalData {
   targetName: { option: 'describe-target' | 'target'; given: string; targets: string[] };
   /** Not one input file. */
   inputs: { given: number };
+  /** --appearance's file not one this reads (`problem`: cad-scene's appearance.malformed or appearance.version). */
+  appearance: { file: string; problem: Diagnostic };
   /** No -o. */
   noOutput: Record<string, never>;
   /** -o - without --format. */
@@ -143,6 +147,7 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
   fixTwice: (d) => `${d.fix} both in --heal-on and --heal-off`,
   subtree: (d) => `--subtree: no node '${d.given}' in the model's tree`,
   read: (d) => `can't read ${d.input}: ${d.said}`,
+  appearance: (d) => `${d.file}: ${messageOf(d.problem.code, d.problem.data as never)}`,
   write: (d) => `can't write ${d.output}: ${d.said}`,
   backendStart: (d) => `can't start the ${d.backend}${d.fallback ? ` or ${d.fallback}` : ''} backend: ${d.said}`,
   heal: (d) => `can't heal: ${d.said}`,
