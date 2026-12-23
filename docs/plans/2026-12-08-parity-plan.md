@@ -76,6 +76,7 @@ Decision 3: how the viewer handles the export format's target.
 - A: the export dialog shows the target the model was meshed under and, where the format's default differs (3MF: manufacturing), offers to mesh again under it before exporting.
 - B: the export uses the meshes as they are, and the dialog warns that the format's target wasn't applied.
 - C: kerne-cli's default becomes the user's target only (rendering by default) whatever the format, matching the viewer, and 3MF's manufacturing target is asked for explicitly.
+- Decided (the user, 2026-12-23): the output format only gives a default target, used when the user states none; the user can always set the export's target. The viewer's export dialog has controls for the export meshes' target (defaulting to the format's), and exporting meshes the model again under it where its meshes were made under another target. kerne-cli keeps its `--target` over the format's default as now.
 
 Decision 4: what the viewer does with parts that fail the target: refuse the export, leave them out, or write them anyway, as an export option with one of them the default; and whether kerne-cli gets the third (writing them anyway, which it can't today).
 
