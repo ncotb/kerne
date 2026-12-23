@@ -508,8 +508,11 @@ export class OcctTessellator implements Tessellator {
     } finally {
       this.messages = undefined;
     }
-    // (Natively, what the call printed, line by line as the module's print gives it.)
-    if (this.printed) for (const line of this.printed().split('\n')) messages.add(line);
+    // (Natively, what the call printed, line by line as the module's print gives it, less the terminal colours
+    // OCCT's native printer wraps its messages in, which the module's doesn't.)
+    if (this.printed) {
+      for (const line of this.printed().replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n')) messages.add(line);
+    }
     const diagnostics = messages.diagnostics();
     if (this.nativeUnavailable) diagnostics.unshift(this.nativeUnavailable);
     if (aborted) {
