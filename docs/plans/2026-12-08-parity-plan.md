@@ -117,6 +117,19 @@ Decision 5: the node key (names, indices or source ids, and what happens when a 
 
 Not part of parity: colour overrides. Neither side has them; adding them would be new work on both.
 
+**As built (phase 5):**
+- **The library:** cad-scene's `appearance.ts`.
+  - The file: versioned JSON (`APPEARANCE_VERSION` 1), its `model` (name, SHA-256), its `revealAlpha` where not the default, and its overrides in order (`readAppearance`, `writeAppearance`).
+  - Keys (`AppearanceKeys`): `#<id>`, the tree nodes an occurrence's, part reference's, component's or part's scene id places, in every instance; or a tree path. Either is followed below a part by its detail's path. Tree paths now escape `#` in names.
+  - `appearanceEdits`: the export's overrides and materials, resolved as the viewer's node model does (inheritance, reveal's ghosts).
+  - Codes: `appearance.malformed`, `appearance.version`, `appearance.noMatch`, `appearance.firstOfSeveral`, `appearance.unwritable`. The model's SHA-256 is written but no mismatch is warned of yet.
+- **kerne-cli:** `--appearance` (the whole of the appearance; a file not of this version refused, `appearance`), `--hide` and `--only` (repeatable), `--strict` exiting 3 for a key naming nothing, and `--obj-up`, which the viewer offered and kerne-cli lacked.
+- **The viewer:**
+  - Its export applies the viewer's hiding through `appearanceEdits` (`export-shown.ts`, its tests unchanged but for codes).
+  - File has Save Appearance... and Open Appearance...
+  - The export dialog has Copy as kerne-cli command (`cli-command.ts`), which saves the appearance file beside the model where the export applies the viewer's hiding.
+- **The checks:** browser checks `parity with kerne-cli: appearance` (as1 with a part hidden and another transparent, then an assembly revealed; GLB and 3MF), `parity with kerne-cli: the copied command` (coarse profile, a healing fix off, the manufacturing target for a GLB with failing parts written, an uncompressed GLB, 3MF colorgroup in cm, OBJ Z up, ASCII STL) and `appearance saved and opened`. Each runs the copied command and gets the same bytes.
+
 ## The check that proves parity
 
 Exports are deterministic, so for the same input, settings and appearance file, the viewer and kerne-cli must write the same bytes. A browser check exports from the viewer, runs the command the viewer gives (phase 5's "Copy as kerne-cli command") and compares the files, over each format and a few models (B-rep and mesh, with and without an appearance file). Until phase 5, the same check without the appearance file, from phase 3 on.

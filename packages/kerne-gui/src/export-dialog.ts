@@ -66,10 +66,11 @@ const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' 
  * Asks for a format and its options, starting from `start`; undefined if cancelled. `viewers` is the meshing an
  * export of a format meets unless B-rep meshing... chooses one (exportMeshingOf with the viewer's settings). `brep`:
  * whether the model has B-rep parts; without, STEP always writes its meshes (as kerne-cli convert from mesh input),
- * shown checked and fixed, not remembered (stepMeshesOf).
+ * shown checked and fixed, not remembered (stepMeshesOf). `copy`: its Copy as kerne-cli command, with the choices as
+ * they are.
  */
 export async function askExport(start: ExportChoice, viewers: (format: ExportFormat) => ExportMeshing,
-  brep = true): Promise<ExportChoice | undefined> {
+  brep = true, copy?: (c: ExportChoice) => Promise<void>): Promise<ExportChoice | undefined> {
   const c: ExportChoice = { ...start };
   const box = document.createElement('div');
   const format = document.createElement('select');
@@ -121,6 +122,14 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
     show();
   });
   fl.after(targetRow, failingRow);
+  // Copy as kerne-cli command: the command that makes the same file (`copy`: cli-command.ts's, copied).
+  if (copy) {
+    const button = Object.assign(document.createElement('button'), { type: 'button',
+      textContent: 'Copy as kerne-cli command' });
+    button.dataset.key = 'copyCommand';
+    button.addEventListener('click', () => void copy({ ...c }));
+    box.append(button);
+  }
   // The node exported alone (a node's Export... fills it in; File's leaves it empty, the whole model).
   const sl = document.createElement('label');
   sl.textContent = 'Sub-tree';
