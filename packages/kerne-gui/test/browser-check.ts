@@ -3468,8 +3468,11 @@ await check('tap marks and cube faces', async () => {
     })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
     const results: { face: string; at: number[]; back: number[]; held: number; moved: number[] }[] = [];
     // (The time between a finger's down and up as the page saw it: on a loaded host the two touch events can arrive
-    // further apart than a tap may take (LONG_PRESS_MS, then the cube's menu), so such a tap is tried again.)
+    // further apart than a tap may take (LONG_PRESS_MS, then the cube's menu), so such a tap is tried again. No hold of
+    // the gnomon after a finger lifts (Viewer.gnomonHoldMs), so a box that moves between a tap's aim and its finger's
+    // down still shows here: the hold's own check is the next.)
     await evaluate(sid, `(() => { const c = viewer.renderer.domElement; globalThis.held = undefined;
+      viewer.gnomonHoldMs = 0;
       c.addEventListener('pointerdown', (e) => { globalThis.downAt = e.timeStamp;
         const b = viewer.gnomonBox.getBoundingClientRect(); globalThis.boxAt = [b.left, b.bottom]; }, true);
       c.addEventListener('pointerup', (e) => { globalThis.held = e.timeStamp - globalThis.downAt; }, true);
@@ -3550,6 +3553,95 @@ await check('tap marks and cube faces', async () => {
     return n.reduce((s, c, k) => s + c * t.back[k]!, 0) < 0.9999;
   });
   expect(a.results.length === 6 * 9 && !wrong.length, `taps on the faces: ${JSON.stringify(wrong)} of ${j}`);
+  return undefined;
+});
+// The view cube held where it is while a finger is down on it and a moment after (Viewer.gnomonHeld), and while a
+// mouse is over it, though the status below changes height meanwhile (the gnomon rides above it): a tap lands on the
+// face it was aimed at. Once let go, the cube follows the status.
+await check('the cube held under a pointer', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  // (Long enough to wrap to several lines at a phone's width, so the cube's box moves when it shows or goes.)
+  const say = (k: number) => `viewer.onStatus(${JSON.stringify(`${k}: ` + 'a status line long enough to wrap to '
+    + 'several lines on a narrow screen, so that the box of the view cube moves up while it shows'.repeat(2))})`;
+  // The box's lower left once drawn; the status's height.
+  const at = `(async () => { await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const b = viewer.gnomonBox.getBoundingClientRect();
+    return [b.left, b.bottom, Math.round(document.getElementById('status').getBoundingClientRect().height),
+      viewer.gnomonHeld]; })()`;
+  // A face of the cube from the iso: its point furthest inside it (client pixels), and its direction.
+  const face = `(async () => {
+    const s = document.getElementById('status'), settled = () => s.classList.contains('faded') || !s.textContent;
+    if (!settled()) await new Promise((res) => new MutationObserver((_, o) => { if (settled()) { o.disconnect();
+      res(); } }).observe(s, { attributes: true, childList: true, subtree: true, characterData: true }));
+    const t = viewer.cameraState(), d = Math.hypot(...t.position.map((c, k) => c - t.target[k]));
+    viewer.setCamera({ ...t, position: t.target.map((c, k) => c + [1, -1, 1][k] / Math.sqrt(3) * d), up: [0, 0, 1],
+      pan: undefined });
+    viewer.redraw(); await viewer.frames.whenIdle();
+    await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const b = viewer.gnomonBox.getBoundingClientRect(), hit = (x, y) => {
+      const h = viewer.gnomonTarget(x, y, true);
+      return typeof h === 'object' && /^-?[01],-?[01],-?[01]$/.test(h.cube.join()) ? h.cube.join() : undefined; };
+    let best;
+    for (let y = Math.floor(b.top); y <= b.bottom; y++) for (let x = Math.floor(b.left); x <= b.right; x++) {
+      const f = hit(x, y);
+      if (!f) continue;
+      let r = 1;
+      while (r < 40 && [[r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dy]) => hit(x + dx, y + dy) === f)) r++;
+      if (!best || r > best.r) best = { x, y, r, face: f };
+    }
+    return best; })()`;
+  const back = `(async () => { await cadViewer.idle(); const s = viewer.cameraState();
+    const v = s.position.map((c, k) => c - s.target[k]), n = Math.hypot(...v); return v.map((c) => c / n); })()`;
+  type At = [number, number, number, boolean];
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0&gnomon=1&cube=1`, 'true',
+    { phone: true, then: async (sid) => {
+      const f = await evaluate(sid, face) as { x: number; y: number; face: string };
+      const touch = (type: string, points: number[][]) => send('Input.dispatchTouchEvent', { type,
+        touchPoints: points.map(([px, py], id) => ({ x: px, y: py, id })) }, sid);
+      const before = await evaluate(sid, at) as At;
+      // A finger down on the face; the status shows (its height changes); the finger lifts; the status changes again
+      // in the moment after; then, the moment over, the cube follows it.
+      await touch('touchStart', [[f.x, f.y]]);
+      await evaluate(sid, say(1));
+      const pressed = await evaluate(sid, at) as At;
+      await touch('touchEnd', []);
+      const lifted = await evaluate(sid, at) as At;
+      await evaluate(sid, say(2));
+      const after = await evaluate(sid, at) as At;
+      const turned = await evaluate(sid, back) as number[];
+      await evaluate(sid, `new Promise((res) => setTimeout(res, viewer.gnomonHoldMs + 300))`);
+      const letGo = await evaluate(sid, at) as At;
+      return { face: f.face, before, pressed, lifted, after, turned, letGo };
+    } }) as { then: { face: string; before: At; pressed: At; lifted: At; after: At; turned: number[]; letGo: At } };
+  // A mouse over the cube, on a desktop's page: the status shows, the cube stays; the mouse moves off, the cube
+  // follows.
+  const m = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0&gnomon=1&cube=1`, 'true',
+    { size: { width: 420, height: 700 }, then: async (sid) => {
+      const f = await evaluate(sid, face) as { x: number; y: number; face: string };
+      const move = (x: number, y: number) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y,
+        button: 'none' }, sid);
+      const before = await evaluate(sid, at) as At;
+      await move(f.x, f.y);
+      await evaluate(sid, say(1));
+      const over = await evaluate(sid, at) as At;
+      await move(f.x + 200, f.y - 300);
+      const off = await evaluate(sid, at) as At;
+      return { before, over, off };
+    } }) as { then: { before: At; over: At; off: At } };
+  const a = r.then, j = JSON.stringify({ touch: a, mouse: m.then });
+  const same = (p: At, q: At) => p[0] === q[0] && p[1] === q[1];
+  // (The status tall enough that the cube moves for it: the box's bottom is 3 px above it, at least 28.)
+  expect(a.pressed[2] > 40 && a.after[2] > 40 && m.then.over[2] > 40, `the status tall enough to move the cube: ${j}`);
+  expect(same(a.before, a.pressed) && a.pressed[3], `the cube held while a finger is down on it: ${j}`);
+  expect(same(a.before, a.lifted) && same(a.before, a.after) && a.after[3],
+    `the cube held a moment after the finger lifts: ${j}`);
+  const n = a.face.split(',').map(Number);
+  expect(n.reduce((s, c, k) => s + c * a.turned[k]!, 0) > 0.9999, `the tap turned the view to its face: ${j}`);
+  expect(!a.letGo[3] && a.letGo[1] < a.before[1] - 10, `the cube follows the status once let go: ${j}`);
+  expect(same(m.then.before, m.then.over) && m.then.over[3], `the cube held while a mouse is over it: ${j}`);
+  expect(!m.then.off[3] && m.then.off[1] < m.then.before[1] - 10, `the cube follows the status once the mouse is off`
+    + `: ${j}`);
   return undefined;
 });
 // The page's clock stood in for (performance.now, which flights and frames read), each step drawing a frame at a
