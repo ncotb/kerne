@@ -13,6 +13,8 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
     [{ option: 'describe-target', given: 'cad', targets: ['a', 'b'] }, "--describe-target takes a or b, not 'cad'"],
     [{ option: 'target', given: 'none', targets: ['a', 'b', 'c'] }, "--target takes a, b or c, not 'none'"]],
   inputs: [[{ given: 2 }, 'expected one input file']],
+  appearance: [[{ file: 'a.json', problem: coded('error', 'appearance.version', { version: '3', supported: [1] }) },
+    'a.json: the appearance file\'s version 3 isn\'t read (only 1)']],
   noOutput: [[{}, 'expected an output file (-o)']],
   stdoutNeedsFormat: [[{}, 'writing standard output needs --format']],
   formatFromName: [[{ name: '.ply' }, "can't tell the format from '.ply'; use --format"]],
@@ -64,6 +66,8 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
     [{ option: 'double-sided', format: 'obj' }, "--double-sided doesn't apply to obj output"]],
   needsBrep: [[{ option: 'deflection', format: 'gltf' },
     '--deflection applies to B-rep parts (STEP input); gltf input holds meshes, written as they are']],
+  needsCreases: [[{ option: 'crease-angle', format: 'glb', formats: ['3mf', 'stl', 'obj'] },
+    '--crease-angle applies to 3mf, stl, obj input, whose normals it makes; glb input has its own']],
   together: [
     [{ options: ['verbose', 'quiet'] }, '--verbose and --quiet together'],
     [{ options: ['keep-failing', 'cache'] },

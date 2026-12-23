@@ -183,7 +183,7 @@ Options:
                            not with --cache
       --run-as <build>     the build of every module with a native one: native, its Node-API binding for this
                            platform (build.sh native), or wasm, its WebAssembly module, as the viewer runs. The
-                           backends kerne and smlib mesh with the WebAssembly module where their binding can't be
+                           backends kerne, smlib and occt mesh with the WebAssembly module where their binding can't be
                            loaded (each part warned of), their pool's workers child processes where it's there;
                            cad-geom and cad-oracle (healing, the mesh judge, the area oracle), here and in every
                            worker, refuse to start where theirs can't. Default each module's own: native where
@@ -235,6 +235,7 @@ Options:
       --3mf-surfaces       3MF: meshes that aren't closed manifolds, and parts the source says are open, as
                            surface objects instead of left out
       --stl-ascii          STL: ASCII rather than binary
+      --obj-up <y|z>       OBJ: the up axis written, Y (the default: as most OBJ readers take it) or the model's Z
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
       --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
@@ -244,6 +245,19 @@ Options:
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
+      --no-drop-degenerate keep the file's triangles with two corners at one position (default: dropped, an info
+                           each part)
+      --no-repair-nested-edges
+                           STEP: read an ORIENTED_EDGE nested in another (Part 42 forbids it) as it is, rather
+                           than as the edge that joins its loop's gap (default: repaired, a warning each)
+      --crease-angle <deg> 3MF, STL and OBJ input: edges between triangles whose normals differ by more than this
+                           shade sharp, 0 to 180 (default 30)
+      --appearance <file>  the viewer's hiding, opacity and reveal (its Save Appearance...): overrides by node key,
+                           the whole of the appearance (the file's own hiding replaced); a key naming nothing
+                           warned of and left out
+      --hide <key>         hide this node (repeatable), after --appearance's: a key is a tree path (as
+                           --subtree's), or #<id> a scene id's placements, with a part's faces/face#<id> below it
+      --only <key>         only these nodes shown (repeatable): every other top hidden, in the model's frame
       --subtree <path>     only this node of the model's tree and what's beneath it, in its own frame (its placement
                            the identity); a tree path, as the viewer's Copy Tree Path gives it: names from the top
                            joined by /, the k-th sibling of a name name:k; only it is healed, meshed and written
@@ -256,7 +270,7 @@ Options:
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
                            sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
-                           curveFromFaces, edgeSew (all on by default but
+                           curveFromFaces, edgeSew, cornerSplit (all on by default but
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -282,7 +296,8 @@ Options:
                            while its vertices lie on them the line through its vertices, curveFromFaces the line
                            or circle its two elementary faces meet in through them; edgeSew sews faces whose free
                            edges lie on each other, joining the bodies and loose faces that connects, a closed
-                           shell a solid)
+                           shell a solid; cornerSplit splits a vertex standing for two corners, where two faces'
+                           edges cross at each, at the corners, the stretch between a new edge)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default 0.0025: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0:
@@ -292,7 +307,8 @@ Options:
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default 1024)
       --strict             exit 3 if anything was withheld or left out: a face in error withheld, a part
-                           written without meshes (the output is written all the same)
+                           written without meshes, an appearance key naming nothing (the output is written all the
+                           same)
       --target <name>, --rendering, --manufacturing, --analysis
                            what the meshes are for (cad-scene's README): the target's meshing limits asked of the
                            backends, each face's mesh chosen between the backend's and the fallback's by its
@@ -300,7 +316,11 @@ Options:
                            mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
                            counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
                            and STEP with --step-meshes manufacturing, glTF rendering)
-      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --failing-parts <leave-out|refuse|write>
+                           the parts failing the target: written without their meshes (leave-out, the default),
+                           the run failed (refuse: exit 4, nothing written), or written with them all the same
+                           (write); each way said in a warning, or refuse's error
+      --all-or-nothing     --failing-parts refuse
       --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
                            rather than withheld; not with --all-or-nothing
       --describe-target <name>
@@ -332,7 +352,7 @@ kerne-cli convert scan.stl -o scan.3mf                                          
 kerne-cli convert model.gltf -o model.obj --unit mm                              # model.obj + model.mtl, in millimetres
 cat part.obj | kerne-cli convert - -i obj -f stl -o - > part.stl                 # standard input in a mesh format
 kerne-cli convert --strict part.stp -o part.glb || echo "something left out"    # exit 3 if a face or part was left out
-kerne-cli convert part.stp -o part.3mf --all-or-nothing                          # nothing written if a part fails manufacturing
+kerne-cli convert part.stp -o part.3mf --failing-parts refuse                    # nothing written if a part fails manufacturing
 kerne-cli convert part.stp -o part.glb --analysis                                # the analysis target, its stricter limits
 ```
 
@@ -365,13 +385,15 @@ What each format holds:
 
 **STL and OBJ** hold less: no tree, names or instancing. STL (manufacturing target, millimetres unless `--unit`, Z up) has every placed part's triangles in world coordinates with a facet normal each, no colours, binary unless `--stl-ascii` ([`stl-export`](https://github.com/ncotb/kerne/blob/main/packages/stl-export/README.md)). OBJ (rendering target, metres unless `--unit`, Y up) has an object per placed part by its placed name, a group per face, its colours in an MTL file written beside it and named after it (so not to standard output), edges and curves as polylines on request ([`obj-export`](https://github.com/ncotb/kerne/blob/main/packages/obj-export/README.md)).
 
-**Mesh input** (glTF, GLB, 3MF, STL, OBJ: [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md)) has no B-reps, so nothing is healed or meshed and no backend starts: each part is written with its file's mesh, judged under the target as a STEP file's meshes are, and the options that apply to B-reps alone (the backends, profiles and deflections, healing, `--with-edges`, `--timeout`, `--cache`, `--encoding`) are refused (`needsBrep`). STEP output from it writes its meshes as AP242 tessellated geometry without `--step-meshes`. A .gltf's buffers and an OBJ's MTL files are read from beside it (from standard input, none: a .gltf naming a buffer doesn't read, an OBJ is written uncoloured, warned of).
+**Appearance** (`--appearance`, `--hide`, `--only`): the viewer's hiding, opacity and reveal, as its Save Appearance... writes them (cad-scene's appearance files: versioned JSON, each override's node by its key), applied to the scene before it's written as the viewer's Export... applies its own (cad-scene's `appearanceEdits`), so the same file and settings make the same bytes on either side; the viewer's Copy as kerne-cli command gives the command. A key is a tree path (as `--subtree` takes, `%`, `/`, `:` and `#` in names escaped), or `#<id>`, the placements a scene id names (an occurrence's or part reference's, a component's or a part's, in every instance), followed below a part by its detail's path (`faces`, `faces/face#12`). A file is the whole of the appearance, the file's own hiding replaced; without one, `--hide` and `--only` start from the file's. A file that isn't one of this version is refused (`appearance`, exit 1); a key naming nothing is warned of (`appearance.noMatch`) and its override left out (`--strict`: exit 3); what the formats can't say (a face hidden in a placement still shown, triangle edges) is warned of (`appearance.unwritable`); a file made on another model (another SHA-256 than the input's, else another name) is warned of (`appearance.otherModel`).
+
+**Mesh input** (glTF, GLB, 3MF, STL, OBJ: [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md)) has no B-reps, so nothing is healed or meshed and no backend starts: each part is written with its file's mesh, judged under the target as a STEP file's meshes are, and the options that apply to B-reps alone (the backends, profiles and deflections, healing, `--with-edges`, `--timeout`, `--cache`, `--encoding`) are refused (`needsBrep`), and `--crease-angle` with input whose file gives its normals (STEP, glTF, GLB: `needsCreases`). The importers' choices (`--no-drop-degenerate`, `--no-repair-nested-edges`, `--crease-angle`) are @ncotb/importers' `ImportChoices`, which the viewer's Import settings take by the same names. STEP output from it writes its meshes as AP242 tessellated geometry without `--step-meshes`. A .gltf's buffers and an OBJ's MTL files are read from beside it (from standard input, none: a .gltf naming a buffer doesn't read, an OBJ is written uncoloured, warned of).
 
 **Empty assembly nodes**, those with nothing to draw beneath them (only parts that failed to tessellate, external references, hidden parts left out), are left out of glTF output unless `--keep-empty`; 3MF never writes them.
 
 **glTF instancing** (`--gltf-instancing`) and **glTF compression** (`--gltf-compression`, `--gltf-draco-bits`): what each does, and what it costs, is in [`gltf-export`'s README](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md#what-it-writes).
 
-Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF and for STEP with `--step-meshes` (`--target`, `--rendering`, `--manufacturing` or `--analysis` gives another; STEP without `--step-meshes` meshes nothing, so takes none). Best effort by default: a face in error under it is withheld, its part written with a hole; a part failing it (no mesh, or under manufacturing and analysis a face withheld or a mesh not a closed, oriented manifold) is written without meshes (glTF a node without a mesh, 3MF left out), a warning naming the parts; exit 0, or 3 with `--strict` where anything was withheld or left out. `--all-or-nothing` makes a part failing the target fail the run (exit 4, nothing written, the failing parts and faces in the summary), a part without a B-rep among them where the file mesh it keeps has a face in error under the target (best effort writes it as it is, with a warning); `--keep-failing-faces` keeps the faces in error in the mesh, each still said as an error. Faces withheld and warned of are counted in the summary per part (`--summary-json`: `parts.failing`, `parts.withheld`, `withheld`). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
+Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF and for STEP with `--step-meshes` (`--target`, `--rendering`, `--manufacturing` or `--analysis` gives another; STEP without `--step-meshes` meshes nothing, so takes none). Best effort by default: a face in error under it is withheld, its part written with a hole; a part failing it (no mesh, or under manufacturing and analysis a face withheld or a mesh not a closed, oriented manifold) is written without meshes (glTF a node without a mesh, 3MF left out), a warning naming the parts; exit 0, or 3 with `--strict` where anything was withheld or left out. `--failing-parts write` writes such parts with their meshes all the same (a warning; `--strict` exits 3), and `--failing-parts refuse` (or `--all-or-nothing`) makes a part failing the target fail the run (exit 4, nothing written, the failing parts and faces in the summary), a part without a B-rep among them where the file mesh it keeps has a face in error under the target (best effort writes it as it is, with a warning); `--keep-failing-faces` keeps the faces in error in the mesh, each still said as an error. Faces withheld and warned of are counted in the summary per part (`--summary-json`: `parts.failing`, `parts.withheld`, `withheld`). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
 
 ## As functions
 

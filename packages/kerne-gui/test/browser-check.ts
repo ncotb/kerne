@@ -3423,8 +3423,13 @@ await check('tap marks and cube faces', async () => {
     // All gone after their time.
     await wait(2600);
     const left = await evaluate(sid, `document.querySelectorAll('.cv-tap-mark').length`) as number;
-    // The cube: from the iso and from its opposite (below, behind, left), a tap at each face's points.
+    // The cube: from the iso and from its opposite (below, behind, left), a tap at each face's points. (Once the
+    // status has faded: the load's summary stays a while, and as it fades the cube's box drops below where a tap
+    // measured it a moment before, the tap then off its face.)
     const faces = await evaluate(sid, `(async () => {
+      const s = document.getElementById('status'), settled = () => s.classList.contains('faded') || !s.textContent;
+      if (!settled()) await new Promise((res) => new MutationObserver((_, o) => { if (settled()) { o.disconnect();
+        res(); } }).observe(s, { attributes: true, childList: true, subtree: true, characterData: true }));
       const out = [];
       const t = viewer.cameraState(), d = Math.hypot(...t.position.map((c, k) => c - t.target[k]));
       for (const dir of [[1, -1, 1], [-1, 1, -1]]) {
@@ -3461,11 +3466,12 @@ await check('tap marks and cube faces', async () => {
       }
       return out;
     })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
-    const results: { face: string; at: number[]; back: number[]; held: number }[] = [];
+    const results: { face: string; at: number[]; back: number[]; held: number; moved: number[] }[] = [];
     // (The time between a finger's down and up as the page saw it: on a loaded host the two touch events can arrive
     // further apart than a tap may take (LONG_PRESS_MS, then the cube's menu), so such a tap is tried again.)
     await evaluate(sid, `(() => { const c = viewer.renderer.domElement; globalThis.held = undefined;
-      c.addEventListener('pointerdown', (e) => { globalThis.downAt = e.timeStamp; }, true);
+      c.addEventListener('pointerdown', (e) => { globalThis.downAt = e.timeStamp;
+        const b = viewer.gnomonBox.getBoundingClientRect(); globalThis.boxAt = [b.left, b.bottom]; }, true);
       c.addEventListener('pointerup', (e) => { globalThis.held = e.timeStamp - globalThis.downAt; }, true);
       return true; })()`);
     for (const f of faces) for (const p of f.points) for (let tries = 0; ; tries++) {
@@ -3477,13 +3483,14 @@ await check('tap marks and cube faces', async () => {
         const b = viewer.gnomonBox.getBoundingClientRect(); return [b.left, b.bottom]; })()`) as number[];
       await touch('touchStart', [[p[0]! + b[0]!, p[1]! + b[1]!]]);
       await touch('touchEnd', []);
-      const { back, held } = await evaluate(sid, `(async () => { await cadViewer.idle();
+      const { back, held, boxAt } = await evaluate(sid, `(async () => { await cadViewer.idle();
         const s = viewer.cameraState(), v = s.position.map((c, k) => c - s.target[k]), n = Math.hypot(...v);
-        const held = globalThis.held;
+        const held = globalThis.held, boxAt = globalThis.boxAt;
         document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-        return { back: v.map((c) => c / n), held }; })()`) as { back: number[]; held: number };
+        return { back: v.map((c) => c / n), held, boxAt }; })()`) as { back: number[]; held: number; boxAt: number[] };
       if (held >= 500 && tries < 3) continue;
-      results.push({ face: f.face, at: p, back, held });
+      // (Where the box had moved by when the finger came down, from where the tap was aimed: [0, 0].)
+      results.push({ face: f.face, at: p, back, held, moved: [boxAt[0]! - b[0]!, boxAt[1]! - b[1]!] });
       break;
     }
     // Settings' Tap mark ms, then Tap marks off.
@@ -3516,7 +3523,8 @@ await check('tap marks and cube faces', async () => {
     return { tapped, shown, slipped, left, faces: faces.map((f) => ({ face: f.face, count: f.count })), results,
       held, slower, off, before, stored };
   } }) as { then: { tapped: Mark[]; shown: boolean; slipped: Mark[]; left: number;
-    faces: { face: string; count: number }[]; results: { face: string; at: number[]; back: number[]; held: number }[];
+    faces: { face: string; count: number }[];
+    results: { face: string; at: number[]; back: number[]; held: number; moved: number[] }[];
     held?: Mark; slower?: Mark; off: number; before: number; stored: { marks: boolean; markMs: number } } };
   const a = r.then;
   const j = JSON.stringify(a);
@@ -8756,7 +8764,7 @@ await check('control folders', async () => {
       shown: string } } };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
   expect(a.file.join() === 'Open file...,Open File Subtree...,Load Demo or URL...,Save original...,Export...,'
-    + 'About...,Settings...',
+    + 'Save Appearance...,Open Appearance...,About...,Settings...',
     `File: ${j}`);
   expect(a.view.join() === 'Show the tree,Faces, edges, curves, vertices,Render edges,Render vertices,' +
     'Triangle edges,Mesh edge detection...,Screenshot...,Link to this view...,Enter fullscreen,Zoom all,' +
@@ -8788,13 +8796,15 @@ await check('control folders', async () => {
     ['Lighting', true, ['Antialiasing (SMAA)', 'Shininess', 'Specular', 'Ambient light', 'Headlight',
       'Ambient occlusion', 'AO method', 'AO quality', 'AO intensity', 'AO radius (pixels)', 'Depth-peeled transparency',
       'Maximum layers', 'Reset lighting to defaults']],
+    ['Import', true, ['Drop degenerate triangles', 'Repair nested edges (STEP)', 'Crease angle (3MF, STL, OBJ)',
+      'Use Import Defaults']],
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Describe the target...', 'Profile',
       'Deflection (mm) (off)', 'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)',
       'Min triangle corner (degrees)', 'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)',
       'Triangle cap', 'Workers', 'Defaults']]]),
     `Settings: its controls, then Interaction, Section, Appearances, Lighting (antialiasing first, its defaults ` +
-    `last), B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
+    `last), Import, B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
     && !t.off.full && t.off.label === 'Enter fullscreen' && t.off.shown === 'Enter fullscreen',
     `one fullscreen button, saying which way it goes: ${j}`);
@@ -14707,7 +14717,7 @@ await check('export meshing recorded', async () => {
 });
 // SMLib chosen as the backend gets tess-kerne as its fallback where the fallback was the default (kerne-cli convert's),
 // and back to SMLib for another backend; a fallback chosen stays. Likewise the timeout with the target (analysis's
-// 900 s, else 120). In Settings and in Export's B-rep meshing....
+// 900 s, else 120). In Settings and in Export's B-rep meshing... (its target the dialog's).
 await check('fallback and timeout follow', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -14743,12 +14753,17 @@ await check('fallback and timeout follow', async () => {
       s.dispatchEvent(new Event('change'));
       exported.push(b + '/' + select('Fallback').selectedOptions[0].textContent);
     }
-    const t = select('Target');
-    t.value = [...t.options].find((o) => o.textContent === 'Analysis').value;
-    t.dispatchEvent(new Event('change'));
-    exported.push([...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
-      === 'Timeout (s, 0: none)').querySelector('input').value);
     m.querySelector('button[value=cancel]').click();
+    await waitFor(() => !dialog('exportMeshing'));
+    // (The target at the dialog's top level: B-rep meshing... opened again, its timeout analysis's.)
+    const t = d.querySelector('select[data-key=target]');
+    t.value = 'analysis';
+    t.dispatchEvent(new Event('change'));
+    d.querySelector('button[data-key=meshing]').click();
+    const m2 = await waitFor(() => dialog('exportMeshing'));
+    exported.push([...m2.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+      === 'Timeout (s, 0: none)').querySelector('input').value);
+    m2.querySelector('button[value=cancel]').click();
     await waitFor(() => !dialog('exportMeshing'));
     d.querySelector('button[value=cancel]').click();
     await done;
@@ -14937,6 +14952,346 @@ await check('STL and OBJ', async () => {
   `OBJ back, with and without its MTL: ${j}`);
   return undefined;
 });
+// The importers' choices (Settings' Import, as kerne-cli convert's --no-drop-degenerate, --crease-angle): an STL of two
+// facets folded 90 degrees and one with two corners at one position, opened by default (the degenerate facet dropped,
+// the fold sharp: each facet's normals its own, 2 directions), from an address that asks otherwise (kept: 3 triangles;
+// smooth at 100 degrees: the fold's shared corners between the two, more directions), and the setting changed then
+// Mesh again (the file read again with it).
+await check('import choices', async () => {
+  const look = `(async () => { await cadViewer.idle();
+    const dirs = new Set();
+    viewer.root.traverse((o) => { const n = o.isMesh && o.geometry.attributes.normal;
+      if (n) for (let i = 0; i < n.count; i++) dirs.add([n.getX(i), n.getY(i), n.getZ(i)].map((c) => c.toFixed(3)).join()); });
+    return { triangles: viewer.stats().triangles, normals: dirs.size, crease: viewer.settings.creaseAngle,
+      drop: viewer.settings.dropDegenerate }; })()`;
+  const open = `(async () => { await cadViewer.ready;
+    const f = (a, b, c) => 'facet normal 0 0 0\\nouter loop\\n' + [a, b, c].map((p) => 'vertex ' + p.join(' ') + '\\n')
+      .join('') + 'endloop\\nendfacet\\n';
+    const text = 'solid s\\n' + f([0, 0, 0], [1, 0, 0], [0, 1, 0]) + f([1, 0, 0], [0, 0, 0], [0, 0, 1]) +
+      f([2, 0, 0], [2, 0, 0], [3, 1, 0]) + 'endsolid s\\n';
+    await ui.openFiles([new File([text], 'fold.stl')]);
+    return ${look}; })()`;
+  const plain = (await page('?check', open)).after as { triangles: number; normals: number };
+  const asked = (await page('?check&dropDegenerate=0&creaseAngle=100', open)).after as { triangles: number;
+    normals: number; crease: number; drop: boolean };
+  const again = (await page('?check', `(async () => { await ${open};
+    const c = ui.controls().find((x) => x.key === 'Crease angle (3MF, STL, OBJ)');
+    c.setValue(100); c._callOnFinishChange();
+    await ui.meshAgain();
+    return ${look}; })()`)).after as { triangles: number; normals: number };
+  const j = JSON.stringify({ plain, asked, again });
+  expect(plain.triangles === 2 && plain.normals === 2, `by default: dropped, sharp: ${j}`);
+  expect(asked.triangles === 3 && asked.normals > 2 && asked.crease === 100 && asked.drop === false,
+    `from the address: kept, smooth: ${j}`);
+  expect(again.triangles === 2 && again.normals > 2, `the setting, then Mesh again: read again, smooth: ${j}`);
+  return undefined;
+});
+// Parity with kerne-cli (the parity plan's check): each format exported from the viewer, its dialog's defaults, and
+// kerne-cli convert run on the same file with its own defaults, the same bytes (exports are deterministic): a B-rep
+// model (healed, as both heal by default: heal=1, the check's pages otherwise not) and a mesh model, each file and the
+// one written beside it (an OBJ's MTL). PARITY_PLANT, `<format>:<options>`, changes that format's options on
+// kerne-cli's side alone (the check's own planted bug: it then fails).
+const PARITY_FORMATS = ['glb', 'gltf', '3mf', 'stl', 'obj', 'step'] as const;
+async function viewerExports(file: string): Promise<Record<string, { name: string; b64: string }[]>> {
+  const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}&heal=1&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 1200; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    const files = [];
+    window.showSaveFilePicker = async (o) => {
+      const f = { name: o.suggestedName };
+      files.push(f);
+      return { createWritable: async () => ({ write: async (d) => { f.bytes = new Uint8Array(await d.arrayBuffer()); },
+        close: async () => {} }) };
+    };
+    const b64 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); } return btoa(s); };
+    const out = {};
+    for (const format of ${JSON.stringify(PARITY_FORMATS)}) {
+      files.length = 0;
+      const done = exp.getValue().call(exp.object);
+      const d = await waitFor(() => dialog('export'));
+      const s = d.querySelector('select[data-key=format]');
+      s.value = format; s.dispatchEvent(new Event('change'));
+      d.querySelector('button.primary').click();
+      if (format === 'obj') (await waitFor(() => dialog('saveBin'))).querySelector('button.primary').click();
+      await done;
+      await cadViewer.idle();
+      out[format] = files.map((f) => ({ name: f.name, b64: b64(f.bytes) }));
+    }
+    return out;
+  })()`);
+  return r.after as Record<string, { name: string; b64: string }[]>;
+}
+/** kerne-cli convert's files for `file` into each format (the output named as the viewer names it). */
+function cliExports(file: string, names: Record<string, string[]>): Record<string, Buffer[]> {
+  const dir = fs.mkdtempSync(path.join(tmp, 'parity-'));
+  const [planted, ...plant] = process.env.PARITY_PLANT?.split(/[: ]/) ?? [];
+  const out: Record<string, Buffer[]> = {};
+  for (const format of PARITY_FORMATS) {
+    const [main, ...beside] = names[format]!;
+    execFileSync(process.execPath, [path.join(repo, 'packages/kerne-cli/bin/kerne-cli.ts'), 'convert',
+      path.join(content, file), '-o', path.join(dir, main!), '-q', ...format === planted ? plant : []],
+    { stdio: ['ignore', 'ignore', 'pipe'] });
+    out[format] = [main!, ...beside].map((n) => fs.readFileSync(path.join(dir, n)));
+  }
+  return out;
+}
+for (const file of ['as1.stp', 'as1.glb']) {
+  await check(`parity with kerne-cli: ${file}`, async () => {
+    const v = await viewerExports(file);
+    const names = Object.fromEntries(PARITY_FORMATS.map((f) => [f, (v[f] ?? []).map((x) => x.name)]));
+    const c = cliExports(file, names);
+    const differ = PARITY_FORMATS.flatMap((f) => (v[f] ?? []).flatMap((x, k) => {
+      const a = Buffer.from(x.b64, 'base64'), b = c[f]![k]!;
+      if (a.equals(b)) return [];
+      let at = 0;
+      while (at < a.length && a[at] === b[at]) at++;
+      return [`${x.name}: viewer ${a.length} bytes, kerne-cli ${b.length}, first difference at ${at}`];
+    }));
+    expect(PARITY_FORMATS.every((f) => (v[f]?.length ?? 0) === (f === 'obj' ? 2 : 1)) && !differ.length,
+      `the same bytes: ${JSON.stringify({ names, differ })}`);
+    return undefined;
+  });
+}
+// Parity with kerne-cli under a target and its failing parts (the parity plan's phase 4): broken.stp (bug31292), one
+// part of five (#62) failing manufacturing. Exported as 3MF (manufacturing, its format's) with each choice of the
+// dialog's Parts failing the target, and as GLB with its Target set to manufacturing (rendering by default): the
+// same bytes as kerne-cli convert's --failing-parts and --manufacturing; refused, nothing written and the refusal
+// said in a dialog naming the part. (Each choice set: the dialog keeps the last for the page's next export.)
+await check('parity with kerne-cli: target and failing parts', async () => {
+  const asked = [{ format: '3mf', failing: 'leaveOut', cli: [] }, { format: '3mf', failing: 'write',
+    cli: ['--failing-parts', 'write'] }, { format: '3mf', failing: 'refuse', cli: ['--failing-parts', 'refuse'] },
+  { format: 'glb', target: 'manufacturing', failing: 'leaveOut', cli: ['--manufacturing'] }];
+  const r = await page(`?url=${encodeURIComponent('/content/broken.stp')}&heal=1&check=dialogs`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 1200; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    const files = [];
+    window.showSaveFilePicker = async (o) => {
+      const f = { name: o.suggestedName };
+      files.push(f);
+      return { createWritable: async () => ({ write: async (d) => { f.bytes = new Uint8Array(await d.arrayBuffer()); },
+        close: async () => {} }) };
+    };
+    const b64 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); } return btoa(s); };
+    const out = [];
+    for (const a of ${JSON.stringify(asked)}) {
+      files.length = 0;
+      const done = exp.getValue().call(exp.object);
+      const d = await waitFor(() => dialog('export'));
+      const set = (k, v) => { const x = d.querySelector('select[data-key=' + k + ']'); x.value = v;
+        x.dispatchEvent(new Event('change')); };
+      set('format', a.format);
+      const shown = { target: d.querySelector('select[data-key=target]').value,
+        failing: d.querySelector('select[data-key=failing]').value };
+      if (a.target) set('target', a.target);
+      if (a.failing) set('failing', a.failing);
+      d.querySelector('button.primary').click();
+      const refusal = await Promise.race([done.then(() => undefined), waitFor(() => dialog('exportRefused'))]);
+      const said = refusal ? refusal.textContent : undefined;
+      if (refusal) refusal.querySelector('button.primary').click();
+      await done;
+      await cadViewer.idle();
+      out.push({ shown, said, files: files.filter((f) => f.bytes).map((f) => ({ name: f.name, b64: b64(f.bytes) })) });
+    }
+    return out;
+  })()`);
+  const got = r.after as { shown: { target: string; failing: string }; said?: string;
+    files: { name: string; b64: string }[] }[];
+  const dir = fs.mkdtempSync(path.join(tmp, 'parity-'));
+  const results = asked.map((a, k) => {
+    const file = path.join(dir, `broken.${a.format}`);
+    fs.rmSync(file, { force: true });
+    let code = 0;
+    try {
+      execFileSync(process.execPath, [path.join(repo, 'packages/kerne-cli/bin/kerne-cli.ts'), 'convert',
+        path.join(content, 'broken.stp'), '-o', file, '-q', ...a.cli], { stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (e) {
+      code = (e as { status: number }).status;
+    }
+    const v = got[k]!, cli = fs.existsSync(file) ? fs.readFileSync(file) : undefined;
+    return { ...a, code, shown: v.shown, said: v.said, viewer: v.files.length, same: v.files.length === 1 && !!cli
+      && Buffer.from(v.files[0]!.b64, 'base64').equals(cli) };
+  });
+  const j = JSON.stringify(results);
+  // (The dialog's defaults: 3MF's target, leave out.)
+  expect(results[0]!.shown.target === 'manufacturing' && results[0]!.shown.failing === 'leaveOut' &&
+    results[3]!.shown.target === 'rendering', `the dialog's defaults: ${j}`);
+  expect(results[0]!.same && results[1]!.same && results[3]!.same, `the same bytes as kerne-cli's: ${j}`);
+  expect(results[2]!.code === 4 && results[2]!.viewer === 0 && /#62/.test(results[2]!.said ?? ''),
+    `refused on both sides, the part named: ${j}`);
+  return undefined;
+});
+/**
+ * Exports from the viewer and Copy as kerne-cli command's command for each, run as it reads (with what it saved beside
+ * the model: the appearance file), on `file` opened with `query`: each `looks` set in turn (overrides by path, the
+ * model's nodes as `pick` names them), each export (`format` and the dialog's choices: selects by key, boxes by key)
+ * for each. Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
+ * (PARITY_PLANT as the other parity checks'.)
+ */
+async function copiedParity(file: string, query: string, looks: string, exports: { format: string;
+  selects?: Record<string, string>; boxes?: Record<string, boolean> }[]) {
+  const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}${query}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 1200; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    const files = [];
+    window.showSaveFilePicker = async (o) => {
+      const f = { name: o.suggestedName };
+      files.push(f);
+      return { createWritable: async () => ({ write: async (d) => { f.bytes = new Uint8Array(await d.arrayBuffer()); },
+        close: async () => {} }) };
+    };
+    let copied;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => {
+      copied = t; } } });
+    const b64 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); } return btoa(s); };
+    const m = ui.panel().model, parts = m.nodes.filter((n) => n.kind === 'part'),
+      asms = m.nodes.filter((n) => n.kind === 'assembly' && n.parent >= 0);
+    const out = [];
+    for (const look of ${looks}) {
+      ui.setOverrides(look);
+      await cadViewer.idle();
+      for (const x of ${JSON.stringify(exports)}) {
+        const run = async (copy) => {
+          files.length = 0;
+          const done = exp.getValue().call(exp.object);
+          const d = await waitFor(() => dialog('export'));
+          const set = (k, v) => { const e = d.querySelector('select[data-key=' + k + ']'); e.value = v;
+            e.dispatchEvent(new Event('change')); };
+          set('format', x.format);
+          for (const [k, v] of Object.entries({ failing: 'leaveOut', ...x.selects })) set(k, v);
+          for (const [k, v] of Object.entries(x.boxes ?? {})) {
+            const box = d.querySelector('input[data-key=' + k + ']');
+            if (box.checked !== v) box.click();
+          }
+          if (copy) {
+            copied = undefined;
+            d.querySelector('button[data-key=copyCommand]').click();
+            await waitFor(() => copied);
+            [...d.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
+          } else {
+            d.querySelector('button.primary').click();
+            if (x.format === 'obj') (await waitFor(() => dialog('saveBin'))).querySelector('button.primary').click();
+          }
+          await done;
+          await cadViewer.idle();
+          return files.filter((f) => f.bytes).map((f) => ({ name: f.name, b64: b64(f.bytes) }));
+        };
+        const exported = await run(false), beside = await run(true);
+        out.push({ format: x.format, exported, beside, command: copied });
+      }
+    }
+    return out;
+  })()`);
+  const got = r.after as { format: string; exported: { name: string; b64: string }[];
+    beside: { name: string; b64: string }[]; command: string }[];
+  // The command's words, as a POSIX shell reads them (single quotes only: cli-command.ts's shellLine).
+  const words = (line: string) => [...line.matchAll(/'((?:[^']|'\\'')*)'|(\S+)/g)].map((m) => m[1] !== undefined
+    ? m[1].replace(/'\\''/g, "'") : m[2]!);
+  const [planted, ...plant] = process.env.PARITY_PLANT?.split(/[: ]/) ?? [];
+  return got.map((g, k) => {
+    const dir = fs.mkdtempSync(path.join(tmp, 'parity-copied-'));
+    fs.copyFileSync(path.join(content, file), path.join(dir, file));
+    for (const f of g.beside) fs.writeFileSync(path.join(dir, f.name), Buffer.from(f.b64, 'base64'));
+    const argv = words(g.command ?? '');
+    let code = 0;
+    try {
+      execFileSync(process.execPath, [path.join(repo, 'packages/kerne-cli/bin/kerne-cli.ts'), ...argv.slice(1), '-q',
+        ...g.format === planted ? plant : []], { cwd: dir, stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (e) {
+      code = (e as { status: number }).status;
+    }
+    // (Each file the viewer wrote, the export and the one beside it, against kerne-cli's of that name.)
+    const same = g.exported.length > 0 && g.exported.every((f) => fs.existsSync(path.join(dir, f.name))
+      && Buffer.from(f.b64, 'base64').equals(fs.readFileSync(path.join(dir, f.name))));
+    return { k, format: g.format, command: g.command, saved: g.beside.map((f) => f.name), code, same };
+  });
+}
+
+// Parity with kerne-cli under the viewer's appearance (the parity plan's phase 5): as1 with a part hidden and another
+// transparent, then an assembly revealed (the rest ghosts); exported as GLB and 3MF with "Apply the viewer's hiding
+// and opacity": the copied command, reading the appearance file it saved beside the model, the same bytes.
+await check('parity with kerne-cli: appearance', async () => {
+  const results = await copiedParity('as1.stp', '&heal=1', `[[{ path: m.pathOf(parts[0].id), hidden: true },
+    { path: m.pathOf(parts[1].id), transparent: true, alpha: 0.4 }], [{ path: m.pathOf(asms[0].id), reveal: true }]]`,
+  [{ format: 'glb', boxes: { shown: true } }, { format: '3mf', boxes: { shown: true } }]);
+  const j = JSON.stringify(results);
+  expect(results.length === 4 && results.every((x) => x.saved.join() === 'as1.appearance.json'
+    && x.command?.includes('--appearance as1.appearance.json')), `the command, and its appearance file saved: ${j}`);
+  expect(results.every((x) => x.code === 0 && x.same), `the same bytes as kerne-cli's: ${j}`);
+  return undefined;
+});
+
+// File's Save Appearance... and Open Appearance... (ui.appearanceText, ui.applyAppearance): the overrides saved,
+// cleared and opened again the same; an id's key (#<id>, a part reference's) naming the nodes its path does; what
+// isn't applied (a key naming nothing, another version's file) said.
+await check('appearance saved and opened', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const m = ui.panel().model, parts = m.nodes.filter((n) => n.kind === 'part');
+    const look = [{ path: m.pathOf(parts[0].id), hidden: true },
+      { path: m.pathOf(parts[1].id), transparent: true, alpha: 0.4 }];
+    ui.setOverrides(look);
+    const saved = JSON.parse(ui.appearanceText());
+    const before = JSON.stringify(m.overrides());
+    ui.setOverrides([]);
+    const cleared = m.overrides().length;
+    const opened = await ui.applyAppearance(JSON.stringify(saved));
+    const after = JSON.stringify(m.overrides());
+    // The second part's reference by its scene id: the same node.
+    const graph = viewer.graph, s = graph.scene;
+    const id = (() => { for (const c of s.components) for (const ref of c.parts) if (ref.id !== undefined) return ref.id; })();
+    const byId = await ui.applyAppearance(JSON.stringify({ kerne: 'appearance', version: 1,
+      overrides: [{ node: '#' + id, hidden: true }, { node: 'as1/nothing', hidden: true }] }));
+    const idPaths = m.overrides().map((o) => o.path);
+    const bad = await ui.applyAppearance(JSON.stringify({ kerne: 'appearance', version: 7, overrides: [] }));
+    const other = await ui.applyAppearance(JSON.stringify({ ...saved, model: { name: 'as1.stp', sha256: '00' } }));
+    return { saved, before, cleared, opened, after, idPaths, byIdMissing: byId.missing,
+      bad: bad.problems.map((d) => d.code), other: other.problems.map((d) => d.code) };
+  })()`);
+  const a = r.after as { saved: { kerne: string; version: number; model: { name: string }; overrides: unknown[] };
+    before: string; cleared: number; opened: { problems: unknown[]; missing: string[] }; after: string;
+    idPaths: string[]; byIdMissing: string[]; bad: string[]; other: string[] };
+  const j = JSON.stringify(a);
+  expect(a.saved.kerne === 'appearance' && a.saved.version === 1 && a.saved.model.name === 'as1.stp' &&
+    a.saved.overrides.length >= 2, `saved: ${j}`);
+  expect(a.cleared === 0 && a.after === a.before && !a.opened.problems.length && !a.opened.missing.length,
+    `opened again the same: ${j}`);
+  expect(a.idPaths.length > 0 && a.byIdMissing.join() === 'as1/nothing' && a.bad.join() === 'appearance.version',
+    `an id's key, a key naming nothing, another version: ${j}`);
+  // (The file saved names the model and its SHA-256: opened on it, nothing said; another's said.)
+  expect(a.other.join() === 'appearance.otherModel', `made on another model: ${j}`);
+  return undefined;
+});
+
+// The copied command under settings and choices away from the defaults (the coarse profile, a healing fix off, the
+// manufacturing target for a GLB and its parts failing written, GLB uncompressed, 3MF's colorgroup in centimetres, an
+// OBJ with Z up and its MTL, ASCII STL): kerne-cli takes it and makes the same bytes.
+await check('parity with kerne-cli: the copied command', async () => {
+  const results = await copiedParity('as1.stp', '&heal=1&healOff=strayPole&profile=coarse', '[[]]', [
+    { format: 'glb', selects: { target: 'manufacturing', failing: 'write', compression: 'none' } },
+    { format: '3mf', selects: { unit: 'cm' }, boxes: { colorgroup: true } },
+    { format: 'obj', selects: { objUp: 'z' } }, { format: 'stl', selects: { stlEncoding: 'ascii' } }]);
+  const j = JSON.stringify(results);
+  // (Each choice in its command.)
+  const asked = [/--gltf-compression none --target manufacturing --failing-parts write/, /--3mf-colorgroup --unit cm/,
+    /--obj-up z/, /--stl-ascii/];
+  expect(results.length === 4 && results.every((x, k) => asked[k]!.test(x.command) && /--profile coarse/.test(x.command)
+    && /--heal-off strayPole/.test(x.command)), `the choices in the commands: ${j}`);
+  expect(results.every((x) => x.code === 0 && x.same), `the same bytes as kerne-cli's: ${j}`);
+  return undefined;
+});
+
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

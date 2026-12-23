@@ -62,7 +62,8 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
     { fix: 'vertexSplit' }, { fix: 'looseSide' }, { fix: 'edgeSew' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' },
     { fix: 'finDrop' }, { fix: 'loopSense' }, { fix: 'lineOnVertices' },
     { fix: 'pcurveTight' }, { stage: 'ranges' }, { fix: 'coincidentEdges' }, { fix: 'trimOvershoot' },
-    { fix: 'vertexOnEdge' }, { fix: 'flatPieceDrop' }, { fix: 'loopSense', stage: 'faceBounds', flagged: false },
+    { fix: 'cornerSplit' }, { fix: 'vertexOnEdge' }, { fix: 'flatPieceDrop' },
+    { fix: 'loopSense', stage: 'faceBounds', flagged: false },
     { fix: 'orientShells' }, { fix: 'orientShells', stage: 'faces' },
     { fix: 'loopSense', stage: 'faceBounds', flagged: true }, { fix: 'orientShells', stage: 'shells' },
     { stage: 'judging' }, { stage: 'finishing' }];

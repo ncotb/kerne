@@ -5,19 +5,21 @@
 // never across sessions.
 
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
-import { LENGTH_UNITS, TARGET_NAMES } from '@ncotb/cad-scene';
+import { type FailingParts, LENGTH_UNITS, TARGET_NAMES, type TargetName } from '@ncotb/cad-scene';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { showDialog } from './dialog.ts';
-import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest, writesMeshes }
-  from './export-formats.ts';
-import { BACKEND_NAMES, fallbackFor, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings, timeoutFor }
+import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest,
+  meshingOf, stepMeshesOf, writesMeshes } from './export-formats.ts';
+import { BACKEND_NAMES, fallbackFor, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings }
   from './tessellation.ts';
 
 /**
  * The dialog's choices: the request's options, and the viewer's hiding and opacity applied or not; `meshing` the
  * B-rep meshing chosen in it (absent: the viewer's, the format's target: exportMeshingOf).
  */
-export type ExportChoice = Omit<ExportRequest, 'name' | 'bin' | 'shown'> & { shown: boolean };
+export type ExportChoice = Omit<ExportRequest, 'name' | 'bin' | 'shown'> & { shown: boolean;
+  /** The target chosen at the dialog's top level, for every format until changed; absent: each format's. */
+  target?: TargetName };
 
 /** The last choices made in this page (not remembered across reloads: settings-store.ts). */
 let last: ExportChoice | undefined;
@@ -62,10 +64,13 @@ const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' 
 
 /**
  * Asks for a format and its options, starting from `start`; undefined if cancelled. `viewers` is the meshing an
- * export of a format meets unless B-rep meshing... chooses one (exportMeshingOf with the viewer's settings).
+ * export of a format meets unless B-rep meshing... chooses one (exportMeshingOf with the viewer's settings). `brep`:
+ * whether the model has B-rep parts; without, STEP always writes its meshes (as kerne-cli convert from mesh input),
+ * shown checked and fixed, not remembered (stepMeshesOf). `copy`: its Copy as kerne-cli command, with the choices as
+ * they are.
  */
-export async function askExport(start: ExportChoice, viewers: (format: ExportFormat) => ExportMeshing):
-  Promise<ExportChoice | undefined> {
+export async function askExport(start: ExportChoice, viewers: (format: ExportFormat) => ExportMeshing,
+  brep = true, copy?: (c: ExportChoice) => Promise<void>): Promise<ExportChoice | undefined> {
   const c: ExportChoice = { ...start };
   const box = document.createElement('div');
   const format = document.createElement('select');
@@ -88,10 +93,43 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   meshingRow.append(meshingButton, ' ', meshingNote);
   box.append(meshingRow);
   meshingButton.addEventListener('click', async () => {
-    const m = await askExportMeshing(c.meshing ?? viewers(c.format), () => viewers(c.format));
+    const m = await askExportMeshing(meshingOf(c, viewers), () => meshingOf({ format: c.format, target: c.target },
+      viewers));
     if (m) c.meshing = m;
     show();
   });
+  // The meshes' target (each format's by default: 3MF, STL and STEP manufacturing, glTF and OBJ rendering), and what
+  // the export does with the parts failing it (cad-scene's applyFailing); both only where meshes are written.
+  const targetRow = document.createElement('label');
+  targetRow.textContent = 'Target';
+  const targetSelect = document.createElement('select');
+  targetSelect.dataset.key = 'target';
+  for (const t of TARGET_NAMES) targetSelect.add(new Option(t[0]!.toUpperCase() + t.slice(1), t));
+  targetRow.append(targetSelect);
+  targetSelect.addEventListener('change', () => {
+    c.target = targetSelect.value as TargetName;
+    show();
+  });
+  const failingRow = document.createElement('label');
+  failingRow.textContent = 'Parts failing the target';
+  const failingSelect = document.createElement('select');
+  failingSelect.dataset.key = 'failing';
+  for (const [v, text] of [['leaveOut', 'Leave out their meshes (reported)'], ['refuse', 'Refuse the export'],
+    ['write', 'Write them anyway']] as [FailingParts, string][]) failingSelect.add(new Option(text, v));
+  failingRow.append(failingSelect);
+  failingSelect.addEventListener('change', () => {
+    c.failing = failingSelect.value as FailingParts;
+    show();
+  });
+  fl.after(targetRow, failingRow);
+  // Copy as kerne-cli command: the command that makes the same file (`copy`: cli-command.ts's, copied).
+  if (copy) {
+    const button = Object.assign(document.createElement('button'), { type: 'button',
+      textContent: 'Copy as kerne-cli command' });
+    button.dataset.key = 'copyCommand';
+    button.addEventListener('click', () => void copy({ ...c }));
+    box.append(button);
+  }
   // The node exported alone (a node's Export... fills it in; File's leaves it empty, the whole model).
   const sl = document.createElement('label');
   sl.textContent = 'Sub-tree';
@@ -174,9 +212,13 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   box.append(comp, bitsRow);
   const show = () => {
     const f = EXPORT_FORMATS[c.format];
-    meshingButton.disabled = !writesMeshes(c);
-    const m = c.meshing ?? viewers(c.format);
-    meshingNote.textContent = !writesMeshes(c) ? 'no meshes written' : `meshes for ${m.target}, ${m.profile === 'custom'
+    const writes = writesMeshes(stepMeshesOf(c, brep));
+    meshingButton.disabled = !writes;
+    const m = meshingOf(c, viewers);
+    targetSelect.value = m.target;
+    failingSelect.value = c.failing ?? 'leaveOut';
+    targetSelect.disabled = failingSelect.disabled = !writes;
+    meshingNote.textContent = !writes ? 'no meshes written' : `meshes for ${m.target}, ${m.profile === 'custom'
       ? `${m.linearDeflection} mm, ${m.angularDeflection} deg` : m.profile}${c.meshing ? ' (chosen here)'
       : ' (the viewer\'s)'}`;
     const ap242 = f.step && c.stepSchema === 'ap242';
@@ -185,7 +227,8 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
         (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf) ||
         (when === 'meshes' && !f.step) || ((when === 'extras' || when === 'records') && (f.gltf || f.threemf)) ||
         ((when === 'stepMeshes' || when === 'records') && ap242));
-      if (when === 'records') input.disabled = f.step ? !c.stepMeshes : !c.extras;
+      if (when === 'records') input.disabled = f.step ? !c.stepMeshes && brep : !c.extras;
+      if (when === 'stepMeshes') Object.assign(input, { disabled: !brep, checked: c.stepMeshes || !brep });
     }
     schemaRow.hidden = !f.step;
     stlRow.hidden = !f.stl;
@@ -255,19 +298,13 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
   const gui = new GUI({ title: 'B-rep meshing', autoPlace: false });
   gui.domElement.classList.add('cv-settings');
   // (A backend chosen moves a default fallback to the new backend's, as Settings' Backend: fallbackFor.)
-  let was = m.backend, targetWas = m.target;
+  let was = m.backend;
   gui.add(m, 'backend', [...BACKEND_NAMES]).name('Backend').onChange((b: ExportMeshing['backend']) => {
     m.fallback = fallbackFor(b, was, m.fallback);
     was = b;
     fallback.updateDisplay();
   });
   const fallback = gui.add(m, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
-  gui.add(m, 'target', Object.fromEntries(TARGET_NAMES.map((t) => [t[0]!.toUpperCase() + t.slice(1), t])))
-    .name('Target').onChange((t: ExportMeshing['target']) => {
-      m.timeout = timeoutFor(t, targetWas, m.timeout);
-      targetWas = t;
-      timeout.updateDisplay();
-    });
   const refresh = () => { for (const c of gui.controllersRecursive()) c.updateDisplay(); };
   gui.add(m, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' }).name('Profile')
     .onChange((p: ExportMeshing['profile']) => {
@@ -285,12 +322,11 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
   typedPast(gui.add(m, 'angularDeflection', 1, deg).name('Surface angle (degrees)').onChange(custom), deg);
   typedPast(gui.add(m, 'edgeAngularDeflection', 1, deg).name('Edge angle (degrees)').onChange(custom), deg);
   gui.add(m, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
-  const timeout = gui.add(m, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
+  gui.add(m, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   gui.add(m, 'keepFailing').name('Keep faces that would fail');
   gui.add({ viewers: () => {
     Object.assign(m, viewers());
     was = m.backend;
-    targetWas = m.target;
     refresh();
   } }, 'viewers').name('The viewer\'s');
   const r = await showDialog({ key: 'exportMeshing', title: 'B-rep meshing for the export', body: ['The meshes '

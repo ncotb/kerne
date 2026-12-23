@@ -14,7 +14,9 @@ import {
   SURFACE_FORMS, SURFACE_KIND, TRANSITIONS, TRIM_PREFERENCES, type TableName,
 } from './layout.ts';
 
+/** A problem in a model, or in what a builder or copy was given: a code with its data, and words for people. */
 export interface BrepDiagnostic {
+  /** An error breaks a rule consumers rely on; a warning is suspicious but readable. */
   severity: 'error' | 'warning';
   /** For people, made from `data` (validate-codes.ts); logic tests `code` and reads `data`, never this. */
   message: string;
@@ -29,6 +31,10 @@ export const MAX_DIAGNOSTICS = 1000;
 /** Unit directions within this of length 1, and placements' axes within this of orthogonal (cosine). */
 export const UNIT_TOLERANCE = 1e-9;
 
+/**
+ * Whether a buffer keeps the format's rules (layout.ts) and Part 42's constraints on its values, as diagnostics (none:
+ * valid), never throwing; at most MAX_DIAGNOSTICS, then one counting the rest. What needs evaluation isn't checked.
+ */
 export function validateBrep(d: BrepData): BrepDiagnostic[] {
   const out: BrepDiagnostic[] = [];
   let more = 0;

@@ -132,14 +132,19 @@ export interface MeshedWith {
   keepFailing: boolean;
   /** What the meshes were judged for (absent: an older recording's, the rendering target). */
   target?: TessellationSettings['target'];
+  /** The importers' choices the file was read with (absent: an older recording's, their defaults). */
+  dropDegenerate?: boolean;
+  repairNestedEdges?: boolean;
+  creaseAngle?: number;
 }
 
 /** The settings' MeshedWith (copies). */
 export function meshedWithOf(s: TessellationSettings): MeshedWith {
   const { backend, fallback, profile, linearDeflection, angularDeflection, edgeAngularDeflection, timeout, heal,
-    healFixes, healFit, minAngle, keepFailing, target } = s;
+    healFixes, healFit, minAngle, keepFailing, target, dropDegenerate, repairNestedEdges, creaseAngle } = s;
   return { backend, fallback, profile, linearDeflection, angularDeflection, edgeAngularDeflection, timeout, heal,
-    healFixes: { ...healFixes }, healFit, minAngle, keepFailing, target };
+    healFixes: { ...healFixes }, healFit, minAngle, keepFailing, target, dropDegenerate, repairNestedEdges,
+    creaseAngle };
 }
 
 /** How long zoom all, zoom selected and the views take to get there, in milliseconds. */

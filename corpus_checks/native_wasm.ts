@@ -1,4 +1,4 @@
-// A backend's native build against its WebAssembly build (tess-kerne's, or with BACKEND=smlib SMLib's), part by
+// A backend's native build against its WebAssembly build (tess-kerne's, or BACKEND's: SMLib's or OCCT's), part by
 // part: every B-rep part of every listed file (healed at import, as by default) meshed by both, each in a
 // kerne-workers pool of its own (the native one in child processes, the backend's workerIsolation), each part's CPU
 // time limited (MESH_CPU_MS; a part over it failed, on that build), at the medium profile under the rendering
@@ -15,12 +15,13 @@
 // The mesh cache isn't used: it keys both builds alike, so it would serve one build's mesh for the other's.
 // Times per build are summed but not compared: both pools run at once, sharing the cores.
 // Usage: node corpus_checks/native_wasm.ts [file-list.txt] [max MB, default 1000]   (progress on standard error)
-//   BACKEND=kerne|smlib  the backend (default kerne). SMLib's requests carry tess-kerne's expected counts, as
-//               FallbackTessellator's do: each part meshed first by tess-kerne's WebAssembly module (bounded by its
-//               4 GB), its reported counts the SMLib requests' expectedTriangles, and both builds given the module's
-//               budget (DEFAULT_MEMORY_BUDGET), so they compare at one budget and no part is meshed natively past
-//               it. A part without a count for every face and surface item (SMLib's budget would be none) is
-//               meshed by neither build and listed: never natively without a budget.
+//   BACKEND=kerne|smlib|occt  the backend (default kerne). OCCT's requests are tess-kerne's (OCCT has no memory
+//               budget). SMLib's carry tess-kerne's expected counts, as FallbackTessellator's do: each part meshed
+//               first by tess-kerne's WebAssembly module (bounded by its 4 GB), its reported counts the SMLib
+//               requests' expectedTriangles, and both builds given the module's budget (DEFAULT_MEMORY_BUDGET), so
+//               they compare at one budget and no part is meshed natively past it. A part without a count for every
+//               face and surface item (SMLib's budget would be none) is meshed by neither build and listed: never
+//               natively without a budget.
 //   WORKERS=<n> workers per build in each process (default: half the process's share, runner.ts)
 //   PLANT=<bug> a bug planted in the native build's results before they're compared, to prove the check sees it:
 //               fail (each file's first part failed), face (each part's first meshed face emptied), error (each
@@ -47,15 +48,17 @@ const EXAMPLES = 4;
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 const PLANT = process.env.PLANT ?? '';
 /** The backend compared (BACKEND), by its package and class. */
-const BACKENDS = { kerne: ['tess-kerne', 'KerneTessellator'], smlib: ['kerne-smlib', 'SmlibTessellator'] } as const;
-/** What its logs were made with (log-args.ts): its defaults, tess-kerne's, and SMLib's. */
+const BACKENDS = { kerne: ['tess-kerne', 'KerneTessellator'], smlib: ['kerne-smlib', 'SmlibTessellator'],
+  occt: ['kerne-occt', 'OcctTessellator'] } as const;
+/** What its logs were made with (log-args.ts): its defaults, tess-kerne's, SMLib's and OCCT's. */
 export const logs: CheckLogs = {
   native_wasm: { args: FULL },
   native_wasm_smlib: { args: FULL, env: { BACKEND: 'smlib' } },
+  native_wasm_occt: { args: FULL, env: { BACKEND: 'occt' } },
 };
 
 const BACKEND = logEnv(import.meta.filename, logs)('BACKEND') ?? 'kerne';
-if (!Object.hasOwn(BACKENDS, BACKEND)) throw new Error(`BACKEND=${BACKEND}: kerne or smlib`);
+if (!Object.hasOwn(BACKENDS, BACKEND)) throw new Error(`BACKEND=${BACKEND}: kerne, smlib or occt`);
 const [PKG, CLS] = BACKENDS[BACKEND as keyof typeof BACKENDS];
 /** Each part's CPU limit, and its wall limit, a backstop (heal_effect.ts's). */
 const MESH_CPU_MS = 120_000, MESH_WALL_MS = Math.max(4 * MESH_CPU_MS, 60_000);

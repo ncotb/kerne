@@ -426,7 +426,7 @@ export const check: FileCheck<undefined, Tallies> = {
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
-  console.log(await buildsLine(['kerne-smlib']));
+  console.log(await buildsLine(['kerne-smlib', 'kerne-occt']));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();

@@ -52,6 +52,7 @@ The research behind these is in [`file_format_research.md`](file_format_research
 ## Dependencies
 
 - `npm audit`'s moderate advisories on glob and minimatch, reached through kerne-gui's `vite-plugin-pwa` (via `workbox-build`): the fix is `vite-plugin-pwa` 1.1.0, a breaking change for the viewer's build, to be tried with the viewer's browser check.
+- **The native bindings' loader, one copy per package:** `nativeFile`, `triesNative`, `workerIsolation`, `loadNative` and `bindingOf` are written out in each of tess-kerne's, kerne-smlib's and kerne-occt's `src/index.ts` (cad-geom's and cad-oracle's `src/core.ts` the first two and the loading), the same but for the file's name, the binding's calls `bindingOf` checks and the diagnostic's code. A helper shared by the five (in cad-scene, which they all depend on) would keep them alike; it touches every package with a binding, so it waits for a quiet moment.
 
 ## Documentation
 

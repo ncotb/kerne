@@ -35,7 +35,7 @@ import { checkHeader, corpusFiles, diagnosticKey, errorKey, partSubset, plantedP
   from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
-import { poolBuilds } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -168,7 +168,7 @@ export const check: FileCheck<undefined, Result> = {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     pool = new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-        export: 'OcctTessellator' }, workers: meshWorkers }));
+        export: 'OcctTessellator', ...backendOptions('kerne-occt') }, workers: meshWorkers }));
     await pool.init();
   },
   async file(path) {
@@ -302,7 +302,7 @@ export const check: FileCheck<undefined, Result> = {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader());
+  console.log(await checkHeader(undefined, { backends: ['kerne-occt'] }));
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
     argv, (f, out) => {

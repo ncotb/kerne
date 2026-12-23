@@ -18,7 +18,7 @@ import { hostLine } from '../scripts/host.ts';
 
 if (import.meta.main) {
   console.log(await hostLine());
-  console.log(await buildsLine(['tess-kerne', 'kerne-smlib']));
+  console.log(await buildsLine(['tess-kerne', 'kerne-smlib', 'kerne-occt']));
 
   const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
   const workers = Math.max(1, os.availableParallelism() - 1);

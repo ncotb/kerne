@@ -2,8 +2,8 @@
 // FORMATS): no exporter imported here, so the page can use it (the exporters run in the model worker:
 // export-model.ts).
 
-import type { InstanceOverride, LengthUnitName, Material, TargetName } from '@ncotb/cad-scene';
-import type { TessellationSettings } from './tessellation.ts';
+import type { FailingParts, InstanceOverride, LengthUnitName, Material, TargetName } from '@ncotb/cad-scene';
+import { type TessellationSettings, timeoutFor } from './tessellation.ts';
 
 /** glTF's geometry compression (gltf-export's Compression). */
 export type Compression = 'draco' | 'meshopt' | 'none';
@@ -64,6 +64,11 @@ export interface ExportRequest {
    * them).
    */
   meshing?: ExportMeshing;
+  /**
+   * The parts failing the meshing's target (cad-scene's applyFailing): their meshes left out (default), the export
+   * refused (nothing written), or written as they are.
+   */
+  failing?: FailingParts;
 }
 
 /**
@@ -76,6 +81,13 @@ export type ExportMeshing = Pick<TessellationSettings, typeof EXPORT_MESHING[num
 export const EXPORT_MESHING = ['backend', 'fallback', 'profile', 'linearDeflection', 'angularDeflection',
   'edgeAngularDeflection', 'target', 'timeout', 'minAngle', 'keepFailing'] as const;
 
+/**
+ * The choice as exported from a model with or without B-rep parts: without, STEP's meshes always written (its parts'
+ * only shape), as kerne-cli convert's from input without B-reps.
+ */
+export const stepMeshesOf = <T extends Pick<ExportRequest, 'stepMeshes'>>(r: T, brep: boolean): T =>
+  brep || r.stepMeshes ? r : { ...r, stepMeshes: true };
+
 /** Whether an export writes meshes: every format but STEP without them (AP214, or AP242 not asked). */
 export const writesMeshes = (r: Pick<ExportRequest, 'format' | 'stepMeshes' | 'stepSchema'>): boolean =>
   !EXPORT_FORMATS[r.format].step || (r.stepMeshes && r.stepSchema === 'ap242');
@@ -86,6 +98,17 @@ export const writesMeshes = (r: Pick<ExportRequest, 'format' | 'stepMeshes' | 's
 export function exportMeshingOf(s: TessellationSettings, format: ExportFormat): ExportMeshing {
   const out = Object.fromEntries(EXPORT_MESHING.map((k) => [k, s[k]])) as ExportMeshing;
   return { ...out, target: EXPORT_FORMATS[format].target };
+}
+
+/**
+ * The meshing an export's meshes meet: B-rep meshing...'s choice (`meshing`), else the viewer's (`viewers`), with
+ * the target chosen at the dialog's top level (`target`), else the format's; a timeout that was the last target's
+ * default moved to this one's (timeoutFor).
+ */
+export function meshingOf(c: Pick<ExportRequest, 'format' | 'meshing'> & { target?: TargetName },
+  viewers: (format: ExportFormat) => ExportMeshing): ExportMeshing {
+  const base = c.meshing ?? viewers(c.format), target = c.target ?? EXPORT_FORMATS[c.format].target;
+  return { ...base, target, timeout: timeoutFor(target, base.target, base.timeout) };
 }
 
 /** A format's file beside the main one: a .gltf's buffer (not embedded), an OBJ's MTL. */
@@ -123,5 +146,5 @@ export const DEFAULT_EXPORT: Omit<ExportRequest, 'name'> = {
   extras: false, meshRecords: false, keepEmpty: false, compression: 'draco', dracoBits: 14, instancing: false,
   embed: true,
   colorgroup: false, assembly: false, surfaces: false, stlEncoding: 'binary', objUp: 'y', stepSchema: 'ap242',
-  stepMeshes: false, unit: 'default',
+  stepMeshes: false, unit: 'default', failing: 'leaveOut',
 };

@@ -208,10 +208,40 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'tessellation.failed': Thrown;
   /** B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. */
   'tessellation.brepRefused': { count: number; backend: string; formats: string[] };
-  /** Parts failing a target, so nothing written (kerne-cli convert): each part and its source id where it has one. */
-  'target.partsFailing': { target: string; parts: { part: number; id?: number }[]; written: boolean };
+  /**
+   * Parts failing an export's target (applyFailing): each part and its source id where it has one; `written` false
+   * where the export is refused (nothing written), else `meshes` whether they're written with their meshes (else
+   * without).
+   */
+  'target.partsFailing': { target: string; parts: { part: number; id?: number }[]; written: boolean;
+    meshes?: boolean };
   /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };
+  /**
+   * An appearance file not read (appearance.ts's readAppearance): where (`at`: a field's place, `overrides[2].alpha`;
+   * empty for the whole text) and why: not JSON, not an appearance file, its overrides not a list, a value of the
+   * wrong type or out of range, a field it doesn't have.
+   */
+  'appearance.malformed': { at: string; reason: 'json' | 'notAppearance' | 'notList' | 'type' | 'range' | 'unknown' };
+  /** An appearance file of another version than those read. */
+  'appearance.version': { version: string; supported: number[] };
+  /**
+   * An appearance file made on another model than the one it's applied to (another SHA-256, or without one another
+   * name): the file's model's name, where it says one.
+   */
+  'appearance.otherModel': { name?: string };
+  /** An appearance override's key naming no node of the scene: its override left out. */
+  'appearance.noMatch': { key: string };
+  /**
+   * A key's bare name (`segment`) naming the first of `count` siblings of that name: written by hand, it may mean
+   * another.
+   */
+  'appearance.firstOfSeveral': { key: string; segment: string; count: number };
+  /**
+   * What the export's formats can't say: faces hidden in a placement still shown (`count` of them), triangle edges
+   * drawn.
+   */
+  'appearance.unwritable': { what: 'faceHidden' | 'triangleEdges'; count: number };
   /**
    * The triage records' inputs (part size, expected counts) couldn't be measured, in a worker (kerne-workers) or, for
    * records tessellateScene measures itself, on the calling thread.
@@ -275,6 +305,14 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
    * call names no face.
    */
   'smlib.tessellateStatus': { statuses: { status: number; count: number }[]; faces: number[] };
+  /**
+   * The native build was asked for (runAs 'native', or a `native` file given) and not loaded, or by default its file
+   * was there and it failed to load or is of another API version, so the WebAssembly module meshes (kerne-occt): no
+   * binary for this platform, one that failed to load (`reason`, the loader's words), one of another API version, or
+   * not Node.
+   */
+  'occt.nativeUnavailable': { kind: 'missing' | 'loadFailed' | 'apiVersion' | 'notNode'; file: string;
+    reason: string };
   /**
    * A message OCCT printed while meshing a part (kerne-occt), as printed less the asterisks around it: `text` what's
    * kept of it, `charsLeftOut` how many characters past the part's limit were left out.
@@ -499,13 +537,28 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'tessellation.brepRefused': ({ count: n, backend, formats }) => `${n} B-rep ${n === 1 ? 'part' : 'parts'} not `
     + `meshed: the backend (${backend}) takes ${formats.join(', ')}, not B-rep models (cad-brep)`,
   'target.partsFailing': ({ target, parts,
-    written }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
+    written, meshes }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
     + `the ${target} target (a face in error, a mesh not a closed manifold where the target says so, or no mesh), so `
-    + (written ? `${parts.length === 1 ? 'it is' : 'they are'} written without meshes: `
-      : 'nothing is written (as --all-or-nothing asks): ')
+    + (!written ? 'nothing is written (the export refused): '
+      : `${parts.length === 1 ? 'it is' : 'they are'} written ${meshes ? 'with their meshes all the same'
+        : 'without meshes'}: `)
     + parts.slice(0, 10).map(({ part, id }) => `#${id ?? `part ${part}`}`).join(', ')
     + (parts.length > 10 ? ', ...' : ''),
   'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,
+  'appearance.malformed': ({ at, reason }) => `the appearance file ${{ json: 'isn\'t JSON',
+    notAppearance: 'isn\'t an appearance file (no "kerne": "appearance")', notList: 'has no list of overrides',
+    type: 'has a value of the wrong type', range: 'has an alpha outside 0 to 1', unknown: 'has a field it doesn\'t take',
+  }[reason]}${at ? ` at ${at}` : ''}`,
+  'appearance.version': ({ version, supported }) => `the appearance file's version ${version} isn't read (only `
+    + `${supported.join(', ')})`,
+  'appearance.otherModel': ({ name }) => `the appearance file was made on ${name ?? 'another model'}, not this one: `
+    + 'its keys may name other nodes, or none',
+  'appearance.noMatch': ({ key }) => `appearance: ${key} names no node of the model, its override left out`,
+  'appearance.firstOfSeveral': ({ key, segment, count }) => `appearance: ${key}: ${segment} is the first of ${count} `
+    + `of that name (${segment}:2 the second)`,
+  'appearance.unwritable': ({ what, count }) => what === 'faceHidden' ? `${count} hidden ${count === 1 ? 'face'
+    : 'faces'} written shown: the formats have no hiding of one face of a placed part`
+    : 'triangle edges aren\'t written: the formats have no such setting',
   'pool.recordInputsFailed': ({ error }) => `triage records without part size and expected counts: ${error}`,
   'pool.judgeFailed': ({ error }) => `a mesh from the file not judged: ${error}`,
   'pool.measureFailed': ({ error }) => `the part's face measures not made: ${error}`,
@@ -550,6 +603,10 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.tessellateStatus': ({ statuses, faces }) => 'SMLib\'s tessellator returned '
     + statuses.map(({ status, count }) => `status ${status}${count > 1 ? ` (${count} times)` : ''}`).join(', ')
     + (faces.length ? `: ${namedIds(faces)}` : ''),
+  'occt.nativeUnavailable': ({ kind, file, reason }) => 'OCCT meshed with its WebAssembly module, not its native '
+    + `build: ${kind === 'missing' ? `no ${file} for this platform` : kind === 'notNode' ? 'not in Node'
+      : kind === 'apiVersion' ? `${file} is of another API version: rebuild it (build.sh native)`
+        : `${file} failed to load (${reason})`}`,
   'occt.printed': ({ text, charsLeftOut }) => `OCCT: ${text}${charsLeftOut ? '...' : ''}`,
   'occt.printedLeftOut': ({ count }) => `OCCT: ${count} more messages left out`,
   'occt.facesUnmapped': ({ count }) => `${count} faces without a STEP entity id`,

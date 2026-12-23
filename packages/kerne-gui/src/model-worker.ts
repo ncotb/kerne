@@ -15,7 +15,7 @@
 import './dispose-symbols.ts';
 import dracoWasm from 'draco3dgltf/draco_decoder_gltf.wasm?url';
 import dracoEncoderWasm from 'draco3dgltf/draco_encoder.wasm?url';
-import { coded, type Mesh, type Scene } from '@ncotb/cad-scene';
+import { applyFailing, coded, type Mesh, type Scene } from '@ncotb/cad-scene';
 import { oracleHere } from '@ncotb/kerne-workers';
 import { OpenError, type OpenErrorCode } from './outcomes.ts';
 import type { TextEncoding } from '@ncotb/step-import';
@@ -130,8 +130,14 @@ scope.onmessage = async (e) => {
       const chosen = meshing ? await chooseExportMeshes(scene, { ...last.settings, ...meshing }, msg.workers,
         tessellation, (done, total) => scope.postMessage({ type: 'export-progress', id: msg.id, done, total }))
         : { meshes: new Map<number, Mesh>(), diagnostics: [] };
-      const made = await withExportMeshes(scene, chosen.meshes, () => exportModel(scene, msg.request,
-        { locateFile: () => dracoEncoderWasm }, () => new Promise((r) => setTimeout(r, 0))));
+      const made = await withExportMeshes(scene, chosen.meshes, async (): Promise<Exported> => {
+        // (The parts failing the target: their meshes left out, the export refused, or written as they are.)
+        const applied = meshing ? applyFailing(scene, meshing.target, msg.request.failing) : undefined;
+        if (applied?.refused) return { chunks: [], diagnostics: [applied.diagnostic!], refused: true };
+        const x = await exportModel(scene, msg.request, { locateFile: () => dracoEncoderWasm },
+          () => new Promise((r) => setTimeout(r, 0)));
+        return applied?.diagnostic ? { ...x, diagnostics: [applied.diagnostic, ...x.diagnostics] } : x;
+      });
       const result = { ...made, diagnostics: [...chosen.diagnostics, ...made.diagnostics] };
       const buffers = [...result.chunks, ...(result.bin ? [result.bin] : [])].flatMap((c) =>
         typeof c === 'string' ? [] : [c.buffer as ArrayBuffer]);

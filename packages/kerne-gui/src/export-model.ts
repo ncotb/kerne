@@ -19,6 +19,8 @@ export interface Exported {
   chunks: (string | Uint8Array)[];
   bin?: Uint8Array;
   diagnostics: Diagnostic[];
+  /** Parts failing the target, the export refused (ExportRequest's `failing`): nothing written, `chunks` empty. */
+  refused?: boolean;
 }
 
 /**
@@ -44,7 +46,9 @@ export async function exportModel(scene: Scene, r: ExportRequest,
     return { chunks: pause ? await paced(steps, pause) : drain(steps), diagnostics: x.diagnostics };
   }
   const lines = EXPORT_FORMATS[r.format].lines;
-  const view = exportView(s, { edges: lines && r.edges, curves: lines && r.curves });
+  // (glTF writes a part with nothing to draw, its meshes left out, as a node without a mesh: kerne-cli's `bare`.)
+  const view = exportView(s, { edges: lines && r.edges, curves: lines && r.curves,
+    bare: EXPORT_FORMATS[r.format].gltf });
   const gltf = { name: r.name, doubleSided: r.doubleSided, hidden: r.keepHidden ? 'extension' as const
     : 'omit' as const, unlitLines: r.unlitLines, extras: r.extras, meshRecords: r.extras && r.meshRecords,
   compression: r.compression,

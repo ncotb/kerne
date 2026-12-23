@@ -63,8 +63,11 @@ export type Outcome =
    */
   | { op: 'export'; name: string; ok: true; how: 'saved' | 'downloaded'; bytes: number; bin?: 'saved' | 'skipped';
     warnings: number }
-  /** An export that failed: `lost` where the model worker stopped with the page's meshes (made again then). */
-  | { op: 'export'; name: string; ok: false; lost?: true }
+  /**
+   * An export that failed: `lost` where the model worker stopped with the page's meshes (made again then); `refused`
+   * where parts failed its target and the export was to be refused so.
+   */
+  | { op: 'export'; name: string; ok: false; lost?: true; refused?: true }
   /** Select by ID: the ids found, those not found, and the tokens that aren't ids. */
   | { op: 'selectById'; found: number[]; missing: number[]; bad: string[] }
   /** About's Clear mesh cache: cleared or not. */

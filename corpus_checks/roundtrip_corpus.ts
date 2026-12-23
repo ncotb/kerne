@@ -49,7 +49,7 @@ import { checkHeader, corpusFiles, fileMeshesForExport, plantVerdict, shortName,
   from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
-import { poolBuilds } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -64,7 +64,8 @@ export const LIMITS: Readonly<Record<string, number>> = {
   'gkv311-opencascade-dataset/step/bug24024_slow_import.stp': 600_000,
 };
 
-const OCCT = { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'), export: 'OcctTessellator' };
+const OCCT = { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'), export: 'OcctTessellator',
+  ...backendOptions('kerne-occt') };
 // The process's own meshing pool and workers. (A file LIMITS names gets a pool of its own for its meshing, ended
 // once it's meshed, so its workers don't stay.)
 let tess: PooledTessellator, workers = 1;
@@ -301,7 +302,7 @@ export const check: FileCheck<undefined, Result> = {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader());
+  console.log(await checkHeader(undefined, { backends: ['kerne-occt'] }));
   const maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = corpusFiles(argv[0]);
   const list = all.filter((f) => fs.statSync(f).size <= maxBytes);

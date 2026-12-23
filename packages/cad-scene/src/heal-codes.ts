@@ -128,6 +128,13 @@ export interface HealDiagnosticData {
   /** trimOvershoot: consecutive edges trimmed at their crossing; `dropped` uses' p-curves dropped. */
   'heal.trimOvershoot': { trimmed: { face: number; edges: [number, number]; vertex: number; moved: number;
     tails: [number, number]; tolBefore: number; tolAfter: number }[]; dropped: number };
+  /**
+   * cornerSplit: vertices split at the two crossings of their crossing faces' pairs (`faces` those two, then the two
+   * joining faces the new edge runs in; `edges` each pair's two), the stretch between a new line edge; `dropped`
+   * trimmed uses' p-curves dropped.
+   */
+  'heal.cornerSplit': { split: { vertex: number; faces: number[]; edges: number[]; moved: number[]; tails: number[];
+    length: number; offFaces: number; tolerance: number; tolBefore: number; tolAfter: number[] }[]; dropped: number };
   /** looseSide: loose faces' loops reversed (by their neighbours' side, or against their sense), or left. */
   'heal.looseSide': { faces: Row[]; how: 'byNeighbours' | 'againstSense' | 'undecided' };
   /** vertexSplit: vertices whose uses meet apart, given vertices of their own. */
@@ -376,6 +383,17 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
         + `${n - ex.length} more` : ''})${dropped ? `; ${dropped} trimmed uses' p-curves dropped (not at their edge's `
         + 'parameter and not trimmable)' : ''}`;
   },
+  'heal.cornerSplit': ({ split, dropped }) => {
+    const n = split.length;
+    const ex = split.slice(0, 5).map((x) => `${idOr(x.vertex)} between ${kindId('face', x.faces[0] ?? 0)} and `
+      + `${kindId('face', x.faces[1] ?? 0)} (corners ${p3(x.moved[0] ?? NaN)} and ${p3(x.moved[1] ?? NaN)} mm from `
+      + `it, a new edge ${p3(x.length)} mm long in ${kindId('face', x.faces[2] ?? 0)} and `
+      + `${kindId('face', x.faces[3] ?? 0)}, tolerance ${p2(x.tolerance)})`);
+    return `cornerSplit: ${counted(n, 'vertex', 'vertices')} standing for two corners split at them, the edges `
+      + `crossing there trimmed and the stretch between made a new edge (${ex.join('; ')}${n > ex.length ? `; `
+        + `${n - ex.length} more` : ''})${dropped ? `; ${dropped} trimmed uses' p-curves dropped (not at their `
+        + `edge's parameter and not trimmable)` : ''}`;
+  },
   'heal.looseSide': ({ faces, how }) => {
     const n = faces.length, loose = `looseSide: ${n} loose ${pl(n, 'face', 'faces')} on `;
     switch (how) {
@@ -563,7 +581,8 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.sensesLeft': 'orientShells', 'heal.shellsTurned': 'orientShells', 'heal.shellDisagrees': 'orientShells',
   'heal.shellOrientedBy': 'orientShells', 'heal.shellShares': 'orientShells', 'heal.tightCaught': 'pcurveTight',
   'heal.tightLeft': 'pcurveTight', 'heal.strayPoles': 'strayPole',
-  'heal.trimOvershoot': 'trimOvershoot', 'heal.looseSide': 'looseSide', 'heal.vertexSplit': 'vertexSplit',
+  'heal.trimOvershoot': 'trimOvershoot', 'heal.cornerSplit': 'cornerSplit', 'heal.looseSide': 'looseSide',
+  'heal.vertexSplit': 'vertexSplit',
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
   'heal.edgeSew': 'edgeSew',
   'heal.lineOnVertices': 'lineOnVertices', 'heal.curveFromFaces': 'curveFromFaces',

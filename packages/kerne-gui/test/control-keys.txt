@@ -9,6 +9,7 @@ Settings/Interaction
 Settings/Section
 Settings/Appearances
 Settings/Lighting
+Settings/Import
 Settings/B-Rep Healing
 Settings/B-Rep Meshing
 Settings/B-Rep Healing/Healing fixes
@@ -17,6 +18,8 @@ File/Open File Subtree...
 File/Load Demo or URL...
 File/Save original...
 File/Export...
+File/Save Appearance...
+File/Open Appearance...
 File/About...
 File/Settings...
 View/Show the tree
@@ -117,6 +120,10 @@ Settings/Lighting/AO radius (pixels)
 Settings/Lighting/Depth-peeled transparency
 Settings/Lighting/Maximum layers
 Settings/Lighting/Reset lighting to defaults
+Settings/Import/Drop degenerate triangles
+Settings/Import/Repair nested edges (STEP)
+Settings/Import/Crease angle (3MF, STL, OBJ)
+Settings/Import/Use Import Defaults
 Settings/B-Rep Healing/Heal B-reps
 Settings/B-Rep Healing/Use Healing Defaults
 Settings/B-Rep Healing/Healing fixes/strayPole
@@ -145,6 +152,7 @@ Settings/B-Rep Healing/Healing fixes/finDrop
 Settings/B-Rep Healing/Healing fixes/lineOnVertices
 Settings/B-Rep Healing/Healing fixes/curveFromFaces
 Settings/B-Rep Healing/Healing fixes/edgeSew
+Settings/B-Rep Healing/Healing fixes/cornerSplit
 Settings/B-Rep Healing/Healing fixes/Fit (mm)
 Settings/B-Rep Meshing/Backend
 Settings/B-Rep Meshing/Fallback

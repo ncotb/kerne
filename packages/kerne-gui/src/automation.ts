@@ -24,8 +24,8 @@ import { nodeForPick } from './selection.ts';
 import { contentPath, fromFiles, fromUrl, pickFiles, typedUrl, type Source } from './sources.ts';
 import type { RenderSettings } from './style.ts';
 import type { Ui } from './ui.ts';
-import { backendsFromQuery, deflectionFromQuery, deflectionQuery, fromQuery, healingFromQuery, renderChanges, toQuery,
-  type CameraState, type ViewState } from
+import { backendsFromQuery, deflectionFromQuery, deflectionQuery, fromQuery, healingFromQuery, importFromQuery,
+  renderChanges, toQuery, type CameraState, type ViewState } from
   './view-state.ts';
 import { TARGET, type TessellationSettings } from './tessellation.ts';
 import type { EdgeDetection } from './edges.ts';
@@ -358,6 +358,10 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     const healing = healingFromQuery(params);
     if (healing.meshing) ui.setMeshing(healing.meshing);
     pushAll(problems, healing.problems);
+    // The importers' choices (dropDegenerate=, repairNestedEdges=, creaseAngle=) likewise: the file is read with them.
+    const reading = importFromQuery(params);
+    if (reading.meshing) ui.setMeshing(reading.meshing);
+    pushAll(problems, reading.problems);
     // The backends (backend=, fallback=, minAngle=, keepFailing=) likewise.
     const backends = backendsFromQuery(params, viewer.settings);
     if (backends.meshing) ui.setMeshing(backends.meshing);

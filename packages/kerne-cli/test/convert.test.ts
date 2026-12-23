@@ -9,8 +9,8 @@ import { PassThrough, Readable } from 'node:stream';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { CHECK, coded, type Diagnostic, type ExportView, exportView, hasCode, type Mesh, meshDeflections, type Scene,
-  TARGETS, tessellateScene } from '@ncotb/cad-scene';
+import { CHECK, coded, type Diagnostic, type ExportView, exportView, failingParts, hasCode, type Mesh,
+  meshDeflections, notManifoldParts, type Scene, TARGETS, tessellateScene } from '@ncotb/cad-scene';
 import { glb } from '@ncotb/gltf-export';
 import { exportStep, StepTessellator } from '@ncotb/step-export';
 import { importStep, readMeshRecords } from '@ncotb/step-import';
@@ -19,8 +19,8 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KernePool } from '@ncotb/kerne-workers';
-import { exportMeshesOf, failedParts, failingParts, fallbackOf, listed, notManifoldParts, convert, type ConvertProgress,
-  type ConvertSummary, partsToMesh, summaryText } from '../src/convert.ts';
+import { exportMeshesOf, failedParts, fallbackOf, listed, convert, type ConvertProgress, type ConvertSummary,
+  partsToMesh, summaryText } from '../src/convert.ts';
 import { type RefusalCode, refusalMessage } from '../src/refusals.ts';
 import { assembly, kerneBuilt, cube, load, loadFile, NONE, refusal, refusedWith, root, run, saidWith, sink, skip,
   smlibBuilt, tmp, triangles, wireframe } from './convert-helpers.ts';
@@ -858,12 +858,22 @@ test('convert: --describe-target prints a target\'s levels, meshing limits and f
   // A target, or what applies under one, for STEP's exact geometry, which meshes nothing; the two opt-ins together.
   const stp = path.join(tmp, 'x.stp'), glb = path.join(tmp, 'x.glb');
   for (const [args, option] of [[['--target', 'rendering'], 'target'], [['--manufacturing'], 'manufacturing'],
-    [['--all-or-nothing'], 'all-or-nothing'], [['--keep-failing-faces'], 'keep-failing-faces']] as const) {
+    [['--all-or-nothing'], 'all-or-nothing'], [['--keep-failing-faces'], 'keep-failing-faces'],
+    [['--failing-parts', 'write'], 'failing-parts']] as const) {
     assert.deepEqual(refusal(await run([cube, '-o', stp, ...args])), [1, 'needs', { option, needs: 'meshes' }],
       args.join(' '));
   }
   assert.deepEqual(refusal(await run([cube, '-o', glb, '--all-or-nothing', '--keep-failing-faces'])),
     [1, 'together', { options: ['all-or-nothing', 'keep-failing-faces'] }]);
+  assert.deepEqual(refusal(await run([cube, '-o', glb, '--failing-parts', 'refuse', '--keep-failing-faces'])),
+    [1, 'together', { options: ['failing-parts refuse', 'keep-failing-faces'] }]);
+  assert.deepEqual(refusal(await run([cube, '-o', glb, '--all-or-nothing', '--failing-parts', 'write'])),
+    [1, 'together', { options: ['all-or-nothing', 'failing-parts write'] }]);
+  assert.deepEqual(refusal(await run([cube, '-o', glb, '--failing-parts', 'skip'])), [1, 'notAllowed',
+    { option: 'failing-parts', given: 'skip', allowed: ['leave-out', 'refuse', 'write'] }]);
+  // (With --all-or-nothing, refuse is the same.)
+  assert.notEqual(refusal(await run([cube, '-o', glb, '--all-or-nothing', '--failing-parts', 'refuse']))?.[1],
+    'together');
   // Synonyms that disagree, each named as given; a profile no profile's name.
   for (const [args, code, data] of [
     [['--manufacturing', '--target', 'analysis'], 'targets', { targets: ['manufacturing', 'target analysis'] }],
@@ -928,6 +938,20 @@ test('convert: the target by format (glTF rendering, 3MF and STEP with --step-me
     assert.equal(all.code, 4, all.stderr);
     assert.ok(!fs.existsSync(out));
     assert.deepEqual(partsFailing(all), [['error', 'analysis', ['number'], false]]);
+    // --failing-parts: refuse as --all-or-nothing; leave-out the default; write, the part kept with its mesh (here
+    // every face withheld: nothing to draw), said so.
+    const refused = await run([cube, '-o', out, '-b', 'occt', '--analysis', '--failing-parts', 'refuse', '-j',
+      workers]);
+    assert.deepEqual([refused.code, fs.existsSync(out), partsFailing(refused)], [4, false,
+      [['error', 'analysis', ['number'], false]]]);
+    assert.equal((await run([cube, '-o', out, '-b', 'occt', '--analysis', '--failing-parts', 'leave-out', '-j',
+      workers])).code, 0);
+    assert.deepEqual(fs.readFileSync(out), bytes);
+    const w = await run([cube, '-o', out, '-b', 'occt', '--analysis', '--failing-parts', 'write', '-j', workers]);
+    assert.deepEqual([w.code, partsFailing(w), saidWith(w, 'target.partsFailing')[0]?.data.meshes], [0,
+      [['warning', 'analysis', ['number'], true]], true]);
+    assert.equal((await run([cube, '-o', out, '-b', 'occt', '--analysis', '--failing-parts', 'write', '--strict', '-j',
+      workers])).code, 3);
     // --keep-failing-faces: the faces kept, each still an error, the part whole and passing.
     const k = await run([cube, '-o', out, '-b', 'occt', '--target', 'analysis', '--keep-failing-faces', '--strict',
       '-j', workers]);
