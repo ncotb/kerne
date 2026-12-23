@@ -2183,7 +2183,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           if (p) list.push({ path: t!.detail ? `${p}/${t!.detail}` : p, ...o });
         }
       }
-      missing.push(...ui.setOverrides(list));
+      for (const p of ui.setOverrides(list)) missing.push(p);
       if (r.file.revealAlpha !== undefined) ui.setRender({ revealAlpha: r.file.revealAlpha });
       return { problems: r.diagnostics, missing };
     },

@@ -1113,7 +1113,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       ...onlys.map((node) => ({ node, hidden: false }))];
     const edits = appearanceEdits(scene, entries, { keepScene: !appearance,
       ...(appearance?.revealAlpha !== undefined ? { revealAlpha: appearance.revealAlpha } : {}) });
-    scene.materials.push(...edits.materials);
+    for (const m of edits.materials) scene.materials.push(m);
     scene.overrides = edits.overrides;
     // (Made on another model: its SHA-256, else its name, not the input's.)
     const other = appearance && otherModel(appearance, { name: path.basename(input),

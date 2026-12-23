@@ -38,7 +38,7 @@ export function cliCommand(x: CommandInput): string[] {
   const r = x.request, f = EXPORT_FORMATS[r.format];
   const input = INPUT_FORMATS[formatOf(x.file) ?? 'step'];
   const out = ['kerne-cli', 'convert', x.file, '-o', x.output];
-  const flag = (on: boolean, ...words: string[]) => { if (on) out.push(...words); };
+  const flag = (on: boolean, ...words: string[]) => { if (on) for (const w of words) out.push(w); };
   // The format's options, as the dialog shows them.
   flag(f.lines && r.edges && input.brep, '--with-edges');
   flag(f.lines && r.curves, '--with-curves');
