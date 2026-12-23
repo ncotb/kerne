@@ -180,4 +180,5 @@ if (import.meta.main) {
     + `${totals.triangles}`);
   console.log(`problems ${totals.problems}`);
   for (const p of problems) console.log(`  ${p}`);
+  if (totals.problems) process.exitCode = 1;
 }

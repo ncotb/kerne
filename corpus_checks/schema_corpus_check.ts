@@ -1,6 +1,6 @@
 // Throwaway (phase 1, step 1): check step-schemas dictionary layouts against real Part 21 files, with a crude
 // tokenizer. Usage: node corpus_checks/schema_corpus_check.ts [file-list.txt]. Replace with the real parser once it
-// exists.
+// exists. A survey of the input: what it tallies is the files', never a failure; it fails only on a throw.
 import fs from 'node:fs';
 import { Schema, dictionaryForFileSchema, type SchemaDictionary } from '../packages/step-schemas/src/index.ts';
 import { corpusDir, corpusFiles, repoDir } from './corpus.ts';

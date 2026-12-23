@@ -2,7 +2,8 @@
 // (its MAPPED_ITEMs left out, since what they map is placed separately), and check it: the subset parses without
 // diagnostics (but step.textEncoding where the file's text needed an encoding: the subset is parsed in the file's),
 // every instance in it equals the source's (the root minus its mapped items), and every reference it lacks is
-// dangling in the source too.
+// dangling in the source too. A subset's diagnostic the file has too is the input's, tallied but not a failure;
+// exit 1 on any failure.
 // Usage: node corpus_checks/subset_corpus.ts [file-list.txt]
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -22,8 +23,10 @@ if (import.meta.main) {
   console.log(await hostLine());
 
   const problems = new Map<string, { n: number; ex: string }>();
-  const note = (k: string, ex: string) => { const p = problems.get(k); if (p) p.n++;
-    else problems.set(k, { n: 1, ex }); };
+  // (Each tallied; failures those that aren't the input's own: what the run exits 1 on.)
+  let failures = 0;
+  const note = (k: string, ex: string, fails = true) => { if (fails) failures++;
+    const p = problems.get(k); if (p) p.n++; else problems.set(k, { n: 1, ex }); };
   let files = 0, subsets = 0, instances = 0, bytes = 0, time = 0, withExclusions = 0;
 
   // The root as the subset should have it: references to excluded ids removed from its lists.
@@ -42,6 +45,7 @@ if (import.meta.main) {
     files++;
     const name = short(path);
     const file = parseStep(fs.readFileSync(path));
+    const inFile = new Set(file.diagnostics.map(diagnosticKey));
     const model = await openModel(file);
     const sem = extractSemantics(model);
     for (const rep of sem.structure.representations.values()) {
@@ -66,8 +70,11 @@ if (import.meta.main) {
       // (In the file's own encoding: a subset is a piece of it, and a guess from the piece's few strings can differ.
       // Given, the parser says so in a step.textEncoding warning, as it does for a file that needed a guess.)
       const parsed = parseStep(sub.bytes, file.textEncoding ? { encoding: file.textEncoding.encoding } : {});
+      // (Not failures: step.textEncoding where the file needed an encoding (the subset parsed in it), and what the
+      // file itself has, a subset carrying the input's own defect.)
       for (const d of parsed.diagnostics) {
-        note(`subset diagnostic: ${diagnosticKey(d)}`, `${name} #${rep.id}: ${d.message}`);
+        note(`subset diagnostic: ${diagnosticKey(d)}`, `${name} #${rep.id}: ${d.message}`,
+          !(d.code === 'step.textEncoding' && file.textEncoding) && !inFile.has(diagnosticKey(d)));
       }
       const excludedIds = new Set([...exclude].map((p) => file.index.ids[p]!));
       let k = 0;
@@ -91,4 +98,6 @@ if (import.meta.main) {
     + `${instances} instances, ${(bytes / 1e6).toFixed(1)} MB; building took ${(time / 1000).toFixed(1)} s`);
   for (const [k, v] of [...problems].sort((a, b) => b[1].n - a[1].n)) console.log(String(v.n).padStart(7), k,
     ' e.g.', v.ex);
+  console.log(`failures ${failures}`);
+  if (failures) process.exitCode = 1;
 }

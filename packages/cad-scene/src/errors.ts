@@ -14,6 +14,9 @@ import type { TessellationProgress, TessellationResult } from './tessellator.ts'
 export type PoolErrorCode = 'timeout' | 'cpuTimeout' | 'disposed' | 'workerLost' | 'jobFailed' | 'trap'
   | 'buildRefused';
 
+/** A step a tidy request takes (tidy.ts's tidySteps), in the order it takes them. */
+export type TidyStep = 'compose' | 'zip' | 'join' | 'fill' | 'orient' | 'report' | 'edgeIds';
+
 /** A PoolError's or TessellationError's fields beside its message. */
 export interface PoolErrorFields {
   /** A job's function (JobSpec's `export`); absent for a tessellation request. */
@@ -33,6 +36,8 @@ export interface PoolErrorFields {
    * itself can't cross the thread. A MeshJudgeError or AreaOracleError is rethrown as itself instead (kerne-workers).
    */
   thrownCode?: string;
+  /** A tidy's (cad-scene's poolTidier): the steps it was taking. */
+  tidySteps?: TidyStep[];
 }
 
 /**
@@ -49,6 +54,7 @@ export class PoolError extends Error implements PoolErrorFields {
   readonly exitCode?: number;
   readonly build?: PoolErrorFields['build'];
   readonly thrownCode?: string;
+  readonly tidySteps?: TidyStep[];
 
   constructor(message: string, code: PoolErrorCode, fields: PoolErrorFields = {}) {
     super(message);
@@ -61,6 +67,7 @@ export class PoolError extends Error implements PoolErrorFields {
     if (fields.exitCode !== undefined) this.exitCode = fields.exitCode;
     if (fields.build !== undefined) this.build = fields.build;
     if (fields.thrownCode !== undefined) this.thrownCode = fields.thrownCode;
+    if (fields.tidySteps !== undefined) this.tidySteps = [...fields.tidySteps];
   }
 }
 
@@ -177,5 +184,6 @@ export function thrownData(e: Error): Thrown {
   if (!(e instanceof PoolError || e instanceof TessellationError)) return { error: e.message };
   return { error: e.message, errorCode: e.code, ...(e.timeoutMs !== undefined ? { timeoutMs: e.timeoutMs } : {}),
     ...(e instanceof PoolError && e.signal !== undefined ? { signal: e.signal } : {}),
-    ...(e instanceof PoolError && e.exitCode !== undefined ? { exitCode: e.exitCode } : {}) };
+    ...(e instanceof PoolError && e.exitCode !== undefined ? { exitCode: e.exitCode } : {}),
+    ...(e instanceof PoolError && e.tidySteps !== undefined ? { tidySteps: [...e.tidySteps] } : {}) };
 }

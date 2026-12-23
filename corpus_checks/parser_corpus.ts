@@ -1,4 +1,6 @@
 // Phase 1 step 2: parse and fully decode every corpus file; re-run the step 1 schema slot check with the real parser.
+// A survey of the input: what it tallies (the parser's diagnostics, decode errors, entities and attributes against
+// the schemas) is the files', never a failure; it fails only on a throw.
 // Usage: node corpus_checks/parser_corpus.ts [file-list.txt]
 import fs from 'node:fs';
 import { parseStep, type Value } from '../packages/step-parser/src/index.ts';

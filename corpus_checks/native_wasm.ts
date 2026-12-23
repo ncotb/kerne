@@ -458,5 +458,6 @@ if (import.meta.main) {
     console.log(`planted ${PLANT}: ${all.plantedSeen} of ${all.plantedParts} parts seen`);
     for (const m of all.plantedMissed.slice(0, 20)) console.log(`  missed: ${m}`);
     plantVerdict(all.plantedParts, all.plantedSeen);
-  }
+  // (A planted run's problems are its plants': plantVerdict decides.)
+  } else if (problems.length) process.exitCode = 1;
 }

@@ -6,7 +6,7 @@ import { coded, type DiagnosticCode, type DiagnosticData, idsNamed, type Named, 
 const of = (kind: NamedKind) => (...ids: number[]): Named[] => ids.map((id) => ({ kind, id }));
 const face = of('face'), edge = of('edge'), vertex = of('vertex'), shell = of('shell'), curve = of('curve'),
   body = of('body');
-const coedge = of('coedge'), point = of('point'), entity = of('entity');
+const coedge = of('coedge'), point = of('point'), entity = of('entity'), loop = of('loop');
 const row = (id: number, r = 0) => ({ id, row: r });
 const ce = (c: number, e: number) => ({ coedge: c, edge: e });
 const target = { name: 'rendering', minAngle: 10 };
@@ -192,6 +192,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     [{ problem: { kind: 'unsupported', what: 'shell', types: ['X'] }, count: 1, ids: [65] }, shell(65)],
     [{ problem: { kind: 'unsupported', what: 'toString', types: ['X'] }, count: 1, ids: [65] }, entity(65)],
     [{ problem: { kind: 'seams', count: 4 }, count: 1, ids: [] }, []],
+    [{ problem: { kind: 'loopNotChained' }, count: 1, ids: [66] }, loop(66)],
     [{ nestedRepaired: { edge: 66, element: 67, curve: 68, vertices: [69, 70] } },
       [...coedge(66, 67), ...edge(68), ...vertex(69, 70)]],
     [{ text: 't', from: { code: 'brep.faceSegmentNoEnds', data: { id: 71 } } }, face(71)],
@@ -206,7 +207,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'import.tessellationClaimed': [[{}, []]],
   'import.meshRecordsRefused': [[{ why: 'digest' }, []]],
   'import.styleByContext': [[{ kind: 'notChain' }, []]],
-  'import.emptyAssemblies': [[{ count: 1 }, []]],
+  'import.emptyAssemblies': [[{ count: 1, ids: [] }, []], [{ count: 2, ids: [4, 9] }, [...entity(4), ...entity(9)]]],
   'import.stretchesBaked': [[{ placements: 1, parts: 1, components: 1 }, []]],
   'import.brepNotStretched': [[{}, []]],
   'import.brepStretched': [[{ text: 't', code: 'brep.curve2Refused', data: { row: 1, id: 77, why: 'conicMirrored' } },

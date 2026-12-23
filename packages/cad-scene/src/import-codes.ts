@@ -70,6 +70,7 @@ const BREP_WORDS = {
   loopEdgeUnread: 'a loop with an edge that can\'t be read (the loop left out)',
   edgePcurves: 'an edge with more than two p-curves on one surface (none used)',
   loopEmpty: 'an empty edge loop (left out)',
+  loopNotChained: 'an edge loop whose edges don\'t meet at a shared vertex (read as the file gives it)',
   vertexLoopNoVertex: 'a vertex loop without its vertex (left out)',
   polyLoopNoPoints: 'a poly loop without its points',
   faceNoSurface: 'a face whose surface can\'t be read (left out)',
@@ -164,9 +165,9 @@ export interface ImportDiagnosticData {
   /** A context-dependent style whose context isn't a chain of occurrence placements (left out). */
   'import.styleContext': Record<string, never>;
   /**
-   * What reading a part's B-rep model said: a problem met `count` times, its first `ids`; an oriented edge nested in
-   * another repaired (repairNestedEdges); or a diagnostic it carries (cad-brep's builder's, step-parser's), `text` its
-   * words and `from` its code and data.
+   * What reading a part's B-rep model said: a problem met `count` times, the `ids` of those met at an instance (all
+   * of them; the words name the first few); an oriented edge nested in another repaired (repairNestedEdges); or a
+   * diagnostic it carries (cad-brep's builder's, step-parser's), `text` its words and `from` its code and data.
    */
   'import.brep': { problem: BrepProblem; count: number; ids: number[] } | { nestedRepaired: NestedRepaired }
     | { text: string; from: { code: string; data: unknown } };
@@ -191,8 +192,11 @@ export interface ImportDiagnosticData {
   'import.meshRecordsRefused': { why: MeshRecordsRefusal };
   /** A style by context, by `kind`. */
   'import.styleByContext': { kind: StyleByContext };
-  /** Components with nothing drawn beneath them, `count` of them, left out (empty.ts). */
-  'import.emptyAssemblies': { count: number };
+  /**
+   * Components with nothing drawn beneath them, `count` of them, left out (empty.ts); `ids` their source ids (a STEP
+   * product definition's, say), all of them.
+   */
+  'import.emptyAssemblies': { count: number; ids: number[] };
   /**
    * Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts
    * and `components` of components (rigid.ts).
@@ -354,11 +358,15 @@ const nestedWords = (x: NestedRepaired) => `oriented edge #${x.edge}'s edge_elem
   + `(#${x.element}; Part 42's wr1) and its loop doesn't chain there: edge curve #${x.curve}, the one no oriented edge `
   + `uses joining the gap's vertices #${x.vertices[0]} and #${x.vertices[1]}, used in its place (repairNestedEdges)`;
 
+/** How many of import.brep's ids its words name (its data has them all). */
+const BREP_IDS_SHOWN = 5;
+
 /** import.brep's words after "B-rep model: ". */
 export function brepWords(x: ImportDiagnosticData['import.brep']): string {
   if ('text' in x) return x.text;
   if ('nestedRepaired' in x) return nestedWords(x.nestedRepaired);
-  const ids = x.ids.length ? ` (#${x.ids.join(', #')}${x.count > x.ids.length ? ', ...' : ''})` : '';
+  const shown = x.ids.slice(0, BREP_IDS_SHOWN);
+  const ids = shown.length ? ` (#${shown.join(', #')}${x.count > shown.length ? ', ...' : ''})` : '';
   return `${x.count === 1 ? '' : `${x.count} x `}${brepProblemWords(x.problem)}${ids}`;
 }
 
@@ -424,8 +432,8 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.meshRecordsRefused': ({ why }) => `a mesh's records not read (${RECORDS_REFUSAL_WORDS[why]}); the mesh `
       + 'kept without them',
     'import.styleByContext': ({ kind }) => STYLE_BY_CONTEXT_WORDS[kind],
-    'import.emptyAssemblies': ({ count: n }) => `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
-      + '(nothing drawn beneath) left out',
+    'import.emptyAssemblies': ({ count: n, ids }) => `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
+      + `(nothing drawn beneath) left out${ids.length ? ` (${namedIds(ids)})` : ''}`,
     'import.stretchesBaked': ({ placements, parts, components }) => `${placements} placements mirrored, scaled or `
       + `sheared: their stretches baked into ${parts} copies of parts and ${components} of components`,
     'import.brepNotStretched': () => 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its '

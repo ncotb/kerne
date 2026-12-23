@@ -5,8 +5,11 @@
 import { coded } from './codes.ts';
 import type { InstanceOverride, Scene } from './scene.ts';
 
-/** Removes the scene's empty components (in place); how many it removed. */
-export function dropEmptyComponents(scene: Scene): number {
+/**
+ * Removes the scene's empty components (in place); how many it removed. `removedIds`, if given, gets the removed
+ * components' source ids, in their order.
+ */
+export function dropEmptyComponents(scene: Scene, removedIds?: number[]): number {
   const n = scene.components.length;
   // 1 empty, 2 not, 0 unknown; a component met again on its own path (a cycle) counts as not empty.
   const state = new Uint8Array(n);
@@ -25,6 +28,9 @@ export function dropEmptyComponents(scene: Scene): number {
   for (let c = 0; c < n; c++) if (!empty(c)) keep.push(c);
   const removed = n - keep.length;
   if (!removed) return 0;
+  if (removedIds) {
+    for (let c = 0; c < n; c++) if (state[c] === 1) for (const s of scene.components[c]!.sources) removedIds.push(s.id);
+  }
   const newIndex = new Int32Array(n).fill(-1);
   keep.forEach((c, i) => { newIndex[c] = i; });
   // Each kept occurrence's new place among its siblings, per list (roots, and each component's children).
@@ -62,8 +68,9 @@ export function dropEmptyComponents(scene: Scene): number {
 
 /** dropEmptyComponents with its diagnostic: what importers call. */
 export function dropEmptyAssemblies(scene: Scene): void {
-  const n = dropEmptyComponents(scene);
+  const ids: number[] = [];
+  const n = dropEmptyComponents(scene, ids);
   if (n) {
-    scene.diagnostics.push(coded('info', 'import.emptyAssemblies', { count: n }));
+    scene.diagnostics.push(coded('info', 'import.emptyAssemblies', { count: n, ids }));
   }
 }

@@ -291,4 +291,5 @@ if (import.meta.main) {
     `  ${mb(n)} MB, ${(ms / 1000).toFixed(1)} s  ${f}`);
   console.log(`problems ${totals.problems}`);
   for (const p of problems) console.log(`  ${p}`);
+  if (totals.problems) process.exitCode = 1;
 }
