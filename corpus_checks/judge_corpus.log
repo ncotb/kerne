@@ -1,36 +1,36 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 6.9; speed 6031 on 1 thread, 74871 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.7; speed 6088 on 1 thread, 72693 on 18
 runner: IDLE_MS=0, the watchdog off
 builds: tess-kerne WebAssembly, cad-geom WebAssembly, cad-oracle WebAssembly (RUN_AS=wasm)
 judge kerne, medium profile (0.1 mm, 0.2617993877991494 rad), healing on: 517 files (0 skipped), 3258 part meshings (6 not meshed: cpuTimeout 4, failed 2), 85809 faces with triangles
   not judged: distance 8, angle 2134
   the judge's distance over the limit max(d, tol), by tess-kerne's check:
-    bounded (bounded face): <=1 55152, <=1.1 1, <=2 0, >2 0
+    bounded (bounded face): <=1 55500, <=1.1 1, <=2 0, >2 0
     bounded (sampled face): <=1 306, <=1.1 0, <=2 0, >2 0
     measured (bounded face): <=1 27386, <=1.1 0, <=2 0, >2 0
-    sampled (bounded face): <=1 60, <=1.1 0, <=2 5, >2 1
-    sampled (sampled face): <=1 2887, <=1.1 1, <=2 1, >2 1
-  past tess-kerne's bound or measure, confirmed by the search over the domain: 0; past the limit where it passed by samples, confirmed: 0; the judge overstating (within them by that search): 2 and 0; re-checked in 0.1 s
-  the judge's distance over tess-kerne's value where it has one: <=1 57610, <=1.1 767, <=2 3320, >2 14345
+    sampled (bounded face): <=1 23, <=1.1 0, <=2 5, >2 1
+    sampled (sampled face): <=1 2576, <=1.1 1, <=2 1, >2 1
+  past tess-kerne's bound or measure, confirmed by the search over the domain: 0; past the limit where it passed by samples, confirmed: 0; the judge overstating (within them by that search): 3 and 0; re-checked in 0.1 s
+  the judge's distance over tess-kerne's value where it has one: <=1 57957, <=1.1 767, <=2 3010, >2 14308
   the judge's angle over the angular deflection, by tess-kerne's normal check:
     bounded (bounded face): <=1 36705, <=1.1 3, <=2 0, >2 8
     bounded (sampled face): <=1 1582, <=1.1 0, <=2 0, >2 0
     measured (bounded face): <=1 29963, <=1.1 0, <=2 0, >2 0
-    sampled (bounded face): <=1 13025, <=1.1 759, <=2 70, >2 18
-    sampled (sampled face): <=1 1469, <=1.1 20, <=2 27, >2 26
+    sampled (bounded face): <=1 13336, <=1.1 759, <=2 70, >2 18
+    sampled (sampled face): <=1 1158, <=1.1 20, <=2 27, >2 26
   the judge's angle past 1.1 x where tess-kerne passed it, by surface: bspline, tess-kerne's record no turned 43; torus, tess-kerne's record no turned 27; bspline, tess-kerne's record counts turned 3; cone, tess-kerne's record no turned 1
   the angle not judged, by why: thin 1605; at a pole or apex 328; no foot resolved 136; at a pole or apex + thin 59; thin + side of 90 deg uncertain 6
   thin triangles' samples on an uncertain side of 90 deg: 12117 on 201 faces; corners taken at their feet by an edge's or vertex's tolerance: 133802
-  time: the judge 380.7 s; tess-kerne's meshing, summed over requests as its pool timed them: wall 1613.2 s (from posting to a worker to the result), CPU 1525.2 s (the worker's); the judge 0.236 x the wall, 0.250 x the CPU
+  time: the judge 380.0 s; tess-kerne's meshing, summed over requests as its pool timed them: wall 1613.4 s (from posting to a worker to the result), CPU 1525.3 s (the worker's); the judge 0.236 x the wall, 0.249 x the CPU
   files whose meshing's summed wall passes their workers x the file's time: 0
   55671395 samples (55585536 local tries, 37800 windows, 94860 searches over the domain), 16463975 triangles
   the boundary test: 49312851 steps; its loop in JavaScript 0.7 s, 0.18 % of the judge's time
-    gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: 726002 triangles, judge 3.5 s, boundary 0.67 %, meshing 88.8 s wall
-    gkv311-opencascade-dataset/step/2.stp #322: 418722 triangles, judge 2.0 s, boundary 0.55 %, meshing 25.2 s wall
-    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483: 361540 triangles, judge 5.6 s, boundary 0.20 %, meshing 16.0 s wall
-    gkv311-opencascade-dataset/step/bug31711.stp #11: 347240 triangles, judge 14.2 s, boundary 0.09 %, meshing 43.8 s wall
-    gkv311-opencascade-dataset/step/bug24593_281946.stp #13: 286482 triangles, judge 2.7 s, boundary 0.21 %, meshing 64.9 s wall
-    gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282: 276288 triangles, judge 0.9 s, boundary 0.74 %, meshing 18.5 s wall
-    gkv311-opencascade-dataset/step/bug24594_284965.stp #13: 267918 triangles, judge 2.0 s, boundary 0.97 %, meshing 27.5 s wall
+    gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: 726002 triangles, judge 3.5 s, boundary 0.68 %, meshing 89.1 s wall
+    gkv311-opencascade-dataset/step/2.stp #322: 418722 triangles, judge 2.0 s, boundary 0.57 %, meshing 25.2 s wall
+    gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483: 361540 triangles, judge 5.5 s, boundary 0.21 %, meshing 16.0 s wall
+    gkv311-opencascade-dataset/step/bug31711.stp #11: 347240 triangles, judge 14.2 s, boundary 0.10 %, meshing 44.0 s wall
+    gkv311-opencascade-dataset/step/bug24593_281946.stp #13: 286482 triangles, judge 2.7 s, boundary 0.21 %, meshing 65.1 s wall
+    gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282: 276288 triangles, judge 0.9 s, boundary 1.15 %, meshing 18.4 s wall
+    gkv311-opencascade-dataset/step/bug24594_284965.stp #13: 267918 triangles, judge 2.0 s, boundary 0.27 %, meshing 27.5 s wall
     gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: 264882 triangles, judge 22.1 s, boundary 0.06 %, meshing 49.4 s wall
   750 s, 6 processes
 
@@ -43,7 +43,7 @@ judge kerne, medium profile (0.1 mm, 0.2617993877991494 rad), healing on: 517 fi
        8 distance not judged  e.g. gkv311-opencascade-dataset/step/trj7_c2-al-214.stp #50 face #18; gkv311-opencascade-dataset/step/trj7_c2-td-203.stp #1001 face #208; gkv311-opencascade-dataset/step/trj7_c2-td-203.stp #1001 face #241; gkv311-opencascade-dataset/step/trj7_c2-td-203.stp #1001 face #903; gkv311-opencascade-dataset/step/trj7_c2-td-203.stp #1001 face #982; gkv311-opencascade-dataset/step/trj7_c2-db-214.stp #233 face #132
        6 angle not judged: thin + side of 90 deg uncertain  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #469385 (cylinder); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #35835 (cylinder); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #225691 (cylinder); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #183063 (cylinder); gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 face #23931 (plane); gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 face #24665 (plane)
        4 tess-kerne: part not meshed (cpuTimeout)  e.g. gkv311-opencascade-dataset/step/bug28366_fuselage.stp #368; gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9; gkv311-opencascade-dataset/step/as1_motor.step #6322; gkv311-opencascade-dataset/step/as1_motor.step #1070
+       3 the judge overstating past tess-kerne's bound (within it by the search over the domain)  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #429632: 0.08717 (exact 0.002908) against 0.04868; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #22387: 0.08718 (exact 0.002904) against 0.04868; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #16595 face #20697: 0.07069 (exact 0.0003024) against 0.0004426
        3 the judge's angle past 1.1 x where tess-kerne passed it: bspline, tess-kerne's record counts turned  e.g. gkv311-opencascade-dataset/step/bug24594_284965.stp #13 face #53: 175.75 deg; gkv311-opencascade-dataset/step/bug24594_284965.stp #13 face #59: 161.01 deg; gkv311-opencascade-dataset/step/bug24594_284965.stp #13 face #62: 157.15 deg
-       2 the judge overstating past tess-kerne's bound (within it by the search over the domain)  e.g. gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #429632: 0.08717 (exact 0.002908) against 0.04868; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #22387: 0.08718 (exact 0.002904) against 0.04868
        2 tess-kerne: part not meshed (failed)  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775
        1 the judge's angle past 1.1 x where tess-kerne passed it: cone, tess-kerne's record no turned  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #16595 face #20697: 118.36 deg
