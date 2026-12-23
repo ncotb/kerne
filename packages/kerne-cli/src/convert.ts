@@ -13,6 +13,7 @@
 //   is meshed or written as a mesh unless --step-meshes asks for meshes (without, a part without a B-rep isn't
 //   written). A summary and the diagnostics go to standard error.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,13 +25,14 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   chooseFileMeshes, judgeFileMeshes, judgeMeshJob, measureScene, type MeshJudger, poolJudge, poolMeasurer,
   tessellateScene,
   type Criterion, type Deflections,
-  type Diagnostic, type ExpectedFrom, type Mesh,
+  type Diagnostic, type ExpectedFrom, type Mesh, applyFailing, type FailingParts, appearanceEdits, type AppearanceEntry,
+  type AppearanceFile, otherModel, readAppearance, type TreeNodeRef,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
-import { formatOf, importModel, INPUT_FORMAT_NAMES, INPUT_FORMATS, type InputFormat, type ModelInput,
-  resourcesNamed } from '@ncotb/importers';
+import { DEFAULT_IMPORT_CHOICES, formatOf, type ImportChoices, importModel, INPUT_FORMAT_NAMES, INPUT_FORMATS,
+  type InputFormat, type ModelInput, resourcesNamed, withImportChoices } from '@ncotb/importers';
 import { obj } from '@ncotb/obj-export';
 import { stl } from '@ncotb/stl-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
@@ -99,6 +101,8 @@ interface FormatOptions {
   unit?: number;
   /** STL: ASCII rather than binary. */
   stlAscii: boolean;
+  /** OBJ: its up axis, Y (the usual) or the scene's Z. */
+  objUp: 'y' | 'z';
 }
 
 interface Written {
@@ -180,7 +184,7 @@ const FORMATS: Record<string, Format> = {
     refuses: ['unlit-lines', 'double-sided', 'keep-empty', 'extras'],
     notForName: 'obj',
     write: (scene, view, o) => {
-      const r = obj(scene, view, { mtl: o.sidecar, hidden: o.keepHidden ? 'keep' : 'omit',
+      const r = obj(scene, view, { mtl: o.sidecar, up: o.objUp, hidden: o.keepHidden ? 'keep' : 'omit',
         ...(o.unit !== undefined ? { unit: o.unit } : {}) });
       return { chunks: r.chunks, ...(r.mtl ? { sidecar: r.mtl } : {}), diagnostics: r.diagnostics };
     },
@@ -196,7 +200,8 @@ type ConvertOption = 'with-edges' | 'with-curves' | 'unlit-lines' | 'double-side
  */
 const BREP_OPTIONS = ['backend', 'fallback', 'min-angle', 'cap-ceiling', 'keep-failing', 'run-as', 'profile',
   ...MESH_PROFILE_NAMES, 'deflection', 'angular-deflection', 'edge-angular-deflection', 'with-edges', 'heal',
-  'no-heal', 'heal-on', 'heal-off', 'heal-fit', 'timeout', 'cache', 'cache-size', 'encoding'] as const;
+  'no-heal', 'heal-on', 'heal-off', 'heal-fit', 'timeout', 'cache', 'cache-size', 'encoding',
+  'no-repair-nested-edges'] as const;
 
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
@@ -342,6 +347,7 @@ ${PROFILE_LINES}
       --3mf-surfaces       3MF: meshes that aren't closed manifolds, and parts the source says are open, as
                            surface objects instead of left out
       --stl-ascii          STL: ASCII rather than binary
+      --obj-up <y|z>       OBJ: the up axis written, Y (the default: as most OBJ readers take it) or the model's Z
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
       --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
@@ -351,6 +357,19 @@ ${PROFILE_LINES}
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
+      --no-drop-degenerate keep the file's triangles with two corners at one position (default: dropped, an info
+                           each part)
+      --no-repair-nested-edges
+                           STEP: read an ORIENTED_EDGE nested in another (Part 42 forbids it) as it is, rather
+                           than as the edge that joins its loop's gap (default: repaired, a warning each)
+      --crease-angle <deg> 3MF, STL and OBJ input: edges between triangles whose normals differ by more than this
+                           shade sharp, 0 to 180 (default ${DEFAULT_IMPORT_CHOICES.creaseAngle})
+      --appearance <file>  the viewer's hiding, opacity and reveal (its Save Appearance...): overrides by node key,
+                           the whole of the appearance (the file's own hiding replaced); a key naming nothing
+                           warned of and left out
+      --hide <key>         hide this node (repeatable), after --appearance's: a key is a tree path (as
+                           --subtree's), or #<id> a scene id's placements, with a part's faces/face#<id> below it
+      --only <key>         only these nodes shown (repeatable): every other top hidden, in the model's frame
       --subtree <path>     only this node of the model's tree and what's beneath it, in its own frame (its placement
                            the identity); a tree path, as the viewer's Copy Tree Path gives it: names from the top
                            joined by /, the k-th sibling of a name name:k; only it is healed, meshed and written
@@ -400,7 +419,8 @@ ${PROFILE_LINES}
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default ${DEFAULT_FILE_BYTES / 2 ** 20})
       --strict             exit 3 if anything was withheld or left out: a face in error withheld, a part
-                           written without meshes (the output is written all the same)
+                           written without meshes, an appearance key naming nothing (the output is written all the
+                           same)
       --target <name>, ${TARGET_SWITCHES}
                            what the meshes are for (cad-scene's README): the target's meshing limits asked of the
                            backends, each face's mesh chosen between the backend's and the fallback's by its
@@ -408,7 +428,11 @@ ${PROFILE_LINES}
                            mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
                            counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
                            and STEP with --step-meshes manufacturing, glTF rendering)
-      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --failing-parts <leave-out|refuse|write>
+                           the parts failing the target: written without their meshes (leave-out, the default),
+                           the run failed (refuse: exit 4, nothing written), or written with them all the same
+                           (write); each way said in a warning, or refuse's error
+      --all-or-nothing     --failing-parts refuse
       --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
                            rather than withheld; not with --all-or-nothing
       --describe-target <name>
@@ -432,10 +456,11 @@ ${PROFILE_LINES}
  * registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
  */
 async function importScene(input: string, stdin: Readable, format: InputFormat, name: string,
-  encoding: TextEncoding | 'auto'): Promise<Scene> {
+  encoding: TextEncoding | 'auto', choices: Partial<ImportChoices>): Promise<Scene> {
+  const opts = withImportChoices(choices);
   if (format === 'step') {
     const source = input === '-' ? (Readable.toWeb(stdin) as ReadableStream<Uint8Array>) : fs.readFileSync(input);
-    return (await importStep(await readStep(source, { encoding }), { heal: { heal: false } })).scene;
+    return (await importStep(await readStep(source, { encoding }), { ...opts.step, heal: { heal: false } })).scene;
   }
   // (Copies: a Buffer from readFileSync may view a pooled ArrayBuffer, which glTF-Transform reads whole.)
   const bytes = input === '-' ? await bytesOf(stdin) : new Uint8Array(fs.readFileSync(input));
@@ -454,7 +479,18 @@ async function importScene(input: string, stdin: Readable, format: InputFormat, 
     }
   }
   const model: ModelInput = { format, bytes, resources, name };
-  return importModel(model);
+  return importModel(model, opts);
+}
+
+/** A file's SHA-256 (hex), read in pieces. */
+function fileSha256(file: string): string {
+  const hash = createHash('sha256'), fd = fs.openSync(file, 'r'), buf = Buffer.alloc(1 << 20);
+  try {
+    for (let n; (n = fs.readSync(fd, buf)) > 0;) hash.update(buf.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
 }
 
 /** A stream's bytes, whole. */
@@ -538,12 +574,16 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         '3mf-assembly': { type: 'boolean', default: false },
         '3mf-surfaces': { type: 'boolean', default: false },
         'stl-ascii': { type: 'boolean', default: false },
+        'obj-up': { type: 'string' },
         'step-schema': { type: 'string' },
         encoding: { type: 'string' },
         subtree: { type: 'string' },
         'step-meshes': { type: 'boolean', default: false },
         heal: { type: 'boolean', default: false },
         'no-heal': { type: 'boolean', default: false },
+        'no-drop-degenerate': { type: 'boolean', default: false },
+        'no-repair-nested-edges': { type: 'boolean', default: false },
+        'crease-angle': { type: 'string' },
         'heal-on': { type: 'string' },
         'heal-off': { type: 'string' },
         'heal-fit': { type: 'string' },
@@ -555,6 +595,10 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         strict: { type: 'boolean', default: false },
         target: { type: 'string' },
         'all-or-nothing': { type: 'boolean', default: false },
+        'failing-parts': { type: 'string' },
+        appearance: { type: 'string' },
+        hide: { type: 'string', multiple: true },
+        only: { type: 'string', multiple: true },
         'keep-failing-faces': { type: 'boolean', default: false },
         'describe-target': { type: 'string' },
         verbose: { type: 'boolean', short: 'v', default: false },
@@ -607,6 +651,10 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const brepOnly = BREP_OPTIONS.find((f) => (o as Record<string, unknown>)[f] !== undefined
     && (o as Record<string, unknown>)[f] !== false);
   if (!brepInput && brepOnly) return no('needsBrep', { option: brepOnly, format: inputFormat });
+  if (o['crease-angle'] !== undefined && !INPUT_FORMATS[inputFormat].creases) {
+    return no('needsCreases', { option: 'crease-angle', format: inputFormat,
+      formats: INPUT_FORMAT_NAMES.filter((f) => INPUT_FORMATS[f].creases) });
+  }
   const backendName = o.backend ?? 'kerne';
   const gltfGiven = (['gltf-separate-bin', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing',
     'gltf-manifold'] as const).find(
@@ -633,6 +681,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('onlyFor', { option: 'gltf-separate-bin', format: 'gltfFile' });
   }
   if (o['stl-ascii'] && formatName !== 'stl') return no('onlyFor', { option: 'stl-ascii', format: 'stl' });
+  const objUp = o['obj-up'] ?? 'y';
+  if (objUp !== 'y' && objUp !== 'z') return no('notAllowed', { option: 'obj-up', given: objUp, allowed: ['y', 'z'] });
+  if (o['obj-up'] !== undefined && formatName !== 'obj') return no('onlyFor', { option: 'obj-up', format: 'obj' });
   const refused = format.refuses?.find((f) => o[f]);
   if (refused) return no('notFor', { option: refused, format: format.notForName! });
   const stepGiven = (['step-schema', 'step-meshes'] as const).find((f) => o[f] !== undefined && o[f] !== false);
@@ -661,10 +712,22 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const meshing = !format.step || stepMeshes;
   const targetGiven = targetsGiven[0];
   if (targetGiven && !meshing) return no('needs', { option: targetGiven[1].split(' ')[0]!, needs: 'meshes' });
-  const meshOpt = (['all-or-nothing', 'keep-failing-faces', 'mesh-records'] as const).find((f) => o[f]);
+  // (--all-or-nothing: --failing-parts refuse's other name.)
+  const failingText = o['failing-parts'];
+  const FAILING_WORDS: Record<string, FailingParts> = { 'leave-out': 'leaveOut', refuse: 'refuse', write: 'write' };
+  if (failingText !== undefined && !Object.hasOwn(FAILING_WORDS, failingText)) {
+    return no('notAllowed', { option: 'failing-parts', given: failingText, allowed: Object.keys(FAILING_WORDS) });
+  }
+  if (o['all-or-nothing'] && failingText !== undefined && failingText !== 'refuse') {
+    return no('together', { options: ['all-or-nothing', `failing-parts ${failingText}`] });
+  }
+  const failingChoice: FailingParts = o['all-or-nothing'] ? 'refuse' : FAILING_WORDS[failingText ?? 'leave-out']!;
+  const meshOpt = failingText !== undefined ? 'failing-parts'
+    : (['all-or-nothing', 'keep-failing-faces', 'mesh-records'] as const).find((f) => o[f]);
   if (meshOpt && !meshing) return no('needs', { option: meshOpt, needs: 'meshes' });
-  if (o['all-or-nothing'] && o['keep-failing-faces']) {
-    return no('together', { options: ['all-or-nothing', 'keep-failing-faces'] });
+  if (failingChoice === 'refuse' && o['keep-failing-faces']) {
+    return no('together', { options: [o['all-or-nothing'] ? 'all-or-nothing' : 'failing-parts refuse',
+      'keep-failing-faces'] });
   }
   // (Every mesh is made for a target; none only where nothing is meshed.)
   const target = meshing ? TARGETS[targetGiven?.[0] ?? format.target] : undefined;
@@ -729,7 +792,27 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const timeout = number('timeout', o.timeout, DEFAULT_TIMEOUT_MS / 1000, false);
   const cacheMb = number('cache-size', o['cache-size'], DEFAULT_FILE_BYTES / 2 ** 20, false);
   const healFit = number('heal-fit', o['heal-fit'], PCURVE_FIT_TOLERANCE, true);
+  const creaseAngle = number('crease-angle', o['crease-angle'], DEFAULT_IMPORT_CHOICES.creaseAngle, false);
+  if (creaseAngle > 180) bad ??= new ConvertRefusal('badNumber', { option: 'crease-angle', rule: 'atMost', max: 180 });
+  // (The importers' choices given, the rest their defaults.)
+  const choices: Partial<ImportChoices> = { ...(o['no-drop-degenerate'] ? { dropDegenerate: false } : {}),
+    ...(o['no-repair-nested-edges'] ? { repairNestedEdges: false } : {}),
+    ...(o['crease-angle'] !== undefined ? { creaseAngle } : {}) };
   if (bad) return refuse(bad);
+  // The appearance (--appearance's file, then --hide's and --only's keys): the file read before anything else is.
+  let appearance: AppearanceFile | undefined;
+  if (o.appearance !== undefined) {
+    let text: string;
+    try {
+      text = fs.readFileSync(o.appearance, 'utf8');
+    } catch (e) {
+      return no('read', { input: o.appearance, ...said(e) });
+    }
+    const r = readAppearance(text);
+    const problem = r.diagnostics.find((d) => d.severity === 'error');
+    if (problem) return no('appearance', { file: o.appearance, problem });
+    appearance = r.file;
+  }
   if (!Number.isInteger(workers)) return no('badNumber', { option: 'workers', rule: 'whole' });
   if (capCeiling !== undefined && !Number.isInteger(capCeiling)) {
     return no('badNumber', { option: 'cap-ceiling', rule: 'whole' });
@@ -776,7 +859,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
 
   let scene: Scene;
   try {
-    scene = await importScene(input, io.stdin, inputFormat, name, encoding);
+    scene = await importScene(input, io.stdin, inputFormat, name, encoding, choices);
   } catch (e) {
     return no('read', { input, ...said(e) });
   }
@@ -971,21 +1054,25 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // (Meshed: healing's wall time is in tessellation's; `work` splits them.)
   lap(tess ? 'tessellate' : 'heal');
 
-  // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails, the
-  // parts without a B-rep kept with a file mesh in error then among them (best effort writes those as they are).
+  // The parts failing the target (cad-scene's applyFailing): written without meshes, or with --failing-parts refuse
+  // the run fails, the parts without a B-rep kept with a file mesh in error then among them (best effort writes those
+  // as they are), or with write written with their meshes.
   const asked = minAngle ?? target?.meshing.minAngle;
   // (Each part drawn by its export mesh: the file's chosen, or the one tessellated with forExport.)
   const wanted = { edges: o['with-edges'], curves: o['with-curves'],
     // (glTF writes a part failing its target as a node without a mesh.)
     bare: format.gltf === true };
-  const failing = target ? failingParts(scene, target.name, o['all-or-nothing'] ? chosen?.failing : undefined) : [];
   // (Before the failing parts' export meshes go, read from them: those with faces withheld, for the summary and
-  // --strict; where their triage's expected counts came from, and the parts failing for their mesh, for the summary.)
+  // --strict; where their triage's expected counts came from, for the summary.)
   const withheldParts = target ? scene.parts.flatMap((p, i) => (p.meshForExport?.withheldFaces?.length ? [i] : []))
     : [];
   const withheldFaces = target ? withheldOf(diagnostics) : undefined;
   const expectedFrom = target ? expectedFromOf(scene) : undefined;
-  const notManifold = target ? notManifoldParts(scene, failing, target.name) : [];
+  // (The run refused, or the failing parts' meshes left out, or written: --failing-parts. The parts failing for their
+  // mesh, for the summary.)
+  const applied = target ? applyFailing(scene, target.name, failingChoice, chosen?.failing) : undefined;
+  const failing = applied?.failing ?? [];
+  const notManifold = applied?.notManifold ?? [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     workerBuilds ??= pool?.workerBuilds;
@@ -1003,24 +1090,40 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     }
     if (!o.quiet) io.stderr.write(summaryText(data, diagnostics, o.verbose));
   };
-  const failingRefs = failing.map((part) => {
-    const id = scene.parts[part]!.sources[0]?.id;
-    return id === undefined ? { part } : { part, id };
-  });
-  if (failing.length && o['all-or-nothing']) {
-    diagnostics.unshift(coded('error', 'target.partsFailing', { target: target!.name, parts: failingRefs,
-      written: false }));
+  if (applied?.refused) {
+    diagnostics.unshift(applied.diagnostic!);
     abandon();
     // (The summary's placed parts and triangles those the output would have had.)
     report(4, meshes.size, exportView(scene, wanted), 0);
     return 4;
   }
-  if (failing.length) {
-    diagnostics.unshift(coded('warning', 'target.partsFailing', { target: target!.name, parts: failingRefs,
-      written: true }));
+  if (applied?.diagnostic) diagnostics.unshift(applied.diagnostic);
+  // The appearance: the file's overrides the whole of it (else the scene's own hiding kept), then --hide's keys hidden,
+  // then with --only every top hidden but the keys' nodes (cad-scene's appearanceEdits, as the viewer's export).
+  const hides = o.hide ?? [], onlys = o.only ?? [];
+  let noMatch = false;
+  if (appearance || hides.length || onlys.length) {
+    const paths = new TreePaths(scene);
+    const tops: TreeNodeRef[] = [...(scene.rootParts ?? []).map((_, r) => ({ path: [], ref: r })),
+      ...scene.roots.map((_, i) => ({ path: [i] }))];
+    const topsHidden = onlys.length ? tops.flatMap((t) => {
+      const node = paths.pathOf(t);
+      return node ? [{ node, hidden: true }] : [];
+    }) : [];
+    const entries: AppearanceEntry[] = [...appearance?.overrides ?? [],
+      ...hides.map((node) => ({ node, hidden: true })), ...topsHidden,
+      ...onlys.map((node) => ({ node, hidden: false }))];
+    const edits = appearanceEdits(scene, entries, { keepScene: !appearance,
+      ...(appearance?.revealAlpha !== undefined ? { revealAlpha: appearance.revealAlpha } : {}) });
+    for (const m of edits.materials) scene.materials.push(m);
+    scene.overrides = edits.overrides;
+    // (Made on another model: its SHA-256, else its name, not the input's.)
+    const other = appearance && otherModel(appearance, { name: path.basename(input),
+      ...(input !== '-' ? { sha256: fileSha256(input) } : {}) });
+    if (other) diagnostics.push(other);
+    for (const d of edits.diagnostics) diagnostics.push(d);
+    noMatch = edits.diagnostics.some((d) => d.code === 'appearance.noMatch');
   }
-  // (A failing part written without a mesh: its export mesh gone.)
-  for (const i of failing) delete scene.parts[i]!.meshForExport;
   const view = exportView(scene, wanted);
   let written = 0;
   try {
@@ -1029,7 +1132,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
       meshRecords: o['mesh-records'],
       compression, dracoBits, instancing: o['gltf-instancing'], manifold: o['gltf-manifold'],
-      keepEmpty: o['keep-empty'], stepSchema, stlAscii: o['stl-ascii'],
+      keepEmpty: o['keep-empty'], stepSchema, stlAscii: o['stl-ascii'], objUp,
       // (STEP has a target only with --step-meshes.)
       ...(target ? { stepMeshes: target.name } : {}), ...(unit !== undefined ? { unit } : {}),
     });
@@ -1054,7 +1157,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   lap('export');
 
   // (The parts without a mesh are among the failing: meshed, every part has a target.)
-  const code = o.strict && (failing.length || withheldParts.length) ? 3 : 0;
+  const code = o.strict && (failing.length || withheldParts.length || noMatch) ? 3 : 0;
   report(code, meshing ? meshes.size : undefined, view, written);
   return code;
 }
@@ -1065,37 +1168,6 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
  */
 export function partsToMesh(scene: Scene): number[] {
   return scene.parts.flatMap((p, i) => (p.brep && !p.meshForExport ? [i] : []));
-}
-
-/**
- * The brep parts failing the target named, by their export mesh (`meshForExport`, which tessellateScene clears where a
- * part fails): none, or, under a target whose crit-manifold is an error (manufacturing, analysis), one with a face
- * withheld (`withheldFaces`: a hole) or not a closed, oriented manifold over its closed shells (`defectFaces`); by
- * index. Under rendering a face withheld leaves its part written with a hole. `kept`, the parts without a B-rep kept
- * with a file mesh that has a face in error (chooseFileMeshes' `failing`), are among them.
- */
-export function failingParts(scene: Scene, target: string, kept?: readonly number[]): number[] {
-  const out: number[] = [];
-  const manifold = TARGETS[target as TargetName]?.levels['crit-manifold'].error !== undefined;
-  const meshOnly = new Set(kept);
-  scene.parts.forEach((part, i) => {
-    if (!part.brep) {
-      if (meshOnly.has(i)) out.push(i);
-      return;
-    }
-    const m = part.meshForExport;
-    if (!m || (manifold && (m.withheldFaces?.length || m.defectFaces?.length))) out.push(i);
-  });
-  return out;
-}
-
-/**
- * Of the parts failing the target (failingParts), those failing it for an export mesh not a closed, oriented manifold
- * over its closed shells (Mesh.defectFaces), under a target that makes that an error; by index.
- */
-export function notManifoldParts(scene: Scene, failing: readonly number[], target: string): number[] {
-  if (TARGETS[target as TargetName]?.levels['crit-manifold'].error === undefined) return [];
-  return failing.filter((i) => scene.parts[i]!.meshForExport?.defectFaces?.length);
 }
 
 /** A run's progress in healing and meshing: the parts done and the parts to do of each. */

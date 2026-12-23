@@ -18,7 +18,7 @@ import { chooseFileMeshes, judgeFileMeshes, measureScene, partFeed, partInstance
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
 import { type KernePoolBase, poolTriage } from '@ncotb/kerne-workers/browser';
 import type { GltfImportOptions } from '@ncotb/gltf-import';
-import { importModel, type ModelInput } from '@ncotb/importers';
+import { type ImportChoices, importModel, type ModelInput, withImportChoices } from '@ncotb/importers';
 import type { ImportOptions, ImportProgress, TextEncoding } from '@ncotb/step-import';
 import { OpenError } from './outcomes.ts';
 import { subtreeOf } from './subtree.ts';
@@ -29,7 +29,7 @@ import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
 import { pushAll } from './arrays.ts';
 import { deflectionsOf, healingOf, keepsFailing, limitsOf, minAngleOf, SLOT_OF, slotOf, targetOf, TIDY_MODULE,
-  TRIAGE_MODULE, type Tessellation, type TessellationSettings } from './tessellation.ts';
+  TRIAGE_MODULE, type Tessellation, type TessellationSettings, importChoicesOf } from './tessellation.ts';
 
 /**
  * What meshed a model: the backend's name and version, the workers, the cache's counts (if it was on: since its pool
@@ -138,14 +138,14 @@ export interface ModelSource {
  * the bytes would keep them through the meshing that follows.
  */
 function importTaken(source: ModelSource, gltf: GltfImportOptions,
-  step: Pick<ImportOptions, 'onProgress' | 'heal' | 'encoding'>): Promise<Scene> {
+  step: Pick<ImportOptions, 'onProgress' | 'heal' | 'encoding'>, choices: ImportChoices): Promise<Scene> {
   if (source.encoding) step = { ...step, encoding: source.encoding };
   const input = source.input;
   if (!input) throw new Error('loadModelIn: the source has no input (already taken)');
   source.input = undefined;
   const subtree = source.subtree;
   // (Every format by @ncotb/importers: the STEP importer's progress and healing, glTF's Draco; the rest their own.)
-  return importModel(input, { gltf, step }).then((scene) => {
+  return importModel(input, withImportChoices(choices, { gltf, step })).then((scene) => {
     if (subtree === undefined) return scene;
     const sub = subtreeOf(scene, subtree);
     if (!sub) throw new OpenError('noSubtree', `no node ${subtree} in the file's tree`);
@@ -409,7 +409,7 @@ export async function loadModelIn(source: ModelSource, settings: TessellationSet
     [told, phase] = [now, progress.phase];
     emit({ type: 'importing', progress });
   };
-  const scene = await importTaken(source, gltf, { onProgress, heal: { heal: false } });
+  const scene = await importTaken(source, gltf, { onProgress, heal: { heal: false } }, importChoicesOf(settings));
   if (cancelled()) return;
   ownBuffers(scene);
   // (Kept by the caller, to export and mesh again later.)

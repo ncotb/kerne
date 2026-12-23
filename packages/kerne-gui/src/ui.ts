@@ -6,7 +6,8 @@
 
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
-import { describeTarget, TARGETS } from '@ncotb/cad-scene';
+import { AppearanceKeys, describeTarget, type Diagnostic, otherModel, readAppearance, TARGETS, writeAppearance }
+  from '@ncotb/cad-scene';
 import { controlPath, installControlKeys, keyed, keyOf } from './control-keys.ts';
 import { OpenError, openErrorCode, type Outcome } from './outcomes.ts';
 import { AXIS_VIEWS, type Look, type LookMotion, type ViewName } from './camera.ts';
@@ -34,7 +35,7 @@ import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } fro
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { BACKEND_NAMES, defaultSettings, fallbackFor, knownBackends, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings,
-  TARGET_NAMES, timeoutFor, type TessellationSettings } from './tessellation.ts';
+  TARGET_NAMES, timeoutFor, type TessellationSettings, importChanged, importChoicesOf } from './tessellation.ts';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
 import { nodeLabel, TreePanel } from './tree-panel.ts';
@@ -44,9 +45,12 @@ import { formatOf, INPUT_FORMATS } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
 import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
-import { askExport, rememberedExport, setExportMeshing, typedPast, type TypedRange } from './export-dialog.ts';
-import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, writesMeshes } from './export-formats.ts';
-import { shownEdits } from './export-shown.ts';
+import { askExport, type ExportChoice, rememberedExport, setExportMeshing, typedPast, type TypedRange }
+  from './export-dialog.ts';
+import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, meshingOf, stepMeshesOf, writesMeshes }
+  from './export-formats.ts';
+import { appearanceOf, shownEdits } from './export-shown.ts';
+import { cliCommand, shellLine } from './cli-command.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
@@ -136,6 +140,19 @@ export interface Ui {
   opened(): Promise<unknown>;
   /** The current model's source: its name, size, SHA-256, and its File or URL. */
   source(): Source | undefined;
+  /**
+   * The kerne-cli convert command (its words) that makes the export these choices ask of the model shown, the same
+   * bytes (cli-command.ts): Export's Copy as kerne-cli command. Where the choices apply the viewer's hiding and
+   * opacity, it reads `<model>.appearance.json` beside the model, appearanceText's.
+   */
+  exportCommand(choice: ExportChoice): string[] | undefined;
+  /** The model shown's appearance file (File's Save Appearance...): its overrides, the model, the reveal alpha. */
+  appearanceText(): string | undefined;
+  /**
+   * An appearance file's overrides made the model's (File's Open Appearance...), the whole of them; its reveal alpha
+   * Appearances' Reveal alpha. Resolves with what wasn't applied: the file's problems, the keys naming nothing.
+   */
+  applyAppearance(text: string): Promise<{ problems: Diagnostic[]; missing: string[] }>;
   /** These settings take effect through the controls (which follow). */
   setSections(s: SectionSettings): void;
   setRender(r: Partial<RenderSettings>): void;
@@ -464,6 +481,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // The open model's file, for Save original... and Export... (their controls made with the File folder, below).
   let saving: Source | undefined;
   let saveControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
+  let appearanceControls: { enable(on?: boolean): unknown; disable(): unknown }[] = [];
   let exportControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
   let screenshotControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
   /**
@@ -487,6 +505,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const had = viewer.model?.meshedWith, s = viewer.settings;
     const off = as || fresh || !had?.heal ? [] : !s.heal ? ['healing'] : HEAL_FIXES.filter((f) => had.healFixes[f]
       && !s.healFixes[f]);
+    // (Read with other importers' choices: from the file again.)
+    if (had && importChanged(had, s)) fresh = true;
     const done = open(async () => last, last.name, true, { fresh, off });
     if (before) void done.finally(() => ui.setMeshing(before));
     return done;
@@ -631,13 +651,31 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (!src || !nodes || !graph) return;
     if (viewer.loading) return say(`${src.name}: still loading; export once it's meshed`, true);
     const was = rememberedExport().meshing;
-    const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f));
+    const brep = graph.scene.parts.some((p) => p.brep);
+    const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f),
+      brep, async (c) => {
+        // Copy as kerne-cli command: the command copied, the appearance file it reads saved beside the model.
+        const words = ui.exportCommand(c), text = c.shown ? ui.appearanceText() : undefined;
+        if (!words) return;
+        if (text !== undefined) {
+          const name = words[words.indexOf('--appearance') + 1]!;
+          const how = await saveFile(name, new TextEncoder().encode(text).buffer as ArrayBuffer);
+          if (how === 'cancelled') return say(`not copied: the command reads ${name}, which wasn't saved`, true);
+        }
+        const line = shellLine(words);
+        try {
+          await navigator.clipboard.writeText(line);
+          say(`copied: ${line}`);
+        } catch {
+          say(`the command (not copied: no clipboard here): ${line}`);
+        }
+      });
     if (!choice) return;
     // (B-rep meshing...'s choice, kept for the page's later exports: recorded, so a replay keeps it too.)
     if (choice.meshing && JSON.stringify(choice.meshing) !== JSON.stringify(was)) {
       hooks.onEvent?.({ type: 'exportMeshing', meshing: { ...choice.meshing } });
     }
-    const { shown, meshing, ...options } = choice;
+    const { shown, meshing: _m, target: _t, ...options } = stepMeshesOf(choice, brep);
     const f = EXPORT_FORMATS[choice.format];
     // The model's name without its extension (.stpZ, .glb, ...), or the node's.
     const base = (nodeName && choice.subtree ? nodeName.replace(/[\\/:*?"<>|]/g, '_') : src.name.replace(/\.[^.]*$/,
@@ -659,20 +697,31 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const done = showBusy('exporting', `Exporting ${name}`, 'The view is paused until the file is made.');
       let r;
       try {
-        // (Its meshes meet the meshing chosen for it, else the viewer's with the format's target; parts with none
-        // that do are meshed for it, told as they are.)
+        // (Its meshes meet the meshing chosen for it, else the viewer's, under the target chosen, else the format's;
+        // parts with none that do are meshed for it, told as they are.)
         r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`, mtl: `${base}.mtl`,
           ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}),
-          ...(writesMeshes(options) ? { meshing: meshing ?? exportMeshingOf(viewer.settings, options.format) } : {}) },
+          ...(writesMeshes(options) ? { meshing: meshingOf(choice, (x) => exportMeshingOf(viewer.settings, x)) }
+            : {}) },
         (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
           + 'is made.'));
       } finally {
         done();
       }
+      // (Parts failing the target, the export refused by the dialog's choice: nothing written.)
+      if (r.refused) {
+        say(`${name} not exported: parts fail its target`, true);
+        record({ op: 'export', name, ok: false, refused: true });
+        await showDialog({ key: 'exportRefused', title: `${name} not exported`, error: true,
+          body: ['Parts fail the export\'s target, and the export was to be refused so: nothing was written (the file '
+            + 'chosen, where the browser made one, is left as it made it).', r.diagnostics.filter((d) =>
+            d.severity !== 'info').map((d) => [d.message])], buttons: [{ label: 'OK', value: 'ok', primary: true }] });
+        return;
+      }
       await target.write(r.chunks as BlobPart[]);
       const size = r.chunks.reduce((n, c) => n + (typeof c === 'string' ? new Blob([c]).size : c.length), 0);
-      const warnings = [...edits?.warnings ?? [], ...r.diagnostics.filter((d) => d.severity !== 'info')
-        .map((d) => d.message)];
+      const warnings = [...edits?.warnings ?? [], ...r.diagnostics.filter((d) => d.severity !== 'info')]
+        .map((d) => d.message);
       let bin = '';
       const second = f.second;
       if (r.bin && second) {
@@ -942,6 +991,29 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // lets the page open the save dialog), then made in the model worker (export-model.ts) and written; a .gltf with its
   // buffer beside it asks again for the .bin.
   exportControl = file.add({ export: () => exportFile() }, 'export').name('Export...').disable();
+  // The viewer's hiding, opacity and reveal as an appearance file (cad-scene's; kerne-cli convert's --appearance reads
+  // it), and one opened: its overrides the model's, the whole of them; what it couldn't apply said.
+  appearanceControls = [file.add({ saveAppearance: async () => {
+    const src = saving, text = ui.appearanceText();
+    if (!src || text === undefined) return;
+    const name = `${src.name.replace(/\.[^.]*$/, '') || 'model'}.appearance.json`;
+    const how = await saveFile(name, new TextEncoder().encode(text).buffer as ArrayBuffer);
+    if (how !== 'cancelled') say(`${how === 'saved' ? 'saved' : 'downloaded'} ${name}`);
+  } }, 'saveAppearance').name('Save Appearance...').disable(), file.add({ openAppearance: async () => {
+    let files: File[];
+    try {
+      files = await pickFiles();
+    } catch (e) {
+      return failed('a file', e);
+    }
+    const f = files[0];
+    if (!f) return;
+    const r = await ui.applyAppearance(await f.text());
+    const items = [...r.problems.map((d) => d.message), ...r.missing.map((p) => `${p}: no such node`)];
+    say(`${f.name}: ${items.length ? `applied, but for ${items.length}` : 'applied'}`, r.problems.some((d) =>
+      d.severity === 'error'));
+    if (items.length) await notice('appearanceOpened', `${f.name}: not all applied`, 'What wasn\'t:', items);
+  } }, 'openAppearance').name('Open Appearance...').disable()];
 
   // View: the tree's checkboxes, what's drawn, the view's own buttons, the zooms, then Section and Look Along an
   // Axis (laid out at the end, layOut, once all are made).
@@ -1318,7 +1390,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Each folder's defaults button sets its own settings alone (the device's defaults; keyed as it was first named).
   const defaultsOf = () => defaultSettings(DEVICE_PROFILES[viewer.device]);
   keyed(step.add({ defaults: () => {
-    const { heal: _h, healFixes: _f, healFit: _t, ...meshing } = defaultsOf();
+    const { heal: _h, healFixes: _f, healFit: _t, dropDegenerate: _d, repairNestedEdges: _r, creaseAngle: _c,
+      ...meshing } = defaultsOf();
     assign(meshing);
   } }, 'defaults').name('Use Meshing Defaults'), 'Defaults');
   // Healing (cad-heal), before meshing; its fixes under a disclosure, closed.
@@ -1331,6 +1404,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const { heal, healFixes, healFit } = defaultsOf();
     assign({ heal, healFixes, healFit });
   } }, 'defaults').name('Use Healing Defaults');
+  // The importers' choices (@ncotb/importers' ImportChoices, kerne-cli convert's flags of the same names): the file
+  // is read with them, so Mesh again loads it again where they changed.
+  const reading = sgui.addFolder('Import');
+  reading.add(settings, 'dropDegenerate').name('Drop degenerate triangles');
+  reading.add(settings, 'repairNestedEdges').name('Repair nested edges (STEP)');
+  reading.add(settings, 'creaseAngle', 0, 180, 1).name('Crease angle (3MF, STL, OBJ)');
+  reading.add({ defaults: () => {
+    const { dropDegenerate, repairNestedEdges, creaseAngle } = defaultsOf();
+    assign({ dropDegenerate, repairNestedEdges, creaseAngle });
+  } }, 'defaults').name('Use Import Defaults');
   shown();
 
   // The tree panel: a new one for each model; refreshed (at most once a frame) as meshes arrive.
@@ -1626,6 +1709,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     saving = last;
     saveControl?.enable(!!saving);
     exportControl?.enable(!!saving);
+    for (const c of appearanceControls) c.enable(!!saving);
     screenshotControl?.enable(!!saving);
     panel?.dispose();
     closeMenu();
@@ -2059,6 +2143,50 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     edgeDetection: () => ({ ...viewer.edgeDetection }),
     setEdgeDetection,
     setExportMeshing: (m) => setExportMeshing(m),
+    exportCommand: (choice) => {
+      const src = saving, graph = viewer.graph;
+      if (!src || !graph) return undefined;
+      const c = stepMeshesOf(choice, graph.scene.parts.some((p) => p.brep));
+      const base = src.name.replace(/\.[^.]*$/, '') || 'model';
+      const { shown, meshing: _m, target: _t, ...request } = c;
+      // (Read and healed as the model was, its MeshedWith; an older one's choices the importers' defaults.)
+      const was = viewer.model?.meshedWith ?? viewer.settings;
+      return cliCommand({ file: src.name, output: `${base}${EXPORT_FORMATS[c.format].ext}`, request,
+        ...(writesMeshes(c) ? { meshing: meshingOf(c, (x) => exportMeshingOf(viewer.settings, x)) } : {}),
+        read: { heal: was.heal, healFixes: was.healFixes, healFit: was.healFit, ...importChoicesOf(was) },
+        encoding: viewer.encoding, ...(viewer.settings.capCeiling !== undefined
+          ? { capCeiling: viewer.settings.capCeiling } : {}),
+        ...(shown ? { appearance: `${base}.appearance.json` } : {}) });
+    },
+    appearanceText: () => {
+      const src = saving, nodes = viewer.nodes;
+      if (!src || !nodes) return undefined;
+      return writeAppearance(appearanceOf(nodes), { name: src.name, sha256: src.sha256 }, viewer.render.revealAlpha);
+    },
+    applyAppearance: async (text) => {
+      const graph = viewer.graph, r = readAppearance(text);
+      if (!r.file || !graph) return { problems: r.diagnostics, missing: [] };
+      // (Made on another model than the one shown: said.)
+      const other = saving && otherModel(r.file, { name: saving.name, sha256: saving.sha256 });
+      if (other) r.diagnostics.push(other);
+      // (An id's key as the paths of the nodes it names, which the node model takes.)
+      const keys = new AppearanceKeys(graph.scene), list: PathOverride[] = [], missing: string[] = [];
+      for (const { node, ...o } of r.file.overrides) {
+        if (!node.startsWith('#')) {
+          list.push({ path: node, ...o });
+          continue;
+        }
+        const t = keys.resolve(node);
+        if (!t) missing.push(node);
+        for (const n of t?.nodes ?? []) {
+          const p = keys.paths.pathOf(n);
+          if (p) list.push({ path: t!.detail ? `${p}/${t!.detail}` : p, ...o });
+        }
+      }
+      for (const p of ui.setOverrides(list)) missing.push(p);
+      if (r.file.revealAlpha !== undefined) ui.setRender({ revealAlpha: r.file.revealAlpha });
+      return { problems: r.diagnostics, missing };
+    },
     detectEdges,
     empty: () => {
       say('Open a file (or drop one here), or load one by URL; or try a demo model: File, Load Demo or URL...');
@@ -2215,7 +2343,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   layOut(interaction, [touchControl, hintsControl, detailsControl, motionControl, axesControl, cubeControl,
     ...tapControls, confirmControl, interactionDefaults] as unknown as Control[]);
   layOut(sgui, [encodingControl, themeControl, deviceControl, layoutControl, interaction, sectionLook, appearances,
-    lighting, healing, step] as unknown as (Control | GUI)[]);
+    lighting, reading, healing, step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.
