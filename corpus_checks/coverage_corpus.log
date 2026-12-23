@@ -1,4 +1,4 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.9; speed 6042 on 1 thread, 76044 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.7; speed 6060 on 1 thread, 76951 on 18
 runner: IDLE_MS=0, the watchdog off
 builds: tess-kerne native, kerne-smlib native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 mm, 0.2617993877991494 rad), ours's limit 120 s of CPU (480 s of wall the backstop), the references' 600 s of wall, slow over 120 s of CPU; healing off; 1124 s, 6 processes x 1 workers per backend
@@ -7,20 +7,20 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
 517 files (0 over 1000 MB skipped, 0 failed), 3258 B-rep parts, 86142 faces
   ours parts: ok 3095, partial 13, no triangles 6, error 0, over 120 s CPU 3, timeout 0, crash 0, no faces 141; faces without triangles failed 120 of 86142 (0.14%)
   OCCT parts: ok 3094, partial 19, no triangles 3, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 142; faces without triangles 2423 of 86142 (2.81%)
-  SMLib parts: ok 3077, partial 33, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 2, no faces 142; faces without triangles 117 of 86142 (0.14%)
+  SMLib parts: ok 3079, partial 33, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 142; faces without triangles 78 of 86142 (0.09%)
   ours: faces beyond repair (input, apart from our failures): 0 of 86142 (0.00%); by cause and surface: none
   ours: faces kept with defects (meshed, counted as meshed): 80 of 86142 (0.09%); by defect: turned 42, past d 41, capped 1
   ours meshes 86022 faces, 9 of them where OCCT and SMLib both fail; faces in our results the models don't have: 2
   faces without our triangles by class: failure 120
   the matrix, faces (rows ours, columns OCCT and SMLib):
      both mesh  OCCT fails SMLib fails   both fail       all  ours
-         83522        2411          80           9     86022  ours meshes
+         83543        2411          59           9     86022  ours meshes
              6           0           0           0         6  invalidModel: boundaryCoincident
             20           0           3           0        23  invalidModel: boundaryCrossing
              3           0           0           0         3  invalidModel: boundaryThroughPoint
              0           0           0           2         2  invalidModel: edgeNotSampled
              0           0           1           0         1  invalidModel: noTriangles
-            58           0          18           0        76  part over 120 s CPU
+            76           0           0           0        76  part over 120 s CPU
              3           0           0           0         3  singular: seamSideUnsettled
              0           0           2           0         2  unsupported: holesWithoutExtent
              0           0           0           1         1  unsupported: noLoopsNoExtent
@@ -34,15 +34,14 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
        9 ours meshes where OCCT and SMLib both fail  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18168; gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1311; gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1312; gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1317
        6 ours no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: 1 faces failed to mesh: #20441; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: 1 faces failed to mesh: #20203; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705: 1 faces failed to mesh: #19941; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775: 1 faces failed to mesh: #19169
        4 SMLib no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735: 1 faces failed to mesh: #20353; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505: 1 faces failed to mesh: #19461; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925: 1 faces failed to mesh: #19229; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040: 1 faces failed to mesh: #18475
-       3 ours over 120 s CPU: TessellationError cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 10, 2 of 7 faces done); gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #3629 (row 37), split round 10, 4 of 6 faces done); gkv311-opencascade-dataset/step/bug28366_fuselage.stp #368: tessellation timed out after 120000 ms of CPU time (last: face #93 (row 1), split round 1, 1 of 8 faces done)
-       2 SMLib crash: PoolError workerLost  e.g. gkv311-opencascade-dataset/step/as1_motor.step #7316: worker failed: worker process exited with SIGABRT; gkv311-opencascade-dataset/step/as1_motor.step #1070: worker failed: worker process exited with SIGTRAP
+       3 ours over 120 s CPU: TessellationError cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 10, 2 of 7 faces done); gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #3228 (row 35), split round 10, 3 of 6 faces done); gkv311-opencascade-dataset/step/bug28366_fuselage.stp #368: tessellation timed out after 120000 ms of CPU time (last: face #93 (row 1), split round 1, 1 of 8 faces done)
        1 OCCT no triangles: error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
        1 OCCT no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: 1 faces failed to mesh
        1 OCCT no triangles: error mesh.partFailed kind=aborted  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
 
 ### Parts ours doesn't mesh (9), each with its cause
   gkv311-opencascade-dataset/step/as1_motor.step #1070 (18 faces): over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 10, 2 of 7 faces done)
-  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 (58 faces): over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #3629 (row 37), split round 10, 4 of 6 faces done)
+  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 (58 faces): over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #3228 (row 35), split round 10, 3 of 6 faces done)
   gkv311-opencascade-dataset/step/bug25013_25013face.stp #2003 (1 faces): no triangles: 1 faces failed to mesh: #4157
   gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11240 (1 faces): no triangles: 1 faces failed to mesh: #18555
   gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775 (1 faces): no triangles: 1 faces failed to mesh: #19169
@@ -64,24 +63,24 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21663 (bspline): invalidModel: boundaryCrossing (invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)); both mesh; failure
   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #24735 (bspline): invalidModel: boundaryCrossing (invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)); both mesh; failure
   gkv311-opencascade-dataset/step/OCC8228.stp #10 face #75991 (torus): invalidModel: boundaryCrossing (invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)); both mesh; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1073 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1115 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1369 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1427 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1617 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1808 (bspline): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2722 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2749 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2767 (torus): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2785 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2923 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2933 (bspline): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3399 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3417 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3435 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3453 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3463 (torus): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3481 (plane): part over 120 s CPU; SMLib fails; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1073 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1115 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1369 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1427 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1617 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1808 (bspline): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2722 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2749 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2767 (torus): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2785 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2923 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2933 (bspline): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3399 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3417 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3435 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3453 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3463 (torus): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3481 (plane): part over 120 s CPU; both mesh; failure
   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1025 (cylinder): part over 120 s CPU; both mesh; failure
   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1101 (cylinder): part over 120 s CPU; both mesh; failure
   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1155 (cylinder): part over 120 s CPU; both mesh; failure
@@ -194,8 +193,8 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
             19           0           0           0        19  unsupported: noCut
   every face accounted for: yes (220367 in the matrix of 220367)
   our failures by cause and surface: invalidModel: boundaryCrossing (bspline) 45, unsupported: noCut (cylinder) 19, invalidModel: boundaryThroughPoint (bspline) 3, invalidModel: loopsAtPole (bspline) 3, singular: seamSideUnsettled (torus) 1, invalidModel: boundaryCrossing (plane) 1
-  our CPU time on the parts it meshes: up to 1 s 3039, up to 10 s 334, up to 60 s 22, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
-  our wall time on them: up to 1 s 3039, up to 10 s 334, up to 60 s 22, up to 120 s 0, over 120 s 0
+  our CPU time on the parts it meshes: up to 1 s 3038, up to 10 s 335, up to 60 s 22, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 3038, up to 10 s 335, up to 60 s 22, up to 120 s 0, over 120 s 0
   our warnings: 211 x warning kerne.refused ("1 faces meshed with triangles their criteria still refuse: 32 triangles, 0 of them slivers in a pole's fan; by why: a normal against the facet 32"); 90 x warning kerne.ringBlocked ("2 faces with refinement blocked by a fixed ring segment: #1197 (3 rounds), #1201 (4 rounds)"); 50 x warning kerne.unsplit ("3 faces still wanting their edges split when the rounds ran out"); 47 x warning mesh.keptDefects ("faces kept with defects: 1 (#216089 (2980 triangles turned, past the limits))"); 20 x warning kerne.fanned ("1 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #216058"); 4 x warning kerne.splitsDropped ("1 faces with split requests dropped (no edge's, crease's or ring's segment): #298974 (1)"); 2 x warning kerne.stripped ("1 faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)")
 
        2 ours meshes where OCCT and SMLib both fail  e.g. ../demos/automotive-engine.stpZ #2408 face #294633; ../demos/race-car.stpZ #172719 face #1057906
@@ -282,21 +281,21 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
 546 files (0 over 1000 MB skipped, 0 failed), 6666 B-rep parts, 306509 faces
   ours parts: ok 6454, partial 49, no triangles 6, error 0, over 120 s CPU 3, timeout 0, crash 0, no faces 154; faces without triangles failed 192 of 306509 (0.06%)
   OCCT parts: ok 6450, partial 58, no triangles 3, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 155; faces without triangles 2501 of 306509 (0.82%)
-  SMLib parts: ok 6436, partial 69, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 2, no faces 155; faces without triangles 170 of 306509 (0.06%)
+  SMLib parts: ok 6438, partial 69, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 155; faces without triangles 131 of 306509 (0.04%)
   ours: faces beyond repair (input, apart from our failures): 0 of 306509 (0.00%); by cause and surface: none
   ours: faces kept with defects (meshed, counted as meshed): 159 of 306509 (0.05%); by defect: turned 108, past d 54, capped 1
   ours meshes 306317 faces, 11 of them where OCCT and SMLib both fail; faces in our results the models don't have: 2
   faces without our triangles by class: failure 192
   the matrix, faces (rows ours, columns OCCT and SMLib):
      both mesh  OCCT fails SMLib fails   both fail       all  ours
-        303735        2443         128          11    306317  ours meshes
+        303756        2443         107          11    306317  ours meshes
              6           0           0           0         6  invalidModel: boundaryCoincident
             26          40           3           0        69  invalidModel: boundaryCrossing
              3           3           0           0         6  invalidModel: boundaryThroughPoint
              0           0           0           2         2  invalidModel: edgeNotSampled
              0           0           2           1         3  invalidModel: loopsAtPole
              0           0           1           0         1  invalidModel: noTriangles
-            58           0          18           0        76  part over 120 s CPU
+            76           0           0           0        76  part over 120 s CPU
              4           0           0           0         4  singular: seamSideUnsettled
              0           0           2           0         2  unsupported: holesWithoutExtent
             19           0           0           0        19  unsupported: noCut
@@ -304,22 +303,21 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
              2           0           1           0         3  unsupported: windingWithoutPole
   every face accounted for: yes (306509 in the matrix of 306509)
   our failures by cause and surface: invalidModel: boundaryCrossing (bspline) 62, part over 120 s CPU (cylinder) 34, part over 120 s CPU (plane) 22, unsupported: noCut (cylinder) 19, part over 120 s CPU (bspline) 10, part over 120 s CPU (torus) 10, invalidModel: boundaryCrossing (plane) 5, invalidModel: boundaryThroughPoint (bspline) 5, invalidModel: boundaryCoincident (plane) 4, unsupported: windingWithoutPole (cylinder) 3, invalidModel: loopsAtPole (bspline) 3, unsupported: holesWithoutExtent (plane) 2, invalidModel: edgeNotSampled (plane) 2, singular: seamSideUnsettled (sphere) 2, singular: seamSideUnsettled (torus) 2, invalidModel: boundaryCoincident (bspline) 2, invalidModel: boundaryCrossing (torus) 1, invalidModel: boundaryThroughPoint (sphere) 1, unsupported: noLoopsNoExtent (plane) 1, invalidModel: noTriangles (plane) 1, invalidModel: boundaryCrossing (cylinder) 1
-  our CPU time on the parts it meshes: up to 1 s 5966, up to 10 s 491, up to 60 s 44, up to 120 s 2, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
-  our wall time on them: up to 1 s 5966, up to 10 s 491, up to 60 s 44, up to 120 s 2, over 120 s 0
+  our CPU time on the parts it meshes: up to 1 s 5965, up to 10 s 492, up to 60 s 44, up to 120 s 2, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 5965, up to 10 s 492, up to 60 s 44, up to 120 s 2, over 120 s 0
   our warnings: 276 x warning kerne.refused ("1 faces meshed with triangles their criteria still refuse: 24 triangles, 24 of them slivers in a pole's fan; by why: a normal against the facet 24"); 140 x warning kerne.ringBlocked ("4 faces with refinement blocked by a fixed ring segment: #139 (2 rounds), #140 (3 rounds), #142 (1 rounds), #143 (1 rounds)"); 73 x warning mesh.keptDefects ("faces kept with defects: 2 (#140 (1 triangles turned), #143 (1 triangles turned))"); 54 x warning kerne.unsplit ("1 faces still wanting their edges split when the rounds ran out"); 34 x warning kerne.againstSense ("1 faces with a loop against the face's sense (a seam use's side, or a jump along a pole line, by the face's sense contradicts its loop: cad-geom's loopSense), meshed as the face's sense has it: faces 3088"); 25 x warning kerne.fanned ("1 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #5079"); 5 x warning kerne.splitsDropped ("2 faces with split requests dropped (no edge's, crease's or ring's segment): #68 (2), #865 (2)"); 3 x warning kerne.unsettled ("4 faces with a seam whose side in (u, v) their neighbours didn't settle"); 2 x warning kerne.tangles ("2 tangles of edges whose curve crosses itself beyond its tolerance stepped over (its samples between the crossings dropped, every face using it the same; stepOverTangles: false to keep them): edge #18019 over t 4.998427131743609 to 5.012211728098729 (faces #18023), the mesh up to 0.005276351945968277 mm from the curve; edge #23839 over t 4.998447719486023 to 5.012035711051983 (faces #23843), the mesh up to 0.005209043505332547 mm from the curve"); 2 x warning kerne.curvesLeftOut ("4 wireframe curves left out, or a composite's segments (unbounded, or not made): #41, #42, #20, #43"); 2 x warning kerne.stripped ("1 faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)"); 1 x warning kerne.curled ("2 faces overlapping themselves, a loop crossing itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): #10152, #10172")
 
       11 ours meshes where OCCT and SMLib both fail  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18168; gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1311; gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1312; gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1317
        6 ours no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: 1 faces failed to mesh: #20441; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: 1 faces failed to mesh: #20203; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705: 1 faces failed to mesh: #19941; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775: 1 faces failed to mesh: #19169
        4 SMLib no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735: 1 faces failed to mesh: #20353; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505: 1 faces failed to mesh: #19461; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925: 1 faces failed to mesh: #19229; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040: 1 faces failed to mesh: #18475
-       3 ours over 120 s CPU: TessellationError cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 10, 2 of 7 faces done); gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #3629 (row 37), split round 10, 4 of 6 faces done); gkv311-opencascade-dataset/step/bug28366_fuselage.stp #368: tessellation timed out after 120000 ms of CPU time (last: face #93 (row 1), split round 1, 1 of 8 faces done)
-       2 SMLib crash: PoolError workerLost  e.g. gkv311-opencascade-dataset/step/as1_motor.step #7316: worker failed: worker process exited with SIGABRT; gkv311-opencascade-dataset/step/as1_motor.step #1070: worker failed: worker process exited with SIGTRAP
+       3 ours over 120 s CPU: TessellationError cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 10, 2 of 7 faces done); gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #3228 (row 35), split round 10, 3 of 6 faces done); gkv311-opencascade-dataset/step/bug28366_fuselage.stp #368: tessellation timed out after 120000 ms of CPU time (last: face #93 (row 1), split round 1, 1 of 8 faces done)
        1 OCCT no triangles: error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
        1 OCCT no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: 1 faces failed to mesh
        1 OCCT no triangles: error mesh.partFailed kind=aborted  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
 
 ### Parts ours doesn't mesh (9), each with its cause
   gkv311-opencascade-dataset/step/as1_motor.step #1070 (18 faces): over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 10, 2 of 7 faces done)
-  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 (58 faces): over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #3629 (row 37), split round 10, 4 of 6 faces done)
+  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 (58 faces): over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #3228 (row 35), split round 10, 3 of 6 faces done)
   gkv311-opencascade-dataset/step/bug25013_25013face.stp #2003 (1 faces): no triangles: 1 faces failed to mesh: #4157
   gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11240 (1 faces): no triangles: 1 faces failed to mesh: #18555
   gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775 (1 faces): no triangles: 1 faces failed to mesh: #19169
@@ -413,24 +411,24 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #21663 (bspline): invalidModel: boundaryCrossing (invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)); both mesh; failure
   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 face #24735 (bspline): invalidModel: boundaryCrossing (invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)); both mesh; failure
   gkv311-opencascade-dataset/step/OCC8228.stp #10 face #75991 (torus): invalidModel: boundaryCrossing (invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)); both mesh; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1073 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1115 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1369 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1427 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1617 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1808 (bspline): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2722 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2749 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2767 (torus): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2785 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2923 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2933 (bspline): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3399 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3417 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3435 (cylinder): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3453 (plane): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3463 (torus): part over 120 s CPU; SMLib fails; failure
-  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3481 (plane): part over 120 s CPU; SMLib fails; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1073 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1115 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1369 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1427 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1617 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #1808 (bspline): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2722 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2749 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2767 (torus): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2785 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2923 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #2933 (bspline): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3399 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3417 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3435 (cylinder): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3453 (plane): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3463 (torus): part over 120 s CPU; both mesh; failure
+  gkv311-opencascade-dataset/step/as1_motor.step #1070 face #3481 (plane): part over 120 s CPU; both mesh; failure
   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1025 (cylinder): part over 120 s CPU; both mesh; failure
   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1101 (cylinder): part over 120 s CPU; both mesh; failure
   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1155 (cylinder): part over 120 s CPU; both mesh; failure
@@ -527,5 +525,5 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
 
 ### Parts over 120 s of CPU under load, run again alone at the end (load 2.5 at the start) and tallied above by their alone results: the verdict under the run's load; alone
   gkv311-opencascade-dataset/step/as1_motor.step #1070: under load over 120 s CPU (tessellation timed out after 120000 ms of CPU time (last: face #2933 (row 11), split round 9, 6 of 8 faces done)); alone over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 10, 2 of 7 faces done)
-  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: under load over 120 s CPU (tessellation timed out after 120000 ms of CPU time (last: face #1944 (row 32), split round 10, 0 of 6 faces done)); alone over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #3629 (row 37), split round 10, 4 of 6 faces done)
+  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: under load over 120 s CPU (tessellation timed out after 120000 ms of CPU time (last: sampling edges: a use on face #3629 (row 37), 149 of 232 edges and uses done)); alone over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #3228 (row 35), split round 10, 3 of 6 faces done)
   gkv311-opencascade-dataset/step/bug28366_fuselage.stp #368: under load over 120 s CPU (tessellation timed out after 120000 ms of CPU time (last: face #55 (row 0), split round 1, 0 of 8 faces done)); alone over 120 s CPU: tessellation timed out after 120000 ms of CPU time (last: face #93 (row 1), split round 1, 1 of 8 faces done)
