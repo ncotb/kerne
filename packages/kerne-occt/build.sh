@@ -47,7 +47,7 @@ if [ "$MODE" = native ]; then
   build_id $b/build_id.cpp
   PATCHES=$(paste -sd, - < "$B/patches.txt")
   # (-O2, as OCCT's native build; -DNo_Exception as the module's, below.)
-  FLAGS=(-O2 -fPIC "${TFLAGS[@]}")
+  FLAGS=(-O2 -fPIC -ffp-contract=off "${TFLAGS[@]}")
   for f in native/occt_tess.cpp native/occt_build.cpp native/node/kerne_occt_node.cpp $b/build_id.cpp; do
     c++ "${FLAGS[@]}" -std=c++17 -DNo_Exception -I"$B/include/opencascade" -I../cad-brep/include \
       -DOCCT_PATCHES="\"$PATCHES\"" "-ffile-prefix-map=$ROOT/=kerne/" -isystem "$NAPI" -c $f \

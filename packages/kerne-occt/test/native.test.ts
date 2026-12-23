@@ -466,9 +466,7 @@ test('the native route: closed B-splines, a surface in periodic form, a sphere c
     cases.push(['a vertex off its edges\' lines', b]);
   }
   const areas: number[] = [];
-  // (On the module the two routes mesh these alike. Natively the prism's side meshes to other triangles by route, and
-  // to others than the module's: OCCT's refinement tipped by last bits, which the two routes' shapes reach by other
-  // arithmetic; checked there as the same face, its exact measures the same and its mesh's area within 1e-4.)
+  // (Both routes alike on both builds: the module, and the binding where it's built, its arithmetic the module's.)
   const wasm = await both('wasm');
   for (const [what, b] of cases) {
     const req = request(new Uint8Array(b.finish().buffer));
@@ -480,12 +478,8 @@ test('the native route: closed B-splines, a surface in periodic form, a sphere c
     areas.push(faces(r2).get(5)!.area);
     const n1 = await step.tessellate(req), n2 = await native.tessellate(req);
     assert.deepEqual(n2.diagnostics.filter((x) => x.severity !== 'info'), [], what);
-    if (what === 'a B-spline surface in periodic form') {
-      const [f1, f2] = [faces(n1), faces(n2)];
-      assert.deepEqual([...f1.keys()], [...f2.keys()], what);
-      assert.deepEqual(n1.measures, n2.measures, what);
-      assert.ok(Math.abs(f1.get(5)!.area - f2.get(5)!.area) <= 1e-4 * f2.get(5)!.area, what);
-    } else same(n1, n2, `${what} (${n2.ranAs})`, 1e-9, req.data);
+    same(n1, n2, `${what} (${n2.ranAs})`, 1e-9, req.data);
+    same(r2, n2, `${what}: ${n2.ranAs} as the module`, 1e-9, req.data);
   }
   // The prism's side 4; the caps 2 pi r h of the sphere: h 1 above the circle, 3 below.
   assert.ok(Math.abs(areas[2]! - 4) < 1e-2, `prism ${areas[2]}`);

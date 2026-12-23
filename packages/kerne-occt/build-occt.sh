@@ -36,7 +36,9 @@ case $T in
     [ -n "$NODE" ] || { echo "no node on PATH, for scripts/native-target.sh" >&2; exit 1; }
     # (TARGET, TFLAGS; KERNE_NATIVE_TARGET, which names the record.)
     . "$HERE/../../scripts/native-target.sh"
-    NAME=native-$TARGET; REL=-O2; EXTRA="${TFLAGS[*]}" ;;
+    # (-ffp-contract=off: no fused multiply-adds, which clang makes by default on arm64 and WebAssembly can't, so the
+    # native build's arithmetic is the module's.)
+    NAME=native-$TARGET; REL=-O2; EXTRA="-ffp-contract=off ${TFLAGS[*]}" ;;
   *) echo "T must be wasm or native" >&2; exit 2 ;;
 esac
 D=$HERE/build/occt-$NAME
