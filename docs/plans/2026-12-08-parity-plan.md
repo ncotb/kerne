@@ -79,6 +79,7 @@ Decision 3: how the viewer handles the export format's target.
 - Decided (the user, 2026-12-23): the output format only gives a default target, used when the user states none; the user can always set the export's target. The viewer's export dialog has controls for the export meshes' target (defaulting to the format's), and exporting meshes the model again under it where its meshes were made under another target. kerne-cli keeps its `--target` over the format's default as now.
 
 Decision 4: what the viewer does with parts that fail the target: refuse the export, leave them out, or write them anyway, as an export option with one of them the default; and whether kerne-cli gets the third (writing them anyway, which it can't today).
+- Decided (the user, 2026-12-23): leaving the failing parts out (reported) is the default in both the viewer's export dialog and kerne-cli; refusing the export and writing them anyway are the option's other choices, kerne-cli gaining the third.
 
 The work: the export dialog's target and failing-parts options; the manifold check under manufacturing and analysis at export (kerne-cli's `failingParts`, moved into cad-scene for both); a new kerne-cli flag if decision 4 adds one; tests on both sides.
 
