@@ -579,7 +579,8 @@ const problem = (d: Diagnostic): BrepProblem | undefined => (hasCode(d, 'import.
 
 test('problems said once each by their data: a count, every id; unsupported and missing apart', async () => {
   // Seven directions and a vector among the items, not in the model: one problem per type; every direction's id in
-  // its data (the words name five: cad-scene's import-codes). A face whose surface is the first instance of the file, a direction; another's, none.
+  // its data (the words name five: cad-scene's import-codes). A face whose surface is the first instance of the
+  // file, a direction; another's, none.
   const dirs = [1, 2, 3, 4, 5, 6, 7].map((i) => `#${i}=DIRECTION('',(0.,0.,1.));`).join('\n');
   const { warnings } = await convert(`${dirs}\n#8=VECTOR('',#1,1.);\n#9=FACE_SURFACE('',(),#1,.T.);\n`
     + '#10=FACE_SURFACE(\'\',(),#99,.T.);', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
