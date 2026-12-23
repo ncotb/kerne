@@ -7,8 +7,8 @@
 // [model checks: all | none, default all; anything else, such as the size a round passes every check, is all]
 // Empty assemblies the import leaves out (import.emptyAssemblies: their count and ids) are accounted for in the
 // products and occurrences compared, and a model whose only errors are brep.loopOpen at loops the import named
-// loopNotChained is the file's: both tallied, marked not failures. PENDING: no exit status yet; it fails on the
-// other problems once a corpus run has classified the files they name.
+// loopNotChained is the file's, as are a representation without a length unit and a style by context the
+// diagnostics name: tallied, marked not failures. Exit 1 on the rest ("failures") or a file that throws.
 import fs from 'node:fs';
 import { brepHasCode, rowCount, validateBrep } from '../packages/cad-brep/src/index.ts';
 import { hasCode, instances, partInstances, sceneProblems } from '../packages/cad-scene/src/index.ts';
@@ -27,7 +27,7 @@ export const logs: CheckLogs = {
 /** A file's tallies, or the run's (addInto); `problems` each a count and its first example, in file order. */
 const fresh = () => ({ t: { files: 0, components: 0, leafProducts: 0, rootParts: 0, parts: 0, partInstances: 0,
   hidden: 0, materials: 0, faceMaterialParts: 0, faceMaterials: 0, componentMaterials: 0, overrides: 0, layers: 0,
-  external: 0, modelBytes: 0, time: 0 }, problems: new Map<string, { n: number; ex: string }>() });
+  external: 0, modelBytes: 0, time: 0 }, problems: new Map<string, { n: number; ex: string; fails: boolean }>() });
 type Result = ReturnType<typeof fresh>;
 let checkModels = true;
 
@@ -50,8 +50,9 @@ export const check: FileCheck<undefined, Result> = {
   },
   async file(path, _job, ctx) {
     const R = fresh(), t = R.t;
-    const note = (k: string, ex: string, n = 1) => { const p = R.problems.get(k); if (p) p.n += n;
-      else R.problems.set(k, { n, ex }); };
+    // (A failure unless `fails` is false: what the input has, accounted for, tallied only.)
+    const note = (k: string, ex: string, n = 1, fails = true) => { const p = R.problems.get(k); if (p) p.n += n;
+      else R.problems.set(k, { n, ex, fails }); };
     const name = short(path);
     const start = performance.now();
     const { scene, semantics } = await importStep(fs.readFileSync(path), importProgress(ctx));
@@ -76,8 +77,8 @@ export const check: FileCheck<undefined, Result> = {
     }
     const emptyPlaced = st.occurrences.filter((o) => emptyIds.has(st.products[o.child]!.id)).length;
     if (empty) {
-      note('products left out as empty assemblies (import.emptyAssemblies; not failures)', name, empty);
-      if (emptyPlaced) note('occurrences of them left out (not failures)', name, emptyPlaced);
+      note('products left out as empty assemblies (import.emptyAssemblies; not failures)', name, empty, false);
+      if (emptyPlaced) note('occurrences of them left out (not failures)', name, emptyPlaced, false);
     }
     if (scene.components.length + new Set(placedProducts).size + empty !== st.products.length) note(
       'components and placed products != products', name);
@@ -104,15 +105,16 @@ export const check: FileCheck<undefined, Result> = {
         const files = errors.filter((x) => brepHasCode(x, 'brep.loopOpen') && unchained.has(x.data.id)).length;
         if (errors.length > files) note('a model with errors (validateBrep)', `${name} #${p.sources[0]?.id}`);
         else if (files) note('a model whose only errors are loops its file leaves open (not failures)',
-          `${name} #${p.sources[0]?.id}`);
+          `${name} #${p.sources[0]?.id}`, 1, false);
       }
       if (!p.origin.every(Number.isFinite)) note('non-finite origin', `${name} #${p.sources[0]?.id}`);
     }
     for (const pi of partInstances(scene)) { t.partInstances++; if (!pi.visible) t.hidden++; }
     if ([...instances(scene)].length === 0 && scene.components.length) note('no instances', name);
+    // (The input's, tallied: a representation without a length unit, a style whose context isn't placements.)
     for (const d of scene.diagnostics) {
       if (d.code === 'import.noLengthUnit' || d.code === 'import.styleContext') {
-        note(`diagnostic: ${diagnosticKey(d)}`, `${name} #${d.source?.id}: ${d.message}`);
+        note(`diagnostic: ${diagnosticKey(d)} (not failures)`, `${name} #${d.source?.id}: ${d.message}`, 1, false);
       }
     }
     return R;
@@ -125,9 +127,10 @@ if (import.meta.main) {
   console.log(await buildsLine());
   checkModels = argv[1] !== 'none';
   const all = fresh();
+  let failed = 0;
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
     argv, (f, out) => {
-      if ('error' in out) process.stderr.write(`${short(f)}: failed: ${out.error}\n`);
+      if ('error' in out) { failed++; process.stderr.write(`${short(f)}: failed: ${out.error}\n`); }
       else merge(all, out.result);
     });
   const { t, problems } = all;
@@ -140,4 +143,8 @@ if (import.meta.main) {
   if (checkModels) console.log(`models: ${(t.modelBytes / 1e6).toFixed(1)} MB`);
   for (const [k, v] of [...problems].sort((a, b) => b[1].n - a[1].n)) console.log(String(v.n).padStart(7), k,
     ' e.g.', v.ex);
+  let failures = 0;
+  for (const v of problems.values()) if (v.fails) failures += v.n;
+  console.log(`failures ${failures}`);
+  if (failures || failed) process.exitCode = 1;
 }
