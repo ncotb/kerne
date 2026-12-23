@@ -158,6 +158,8 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'heal.strayPoles': (x) => rows('curve', x.moves.map((m) => m.curve)),
   'heal.trimOvershoot': (x) => x.trimmed.flatMap((t) => [...named('face', t.face), ...many('edge', t.edges),
     ...named('vertex', t.vertex)]),
+  'heal.cornerSplit': (x) => x.split.flatMap((t) => [...many('face', t.faces), ...many('edge', t.edges),
+    ...named('vertex', t.vertex)]),
   'heal.looseSide': (x) => rows('face', x.faces),
   'heal.lineOnVertices': (x) => rows('edge', x.edges.map((e) => e.edge)),
   'heal.curveFromFaces': (x) => rows('edge', x.edges.map((e) => e.edge)),

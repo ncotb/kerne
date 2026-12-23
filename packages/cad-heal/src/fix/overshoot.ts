@@ -57,8 +57,8 @@ const PHI = (Math.sqrt(5) - 1) / 2;
  * and within tolV of V's point (a local least of B's samples' distance from A's curve, refined): each one's parameter
  * there and their distance; undefined where they don't.
  */
-function crossing(g: Geometry, ca: number, A: [number, number], cb: number, B: [number, number], V: ArrayLike<number>,
-  tolV: number, eps: number): { tA: number; tB: number; distance: number } | undefined {
+export function crossing(g: Geometry, ca: number, A: [number, number], cb: number, B: [number, number],
+  V: ArrayLike<number>, tolV: number, eps: number): { tA: number; tB: number; distance: number } | undefined {
   const [alo, ahi] = [Math.min(A[0], A[1]), Math.max(A[0], A[1])];
   const off = (ts: number[]) => {
     const q = g.evalCurve(cb, ts, 0);
@@ -89,7 +89,7 @@ function crossing(g: Geometry, ca: number, A: [number, number], cb: number, B: [
 }
 
 /** The point of use c's p-curve at its parameter s, on face f; undefined where the face API can't say. */
-function imageAt(g: Geometry, d: BrepData, c: number, f: number, s: number): ArrayLike<number> | undefined {
+export function imageAt(g: Geometry, d: BrepData, c: number, f: number, s: number): ArrayLike<number> | undefined {
   const uv = g.evalCurve(d.coedge.pcurve[c]!, [s], 0);
   if (uv.status !== 'ok' || uv.statuses[0]) return undefined;
   const S = g.faceEval(f, [uv.values[0]!, uv.values[1]!], 0);
@@ -101,7 +101,7 @@ function imageAt(g: Geometry, d: BrepData, c: number, f: number, s: number): Arr
  * p-curve's parameters at the edge's new start and end (in that order): E2 where it runs at the edge's parameter, else
  * its own with the moved end at its point nearest X on the face. Undefined where neither.
  */
-function trimmedRange(g: Geometry, d: BrepData, params: Params, c: number, f: number, E: [number, number],
+export function trimmedRange(g: Geometry, d: BrepData, params: Params, c: number, f: number, E: [number, number],
   E2: [number, number], atStart: boolean, X: ArrayLike<number>): [number, number] | undefined {
   const R = pcurveRange(g, d, params, c);
   if (!R) return undefined;
