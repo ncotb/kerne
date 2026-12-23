@@ -10,7 +10,7 @@ import { KERNE_MESSAGES, type KerneDiagnosticData } from './kerne-codes.ts';
 import { IDS_NAMED, namedIds } from './named-ids.ts';
 
 export { IDS_NAMED, namedIds };
-import type { PoolErrorCode } from './errors.ts';
+import type { PoolErrorCode, TidyStep } from './errors.ts';
 import type { SourceId } from './scene.ts';
 import type { Criterion } from './targets.ts';
 import { describeWires, type MissingWires } from './wires.ts';
@@ -121,6 +121,8 @@ export interface Thrown {
   signal?: string;
   /** A lost worker's (errorCode 'workerLost'): the code its process exited with, where no signal ended it. */
   exitCode?: number;
+  /** A tidy's (cad-scene's poolTidier) error: the steps it was taking. */
+  tidySteps?: TidyStep[];
 }
 
 /** What was wrong with a backend's mesh of a part (fallback.ts's judgeResult and the target's choice), by kind. */

@@ -10,7 +10,7 @@
 import { openBrep, type BrepData } from '@ncotb/cad-brep';
 import { composeResults } from './compose.ts';
 import { AreaOracleError } from './area-oracle.ts';
-import { PoolError } from './errors.ts';
+import { PoolError, type TidyStep } from './errors.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { fillResult } from './fill.ts';
 import { joinEdges, joinResult } from './join.ts';
@@ -133,12 +133,21 @@ export interface TidyRunner {
   readonly cpuTimeoutMs?: number;
 }
 
-/** The steps a tidy request takes, for its errors: `tidying (join, fill, orient)`. */
-export function tidyingOf(req: TidyRequest): string {
+/** The steps a tidy request takes, in order: its errors' data (PoolError's `tidySteps`). */
+export function tidySteps(req: TidyRequest): TidyStep[] {
   const o = req.options;
-  const steps = [req.compose && 'compose', o.zip && o.taken && 'zip', o.join && 'join', o.fill && 'fill',
-    o.orient && 'orient', o.report && 'report', o.edgeIds && 'edge ids'].filter(Boolean);
-  return `tidying (${steps.join(', ')})`;
+  const all: [unknown, TidyStep][] = [[req.compose, 'compose'], [o.zip && o.taken, 'zip'],
+    [o.join, 'join'], [o.fill, 'fill'], [o.orient, 'orient'], [o.report, 'report'], [o.edgeIds, 'edgeIds']];
+  return all.flatMap(([on, step]) => (on ? [step] : []));
+}
+
+/** Each tidy step's words, for messages. */
+const STEP_WORDS: Record<TidyStep, string> = { compose: 'compose', zip: 'zip', join: 'join', fill: 'fill',
+  orient: 'orient', report: 'report', edgeIds: 'edge ids' };
+
+/** The steps a tidy request takes, for its errors' messages: `tidying (join, fill, orient)`. */
+export function tidyingOf(req: TidyRequest): string {
+  return `tidying (${tidySteps(req).map((s) => STEP_WORDS[s]).join(', ')})`;
 }
 
 /**
@@ -154,11 +163,12 @@ export function poolTidier(pool: TidyRunner, module: string): Tidier {
     ...(pool.timeoutMs ? { timeoutMs: pool.timeoutMs } : {}), ...(pool.cpuTimeoutMs ? { cpuTimeoutMs:
     pool.cpuTimeoutMs } : {}) }).catch((e: unknown) => {
     if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
-    const what = tidyingOf(req);
+    const what = tidyingOf(req), steps = tidySteps(req);
     if (!(e instanceof PoolError)) throw new PoolError(`${what} failed: ${e instanceof Error ? e.message : e}`,
-      'jobFailed', { job: job.export });
+      'jobFailed', { job: job.export, tidySteps: steps });
     const last = e.lastProgress ? ` (last: ${e.lastProgress.message})` : '';
     throw new PoolError(e.code === 'timeout' || e.code === 'cpuTimeout' ? `${what} timed out after ${e.timeoutMs} ms`
-      + `${e.code === 'cpuTimeout' ? ' of CPU time' : ''}${last}` : `${what} failed: ${e.message}`, e.code, e);
+      + `${e.code === 'cpuTimeout' ? ' of CPU time' : ''}${last}` : `${what} failed: ${e.message}`, e.code,
+      { ...e, tidySteps: steps });
   });
 }
