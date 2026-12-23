@@ -29,7 +29,7 @@ Contents:
 The research behind these is in [`file_format_research.md`](file_format_research.md).
 
 - **OCCT BREP and FreeCAD**, import and export through the B-rep model: our BREP parser into the model, BREP written by our own writer or by OCCT after the native builder (file_format_research.md, "OCCT BREP"); OCCT documents (`.xbf`) with them; then QIF; IGES's MSBO form if IGES is taken up.
-- **Exporting STL and OBJ** (the mesh helpers are there).
+- **Our own scene format**, writing and reading a whole scene exactly: its B-rep and analysis buffers, the mesh slots, every persistent id and the counter (`plans/2026-12-10-persistent-ids-plan.md`, step 7, and step 10's path form for scene nodes). The evaluation, `plans/2026-12-10-scene-format-evaluation.md`, leans to JSON plus raw buffers in a zip container; a plan is written from it when the format is taken up.
 
 ## Geometry and tessellation
 
