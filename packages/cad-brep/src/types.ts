@@ -16,19 +16,28 @@ export type Point = number[];
  * xDir); in 2D, y is xDir turned +90 degrees.
  */
 export interface Placement {
+  /** The frame's origin. */
   origin: Point;
+  /** The z direction, unit; 3D only. */
   axis?: Point;
+  /** The x direction, unit. */
   xDir: Point;
 }
 
+/** A B-spline curve's form (Part 42's b_spline_curve_form). */
 export type CurveForm = (typeof CURVE_FORMS)[number];
+/** A B-spline surface's form (Part 42's b_spline_surface_form). */
 export type SurfaceForm = (typeof SURFACE_FORMS)[number];
+/** How a composite curve's segment meets the next (Part 42's transition_code). */
 export type Transition = (typeof TRANSITIONS)[number];
+/** Which of a trimmed curve's trims rules where both are given (Part 42's trimming_preference). */
 export type TrimPreference = (typeof TRIM_PREFERENCES)[number];
 
 /** A trimmed curve's end: its parameter on the basis, its point, or both, as the source gives them. */
 export interface Trim {
+  /** The end's parameter on the basis curve. */
   parameter?: number;
+  /** The end's point. */
   point?: Point;
 }
 
@@ -37,6 +46,7 @@ interface Row {
   id?: number;
 }
 
+/** A curve, 3D or 2D (a p-curve's geometry), by kind; references are curve rows. */
 export type Curve = Row & (
   /** The parameter is distance along `direction` (unit) divided by `magnitude`. */
   | { kind: 'line'; point: Point; direction: Point; magnitude: number }
@@ -55,6 +65,7 @@ export type Curve = Row & (
   | { kind: 'offset'; basis: number; distance: number; selfIntersect: Logical; refDirection?: Point }
 );
 
+/** A surface by kind; `curve`, `directrix` and `basis` are curve or surface rows as the kind's geometry needs. */
 export type Surface = Row & (
   | { kind: 'plane'; position: Placement }
   | { kind: 'cylinder'; position: Placement; radius: number }
@@ -76,16 +87,21 @@ export type Surface = Row & (
   | { kind: 'fixedReferenceSwept'; curve: number; directrix: number; fixedReference: Point }
 );
 
+/** A topological point. */
 export interface Vertex extends Row {
+  /** Its position, 3 numbers. */
   point: Point;
+  /** How far from `point` its geometry may lie, in millimetres, where the source gives it. */
   tolerance?: number;
 }
 
+/** A bounded piece of a 3D curve between two vertices. */
 export interface Edge extends Row {
   /** A 3D curve; absent where the source has trims in parameter space only. */
   curve?: number;
-  /** Absent on a curve-bounded surface's boundaries. */
+  /** The start vertex; absent on a curve-bounded surface's boundaries. */
   start?: number;
+  /** The end vertex; absent where `start` is. */
   end?: number;
   /** Start to end runs with the curve's parameter. */
   sameSense: boolean;
@@ -93,15 +109,20 @@ export interface Edge extends Row {
   degenerate?: boolean;
   /** The curve's parameters at start and end. */
   range?: [number, number];
+  /** How far from its curve its geometry may lie, in millimetres, where the source gives it. */
   tolerance?: number;
 }
 
+/** A coedge's use of its edge (layout.ts's ORIENTATION). */
 export type Orientation = 'forward' | 'reversed' | 'internal' | 'external';
+/** A loop's role in its face (layout.ts's BOUND). */
 export type Bound = 'outer' | 'inner' | 'unknown';
 
 /** An edge's use in a loop: forward runs from its start to its end. */
 export interface Coedge extends Row {
+  /** The edge used. */
   edge: number;
+  /** Whether it's used from start to end (forward) or end to start (reversed). */
   orientation: Orientation;
   /** A 2D curve in the face's surface's (u, v). */
   pcurve?: number;
@@ -115,19 +136,25 @@ interface LoopBase extends Row {
   sense?: boolean;
 }
 
+/** A face's boundary: a cycle of coedges, one vertex, or a polygon of vertices (made into edges by the builder). */
 export type Loop =
   | (LoopBase & { kind: 'edge'; coedges: Coedge[] })
   | (LoopBase & { kind: 'vertex'; vertex: number })
   | (LoopBase & { kind: 'poly'; vertices: number[] });
 
+/** A bounded piece of a surface. */
 export interface Face extends Row {
+  /** The surface it lies on. */
   surface: number;
+  /** Whether the face's normal is the surface's (false: its opposite). */
   sameSense: boolean;
   /** None: bounded by the surface's own extent. A poly loop's sides become shared line edges in the builder. */
   loops: Loop[];
+  /** How far from its surface its geometry may lie, in millimetres, where the source gives it. */
   tolerance?: number;
 }
 
+/** A shell's kind: closed or open, or (only as the source's claim) a face set said to be neither. */
 export type ShellKind = 'closed' | 'open' | 'faceSet';
 
 /**
@@ -135,11 +162,15 @@ export type ShellKind = 'closed' | 'open' | 'faceSet';
  * (closed or open) and `declared` the source's. A use with `sense` false is a face used reversed.
  */
 export interface Shell extends Row {
+  /** Given, the source's claim; decoded, closed or open by topology. */
   kind: ShellKind;
+  /** The source's claim: given, it takes precedence over `kind` as the claim; decoded, always there. */
   declared?: ShellKind;
+  /** Its faces and how each is used. */
   faces: { face: number; sense?: boolean }[];
 }
 
+/** A body's kind (layout.ts's BODY_KIND). */
 export type BodyKind = 'solid' | 'sheet' | 'wire';
 
 /**
@@ -147,14 +178,21 @@ export type BodyKind = 'solid' | 'sheet' | 'wire';
  * reversed. Decoded, `declared` is the source's kind (a sheet of one closed shell is a solid).
  */
 export interface Body extends Row {
+  /** Given, the source's kind; decoded, the model's (a sheet of one closed shell a solid). */
   kind: BodyKind;
+  /** The source's kind: given, it takes precedence over `kind` as the source's; decoded, always there. */
   declared?: BodyKind;
+  /** Its shells, or a wire's edges, and how each is used. */
   members: { ref: number; sense?: boolean }[];
 }
 
 /** 12 numbers, affine, column-major: the x, y and z columns, then the translation. */
 export type Transform = number[];
 
+/**
+ * One of the part's roots: a body, curve, surface or face row, a point, or an instance (an item added before, drawn
+ * again); with a transform, or an instance, baked by the builder into copies.
+ */
 export type Item = Row & { transform?: Transform } & (
   | { kind: 'body' | 'curve' | 'surface' | 'face' | 'instance'; ref: number }
   | { kind: 'point'; point: Point }
@@ -162,11 +200,15 @@ export type Item = Row & { transform?: Transform } & (
 
 /** A baked copy's fresh id: the source id it copies and the instances it came through, outermost first. */
 export interface Copy {
+  /** The copy's fresh id. */
   id: number;
+  /** The id it copies. */
   source: number;
+  /** The ids of the instances it came through, outermost first. */
   path: number[];
 }
 
+/** What a part's model holds beside its rows: its uncertainty and id counter. */
 export interface PartInfo {
   /** The source's uncertainty, in millimetres. */
   uncertainty?: number;

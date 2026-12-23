@@ -8,11 +8,13 @@ import { type BrepData, rowCount } from './data.ts';
 import type { TableName } from './layout.ts';
 import { sha256Words } from './sha256.ts';
 
+/** An analysis's tables, each its columns as typed arrays by name (`a.edge.range`). */
 export type AnalysisTables = TablesOf<typeof ANALYSIS_TABLES>;
 
 /** An analysis: the buffer, and its columns as views of it (`a.edge.range[2 * i]`). Read-only by convention. */
 export type BrepAnalysis = AnalysisTables & { readonly buffer: ArrayBuffer };
 
+/** One column of an analysis: its table, name, element type and values per row. */
 export type AnalysisColumnSpec = ColumnOf<AnalysisTableName>;
 
 /** The analysis's format. */
@@ -21,6 +23,7 @@ export const ANALYSIS_LAYOUT: ColumnLayout<typeof ANALYSIS_TABLES> = { magic: AN
 
 /** Every column of an analysis, in buffer order. */
 export const ANALYSIS_COLUMNS: readonly AnalysisColumnSpec[] = columnsOf(ANALYSIS_TABLES);
+/** An analysis buffer's header length in bytes. */
 export const ANALYSIS_HEADER_BYTES = headerBytes(ANALYSIS_COLUMNS.length);
 
 /** The tables with a row per model row of the same name, or none. */

@@ -148,6 +148,7 @@ export interface BrepDiagnosticData {
   'brep.sweptMirrored': At & { kind: string };
 }
 
+/** A BrepDiagnostic's code: validateBrep's, the builder's and a copy's. */
 export type BrepDiagnosticCode = keyof BrepDiagnosticData;
 
 const name = (t: string, x: At) => `${t} ${x.row}${x.id ? ` (#${x.id})` : ''}`;

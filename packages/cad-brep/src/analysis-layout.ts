@@ -7,6 +7,7 @@
 
 import type { ColumnType } from './layout.ts';
 
+/** The first four bytes of every analysis buffer; the digit is the format's version. */
 export const ANALYSIS_MAGIC = 'CBA9';
 
 /**
@@ -119,6 +120,7 @@ export const ANALYSIS_TABLES = {
   healing: [['fixes', 'u32', 1], ['pcurveFitTolerance', 'f64', 1], ['version', 'u32', 1], ['strayPoles', 'u32', 1]],
 } as const satisfies Record<string, readonly (readonly [string, ColumnType, number])[]>;
 
+/** A table of the analysis buffer, by its name in ANALYSIS_TABLES. */
 export type AnalysisTableName = keyof typeof ANALYSIS_TABLES;
 
 /** Where a value came from: given (the model's own value, copied), measured by analysis, or set by healing. */
@@ -127,6 +129,10 @@ export const PROVENANCE = { none: 0, given: 1, measured: 2, healed: 3 } as const
 export const MEASURE_TRUST = { none: 0, estimate: 1, exact: 2 } as const;
 /** Across an edge: unknown, positional only, tangent planes agree, curvatures agree too. */
 export const CONTINUITY = { unknown: 0, c0: 1, g1: 2, g2: 3 } as const;
+/**
+ * A surface singularity's kind: a pole (an iso-line collapsed to a point), an apex (a cone's), or a line where the
+ * normal vanishes otherwise.
+ */
 export const SINGULARITY = { pole: 0, apex: 1, normalVanishes: 2 } as const;
 /** A trace: complete, stopped where it couldn't continue (`stopAt`, `stopWhy`), or not made at all (the curve or
  * surface refused). */

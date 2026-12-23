@@ -46,11 +46,13 @@ class Cursor {
   }
 }
 
+/** The part's uncertainty and id counter, each absent where the buffer has none (NaN, 0). */
 export function part(d: BrepData): PartInfo {
   const u = d.part.uncertainty[0]!, next = d.part.nextId[0]!;
   return { ...Number.isNaN(u) ? {} : { uncertainty: u }, ...next ? { nextId: next } : {} };
 }
 
+/** Curve row `k` as an object. */
 export function curve(d: BrepData, k: number): Curve {
   const dim = d.curve.dim[k]!, c = new Cursor(d.pool.curveReal, d.curve.real[k]!, d.pool.curveInt, d.curve.int[k]!);
   const kind = nameOf(CURVE_KIND, d.curve.kind[k]!);
@@ -93,6 +95,7 @@ export function curve(d: BrepData, k: number): Curve {
   }
 }
 
+/** Surface row `k` as an object. */
 export function surface(d: BrepData, k: number): Surface {
   const c = new Cursor(d.pool.surfaceReal, d.surface.real[k]!, d.pool.surfaceInt, d.surface.int[k]!);
   const kind = nameOf(SURFACE_KIND, d.surface.kind[k]!);
@@ -147,23 +150,27 @@ const range = (r: Float64Array, k: number) =>
   Number.isNaN(r[2 * k]!) && Number.isNaN(r[2 * k + 1]!) ? {}
     : { range: [r[2 * k]!, r[2 * k + 1]!] as [number, number] };
 
+/** Vertex row `k` as an object. */
 export function vertex(d: BrepData, k: number): Vertex {
   return { point: Array.from(d.vertex.point.subarray(3 * k, 3 * k + 3)), ...num(d.vertex.tolerance[k]!, 'tolerance'),
     ...id(d.vertex.id[k]!) };
 }
 
+/** Edge row `k` as an object. */
 export function edge(d: BrepData, k: number): Edge {
   const e = d.edge;
   return { ...refOpt(e.curve[k]!, 'curve'), ...refOpt(e.start[k]!, 'start'), ...refOpt(e.end[k]!, 'end'),
     sameSense: e.sameSense[k] === 1, ...range(e.range, k), ...num(e.tolerance[k]!, 'tolerance'), ...id(e.id[k]!) };
 }
 
+/** Coedge row `k` as an object. */
 export function coedge(d: BrepData, k: number): Coedge {
   const c = d.coedge;
   return { edge: c.edge[k]!, orientation: nameOf(ORIENTATION, c.orientation[k]!) as Orientation,
     ...refOpt(c.pcurve[k]!, 'pcurve'), ...range(c.range, k), ...id(c.id[k]!) };
 }
 
+/** Loop row `k` as an object, with its coedges (an edge loop's). */
 export function loop(d: BrepData, k: number): Loop {
   const l = d.loop, first = l.first[k]!, count = l.count[k]!;
   const base = { bound: nameOf(BOUND, l.bound[k]!) as Bound, ...id(l.id[k]!) };
@@ -175,6 +182,7 @@ export function loop(d: BrepData, k: number): Loop {
   }
 }
 
+/** Face row `k` as an object, with its loops and their coedges. */
 export function face(d: BrepData, k: number): Face {
   const f = d.face, first = f.firstLoop[k]!;
   return { surface: f.surface[k]!, sameSense: f.sameSense[k] === 1,
@@ -182,6 +190,7 @@ export function face(d: BrepData, k: number): Face {
     ...id(f.id[k]!) };
 }
 
+/** Shell row `k` as an object: its kind by topology, the source's as `declared`, its faces each used forward. */
 export function shell(d: BrepData, k: number): Shell {
   const first = d.shell.first[k]!;
   return { kind: nameOf(SHELL_KIND, d.shell.kind[k]!) as ShellKind,
@@ -190,6 +199,7 @@ export function shell(d: BrepData, k: number): Shell {
     ...id(d.shell.id[k]!) };
 }
 
+/** Body row `k` as an object: its kind (a sheet of one closed shell a solid), the source's as `declared`. */
 export function body(d: BrepData, k: number): Body {
   const first = d.body.first[k]!;
   return { kind: nameOf(BODY_KIND, d.body.kind[k]!) as BodyKind,
@@ -198,6 +208,7 @@ export function body(d: BrepData, k: number): Body {
     ...id(d.body.id[k]!) };
 }
 
+/** Item row `k` as an object (a point item's point read from the pool). */
 export function item(d: BrepData, k: number): Item {
   const it = d.item, kind = nameOf(ITEM_KIND, it.kind[k]!);
   if (kind === 'point') return { kind, point: new Cursor(d.pool.itemReal, it.ref[k]!).reals(3), ...id(it.id[k]!) };
@@ -205,6 +216,7 @@ export function item(d: BrepData, k: number): Item {
   return { kind, ref: it.ref[k]!, ...id(it.id[k]!) };
 }
 
+/** Copy row `k` as an object: a baked copy's id, the id it copies and the instances it came through. */
 export function copy(d: BrepData, k: number): Copy {
   const c = d.copy, first = c.first[k]!;
   return { id: c.id[k]!, source: c.source[k]!, path: Array.from(d.pool.copyPath.subarray(first, first + c.count[k]!)) };
