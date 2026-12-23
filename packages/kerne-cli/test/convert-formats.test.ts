@@ -12,7 +12,8 @@ import { importModel, type InputFormat } from '@ncotb/importers';
 import { obj } from '@ncotb/obj-export';
 import { stl } from '@ncotb/stl-export';
 import { placedTriangles, scene } from '../../importers/test/placed.ts';
-import { refusal, run, tmp } from './convert-helpers.ts';
+import { nestedFile } from '../../step-import/test/nested.ts';
+import { refusal, run, saidWith, tmp } from './convert-helpers.ts';
 
 const join = (chunks: Iterable<Uint8Array>) => new Uint8Array(Buffer.concat([...chunks]));
 const dir = path.join(tmp, 'formats');
@@ -103,7 +104,8 @@ test('convert: the B-rep options refused with mesh input; STL\'s and OBJ\'s opti
   const out = at('r.glb');
   for (const [args, option] of [[['-d', '0.1'], 'deflection'], [['--heal'], 'heal'], [['--no-heal'], 'no-heal'],
     [['-b', 'kerne'], 'backend'], [['--fine'], 'fine'], [['--cache', dir], 'cache'], [['--with-edges'], 'with-edges'],
-    [['--encoding', 'gbk'], 'encoding'], [['--timeout', '3'], 'timeout']] as [string[], string][]) {
+    [['--encoding', 'gbk'], 'encoding'], [['--timeout', '3'], 'timeout'],
+    [['--no-repair-nested-edges'], 'no-repair-nested-edges']] as [string[], string][]) {
     assert.deepEqual(refusal(await run([files['3mf'], '-o', out, ...args])),
       [1, 'needsBrep', { option, format: '3mf' }], option);
   }
@@ -140,4 +142,42 @@ test('convert: the B-rep options refused with mesh input; STL\'s and OBJ\'s opti
   const ratio = coords(mm).flat().reduce((a, b) => Math.max(a, Math.abs(b)), 0)
     / coords(o).flat().reduce((a, b) => Math.max(a, Math.abs(b)), 0);
   assert.equal(Math.round(ratio), 1000);
+});
+
+test('convert: the importers\' choices: a degenerate facet kept, a fold smooth, nested edges as they are', async () => {
+  // Two facets folded 90 degrees (sharing (0,0,0) and (1,0,0)), and one with two corners at one position.
+  const facet = (a: number[], b: number[], c: number[]) => `facet normal 0 0 0\nouter loop\n${
+    [a, b, c].map((p) => `vertex ${p.join(' ')}\n`).join('')}endloop\nendfacet\n`;
+  const input = at('fold.stl');
+  fs.writeFileSync(input, `solid s\n${facet([0, 0, 0], [1, 0, 0], [0, 1, 0])}${facet([1, 0, 0], [0, 0, 0], [0, 0, 1])}${
+    facet([2, 0, 0], [2, 0, 0], [3, 1, 0])}endsolid s\n`);
+  // Each run's GLB read back: its triangles, and the vertices they use (a sharp fold's shared corners one each side).
+  const written = async (...args: string[]) => {
+    const out = at('fold.glb');
+    const r = await run([input, '-o', out, '-q', '--gltf-compression', 'none', ...args]);
+    assert.equal(r.code, 0, r.stderr);
+    // (Read back keeping every triangle the file has: the default drops the degenerate one again.)
+    const back = await importModel({ format: 'glb', bytes: new Uint8Array(fs.readFileSync(out)) },
+      { gltf: { dropDegenerate: false } });
+    const m = back.parts.map((p) => p.meshesFromFile![0]!);
+    return [m.reduce((n, x) => n + x.indices.length / 3, 0), m.reduce((n, x) => n + new Set(x.indices).size, 0)];
+  };
+  assert.deepEqual(await written(), [2, 6]);
+  assert.deepEqual(await written('--crease-angle', '100'), [2, 4]);
+  assert.equal((await written('--no-drop-degenerate'))[0], 3);
+  // The angle's range; with input whose file has its own normals, refused.
+  assert.deepEqual(refusal(await run([input, '-o', at('x.glb'), '--crease-angle', '181'])), [1, 'badNumber',
+    { option: 'crease-angle', rule: 'atMost', max: 180 }]);
+  assert.deepEqual(refusal(await run([input, '-o', at('x.glb'), '--crease-angle=-1'])), [1, 'badNumber',
+    { option: 'crease-angle', rule: 'nonNegative' }]);
+  const files = await inputs();
+  assert.deepEqual(refusal(await run([files.glb, '-o', at('x.stl'), '--crease-angle', '10'])), [1, 'needsCreases',
+    { option: 'crease-angle', format: 'glb', formats: ['3mf', 'stl', 'obj'] }]);
+  // STEP: the nested oriented edges repaired (a warning each), or read as they are; no meshing (STEP out, no meshes).
+  const step = at('nested.stp');
+  fs.writeFileSync(step, nestedFile());
+  const repaired = async (...args: string[]) => saidWith(await run([step, '-o', at('n.stp'), '-q', '--no-heal',
+    '--summary-json', at('n.json'), ...args]), 'import.brep').filter((d) => 'nestedRepaired' in d.data).length;
+  assert.equal(await repaired(), 2);
+  assert.equal(await repaired('--no-repair-nested-edges'), 0);
 });

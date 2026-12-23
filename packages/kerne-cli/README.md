@@ -244,6 +244,13 @@ Options:
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
+      --no-drop-degenerate keep the file's triangles with two corners at one position (default: dropped, an info
+                           each part)
+      --no-repair-nested-edges
+                           STEP: read an ORIENTED_EDGE nested in another (Part 42 forbids it) as it is, rather
+                           than as the edge that joins its loop's gap (default: repaired, a warning each)
+      --crease-angle <deg> 3MF, STL and OBJ input: edges between triangles whose normals differ by more than this
+                           shade sharp, 0 to 180 (default 30)
       --subtree <path>     only this node of the model's tree and what's beneath it, in its own frame (its placement
                            the identity); a tree path, as the viewer's Copy Tree Path gives it: names from the top
                            joined by /, the k-th sibling of a name name:k; only it is healed, meshed and written
@@ -365,7 +372,7 @@ What each format holds:
 
 **STL and OBJ** hold less: no tree, names or instancing. STL (manufacturing target, millimetres unless `--unit`, Z up) has every placed part's triangles in world coordinates with a facet normal each, no colours, binary unless `--stl-ascii` ([`stl-export`](https://github.com/ncotb/kerne/blob/main/packages/stl-export/README.md)). OBJ (rendering target, metres unless `--unit`, Y up) has an object per placed part by its placed name, a group per face, its colours in an MTL file written beside it and named after it (so not to standard output), edges and curves as polylines on request ([`obj-export`](https://github.com/ncotb/kerne/blob/main/packages/obj-export/README.md)).
 
-**Mesh input** (glTF, GLB, 3MF, STL, OBJ: [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md)) has no B-reps, so nothing is healed or meshed and no backend starts: each part is written with its file's mesh, judged under the target as a STEP file's meshes are, and the options that apply to B-reps alone (the backends, profiles and deflections, healing, `--with-edges`, `--timeout`, `--cache`, `--encoding`) are refused (`needsBrep`). STEP output from it writes its meshes as AP242 tessellated geometry without `--step-meshes`. A .gltf's buffers and an OBJ's MTL files are read from beside it (from standard input, none: a .gltf naming a buffer doesn't read, an OBJ is written uncoloured, warned of).
+**Mesh input** (glTF, GLB, 3MF, STL, OBJ: [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md)) has no B-reps, so nothing is healed or meshed and no backend starts: each part is written with its file's mesh, judged under the target as a STEP file's meshes are, and the options that apply to B-reps alone (the backends, profiles and deflections, healing, `--with-edges`, `--timeout`, `--cache`, `--encoding`) are refused (`needsBrep`), and `--crease-angle` with input whose file gives its normals (STEP, glTF, GLB: `needsCreases`). The importers' choices (`--no-drop-degenerate`, `--no-repair-nested-edges`, `--crease-angle`) are @ncotb/importers' `ImportChoices`, which the viewer's Import settings take by the same names. STEP output from it writes its meshes as AP242 tessellated geometry without `--step-meshes`. A .gltf's buffers and an OBJ's MTL files are read from beside it (from standard input, none: a .gltf naming a buffer doesn't read, an OBJ is written uncoloured, warned of).
 
 **Empty assembly nodes**, those with nothing to draw beneath them (only parts that failed to tessellate, external references, hidden parts left out), are left out of glTF output unless `--keep-empty`; 3MF never writes them.
 

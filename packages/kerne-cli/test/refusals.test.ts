@@ -64,6 +64,8 @@ const cases: { [C in RefusalCode]: [RefusalData[C], string][] } = {
     [{ option: 'double-sided', format: 'obj' }, "--double-sided doesn't apply to obj output"]],
   needsBrep: [[{ option: 'deflection', format: 'gltf' },
     '--deflection applies to B-rep parts (STEP input); gltf input holds meshes, written as they are']],
+  needsCreases: [[{ option: 'crease-angle', format: 'glb', formats: ['3mf', 'stl', 'obj'] },
+    '--crease-angle applies to 3mf, stl, obj input, whose normals it makes; glb input has its own']],
   together: [
     [{ options: ['verbose', 'quiet'] }, '--verbose and --quiet together'],
     [{ options: ['keep-failing', 'cache'] },

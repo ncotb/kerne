@@ -247,6 +247,22 @@ async () => {
     && !keepsFailing(d));
 });
 
+test('importFromQuery: dropDegenerate and repairNestedEdges 1 or 0, creaseAngle 0 to 180 degrees, what\'s malformed '
+  + 'said and left out', async () => {
+  const { importFromQuery } = await import('../src/view-state.ts');
+  const q = (s: string) => importFromQuery(new URLSearchParams(s));
+  assert.deepEqual(q(''), { problems: [] });
+  assert.deepEqual(q('dropDegenerate=0&repairNestedEdges=1&creaseAngle=45'), { meshing: { dropDegenerate: false,
+    repairNestedEdges: true, creaseAngle: 45 }, problems: [] });
+  assert.deepEqual(q('repairNestedEdges=0'), { meshing: { repairNestedEdges: false }, problems: [] });
+  assert.deepEqual(q('creaseAngle=0'), { meshing: { creaseAngle: 0 }, problems: [] });
+  assert.deepEqual(q('creaseAngle=180'), { meshing: { creaseAngle: 180 }, problems: [] });
+  for (const v of ['181', '-1', 'x', '']) {
+    assert.deepEqual(q(`dropDegenerate=1&creaseAngle=${v}`), { meshing: { dropDegenerate: true }, problems: [
+      { kind: 'malformed', param: 'creaseAngle', value: v, form: 'degreesFromZero', max: 180 }] }, v);
+  }
+});
+
 test('healingFromQuery: heal=1 or 0, healOn and healOff from the defaults turning healing on, what\'s malformed '
   + 'said and left out', async () => {
   const { healingFromQuery } = await import('../src/view-state.ts');

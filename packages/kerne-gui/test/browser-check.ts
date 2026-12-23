@@ -14945,6 +14945,40 @@ await check('STL and OBJ', async () => {
   `OBJ back, with and without its MTL: ${j}`);
   return undefined;
 });
+// The importers' choices (Settings' Import, as kerne-cli convert's --no-drop-degenerate, --crease-angle): an STL of two
+// facets folded 90 degrees and one with two corners at one position, opened by default (the degenerate facet dropped,
+// the fold sharp: each facet's normals its own, 2 directions), from an address that asks otherwise (kept: 3 triangles;
+// smooth at 100 degrees: the fold's shared corners between the two, more directions), and the setting changed then
+// Mesh again (the file read again with it).
+await check('import choices', async () => {
+  const look = `(async () => { await cadViewer.idle();
+    const dirs = new Set();
+    viewer.root.traverse((o) => { const n = o.isMesh && o.geometry.attributes.normal;
+      if (n) for (let i = 0; i < n.count; i++) dirs.add([n.getX(i), n.getY(i), n.getZ(i)].map((c) => c.toFixed(3)).join()); });
+    return { triangles: viewer.stats().triangles, normals: dirs.size, crease: viewer.settings.creaseAngle,
+      drop: viewer.settings.dropDegenerate }; })()`;
+  const open = `(async () => { await cadViewer.ready;
+    const f = (a, b, c) => 'facet normal 0 0 0\\nouter loop\\n' + [a, b, c].map((p) => 'vertex ' + p.join(' ') + '\\n')
+      .join('') + 'endloop\\nendfacet\\n';
+    const text = 'solid s\\n' + f([0, 0, 0], [1, 0, 0], [0, 1, 0]) + f([1, 0, 0], [0, 0, 0], [0, 0, 1]) +
+      f([2, 0, 0], [2, 0, 0], [3, 1, 0]) + 'endsolid s\\n';
+    await ui.openFiles([new File([text], 'fold.stl')]);
+    return ${look}; })()`;
+  const plain = (await page('?check', open)).after as { triangles: number; normals: number };
+  const asked = (await page('?check&dropDegenerate=0&creaseAngle=100', open)).after as { triangles: number;
+    normals: number; crease: number; drop: boolean };
+  const again = (await page('?check', `(async () => { await ${open};
+    const c = ui.controls().find((x) => x.key === 'Crease angle (3MF, STL, OBJ)');
+    c.setValue(100); c._callOnFinishChange();
+    await ui.meshAgain();
+    return ${look}; })()`)).after as { triangles: number; normals: number };
+  const j = JSON.stringify({ plain, asked, again });
+  expect(plain.triangles === 2 && plain.normals === 2, `by default: dropped, sharp: ${j}`);
+  expect(asked.triangles === 3 && asked.normals > 2 && asked.crease === 100 && asked.drop === false,
+    `from the address: kept, smooth: ${j}`);
+  expect(again.triangles === 2 && again.normals > 2, `the setting, then Mesh again: read again, smooth: ${j}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

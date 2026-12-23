@@ -367,6 +367,25 @@ export function deflectionQuery(m: Pick<TessellationSettings, 'profile' | 'linea
 }
 
 /**
+ * The importers' choices from the address, for the model it opens (address only, as healing): `dropDegenerate=` and
+ * `repairNestedEdges=` 1 or 0, `creaseAngle=` degrees from 0 to 180; what's malformed is left out, with a message.
+ */
+export function importFromQuery(params: URLSearchParams): { meshing?: Partial<Pick<TessellationSettings,
+  'dropDegenerate' | 'repairNestedEdges' | 'creaseAngle'>>; problems: AddressProblem[] } {
+  const problems: AddressProblem[] = [];
+  const drop = bool(params.get('dropDegenerate')), repair = bool(params.get('repairNestedEdges'));
+  const text = params.get('creaseAngle'), value = text === null ? undefined : text.trim() ? Number(text) : NaN;
+  const crease = value !== undefined && value >= 0 && value <= 180 ? value : undefined;
+  if (text !== null && crease === undefined) {
+    problems.push({ kind: 'malformed', param: 'creaseAngle', value: text, form: 'degreesFromZero', max: 180 });
+  }
+  const meshing = { ...(drop !== undefined ? { dropDegenerate: drop } : {}),
+    ...(repair !== undefined ? { repairNestedEdges: repair } : {}), ...(crease !== undefined ? { creaseAngle: crease }
+      : {}) };
+  return Object.keys(meshing).length ? { meshing, problems } : { problems };
+}
+
+/**
  * Healing from the address, for the model it opens (address only: a state's meshing carries it otherwise): `heal=1`
  * or `0` (Heal B-reps), `healOn=` and `healOff=` comma-separated fixes on or off from cad-heal's defaults, and
  * `healFit=` the fit tolerance in mm (pcurveFitTolerance), which turn healing on; what's malformed is left out, with a

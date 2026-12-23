@@ -34,7 +34,7 @@ import { applyModes, autoModes, followMedia, isNarrow, modes, modesApplied } fro
 import { fits, readSettings, remembered, writeSettings } from './settings-store.ts';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { BACKEND_NAMES, defaultSettings, fallbackFor, knownBackends, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings,
-  TARGET_NAMES, timeoutFor, type TessellationSettings } from './tessellation.ts';
+  TARGET_NAMES, timeoutFor, type TessellationSettings, importChanged } from './tessellation.ts';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
 import { nodeLabel, TreePanel } from './tree-panel.ts';
@@ -487,6 +487,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const had = viewer.model?.meshedWith, s = viewer.settings;
     const off = as || fresh || !had?.heal ? [] : !s.heal ? ['healing'] : HEAL_FIXES.filter((f) => had.healFixes[f]
       && !s.healFixes[f]);
+    // (Read with other importers' choices: from the file again.)
+    if (had && importChanged(had, s)) fresh = true;
     const done = open(async () => last, last.name, true, { fresh, off });
     if (before) void done.finally(() => ui.setMeshing(before));
     return done;
@@ -1318,7 +1320,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Each folder's defaults button sets its own settings alone (the device's defaults; keyed as it was first named).
   const defaultsOf = () => defaultSettings(DEVICE_PROFILES[viewer.device]);
   keyed(step.add({ defaults: () => {
-    const { heal: _h, healFixes: _f, healFit: _t, ...meshing } = defaultsOf();
+    const { heal: _h, healFixes: _f, healFit: _t, dropDegenerate: _d, repairNestedEdges: _r, creaseAngle: _c,
+      ...meshing } = defaultsOf();
     assign(meshing);
   } }, 'defaults').name('Use Meshing Defaults'), 'Defaults');
   // Healing (cad-heal), before meshing; its fixes under a disclosure, closed.
@@ -1331,6 +1334,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const { heal, healFixes, healFit } = defaultsOf();
     assign({ heal, healFixes, healFit });
   } }, 'defaults').name('Use Healing Defaults');
+  // The importers' choices (@ncotb/importers' ImportChoices, kerne-cli convert's flags of the same names): the file
+  // is read with them, so Mesh again loads it again where they changed.
+  const reading = sgui.addFolder('Import');
+  reading.add(settings, 'dropDegenerate').name('Drop degenerate triangles');
+  reading.add(settings, 'repairNestedEdges').name('Repair nested edges (STEP)');
+  reading.add(settings, 'creaseAngle', 0, 180, 1).name('Crease angle (3MF, STL, OBJ)');
+  reading.add({ defaults: () => {
+    const { dropDegenerate, repairNestedEdges, creaseAngle } = defaultsOf();
+    assign({ dropDegenerate, repairNestedEdges, creaseAngle });
+  } }, 'defaults').name('Use Import Defaults');
   shown();
 
   // The tree panel: a new one for each model; refreshed (at most once a frame) as meshes arrive.
@@ -2215,7 +2228,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   layOut(interaction, [touchControl, hintsControl, detailsControl, motionControl, axesControl, cubeControl,
     ...tapControls, confirmControl, interactionDefaults] as unknown as Control[]);
   layOut(sgui, [encodingControl, themeControl, deviceControl, layoutControl, interaction, sectionLook, appearances,
-    lighting, healing, step] as unknown as (Control | GUI)[]);
+    lighting, reading, healing, step] as unknown as (Control | GUI)[]);
 
   // What's remembered (settings-store.ts): each setting's path within Settings, its default (as built: the detected
   // device's, the page's for checks), what the user set away from it.

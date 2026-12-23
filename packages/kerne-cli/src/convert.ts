@@ -29,8 +29,8 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
-import { formatOf, importModel, INPUT_FORMAT_NAMES, INPUT_FORMATS, type InputFormat, type ModelInput,
-  resourcesNamed } from '@ncotb/importers';
+import { DEFAULT_IMPORT_CHOICES, formatOf, type ImportChoices, importModel, INPUT_FORMAT_NAMES, INPUT_FORMATS,
+  type InputFormat, type ModelInput, resourcesNamed, withImportChoices } from '@ncotb/importers';
 import { obj } from '@ncotb/obj-export';
 import { stl } from '@ncotb/stl-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
@@ -196,7 +196,8 @@ type ConvertOption = 'with-edges' | 'with-curves' | 'unlit-lines' | 'double-side
  */
 const BREP_OPTIONS = ['backend', 'fallback', 'min-angle', 'cap-ceiling', 'keep-failing', 'run-as', 'profile',
   ...MESH_PROFILE_NAMES, 'deflection', 'angular-deflection', 'edge-angular-deflection', 'with-edges', 'heal',
-  'no-heal', 'heal-on', 'heal-off', 'heal-fit', 'timeout', 'cache', 'cache-size', 'encoding'] as const;
+  'no-heal', 'heal-on', 'heal-off', 'heal-fit', 'timeout', 'cache', 'cache-size', 'encoding',
+  'no-repair-nested-edges'] as const;
 
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
@@ -351,6 +352,13 @@ ${PROFILE_LINES}
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
+      --no-drop-degenerate keep the file's triangles with two corners at one position (default: dropped, an info
+                           each part)
+      --no-repair-nested-edges
+                           STEP: read an ORIENTED_EDGE nested in another (Part 42 forbids it) as it is, rather
+                           than as the edge that joins its loop's gap (default: repaired, a warning each)
+      --crease-angle <deg> 3MF, STL and OBJ input: edges between triangles whose normals differ by more than this
+                           shade sharp, 0 to 180 (default ${DEFAULT_IMPORT_CHOICES.creaseAngle})
       --subtree <path>     only this node of the model's tree and what's beneath it, in its own frame (its placement
                            the identity); a tree path, as the viewer's Copy Tree Path gives it: names from the top
                            joined by /, the k-th sibling of a name name:k; only it is healed, meshed and written
@@ -431,10 +439,11 @@ ${PROFILE_LINES}
  * registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
  */
 async function importScene(input: string, stdin: Readable, format: InputFormat, name: string,
-  encoding: TextEncoding | 'auto'): Promise<Scene> {
+  encoding: TextEncoding | 'auto', choices: Partial<ImportChoices>): Promise<Scene> {
+  const opts = withImportChoices(choices);
   if (format === 'step') {
     const source = input === '-' ? (Readable.toWeb(stdin) as ReadableStream<Uint8Array>) : fs.readFileSync(input);
-    return (await importStep(await readStep(source, { encoding }), { heal: { heal: false } })).scene;
+    return (await importStep(await readStep(source, { encoding }), { ...opts.step, heal: { heal: false } })).scene;
   }
   // (Copies: a Buffer from readFileSync may view a pooled ArrayBuffer, which glTF-Transform reads whole.)
   const bytes = input === '-' ? await bytesOf(stdin) : new Uint8Array(fs.readFileSync(input));
@@ -453,7 +462,7 @@ async function importScene(input: string, stdin: Readable, format: InputFormat, 
     }
   }
   const model: ModelInput = { format, bytes, resources, name };
-  return importModel(model);
+  return importModel(model, opts);
 }
 
 /** A stream's bytes, whole. */
@@ -543,6 +552,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         'step-meshes': { type: 'boolean', default: false },
         heal: { type: 'boolean', default: false },
         'no-heal': { type: 'boolean', default: false },
+        'no-drop-degenerate': { type: 'boolean', default: false },
+        'no-repair-nested-edges': { type: 'boolean', default: false },
+        'crease-angle': { type: 'string' },
         'heal-on': { type: 'string' },
         'heal-off': { type: 'string' },
         'heal-fit': { type: 'string' },
@@ -606,6 +618,10 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const brepOnly = BREP_OPTIONS.find((f) => (o as Record<string, unknown>)[f] !== undefined
     && (o as Record<string, unknown>)[f] !== false);
   if (!brepInput && brepOnly) return no('needsBrep', { option: brepOnly, format: inputFormat });
+  if (o['crease-angle'] !== undefined && !INPUT_FORMATS[inputFormat].creases) {
+    return no('needsCreases', { option: 'crease-angle', format: inputFormat,
+      formats: INPUT_FORMAT_NAMES.filter((f) => INPUT_FORMATS[f].creases) });
+  }
   const backendName = o.backend ?? 'kerne';
   const gltfGiven = (['gltf-separate-bin', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing',
     'gltf-manifold'] as const).find(
@@ -728,6 +744,12 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const timeout = number('timeout', o.timeout, DEFAULT_TIMEOUT_MS / 1000, false);
   const cacheMb = number('cache-size', o['cache-size'], DEFAULT_FILE_BYTES / 2 ** 20, false);
   const healFit = number('heal-fit', o['heal-fit'], PCURVE_FIT_TOLERANCE, true);
+  const creaseAngle = number('crease-angle', o['crease-angle'], DEFAULT_IMPORT_CHOICES.creaseAngle, false);
+  if (creaseAngle > 180) bad ??= new ConvertRefusal('badNumber', { option: 'crease-angle', rule: 'atMost', max: 180 });
+  // (The importers' choices given, the rest their defaults.)
+  const choices: Partial<ImportChoices> = { ...(o['no-drop-degenerate'] ? { dropDegenerate: false } : {}),
+    ...(o['no-repair-nested-edges'] ? { repairNestedEdges: false } : {}),
+    ...(o['crease-angle'] !== undefined ? { creaseAngle } : {}) };
   if (bad) return refuse(bad);
   if (!Number.isInteger(workers)) return no('badNumber', { option: 'workers', rule: 'whole' });
   if (capCeiling !== undefined && !Number.isInteger(capCeiling)) {
@@ -775,7 +797,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
 
   let scene: Scene;
   try {
-    scene = await importScene(input, io.stdin, inputFormat, name, encoding);
+    scene = await importScene(input, io.stdin, inputFormat, name, encoding, choices);
   } catch (e) {
     return no('read', { input, ...said(e) });
   }

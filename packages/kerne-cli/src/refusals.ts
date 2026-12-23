@@ -35,6 +35,11 @@ export interface RefusalData {
    * format whose parts are meshes (`format`, @ncotb/importers' name).
    */
   needsBrep: { option: string; format: string };
+  /**
+   * An option for input whose importer makes its meshes' normals (`formats`, @ncotb/importers' names: INPUT_FORMATS'
+   * `creases`), with input in another (`format`).
+   */
+  needsCreases: { option: string; format: string; formats: string[] };
   /** Two options given together that exclude each other. */
   together: { options: [string, string] };
   /** More than one meshing profile (each as given: `coarse`, `profile fine`). */
@@ -126,6 +131,8 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
   notFor: (d) => `--${d.option} doesn't apply to ${d.format} output`,
   needsBrep: (d) => `--${d.option} applies to B-rep parts (STEP input); ${d.format} input holds meshes, written as `
     + 'they are',
+  needsCreases: (d) => `--${d.option} applies to ${d.formats.join(', ')} input, whose normals it makes; ${d.format} `
+    + 'input has its own',
   together: (d) => (d.options[0] === 'keep-failing' && d.options[1] === 'cache'
     ? '--keep-failing with --cache: its meshes aren\'t to be cached as normal ones'
     : `--${d.options[0]} and --${d.options[1]} together`),

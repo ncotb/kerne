@@ -22,21 +22,26 @@ export interface InputFormatInfo {
   brep: boolean;
   /** Whether a file of it may name other files beside it (`resourcesNamed`): a .gltf's buffers, an OBJ's MTL. */
   resources: boolean;
+  /**
+   * Whether its importer makes the meshes' normals by a crease angle (`ImportChoices.creaseAngle`): its files give
+   * none to shade by.
+   */
+  creases: boolean;
 }
 
 /** Every format, in the order a list shows them. */
 export const INPUT_FORMATS: Readonly<Record<InputFormat, InputFormatInfo>> = {
   step: { extensions: ['.stp', '.step', '.p21', '.stpz'],
     description: 'STEP AP203, AP214 or AP242 (.stpZ gzipped)',
-    brep: true, resources: false },
-  glb: { extensions: ['.glb'], description: 'glTF 2.0, binary', brep: false, resources: false },
+    brep: true, resources: false, creases: false },
+  glb: { extensions: ['.glb'], description: 'glTF 2.0, binary', brep: false, resources: false, creases: false },
   gltf: { extensions: ['.gltf'], description: 'glTF 2.0, JSON (its buffers embedded or beside it)', brep: false,
-    resources: true },
-  '3mf': { extensions: ['.3mf'], description: '3MF', brep: false, resources: false },
+    resources: true, creases: false },
+  '3mf': { extensions: ['.3mf'], description: '3MF', brep: false, resources: false, creases: true },
   stl: { extensions: ['.stl'], description: 'STL, binary or ASCII (millimetres, Z up)', brep: false,
-    resources: false },
+    resources: false, creases: true },
   obj: { extensions: ['.obj'], description: 'Wavefront OBJ, its materials in MTL files beside it (metres, Y up)',
-    brep: false, resources: true },
+    brep: false, resources: true, creases: true },
 };
 
 /** The formats' names. */
@@ -99,6 +104,46 @@ export interface ImportModelOptions {
   stl?: Omit<StlImportOptions, 'name'>;
   /** obj-import's: unit, up axis, crease angle, dropDegenerate (its name and resources ModelInput's). */
   obj?: Omit<ObjImportOptions, 'name' | 'resources'>;
+}
+
+/**
+ * The importers' options a host offers its user, one name each whatever the format (kerne-cli convert's flags, the
+ * viewer's Import settings), each applying to the formats it says.
+ */
+export interface ImportChoices {
+  /** Every format: triangles with two corners at one position dropped from the file's meshes, an info each part. */
+  dropDegenerate: boolean;
+  /** STEP: an ORIENTED_EDGE nested in another, its loop not chaining there, read as the edge that joins the gap. */
+  repairNestedEdges: boolean;
+  /**
+   * The formats that make their normals (INPUT_FORMATS' `creases`: 3MF, STL, OBJ): edges between triangles whose
+   * normals differ by more than this shade sharp, in degrees, 0 to 180.
+   */
+  creaseAngle: number;
+}
+
+/** The importers' own defaults, as ImportChoices. */
+export const DEFAULT_IMPORT_CHOICES: Readonly<ImportChoices> = Object.freeze({ dropDegenerate: true,
+  repairNestedEdges: true, creaseAngle: 30 });
+
+/**
+ * `opts` with the choices made (those given; the rest each importer's default) set in each format's options.
+ * @throws RangeError where the crease angle isn't within 0 to 180 degrees.
+ */
+export function withImportChoices(choices: Partial<ImportChoices>, opts: ImportModelOptions = {}):
+  ImportModelOptions {
+  const { dropDegenerate, repairNestedEdges, creaseAngle } = choices;
+  if (creaseAngle !== undefined && !(creaseAngle >= 0 && creaseAngle <= 180)) {
+    throw new RangeError(`crease angle ${creaseAngle}: not within 0 to 180 degrees`);
+  }
+  const drop = dropDegenerate !== undefined ? { dropDegenerate } : {};
+  const crease = creaseAngle !== undefined ? { creaseAngle: creaseAngle * Math.PI / 180 } : {};
+  return { ...opts,
+    step: { ...opts.step, ...drop, ...(repairNestedEdges !== undefined ? { repairNestedEdges } : {}) },
+    gltf: { ...opts.gltf, ...drop },
+    '3mf': { ...opts['3mf'], ...drop, ...crease },
+    stl: { ...opts.stl, ...drop, ...crease },
+    obj: { ...opts.obj, ...drop, ...crease } };
 }
 
 /**

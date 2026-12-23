@@ -13,6 +13,7 @@ import { EDGE_ANGLE_RATIO, FallbackTessellator, MESH_PROFILES, meshDeflections, 
 import { FIXES_OFF_BY_DEFAULT, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, PCURVE_FIT_TOLERANCE } from
   '@ncotb/cad-heal/options';
 import { DEFAULT_MIN_ANGLE_DEGREES, KEEP_FAILING } from '@ncotb/tess-kerne/options';
+import { DEFAULT_IMPORT_CHOICES, type ImportChoices } from '@ncotb/importers';
 import type { DeviceClass } from './device.ts';
 import type { Slot } from './mesh-lending.ts';
 import { CachedTessellator, IndexedDbStore, storageLimit, type CacheStats } from '@ncotb/tess-cache/browser';
@@ -83,6 +84,14 @@ export interface TessellationSettings {
    * failing face's triangles can be seen (and no fallback meshes it); its meshes never cached.
    */
   keepFailing: boolean;
+  /**
+   * The importers' choices (@ncotb/importers' ImportChoices, kerne-cli convert's --no-drop-degenerate,
+   * --no-repair-nested-edges, --crease-angle): read as the file is, so a change takes loading it again.
+   */
+  dropDegenerate: boolean;
+  repairNestedEdges: boolean;
+  /** Degrees. */
+  creaseAngle: number;
   /**
    * tess-kerne's most triangles a face may take (init's capCeiling), or its own default (10M): set by the page for each
    * load, Settings' Triangle cap or the device's (capCeilingOf), never in the address. Meshes are cached under the
@@ -180,8 +189,20 @@ export function defaultSettings(profile: MeshProfile): TessellationSettings {
     cache: true,
     timeout: defaultTimeout(TARGET),
     heal: HEAL_BY_DEFAULT, healFixes: defaultFixes(), healFit: PCURVE_FIT_TOLERANCE,
-    minAngle: DEFAULT_MIN_ANGLE_DEGREES, keepFailing: false };
+    minAngle: DEFAULT_MIN_ANGLE_DEGREES, keepFailing: false, ...DEFAULT_IMPORT_CHOICES };
 }
+
+/** The importers' choices of settings (an older recording's without them: the importers' defaults). */
+export const importChoicesOf = (s: Partial<ImportChoices>): ImportChoices => ({ ...DEFAULT_IMPORT_CHOICES,
+  ...Object.fromEntries(Object.entries({ dropDegenerate: s.dropDegenerate, repairNestedEdges: s.repairNestedEdges,
+    creaseAngle: s.creaseAngle }).filter(([, v]) => v !== undefined)) });
+
+/** Whether the file must be read again for these settings, its scene read under others. */
+export const importChanged = (was: Partial<ImportChoices>, now: Partial<ImportChoices>): boolean => {
+  const a = importChoicesOf(was), b = importChoicesOf(now);
+  return a.dropDegenerate !== b.dropDegenerate || a.repairNestedEdges !== b.repairNestedEdges
+    || a.creaseAngle !== b.creaseAngle;
+};
 
 /** Whether tess-kerne meshes with these settings: as the backend or the fallback. */
 export const usesKerne = (s: Pick<TessellationSettings, 'backend' | 'fallback'>) =>
