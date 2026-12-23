@@ -52,6 +52,7 @@ import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
 import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { dropFins, type FinResult } from './fix/fin.ts';
 import { rebuildCurves, type RebuildResult } from './fix/rebuild.ts';
+import { faceRemoved, facesRemoved } from './removed.ts';
 import { confirmAgainst, faceSenses, flipSenses, loopTurns, type ShellVerdict, shellVerdicts, turnFaces,
   turnShells } from './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
@@ -83,6 +84,11 @@ export interface HealedPart {
    * the model was kept.
    */
   diagnostics: Diagnostic[];
+  /**
+   * The ids of the given model's faces the healed one lacks (removed: a sliver, a fin, a flat piece), ascending;
+   * absent where none was. healScene drops the scene's face materials for them.
+   */
+  removedFaces?: number[];
   /**
    * The part's healing time: the wall time of its healPart call (milliseconds, performance.now) on the thread it ran
    * on, a pool's worker for poolHealer's (so not the time it waited for one). Outside the model and analysis, which
@@ -524,7 +530,9 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const out = await analysisOf(healed, givenRows(given, rows), curves, { fixes: fixesMask(fixes), fit,
     strayPoles: moved }, judged, shells, sided, bounds, lateBounds, carry);
   if (source) for (const x of diagnostics) x.source = source;
-  return { model: changed ? healed : model, changed, analysis: out, state: 'healed', diagnostics };
+  const removedFaces = changed ? facesRemoved(model, healed) : [];
+  return { model: changed ? healed : model, changed, analysis: out, state: 'healed', diagnostics,
+    ...(removedFaces.length ? { removedFaces } : {}) };
 }
 
 /** The face API's projection records (Geometry.projectionRecord) of every coedge without a p-curve, concatenated, for
@@ -988,8 +996,28 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
 }
 
 /**
+ * The scene's face materials for part `part`'s faces `removed` names dropped (its own, and instance overrides' for it),
+ * so none names a face its healed model lacks.
+ */
+function dropFaceMaterials(scene: Scene, part: number, removed: readonly number[]): void {
+  const p = scene.parts[part]!;
+  if (p.faceMaterials) {
+    const kept = p.faceMaterials.filter((f) => !faceRemoved(removed, f.face));
+    if (kept.length) p.faceMaterials = kept;
+    else delete p.faceMaterials;
+  }
+  for (const o of scene.overrides) {
+    if (!o.faceMaterials) continue;
+    const kept = o.faceMaterials.filter((f) => f.part !== part || !faceRemoved(removed, f.face));
+    if (kept.length) o.faceMaterials = kept;
+    else delete o.faceMaterials;
+  }
+}
+
+/**
  * Heals every part's model in the scene (or those of the parts `parts` names) in place, its analysis (of the healed
- * model) set beside it, and its diagnostics added to the scene's in the parts' order however many heal at once. A part
+ * model) set beside it, the face materials (its own and overrides') of faces healing removed dropped, and its
+ * diagnostics added to the scene's in the parts' order however many heal at once. A part
  * healed before heals as it is (healPart's rules); with healing off nothing is done, a part healed before staying
  * healed. `progress` is told each part as it starts, and where healing is in it after the part's name. A part a
  * healer elsewhere fails on (its worker crashed, a time limit) keeps its model as it was, with a warning; healing
@@ -1046,6 +1074,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
         continue;
       }
       if (r.changed) brep.model = r.model;
+      if (r.removedFaces?.length) dropFaceMaterials(scene, i, r.removedFaces);
       if (r.analysis) brep.analysis = r.analysis;
       // (Present exactly where the model is a healed one, the time of the healing that made it.)
       if (r.state === 'healed') brep.healMs = r.ms;

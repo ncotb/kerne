@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
-import { healPart } from '../src/index.ts';
+import { healPart, healScene } from '../src/index.ts';
+import { faceRemoved, facesRemoved } from '../src/removed.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { collapseSlivers, LONG, MOVE_PART } from '../src/fix/sliver.ts';
-import { hasCode, healFix } from '@ncotb/cad-scene';
+import { hasCode, healFix, type Scene } from '@ncotb/cad-scene';
 import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
@@ -238,4 +239,36 @@ test('sliverCollapse: sides whose last sample interpolated rounds past their ran
   + 'the strip removed', () => {
   // (0.9999999995032126 + (0 - 0.9999999995032126) x 10 / 10 is -1.1e-16, past the B-spline's [0, 1].)
   assert.deepEqual(taken(strip({ reach: 0.9999999995032126 })), [2]);
+});
+
+test('facesRemoved: the given model\'s face ids the healed one lacks, ascending, once each, none for 0; faceRemoved '
+  + 'finds each and nothing else', () => {
+  const of = (...x: number[]) => ({ face: { id: Uint32Array.from(x) } }) as unknown as BrepData;
+  assert.deepEqual(facesRemoved(of(9, 0, 4, 7, 4, 2, 11), of(7, 12, 2)), [4, 9, 11]);
+  assert.deepEqual(facesRemoved(of(3, 1), of(1, 3, 5)), []);
+  assert.deepEqual(facesRemoved(of(), of(1)), []);
+  assert.deepEqual(facesRemoved(of(5, 6), of()), [5, 6]);
+  const removed = [4, 9, 11];
+  assert.deepEqual([0, 3, 4, 5, 9, 10, 11, 12].filter((f) => faceRemoved(removed, f)), [4, 9, 11]);
+  assert.equal(faceRemoved([], 4), false);
+});
+
+test('healPart says the faces healing removed (removedFaces: the strip, 2), none where it removed none; healScene '
+  + 'drops their face materials, the part\'s and overrides\' for that part, and lists left empty', async () => {
+  const r = await healPart(strip(), {}, module);
+  assert.deepEqual(r.removedFaces, [2]);
+  assert.equal((await healPart(strip({ width: 0.25 }), {}, module)).removedFaces, undefined);
+  const part = (model: BrepData, faceMaterials: { face: number; material: number }[]) => ({ name: 'p', sources: [],
+    origin: [0, 0, 0], brep: { model }, ...(faceMaterials.length ? { faceMaterials } : {}) });
+  const scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], properties: {},
+    diagnostics: [], parts: [part(strip(), [{ face: 1, material: 0 }, { face: 2, material: 1 }]),
+      part(strip({ width: 0.25 }), [{ face: 2, material: 1 }]), part(strip(), [{ face: 2, material: 1 }])],
+    overrides: [{ path: [], sources: [], faceMaterials: [{ part: 0, face: 2, material: 2 }, { part: 1, face: 2,
+      material: 2 }, { part: 0, face: 3, material: 2 }, { part: 2, face: 2, material: 2 }] },
+    { path: [], sources: [], faceMaterials: [{ part: 0, face: 2, material: 2 }] }] } as unknown as Scene;
+  await healScene(scene, {}, module);
+  assert.deepEqual(scene.parts.map((p) => p.faceMaterials), [[{ face: 1, material: 0 }], [{ face: 2, material: 1 }],
+    undefined]);
+  assert.deepEqual(scene.overrides.map((o) => o.faceMaterials), [[{ part: 1, face: 2, material: 2 }, { part: 0,
+    face: 3, material: 2 }], undefined]);
 });
