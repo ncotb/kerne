@@ -127,6 +127,18 @@ export function readAppearance(text: string): { file?: AppearanceFile; diagnosti
     diagnostics };
 }
 
+/**
+ * `appearance.otherModel` where the file was made on another model than `model` (the file being applied to): another
+ * SHA-256 where both say one, else another name where both say one; undefined otherwise.
+ */
+export function otherModel(file: AppearanceFile, model: { name?: string; sha256?: string }): Diagnostic | undefined {
+  const made = file.model;
+  const other = made?.sha256 !== undefined && model.sha256 !== undefined ? made.sha256 !== model.sha256
+    : made?.name !== undefined && model.name !== undefined && made.name !== model.name;
+  return other ? coded('warning', 'appearance.otherModel', made?.name !== undefined ? { name: made.name } : {})
+    : undefined;
+}
+
 /** What a key names: tree nodes (a placement in each instance of its component), and the path below a part. */
 export interface KeyTarget {
   /** The tree nodes, in the tree's order (a placement in every instance of its component). */

@@ -1,6 +1,7 @@
 // convert with mesh input (glTF, GLB, 3MF, STL, OBJ: @ncotb/importers') and to STL and OBJ: needs no backend, as
 // nothing is meshed.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -219,6 +220,14 @@ test('convert: --appearance, --hide and --only: placements hidden, made transpar
     transparent: true, alpha: 0.5 }] }));
   const t = await written('--appearance', file);
   assert.deepEqual([t.triangles, t.opacities.sort()], [8, [0.5, 1]]);
+  // Made on another model (another SHA-256 than the input's): said; on this one, not.
+  const sha = createHash('sha256').update(fs.readFileSync(input)).digest('hex');
+  for (const [sha256, said] of [['00', [{ name: 'm.glb' }]], [sha, []]] as const) {
+    fs.writeFileSync(file, JSON.stringify({ kerne: 'appearance', version: 1, model: { name: 'm.glb', sha256 },
+      overrides: [] }));
+    assert.deepEqual(saidWith((await written('--appearance', file)).r, 'appearance.otherModel').map((d) => d.data),
+      said);
+  }
   // A key naming nothing: said, the rest applied; --strict exit 3.
   const none = await written('--hide', 'asm/nothing', '--hide', 'asm/tet');
   assert.deepEqual([none.triangles, saidWith(none.r, 'appearance.noMatch').map((d) => d.data)], [4,

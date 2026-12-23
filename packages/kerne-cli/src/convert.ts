@@ -13,6 +13,7 @@
 //   is meshed or written as a mesh unless --step-meshes asks for meshes (without, a part without a B-rep isn't
 //   written). A summary and the diagnostics go to standard error.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +26,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   tessellateScene,
   type Criterion, type Deflections,
   type Diagnostic, type ExpectedFrom, type Mesh, applyFailing, type FailingParts, appearanceEdits, type AppearanceEntry,
-  type AppearanceFile, readAppearance, type TreeNodeRef,
+  type AppearanceFile, otherModel, readAppearance, type TreeNodeRef,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
@@ -478,6 +479,17 @@ async function importScene(input: string, stdin: Readable, format: InputFormat, 
   }
   const model: ModelInput = { format, bytes, resources, name };
   return importModel(model, opts);
+}
+
+/** A file's SHA-256 (hex), read in pieces. */
+function fileSha256(file: string): string {
+  const hash = createHash('sha256'), fd = fs.openSync(file, 'r'), buf = Buffer.alloc(1 << 20);
+  try {
+    for (let n; (n = fs.readSync(fd, buf)) > 0;) hash.update(buf.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
 }
 
 /** A stream's bytes, whole. */
@@ -1103,6 +1115,10 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       ...(appearance?.revealAlpha !== undefined ? { revealAlpha: appearance.revealAlpha } : {}) });
     scene.materials.push(...edits.materials);
     scene.overrides = edits.overrides;
+    // (Made on another model: its SHA-256, else its name, not the input's.)
+    const other = appearance && otherModel(appearance, { name: path.basename(input),
+      ...(input !== '-' ? { sha256: fileSha256(input) } : {}) });
+    if (other) diagnostics.push(other);
     for (const d of edits.diagnostics) diagnostics.push(d);
     noMatch = edits.diagnostics.some((d) => d.code === 'appearance.noMatch');
   }

@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
-import { AppearanceKeys, describeTarget, type Diagnostic, readAppearance, TARGETS, writeAppearance }
+import { AppearanceKeys, describeTarget, type Diagnostic, otherModel, readAppearance, TARGETS, writeAppearance }
   from '@ncotb/cad-scene';
 import { controlPath, installControlKeys, keyed, keyOf } from './control-keys.ts';
 import { OpenError, openErrorCode, type Outcome } from './outcomes.ts';
@@ -2166,6 +2166,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     applyAppearance: async (text) => {
       const graph = viewer.graph, r = readAppearance(text);
       if (!r.file || !graph) return { problems: r.diagnostics, missing: [] };
+      // (Made on another model than the one shown: said.)
+      const other = saving && otherModel(r.file, { name: saving.name, sha256: saving.sha256 });
+      if (other) r.diagnostics.push(other);
       // (An id's key as the paths of the nodes it names, which the node model takes.)
       const keys = new AppearanceKeys(graph.scene), list: PathOverride[] = [], missing: string[] = [];
       for (const { node, ...o } of r.file.overrides) {

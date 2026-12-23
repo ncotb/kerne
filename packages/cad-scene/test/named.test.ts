@@ -102,6 +102,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'appearance.malformed': [[{ at: '', reason: 'json' }, []]],
   'appearance.version': [[{ version: '2', supported: [1] }, []]],
   'appearance.noMatch': [[{ key: 'A/B:3' }, []]],
+  'appearance.otherModel': [[{ name: 'm.stp' }, []]],
   'appearance.firstOfSeveral': [[{ key: 'A/B', segment: 'B', count: 2 }, []]],
   'appearance.unwritable': [[{ what: 'faceHidden', count: 2 }, []]],
   'pool.recordInputsFailed': [[{ error: 'x' }, []]],

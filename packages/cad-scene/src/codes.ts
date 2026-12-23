@@ -223,6 +223,11 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'appearance.malformed': { at: string; reason: 'json' | 'notAppearance' | 'notList' | 'type' | 'range' | 'unknown' };
   /** An appearance file of another version than those read. */
   'appearance.version': { version: string; supported: number[] };
+  /**
+   * An appearance file made on another model than the one it's applied to (another SHA-256, or without one another
+   * name): the file's model's name, where it says one.
+   */
+  'appearance.otherModel': { name?: string };
   /** An appearance override's key naming no node of the scene: its override left out. */
   'appearance.noMatch': { key: string };
   /**
@@ -536,6 +541,8 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   }[reason]}${at ? ` at ${at}` : ''}`,
   'appearance.version': ({ version, supported }) => `the appearance file's version ${version} isn't read (only `
     + `${supported.join(', ')})`,
+  'appearance.otherModel': ({ name }) => `the appearance file was made on ${name ?? 'another model'}, not this one: `
+    + 'its keys may name other nodes, or none',
   'appearance.noMatch': ({ key }) => `appearance: ${key} names no node of the model, its override left out`,
   'appearance.firstOfSeveral': ({ key, segment, count }) => `appearance: ${key}: ${segment} is the first of ${count} `
     + `of that name (${segment}:2 the second)`,

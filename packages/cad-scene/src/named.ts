@@ -119,6 +119,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'appearance.malformed': none,
   'appearance.version': none,
   'appearance.noMatch': none,
+  'appearance.otherModel': none,
   'appearance.firstOfSeveral': none,
   'appearance.unwritable': none,
   'pool.measureFailed': none,

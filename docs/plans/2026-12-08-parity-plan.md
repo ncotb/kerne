@@ -122,7 +122,7 @@ Not part of parity: colour overrides. Neither side has them; adding them would b
   - The file: versioned JSON (`APPEARANCE_VERSION` 1), its `model` (name, SHA-256), its `revealAlpha` where not the default, and its overrides in order (`readAppearance`, `writeAppearance`).
   - Keys (`AppearanceKeys`): `#<id>`, the tree nodes an occurrence's, part reference's, component's or part's scene id places, in every instance; or a tree path. Either is followed below a part by its detail's path. Tree paths now escape `#` in names.
   - `appearanceEdits`: the export's overrides and materials, resolved as the viewer's node model does (inheritance, reveal's ghosts).
-  - Codes: `appearance.malformed`, `appearance.version`, `appearance.noMatch`, `appearance.firstOfSeveral`, `appearance.unwritable`. The model's SHA-256 is written but no mismatch is warned of yet.
+  - Codes: `appearance.malformed`, `appearance.version`, `appearance.noMatch`, `appearance.firstOfSeveral`, `appearance.unwritable`, and `appearance.otherModel` (`otherModel`) for a file made on another model: another SHA-256, else another name.
 - **kerne-cli:** `--appearance` (the whole of the appearance; a file not of this version refused, `appearance`), `--hide` and `--only` (repeatable), `--strict` exiting 3 for a key naming nothing, and `--obj-up`, which the viewer offered and kerne-cli lacked.
 - **The viewer:**
   - Its export applies the viewer's hiding through `appearanceEdits` (`export-shown.ts`, its tests unchanged but for codes).

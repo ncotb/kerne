@@ -116,7 +116,8 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   // Every code has a builder (healing's: heal-codes.test.ts; the importers': import-codes.test.ts; the exporters':
   // export-codes.test.ts; tess-kerne's: kerne-codes.test.ts).
   assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !/^(heal|import|export|kerne)\./.test(k))
-    .sort(), ['appearance.firstOfSeveral', 'appearance.malformed', 'appearance.noMatch', 'appearance.unwritable',
+    .sort(), ['appearance.firstOfSeveral', 'appearance.malformed', 'appearance.noMatch', 'appearance.otherModel',
+    'appearance.unwritable',
     'appearance.version', 'build.warning', 'face.noTriangles', 'face.verdict', 'fallback.faces',
     'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
@@ -147,6 +148,10 @@ test('codes: the appearance file\'s messages from their data', () => {
     'the appearance file has a field it doesn\'t take at overrides[0].colour');
   assert.equal(m('appearance.version', { version: '2', supported: [1] }),
     'the appearance file\'s version 2 isn\'t read (only 1)');
+  assert.equal(m('appearance.otherModel', { name: 'm.stp' }), 'the appearance file was made on m.stp, not this one: '
+    + 'its keys may name other nodes, or none');
+  assert.equal(m('appearance.otherModel', {}), 'the appearance file was made on another model, not this one: its keys '
+    + 'may name other nodes, or none');
   assert.equal(m('appearance.noMatch', { key: 'A/B:3' }), 'appearance: A/B:3 names no node of the model, its override '
     + 'left out');
   assert.equal(m('appearance.firstOfSeveral', { key: 'A/B', segment: 'B', count: 3 }),

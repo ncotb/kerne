@@ -15248,12 +15248,13 @@ await check('appearance saved and opened', async () => {
       overrides: [{ node: '#' + id, hidden: true }, { node: 'as1/nothing', hidden: true }] }));
     const idPaths = m.overrides().map((o) => o.path);
     const bad = await ui.applyAppearance(JSON.stringify({ kerne: 'appearance', version: 7, overrides: [] }));
+    const other = await ui.applyAppearance(JSON.stringify({ ...saved, model: { name: 'as1.stp', sha256: '00' } }));
     return { saved, before, cleared, opened, after, idPaths, byIdMissing: byId.missing,
-      bad: bad.problems.map((d) => d.code) };
+      bad: bad.problems.map((d) => d.code), other: other.problems.map((d) => d.code) };
   })()`);
   const a = r.after as { saved: { kerne: string; version: number; model: { name: string }; overrides: unknown[] };
     before: string; cleared: number; opened: { problems: unknown[]; missing: string[] }; after: string;
-    idPaths: string[]; byIdMissing: string[]; bad: string[] };
+    idPaths: string[]; byIdMissing: string[]; bad: string[]; other: string[] };
   const j = JSON.stringify(a);
   expect(a.saved.kerne === 'appearance' && a.saved.version === 1 && a.saved.model.name === 'as1.stp' &&
     a.saved.overrides.length >= 2, `saved: ${j}`);
@@ -15261,6 +15262,8 @@ await check('appearance saved and opened', async () => {
     `opened again the same: ${j}`);
   expect(a.idPaths.length > 0 && a.byIdMissing.join() === 'as1/nothing' && a.bad.join() === 'appearance.version',
     `an id's key, a key naming nothing, another version: ${j}`);
+  // (The file saved names the model and its SHA-256: opened on it, nothing said; another's said.)
+  expect(a.other.join() === 'appearance.otherModel', `made on another model: ${j}`);
   return undefined;
 });
 

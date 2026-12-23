@@ -1,8 +1,8 @@
 // Appearance overrides (appearance.ts): the file read and written, keys resolved, and the export's edits.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appearanceEdits, type AppearanceEntry, AppearanceKeys, DEFAULT_PART_COLOR, readAppearance, type Scene,
-  writeAppearance } from '../src/index.ts';
+import { appearanceEdits, type AppearanceEntry, type AppearanceFile, AppearanceKeys, DEFAULT_PART_COLOR, otherModel,
+  readAppearance, type Scene, writeAppearance } from '../src/index.ts';
 
 const I = () => Float64Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
 const mesh = (faces: number[]) => ({ origin: [0, 0, 0], positions: new Float32Array(9 * faces.length),
@@ -186,4 +186,18 @@ test('readAppearance and writeAppearance: the file round trip, each malformed pa
     { at: 'overrides[1].hidden', reason: 'type' }, { at: 'overrides[2].alpha', reason: 'range' },
     { at: 'overrides[3].colour', reason: 'unknown' }]);
   assert.deepEqual(mixed.file?.overrides, [{ node: 'd', reveal: true }]);
+});
+
+test('otherModel: another SHA-256 where both say one, else another name; nothing where they agree or don\'t say',
+  () => {
+  const file = (model?: AppearanceFile['model']): AppearanceFile => ({ kerne: 'appearance', version: 1,
+    ...(model ? { model } : {}), overrides: [] });
+  const said = (f: AppearanceFile, m: { name?: string; sha256?: string }) => otherModel(f, m)?.data;
+  assert.deepEqual(said(file({ name: 'a.stp', sha256: 'x' }), { name: 'a.stp', sha256: 'y' }), { name: 'a.stp' });
+  // (The same bytes renamed: the same model.)
+  assert.equal(said(file({ name: 'a.stp', sha256: 'x' }), { name: 'b.stp', sha256: 'x' }), undefined);
+  assert.deepEqual(said(file({ name: 'a.stp' }), { name: 'b.stp', sha256: 'x' }), { name: 'a.stp' });
+  assert.equal(said(file({ name: 'a.stp' }), { name: 'a.stp' }), undefined);
+  assert.equal(said(file(), { name: 'a.stp', sha256: 'x' }), undefined);
+  assert.deepEqual(said(file({ sha256: 'x' }), { sha256: 'y' }), {});
 });

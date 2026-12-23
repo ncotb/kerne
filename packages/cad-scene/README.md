@@ -557,6 +557,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `pool.oracleFailed` | `{ error: string }` | The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. |
 | `appearance.malformed` | `{ at: string; reason: 'json' \| 'notAppearance' \| 'notList' \| 'type' \| 'range' \| 'unknown' }` | An appearance file not read (appearance.ts's readAppearance): where (`at`: a field's place, `overrides[2].alpha`; empty for the whole text) and why: not JSON, not an appearance file, its overrides not a list, a value of the wrong type or out of range, a field it doesn't have. |
 | `appearance.version` | `{ version: string; supported: number[] }` | An appearance file of another version than those read. |
+| `appearance.otherModel` | `{ name?: string }` | An appearance file made on another model than the one it's applied to (another SHA-256, or without one another name): the file's model's name, where it says one. |
 | `appearance.noMatch` | `{ key: string }` | An appearance override's key naming no node of the scene: its override left out. |
 | `appearance.firstOfSeveral` | `{ key: string; segment: string; count: number }` | A key's bare name (`segment`) naming the first of `count` siblings of that name: written by hand, it may mean another. |
 | `appearance.unwritable` | `{ what: 'faceHidden' \| 'triangleEdges'; count: number }` | What the export's formats can't say: faces hidden in a placement still shown (`count` of them), triangle edges drawn. |
