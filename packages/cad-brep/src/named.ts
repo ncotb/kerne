@@ -11,7 +11,9 @@ export type NamedKind = 'curve' | 'surface' | 'vertex' | 'edge' | 'coedge' | 'lo
 
 /** An entity a diagnostic names: its kind and id. */
 export interface Named {
+  /** What kind of entity it is. */
   kind: NamedKind;
+  /** Its source id (never 0). */
   id: number;
 }
 

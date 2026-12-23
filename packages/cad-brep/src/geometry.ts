@@ -11,14 +11,18 @@ import type { BrepData } from './data.ts';
 import { curve as decodeCurve, surface as decodeSurface } from './decode.ts';
 import type { Curve, Placement, Point, Surface } from './types.ts';
 
+/** A point or vector: 2 numbers for p-curves, 3 otherwise. */
 export type Vec = number[];
 
+/** A curve's evaluation by its Part 42 parameterization, made once from its row. */
 export interface CurveEvaluator {
+  /** The curve's dimension: 2 (a p-curve's geometry) or 3. */
   dim: number;
   /** The natural parameter range ([-Infinity, Infinity] for lines, hyperbolas, parabolas, offsets of them). */
   range: [number, number];
   /** The period, for closed conics. */
   period?: number;
+  /** The point at parameter `t`. */
   point(t: number): Vec;
   /** The first derivative. */
   d1(t: number): Vec;
@@ -29,12 +33,17 @@ export interface CurveEvaluator {
   spans?: number;
 }
 
+/** A surface's evaluation by its Part 42 parameterization, made once from its row. */
 export interface SurfaceEvaluator {
-  /** The natural parameter ranges. */
+  /** The natural parameter ranges: u's. */
   u: [number, number];
+  /** v's natural range. */
   v: [number, number];
+  /** u's period, where the surface is periodic in u (2 pi for the revolved kinds; an extrusion's from its curve's). */
   uPeriod?: number;
+  /** v's period, where the surface is periodic in v (a torus's). */
   vPeriod?: number;
+  /** The point at (u, v). */
   point(u: number, v: number): Vec;
   /** The partial derivatives. */
   d1(u: number, v: number): [Vec, Vec];
@@ -47,6 +56,7 @@ const add = (a: Vec, b: Vec) => a.map((x, i) => x + b[i]!);
 const sub = (a: Vec, b: Vec) => a.map((x, i) => x - b[i]!);
 const scale = (a: Vec, s: number) => a.map((x) => x * s);
 const dot = (a: Vec, b: Vec) => a.reduce((s, x, i) => s + x * b[i]!, 0);
+/** The cross product of two 3D vectors. */
 export const cross = (a: Vec, b: Vec): Vec => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!,
   a[0]! * b[1]! - a[1]! * b[0]!];
 const norm = (a: Vec) => Math.hypot(...a);
@@ -184,6 +194,7 @@ export const PARAM_TOLERANCE = 1e-6;
 
 /** A point within tolerance of a curve at two separate parameters: which of them a source meant can't be told. */
 export interface Ambiguous {
+  /** The two parameters. */
   ambiguous: [number, number];
 }
 
@@ -355,6 +366,11 @@ export function curveEvaluatorOf(c: Curve, resolve: (row: number) => CurveEvalua
 
 // -- Surfaces.
 
+/**
+ * An evaluator for surface row `i`, or undefined where the surface can't be evaluated (swept surfaces with a
+ * directrix, a basis or curve that doesn't evaluate). `cache` and `curves` hold the evaluators made, by row, for
+ * calls on the same model to share.
+ */
 export function surfaceEvaluator(d: BrepData, i: number, cache = new Map<number, SurfaceEvaluator | undefined>(),
   curves = new Map<number, CurveEvaluator | undefined>()): SurfaceEvaluator | undefined {
   if (cache.has(i)) return cache.get(i);
