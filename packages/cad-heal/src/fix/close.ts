@@ -54,8 +54,8 @@ interface Open {
 const LINE_SAMPLES = 17;
 
 /** The largest distance from the surface of the segment p to q (sampled, inverted over the surface's domain). */
-function lineOff(g: Geometry, surface: number, dom: { u: [number, number]; v: [number, number] }, p: Vec, q: Vec):
-  number {
+export function lineOff(g: Geometry, surface: number, dom: { u: [number, number]; v: [number, number] }, p: Vec,
+  q: Vec): number {
   const pts = Array.from({ length: LINE_SAMPLES }, (_, i) => [0, 1, 2].map((k) => p[k]! + (q[k]! - p[k]!) * i /
     (LINE_SAMPLES - 1))).flat();
   const x = g.invertSurface(surface, pts, [dom.u[0], dom.u[1], dom.v[0], dom.v[1]], 1e-9);

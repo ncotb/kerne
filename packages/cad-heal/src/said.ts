@@ -7,6 +7,7 @@ import type { CloseResult } from './fix/close.ts';
 import type { CollapseResult } from './fix/collapse.ts';
 import type { JoinResult } from './fix/join.ts';
 import type { TrimResult } from './fix/overshoot.ts';
+import type { CornerResult } from './fix/corner.ts';
 import type { BoundsResult, SenseResult } from './fix/sense.ts';
 import { type faceSenses, type loopTurns, type ShellVerdict } from './fix/shells.ts';
 import type { SideResult } from './fix/side.ts';
@@ -72,6 +73,14 @@ export function overshootSaid(r: TrimResult, diagnostics: Diagnostic[]): void {
   diagnostics.push(coded('warning', 'heal.trimOvershoot', { trimmed: r.trimmed.map((t) => ({ face: t.face,
     edges: [t.edges[0], t.edges[1]], vertex: t.vertex, moved: t.moved, tails: [t.tails[0], t.tails[1]],
     tolBefore: t.tolBefore, tolAfter: t.tolAfter })), dropped: r.dropped.length }));
+}
+
+/** cornerSplit's diagnostic: a warning with each vertex split, its faces and edges, the new edge, the tolerances. */
+export function cornerSaid(r: CornerResult, diagnostics: Diagnostic[]): void {
+  diagnostics.push(coded('warning', 'heal.cornerSplit', { split: r.split.map((x) => ({ vertex: x.vertex,
+    faces: [...x.faces], edges: [...x.edges], moved: [...x.moved], tails: [...x.tails], length: x.length,
+    offFaces: x.offFaces, tolerance: x.tolerance, tolBefore: x.tolBefore, tolAfter: [...x.tolAfter] })),
+  dropped: r.pcurvesDropped }));
 }
 
 /**

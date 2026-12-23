@@ -363,7 +363,7 @@ ${PROFILE_LINES}
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
                            sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
-                           curveFromFaces, edgeSew (all on by default but
+                           curveFromFaces, edgeSew, cornerSplit (all on by default but
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -389,7 +389,8 @@ ${PROFILE_LINES}
                            while its vertices lie on them the line through its vertices, curveFromFaces the line
                            or circle its two elementary faces meet in through them; edgeSew sews faces whose free
                            edges lie on each other, joining the bodies and loose faces that connects, a closed
-                           shell a solid)
+                           shell a solid; cornerSplit splits a vertex standing for two corners, where two faces'
+                           edges cross at each, at the corners, the stretch between a new edge)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:

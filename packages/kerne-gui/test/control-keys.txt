@@ -145,6 +145,7 @@ Settings/B-Rep Healing/Healing fixes/finDrop
 Settings/B-Rep Healing/Healing fixes/lineOnVertices
 Settings/B-Rep Healing/Healing fixes/curveFromFaces
 Settings/B-Rep Healing/Healing fixes/edgeSew
+Settings/B-Rep Healing/Healing fixes/cornerSplit
 Settings/B-Rep Healing/Healing fixes/Fit (mm)
 Settings/B-Rep Meshing/Backend
 Settings/B-Rep Meshing/Fallback

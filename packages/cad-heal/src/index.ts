@@ -28,9 +28,9 @@ import { bareOnGrown, type CurvesRecord, grewFrom, healCurves } from './curves.t
 import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
-import { boundsCappedSaid, boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
-  loopsTurnedSaid, flatSaid, overshootSaid, rebuildSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid,
-  sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
+import { boundsCappedSaid, boundsSaid, closeSaid, coincidentSaid, collapseSaid, cornerSaid, finsSaid, joinSaid,
+  looseSaid, loopsTurnedSaid, flatSaid, overshootSaid, rebuildSaid, senseSaid, sensesSaid, shellsTurnedSaid,
+  sliversSaid, sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -45,6 +45,7 @@ import { type JoinResult, joinSegments } from './fix/join.ts';
 import { BOUNDS_PASSES, type BoundsOptions, boundsPasses, type BoundsResult, faceBounds, type SenseResult, senseLoops }
   from './fix/sense.ts';
 import { mendTouches, type RowsFrom, rowsFrom, type TouchResult } from './fix/touch.ts';
+import { type CornerResult, splitCorners } from './fix/corner.ts';
 import { type CloseResult, closeAtPoles } from './fix/close.ts';
 import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
 import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
@@ -264,6 +265,18 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       healed = trim.model;
     } else trim = undefined;
   }
+  // A vertex standing for two corners split at them, the stretch between a new edge, on the trimmed rows (rows
+  // change).
+  let corner: CornerResult | undefined;
+  if (fixes.has('cornerSplit')) {
+    progress({ fix: 'cornerSplit' });
+    corner = splitCorners(geom, healed, curves.ranges, opts.firstFreshId);
+    if (corner) {
+      cornerSaid(corner, diagnostics);
+      curves = mergedRecord(curves, healed, corner);
+      healed = corner.model;
+    }
+  }
   // Loops of one face meeting at a point to rounding made to share a vertex there, on the trimmed rows (rows change).
   let touch: TouchResult | undefined;
   if (fixes.has('vertexOnEdge')) {
@@ -280,7 +293,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // them. Before the bare uses are given p-curves and the ends settled, which take its sewn uses too, and before the
   // face bounds and the shells (rows change).
   let resew: SewResult | undefined;
-  if (fixes.has('edgeSew') && (merge || touch || grew || rebuilt?.rebuilt.length)) {
+  if (fixes.has('edgeSew') && (merge || corner || touch || grew || rebuilt?.rebuilt.length)) {
     progress({ fix: 'edgeSew' });
     const r = sewEdges(geom, healed, opts.firstFreshId);
     if (r?.sewn.length) {
@@ -296,7 +309,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // one at the grown). Only those fixes (and pcurveReparam, whose range clamp takes the written p-curves' domains), on
   // the rows as they are now.
   const missing = MISSING_FIXES.filter((x) => fixes.has(x));
-  if ((merge || trim || touch || resew || grownBare) && missing.length) {
+  if ((merge || trim || corner || touch || resew || grownBare) && missing.length) {
     progress({ fix: missing[0]! });
     const only = new Set<HealFix>(fixes.has('pcurveReparam') ? [...missing, 'pcurveReparam'] : missing);
     const after = new ModelEdit(healed);
@@ -308,7 +321,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // The ends' gaps measured again where those fixes split or moved things (fix/settle.ts): tolerances grown to cover
   // them, as the curves' fixes would on the result. Not after the second sewing: sewing grows the edge it keeps and the
   // vertices it merges over every gap it makes, so the ends it leaves are within them already.
-  if (merge || trim || touch) {
+  if (merge || trim || corner || touch) {
     const s = settleEnds(geom, healed, fixes);
     if (s) {
       for (const x of s.growth.diagnostics(true)) diagnostics.push(x);
@@ -494,7 +507,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const ids = withFreshIds(healed, opts.firstFreshId);
   healed = ids.model;
   const onward = rowsFrom(sew, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers, rowsFrom(fins, rowsFrom(sense,
-    rowsFrom(merge, rowsFrom(touch, rowsFrom(resew, flat)))))))));
+    rowsFrom(merge, rowsFrom(corner, rowsFrom(touch, rowsFrom(resew, flat))))))))));
   const rows = rowsFrom(join, rowsFrom(split, onward));
   // (looseSide's faces on the healed model's rows: the faces each became, sewn into a shell or still loose.)
   const sided = { reversed: [...facesOnto(onward, loose?.reversed ?? []), ...against?.reversed ?? []],
