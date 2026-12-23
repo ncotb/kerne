@@ -24,7 +24,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   chooseFileMeshes, judgeFileMeshes, judgeMeshJob, measureScene, type MeshJudger, poolJudge, poolMeasurer,
   tessellateScene,
   type Criterion, type Deflections,
-  type Diagnostic, type ExpectedFrom, type Mesh,
+  type Diagnostic, type ExpectedFrom, type Mesh, applyFailing, type FailingParts,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
@@ -415,7 +415,11 @@ ${PROFILE_LINES}
                            mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
                            counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
                            and STEP with --step-meshes manufacturing, glTF rendering)
-      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --failing-parts <leave-out|refuse|write>
+                           the parts failing the target: written without their meshes (leave-out, the default),
+                           the run failed (refuse: exit 4, nothing written), or written with them all the same
+                           (write); each way said in a warning, or refuse's error
+      --all-or-nothing     --failing-parts refuse
       --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
                            rather than withheld; not with --all-or-nothing
       --describe-target <name>
@@ -566,6 +570,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         strict: { type: 'boolean', default: false },
         target: { type: 'string' },
         'all-or-nothing': { type: 'boolean', default: false },
+        'failing-parts': { type: 'string' },
         'keep-failing-faces': { type: 'boolean', default: false },
         'describe-target': { type: 'string' },
         verbose: { type: 'boolean', short: 'v', default: false },
@@ -676,10 +681,22 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const meshing = !format.step || stepMeshes;
   const targetGiven = targetsGiven[0];
   if (targetGiven && !meshing) return no('needs', { option: targetGiven[1].split(' ')[0]!, needs: 'meshes' });
-  const meshOpt = (['all-or-nothing', 'keep-failing-faces', 'mesh-records'] as const).find((f) => o[f]);
+  // (--all-or-nothing: --failing-parts refuse's other name.)
+  const failingText = o['failing-parts'];
+  const FAILING_WORDS: Record<string, FailingParts> = { 'leave-out': 'leaveOut', refuse: 'refuse', write: 'write' };
+  if (failingText !== undefined && !Object.hasOwn(FAILING_WORDS, failingText)) {
+    return no('notAllowed', { option: 'failing-parts', given: failingText, allowed: Object.keys(FAILING_WORDS) });
+  }
+  if (o['all-or-nothing'] && failingText !== undefined && failingText !== 'refuse') {
+    return no('together', { options: ['all-or-nothing', `failing-parts ${failingText}`] });
+  }
+  const failingChoice: FailingParts = o['all-or-nothing'] ? 'refuse' : FAILING_WORDS[failingText ?? 'leave-out']!;
+  const meshOpt = failingText !== undefined ? 'failing-parts'
+    : (['all-or-nothing', 'keep-failing-faces', 'mesh-records'] as const).find((f) => o[f]);
   if (meshOpt && !meshing) return no('needs', { option: meshOpt, needs: 'meshes' });
-  if (o['all-or-nothing'] && o['keep-failing-faces']) {
-    return no('together', { options: ['all-or-nothing', 'keep-failing-faces'] });
+  if (failingChoice === 'refuse' && o['keep-failing-faces']) {
+    return no('together', { options: [o['all-or-nothing'] ? 'all-or-nothing' : 'failing-parts refuse',
+      'keep-failing-faces'] });
   }
   // (Every mesh is made for a target; none only where nothing is meshed.)
   const target = meshing ? TARGETS[targetGiven?.[0] ?? format.target] : undefined;
@@ -991,21 +1008,25 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // (Meshed: healing's wall time is in tessellation's; `work` splits them.)
   lap(tess ? 'tessellate' : 'heal');
 
-  // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails, the
-  // parts without a B-rep kept with a file mesh in error then among them (best effort writes those as they are).
+  // The parts failing the target (cad-scene's applyFailing): written without meshes, or with --failing-parts refuse
+  // the run fails, the parts without a B-rep kept with a file mesh in error then among them (best effort writes those
+  // as they are), or with write written with their meshes.
   const asked = minAngle ?? target?.meshing.minAngle;
   // (Each part drawn by its export mesh: the file's chosen, or the one tessellated with forExport.)
   const wanted = { edges: o['with-edges'], curves: o['with-curves'],
     // (glTF writes a part failing its target as a node without a mesh.)
     bare: format.gltf === true };
-  const failing = target ? failingParts(scene, target.name, o['all-or-nothing'] ? chosen?.failing : undefined) : [];
   // (Before the failing parts' export meshes go, read from them: those with faces withheld, for the summary and
-  // --strict; where their triage's expected counts came from, and the parts failing for their mesh, for the summary.)
+  // --strict; where their triage's expected counts came from, for the summary.)
   const withheldParts = target ? scene.parts.flatMap((p, i) => (p.meshForExport?.withheldFaces?.length ? [i] : []))
     : [];
   const withheldFaces = target ? withheldOf(diagnostics) : undefined;
   const expectedFrom = target ? expectedFromOf(scene) : undefined;
-  const notManifold = target ? notManifoldParts(scene, failing, target.name) : [];
+  // (The run refused, or the failing parts' meshes left out, or written: --failing-parts. The parts failing for their
+  // mesh, for the summary.)
+  const applied = target ? applyFailing(scene, target.name, failingChoice, chosen?.failing) : undefined;
+  const failing = applied?.failing ?? [];
+  const notManifold = applied?.notManifold ?? [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
     workerBuilds ??= pool?.workerBuilds;
@@ -1023,24 +1044,14 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     }
     if (!o.quiet) io.stderr.write(summaryText(data, diagnostics, o.verbose));
   };
-  const failingRefs = failing.map((part) => {
-    const id = scene.parts[part]!.sources[0]?.id;
-    return id === undefined ? { part } : { part, id };
-  });
-  if (failing.length && o['all-or-nothing']) {
-    diagnostics.unshift(coded('error', 'target.partsFailing', { target: target!.name, parts: failingRefs,
-      written: false }));
+  if (applied?.refused) {
+    diagnostics.unshift(applied.diagnostic!);
     abandon();
     // (The summary's placed parts and triangles those the output would have had.)
     report(4, meshes.size, exportView(scene, wanted), 0);
     return 4;
   }
-  if (failing.length) {
-    diagnostics.unshift(coded('warning', 'target.partsFailing', { target: target!.name, parts: failingRefs,
-      written: true }));
-  }
-  // (A failing part written without a mesh: its export mesh gone.)
-  for (const i of failing) delete scene.parts[i]!.meshForExport;
+  if (applied?.diagnostic) diagnostics.unshift(applied.diagnostic);
   const view = exportView(scene, wanted);
   let written = 0;
   try {
@@ -1085,37 +1096,6 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
  */
 export function partsToMesh(scene: Scene): number[] {
   return scene.parts.flatMap((p, i) => (p.brep && !p.meshForExport ? [i] : []));
-}
-
-/**
- * The brep parts failing the target named, by their export mesh (`meshForExport`, which tessellateScene clears where a
- * part fails): none, or, under a target whose crit-manifold is an error (manufacturing, analysis), one with a face
- * withheld (`withheldFaces`: a hole) or not a closed, oriented manifold over its closed shells (`defectFaces`); by
- * index. Under rendering a face withheld leaves its part written with a hole. `kept`, the parts without a B-rep kept
- * with a file mesh that has a face in error (chooseFileMeshes' `failing`), are among them.
- */
-export function failingParts(scene: Scene, target: string, kept?: readonly number[]): number[] {
-  const out: number[] = [];
-  const manifold = TARGETS[target as TargetName]?.levels['crit-manifold'].error !== undefined;
-  const meshOnly = new Set(kept);
-  scene.parts.forEach((part, i) => {
-    if (!part.brep) {
-      if (meshOnly.has(i)) out.push(i);
-      return;
-    }
-    const m = part.meshForExport;
-    if (!m || (manifold && (m.withheldFaces?.length || m.defectFaces?.length))) out.push(i);
-  });
-  return out;
-}
-
-/**
- * Of the parts failing the target (failingParts), those failing it for an export mesh not a closed, oriented manifold
- * over its closed shells (Mesh.defectFaces), under a target that makes that an error; by index.
- */
-export function notManifoldParts(scene: Scene, failing: readonly number[], target: string): number[] {
-  if (TARGETS[target as TargetName]?.levels['crit-manifold'].error === undefined) return [];
-  return failing.filter((i) => scene.parts[i]!.meshForExport?.defectFaces?.length);
 }
 
 /** A run's progress in healing and meshing: the parts done and the parts to do of each. */

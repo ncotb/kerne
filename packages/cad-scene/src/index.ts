@@ -51,6 +51,8 @@ export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, 
   H_MULTIPLE, type Level,
   modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
+export { applyFailing, FAILING_PARTS, type FailingApplied, type FailingParts, failingParts, notManifoldParts }
+  from './failing.ts';
 export { type CountExpected, type ExpectedFrom, type TriageCounts, type TriageInput, type TriageOutput, triagePart,
   type TriageRequest } from './triage.ts';
 export { earsOf, JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult,

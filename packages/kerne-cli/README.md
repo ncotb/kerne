@@ -307,7 +307,11 @@ Options:
                            mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
                            counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
                            and STEP with --step-meshes manufacturing, glTF rendering)
-      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --failing-parts <leave-out|refuse|write>
+                           the parts failing the target: written without their meshes (leave-out, the default),
+                           the run failed (refuse: exit 4, nothing written), or written with them all the same
+                           (write); each way said in a warning, or refuse's error
+      --all-or-nothing     --failing-parts refuse
       --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
                            rather than withheld; not with --all-or-nothing
       --describe-target <name>
@@ -339,7 +343,7 @@ kerne-cli convert scan.stl -o scan.3mf                                          
 kerne-cli convert model.gltf -o model.obj --unit mm                              # model.obj + model.mtl, in millimetres
 cat part.obj | kerne-cli convert - -i obj -f stl -o - > part.stl                 # standard input in a mesh format
 kerne-cli convert --strict part.stp -o part.glb || echo "something left out"    # exit 3 if a face or part was left out
-kerne-cli convert part.stp -o part.3mf --all-or-nothing                          # nothing written if a part fails manufacturing
+kerne-cli convert part.stp -o part.3mf --failing-parts refuse                    # nothing written if a part fails manufacturing
 kerne-cli convert part.stp -o part.glb --analysis                                # the analysis target, its stricter limits
 ```
 
@@ -378,7 +382,7 @@ What each format holds:
 
 **glTF instancing** (`--gltf-instancing`) and **glTF compression** (`--gltf-compression`, `--gltf-draco-bits`): what each does, and what it costs, is in [`gltf-export`'s README](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md#what-it-writes).
 
-Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF and for STEP with `--step-meshes` (`--target`, `--rendering`, `--manufacturing` or `--analysis` gives another; STEP without `--step-meshes` meshes nothing, so takes none). Best effort by default: a face in error under it is withheld, its part written with a hole; a part failing it (no mesh, or under manufacturing and analysis a face withheld or a mesh not a closed, oriented manifold) is written without meshes (glTF a node without a mesh, 3MF left out), a warning naming the parts; exit 0, or 3 with `--strict` where anything was withheld or left out. `--all-or-nothing` makes a part failing the target fail the run (exit 4, nothing written, the failing parts and faces in the summary), a part without a B-rep among them where the file mesh it keeps has a face in error under the target (best effort writes it as it is, with a warning); `--keep-failing-faces` keeps the faces in error in the mesh, each still said as an error. Faces withheld and warned of are counted in the summary per part (`--summary-json`: `parts.failing`, `parts.withheld`, `withheld`). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
+Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF and for STEP with `--step-meshes` (`--target`, `--rendering`, `--manufacturing` or `--analysis` gives another; STEP without `--step-meshes` meshes nothing, so takes none). Best effort by default: a face in error under it is withheld, its part written with a hole; a part failing it (no mesh, or under manufacturing and analysis a face withheld or a mesh not a closed, oriented manifold) is written without meshes (glTF a node without a mesh, 3MF left out), a warning naming the parts; exit 0, or 3 with `--strict` where anything was withheld or left out. `--failing-parts write` writes such parts with their meshes all the same (a warning; `--strict` exits 3), and `--failing-parts refuse` (or `--all-or-nothing`) makes a part failing the target fail the run (exit 4, nothing written, the failing parts and faces in the summary), a part without a B-rep among them where the file mesh it keeps has a face in error under the target (best effort writes it as it is, with a warning); `--keep-failing-faces` keeps the faces in error in the mesh, each still said as an error. Faces withheld and warned of are counted in the summary per part (`--summary-json`: `parts.failing`, `parts.withheld`, `withheld`). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
 
 ## As functions
 

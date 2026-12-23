@@ -206,8 +206,13 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'tessellation.failed': Thrown;
   /** B-rep parts not meshed: the backend doesn't take B-rep models, only `formats`. */
   'tessellation.brepRefused': { count: number; backend: string; formats: string[] };
-  /** Parts failing a target, so nothing written (kerne-cli convert): each part and its source id where it has one. */
-  'target.partsFailing': { target: string; parts: { part: number; id?: number }[]; written: boolean };
+  /**
+   * Parts failing an export's target (applyFailing): each part and its source id where it has one; `written` false
+   * where the export is refused (nothing written), else `meshes` whether they're written with their meshes (else
+   * without).
+   */
+  'target.partsFailing': { target: string; parts: { part: number; id?: number }[]; written: boolean;
+    meshes?: boolean };
   /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };
   /**
@@ -497,10 +502,11 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'tessellation.brepRefused': ({ count: n, backend, formats }) => `${n} B-rep ${n === 1 ? 'part' : 'parts'} not `
     + `meshed: the backend (${backend}) takes ${formats.join(', ')}, not B-rep models (cad-brep)`,
   'target.partsFailing': ({ target, parts,
-    written }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
+    written, meshes }) => `${parts.length} ${parts.length === 1 ? 'part fails' : 'parts fail'} `
     + `the ${target} target (a face in error, a mesh not a closed manifold where the target says so, or no mesh), so `
-    + (written ? `${parts.length === 1 ? 'it is' : 'they are'} written without meshes: `
-      : 'nothing is written (as --all-or-nothing asks): ')
+    + (!written ? 'nothing is written (the export refused): '
+      : `${parts.length === 1 ? 'it is' : 'they are'} written ${meshes ? 'with their meshes all the same'
+        : 'without meshes'}: `)
     + parts.slice(0, 10).map(({ part, id }) => `#${id ?? `part ${part}`}`).join(', ')
     + (parts.length > 10 ? ', ...' : ''),
   'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,

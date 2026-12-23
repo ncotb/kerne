@@ -73,7 +73,7 @@ test('codes: each builder\'s message from its data', () => {
     '2 B-rep parts not meshed: the backend (b) takes step, not B-rep models (cad-brep)');
   const fails = 'the analysis target (a face in error, a mesh not a closed manifold where the target says so, or no '
     + 'mesh), so ';
-  const none = 'nothing is written (as --all-or-nothing asks): ';
+  const none = 'nothing is written (the export refused): ';
   assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: [{ part: 0, id: 41 }], written: false }),
     `1 part fails ${fails}${none}#41`);
   const parts11 = Array.from({ length: 11 }, (_, i) => (i === 1 ? { part: i } : { part: i, id: 100 + i }));
@@ -85,6 +85,10 @@ test('codes: each builder\'s message from its data', () => {
     `1 part fails ${fails}it is written without meshes: #41`);
   assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: parts11.slice(0, 2), written: true }),
     `2 parts fail ${fails}they are written without meshes: #100, #part 1`);
+  assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: parts11.slice(0, 2), written: true,
+    meshes: true }), `2 parts fail ${fails}they are written with their meshes all the same: #100, #part 1`);
+  assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: [{ part: 0, id: 41 }], written: true,
+    meshes: false }), `1 part fails ${fails}it is written without meshes: #41`);
   assert.equal(messageOf('pool.oracleFailed', { error: 'E: x' }),
     'the area oracle (cad-oracle) failed to load, cad-scene\'s used: E: x');
   assert.equal(messageOf('pool.measureFailed', { error: 'E: y', code: 'timeout' }),
