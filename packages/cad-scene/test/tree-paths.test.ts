@@ -33,8 +33,9 @@ function scene(): Scene {
   } as unknown as Scene;
 }
 
-test('escapeSegment: %, / and : as in URLs, nothing else', () => {
-  assert.equal(escapeSegment('a/b:c%d e#'), 'a%2Fb%3Ac%25d e#');
+test('escapeSegment: %, /, : and # as in URLs, nothing else', () => {
+  assert.equal(escapeSegment('a/b:c%d e#'), 'a%2Fb%3Ac%25d e%23');
+  assert.equal(escapeSegment('#12 x?&='), '%2312 x?&=');
 });
 
 test('segmentsOf: the k-th of a name with :k, counted on the escaped name', () => {

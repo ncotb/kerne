@@ -216,6 +216,26 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   /** The area oracle (cad-oracle) failed to load in a worker, cad-scene's used instead (kerne-workers): its error. */
   'pool.oracleFailed': { error: string };
   /**
+   * An appearance file not read (appearance.ts's readAppearance): where (`at`: a field's place, `overrides[2].alpha`;
+   * empty for the whole text) and why: not JSON, not an appearance file, its overrides not a list, a value of the
+   * wrong type or out of range, a field it doesn't have.
+   */
+  'appearance.malformed': { at: string; reason: 'json' | 'notAppearance' | 'notList' | 'type' | 'range' | 'unknown' };
+  /** An appearance file of another version than those read. */
+  'appearance.version': { version: string; supported: number[] };
+  /** An appearance override's key naming no node of the scene: its override left out. */
+  'appearance.noMatch': { key: string };
+  /**
+   * A key's bare name (`segment`) naming the first of `count` siblings of that name: written by hand, it may mean
+   * another.
+   */
+  'appearance.firstOfSeveral': { key: string; segment: string; count: number };
+  /**
+   * What the export's formats can't say: faces hidden in a placement still shown (`count` of them), triangle edges
+   * drawn.
+   */
+  'appearance.unwritable': { what: 'faceHidden' | 'triangleEdges'; count: number };
+  /**
    * The triage records' inputs (part size, expected counts) couldn't be measured, in a worker (kerne-workers) or, for
    * records tessellateScene measures itself, on the calling thread.
    */
@@ -510,6 +530,18 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
     + parts.slice(0, 10).map(({ part, id }) => `#${id ?? `part ${part}`}`).join(', ')
     + (parts.length > 10 ? ', ...' : ''),
   'pool.oracleFailed': ({ error }) => `the area oracle (cad-oracle) failed to load, cad-scene's used: ${error}`,
+  'appearance.malformed': ({ at, reason }) => `the appearance file ${{ json: 'isn\'t JSON',
+    notAppearance: 'isn\'t an appearance file (no "kerne": "appearance")', notList: 'has no list of overrides',
+    type: 'has a value of the wrong type', range: 'has an alpha outside 0 to 1', unknown: 'has a field it doesn\'t take',
+  }[reason]}${at ? ` at ${at}` : ''}`,
+  'appearance.version': ({ version, supported }) => `the appearance file's version ${version} isn't read (only `
+    + `${supported.join(', ')})`,
+  'appearance.noMatch': ({ key }) => `appearance: ${key} names no node of the model, its override left out`,
+  'appearance.firstOfSeveral': ({ key, segment, count }) => `appearance: ${key}: ${segment} is the first of ${count} `
+    + `of that name (${segment}:2 the second)`,
+  'appearance.unwritable': ({ what, count }) => what === 'faceHidden' ? `${count} hidden ${count === 1 ? 'face'
+    : 'faces'} written shown: the formats have no hiding of one face of a placed part`
+    : 'triangle edges aren\'t written: the formats have no such setting',
   'pool.recordInputsFailed': ({ error }) => `triage records without part size and expected counts: ${error}`,
   'pool.judgeFailed': ({ error }) => `a mesh from the file not judged: ${error}`,
   'pool.measureFailed': ({ error }) => `the part's face measures not made: ${error}`,

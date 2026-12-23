@@ -62,21 +62,21 @@ test('shownEdits: a face hidden in a shown placement, triangle edges: written as
   model.setOverride(plates[1]!, { triangleEdges: true });
   const e = shownEdits(s, model, graph);
   assert.deepEqual(applied(s, e)[0]!.visible, true);
-  assert.equal(e.warnings.length, 2);
-  assert.match(e.warnings[0]!, /^1 hidden face written shown/);
+  assert.deepEqual(e.warnings.map((d) => [d.code, d.data]), [['appearance.unwritable', { what: 'faceHidden',
+    count: 1 }], ['appearance.unwritable', { what: 'triangleEdges', count: 1 }]]);
   // A placement hidden but for one face shown: drawn, its other face counted hidden.
   const b = setup();
   b.model.setHidden([b.plates[0]!], true);
   b.model.setHidden([detailOf(b.model, b.plates[0]!).find((i) => b.model.nodes[i]!.name === 'face #8')!], false);
   const f = shownEdits(b.s, b.model, b.graph);
-  assert.deepEqual([applied(b.s, f)[0]!.visible, f.warnings], [true, ['1 hidden face written shown: the formats ' +
-    'have no hiding of one face of a placed part']]);
+  assert.deepEqual([applied(b.s, f)[0]!.visible, f.warnings.map((d) => d.data)], [true, [{ what: 'faceHidden',
+    count: 1 }]]);
   // Its faces group hidden, its edges shown: drawn, both faces counted hidden (the group's, not the part's).
   const c = setup();
   c.model.setHidden([detailOf(c.model, c.plates[0]!).find((i) => c.model.nodes[i]!.kind === 'faces')!], true);
   const g = shownEdits(c.s, c.model, c.graph);
-  assert.deepEqual([applied(c.s, g)[0]!.visible, g.warnings], [true, ['2 hidden faces written shown: the formats ' +
-    'have no hiding of one face of a placed part']]);
+  assert.deepEqual([applied(c.s, g)[0]!.visible, g.warnings.map((d) => d.data)], [true, [{ what: 'faceHidden',
+    count: 2 }]]);
 });
 
 test('shownEdits: a root part hidden and made transparent, by its reference among the root parts', () => {

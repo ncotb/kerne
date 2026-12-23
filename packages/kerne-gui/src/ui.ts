@@ -687,8 +687,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       }
       await target.write(r.chunks as BlobPart[]);
       const size = r.chunks.reduce((n, c) => n + (typeof c === 'string' ? new Blob([c]).size : c.length), 0);
-      const warnings = [...edits?.warnings ?? [], ...r.diagnostics.filter((d) => d.severity !== 'info')
-        .map((d) => d.message)];
+      const warnings = [...edits?.warnings ?? [], ...r.diagnostics.filter((d) => d.severity !== 'info')]
+        .map((d) => d.message);
       let bin = '';
       const second = f.second;
       if (r.bin && second) {

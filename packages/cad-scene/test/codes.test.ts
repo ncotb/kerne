@@ -116,7 +116,8 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   // Every code has a builder (healing's: heal-codes.test.ts; the importers': import-codes.test.ts; the exporters':
   // export-codes.test.ts; tess-kerne's: kerne-codes.test.ts).
   assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !/^(heal|import|export|kerne)\./.test(k))
-    .sort(), ['build.warning', 'face.noTriangles', 'face.verdict', 'fallback.faces',
+    .sort(), ['appearance.firstOfSeveral', 'appearance.malformed', 'appearance.noMatch', 'appearance.unwritable',
+    'appearance.version', 'build.warning', 'face.noTriangles', 'face.verdict', 'fallback.faces',
     'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
@@ -129,6 +130,33 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     'smlib.tessellateStatus',
     'target.partsFailing', 'target.summary',
     'tessellation.brepRefused', 'tessellation.failed']);
+});
+
+test('codes: the appearance file\'s messages from their data', () => {
+  const m = messageOf;
+  assert.equal(m('appearance.malformed', { at: '', reason: 'json' }), 'the appearance file isn\'t JSON');
+  assert.equal(m('appearance.malformed', { at: 'kerne', reason: 'notAppearance' }),
+    'the appearance file isn\'t an appearance file (no "kerne": "appearance") at kerne');
+  assert.equal(m('appearance.malformed', { at: 'overrides', reason: 'notList' }),
+    'the appearance file has no list of overrides at overrides');
+  assert.equal(m('appearance.malformed', { at: 'overrides[1].hidden', reason: 'type' }),
+    'the appearance file has a value of the wrong type at overrides[1].hidden');
+  assert.equal(m('appearance.malformed', { at: 'overrides[0].alpha', reason: 'range' }),
+    'the appearance file has an alpha outside 0 to 1 at overrides[0].alpha');
+  assert.equal(m('appearance.malformed', { at: 'overrides[0].colour', reason: 'unknown' }),
+    'the appearance file has a field it doesn\'t take at overrides[0].colour');
+  assert.equal(m('appearance.version', { version: '2', supported: [1] }),
+    'the appearance file\'s version 2 isn\'t read (only 1)');
+  assert.equal(m('appearance.noMatch', { key: 'A/B:3' }), 'appearance: A/B:3 names no node of the model, its override '
+    + 'left out');
+  assert.equal(m('appearance.firstOfSeveral', { key: 'A/B', segment: 'B', count: 3 }),
+    'appearance: A/B: B is the first of 3 of that name (B:2 the second)');
+  assert.equal(m('appearance.unwritable', { what: 'faceHidden', count: 1 }), '1 hidden face written shown: the '
+    + 'formats have no hiding of one face of a placed part');
+  assert.equal(m('appearance.unwritable', { what: 'faceHidden', count: 2 }), '2 hidden faces written shown: the '
+    + 'formats have no hiding of one face of a placed part');
+  assert.equal(m('appearance.unwritable', { what: 'triangleEdges', count: 1 }), 'triangle edges aren\'t written: the '
+    + 'formats have no such setting');
 });
 
 test('codes: the mesh notes\' and the tessellation\'s messages from their data', () => {

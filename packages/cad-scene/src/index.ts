@@ -51,6 +51,9 @@ export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, 
   H_MULTIPLE, type Level,
   modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
+export { APPEARANCE_VERSION, appearanceEdits, type AppearanceEditOptions, type AppearanceEdits, type AppearanceEntry,
+  type AppearanceFile, AppearanceKeys, type AppearanceOverride, DEFAULT_PART_COLOR, DEFAULT_REVEAL_ALPHA,
+  type KeyTarget, readAppearance, writeAppearance } from './appearance.ts';
 export { applyFailing, FAILING_PARTS, type FailingApplied, type FailingParts, failingParts, notManifoldParts }
   from './failing.ts';
 export { type CountExpected, type ExpectedFrom, type TriageCounts, type TriageInput, type TriageOutput, triagePart,

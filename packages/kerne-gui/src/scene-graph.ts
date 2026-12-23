@@ -23,8 +23,8 @@
 
 import { brepSourceOf, openAnalysis, openBrep, type BrepAnalysis, type BrepData } from '@ncotb/cad-brep';
 import * as THREE from 'three';
-import { faceFailures, instances, partInstances, placedName, stretchWords, type FaceFailure, type Mat4, type Measures,
-  type Mesh, type PartInstance, type Scene, type SourceId } from '@ncotb/cad-scene';
+import { DEFAULT_PART_COLOR, faceFailures, instances, partInstances, placedName, stretchWords, type FaceFailure,
+  type Mat4, type Measures, type Mesh, type PartInstance, type Scene, type SourceId } from '@ncotb/cad-scene';
 import type { Looks, PlacementLook } from './model.ts';
 import type { PartModel } from './part-model.ts';
 import type { DetailSources } from './details.ts';
@@ -35,8 +35,8 @@ import { DEFAULT_RENDER, EDGES, REVEAL, VERTICES } from './style.ts';
 import { DiscMaterial } from './vertex-points.ts';
 import { pushAll } from './arrays.ts';
 
-/** sRGB, as the exporters' default: faces, curves and points without a material. */
-export const DEFAULT_COLOR: readonly [number, number, number] = [0.8, 0.8, 0.8];
+/** sRGB, as the exporters' default: faces, curves and points without a material (cad-scene's appearance edits' too). */
+export const DEFAULT_COLOR: readonly [number, number, number] = DEFAULT_PART_COLOR;
 /** The angle between faces (degrees) above which a part without B-rep edges gets an edge drawn. */
 
 const EDGE_KINDS = new Set(['shared', 'free']);
