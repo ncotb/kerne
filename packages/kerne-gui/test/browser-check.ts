@@ -15049,6 +15049,78 @@ for (const file of ['as1.stp', 'as1.glb']) {
     return undefined;
   });
 }
+// Parity with kerne-cli under a target and its failing parts (the parity plan's phase 4): broken.stp (bug31292), one
+// part of five (#62) failing manufacturing. Exported as 3MF (manufacturing, its format's) with each choice of the
+// dialog's Parts failing the target, and as GLB with its Target set to manufacturing (rendering by default): the
+// same bytes as kerne-cli convert's --failing-parts and --manufacturing; refused, nothing written and the refusal
+// said in a dialog naming the part. (Each choice set: the dialog keeps the last for the page's next export.)
+await check('parity with kerne-cli: target and failing parts', async () => {
+  const asked = [{ format: '3mf', failing: 'leaveOut', cli: [] }, { format: '3mf', failing: 'write',
+    cli: ['--failing-parts', 'write'] }, { format: '3mf', failing: 'refuse', cli: ['--failing-parts', 'refuse'] },
+  { format: 'glb', target: 'manufacturing', failing: 'leaveOut', cli: ['--manufacturing'] }];
+  const r = await page(`?url=${encodeURIComponent('/content/broken.stp')}&heal=1&check=dialogs`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 1200; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    const files = [];
+    window.showSaveFilePicker = async (o) => {
+      const f = { name: o.suggestedName };
+      files.push(f);
+      return { createWritable: async () => ({ write: async (d) => { f.bytes = new Uint8Array(await d.arrayBuffer()); },
+        close: async () => {} }) };
+    };
+    const b64 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); } return btoa(s); };
+    const out = [];
+    for (const a of ${JSON.stringify(asked)}) {
+      files.length = 0;
+      const done = exp.getValue().call(exp.object);
+      const d = await waitFor(() => dialog('export'));
+      const set = (k, v) => { const x = d.querySelector('select[data-key=' + k + ']'); x.value = v;
+        x.dispatchEvent(new Event('change')); };
+      set('format', a.format);
+      const shown = { target: d.querySelector('select[data-key=target]').value,
+        failing: d.querySelector('select[data-key=failing]').value };
+      if (a.target) set('target', a.target);
+      if (a.failing) set('failing', a.failing);
+      d.querySelector('button.primary').click();
+      const refusal = await Promise.race([done.then(() => undefined), waitFor(() => dialog('exportRefused'))]);
+      const said = refusal ? refusal.textContent : undefined;
+      if (refusal) refusal.querySelector('button.primary').click();
+      await done;
+      await cadViewer.idle();
+      out.push({ shown, said, files: files.filter((f) => f.bytes).map((f) => ({ name: f.name, b64: b64(f.bytes) })) });
+    }
+    return out;
+  })()`);
+  const got = r.after as { shown: { target: string; failing: string }; said?: string;
+    files: { name: string; b64: string }[] }[];
+  const dir = fs.mkdtempSync(path.join(tmp, 'parity-'));
+  const results = asked.map((a, k) => {
+    const file = path.join(dir, `broken.${a.format}`);
+    fs.rmSync(file, { force: true });
+    let code = 0;
+    try {
+      execFileSync(process.execPath, [path.join(repo, 'packages/kerne-cli/bin/kerne-cli.ts'), 'convert',
+        path.join(content, 'broken.stp'), '-o', file, '-q', ...a.cli], { stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (e) {
+      code = (e as { status: number }).status;
+    }
+    const v = got[k]!, cli = fs.existsSync(file) ? fs.readFileSync(file) : undefined;
+    return { ...a, code, shown: v.shown, said: v.said, viewer: v.files.length, same: v.files.length === 1 && !!cli
+      && Buffer.from(v.files[0]!.b64, 'base64').equals(cli) };
+  });
+  const j = JSON.stringify(results);
+  // (The dialog's defaults: 3MF's target, leave out.)
+  expect(results[0]!.shown.target === 'manufacturing' && results[0]!.shown.failing === 'leaveOut' &&
+    results[3]!.shown.target === 'rendering', `the dialog's defaults: ${j}`);
+  expect(results[0]!.same && results[1]!.same && results[3]!.same, `the same bytes as kerne-cli's: ${j}`);
+  expect(results[2]!.code === 4 && results[2]!.viewer === 0 && /#62/.test(results[2]!.said ?? ''),
+    `refused on both sides, the part named: ${j}`);
+  return undefined;
+});
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

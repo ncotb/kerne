@@ -93,6 +93,16 @@ Decision 4: what the viewer does with parts that fail the target: refuse the exp
 
 The work: the export dialog's target and failing-parts options; the manifold check under manufacturing and analysis at export (kerne-cli's `failingParts`, moved into cad-scene for both); a new kerne-cli flag if decision 4 adds one; tests on both sides.
 
+**As built (phase 4):**
+- **cad-scene's `applyFailing`** (`failing.ts`, with `failingParts` and `notManifoldParts` moved from kerne-cli) takes the choice `FailingParts`:
+  - `leaveOut`, the default: the failing parts' meshes are left out, each part written without one (glTF a node, STEP its exact geometry, 3MF and STL nothing);
+  - `refuse`: nothing is written;
+  - `write`: the parts are written with their meshes.
+  - `target.partsFailing` gains `meshes`.
+- **kerne-cli:** `--failing-parts <leave-out|refuse|write>`, `--all-or-nothing` its `refuse`.
+- **The viewer's export dialog:** at its top level, **Target** (each format's by default) and **Parts failing the target**. B-rep meshing... keeps the rest of the meshing. A refused export writes nothing and says why. glTF writes a part whose meshes are left out as a node, as kerne-cli does.
+- **The check:** browser check `parity with kerne-cli: target and failing parts`, on bug31292 (#62 failing manufacturing). It exports 3MF with each choice and GLB with the target set to manufacturing, and gets the same bytes as kerne-cli's `--failing-parts` and `--manufacturing`; refused on both sides.
+
 ## Phase 5: appearance overrides in kerne-cli (the most involved)
 
 1. Stable keys for the scene's nodes: from R7 (paths of names and indices, or source ids), the same in the viewer and kerne-cli for the same file.

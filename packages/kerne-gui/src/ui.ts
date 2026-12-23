@@ -45,7 +45,8 @@ import { gnomonShown } from './gnomon.ts';
 import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
 import { askExport, rememberedExport, setExportMeshing, typedPast, type TypedRange } from './export-dialog.ts';
-import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, stepMeshesOf, writesMeshes } from './export-formats.ts';
+import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, meshingOf, stepMeshesOf, writesMeshes }
+  from './export-formats.ts';
 import { shownEdits } from './export-shown.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
@@ -641,7 +642,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (choice.meshing && JSON.stringify(choice.meshing) !== JSON.stringify(was)) {
       hooks.onEvent?.({ type: 'exportMeshing', meshing: { ...choice.meshing } });
     }
-    const { shown, meshing, ...options } = stepMeshesOf(choice, brep);
+    const { shown, meshing: _m, target: _t, ...options } = stepMeshesOf(choice, brep);
     const f = EXPORT_FORMATS[choice.format];
     // The model's name without its extension (.stpZ, .glb, ...), or the node's.
     const base = (nodeName && choice.subtree ? nodeName.replace(/[\\/:*?"<>|]/g, '_') : src.name.replace(/\.[^.]*$/,
@@ -663,15 +664,26 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const done = showBusy('exporting', `Exporting ${name}`, 'The view is paused until the file is made.');
       let r;
       try {
-        // (Its meshes meet the meshing chosen for it, else the viewer's with the format's target; parts with none
-        // that do are meshed for it, told as they are.)
+        // (Its meshes meet the meshing chosen for it, else the viewer's, under the target chosen, else the format's;
+        // parts with none that do are meshed for it, told as they are.)
         r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`, mtl: `${base}.mtl`,
           ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}),
-          ...(writesMeshes(options) ? { meshing: meshing ?? exportMeshingOf(viewer.settings, options.format) } : {}) },
+          ...(writesMeshes(options) ? { meshing: meshingOf(choice, (x) => exportMeshingOf(viewer.settings, x)) }
+            : {}) },
         (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
           + 'is made.'));
       } finally {
         done();
+      }
+      // (Parts failing the target, the export refused by the dialog's choice: nothing written.)
+      if (r.refused) {
+        say(`${name} not exported: parts fail its target`, true);
+        record({ op: 'export', name, ok: false, refused: true });
+        await showDialog({ key: 'exportRefused', title: `${name} not exported`, error: true,
+          body: ['Parts fail the export\'s target, and the export was to be refused so: nothing was written (the file '
+            + 'chosen, where the browser made one, is left as it made it).', r.diagnostics.filter((d) =>
+            d.severity !== 'info').map((d) => [d.message])], buttons: [{ label: 'OK', value: 'ok', primary: true }] });
+        return;
       }
       await target.write(r.chunks as BlobPart[]);
       const size = r.chunks.reduce((n, c) => n + (typeof c === 'string' ? new Blob([c]).size : c.length), 0);
