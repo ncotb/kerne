@@ -192,8 +192,11 @@ export interface ImportDiagnosticData {
   'import.meshRecordsRefused': { why: MeshRecordsRefusal };
   /** A style by context, by `kind`. */
   'import.styleByContext': { kind: StyleByContext };
-  /** Components with nothing drawn beneath them, `count` of them, left out (empty.ts). */
-  'import.emptyAssemblies': { count: number };
+  /**
+   * Components with nothing drawn beneath them, `count` of them, left out (empty.ts); `ids` their source ids (a STEP
+   * product definition's, say), all of them.
+   */
+  'import.emptyAssemblies': { count: number; ids: number[] };
   /**
    * Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts
    * and `components` of components (rigid.ts).
@@ -429,8 +432,8 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.meshRecordsRefused': ({ why }) => `a mesh's records not read (${RECORDS_REFUSAL_WORDS[why]}); the mesh `
       + 'kept without them',
     'import.styleByContext': ({ kind }) => STYLE_BY_CONTEXT_WORDS[kind],
-    'import.emptyAssemblies': ({ count: n }) => `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
-      + '(nothing drawn beneath) left out',
+    'import.emptyAssemblies': ({ count: n, ids }) => `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
+      + `(nothing drawn beneath) left out${ids.length ? ` (${namedIds(ids)})` : ''}`,
     'import.stretchesBaked': ({ placements, parts, components }) => `${placements} placements mirrored, scaled or `
       + `sheared: their stretches baked into ${parts} copies of parts and ${components} of components`,
     'import.brepNotStretched': () => 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its '

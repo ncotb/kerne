@@ -203,7 +203,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'import.tessellationClaimed': [[{}, []]],
   'import.meshRecordsRefused': [[{ why: 'digest' }, []]],
   'import.styleByContext': [[{ kind: 'notChain' }, []]],
-  'import.emptyAssemblies': [[{ count: 1 }, []]],
+  'import.emptyAssemblies': [[{ count: 1, ids: [] }, []], [{ count: 2, ids: [4, 9] }, [...entity(4), ...entity(9)]]],
   'import.stretchesBaked': [[{ placements: 1, parts: 1, components: 1 }, []]],
   'import.brepNotStretched': [[{}, []]],
   'import.brepStretched': [[{ text: 't', code: 'brep.curve2Refused', data: { row: 1, id: 77, why: 'conicMirrored' } },

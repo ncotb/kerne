@@ -76,8 +76,9 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
       'presentation style by context whose context is not one occurrence\'s placement shape'],
     [{ kind: 'asOcct' }, 'presentation style by context read as its occurrence\'s style, as OCCT writes them'],
   ],
-  'import.emptyAssemblies': [[{ count: 1 }, 'an empty assembly (nothing drawn beneath) left out'],
-    [{ count: 3 }, '3 empty assemblies (nothing drawn beneath) left out']],
+  'import.emptyAssemblies': [[{ count: 1, ids: [] }, 'an empty assembly (nothing drawn beneath) left out'],
+    [{ count: 2, ids: [4, 9] }, '2 empty assemblies (nothing drawn beneath) left out (#4, #9)'],
+    [{ count: 3, ids: [] }, '3 empty assemblies (nothing drawn beneath) left out']],
   'import.stretchesBaked': [[{ placements: 4, parts: 2, components: 1 }, '4 placements mirrored, scaled or sheared: '
     + 'their stretches baked into 2 copies of parts and 1 of components']],
   'import.brepNotStretched': [[{}, 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its exact '
