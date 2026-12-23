@@ -71,7 +71,7 @@ It touches the most packages, so it goes alone: the lanes take the library and t
 
 | Work | Lane | Needs |
 |---|---|---|
-| native-node-backends steps 4-8 (cad-geom and the oracle, SMLib, OCCT, npm packaging, the corpus on both builds; step 3 moved to wave 1) | a9 | the slots' pool changes |
+| native-node-backends steps 4-8 (cad-geom and the oracle, SMLib, OCCT, npm packaging, the corpus on both builds; step 3 moved to wave 1) | a9; step 6 (OCCT) sandbox3, required in this roadmap by the user's choice (2026-12-23) | the slots' pool changes |
 | topological-manifold steps 5-7 (other producers and consumers, `topology_corpus`, 3MF and `EXT_mesh_manifold`) | T5 and sandbox4 | the slots' exporters |
 | persistent-ids steps 3 on (edits keep ids, the viewer picks by them), except step 7 (our own format), in the backlog with the format | sandbox4, the viewer agent | the slots' meshes |
 | parity phases 2-5 (alignments, every input format in kerne-cli, the target at export, appearance overrides) | the viewer agent or a lane | the slots' `meshForExport` (phase 4) |
