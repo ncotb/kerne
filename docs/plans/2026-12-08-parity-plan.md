@@ -76,8 +76,11 @@ Decision 3: how the viewer handles the export format's target.
 - A: the export dialog shows the target the model was meshed under and, where the format's default differs (3MF: manufacturing), offers to mesh again under it before exporting.
 - B: the export uses the meshes as they are, and the dialog warns that the format's target wasn't applied.
 - C: kerne-cli's default becomes the user's target only (rendering by default) whatever the format, matching the viewer, and 3MF's manufacturing target is asked for explicitly.
+- Decided (the user, 2026-12-23): the output format only gives a default target, used when the user states none; the user can always set the export's target. The viewer's export dialog has controls for the export meshes' target (defaulting to the format's), and exporting meshes the model again under it where its meshes were made under another target. kerne-cli keeps its `--target` over the format's default as now.
+- As built: already so, from the mesh-slots plan (`2026-12-11-mesh-slots-plan.md`, section 5, the viewer's exports): the export dialog's target defaults to the format's (`export-formats.ts`, the same table as kerne-cli's), each part's export mesh taken from its slots that meet it, else the file's, else meshed again with progress shown (`packages/kerne-gui/docs/dev-notes.md`). Left for phase 4: the target control moves from behind "B-rep meshing..." to the dialog's top level, beside the failing-parts option.
 
 Decision 4: what the viewer does with parts that fail the target: refuse the export, leave them out, or write them anyway, as an export option with one of them the default; and whether kerne-cli gets the third (writing them anyway, which it can't today).
+- Decided (the user, 2026-12-23): leaving the failing parts out (reported) is the default in both the viewer's export dialog and kerne-cli; refusing the export and writing them anyway are the option's other choices, kerne-cli gaining the third.
 
 The work: the export dialog's target and failing-parts options; the manifold check under manufacturing and analysis at export (kerne-cli's `failingParts`, moved into cad-scene for both); a new kerne-cli flag if decision 4 adds one; tests on both sides.
 
@@ -91,6 +94,7 @@ The work: the export dialog's target and failing-parts options; the manifold che
 6. The viewer: "Copy as kerne-cli command": the command line that makes the same export with the same settings (and the appearance file saved beside it).
 
 Decision 5: the node key (names, indices or source ids, and what happens when a file has two siblings of one name), and the appearance file's format.
+- Decided (the user, 2026-12-23): a node is named either by its persistent id or by a path of names (an index only between same-named siblings), and one appearance file or one kerne-cli run may mix the two. Scene node ids are unique across the scene, but a part's row ids (faces, edges and so on) only within their part, so anything below a part is named by its part's key (id or path) together with the row's id. The appearance file is versioned JSON.
 
 Not part of parity: colour overrides. Neither side has them; adding them would be new work on both.
 

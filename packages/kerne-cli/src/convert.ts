@@ -40,11 +40,12 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriage }
+import { DEFAULT_TIMEOUT_MS, KernePool, type ModuleBuilds, oracleHere, PooledTessellator, poolTriage }
   from '@ncotb/kerne-workers';
 import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
 import { init as initGeom } from '@ncotb/cad-geom';
+import { init as initOracle } from '@ncotb/cad-oracle';
 import type { Io } from './step2json.ts';
 import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
 
@@ -225,6 +226,20 @@ class WithOptions implements Tessellator {
 }
 
 
+/** A backend run on this thread, its info naming this thread's cad-geom and cad-oracle builds besides its own. */
+class WithBuilds implements Tessellator {
+  private readonly inner: Tessellator;
+  private readonly builds: Record<string, 'native' | 'wasm'>;
+  constructor(inner: Tessellator, builds: Record<string, 'native' | 'wasm'>) {
+    this.inner = inner;
+    this.builds = builds;
+  }
+  get info() { return { ...this.inner.info, builds: { ...this.inner.info.builds, ...this.builds } }; }
+  init(opts?: Record<string, unknown>) { return this.inner.init(opts); }
+  tessellate(...a: Parameters<Tessellator['tessellate']>) { return this.inner.tessellate(...a); }
+  dispose() { this.inner.dispose(); }
+}
+
 const defaultWorkers = () => Math.max(1, os.availableParallelism() - 1);
 const degrees = (rad: number) => (rad * 180) / Math.PI;
 /** Deflections as the summary and the usage show them: millimetres, and degrees to at most 2 decimals. */
@@ -275,11 +290,13 @@ Options:
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
                            not with --cache
-      --run-as <build>     kerne: native, its Node-API binding for this platform (build.sh native), the
-                           WebAssembly module where it can't be loaded (each part warned of); or wasm, its
-                           WebAssembly module, as the viewer meshes. Default native where the binding's file is
-                           there, its pool's workers then child processes (on this thread with --workers 0), else
-                           wasm
+      --run-as <build>     the build of every module with a native one: native, its Node-API binding for this
+                           platform (build.sh native), or wasm, its WebAssembly module, as the viewer runs. The
+                           backends kerne and smlib mesh with the WebAssembly module where their binding can't be
+                           loaded (each part warned of), their pool's workers child processes where it's there;
+                           cad-geom and cad-oracle (healing, the mesh judge, the area oracle), here and in every
+                           worker, refuse to start where theirs can't. Default each module's own: native where
+                           its binding's file is there, else wasm
 ${PROFILE_SWITCHES}, --profile <name>
                            the meshing profile (default ${DEFAULT_MESH_PROFILE}), with its deflections:
 ${PROFILE_LINES}
@@ -720,11 +737,14 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('needs', { option: 'cache-size', needs: 'cache' });
   }
   const kerne = backendName === 'kerne' || fallbackName === 'kerne';
-  const runAs = o['run-as'];
-  if (runAs !== undefined && runAs !== 'native' && runAs !== 'wasm') {
-    return no('notAllowed', { option: 'run-as', given: runAs, allowed: ['native', 'wasm'] });
+  const given = o['run-as'];
+  if (given !== undefined && given !== 'native' && given !== 'wasm') {
+    return no('notAllowed', { option: 'run-as', given, allowed: ['native', 'wasm'] });
   }
-  for (const f of ['min-angle', 'cap-ceiling', 'keep-failing', 'run-as'] as const) {
+  const runAs: 'native' | 'wasm' | undefined = given;
+  // (Every pool's workers load cad-geom's and cad-oracle's modules as asked, first.)
+  const builds = runAs ? { builds: { geom: runAs, oracle: runAs } } : {};
+  for (const f of ['min-angle', 'cap-ceiling', 'keep-failing'] as const) {
     if (o[f] !== undefined && o[f] !== false && !kerne) return no('needs', { option: f, needs: 'kerne' });
   }
   if (o['keep-failing'] && o.cache !== undefined) return no('together', { options: ['keep-failing', 'cache'] });
@@ -760,8 +780,20 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('read', { input, ...said(e) });
   }
   lap('import');
-  // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges).
-  await initGeom();
+  // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges),
+  // and cad-oracle's, both as --run-as asks: loaded first, so every plain load here answers them. A thread whose first
+  // module (what its plain loads answer) is another build, an earlier convert's in this process, is refused too.
+  const build = runAs ? { runAs } : undefined;
+  // (What this thread's plain loads answer, for the summary.)
+  const here: Record<'geom' | 'oracle', 'native' | 'wasm'> = { geom: 'wasm', oracle: 'wasm' };
+  for (const [module, key, init] of [['cad-geom', 'geom', initGeom], ['cad-oracle', 'oracle', initOracle]] as const) {
+    const own = (await init(build)).ranAs, thread = (await init()).ranAs;
+    if (runAs && own !== runAs) return no('build', { module, asked: runAs, ranAs: own, why: 'binding' });
+    if (runAs && thread !== runAs) return no('build', { module, asked: runAs, ranAs: thread, why: 'thread' });
+    here[key] = thread;
+  }
+  // (What the first pool's workers said they loaded, where --run-as asked: the summary's.)
+  let workerBuilds: ModuleBuilds | undefined;
   // (A sub-tree right after the import, so only it is healed and meshed.)
   if (o.subtree !== undefined) {
     const node = new TreePaths(scene).find(o.subtree), sub = node && subScene(scene, node);
@@ -813,11 +845,11 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       let t: Tessellator;
       const options = name === 'kerne' && (o['keep-failing'] || runAs || capCeiling !== undefined) ? {
         ...(o['keep-failing'] ? KEEP_FAILING : {}), ...(runAs ? { runAs } : {}),
-        ...(capCeiling !== undefined ? { capCeiling } : {}) } : undefined;
+        ...(capCeiling !== undefined ? { capCeiling } : {}) } : name === 'smlib' && runAs ? { runAs } : undefined;
       if (workers > 0) {
         const p = new KernePool(
           { backend: { module: import.meta.resolve(b.module), export: b.export, ...(options ? { options } : {}) },
-            workers, ...(timeoutMs === undefined ? {} : { timeoutMs }) });  // else the pool's default
+            workers, ...builds, ...(timeoutMs === undefined ? {} : { timeoutMs }) });  // else the pool's default
         t = new PooledTessellator(p);
         pool ??= p;
       } else {
@@ -826,6 +858,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         // (Its records measured by FallbackTessellator or tessellateScene here as a pool's worker measures them, so
         // the target judges alike either way.)
         t = options ? new WithOptions(own, options) : own;
+        // (Its measures and records made here, by this thread's cad-oracle and cad-geom: their builds in the info a
+        // cache keys on, as a pool's workers name theirs.)
+        t = new WithBuilds(t, { 'cad-geom': here.geom, 'cad-oracle': here.oracle });
       }
       // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
       // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
@@ -868,11 +903,12 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
   };
   // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
-  const own = healing && !pool && workers > 0 ? new KernePool({ workers }) : undefined;
+  const own = healing && !pool && workers > 0 ? new KernePool({ workers, ...builds }) : undefined;
   if (healing) {
     const healer = pool ?? own;
     try {
       await own?.init();
+      workerBuilds ??= own?.workerBuilds;
       const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit,
         ...(healer ? { concurrency: workers, healer: poolHealer(healer, import.meta.resolve('@ncotb/cad-heal')) }
           : {}) };
@@ -950,12 +986,14 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const notManifold = target ? notManifoldParts(scene, failing, target.name) : [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
+    workerBuilds ??= pool?.workerBuilds;
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
       deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
       ...(expectedFrom ? { expectedFrom } : {}),
       ...(target ? { target: target.name } : {}),
       ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
-      ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined });
+      ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined,
+      builds: { here, ...(workerBuilds ? { workers: workerBuilds } : {}) } });
     opts.onSummary?.(data);
     if (o['summary-json'] !== undefined) {
       const fd = fs.openSync(o['summary-json'], 'w');
@@ -1148,6 +1186,12 @@ export interface ConvertSummary {
   fallback?: FallbackCounts;
   /** Under a target, each part's mesh in the output and where it came from (exportMeshesOf), in part order. */
   exportMeshes?: ExportMeshRef[];
+  /**
+   * The builds cad-geom's and cad-oracle's modules ran as: `here`, this thread's (what its plain loads answer); and
+   * `workers`, what the first worker of the backend's pool (or healing's own) said it loaded, where --run-as asked
+   * (absent where it didn't, or no pool started).
+   */
+  builds?: { here: { geom: 'native' | 'wasm'; oracle: 'native' | 'wasm' }; workers?: ModuleBuilds };
 }
 
 /** A part's mesh in the output (ConvertSummary.exportMeshes): where it came from, and how it was made. */
@@ -1294,7 +1338,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
   withheldFaces?: ConvertSummary['withheld']; expectedFrom?: ConvertSummary['expectedFrom']; target?: string;
   minAngle?: number;
-  keptFailing: boolean; timeoutMs?: number; fallback?: boolean }): ConvertSummary {
+  keptFailing: boolean; timeoutMs?: number; fallback?: boolean; builds?: ConvertSummary['builds'] }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
   const walk = (n: ExportView['roots'][number]) => {
@@ -1338,6 +1382,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
     ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
     ...(r.target ? { exportMeshes: exportMeshesOf(scene, r.view) } : {}),
+    ...(r.builds ? { builds: r.builds } : {}),
   };
 }
 

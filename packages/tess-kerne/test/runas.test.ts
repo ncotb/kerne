@@ -52,6 +52,8 @@ test('runAs unset: the native binding where its file is there, nothing said; the
   await a.init();
   const ra = await a.tessellate(req(cube()));
   assert.deepEqual([ra.ranAs, unavailable(ra)], ['wasm', undefined]);
+  // (Its info names the build, for a cache's key: the version is the same for both builds of the same sources.)
+  assert.deepEqual(a.info.builds, { 'tess-kerne': 'wasm' });
   assert.ok(ra.indices.length > 0);
   assert.equal(absent.workerIsolation(), 'thread');
   const broken = await withoutBinding(path.join(pkg, 'package.json'));
@@ -67,7 +69,7 @@ test('runAs unset: the native binding where its file is there, nothing said; the
   const n = new KerneTessellator();
   await n.init();
   const rn = await n.tessellate(req(cube()));
-  assert.deepEqual([rn.ranAs, unavailable(rn)], ['native', undefined]);
+  assert.deepEqual([rn.ranAs, unavailable(rn), n.info.builds], ['native', undefined, { 'tess-kerne': 'native' }]);
   for (const given of [{ wasm: pathToFileURL(path.join(pkg, 'dist', 'tess_kerne.wasm')).href },
     { glue: pathToFileURL(path.join(pkg, 'dist', 'tess_kerne.mjs')).href }]) {
     const w = new KerneTessellator();

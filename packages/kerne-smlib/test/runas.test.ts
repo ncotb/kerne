@@ -70,7 +70,7 @@ test('no binding: the module, nothing said unless native was asked for; a file t
     const a = new absent.SmlibTessellator();
     await a.init();
     const ra = await a.tessellate(req(cube()));
-    assert.deepEqual([ra.ranAs, unavailable(ra)], ['wasm', undefined]);
+    assert.deepEqual([ra.ranAs, unavailable(ra), a.info.builds], ['wasm', undefined, { smlib: 'wasm' }]);
     assert.equal(ra.indices.length / 3, 12);
     assert.equal(absent.workerIsolation(), 'thread');
     const asked = new absent.SmlibTessellator();
@@ -108,7 +108,8 @@ test('the binding: by default and asked for, nothing said; the module with runAs
     const t = new SmlibTessellator();
     await t.init(runAs ? { runAs } : {});
     const r = await t.tessellate(req(cube()));
-    assert.deepEqual([r.ranAs, unavailable(r), r.indices.length / 3], ['native', undefined, 12]);
+    assert.deepEqual([r.ranAs, unavailable(r), r.indices.length / 3, t.info.builds],
+      ['native', undefined, 12, { smlib: 'native' }]);
     assert.equal(t.memoryBytes(), 0);
     // (Half the machine's memory, the module's 3.5 GB otherwise.)
     assert.equal(t.info.limits?.memoryBudget, os.totalmem() / 2);

@@ -47,7 +47,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PoolError, PooledTessellator, type RequestTimes } from '../packages/kerne-workers/src/node.ts';
 import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
-import { backendOptions, runAsLine } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
@@ -151,7 +151,7 @@ export const check: FileCheck<undefined, Tallies> = {
       : [['kerne-smlib', 'SmlibTessellator'], ['kerne-occt', 'OcctTessellator']];
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / names.length)));
     workersEach = workers;
-    pools = names.map(([pkg, cls]) => ({ name: pkg!, t: new PooledTessellator(new KernePool({
+    pools = names.map(([pkg, cls]) => ({ name: pkg!, t: new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls!,
         ...backendOptions(pkg!) }, workers,
       ...pkg === 'tess-kerne' ? { cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS } : {} })) }));
@@ -354,7 +354,7 @@ function foreign(T: Tallies, note: Note, where: string, who: string, rec: FaceRe
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(undefined, { backends: [MODE === 'kerne' ? 'tess-kerne' : 'kerne-smlib'] }));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
   const { children } = division();

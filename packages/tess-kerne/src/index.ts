@@ -716,6 +716,7 @@ export class KerneTessellator implements Tessellator {
       } else {
         this.m = nativeCore(b);
         this.ranAs = 'native';
+        this.info.builds = { [this.info.name]: 'native' };
         const os = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process
           ?.getBuiltinModule?.('node:os') as { totalmem(): number } | undefined;
         if (os) this.nativeBudget = os.totalmem() / 2;
@@ -756,6 +757,7 @@ export class KerneTessellator implements Tessellator {
     this.info.version = `${VERSION}${id ? `, ${id}` : ''}`;
     this.m = wasmCore(m);
     this.ranAs = 'wasm';
+    this.info.builds = { [this.info.name]: 'wasm' };
     this.info.limits = this.limitsOf(opts);
   }
 

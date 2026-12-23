@@ -1,14 +1,17 @@
 // A result tidied (FallbackTessellator's before it's judged, tessellateScene's own after): a composite's faces from the
 // fallback zipped where the join would leave them open (zipJoin), joined (joinResult), its sliver faces filled
-// (fillResult), its solids' shells facing into the material turned over (orientResult), and its records given the
-// edges wound against another face's (recordAcross). Its time grows with the
+// (fillResult), its solids' shells facing into the material turned over (orientResult), its records given the
+// edges wound against another face's (recordAcross), and in tessellateScene's, its edges without an id given one
+// (withEdgeIds). Its time grows with the
 // part's, seconds on a large one, so with a pool it runs in the pool's workers under the pool's limits (a Tidier:
 // poolTidier, tidyJob), and a part whose tidying fails or times out there fails; nothing tidies it on the calling
 // thread instead. Without a pool, it runs on the calling thread.
 
 import { openBrep, type BrepData } from '@ncotb/cad-brep';
 import { composeResults } from './compose.ts';
+import { AreaOracleError } from './area-oracle.ts';
 import { PoolError } from './errors.ts';
+import { MeshJudgeError } from './mesh-judge.ts';
 import { fillResult } from './fill.ts';
 import { joinEdges, joinResult } from './join.ts';
 import { orientResult } from './orient.ts';
@@ -38,6 +41,12 @@ export interface TidyOptions {
   healed?: { backend: string };
   /** Also the join's report on the tidied result (joinEdges on it): its edges still open, and their culprits. */
   report?: boolean;
+  /**
+   * Give each of the tidied result's edges without an id one from the model's counter (withEdgeIds): set only on
+   * tessellateScene's own tidy, the last a result passes through. A tidy before a composite is made must not, or
+   * the primary's and the fallback's edges would take the same ids.
+   */
+  edgeIds?: boolean;
 }
 
 /** A tidied result, and the join's report on it where asked (TidyOptions.report). */
@@ -58,7 +67,24 @@ export function tidyResult(d: BrepData, r: TessellationResult, o: TidyOptions): 
   const a = o.angularDeflection !== undefined ? { angularDeflection: o.angularDeflection } : {};
   const f = o.fill ? fillResult(d, j, o.deflection, { byTolerance: o.fillTolerance, ...a }) : j;
   const t = o.orient ? orientResult(d, f, o.deflection, o.healed, o.angularDeflection) : f;
-  return t.records ? { ...t, records: recordAcross(t.records, d, t) } : t;
+  const out = t.records ? { ...t, records: recordAcross(t.records, d, t) } : t;
+  return o.edgeIds ? withEdgeIds(d, out) : out;
+}
+
+/**
+ * `r` with each edge that has no id (one no model edge names: a bare surface's boundary, an edge a backend made)
+ * given one from model `d`'s counter (cad-brep's `part.nextId`), in the order of `r.edges`, above every id the model
+ * and `r`'s edges hold: so the ids are the same for the same model and result, and none is a model row's. Ids at and
+ * above the counter are the mesh's own, not rows of the model. An id is never 2^32 or more: past that an edge is
+ * left without one. The same `r` where every edge has an id.
+ */
+export function withEdgeIds(d: BrepData, r: TessellationResult): TessellationResult {
+  const edges = r.edges;
+  if (!edges || edges.every((e) => e.entityId !== null)) return r;
+  let next = d.part.nextId[0]!;
+  for (const e of edges) if (e.entityId !== null && e.entityId >= next) next = e.entityId + 1;
+  return { ...r, edges: edges.map((e) => (e.entityId !== null || next >= 2 ** 32 ? e
+    : { ...e, entityId: next++ })) };
 }
 
 /**
@@ -111,7 +137,7 @@ export interface TidyRunner {
 export function tidyingOf(req: TidyRequest): string {
   const o = req.options;
   const steps = [req.compose && 'compose', o.zip && o.taken && 'zip', o.join && 'join', o.fill && 'fill',
-    o.orient && 'orient', o.report && 'report'].filter(Boolean);
+    o.orient && 'orient', o.report && 'report', o.edgeIds && 'edge ids'].filter(Boolean);
   return `tidying (${steps.join(', ')})`;
 }
 
@@ -119,13 +145,15 @@ export function tidyingOf(req: TidyRequest): string {
  * A Tidier running tidyJob in `pool`'s workers under the pool's limits; `module` the specifier the workers import
  * cad-scene by (a URL, or the key a bundled worker entry gives it). Its errors are the pool's PoolErrors, code and
  * fields kept, their messages naming the tidying as a backend's timeout names the tessellation (`tidying (join,
- * fill, orient) timed out after 900000 ms of CPU time`).
+ * fill, orient) timed out after 900000 ms of CPU time`). A MeshJudgeError or AreaOracleError (the pool's rethrown) is
+ * thrown as itself: a thread's wiring, which FallbackTessellator and tessellateScene stop on.
  */
 export function poolTidier(pool: TidyRunner, module: string): Tidier {
   const job = { module, export: 'tidyJob' };
   return (req, meter) => pool.run<Tidied>(job, req, { ...(meter ? { meter } : {}),
     ...(pool.timeoutMs ? { timeoutMs: pool.timeoutMs } : {}), ...(pool.cpuTimeoutMs ? { cpuTimeoutMs:
     pool.cpuTimeoutMs } : {}) }).catch((e: unknown) => {
+    if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
     const what = tidyingOf(req);
     if (!(e instanceof PoolError)) throw new PoolError(`${what} failed: ${e instanceof Error ? e.message : e}`,
       'jobFailed', { job: job.export });

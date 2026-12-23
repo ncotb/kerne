@@ -8,9 +8,11 @@ import type { TessellationProgress, TessellationResult } from './tessellator.ts'
  * What stopped a request or job in a worker pool (kerne-workers' KernePool), for callers to tell apart without
  * reading messages: `timeout` its wall-time limit, `cpuTimeout` its limit on its worker thread's CPU time, `trap` a
  * backend trap (WebAssembly) on the part, `jobFailed` the job (or a backend's request) threw, `workerLost` its worker
- * failed, exited or couldn't start, `disposed` the pool was disposed.
+ * failed, exited or couldn't start, `disposed` the pool was disposed, `buildRefused` a worker's module loaded as
+ * another build than the pool asked (`build` says which).
  */
-export type PoolErrorCode = 'timeout' | 'cpuTimeout' | 'disposed' | 'workerLost' | 'jobFailed' | 'trap';
+export type PoolErrorCode = 'timeout' | 'cpuTimeout' | 'disposed' | 'workerLost' | 'jobFailed' | 'trap'
+  | 'buildRefused';
 
 /** A PoolError's or TessellationError's fields beside its message. */
 export interface PoolErrorFields {
@@ -24,6 +26,13 @@ export interface PoolErrorFields {
   signal?: string;
   /** A lost worker's: the code it exited with, where it exited rather than being ended by a signal. */
   exitCode?: number;
+  /** A refused build's: the module, the build the pool asked, and the one the worker loaded. */
+  build?: { module: 'geom' | 'oracle'; asked: 'native' | 'wasm'; ranAs: 'native' | 'wasm' | undefined };
+  /**
+   * A 'jobFailed''s: the code of what the job or request threw, where it had one (a string `code`), since the error
+   * itself can't cross the thread. A MeshJudgeError or AreaOracleError is rethrown as itself instead (kerne-workers).
+   */
+  thrownCode?: string;
 }
 
 /**
@@ -38,6 +47,8 @@ export class PoolError extends Error implements PoolErrorFields {
   readonly lastProgress?: TessellationProgress;
   readonly signal?: string;
   readonly exitCode?: number;
+  readonly build?: PoolErrorFields['build'];
+  readonly thrownCode?: string;
 
   constructor(message: string, code: PoolErrorCode, fields: PoolErrorFields = {}) {
     super(message);
@@ -48,6 +59,8 @@ export class PoolError extends Error implements PoolErrorFields {
     if (fields.lastProgress !== undefined) this.lastProgress = fields.lastProgress;
     if (fields.signal !== undefined) this.signal = fields.signal;
     if (fields.exitCode !== undefined) this.exitCode = fields.exitCode;
+    if (fields.build !== undefined) this.build = fields.build;
+    if (fields.thrownCode !== undefined) this.thrownCode = fields.thrownCode;
   }
 }
 

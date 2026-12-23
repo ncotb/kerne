@@ -1135,16 +1135,26 @@ private:
       split(c, h, rho, rad);
       if (!(rho > 0)) continue;
       if (kind_ == Kind::cone) {
-        // (On the anchor's nappe, with every corner on it or at the apex: a triangle across the apex leaves both
-        // solids, where g isn't the distance.)
+        // On the anchor's nappe: a corner on the other one (g isn't the distance there; an apex corner a rounding
+        // past it reads so) moved to the apex, the triangle so made lying in the solid nappe, and the largest move
+        // added, each point of the triangle within it of its image. A triangle across the apex gets about its
+        // reach past the apex, a fan's corner at the apex a rounding.
         const double sg = nappe(h) < 0 ? -1 : 1;
-        bool across = false;
-        for (int i = 0; i < 3; i++) across = across || nappe(dot(p[i] - centre_, axis_)) * sg < 0;
-        if (across) continue;
+        Vec3 q[3] = {p[0], p[1], p[2]};
+        double moved = 0;
+        if (second_ != 0) {
+          const Vec3 apex = centre_ + (-radius_ / second_) * axis_;
+          for (Vec3& x : q)
+            if (nappe(dot(x - centre_, axis_)) * sg < 0) moved = std::fmax(moved, norm(x - apex)), x = apex;
+        }
+        const Vec3 cq = (1.0 / 3) * (q[0] + q[1] + q[2]);
+        split(cq, h, rho, rad);
+        if (!(rho > 0) || nappe(h) * sg < 0) continue;
         double k = second_, w = std::sqrt(1 + k * k), g = -((rho - sg * radius_) - k * sg * h) / w;
         Vec3 grad = (-1 / w) * (rad - (k * sg) * axis_);
         bound = g;
-        for (int i = 0; i < 3; i++) bound = std::fmax(bound, g + dot(grad, p[i] - c));
+        for (int i = 0; i < 3; i++) bound = std::fmax(bound, g + dot(grad, q[i] - cq));
+        bound += moved;
       } else {
         double R = radius_, r = second_, t = rho - R, rc = std::hypot(t, h);
         if (!(rc - L > 0) || !(rho - L > 0)) continue;

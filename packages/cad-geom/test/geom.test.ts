@@ -1359,6 +1359,35 @@ test('geomModule(): notReady before init, then the first module loaded', { skip 
   assert.throws(() => again.geomModule(), (e) => e instanceof again.GeometryError && e.code === 'notReady');
 });
 
+// A plain init() (no options) answers the thread's first module, whatever options loaded it; the default only where
+// nothing was loaded, or the first load failed. (Copies of the layer by a query string: each its own state.)
+test('init(): a plain call after one with options answers that module, waiting for it while it loads; a plain '
+  + 'first the default; a first load that failed leaves the default', { skip }, async () => {
+  const fresh = (tag: string) => import(`../src/index.ts?plain=${Date.now()}-${tag}`) as
+    Promise<typeof import('../src/index.ts')>;
+  const a = await fresh('own');
+  const loading = a.init({ runAs: 'wasm' }), plain = a.init();
+  const own = await loading;
+  assert.equal(own.ranAs, 'wasm');
+  assert.equal(await plain, own);
+  assert.equal(await a.init(), own);
+  assert.equal(await a.init({}), own);
+  assert.equal(a.geomModule(), own);
+  // A plain one first: the default, shared; a later load with options its own, the plain one unchanged.
+  const b = await fresh('default');
+  const first = await b.init(), later = await b.init({ runAs: 'wasm' });
+  assert.notEqual(later, first);
+  assert.equal(await b.init(), first);
+  // The first load failing: the next plain one loads the default, and it's the thread's module from then on.
+  const c = await fresh('failed');
+  const empty = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+  await assert.rejects(c.init({ glue: (async () => ({})) as unknown as GeomFactory, wasm: empty }));
+  const after = await c.init();
+  assert.equal(await c.init(), after);
+  assert.equal(c.geomModule(), after);
+  assert.notEqual(await c.init({ runAs: 'wasm' }), after);
+});
+
 test('a module this layer doesn\'t speak to: GeometryError \'module\', with the function it lacks or its version',
   async () => {
   // (Fake glue over an empty wasm module: no build needed.)

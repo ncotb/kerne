@@ -29,7 +29,7 @@ import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node
 import { modelFaceArea, trusted } from './area_oracle.ts';
 import { failedCauses, thrownClass } from './kerne_causes.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
-import { backendOptions, runAsLine } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
 
 const EXAMPLES = 4;
@@ -209,7 +209,7 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
-    const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({
+    const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, ...backendOptions(pkg) },
       workers }));
     kerne = pool('tess-kerne', 'KerneTessellator');
@@ -378,7 +378,7 @@ export const check: FileCheck<undefined, Tallies> = {
 };
 
 if (import.meta.main) {
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(undefined, { backends: ['tess-kerne'] }));
   maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();

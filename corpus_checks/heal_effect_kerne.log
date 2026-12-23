@@ -1,24 +1,24 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.4; speed 5746 on 1 thread, 56260 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.9; speed 6080 on 1 thread, 76679 on 18
 runner: IDLE_MS=0, the watchdog off
-tess-kerne: native (RUN_AS unset, its default)
-517 files (0 over the size limit), 3258 B-rep parts, 86142 faces; the run 2153.5 s
+builds: tess-kerne native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files (0 over the size limit), 3258 B-rep parts, 86142 faces; the run 1801.8 s
 
 Healing with cad-heal's default fixes.
-Cost: healing 1704.5 s of CPU (the importing process's, its healing pool included), 1125.5 s of wall time summed over files; importing (without healing) 32.4 s of CPU
+Cost: healing 1184.2 s of CPU (the importing process's, its healing pool included), 777.7 s of wall time summed over files; importing (without healing) 28.4 s of CPU
   parts whose healing failed (kept as imported): 0
   the slowest files to heal (wall):
-     163.4 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-      88.4 s  gkv311-opencascade-dataset/step/OCC5157.stp
-      60.3 s  gkv311-opencascade-dataset/step/bug31711.stp
-      35.0 s  gkv311-opencascade-dataset/step/bug32239.STEP
-      29.8 s  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
-      28.7 s  gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp
-      27.7 s  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
-      27.2 s  gkv311-opencascade-dataset/step/bug24383_224013.stp
-      26.8 s  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
-      26.8 s  gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp
+     106.6 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+      71.4 s  gkv311-opencascade-dataset/step/OCC5157.stp
+      43.0 s  gkv311-opencascade-dataset/step/bug31711.stp
+      22.9 s  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
+      22.6 s  gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp
+      22.5 s  gkv311-opencascade-dataset/step/bug32239.STEP
+      22.3 s  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
+      21.7 s  gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp
+      21.6 s  gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp
+      19.0 s  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
 
-kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not meshed: 142 / 142), faces meshed 86024 / 85832, triangles 21708363 / 20360752, valid measures 0 / 0, meshing 2059.5 s / 1836.3 s (each request's wall time, summed)
+kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not meshed: 142 / 142), faces meshed 86024 / 85832, triangles 21701723 / 20351821, valid measures 0 / 0, meshing 1942.3 s / 1771.3 s (each request's wall time, summed)
   faces gained 33, lost 225; parts gained 4, lost 0
     part failed as imported: gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #1944 (row 32), split round 10, 0 of 6 faces done)
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: 1 faces failed to mesh: #20441
@@ -26,12 +26,12 @@ kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not 
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705: 1 faces failed to mesh: #19941
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775: 1 faces failed to mesh: #19169
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11240: 1 faces failed to mesh: #18555
-    part failed as imported: gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 8, 3 of 8 faces done)
+    part failed as imported: gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #2933 (row 11), split round 8, 6 of 8 faces done)
     part failed as imported: gkv311-opencascade-dataset/step/bug25013_25013face.stp #2003: 1 faces failed to mesh: #4157
     part failed healed:      gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #3228 (row 35), split round 8, 3 of 8 faces done)
     part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: 1 faces failed to mesh: #20441
     part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775: 1 faces failed to mesh: #19169
-    part failed healed:      gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #1808 (row 5), split round 8, 3 of 8 faces done)
+    part failed healed:      gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #2933 (row 11), split round 8, 6 of 8 faces done)
     gained: gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 (as imported: unsupported: its edge loops all holes, and its surface has no natural extent to bound them)
     gained: gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504 (as imported: unsupported: its edge loops all holes, and its surface has no natural extent to bound them)
     gained: gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #54 (as imported: invalidModel: two of its boundary's points at one (u, v) (an edge, an edge))
@@ -292,7 +292,7 @@ kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not 
     lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #19527: not in the healed model (healing removed it or merged it into another)
   the faces lost, by the mesher's cause healed (where it gives one):
        225  not in the healed model (healing removed it or merged it into another)  (gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439: not in the healed model (healing removed it or merged it into another))
-  shells meshed facing into the material (the mesh rule, joined): as imported 52, healed 2 (against the corrected model); the rule's time 12.2 s
+  shells meshed facing into the material (the mesh rule, joined): as imported 52, healed 2 (against the corrected model); the rule's time 11.8 s
     healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #56 (row 8, mesh volume -9306.68)
     healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #58 (row 10, mesh volume -9306.68)
   the files losing the most faces (lost, gained, triangles as imported -> healed):
@@ -302,20 +302,20 @@ kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not 
          8     0  33964 -> 33474  gkv311-opencascade-dataset/step/OCC5099.stp
          8     0  24756 -> 24652  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
          8     0  25954 -> 24952  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
-         6     0  127944 -> 127960  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp
+         6     0  125128 -> 125144  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp
          6     2  119393 -> 119394  gkv311-opencascade-dataset/step/bug24383_224013.stp
-         4     0  24868 -> 24848  gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
+         4     0  24906 -> 24886  gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
          2     0  108392 -> 108400  gkv311-opencascade-dataset/step/bug24593_285330.stp
-         2     0  31539 -> 31178  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
+         2     0  31531 -> 31170  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
   the files changing most in triangles:
     1909596 -> 530573  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
     24248 -> 45968  gkv311-opencascade-dataset/step/OCC22459-TEST2.stp
-    19036 -> 35514  gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp
+    18956 -> 35514  gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp
     20238 -> 35433  gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp
-    13632 -> 6324  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp
-    13632 -> 6324  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp
+    13612 -> 6324  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp
+    13612 -> 6324  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp
     166717 -> 172894  gkv311-opencascade-dataset/step/OCC8228.stp
-    16612 -> 10976  gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp
+    16533 -> 10878  gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp
 
 orientShells: 86 shells turned; faces: 878 senses flipped to their loops', 133 turned whole to agree with their shells
     gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 shell #22 (row 0, volume -8916.34)

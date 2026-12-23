@@ -7,6 +7,7 @@ import { hasCode } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, shortName } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
+import { buildsLine } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -17,6 +18,7 @@ export const logs: CheckLogs = {
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
+  console.log(await buildsLine());
 
   const totals = { files: 0, filesWith: 0, parts: 0, partsWith: 0, beyond: 0 };
   const t0 = Date.now();

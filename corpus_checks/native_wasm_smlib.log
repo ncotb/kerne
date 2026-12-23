@@ -1,0 +1,184 @@
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.9; speed 5950 on 1 thread, 76173 on 18
+runner: IDLE_MS=0, the watchdog off
+builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+kerne-smlib: native against WebAssembly (each pool asks its build: runAs)
+517 files (0 over the size limit), 6 at once, 1 workers per build in each, 805 s
+parts 3109: the same bytes 657, the same triangles (positions within 4 float32 steps) 436, other meshes 2011; failed on both 5, natively only 0, as WebAssembly only 0
+triangles over the parts both meshed: natively 12863307, as WebAssembly 12856814 (0.1%)
+  each part's count's difference: within 0.1% 3072, 1% 19, 5% 9, worse 4
+faces meshed by both 85309, with the same triangle count 84697 (99.3%)
+  each face's area's difference: within 0.1% 85170, 1% 64, 5% 65, worse 10
+faces warned of under the rendering target by one build only: natively 74, as WebAssembly 75
+meshing CPU time (the workers', over the 3109 parts both builds meshed; both pools at once): natively 1402 s, as WebAssembly 1412 s
+parts left out, without tess-kerne's count for every face and surface item (SMLib's budget would be none): 149
+  gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13458: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #248: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/sp7_04-dx-242.stp #13458: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug32049_sp7_10nx_242.stp #6733: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug28366_fuselage.stp #368: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug31292.stp #62: no count for #65, #423
+  gkv311-opencascade-dataset/step/bug32049_test.stp #315: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj8_k1-pe-214.stp #2266: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj10_ch1-tu-203.stp #177: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj9_c2-oc-203.stp #125: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj9_c2-ct-214.stp #43: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-td-203.stp #1008: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-ct-214.stp #43: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-sd-214.stp #780: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj6_c1-ct-214.stp #258: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-ec-214.stp #100: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj6_c1-sd-214.stp #340: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/OCC22238_test.stp #89: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/OCC22238_test.stp #88: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj6_as1-id-214.stp #1395: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-ct-203.stp #72: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj6_c1-ct-203.stp #279: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7829: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj8_c2-pe-214.stp #95: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/OCC23123-test.step #391: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17825: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/OCC5099.stp #71: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_as1-id-214.stp #1412: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/tr9_asd-db.stp #241: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10301: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/tr8_ha1_db.stp #346: no count for #20
+  gkv311-opencascade-dataset/step/OCC22459-TEST2.stp #48: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-ac-214.stp #262: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug26889_export.step #2141: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/as1_motor.step #6322: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/as1_motor.step #1070: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug27934_TEST_Machine_Part-brep-pmi.stp #4964: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594: no count for #8462
+  gkv311-opencascade-dataset/step/bug25912_GDT_exc.stp #6339: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug31685_1.stp #18: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-tc-203.stp #192: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj6_c1-id-214.stp #295: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-id-214.stp #110: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug31685_3.stp #18: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug31685_2.stp #18: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj6_c1-pe-214.stp #537: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj6_as1-td-214.stp #2479: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-pe-214.stp #264: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6269: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33665.step #10: no count for #17
+  gkv311-opencascade-dataset/step/trj8_c2-ct-203.stp #72: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27970: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj5_k1-ct-203.stp #62: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug25381_test_assembly_invisible.step #1328: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug25381_test_assembly_invisible.step #1295: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug25381_test_assembly_invisible.step #761: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #77886: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #77163: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #76501: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #75839: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #75616: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #74104: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #74064: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #71459: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #69643: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #67663: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #66261: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #66098: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #65016: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #64723: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #64495: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #63379: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #63209: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #46438: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #46231: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #46076: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #43112: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #42318: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #41796: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #26620: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #24383: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug33261.stp #23892: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug25167.stp #391: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj7_c2-pe-203.stp #95: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj8_c2-ec-214.stp #100: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6273: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj8_c2-ct-214.stp #43: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj5_k1-ct-214.stp #38: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/tr9_exd-db.stp #157: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/trj9_c2-id-214.stp #109: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/bug27333_simple.stp #12: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775: no count for #15243, #16023, #20063, #21663, #24735
+  gkv311-opencascade-dataset/step/trj7_c2-tu-203.stp #156: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp #152836: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/nist/bug29531_nist_ctc_02_asme1_ap242-2.stp #152836: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7108: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/nist/bug30616_nist_ctc_01_asme1_ap242.stp #631: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_02_asme1_ap242-e2.stp #1209: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_08_asme1_ap242-e2.stp #1596: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_01_asme1_ap242-e1.stp #631: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_06_asme1_ap242-e2.stp #2048: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_08_asme1_ap242-e3.stp #1640: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_10_asme1_ap242-e2.stp #17969: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_04_asme1_ap242-e1.stp #18029: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_10_asme1_ap242-e2.stp #2032: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_09_asme1_ap242-e3.stp #5507: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13543: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_07_asme1_ap242-e3.stp #45: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_03_asme1_ap242-e2.stp #828: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_09_asme1_ap242-e1.stp #8149: tess-kerne gave no counts
+  nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_03_asme1_rc.stp #10: tess-kerne gave no counts
+  nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_05_asme1_rd.stp #6605: tess-kerne gave no counts
+  nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_02_asme1_rc.stp #20756: tess-kerne gave no counts
+  nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_01_asme1_rd.stp #10: tess-kerne gave no counts
+  nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_09_asme1_rd.stp #5786: tess-kerne gave no counts
+  nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.stp #10: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/head_back_prt.stp #426: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/main_body_front_prt.stp #1074: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/tail_middle_part_prt.stp #890: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/main_body_back_prt.stp #814: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/head_front_prt.stp #226: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/foot_back_prt.stp #326: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/foot_front_prt.stp #504: tess-kerne gave no counts
+  gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/tail_turbine_prt.stp #894: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp #12: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp #12: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_03_asme1_ap203.stp #12: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_04_asme1_ap203.stp #12: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_01_asme1_ap203.stp #12: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_09_asme1_rd.stp #5786: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_03_asme1_rc.stp #10: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_05_asme1_rd.stp #6605: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_02_asme1_rc.stp #20756: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_01_asme1_rd.stp #10: tess-kerne gave no counts
+  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_06_asme1_rd.stp #10: tess-kerne gave no counts
+  nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_09_asme1_rd.stp #5786: tess-kerne gave no counts
+  nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_06_asme1_rd.stp #10: tess-kerne gave no counts
+  nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_03_asme1_rc.stp #10: tess-kerne gave no counts
+  nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_05_asme1_rd.stp #6605: tess-kerne gave no counts
+  nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_02_asme1_rc.stp #20756: tess-kerne gave no counts
+  nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_01_asme1_rd.stp #10: tess-kerne gave no counts
+  occt-import-js/test/testfiles/cax-if/as1_pe_203.stp #2676: tess-kerne gave no counts
+  occt-import-js/test/testfiles/cax-if/as1_pe_203.stp #2299: tess-kerne gave no counts
+  occt-import-js/test/testfiles/cax-if/as1_pe_203.stp #1922: tess-kerne gave no counts
+  occt-import-js/test/testfiles/cax-if/as1_pe_203.stp #1612: tess-kerne gave no counts
+  occt-import-js/test/testfiles/cax-if/as1_pe_203.stp #838: tess-kerne gave no counts
+tallied (count, examples):
+      75 a face warned of as WebAssembly only: gkv311-opencascade-dataset/step/bug32049_sp7_10nx_242.stp #2882 face #6445; gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #10946; gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #32227; gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #5727 face #9199
+      74 a face warned of natively only: gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #55; gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #509; gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #4593; gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #7167
+       9 a face whose area differs by over 1%: gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #382257: 1.03%; gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #13408: 2.75%; gkv311-opencascade-dataset/step/OCC8228.stp #10 face #64818: 2.99%; gkv311-opencascade-dataset/step/bug24601_216523_2_03.stp #90 face #260: 2.12%
+       5 failed on both: no triangles, an error said: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040
+problems 16
+  gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11: faces in error natively only: #517
+  gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #517
+  gkv311-opencascade-dataset/step/OCC5099.stp #14343: faces meshed natively only (none WebAssembly): #22328, #22788
+  gkv311-opencascade-dataset/step/OCC5099.stp #14343: faces in error as WebAssembly only: #22328, #22788
+  gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11: faces in error natively only: #517
+  gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #517
+  gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #2017: faces in error as WebAssembly only: #2507
+  gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11: faces in error natively only: #519
+  gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #519
+  gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp #1258: faces in error as WebAssembly only: #1461
+  gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11: faces in error natively only: #128
+  gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #128
+  gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11: faces in error natively only: #128
+  gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #128
+  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397: faces in error as WebAssembly only: #9652
+  gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp #1132: faces in error as WebAssembly only: #1335

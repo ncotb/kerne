@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TARGETS, BackendError, type BackendErrorCode, FallbackTessellator, failedPart, hasCode, PoolError,
-  type PoolErrorCode, tessellateScene, TessellationError, type Scene, type TessellationRequest }
-  from '@ncotb/cad-scene';
+import { AreaOracleError, TARGETS, BackendError, type BackendErrorCode, FallbackTessellator, failedPart, hasCode,
+  PoolError, MeshJudgeError, type PoolErrorCode, tessellateScene, TessellationError, type Scene,
+  type TessellationRequest } from '@ncotb/cad-scene';
 
 /** A BackendError with `code`, and `and` of it. */
 const backendError = (code: BackendErrorCode, and: (e: BackendError) => boolean = () => true) => (e: unknown) =>
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { cube } from '../../cad-brep/test/models.ts';
 import { KernePool, PooledTessellator, spawnNodeWorker, type KernePoolOptions } from '../src/node.ts';
 import { init as initGeom } from '@ncotb/cad-geom';
+import { init as initOracle } from '@ncotb/cad-oracle';
 
 // (cad-geom on this thread, as every host that meshes loads it: tessellateScene measures here the records of a result
 // that comes without them, a part the pools failed, taking the part's size from it.)
@@ -113,6 +114,22 @@ test('run: a job that throws rejects with its message (not as a part failure), t
     await assert.rejects(t.run(job, { mode: 'hang', progress: 2 }, { timeoutMs: 300 }),
       pooled('timeout', (e) => e.lastProgress?.message === 'step 2'
         && e.message === 'job fakeJob timed out after 300 ms (last: step 2)'));
+  } finally {
+    t.dispose();
+  }
+});
+
+test('run: what a job throws crosses the thread by its code: a MeshJudgeError or AreaOracleError as itself, any '
+  + 'other with a code a jobFailed with that code, one without none', async () => {
+  const t = await pool({ workers: 1 });
+  try {
+    await assert.rejects(t.run(job, { mode: 'judge' }), (e: unknown) => e instanceof MeshJudgeError
+      && e.code === 'noMeshJudge');
+    await assert.rejects(t.run(job, { mode: 'oracle' }), (e: unknown) => e instanceof AreaOracleError
+      && e.code === 'noAreaOracle');
+    await assert.rejects(t.run(job, { mode: 'coded' }), pooled('jobFailed', (e) => e.thrownCode === 'fakeCode'
+      && e.job === 'fakeJob'));
+    await assert.rejects(t.run(job, { mode: 'throw' }), pooled('jobFailed', (e) => e.thrownCode === undefined));
   } finally {
     t.dispose();
   }
@@ -389,6 +406,9 @@ test("only the part's failures reject with a TessellationError, which keeps its 
   try {
     await assert.rejects(t.tessellate(req(6)),
       pooled('jobFailed', (e) => /Error: ordinary/.test(e.message)));
+    // (A thread's missing judge, as itself: not the part's, nor the backend's.)
+    await assert.rejects(t.tessellate(req(14)), (e: unknown) => e instanceof MeshJudgeError
+      && e.code === 'noMeshJudge');
     await assert.rejects(t.tessellate(req(7)),
       parts('timeout', (e) => /own limit/.test(e.message) && e.timeoutMs === 50));
     assert.equal(t.timeoutMs, 120_000);  // DEFAULT_TIMEOUT_MS
@@ -574,6 +594,72 @@ test("serve: a backend module passed in `modules` is used as it is, not imported
   send({ type: 'init', backend: { module: 'no-such-module', export: 'FakeTessellator' } });
   for (let t = 0; t < 100 && posted.length < 2; t++) await new Promise((r) => setTimeout(r, 10));
   assert.equal(posted[1]?.type, 'initError');
+});
+
+test("serve: the builds asked loaded first, each module's build said in 'ready'", async () => {
+  const { serve } = await import('../src/serve.ts');
+  const posted: { type: string; ranAs?: unknown }[] = [];
+  let send!: (msg: unknown) => void;
+  const port = { post: (msg: never) => void posted.push(msg), onMessage: (cb: (msg: never) => void) => {
+    send = cb as (msg: unknown) => void; } };
+  serve(port as never);
+  send({ type: 'init', builds: { geom: 'wasm', oracle: 'wasm' } });
+  for (let t = 0; t < 500 && !posted.length; t++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([posted[0]?.type, posted[0]?.ranAs], ['ready', { geom: 'wasm', oracle: 'wasm' }]);
+  // None asked: none said.
+  send({ type: 'init' });
+  for (let t = 0; t < 100 && posted.length < 2; t++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([posted[1]?.type, posted[1]?.ranAs], ['ready', undefined]);
+  // With a backend, its info names the builds its results are made by: its own (none, the fake's) and this thread's
+  // cad-geom and cad-oracle, each this thread's first module (whichever build an earlier test loaded), for a cache to
+  // key on.
+  const { FakeTessellator } = await import('./fake-backend.ts');
+  const withBackend: { type: string; info?: { builds?: unknown } }[] = [];
+  serve({ post: (msg: never) => void withBackend.push(msg), onMessage: (cb: (msg: never) => void) => {
+    send = cb as (msg: unknown) => void; } } as never, { fake: { FakeTessellator } });
+  send({ type: 'init', backend: { module: 'fake', export: 'FakeTessellator' } });
+  for (let t = 0; t < 500 && !withBackend.length; t++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual([withBackend[0]?.type, withBackend[0]?.info?.builds],
+    ['ready', { 'cad-geom': (await initGeom()).ranAs, 'cad-oracle': (await initOracle()).ranAs }]);
+});
+
+test('a pool\'s builds go to each worker; a worker whose module loaded as another build is refused: init rejects '
+  + 'with PoolError buildRefused, the module and both builds said', async () => {
+  const { NO_BACKEND } = await import('../src/serve.ts');
+  /** A worker answering init with `ranAs`, recording what it's sent. */
+  const fake = (ranAs: KernePoolOptions['builds'], sent: unknown[]) => {
+    let cb!: (msg: never) => void;
+    return { post: (m: { type: string }) => {
+      sent.push(m);
+      if (m.type === 'init') {
+        setTimeout(() => cb({ type: 'ready', info: NO_BACKEND, ...ranAs ? { ranAs } : {} } as never));
+      }
+    }, onMessage: (c: (msg: never) => void) => { cb = c; }, onError: () => {}, terminate: () => {} };
+  };
+  const sent: unknown[] = [];
+  const ok = new KernePool({ builds: { geom: 'wasm', oracle: 'native' }, workers: 1,
+    spawn: () => fake({ geom: 'wasm', oracle: 'native' }, sent) });
+  await ok.init();
+  assert.deepEqual(sent, [{ type: 'init', builds: { geom: 'wasm', oracle: 'native' } }]);
+  ok.dispose();
+  for (const [ranAs, build] of [
+    [{ geom: 'native', oracle: 'native' }, { module: 'geom', asked: 'wasm', ranAs: 'native' }],
+    [{ geom: 'wasm', oracle: 'wasm' }, { module: 'oracle', asked: 'native', ranAs: 'wasm' }],
+    [undefined, { module: 'geom', asked: 'wasm', ranAs: undefined }]] as const) {
+    const refused = new KernePool({ builds: { geom: 'wasm', oracle: 'native' }, workers: 1,
+      spawn: () => fake(ranAs, []) });
+    await assert.rejects(refused.init(), pooled('buildRefused', (e) => {
+      assert.deepEqual(e.build, build);
+      return true;
+    }));
+    refused.dispose();
+  }
+  // No builds asked: whatever the worker loaded, unchecked, and none sent.
+  const unasked: unknown[] = [];
+  const free = new KernePool({ workers: 1, spawn: () => fake({ geom: 'native' }, unasked) });
+  await free.init();
+  assert.deepEqual(unasked, [{ type: 'init' }]);
+  free.dispose();
 });
 
 test('a FallbackTessellator over two pools that both hang: each times out, and the part is a failed result with both '

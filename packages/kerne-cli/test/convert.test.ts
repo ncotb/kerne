@@ -25,11 +25,26 @@ import { type RefusalCode, refusalMessage } from '../src/refusals.ts';
 import { assembly, kerneBuilt, cube, load, loadFile, NONE, refusal, refusedWith, root, run, saidWith, sink, skip,
   smlibBuilt, tmp, triangles, wireframe } from './convert-helpers.ts';
 import { oracleHere } from '@ncotb/kerne-workers';
+import { init as initGeom } from '@ncotb/cad-geom';
+import { init as initOracle } from '@ncotb/cad-oracle';
 
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
 await oracleHere();
 
 type Run = Awaited<ReturnType<typeof run>>;
+
+/**
+ * A run in a process of its own (the bin), where --run-as is the first load of cad-geom's and cad-oracle's modules (in
+ * this one they're loaded already): its exit code, and its summary (--summary-json) where it wrote one.
+ */
+function apart(args: string[]): { code: number | null; summary?: ConvertSummary } {
+  const json = path.join(tmp, `apart-${process.pid}.json`);
+  fs.rmSync(json, { force: true });
+  const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', ...args,
+    '--summary-json', json, '-q'], { encoding: 'utf8' });
+  return { code: r.status, ...fs.existsSync(json)
+    ? { summary: JSON.parse(fs.readFileSync(json, 'utf8')) as ConvertSummary } : {} };
+}
 /** A run's parts: all, tessellated (absent: not meshed), with B-rep models, placed; and its triangles. */
 const counted = (r: Run) => { const d = r.summary!; return [d.parts.total, d.parts.tessellated, d.parts.brep,
   d.parts.placed, d.triangles]; };
@@ -186,14 +201,68 @@ test('convert: --run-as reaches tess-kerne, in the pool and on the main thread: 
   + 'loaded, the WebAssembly module, each part warned of; wasm, nothing said', { skip }, async () => {
   const binding = path.join(root, 'packages/tess-kerne/dist', `tess_kerne-${process.platform}-${process.arch}.node`);
   const out = path.join(tmp, 'runas.glb');
-  const warned = (r: Run) => r.summary!.diagnostics.list.filter((d) => d.code === 'kerne.nativeUnavailable').length;
+  const warned = (r: { summary?: ConvertSummary }) => r.summary!.diagnostics.list
+    .filter((d) => d.code === 'kerne.nativeUnavailable').length;
+  // (Each in a process of its own: this one's cad-geom and cad-oracle are one build already. Native only where
+  // theirs are built, else refused before meshing.)
+  const helpers = ['cad-geom', 'cad-oracle'].every((p) => fs.existsSync(path.join(root, 'packages', p, 'dist',
+    `${p.replace('-', '_')}-${process.platform}-${process.arch}.node`)));
   for (const j of ['0', '1']) {
-    const n = await run([cube, '-o', out, '--run-as', 'native', '--fallback', 'none', '-j', j]);
-    assert.equal(n.code, 0);
-    assert.equal(warned(n), fs.existsSync(binding) ? 0 : 1, `-j ${j}`);
-    const w = await run([cube, '-o', out, '--run-as', 'wasm', '--fallback', 'none', '-j', j]);
+    const n = apart([cube, '-o', out, '--run-as', 'native', '--fallback', 'none', '-j', j]);
+    if (helpers) {
+      assert.equal(n.code, 0);
+      assert.equal(warned(n), fs.existsSync(binding) ? 0 : 1, `-j ${j}`);
+    } else assert.equal(n.code, 2);
+    const w = apart([cube, '-o', out, '--run-as', 'wasm', '--fallback', 'none', '-j', j]);
     assert.deepEqual([w.code, warned(w)], [0, 0]);
   }
+});
+
+test('convert: --run-as reaches SMLib and, here and in the workers, cad-geom and cad-oracle: wasm, nothing said, '
+  + 'whatever the backend; native where cad-geom\'s or cad-oracle\'s binding isn\'t built refused, saying which',
+  { skip }, async () => {
+  const out = path.join(tmp, 'runas-all.glb');
+  const warned = (r: { summary?: ConvertSummary }) => r.summary!.diagnostics.list
+    .filter((d) => d.code === 'smlib.nativeUnavailable').length;
+  const w = apart([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '--run-as', 'wasm', '-j', '1']);
+  assert.deepEqual([w.code, warned(w)], [0, 0]);
+  // (The summary says the builds here and in the pool's workers, which said them as they started.)
+  const wasm = { geom: 'wasm', oracle: 'wasm' };
+  assert.deepEqual(w.summary!.builds, { here: wasm, workers: wasm });
+  // Not asked: this process's defaults here, the workers' not said; on this thread (-j 0) no workers either way.
+  const plain = apart([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '-j', '1']).summary!.builds!;
+  assert.equal(plain.workers, undefined);
+  assert.deepEqual(apart([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '--run-as', 'wasm', '-j', '0'])
+    .summary!.builds, { here: wasm });
+  // (Any backend takes it now: OCCT's run has cad-geom and cad-oracle as asked.)
+  assert.equal(apart([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', 'wasm', '-j', '1']).code, 0);
+  const binding = (p: string, f: string) => fs.existsSync(path.join(root, 'packages', p, 'dist',
+    `${f}-${process.platform}-${process.arch}.node`));
+  const missing = !binding('cad-geom', 'cad_geom') ? 'cad-geom' : !binding('cad-oracle', 'cad_oracle') ? 'cad-oracle'
+    : undefined;
+  // (Here, so the refusal's data can be read: asking native, a binding missing is said before this thread's build.)
+  if (missing) {
+    const n = await run([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', 'native', '-j', '1']);
+    assert.deepEqual(refusal(n), [2, 'build', { module: missing, asked: 'native', ranAs: 'wasm', why: 'binding' }]);
+  } else {
+    assert.equal(apart([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', 'native', '-j', '1']).code, 0);
+  }
+});
+
+test('convert: two runs in one process asking different builds: the one this thread\'s cad-geom and cad-oracle '
+  + 'already are meshes, the other refused, saying the thread\'s build', { skip }, async () => {
+  const out = path.join(tmp, 'runas-thread.glb');
+  // (This thread's modules: what its plain loads answer, loaded at the file's start.)
+  const geom = (await initGeom()).ranAs, oracle = (await initOracle()).ranAs;
+  const other = geom === 'native' ? 'wasm' : 'native';
+  const same = await run([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', geom, '-j', '1']);
+  assert.deepEqual(oracle === geom ? same.code : refusal(same), oracle === geom ? 0
+    : [2, 'build', { module: 'cad-oracle', asked: geom, ranAs: oracle, why: 'thread' }]);
+  const refused = await run([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', other, '-j', '1']);
+  const unbuilt = other === 'native' && !fs.existsSync(path.join(root, 'packages/cad-geom/dist',
+    `cad_geom-${process.platform}-${process.arch}.node`));
+  assert.deepEqual(refusal(refused), [2, 'build', { module: 'cad-geom', asked: other,
+    ranAs: unbuilt ? 'wasm' : geom, why: unbuilt ? 'binding' : 'thread' }]);
 });
 
 test('convert: wireframe curves on request; --workers 0 starts no worker, -j 1 one per backend',
@@ -507,7 +576,7 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', scratch, '-j', '1.5'], 'badNumber', { option: 'workers', rule: 'whole' });
   await usage([input, '-o', scratch, '--timeout=-3'], 'badNumber', nonNegative('timeout'));
   await usage([input, '-o', scratch, '--cache-size', '5'], 'needs', { option: 'cache-size', needs: 'cache' });
-  for (const f of [['--min-angle', '5'], ['--cap-ceiling', '1000'], ['--keep-failing'], ['--run-as', 'native']]) {
+  for (const f of [['--min-angle', '5'], ['--cap-ceiling', '1000'], ['--keep-failing']]) {
     const needs = { option: f[0]!.slice(2), needs: 'kerne' };
     await usage([input, '-o', scratch, '-b', 'occt', ...f], 'needs', needs);
     // (SMLib's fallback is tess-kerne by default, which takes them.)

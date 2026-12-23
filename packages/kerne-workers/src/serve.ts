@@ -4,12 +4,12 @@
 // only bundle modules imported statically.
 
 import { openBrep } from '@ncotb/cad-brep';
-import { coded, faceRecords, sourceBrepHash, NO_AREA_ORACLE, NO_MESH_JUDGE, type RecordInputs, setAreaOracle,
-  setMeshJudge, sha256, TessellationError, type TessellationRequest, type TessellationResult, type Tessellator,
-  type TessellatorInfo } from '@ncotb/cad-scene';
+import { AreaOracleError, coded, faceRecords, MeshJudgeError, sourceBrepHash, NO_AREA_ORACLE, NO_MESH_JUDGE,
+  type RecordInputs, setAreaOracle, setMeshJudge, sha256, TessellationError, type TessellationRequest,
+  type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { AREA_ORACLE_ID, areaOracle, init as initOracle, meshJudge } from '@ncotb/cad-oracle';
 import { Geometry, geomModule, init as initGeom } from '@ncotb/cad-geom';
-import type { WorkerPort } from './protocol.ts';
+import type { ModuleBuilds, ThrownCode, WorkerPort } from './protocol.ts';
 
 // oracleHere's load, started once per thread.
 let oracle: Promise<string | undefined> | undefined;
@@ -35,11 +35,29 @@ export const oracleHere = (): Promise<string | undefined> => oracle ??= Promise.
   return message(e);
 }), initGeom().then(() => undefined, (e: unknown) => message(e))]).then(([a, b]) => a ?? b);
 
+/** Loads cad-geom's and cad-oracle's modules as `builds` asks, each one named; the build each loaded as. */
+async function loadBuilds(builds: ModuleBuilds | undefined): Promise<ModuleBuilds | undefined> {
+  if (!builds) return undefined;
+  const out: ModuleBuilds = {};
+  if (builds.geom) out.geom = (await initGeom({ runAs: builds.geom })).ranAs;
+  if (builds.oracle) out.oracle = (await initOracle({ runAs: builds.oracle })).ranAs;
+  return out;
+}
+
 /** A pool without a backend's info: it only runs jobs. */
 export const NO_BACKEND: TessellatorInfo = { name: 'none', version: '', license: '', formats: [],
   supportsFaceIds: false, supportsEdges: false, supportsCurves: false };
 
 const message = (e: unknown) => (e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+
+/** What a job or request threw, as data where it had a code (ThrownCode), for its 'error' message. */
+function thrownOf(e: unknown): { thrown?: ThrownCode } {
+  const code = (e as { code?: unknown } | null | undefined)?.code;
+  if (typeof code !== 'string') return {};
+  const c = e instanceof MeshJudgeError ? 'MeshJudgeError' as const : e instanceof AreaOracleError
+    ? 'AreaOracleError' as const : undefined;
+  return { thrown: { ...(c ? { class: c } : {}), code } };
+}
 
 /**
  * This thread's CPU time in milliseconds (Node's process.threadCpuUsage: a worker's own, not the process's), or
@@ -123,8 +141,16 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
     modules[spec.module] ?? (await import(spec.module)) as Record<string, unknown>;
   port.onMessage(async (msg) => {
     if (msg.type === 'init') {
+      // (The builds asked first: each package's plain init() answers its thread's first module from then on.)
+      let ranAs: ModuleBuilds | undefined;
+      try {
+        ranAs = await loadBuilds(msg.builds);
+      } catch (e) {
+        port.post({ type: 'initError', message: message(e) }, []);
+        return;
+      }
       if (!msg.backend) {
-        port.post({ type: 'ready', info: NO_BACKEND }, []);
+        port.post({ type: 'ready', info: NO_BACKEND, ...(ranAs ? { ranAs } : {}) }, []);
         return;
       }
       try {
@@ -133,9 +159,19 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         if (typeof C !== 'function') throw new Error(`${msg.backend.module} has no export '${msg.backend.export}'`);
         const t = tess = new C();
         await t.init(msg.backend.options);
-        // (Its results' areas are cad-oracle's, so a cache keyed on the version misses when those change.)
-        const info = { ...tess.info, version: `${tess.info.version}, area oracle ${AREA_ORACLE_ID}` };
-        port.post({ type: 'ready', info }, []);
+        // (Its results' areas are cad-oracle's, and its records judged by cad-oracle and cad-geom, so a cache keys on
+        // their version and builds: loaded now, not at the first request that measures, so 'ready' can name them.
+        // Each is this thread's first module, what the plain loads measuring and judging answer; one that failed to
+        // load measures nothing, so names no build.)
+        await oracleHere();
+        const here: Record<string, 'native' | 'wasm'> = {};
+        for (const [name, init] of [['cad-geom', initGeom], ['cad-oracle', initOracle]] as const) {
+          const ranAs = await init().then((m) => m.ranAs, () => undefined);
+          if (ranAs) here[name] = ranAs;
+        }
+        const info = { ...tess.info, version: `${tess.info.version}, area oracle ${AREA_ORACLE_ID}`,
+          builds: { ...tess.info.builds, ...here } };
+        port.post({ type: 'ready', info, ...(ranAs ? { ranAs } : {}) }, []);
       } catch (e) {
         port.post({ type: 'initError', message: message(e) }, []);
       }
@@ -152,7 +188,7 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
           ...(data === undefined ? {} : { data }), ...(t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 }) }, []));
         port.post({ type: 'output', id, output }, outputBuffers(output));
       } catch (e) {
-        port.post({ type: 'error', id, message: message(e), code: 'jobFailed' }, []);
+        port.post({ type: 'error', id, message: message(e), code: 'jobFailed', ...thrownOf(e) }, []);
       }
       return;
     }
@@ -176,7 +212,7 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         : 'jobFailed';
       const timeoutMs = e instanceof TessellationError ? e.timeoutMs : undefined;
       port.post({ type: 'error', id: msg.id, message: message(e), code,
-        ...(timeoutMs === undefined ? {} : { timeoutMs }) }, []);
+        ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(code === 'jobFailed' ? thrownOf(e) : {}) }, []);
     }
   });
 }

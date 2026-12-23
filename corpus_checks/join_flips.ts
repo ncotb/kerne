@@ -22,8 +22,13 @@
 //   and by the other's (B: its tessellateScene and FallbackTessellator, its tidies run by its own copy of this
 //   check), each part's kept mesh hashed (SHA-256 of its positions, indices and face ranges); every part whose
 //   meshes differ listed, with its holes in each. The tallies are A's.
+//   B's modules are its own instances, so they are readied as A's are (otherTidy): its judge and area oracle set, on
+//   this thread and in each worker before its tidies. Where B is this checkout's commit, both clean, every part must
+//   match (exit 1 if one doesn't); a tidy of B's that fails is counted by its error's code.
 //   PLANT=hash (with B): each file's first part with a mesh, its first position moved in B's mesh before hashing: each
 //   must be listed as differing (exit 1 if one isn't, or if nothing was planted).
+//   PLANT=unready (with B of the same commit): B's modules left as they load in the workers, its tidies failing for
+//   want of a judge (MeshJudgeError's noMeshJudge): parts must differ and its tidies fail so (exit 1 if none do).
 // The record of the 46 holes this check was made to find: join_flips.md.
 
 import { createHash } from 'node:crypto';
@@ -37,7 +42,8 @@ import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, shortName, judgeHere } from './corpus.ts';
-import { backendOptions, runAsLine } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
+import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { faceCrossings } from './join_crossings.ts';
@@ -106,6 +112,48 @@ export function flipTidy(req: TidyRequest): { tidied: Tidied; composite?: Compos
   return { tidied, composite: { taken, refused } };
 }
 
+/** A job's failure, as otherTidy returns it: the error's code, which a thread's rethrow would lose. */
+export interface TidyFailed {
+  failed: string;
+}
+
+// Each other checkout's flipTidy, once its modules are ready (readyOther), by the checkout's path.
+const others = new Map<string, Promise<typeof flipTidy>>();
+
+/**
+ * Readies another checkout's modules on this thread as judgeHere does this one's (its corpus.ts judgeHere, where it
+ * has one: one without predates the judge being required). A worker's oracleHere sets the judge, the area oracle and
+ * cad-geom's module only on the instances its own kerne-workers imports, this checkout's; the other's cad-scene, a
+ * separate instance, would else throw MeshJudgeError (noMeshJudge) in every tidy and fail its part.
+ */
+export async function readyOther(checkout: string): Promise<void> {
+  const c = await import(pathToFileURL(`${checkout}/corpus_checks/corpus.ts`).href) as
+    { judgeHere?: () => Promise<void> };
+  await c.judgeHere?.();
+}
+
+/**
+ * The job for B: `checkout`'s flipTidy, its modules readied first (readyOther). An error with a code comes back as
+ * TidyFailed, so the caller can count it by its code.
+ */
+export async function otherTidy(input: { checkout: string; req: TidyRequest }):
+  Promise<ReturnType<typeof flipTidy> | TidyFailed> {
+  let f = others.get(input.checkout);
+  if (!f) {
+    const own = pathToFileURL(`${input.checkout}/corpus_checks/join_flips.ts`).href;
+    others.set(input.checkout, f = (PLANT === 'unready' ? Promise.resolve() : readyOther(input.checkout))
+      .then(async () => (await import(own) as typeof import('./join_flips.ts')).flipTidy));
+  }
+  const tidy = await f;
+  try {
+    return tidy(input.req);
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === 'string') return { failed: code };
+    throw e;
+  }
+}
+
 /**
  * PLANT=overlap: a copy of a neighbour's first triangle, shrunk to half about its centroid, added to the first face of
  * `faces` that has a neighbour with triangles: it lies inside that triangle, so it must count as a deep crossing.
@@ -142,23 +190,31 @@ if (import.meta.main) {
   if (!runs.length || runs.some(([p, t]) => !MESH_PROFILES[p] || !['rendering', 'manufacturing', 'analysis']
     .includes(t))) throw new Error('usage: join_flips.ts <profile:target>[,...] <list> [<list> ...]');
   const lists = argv.slice(1);
-  console.log(await checkHeader(runAsLine(), { runner: false }));
+  console.log(await checkHeader(undefined, { runner: false, backends: ['tess-kerne', 'kerne-smlib'] }));
   console.log(`runs ${runs.map(([p, t]) => `${p}:${t}`).join(', ')} (profile:target); healed, chain ours -> SMLib `
     + `per face; lists ${lists.join(', ')}; WORKERS=${WORKERS}${PLANT ? ` PLANT=${PLANT}` : ''}`);
-  const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({
+  const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({ ...poolBuilds(),
     backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, ...backendOptions(pkg) },
     workers: WORKERS, timeoutMs: 4 * 3600e3, cpuTimeoutMs: 600_000 }));
-  const jobs = new KernePool({ workers: WORKERS, timeoutMs: 4 * 3600e3 });
+  const jobs = new KernePool({ ...poolBuilds(), workers: WORKERS, timeoutMs: 4 * 3600e3 });
   await judgeHere();
   await jobs.init();
   // A side: a cad-scene's tessellateScene through its fallback, whose tidies run that checkout's flipTidy, each
   // part's composites in order by its model's buffer (the fallback composes a part again where it puts a face back).
   type Scene = typeof import('../packages/cad-scene/src/index.ts');
   const kerne = pool('tess-kerne', 'KerneTessellator'), smlib = pool('kerne-smlib', 'SmlibTessellator');
-  const side = async (api: Scene, check: string) => {
-    const composites = new Map<ArrayBufferLike, Composite[]>(), job = { module: check, export: 'flipTidy' };
+  const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+  const failedTidies = new Map<string, number>();
+  const side = async (api: Scene, checkout?: string) => {
+    const composites = new Map<ArrayBufferLike, Composite[]>();
+    const job = { module: import.meta.url, export: checkout ? 'otherTidy' : 'flipTidy' };
     const tidier: Tidier = async (req, meter) => {
-      const o = await jobs.run<{ tidied: Tidied; composite?: Composite }>(job, req, meter ? { meter } : {});
+      const o = await jobs.run<{ tidied: Tidied; composite?: Composite } | TidyFailed>(job,
+        checkout ? { checkout, req } : req, meter ? { meter } : {});
+      if ('failed' in o) {
+        bump(failedTidies, o.failed);
+        throw new Error(`B's tidy failed: ${o.failed}`);
+      }
       if (o.composite) {
         const c = composites.get(req.model.buffer) ?? [];
         c.push(o.composite);
@@ -170,10 +226,18 @@ if (import.meta.main) {
     await chain.init();
     return { api, chain, composites };
   };
-  const A = await side(await import('../packages/cad-scene/src/index.ts'), import.meta.url);
+  const A = await side(await import('../packages/cad-scene/src/index.ts'));
   const other = process.env.B ? path.resolve(process.env.B) : undefined;
+  if (other) await readyOther(other);
   const B = other ? await side(await import(pathToFileURL(`${other}/packages/cad-scene/src/index.ts`).href) as Scene,
-    pathToFileURL(`${other}/corpus_checks/join_flips.ts`).href) : undefined;
+    other) : undefined;
+  // (B of this commit, both clean: the A/B must find nothing. The commit and tracked files compared, not the builds.)
+  const commit = (dir: string) => {
+    const git = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+    return git('status', '--porcelain', '--untracked-files=no') ? undefined : git('rev-parse', 'HEAD').trim();
+  };
+  const sameCommit = other !== undefined && commit(path.dirname(import.meta.dirname)) !== undefined
+    && commit(path.dirname(import.meta.dirname)) === commit(other);
   const hash = (m: Mesh | undefined) => {
     if (!m) return 'no mesh';
     const h = createHash('sha256');
@@ -197,7 +261,6 @@ if (import.meta.main) {
   const fresh = (): Tally => ({ parts: 0, composed: 0, composites: 0, refused: 0, refusedOpen: 0, holes: 0, path2: 0,
     why: new Map(), zip: new Map(), other: new Map(), classes: new Map(), control: new Map(), refusedWhy: new Map(),
     listed: [] });
-  const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
   const tallies = new Map(runs.map(([p, t]) => [`${p}:${t}`, fresh()]));
   let miscounted = 0, planted = 0, unseen = 0;
   const overlap = (t: Taken) => (t.deep ? 'overlapping a neighbour' : t.crossings ? 'crossing one along an edge only'
@@ -303,6 +366,14 @@ if (import.meta.main) {
     console.log(`A/B: A this checkout, B ${other}: ${compared} parts compared over the runs, ${differing.length} `
       + `meshes differing`);
     for (const l of differing) console.log(`    ${l}`);
+    console.log(`B's tidies failed: ${[...failedTidies].map(([c, n]) => `${n} ${c}`).join(', ') || 'none'}`
+      + `${sameCommit ? '; B is this commit, both clean: every part must match' : ''}`);
+    if (sameCommit && PLANT !== 'hash' && PLANT !== 'unready' && differing.length) process.exitCode = 1;
+  }
+  if (PLANT === 'unready') {
+    const failed = failedTidies.get('noMeshJudge') ?? 0;
+    console.log(`PLANT=unready: ${differing.length} parts differing, ${failed} of B's tidies failed noMeshJudge`);
+    if (!B || !sameCommit || !differing.length || !failed) process.exitCode = 1;
   }
   if (PLANT === 'hash') {
     console.log(`PLANT=hash: ${plantedHash} planted, ${plantedHash - seenHash} of them not listed as differing`);

@@ -5,14 +5,22 @@
 // is the Tessellator over a pool. Written against KerneWorker; node.ts and browser.ts each export a KernePool whose
 // workers are theirs by default.
 
-import { BackendError, PoolError, TessellationError, type TessellationProgress, type TessellationRequest,
-  type TessellationResult, type Tessellator, type TessellatorInfo, type WorkMeter } from '@ncotb/cad-scene';
-import type { BackendSpec, FromWorker, JobSpec, KerneWorker, ToWorker } from './protocol.ts';
+import { AREA_ORACLE_ERROR_WORDS, AreaOracleError, type AreaOracleErrorCode, BackendError, MESH_JUDGE_ERROR_WORDS,
+  MeshJudgeError, type MeshJudgeErrorCode, PoolError, TessellationError, type TessellationProgress,
+  type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo,
+  type WorkMeter } from '@ncotb/cad-scene';
+import type { BackendSpec, FromWorker, JobSpec, KerneWorker, ModuleBuilds, ToWorker } from './protocol.ts';
 
 /** A pool's options: its backend, workers, limits and recycling. */
 export interface KernePoolOptions {
   /** None: the pool only runs jobs (`run`), and its info is serve.ts's NO_BACKEND. */
   backend?: BackendSpec;
+  /**
+   * The builds each worker loads cad-geom and cad-oracle as, first (ModuleBuilds): a worker whose module loads as
+   * another build (its binding not built, or failing to load) is refused, the pool's init rejected with a PoolError
+   * 'buildRefused'. Unset: each package's default, unchecked.
+   */
+  builds?: ModuleBuilds;
   /** Starts a worker. Default: the platform's (node.ts: worker_threads; browser.ts: module Web Workers). */
   spawn?: () => KerneWorker;
   /** Number of workers. Default: one less than the hardware concurrency, at least 1. */
@@ -121,6 +129,7 @@ export class KernePoolBase {
   readonly workers: number;
   private readonly spawnWorker: () => KerneWorker;
   private readonly backend: BackendSpec | undefined;
+  private readonly builds: ModuleBuilds | undefined;
   /** Each request's limit on wall time in ms (the option, else DEFAULT_TIMEOUT_MS); 0: none. */
   readonly timeoutMs: number;
   /** Each request's limit on its worker thread's CPU time in ms (the option, else 0); 0: none. */
@@ -136,12 +145,14 @@ export class KernePoolBase {
   private disposed = false;
   private spawnBlocked = false;
   private infoValue?: TessellatorInfo;
+  private workerBuildsValue?: ModuleBuilds;
   private initWait?: { resolve: () => void; reject: (e: Error) => void };
   private initPromise?: Promise<void>;
 
   constructor(spawnWorker: () => KerneWorker, opts: KernePoolOptions) {
     this.spawnWorker = spawnWorker;
     this.backend = opts.backend;
+    this.builds = opts.builds;
     this.workers = Math.max(1, Math.floor(opts.workers ?? defaultWorkers()));
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.cpuTimeoutMs = opts.cpuTimeoutMs ?? 0;
@@ -154,6 +165,14 @@ export class KernePoolBase {
   get info(): TessellatorInfo {
     if (!this.infoValue) throw new BackendError('KernePool: call init() first', 'notInitialized');
     return this.infoValue;
+  }
+
+  /**
+   * The builds the first worker to start said it loaded cad-geom's and cad-oracle's modules as (its 'ready'): those
+   * `builds` asked, so any other refused it; undefined before then, or where none were asked.
+   */
+  get workerBuilds(): ModuleBuilds | undefined {
+    return this.workerBuildsValue;
   }
 
   /** Start the first worker and load the backend in it; the others start as requests arrive. */
@@ -234,19 +253,28 @@ export class KernePoolBase {
       if (starting) this.afterStartFailure(new PoolError(`worker failed to start: ${err.message}`, 'workerLost'));
       this.pump();
     });
-    s.h.post(this.backend ? { type: 'init', backend: this.backend } : { type: 'init' });
+    s.h.post({ type: 'init', ...(this.backend ? { backend: this.backend } : {}),
+      ...(this.builds ? { builds: this.builds } : {}) });
   }
 
   private onMessage(s: Slot, msg: FromWorker): void {
     if (s.state === 'dead') return;
     switch (msg.type) {
-      case 'ready':
+      case 'ready': {
+        const refused = buildRefused(this.builds, msg.ranAs);
+        if (refused) {
+          this.kill(s);
+          this.afterStartFailure(refused);
+          break;
+        }
         this.infoValue ??= msg.info;
+        this.workerBuildsValue ??= msg.ranAs;
         this.spawnBlocked = false;
         this.initWait?.resolve();
         this.initWait = undefined;
         this.idle(s);
         break;
+      }
       case 'initError': {
         this.kill(s);
         this.afterStartFailure(new PoolError(`backend init failed: ${msg.message}`, 'workerLost'));
@@ -423,6 +451,18 @@ export class PooledTessellator implements Tessellator {
 
 const disposedError = () => new PoolError('KernePool: disposed', 'disposed');
 
+/** The refusal of a worker whose modules loaded as other builds than `asked`, the first such module's; else none. */
+function buildRefused(asked: ModuleBuilds | undefined, ranAs: ModuleBuilds | undefined): PoolError | undefined {
+  for (const module of ['geom', 'oracle'] as const) {
+    const want = asked?.[module], got = ranAs?.[module];
+    if (want !== undefined && got !== want) {
+      return new PoolError(`worker's ${module} module ran as ${got ?? 'nothing'}, asked ${want}`, 'buildRefused',
+        { build: { module, asked: want, ranAs: got } });
+    }
+  }
+  return undefined;
+}
+
 /** A job's name for its errors (none for a tessellation request). */
 const jobOf = (job: Job): { job?: string } => (job.msg.type === 'run' ? { job: job.msg.job.export } : {});
 
@@ -439,11 +479,23 @@ function timedOut(job: Job, code: 'timeout' | 'cpuTimeout', limit: number): Erro
     : new TessellationError(m, code, fields);
 }
 
-/** A worker's error for `job`, by its code: the part's (a TessellationError), or the job's or request's own. */
+/**
+ * A worker's error for `job`, by its code: the part's (a TessellationError), or the job's or request's own: a
+ * MeshJudgeError or AreaOracleError as itself (a thread's wiring, which its caller stops on), else a PoolError, the
+ * code of what was thrown in its `thrownCode`.
+ */
 function errorOf(msg: Extract<FromWorker, { type: 'error' }>, job: Job): Error {
   const fields = { ...(msg.timeoutMs === undefined ? {} : { timeoutMs: msg.timeoutMs }),
     ...(job.last ? { lastProgress: job.last } : {}) };
-  return msg.code === 'trap' || msg.code === 'timeout' || msg.code === 'cpuTimeout'
-    ? new TessellationError(msg.message, msg.code, fields)
-    : new PoolError(msg.message, msg.code, { ...jobOf(job), ...fields });
+  if (msg.code === 'trap' || msg.code === 'timeout' || msg.code === 'cpuTimeout') {
+    return new TessellationError(msg.message, msg.code, fields);
+  }
+  const t = msg.code === 'jobFailed' ? msg.thrown : undefined;
+  if (t?.class === 'MeshJudgeError' && Object.hasOwn(MESH_JUDGE_ERROR_WORDS, t.code)) {
+    return new MeshJudgeError(t.code as MeshJudgeErrorCode);
+  }
+  if (t?.class === 'AreaOracleError' && Object.hasOwn(AREA_ORACLE_ERROR_WORDS, t.code)) {
+    return new AreaOracleError(t.code as AreaOracleErrorCode);
+  }
+  return new PoolError(msg.message, msg.code, { ...jobOf(job), ...fields, ...(t ? { thrownCode: t.code } : {}) });
 }

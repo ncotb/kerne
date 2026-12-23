@@ -308,6 +308,44 @@ export function splitAfterRenumber(m: SplitClasses, renum: Int32Array, count: nu
 }
 
 /**
+ * The classes by topology after triangles with two corners at one position are dropped (`dropped`: each one's first
+ * corner in `indices`): each such pair of corners made one class, since the dropped triangle was all that kept apart
+ * the edges it joined to them (a model edge shorter than a float32 step, its ends one position in the output, its two
+ * vertices still apart by topology). No fan comes apart: the corners joined are one face's, whose fans a class keeps
+ * together (splitPerFan). Classes by position are left as they are: there two corners at one position are one class
+ * already unless they're in fans that only touch, and joining those would join pieces the drop keeps apart.
+ */
+export function splitAfterCollapse(m: SplitClasses, positions: Float32Array, indices: Uint32Array,
+  dropped: ArrayLike<number>): SplitClasses {
+  if (m.splitOfBy !== 'topology') return m;
+  const nv = positions.length / 3, parent = new Uint32Array(nv);
+  for (let v = 0; v < nv; v++) parent[v] = m.splitOf ? m.splitOf[v]! : v;
+  const find = (x: number): number => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]!]!;
+    return x;
+  };
+  // (-0 and 0 one position, as in a class.)
+  const same = (a: number, b: number) => positions[3 * a] === positions[3 * b]
+    && positions[3 * a + 1] === positions[3 * b + 1] && positions[3 * a + 2] === positions[3 * b + 2];
+  let joined = false;
+  for (let k = 0; k < dropped.length; k++) {
+    const t = dropped[k]!;
+    for (let i = 0; i < 3; i++) {
+      const a = indices[t + i]!, b = indices[t + (i + 1) % 3]!;
+      if (!same(a, b)) continue;
+      const x = find(a), y = find(b);
+      if (x === y) continue;
+      if (x < y) parent[y] = x; else parent[x] = y;
+      joined = true;
+    }
+  }
+  if (!joined) return m;
+  const out = new Uint32Array(nv);
+  for (let v = 0; v < nv; v++) out[v] = find(v);
+  return stored(out, 'topology');
+}
+
+/**
  * The classes of meshes laid end to end (each one's vertices after the ones before it; `positions` all of them):
  * known only where every one's are. Where all are by topology, each keeps its own (points shared across them are the
  * join's to pair), but meshes with one `source` are copies of one vertex array (glTF primitives sharing a POSITION

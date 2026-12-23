@@ -1,11 +1,11 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.9; speed 6073 on 1 thread, 75286 on 18
-tess-kerne: native (RUN_AS unset, its default)
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.5; speed 6067 on 1 thread, 76430 on 18
+builds: tess-kerne native, kerne-smlib native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 runs fine:rendering, fine:manufacturing, fine:analysis, medium:rendering, medium:manufacturing, medium:analysis (profile:target); healed, chain ours -> SMLib per face; lists test_corpus/demos.txt; WORKERS=4
-19443 s
-fine:rendering: 3408 B-rep parts, 37 composed per face (37 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 78 edges refused as splitFlips in all composites, 69 left open by the tidy
+20085 s
+fine:rendering: 3408 B-rep parts, 37 composed per face (37 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 79 edges refused as splitFlips in all composites, 70 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
-        49  fanTurns / fanTurns
-        20  moveTurns / moveTurns
+        51  fanTurns / fanTurns
+        19  moveTurns / moveTurns
          6  twoSplits / twoSplits
          1  fanTurns / cutOverlaps
          1  twoSplits / cutOverlaps
@@ -19,76 +19,85 @@ fine:rendering: 3408 B-rep parts, 37 composed per face (37 composites); 2 holes 
          2  an edge skipped otherwise; crossing none
   the control, faces taken and kept (not holes), by their crossings with neighbours:
         46  overlapping a neighbour
-        40  crossing none
+        39  crossing none
         12  crossing one along an edge only
   holes:
     ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-fine:manufacturing: 3408 B-rep parts, 82 composed per face (84 composites); 13 holes (a face taken, then no triangles), 10 of them beside an edge refused as splitFlips (path 2); 35 edges refused as splitFlips in all composites, 12 left open by the tidy
+fine:manufacturing: 3408 B-rep parts, 86 composed per face (91 composites); 15 holes (a face taken, then no triangles), 12 of them beside an edge refused as splitFlips (path 2); 39 edges refused as splitFlips in all composites, 15 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
-        33  fanTurns / fanTurns
+        37  fanTurns / fanTurns
          1  moveTurns / moveTurns
          1  moveTurns / cutOverlaps
   path 2 holes' refused edges by why (points moved onto the edge / kept):
-        10  fanTurns / fanTurns
+        12  fanTurns / fanTurns
          1  moveTurns / moveTurns
          1  moveTurns / cutOverlaps
   the other holes' open edges by the join's reason:
          6  cornerOffEnd
   holes by the zip's reason:
-         7  oldPointsOff
+         9  oldPointsOff
          2  polylineOffBoundary
          2  noBoundaryAlongOpen
          1  neighbourOffPolyline
          1  neitherZipped
   holes by their edges' whys and their crossings with neighbours before the join:
-         5  only fanTurns and twoSplits edges; crossing none
+         6  only fanTurns and twoSplits edges; crossing none
+         3  only fanTurns and twoSplits edges; crossing one along an edge only
          2  only fanTurns and twoSplits edges; overlapping a neighbour
-         2  only fanTurns and twoSplits edges; crossing one along an edge only
          2  an edge skipped otherwise; crossing none
          1  an edge skipped otherwise; crossing one along an edge only
          1  a moveTurns edge; crossing one along an edge only
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-       172  crossing none
-        50  crossing one along an edge only
+       198  crossing none
+        51  crossing one along an edge only
          2  overlapping a neighbour
   holes:
+    ../demos/automotive-engine.stpZ #2472 face #301437: zip oldPointsOff; open #173661 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/automotive-engine.stpZ #2406 face #294195: zip oldPointsOff; open #154597 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/automotive-engine.stpZ #2399 face #292796: zip polylineOffBoundary; open #151047 splitFlips (fanTurns / fanTurns); before the join 60 crossings with neighbours (7 deep: #292803 #292804), 0 with itself
     ../demos/cnc-box.stpZ #89 face #35136: zip oldPointsOff; open #20796 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/petc-psu.stpZ #122 face #12757: zip oldPointsOff; open #7748 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172881 face #1065929: zip polylineOffBoundary; open #568204 cornerOffEnd, #568553 cornerOffEnd; before the join 12 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172878 face #1063562: zip oldPointsOff; open #3689647 splitFlips (fanTurns / fanTurns); before the join 6 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172482 face #1045696: zip oldPointsOff; open #522423 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172402 face #1038616: zip oldPointsOff; open #506683 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172374 face #1037107: zip oldPointsOff; open #502973 splitFlips (fanTurns / fanTurns); before the join 5 crossings with neighbours (0 deep: none), 0 with itself
-    ../demos/so101-arm.stpZ #1759 face #158495: zip oldPointsOff; open #102641 splitFlips (fanTurns / fanTurns), #102644 splitFlips (fanTurns / fanTurns); before the join 745 crossings with neighbours (389 deep: #158494 #158496), 0 with itself
+    ../demos/so101-arm.stpZ #1759 face #158495: zip oldPointsOff; open #102641 splitFlips (fanTurns / fanTurns), #102644 splitFlips (fanTurns / fanTurns); before the join 744 crossings with neighbours (387 deep: #158494 #158496), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156534: zip neighbourOffPolyline; open #97410 splitFlips (fanTurns / fanTurns), #97411 splitFlips (moveTurns / moveTurns); before the join 53 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156540: zip neitherZipped; open #97542 splitFlips (moveTurns / cutOverlaps); before the join 52 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-fine:analysis: 3408 B-rep parts, 1257 composed per face (1268 composites); 27 holes (a face taken, then no triangles), 23 of them beside an edge refused as splitFlips (path 2); 89 edges refused as splitFlips in all composites, 30 left open by the tidy
+fine:analysis: 3408 B-rep parts, 1280 composed per face (1295 composites); 53 holes (a face taken, then no triangles), 45 of them beside an edge refused as splitFlips (path 2); 131 edges refused as splitFlips in all composites, 62 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
-        88  fanTurns / fanTurns
-         1  moveTurns / fanTurns
+       127  fanTurns / fanTurns
+         2  moveTurns / fanTurns
+         1  moveTurns / moveTurns
+         1  cornersApartSnap / fanTurns
   path 2 holes' refused edges by why (points moved onto the edge / kept):
-        28  fanTurns / fanTurns
+        59  fanTurns / fanTurns
   the other holes' open edges by the join's reason:
-         6  cornerOffEnd
+        11  cornerOffEnd
          1  boundaryLeaves
+         1  cornersApart
   holes by the zip's reason:
-        19  oldPointsOff
-         7  polylineOffBoundary
+        46  oldPointsOff
+         2  polylineOffBoundary
+         2  noBoundaryAlongOpen
          1  boundaryOffPolylines
+         1  neighbourOffPolyline
+         1  zipped
   holes by their edges' whys and their crossings with neighbours before the join:
-        22  only fanTurns and twoSplits edges; crossing none
-         3  an edge skipped otherwise; crossing none
-         1  only fanTurns and twoSplits edges; crossing one along an edge only
-         1  an edge skipped otherwise; crossing one along an edge only
+        45  only fanTurns and twoSplits edges; crossing none
+         6  an edge skipped otherwise; crossing none
+         2  an edge skipped otherwise; crossing one along an edge only
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-     11003  crossing none
-       874  crossing one along an edge only
-       110  overlapping a neighbour
+     11928  crossing none
+       970  crossing one along an edge only
+       117  overlapping a neighbour
   holes:
+    ../demos/automotive-engine.stpZ #2472 face #300734: zip oldPointsOff; open #171512 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/automotive-engine.stpZ #2472 face #300757: zip oldPointsOff; open #171561 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/odri-biped.stpZ #6034 face #180552: zip oldPointsOff; open #202271 boundaryLeaves; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #173582 face #1098178: zip oldPointsOff; open #642697 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #173582 face #1098179: zip oldPointsOff; open #642698 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
@@ -97,16 +106,35 @@ fine:analysis: 3408 B-rep parts, 1257 composed per face (1268 composites); 27 ho
     ../demos/race-car.stpZ #173527 face #1094990: zip oldPointsOff; open #635273 splitFlips (fanTurns / fanTurns), #635274 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #173527 face #1095006: zip oldPointsOff; open #635296 splitFlips (fanTurns / fanTurns), #635297 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #173505 face #1093766: zip polylineOffBoundary; open #633230 cornerOffEnd, #633324 cornerOffEnd, #633359 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-    ../demos/race-car.stpZ #173505 face #1093950: zip boundaryOffPolylines; open #633445 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #173505 face #1093950: zip boundaryOffPolylines; open #633445 cornerOffEnd; before the join 2 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #173487 face #1092220: zip oldPointsOff; open #628749 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #173487 face #1092224: zip oldPointsOff; open #628754 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #173487 face #1092227: zip oldPointsOff; open #628758 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-    ../demos/race-car.stpZ #173403 face #1088293: zip polylineOffBoundary; open #620108 splitFlips (fanTurns / fanTurns); before the join 45 crossings with neighbours (0 deep: none), 0 with itself
-    ../demos/race-car.stpZ #173335 face #1085898: zip polylineOffBoundary; open #614097 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-    ../demos/race-car.stpZ #173335 face #1085913: zip polylineOffBoundary; open #614122 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172922 face #1068274: zip oldPointsOff; open #573783 splitFlips (fanTurns / fanTurns), #573785 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172922 face #1068278: zip oldPointsOff; open #573787 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172922 face #1068289: zip oldPointsOff; open #573799 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172922 face #1068293: zip oldPointsOff; open #573801 splitFlips (fanTurns / fanTurns), #573803 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172922 face #1068296: zip oldPointsOff; open #573805 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172881 face #1065929: zip polylineOffBoundary; open #568204 cornerOffEnd, #568553 cornerOffEnd; before the join 14 crossings with neighbours (0 deep: none), 0 with itself
-    ../demos/race-car.stpZ #172594 face #1054045: zip polylineOffBoundary; open #542135 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-    ../demos/race-car.stpZ #172594 face #1054197: zip polylineOffBoundary; open #542543 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172719 face #1058211: zip oldPointsOff; open #551636 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172719 face #1058306: zip oldPointsOff; open #551727 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172719 face #1058316: zip oldPointsOff; open #551735 splitFlips (fanTurns / fanTurns), #551737 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172719 face #1058320: zip oldPointsOff; open #551739 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172719 face #1058331: zip oldPointsOff; open #551750 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172719 face #1058335: zip oldPointsOff; open #551753 splitFlips (fanTurns / fanTurns), #551755 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172719 face #1058338: zip oldPointsOff; open #551757 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172531 face #1050630: zip oldPointsOff; open #534220 splitFlips (fanTurns / fanTurns), #534222 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049159: zip oldPointsOff; open #531227 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049192: zip oldPointsOff; open #531274 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049195: zip oldPointsOff; open #531275 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049200: zip oldPointsOff; open #531282 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049203: zip oldPointsOff; open #531284 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049255: zip oldPointsOff; open #531363 splitFlips (fanTurns / fanTurns), #531365 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049259: zip oldPointsOff; open #531367 splitFlips (fanTurns / fanTurns), #531369 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049623: zip oldPointsOff; open #532200 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049677: zip oldPointsOff; open #532253 splitFlips (fanTurns / fanTurns), #532255 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049787: zip oldPointsOff; open #532363 splitFlips (fanTurns / fanTurns), #532364 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172522 face #1049790: zip oldPointsOff; open #532365 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172482 face #1045725: zip oldPointsOff; open #523297 splitFlips (fanTurns / fanTurns), #523298 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172482 face #1045728: zip oldPointsOff; open #523299 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172482 face #1045733: zip oldPointsOff; open #523304 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
@@ -116,11 +144,16 @@ fine:analysis: 3408 B-rep parts, 1257 composed per face (1268 composites); 27 ho
     ../demos/race-car.stpZ #172482 face #1046156: zip oldPointsOff; open #524224 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172482 face #1046210: zip oldPointsOff; open #524279 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172482 face #1046323: zip oldPointsOff; open #524389 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-medium:rendering: 3408 B-rep parts, 42 composed per face (42 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 73 edges refused as splitFlips in all composites, 47 left open by the tidy
+    ../demos/race-car.stpZ #172480 face #1045323: zip oldPointsOff; open #522062 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172440 face #1041680: zip neighbourOffPolyline; open #514816 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/race-car.stpZ #172440 face #1041689: zip zipped; open #514821 cornersApart; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+    ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
+medium:rendering: 3408 B-rep parts, 48 composed per face (48 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 92 edges refused as splitFlips in all composites, 66 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
-        62  fanTurns / fanTurns
+        80  fanTurns / fanTurns
          6  twoSplits / twoSplits
-         4  moveTurns / moveTurns
+         5  moveTurns / moveTurns
          1  twoSplits / cutOverlaps
   path 2 holes' refused edges by why (points moved onto the edge / kept):
   the other holes' open edges by the join's reason:
@@ -130,23 +163,23 @@ medium:rendering: 3408 B-rep parts, 42 composed per face (42 composites); 2 hole
   holes by their edges' whys and their crossings with neighbours before the join:
          2  an edge skipped otherwise; crossing none
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-        27  crossing none
-        22  overlapping a neighbour
+        28  overlapping a neighbour
+        24  crossing none
         21  crossing one along an edge only
   holes:
     ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-medium:manufacturing: 3408 B-rep parts, 57 composed per face (60 composites); 12 holes (a face taken, then no triangles), 10 of them beside an edge refused as splitFlips (path 2); 25 edges refused as splitFlips in all composites, 12 left open by the tidy
+medium:manufacturing: 3408 B-rep parts, 63 composed per face (66 composites); 13 holes (a face taken, then no triangles), 11 of them beside an edge refused as splitFlips (path 2); 30 edges refused as splitFlips in all composites, 13 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
-        22  fanTurns / fanTurns
-         3  moveTurns / moveTurns
+        23  fanTurns / fanTurns
+         7  moveTurns / moveTurns
   path 2 holes' refused edges by why (points moved onto the edge / kept):
-        10  fanTurns / fanTurns
+        11  fanTurns / fanTurns
          1  moveTurns / moveTurns
   the other holes' open edges by the join's reason:
          4  cornerOffEnd
   holes by the zip's reason:
-         8  oldPointsOff
+         9  oldPointsOff
          2  noBoundaryAlongOpen
          1  zipped
          1  neitherZipped
@@ -155,8 +188,9 @@ medium:manufacturing: 3408 B-rep parts, 57 composed per face (60 composites); 12
          2  only fanTurns and twoSplits edges; crossing none
          2  an edge skipped otherwise; crossing none
          1  an edge skipped otherwise; crossing one along an edge only
+         1  only fanTurns and twoSplits edges; crossing one along an edge only
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-        59  crossing none
+        66  crossing none
         33  crossing one along an edge only
         14  overlapping a neighbour
   holes:
@@ -169,14 +203,16 @@ medium:manufacturing: 3408 B-rep parts, 57 composed per face (60 composites); 12
     ../demos/ftc-23511-decode.stpZ #154195 face #843971: zip zipped; open #521380 boundaryLeaves, #522049 splitFlips (moveTurns / moveTurns); before the join 8 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #173452 face #1090931: zip neitherZipped; open #625728 splitFlips (fanTurns / fanTurns), #625730 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #173233 face #1082380: zip oldPointsOff; open #606103 splitFlips (fanTurns / fanTurns); before the join 43 crossings with neighbours (2 deep: #1082365 #1082374), 0 with itself
+    ../demos/race-car.stpZ #172878 face #1063562: zip oldPointsOff; open #561944 splitFlips (fanTurns / fanTurns); before the join 5 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/race-car.stpZ #172878 face #1063635: zip oldPointsOff; open #563726 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-medium:analysis: 3408 B-rep parts, 1143 composed per face (1148 composites); 9 holes (a face taken, then no triangles), 3 of them beside an edge refused as splitFlips (path 2); 73 edges refused as splitFlips in all composites, 11 left open by the tidy
+medium:analysis: 3408 B-rep parts, 1144 composed per face (1149 composites); 9 holes (a face taken, then no triangles), 3 of them beside an edge refused as splitFlips (path 2); 72 edges refused as splitFlips in all composites, 11 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
-        67  fanTurns / fanTurns
-         4  moveTurns / moveTurns
-         2  moveTurns / fanTurns
+        63  fanTurns / fanTurns
+         5  moveTurns / moveTurns
+         3  moveTurns / fanTurns
+         1  moveTurns / cutOverlaps
   path 2 holes' refused edges by why (points moved onto the edge / kept):
          2  fanTurns / fanTurns
          1  moveTurns / moveTurns
@@ -196,8 +232,8 @@ medium:analysis: 3408 B-rep parts, 1143 composed per face (1148 composites); 9 h
          1  a moveTurns edge; crossing none
          1  only fanTurns and twoSplits edges; overlapping a neighbour
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-      9192  crossing none
-       590  crossing one along an edge only
+      9506  crossing none
+       627  crossing one along an edge only
        129  overlapping a neighbour
   holes:
     ../demos/automotive-engine.stpZ #2400 face #293023: zip noBoundaryAlongOpen; open #151458 cornerOffEnd, #151529 cornerOffEnd, #151666 cornerOffEnd, #151667 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself

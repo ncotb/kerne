@@ -28,6 +28,7 @@
 // (the summary's: parts whole by why, a time limit's errorCode among them, and faces in parts), the exits by code, the
 // runs with parts failing their target, with the criteria their withheld faces are in error by, the parts not
 // manifold and without a mesh, and the parts over a time limit.
+// Known fails (KNOWN_FAILS) are not run: a file with a part that runs out of memory, as the tests' policy has it.
 // PLANT=cap: in about one file in 10 (corpus.ts's plantedPart), the expectation's first B-rep part made failed on the
 // CPU cap: each must be named timing-dependent, none a problem. PLANT=fail: the same failed for another reason: each a
 // problem.
@@ -58,7 +59,7 @@ import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node
 import { cachedMesher, convertCacheArgs, reportMeshCache } from './mesh-cache.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, repoDir, shortName, judgeHere, triageIn }
   from './corpus.ts';
-import { backendOptions, runAsArgs, runAsLine } from './run_as.ts';
+import { backendOptions, poolBuilds, runAsArgs, runAsAsked } from './run_as.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -95,6 +96,15 @@ interface Result {
 }
 
 const PLANT = process.env.PLANT;
+
+/**
+ * Files not run, by their short name, with why: each has a part that runs out of memory (SMLib's outOfMemory as
+ * WebAssembly, its 4 GB; natively about 8 GB alone, too much beside the other runs), so its result depends on the host
+ * and on what else runs. kerne-cli convert can't leave out one part, so the whole file is left out.
+ */
+const KNOWN_FAILS: Record<string, string> = {
+  'gkv311-opencascade-dataset/step/as1_motor.step': 'part #6322 out of memory (as WebAssembly; about 8 GB natively)',
+};
 
 /** Whether an error says a pool's time limit (CPU or wall): its data's errorCode, whatever the code carrying it. */
 function timeLimited(d: { data?: unknown }): boolean {
@@ -219,8 +229,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     await judgeHere();
     const pools: KernePool[] = [];
     const pool = (p: string, e: string) => {
-      const kp = new KernePool({ backend: { module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e,
-        ...backendOptions(p) }, workers });
+      const kp = new KernePool({ ...poolBuilds(), backend: {
+        module: import.meta.resolve(`../packages/${p}/src/index.ts`), export: e, ...backendOptions(p) }, workers });
       pools.push(kp);
       return cachedMesher(new PooledTessellator(kp));
     };
@@ -244,6 +254,8 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       runs: [], exits: [], fromFile: [], failing: [], timed: [], fallback: [], planted: false, seen: false };
     const issues = new Map<string, number>();
     const problem = (msg: string) => { r.problems.push(msg); };
+    // (The formats with a problem, read by the plant's verdict.)
+    const flagged = new Set<Format>();
     // (A throw is the check failing, not a finding: the importer doesn't throw on input; runFiles reports it.)
     // (As kerne-cli convert reads, per target: every B-rep part healed (as its default heals), then each part's export
     // mesh from the file where one meets the target, those without records judged first on the healed model; the
@@ -345,7 +357,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
           onProgress: (p) => ctx.progress(`${format}: healed ${p.healed}/${p.healing}, `
             + `meshed ${p.meshed}/${p.meshing}`) });
       const wall = performance.now() - t;
-      const fp = (m: string) => problem(`${format}: ${m}`);
+      const fp = (m: string) => { flagged.add(format); problem(`${format}: ${m}`); };
       const tv = byTarget.get(TARGET[format])!;
       r.exits.push([format, code]);
       // (Parts failed on a time limit: by their errors' data, in the run and here.)
@@ -363,6 +375,16 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
       if (code !== 0) fp(`exit ${code}, expected 0: ${stderr.text().split('\n')[0]}`);
       if (stdout.text()) fp('standard output not empty');
       if (!s) { fp('no summary'); continue; }
+      // (RUN_AS asked: the builds the run says it and its workers loaded, those the header names.)
+      const runAs = runAsAsked();
+      if (runAs) {
+        const want = { geom: runAs, oracle: runAs };
+        const got = s.builds;
+        if (JSON.stringify(got?.here) !== JSON.stringify(want)
+          || (workers > 0 && JSON.stringify(got?.workers) !== JSON.stringify(want))) {
+          fp(`builds ${JSON.stringify(got)}, RUN_AS=${runAs}`);
+        }
+      }
       // (Healed as kerne-cli convert's default heals; each withheld face in error by one criterion at least, so counted
       // once at least over them.)
       const byCriterion = Object.values(s.withheld?.byCriterion ?? {}).reduce((n, x) => n + x, 0);
@@ -440,7 +462,7 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
     if (planted) {
       const differ = FORMATS.filter((x) => r.timed.some(([y, d]) => y === x && d)).length;
       r.seen = PLANT === 'cap' ? differ === FORMATS.length && !r.problems.length
-        : FORMATS.every((x) => r.problems.some((m) => m.startsWith(`${x}: `)));
+        : FORMATS.every((x) => flagged.has(x));
     }
     return r;
   },
@@ -453,11 +475,13 @@ export const check: FileCheck<{ sample: boolean }, Result> = {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(undefined, { backends: ['tess-kerne', 'kerne-smlib'] }));
   const maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const sampleSize = Number(argv[2] ?? 20);
-  const files = corpusFiles(argv[0]).filter((f) => fs.statSync(f).size <= maxBytes);
-  const skipped = corpusFiles(argv[0]).length - files.length;
+  const listed = corpusFiles(argv[0]);
+  const known = listed.filter((f) => Object.hasOwn(KNOWN_FAILS, shortName(f)));
+  const files = listed.filter((f) => !known.includes(f) && fs.statSync(f).size <= maxBytes);
+  const skipped = listed.length - known.length - files.length;
   // The sample: spread evenly over the list.
   const sample = new Set(Array.from({ length: Math.min(sampleSize, files.length) },
     (_, k) => files[Math.floor((k * files.length) / Math.min(sampleSize, files.length))]!));
@@ -467,7 +491,7 @@ if (import.meta.main) {
   const issues = new Map<string, number>();
   const problems: string[] = [];
   const slowest: [number, string, Format][] = [];
-  const exits = new Map<string, number>();
+  const exits = new Map(FORMATS.map((x) => [x, new Map<number, number>()]));
   const failing: string[] = [];
   const timed: string[] = [];
   const fallback = new Map(FORMATS.map((x) => [x, { whole: 0, wholeBy: {}, parts: 0, faces: 0 } as FallbackCounts]));
@@ -491,7 +515,7 @@ if (import.meta.main) {
       }
       for (const [k, n] of r.issues) issues.set(k, (issues.get(k) ?? 0) + n);
       for (const [ms, x] of r.runs) slowest.push([ms, name, x]);
-      for (const [x, code] of r.exits) exits.set(`${x} ${code}`, (exits.get(`${x} ${code}`) ?? 0) + 1);
+      for (const [x, code] of r.exits) exits.get(x)!.set(code, (exits.get(x)!.get(code) ?? 0) + 1);
       for (const [x, why] of r.failing) failing.push(`${name} ${x}: ${why}`);
       for (const [x, n] of r.fromFile) if (n) fromFile.set(x, { parts: (fromFile.get(x)?.parts ?? 0) + n,
         files: (fromFile.get(x)?.files ?? 0) + 1 });
@@ -510,6 +534,8 @@ if (import.meta.main) {
   const s1 = (x: number) => `${x.toFixed(1)} s`;
   console.log(`files ${counts.files} (${counts.skipped} over ${maxBytes / 1e6} MB skipped), `
     + `${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  console.log(`known fails, not run: ${known.length}`);
+  for (const f of known) console.log(`  ${shortName(f)}: ${KNOWN_FAILS[shortName(f)]}`);
   console.log(`placed parts with triangles ${counts.placed} (${counts.hidden} hidden; ${counts.notSolid} visible ones `
     + `not closed solids); triangles placed ${counts.triangles}`);
   console.log(`B-rep parts written with the file's mesh: ${[...new Set(Object.values(TARGET))].map((x) =>
@@ -532,8 +558,8 @@ if (import.meta.main) {
   console.log('slowest runs of main:');
   for (const [ms, name, format] of slowest.sort((a, b) => b[0] - a[0]).slice(0, 6)) console.log(
     `  ${s1(ms / 1000)}  ${format}  ${name}`);
-  console.log(`exits: ${FORMATS.map((x) => `${x} ${[...exits].filter(([k]) => k.startsWith(`${x} `))
-    .map(([k, n]) => `${k.split(' ')[1]}: ${n}`).sort().join(', ')}`).join('; ')}`);
+  console.log(`exits: ${FORMATS.map((x) => `${x} ${[...exits.get(x)!].sort(([a], [b]) => a - b)
+    .map(([code, n]) => `${code}: ${n}`).join(', ')}`).join('; ')}`);
   console.log(`runs with parts failing their default target, written without meshes, a file in a format (the `
     + `withheld faces by criterion, over the parts, the parts not a closed manifold, and those without a mesh): `
     + `${failing.length} of `
@@ -545,5 +571,7 @@ if (import.meta.main) {
   if (PLANT) console.log(`PLANT=${PLANT}: ${planted} files planted, ${seen} seen`);
   console.log(`problems ${counts.problems}`);
   for (const p of problems) console.log(`  ${p}`);
+  // (A planted run's problems are its plants': plantVerdict decides.)
+  if (!PLANT && counts.problems) process.exitCode = 1;
   if (PLANT) plantVerdict(planted, seen);
 }

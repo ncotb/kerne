@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { openBrep } from '@ncotb/cad-brep';
-import { hasCode, FallbackTessellator, openEdges, openEdgesError, poolTidier, type Scene, type TessellationResult,
-  tessellateScene, type Tessellator, type TidyOptions, tidyResult } from '../../cad-scene/src/index.ts';
+import { AreaOracleError, hasCode, FallbackTessellator, MeshJudgeError, openEdges, openEdgesError, poolTidier,
+  type Scene, type TessellationResult, tessellateScene, type Tessellator, type TidyOptions,
+  tidyResult } from '../../cad-scene/src/index.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 import { PoolError, type PoolErrorCode, KernePool, PooledTessellator } from '../src/node.ts';
 
@@ -60,12 +61,15 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
   await pool.init();
   try {
     const slow = poolTidier(pool, new URL('./slow-tidy.ts', import.meta.url).href);
-    const timedOut = 'tidying (join, fill, orient) timed out after 200 ms of CPU time';
+    // (tessellateScene's own tidy gives edges their ids; the fallback's, before a composite is made, doesn't.)
+    const failed = (steps: string) => {
+      const timedOut = `tidying (${steps}) timed out after 200 ms of CPU time`;
+      return [{ severity: 'error', message: `tessellation failed: ${timedOut}`, code: 'tessellation.failed',
+        data: { error: timedOut, errorCode: 'cpuTimeout', timeoutMs: 200 }, source: { format: 'step', id: 7 } }];
+    };
     const D = { target: 'rendering' as const, linearDeflection: 0.1 };
     const own = scene(), r = await tessellateScene(own, tess, { ...D, tidier: slow });
-    assert.deepEqual(r.diagnostics, [{ severity: 'error', message: `tessellation failed: ${timedOut}`,
-      code: 'tessellation.failed', data: { error: timedOut, errorCode: 'cpuTimeout', timeoutMs: 200 },
-      source: { format: 'step', id: 7 } }]);
+    assert.deepEqual(r.diagnostics, failed('join, fill, orient, edge ids'));
     assert.deepEqual([r.meshes.size, own.parts[0]!.meshForRendering], [0, undefined]);
     // (The fallback's tidy of the primary's result times out first: the part fails, the fallback not asked.)
     let asked = 0;
@@ -73,7 +77,7 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
       holds: async () => false, tessellate: (q, p) => { asked++; return tess.tessellate(q, p); } };
     const fb = scene();
     const f = await tessellateScene(fb, new FallbackTessellator(tess, counted, { tidier: slow }), D);
-    assert.deepEqual(f.diagnostics, r.diagnostics);
+    assert.deepEqual(f.diagnostics, failed('join, fill, orient'));
     assert.deepEqual([f.meshes.size, fb.parts[0]!.meshForRendering, asked], [0, undefined, 0]);
     // The pool's next tidy, cad-scene's: the part meshed, as without a tidier.
     const ok = scene(), plain = scene();
@@ -127,4 +131,12 @@ test('poolTidier: each tidy run with the pool\'s limits and the meter; the pool\
   is('workerLost', 'tidying (compose, zip, join, orient, report) failed: worker failed: gone'));
   fail = new Error('not the pool\'s');
   await assert.rejects(t(req), is('jobFailed', 'tidying (join, orient) failed: not the pool\'s'));
+  // A thrown code kept; a MeshJudgeError or AreaOracleError (the pool's rethrown) passed on as itself.
+  fail = new PoolError('x', 'jobFailed', { job: 'tidyJob', thrownCode: 'someCode' });
+  await assert.rejects(t(req), (e: unknown) => e instanceof PoolError && e.code === 'jobFailed'
+    && e.thrownCode === 'someCode');
+  for (const thrown of [new MeshJudgeError('noMeshJudge'), new AreaOracleError('noAreaOracle')]) {
+    fail = thrown;
+    await assert.rejects(t(req), (e: unknown) => e === thrown);
+  }
 });

@@ -95,6 +95,7 @@ The independent reference the oracle is checked by, kept with the tests (`test/r
 ## The native build in Node
 
 - **Native everywhere it exists (the user's decision).** In Node the package's native build (a Node-API binding over its C API, as tess-kerne's) is used wherever one is built for the platform, on the calling thread too (the judge and the measures called outside a pool), and a native crash there ends the process, where the WebAssembly module's trap would be caught. In the pool's workers step 3's process isolation covers it. Over keeping the calling thread's calls on WebAssembly unless they run in the pool (a crash there only a trap, but two builds of the module in one process, and the calling thread, where most calls are, without the native speed). The plan: `docs/plans/2026-12-12-native-node-backends-plan.md`, step 4 and decision 3.
+- **The judge's distances agree across builds where checked, its angles to rounding:** `trj4_k1_geo-tc-214.stp` #5203 face #3078's OCCT meshes (two, of the part healed by each of cad-geom's builds) judged by the native build and the WebAssembly module, sampled and exact, gave the same distances to the last bit (15.874999595646479 mm on one mesh, 14.838684358720684 mm on the other) and angles within 3e-16 rad of each other. The builds aren't bit-identical (cad-geom's healing differs by rounding on that part), so corpus checks compare runs of one build (`RUN_AS`).
 
 ## Open
 

@@ -38,6 +38,8 @@ import { DEFAULT_MEMORY_BUDGET, surfaceKinds } from '../packages/kerne-smlib/src
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
+import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
+import { poolBuilds } from './run_as.ts';
 
 /** Float32 steps two builds' positions may differ by and still be the same triangles. */
 export const STEPS = 4;
@@ -46,7 +48,13 @@ const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 const PLANT = process.env.PLANT ?? '';
 /** The backend compared (BACKEND), by its package and class. */
 const BACKENDS = { kerne: ['tess-kerne', 'KerneTessellator'], smlib: ['kerne-smlib', 'SmlibTessellator'] } as const;
-const BACKEND = process.env.BACKEND ?? 'kerne';
+/** What its logs were made with (log-args.ts): its defaults, tess-kerne's, and SMLib's. */
+export const logs: CheckLogs = {
+  native_wasm: { args: FULL },
+  native_wasm_smlib: { args: FULL, env: { BACKEND: 'smlib' } },
+};
+
+const BACKEND = logEnv(import.meta.filename, logs)('BACKEND') ?? 'kerne';
 if (!Object.hasOwn(BACKENDS, BACKEND)) throw new Error(`BACKEND=${BACKEND}: kerne or smlib`);
 const [PKG, CLS] = BACKENDS[BACKEND as keyof typeof BACKENDS];
 /** Each part's CPU limit, and its wall limit, a backstop (heal_effect.ts's). */
@@ -251,7 +259,7 @@ const fresh = () => ({
   files: 0, skippedBig: 0, parts: 0, plantedParts: 0, plantedSeen: 0,
   kinds: { sameBytes: 0, sameTriangles: 0, differ: 0, bothFailed: 0, nativeOnlyFailed: 0, wasmOnlyFailed: 0 } as
     Record<Kind, number>,
-  triangles: { native: 0, wasm: 0 }, ms: { native: 0, wasm: 0 },
+  triangles: { native: 0, wasm: 0 }, ms: { native: 0, wasm: 0, parts: 0 },
   /** Over the parts both meshed: the part's triangle count's relative difference, binned. */
   partTris: { '0.1%': 0, '1%': 0, '5%': 0, worse: 0 } as Record<Bin, number>,
   faces: { both: 0, sameCount: 0 },
@@ -270,12 +278,12 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
-    const pool = (runAs: Build) => new PooledTessellator(new KernePool({
+    const pool = (runAs: Build) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${PKG}/src/index.ts`), export: CLS, options: { runAs } },
       workers, cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS }));
     pools = { native: pool('native'), wasm: pool('wasm') };
     if (BACKEND === 'smlib') {
-      counter = new PooledTessellator(new KernePool({ backend: { module: import.meta.resolve(
+      counter = new PooledTessellator(new KernePool({ ...poolBuilds(), backend: { module: import.meta.resolve(
         '../packages/tess-kerne/src/index.ts'), export: 'KerneTessellator', options: { runAs: 'wasm' } }, workers,
       cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS }));
       await counter.init();
@@ -319,10 +327,10 @@ export const check: FileCheck<undefined, Tallies> = {
         }
         asked = { ...req, expectedTriangles: e, memoryBudget: DEFAULT_MEMORY_BUDGET };
       }
+      // (Each result's worker CPU time, as the pool measured it: a wall time from here would count the queue's wait.)
       const run = async (b: Build) => {
-        const t0 = performance.now();
         const r: Outcome = await pools[b].tessellate(asked).catch((e: Error) => e);
-        return { r, ms: performance.now() - t0 };
+        return { r, ms: r instanceof Error ? undefined : pools[b].pool.timesOf(r)?.cpuMs };
       };
       const [n, w] = await Promise.all([run('native'), run('wasm')]);
       ctx.progress(`meshed ${++done}/${parts.length}`);
@@ -339,8 +347,12 @@ export const check: FileCheck<undefined, Tallies> = {
         return;
       }
       T.parts++;
-      T.ms.native += n.ms;
-      T.ms.wasm += w.ms;
+      // (Only parts both builds meshed with a CPU time, so the two sums are over the same parts.)
+      if (n.ms !== undefined && w.ms !== undefined) {
+        T.ms.native += n.ms;
+        T.ms.wasm += w.ms;
+        T.ms.parts++;
+      }
       const planted = plant(n.r, i === 0);
       if (planted.changed) T.plantedParts++;
       const c = comparePart({ native: planted.o, wasm: w.r });
@@ -387,14 +399,15 @@ const pct = (a: number, b: number) => (b ? `${(100 * a / b).toFixed(1)}%` : '-')
 const bins = (b: Record<Bin, number>) => `within 0.1% ${b['0.1%']}, 1% ${b['1%']}, 5% ${b['5%']}, worse ${b.worse}`;
 
 if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader(`${PKG}: native against WebAssembly (each pool asks its build: runAs)`));
-  maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
+  maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();
   const t0 = performance.now();
   const failedFiles: string[] = [];
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
-    process.argv.slice(2), (f, out) => {
+  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })), argv,
+    (f, out) => {
       if ('error' in out) { failedFiles.push(`${shortName(f)}: ${out.error.split('\n')[0]}`); return; }
       const r = out.result;
       for (const [k, t] of r.tally) {
@@ -421,8 +434,8 @@ if (import.meta.main) {
   console.log(`  each face's area's difference: ${bins(all.areas)}`);
   console.log(`faces warned of under the rendering target by one build only: natively ${all.warnOnly.native}, as `
     + `WebAssembly ${all.warnOnly.wasm}`);
-  console.log(`meshing time (both pools at once, not compared): natively ${(all.ms.native / 1000).toFixed(0)} s, as `
-    + `WebAssembly ${(all.ms.wasm / 1000).toFixed(0)} s`);
+  console.log(`meshing CPU time (the workers', over the ${all.ms.parts} parts both builds meshed; both pools at once): `
+    + `natively ${(all.ms.native / 1000).toFixed(0)} s, as WebAssembly ${(all.ms.wasm / 1000).toFixed(0)} s`);
   if (BACKEND === 'smlib') {
     console.log(`parts left out, without tess-kerne's count for every face and surface item (SMLib's budget would be `
       + `none): ${all.uncounted.length}`);

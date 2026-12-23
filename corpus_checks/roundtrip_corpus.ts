@@ -49,6 +49,7 @@ import { checkHeader, corpusFiles, fileMeshesForExport, plantVerdict, shortName,
   from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+import { poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -173,7 +174,7 @@ export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers }) {
     await judgeHere();
     workers = meshWorkers;
-    tess = new PooledTessellator(new KernePool({ backend: OCCT, workers }));
+    tess = new PooledTessellator(new KernePool({ ...poolBuilds(), backend: OCCT, workers }));
     await tess.init();
   },
   async file(f, _job, ctx) {
@@ -184,7 +185,7 @@ export const check: FileCheck<undefined, Result> = {
     const bytes = fs.readFileSync(f);
     const { scene } = await importStep(bytes, importProgress(ctx));
     const own = limit === undefined ? undefined
-      : new PooledTessellator(new KernePool({ backend: OCCT, workers, timeoutMs: limit }));
+      : new PooledTessellator(new KernePool({ ...poolBuilds(), backend: OCCT, workers, timeoutMs: limit }));
     let diagnostics;
     await fileMeshesForExport(scene, choice);
     try {

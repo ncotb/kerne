@@ -1,5 +1,6 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 6.1; speed 6085 on 1 thread, 75265 on 18
-517 files imported in 1864.4 s: 683 components (and 2944 leaf products placed as parts, 2123 root parts), 3264 parts, 5036 part instances (8 hidden)
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.2; speed 5996 on 1 thread, 73761 on 18
+builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files imported in 1319.4 s: 683 components (and 2944 leaf products placed as parts, 2123 root parts), 3264 parts, 5036 part instances (8 hidden)
 696 materials; 0 component materials; 118 parts with per-face materials (5486 faces); 14 instance overrides; 3169 layers; 68 external components
 models: 113.3 MB
      14 components and placed products != products  e.g. gkv311-opencascade-dataset/step/xr1-db-214_2.stp

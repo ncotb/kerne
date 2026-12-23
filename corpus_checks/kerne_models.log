@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 5.6; speed 5658 on 1 thread, 68190 on 18
-tess-kerne: native (RUN_AS unset, its default)
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.2; speed 6060 on 1 thread, 75566 on 18
+builds: tess-kerne native, kerne-smlib native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 profile medium (linear 0.1 mm, angular 0.2617993877991494), healed, chain ours -> SMLib -> OCCT; WORKERS=6 CPU_MS=600000
 
 per file: faces; failed by ours alone (by class); holes after the fallback (by class); withheld by the target (by criterion in error); kept with defects by ours, meshed (by defect)
@@ -9,7 +9,7 @@ per file: faces; failed by ours alone (by class); holes after the fallback (by c
   ../demos/aquarium.stpZ: 11777 faces; ours 1 (topology or sampling 1); after 0 (none); withheld 8 (crit-manifold 8); kept 1 (turned 1)
   ../demos/automotive-engine.stpZ: 16480 faces; ours 0 (none); after 0 (none); withheld 10 (crit-distance 2, crit-angle 10); kept 10 (past deflection 6, turned 4)
   ../demos/cnc-box.stpZ: 1950 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
-  ../demos/cr10-printer.stpZ: 13026 faces; ours 27 (boundary crossing 27); after 0 (none); withheld 21 (crit-complete 21); kept 27 (turned 27)
+  ../demos/cr10-printer.stpZ: 13026 faces; ours 30 (boundary crossing 30); after 0 (none); withheld 27 (crit-complete 27); kept 21 (turned 21)
   ../demos/ender3-printer.stpZ: 9075 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/espresso-machine.stpZ: 2062 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/ftc-23511-decode.stpZ: 46318 faces; ours 21 (topology or sampling 21); after 0 (none); withheld 37 (crit-manifold 37); kept 0 (none)
@@ -23,7 +23,7 @@ per file: faces; failed by ours alone (by class); holes after the fallback (by c
   ../demos/petc-heater.stpZ: 1459 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/petc-psu.stpZ: 717 faces; ours 0 (none); after 0 (none); withheld 1 (crit-manifold 1); kept 0 (none)
   ../demos/projector-lift.stpZ: 778 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
-  ../demos/race-car.stpZ: 64055 faces; ours 0 (none); after 0 (none); withheld 28 (crit-manifold 21, crit-distance 4, crit-angle 7); kept 27 (past deflection 6, turned + past deflection 1, turned 20)
+  ../demos/race-car.stpZ: 64055 faces; ours 0 (none); after 0 (none); withheld 29 (crit-manifold 21, crit-distance 4, crit-angle 8); kept 27 (past deflection 6, turned + past deflection 1, turned 20)
   ../demos/rpbp.stpZ: 2561 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/shady-v3.stpZ: 2782 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/sit-stand-ap203.stpZ: 2229 faces; ours 0 (none); after 0 (none); withheld 2 (crit-manifold 1, crit-angle 1); kept 0 (none)
@@ -33,32 +33,32 @@ per file: faces; failed by ours alone (by class); holes after the fallback (by c
   ../demos/so100-arm-leader.stpZ: 2942 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 1 (turned 1)
   ../demos/so101-arm.stpZ: 8077 faces; ours 0 (none); after 0 (none); withheld 5 (crit-angle 2, crit-folds 3); kept 0 (none)
 
-total: 219853 faces; ours alone failed 49; holes after the fallback 0; withheld by the target (manufacturing) 147
-  ours alone by class: boundary crossing 27, topology or sampling 22
+total: 219853 faces; ours alone failed 52; holes after the fallback 0; withheld by the target (manufacturing) 154
+  ours alone by class: boundary crossing 30, topology or sampling 22
   after the fallback by class: none
-  withheld by criterion in error: crit-complete 21, crit-manifold 89, crit-distance 6, crit-angle 34, crit-folds 3
-  kept with defects by ours (meshed, not failed): 70; by defect: past deflection 12, turned + past deflection 1, turned 57
+  withheld by criterion in error: crit-complete 27, crit-manifold 89, crit-distance 6, crit-angle 35, crit-folds 3
+  kept with defects by ours (meshed, not failed): 64; by defect: past deflection 12, turned + past deflection 1, turned 51
 
 parts the chain gives no triangles: with faces 0; with no faces 13 (GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION 13)
 
 parts with loose curves or points (curve items, wire bodies, point items): 13; whose curves or points no backend delivers: 0
 
-ours's time, CPU (the worker thread's) summed over parts: 2293.8 s; the slowest parts: CPU s, wall s, file, part, faces
-  69.9	72.5	../demos/aquarium.stpZ	#30843	58 faces
-  68.8	70.0	../demos/ender3-printer.stpZ	#442725	52 faces
-  60.7	63.3	../demos/ftc-23511-decode.stpZ	#153925	35 faces
-  47.0	47.0	../demos/sit-stand-ap242.stpZ	#1655	150 faces
-  46.6	46.7	../demos/sit-stand-ap203.stpZ	#1663	150 faces
-  46.2	46.2	../demos/sit-stand-ap214.stpZ	#1663	150 faces
-  44.7	45.8	../demos/ender3-printer.stpZ	#131637	348 faces
-  36.3	36.3	../demos/race-car.stpZ	#172440	2857 faces
-  30.2	32.2	../demos/ftc-23511-decode.stpZ	#154197	24 faces
-  26.7	26.7	../demos/automotive-engine.stpZ	#2404	323 faces
-  22.3	22.7	../demos/race-car.stpZ	#172878	2490 faces
-  21.6	21.6	../demos/automotive-engine.stpZ	#2422	343 faces
-  21.2	21.3	../demos/race-car.stpZ	#172353	478 faces
-  20.0	20.2	../demos/race-car.stpZ	#172338	392 faces
-  20.0	20.2	../demos/race-car.stpZ	#173505	1130 faces
+ours's time, CPU (the worker thread's) summed over parts: 2105.4 s; the slowest parts: CPU s, wall s, file, part, faces
+  63.9	64.0	../demos/ender3-printer.stpZ	#442725	52 faces
+  60.0	60.2	../demos/aquarium.stpZ	#30843	58 faces
+  53.1	53.1	../demos/ftc-23511-decode.stpZ	#153925	35 faces
+  42.0	42.1	../demos/sit-stand-ap214.stpZ	#1663	150 faces
+  42.0	42.1	../demos/sit-stand-ap242.stpZ	#1655	150 faces
+  42.0	42.1	../demos/sit-stand-ap203.stpZ	#1663	150 faces
+  35.2	35.2	../demos/ender3-printer.stpZ	#131637	348 faces
+  33.8	33.8	../demos/race-car.stpZ	#172440	2857 faces
+  25.3	25.4	../demos/automotive-engine.stpZ	#2404	323 faces
+  23.0	23.9	../demos/ftc-23511-decode.stpZ	#154197	24 faces
+  20.9	21.0	../demos/automotive-engine.stpZ	#2422	343 faces
+  20.8	22.5	../demos/race-car.stpZ	#172878	2490 faces
+  19.2	19.3	../demos/race-car.stpZ	#172353	478 faces
+  18.6	18.6	../demos/race-car.stpZ	#173505	1130 faces
+  18.2	18.4	../demos/race-car.stpZ	#172338	392 faces
 
 per surface kind: faces, failed by ours alone, holes after the fallback, kept with defects, withheld
   primitives (plane, cylinder, cone, sphere, torus): 190280 faces, failed 19, holes 0, kept 2, withheld 87
@@ -67,16 +67,16 @@ per surface kind: faces, failed by ours alone, holes after the fallback, kept wi
     torus: 12747 faces, failed 0, holes 0, kept 2, withheld 30
     cone: 9922 faces, failed 0, holes 0, kept 0, withheld 3
     sphere: 2611 faces, failed 0, holes 0, kept 0, withheld 3
-  the rest (free-form, swept, offset): 29573 faces, failed 30, holes 0, kept 68, withheld 60
-    bspline: 29573 faces, failed 30, holes 0, kept 68, withheld 60
+  the rest (free-form, swept, offset): 29573 faces, failed 33, holes 0, kept 62, withheld 67
+    bspline: 29573 faces, failed 33, holes 0, kept 62, withheld 67
 
 every face ours fails: file, part, face, surface, class: cause, after the fallback
   ../demos/aquarium.stpZ	#30942	#217762	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
   ../demos/cr10-printer.stpZ	#458998	#482062	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
   ../demos/cr10-printer.stpZ	#458998	#278902	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#458998	#432711	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
-  ../demos/cr10-printer.stpZ	#458998	#227141	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
   ../demos/cr10-printer.stpZ	#458998	#421378	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
+  ../demos/cr10-printer.stpZ	#423211	#380773	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#348552	#305320	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#348552	#398657	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#95319	#343719	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
@@ -85,20 +85,23 @@ every face ours fails: file, part, face, surface, class: cause, after the fallba
   ../demos/cr10-printer.stpZ	#392909	#102041	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#139956	#117468	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#139956	#368147	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
+  ../demos/cr10-printer.stpZ	#274197	#267669	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
+  ../demos/cr10-printer.stpZ	#125163	#411865	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#15093	#46835	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
   ../demos/cr10-printer.stpZ	#15093	#286593	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#15093	#162424	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
-  ../demos/cr10-printer.stpZ	#15093	#316590	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
   ../demos/cr10-printer.stpZ	#15093	#69304	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#164215	#3654	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it
   ../demos/cr10-printer.stpZ	#164215	#185875	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#164215	#210185	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
-  ../demos/cr10-printer.stpZ	#164215	#476472	bspline	boundary crossing: invalidModel: its boundary in (u, v) through its own point (an edge through an edge)	fallback meshes it
   ../demos/cr10-printer.stpZ	#164215	#74088	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
+  ../demos/cr10-printer.stpZ	#134478	#130027	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#59460	#199486	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#59460	#224338	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#172874	#389622	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#172874	#190505	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
+  ../demos/cr10-printer.stpZ	#17812	#212579	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
+  ../demos/cr10-printer.stpZ	#241132	#22009	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/ftc-23511-decode.stpZ	#154238	#849041	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
   ../demos/ftc-23511-decode.stpZ	#154200	#844973	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
   ../demos/ftc-23511-decode.stpZ	#154200	#844977	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
@@ -135,30 +138,24 @@ every face ours keeps with a defect: file, part, face, surface, defect: as said
   ../demos/automotive-engine.stpZ	#2393	#291000	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#458998	#403104	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#423211	#166342	bspline	turned: 3 triangles turned
-  ../demos/cr10-printer.stpZ	#423211	#380773	bspline	turned: 2 triangles turned
   ../demos/cr10-printer.stpZ	#423211	#55676	bspline	turned: 3 triangles turned
   ../demos/cr10-printer.stpZ	#348552	#43854	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#95319	#85735	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#392909	#166764	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#139956	#264210	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#274197	#33766	bspline	turned: 3 triangles turned
-  ../demos/cr10-printer.stpZ	#274197	#267669	bspline	turned: 2 triangles turned
   ../demos/cr10-printer.stpZ	#274197	#30355	bspline	turned: 3 triangles turned
   ../demos/cr10-printer.stpZ	#125163	#76668	bspline	turned: 3 triangles turned
-  ../demos/cr10-printer.stpZ	#125163	#411865	bspline	turned: 2 triangles turned
   ../demos/cr10-printer.stpZ	#125163	#388638	bspline	turned: 3 triangles turned
   ../demos/cr10-printer.stpZ	#15093	#159046	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#164215	#350785	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#134478	#278739	bspline	turned: 3 triangles turned
-  ../demos/cr10-printer.stpZ	#134478	#130027	bspline	turned: 2 triangles turned
   ../demos/cr10-printer.stpZ	#134478	#292651	bspline	turned: 3 triangles turned
-  ../demos/cr10-printer.stpZ	#59460	#480117	bspline	turned: 4 triangles turned
+  ../demos/cr10-printer.stpZ	#59460	#480117	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#172874	#144781	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#17812	#384601	bspline	turned: 3 triangles turned
-  ../demos/cr10-printer.stpZ	#17812	#212579	bspline	turned: 2 triangles turned
   ../demos/cr10-printer.stpZ	#17812	#95585	bspline	turned: 3 triangles turned
   ../demos/cr10-printer.stpZ	#241132	#127086	bspline	turned: 3 triangles turned
-  ../demos/cr10-printer.stpZ	#241132	#22009	bspline	turned: 2 triangles turned
   ../demos/cr10-printer.stpZ	#241132	#479620	bspline	turned: 3 triangles turned
   ../demos/lightarm.stpZ	#3773	#91425	bspline	turned: 1 triangles turned
   ../demos/neutron.stpZ	#1628	#77615	bspline	turned: 4 triangles turned
@@ -172,7 +169,7 @@ every face ours keeps with a defect: file, part, face, surface, defect: as said
   ../demos/race-car.stpZ	#172922	#1068176	bspline	turned: 6 triangles turned
   ../demos/race-car.stpZ	#172922	#1068185	bspline	turned: 3 triangles turned
   ../demos/race-car.stpZ	#172880	#1065569	bspline	turned: 1 triangles turned
-  ../demos/race-car.stpZ	#172878	#1063562	bspline	turned: 2 triangles turned
+  ../demos/race-car.stpZ	#172878	#1063562	bspline	turned: 2 triangles turned	withheld
   ../demos/race-car.stpZ	#172719	#1057813	bspline	turned: 7 triangles turned
   ../demos/race-car.stpZ	#172719	#1058218	bspline	turned: 6 triangles turned
   ../demos/race-car.stpZ	#172719	#1058227	bspline	turned: 7 triangles turned
@@ -218,6 +215,7 @@ every face withheld by the target: file, part, face, surface, criteria in error,
   ../demos/cr10-printer.stpZ	#458998	#278902	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#458998	#432711	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#458998	#421378	bspline	crit-complete	failed by ours
+  ../demos/cr10-printer.stpZ	#423211	#380773	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#348552	#305320	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#348552	#398657	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#95319	#343719	bspline	crit-complete	failed by ours
@@ -226,16 +224,21 @@ every face withheld by the target: file, part, face, surface, criteria in error,
   ../demos/cr10-printer.stpZ	#392909	#102041	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#139956	#117468	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#139956	#368147	bspline	crit-complete	failed by ours
+  ../demos/cr10-printer.stpZ	#274197	#267669	bspline	crit-complete	failed by ours
+  ../demos/cr10-printer.stpZ	#125163	#411865	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#15093	#286593	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#15093	#162424	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#15093	#69304	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#164215	#185875	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#164215	#210185	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#164215	#74088	bspline	crit-complete	failed by ours
+  ../demos/cr10-printer.stpZ	#134478	#130027	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#59460	#199486	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#59460	#224338	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#172874	#389622	bspline	crit-complete	failed by ours
   ../demos/cr10-printer.stpZ	#172874	#190505	bspline	crit-complete	failed by ours
+  ../demos/cr10-printer.stpZ	#17812	#212579	bspline	crit-complete	failed by ours
+  ../demos/cr10-printer.stpZ	#241132	#22009	bspline	crit-complete	failed by ours
   ../demos/ftc-23511-decode.stpZ	#154267	#852534	bspline	crit-manifold	meshed by ours
   ../demos/ftc-23511-decode.stpZ	#154264	#851677	plane	crit-manifold	meshed by ours
   ../demos/ftc-23511-decode.stpZ	#154239	#849093	torus	crit-manifold	meshed by ours
@@ -326,6 +329,7 @@ every face withheld by the target: file, part, face, surface, criteria in error,
   ../demos/race-car.stpZ	#173094	#1076509	plane	crit-manifold	meshed by ours
   ../demos/race-car.stpZ	#172945	#1070826	bspline	crit-distance, crit-angle	meshed by ours
   ../demos/race-car.stpZ	#172945	#1070834	bspline	crit-distance, crit-angle	meshed by ours
+  ../demos/race-car.stpZ	#172878	#1063562	bspline	crit-angle	meshed by ours
   ../demos/race-car.stpZ	#172878	#1063635	sphere	crit-manifold	meshed by ours
   ../demos/race-car.stpZ	#172651	#1055434	bspline	crit-distance, crit-angle	meshed by ours
   ../demos/race-car.stpZ	#172651	#1055468	bspline	crit-distance, crit-angle	meshed by ours
@@ -342,10 +346,10 @@ every face withheld by the target: file, part, face, surface, criteria in error,
   ../demos/so101-arm.stpZ	#1734	#156589	sphere	crit-folds	meshed by ours
   ../demos/so101-arm.stpZ	#1734	#156594	sphere	crit-folds	meshed by ours
 
-ours's faces over their patch (mesh area over the surface's under it), record only: 1 % or more 2458, 2 % or more 348, 5 % or more 52
+ours's faces over their patch (mesh area over the surface's under it), record only: 1 % or more 2460, 2 % or more 348, 5 % or more 52
   each 2 % or more: file, part, face, ratio, triangles
-  ../demos/so101-arm.stpZ	#1734	#156589	10760587600.00000	11
-  ../demos/so101-arm.stpZ	#1734	#156594	10758530600.00000	11
+  ../demos/so101-arm.stpZ	#1734	#156589	10760611900.00000	11
+  ../demos/so101-arm.stpZ	#1734	#156594	10758664500.00000	11
   ../demos/so101-arm.stpZ	#1734	#156593	7661061180.00000	11
   ../demos/race-car.stpZ	#172522	#1049683	18.80886	2
   ../demos/race-car.stpZ	#172482	#1046216	18.80886	2
