@@ -8764,7 +8764,7 @@ await check('control folders', async () => {
       shown: string } } };
   const a = r.after, t = r.then, j = JSON.stringify({ a, t });
   expect(a.file.join() === 'Open file...,Open File Subtree...,Load Demo or URL...,Save original...,Export...,'
-    + 'About...,Settings...',
+    + 'Save Appearance...,Open Appearance...,About...,Settings...',
     `File: ${j}`);
   expect(a.view.join() === 'Show the tree,Faces, edges, curves, vertices,Render edges,Render vertices,' +
     'Triangle edges,Mesh edge detection...,Screenshot...,Link to this view...,Enter fullscreen,Zoom all,' +
@@ -8796,13 +8796,15 @@ await check('control folders', async () => {
     ['Lighting', true, ['Antialiasing (SMAA)', 'Shininess', 'Specular', 'Ambient light', 'Headlight',
       'Ambient occlusion', 'AO method', 'AO quality', 'AO intensity', 'AO radius (pixels)', 'Depth-peeled transparency',
       'Maximum layers', 'Reset lighting to defaults']],
+    ['Import', true, ['Drop degenerate triangles', 'Repair nested edges (STEP)', 'Crease angle (3MF, STL, OBJ)',
+      'Use Import Defaults']],
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Describe the target...', 'Profile',
       'Deflection (mm) (off)', 'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)',
       'Min triangle corner (degrees)', 'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)',
       'Triangle cap', 'Workers', 'Defaults']]]),
     `Settings: its controls, then Interaction, Section, Appearances, Lighting (antialiasing first, its defaults ` +
-    `last), B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
+    `last), Import, B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
     && !t.off.full && t.off.label === 'Enter fullscreen' && t.off.shown === 'Enter fullscreen',
     `one fullscreen button, saying which way it goes: ${j}`);
@@ -14715,7 +14717,7 @@ await check('export meshing recorded', async () => {
 });
 // SMLib chosen as the backend gets tess-kerne as its fallback where the fallback was the default (kerne-cli convert's),
 // and back to SMLib for another backend; a fallback chosen stays. Likewise the timeout with the target (analysis's
-// 900 s, else 120). In Settings and in Export's B-rep meshing....
+// 900 s, else 120). In Settings and in Export's B-rep meshing... (its target the dialog's).
 await check('fallback and timeout follow', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -14751,12 +14753,17 @@ await check('fallback and timeout follow', async () => {
       s.dispatchEvent(new Event('change'));
       exported.push(b + '/' + select('Fallback').selectedOptions[0].textContent);
     }
-    const t = select('Target');
-    t.value = [...t.options].find((o) => o.textContent === 'Analysis').value;
-    t.dispatchEvent(new Event('change'));
-    exported.push([...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
-      === 'Timeout (s, 0: none)').querySelector('input').value);
     m.querySelector('button[value=cancel]').click();
+    await waitFor(() => !dialog('exportMeshing'));
+    // (The target at the dialog's top level: B-rep meshing... opened again, its timeout analysis's.)
+    const t = d.querySelector('select[data-key=target]');
+    t.value = 'analysis';
+    t.dispatchEvent(new Event('change'));
+    d.querySelector('button[data-key=meshing]').click();
+    const m2 = await waitFor(() => dialog('exportMeshing'));
+    exported.push([...m2.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+      === 'Timeout (s, 0: none)').querySelector('input').value);
+    m2.querySelector('button[value=cancel]').click();
     await waitFor(() => !dialog('exportMeshing'));
     d.querySelector('button[value=cancel]').click();
     await done;
