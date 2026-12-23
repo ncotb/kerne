@@ -100,6 +100,8 @@ interface FormatOptions {
   unit?: number;
   /** STL: ASCII rather than binary. */
   stlAscii: boolean;
+  /** OBJ: its up axis, Y (the usual) or the scene's Z. */
+  objUp: 'y' | 'z';
 }
 
 interface Written {
@@ -181,7 +183,7 @@ const FORMATS: Record<string, Format> = {
     refuses: ['unlit-lines', 'double-sided', 'keep-empty', 'extras'],
     notForName: 'obj',
     write: (scene, view, o) => {
-      const r = obj(scene, view, { mtl: o.sidecar, hidden: o.keepHidden ? 'keep' : 'omit',
+      const r = obj(scene, view, { mtl: o.sidecar, up: o.objUp, hidden: o.keepHidden ? 'keep' : 'omit',
         ...(o.unit !== undefined ? { unit: o.unit } : {}) });
       return { chunks: r.chunks, ...(r.mtl ? { sidecar: r.mtl } : {}), diagnostics: r.diagnostics };
     },
@@ -344,6 +346,7 @@ ${PROFILE_LINES}
       --3mf-surfaces       3MF: meshes that aren't closed manifolds, and parts the source says are open, as
                            surface objects instead of left out
       --stl-ascii          STL: ASCII rather than binary
+      --obj-up <y|z>       OBJ: the up axis written, Y (the default: as most OBJ readers take it) or the model's Z
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
       --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
@@ -558,6 +561,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         '3mf-assembly': { type: 'boolean', default: false },
         '3mf-surfaces': { type: 'boolean', default: false },
         'stl-ascii': { type: 'boolean', default: false },
+        'obj-up': { type: 'string' },
         'step-schema': { type: 'string' },
         encoding: { type: 'string' },
         subtree: { type: 'string' },
@@ -664,6 +668,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     return no('onlyFor', { option: 'gltf-separate-bin', format: 'gltfFile' });
   }
   if (o['stl-ascii'] && formatName !== 'stl') return no('onlyFor', { option: 'stl-ascii', format: 'stl' });
+  const objUp = o['obj-up'] ?? 'y';
+  if (objUp !== 'y' && objUp !== 'z') return no('notAllowed', { option: 'obj-up', given: objUp, allowed: ['y', 'z'] });
+  if (o['obj-up'] !== undefined && formatName !== 'obj') return no('onlyFor', { option: 'obj-up', format: 'obj' });
   const refused = format.refuses?.find((f) => o[f]);
   if (refused) return no('notFor', { option: refused, format: format.notForName! });
   const stepGiven = (['step-schema', 'step-meshes'] as const).find((f) => o[f] !== undefined && o[f] !== false);
@@ -1107,7 +1114,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
       meshRecords: o['mesh-records'],
       compression, dracoBits, instancing: o['gltf-instancing'], manifold: o['gltf-manifold'],
-      keepEmpty: o['keep-empty'], stepSchema, stlAscii: o['stl-ascii'],
+      keepEmpty: o['keep-empty'], stepSchema, stlAscii: o['stl-ascii'], objUp,
       // (STEP has a target only with --step-meshes.)
       ...(target ? { stepMeshes: target.name } : {}), ...(unit !== undefined ? { unit } : {}),
     });

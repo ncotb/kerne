@@ -131,6 +131,17 @@ test('convert: the B-rep options refused with mesh input; STL\'s and OBJ\'s opti
     { option: 'gltf-separate-bin', format: 'gltf' }]);
   assert.deepEqual(refusal(await run([files.stl, '-o', o, '--unlit-lines'])), [1, 'notFor',
     { option: 'unlit-lines', format: 'obj' }]);
+  // --obj-up z: the model's Z up written, read back as Z up the same placed triangles; Y (the default) otherwise.
+  const zUp = at('z.obj');
+  assert.equal((await run([files.stl, '-o', zUp, '-q', '--obj-up', 'z'])).code, 0);
+  const objBack = async (f: string, up: 'y' | 'z') => placedTriangles(await importModel({ format: 'obj',
+    bytes: new Uint8Array(fs.readFileSync(f)) }, { obj: { up, unit: 1000 } }));
+  assert.deepEqual(await objBack(zUp, 'z'), await objBack(o, 'y'));
+  assert.notDeepEqual(await objBack(zUp, 'y'), await objBack(o, 'y'));
+  assert.deepEqual(refusal(await run([files.stl, '-o', zUp, '--obj-up', 'x'])), [1, 'notAllowed',
+    { option: 'obj-up', given: 'x', allowed: ['y', 'z'] }]);
+  assert.deepEqual(refusal(await run([files.stl, '-o', at('z.stl'), '--obj-up', 'z'])), [1, 'onlyFor',
+    { option: 'obj-up', format: 'obj' }]);
   // STEP from mesh input: its meshes, without --step-meshes; so not AP214.
   assert.deepEqual(refusal(await run([files.stl, '-o', at('c.stp'), '--step-schema', 'ap214'])), [1, 'needs',
     { option: 'step-schema', needs: 'ap242' }]);

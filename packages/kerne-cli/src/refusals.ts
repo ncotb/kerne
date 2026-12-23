@@ -24,14 +24,15 @@ export interface RefusalData {
   unknownFormat: { format: string };
   /** A value not among those an option takes. */
   notAllowed: { option: 'gltf-compression' | 'step-schema' | 'unit' | 'heal-on' | 'heal-off' | 'encoding' | 'backend'
-    | 'fallback' | 'profile' | 'run-as' | 'input-format' | 'failing-parts'; given: string; allowed: string[] };
+    | 'fallback' | 'profile' | 'run-as' | 'input-format' | 'failing-parts' | 'obj-up'; given: string;
+    allowed: string[] };
   /** A number an option refuses: not positive, negative, not whole, out of its range, past its most. */
   badNumber: { option: string; rule: 'positive' | 'nonNegative' | 'whole' | 'range' | 'atMost'; min?: number;
     max?: number };
   /** An option that needs another, or a setting it lacks. */
   needs: { option: string; needs: 'draco' | 'ap242' | 'cache' | 'meshes' | 'kerne' | 'extras' | 'notDraco' };
   /** An option for other formats' output: glTF (glb and gltf), gltf alone (its separate buffer), 3MF or STEP. */
-  onlyFor: { option: string; format: 'gltf' | 'gltfFile' | '3mf' | 'step' | 'stl' };
+  onlyFor: { option: string; format: 'gltf' | 'gltfFile' | '3mf' | 'step' | 'stl' | 'obj' };
   /** An option that doesn't apply to this output's format. */
   notFor: { option: string; format: '3mf' | 'step' | 'stl' | 'obj' };
   /**
