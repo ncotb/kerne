@@ -33,12 +33,19 @@
 // back as it is (heal: false): the round trip tests the writer and the reader, and healing again what was healed is
 // heal_again.ts's. What the writer can't put in STEP and only healing makes (edges' and vertices' tolerances, edges'
 // parameter ranges: export.stepWrite's edgeTolerance, vertexTolerance, edgeRange) is counted apart as expected.
+// Failures, exit 1 (each kind's count printed after the tallies, under "failures"): what (1), (2), (2d) and (3)
+// fail, a throw, and a diagnostic of the export, the binding or the read-back that isn't expected. Expected, tallied
+// only: what's told apart above; export kinds marked expected (healing's or STEP's losses, B-rep parts unmeshed);
+// export.stepWrite's model defects (MODEL_DEFECTS: what the model has, written as STEP can hold it), the binding's
+// diagnostics at what they name or what that refers to, and the vertices OCCT places otherwise at the ends of an edge
+// they name; export.faceMaterialMissing at a face an import.brep diagnostic's data names as left out; a read-back
+// diagnostic the original's import has too (the input's).
 // Usage: node --max-old-space-size=12000 corpus_checks/step_roundtrip.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { CURVE_KIND, decode, openBrep, rowCount, SURFACE_KIND, type BrepData } from '../packages/cad-brep/src/index.ts';
-import { hasCode, LENGTH_UNITS, meshDeflections, partInstances, placedName, type Mat4, type Scene }
+import { type Diagnostic, hasCode, LENGTH_UNITS, meshDeflections, partInstances, placedName, type Mat4, type Scene }
   from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { exportStep, type StepSchema } from '../packages/step-export/src/index.ts';
@@ -75,7 +82,8 @@ const fresh = () => ({ probeParts: 0, probePoints: 0, probeHist: PROBE_BINS.map(
   probeFarthest: [] as string[], files: 0, skipped: 0, placed: 0, same: 0, parts: 0, modelsSame: 0, bytes: 0,
   exportMs: 0,
   occtFiles: 0, occtVertices: 0, occtFound: 0, occtMeshes: 0, occtSame: 0, oracleBoth: 0, oracleAgree: 0, planted: 0,
-  plantedSeen: [0, 0, 0], plantedMissed: [] as string[], tally: new Map() as Tally });
+  plantedSeen: [0, 0, 0], plantedMissed: [] as string[], tally: new Map() as Tally,
+  failed: new Map<string, number>() });
 type Result = ReturnType<typeof fresh>;
 
 const concat = (cs: Iterable<Uint8Array>) => {
@@ -169,6 +177,14 @@ function angled(m: BrepData): BrepData {
 
 /** export.stepWrite's problems only a healed model has, which STEP has no place for. */
 const HEALED_ONLY = new Set(['edgeTolerance', 'vertexTolerance', 'edgeRange']);
+/** export.stepWrite's problems STEP has no place for, which the import can give a model too. */
+const NOT_IN_STEP = new Set(['coedgeRange', 'faceTolerance']);
+/**
+ * export.stepWrite's problems with the model it's given (an edge without a curve or a vertex, a face without loops, a
+ * solid whose shell is open): what the model has, written as STEP can hold it, not the writer's. The written file's
+ * bind diagnostics at what they name (or at what refers to it there) are theirs too.
+ */
+const MODEL_DEFECTS = new Set(['edgeUnset', 'edgeNoVertex', 'pcurvesNo3d', 'faceNoLoops', 'shellOpen']);
 
 // A part without a B-rep written as its file mesh, chosen as kerne-cli convert chooses it; meshes asked for its sake
 // only (a B-rep part is written without one: what's checked is the B-rep's round trip).
@@ -336,12 +352,15 @@ export const check: FileCheck<undefined, Result> = {
   },
   async file(file, _job, ctx) {
     const R = fresh();
+    // (Each kind tallied; a failure's counted in `failed` too, by the call: what's told apart or the input's is
+    // note's, what's the writer's or the reader's failure's.)
     const note = (k: string, ex: string) => {
       const t = R.tally.get(k) ?? { n: 0, ex: [] };
       t.n++;
       if (t.ex.length < EXAMPLES) t.ex.push(ex);
       R.tally.set(k, t);
     };
+    const failure = (k: string, ex: string) => { note(k, ex); R.failed.set(k, (R.failed.get(k) ?? 0) + 1); };
     const bytes = new Uint8Array(fs.readFileSync(file));
     if (bytes.length > maxMB * 1e6) { R.skipped++; return R; }
     R.files++;
@@ -368,30 +387,54 @@ export const check: FileCheck<undefined, Result> = {
     const written = concat(x.chunks);
     R.exportMs += performance.now() - t0;
     R.bytes += written.length;
+    // (The model's defects the writer names, by their ids; the faces the import left out, by the original's
+    // diagnostics' data.)
+    const modelDefect = (d: Diagnostic) => hasCode(d, 'export.stepWrite') && MODEL_DEFECTS.has(d.data.problem);
+    const defectIds = new Set(x.diagnostics.flatMap((d) => (modelDefect(d) && hasCode(d, 'export.stepWrite')
+      ? d.data.ids : [])));
+    const leftOut = new Set(a.diagnostics.flatMap((d) => hasCode(d, 'import.brep') && 'problem' in d.data
+      && (d.data.problem.kind === 'faceNoSurface' || (d.data.problem.kind === 'missing'
+        || d.data.problem.kind === 'unsupported') && d.data.problem.what === 'face') ? d.data.ids : []));
+    const leftOutFace = (d: Diagnostic) => hasCode(d, 'export.faceMaterialMissing') && leftOut.has(d.data.face);
     for (const d of x.diagnostics) {
       const healedOnly = hasCode(d, 'export.stepWrite') && HEALED_ONLY.has(d.data.problem);
+      const notInStep = hasCode(d, 'export.stepWrite') && NOT_IN_STEP.has(d.data.problem);
       // (Meshes are asked for the parts without a B-rep, written as their file mesh; the B-rep parts aren't meshed
       // here, so each says it has none.)
       const unmeshed = hasCode(d, 'export.partNoMesh') && a.parts[d.data.part]?.brep !== undefined;
       const why = healedOnly ? '(expected: healing\'s, not in STEP) '
-        : unmeshed ? '(expected: B-rep parts not meshed here) ' : '';
-      note(`export ${why}${diagnosticKey(d)}`, `${name}: ${d.message}`);
+        : notInStep ? '(expected: not in STEP) ' : unmeshed ? '(expected: B-rep parts not meshed here) ' : '';
+      (why || modelDefect(d) || leftOutFace(d) ? note : failure)(`export ${why}${diagnosticKey(d)}`,
+        `${name}: ${d.message}`);
     }
     const bound = await openModel(parseStep(written));
-    for (const d of bound.diagnostics) note(`bind: ${diagnosticKey(d)}`, `${name}: ${d.message}`);
+    for (const d of bound.diagnostics) failure(`bind: ${diagnosticKey(d)}`, `${name}: ${d.message}`);
+    // (At a model defect the writer named, or at what one refers to (an edge's surface curve): the model's, written
+    // as it is.)
+    const atDefect = new Set<number>();
+    for (const id of defectIds) {
+      const q = bound.resolve(id);
+      if (q < 0) continue;
+      atDefect.add(q);
+      for (const r of bound.file.index.refsOf(q)) { const t = bound.resolve(r); if (t >= 0) atDefect.add(t); }
+    }
     for (let p = 0; p < bound.file.count; p++) for (const d of bound.bind(p, { check: true }).diagnostics) {
-      note(`bind ${diagnosticKey(d)}`, `${name} #${bound.file.index.ids[p]}: ${d.message}`);
+      (atDefect.has(p) ? note : failure)(`bind ${diagnosticKey(d)}`, `${name} #${bound.file.index.ids[p]}: `
+        + d.message);
     }
     const { scene: b, model: modelB } = await importStep(written,
       { ...importProgress(ctx), heal: { heal: false } });
+    // (A diagnostic the original's import has too is the input's, carried through.)
+    const inA = new Set(a.diagnostics.map(diagnosticKey));
     for (const d of b.diagnostics) {
-      if (d.severity !== 'info') note(`read back ${diagnosticKey(d)}`, `${name}: ${d.message}`);
+      if (d.severity !== 'info') (inA.has(diagnosticKey(d)) ? note : failure)(`read back ${diagnosticKey(d)}`,
+        `${name}: ${d.message}`);
     }
 
     // (1) The scenes.
     const after = placements(b);
     R.placed += before.length;
-    const fail1 = (k: string, ex: string) => { if (planted) seen[0] = true; else note(`(1) ${k}`, ex); };
+    const fail1 = (k: string, ex: string) => { if (planted) seen[0] = true; else failure(`(1) ${k}`, ex); };
     if (after.length !== before.length) {
       fail1('placed part counts differ', `${name}: ${before.length}, ${after.length}`);
     }
@@ -446,7 +489,7 @@ export const check: FileCheck<undefined, Result> = {
     // (2) OCCT: the written file as our scene has it (vertices placed, colours); its two readings compared.
     if (bytes.length <= occtMb * 1e6) {
       const [oa, ob] = [await readOcct(bytes), await readOcct(written)];
-      const fail2 = (k: string, ex: string) => { if (planted) seen[1] = true; else note(`(2) ${k}`, ex); };
+      const fail2 = (k: string, ex: string) => { if (planted) seen[1] = true; else failure(`(2) ${k}`, ex); };
       if (!ob.success) {
         // (occt-import-js's OCCT reads no tessellated geometry: a file of it alone fails, one with more besides is read
         // with no meshes.)
@@ -496,19 +539,30 @@ export const check: FileCheck<undefined, Result> = {
         for (const inst of partInstances(a)) {
           const m = a.parts[inst.part]!.brep?.model, t = inst.transform;
           if (!m) continue;
-          let missing = 0, missingBoth = 0;
+          // (The vertices an edge the writer named a model defect ends at: written as the model has them, so OCCT
+          // may place them otherwise.)
+          const atDefect = new Set<number>();
+          for (let e = 0; e < rowCount(m, 'edge'); e++) {
+            const x = decode.edge(m, e);
+            if (x.id === undefined || !defectIds.has(x.id)) continue;
+            if (x.start !== undefined) atDefect.add(x.start);
+            if (x.end !== undefined) atDefect.add(x.end);
+          }
+          let missing = 0, missingBoth = 0, missingDefect = 0;
           for (let v = 0; v < rowCount(m, 'vertex'); v++) {
             const [x, y, z] = decode.vertex(m, v).point;
             if (!Number.isFinite(x)) continue;
             R.occtVertices++;
             const w = [0, 1, 2].map((k) => t[k]! * x! + t[4 + k]! * y! + t[8 + k]! * z! + t[12 + k]!);
             if (found(w[0]!, w[1]!, w[2]!)) R.occtFound++;
-            else if (foundBefore(w[0]!, w[1]!, w[2]!)) missing++;
+            else if (foundBefore(w[0]!, w[1]!, w[2]!)) { if (atDefect.has(v)) missingDefect++; else missing++; }
             else missingBoth++;
           }
           const where = `${name} ${inst.path.join('/')} ${a.parts[inst.part]!.name}`;
           if (missing) fail2(`placed vertices not among OCCT's${inst.visible ? '' : ' (a hidden placement)'}, but `
             + 'among its of the original', `${where}: ${missing}`);
+          if (missingDefect) note('(2) placed vertices not among OCCT\'s, but among its of the original (expected: '
+            + 'the ends of an edge the writer named a model defect)', `${where}: ${missingDefect}`);
           if (missingBoth && !planted) note('(2c) placed vertices among OCCT\'s of neither file', `${where}: `
             + `${missingBoth}`);
           else if (missingBoth) seen[1] = true;
@@ -603,7 +657,7 @@ export const check: FileCheck<undefined, Result> = {
           for (const e of d.data.edges) rebuilt.add(e.edge.id);
         }
       }
-      const fail = (k: string, ex: string) => { if (planted) seen[1] = true; else note(`(2d) ${k}`, ex); };
+      const fail = (k: string, ex: string) => { if (planted) seen[1] = true; else failure(`(2d) ${k}`, ex); };
       for (const part of a.parts) {
         const id = part.sources[0]?.id;
         if (!part.brep || id === undefined || !models.has(id)) continue;
@@ -713,14 +767,14 @@ export const check: FileCheck<undefined, Result> = {
       if (m.surface.kind[m.face.surface[f]!] === SURFACE_KIND.cone) trustedCone = true;
       if (!trusted(q)) {
         if (planted) seen[2] = true;
-        else note(`(3) trusted on the original only: ${q.ok ? q.flags.join(', ') || 'error' : unsupportedKey(q)}`,
+        else failure(`(3) trusted on the original only: ${q.ok ? q.flags.join(', ') || 'error' : unsupportedKey(q)}`,
           `${name} #${id}${q.ok ? '' : `: ${q.reason}`}`);
         continue;
       }
       R.oracleBoth++;
       if (Math.abs(p.area - q.area) <= 1e-7 * p.area + p.error + q.error) R.oracleAgree++;
       else if (planted) seen[2] = true;
-      else note('(3) areas differ', `${name} #${id}: ${p.area}, ${q.area}`);
+      else failure('(3) areas differ', `${name} #${id}: ${p.area}, ${q.area}`);
     }
 
     if (planted) {
@@ -742,7 +796,9 @@ if (import.meta.main) {
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
     argv, (f, out) => {
       if ('error' in out) {
-        all.tally.set(`threw: ${out.error.split('\n')[0]}`, { n: 1, ex: [shortName(f)] });
+        const k = `threw: ${out.error.split('\n')[0]}`;
+        all.tally.set(k, { n: 1, ex: [shortName(f)] });
+        all.failed.set(k, (all.failed.get(k) ?? 0) + 1);
       } else addInto(all, out.result);
     });
   const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
@@ -771,4 +827,10 @@ if (import.meta.main) {
   for (const [k, v] of [...all.tally].sort((x, y) => y[1].n - x[1].n || (x[0] < y[0] ? -1 : 1))) {
     console.log(String(v.n).padStart(8), k, ' e.g.', v.ex.join('; '));
   }
+  // (The kinds above that are failures: the writer's or the reader's, not told apart nor the input's.)
+  const failed = [...all.failed].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1));
+  console.log(`failures ${failed.reduce((n, [, k]) => n + k, 0)}`);
+  for (const [k, n] of failed) console.log(String(n).padStart(8), k);
+  // (A planted run's failures are its plants': plantVerdict decides.)
+  if (!plant && failed.length) process.exitCode = 1;
 }
