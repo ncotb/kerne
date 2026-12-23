@@ -14979,6 +14979,76 @@ await check('import choices', async () => {
   expect(again.triangles === 2 && again.normals > 2, `the setting, then Mesh again: read again, smooth: ${j}`);
   return undefined;
 });
+// Parity with kerne-cli (the parity plan's check): each format exported from the viewer, its dialog's defaults, and
+// kerne-cli convert run on the same file with its own defaults, the same bytes (exports are deterministic): a B-rep
+// model (healed, as both heal by default: heal=1, the check's pages otherwise not) and a mesh model, each file and the
+// one written beside it (an OBJ's MTL). PARITY_PLANT, `<format>:<options>`, changes that format's options on
+// kerne-cli's side alone (the check's own planted bug: it then fails).
+const PARITY_FORMATS = ['glb', 'gltf', '3mf', 'stl', 'obj', 'step'] as const;
+async function viewerExports(file: string): Promise<Record<string, { name: string; b64: string }[]>> {
+  const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}&heal=1&check`, `(async () => {
+    await cadViewer.ready; await cadViewer.idle();
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const waitFor = async (f) => { for (let i = 0; i < 1200; i++) { const x = f(); if (x) return x; await frame(); } };
+    const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+    const files = [];
+    window.showSaveFilePicker = async (o) => {
+      const f = { name: o.suggestedName };
+      files.push(f);
+      return { createWritable: async () => ({ write: async (d) => { f.bytes = new Uint8Array(await d.arrayBuffer()); },
+        close: async () => {} }) };
+    };
+    const b64 = (b) => { let s = ''; for (let i = 0; i < b.length; i += 0x8000) {
+      s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); } return btoa(s); };
+    const out = {};
+    for (const format of ${JSON.stringify(PARITY_FORMATS)}) {
+      files.length = 0;
+      const done = exp.getValue().call(exp.object);
+      const d = await waitFor(() => dialog('export'));
+      const s = d.querySelector('select[data-key=format]');
+      s.value = format; s.dispatchEvent(new Event('change'));
+      d.querySelector('button.primary').click();
+      if (format === 'obj') (await waitFor(() => dialog('saveBin'))).querySelector('button.primary').click();
+      await done;
+      await cadViewer.idle();
+      out[format] = files.map((f) => ({ name: f.name, b64: b64(f.bytes) }));
+    }
+    return out;
+  })()`);
+  return r.after as Record<string, { name: string; b64: string }[]>;
+}
+/** kerne-cli convert's files for `file` into each format (the output named as the viewer names it). */
+function cliExports(file: string, names: Record<string, string[]>): Record<string, Buffer[]> {
+  const dir = fs.mkdtempSync(path.join(tmp, 'parity-'));
+  const [planted, ...plant] = process.env.PARITY_PLANT?.split(/[: ]/) ?? [];
+  const out: Record<string, Buffer[]> = {};
+  for (const format of PARITY_FORMATS) {
+    const [main, ...beside] = names[format]!;
+    execFileSync(process.execPath, [path.join(repo, 'packages/kerne-cli/bin/kerne-cli.ts'), 'convert',
+      path.join(content, file), '-o', path.join(dir, main!), '-q', ...format === planted ? plant : []],
+    { stdio: ['ignore', 'ignore', 'pipe'] });
+    out[format] = [main!, ...beside].map((n) => fs.readFileSync(path.join(dir, n)));
+  }
+  return out;
+}
+for (const file of ['as1.stp', 'as1.glb']) {
+  await check(`parity with kerne-cli: ${file}`, async () => {
+    const v = await viewerExports(file);
+    const names = Object.fromEntries(PARITY_FORMATS.map((f) => [f, (v[f] ?? []).map((x) => x.name)]));
+    const c = cliExports(file, names);
+    const differ = PARITY_FORMATS.flatMap((f) => (v[f] ?? []).flatMap((x, k) => {
+      const a = Buffer.from(x.b64, 'base64'), b = c[f]![k]!;
+      if (a.equals(b)) return [];
+      let at = 0;
+      while (at < a.length && a[at] === b[at]) at++;
+      return [`${x.name}: viewer ${a.length} bytes, kerne-cli ${b.length}, first difference at ${at}`];
+    }));
+    expect(PARITY_FORMATS.every((f) => (v[f]?.length ?? 0) === (f === 'obj' ? 2 : 1)) && !differ.length,
+      `the same bytes: ${JSON.stringify({ names, differ })}`);
+    return undefined;
+  });
+}
 await check('export: the worker lost', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

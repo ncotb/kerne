@@ -8,8 +8,8 @@ import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 import { LENGTH_UNITS, TARGET_NAMES } from '@ncotb/cad-scene';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { showDialog } from './dialog.ts';
-import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest, writesMeshes }
-  from './export-formats.ts';
+import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest,
+  stepMeshesOf, writesMeshes } from './export-formats.ts';
 import { BACKEND_NAMES, fallbackFor, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings, timeoutFor }
   from './tessellation.ts';
 
@@ -62,10 +62,12 @@ const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' 
 
 /**
  * Asks for a format and its options, starting from `start`; undefined if cancelled. `viewers` is the meshing an
- * export of a format meets unless B-rep meshing... chooses one (exportMeshingOf with the viewer's settings).
+ * export of a format meets unless B-rep meshing... chooses one (exportMeshingOf with the viewer's settings). `brep`:
+ * whether the model has B-rep parts; without, STEP always writes its meshes (as kerne-cli convert from mesh input),
+ * shown checked and fixed, not remembered (stepMeshesOf).
  */
-export async function askExport(start: ExportChoice, viewers: (format: ExportFormat) => ExportMeshing):
-  Promise<ExportChoice | undefined> {
+export async function askExport(start: ExportChoice, viewers: (format: ExportFormat) => ExportMeshing,
+  brep = true): Promise<ExportChoice | undefined> {
   const c: ExportChoice = { ...start };
   const box = document.createElement('div');
   const format = document.createElement('select');
@@ -174,9 +176,10 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   box.append(comp, bitsRow);
   const show = () => {
     const f = EXPORT_FORMATS[c.format];
-    meshingButton.disabled = !writesMeshes(c);
+    const writes = writesMeshes(stepMeshesOf(c, brep));
+    meshingButton.disabled = !writes;
     const m = c.meshing ?? viewers(c.format);
-    meshingNote.textContent = !writesMeshes(c) ? 'no meshes written' : `meshes for ${m.target}, ${m.profile === 'custom'
+    meshingNote.textContent = !writes ? 'no meshes written' : `meshes for ${m.target}, ${m.profile === 'custom'
       ? `${m.linearDeflection} mm, ${m.angularDeflection} deg` : m.profile}${c.meshing ? ' (chosen here)'
       : ' (the viewer\'s)'}`;
     const ap242 = f.step && c.stepSchema === 'ap242';
@@ -185,7 +188,8 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
         (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf) ||
         (when === 'meshes' && !f.step) || ((when === 'extras' || when === 'records') && (f.gltf || f.threemf)) ||
         ((when === 'stepMeshes' || when === 'records') && ap242));
-      if (when === 'records') input.disabled = f.step ? !c.stepMeshes : !c.extras;
+      if (when === 'records') input.disabled = f.step ? !c.stepMeshes && brep : !c.extras;
+      if (when === 'stepMeshes') Object.assign(input, { disabled: !brep, checked: c.stepMeshes || !brep });
     }
     schemaRow.hidden = !f.step;
     stlRow.hidden = !f.stl;

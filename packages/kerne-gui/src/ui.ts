@@ -45,7 +45,7 @@ import { gnomonShown } from './gnomon.ts';
 import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
   type Source } from './sources.ts';
 import { askExport, rememberedExport, setExportMeshing, typedPast, type TypedRange } from './export-dialog.ts';
-import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, writesMeshes } from './export-formats.ts';
+import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, stepMeshesOf, writesMeshes } from './export-formats.ts';
 import { shownEdits } from './export-shown.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
@@ -633,13 +633,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (!src || !nodes || !graph) return;
     if (viewer.loading) return say(`${src.name}: still loading; export once it's meshed`, true);
     const was = rememberedExport().meshing;
-    const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f));
+    const brep = graph.scene.parts.some((p) => p.brep);
+    const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f),
+      brep);
     if (!choice) return;
     // (B-rep meshing...'s choice, kept for the page's later exports: recorded, so a replay keeps it too.)
     if (choice.meshing && JSON.stringify(choice.meshing) !== JSON.stringify(was)) {
       hooks.onEvent?.({ type: 'exportMeshing', meshing: { ...choice.meshing } });
     }
-    const { shown, meshing, ...options } = choice;
+    const { shown, meshing, ...options } = stepMeshesOf(choice, brep);
     const f = EXPORT_FORMATS[choice.format];
     // The model's name without its extension (.stpZ, .glb, ...), or the node's.
     const base = (nodeName && choice.subtree ? nodeName.replace(/[\\/:*?"<>|]/g, '_') : src.name.replace(/\.[^.]*$/,

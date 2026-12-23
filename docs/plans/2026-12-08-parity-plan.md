@@ -68,6 +68,15 @@ Decision 2 (within this phase): whether the differences that look deliberate sta
 
 Optional in this phase: the importers' options in both (`dropDegenerate`, `repairNestedEdges`, 3MF's crease angle), which neither exposes today.
 
+**As built:**
+- **The format table:** `@ncotb/importers` (`INPUT_FORMATS`, `formatOf`, `resourcesNamed`, `importModel`), used by kerne-cli convert and the viewer's model worker. Every input format is in kerne-cli: STEP, glTF, GLB, 3MF, STL and OBJ (three.js JSON was removed), with `--input-format`. Mesh input passes through, the B-rep options refused (`needsBrep`), and STEP output from it writes its meshes.
+- **The importers' choices,** in both by one name each: `ImportChoices` (`withImportChoices`, `DEFAULT_IMPORT_CHOICES`).
+  - kerne-cli: `--no-drop-degenerate`, `--no-repair-nested-edges` (refused with mesh input) and `--crease-angle` (0 to 180 degrees; refused, `needsCreases`, where the input's file gives its normals: STEP, glTF, GLB).
+  - The viewer: Settings' **Import** and the address's `dropDegenerate=`, `repairNestedEdges=`, `creaseAngle=`; Mesh again loads the file again where they changed.
+- **The viewer's STEP export from a model without B-rep parts** always writes its meshes, as kerne-cli does.
+- **The check:** the browser checks `parity with kerne-cli: as1.stp` (a B-rep model, healed) and `: as1.glb` (a mesh model). Each exports every output format (GLB, glTF, 3MF, STL, OBJ with its MTL, STEP) with the dialog's defaults, runs kerne-cli convert on the same file with its defaults, and compares the bytes: the same for every format on both models. `PARITY_PLANT=<format>:<options>` changes one format's options on kerne-cli's side to show it failing.
+- **Not built:** the round-trip corpus check named above stays as it was.
+
 ## Phase 4: the target at export, and parts that fail it (involved)
 
 Today the viewer meshes under its settings' target (rendering by default) whatever the export, and writes parts that fail it; kerne-cli meshes under the output format's target and writes nothing (exit 4) or leaves the failing parts out.

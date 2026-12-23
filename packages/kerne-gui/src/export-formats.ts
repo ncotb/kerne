@@ -76,6 +76,13 @@ export type ExportMeshing = Pick<TessellationSettings, typeof EXPORT_MESHING[num
 export const EXPORT_MESHING = ['backend', 'fallback', 'profile', 'linearDeflection', 'angularDeflection',
   'edgeAngularDeflection', 'target', 'timeout', 'minAngle', 'keepFailing'] as const;
 
+/**
+ * The choice as exported from a model with or without B-rep parts: without, STEP's meshes always written (its parts'
+ * only shape), as kerne-cli convert's from input without B-reps.
+ */
+export const stepMeshesOf = <T extends Pick<ExportRequest, 'stepMeshes'>>(r: T, brep: boolean): T =>
+  brep || r.stepMeshes ? r : { ...r, stepMeshes: true };
+
 /** Whether an export writes meshes: every format but STEP without them (AP214, or AP242 not asked). */
 export const writesMeshes = (r: Pick<ExportRequest, 'format' | 'stepMeshes' | 'stepSchema'>): boolean =>
   !EXPORT_FORMATS[r.format].step || (r.stepMeshes && r.stepSchema === 'ap242');
