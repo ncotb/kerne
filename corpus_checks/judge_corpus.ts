@@ -354,7 +354,8 @@ function foreign(T: Tallies, note: Note, where: string, who: string, rec: FaceRe
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader(undefined, { backends: [MODE === 'kerne' ? 'tess-kerne' : 'kerne-smlib'] }));
+  console.log(await checkHeader(undefined, { backends: MODE === 'kerne' ? ['tess-kerne']
+    : ['kerne-smlib', 'kerne-occt'] }));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
   const { children } = division();

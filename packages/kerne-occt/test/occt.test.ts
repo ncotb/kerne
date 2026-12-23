@@ -2,6 +2,7 @@
 // without them.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { artifact, inputsHash } from '../../../scripts/check-dist.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -138,8 +139,9 @@ test('measures: each face\'s area, perimeter and soundness when asked for, by it
 
 test('unreadable input: an error diagnostic, an empty result', { skip: built ? false : 'kerne-occt not built' },
   async () => {
+  // (The module: natively OCCT's printing is on the part only in a pool's child process, runas.test.ts.)
   const tess = new OcctTessellator();
-  await tess.init();
+  await tess.init({ runAs: 'wasm' });
   const r = await tess.tessellate(
     { target: TARGETS.rendering, format: 'step', data: new TextEncoder().encode('not STEP'), linearDeflection: 1,
       angularDeflection: 0.5 });
@@ -178,8 +180,9 @@ test('a part OCCT throws on: its text in the diag as given, quotes and backslash
 });
 
 test("OCCT's messages: warnings on the part, never printed", { skip }, async () => {
+  // (The module: natively OCCT's printing is on the part only in a pool's child process, runas.test.ts.)
   const tess = new OcctTessellator();
-  await tess.init();
+  await tess.init({ runAs: 'wasm' });
   const { scene } = await load(cube);
   const part = scene.parts[0]!;
   assert.ok(part.brep);
@@ -534,33 +537,44 @@ test("a host's module: the glue and module given by URL, bytes, factory or compi
     await tess.init(opts);
     try { return { version: tess.info.version, result: await tess.tessellate(req) }; } finally { tess.dispose(); }
   };
-  const ours = await run({});
-  // (The adapter's number, then the route: the native one by default.)
-  const [, id, adapter] = /, wasm ([0-9a-f]{12}), (adapter \d+, native builder)$/.exec(ours.version)!;
+  const ours = await run({ runAs: 'wasm' });
+  // (The build id, then the adapter's number, then the route: the native one by default.)
+  const [, id, adapter] = /, ([0-9a-f]{12}), (adapter \d+, native builder)$/.exec(ours.version)!;
   // With our OCCT patches named, if the build has any.
   assert.match(ours.version,
-    /^OCCT 8\.1 \(3d097a0328\)( \+ patches [0-9a-z,-]+)?, wasm [0-9a-f]{12}, adapter \d+, native builder$/);
-  assert.equal(id, createHash('sha256').update(bytes).digest('hex').slice(0, 12));
+    /^OCCT 8\.1 \(3d097a0328\)( \+ patches [0-9a-z,-]+)?, [0-9a-f]{12}, adapter \d+, native builder$/);
+  // (The id is the module's inputs hash, check-dist's, as its native build's.)
+  assert.equal(id, inputsHash(artifact('kerne_occt.wasm')!.inputs).slice(0, 12));
   const patches = / \+ patches [^,]+/.exec(ours.version)?.[0] ?? '';
-  // The same where crypto.subtle is missing (insecure contexts: a page over plain http, not from localhost).
-  const own = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
-  Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true });
-  try { assert.equal((await run({})).version, ours.version); } finally {
-    Object.defineProperty(globalThis, 'crypto', own); }
-  // By URL (as a string, as a worker would get it) and by bytes: hashed, the same id; named as a host's build (with
-  // our patches, which the module names), or as the host names it (verbatim).
+  // By URL (as a string, as a worker would get it), by bytes and compiled: the same id; named as a host's build
+  // (with our patches, which the module names), or as the host names it (verbatim).
   const byUrl = await run({ glue: glue.href, wasm: wasm.href });
-  assert.equal(byUrl.version, `OCCT, a host build${patches}, wasm ${id}, ${adapter}`);
+  assert.equal(byUrl.version, `OCCT, a host build${patches}, ${id}, ${adapter}`);
   assert.deepEqual(byUrl.result, ours.result);
   const factory = (await import(glue.href)).default as OcctFactory;
   const byBytes = await run({ glue: factory, wasm: bytes, version: 'host OCCT 8.1 r7' });
-  assert.equal(byBytes.version, `host OCCT 8.1 r7, wasm ${id}, ${adapter}`);
+  assert.equal(byBytes.version, `host OCCT 8.1 r7, ${id}, ${adapter}`);
   assert.deepEqual(byBytes.result, ours.result);
-  // Compiled: no bytes to hash, so the version names the build, and is required.
+  // Compiled: the version is required, naming the build.
   const module = await WebAssembly.compile(bytes);
   const compiled = await run({ glue, wasm: module, version: 'host OCCT 8.1 r7' });
-  assert.equal(compiled.version, `host OCCT 8.1 r7, ${adapter}`);
+  assert.equal(compiled.version, `host OCCT 8.1 r7, ${id}, ${adapter}`);
   assert.deepEqual(compiled.result, ours.result);
+  // A module without a build id (an older one): named by its bytes' hash, which needs them (none compiled), the same
+  // where crypto.subtle is missing (insecure contexts: a page over plain http, not from localhost).
+  const idless: OcctFactory = async (arg) => {
+    const m = await factory(arg) as Record<string, unknown>;
+    delete m._occt_build_id;
+    return m;
+  };
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+  assert.equal((await run({ glue: idless, wasm: bytes, version: 'v' })).version, `v, wasm ${hash}, ${adapter}`);
+  const own = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
+  Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true });
+  try {
+    assert.equal((await run({ glue: idless, wasm: bytes, version: 'v' })).version, `v, wasm ${hash}, ${adapter}`);
+  } finally { Object.defineProperty(globalThis, 'crypto', own); }
+  assert.equal((await run({ glue: idless, wasm: module, version: 'v' })).version, `v, ${adapter}`);
   await assert.rejects(new OcctTessellator().init({ wasm: module }), backendError('needsVersion'));
   // A module without our wrapper's exports fails at init, naming what's missing; the tessellator stays unloaded.
   const bare = new OcctTessellator();

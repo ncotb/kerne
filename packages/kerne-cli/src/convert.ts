@@ -292,7 +292,7 @@ Options:
                            not with --cache
       --run-as <build>     the build of every module with a native one: native, its Node-API binding for this
                            platform (build.sh native), or wasm, its WebAssembly module, as the viewer runs. The
-                           backends kerne and smlib mesh with the WebAssembly module where their binding can't be
+                           backends kerne, smlib and occt mesh with the WebAssembly module where their binding can't be
                            loaded (each part warned of), their pool's workers child processes where it's there;
                            cad-geom and cad-oracle (healing, the mesh judge, the area oracle), here and in every
                            worker, refuse to start where theirs can't. Default each module's own: native where
@@ -846,7 +846,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       let t: Tessellator;
       const options = name === 'kerne' && (o['keep-failing'] || runAs || capCeiling !== undefined) ? {
         ...(o['keep-failing'] ? KEEP_FAILING : {}), ...(runAs ? { runAs } : {}),
-        ...(capCeiling !== undefined ? { capCeiling } : {}) } : name === 'smlib' && runAs ? { runAs } : undefined;
+        ...(capCeiling !== undefined ? { capCeiling } : {}) }
+        : (name === 'smlib' || name === 'occt') && runAs ? { runAs } : undefined;
       if (workers > 0) {
         const p = new KernePool(
           { backend: { module: import.meta.resolve(b.module), export: b.export, ...(options ? { options } : {}) },

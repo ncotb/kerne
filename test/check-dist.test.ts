@@ -112,8 +112,8 @@ test('check-dist: every artifact\'s inputs are paths the repository tracks, its 
   () => {
     const root = path.join(import.meta.dirname, '..');
     assert.equal(new Set(ARTIFACTS.map(a => a.name)).size, ARTIFACTS.length);
-    assert.ok(MODULES.length === 10 && MODULES.every(m => m.checked));
-    for (const b of ['tess_kerne.node', 'cad_geom.node', 'cad_oracle.node', 'kerne_smlib.node']) {
+    assert.ok(MODULES.length === 11 && MODULES.every(m => m.checked));
+    for (const b of ['tess_kerne.node', 'cad_geom.node', 'cad_oracle.node', 'kerne_smlib.node', 'kerne_occt.node']) {
       assert.ok(MODULES.includes(artifact(b)!), b);
     }
     for (const a of ARTIFACTS) {

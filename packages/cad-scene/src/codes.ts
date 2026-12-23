@@ -274,6 +274,14 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
    */
   'smlib.tessellateStatus': { statuses: { status: number; count: number }[]; faces: number[] };
   /**
+   * The native build was asked for (runAs 'native', or a `native` file given) and not loaded, or by default its file
+   * was there and it failed to load or is of another API version, so the WebAssembly module meshes (kerne-occt): no
+   * binary for this platform, one that failed to load (`reason`, the loader's words), one of another API version, or
+   * not Node.
+   */
+  'occt.nativeUnavailable': { kind: 'missing' | 'loadFailed' | 'apiVersion' | 'notNode'; file: string;
+    reason: string };
+  /**
    * A message OCCT printed while meshing a part (kerne-occt), as printed less the asterisks around it: `text` what's
    * kept of it, `charsLeftOut` how many characters past the part's limit were left out.
    */
@@ -548,6 +556,10 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'smlib.tessellateStatus': ({ statuses, faces }) => 'SMLib\'s tessellator returned '
     + statuses.map(({ status, count }) => `status ${status}${count > 1 ? ` (${count} times)` : ''}`).join(', ')
     + (faces.length ? `: ${namedIds(faces)}` : ''),
+  'occt.nativeUnavailable': ({ kind, file, reason }) => 'OCCT meshed with its WebAssembly module, not its native '
+    + `build: ${kind === 'missing' ? `no ${file} for this platform` : kind === 'notNode' ? 'not in Node'
+      : kind === 'apiVersion' ? `${file} is of another API version: rebuild it (build.sh native)`
+        : `${file} failed to load (${reason})`}`,
   'occt.printed': ({ text, charsLeftOut }) => `OCCT: ${text}${charsLeftOut ? '...' : ''}`,
   'occt.printedLeftOut': ({ count }) => `OCCT: ${count} more messages left out`,
   'occt.facesUnmapped': ({ count }) => `${count} faces without a STEP entity id`,

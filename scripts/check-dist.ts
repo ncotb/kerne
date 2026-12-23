@@ -105,6 +105,11 @@ export const ARTIFACTS: Artifact[] = [
     record: `packages/kerne-smlib/dist/${nativeName('kerne_smlib')}.inputs`,
     rebuild: 'kerne-smlib (build.sh native; T=native build-smlib.sh first if SMLib or its build changed)',
     inputs: [...smlib, ...brep, ...toolchain, ...nativeTarget], checked: true },
+  // (kerne-occt's binding likewise: its inputs the module's, native/node among them.)
+  { name: 'kerne_occt.node', outputs: () => [`packages/kerne-occt/dist/${nativeName('kerne_occt')}`],
+    record: `packages/kerne-occt/dist/${nativeName('kerne_occt')}.inputs`,
+    rebuild: 'kerne-occt (build.sh native; T=native build-occt.sh first if OCCT or its patches changed)',
+    inputs: [...occt, 'packages/kerne-occt/build.sh', ...brep, ...toolchain, ...nativeTarget], checked: true },
   // (cad-geom's and cad-oracle's bindings likewise: their inputs the module's and the bindings' sources, cad-geom's
   // native/node in both, which cad-oracle's compiles too.)
   { name: 'cad_geom.node', outputs: () => [`packages/cad-geom/dist/${nativeName('cad_geom')}`],
@@ -130,6 +135,14 @@ export const ARTIFACTS: Artifact[] = [
     'packages/kerne-occt/build/occt-Os/lin32/clang/lib/libTKMesh.a'],
   record: 'packages/kerne-occt/build/occt-Os/inputs', rebuild: 'kerne-occt (build-occt.sh)',
   inputs: [...occtLibs, ...toolchain], checked: false },
+  // (OCCT built natively for this host, or KERNE_NATIVE_TARGET's: a directory per target, its libraries in lib/.)
+  { name: `kerne-occt occt-native-${nativeTargetName()}`, outputs: () => [
+    `packages/kerne-occt/build/occt-native-${nativeTargetName()}/patches.txt`,
+    `packages/kerne-occt/build/occt-native-${nativeTargetName()}/lib/libTKDESTEP.a`,
+    `packages/kerne-occt/build/occt-native-${nativeTargetName()}/lib/libTKMesh.a`],
+  record: `packages/kerne-occt/build/occt-native-${nativeTargetName()}/inputs`,
+  rebuild: 'kerne-occt (T=native build-occt.sh)', inputs: [...occtLibs, 'third_party/pull.sh', ...nativeTarget],
+  checked: false },
   { ...library('kerne-smlib', 'smlib-wasm', 'libsmlib.a', [...smlibLib, ...toolchain]),
     rebuild: 'kerne-smlib (build-smlib.sh)' },
   // (SMLib built natively for this host, or KERNE_NATIVE_TARGET's: a directory per target.)

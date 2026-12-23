@@ -183,7 +183,7 @@ Options:
                            not with --cache
       --run-as <build>     the build of every module with a native one: native, its Node-API binding for this
                            platform (build.sh native), or wasm, its WebAssembly module, as the viewer runs. The
-                           backends kerne and smlib mesh with the WebAssembly module where their binding can't be
+                           backends kerne, smlib and occt mesh with the WebAssembly module where their binding can't be
                            loaded (each part warned of), their pool's workers child processes where it's there;
                            cad-geom and cad-oracle (healing, the mesh judge, the area oracle), here and in every
                            worker, refuse to start where theirs can't. Default each module's own: native where
