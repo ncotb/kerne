@@ -1,33 +1,34 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 5.7; speed 6088 on 1 thread, 76956 on 18
-runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.4; speed 6086 on 1 thread, 76235 on 18
+runner: IDLE_MS=0, the watchdog off
 builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 kerne-occt: native against WebAssembly (each pool asks its build: runAs)
-517 files (0 over the size limit), 6 at once, 1 workers per build in each, 594 s
+517 files (0 over the size limit), 6 at once, 1 workers per build in each, 598 s
 parts 3258: the same bytes 2075, the same triangles (positions within 4 float32 steps) 70, other meshes 1110; failed on both 2, natively only 0, as WebAssembly only 1
 triangles over the parts both meshed: natively 31742137, as WebAssembly 31744487 (-0.0%)
   each part's count's difference: within 0.1% 3234, 1% 11, 5% 2, worse 8
 faces meshed by both 83516, with the same triangle count 83381 (99.8%)
   each face's area's difference: within 0.1% 83494, 1% 5, 5% 8, worse 9
 faces warned of under the rendering target by one build only: natively 1, as WebAssembly 1
-meshing CPU time (the workers', over the 3258 parts both builds meshed; both pools at once): natively 1342 s, as WebAssembly 1339 s
+meshing CPU time (the workers', over the 3258 parts both builds meshed; both pools at once): natively 1341 s, as WebAssembly 1338 s
 tallied (count, examples):
        7 a face whose area differs by over 1%: gkv311-opencascade-dataset/step/bug30790.step #2448 face #2583: 100.00%; gkv311-opencascade-dataset/step/bug30790.step #2445 face #6347: 100.00%; gkv311-opencascade-dataset/step/bug30790.step #2439 face #6291: 100.00%; gkv311-opencascade-dataset/step/bug30790.step #2421 face #5647: 100.00%
        2 failed on both: no triangles, an error said: gkv311-opencascade-dataset/step/bug31292.stp #62; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210
        1 a face warned of as WebAssembly only: gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9940
        1 a face warned of natively only: gkv311-opencascade-dataset/step/bug33398.step #13688 face #199
-problems 15
-  gkv311-opencascade-dataset/step/bug30790.step #2448: faces in error natively only: #2583, #6233
-  gkv311-opencascade-dataset/step/bug30790.step #2448: faces meshed as WebAssembly only (none natively): #6233
-  gkv311-opencascade-dataset/step/bug30790.step #2445: faces meshed natively only (none WebAssembly): #4807
-  gkv311-opencascade-dataset/step/bug30790.step #2445: faces in error as WebAssembly only: #6347, #4807
-  gkv311-opencascade-dataset/step/bug30790.step #2439: faces in error natively only: #6291, #5049
-  gkv311-opencascade-dataset/step/bug30790.step #2439: faces meshed as WebAssembly only (none natively): #5049
-  gkv311-opencascade-dataset/step/bug30790.step #2421: faces meshed natively only (none WebAssembly): #6727
-  gkv311-opencascade-dataset/step/bug30790.step #2421: faces in error as WebAssembly only: #5647, #6727
-  gkv311-opencascade-dataset/step/bug30790.step #2418: faces meshed natively only (none WebAssembly): #6843
-  gkv311-opencascade-dataset/step/bug30790.step #2418: faces in error as WebAssembly only: #3787, #6843
-  gkv311-opencascade-dataset/step/bug30790.step #2409: faces meshed natively only (none WebAssembly): #4927
-  gkv311-opencascade-dataset/step/bug30790.step #2409: faces in error natively only: #4663, #2813, #2791, #6403
-  gkv311-opencascade-dataset/step/bug30790.step #2409: faces meshed as WebAssembly only (none natively): #2813, #6403
-  gkv311-opencascade-dataset/step/bug30790.step #2409: faces in error as WebAssembly only: #3109, #4927
-  gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: failed as WebAssembly only: no triangles, an error said
+known problems 15 (KNOWN, by file, part and kind)
+  gkv311-opencascade-dataset/step/bug30790.step #2448: faces in error natively only: #2583, #6233 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2448: faces meshed as WebAssembly only (none natively): #6233 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2445: faces meshed natively only (none WebAssembly): #4807 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2445: faces in error as WebAssembly only: #6347, #4807 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2439: faces in error natively only: #6291, #5049 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2439: faces meshed as WebAssembly only (none natively): #5049 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2421: faces meshed natively only (none WebAssembly): #6727 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2421: faces in error as WebAssembly only: #5647, #6727 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2418: faces meshed natively only (none WebAssembly): #6843 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2418: faces in error as WebAssembly only: #3787, #6843 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2409: faces meshed natively only (none WebAssembly): #4927 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2409: faces in error natively only: #4663, #2813, #2791, #6403 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2409: faces meshed as WebAssembly only (none natively): #2813, #6403 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug30790.step #2409: faces in error as WebAssembly only: #3109, #4927 [bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other]
+  gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: failed as WebAssembly only: no triangles, an error said [meshed natively (437,500 triangles in about a minute), aborted inside OCCT as WebAssembly (mesh.partFailed, aborted)]
+problems 0
