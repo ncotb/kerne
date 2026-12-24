@@ -3651,7 +3651,10 @@ await check('the cube held under a pointer', async () => {
 await check('mesh-made edges', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0`, `(async () => {
     await cadViewer.idle();
-    viewer.setRender({ ...viewer.render, ao: false, smaa: false, edgeStyle: 'fat', edgeWidth: 4 });
+    // (Wide fat lines, no AO or SMAA, so the pixel the lines cross is theirs alone.)
+    const plain = (more) => viewer.setRender({ ...viewer.render, ao: false, smaa: false, edgeStyle: 'fat',
+      edgeWidth: 4, ...more });
+    plain({});
     const graph = viewer.graph, model = viewer.nodes, b = viewer.renderer.domElement.getBoundingClientRect();
     // A face of a B-rep part under a point of the view.
     let hit;
@@ -3694,7 +3697,10 @@ await check('mesh-made edges', async () => {
     const off = { pixel: await pixel(), visible: made.map((m) => m?.visible ?? 'none') };
     const control = ui.controls().find((c) => c.key === 'Mesh-made edges');
     control.setValue(true); control._callOnFinishChange();
-    const on = { pixel: await pixel(), visible: made.map((m) => m?.visible ?? 'none'),
+    // (The control sets the whole look: the plain one again, with what it set.)
+    const set = viewer.render.meshEdges;
+    plain({ meshEdges: set });
+    const on = { set, pixel: await pixel(), visible: made.map((m) => m?.visible ?? 'none'),
       pick: (() => { const p = viewer.pickAt(hit.x, hit.y);
         return { face: p?.faceIndex !== undefined, same: objs.includes(p?.object), item: p?.item ?? null }; })() };
     // The placement hidden: its mesh-made edges with it (the part's other placements' not).
@@ -3710,7 +3716,7 @@ await check('mesh-made edges', async () => {
       loud: cadViewer.select([partPath + '/edges/no-such-edge']), off, on, hidden };
   })()`) as { after: { part: number; partPath: string; before: string[]; after: string[]; added: boolean[];
     pickIndex: boolean[]; colour: string; found: number | null; quiet: unknown[]; loud: { kind: string }[];
-    off: { pixel: number[]; visible: unknown[] }; on: { pixel: number[]; visible: unknown[];
+    off: { pixel: number[]; visible: unknown[] }; on: { set: boolean; pixel: number[]; visible: unknown[];
       pick: { face: boolean; same: boolean; item: number | null } }; hidden: unknown[] } };
   const a = r.after, j = JSON.stringify(a);
   expect(a.added.length > 0 && a.added.every(Boolean) && !a.pickIndex.some(Boolean),
@@ -3723,7 +3729,7 @@ await check('mesh-made edges', async () => {
   expect(a.colour === '#9a9a9a', `grey: ${j}`);
   // (Drawn: the pixel the lines cross grey, neither black nor white, apart from what the face was there.)
   const grey = ([r, g, b]: number[]) => Math.abs(r! - g!) <= 8 && Math.abs(r! - b!) <= 8 && r! >= 60 && r! <= 220;
-  expect(a.on.visible.some((v) => v === true) && grey(a.on.pixel) && !grey(a.off.pixel),
+  expect(a.on.set === true && a.on.visible.some((v) => v === true) && grey(a.on.pixel) && !grey(a.off.pixel),
     `Mesh-made edges draws them grey: ${j}`);
   expect(a.on.pick.face && a.on.pick.same && a.on.pick.item === null, `a pick on them takes the face behind: ${j}`);
   expect(a.hidden[0] === false && a.hidden[1] === true, `hidden with their placement, not another's: ${j}`);
