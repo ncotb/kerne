@@ -1,16 +1,16 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.8; speed 6111 on 1 thread, 76623 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.9; speed 6023 on 1 thread, 76213 on 18
 runner: IDLE_MS=0, the watchdog off
-builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
-517 files (0 over the size limit), 479 s
+builds: kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files (0 over the size limit), 537 s
 time limit per part 120 s; by file: gkv311-opencascade-dataset/step/bug24024_slow_import.stp 600 s
 parts timed out: none
 nothing to export (not compared): gkv311-opencascade-dataset/step/xr1-db-214_2.stp, gkv311-opencascade-dataset/step/xr1-db-214_1.stp, gkv311-opencascade-dataset/step/xr1-db-214_0.stp, gkv311-opencascade-dataset/step/bug29241.stp, gkv311-opencascade-dataset/step/xr1-db-214_6.stp, gkv311-opencascade-dataset/step/mat.stp, gkv311-opencascade-dataset/step/bug27333_simple.stp, gkv311-opencascade-dataset/step/bug26461_test_ap227.stp
 glb            509 of 509 the same; 0 invalid, 0 threw; 282.0 MB, export 1.6 s, import 2.9 s
-glb-draco      509 of 509 the same; 0 invalid, 0 threw; 115.7 MB, export 4.7 s, import 4.1 s
-glb-meshopt    509 of 509 the same; 0 invalid, 0 threw; 119.9 MB, export 3.1 s, import 4.1 s
-glb-instanced  509 of 509 the same; 0 invalid, 0 threw; 287.3 MB, export 1.4 s, import 2.6 s
-3mf            508 of 509 the same; 0 invalid, 0 threw; 103.2 MB, export 16.5 s, import 12.9 s
-3mf-assembly   508 of 509 the same; 0 invalid, 0 threw; 92.2 MB, export 14.8 s, import 9.0 s
+glb-draco      509 of 509 the same; 0 invalid, 0 threw; 115.7 MB, export 4.8 s, import 4.1 s
+glb-meshopt    509 of 509 the same; 0 invalid, 0 threw; 119.9 MB, export 3.2 s, import 4.2 s
+glb-instanced  509 of 509 the same; 0 invalid, 0 threw; 287.2 MB, export 1.4 s, import 2.6 s
+3mf            508 of 509 the same; 0 invalid, 0 threw; 103.2 MB, export 16.8 s, import 12.8 s
+3mf-assembly   508 of 509 the same; 0 invalid, 0 threw; 92.2 MB, export 14.9 s, import 8.9 s
 problems 2
   3mf gkv311-opencascade-dataset/step/bug25381_test_assembly_invisible.step: placement 4 (/ASSEMBLY/=>[0:1:1:5]): 2 triangles against 2; 2 and 2 unmatched, first face 791 0,0,255@255 at 100.0000,100.0000,75.0000,0.0000,100.0000,75.0000,0.0000,0.0000,75.0000
   3mf-assembly gkv311-opencascade-dataset/step/bug25381_test_assembly_invisible.step: placement 3 (/ASSEMBLY/=>[0:1:1:5]): 2 triangles against 2; 2 and 2 unmatched, first face 791 0,0,255@255 at 100.0000,100.0000,75.0000,0.0000,100.0000,75.0000,0.0000,0.0000,75.0000

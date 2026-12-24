@@ -1,5 +1,6 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.7; speed 6128 on 1 thread, 75961 on 18
-517 files (0 failed, 0 over 1000 MB skipped, 0 whose import threw), 3672 diagnostics (0 without a code), 45039 entities named; 0 diagnostics whose words name an id idsNamed misses; 355 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 5.6; speed 5976 on 1 thread, 75448 on 18
+builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files (0 failed, 0 over 1000 MB skipped, 0 whose import threw), 3673 diagnostics (0 without a code), 47898 entities named; 0 diagnostics whose words name an id idsNamed misses; 253 s
 Per code: diagnostics, missing an id the words name, naming more than the words, words with #0:
   heal.coincidentEdges: 97, 0, 35, 0
   heal.curveFromFaces: 13, 0, 6, 0
@@ -37,10 +38,10 @@ Per code: diagnostics, missing an id the words name, naming more than the words,
   heal.vertexOnEdge: 3, 0, 0, 0
   heal.vertexSplit: 1, 0, 0, 0
   import.annotations: 27, 0, 0, 0
-  import.brep: 250, 0, 0, 0
+  import.brep: 251, 0, 65, 0
   import.danglingRefs: 53, 0, 1, 40
   import.drawing: 4, 0, 0, 0
-  import.emptyAssemblies: 14, 0, 0, 0
+  import.emptyAssemblies: 14, 0, 2, 0
   import.noLengthUnit: 1, 0, 0, 0
   import.step: 1025, 0, 0, 0
   import.styleByContext: 14, 0, 0, 0

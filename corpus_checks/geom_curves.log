@@ -1,5 +1,6 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 9.2; speed 6094 on 1 thread, 76265 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.0; speed 6101 on 1 thread, 75734 on 18
 runner: IDLE_MS=0, the watchdog off
+builds: kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 517 files, 3258 B-rep parts, 248262 curves, with OCCT
 
 ## Curves made (cad-geom's status, geometry.ts's evaluator), by kind
@@ -41,7 +42,9 @@ runner: IDLE_MS=0, the watchdog off
   ellipse 2D: 42
     <= 1e-14: 42
   ellipse 3D: 20104
-    <= 1e-14: 20104
+    <= 1e-14: 20103
+    <= 1e-12: 1
+    worst 3.301e-14  gkv311-opencascade-dataset/step/OCC29.stp #5308 curve #32 at 4.039190554615448
   hyperbola 2D: 45
     <= 1e-14: 45
   hyperbola 3D: 85
@@ -79,8 +82,8 @@ runner: IDLE_MS=0, the watchdog off
     <= 1e-14: 1617
   circle 3D: 463414
     <= 1e-14: 463414
-  composite 3D: 1241
-    <= 1e-14: 1230
+  composite 3D: 1244
+    <= 1e-14: 1233
     <= 1e-12: 11
     worst 2.774e-14  gkv311-opencascade-dataset/step/OCC5099.stp #71 curve #737 at 30.214285714285715
     worst 2.561e-14  gkv311-opencascade-dataset/step/OCC5099.stp #71 curve #737 at 3.357142857142857
@@ -113,7 +116,7 @@ runner: IDLE_MS=0, the watchdog off
 ## First derivatives not compared
   14932  bspline 3D: at a break
   1443  bspline 2D: at a break
-  131  composite 3D: at a break
+  128  composite 3D: at a break
   34  trimmed 3D: at a break
 
 ## Vertices inverted: cad-geom against the reference
@@ -168,9 +171,9 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bug31711.stp #11 edge #72304: [6.568714947838793e-9,0.9999999999999991] vs [0,1], gap 2.1182760139378338e-7, points 4.263260735467566e-12 apart
       gkv311-opencascade-dataset/step/bug31711.stp #11 edge #72739: [6.568714947838793e-9,0.9999999999999991] vs [0,1], gap 2.1182760139378338e-7, points 4.263260735467566e-12 apart
       gkv311-opencascade-dataset/step/bug31711.stp #11 edge #73475: [7.332919929974992e-10,0.9999995302919698] vs [7.296745430096507e-10,1], gap 0.00005489834774881899, points 2.849530310112239e-10 apart
-      gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1623 edge #164524: [5.096507219318996,4.7123889803846915] vs [5.096507347973953,4.71238898038469], gap 0.0006985578776148743, points 0.0000018233078749905425 apart
+      gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1623 edge #164524: [5.096507219318996,4.7123889803846915] vs [5.096507347973953,4.71238898038469], gap 0.0006985578776147078, points 0.0000018233078743460063 apart
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1623 edge #151372: [5.1192616986327035,5.092699690193003] vs [5.119261698632705,5.092698767495925], gap 0.0028570193928113548, points 0.000009592640541316322 apart
-      gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1465 edge #161930: [5.096507219318996,4.7123889803846915] vs [5.096507347973953,4.71238898038469], gap 0.0006985578776148743, points 0.0000018233078749905425 apart
+      gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1465 edge #161930: [5.096507219318996,4.7123889803846915] vs [5.096507347973953,4.71238898038469], gap 0.0006985578776147078, points 0.0000018233078743460063 apart
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1465 edge #167662: [5.1192616986327035,5.092699690193003] vs [5.119261698632705,5.092698767495925], gap 0.0028570193928113548, points 0.000009592640541316322 apart
   5  differs: a vertex more than 10 x the uncertainty off its curve (feet differ)
       gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #16590 edge #78013: [3.1458744515284884,4.38760678760937] vs [3.1458744547497446,4.387607283602889], gap 0.00006273777008187692, points 0.000004184981964520621 apart
@@ -242,8 +245,8 @@ runner: IDLE_MS=0, the watchdog off
 
 ## Sampled lengths' differences from the chord sums, relative
   compared: 10946
-    <= 1e-14: 8240
-    <= 1e-12: 2693
+    <= 1e-14: 8241
+    <= 1e-12: 2692
     <= 1e-10: 9
     <= 1e-8: 4
     worst 6.472e-10  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_07_asme1_ap242-e3.stp #11020 edge #5995
@@ -304,7 +307,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj2_io1-ug-214.stp #11 face #66: OCCT 419.55748904513433, ours 389.55748904513433
       gkv311-opencascade-dataset/step/trj2_io1-ug-214.stp #11 face #68: OCCT 368.42474781641596, ours 364.424747816416
       gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #492: OCCT 256.32941228718346, ours 251.32741228718345
-      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #495: OCCT 266.4777126003507, ours 232.95566859980943
+      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #495: OCCT 266.4777126003507, ours 232.95566859980946
       gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #499: OCCT 190.12799740110486, ours 177.53272192336453
       gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #500: OCCT 156.3840477621428, ours 146.49972687288127
       gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #502: OCCT 159.13221430688156, ours 144.71530848161197
@@ -322,7 +325,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #274: OCCT 98.51138186035678, ours 96.36177724554946
       gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #504: OCCT 156.8543642789366, ours 145.255813227879
       gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #506: OCCT 125.21978628926186, ours 119.90550679943328
-      gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #511: OCCT 71.87920535080553, ours 59.87128853773385
+      gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #511: OCCT 71.8792053508055, ours 59.87128853773385
       gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #512: OCCT 58.53253470596188, ours 51.891643197615764
       gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #513: OCCT 114.42587204070844, ours 47.87787204070844
       gkv311-opencascade-dataset/step/trj2_io1-ug-203.stp #11 face #130: OCCT 386.102730862701, ours 383.2743037379547
@@ -386,7 +389,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17495 face #21057: OCCT 7.346784565683497, ours 6.746784565683474
       gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #123: OCCT 124.98552068498718, ours 119.90550679929507
       gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #340: OCCT 26.405314649208872, ours 26.40521104041768
-      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #376: OCCT 71.87920565663228, ours 59.87128853719477
+      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #376: OCCT 71.8792056566323, ours 59.87128853719477
       gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #622: OCCT 145.1718308841052, ours 133.02315861538654
       gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #650: OCCT 26.405314649208872, ours 26.40521104041768
       gkv311-opencascade-dataset/step/OCC29.stp #5308 face #2689: OCCT 34.759568835057074, ours 23.35783229535646
@@ -403,7 +406,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/xr1-tc-lbr.stp #533 face #492: OCCT 51.41614906824453, ours 51.41592653581939
       gkv311-opencascade-dataset/step/pr1sy.stp #293 face #256: OCCT 911.2586240418287, ours 628.4441944241022
       gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #441: OCCT 83.78087697734554, ours 69.43035157578478
-      gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #442: OCCT 119.11793392880273, ours 69.1179339288027
+      gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #442: OCCT 119.11793392880271, ours 69.1179339288027
       gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #470: OCCT 59.689378290154266, ours 26.389378290154262
       gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #475: OCCT 59.689378290154266, ours 26.389378290154262
       gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp #11 face #480: OCCT 59.689378290154266, ours 26.389378290154262
@@ -443,16 +446,16 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj6_as1-ec-214.stp #1664 face #1526: OCCT 71.4161490682445, ours 71.41592653581938
       gkv311-opencascade-dataset/step/trj6_as1-ec-214.stp #1664 face #1548: OCCT 71.41614906824445, ours 71.41592653581938
       gkv311-opencascade-dataset/step/trj8_k1-md-214.stp #10 face #481: OCCT 49.9383326180934, ours 33.97903882765389
-      gkv311-opencascade-dataset/step/trj8_k1-md-214.stp #10 face #507: OCCT 29.92444456726397, ours 23.93893602035422
+      gkv311-opencascade-dataset/step/trj8_k1-md-214.stp #10 face #507: OCCT 29.924444567263976, ours 23.93893602035422
       gkv311-opencascade-dataset/step/trj8_k1-md-214.stp #10 face #524: OCCT 61.537130043676, ours 55.85751738082652
       gkv311-opencascade-dataset/step/trj8_k1-md-214.stp #10 face #578: OCCT 106.9677800853514, ours 72.92234650368063
       gkv311-opencascade-dataset/step/trj8_k1-md-214.stp #10 face #645: OCCT 71.87920534976662, ours 59.87128853214713
       gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11 face #504: OCCT 156.8543642789366, ours 145.255813227879
       gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11 face #506: OCCT 125.21978628926186, ours 119.90550679943328
-      gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11 face #511: OCCT 71.87920535080553, ours 59.87128853773385
+      gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11 face #511: OCCT 71.8792053508055, ours 59.87128853773385
       gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11 face #512: OCCT 58.53253470596188, ours 51.891643197615764
       gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11 face #513: OCCT 114.42587204070844, ours 47.87787204070844
-      gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #20206: OCCT 1458.8506255307982, ours 1428.5025206546275
+      gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #20206: OCCT 1458.8506255307982, ours 1428.5025206546272
       gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #27185: OCCT 451.8644486878591, ours 447.41385909527366
       gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #27205: OCCT 490.3826172511815, ours 464.0208354844767
       gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #27244: OCCT 300.8329404813497, ours 204.14069063026463
@@ -485,7 +488,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #2468 face #2471: OCCT 804.3807516573477, ours 736.1981972580943
       gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1707 face #1710: OCCT 804.3807516573554, ours 736.1981972580944
       gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1406 face #1461: OCCT 173.09733552957974, ours 113.09733553058544
-      gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1406 face #1490: OCCT 215.66370614399327, ours 155.6637061449989
+      gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1406 face #1490: OCCT 215.66370614399327, ours 155.66370614499894
       gkv311-opencascade-dataset/step/trj2_as1-ug-214.stp #71 face #453: OCCT 102.83185307179586, ours 62.83185307179586
       gkv311-opencascade-dataset/step/trj2_as1-ug-214.stp #71 face #454: OCCT 102.83185307179586, ours 62.83185307179586
       gkv311-opencascade-dataset/step/trj2_as1-ug-214.stp #71 face #455: OCCT 102.83185307179586, ours 62.83185307179586
@@ -496,7 +499,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #20457: OCCT 92.83185343791232, ours 62.83185306848903
       gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #20468: OCCT 43.08226070336457, ours 31.415926542001788
       gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #20480: OCCT 92.83185345766614, ours 62.83185306848901
-      gkv311-opencascade-dataset/step/bug28414_bug_toroidal_surface.stp #163 face #329: OCCT 281.3888160660931, ours 42.62776740966346
+      gkv311-opencascade-dataset/step/bug28414_bug_toroidal_surface.stp #163 face #329: OCCT 281.3888160660933, ours 42.62776740966346
       gkv311-opencascade-dataset/step/trj6_as1-hc-214.stp #310 face #1850: OCCT 462.8318530717959, ours 62.83185307179586
       gkv311-opencascade-dataset/step/trj6_as1-hc-214.stp #200 face #1750: OCCT 68.83185307179586, ours 62.83185307179586
       gkv311-opencascade-dataset/step/trj6_as1-hc-214.stp #110 face #1440: OCCT 100.24777960769379, ours 94.24777960769379
@@ -509,7 +512,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj3_as1-ec-203.stp #3530 face #5613: OCCT 71.41614906824445, ours 71.41592653581938
       gkv311-opencascade-dataset/step/bug22680_C5-390.410-63090C-633112134823466595-1.stp #996 face #79: OCCT 21.365385807195928, ours 18.851618115627605
       gkv311-opencascade-dataset/step/bug22680_C5-390.410-63090C-633112134823466595-1.stp #996 face #530: OCCT 442.15926535897927, ours 314.1592653589793
-      gkv311-opencascade-dataset/step/bug22680_C5-390.410-63090C-633112134823466595-1.stp #996 face #825: OCCT 289.62830044410595, ours 237.62830044410592
+      gkv311-opencascade-dataset/step/bug22680_C5-390.410-63090C-633112134823466595-1.stp #996 face #825: OCCT 289.62830044410595, ours 237.62830044410595
       gkv311-opencascade-dataset/step/bug22680_C5-390.410-63090C-633112134823466595-1.stp #996 face #861: OCCT 369.91637026380965, ours 305.5972328696615
       gkv311-opencascade-dataset/step/bug22680_C5-390.410-63090C-633112134823466595-1.stp #996 face #901: OCCT 425.0856762027954, ours 395.84067435231395
       gkv311-opencascade-dataset/step/trj6_k1-md-214.stp #10 face #581: OCCT 303.5010570921873, ours 238.9634341123103
@@ -524,7 +527,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247 face #207: OCCT 91.68140899333463, ours 81.68140899333463
       gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11 face #506: OCCT 156.8543642789366, ours 145.255813227879
       gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11 face #508: OCCT 125.21978628926186, ours 119.90550679943328
-      gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11 face #513: OCCT 71.87920535080553, ours 59.87128853773385
+      gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11 face #513: OCCT 71.8792053508055, ours 59.87128853773385
       gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11 face #514: OCCT 58.53253470596188, ours 51.891643197615764
       gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11 face #515: OCCT 114.42587204070844, ours 47.87787204070844
       gkv311-opencascade-dataset/step/trj2_as1-ug-203.stp #71 face #1400: OCCT 102.83185307179586, ours 62.83185307179586
@@ -540,14 +543,14 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bug31711.stp #11 face #20836: OCCT 126.7822864278248, ours 25.271098852768347
       gkv311-opencascade-dataset/step/bug31711.stp #11 face #20837: OCCT 126.78369869281515, ours 25.27114997892061
       gkv311-opencascade-dataset/step/bug31711.stp #11 face #20889: OCCT 481.23889803846873, ours 471.23889803846896
-      gkv311-opencascade-dataset/step/bug31711.stp #11 face #20891: OCCT 499.3433505039776, ours 483.34334862685364
-      gkv311-opencascade-dataset/step/bug31711.stp #11 face #20893: OCCT 500.12882893780096, ours 484.12882639247914
+      gkv311-opencascade-dataset/step/bug31711.stp #11 face #20891: OCCT 499.3433505039775, ours 483.3433486268535
+      gkv311-opencascade-dataset/step/bug31711.stp #11 face #20893: OCCT 500.1288289378009, ours 484.128826392479
       gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11 face #115: OCCT 156.85436427893754, ours 145.25581322787988
       gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11 face #117: OCCT 125.21978628926186, ours 119.90550679943328
-      gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11 face #122: OCCT 71.87920535080553, ours 59.87128853773385
+      gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11 face #122: OCCT 71.8792053508055, ours 59.87128853773385
       gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11 face #123: OCCT 58.53253470596188, ours 51.891643197615764
       gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11 face #124: OCCT 114.42587204070844, ours 47.87787204070844
-      gkv311-opencascade-dataset/step/bug32239.STEP #72569 face #83438: OCCT 167.81438627486455, ours 167.1691396140181
+      gkv311-opencascade-dataset/step/bug32239.STEP #72569 face #83438: OCCT 167.81438627486452, ours 167.1691396140181
       gkv311-opencascade-dataset/step/bug32239.STEP #72569 face #82825: OCCT 167.81438627486418, ours 167.16913961401804
       gkv311-opencascade-dataset/step/bug32239.STEP #72569 face #85405: OCCT 96.26374408141687, ours 95.75574408141688
       gkv311-opencascade-dataset/step/bug32239.STEP #72569 face #131098: OCCT 307.07586380675554, ours 304.3571395033072
@@ -557,19 +560,19 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj7_as1-hc-214.stp #110 face #1440: OCCT 100.24777960769379, ours 94.24777960769379
       gkv311-opencascade-dataset/step/trj7_as1-hc-214.stp #110 face #1510: OCCT 130.83185307179588, ours 62.83185307179586
       gkv311-opencascade-dataset/step/trj7_as1-hc-214.stp #60 face #1210: OCCT 82.83185307179586, ours 62.83185307179586
-      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9877: OCCT 6.752910097774526, ours 6.2499458377745105
+      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9877: OCCT 6.752910097774525, ours 6.2499458377745105
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10017: OCCT 344.1842762389073, ours 302.42857369618423
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10053: OCCT 5.022524940332123, ours 4.693425854891597
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10071: OCCT 5.162296546173617, ours 4.833197460733057
-      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10185: OCCT 5.162296585636176, ours 4.833197500195647
-      gkv311-opencascade-dataset/step/2.stp #342 face #3172: OCCT 2220.6861869086783, ours 2200.8279818811907
-      gkv311-opencascade-dataset/step/2.stp #342 face #3176: OCCT 103.26065633451194, ours 101.39091714040947
-      gkv311-opencascade-dataset/step/2.stp #342 face #3180: OCCT 103.26065633451141, ours 101.39091714040354
+      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10185: OCCT 5.162296585636204, ours 4.833197500195647
+      gkv311-opencascade-dataset/step/2.stp #342 face #3172: OCCT 2220.686186908678, ours 2200.8279818811907
+      gkv311-opencascade-dataset/step/2.stp #342 face #3176: OCCT 103.26065633451195, ours 101.39091714040947
+      gkv311-opencascade-dataset/step/2.stp #342 face #3180: OCCT 103.26065633451142, ours 101.39091714040353
       gkv311-opencascade-dataset/step/2.stp #342 face #3201: OCCT 51.14840731339194, ours 10.995574287564276
       gkv311-opencascade-dataset/step/2.stp #337 face #3166: OCCT 99.38312947669029, ours 93.7262752271979
       gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11 face #115: OCCT 156.85436427893754, ours 145.25581322787988
       gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11 face #117: OCCT 125.21978628926186, ours 119.90550679943328
-      gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11 face #122: OCCT 71.87920535080553, ours 59.87128853773385
+      gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11 face #122: OCCT 71.8792053508055, ours 59.87128853773385
       gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11 face #123: OCCT 58.53253470596188, ours 51.891643197615764
       gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11 face #124: OCCT 114.42587204070844, ours 47.87787204070844
       gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #1500: OCCT 22.69770611486289, ours 18.84955592153876
@@ -595,7 +598,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/xr1-tc-plt.stp #615 face #526: OCCT 71.41614906824445, ours 71.41592653581938
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #108: OCCT 124.98552068498718, ours 119.90550679929507
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #302: OCCT 26.405314649208872, ours 26.40521104041768
-      gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #331: OCCT 79.78195136055663, ours 59.87128853719477
+      gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #331: OCCT 79.78195136055659, ours 59.87128853719477
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #558: OCCT 145.1718308841052, ours 133.02315861538654
       gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #582: OCCT 26.405314649208872, ours 26.40521104041768
       gkv311-opencascade-dataset/step/trj3_as1-ug-214.stp #71 face #453: OCCT 102.83185307179586, ours 62.83185307179586
@@ -649,7 +652,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp #1177 face #1342: OCCT 34.19654427826569, ours 24.936391687868984
       gkv311-opencascade-dataset/step/nist/bug29633_nist_ctc_05_asme1_ap242-1.stp #1177 face #1343: OCCT 110.83278337573796, ours 49.87278337573797
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp #5079 face #1732: OCCT 355.4875869041327, ours 330.08758690413265
-      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp #5079 face #1860: OCCT 223.62113350295186, ours 199.49113350295187
+      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp #5079 face #1860: OCCT 223.6211335029519, ours 199.49113350295187
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp #5079 face #1880: OCCT 236.8439909371489, ours 159.59290680236148
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp #5079 face #1928: OCCT 176.30816505872536, ours 143.63361612212535
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_06_asme1_ap242-e3.stp #5079 face #1945: OCCT 148.47931345492634, ours 76.4716011759221
@@ -673,10 +676,10 @@ runner: IDLE_MS=0, the watchdog off
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1196: OCCT 227.79128454898768, ours 219.3793912849572
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1197: OCCT 204.06192982974676, ours 201.06192982974676
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1198: OCCT 358.85953952866333, ours 358.6129058755966
-      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #743: OCCT 14.31590112770247, ours 14.256035000351023
+      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #743: OCCT 14.31590112770247, ours 14.256035000351025
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #869: OCCT 14.31619861292095, ours 14.256038589722376
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #995: OCCT 14.316198644171251, ours 14.256038620395893
-      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #1113: OCCT 14.315911173021568, ours 14.256045043829857
+      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #1113: OCCT 14.315911173021568, ours 14.25604504382986
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #1929: OCCT 7.1606326478982805, ours 7.1235860762844725
       nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_03_asme1_rc.stp #13 face #289: OCCT 73.71677317943431, ours 69.90169317943433
       nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_03_asme1_rc.stp #13 face #290: OCCT 73.71677317943431, ours 69.90169317943433
@@ -717,7 +720,7 @@ runner: IDLE_MS=0, the watchdog off
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_10_asme1_rb.stp #6468 face #241: OCCT 21.234930717019388, ours 15.773279132330423
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_10_asme1_rb.stp #6468 face #299: OCCT 21.234930717019385, ours 15.77327913233042
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_10_asme1_rb.stp #6468 face #357: OCCT 21.23493071701939, ours 15.77327913233042
-      nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.stp #13 face #283: OCCT 355.4875869041326, ours 330.08758690413254
+      nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.stp #13 face #283: OCCT 355.48758690413257, ours 330.08758690413254
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.stp #13 face #295: OCCT 355.4875869041326, ours 330.08758690413254
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.stp #13 face #297: OCCT 355.48758690413257, ours 330.08758690413254
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_06_asme1_rd.stp #13 face #299: OCCT 355.4875869041326, ours 330.08758690413254
@@ -728,9 +731,9 @@ runner: IDLE_MS=0, the watchdog off
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_07_asme1_rd.stp #7830 face #6098: OCCT 46.64412254251758, ours 27.609572876808535
       nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_07_asme1_rd.stp #7830 face #6155: OCCT 158.6918786491647, ours 139.65442948751812
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp #91 face #488: OCCT 2110.4856968799486, ours 1991.1056968799485
-      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp #91 face #507: OCCT 34.196544284812646, ours 24.936391687868984
+      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp #91 face #507: OCCT 34.19654428481265, ours 24.936391687868984
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp #91 face #508: OCCT 110.83278337573798, ours 49.87278337573797
-      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp #91 face #509: OCCT 34.196544284812646, ours 24.936391687868984
+      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp #91 face #509: OCCT 34.19654428481265, ours 24.936391687868984
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp #91 face #510: OCCT 110.83278337573798, ours 49.87278337573797
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp #295 face #1108: OCCT 300.2300767579509, ours 138.23007675795088
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_02_asme1_ap203.stp #295 face #1111: OCCT 300.2300767579509, ours 138.23007675795088
@@ -771,7 +774,7 @@ runner: IDLE_MS=0, the watchdog off
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_01_asme1_rd.stp #13 face #372: OCCT 86.1645210325988, ours 62.83185307179586
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_01_asme1_rd.stp #13 face #373: OCCT 215.66370614359175, ours 125.66370614359172
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_01_asme1_rd.stp #13 face #374: OCCT 419.9114857512855, ours 219.9114857512855
-      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_06_asme1_rd.stp #13 face #283: OCCT 355.4875869041326, ours 330.08758690413254
+      nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_06_asme1_rd.stp #13 face #283: OCCT 355.48758690413257, ours 330.08758690413254
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_06_asme1_rd.stp #13 face #295: OCCT 355.4875869041326, ours 330.08758690413254
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_06_asme1_rd.stp #13 face #297: OCCT 355.48758690413257, ours 330.08758690413254
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ftc_06_asme1_rd.stp #13 face #299: OCCT 355.4875869041326, ours 330.08758690413254
@@ -790,7 +793,7 @@ runner: IDLE_MS=0, the watchdog off
       nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_10_asme1_rb.stp #6468 face #241: OCCT 21.234930717019388, ours 15.773279132330423
       nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_10_asme1_rb.stp #6468 face #299: OCCT 21.234930717019385, ours 15.77327913233042
       nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_10_asme1_rb.stp #6468 face #357: OCCT 21.23493071701939, ours 15.77327913233042
-      nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_06_asme1_rd.stp #13 face #283: OCCT 355.4875869041326, ours 330.08758690413254
+      nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_06_asme1_rd.stp #13 face #283: OCCT 355.48758690413257, ours 330.08758690413254
       nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_06_asme1_rd.stp #13 face #295: OCCT 355.4875869041326, ours 330.08758690413254
       nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_06_asme1_rd.stp #13 face #297: OCCT 355.48758690413257, ours 330.08758690413254
       nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/FTC Definitions/nist_ftc_06_asme1_rd.stp #13 face #299: OCCT 355.4875869041326, ours 330.08758690413254
@@ -910,13 +913,13 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #4497 face #4424: OCCT 867.0857142835486, ours 867.0795723886154
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #195862 face #315379: OCCT 135.75520767292636, ours 135.7550538886258
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #195862 face #43672: OCCT 135.7552076729263, ours 135.75505388862598
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #32612: OCCT 832.2504941170237, ours 832.2475788837077
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #32612: OCCT 832.2504941170237, ours 832.2475788837075
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #440904: OCCT 1636.7741250072288, ours 1636.7712096775062
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #162074: OCCT 2.2704654718657964, ours 2.270432136266019
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #4306: OCCT 15.478770030483776, ours 15.47879825384365
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7101: OCCT 8.682901467794128, ours 8.68293013051515
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7125: OCCT 8.682901047829205, ours 8.682929312592675
-      gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7556: OCCT 15.478803291757025, ours 15.478831956028523
+      gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7556: OCCT 15.478803291757025, ours 15.478831956028522
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7746: OCCT 27.298300458064624, ours 27.29841431303358
       gkv311-opencascade-dataset/step/xr1-tc-lbr.stp #533 face #340: OCCT 394.2484472047335, ours 394.24777960745814
       gkv311-opencascade-dataset/step/xr1-tc-lbr.stp #533 face #376: OCCT 374.24844720473357, ours 374.24777960745814
@@ -990,7 +993,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #88017 face #87127: OCCT 25.328247494107924, ours 25.32831005287329
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #88017 face #87138: OCCT 25.328322086066414, ours 25.328454944171487
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #88017 face #87149: OCCT 25.328290523125208, ours 25.328393635022362
-      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #88017 face #87160: OCCT 25.328420619592844, ours 25.32864634249766
+      gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #88017 face #87160: OCCT 25.328420619592848, ours 25.32864634249766
       gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #88017 face #87193: OCCT 25.328160502152517, ours 25.328293587087273
       gkv311-opencascade-dataset/step/bug26657.stp #3812 face #5564: OCCT 71.41604186701167, ours 71.41593060079909
       gkv311-opencascade-dataset/step/bug26657.stp #3812 face #5635: OCCT 71.41604186651345, ours 71.41593060030094
@@ -1041,7 +1044,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 face #8454: OCCT 124.83065970726179, ours 92.83065970726167
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #9940: OCCT 28.721148258187725, ours 32.71252088703131
       gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10152: OCCT 7.242801480244714, ours 6.913702394804159
-      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10172: OCCT 7.535902916524317, ours 7.206803831083795
+      gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10172: OCCT 7.535902916524289, ours 7.206803831083795
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2022 face #21557: OCCT 176.04016875963094, ours 160.92184178431586
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2022 face #23723: OCCT 293.907055423204, ours 160.92186505808164
       gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2022 face #17467: OCCT 130.6563965538628, ours 110.65639668341578
@@ -1060,10 +1063,10 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/t4mec.stp #9 face #2614: OCCT 5718.7417535009545, ours 5650.156517216605
       gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #30200: OCCT 4.980959431389661, ours 4.962435134876387
       gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #30389: OCCT 4.978609027129258, ours 4.960101913602318
-      gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #35613: OCCT 181.0666396866166, ours 181.02960870518328
+      gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #35613: OCCT 181.06663968661658, ours 181.02960870518328
       gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #5727 face #7887: OCCT 40.29068851937596, ours 38.83995815696042
       gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #5727 face #8060: OCCT 51.876600778517805, ours 50.42675974938529
-      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #17208: OCCT 131.94731499880243, ours 98.96037379123256
+      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #17208: OCCT 131.94731499880243, ours 98.96037379123257
       gkv311-opencascade-dataset/step/bug30014.stp #41105 face #91960: OCCT 53.913282195647355, ours 47.17812931510042
       gkv311-opencascade-dataset/step/bug30014.stp #41105 face #72486: OCCT 38.006916150213485, ours 31.271763269670203
       gkv311-opencascade-dataset/step/bug30014.stp #41105 face #65200: OCCT 273.8585256300554, ours 202.90263549497655
@@ -1086,7 +1089,7 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #7353: OCCT 5.407629155028163, ours 3.468779332058973
       gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp #43110 face #30612: OCCT 4.980959431389661, ours 4.962435134876387
       gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp #43110 face #30801: OCCT 4.978609027129258, ours 4.960101913602318
-      gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp #43110 face #36025: OCCT 181.0666396866166, ours 181.02960870518328
+      gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp #43110 face #36025: OCCT 181.06663968661658, ours 181.02960870518328
       gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp #23172 face #8283: OCCT 40.29068851937596, ours 38.83995815696042
       gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp #23172 face #8456: OCCT 51.87660077851781, ours 50.42675974938529
       gkv311-opencascade-dataset/step/bug31711.stp #11 face #22039: OCCT 216.3348628276087, ours 212.28486533854644
@@ -1208,9 +1211,9 @@ runner: IDLE_MS=0, the watchdog off
 
 ## Perimeter differences (agreeing and unclassified), relative
   compared: 76190
-    <= 1e-14: 57403
-    <= 1e-12: 11084
-    <= 1e-10: 3966
+    <= 1e-14: 57398
+    <= 1e-12: 11090
+    <= 1e-10: 3965
     <= 1e-8: 2452
     <= 0.000001: 1285
     worst 9.986e-7  nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_stc_07_asme1_ap242-e3.stp #11020 face #6033

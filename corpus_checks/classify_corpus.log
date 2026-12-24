@@ -1,6 +1,7 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.0; speed 6002 on 1 thread, 75918 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.1; speed 6121 on 1 thread, 75069 on 18
 runner: IDLE_MS=0, the watchdog off
-517 files, 3258 B-rep parts, 1314 solids, 1375 closed shells, 4101 faces asked; 1439 s in the parts, 638 s in all
+builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files, 3258 B-rep parts, 1314 solids, 1375 closed shells, 4101 faces asked; 1065 s in the parts, 563 s in all
 
 ## Rays and volume, shell by shell, by depth
   1211  agree: outside, depth 0
@@ -3545,13 +3546,13 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 shell 0 of body 0 (52 faces) face #6258
 
 ## Parts over 20 s
-  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: 37.9 s
-  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383: 41.4 s
-  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #69799: 46.2 s
-  gkv311-opencascade-dataset/step/bug26889_export.step #33: 262.9 s
-  gkv311-opencascade-dataset/step/OCC623.step #11: 232.5 s
-  gkv311-opencascade-dataset/step/OCC5157.stp #11: 107.8 s
-  gkv311-opencascade-dataset/step/bug31711.stp #11: 36.1 s
-  gkv311-opencascade-dataset/step/bug32239.STEP #116154: 35.5 s
-  gkv311-opencascade-dataset/step/2.stp #342: 32.5 s
-  gkv311-opencascade-dataset/step/2.stp #327: 27.1 s
+  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: 25.6 s
+  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383: 31.1 s
+  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #69799: 35.6 s
+  gkv311-opencascade-dataset/step/bug26889_export.step #33: 210.9 s
+  gkv311-opencascade-dataset/step/OCC623.step #11: 197.6 s
+  gkv311-opencascade-dataset/step/OCC5157.stp #11: 83.8 s
+  gkv311-opencascade-dataset/step/bug31711.stp #11: 25.5 s
+  gkv311-opencascade-dataset/step/bug32239.STEP #116154: 26.6 s
+  gkv311-opencascade-dataset/step/2.stp #342: 23.7 s
+  gkv311-opencascade-dataset/step/2.stp #327: 20.1 s

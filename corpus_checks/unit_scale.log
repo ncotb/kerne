@@ -1,4 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 15.4; speed 5503 on 1 thread, 60119 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.2; speed 6067 on 1 thread, 74612 on 18
+builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 ## as read (heal: false)
 
 517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 3258 B-rep models as the oracle says; 15905915 reals checked
@@ -29,8 +30,8 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
 
 ## healed (cad-heal's default fixes)
 
-517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 3004 B-rep models as the oracle says; 12515684 reals checked
-   1333  a 2D line's vector not scaled as its surface's parameters
+517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 3005 B-rep models as the oracle says; 12747848 reals checked
+   1549  a 2D line's vector not scaled as its surface's parameters
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [86255]
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [87502]
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [90158]
@@ -40,58 +41,58 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #1933: [4] 0.000028395031862731625, 0.00028395031867662474
            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #1189: [0] 0.00003058960094204442, 0.0003058960094233057
            gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #758: [0] 0.000028395061898446714, 0.0002839506189775023
-    138  vertex.tolerance within 1e-12 of the model's size only (rounding near zero)
+    139  vertex.tolerance within 1e-12 of the model's size only (rounding near zero)
            gkv311-opencascade-dataset/step/t4mec.stp #9: [21] 0.007699999999971169, 7.7000000000116415
            gkv311-opencascade-dataset/step/trj8_k1-ac-203.stp #2712: [9] 0.0007921382883406568, 0.007921382883423386
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [17] 0.00010145413440601307, 0.0010145413440566854
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #324164: [33] 0.000010101573390515839, 0.0001010157339026326
     137  pool.curveReal: changed
-           gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489: [1582] -39.12362960604121 x 1, -39.12362960573385
+           gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489: [1582] -39.12362960604123 x 1, -39.12362960573385
            gkv311-opencascade-dataset/step/bug30014.stp #215: [340] 0 x 1, 7.418561084426834e-18
-           gkv311-opencascade-dataset/step/bug30014.stp #80873: [1339] 0.22771851733455764 x 1, 0.22771851732365858
-           gkv311-opencascade-dataset/step/bug30014.stp #18469: [327] 0.1991830254739772 x 1, 0.19918302550266234
+           gkv311-opencascade-dataset/step/bug30014.stp #80873: [1339] 0.22771851733455792 x 1, 0.22771851732365847
+           gkv311-opencascade-dataset/step/bug30014.stp #18469: [327] 0.1991830254739772 x 1, 0.19918302550266212
     126  edge.range changed
            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392310: [14] 2.8135316847319313e-9, 2.8135543456640514e-9
            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #391996: [14] 2.1885982755682006e-9, 2.1886434448176844e-9
            gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11: [32] NaN, 0
            gkv311-opencascade-dataset/step/t4mec.stp #9: [52] 0, NaN
-     42  vertex.point within 1e-12 of the model's size only (rounding near zero)
+     43  vertex.point within 1e-12 of the model's size only (rounding near zero)
            gkv311-opencascade-dataset/step/t4mec.stp #9: [262] 0.009209613476233391, 9.209613476188906
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [105] -6.080930934714798, -60.809309347216924
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #324164: [97] 0.000004678515195061239, 0.00004678515195344346
-           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #231952: [2182] 0.00004554595975786446, 0.000455459597590524
-     32  edge.tolerance not times k
-           gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [59] 0.0007239086660045282, 0.00723967394264703
+           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: [9360] -245.60833830998416, -2456.0833830967003
+     34  edge.tolerance not times k
+           gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [59] 0.0007239086660045487, 0.007239673942645239
+           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: [552] 0.00024121662397585402, 0.0023061790860732048
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483: [188] 0.00034580821007224857, 0.003458090168746803
-           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: [3] 0.0001346418904925944, 0.0013472847109863508
-           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #69799: [116] 0.00006235468532608895, 0.0006235093461646058
-     28  pool.curveInt differs
+           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: [3] 0.0001346418904925944, 0.0013472847109402754
+     29  pool.curveInt differs
            gkv311-opencascade-dataset/step/bug30014.stp #65953: 
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: 
+           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: 
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483: 
-           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: 
-     28  pool.curveReal lengths differ
+     29  pool.curveReal lengths differ
            gkv311-opencascade-dataset/step/bug30014.stp #65953: 5772, 5819
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: 104486, 104693
+           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: 145938, 145873
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483: 96641, 96764
-           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: 472490, 473752
      23  vertex rows differ in number
            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10: 430, 426
            gkv311-opencascade-dataset/step/r0901_ec.stp #11: 721, 723
            gkv311-opencascade-dataset/step/bug30014.stp #11367: 31, 35
            gkv311-opencascade-dataset/step/bug30014.stp #968: 42, 48
-     20  curve.real changed
+     21  curve.real changed
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [242] 42925, 43729
+           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: [4365] 86182, 86111
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483: [3860] 66883, 66879
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: [11459] 206686, 206656
-           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #69799: [726] 34060, 34059
-     20  curve.int changed
+     21  curve.int changed
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [242] 12996, 13264
+           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: [4365] 34627, 34602
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483: [3862] 17399, 17398
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: [11459] 89567, 89561
-           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #69799: [726] 7757, 7758
      15  vertex.tolerance not times k
-           gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [130] 0.015294200220427583, 0.15294200044777456
+           gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [130] 0.015294200220427583, 0.15294200036554367
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: [413] 0.00001230283063787745, 0.00012538401111544857
            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: [1] 0.0795058953118549, 0.7950586599637334
            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542: [46] 0.0000021474836483881784, 5.684341886080802e-14
@@ -100,26 +101,26 @@ host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB;
            gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11: 7331, 7329
            gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp #5753: 250, 260
            gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #11087: 207, 205
+     11  coedge.range changed
+           gkv311-opencascade-dataset/step/t4mec.stp #9: [126] 0.000042826307789994487, 0.000042826307789674864
+           gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [658] 0.09879547410507875, 0.09879547824898094
+           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: [5780] 0.005784939100374519, 0.0057849391001060825
+           gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: [7] 0.020052051665273078, 0.02005205170146698
      11  pool.curveReal within 1e-12 of the model's size only (rounding near zero)
            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542: [1366] 0.0000047700430262365145 x 10, 0.0000477004302621431
            gkv311-opencascade-dataset/step/ec_turbine-A.stp #11: [19057] -3.552713678800501e-15 x 10, -2.6645352591003757e-14
            gkv311-opencascade-dataset/step/2.stp #332: [2254] -3.9968028886505635e-15 x 10, -4.04121180963557e-14
            gkv311-opencascade-dataset/step/2.stp #262: [51] -1.970645868709653e-15 x 10, -1.9761969838327786e-14
-     10  coedge.range changed
-           gkv311-opencascade-dataset/step/t4mec.stp #9: [126] 0.000042826307789994487, 0.000042826307789674864
-           gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [658] 0.09879547410507875, 0.0987954780540935
-           gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: [7] 0.020052051665269015, 0.02005205170146698
-           gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11240: [9] 0.8429572556160926, 0.842957245684506
-      9  vertex.point not times k
-           gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [390] -0.6519321164510866, -6.51932123761926
+     10  vertex.point not times k
+           gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [390] -0.6519321164510866, -6.5193212412406085
+           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: [9361] 9.045982346558642, 90.45982348957915
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: [1239] 45.919425058027485, 459.1942427080098
-           gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: [15] -149.59999627841802, -1495.9999627746067
-           gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11240: [15] 149.601654084663, 1496.0165405123744
-      6  copy rows differ in number
-           gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: 104, 102
+           gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: [15] -149.5999962784179, -1495.9999627746067
+      5  copy rows differ in number
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383: 15, 17
            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12450: 0, 2
            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12420: 0, 2
+           gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12415: 0, 2
       4  parts whose factor isn't the file's (a representation's unit not the one changed)
            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938
            nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_07_asme1_rd.stp #7830

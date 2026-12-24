@@ -1,16 +1,16 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.7; speed 5916 on 1 thread, 75404 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.2; speed 6074 on 1 thread, 75635 on 18
 runner: IDLE_MS=0, the watchdog off
 builds: tess-kerne native, kerne-smlib native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
-files 516 (0 over 1000 MB skipped), 4861 s
+files 516 (0 over 1000 MB skipped), 5530 s
 known fails, not run: 1
   gkv311-opencascade-dataset/step/as1_motor.step: part #6322 out of memory (as WebAssembly; about 8 GB natively)
 placed parts with triangles 4830 (7 hidden; 2019 visible ones not closed solids); triangles placed 18265977
 B-rep parts written with the file's mesh: rendering 0 (0 files), manufacturing 0 (0 files)
-glb: 42.0 MB, 4823 placed parts, 18262343 triangles; import 17.0 s, healing and tessellation 1522.1 s, export 7.2 s, main 1546.3 s
+glb: 42.0 MB, 4823 placed parts, 18262343 triangles; import 17.2 s, healing and tessellation 1683.2 s, export 7.2 s, main 1707.7 s
   by the fallback: 4 parts whole (noTriangles 2, threw:timeout 2); 4 faces in 3 parts
-gltf: 55.0 MB, 4823 placed parts, 18262343 triangles; import 16.8 s, healing and tessellation 1518.1 s, export 7.5 s, main 1542.5 s
+gltf: 55.0 MB, 4823 placed parts, 18262343 triangles; import 16.7 s, healing and tessellation 1678.3 s, export 7.5 s, main 1702.6 s
   by the fallback: 4 parts whole (noTriangles 2, threw:timeout 2); 4 faces in 3 parts
-3mf: 225.5 MB, 2711 placed parts, 18778944 triangles; import 16.7 s, healing and tessellation 1542.2 s, export 34.7 s, main 1593.8 s
+3mf: 225.5 MB, 2711 placed parts, 18778944 triangles; import 16.6 s, healing and tessellation 1700.4 s, export 34.9 s, main 1752.1 s
   by the fallback: 4 parts whole (noTriangles 2, threw:timeout 2); 48 faces in 18 parts
 bin sample: 20 files x 3 formats; startup (wall time less the summary's times) median 0.2 s, range 0.2 s-0.2 s
 validator issues (glb and gltf):
@@ -18,12 +18,12 @@ validator issues (glb and gltf):
     976 info UNSUPPORTED_EXTENSION
    6554 info UNUSED_OBJECT
 slowest runs of main:
-  121.9 s  glb  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
-  121.8 s  3mf  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
-  121.7 s  gltf  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
-  121.7 s  3mf  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
-  121.7 s  glb  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
-  121.7 s  gltf  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
+  121.3 s  gltf  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+  121.3 s  glb  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
+  121.3 s  3mf  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+  121.3 s  3mf  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
+  121.2 s  glb  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+  121.2 s  gltf  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
 exits: glb 0: 516; gltf 0: 516; 3mf 0: 516
 runs with parts failing their default target, written without meshes, a file in a format (the withheld faces by criterion, over the parts, the parts not a closed manifold, and those without a mesh): 38 of 1548
   gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP 3mf: crit-area 1, crit-complete 1
