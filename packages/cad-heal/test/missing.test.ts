@@ -136,9 +136,10 @@ test('pcurveMissingOnElementary off (its default), or healing off: no p-curve ma
   }
 });
 
-test('fixesOn: the three pcurveMissing fixes (and shortEdgeCollapse) off by default, each on only when asked', () => {
+test('fixesOn: the three pcurveMissing fixes (and shortEdgeCollapse, cornerSplit) off by default, each on only when '
+  + 'asked', () => {
   const missing = ['pcurveMissingOnPlane', 'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm',
-    'shortEdgeCollapse'] as const;
+    'shortEdgeCollapse', 'cornerSplit'] as const;
   assert.deepEqual([...FIXES_OFF_BY_DEFAULT], [...missing]);
   for (const f of missing) {
     assert.ok(!fixesOn().includes(f), f);

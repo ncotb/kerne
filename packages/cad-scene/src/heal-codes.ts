@@ -162,6 +162,9 @@ export interface HealDiagnosticData {
   'heal.edgeSew': { sewn: { edge: number; other: number; gap: number; tolerance: number }[]; unsewn: number[];
     apart: [number, number][]; joined: { body: number; bodies: number[] }[]; made: number[][]; shells: number;
     closed: number; solids: number };
+  /** poleEdgeDrop: edges on a curve that is one point at a pole of their faces dropped, `vertices` merged, faces
+   * `removed`. */
+  'heal.poleEdgeDrop': { dropped: { edge: number; length: number }[]; vertices: number; removed: number[] };
   /** shortEdgeCollapse: edges shorter than the tolerance collapsed, `vertices` merged, faces `removed`. */
   'heal.shortEdgeCollapse': { collapsed: { edge: number; length: number }[]; vertices: number; removed: number[] };
   /** loopSense: faces settled by their neighbours: turned, or their loops reversed (`alone`: none to tell). */
@@ -456,6 +459,14 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
       + (apart.length ? `; ${counted(apart.length, 'pair', 'pairs')} left whose vertices would spread past their `
         + `tolerances: ${ids(apart.map((x) => x[0]))}` : '');
   },
+  'heal.poleEdgeDrop': ({ dropped, vertices, removed }) => {
+    const n = dropped.length, list = dropped.slice(0, 10).map((c) => `${idOr(c.edge)} (${p2(c.length)} mm)`).join(', ');
+    const faces = removed.length ? `; ${counted(removed.length, 'face', 'faces')} left with no area removed: `
+      + `${removed.slice(0, 10).map(idOr).join(', ')}${removed.length > 10 ? ', ...' : ''}` : '';
+    return `poleEdgeDrop: ${counted(n, 'edge', 'edges')} on a curve that is one point at a pole of `
+      + `${pl(n, 'its', 'their')} faces dropped, ${counted(vertices, 'vertex', 'vertices')} merged: ${list}${n > 10
+        ? `; ${n - 10} more` : ''}${faces}`;
+  },
   'heal.shortEdgeCollapse': ({ collapsed, vertices, removed }) => {
     const n = collapsed.length, longest = collapsed.reduce((a, c) => Math.max(a, c.length), -Infinity);
     const list = collapsed.slice(0, 10).map((c) => `${idOr(c.edge)} (${p2(c.length)} mm)`).join(', ');
@@ -584,7 +595,7 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.trimOvershoot': 'trimOvershoot', 'heal.cornerSplit': 'cornerSplit', 'heal.looseSide': 'looseSide',
   'heal.vertexSplit': 'vertexSplit',
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
-  'heal.edgeSew': 'edgeSew',
+  'heal.poleEdgeDrop': 'poleEdgeDrop', 'heal.edgeSew': 'edgeSew',
   'heal.lineOnVertices': 'lineOnVertices', 'heal.curveFromFaces': 'curveFromFaces',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
   'heal.boundsCapped': 'loopSense',

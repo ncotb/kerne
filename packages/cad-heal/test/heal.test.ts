@@ -5,16 +5,17 @@ import { box } from '../../cad-brep/test/models.ts';
 import { fixesOn, HEAL_FIXES, type HealProgress, healPart, healScene, type HealSceneProgress, UnknownFixError }
   from '../src/index.ts';
 
-test('fixesOn: every fix but the pcurveMissing ones and shortEdgeCollapse by default, none with heal false, each '
-  + 'one off by name, unknown names refused', () => {
-  const byDefault = HEAL_FIXES.filter((f) => !f.startsWith('pcurveMissing') && f !== 'shortEdgeCollapse');
+test('fixesOn: every fix but the pcurveMissing ones, shortEdgeCollapse and cornerSplit by default, none with heal '
+  + 'false, each one off by name, unknown names refused', () => {
+  const byDefault = HEAL_FIXES.filter((f) => !f.startsWith('pcurveMissing') && f !== 'shortEdgeCollapse'
+    && f !== 'cornerSplit');
   assert.deepEqual(fixesOn(), byDefault);
   assert.deepEqual(fixesOn({ heal: true }), byDefault);
   assert.deepEqual(fixesOn({ heal: false }), []);
   assert.deepEqual(fixesOn({ heal: false, fixes: { pcurveMissingOnFreeForm: true } }), []);
   for (const f of HEAL_FIXES) {
     const all = { pcurveMissingOnPlane: true, pcurveMissingOnElementary: true, pcurveMissingOnFreeForm: true,
-      shortEdgeCollapse: true, sliverCollapse: true };
+      shortEdgeCollapse: true, sliverCollapse: true, cornerSplit: true };
     assert.deepEqual(fixesOn({ fixes: { ...all, [f]: false } }),
       HEAL_FIXES.filter((g) => g !== f), f);
   }
@@ -59,10 +60,11 @@ test('progress: each part, each step, and every PROGRESS_EVERY coedges through t
     diagnostics: [] } as unknown as import('@ncotb/cad-scene').Scene;
   await healScene(scene, { progress: (p) => said.push(p) }, await (await import('@ncotb/cad-geom')).init());
   const at: (HealProgress | undefined)[] = [undefined, { fix: 'strayPole' }, { fix: 'segmentJoin' },
-    { fix: 'vertexSplit' }, { fix: 'looseSide' }, { fix: 'edgeSew' }, { fix: 'poleClose' }, { fix: 'sliverCollapse' },
+    { fix: 'vertexSplit' }, { fix: 'looseSide' }, { fix: 'edgeSew' }, { fix: 'poleClose' }, { fix: 'poleEdgeDrop' },
+    { fix: 'sliverCollapse' },
     { fix: 'finDrop' }, { fix: 'loopSense' }, { fix: 'lineOnVertices' },
     { fix: 'pcurveTight' }, { stage: 'ranges' }, { fix: 'coincidentEdges' }, { fix: 'trimOvershoot' },
-    { fix: 'cornerSplit' }, { fix: 'vertexOnEdge' }, { fix: 'flatPieceDrop' },
+    { fix: 'vertexOnEdge' }, { fix: 'flatPieceDrop' },
     { fix: 'loopSense', stage: 'faceBounds', flagged: false },
     { fix: 'orientShells' }, { fix: 'orientShells', stage: 'faces' },
     { fix: 'loopSense', stage: 'faceBounds', flagged: true }, { fix: 'orientShells', stage: 'shells' },

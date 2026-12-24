@@ -148,9 +148,11 @@ test('cornerSplit: only where its gates hold', () => {
   near(r.split[0]!.tolerance, 0.22, 1e-9, 'its tolerance');
 });
 
-test('healPart\'s cornerSplit: said, off by its switch, healed again as it is', async () => {
+test('healPart\'s cornerSplit: said where asked for, off by default and by its switch, healed again as it is',
+  async () => {
   const d = corners();
-  const h = await healPart(d, {}, module);
+  const on = { fixes: { cornerSplit: true } };
+  const h = await healPart(d, on, module);
   const said = h.diagnostics.filter((x) => healFix(x) === 'cornerSplit');
   assert.equal(said.length, 1);
   const x = dataOf(said[0], 'heal.cornerSplit');
@@ -162,13 +164,16 @@ test('healPart\'s cornerSplit: said, off by its switch, healed again as it is', 
   assert.equal(rowCount(h.model, 'vertex'), rowCount(d, 'vertex') + 1);
   assert.ok(Array.from(h.model.vertex.id).every((id) => id > 0) && Array.from(h.model.edge.id).every((id) => id > 0));
   assert.deepEqual([...troubles(h.model).values()], [0, 0, 0, 0]);
-  const off = await healPart(d, { fixes: { cornerSplit: false } }, module);
-  assert.equal(off.diagnostics.filter((y) => healFix(y) === 'cornerSplit').length, 0);
-  assert.equal(rowCount(off.model, 'vertex'), rowCount(d, 'vertex'));
+  // Off by default, and off by its switch.
+  for (const options of [{}, { fixes: { cornerSplit: false } }]) {
+    const off = await healPart(d, options, module);
+    assert.equal(off.diagnostics.filter((y) => healFix(y) === 'cornerSplit').length, 0);
+    assert.equal(rowCount(off.model, 'vertex'), rowCount(d, 'vertex'));
+  }
   // Healed again: as it is with the same options, and healing it afresh gives the same.
-  const again = await healPart(h.model, {}, module, undefined, h.analysis);
+  const again = await healPart(h.model, on, module, undefined, h.analysis);
   assert.equal(again.changed, false);
-  const fresh = await healedAgain(module, h, {});
+  const fresh = await healedAgain(module, h, on);
   assert.equal(rowCount(fresh.model, 'vertex'), rowCount(h.model, 'vertex'));
 });
 

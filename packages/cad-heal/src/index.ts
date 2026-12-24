@@ -29,8 +29,8 @@ import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
 import { boundsCappedSaid, boundsSaid, closeSaid, coincidentSaid, collapseSaid, cornerSaid, finsSaid, joinSaid,
-  looseSaid, loopsTurnedSaid, flatSaid, overshootSaid, rebuildSaid, senseSaid, sensesSaid, shellsTurnedSaid,
-  sliversSaid, sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
+  looseSaid, loopsTurnedSaid, flatSaid, overshootSaid, poleEdgesSaid, rebuildSaid, senseSaid, sensesSaid,
+  shellsTurnedSaid, sliversSaid, sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -47,7 +47,7 @@ import { BOUNDS_PASSES, type BoundsOptions, boundsPasses, type BoundsResult, fac
 import { mendTouches, type RowsFrom, rowsFrom, type TouchResult } from './fix/touch.ts';
 import { type CornerResult, splitCorners } from './fix/corner.ts';
 import { type CloseResult, closeAtPoles } from './fix/close.ts';
-import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
+import { collapseShortEdges, type CollapseResult, dropPoleEdges } from './fix/collapse.ts';
 import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
 import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { dropFins, type FinResult } from './fix/fin.ts';
@@ -178,6 +178,14 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     progress({ fix: 'poleClose' });
     close = closeAtPoles(geom, fixed);
     if (close) closeSaid(close, diagnostics), fixed = close.model;
+  }
+  // Edges at a pole of their faces shorter than their tolerance collapsed, their vertices merged, before the curves'
+  // fixes so they measure the edges at the merged vertices (rows change).
+  let poleEdges: CollapseResult | undefined;
+  if (fixes.has('poleEdgeDrop')) {
+    progress({ fix: 'poleEdgeDrop' });
+    poleEdges = dropPoleEdges(geom, fixed);
+    if (poleEdges) poleEdgesSaid(poleEdges, diagnostics), fixed = poleEdges.model;
   }
   // Edges shorter than their tolerance collapsed, their vertices merged, before the curves' fixes so they measure the
   // edges at the merged vertices (rows change).
@@ -506,8 +514,8 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // before the analysis, which is tied to the model's bytes.
   const ids = withFreshIds(healed, opts.firstFreshId);
   healed = ids.model;
-  const onward = rowsFrom(sew, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers, rowsFrom(fins, rowsFrom(sense,
-    rowsFrom(merge, rowsFrom(corner, rowsFrom(touch, rowsFrom(resew, flat))))))))));
+  const onward = rowsFrom(sew, rowsFrom(close, rowsFrom(poleEdges, rowsFrom(collapse, rowsFrom(slivers, rowsFrom(fins,
+    rowsFrom(sense, rowsFrom(merge, rowsFrom(corner, rowsFrom(touch, rowsFrom(resew, flat)))))))))));
   const rows = rowsFrom(join, rowsFrom(split, onward));
   // (looseSide's faces on the healed model's rows: the faces each became, sewn into a shell or still loose.)
   const sided = { reversed: [...facesOnto(onward, loose?.reversed ?? []), ...against?.reversed ?? []],
