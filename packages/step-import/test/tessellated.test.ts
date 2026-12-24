@@ -128,9 +128,9 @@ test('a tessellated solid: faces by id, wound as Part 42 says (strips, fans), no
     assert.equal(m.positions.length, 4 * 3 * 3);
     assert.equal(segments(m, 'shared'), 6);
     assert.equal(segments(m, 'free'), 0);
-    // The derived edges, no entity of the file's: ids from the part's counter, above the file's largest # (300).
-    assert.deepEqual(m.edges!.map((e) => e.source), [301, 302, 303, 304, 305, 306]);
-    assert.equal(part.nextId, 307);
+    // The derived edges, no entity of the file's: no ids (not referable); the counter above the file's largest #.
+    assert.deepEqual(m.edges!.map((e) => e.source), [null, null, null, null, null, null]);
+    assert.equal(part.nextId, 301);
     // Which vertices are one point, by position (the tetrahedron's 4 corners, each three faces' vertices): each its
     // least vertex at that position; closed so.
     const at = (v: number) => Array.from(m.positions.subarray(3 * v, 3 * v + 3)).join();

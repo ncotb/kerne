@@ -14,10 +14,9 @@
 //                                 slot for it (glTF has: its accessors' min and max)
 //
 //   partId: the part's node id (Part.id), where it has one
-//   partNextId: the next id the part's faces, edges, curves and points may take (its B-rep model's counter raised
-//               above its meshes' ids, else Part.nextId: partCounter), where it has one: read back as the part's
-//               counter (mesh-ids.ts), so ids the file doesn't hold (its model's other rows') are given no line or
-//               point the file holds without one
+//   partNextId: the next id the part's faces, edges, curves and points may take (its B-rep model's counter, else
+//               Part.nextId), where it has one: read back as the part's counter (mesh-ids.ts), so ids the file
+//               doesn't hold (its model's other rows') are given no line or point the file holds without one
 //
 // and at the root, with the scene's properties, the model's sphere (Scene.bounds), in millimetres, and the scene's id
 // counter (Scene.nextId), where it has them:
@@ -30,7 +29,6 @@
 //
 //   placement: { index, id?, name?, sources?, properties?, product?: { name, sources?, properties? } }
 
-import { partCounter } from './mesh-ids.ts';
 import { meshRecordsJson } from './mesh-records.ts';
 import { isNodeId } from './scene-ids.ts';
 import type { Measures, Mesh, Part, PartRef, Properties, Scene, SceneBounds, SourceId } from './scene.ts';
@@ -71,7 +69,7 @@ export function partExtras(part: Part, opts: { box?: boolean; mesh?: Mesh; recor
   const box = (opts.box ?? true) ? opts.mesh?.box : undefined;
   const slot = opts.records && opts.mesh !== undefined && opts.mesh === part.meshForExport ? opts.mesh : undefined;
   const records = slot && meshRecordsJson(slot);
-  const counter = partCounter(part);
+  const counter = part.brep ? part.brep.model.part.nextId[0] : part.nextId;
   return { ...(part.id !== undefined ? { partId: part.id } : {}),
     ...(counter !== undefined ? { partNextId: counter } : {}),
     ...(part.measures ? { measures: measuresJson(part.measures) } : {}), ...(box ? { box: [box.min, box.max] } : {}),

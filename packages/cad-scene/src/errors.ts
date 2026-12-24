@@ -15,7 +15,7 @@ export type PoolErrorCode = 'timeout' | 'cpuTimeout' | 'disposed' | 'workerLost'
   | 'buildRefused';
 
 /** A step a tidy request takes (tidy.ts's tidySteps), in the order it takes them. */
-export type TidyStep = 'compose' | 'zip' | 'join' | 'fill' | 'orient' | 'report' | 'edgeIds';
+export type TidyStep = 'compose' | 'zip' | 'join' | 'fill' | 'orient' | 'report';
 
 /** A PoolError's or TessellationError's fields beside its message. */
 export interface PoolErrorFields {
