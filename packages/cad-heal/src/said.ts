@@ -130,6 +130,12 @@ export function closeSaid(r: CloseResult, diagnostics: Diagnostic[]): void {
     distances: [c.distances[0], c.distances[1]], offSurface: [...c.offSurface], tolerance: c.tolerance })) }));
 }
 
+/** poleEdgeDrop's diagnostic: a warning with the edges dropped, their lengths, the faces removed. */
+export function poleEdgesSaid(r: CollapseResult, diagnostics: Diagnostic[]): void {
+  diagnostics.push(coded('warning', 'heal.poleEdgeDrop', { dropped: r.collapsed.map((c) => ({ edge: c.edge,
+    length: c.length })), vertices: r.vertices, removed: [...r.removed] }));
+}
+
 /** shortEdgeCollapse's diagnostic: a warning with the edges collapsed, their lengths, the faces removed. */
 export function collapseSaid(r: CollapseResult, diagnostics: Diagnostic[]): void {
   diagnostics.push(coded('warning', 'heal.shortEdgeCollapse', { collapsed: r.collapsed.map((c) => ({ edge: c.edge,

@@ -94,7 +94,7 @@ test('convert healing usage errors', async () => {
     'pcurveReparam', 'pcurveReplace', 'pcurveEnds', 'edgeTolerance', 'vertexTolerance', 'orientShells', 'pcurveTight',
     'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose', 'shortEdgeCollapse',
     'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop', 'lineOnVertices', 'curveFromFaces',
-    'edgeSew', 'cornerSplit'];
+    'edgeSew', 'cornerSplit', 'poleEdgeDrop'];
   for (const [args, code, data] of [
     [['--heal', '--no-heal'], 'together', { options: ['heal', 'no-heal'] }],
     [['--no-heal', '--heal-on', 'strayPole'], 'together', { options: ['no-heal', 'heal-on'] }],
@@ -131,6 +131,6 @@ test('convert --help names every fix, and the default as HEAL_BY_DEFAULT has it'
   const help = (await run(['-h'])).stdout.replace(/\s+/g, ' ');
   for (const f of HEAL_FIXES) assert.ok(help.includes(f), f);
   assert.deepEqual(FIXES_OFF_BY_DEFAULT, ['pcurveMissingOnPlane', 'pcurveMissingOnElementary',
-    'pcurveMissingOnFreeForm', 'shortEdgeCollapse']);
+    'pcurveMissingOnFreeForm', 'shortEdgeCollapse', 'cornerSplit']);
   assert.ok(help.includes(`(default: ${HEAL_BY_DEFAULT ? 'healed' : 'as imported'})`));
 });

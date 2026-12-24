@@ -3,9 +3,10 @@ import test from 'node:test';
 import { BrepBuilder, type BrepData } from '@ncotb/cad-brep';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { collapseShortEdges } from '../src/fix/collapse.ts';
+import { collapseShortEdges, dropPoleEdges } from '../src/fix/collapse.ts';
 import { healFix } from '@ncotb/cad-scene';
 import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
+import { poleEdges } from './fixtures.ts';
 
 const module = await init();
 
@@ -184,4 +185,68 @@ test('shortEdgeCollapse in healPart: off by default, its diagnostic on, healing 
   // With the fix off: the healed model healed so, the face still gone.
   const back = await healedAgain(module, r, {});
   assert.deepEqual(Array.from(back.model.face.id), [1]);
+});
+
+/** Face id's loop as [edge id, start vertex id, end vertex id] per use, as it runs. */
+function loopIds(d: BrepData, id: number): [number, number, number][] {
+  const f = Array.from(d.face.id).indexOf(id), l = d.face.firstLoop[f]!, out: [number, number, number][] = [];
+  for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++) {
+    const e = d.coedge.edge[c]!, rev = d.coedge.orientation[c] !== 0;
+    out.push([d.edge.id[e]!, d.vertex.id[rev ? d.edge.end[e]! : d.edge.start[e]!]!,
+      d.vertex.id[rev ? d.edge.start[e]! : d.edge.end[e]!]!]);
+  }
+  return out;
+}
+
+test('poleEdgeDrop: an edge on a curve that is one point at the pole dropped, its two vertices merged', () => {
+  const d = poleEdges();
+  const r = dropPoleEdges(module, d)!;
+  assert.ok(r, 'dropped');
+  assert.deepEqual(r.collapsed.map((c) => [c.edge, c.length]), [[15, 0]]);
+  assert.equal(r.vertices, 1);
+  assert.deepEqual(r.removed, []);
+  const m = r.model;
+  assert.deepEqual(fixErrors(m), []);
+  assert.deepEqual(Array.from(m.vertex.id), [5, 6, 7]);
+  assert.deepEqual(Array.from(m.edge.id), [11, 12, 13, 14]);
+  // Each half closed through the one pole vertex, its loop chained.
+  assert.deepEqual(loopIds(m, 1), [[11, 5, 6], [13, 6, 7], [14, 7, 5]]);
+  assert.deepEqual(loopIds(m, 2), [[12, 6, 5], [14, 5, 7], [13, 7, 6]]);
+  assert.deepEqual(Array.from(r.vertexFrom), [0, 1, 2]);
+  assert.deepEqual(Array.from(r.edgeFrom), [0, 1, 2, 3]);
+});
+
+test('poleEdgeDrop: a closed edge at the pole dropped with no vertex merged; one off the pole left', () => {
+  const r = dropPoleEdges(module, poleEdges({ one: true }))!;
+  assert.ok(r, 'closed edge');
+  assert.deepEqual(r.collapsed.map((c) => c.edge), [15]);
+  assert.equal(r.vertices, 0);
+  assert.deepEqual(loopIds(r.model, 1), [[11, 5, 6], [13, 6, 7], [14, 7, 5]]);
+  // (A curve that is one point, 0.05 mm off the pole at 0.01: shortEdgeCollapse's, not this fix's.)
+  assert.equal(dropPoleEdges(module, poleEdges({ off: 0.05 })), undefined);
+  assert.deepEqual(collapseShortEdges(module, poleEdges({ off: 0.05 }))?.collapsed.map((c) => c.edge), [15]);
+  // Within the tolerance of it, dropped.
+  assert.deepEqual(dropPoleEdges(module, poleEdges({ off: 0.005 }))?.collapsed.map((c) => c.edge), [15]);
+  // At the pole of one of its faces but not of the other (a plane there): left.
+  assert.equal(dropPoleEdges(module, poleEdges({ flat: true })), undefined);
+  // An edge no face uses: no face's pole it's at, left.
+  assert.deepEqual(dropPoleEdges(module, poleEdges({ loose: true }))?.collapsed.map((c) => c.edge), [15]);
+});
+
+test('poleEdgeDrop in healPart: on by default, said, off by its switch, healed again as it is', async () => {
+  const d = poleEdges();
+  const h = await healPart(d, {}, module);
+  const said = h.diagnostics.filter((x) => healFix(x) === 'poleEdgeDrop');
+  assert.equal(said.length, 1);
+  assert.deepEqual(dataOf(said[0], 'heal.poleEdgeDrop'), { dropped: [{ edge: 15, length: 0 }], vertices: 1,
+    removed: [] });
+  assert.deepEqual(fixErrors(h.model), []);
+  assert.ok(!Array.from(h.model.edge.id).includes(15));
+  const off = await healPart(d, { fixes: { poleEdgeDrop: false } }, module);
+  assert.equal(off.diagnostics.filter((x) => healFix(x) === 'poleEdgeDrop').length, 0);
+  assert.ok(Array.from(off.model.edge.id).includes(15));
+  const again = await healPart(h.model, {}, module, undefined, h.analysis);
+  assert.equal(again.changed, false);
+  const fresh = await healedAgain(module, h, {});
+  assert.equal(fresh.diagnostics.filter((x) => healFix(x) === 'poleEdgeDrop').length, 0);
 });
