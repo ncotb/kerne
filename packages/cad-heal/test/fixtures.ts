@@ -1002,3 +1002,37 @@ export function corners({ bent = false, lift = 0, fifth = false, tolV = 0.3, tol
     sense: true }] }) });
   return b.finish();
 }
+
+/**
+ * An n x n grid of unit squares on the plane z = 0, sewn: each inner vertex has four edges, each used twice, in four
+ * faces, and every edge's curve ends at its vertices.
+ */
+export function grid(n: number): BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const V: number[] = [];
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) V.push(b.addVertex({ point: [j, i, 0], tolerance: 1e-6 }));
+  const at = (i: number, j: number) => V[i * (n + 1) + j]!;
+  const edge = (p: number[], q: number[], start: number, end: number) => b.addEdge({ curve: b.addCurve({ kind: 'line',
+    point: [p[0]!, p[1]!, 0], direction: [q[0]! - p[0]!, q[1]! - p[1]!, 0], magnitude: 1 }), range: [0, 1], start,
+  end, sameSense: true, tolerance: 1e-6 });
+  // (h[i][j] from (j, i) along x, v[i][j] from (j, i) along y.)
+  const h: number[][] = [], v: number[][] = [];
+  for (let i = 0; i <= n; i++) {
+    h.push([]), v.push([]);
+    for (let j = 0; j <= n; j++) {
+      if (j < n) h[i]!.push(edge([j, i], [j + 1, i], at(i, j), at(i, j + 1)));
+      if (i < n) v[i]!.push(edge([j, i], [j, i + 1], at(i, j), at(i + 1, j)));
+    }
+  }
+  const faces: { face: number; sense: boolean }[] = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    faces.push({ face: b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges: [
+      { edge: h[i]![j]!, orientation: 'forward' }, { edge: v[i]![j + 1]!, orientation: 'forward' },
+      { edge: h[i + 1]![j]!, orientation: 'reversed' }, { edge: v[i]![j]!, orientation: 'reversed' }] }] }),
+    sense: true });
+  }
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
+    sense: true }] }) });
+  return b.finish();
+}

@@ -4,8 +4,8 @@ import { type BrepData, ORIENTATION, rowCount } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healFix } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
-import { splitCorners } from '../src/fix/corner.ts';
-import { corners } from './fixtures.ts';
+import { type CornerStats, splitCorners } from '../src/fix/corner.ts';
+import { corners, grid } from './fixtures.ts';
 import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
 
 const module = await init();
@@ -170,4 +170,19 @@ test('healPart\'s cornerSplit: said, off by its switch, healed again as it is', 
   assert.equal(again.changed, false);
   const fresh = await healedAgain(module, h, {});
   assert.equal(rowCount(fresh.model, 'vertex'), rowCount(h.model, 'vertex'));
+});
+
+test('cornerSplit: crossings searched for only at a vertex with a joint in trouble, not at every vertex of four edges',
+  () => {
+  // corners(): V's four joints, its crossing faces in trouble.
+  const at: CornerStats = { searched: 0 };
+  splitCorners(module, corners(), undefined, 1, at);
+  // (The split vertices done: the second round searches nothing at them.)
+  assert.equal(at.searched, 4);
+  // A grid's inner vertices pass the topology's gates but are searched none, whatever its size.
+  for (const n of [3, 12]) {
+    const s: CornerStats = { searched: 0 };
+    assert.equal(splitCorners(module, grid(n), undefined, 1, s), undefined);
+    assert.equal(s.searched, 0, `grid ${n}`);
+  }
 });
