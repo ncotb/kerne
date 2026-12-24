@@ -133,6 +133,38 @@ function largest(view: ExportView): { extent: number; reach: number; local: numb
 }
 
 /**
+ * Drops the part references `keep` doesn't keep, each component's and the root parts, in place, and renumbers the
+ * overrides' `ref`s with them (an override naming a dropped reference dropped too), as leafParts renumbers them: an
+ * override names its reference by index in the component its path ends at (the root parts for an empty path).
+ */
+export function dropRefs(scene: Scene, keep: (r: PartRef) => boolean): void {
+  const kept = (list: PartRef[]) => {
+    const to: number[] = [], out: PartRef[] = [];
+    for (const r of list) to.push(keep(r) ? out.push(r) - 1 : -1);
+    return { to, out };
+  };
+  const byComponent = scene.components.map((c) => kept(c.parts)), root = kept(scene.rootParts ?? []);
+  // (The component at each override's path, read before anything changes: children aren't dropped.)
+  const at = (path: number[]): number | undefined => {
+    let comp: number | undefined;
+    for (const [k, i] of path.entries()) {
+      comp = (k === 0 ? scene.roots[i] : scene.components[comp!]!.children[i])?.component;
+      if (comp === undefined) return undefined;
+    }
+    return comp;
+  };
+  scene.overrides = scene.overrides.flatMap((o) => {
+    if (o.ref === undefined) return [o];
+    const comp = o.path.length ? at(o.path) : undefined;
+    const to = o.path.length ? (comp === undefined ? undefined : byComponent[comp]!.to) : root.to;
+    const ref = to?.[o.ref];
+    return ref === undefined || ref < 0 ? [] : [{ ...o, ref }];
+  });
+  scene.components.forEach((c, i) => { c.parts = byComponent[i]!.out; });
+  if (scene.rootParts) scene.rootParts = root.out;
+}
+
+/**
  * The planted bug, if any, in an imported scene, and whether it changed what the form compares: a scene without a
  * material, a root or an edge takes none; a vertex moves 1 mm or 10 x the form's tolerance, whichever is more; a
  * hidden root counts only where it hides a part with triangles and the form doesn't skip hidden placements, an edge
@@ -255,7 +287,7 @@ export const check: FileCheck<undefined, Result> = {
           children: n.children.map(spaced) });
         // For 3MF, the scene as the file holds it, read back as any scene is: a component left with one part
         // (another having no triangles, or hidden and left out) is then a leaf, the part placed (leafParts). (The
-        // corpus's scenes have no overrides, which dropping part references would renumber.)
+        // part references dropped, the overrides' references renumbered with them: dropRefs.)
         const drawn = new Set(view.looks.filter((l) => l.mesh.indices.length > 0 && l.groups.length > 0)
           .map((l) => l.part));
         const keepRef = (r: PartRef) => drawn.has(r.part) && (o3?.hidden === 'keep' || r.visible !== false);
@@ -264,11 +296,12 @@ export const check: FileCheck<undefined, Result> = {
         const named = (r: PartRef): PartRef => (asm ? { ...r, name: placedName(held, r).replace(/[\t\n\r]/g, ' ') }
           : r);
         const held: Scene = o3 ? { ...scene, components: scene.components.map(({ external, ...c }) => ({ ...c,
-          ...(external && !asm ? { external } : {}), parts: c.parts.filter(keepRef),
+          ...(external && !asm ? { external } : {}), parts: [...c.parts],
           children: c.children.map((x) => ({ ...x })) })),
-        roots: scene.roots.map((x) => ({ ...x })), ...(scene.rootParts ? { rootParts:
-          scene.rootParts.filter(keepRef) } : {}) } : scene;
+        roots: scene.roots.map((x) => ({ ...x })), ...(scene.rootParts ? { rootParts: [...scene.rootParts] } : {}) }
+          : scene;
         if (o3) {
+          dropRefs(held, keepRef);
           leafParts(held);
           // (Placed parts named as they're read back, once leaves are placed.)
           for (const c of held.components) c.parts = c.parts.map(named);
