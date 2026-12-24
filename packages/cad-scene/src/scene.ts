@@ -460,8 +460,7 @@ export interface Mesh {
   edgePositions?: Float32Array;
   /**
    * Each edge's points in `edgePositions` (`start` and `count` in points): its source id or null, its kind, and for a
-   * shared edge `dihedral`, the largest angle between the two faces' normals along it (radians). A tessellated mesh's
-   * edges all have ids: one no model row names takes one at or above the model's counter (tidy.ts' withEdgeIds).
+   * shared edge `dihedral`, the largest angle between the two faces' normals along it (radians).
    */
   edges?: { source: number | null; start: number; count: number; kind: EdgeKind; dihedral?: number }[];
   /** Wireframe curves (not faces' edges) as polylines, all concatenated; a curve may repeat, null if unknown. */

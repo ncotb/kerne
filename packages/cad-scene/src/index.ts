@@ -7,7 +7,7 @@ export { BackendError, type BackendErrorCode, failedPart, INVARIANT_WORDS, type 
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
 export { giveSceneIds, isNodeId, sceneNodes, type NodeAt } from './scene-ids.ts';
-export { giveMeshIds, isMeshId, partCounter } from './mesh-ids.ts';
+export { giveMeshIds, isMeshId } from './mesh-ids.ts';
 export { appendScene, type Appended } from './append.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
@@ -71,7 +71,7 @@ export { sourceBrepHash } from './brep-hash.ts';
 export { type JudgedMesh, type JudgeMeshRequest, judgeMeshHere, judgeMeshJob, type JudgeRunner, type MeshJudger,
   poolJudge } from './judge-mesh.ts';
 export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, type TidyOptions, type TidyRequest,
-  tidyResult, type TidyRunner, tidySteps, withEdgeIds } from './tidy.ts';
+  tidyResult, type TidyRunner, tidySteps } from './tidy.ts';
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
 export { meshingLimits, TARGET_SLOTS, tessellateScene, tessellationParameters, toMesh, type TessellateOptions,

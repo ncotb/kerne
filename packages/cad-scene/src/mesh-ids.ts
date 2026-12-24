@@ -2,9 +2,8 @@
 // AP242 tessellated): the source's where it has them (AP242's `#` numbers, the ids our extras wrote), else from the
 // part's own counter (Part.nextId), above them, so each is unique in the part and none is given twice. Faces first,
 // then edges, curves and points, so a file without ids has its faces numbered 1 to n in their order and its lines
-// and points after them. A part with a B-rep model is left alone: its meshes carry its rows' ids, and its counter is
-// the model's, except that its meshes' edges no row names take ids at and above it (tidy.ts' withEdgeIds), which
-// partCounter counts. Ids are a part's own, not the scene's (scene-ids.ts numbers the nodes).
+// and points after them. A part with a B-rep model is left alone: its meshes carry its rows' ids, its counter is the
+// model's. Ids are a part's own, not the scene's (scene-ids.ts numbers the nodes).
 
 import type { Mesh, Part, Scene } from './scene.ts';
 
@@ -20,20 +19,6 @@ function* heldIds(meshes: Mesh[]): Generator<number> {
     for (const c of m.curves ?? []) if (c.source !== null) yield c.source;
     for (const p of m.pointSources ?? []) if (p !== null) yield p;
   }
-}
-
-/**
- * The part's counter as our extras write it (`partNextId`): a B-rep part's model's, raised above every id its meshes
- * hold (the edge ids at and above it that tessellateScene gave), so a file read back numbers what it adds above
- * them; else Part.nextId.
- */
-export function partCounter(part: Part): number | undefined {
-  if (!part.brep) return part.nextId;
-  let next = part.brep.model.part.nextId[0]!;
-  const meshes = [part.meshForRendering, part.meshForManufacturing, part.meshForAnalysis, part.meshForExport,
-    ...(part.meshesFromFile ?? [])].filter((m): m is Mesh => m !== undefined);
-  for (const id of heldIds(meshes)) if (isMeshId(id) && id >= next) next = id + 1;
-  return next;
 }
 
 /**
