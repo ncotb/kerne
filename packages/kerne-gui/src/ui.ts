@@ -1270,6 +1270,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     });
   const edgeWidth = appearances.add(look, 'edgeWidth', 0.5, 6, 0.25).name('Edge width (pixels)').onChange(restyle);
   edgeWidth.show(look.edgeStyle === 'fat');
+  // B-rep parts' edges no row of their model names (a tessellator's seams, a bare surface's boundary), grey.
+  appearances.add(look, 'meshEdges').name('Mesh-made edges').onChange(restyle);
   // (Edge lines' default the device's, chosen or detected, as Device sets it.)
   appearances.add({ defaults: () => useDefaults(appearances, (path) => path !== 'Appearances/Edge lines' ? undefined
     : renderFor(viewer.device).edgeStyle ?? DEFAULT_RENDER.edgeStyle) }, 'defaults').name('Use appearance defaults');

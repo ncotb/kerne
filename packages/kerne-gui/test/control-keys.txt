@@ -106,6 +106,7 @@ Settings/Appearances/Custom background
 Settings/Appearances/Background
 Settings/Appearances/Edge lines
 Settings/Appearances/Edge width (pixels)
+Settings/Appearances/Mesh-made edges
 Settings/Appearances/Use appearance defaults
 Settings/Lighting/Antialiasing (SMAA)
 Settings/Lighting/Shininess

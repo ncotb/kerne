@@ -446,6 +446,9 @@ test('edges, curves, points and vertices: their ranges of their objects, measure
   const b = new BrepBuilder();
   b.addVertex({ point: [25.4, 0, 0], id: 21 });
   b.addVertex({ point: [50.8, 25.4, 0], id: 22 });
+  // (The plate's B-rep edges, so its mesh's edges 4 and 5 aren't mesh-made.)
+  b.addEdge({ id: 4, sameSense: true });
+  b.addEdge({ id: 5, sameSense: true });
   graph.holdModel(0, { model: b.finish().buffer });
   for (const p of graph.placements.get(0)!) model.invalidate(p.group);
   const dots = mesh.children.find((c) => c.name === 'vertices') as THREE.Points;

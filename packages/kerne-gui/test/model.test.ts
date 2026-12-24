@@ -3,9 +3,10 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { BrepBuilder } from '@ncotb/cad-brep';
 import type { Scene } from '@ncotb/cad-scene';
-import { rangeOf } from '../src/items.ts';
+import { itemsOf, MESH_MADE_EDGES, rangeOf } from '../src/items.ts';
 import { NodeModel } from '../src/model.ts';
-import { SceneGraph } from '../src/scene-graph.ts';
+import { MESH_MADE_COLOR, SceneGraph } from '../src/scene-graph.ts';
+import { nodeForPick, piecesOf } from '../src/selection.ts';
 import { REVEAL, VERTICES } from '../src/style.ts';
 import { TriangleEdges } from '../src/triangle-edges.ts';
 import { plate, scene, wire } from './fixtures.ts';
@@ -478,6 +479,8 @@ test("vertices: a part's B-rep vertices once the page holds its model, a node ea
     const b = new BrepBuilder();
     b.addVertex({ point: [25.4, 0, 0], id: 21 });
     b.addVertex({ point: [50.8, 25.4, 0], id: 22 });
+    // (The plate's B-rep edge, so its mesh's edge 4 isn't mesh-made.)
+    b.addEdge({ id: 4, sameSense: true });
     return { model: b.finish().buffer };
   };
   const changed = graph.holdModel(0, held());
@@ -768,4 +771,100 @@ test("paths: the tree's, down to parts, cad-scene's tree paths", async () => {
   for (const p of ['top', 'top:2/sub:3', 'top:3/group/x%2Fy%3Az', 'top:2/group:2']) assert.ok(ours.includes(p), p);
   assert.equal(model.nodes[model.find('top')!]!.kind, 'part');
   for (const p of ours) assert.equal(model.pathOf(model.find(p)!), p);
+});
+
+test("mesh-made edges: a B-rep part's mesh edges no row of its model names (or without an id) in a line object of "
+  + 'their own, no items, grey, hidden until asked for, then as the part; no node; a link to one quiet', () => {
+  const { graph, model } = stepModel();
+  // Edge 4 the model's; a seam without an id; edge 40 no row's (a tessellator's, numbered above the model's).
+  const mesh = plate();
+  mesh.edges = [{ source: 4, start: 0, count: 2, kind: 'shared' }, { source: null, start: 2, count: 3, kind: 'seam' },
+    { source: 40, start: 3, count: 2, kind: 'free' }];
+  const objs = graph.addMesh(0, mesh) as THREE.Mesh[];
+  const child = (o: THREE.Object3D, name: string) => o.children.find((c) => c.name === name) as THREE.LineSegments;
+  const pairs = (l: THREE.LineSegments | undefined) => l ? Array.from(l.geometry.index!.array).join() : 'none';
+  // The model not held: the seam alone (no id) is mesh-made; edge 40 can't be told, so it's the B-rep's.
+  assert.deepEqual(objs[0]!.children.map((c) => c.name).filter((n) => /edges/i.test(n)), ['edges', MESH_MADE_EDGES]);
+  assert.equal(pairs(child(objs[0]!, 'edges')), '0,1,3,4');
+  assert.equal(pairs(child(objs[0]!, MESH_MADE_EDGES)), '2,3,3,4');
+  const made = child(objs[0]!, MESH_MADE_EDGES);
+  assert.equal(itemsOf(made).length, 0);
+  assert.equal((made.material as THREE.LineBasicMaterial).color.getHex(), MESH_MADE_COLOR);
+  assert.notEqual(MESH_MADE_COLOR, (child(objs[0]!, 'edges').material as THREE.LineBasicMaterial).color.getHex());
+  assert.equal(made.layers.mask, child(objs[0]!, 'edges').layers.mask);
+  // The model held, with edge 4 alone: edge 40 is mesh-made too; the objects said changed.
+  const b = new BrepBuilder();
+  b.addEdge({ id: 4, sameSense: true });
+  assert.equal(graph.holdModel(0, { model: b.finish().buffer }).length, objs.length);
+  for (const p of graph.placements.get(0)!) model.invalidate(p.group);
+  assert.equal(pairs(child(objs[0]!, 'edges')), '0,1');
+  assert.equal(pairs(child(objs[0]!, MESH_MADE_EDGES)), '2,3,3,4,3,4');
+  // No node: the edges group has edge 4 alone; no path finds edge 40, and a link naming it is quiet, as one naming
+  // another id no row has; one naming a B-rep edge, or a mesh-only part's line, isn't.
+  model.setDetail(true);
+  const [left] = model.children(model.roots[0]!);
+  const platePart = model.children(left!)[0]!;
+  assert.deepEqual(detail(model, platePart).filter((g) => g.startsWith('edges')), ['edges: edge:edge #4']);
+  assert.equal(model.find('asm/left/plate/edges/edge#40'), undefined);
+  assert.ok(model.meshMadeEdge('asm/left/plate/edges/edge#40'));
+  assert.ok(model.meshMadeEdge('asm/left/plate/edges/edge#41'));
+  assert.ok(!model.meshMadeEdge('asm/left/plate/edges/edge#4'));
+  assert.ok(!model.meshMadeEdge('asm/left/plate/faces/face#40'));
+  assert.ok(!model.meshMadeEdge('asm/left/nothing/edges/edge#40'));
+  graph.addMesh(1, wire());
+  assert.ok(!model.meshMadeEdge('asm/left/wire/edges/edge#40'));
+  // Hidden until asked for; then shown with their placement, not where the part is hidden, nor for a ghost.
+  const shown = () => graph.placements.get(0)!.map((p) => (p.group.children.flatMap((m) => m.children)
+    .find((c) => c.name === MESH_MADE_EDGES)?.visible ?? 'none'));
+  assert.deepEqual(shown(), [false, false, false]);
+  model.setMeshMadeEdges(true);
+  assert.deepEqual(shown(), [true, true, false]);
+  model.setHidden([platePart], true);
+  assert.deepEqual(shown(), [false, true, false]);
+  model.setHidden([platePart], false);
+  model.setOverrides([{ path: 'asm/left/wire', reveal: true }], ['reveal']);
+  assert.deepEqual(shown(), [false, false, false]);
+  model.setOverrides([], ['reveal']);
+  assert.deepEqual(shown(), [true, true, false]);
+  model.setMeshMadeEdges(false);
+  assert.deepEqual(shown(), [false, false, false]);
+  // Not a piece of the part (its highlight, its measures).
+  assert.ok(!piecesOf(model, [platePart]).some((p) => p.object.name === MESH_MADE_EDGES));
+  assert.ok(piecesOf(model, [platePart]).some((p) => p.object.name === 'edges'));
+});
+
+test("a mesh-only part's lines and points: a node an id, whatever the polylines or points it holds; hidden, picked "
+  + 'and selected whole', () => {
+  const { graph, model } = stepModel();
+  // A line object of two polylines with one id (9), another (10); two points with one id (11), another (12).
+  const w = wire();
+  w.curvePositions = Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0, 2, 2, 0, 3, 2, 0, 4, 4, 0, 5, 4, 0);
+  w.curves = [{ source: 9, start: 0, count: 3 }, { source: 10, start: 3, count: 2 }, { source: 9, start: 5, count: 2 }];
+  w.points = Float32Array.of(5, 5, 5, 6, 6, 6, 7, 7, 7);
+  w.pointSources = [11, 12, 11];
+  const objs = graph.addMesh(1, w);
+  model.setDetail(true);
+  const [left] = model.children(model.roots[0]!);
+  const wirePart = model.children(left!)[1]!;
+  assert.deepEqual(detail(model, wirePart), ['edges: curve:curve #9, curve:curve #10',
+    'vertices: point:point #11, point:point #12']);
+  assert.equal(model.find('asm/left/wire/edges/curve#9:2'), undefined);
+  const curve9 = nodeIn(model, wirePart, 'curve #9'), point11 = nodeIn(model, wirePart, 'point #11');
+  // Selected: both polylines' segments, both points.
+  const ranges = (id: number) => piecesOf(model, [id]).flatMap((p) => p.ranges ?? [])
+    .map((r) => `${r.start}+${r.count}`);
+  assert.deepEqual(ranges(curve9), ['0+4', '6+2']);
+  assert.deepEqual(ranges(point11), ['0+1', '2+1']);
+  // A pick of either polyline or point: its id's node.
+  const placed = objs[0]!, lines = placed.children.find((c) => c.name === 'curves')!;
+  const dots = placed.children.find((c) => c.name === 'points')!;
+  assert.deepEqual([0, 1, 2].map((k) => nodeForPick(model, lines, undefined, 'detail', k)),
+    [curve9, nodeIn(model, wirePart, 'curve #10'), curve9]);
+  assert.deepEqual([0, 1, 2].map((k) => nodeForPick(model, dots, undefined, 'detail', k)),
+    [point11, nodeIn(model, wirePart, 'point #12'), point11]);
+  // Hidden: both polylines' segments gone, curve 10's left; both points gone.
+  model.setHidden([curve9, point11], true);
+  const index = (o: THREE.Object3D) => Array.from((o as THREE.LineSegments).geometry.index!.array).join();
+  assert.equal(index(lines), '3,4');
+  assert.equal(index(dots), '1');
 });

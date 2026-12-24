@@ -3644,6 +3644,91 @@ await check('the cube held under a pointer', async () => {
     + `: ${j}`);
   return undefined;
 });
+// Mesh-made edges (items.ts's MESH_MADE_EDGES): a B-rep part's mesh edges no row of its model names, planted here
+// through a face under the pointer (one without an id, one with an id no row has), as a tessellator's seam or a bare
+// surface's boundary would be. Not drawn by default; Settings' Mesh-made edges draws them grey, where B-rep edges are
+// black; no tree node, and a link naming one by its id quiet; a pick there takes the face behind.
+await check('mesh-made edges', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0`, `(async () => {
+    await cadViewer.idle();
+    viewer.setRender({ ...viewer.render, ao: false, smaa: false, edgeStyle: 'fat', edgeWidth: 4 });
+    const graph = viewer.graph, model = viewer.nodes, b = viewer.renderer.domElement.getBoundingClientRect();
+    // A face of a B-rep part under a point of the view.
+    let hit;
+    for (let i = 3; i < 8 && !hit; i++) for (let k = 3; k < 8 && !hit; k++) {
+      const x = b.left + i / 10 * b.width, y = b.top + k / 10 * b.height, h = viewer.pickAt(x, y);
+      if (h?.faceIndex !== undefined) hit = { h, x, y };
+    }
+    const obj = hit.h.object;
+    const part = graph.scene.parts.findIndex((_, p) => graph.madeFor(p).includes(obj));
+    const partNode = model.nodes.find((n) => n.kind === 'part' && n.object === obj.parent).id;
+    const partPath = model.pathOf(partNode);
+    model.setDetail(true);
+    const edgesGroup = () => model.children(partNode).find((g) => model.nodes[g].kind === 'edges');
+    const edgeNames = () => model.children(edgesGroup()).map((e) => model.nodes[e].name);
+    const before = edgeNames();
+    // Two segments through the point, along the triangle's sides, 2% of the model across.
+    const mesh = graph.meshes.get(part), ix = mesh.indices, at = 3 * hit.h.faceIndex;
+    const v = (j) => { const q = 3 * ix[at + j]; return [0, 1, 2].map((c) => mesh.positions[q + c]); };
+    const local = obj.worldToLocal(hit.h.point.clone()).toArray();
+    const len = viewer.modelSphere().radius * 0.02;
+    const along = (a, c) => { const d = a.map((x, k) => c[k] - x), n = Math.hypot(...d);
+      return [...local.map((x, k) => x - d[k] / n * len), ...local.map((x, k) => x + d[k] / n * len)]; };
+    const n = mesh.edgePositions.length / 3;
+    const added = [...along(v(0), v(1)), ...along(v(0), v(2))];
+    const positions = new Float32Array(mesh.edgePositions.length + added.length);
+    positions.set(mesh.edgePositions); positions.set(added, mesh.edgePositions.length);
+    const MADE = 4000000000;
+    graph.addMesh(part, { ...mesh, edgePositions: positions, edges: [...mesh.edges,
+      { source: null, start: n, count: 2, kind: 'seam' }, { source: MADE, start: n + 2, count: 2, kind: 'free' }] });
+    viewer.partChanged(graph, part);
+    await settled();
+    const objs = graph.madeFor(part);
+    const made = objs.map((o) => o.children.find((c) => c.name === 'meshMadeEdges'));
+    const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement;
+    const pixel = async () => { viewer.redraw(); await settled(); viewer.composer.render();
+      const px = new Uint8Array(4), dpr = canvas.width / b.width;
+      gl.readPixels(Math.round((hit.x - b.left) * dpr), Math.round((b.bottom - hit.y) * dpr), 1, 1, gl.RGBA,
+        gl.UNSIGNED_BYTE, px);
+      return [...px.slice(0, 3)]; };
+    const off = { pixel: await pixel(), visible: made.map((m) => m?.visible ?? 'none') };
+    const control = ui.controls().find((c) => c.key === 'Mesh-made edges');
+    control.setValue(true); control._callOnFinishChange();
+    const on = { pixel: await pixel(), visible: made.map((m) => m?.visible ?? 'none'),
+      pick: (() => { const p = viewer.pickAt(hit.x, hit.y);
+        return { face: p?.faceIndex !== undefined, same: objs.includes(p?.object), item: p?.item ?? null }; })() };
+    // The placement hidden: its mesh-made edges with it (the part's other placements' not).
+    const mine = made[objs.findIndex((o) => o.parent === model.nodes[partNode].object)];
+    ui.setHidden([partNode], true);
+    const hidden = [mine.visible, made.filter((m) => m !== mine).every((m) => m.visible)];
+    ui.setHidden([partNode], false);
+    return { part, partPath, before, after: edgeNames(), added: made.map((m) => !!m),
+      pickIndex: made.map((m) => !!m?.geometry.getAttribute('pickIndex')),
+      colour: made[0] && '#' + made[0].material.color.getHexString(),
+      found: model.find(partPath + '/edges/edge#' + MADE) ?? null,
+      quiet: cadViewer.select([partPath + '/edges/edge#' + MADE]),
+      loud: cadViewer.select([partPath + '/edges/no-such-edge']), off, on, hidden };
+  })()`) as { after: { part: number; partPath: string; before: string[]; after: string[]; added: boolean[];
+    pickIndex: boolean[]; colour: string; found: number | null; quiet: unknown[]; loud: { kind: string }[];
+    off: { pixel: number[]; visible: unknown[] }; on: { pixel: number[]; visible: unknown[];
+      pick: { face: boolean; same: boolean; item: number | null } }; hidden: unknown[] } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.added.length > 0 && a.added.every(Boolean) && !a.pickIndex.some(Boolean),
+    `a line object of their own on each placement, no items: ${j}`);
+  expect(JSON.stringify(a.before) === JSON.stringify(a.after) && a.found === null,
+    `no tree node, no path: ${j}`);
+  expect(a.quiet.length === 0 && a.loud.length === 1 && a.loud[0]!.kind === 'noNode',
+    `a link naming one by its id quiet, another path that names nothing not: ${j}`);
+  expect(a.off.visible.every((v) => v === false), `not drawn by default: ${j}`);
+  expect(a.colour === '#9a9a9a', `grey: ${j}`);
+  // (Drawn: the pixel the lines cross grey, neither black nor white, apart from what the face was there.)
+  const grey = ([r, g, b]: number[]) => Math.abs(r! - g!) <= 8 && Math.abs(r! - b!) <= 8 && r! >= 60 && r! <= 220;
+  expect(a.on.visible.some((v) => v === true) && grey(a.on.pixel) && !grey(a.off.pixel),
+    `Mesh-made edges draws them grey: ${j}`);
+  expect(a.on.pick.face && a.on.pick.same && a.on.pick.item === null, `a pick on them takes the face behind: ${j}`);
+  expect(a.hidden[0] === false && a.hidden[1] === true, `hidden with their placement, not another's: ${j}`);
+  return undefined;
+});
 // The page's clock stood in for (performance.now, which flights and frames read), each step drawing a frame at a
 // known time: under load, frames come late, and a check by the real clock reads the camera before it moves.
 await check('camera flights', async () => {
@@ -8884,7 +8969,7 @@ await check('control folders', async () => {
     ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)', 'Use section defaults']],
     ['Appearances', true, ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour',
       'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)',
-      'Use appearance defaults']],
+      'Mesh-made edges', 'Use appearance defaults']],
     ['Lighting', true, ['Antialiasing (SMAA)', 'Shininess', 'Specular', 'Ambient light', 'Headlight',
       'Ambient occlusion', 'AO method', 'AO quality', 'AO intensity', 'AO radius (pixels)', 'Depth-peeled transparency',
       'Maximum layers', 'Reset lighting to defaults']],
@@ -12518,7 +12603,7 @@ await check('settings folder defaults', async () => {
       'Cube', 'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving'],
       Section: ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)'],
       Appearances: ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour', 'Alert colour',
-        'Custom background', 'Background', 'Edge lines', 'Edge width (pixels)'] };
+        'Custom background', 'Background', 'Edge lines', 'Edge width (pixels)', 'Mesh-made edges'] };
     const values = () => Object.fromEntries(Object.entries(folders).flatMap(([f, keys]) => keys.map((k) =>
       [f + '/' + k, c(f + '/' + k).getValue()])));
     const set = (path, v) => { c(path).setValue(v); c(path)._callOnFinishChange(); };
@@ -12541,7 +12626,8 @@ await check('settings folder defaults', async () => {
       'Appearances/Selection colour': '#234567', 'Appearances/Alert colour': '#345678',
       'Appearances/Custom background': true, 'Appearances/Background': '#456789',
       'Appearances/Edge lines': start.values['Appearances/Edge lines'] === 'fat' ? 'thin' : 'fat',
-      'Appearances/Edge width (pixels)': 4.5 };
+      'Appearances/Edge width (pixels)': 4.5,
+      'Appearances/Mesh-made edges': !start.values['Appearances/Mesh-made edges'] };
     for (const [path, v] of Object.entries(away)) set(path, v);
     set('Theme', 'dark');
     set('Lighting/Shininess', 80);
@@ -12559,7 +12645,7 @@ await check('settings folder defaults', async () => {
   })()`, { asIs: true }) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify(a);
   const keys = Object.keys(a.away);
-  expect(keys.length === 23 && keys.every((k) => a.moved.values[k] === a.away[k] && a.moved.values[k] !==
+  expect(keys.length === 24 && keys.every((k) => a.moved.values[k] === a.away[k] && a.moved.values[k] !==
     a.start.values[k] && a.moved.stored[k] === a.away[k]) && a.moved.classes.join() === 'cv-coarse',
   `each set away from its default, remembered: ${j}`);
   expect(JSON.stringify(a.back.values) === JSON.stringify(a.start.values) &&
