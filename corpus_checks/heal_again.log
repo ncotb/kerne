@@ -1,6 +1,6 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.3; speed 5984 on 1 thread, 73277 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.8; speed 5760 on 1 thread, 74291 on 18
 builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
-517 files, 3258 B-rep parts; 3002 changed by some set, 11 skipped (the defaults' healing over 30 s of CPU: gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10, gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383, gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10, gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp #43110, gkv311-opencascade-dataset/step/OCC5157.stp #11, gkv311-opencascade-dataset/step/bug31711.stp #11, gkv311-opencascade-dataset/step/ec_turbine-A.stp #11, gkv311-opencascade-dataset/step/bug24383_224013.stp #11); 91419 healings, 10900 s wall, 21786 s in files
+517 files, 3258 B-rep parts; 3008 changed by some set, 5 skipped (the defaults' healing over 30 s of CPU: gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858, gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383, gkv311-opencascade-dataset/step/OCC5157.stp #11, gkv311-opencascade-dataset/step/bug31711.stp #11); 91593 healings, 10229 s wall, 20443 s in files
 Sets: defaults {}; allOn {"fixes":{"pcurveMissingOnPlane":true,"pcurveMissingOnElementary":true,"pcurveMissingOnFreeForm":true}}; fineFit {"fixes":{"pcurveMissingOnFreeForm":true},"pcurveFitTolerance":0.0001}; tolerancesOff {"fixes":{"edgeTolerance":false,"vertexTolerance":false,"pcurveEnds":false}}; shellsOff {"fixes":{"orientShells":false,"looseSide":false}}
 PLANT=1: a curve nothing references 305 planted, 305 seen; a vertex moved 305 planted, 305 seen; shells' facing lost 123 planted, 123 seen; shells swapped 6 planted, 6 seen; a loose face's settling turned over 2 planted, 2 seen (each checked apart: the counts below are of the unplanted healings alone)
 Healed models invalid (more of a validateBrep code than the source has, or a JSON round trip changing them where it gives the source back), per set:
@@ -10,31 +10,31 @@ Healed models invalid (more of a validateBrep code than the source has, or a JSO
   tolerancesOff: none
   shellsOff: none
 Idempotence, per set: h(h(m, A), A) healed for real against h(m, A) but for fresh ids; given its analysis, given back:
-  defaults: 0 of 3002 parts differ
-  allOn: 0 of 3002 parts differ
-  fineFit: 0 of 3002 parts differ
-  tolerancesOff: 0 of 3002 parts differ
-  shellsOff: 0 of 3002 parts differ
+  defaults: 0 of 3008 parts differ
+  allOn: 0 of 3008 parts differ
+  fineFit: 0 of 3008 parts differ
+  tolerancesOff: 0 of 3008 parts differ
+  shellsOff: 0 of 3008 parts differ
   gkv311-opencascade-dataset/step/trj8_k1-pe-214.stp #2265: defaults idempotent; allOn idempotent; fineFit idempotent; tolerancesOff idempotent; shellsOff idempotent
   gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2781: defaults idempotent; allOn idempotent; fineFit idempotent; tolerancesOff idempotent; shellsOff idempotent
 Composition, per pair: h(h(m, A), B) given its analysis, valid and canonical, the carried facts as h(m, A) left them where B runs neither orientShells nor looseSide:
-  h(h(m, defaults), allOn): 0 of 3002 parts differ
-  h(h(m, defaults), fineFit): 0 of 3002 parts differ
-  h(h(m, defaults), tolerancesOff): 0 of 3002 parts differ
-  h(h(m, defaults), shellsOff): 0 of 3002 parts differ
-  h(h(m, allOn), defaults): 0 of 3002 parts differ
-  h(h(m, allOn), fineFit): 0 of 3002 parts differ
-  h(h(m, allOn), tolerancesOff): 0 of 3002 parts differ
-  h(h(m, allOn), shellsOff): 0 of 3002 parts differ
-  h(h(m, fineFit), defaults): 0 of 3002 parts differ
-  h(h(m, fineFit), allOn): 0 of 3002 parts differ
-  h(h(m, fineFit), tolerancesOff): 0 of 3002 parts differ
-  h(h(m, fineFit), shellsOff): 0 of 3002 parts differ
-  h(h(m, tolerancesOff), defaults): 0 of 3002 parts differ
-  h(h(m, tolerancesOff), allOn): 0 of 3002 parts differ
-  h(h(m, tolerancesOff), fineFit): 0 of 3002 parts differ
-  h(h(m, tolerancesOff), shellsOff): 0 of 3002 parts differ
-  h(h(m, shellsOff), defaults): 0 of 3002 parts differ
-  h(h(m, shellsOff), allOn): 0 of 3002 parts differ
-  h(h(m, shellsOff), fineFit): 0 of 3002 parts differ
-  h(h(m, shellsOff), tolerancesOff): 0 of 3002 parts differ
+  h(h(m, defaults), allOn): 0 of 3008 parts differ
+  h(h(m, defaults), fineFit): 0 of 3008 parts differ
+  h(h(m, defaults), tolerancesOff): 0 of 3008 parts differ
+  h(h(m, defaults), shellsOff): 0 of 3008 parts differ
+  h(h(m, allOn), defaults): 0 of 3008 parts differ
+  h(h(m, allOn), fineFit): 0 of 3008 parts differ
+  h(h(m, allOn), tolerancesOff): 0 of 3008 parts differ
+  h(h(m, allOn), shellsOff): 0 of 3008 parts differ
+  h(h(m, fineFit), defaults): 0 of 3008 parts differ
+  h(h(m, fineFit), allOn): 0 of 3008 parts differ
+  h(h(m, fineFit), tolerancesOff): 0 of 3008 parts differ
+  h(h(m, fineFit), shellsOff): 0 of 3008 parts differ
+  h(h(m, tolerancesOff), defaults): 0 of 3008 parts differ
+  h(h(m, tolerancesOff), allOn): 0 of 3008 parts differ
+  h(h(m, tolerancesOff), fineFit): 0 of 3008 parts differ
+  h(h(m, tolerancesOff), shellsOff): 0 of 3008 parts differ
+  h(h(m, shellsOff), defaults): 0 of 3008 parts differ
+  h(h(m, shellsOff), allOn): 0 of 3008 parts differ
+  h(h(m, shellsOff), fineFit): 0 of 3008 parts differ
+  h(h(m, shellsOff), tolerancesOff): 0 of 3008 parts differ
