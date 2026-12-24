@@ -136,11 +136,25 @@ test('lines and points: curves and points of their object; comments and continue
   const world = (a: Float32Array) => Array.from({ length: a.length / 3 }, (_, k) => [0, 1, 2].map((j) =>
     a[3 * k + j]! + m.origin[j]!));
   assert.deepEqual(world(m.curvePositions!), [[0, 0, 0], [2, 0, 0], [2, 2, 0], [2, 2, 0], [0, 0, 0]]);
-  // (No faces: the curves numbered from 1, the points after them; cad-scene's mesh-ids.ts.)
-  assert.deepEqual(m.curves, [{ source: 1, start: 0, count: 3 }, { source: 2, start: 3, count: 2 }]);
+  // (No faces, one group and material: the lines one id, 1, the points one after them.)
+  assert.deepEqual(m.curves, [{ source: 1, start: 0, count: 3 }, { source: 1, start: 3, count: 2 }]);
   assert.deepEqual(world(m.points!), [[0, 0, 0], [2, 2, 0], [2, 0, 0]]);
-  assert.deepEqual(m.pointSources, [3, 4, 5]);
-  assert.equal(r.scene.parts[0]!.nextId, 6);
+  assert.deepEqual(m.pointSources, [2, 2, 2]);
+  assert.equal(r.scene.parts[0]!.nextId, 3);
+});
+
+test('lines and points: an id per group and material, as faces have, after the faces, lines before points', () => {
+  // Faces in groups a and b; lines in a, b and a again under a material, points in b and a; a's plain lines split by
+  // b's, its points after b's.
+  const obj = 'mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\ng a\nf 1 2 3\nl 1 2\ng b\nf 1 3 2\nl 2 3\np 1\n'
+    + 'g a\nl 3 1\np 2 3\nusemtl red\nl 1 3\n';
+  const r = read(obj, { resources: { 'm.mtl': text('newmtl red\n') } });
+  assert.deepEqual(codes(r), []);
+  const m = meshOf(r.scene, 0);
+  assert.deepEqual(m.faces.map((f) => f.source), [1, 2]);
+  assert.deepEqual(m.curves!.map((c) => c.source), [3, 4, 3, 5]);
+  assert.deepEqual(m.pointSources, [6, 7, 7]);
+  assert.equal(r.scene.parts[0]!.nextId, 8);
 });
 
 test('units and axes: metres and Y up by default, said as the source\'s; given, as given; no o: the object named by '

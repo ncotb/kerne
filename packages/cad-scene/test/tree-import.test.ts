@@ -153,3 +153,24 @@ test('a file\'s own classes (which vertices are one point) kept, laid end to end
     node('p', [square('e', apart), square('f', joined)], { part: 0, partName: 'p' })] };
   assert.deepEqual(classes(ours), [['topology', [...apart, ...joined.map((v) => v + 6)]]]);
 });
+
+test('anyone else\'s file: ids at the source\'s partition, its faces 1 to n, then one per lines primitive (each of '
+  + 'its segments), then one per points primitive (each of its points)', () => {
+  const tri = { key: 't', mode: 'triangles' as const, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
+    indices: Uint32Array.of(0, 1, 2), groups: [{ start: 0, count: 3 }] };
+  const strip = { key: 'a', mode: 'lines' as const, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0),
+    indices: Uint32Array.of(0, 1, 1, 2), groups: [] };
+  const one = { key: 'b', mode: 'lines' as const, positions: Float32Array.of(0, 0, 1, 0, 0, 2), groups: [] };
+  const dots = { key: 'c', mode: 'points' as const, positions: Float32Array.of(5, 5, 5, 6, 6, 6), groups: [] };
+  const part: TreeNode = { name: 'p', matrix: identity(), visible: true, meshes: [tri, strip, one, dots],
+    children: [] };
+  const root: TreeNode = { name: '', matrix: identity(), visible: true, meshes: [], children: [part] };
+  const { scene } = sceneFromTree(root, { frame: identity() });
+  const m = scene.parts[0]!.meshesFromFile![0]!;
+  assert.deepEqual([m.faces.map((f) => f.source), m.curves!.map((c) => [c.source, c.start, c.count]),
+    m.pointSources, scene.parts[0]!.nextId], [[1], [[2, 0, 2], [2, 2, 2], [3, 4, 2]], [4, 4], 5]);
+  // Lines alone: from 1.
+  part.meshes = [strip, one];
+  const lines = sceneFromTree(root, { frame: identity() }).scene.parts[0]!.meshesFromFile![0]!;
+  assert.deepEqual(lines.curves!.map((c) => c.source), [1, 1, 2]);
+});
