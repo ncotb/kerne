@@ -407,8 +407,8 @@ test('division with declared pools: the most children, up to a third of the thre
       const none = () => false, all = () => true;
       const terms = (budget: number) => ({ budget: budget * GiB, factor: 15, childBase: 0.5 * GiB });
       // A pool of jobs with as many workers as the child's meshing workers (threads, at THREAD_WORKER_MEMORY each):
-      // with 18 threads, n children have floor((17 - n) / n) meshing workers each, so a child is its own 0.5 GiB and
-      // t x that: n = 6: 1 each; 5: 2; 4: 3; 3: 4; 2: 7; 1: 16.
+      // with 18 threads, 6 children (a third) have floor((17 - 6) / 6) = 1 meshing worker each, held as the count
+      // falls, so a child is its own 0.5 GiB and t.
       const t = THREAD_WORKER_MEMORY / GiB;
       const jobs = { pools: (mw: number): ChildPool[] => [{ workers: mw }] };
       const at = (budget: number, largest: number) => {
@@ -416,11 +416,24 @@ test('division with declared pools: the most children, up to a third of the thre
         return [d.children, d.meshWorkers, d.childBytes / GiB];
       };
       assert.deepEqual(at(6 * (0.5 + t), 0), [6, 1, 0.5 + t]);
-      // Short of that, fewer children each have more workers, none fitting but one, which always runs.
-      assert.deepEqual(at(6 * (0.5 + t) - 0.01, 0), [1, 16, 0.5 + 16 * t]);
+      // Short of that, one child fewer, its workers the same.
+      assert.deepEqual(at(6 * (0.5 + t) - 0.01, 0), [5, 1, 0.5 + t]);
+      assert.deepEqual(at(2 * (0.5 + t), 0), [2, 1, 0.5 + t]);
       // Room kept for the largest file.
       assert.deepEqual(at(6 * (0.5 + t) + 1, 1), [6, 1, 0.5 + t]);
-      assert.deepEqual(at(6 * (0.5 + t) + 1, 1.01), [1, 16, 0.5 + 16 * t]);
+      assert.deepEqual(at(6 * (0.5 + t) + 1, 1.01), [5, 1, 0.5 + t]);
+      // Nothing fits: one child, said not to fit; it fits where it does.
+      const d0 = division(18, 64 * GiB, jobs, 0, terms(0.5 + t - 0.01), none);
+      assert.deepEqual([d0.children, d0.meshWorkers, d0.fits], [1, 1, false]);
+      assert.equal(division(18, 64 * GiB, jobs, 0, terms(0.5 + t), none).fits, true);
+      assert.equal(division(18, 64 * GiB, jobs, 0.02 * GiB, terms(0.5 + t + 0.01), none).fits, false);
+      // Three native backends with a third of the child's meshing workers each, at least one (coverage_corpus's
+      // default), 18 threads, the default 24 GiB and a 3.78 GiB largest file: 1 worker each, a child 0.5 + 1.75 +
+      // 4.75 + 1.75 = 8.75 GiB, two children 21.28 GiB with the largest, three 30.03.
+      const cov = { pools: (mw: number): ChildPool[] => (['tess-kerne', 'kerne-smlib', 'kerne-occt'] as const)
+        .map((backend) => ({ backend, workers: Math.max(1, Math.floor(mw / 3)) })) };
+      const dc = division(18, 64 * GiB, cov, 3.78 * GiB, terms(24), all);
+      assert.deepEqual([dc.children, dc.meshWorkers, dc.childBytes / GiB, dc.fits], [2, 1, 8.75, true]);
       // Native workers: three backends, one worker each at their figures (so their sum, plus the child's own, a child).
       const three = { pools: (): ChildPool[] => (['tess-kerne', 'kerne-smlib', 'kerne-occt'] as const).map((backend) =>
         ({ backend, workers: 1 })) };
@@ -442,6 +455,11 @@ test('division with declared pools: the most children, up to a third of the thre
       // CHILDREN overrides; the estimate still the child's.
       process.env.CHILDREN = '4';
       assert.deepEqual(at(1, 0), [4, 3, 0.5 + 3 * t]);
+      // (Said not to fit where it doesn't.)
+      assert.equal(division(18, 64 * GiB, jobs, 0, terms(1), none).fits, false);
+      assert.equal(division(18, 64 * GiB, jobs, 0, terms(4 * (0.5 + 3 * t)), none).fits, true);
+      assert.match(childWords(jobs, division(18, 64 * GiB, jobs, 0, terms(1), none), terms(1), none),
+        /; 4 of them and the largest file don't fit/);
       delete process.env.CHILDREN;
       // Undeclared pools: as before, by CHILD_MEMORY in the host's memory, and the child's own memory alone.
       assert.deepEqual(division(18, 64 * GiB, {}, 0, terms(1)).children, 6);

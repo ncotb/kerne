@@ -100,7 +100,7 @@ import { logDefaults, type CheckLogs } from './log-args.ts';
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
   coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
-    env: { CHILDREN: '6', IDLE_MS: '0' } },
+    env: { IDLE_MS: '0' } },
 };
 
 const EXAMPLES = 4;

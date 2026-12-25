@@ -191,6 +191,11 @@ export interface Division {
   meshWorkers: number;
   /** A child's estimate for the budget: MEM_CHILD_BASE and its declared pools' workers (workerMemory). */
   childBytes: number;
+  /**
+   * For a check that declares its pools: whether the children's estimates and the largest file's fit in the budget
+   * and the host's memory (false: none fits, even one child, or CHILDREN asks more than fit).
+   */
+  fits?: boolean;
 }
 
 /**
@@ -210,20 +215,26 @@ export function division(threads = os.availableParallelism(), memory = usableMem
     const children = Math.max(0, Number(process.env.CHILDREN ?? Math.max(1, Math.min(threads - 1, room))));
     return { children, meshWorkers: 0, childBytes: childBytes(0) };
   }
-  let fallback = Math.max(1, Math.min(Math.floor(threads / 3), room));
-  // (Declared pools: the most children, up to a third of the threads, whose estimates and the largest file's fit in
-  // the budget and the host's memory.)
-  if (kind.pools) {
-    const cap = Math.min(terms.budget, memory);
-    fallback = Math.max(1, Math.floor(threads / 3));
-    while (fallback > 1 && fallback * childBytes(meshWorkersOf(fallback)) + largest > cap) fallback--;
+  const pinned = process.env.CHILDREN !== undefined;
+  if (!kind.pools) {
+    const children = Math.max(0, Number(process.env.CHILDREN ?? Math.max(1, Math.min(Math.floor(threads / 3), room))));
+    const meshWorkers = meshWorkersOf(children);
+    return { children, meshWorkers, childBytes: childBytes(meshWorkers) };
   }
-  const children = Math.max(0, Number(process.env.CHILDREN ?? fallback));
-  const meshWorkers = meshWorkersOf(children);
-  return { children, meshWorkers, childBytes: childBytes(meshWorkers) };
+  // (Declared pools: each child's meshing workers those of a third of the threads, held as the count falls, since
+  // workers recomputed for fewer children would keep the total near the threads' and so never fit; then the most
+  // children whose estimates and the largest file's fit in the budget and the host's memory, or one, said not to fit.)
+  const cap = Math.min(terms.budget, memory);
+  const most = Math.max(1, Math.floor(threads / 3));
+  const meshWorkers = pinned ? meshWorkersOf(Number(process.env.CHILDREN)) : meshWorkersOf(most);
+  const each = childBytes(meshWorkers);
+  let children = most;
+  while (children > 1 && children * each + largest > cap) children--;
+  if (pinned) children = Math.max(0, Number(process.env.CHILDREN));
+  return { children, meshWorkers, childBytes: each, fits: Math.max(1, children) * each + largest <= cap };
 }
 
-/** A child's estimate in words, for the runner's line: its own memory and each pool's workers. */
+/** A child's estimate in words, for the runner's line: its own memory, each pool's workers, where they don't fit. */
 export function childWords(kind: Pick<FileCheck<unknown, unknown>, 'pools'>, d: Division,
   terms: { childBase: number }, processes?: (p: ChildPool) => boolean): string {
   const gib = (n: number) => (n / 2 ** 30).toFixed(2);
@@ -231,7 +242,9 @@ export function childWords(kind: Pick<FileCheck<unknown, unknown>, 'pools'>, d: 
     `${e.pool.backend ?? 'jobs'} `
     + `${e.native ? 'native' : 'threads'} ${e.pool.workers} x ${gib(e.bytes / Math.max(1, e.pool.workers))}`);
   return `a child estimated at ${gib(d.childBytes)} GiB (${gib(terms.childBase)} its own`
-    + `${kind.pools ? pools.length ? `, its workers ${pools.join(', ')}` : ', no workers' : ', its pools undeclared'})`;
+    + `${kind.pools ? pools.length ? `, its workers ${pools.join(', ')}` : ', no workers' : ', its pools undeclared'})`
+    + `${d.fits === false ? `; ${d.children} of them and the largest file don't fit the budget or the host's memory`
+      : ''}`;
 }
 
 /**
