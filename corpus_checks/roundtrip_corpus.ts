@@ -204,6 +204,8 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
 }
 
 export const check: FileCheck<undefined, Result> = {
+  // (Not the pool a file LIMITS names gets beside this one, while it meshes: one file's.)
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers }) {
     await judgeHere();
     workers = meshWorkers;

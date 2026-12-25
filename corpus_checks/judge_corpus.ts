@@ -48,7 +48,7 @@ import { KernePool, PoolError, PooledTessellator, type RequestTimes } from '../p
 import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { backendOptions, poolBuilds } from './run_as.ts';
-import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -144,12 +144,19 @@ function boundaryMs(r: TessellationResult): number {
   return sink >= 0 ? performance.now() - t0 : NaN;
 }
 
+/** The backends meshed, by MODE: each one's package and class. */
+const NAMES = MODE === 'kerne' ? [['tess-kerne', 'KerneTessellator'] as const]
+  : [['kerne-smlib', 'SmlibTessellator'] as const, ['kerne-occt', 'OcctTessellator'] as const];
+/** Each backend's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersOf = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1,
+  Math.floor(meshWorkers / NAMES.length)));
+
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => NAMES.map(([backend]) => ({ backend, workers: workersOf(meshWorkers) })),
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    const names = MODE === 'kerne' ? [['tess-kerne', 'KerneTessellator']]
-      : [['kerne-smlib', 'SmlibTessellator'], ['kerne-occt', 'OcctTessellator']];
-    const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / names.length)));
+    const names = NAMES;
+    const workers = workersOf(meshWorkers);
     workersEach = workers;
     pools = names.map(([pkg, cls]) => ({ name: pkg!, t: new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls!,
@@ -358,11 +365,11 @@ if (import.meta.main) {
     : ['kerne-smlib', 'kerne-occt'] }));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
-  const { children } = division();
   const t0 = performance.now();
   const rows: string[] = [];
   const list = argv[0] ?? 'test_corpus/third_party.txt';
-  await runFiles(import.meta.url, check, corpusFiles(list).map((f) => ({ path: f, job: undefined })), argv,
+  const { children } = await runFiles(import.meta.url, check,
+    corpusFiles(list).map((f) => ({ path: f, job: undefined })), argv,
     (f, out) => {
       if ('error' in out) { rows.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`); return; }
       for (const [k, t] of out.result.tally) {

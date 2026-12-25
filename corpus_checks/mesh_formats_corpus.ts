@@ -192,6 +192,7 @@ export function moveObjCorner(bytes: Uint8Array, least: number, budget: number):
 }
 
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => [{ backend: 'tess-kerne', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;

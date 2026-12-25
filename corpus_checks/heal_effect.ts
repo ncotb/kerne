@@ -40,7 +40,7 @@ import { init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { backendOptions, poolBuilds } from './run_as.ts';
 import { failedCauseKeys, failedCauses } from './kerne_causes.ts';
-import { runFiles, type FileCheck } from './runner.ts';
+import { type ChildPool, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -123,6 +123,11 @@ function facesMeshed(r: TessellationResult): Map<number, number> {
 }
 
 export const check: FileCheck<undefined, Result> = {
+  // (Each backend's pool, and healing's, of jobs.)
+  pools: (meshWorkers) => [...(backends.includes('occt') || hybrid ? ['kerne-occt' as const] : []),
+    ...(backends.includes('smlib') ? ['kerne-smlib' as const] : []),
+    ...(backends.includes('kerne') ? ['tess-kerne' as const] : [])]
+    .map((backend): ChildPool => ({ backend, workers: meshWorkers })).concat([{ workers: meshWorkers }]),
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
