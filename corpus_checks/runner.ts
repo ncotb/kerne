@@ -83,11 +83,12 @@ export interface ChildPool {
 
 /**
  * Bytes a native backend's worker process is given room for (it runs outside the child, so the child's own memory
- * doesn't hold it): the most it holds between requests before the pool recycles it, plus the most one request (the
- * corpus's largest part) adds to that.
+ * doesn't hold it). The pool doesn't recycle a native worker, whose memory only rises to its high-water mark, so this
+ * is the most one worker of each backend held over the corpus's largest parts (4 from each of the 12 heaviest files,
+ * twice, healed, medium: tess-kerne 1.39 GiB, OCCT 1.07, SMLib 6.54), rounded up to a quarter GiB.
  */
 export const NATIVE_WORKER_MEMORY: Readonly<Record<BuiltBackend, number>> = {
-  'tess-kerne': 6.5 * 2 ** 30, 'kerne-smlib': 6.5 * 2 ** 30, 'kerne-occt': 6.5 * 2 ** 30,
+  'tess-kerne': 1.5 * 2 ** 30, 'kerne-smlib': 6.75 * 2 ** 30, 'kerne-occt': 1.25 * 2 ** 30,
 };
 
 /**
