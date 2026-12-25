@@ -1,20 +1,17 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.4; speed 6089 on 1 thread, 74296 on 18
-517 files (0 over the size limit), 3258 B-rep parts, 1317376 rows with an id column
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.9; speed 6032 on 1 thread, 76285 on 18
+builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files (0 over the size limit), 3258 B-rep parts, 1317358 rows with an id column
       325  STEP ids in two or more parts of a file
      3725  fresh ids two parts of a file give different sources
              e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #430298
              e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #430299
              e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #430297
-     3209  fresh ids with a copy row
-    34494  fresh ids without a copy row
+     3207  fresh ids with a copy row
+    34490  fresh ids without a copy row
              e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp part #1926 #1942 (vertex)
              e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp part #1926 #1943 (vertex)
              e.g. gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp part #13456 #15157 (vertex)
-      187  ids two or more rows of a part share: face + item
-             e.g. gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp part #542 #544
-             e.g. gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp part #542 #1233
-             e.g. gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp part #10298 #460
-     7146  items with the id of the row they refer to
+     7333  items with the id of the row they refer to
       180  parts whose ids reach past the file's largest by: 1-10
       181  parts whose ids reach past the file's largest by: 11-1000
      2892  parts whose ids reach past the file's largest by: none
