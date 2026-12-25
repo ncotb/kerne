@@ -6729,7 +6729,8 @@ const HEALING_SAID = `(() => viewer.model.diagnostics.filter((d) => ['heal.stray
 // Healing in the browser (cad-heal and cad-geom's module in the tessellation pool's workers, as Vite bundles them):
 // heal=1 in the address heals before meshing (its warnings the model's, its settings in meshedWith); Heal B-reps
 // unticked and Mesh again, the models kept as healed (its warnings and meshedWith's healing still the healing they
-// had); healOff= a fix off; without heal=, HEAL_BY_DEFAULT; the checkbox and its closed fixes folder.
+// had); healOff= a fix off; without heal=, HEAL_BY_DEFAULT; the checkbox and its closed fixes folder, poleEdgeDrop
+// ticked and cornerSplit not by default.
 await check('heal B-reps', async () => {
   const healingSaid = HEALING_SAID;
   const again = `(async () => {
@@ -6746,13 +6747,16 @@ await check('heal B-reps', async () => {
     const heal = ui.controls().find((c) => c.key === 'Heal B-reps');
     const folder = ui.folders().find((f) => f.key === 'Healing fixes');
     const fixes = folder.controllers.map((c) => c.key);
+    const box = (f) => folder.controllers.find((c) => c.key === f).getValue();
+    const defaults = { poleEdgeDrop: box('poleEdgeDrop'), cornerSplit: box('cornerSplit') };
     const meshedWith = viewer.model.meshedWith, parts = viewer.model.parts;
     heal.setValue(false);
     await ${again}();
     const off = { said: ${healingSaid}, heal: viewer.model.meshedWith.heal, triangles: viewer.stats().triangles };
-    return { said, triangles, checked: heal.getValue(), closed: folder._closed, fixes, meshedWith, parts, off,
-      backend: viewer.model.meshing?.backend };
+    return { said, triangles, checked: heal.getValue(), closed: folder._closed, fixes, defaults, meshedWith, parts,
+      off, backend: viewer.model.meshing?.backend };
   })()`) as { after: { said: string[]; triangles: number; closed: boolean; fixes: string[];
+    defaults: { poleEdgeDrop: boolean; cornerSplit: boolean };
     meshedWith: { heal: boolean; healFixes: Record<string, boolean> }; parts: { total: number; failed: number };
     off: { said: string[]; heal: boolean; triangles: number }; backend?: string } };
   const a = r.after, j = JSON.stringify(a);
@@ -6761,6 +6765,8 @@ await check('heal B-reps', async () => {
     && !a.meshedWith.healFixes.pcurveMissingOnFreeForm, `meshed with healing: ${j}`);
   expect(a.triangles > 0 && a.parts.total === 4 && a.parts.failed === 0, `meshed: ${j}`);
   expect(a.closed && a.fixes.join() === [...HEAL_FIXES, 'Fit (mm)'].join(), `the fixes and the fit, closed: ${j}`);
+  expect(a.defaults.poleEdgeDrop === true && a.defaults.cornerSplit === false,
+    `poleEdgeDrop ticked, cornerSplit not, by default: ${j}`);
   expect(a.off.said.join() === a.said.join() && a.off.heal && a.off.triangles === a.triangles,
     `unticked, meshed again in place as healed (its healing still said): ${j}`);
   const f = await page(`?url=${encodeURIComponent('/content/heal.stp')}&healOff=strayPole&check`, `(async () => {
