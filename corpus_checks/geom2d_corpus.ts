@@ -146,6 +146,7 @@ function plantFace(d: BrepData, f: number, how: string, shift: number): BrepData
   return undefined;
 }
 
+// (No pools declared: it starts no worker pool; cad-geom and OCCT's probe run in the child itself.)
 export const check: FileCheck<undefined, Result> = {
   async setup({ args }) {
     maxMB = Number(args[1] ?? 1000);

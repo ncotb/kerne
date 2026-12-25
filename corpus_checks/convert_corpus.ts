@@ -65,7 +65,7 @@ import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  convert_corpus: { args: FULL, env: { CHILDREN: '2' } },
+  convert_corpus: { args: FULL },
 };
 
 const BIN = path.join(repoDir, 'packages/kerne-cli/bin/kerne-cli.ts');

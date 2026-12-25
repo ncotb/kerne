@@ -46,7 +46,7 @@ import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  oracle_corpus: { args: FULL, env: { CHILDREN: '3', MESH_WORKERS: '2', IDLE_MS: '0' } },
+  oracle_corpus: { args: FULL, env: { MESH_WORKERS: '2', IDLE_MS: '0' } },
 };
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
