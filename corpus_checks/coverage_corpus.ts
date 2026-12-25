@@ -88,7 +88,7 @@ import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
   from './corpus.ts';
 import { backendOptions, kerneOptions, poolBuilds } from './run_as.ts';
-import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
+import { addInto, initAll, runFiles, type FileCheck } from './runner.ts';
 import { Geometry } from '../packages/cad-geom/src/index.ts';
 import {
   AREA_BOUNDS, ASPECT_PER_DECADE, DEVIATION_BOUNDS, EXCESS_BOUNDS, RATIO_BINS, addShapes, angleEdge, areaBin,
@@ -503,9 +503,16 @@ function readStep(f: string): Uint8Array {
   return new Uint8Array(b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b);
 }
 
+/** Each backend's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersEach = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+
 export const check: FileCheck<string, Tallies> = {
+  // (Ours with its own options, OURS, else each build's default; the references RUN_AS's.)
+  pools: (meshWorkers) => [{ backend: 'tess-kerne', options: Object.keys(OURS).length ? OURS : {},
+    workers: workersEach(meshWorkers) }, ...(['kerne-occt', 'kerne-smlib'] as const).map((backend) => ({ backend,
+    workers: workersEach(meshWorkers) }))],
   async setup({ meshWorkers }) {
-    const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+    const workers = workersEach(meshWorkers);
     const pool = (pkg: string, cls: string, cpu: boolean) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls,
         ...(cpu && Object.keys(OURS).length ? { options: OURS } : cpu ? {} : backendOptions(pkg)) }, workers,
@@ -880,7 +887,7 @@ if (import.meta.main) {
     }
     addInto(into, { ...r, tally: new Map() });
   };
-  await runFiles(import.meta.url, check, files, argv, (f, out) => {
+  const { children, meshWorkers } = await runFiles(import.meta.url, check, files, argv, (f, out) => {
     const into = per.get(listOf.get(f)!)!;
     if ('error' in out) {
       into.failedFiles++;
@@ -939,8 +946,7 @@ if (import.meta.main) {
     }
     await check.teardown!();
   }
-  const { children, meshWorkers } = division();
-  const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+  const workers = workersEach(meshWorkers);
   console.log(`coverage: tess-kerne against OCCT (native route) and SMLib, ${PROFILE} profile (${LIN} mm, ${ANG} rad), `
     + `ours's limit ${CPU_MS / 1000} s of CPU (${BACKSTOP_MS / 1000} s of wall the backstop), the references' `
     + `${TIMEOUT_MS / 1000} s of wall, slow over ${SLOW_MS / 1000} s of CPU; healing ${HEAL ? 'on (cad-heal\'s default '

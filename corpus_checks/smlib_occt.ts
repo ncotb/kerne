@@ -26,7 +26,7 @@ import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node
 import { modelFaceArea, trusted } from './area_oracle.ts';
 import { thrownClass } from './kerne_causes.ts';
 import { corpusFiles, diagnosticKey, errorKey, shortName } from './corpus.ts';
-import { addInto, division, runFiles, type FileCheck } from './runner.ts';
+import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 import { backendOptions, buildsLine, poolBuilds } from './run_as.ts';
@@ -221,10 +221,15 @@ const fresh = () => ({
 });
 type Tallies = ReturnType<typeof fresh>;
 
+/** Each backend's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersEach = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => (['kerne-smlib', 'kerne-occt'] as const).map((backend) => ({ backend,
+    workers: workersEach(meshWorkers) })),
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+    const workers = workersEach(meshWorkers);
     const pool = (pkg: string, cls: string, options?: Record<string, unknown>) => new PooledTessellator(
       new KernePool({ ...poolBuilds(), backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`),
         export: cls, options: { ...backendOptions(pkg).options, ...options } }, workers }));
@@ -429,11 +434,10 @@ if (import.meta.main) {
   console.log(await buildsLine(['kerne-smlib', 'kerne-occt']));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
-  const { children, meshWorkers } = division();
-  const perBackend = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
   const rows: string[] = [];
   const t0 = performance.now();
-  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
+  const { children, meshWorkers } = await runFiles(import.meta.url, check,
+    corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
     argv, (f, out) => {
       if ('error' in out) rows.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`);
       else {
@@ -477,7 +481,8 @@ if (import.meta.main) {
     + `SMLib, ${(T.msOcct / 1000).toFixed(1)} s OCCT (wall time per request, summed); SMLib's (SMLIB_TIMES): build `
     + `${(T.msBuild / 1000).toFixed(1)} s, tessellate ${(T.msTess / 1000).toFixed(1)} s, measures `
     + `${(T.msMeasures / 1000).toFixed(1)} s`);
-  console.log(`  ${((performance.now() - t0) / 1000).toFixed(0)} s, ${children || 1} processes x ${perBackend} workers `
+  console.log(`  ${((performance.now() - t0) / 1000).toFixed(0)} s, ${children || 1} processes x `
+    + `${workersEach(meshWorkers)} workers `
     + 'per backend');
   console.log();
   for (const [k, t] of [...T.tally].sort((x, y) => y[1].n - x[1].n)) console.log(

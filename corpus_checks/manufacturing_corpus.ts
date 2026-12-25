@@ -65,7 +65,7 @@ import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, judgeHere, plantedPart, plantVerdict, repoDir,
   shortName, triageIn } from './corpus.ts';
 import { backendOptions, poolBuilds } from './run_as.ts';
-import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
+import { addInto, initAll, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -560,10 +560,15 @@ function readStep(f: string): Uint8Array {
   return new Uint8Array(b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b);
 }
 
+/** Each backend's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersEach = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+
 export const check: FileCheck<string, Tallies> = {
+  pools: (meshWorkers) => (['tess-kerne', 'kerne-occt', 'kerne-smlib'] as const).map((backend) => ({ backend,
+    workers: workersEach(meshWorkers) })),
   async setup({ meshWorkers }) {
     await judgeHere();
-    workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+    workers = workersEach(meshWorkers);
     const pool = (b: Backend, cls: string) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${PKG[b]}/src/index.ts`), export: cls,
         ...backendOptions(PKG[b]) }, workers,
@@ -856,7 +861,7 @@ if (import.meta.main) {
   const per = new Map(ls.map((l) => [label(l), fresh()]));
   const errors: string[] = [];
   const t0 = performance.now();
-  await runFiles(import.meta.url, check, files, argv, (f, out) => {
+  const { children, meshWorkers } = await runFiles(import.meta.url, check, files, argv, (f, out) => {
     const into = per.get(listOf.get(f)!)!;
     if ('error' in out) {
       into.failedFiles++;
@@ -867,13 +872,11 @@ if (import.meta.main) {
   });
   const checked = [...per.values()].reduce((a, T) => a + T.files, 0);
   if (!checked) throw new Error(`manufacturing: no file ran: ${files.length} listed, ${errors.length} failed`);
-  const { children, meshWorkers } = division();
-  const perBackend = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
   console.log(`manufacturing: tess-kerne, OCCT (native route) and SMLib, ${RAW ? 'their own results (RAW)'
     : 'tessellateScene\'s meshes'}, ${PROFILE} profile (${LIN} mm, ${ANG} rad), healing off, welded at the meshes' `
     + `positions, per closed shell; crossing sampled at ${SAMPLE} triangles a shell; ours's limit ${CPU_MS / 1000} s `
     + `of CPU, the references' ${TIMEOUT_MS / 1000} s of wall; ${((performance.now() - t0) / 1000).toFixed(0)} s, `
-    + `${children || 1} processes x ${perBackend} workers per backend`);
+    + `${children || 1} processes x ${workersEach(meshWorkers)} workers per backend`);
   console.log();
   for (const [l, T] of per) report(l, T);
   const all = fresh();
