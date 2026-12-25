@@ -1,11 +1,12 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.2; speed 6076 on 1 thread, 76457 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.3; speed 6007 on 1 thread, 75317 on 18
 builds: tess-kerne native, kerne-smlib native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 runs fine:rendering, fine:manufacturing, fine:analysis, medium:rendering, medium:manufacturing, medium:analysis (profile:target); healed, chain ours -> SMLib per face; lists test_corpus/demos.txt; WORKERS=4
-20014 s
-fine:rendering: 3408 B-rep parts, 22 composed per face (22 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 12 edges refused as splitFlips in all composites, 3 left open by the tidy
+20023 s
+fine:rendering: 3408 B-rep parts, 37 composed per face (37 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 79 edges refused as splitFlips in all composites, 70 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
-         7  fanTurns / fanTurns
-         2  moveTurns / moveTurns
+        51  fanTurns / fanTurns
+        19  moveTurns / moveTurns
+         6  twoSplits / twoSplits
          1  fanTurns / cutOverlaps
          1  twoSplits / cutOverlaps
          1  moveTurns / fanTurns
@@ -17,13 +18,13 @@ fine:rendering: 3408 B-rep parts, 22 composed per face (22 composites); 2 holes 
   holes by their edges' whys and their crossings with neighbours before the join:
          2  an edge skipped otherwise; crossing none
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-        21  crossing none
-         8  crossing one along an edge only
-         1  overlapping a neighbour
+        46  overlapping a neighbour
+        39  crossing none
+        12  crossing one along an edge only
   holes:
     ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-fine:manufacturing: 3408 B-rep parts, 74 composed per face (79 composites); 15 holes (a face taken, then no triangles), 12 of them beside an edge refused as splitFlips (path 2); 39 edges refused as splitFlips in all composites, 15 left open by the tidy
+fine:manufacturing: 3408 B-rep parts, 86 composed per face (91 composites); 15 holes (a face taken, then no triangles), 12 of them beside an edge refused as splitFlips (path 2); 39 edges refused as splitFlips in all composites, 15 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
         37  fanTurns / fanTurns
          1  moveTurns / moveTurns
@@ -48,7 +49,7 @@ fine:manufacturing: 3408 B-rep parts, 74 composed per face (79 composites); 15 h
          1  an edge skipped otherwise; crossing one along an edge only
          1  a moveTurns edge; crossing one along an edge only
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-       174  crossing none
+       198  crossing none
         51  crossing one along an edge only
          2  overlapping a neighbour
   holes:
@@ -67,7 +68,7 @@ fine:manufacturing: 3408 B-rep parts, 74 composed per face (79 composites); 15 h
     ../demos/so101-arm.stpZ #1734 face #156540: zip neitherZipped; open #97542 splitFlips (moveTurns / cutOverlaps); before the join 52 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-fine:analysis: 3408 B-rep parts, 1276 composed per face (1291 composites); 53 holes (a face taken, then no triangles), 45 of them beside an edge refused as splitFlips (path 2); 131 edges refused as splitFlips in all composites, 62 left open by the tidy
+fine:analysis: 3408 B-rep parts, 1280 composed per face (1295 composites); 53 holes (a face taken, then no triangles), 45 of them beside an edge refused as splitFlips (path 2); 131 edges refused as splitFlips in all composites, 62 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
        127  fanTurns / fanTurns
          2  moveTurns / fanTurns
@@ -91,7 +92,7 @@ fine:analysis: 3408 B-rep parts, 1276 composed per face (1291 composites); 53 ho
          6  an edge skipped otherwise; crossing none
          2  an edge skipped otherwise; crossing one along an edge only
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-     11923  crossing none
+     11928  crossing none
        970  crossing one along an edge only
        117  overlapping a neighbour
   holes:
@@ -148,10 +149,11 @@ fine:analysis: 3408 B-rep parts, 1276 composed per face (1291 composites); 53 ho
     ../demos/race-car.stpZ #172440 face #1041689: zip zipped; open #514821 cornersApart; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-medium:rendering: 3408 B-rep parts, 33 composed per face (33 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 36 edges refused as splitFlips in all composites, 10 left open by the tidy
+medium:rendering: 3408 B-rep parts, 48 composed per face (48 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 92 edges refused as splitFlips in all composites, 66 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
-        32  fanTurns / fanTurns
-         3  moveTurns / moveTurns
+        80  fanTurns / fanTurns
+         6  twoSplits / twoSplits
+         5  moveTurns / moveTurns
          1  twoSplits / cutOverlaps
   path 2 holes' refused edges by why (points moved onto the edge / kept):
   the other holes' open edges by the join's reason:
@@ -161,16 +163,16 @@ medium:rendering: 3408 B-rep parts, 33 composed per face (33 composites); 2 hole
   holes by their edges' whys and their crossings with neighbours before the join:
          2  an edge skipped otherwise; crossing none
   the control, faces taken and kept (not holes), by their crossings with neighbours:
+        28  overlapping a neighbour
+        24  crossing none
         21  crossing one along an edge only
-        21  crossing none
-         1  overlapping a neighbour
   holes:
     ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-medium:manufacturing: 3408 B-rep parts, 48 composed per face (51 composites); 13 holes (a face taken, then no triangles), 11 of them beside an edge refused as splitFlips (path 2); 19 edges refused as splitFlips in all composites, 13 left open by the tidy
+medium:manufacturing: 3408 B-rep parts, 63 composed per face (66 composites); 13 holes (a face taken, then no triangles), 11 of them beside an edge refused as splitFlips (path 2); 30 edges refused as splitFlips in all composites, 13 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
-        18  fanTurns / fanTurns
-         1  moveTurns / moveTurns
+        23  fanTurns / fanTurns
+         7  moveTurns / moveTurns
   path 2 holes' refused edges by why (points moved onto the edge / kept):
         11  fanTurns / fanTurns
          1  moveTurns / moveTurns
@@ -188,7 +190,7 @@ medium:manufacturing: 3408 B-rep parts, 48 composed per face (51 composites); 13
          1  an edge skipped otherwise; crossing one along an edge only
          1  only fanTurns and twoSplits edges; crossing one along an edge only
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-        43  crossing none
+        66  crossing none
         33  crossing one along an edge only
         14  overlapping a neighbour
   holes:
@@ -205,7 +207,7 @@ medium:manufacturing: 3408 B-rep parts, 48 composed per face (51 composites); 13
     ../demos/race-car.stpZ #172878 face #1063635: zip oldPointsOff; open #563726 splitFlips (fanTurns / fanTurns); before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156589: zip noBoundaryAlongOpen; open #97571 cornerOffEnd, #97647 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
     ../demos/so101-arm.stpZ #1734 face #156594: zip noBoundaryAlongOpen; open #97585 cornerOffEnd, #97590 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
-medium:analysis: 3408 B-rep parts, 1141 composed per face (1146 composites); 9 holes (a face taken, then no triangles), 3 of them beside an edge refused as splitFlips (path 2); 72 edges refused as splitFlips in all composites, 11 left open by the tidy
+medium:analysis: 3408 B-rep parts, 1144 composed per face (1149 composites); 9 holes (a face taken, then no triangles), 3 of them beside an edge refused as splitFlips (path 2); 72 edges refused as splitFlips in all composites, 11 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
         63  fanTurns / fanTurns
          5  moveTurns / moveTurns
@@ -230,8 +232,8 @@ medium:analysis: 3408 B-rep parts, 1141 composed per face (1146 composites); 9 h
          1  a moveTurns edge; crossing none
          1  only fanTurns and twoSplits edges; overlapping a neighbour
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-      9503  crossing none
-       626  crossing one along an edge only
+      9505  crossing none
+       627  crossing one along an edge only
        129  overlapping a neighbour
   holes:
     ../demos/automotive-engine.stpZ #2400 face #293023: zip noBoundaryAlongOpen; open #151458 cornerOffEnd, #151529 cornerOffEnd, #151666 cornerOffEnd, #151667 cornerOffEnd; before the join 0 crossings with neighbours (0 deep: none), 0 with itself
