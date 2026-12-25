@@ -3,8 +3,8 @@
 # static library, with oneTBB replaced by the serial stand-in in native/tbb/. Output: build/smlib-wasm/libsmlib.a, or
 # natively build/smlib-native-<platform>-<arch>/libsmlib.a.
 #   T=wasm (default; Emscripten, -Os, WebAssembly exceptions as build.sh links) or T=native (the pinned compiler, -O2,
-#     for the binding build.sh native links, the probe and checks: scripts/native-target.sh, which on macOS takes
-#     ARCH=x64|arm64 for a cross build and builds for its oldest macOS, so the binding loads there too)
+#     -ffp-contract=off, for the binding build.sh native links, the probe and checks: scripts/native-target.sh, which
+#     on macOS takes ARCH=x64|arm64 for a cross build and builds for its oldest macOS, so the binding loads there too)
 #   J=<parallel jobs> (default 4)
 # Nothing is done when the library is fresh: built from the working tree's inputs (this script, native/tbb/, the pinned
 # SMLib and Emscripten), by the record scripts/check-dist.ts keeps (scripts/fresh.sh; FORCE=1 rebuilds); else every
@@ -28,7 +28,9 @@ case $T in
     [ -n "$NODE" ] || { echo "no node on PATH, for scripts/native-target.sh" >&2; exit 1; }
     # (TARGET, TFLAGS; KERNE_NATIVE_TARGET, which names the record.)
     . ../../scripts/native-target.sh
-    CXX=c++; AR=ar; OPT=(-O2 "${TFLAGS[@]}") ;;
+    # -ffp-contract=off: no fused multiply-adds, which clang makes by default on arm64 and WebAssembly can't, so the
+    # native build rounds as the module does (as OCCT's and tess-kerne's native builds).
+    CXX=c++; AR=ar; OPT=(-O2 -ffp-contract=off "${TFLAGS[@]}") ;;
   *) echo "T must be wasm or native" >&2; exit 1 ;;
 esac
 DIR=smlib-$T

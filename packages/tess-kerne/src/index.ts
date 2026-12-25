@@ -622,7 +622,7 @@ export class KerneTessellator implements Tessellator {
   private countAngles = false;
   private countRounds = false;
   private listPoles = false;
-  private countExpected = false;
+  private reportExpected = false;
   private failCapped = true;
   private develop = true;
   private areaBalance = -1;
@@ -672,7 +672,7 @@ export class KerneTessellator implements Tessellator {
     this.countAngles = opts.countAngles ?? false;
     this.countRounds = opts.countRounds ?? false;
     this.listPoles = opts.listPoles ?? false;
-    this.countExpected = opts.countExpected ?? false;
+    this.reportExpected = opts.countExpected ?? false;
     this.failCapped = opts.failCapped ?? true;
     this.develop = opts.develop ?? true;
     this.areaBalance = opts.areaBalance ?? -1;
@@ -909,7 +909,7 @@ export class KerneTessellator implements Tessellator {
       stats.inserted = Object.fromEntries(INSERTED_KINDS.map((k, i) => [k, inserted[i]!]));
     if (this.countRounds && typeof diag.rounds === 'number') stats.rounds = diag.rounds;
     if (this.listPoles && Array.isArray(diag.poles)) stats.poles = diag.poles as number[];
-    if (this.countExpected && Array.isArray(diag.expected)) stats.expected = diag.expected as number[];
+    if (this.reportExpected && Array.isArray(diag.expected)) stats.expected = diag.expected as number[];
     result.kerne = stats;
     if (failedIds.length) {
       // (Faces without an id, 0, counted but not named.)
@@ -1077,7 +1077,7 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_count_angles(this.countAngles ? 1 : 0);
     m._tc_set_list_poles(this.listPoles ? 1 : 0);
     m._tc_set_give_projections(req.measures ? 1 : 0);
-    m._tc_set_count_expected(this.countExpected ? 1 : 0);
+    m._tc_set_count_expected(this.reportExpected ? 1 : 0);
     m._tc_set_fail_capped(this.failCapped ? 1 : 0);
     m._tc_set_develop(this.develop ? 1 : 0);
     m._tc_set_area_balance(this.areaBalance);

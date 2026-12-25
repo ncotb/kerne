@@ -24,7 +24,8 @@ import { sourceBrepHash } from './brep-hash.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass,
   type FaceClasses, modelSize, resolveTarget, type Target, type TargetName } from './targets.ts';
-import { type ExpectedFrom, reportedCounts, type Triage, triagePart, triageRequestOf } from './triage.ts';
+import { type CountExpected, type ExpectedFrom, reportedCounts, type Triage, triagePart, type TriageRequest,
+  triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
@@ -117,6 +118,16 @@ export interface TessellateOptions {
    * can't count (tess-kerne isn't loaded here): crit-triangles then without a count where the backend reported none.
    */
   triage?: Triage;
+  /**
+   * Where each part's expected triangles are counted before it's posted, under a target with `limits.msPerTriangle`
+   * (manufacturing, analysis): by default the tessellator's own countExpected (a pool's counting job, run in its
+   * workers under its own limits: PooledTessellator's, passed on by FallbackTessellator, CachedTessellator and
+   * StepTessellator), none where it has none (a backend on this thread); `false` never. The request then carries
+   * `timeLimit`, that many ms a triangle (each face's count at most the target's ceiling), which a pooled backend
+   * raises its limits to, primary and fallback alike. A part the tessellator already holds (a cache's) isn't counted;
+   * where counting fails, the backends' own limits.
+   */
+  countExpected?: CountExpected | false;
   /**
    * Also make each part's mesh its `meshForExport` (besides its target's slot), cleared where the part fails. Default
    * false.
@@ -441,6 +452,26 @@ export function meshingLimits(target: Target): Pick<TessellationRequest, 'maxEdg
 }
 
 /**
+ * `req` with its time limit (TessellationRequest's `timeLimit`) where `target` scales it and `count` counts the part's
+ * expected triangles: each face's count, at most the target's ceiling, summed, at the target's ms per triangle. As
+ * given where the target doesn't, nothing counts, the count fails (the backends' limits then hold) or it's none.
+ */
+export async function timeLimited(req: TessellationRequest, target: Target, count?: CountExpected):
+  Promise<TessellationRequest> {
+  const msPerTriangle = target.limits?.msPerTriangle;
+  if (!msPerTriangle || !count) return req;
+  let counts: Awaited<ReturnType<CountExpected>>;
+  try {
+    counts = await count(triageRequestOf(req));
+  } catch {
+    return req;
+  }
+  let expected = 0;
+  for (const n of counts.count) if (n > 0) expected += Math.min(n, target.ceiling);
+  return expected > 0 ? { ...req, timeLimit: { atLeastMs: expected * msPerTriangle, expected, msPerTriangle } } : req;
+}
+
+/**
  * Tessellate a scene's B-rep parts, `concurrency` at a time; their meshes their slots for the target. Requests carry
  * each part's B-rep model (`cad-brep`): a backend that reads another format goes behind a tessellator that writes it
  * (step-export's StepTessellator, for STEP); one that takes none of them meshes nothing, with an error saying so.
@@ -467,6 +498,9 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   let done = 0;
   let next = 0;
   const join = opts.join ?? true, fill = opts.fill ?? true;
+  // (Where each part's expected triangles are counted for its time limit: the option, else the tessellator's own.)
+  const count = opts.countExpected === false ? undefined
+    : opts.countExpected ?? (tess.countExpected ? (r: TriageRequest) => tess.countExpected!(r) : undefined);
   // A part's linear deflection under the target (its floor: deflectionFor), by its model.
   const floored = new WeakMap<BrepData, number>();
   const linearOf = (model: BrepData): number => {
@@ -499,7 +533,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     const meter = partMeter(), t0 = performance.now();
     let back: number | undefined;
     try {
-      const asked = requestOf(part as Part & { brep: Brep });
+      const plain = requestOf(part as Part & { brep: Brep });
+      const asked = count && !(await tess.holds?.(plain)) ? await timeLimited(plain, target, count) : plain;
       let r = await tess.tessellate({ ...asked, meter });
       back = performance.now();
       // (A tessellator that didn't measure them, run on this thread: measured here, before the join, with the part's

@@ -1,12 +1,13 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.5; speed 6077 on 1 thread, 76966 on 18
-files 517 (0 over 1000 MB skipped), 561 s
-items 4790, objects: model 1052, surface 2011 (1996 not manifold by lib3mf, 0 inside out, 15 closed but open by the source); triangles 8774753 (0 degenerate dropped)
-3MF 112.2 MB (assembly build 112.2 MB); export 18.85 s; lib3mf read 33.92 s
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.6; speed 6094 on 1 thread, 75899 on 18
+builds: kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+files 517 (0 over 1000 MB skipped), 414 s
+items 4790, objects: model 1057, surface 2006 (1990 not manifold by lib3mf, 0 inside out, 16 closed but open by the source); triangles 8777259 (0 degenerate dropped)
+3MF 112.3 MB (assembly build 112.3 MB); export 19.03 s; lib3mf read 33.33 s
 units: millimeter 361, centimeter 30, inch 111, meter 13, foot 2
 largest:
   33.7 MB, 5.4 s  gkv311-opencascade-dataset/step/as1_motor.step
   28.5 MB, 4.3 s  gkv311-opencascade-dataset/step/bug28366_fuselage.stp
-  3.4 MB, 0.6 s  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
+  3.4 MB, 0.7 s  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp
   3.2 MB, 0.5 s  gkv311-opencascade-dataset/step/trj3_s1-ac-214.stp
   3.1 MB, 0.6 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
 problems 0

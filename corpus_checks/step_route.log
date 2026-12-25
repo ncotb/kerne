@@ -1,13 +1,14 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.1; speed 5816 on 1 thread, 73010 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.7; speed 6104 on 1 thread, 74721 on 18
 runner: IDLE_MS=0, the watchdog off
-517 files, 3258 parts; written 306.4 MB (subsets 323.5 MB) in 4.2 s
+builds: kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files, 3258 parts; written 306.4 MB (subsets 323.5 MB) in 4.4 s
 (c) read back: 2099 parts the same, 1159 more but for last bits (largest 4.44e-16 relative)
-(d) OCCT: 83678 faces meshed from both, 79210 with the same triangles, areas, measures, validity and orientation; meshing 497.1 s from subsets, 503.2 s from models
-    2160 triangle counts differ  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #201; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #370; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #413; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #456
-    1665 inverted  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #120; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #161; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #201; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #218
-    1279 OCCT's measured area differs (over 1e-6)  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1502; gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #920; gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6042; gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6112
+(d) OCCT: 85920 faces meshed from both, 81439 with the same triangles, areas, measures, validity and orientation; meshing 411.0 s from subsets, 419.7 s from models
+    2093 triangle counts differ  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #425; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1502; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1840; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1925
+    1706 inverted  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #120; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #161; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #201; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #218
+    1280 OCCT's measured area differs (over 1e-6)  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1502; gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #920; gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6042; gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #6112
      638 writer info export.stepWrite problem=edgeTolerance  e.g. gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812: 12 x edge tolerances (not written: STEP has none per entity) (#3938, #4058, #4176, #4296, #4414, ...); gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #1933: 8 x edge tolerances (not written: STEP has none per entity) (#2059, #2179, #2373, #2493, #2611, ...); gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #1189: 4 x edge tolerances (not written: STEP has none per entity) (#1196, #1321, #1439, #1559); gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #758: 2 x edge tolerances (not written: STEP has none per entity) (#765, #890)
-     627 mesh areas differ  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1619; gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp #1947 face #1639; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #40; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #134
+     622 mesh areas differ  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1619; gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp #1947 face #1639; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #40; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #134
      407 writer info export.stepWrite problem=edgeRange  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926: 6 x edge parameter ranges (not written: STEP has none) (#1495, #1576, #1602, #1930, #1936, ...); gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456: 10 x edge parameter ranges (not written: STEP has none) (#6023, #6093, #15133, #15136, #15139, ...); gkv311-opencascade-dataset/step/trj4_d2-pe-214.stp #575: 2 x edge parameter ranges (not written: STEP has none) (#159, #398); gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812: 2 x edge parameter ranges (not written: STEP has none) (#5668, #5768)
      247 surface rows no item reaches (not written)  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10; gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10; gkv311-opencascade-dataset/step/bug24593_285330.stp #13; gkv311-opencascade-dataset/step/OCC5099.stp #14343
      225 face meshed from the subset only  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #11657; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17677
@@ -18,11 +19,11 @@ runner: IDLE_MS=0, the watchdog off
       40 bind info step.attribute owner=EDGE_CURVE name=edge_geometry problem.kind=unsetMandatory  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17525 #78766: EDGE_CURVE.edge_geometry: $ in a mandatory attribute; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17485 #78735: EDGE_CURVE.edge_geometry: $ in a mandatory attribute; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17475 #78729: EDGE_CURVE.edge_geometry: $ in a mandatory attribute; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17415 #78681: EDGE_CURVE.edge_geometry: $ in a mandatory attribute
       36 writer info export.stepWrite problem=coedgeRange  e.g. gkv311-opencascade-dataset/step/trj4_d2-pe-214.stp #575: 4 x coedge parameter ranges (not written: STEP has none) (#160, #399, #484, #481); gkv311-opencascade-dataset/step/t4mec.stp #9: 2 x coedge parameter ranges (not written: STEP has none) (#1753, #3122); gkv311-opencascade-dataset/step/trj4_k1_top-tc-214.stp #5699: 20 x coedge parameter ranges (not written: STEP has none) (#5724, #462, #5709, #778, #5712, ...); gkv311-opencascade-dataset/step/trj5_k1-tc-203.stp #5753: 20 x coedge parameter ranges (not written: STEP has none) (#5869, #512, #5854, #828, #5857, ...)
       30 validity: subset false, model true  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #295459; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #195244; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #174483 face #367230
-      20 failed from the subset only  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024; gkv311-opencascade-dataset/step/bug30790.step #2445 face #5031; gkv311-opencascade-dataset/step/bug30790.step #2442 face #4981; gkv311-opencascade-dataset/step/bug30790.step #2439 face #6577
-      18 failed from the model only  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #7147; gkv311-opencascade-dataset/step/bug30790.step #2445 face #5551; gkv311-opencascade-dataset/step/bug30790.step #2445 face #2501; gkv311-opencascade-dataset/step/bug30790.step #2445 face #4403
+      19 failed from the subset only  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024; gkv311-opencascade-dataset/step/bug30790.step #2445 face #5031; gkv311-opencascade-dataset/step/bug30790.step #2445 face #3771; gkv311-opencascade-dataset/step/bug30790.step #2442 face #4981
+      19 failed from the model only  e.g. gkv311-opencascade-dataset/step/bug30790.step #2445 face #7147; gkv311-opencascade-dataset/step/bug30790.step #2445 face #5551; gkv311-opencascade-dataset/step/bug30790.step #2445 face #2501; gkv311-opencascade-dataset/step/bug30790.step #2445 face #4403
       11 writer warning export.stepWrite problem=shellOpen  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938: a solid with a shell its edges don't close (written as a closed shell) (#392939); gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10: a solid with a shell its edges don't close (written as a closed shell) (#15); gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: a solid with a shell its edges don't close (written as a closed shell) (#48069); gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282: a solid with a shell its edges don't close (written as a closed shell) (#821263)
-       6 read back: warning import.brep from brep.edgeEndAmbiguous  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: B-rep model: an edge whose vertex at (-14.49839202704, 10.038398088141, -10.16314907542) its closed curve passes twice, at 0.5 and 0.5051507573701: left as it is (#2057); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: B-rep model: an edge whose vertex at (222.0220194212, -37.01660318833, -16.50005658251) its closed curve passes twice, at 0.701661458282 and 0.8787521309274073: left as it is (#8616); gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10: B-rep model: an edge whose vertex at (-14.49839202704, 10.038398088141, -10.16314907542) its closed curve passes twice, at 0.5 and 0.5051507573701: left as it is (#2051); gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10: B-rep model: an edge whose vertex at (222.0220194212, -37.01660318833, -16.50005658251) its closed curve passes twice, at 0.701661458282 and 0.8787521309274073: left as it is (#8609)
        5 validity: subset true, model false  e.g. gkv311-opencascade-dataset/step/bug30790.step #2430 face #4195; gkv311-opencascade-dataset/step/bug30790.step #2430 face #4467; gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 face #8462; gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #20615
+       4 read back: warning import.brep from brep.edgeEndAmbiguous  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: B-rep model: an edge whose vertex at (-14.49839202704, 10.038398088141, -10.16314907542) its closed curve passes twice, at 0.5 and 0.5051507573701: left as it is (#2057); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: B-rep model: an edge whose vertex at (222.0220194212, -37.01660318833, -16.50005658251) its closed curve passes twice, at 0.701661458282 and 0.8787521309274073: left as it is (#8616); gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10: B-rep model: an edge whose vertex at (-14.49839202704, 10.038398088141, -10.16314907542) its closed curve passes twice, at 0.5 and 0.5051507573701: left as it is (#2051); gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10: B-rep model: an edge whose vertex at (222.0220194212, -37.01660318833, -16.50005658251) its closed curve passes twice, at 0.701661458282 and 0.8787521309274073: left as it is (#8609)
        3 writer warning export.stepWrite problem=faceNoLoops  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938: a face without loops (written with none: STEP needs at least one) (#393024); gkv311-opencascade-dataset/step/bug24283_spheres.stp #8: a face without loops (written with none: STEP needs at least one) (#7); gkv311-opencascade-dataset/step/bug33665.step #10: a face without loops (written with none: STEP needs at least one) (#17)
        3 bind warning step.attribute owner=FACE name=bounds problem.kind=aggregateSize  e.g. gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 #393024: FACE.bounds: SET of 0 elements, expected [1:?]; gkv311-opencascade-dataset/step/bug24283_spheres.stp #8 #7: FACE.bounds: SET of 0 elements, expected [1:?]; gkv311-opencascade-dataset/step/bug33665.step #10 #17: FACE.bounds: SET of 0 elements, expected [1:?]
        2 bind info step.attribute owner=SURFACE_CURVE name=curve_3d problem.kind=unsetMandatory  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 #6715: SURFACE_CURVE.curve_3d: $ in a mandatory attribute; gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10 #6725: SURFACE_CURVE.curve_3d: $ in a mandatory attribute
@@ -35,7 +36,7 @@ runner: IDLE_MS=0, the watchdog off
        1 OCCT failed: subset error mesh.partFailed kind=noShape, model error mesh.partFailed kind=noShape  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: subset OCCT: no shape, model OCCT: no shape
        1 writer warning export.stepWrite problem=pcurvesNo3d  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10: 2 x an edge with p-curves and no 3D curve (written as a surface curve with its curve unset) (#3536, #3592)
        1 OCCT failed: subset error mesh.facesFailed, model error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: subset 1 faces failed to mesh, model 1 faces failed to mesh
-       1 OCCT failed: subset TessellationError timeout, model TessellationError timeout  e.g. gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: subset tessellation timed out after 120000 ms, model tessellation timed out after 120000 ms
+       1 read back: warning import.brep problem.kind=loopNotChained  e.g. gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704: B-rep model: 4 x an edge loop whose edges don't meet at a shared vertex (read as the file gives it) (#1205, #1209, #1206, #1210)
 
 (d) faces differing, by file:
     1305 gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
@@ -199,8 +200,8 @@ runner: IDLE_MS=0, the watchdog off
             #89546 inverted
             #89605 inverted
             #89616 inverted
-            #89014 mesh areas differ
-            #89025 mesh areas differ
+            #89014 triangle counts differ
+            #89025 triangle counts differ
             #89036 inverted
             #89047 inverted
             #88509 inverted
@@ -1163,7 +1164,7 @@ runner: IDLE_MS=0, the watchdog off
             #62542 inverted
             #62573 triangle counts differ
             #62584 inverted, triangle counts differ
-            #62627 inverted
+            #62627 inverted, triangle counts differ
             #62638 inverted
             #62681 inverted
             #62703 inverted
@@ -1984,7 +1985,6 @@ runner: IDLE_MS=0, the watchdog off
             #251109 OCCT's measured area differs (over 1e-6)
             #35147 OCCT's measured area differs (over 1e-6), validity: subset false, model true
             #408806 validity: subset false, model true
-            #398734 OCCT's measured area differs (over 1e-6)
             #190843 OCCT's measured area differs (over 1e-6)
             #109667 OCCT's measured area differs (over 1e-6)
             #86782 OCCT's measured area differs (over 1e-6)
@@ -2091,7 +2091,7 @@ runner: IDLE_MS=0, the watchdog off
             #200421 OCCT's measured area differs (over 1e-6)
             #456161 OCCT's measured area differs (over 1e-6)
             #476058 OCCT's measured area differs (over 1e-6)
-            #2029 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #2029 OCCT's measured area differs (over 1e-6)
             #106119 triangle counts differ
             #223613 triangle counts differ
             #228625 triangle counts differ
@@ -2106,7 +2106,7 @@ runner: IDLE_MS=0, the watchdog off
             #523831 triangle counts differ
             #147759 OCCT's measured area differs (over 1e-6)
             #230055 OCCT's measured area differs (over 1e-6)
-            #232270 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #232270 OCCT's measured area differs (over 1e-6), mesh areas differ
             #130239 triangle counts differ
             #187799 OCCT's measured area differs (over 1e-6)
             #68814 OCCT's measured area differs (over 1e-6)
@@ -2134,7 +2134,8 @@ runner: IDLE_MS=0, the watchdog off
             #334620 OCCT's measured area differs (over 1e-6)
             #423190 OCCT's measured area differs (over 1e-6)
             #333710 OCCT's measured area differs (over 1e-6)
-     168 gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP
+            #411176 triangle counts differ
+     169 gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP
             #8350 mesh areas differ
             #8314 triangle counts differ
             #8281 OCCT's measured area differs (over 1e-6)
@@ -2145,6 +2146,7 @@ runner: IDLE_MS=0, the watchdog off
             #8455 OCCT's measured area differs (over 1e-6), triangle counts differ
             #8417 triangle counts differ
             #8385 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #8349 OCCT's measured area differs (over 1e-6)
             #8448 triangle counts differ
             #8343 OCCT's measured area differs (over 1e-6), triangle counts differ
             #8344 OCCT's measured area differs (over 1e-6), triangle counts differ
@@ -2303,7 +2305,7 @@ runner: IDLE_MS=0, the watchdog off
             #8333 triangle counts differ
             #8421 OCCT's measured area differs (over 1e-6), triangle counts differ
             #8315 triangle counts differ
-     165 gkv311-opencascade-dataset/step/bug30790.step
+     161 gkv311-opencascade-dataset/step/bug30790.step
             #5649 triangle counts differ
             #2643 triangle counts differ
             #6767 triangle counts differ
@@ -2325,9 +2327,8 @@ runner: IDLE_MS=0, the watchdog off
             #5827 OCCT's measured area differs (over 1e-6), triangle counts differ
             #5551 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #2529 triangle counts differ
-            #7051 triangle counts differ
-            #6567 OCCT's measured area differs (over 1e-6), triangle counts differ
             #6735 triangle counts differ
+            #6567 OCCT's measured area differs (over 1e-6), triangle counts differ
             #6737 OCCT's measured area differs (over 1e-6), triangle counts differ
             #2501 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #6301 triangle counts differ
@@ -2335,9 +2336,12 @@ runner: IDLE_MS=0, the watchdog off
             #6681 OCCT's measured area differs (over 1e-6), triangle counts differ
             #4403 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #5165 triangle counts differ
+            #5769 OCCT's measured area differs (over 1e-6), triangle counts differ
             #7067 triangle counts differ
+            #5201 triangle counts differ
             #5043 triangle counts differ
             #5031 failed from the subset only, OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3771 failed from the subset only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #5681 triangle counts differ
             #4595 OCCT's measured area differs (over 1e-6), triangle counts differ
             #5129 OCCT's measured area differs (over 1e-6), triangle counts differ
@@ -2350,34 +2354,32 @@ runner: IDLE_MS=0, the watchdog off
             #2971 triangle counts differ
             #6305 triangle counts differ
             #4981 failed from the subset only, OCCT's measured area differs (over 1e-6), triangle counts differ
-            #3487 triangle counts differ
             #4567 OCCT's measured area differs (over 1e-6), triangle counts differ
             #6033 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #5085 triangle counts differ
             #4759 triangle counts differ
-            #4349 OCCT's measured area differs (over 1e-6), triangle counts differ
             #5933 triangle counts differ
             #4477 triangle counts differ
             #7135 triangle counts differ
             #4331 triangle counts differ
             #5075 triangle counts differ
-            #6577 failed from the subset only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #3279 OCCT's measured area differs (over 1e-6), triangle counts differ
             #7029 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #3225 triangle counts differ
             #5419 inverted
             #3133 triangle counts differ
+            #3515 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #6973 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
+            #3457 triangle counts differ
             #5361 OCCT's measured area differs (over 1e-6), triangle counts differ
             #5445 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #4979 triangle counts differ
-            #3515 triangle counts differ
             #3353 triangle counts differ
             #2893 triangle counts differ
             #6349 triangle counts differ
             #4669 triangle counts differ
             #3545 triangle counts differ
             #3987 triangle counts differ
-            #6285 triangle counts differ
             #6917 triangle counts differ
             #3367 triangle counts differ
             #3627 mesh areas differ
@@ -2441,10 +2443,6 @@ runner: IDLE_MS=0, the watchdog off
             #3805 OCCT's measured area differs (over 1e-6), triangle counts differ
             #3291 failed from the model only, OCCT's measured area differs (over 1e-6), triangle counts differ
             #4631 triangle counts differ
-            #3525 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #3743 failed from the subset only, OCCT's measured area differs (over 1e-6), triangle counts differ
-            #3065 triangle counts differ
-            #3339 inverted
             #6011 OCCT's measured area differs (over 1e-6), triangle counts differ
             #6919 triangle counts differ
             #4881 triangle counts differ
@@ -2467,9 +2465,9 @@ runner: IDLE_MS=0, the watchdog off
             #2593 triangle counts differ
             #5359 triangle counts differ
             #4035 triangle counts differ
+            #4525 triangle counts differ
             #6031 triangle counts differ
-            #6389 triangle counts differ
-      83 nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp
+      82 nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp
             #413 triangle counts differ
             #430 triangle counts differ
             #1040 triangle counts differ
@@ -2537,7 +2535,6 @@ runner: IDLE_MS=0, the watchdog off
             #5514 triangle counts differ
             #8104 triangle counts differ
             #8156 triangle counts differ
-            #8304 triangle counts differ
             #8352 triangle counts differ
             #8499 triangle counts differ
             #8546 triangle counts differ
@@ -2553,7 +2550,7 @@ runner: IDLE_MS=0, the watchdog off
             #10890 OCCT's measured area differs (over 1e-6)
             #11486 OCCT's measured area differs (over 1e-6)
             #12891 OCCT's measured area differs (over 1e-6), triangle counts differ
-      83 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_04_asme1_rd.stp
+      82 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_04_asme1_rd.stp
             #413 triangle counts differ
             #430 triangle counts differ
             #1040 triangle counts differ
@@ -2621,7 +2618,6 @@ runner: IDLE_MS=0, the watchdog off
             #5514 triangle counts differ
             #8104 triangle counts differ
             #8156 triangle counts differ
-            #8304 triangle counts differ
             #8352 triangle counts differ
             #8499 triangle counts differ
             #8546 triangle counts differ
@@ -2637,7 +2633,7 @@ runner: IDLE_MS=0, the watchdog off
             #10890 OCCT's measured area differs (over 1e-6)
             #11486 OCCT's measured area differs (over 1e-6)
             #12891 OCCT's measured area differs (over 1e-6), triangle counts differ
-      83 nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_04_asme1_rd.stp
+      82 nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_04_asme1_rd.stp
             #413 triangle counts differ
             #430 triangle counts differ
             #1040 triangle counts differ
@@ -2705,7 +2701,6 @@ runner: IDLE_MS=0, the watchdog off
             #5514 triangle counts differ
             #8104 triangle counts differ
             #8156 triangle counts differ
-            #8304 triangle counts differ
             #8352 triangle counts differ
             #8499 triangle counts differ
             #8546 triangle counts differ
@@ -2798,26 +2793,26 @@ runner: IDLE_MS=0, the watchdog off
       58 gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp
             #120 inverted
             #161 inverted
-            #201 inverted, triangle counts differ
+            #201 inverted
             #218 inverted
             #296 inverted
             #327 inverted
             #339 inverted
-            #370 inverted, triangle counts differ
+            #370 inverted
             #382 inverted
-            #413 inverted, triangle counts differ
-            #425 inverted
-            #456 inverted, triangle counts differ
+            #413 inverted
+            #425 inverted, triangle counts differ
+            #456 inverted
             #468 inverted
-            #496 inverted, triangle counts differ
+            #496 inverted
             #561 inverted
-            #573 inverted, triangle counts differ
+            #573 inverted
             #596 inverted
             #627 inverted
             #779 inverted
             #803 inverted
             #948 inverted
-            #954 inverted, triangle counts differ
+            #954 inverted
             #971 inverted
             #988 inverted
             #1005 inverted
@@ -2857,26 +2852,26 @@ runner: IDLE_MS=0, the watchdog off
       58 gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp
             #140 inverted
             #181 inverted
-            #221 inverted, triangle counts differ
+            #221 inverted
             #238 inverted
             #316 inverted
             #347 inverted
             #359 inverted
-            #390 inverted, triangle counts differ
+            #390 inverted
             #402 inverted
-            #433 inverted, triangle counts differ
-            #445 inverted
-            #476 inverted, triangle counts differ
+            #433 inverted
+            #445 inverted, triangle counts differ
+            #476 inverted
             #488 inverted
-            #516 inverted, triangle counts differ
+            #516 inverted
             #581 inverted
-            #593 inverted, triangle counts differ
+            #593 inverted
             #616 inverted
             #647 inverted
             #799 inverted
             #823 inverted
             #968 inverted
-            #974 inverted, triangle counts differ
+            #974 inverted
             #991 inverted
             #1008 inverted
             #1025 inverted
@@ -2937,6 +2932,7 @@ runner: IDLE_MS=0, the watchdog off
             #8645 OCCT's measured area differs (over 1e-6), mesh areas differ
             #9087 triangle counts differ
             #9245 mesh areas differ
+            #9959 mesh areas differ
             #10352 triangle counts differ
             #11355 mesh areas differ
             #11449 triangle counts differ
@@ -2971,30 +2967,29 @@ runner: IDLE_MS=0, the watchdog off
             #21250 mesh areas differ
             #21465 triangle counts differ
             #21631 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #22481 mesh areas differ
       58 gkv311-opencascade-dataset/step/trj8_k1-ct-203.stp
             #140 inverted
             #212 inverted
-            #252 inverted, triangle counts differ
+            #252 inverted
             #274 inverted
             #352 inverted
             #383 inverted
             #400 inverted
-            #431 inverted, triangle counts differ
+            #431 inverted
             #448 inverted
-            #479 inverted, triangle counts differ
-            #496 inverted
-            #527 inverted, triangle counts differ
+            #479 inverted
+            #496 inverted, triangle counts differ
+            #527 inverted
             #544 inverted
-            #572 inverted, triangle counts differ
+            #572 inverted
             #637 inverted
-            #654 inverted, triangle counts differ
+            #654 inverted
             #677 inverted
             #708 inverted
             #860 inverted
             #884 inverted
             #1029 inverted
-            #1040 inverted, triangle counts differ
+            #1040 inverted
             #1057 inverted
             #1074 inverted
             #1091 inverted
@@ -3034,26 +3029,26 @@ runner: IDLE_MS=0, the watchdog off
       58 gkv311-opencascade-dataset/step/trj8_k1-ct-214.stp
             #112 inverted
             #184 inverted
-            #224 inverted, triangle counts differ
+            #224 inverted
             #246 inverted
             #324 inverted
             #355 inverted
             #372 inverted
-            #403 inverted, triangle counts differ
+            #403 inverted
             #420 inverted
-            #451 inverted, triangle counts differ
-            #468 inverted
-            #499 inverted, triangle counts differ
+            #451 inverted
+            #468 inverted, triangle counts differ
+            #499 inverted
             #516 inverted
-            #544 inverted, triangle counts differ
+            #544 inverted
             #609 inverted
-            #626 inverted, triangle counts differ
+            #626 inverted
             #649 inverted
             #680 inverted
             #832 inverted
             #856 inverted
             #1001 inverted
-            #1012 inverted, triangle counts differ
+            #1012 inverted
             #1029 inverted
             #1046 inverted
             #1063 inverted
@@ -3093,26 +3088,26 @@ runner: IDLE_MS=0, the watchdog off
       58 gkv311-opencascade-dataset/step/trj4_k1_top-ct-203.stp
             #119 inverted
             #152 inverted
-            #193 inverted, triangle counts differ
+            #193 inverted
             #211 inverted
             #276 inverted
             #308 inverted
             #321 inverted
-            #353 inverted, triangle counts differ
+            #353 inverted
             #366 inverted
-            #398 inverted, triangle counts differ
-            #411 inverted
-            #443 inverted, triangle counts differ
+            #398 inverted
+            #411 inverted, triangle counts differ
+            #443 inverted
             #456 inverted
-            #485 inverted, triangle counts differ
+            #485 inverted
             #551 inverted
-            #564 inverted, triangle counts differ
+            #564 inverted
             #588 inverted
             #620 inverted
             #773 inverted
             #798 inverted
             #944 inverted
-            #951 inverted, triangle counts differ
+            #951 inverted
             #969 inverted
             #987 inverted
             #1005 inverted
@@ -3152,26 +3147,26 @@ runner: IDLE_MS=0, the watchdog off
       58 gkv311-opencascade-dataset/step/trj5_k1-ct-203.stp
             #248 inverted
             #281 inverted
-            #322 inverted, triangle counts differ
+            #322 inverted
             #340 inverted
             #404 inverted
             #436 inverted
             #449 inverted
-            #481 inverted, triangle counts differ
+            #481 inverted
             #494 inverted
-            #526 inverted, triangle counts differ
-            #539 inverted
-            #571 inverted, triangle counts differ
+            #526 inverted
+            #539 inverted, triangle counts differ
+            #571 inverted
             #584 inverted
-            #613 inverted, triangle counts differ
+            #613 inverted
             #679 inverted
-            #692 inverted, triangle counts differ
+            #692 inverted
             #716 inverted
             #748 inverted
             #901 inverted
             #926 inverted
             #1072 inverted
-            #1079 inverted, triangle counts differ
+            #1079 inverted
             #1097 inverted
             #1115 inverted
             #1133 inverted
@@ -3211,26 +3206,26 @@ runner: IDLE_MS=0, the watchdog off
       58 gkv311-opencascade-dataset/step/trj5_k1-ct-214.stp
             #219 inverted
             #297 inverted
-            #334 inverted, triangle counts differ
+            #334 inverted
             #382 inverted
             #407 inverted
             #478 inverted
             #517 inverted
-            #537 inverted, triangle counts differ
+            #537 inverted
             #576 inverted
-            #596 inverted, triangle counts differ
-            #635 inverted
-            #655 inverted, triangle counts differ
+            #596 inverted
+            #635 inverted, triangle counts differ
+            #655 inverted
             #694 inverted
-            #714 inverted, triangle counts differ
+            #714 inverted
             #750 inverted
-            #823 inverted, triangle counts differ
+            #823 inverted
             #843 inverted
             #874 inverted
             #913 inverted
             #1073 inverted
             #1105 inverted
-            #1258 inverted, triangle counts differ
+            #1258 inverted
             #1272 inverted
             #1297 inverted
             #1322 inverted
@@ -3372,9 +3367,9 @@ runner: IDLE_MS=0, the watchdog off
             #9940 validity: subset false, model true, triangle counts differ
             #9943 OCCT's measured area differs (over 1e-6), triangle counts differ
             #9945 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #9974 mesh areas differ
             #9975 triangle counts differ
             #9978 triangle counts differ
-            #9980 mesh areas differ
             #9981 triangle counts differ
             #10251 OCCT's measured area differs (over 1e-6), triangle counts differ
             #10253 OCCT's measured area differs (over 1e-6), triangle counts differ
@@ -3413,6 +3408,49 @@ runner: IDLE_MS=0, the watchdog off
             #12426 mesh areas differ
             #12514 triangle counts differ
             #12516 triangle counts differ
+      42 gkv311-opencascade-dataset/step/trj7_k1-id-214.stp
+            #129 inverted
+            #966 inverted
+            #1680 inverted
+            #1505 inverted
+            #1372 inverted
+            #1267 inverted
+            #1647 inverted
+            #1056 inverted
+            #1595 inverted
+            #1558 inverted
+            #1111 inverted
+            #1199 inverted
+            #1306 inverted
+            #1897 inverted
+            #1993 inverted
+            #2105 inverted
+            #2190 inverted
+            #2246 inverted
+            #725 inverted
+            #749 inverted
+            #165 inverted
+            #193 inverted
+            #221 inverted
+            #249 inverted
+            #277 inverted
+            #305 inverted
+            #333 inverted
+            #361 inverted
+            #389 inverted
+            #417 inverted
+            #445 inverted
+            #473 inverted
+            #501 inverted
+            #529 inverted
+            #557 inverted
+            #585 inverted
+            #613 inverted
+            #649 inverted
+            #687 inverted
+            #923 inverted
+            #849 inverted
+            #1730 inverted
       39 gkv311-opencascade-dataset/step/bug33398.step
             #3484 triangle counts differ
             #3477 OCCT's measured area differs (over 1e-6), triangle counts differ
@@ -3441,8 +3479,8 @@ runner: IDLE_MS=0, the watchdog off
             #6844 triangle counts differ
             #3398 OCCT's measured area differs (over 1e-6), mesh areas differ
             #207 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #186 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #226 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #186 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #226 OCCT's measured area differs (over 1e-6), triangle counts differ
             #223 OCCT's measured area differs (over 1e-6), triangle counts differ
             #221 OCCT's measured area differs (over 1e-6), triangle counts differ
             #124 triangle counts differ
@@ -3676,54 +3714,6 @@ runner: IDLE_MS=0, the watchdog off
             #25705 OCCT's measured area differs (over 1e-6), mesh areas differ
             #25761 mesh areas differ
             #25803 OCCT's measured area differs (over 1e-6), mesh areas differ
-      23 gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp
-            #62946 triangle counts differ
-            #78976 triangle counts differ
-            #81496 triangle counts differ
-            #87336 triangle counts differ
-            #87456 mesh areas differ
-            #88821 triangle counts differ
-            #89031 OCCT's measured area differs (over 1e-6), mesh areas differ
-            #90306 triangle counts differ
-            #90381 triangle counts differ
-            #90556 triangle counts differ
-            #90676 mesh areas differ
-            #90841 triangle counts differ
-            #91156 triangle counts differ
-            #91276 mesh areas differ
-            #91366 OCCT's measured area differs (over 1e-6), mesh areas differ
-            #91441 triangle counts differ
-            #91646 triangle counts differ
-            #91856 OCCT's measured area differs (over 1e-6), mesh areas differ
-            #92061 triangle counts differ
-            #92181 mesh areas differ
-            #94461 triangle counts differ
-            #94616 triangle counts differ
-            #94691 triangle counts differ
-      23 gkv311-opencascade-dataset/step/nist/bug29531_nist_ctc_02_asme1_ap242-2.stp
-            #62946 triangle counts differ
-            #78976 triangle counts differ
-            #81496 triangle counts differ
-            #87336 triangle counts differ
-            #87456 mesh areas differ
-            #88821 triangle counts differ
-            #89031 OCCT's measured area differs (over 1e-6), mesh areas differ
-            #90306 triangle counts differ
-            #90381 triangle counts differ
-            #90556 triangle counts differ
-            #90676 mesh areas differ
-            #90841 triangle counts differ
-            #91156 triangle counts differ
-            #91276 mesh areas differ
-            #91366 OCCT's measured area differs (over 1e-6), mesh areas differ
-            #91441 triangle counts differ
-            #91646 triangle counts differ
-            #91856 OCCT's measured area differs (over 1e-6), mesh areas differ
-            #92061 triangle counts differ
-            #92181 mesh areas differ
-            #94461 triangle counts differ
-            #94616 triangle counts differ
-            #94691 triangle counts differ
       22 gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp
             #2055 OCCT's measured area differs (over 1e-6)
             #2116 OCCT's measured area differs (over 1e-6)
@@ -3739,7 +3729,7 @@ runner: IDLE_MS=0, the watchdog off
             #3338 OCCT's measured area differs (over 1e-6), inverted
             #3565 OCCT's measured area differs (over 1e-6), triangle counts differ
             #4203 OCCT's measured area differs (over 1e-6), inverted
-            #4646 inverted, mesh areas differ
+            #4646 inverted
             #4927 inverted
             #4970 OCCT's measured area differs (over 1e-6)
             #5197 OCCT's measured area differs (over 1e-6)
@@ -3762,7 +3752,7 @@ runner: IDLE_MS=0, the watchdog off
             #3342 OCCT's measured area differs (over 1e-6), inverted
             #3569 OCCT's measured area differs (over 1e-6), triangle counts differ
             #4207 OCCT's measured area differs (over 1e-6), inverted
-            #4650 inverted, mesh areas differ
+            #4650 inverted
             #4931 inverted
             #4974 OCCT's measured area differs (over 1e-6)
             #5201 OCCT's measured area differs (over 1e-6)
@@ -3770,7 +3760,51 @@ runner: IDLE_MS=0, the watchdog off
             #6034 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
             #6196 OCCT's measured area differs (over 1e-6), mesh areas differ
             #6258 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
-      19 gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
+      21 gkv311-opencascade-dataset/step/nist/bug26689_nist_ctc_02_asme1_ap242-2.stp
+            #62946 triangle counts differ
+            #87336 triangle counts differ
+            #87456 mesh areas differ
+            #88821 triangle counts differ
+            #89031 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #90306 triangle counts differ
+            #90381 triangle counts differ
+            #90556 triangle counts differ
+            #90676 mesh areas differ
+            #90841 triangle counts differ
+            #91156 triangle counts differ
+            #91276 mesh areas differ
+            #91366 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #91441 triangle counts differ
+            #91646 triangle counts differ
+            #91856 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #92061 triangle counts differ
+            #92181 mesh areas differ
+            #94461 triangle counts differ
+            #94616 triangle counts differ
+            #94691 triangle counts differ
+      21 gkv311-opencascade-dataset/step/nist/bug29531_nist_ctc_02_asme1_ap242-2.stp
+            #62946 triangle counts differ
+            #87336 triangle counts differ
+            #87456 mesh areas differ
+            #88821 triangle counts differ
+            #89031 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #90306 triangle counts differ
+            #90381 triangle counts differ
+            #90556 triangle counts differ
+            #90676 mesh areas differ
+            #90841 triangle counts differ
+            #91156 triangle counts differ
+            #91276 mesh areas differ
+            #91366 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #91441 triangle counts differ
+            #91646 triangle counts differ
+            #91856 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #92061 triangle counts differ
+            #92181 mesh areas differ
+            #94461 triangle counts differ
+            #94616 triangle counts differ
+            #94691 triangle counts differ
+      20 gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
             #100 OCCT's measured area differs (over 1e-6), triangle counts differ
             #229 triangle counts differ
             #286 OCCT's measured area differs (over 1e-6), triangle counts differ
@@ -3781,6 +3815,7 @@ runner: IDLE_MS=0, the watchdog off
             #3226 triangle counts differ
             #5303 triangle counts differ
             #5421 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #5779 triangle counts differ
             #6806 OCCT's measured area differs (over 1e-6), mesh areas differ
             #7123 OCCT's measured area differs (over 1e-6), triangle counts differ
             #7437 triangle counts differ
@@ -3809,7 +3844,8 @@ runner: IDLE_MS=0, the watchdog off
             #96369 OCCT's measured area differs (over 1e-6), triangle counts differ
             #131333 OCCT's measured area differs (over 1e-6), mesh areas differ
             #102021 triangle counts differ
-      17 gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP
+      18 gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP
+            #5722 OCCT's measured area differs (over 1e-6)
             #5723 OCCT's measured area differs (over 1e-6)
             #5724 OCCT's measured area differs (over 1e-6)
             #5726 OCCT's measured area differs (over 1e-6)
@@ -3863,42 +3899,6 @@ runner: IDLE_MS=0, the watchdog off
             #13444 OCCT's measured area differs (over 1e-6), mesh areas differ
             #13456 triangle counts differ
             #17514 OCCT's measured area differs (over 1e-6)
-      17 gkv311-opencascade-dataset/step/trj6_k1-ct-214.stp
-            #565 mesh areas differ
-            #618 OCCT's measured area differs (over 1e-6), mesh areas differ
-            #642 triangle counts differ
-            #709 triangle counts differ
-            #733 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #801 triangle counts differ
-            #933 triangle counts differ
-            #1042 triangle counts differ
-            #1138 triangle counts differ
-            #1228 triangle counts differ
-            #1245 triangle counts differ
-            #1300 triangle counts differ
-            #1343 triangle counts differ
-            #1386 triangle counts differ
-            #1468 triangle counts differ
-            #1499 triangle counts differ
-            #1568 triangle counts differ
-      17 gkv311-opencascade-dataset/step/trj6_k1-ct-203.stp
-            #574 mesh areas differ
-            #628 OCCT's measured area differs (over 1e-6), mesh areas differ
-            #652 triangle counts differ
-            #719 triangle counts differ
-            #743 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #811 triangle counts differ
-            #934 triangle counts differ
-            #1034 triangle counts differ
-            #1130 triangle counts differ
-            #1220 triangle counts differ
-            #1237 triangle counts differ
-            #1292 triangle counts differ
-            #1335 triangle counts differ
-            #1378 triangle counts differ
-            #1460 triangle counts differ
-            #1491 triangle counts differ
-            #1560 triangle counts differ
       17 gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
             #4761 triangle counts differ
             #10611 triangle counts differ
@@ -4252,6 +4252,24 @@ runner: IDLE_MS=0, the watchdog off
             #1825 inverted, triangle counts differ
             #2317 OCCT's measured area differs (over 1e-6), inverted, triangle counts differ
             #2614 inverted, triangle counts differ
+       8 gkv311-opencascade-dataset/step/trj6_k1-ct-214.stp
+            #565 mesh areas differ
+            #618 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #642 triangle counts differ
+            #709 triangle counts differ
+            #733 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #801 triangle counts differ
+            #933 triangle counts differ
+            #1042 triangle counts differ
+       8 gkv311-opencascade-dataset/step/trj6_k1-ct-203.stp
+            #574 mesh areas differ
+            #628 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #652 triangle counts differ
+            #719 triangle counts differ
+            #743 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #811 triangle counts differ
+            #934 triangle counts differ
+            #1034 triangle counts differ
        7 gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp
             #920 OCCT's measured area differs (over 1e-6), triangle counts differ
             #6042 OCCT's measured area differs (over 1e-6), triangle counts differ
@@ -4324,6 +4342,14 @@ runner: IDLE_MS=0, the watchdog off
             #2106 triangle counts differ
             #2153 OCCT's measured area differs (over 1e-6), triangle counts differ
             #2165 OCCT's measured area differs (over 1e-6), triangle counts differ
+       7 gkv311-opencascade-dataset/step/trj5_s1-in-214.stp
+            #2513 triangle counts differ
+            #2646 triangle counts differ
+            #1869 triangle counts differ
+            #2113 triangle counts differ
+            #1333 triangle counts differ
+            #1398 triangle counts differ
+            #1478 triangle counts differ
        7 gkv311-opencascade-dataset/step/trj7_k1-pe-203.stp
             #1302 OCCT's measured area differs (over 1e-6), triangle counts differ
             #1449 triangle counts differ
@@ -4339,6 +4365,13 @@ runner: IDLE_MS=0, the watchdog off
             #311 triangle counts differ
             #316 triangle counts differ
             #318 OCCT's measured area differs (over 1e-6), triangle counts differ
+       6 gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp
+            #20661 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #20203 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19941 OCCT's measured area differs (over 1e-6), triangle counts differ
+            #19773 OCCT's measured area differs (over 1e-6), mesh areas differ
+            #19357 mesh areas differ
+            #18555 OCCT's measured area differs (over 1e-6), triangle counts differ
        6 gkv311-opencascade-dataset/step/trj6_k1-al-214.stp
             #803 OCCT's measured area differs (over 1e-6), triangle counts differ
             #806 OCCT's measured area differs (over 1e-6)
@@ -4346,17 +4379,10 @@ runner: IDLE_MS=0, the watchdog off
             #813 triangle counts differ
             #818 OCCT's measured area differs (over 1e-6)
             #819 OCCT's measured area differs (over 1e-6)
-       6 gkv311-opencascade-dataset/step/trj5_s1-in-214.stp
-            #2646 triangle counts differ
-            #1869 triangle counts differ
-            #2113 triangle counts differ
-            #1333 triangle counts differ
-            #1398 triangle counts differ
-            #1478 triangle counts differ
        6 gkv311-opencascade-dataset/step/bug31685_1.stp
             #12149 triangle counts differ
             #12482 triangle counts differ
-            #13373 OCCT's measured area differs (over 1e-6)
+            #13373 OCCT's measured area differs (over 1e-6), triangle counts differ
             #19539 triangle counts differ
             #19571 OCCT's measured area differs (over 1e-6)
             #19727 OCCT's measured area differs (over 1e-6), triangle counts differ
@@ -4401,18 +4427,6 @@ runner: IDLE_MS=0, the watchdog off
             #247 triangle counts differ
             #287 triangle counts differ
             #327 triangle counts differ
-       5 gkv311-opencascade-dataset/step/trj3_s1-pe-203.stp
-            #2148 triangle counts differ
-            #2419 triangle counts differ
-            #754 triangle counts differ
-            #791 triangle counts differ
-            #960 mesh areas differ
-       5 gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp
-            #20661 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #20203 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #19941 OCCT's measured area differs (over 1e-6), triangle counts differ
-            #19773 OCCT's measured area differs (over 1e-6), mesh areas differ
-            #18555 OCCT's measured area differs (over 1e-6), triangle counts differ
        5 gkv311-opencascade-dataset/step/bug23202_Leuchte.stp
             #27412 OCCT's measured area differs (over 1e-6), triangle counts differ
             #28183 triangle counts differ
@@ -4459,11 +4473,6 @@ runner: IDLE_MS=0, the watchdog off
             #28918 OCCT's measured area differs (over 1e-6)
             #35447 OCCT's measured area differs (over 1e-6)
             #38585 triangle counts differ
-       4 gkv311-opencascade-dataset/step/trj3_s1-md-214.stp
-            #934 triangle counts differ
-            #978 triangle counts differ
-            #1067 triangle counts differ
-            #411 triangle counts differ
        4 gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp
             #574 triangle counts differ
             #670 triangle counts differ
@@ -4533,10 +4542,18 @@ runner: IDLE_MS=0, the watchdog off
             #6590 OCCT's measured area differs (over 1e-6)
             #20048 OCCT's measured area differs (over 1e-6)
             #21885 OCCT's measured area differs (over 1e-6)
+       3 gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp
+            #5242 triangle counts differ
+            #1115 triangle counts differ
+            #1771 triangle counts differ
        3 gkv311-opencascade-dataset/step/bug3883_xr2-ct-214_plate.stp
             #576 triangle counts differ
             #720 triangle counts differ
             #852 triangle counts differ
+       3 gkv311-opencascade-dataset/step/trj3_s1-pe-203.stp
+            #2419 triangle counts differ
+            #791 triangle counts differ
+            #960 mesh areas differ
        3 gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp
             #54 OCCT's measured area differs (over 1e-6)
             #156 OCCT's measured area differs (over 1e-6)
@@ -4557,6 +4574,10 @@ runner: IDLE_MS=0, the watchdog off
             #6993 triangle counts differ
             #1783 OCCT's measured area differs (over 1e-6)
             #4220 OCCT's measured area differs (over 1e-6)
+       3 gkv311-opencascade-dataset/step/trj3_s1-md-214.stp
+            #934 triangle counts differ
+            #1067 triangle counts differ
+            #411 triangle counts differ
        3 gkv311-opencascade-dataset/step/trj6_k1-md-214.stp
             #581 triangle counts differ
             #911 triangle counts differ
@@ -4601,9 +4622,6 @@ runner: IDLE_MS=0, the watchdog off
        2 gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp
             #3441 OCCT's measured area differs (over 1e-6), triangle counts differ
             #3620 OCCT's measured area differs (over 1e-6), triangle counts differ
-       2 gkv311-opencascade-dataset/step/as1_motor.step
-            #7575 triangle counts differ
-            #1808 triangle counts differ
        2 gkv311-opencascade-dataset/step/trj5_k1-ec-214.stp
             #1373 inverted
             #1525 inverted
@@ -4616,9 +4634,6 @@ runner: IDLE_MS=0, the watchdog off
        2 gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/MAINBODY_BACK.stp
             #1344 triangle counts differ
             #1361 triangle counts differ
-       2 gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/main_body_back_prt.stp
-            #443 triangle counts differ
-            #645 triangle counts differ
        1 gkv311-opencascade-dataset/step/bug32314_corrupted.stp
             #393024 failed from the subset only, OCCT's measured area differs (over 1e-6), validity: subset false, model true, triangle counts differ
        1 gkv311-opencascade-dataset/step/trj3_s1-id-203.stp
@@ -4627,6 +4642,8 @@ runner: IDLE_MS=0, the watchdog off
             #5346 triangle counts differ
        1 gkv311-opencascade-dataset/step/trj6_k1-id-203.stp
             #996 mesh areas differ
+       1 gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp
+            #885 triangle counts differ
        1 gkv311-opencascade-dataset/step/trj4_k1_top-id-214.stp
             #954 mesh areas differ
        1 gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp
@@ -4643,6 +4660,8 @@ runner: IDLE_MS=0, the watchdog off
             #1304 triangle counts differ
        1 gkv311-opencascade-dataset/step/bug26889_export.step
             #1854 triangle counts differ
+       1 gkv311-opencascade-dataset/step/as1_motor.step
+            #7575 triangle counts differ
        1 gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp
             #546 OCCT's measured area differs (over 1e-6), mesh areas differ
        1 gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp
@@ -4653,13 +4672,7 @@ runner: IDLE_MS=0, the watchdog off
             #317 OCCT's measured area differs (over 1e-6)
        1 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_02_asme1_ap242-e2.stp
             #3149 inverted
-       1 nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_02_asme1_rc.stp
-            #13024 mesh areas differ
-       1 gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/main_body_front_prt.stp
-            #1019 triangle counts differ
+       1 gkv311-opencascade-dataset/step/cax_stepLib/s1_pe_214/main_body_back_prt.stp
+            #443 triangle counts differ
        1 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 with PMI/nist_ctc_05_asme1_ap203.stp
             #575 triangle counts differ
-       1 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_02_asme1_rc.stp
-            #13024 mesh areas differ
-       1 nist-pmi-models/NIST-FTC-CTC-PMI-CAD-models/NIST-FTC-CTC-PMI-CAD-models/CTC Definitions/nist_ctc_02_asme1_rc.stp
-            #13024 mesh areas differ

@@ -6,7 +6,7 @@
 
 import { edgeAngle, failedPart, RECORDS_VERSION, recordsFromJson, recordsJson, sha256 as digest,
   type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator,
-  type TessellatorInfo } from '@ncotb/cad-scene';
+  type TessellatorInfo, type TriageCounts, type TriageRequest } from '@ncotb/cad-scene';
 
 /**
  * Where cached results live: bytes by key, evicted beyond `maxBytes` by GreedyDual-Size-Frequency (evict.ts): the
@@ -327,6 +327,8 @@ export interface CacheStats {
  */
 export class CachedTessellator implements Tessellator {
   readonly memoryBytes?: () => number;
+  /** `inner`'s countExpected, where it has one: counting reads the part's model, whatever `inner` is sent. */
+  readonly countExpected?: (req: TriageRequest) => Promise<TriageCounts>;
   private readonly inner: Tessellator;
   private readonly store: CacheStore;
   private readonly opts: CachedTessellatorOptions;
@@ -341,6 +343,7 @@ export class CachedTessellator implements Tessellator {
     this.store = store;
     this.opts = opts;
     if (inner.memoryBytes) this.memoryBytes = () => inner.memoryBytes!();
+    if (inner.countExpected) this.countExpected = (req) => inner.countExpected!(req);
   }
 
   /** `inner`'s: the cache is keyed on it, so a new backend version never reads an old one's entries. */

@@ -1,13 +1,14 @@
 // The rendering target's deflection floor (targets.ts's deflectionFor): a very large part's request asks for, and its
 // mesh is judged at, a fraction of its size where that's coarser than asked; never under
-// manufacturing or analysis, nor without a target or a B-rep.
+// manufacturing or analysis, nor without a target or a B-rep. And their time limit (timeLimited): manufacturing's and
+// analysis's raised by a part's expected triangles, never rendering's.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BrepBuilder } from '../../cad-brep/src/builder.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { quads } from './meshes.ts';
-import { CHECK, deflectionFor, hasCode, modelSize, oracleMeasures, type Scene,
-  TARGETS, type TessellationRequest, type TessellationResult, type Tessellator, tessellateScene }
+import { CHECK, deflectionFor, FallbackTessellator, hasCode, modelSize, oracleMeasures, type Scene,
+  TARGETS, type TessellationRequest, type TessellationResult, type Tessellator, tessellateScene, timeLimited }
   from '../src/index.ts';
 import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 import './host-modules.ts';
@@ -181,4 +182,86 @@ test('tessellateScene under rendering: a large part\'s records, its area check a
   assert.deepEqual(mm.areaOff, [long.entityId]);
   assert.ok(!rm.outlined.includes(long.entityId));
   assert.ok(mm.outlined.includes(long.entityId));
+});
+
+test('timeLimited: under manufacturing and analysis a part\'s request carries a time limit of its expected triangles '
+  + '(each face\'s at most the ceiling) at the target\'s ms per triangle; none under rendering, where nothing counts, '
+  + 'the count fails or is none', async () => {
+  const req = (target: 'rendering' | 'manufacturing' | 'analysis'): TessellationRequest => ({ format: 'cad-brep',
+    data: new Uint8Array(big.buffer), linearDeflection: 0.1, angularDeflection: 0.5, target: TARGETS[target] });
+  const asked: unknown[] = [];
+  const counts = (count: number[]) => async (r: unknown) => {
+    asked.push(r);
+    return { entityId: Float64Array.from(count, (_, i) => i + 1), count: Float64Array.from(count) };
+  };
+  // Faces of 3 M, 20 M (the ceiling 10 M), NaN and 0: 13 M at 0.3125 ms, 4062.5 s.
+  const four = counts([3e6, 20e6, NaN, 0]);
+  for (const t of ['manufacturing', 'analysis'] as const) {
+    assert.deepEqual((await timeLimited(req(t), TARGETS[t], four)).timeLimit,
+      { atLeastMs: 13e6 * 0.3125, expected: 13e6, msPerTriangle: 0.3125 }, t);
+  }
+  // (Counted at the request's parameters, its model and deflections.)
+  const one = asked[0] as TessellationRequest;
+  assert.deepEqual([one.linearDeflection, one.angularDeflection, one.data.length],
+    [0.1, 0.5, big.buffer.byteLength]);
+  asked.length = 0;
+  assert.equal((await timeLimited(req('rendering'), TARGETS.rendering, four)).timeLimit, undefined);
+  assert.equal(asked.length, 0);
+  assert.equal((await timeLimited(req('manufacturing'), TARGETS.manufacturing)).timeLimit, undefined);
+  assert.equal((await timeLimited(req('manufacturing'), TARGETS.manufacturing, async () => {
+    throw new Error('timed out');
+  })).timeLimit, undefined);
+  assert.equal((await timeLimited(req('manufacturing'), TARGETS.manufacturing, counts([0, NaN]))).timeLimit,
+    undefined);
+});
+
+test('tessellateScene: its countExpected counted before each part is posted, the request carrying the time limit '
+  + 'under manufacturing, not under rendering', async () => {
+  const posted = async (target: 'rendering' | 'manufacturing') => {
+    const t = fake(() => sound(small));
+    let counted = 0;
+    await tessellateScene(sceneOf(small), t, { target, linearDeflection: 0.1, angularDeflection: 0.5,
+      countExpected: async () => (counted++, { entityId: Float64Array.of(1, 2), count: Float64Array.of(4e6, 6e6) }) });
+    return { timeLimit: t.seen[0]!.timeLimit, counted };
+  };
+  assert.deepEqual(await posted('manufacturing'), { timeLimit: { atLeastMs: 3.125e6, expected: 1e7,
+    msPerTriangle: 0.3125 }, counted: 1 });
+  assert.deepEqual(await posted('rendering'), { timeLimit: undefined, counted: 0 });
+});
+
+test('tessellateScene counts by default with the tessellator\'s own countExpected (a pool\'s), passed on by '
+  + 'FallbackTessellator; countExpected false never; a part the tessellator holds isn\'t counted', async () => {
+  const counting = (holds = false) => {
+    const t = fake(() => sound(small));
+    let counted = 0;
+    return Object.assign(t, {
+      countExpected: async () => (counted++, { entityId: Float64Array.of(1), count: Float64Array.of(1e7) }),
+      holds: async () => holds, counted: () => counted });
+  };
+  const run = async (t: Tessellator, extra: { countExpected?: false } = {}) =>
+    tessellateScene(sceneOf(small), t, { target: 'manufacturing', linearDeflection: 0.1, angularDeflection: 0.5,
+      ...extra });
+  const limit = { atLeastMs: 3.125e6, expected: 1e7, msPerTriangle: 0.3125 };
+  const a = counting();
+  await run(a);
+  assert.deepEqual([a.counted(), a.seen[0]!.timeLimit], [1, limit]);
+  const b = counting();
+  await run(b, { countExpected: false });
+  assert.deepEqual([b.counted(), b.seen[0]!.timeLimit], [0, undefined]);
+  const c = counting(true);
+  await run(c);
+  assert.deepEqual([c.counted(), c.seen[0]!.timeLimit], [0, undefined]);
+  // FallbackTessellator: the primary's, else the fallback's, else none.
+  const p = counting(), f = counting(), plain = fake(() => sound(small));
+  await new FallbackTessellator(p, f).countExpected!({ data: new Uint8Array(1), linearDeflection: 1,
+    angularDeflection: 1 });
+  assert.deepEqual([p.counted(), f.counted()], [1, 0]);
+  await new FallbackTessellator(plain, f).countExpected!({ data: new Uint8Array(1), linearDeflection: 1,
+    angularDeflection: 1 });
+  assert.equal(f.counted(), 1);
+  assert.equal(new FallbackTessellator(plain, fake(() => sound(small))).countExpected, undefined);
+  // (A backend on this thread, without one: nothing counted, no limit.)
+  const d = fake(() => sound(small));
+  await run(d);
+  assert.equal(d.seen[0]!.timeLimit, undefined);
 });

@@ -89,6 +89,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'mesh.measuresReplaced': none,
   'mesh.wiresMissing': (x) => [...many('curve', x.curves), ...many('point', x.points)],
   'mesh.partFailed': none,
+  'mesh.timeLimitRaised': none,
   'build.warning': (x) => many('entity', x.ids),
   'mesh.outlineFailed': none,
   'tessellation.failed': none,

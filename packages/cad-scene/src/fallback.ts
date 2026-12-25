@@ -14,7 +14,8 @@ import { faceFailures } from './mesh.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { faceRecords, partSizeHere } from './records.ts';
 import { chooseFace, CRITERIA, type Criterion, type FaceClasses, type Target, wantsFallback } from './targets.ts';
-import { reportedCounts, type Triage, type TriageOutput, triagePart, triageRequestOf } from './triage.ts';
+import { reportedCounts, type Triage, type TriageCounts, type TriageOutput, triagePart, type TriageRequest,
+  triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidied, type Tidier, tidyHere, type TidyOptions, type TidyRequest } from './tidy.ts';
 import { openEdgesCount } from './open-edges.ts';
@@ -198,6 +199,8 @@ export class FallbackTessellator implements Tessellator {
    * calling thread (tessellateScene's `triage`).
    */
   readonly triage: Triage | undefined;
+  /** The primary's countExpected, else the fallback's; absent where neither has one. */
+  readonly countExpected?: (req: TriageRequest) => Promise<TriageCounts>;
 
   constructor(primary: Tessellator, fallback: Tessellator,
     opts: { join?: boolean; fill?: boolean; fillTolerance?: boolean; zip?: boolean; orient?: boolean;
@@ -211,6 +214,8 @@ export class FallbackTessellator implements Tessellator {
     this.orient = opts.orient ?? true;
     this.tidier = opts.tidier;
     this.triage = opts.triage;
+    const counter = primary.countExpected ? primary : fallback.countExpected ? fallback : undefined;
+    if (counter) this.countExpected = (req) => counter.countExpected!(req);
   }
 
   /**

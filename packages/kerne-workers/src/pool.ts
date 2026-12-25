@@ -5,11 +5,12 @@
 // backend runs jobs only. PooledTessellator is the Tessellator over a pool. Written against KerneWorker; node.ts and
 // browser.ts each export a KernePool whose workers are theirs by default.
 
-import { AREA_ORACLE_ERROR_WORDS, AreaOracleError, type AreaOracleErrorCode, BackendError, MESH_JUDGE_ERROR_WORDS,
-  MeshJudgeError, type MeshJudgeErrorCode, PoolError, TessellationError, type TessellationProgress,
-  type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo,
-  type WorkMeter } from '@ncotb/cad-scene';
+import { AREA_ORACLE_ERROR_WORDS, AreaOracleError, type AreaOracleErrorCode, BackendError, coded,
+  MESH_JUDGE_ERROR_WORDS, MeshJudgeError, type MeshJudgeErrorCode, PoolError, TessellationError,
+  type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo,
+  type TimeLimitFloor, type TriageCounts, type TriageRequest, type WorkMeter } from '@ncotb/cad-scene';
 import type { BackendSpec, FromWorker, JobSpec, KerneWorker, ModuleBuilds, ToWorker } from './protocol.ts';
+import { poolCounter } from './triage.ts';
 
 /** A pool's options: its backend, workers, limits and recycling. */
 export interface KernePoolOptions {
@@ -69,6 +70,14 @@ export interface RunOptions {
   meter?: WorkMeter;
 }
 
+/** A request's own limits (KernePoolBase.tessellate's), in place of the pool's; each absent: the pool's. */
+export interface TessellateLimits {
+  /** Its limit on wall time in ms; 0: none. */
+  timeoutMs?: number;
+  /** Its limit on its worker thread's CPU time in ms; 0: none. */
+  cpuTimeoutMs?: number;
+}
+
 interface Job {
   id: number;
   /** What the worker is sent: a tessellation request, or a job. */
@@ -80,8 +89,8 @@ interface Job {
   /** The last progress (the backend's, or a job's message as one), for a timeout to say how far it got. */
   last?: TessellationProgress;
   timeoutMs: number;
-  /** A job's limit on CPU time (RunOptions'); requests use the pool's. */
-  cpuTimeoutMs?: number;
+  /** Its limit on CPU time (RunOptions', or a request's own: TessellateLimits). */
+  cpuTimeoutMs: number;
   /** Told its time in a worker (the request's or RunOptions' meter). */
   meter?: WorkMeter;
 }
@@ -209,21 +218,24 @@ export class KernePoolBase {
   }
 
   /**
-   * Meshes `req` in the next free worker, queued in order with jobs, under the pool's limits. Rejects before init with
-   * a BackendError 'notInitialized'; at a limit or a trap with a TessellationError; else with a PoolError ('disposed',
-   * 'workerLost', or 'jobFailed' where the backend threw).
+   * Meshes `req` in the next free worker, queued in order with jobs, under the pool's limits or `limits`, its own.
+   * Rejects before init with a BackendError 'notInitialized'; at a limit or a trap with a TessellationError; else with
+   * a PoolError ('disposed', 'workerLost', or 'jobFailed' where the backend threw). The request's `timeLimit` isn't
+   * read here (PooledTessellator's) nor sent.
    */
-  tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult> {
+  tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void, limits: TessellateLimits = {}):
+    Promise<TessellationResult> {
     if (this.disposed) return Promise.reject(disposedError());
     if (!this.infoValue) {
       return Promise.reject(new BackendError('KernePool: call init() first', 'notInitialized'));
     }
     // (The meter stays here: it can't be sent.)
-    const { meter, ...sent } = req;
+    const { meter, timeLimit: _, ...sent } = req;
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       this.queue.push({ id, msg: { type: 'tessellate', id, req: sent }, resolve: resolve as (r: never) => void, reject,
-        onProgress, timeoutMs: this.timeoutMs, ...(meter ? { meter } : {}) });
+        onProgress, timeoutMs: limits.timeoutMs ?? this.timeoutMs,
+        cpuTimeoutMs: limits.cpuTimeoutMs ?? this.cpuTimeoutMs, ...(meter ? { meter } : {}) });
       this.pump();
     });
   }
@@ -367,9 +379,9 @@ export class KernePoolBase {
     s.h.unref?.();
   }
 
-  /** A request's or job's CPU limit (a job's its own, a request's the pool's); 0 none. */
+  /** A request's or job's CPU limit; 0 none. */
   private cpuLimit(job: Job): number {
-    return job.msg.type === 'run' ? job.cpuTimeoutMs ?? 0 : this.cpuTimeoutMs;
+    return job.cpuTimeoutMs;
   }
 
   /** Stop `job` on `s` if `cpuMs`, its worker thread's CPU time on it so far, is past its limit. */
@@ -462,8 +474,27 @@ export class PooledTessellator implements Tessellator {
   get timeoutMs(): number { return this.pool.timeoutMs; }
   init(): Promise<void> { return this.pool.init(); }
 
-  tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult> {
-    return this.pool.tessellate(req, onProgress);
+  /**
+   * Meshes `req` on the pool, under its limits raised to the request's `timeLimit` where they're lower (raisedLimits),
+   * the result then saying so (mesh.timeLimitRaised, info).
+   */
+  async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void):
+    Promise<TessellationResult> {
+    const { limits, raised } = raisedLimits(this.pool, req.timeLimit);
+    const r = await this.pool.tessellate(req, onProgress, limits);
+    if (!raised) return r;
+    const { expected, msPerTriangle } = req.timeLimit!;
+    return { ...r, diagnostics: [...r.diagnostics, coded('info', 'mesh.timeLimitRaised', { backend: this.info.name,
+      ...raised, expected, msPerTriangle })] };
+  }
+
+  /**
+   * Counts a part's faces' expected triangles in the pool's workers under the pool's own limits (poolCounter), for
+   * tessellateScene's time limit; its workers need tess-kerne's module (a bundled worker entry serves it by the key
+   * '@ncotb/tess-kerne').
+   */
+  countExpected(req: TriageRequest): Promise<TriageCounts> {
+    return poolCounter(this.pool)(req);
   }
 
   /** Disposes the pool. */
@@ -471,6 +502,23 @@ export class PooledTessellator implements Tessellator {
 }
 
 const disposedError = () => new PoolError('KernePool: disposed', 'disposed');
+
+/**
+ * A request's limits on a pool with `pool`'s, raised to `floor` (TessellationRequest's `timeLimit`): the CPU limit
+ * where the pool has one, else the wall limit, to `floor.atLeastMs` where that's more, and the other limit (not none)
+ * by the same factor, so a wall backstop keeps its multiple of the CPU limit; `raised` the limit raised, from and to.
+ * A pool with neither limit, or no floor above its own, gives none (the pool's).
+ */
+export function raisedLimits(pool: { timeoutMs: number; cpuTimeoutMs: number }, floor?: TimeLimitFloor):
+  { limits: TessellateLimits; raised?: { fromMs: number; toMs: number; cpu: boolean } } {
+  const cpu = pool.cpuTimeoutMs > 0, from = cpu ? pool.cpuTimeoutMs : pool.timeoutMs;
+  if (!floor || !(from > 0) || !(floor.atLeastMs > from)) return { limits: {} };
+  const to = Math.ceil(floor.atLeastMs), factor = to / from;
+  const limits: TessellateLimits = cpu
+    ? { cpuTimeoutMs: to, timeoutMs: pool.timeoutMs > 0 ? Math.ceil(pool.timeoutMs * factor) : 0 }
+    : { timeoutMs: to };
+  return { limits, raised: { fromMs: from, toMs: to, cpu } };
+}
 
 /** The refusal of a worker whose modules loaded as other builds than `asked`, the first such module's; else none. */
 function buildRefused(asked: ModuleBuilds | undefined, ranAs: ModuleBuilds | undefined): PoolError | undefined {
