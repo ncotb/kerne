@@ -85,10 +85,11 @@ export interface ChildPool {
 /**
  * The most one part raises a native backend's worker process's memory over what it held at the part's start, over the
  * corpus's largest parts (kerne-workers' docs/dev-notes.md, its table of native workers' memory), rounded up to a
- * quarter GiB.
+ * quarter GiB; SMLib's room for the larger rise a healed coverage run measured from a worker near a fresh one's memory
+ * (the same notes).
  */
 export const NATIVE_PART_RISE: Readonly<Record<BuiltBackend, number>> = {
-  'tess-kerne': 0.75 * 2 ** 30, 'kerne-smlib': 3.75 * 2 ** 30, 'kerne-occt': 0.75 * 2 ** 30,
+  'tess-kerne': 0.75 * 2 ** 30, 'kerne-smlib': 5 * 2 ** 30, 'kerne-occt': 0.75 * 2 ** 30,
 };
 
 /**

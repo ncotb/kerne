@@ -389,8 +389,9 @@ test('workerMemory: a native backend\'s workers at its figure each, threads (Web
       assert.ok(NATIVE_WORKER_MEMORY[b] > THREAD_WORKER_MEMORY && THREAD_WORKER_MEMORY > 0, b);
     }
     // A native worker's room: the pool's recycling limit, checked only after a part, plus at least the largest rise
-    // one part made (kerne-workers' docs/dev-notes.md: tess-kerne 0.51 GiB, SMLib 3.73, OCCT 0.50).
-    const measured = { 'tess-kerne': 0.51, 'kerne-smlib': 3.73, 'kerne-occt': 0.50 } as const;
+    // one part made past it (kerne-workers' docs/dev-notes.md: tess-kerne 0.51 GiB, OCCT 0.50; SMLib 4.9, its 5.8
+    // GiB rise in a full run counted from a recycled worker near 0.1 GiB, 0.9 below the limit).
+    const measured = { 'tess-kerne': 0.51, 'kerne-smlib': 4.9, 'kerne-occt': 0.50 } as const;
     for (const [b, rise] of Object.entries(measured) as [keyof typeof measured, number][]) {
       assert.equal(NATIVE_WORKER_MEMORY[b], PROCESS_MEMORY_LIMIT + NATIVE_PART_RISE[b], b);
       assert.ok(NATIVE_PART_RISE[b] >= rise * 2 ** 30 && NATIVE_PART_RISE[b] < (rise + 0.5) * 2 ** 30, b);
@@ -429,11 +430,11 @@ test('division with declared pools: the most children, up to a third of the thre
       assert.equal(division(18, 64 * GiB, jobs, 0.02 * GiB, terms(0.5 + t + 0.01), none).fits, false);
       // Three native backends with a third of the child's meshing workers each, at least one (coverage_corpus's
       // default), 18 threads, the default 24 GiB and a 3.78 GiB largest file: 1 worker each, a child 0.5 + 1.75 +
-      // 4.75 + 1.75 = 8.75 GiB, two children 21.28 GiB with the largest, three 30.03.
+      // 6 + 1.75 = 10 GiB, two children 23.78 GiB with the largest, three 33.78.
       const cov = { pools: (mw: number): ChildPool[] => (['tess-kerne', 'kerne-smlib', 'kerne-occt'] as const)
         .map((backend) => ({ backend, workers: Math.max(1, Math.floor(mw / 3)) })) };
       const dc = division(18, 64 * GiB, cov, 3.78 * GiB, terms(24), all);
-      assert.deepEqual([dc.children, dc.meshWorkers, dc.childBytes / GiB, dc.fits], [2, 1, 8.75, true]);
+      assert.deepEqual([dc.children, dc.meshWorkers, dc.childBytes / GiB, dc.fits], [2, 1, 10, true]);
       // Native workers: three backends, one worker each at their figures (so their sum, plus the child's own, a child).
       const three = { pools: (): ChildPool[] => (['tess-kerne', 'kerne-smlib', 'kerne-occt'] as const).map((backend) =>
         ({ backend, workers: 1 })) };
