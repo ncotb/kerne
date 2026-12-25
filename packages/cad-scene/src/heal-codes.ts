@@ -8,17 +8,25 @@ import type { PoolErrorCode } from './errors.ts';
 
 /** An entity by its id, or by its row where its id is 0. */
 export interface Row {
+  /** The model's id for the entity; 0 where it has none. */
   id: number;
+  /** The entity's row (index) in the model's table of its kind. */
   row: number;
 }
 
 /** A tolerance grown by healing, an edge's or a vertex's, from `start` to `grown` by `fixes`; `error` by the rule. */
 export interface HealGrowth {
+  /** Whether it's an edge's tolerance or a vertex's. */
   kind: 'edge' | 'vertex';
+  /** The edge's or vertex's id. */
   id: number;
+  /** Its tolerance before healing grew it, in millimetres. */
   start: number;
+  /** Its tolerance as grown, in millimetres. */
   grown: number;
+  /** The names of the fixes that grew it (`edgeTolerance`, `vertexTolerance`, `pcurveEnds`). */
   fixes: string[];
+  /** Whether the growth is an error by the rule (heal.tolerancesGrown's `errorRatio` and `sizeShare`). */
   error: boolean;
 }
 
@@ -33,13 +41,17 @@ export interface RebuiltEdge {
 
 /** A coedge by its id and its edge's id. */
 export interface CoedgeRef {
+  /** The coedge's id. */
   coedge: number;
+  /** Its edge's id. */
   edge: number;
 }
 
 /** A trace stopped: its coedge, the curve's parameter it stopped at, and why (TRACE_STOP's name). */
 export interface StopRef extends CoedgeRef {
+  /** The edge's curve's parameter where the trace stopped. */
   at: number;
+  /** Why it stopped: TRACE_STOP's name for the reason (cad-brep). */
   stop: string;
 }
 
@@ -116,6 +128,13 @@ export interface HealDiagnosticData {
   /** trimOvershoot: consecutive edges trimmed at their crossing; `dropped` uses' p-curves dropped. */
   'heal.trimOvershoot': { trimmed: { face: number; edges: [number, number]; vertex: number; moved: number;
     tails: [number, number]; tolBefore: number; tolAfter: number }[]; dropped: number };
+  /**
+   * cornerSplit: vertices split at the two crossings of their crossing faces' pairs (`faces` those two, then the two
+   * joining faces the new edge runs in; `edges` each pair's two), the stretch between a new line edge; `dropped`
+   * trimmed uses' p-curves dropped.
+   */
+  'heal.cornerSplit': { split: { vertex: number; faces: number[]; edges: number[]; moved: number[]; tails: number[];
+    length: number; offFaces: number; tolerance: number; tolBefore: number; tolAfter: number[] }[]; dropped: number };
   /** looseSide: loose faces' loops reversed (by their neighbours' side, or against their sense), or left. */
   'heal.looseSide': { faces: Row[]; how: 'byNeighbours' | 'againstSense' | 'undecided' };
   /** vertexSplit: vertices whose uses meet apart, given vertices of their own. */
@@ -143,6 +162,9 @@ export interface HealDiagnosticData {
   'heal.edgeSew': { sewn: { edge: number; other: number; gap: number; tolerance: number }[]; unsewn: number[];
     apart: [number, number][]; joined: { body: number; bodies: number[] }[]; made: number[][]; shells: number;
     closed: number; solids: number };
+  /** poleEdgeDrop: edges on a curve that is one point at a pole of their faces dropped, `vertices` merged, faces
+   * `removed`. */
+  'heal.poleEdgeDrop': { dropped: { edge: number; length: number }[]; vertices: number; removed: number[] };
   /** shortEdgeCollapse: edges shorter than the tolerance collapsed, `vertices` merged, faces `removed`. */
   'heal.shortEdgeCollapse': { collapsed: { edge: number; length: number }[]; vertices: number; removed: number[] };
   /** loopSense: faces settled by their neighbours: turned, or their loops reversed (`alone`: none to tell). */
@@ -364,6 +386,17 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
         + `${n - ex.length} more` : ''})${dropped ? `; ${dropped} trimmed uses' p-curves dropped (not at their edge's `
         + 'parameter and not trimmable)' : ''}`;
   },
+  'heal.cornerSplit': ({ split, dropped }) => {
+    const n = split.length;
+    const ex = split.slice(0, 5).map((x) => `${idOr(x.vertex)} between ${kindId('face', x.faces[0] ?? 0)} and `
+      + `${kindId('face', x.faces[1] ?? 0)} (corners ${p3(x.moved[0] ?? NaN)} and ${p3(x.moved[1] ?? NaN)} mm from `
+      + `it, a new edge ${p3(x.length)} mm long in ${kindId('face', x.faces[2] ?? 0)} and `
+      + `${kindId('face', x.faces[3] ?? 0)}, tolerance ${p2(x.tolerance)})`);
+    return `cornerSplit: ${counted(n, 'vertex', 'vertices')} standing for two corners split at them, the edges `
+      + `crossing there trimmed and the stretch between made a new edge (${ex.join('; ')}${n > ex.length ? `; `
+        + `${n - ex.length} more` : ''})${dropped ? `; ${dropped} trimmed uses' p-curves dropped (not at their `
+        + `edge's parameter and not trimmable)` : ''}`;
+  },
   'heal.looseSide': ({ faces, how }) => {
     const n = faces.length, loose = `looseSide: ${n} loose ${pl(n, 'face', 'faces')} on `;
     switch (how) {
@@ -425,6 +458,14 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
         : '')
       + (apart.length ? `; ${counted(apart.length, 'pair', 'pairs')} left whose vertices would spread past their `
         + `tolerances: ${ids(apart.map((x) => x[0]))}` : '');
+  },
+  'heal.poleEdgeDrop': ({ dropped, vertices, removed }) => {
+    const n = dropped.length, list = dropped.slice(0, 10).map((c) => `${idOr(c.edge)} (${p2(c.length)} mm)`).join(', ');
+    const faces = removed.length ? `; ${counted(removed.length, 'face', 'faces')} left with no area removed: `
+      + `${removed.slice(0, 10).map(idOr).join(', ')}${removed.length > 10 ? ', ...' : ''}` : '';
+    return `poleEdgeDrop: ${counted(n, 'edge', 'edges')} on a curve that is one point at a pole of `
+      + `${pl(n, 'its', 'their')} faces dropped, ${counted(vertices, 'vertex', 'vertices')} merged: ${list}${n > 10
+        ? `; ${n - 10} more` : ''}${faces}`;
   },
   'heal.shortEdgeCollapse': ({ collapsed, vertices, removed }) => {
     const n = collapsed.length, longest = collapsed.reduce((a, c) => Math.max(a, c.length), -Infinity);
@@ -551,9 +592,10 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.sensesLeft': 'orientShells', 'heal.shellsTurned': 'orientShells', 'heal.shellDisagrees': 'orientShells',
   'heal.shellOrientedBy': 'orientShells', 'heal.shellShares': 'orientShells', 'heal.tightCaught': 'pcurveTight',
   'heal.tightLeft': 'pcurveTight', 'heal.strayPoles': 'strayPole',
-  'heal.trimOvershoot': 'trimOvershoot', 'heal.looseSide': 'looseSide', 'heal.vertexSplit': 'vertexSplit',
+  'heal.trimOvershoot': 'trimOvershoot', 'heal.cornerSplit': 'cornerSplit', 'heal.looseSide': 'looseSide',
+  'heal.vertexSplit': 'vertexSplit',
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
-  'heal.edgeSew': 'edgeSew',
+  'heal.poleEdgeDrop': 'poleEdgeDrop', 'heal.edgeSew': 'edgeSew',
   'heal.lineOnVertices': 'lineOnVertices', 'heal.curveFromFaces': 'curveFromFaces',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
   'heal.boundsCapped': 'loopSense',

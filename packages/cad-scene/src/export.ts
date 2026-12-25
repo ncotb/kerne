@@ -26,7 +26,9 @@ export interface ExportViewOptions {
 
 /** A part as it appears: its mesh, and its triangles grouped by material. */
 export interface Look {
+  /** Index into `Scene.parts`. */
   part: number;
+  /** The part's `meshForExport`, shared, not copied (its positions minus the part's origin). */
   mesh: Mesh;
   /**
    * The material of faces without one of their own, and of edges, curves and points; undefined: the viewer's default.
@@ -38,8 +40,9 @@ export interface Look {
   groups: { material: number | undefined; start: number; count: number }[];
   /** The mesh's face ranges, moved with their triangles: ranges of `indices`, for picking. */
   faces: Mesh['faces'];
-  /** Kept only when `ExportViewOptions` asks for them. */
+  /** Whether its B-rep edges are kept: `ExportViewOptions.edges` asked and the mesh has some. */
   edges: boolean;
+  /** Whether its curves and points are kept: `ExportViewOptions.curves` asked and the mesh has some. */
   curves: boolean;
 }
 
@@ -47,7 +50,9 @@ export interface Look {
 export interface ExportNode {
   /** Indices from the root: into `Scene.roots`, then into each component's `children`. */
   path: number[];
+  /** Index into `Scene.components`. */
   component: number;
+  /** The occurrence it's an instance of. */
   occurrence: Occurrence;
   /** The occurrence's name, else the component's. */
   name: string;
@@ -57,36 +62,47 @@ export interface ExportNode {
   parts: ExportPart[];
   /** With `ExportViewOptions.bare`, the component's parts with nothing to draw. */
   bare?: ExportBare[];
+  /** The component's children, as walk.ts's instances walks them (a component inside itself not again). */
   children: ExportNode[];
 }
 
 /** A placed part with nothing to draw (`ExportViewOptions.bare`). */
 export interface ExportBare {
+  /** Index into `Scene.parts`. */
   part: number;
   /** From the part's coordinates to the node's (or the scene's, at the top). */
   transform: Mat4;
+  /** False where an override on its path or its part reference hides it. */
   visible: boolean;
+  /** Its part reference. */
   ref: PartRef;
+  /** Its part reference's index in its component's `parts` (or, at the top, `Scene.rootParts`). */
   index: number;
 }
 
 /** A placed part that has something to draw. */
 export interface ExportPart {
+  /** Index into `ExportView.looks`. */
   look: number;
   /** From the look's mesh coordinates (the part's minus its origin) to the node's (or the scene's, at the top). */
   transform: Mat4;
+  /** False where an override on its path or its part reference hides it. */
   visible: boolean;
   /** Its part reference (its name, sources and product: a placed part is a node of its own), and its index. */
   ref: PartRef;
+  /** Its part reference's index in its component's `parts` (or, at the top, `Scene.rootParts`). */
   index: number;
 }
 
+/** What every exporter needs from a scene: its parts' looks and the expanded tree (exportView). */
 export interface ExportView {
+  /** Each part as it appears, shared by the instances whose resolved materials are equal. */
   looks: Look[];
   /** The scene's root parts that have something to draw. */
   parts: ExportPart[];
   /** With `ExportViewOptions.bare`, the scene's root parts with nothing to draw. */
   bare?: ExportBare[];
+  /** The tree's roots, one for each of `Scene.roots`. */
   roots: ExportNode[];
 }
 

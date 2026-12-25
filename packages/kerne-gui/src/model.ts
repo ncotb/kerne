@@ -14,8 +14,9 @@
 // cad-scene's tree paths (its tree-paths.ts: each node's name, `/`, `:` and `%` escaped as in URLs, `:k` for the k-th
 // sibling of one name (k > 1), the siblings in the tree's order), so a path names the same node in kerne-cli; the tree
 // is built in that order (scene-graph.ts). Below a part the paths are the viewer's own: `faces`, `edges` or `vertices`,
-// and below those `face#<source id>`, `edge#<id>`, `curve#<id>`, `vertex#<id>`, `point#<id>` (the kind alone where
-// there's no id), or `detected` for the detected mesh edges (beside the groups), numbered by the same `:k` rule
+// and below those `face#<source id>`, `edge#<id>`, `curve#<id>`, `vertex#<id>`, `point#<id>` (the part's ids: every
+// importer gives a mesh-only part's, cad-scene's giveMeshIds; the kind alone for a mesh made without them), or
+// `detected` for the detected mesh edges (beside the groups), numbered by the same `:k` rule
 // (`as1/l-bracket-assembly:2/nut/faces/face#78`). A path finds its node whether or not the tree shows detail. Older
 // paths are read too (legacyDetail): a face's straight below its part (`nut/face#78`), the one-node `curves` and
 // `points`, read as the edges and vertices groups, and the edges found from the triangles in the edges group
@@ -38,7 +39,7 @@
 import * as THREE from 'three';
 import { segmentsOf } from '@ncotb/cad-scene';
 import type { Geometry, GeometryKind } from './geometry-info.ts';
-import { DETECTED_EDGES, hideItems, itemsOf } from './items.ts';
+import { DETECTED_EDGES, hideItems, itemsOf, MESH_MADE_EDGES } from './items.ts';
 import { pushAll } from './arrays.ts';
 
 export type Kind = 'assembly' | 'part' | 'faces' | 'edges' | 'vertices' | 'face' | 'edge' | 'curve' | 'vertex' |
@@ -84,8 +85,12 @@ export interface ViewNode {
   object?: THREE.Object3D;
   /** Faces: the part (scene index) and the face's source id. */
   face?: { part: number; source: number };
-  /** Edges, curves, vertices and points: their placement's line or point object, the item's place in its list. */
-  item?: { object: THREE.Object3D; k: number; source: number | null };
+  /**
+   * Edges, curves, vertices and points: their placement's line or point object, the item's place in its list, and
+   * the places of the object's other items with the same id (`more`: a file's line object of several polylines, a
+   * points primitive of several points), all one node.
+   */
+  item?: DetailItem;
   /**
    * A face that failed to mesh: `failed` for one with no triangles (scene-graph.ts: withheld in error under the
    * target, or not meshed), outlined in red; `partly` for one at a defect of its part's mesh (Mesh.defectFaces).
@@ -146,6 +151,11 @@ export interface Looks {
    * its source's); the id itself where the part's model isn't held or doesn't copy it.
    */
   sourceOf?(part: number, id: number): number;
+  /**
+   * Whether a B-rep part's model has an edge row of this id (else the id was a mesh-made edge's); undefined for a part
+   * without a model, or one the page has never held.
+   */
+  edgeRow?(part: number, id: number): boolean | undefined;
 }
 
 /**
@@ -184,8 +194,11 @@ interface DetailEntry {
   kind: Kind;
   name: string;
   face?: number;
-  item?: { object: THREE.Object3D; k: number; source: number | null };
+  item?: DetailItem;
 }
+
+/** A detail node's items (ViewNode.item): the first's place in its object's items, the others' with its id. */
+export interface DetailItem { object: THREE.Object3D; k: number; source: number | null; more?: number[] }
 
 /** A part's detail: its groups, each with its members (line and point objects) and entries; its detected edges. */
 interface Detail {
@@ -217,10 +230,15 @@ function detailEntries(o: THREE.Object3D): Detail {
     for (const m of o.children) for (const c of m.children) {
       if (c.name !== name) continue;
       g.members.push(c);
+      // (One node an id: an item whose id an earlier one of the object has joins its node.)
+      const byId = new Map<number, DetailItem>();
       itemsOf(c).forEach((item, k) => {
+        const had = item.source === null ? undefined : byId.get(item.source);
+        if (had) return (had.more ??= []).push(k);
         const base = item.source === null ? kind : `${kind}#${item.source}`;
-        push(g, base, { kind, name: item.source === null ? kind : `${kind} #${item.source}`,
-          item: { object: c, k, source: item.source } });
+        const it: DetailItem = { object: c, k, source: item.source };
+        if (item.source !== null) byId.set(item.source, it);
+        push(g, base, { kind, name: item.source === null ? kind : `${kind} #${item.source}`, item: it });
       });
     }
   }
@@ -249,6 +267,8 @@ export class NodeModel {
   private failingNodes?: Set<number>;
   /** Whether any node has `reveal: true` (kept by `apply`). */
   private reveals = false;
+  /** Whether B-rep parts' mesh-made edges are drawn (Settings' Mesh-made edges: setMeshMadeEdges). */
+  private meshMade = false;
 
   constructor(root: THREE.Object3D, looks?: Looks) {
     this.looks = looks;
@@ -467,6 +487,25 @@ export class NodeModel {
       out.push(this.segments.get(n.id)!);
     }
     return out.reverse().join('/');
+  }
+
+  /**
+   * Whether a path names a B-rep part's mesh-made edge by an id (`<part>/edges/edge#<id>`, an older form as
+   * legacyDetail reads it): one no edge row of its model has (Looks.edgeRow). Such edges have no nodes, so a link
+   * naming one names nothing, and is to say nothing of it.
+   */
+  meshMadeEdge(path: string): boolean {
+    const segs = path.split('/');
+    for (let i = segs.length - 1; i > 0; i--) {
+      const p = this.find(segs.slice(0, i).join('/'));
+      // (Past its detail groups, to the part.)
+      if (p === undefined || (this.nodes[p]!.kind !== 'part' && this.nodes[p]!.kind !== 'assembly')) continue;
+      const n = this.nodes[p]!;
+      const m = /^edges\/edge#(\d+)(:\d+)?$/.exec(legacyDetail(segs.slice(i).join('/')));
+      return n.kind === 'part' && !!m &&
+        this.looks?.edgeRow?.(n.object!.userData.part as number, Number(m[1])) === false;
+    }
+    return false;
   }
 
   /**
@@ -821,6 +860,16 @@ export class NodeModel {
     return missing;
   }
 
+  /**
+   * B-rep parts' mesh-made edges (items.ts's MESH_MADE_EDGES) drawn or not: where on, each placement's as its part's
+   * look says (hidden with it, not drawn for a ghost); they have no nodes, so no override of their own.
+   */
+  setMeshMadeEdges(on: boolean): void {
+    if (on === this.meshMade) return;
+    this.meshMade = on;
+    this.applyAll();
+  }
+
   private applyAll(): void {
     this.reveals = this.nodes.some((n) => n.override?.reveal === true ||
       [...n.detailOverrides?.values() ?? []].some((o) => o.reveal === true));
@@ -885,14 +934,20 @@ export class NodeModel {
       hideItems(m as THREE.Object3D & { geometry: THREE.BufferGeometry }, new Set());
       shown ||= m.visible;
     }
+    for (const m of group.children) for (const c of m.children) {
+      if (c.name === MESH_MADE_EDGES) c.visible = this.meshMade && !partHidden && !ghost(partLook.reveal);
+    }
     for (const { group: g, members, entries } of groups) {
       if (g === 'faces') continue;
       const gl = this.groupLook(id, g), hidden = gl.hidden;
       const out = new Map<THREE.Object3D, Set<number>>(members.map((m) => [m, new Set()]));
       // (A ghost's lines aren't drawn: hidden as items, as the faces' alone show through.)
       for (const e of entries) {
-        if ((over(e.rel)?.hidden ?? hidden) || ghost(over(e.rel)?.reveal ?? gl.reveal)) out.get(e.item!.object)!
-          .add(e.item!.k);
+        if ((over(e.rel)?.hidden ?? hidden) || ghost(over(e.rel)?.reveal ?? gl.reveal)) {
+          const set = out.get(e.item!.object)!;
+          set.add(e.item!.k);
+          for (const k of e.item!.more ?? []) set.add(k);
+        }
       }
       for (const [m, set] of out) {
         m.visible = set.size < itemsOf(m).length;

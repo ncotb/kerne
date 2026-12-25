@@ -14,6 +14,24 @@ const RECORDS_REFUSAL_WORDS: Record<MeshRecordsRefusal, string> = {
   truncated: 'cut short',
 };
 
+/** Each ASCII STL problem, in words (plural: they're counted). */
+const STL_TEXT_WORDS = {
+  facet: 'facets without three vertices, left out',
+  number: 'numbers that don\'t read, their facets left out',
+  token: 'words that aren\'t STL\'s, skipped',
+  end: 'times the file ended inside a solid',
+} as const;
+
+/** Each OBJ problem, in words (plural: they're counted). */
+const OBJ_TEXT_WORDS = {
+  index: 'vertex indices out of range, their elements left out',
+  number: 'numbers that don\'t read, their lines left out',
+  face: 'faces of fewer than three vertices or repeating one, left out',
+  material: 'materials not defined, their faces without one',
+  freeForm: 'free-form statements, not read',
+  keyword: 'statements OBJ doesn\'t have, skipped',
+} as const;
+
 /** Each B-rep problem without data, in words. */
 const BREP_WORDS = {
   idZero: 'an instance #0 in the model (its row without a source id: the model\'s ids start at 1)',
@@ -52,6 +70,7 @@ const BREP_WORDS = {
   loopEdgeUnread: 'a loop with an edge that can\'t be read (the loop left out)',
   edgePcurves: 'an edge with more than two p-curves on one surface (none used)',
   loopEmpty: 'an empty edge loop (left out)',
+  loopNotChained: 'an edge loop whose edges don\'t meet at a shared vertex (read as the file gives it)',
   vertexLoopNoVertex: 'a vertex loop without its vertex (left out)',
   polyLoopNoPoints: 'a poly loop without its points',
   faceNoSurface: 'a face whose surface can\'t be read (left out)',
@@ -86,9 +105,13 @@ export type BrepProblem =
  * one edge curve no oriented edge uses joining the gap's `vertices`, used in its place.
  */
 export interface NestedRepaired {
+  /** The oriented edge's id (a coedge's in the model). */
   edge: number;
+  /** Its edge_element's id: the oriented edge nested in it. */
   element: number;
+  /** The id of the edge curve used in its place. */
   curve: number;
+  /** The ids of the gap's two vertices. */
   vertices: [number, number];
 }
 
@@ -126,7 +149,12 @@ export type XmlProblem =
  * A namespace of a 3MF model part: `namespace` its URI (none: no namespace), `name` the extension's where it's one we
  * know by name.
  */
-export interface ThreeMfNamespace { namespace?: string; name?: string }
+export interface ThreeMfNamespace {
+  /** The namespace's URI; absent for no namespace. */
+  namespace?: string;
+  /** The extension's name, where the namespace is one we know by name. */
+  name?: string;
+}
 
 /** Each importer code's data. */
 export interface ImportDiagnosticData {
@@ -137,9 +165,9 @@ export interface ImportDiagnosticData {
   /** A context-dependent style whose context isn't a chain of occurrence placements (left out). */
   'import.styleContext': Record<string, never>;
   /**
-   * What reading a part's B-rep model said: a problem met `count` times, its first `ids`; an oriented edge nested in
-   * another repaired (repairNestedEdges); or a diagnostic it carries (cad-brep's builder's, step-parser's), `text` its
-   * words and `from` its code and data.
+   * What reading a part's B-rep model said: a problem met `count` times, the `ids` of those met at an instance (all
+   * of them; the words name the first few); an oriented edge nested in another repaired (repairNestedEdges); or a
+   * diagnostic it carries (cad-brep's builder's, step-parser's), `text` its words and `from` its code and data.
    */
   'import.brep': { problem: BrepProblem; count: number; ids: number[] } | { nestedRepaired: NestedRepaired }
     | { text: string; from: { code: string; data: unknown } };
@@ -164,8 +192,11 @@ export interface ImportDiagnosticData {
   'import.meshRecordsRefused': { why: MeshRecordsRefusal };
   /** A style by context, by `kind`. */
   'import.styleByContext': { kind: StyleByContext };
-  /** Components with nothing drawn beneath them, `count` of them, left out (empty.ts). */
-  'import.emptyAssemblies': { count: number };
+  /**
+   * Components with nothing drawn beneath them, `count` of them, left out (empty.ts); `ids` their source ids (a STEP
+   * product definition's, say), all of them.
+   */
+  'import.emptyAssemblies': { count: number; ids: number[] };
   /**
    * Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts
    * and `components` of components (rigid.ts).
@@ -193,10 +224,48 @@ export interface ImportDiagnosticData {
   'import.notGltf': { error: string };
   /** What glTF-Transform's reader logged: `text`, its words, for people only. */
   'import.gltfLog': { text: string };
+  /**
+   * A glTF mesh's EXT_mesh_manifold set aside, the mesh welded by position as without it (`mesh`, its index): its
+   * primitives not TRIANGLES with indices on the manifold primitive's POSITION accessor, or its merge lists unpaired
+   * (`layout`); a merge naming a corner or vertex that isn't there (`range`); a merge joining two positions
+   * (`positions`).
+   */
+  'import.manifoldIgnored': { mesh: number; why: 'layout' | 'range' | 'positions' };
   /** glTF colours read as sRGB, as the file's writer (`generator`) writes them so (glTF's are linear). */
   'import.srgbColours': { generator: string };
   /** Our own glTF's root nodes and its tree of placements disagree: instances not restored. */
   'import.instancesNotRestored': Record<string, never>;
+  /**
+   * Input that is neither a binary STL (84 + 50 n bytes, n the count in its header, or at least 84 bytes) nor an
+   * ASCII one (starting with `solid`): `size` its bytes. Nothing read.
+   */
+  'import.notStl': { size: number };
+  /**
+   * A binary STL whose header's facet count (`count`) isn't what its size holds: the whole facets there (`facets`)
+   * read, `extraBytes` after them left.
+   */
+  'import.stlSize': { count: number; facets: number; extraBytes: number };
+  /**
+   * A binary STL whose facets' two attribute bytes aren't zero, on `facets` of them, the first facet `first` (from 0):
+   * some writers keep a colour there, in conventions that disagree; not read.
+   */
+  'import.stlAttributes': { facets: number; first: number };
+  /**
+   * An ASCII STL's text not read as STL, `count` times, the first at line `line`: a facet without three vertices
+   * (`facet`, left out), a number that doesn't read (`number`, its facet left out), a word that isn't STL's
+   * (`token`, skipped), or the file ending inside a solid (`end`).
+   */
+  'import.stlText': { problem: 'facet' | 'number' | 'token' | 'end'; count: number; line: number };
+  /**
+   * An OBJ file's text (or its MTL file's, `file` as the OBJ names it) not read, `count` times, the first at line
+   * `line`: a vertex index out of range (`index`, its element left out), a number that doesn't read (`number`, its
+   * line left out), a face of fewer than three vertices or repeating one, or a line of fewer than two (`face`, left
+   * out), a material not defined (`material`, its
+   * faces without one), free-form geometry (`freeForm`: `curv`, `surf` and their statements, not read), or a
+   * statement OBJ doesn't have (`keyword`, skipped).
+   */
+  'import.objText': { file?: string; problem: 'index' | 'number' | 'face' | 'material' | 'freeForm' | 'keyword';
+    count: number; line: number };
   /** Input that isn't a zip archive 3MF can be read from: `error`, the zip reader's words, for people only. */
   'import.not3mf': { error: string };
   /** The 3MF package's root model part (`path`) couldn't be read: nothing read. */
@@ -289,11 +358,15 @@ const nestedWords = (x: NestedRepaired) => `oriented edge #${x.edge}'s edge_elem
   + `(#${x.element}; Part 42's wr1) and its loop doesn't chain there: edge curve #${x.curve}, the one no oriented edge `
   + `uses joining the gap's vertices #${x.vertices[0]} and #${x.vertices[1]}, used in its place (repairNestedEdges)`;
 
+/** How many of import.brep's ids its words name (its data has them all). */
+const BREP_IDS_SHOWN = 5;
+
 /** import.brep's words after "B-rep model: ". */
 export function brepWords(x: ImportDiagnosticData['import.brep']): string {
   if ('text' in x) return x.text;
   if ('nestedRepaired' in x) return nestedWords(x.nestedRepaired);
-  const ids = x.ids.length ? ` (#${x.ids.join(', #')}${x.count > x.ids.length ? ', ...' : ''})` : '';
+  const shown = x.ids.slice(0, BREP_IDS_SHOWN);
+  const ids = shown.length ? ` (#${shown.join(', #')}${x.count > shown.length ? ', ...' : ''})` : '';
   return `${x.count === 1 ? '' : `${x.count} x `}${brepProblemWords(x.problem)}${ids}`;
 }
 
@@ -359,8 +432,8 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.meshRecordsRefused': ({ why }) => `a mesh's records not read (${RECORDS_REFUSAL_WORDS[why]}); the mesh `
       + 'kept without them',
     'import.styleByContext': ({ kind }) => STYLE_BY_CONTEXT_WORDS[kind],
-    'import.emptyAssemblies': ({ count: n }) => `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
-      + '(nothing drawn beneath) left out',
+    'import.emptyAssemblies': ({ count: n, ids }) => `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
+      + `(nothing drawn beneath) left out${ids.length ? ` (${namedIds(ids)})` : ''}`,
     'import.stretchesBaked': ({ placements, parts, components }) => `${placements} placements mirrored, scaled or `
       + `sheared: their stretches baked into ${parts} copies of parts and ${components} of components`,
     'import.brepNotStretched': () => 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its '
@@ -373,8 +446,19 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.filesMissing': ({ files }) => `files not given: ${files.join(', ')}`,
     'import.notGltf': ({ error }) => `not glTF, or not readable: ${error}`,
     'import.gltfLog': ({ text }) => `glTF reader: ${text}`,
+    'import.manifoldIgnored': ({ mesh, why }) => `mesh ${mesh}'s EXT_mesh_manifold set aside (${why === 'layout'
+      ? 'its primitives or merge lists aren\'t as the extension asks' : why === 'range'
+      ? 'a merge names a corner or vertex that isn\'t there' : 'a merge joins two positions'}): welded by position`,
     'import.srgbColours': ({ generator }) => `colours read as sRGB: ${generator} writes them so (glTF's are linear)`,
     'import.instancesNotRestored': () => 'the root\'s nodes and the tree disagree: instances not restored',
+    'import.notStl': ({ size }) => `not STL: ${size} bytes, neither binary STL nor text starting with "solid"`,
+    'import.stlSize': ({ count, facets, extraBytes }) => `the binary STL's header says ${count} facets, its size `
+      + `holds ${facets}${extraBytes ? ` and ${extraBytes} bytes more` : ''}: ${facets} read`,
+    'import.stlAttributes': ({ facets, first }) => `${facets} facets have attribute bytes (the first facet ${first
+      }), which some writers use for colours: not read`,
+    'import.stlText': ({ problem, count, line }) => `${count} ${STL_TEXT_WORDS[problem]} (the first at line ${line})`,
+    'import.objText': ({ file, problem, count, line }) => `${file ? `${file}: ` : ''}${count} ${
+      OBJ_TEXT_WORDS[problem]} (the first at line ${line})`,
     'import.not3mf': ({ error }) => `not a 3MF package: ${error}`,
     'import.noModel': ({ path }) => `no model: the package's model part ${path} could not be read`,
     'import.relationshipsUnread': ({ error }) => `the package's relationships could not be read: ${error}`,

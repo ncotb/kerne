@@ -87,7 +87,7 @@ import { BEYOND_REPAIR, beyondRepair, defectsOf, failedCauseKeys, failedCauses, 
 import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
   from './corpus.ts';
-import { kerneOptions, runAsLine } from './run_as.ts';
+import { backendOptions, kerneOptions, poolBuilds } from './run_as.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
 import { Geometry } from '../packages/cad-geom/src/index.ts';
 import {
@@ -506,9 +506,9 @@ function readStep(f: string): Uint8Array {
 export const check: FileCheck<string, Tallies> = {
   async setup({ meshWorkers }) {
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
-    const pool = (pkg: string, cls: string, cpu: boolean) => new PooledTessellator(new KernePool({
+    const pool = (pkg: string, cls: string, cpu: boolean) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls,
-        ...(cpu && Object.keys(OURS).length ? { options: OURS } : {}) }, workers,
+        ...(cpu && Object.keys(OURS).length ? { options: OURS } : cpu ? {} : backendOptions(pkg)) }, workers,
       ...(cpu ? { cpuTimeoutMs: CPU_MS, timeoutMs: BACKSTOP_MS } : { timeoutMs: TIMEOUT_MS }) }));
     pools = { kerne: pool(PKG.kerne, 'KerneTessellator', true), occt: pool(PKG.occt, 'OcctTessellator', false),
       smlib: pool(PKG.smlib, 'SmlibTessellator', false) };
@@ -861,7 +861,7 @@ function report(label: string, T: Tallies): void {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(undefined, { backends: ['tess-kerne', 'kerne-smlib', 'kerne-occt'] }));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const ls = lists(argv[0]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));
@@ -971,7 +971,7 @@ if (import.meta.main) {
     const os = await import('node:os');
     console.log(`\n### Parts over ${CPU_MS / 1000} s of CPU, run again alone at the end (load ${os.loadavg()[0]!
       .toFixed(1)} at the start): the verdict under the run's load; alone`);
-    const alone = new PooledTessellator(new KernePool({
+    const alone = new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve('../packages/tess-kerne/src/index.ts'),
         export: 'KerneTessellator', ...(BUILD.runAs ? { options: BUILD } : {}) }, workers: 1, cpuTimeoutMs: CPU_MS,
       timeoutMs: BACKSTOP_MS }));

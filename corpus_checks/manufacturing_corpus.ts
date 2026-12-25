@@ -64,7 +64,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, judgeHere, plantedPart, plantVerdict, repoDir,
   shortName, triageIn } from './corpus.ts';
-import { backendOptions, runAsLine } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
@@ -564,7 +564,7 @@ export const check: FileCheck<string, Tallies> = {
   async setup({ meshWorkers }) {
     await judgeHere();
     workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
-    const pool = (b: Backend, cls: string) => new PooledTessellator(new KernePool({
+    const pool = (b: Backend, cls: string) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${PKG[b]}/src/index.ts`), export: cls,
         ...backendOptions(PKG[b]) }, workers,
       ...(b === 'kerne' ? { cpuTimeoutMs: CPU_MS, timeoutMs: 4 * CPU_MS } : { timeoutMs: TIMEOUT_MS }) }));
@@ -847,7 +847,7 @@ function listed(T: Tallies): void {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader(runAsLine()));
+  console.log(await checkHeader(undefined, { backends: ['tess-kerne', 'kerne-smlib', 'kerne-occt'] }));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const ls = lists(argv[0]);
   const label = (l: string) => (l.startsWith(repoDir + path.sep) ? path.relative(repoDir, l) : path.basename(l));

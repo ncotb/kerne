@@ -68,13 +68,16 @@ test('dropEmptyAssemblies says how many; nothing to drop, nothing said', () => {
   const s = scene();
   dropEmptyAssemblies(s);
   assert.deepEqual(s.diagnostics.map((d) => [d.severity, d.code, d.data]), [['info', 'import.emptyAssemblies',
-    { count: 3 }]]);
+    { count: 3, ids: [] }]]);
   dropEmptyAssemblies(s);
   assert.equal(s.diagnostics.length, 1);
   const one = scene();
-  one.components = [comp('top', [0], [occ(1, 'e')]), comp('empty', [], [])];
+  // (The removed components' source ids, all of them, in their order.)
+  one.components = [comp('top', [0], [occ(1, 'e')]), comp('empty', [], [], { sources: [{ format: 'step', id: 41 },
+    { format: 'step', id: 42 }] })];
   one.roots = [occ(0, 'r')];
   one.overrides = [];
   dropEmptyAssemblies(one);
-  assert.deepEqual(one.diagnostics.map((d) => [d.code, d.data]), [['import.emptyAssemblies', { count: 1 }]]);
+  assert.deepEqual(one.diagnostics.map((d) => [d.code, d.data]), [['import.emptyAssemblies',
+    { count: 1, ids: [41, 42] }]]);
 });

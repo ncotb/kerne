@@ -586,6 +586,87 @@ TEST_CASE("deviationBound: at least the triangle's distance from the surface, ov
   }
 }
 
+TEST_CASE("deviationBound on a cone past its apex: at least the distance to the surface, on both nappes (Part 42's "
+  "cone takes both), and tight there; a wide triangle past it refused") {
+  // The flat triangle's barycentric lattice of order 8 inverted onto the cone over both nappes: the bound, where
+  // there is one, at least the most (less a rounding share).
+  auto under = [](const cadgeom::Surface& s, const SurfaceCriteria& crit, const cadgeom::Vec2 tri[3],
+                 cadgeom::Range ru, cadgeom::Range rv, int& bounded, int* tight = nullptr) {
+    double bound;
+    if (!crit.deviationBound(tri, bound)) return false;
+    bounded++;
+    Vec3 p[3];
+    for (int i = 0; i < 3; i++) {
+      cadgeom::SurfacePoint q;
+      s.eval(tri[i].x, tri[i].y, 0, q);
+      p[i] = q.p;
+    }
+    double dev = 0;
+    for (int i = 0; i <= 8; i++)
+      for (int j = 0; i + j <= 8; j++) {
+        const Vec3 x = (i / 8.0) * p[0] + (j / 8.0) * p[1] + ((8 - i - j) / 8.0) * p[2];
+        const cadgeom::SurfaceInversion inv = cadgeom::invertSurface(s, x, ru, rv, 1e-12);
+        if (inv.status == cadgeom::Status::ok) dev = std::fmax(dev, inv.distance);
+      }
+    if (tight) *tight += dev > 1e-9 && bound < 2 * dev;
+    if (bound >= dev * (1 - 1e-6) - 1e-12) return false;
+    std::printf("  bound %g under its deviation %g\n", bound, dev);
+    return true;
+  };
+  std::mt19937 rng(5);
+  std::uniform_real_distribution<double> unit(0, 1);
+  cadgeom::Status st;
+  {
+    // seamCone's cone: radius 1 at v = 0, semi-angle 45 degrees, its apex at v = -1; past it (v < -1) the far nappe.
+    cadgeom::Model m = load("seamCone");
+    REQUIRE(m.ok());
+    auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+    REQUIRE(s);
+    const cadgeom::Box2 box{{0, 2 * M_PI}, {-4, 1}};
+    auto crit = makeCriteria(m, 0, *s, box, Deflections{0.01, 0.26}, st);
+    REQUIRE(crit);
+    int bad = 0, far = 0, bounded = 0, tight = 0, farTight = 0;
+    for (int n = 0; n < 300; n++) {
+      // (Past the apex, before it and across it: v about -4 to 1.)
+      const cadgeom::Vec2 o{2 * M_PI * unit(rng), -4 + 5 * unit(rng)};
+      const double size = std::pow(10.0, -2 + 1.5 * unit(rng));
+      cadgeom::Vec2 tri[3];
+      for (int i = 0; i < 3; i++)
+        tri[i] = {std::clamp(o.x + 2 * M_PI * size * (unit(rng) - 0.5), 0.0, 2 * M_PI),
+          std::clamp(o.y + 5 * size * (unit(rng) - 0.5), -4.0, 1.0)};
+      const int before = bounded, wasTight = tight;
+      bad += under(*s, *crit, tri, {0, 2 * M_PI}, {-10, 10}, bounded, &tight);
+      const bool past = tri[0].y < -1 && tri[1].y < -1 && tri[2].y < -1;
+      far += bounded > before && past, farTight += tight > wasTight && past;
+    }
+    CHECK_EQ(bad, 0);
+    // (The closed form tight past the apex as before it, within 2 x on most: a bound that only overshoots shows.)
+    if (far < 50 || farTight < far / 2) std::printf("  %d bounded past the apex, %d within 2 x\n", far, farTight);
+    CHECK(far >= 50);
+    CHECK(farTight >= far / 2);
+    // A wide triangle past the apex, far off the surface (its middle about 0.1 inside a circle of radius 1.5): refused.
+    const cadgeom::Vec2 wide[3] = {{0, -2.5}, {1.2, -2.5}, {0.6, -2.4}};
+    CHECK(!crit->acceptDeviation(wide));
+    double bound;
+    CHECK(crit->deviationBound(wide, bound));
+    CHECK(bound > 0.05);
+    // A fan at the apex (v = -1) whose apex corner is 1e-12 to the other side of it from its other corners, on each
+    // nappe: bounded, at least its distance, and within 2 x on most, as a fan whose apex corner is exact.
+    int fans = 0, fansTight = 0, fansBad = 0;
+    for (const double side : {1.0, -1.0})
+      for (int n = 0; n < 20; n++) {
+        const double u = 2 * M_PI * unit(rng), du = 0.05 + 0.1 * unit(rng), v = -1 + side * (0.1 + 0.1 * unit(rng));
+        const cadgeom::Vec2 fan[3] = {{u, -1 - side * 1e-12}, {std::fmax(u - du, 0.0), v},
+          {std::fmin(u + du, 2 * M_PI), v}};
+        fansBad += under(*s, *crit, fan, {0, 2 * M_PI}, {-10, 10}, fans, &fansTight);
+      }
+    if (fans < 40 || fansTight < fans / 2) std::printf("  apex fans: %d of 40 bounded, %d tight\n", fans, fansTight);
+    CHECK_EQ(fansBad, 0);
+    CHECK_EQ(fans, 40);
+    CHECK(fansTight >= fans / 2);
+  }
+}
+
 TEST_CASE("the criteria's deviation verdicts sound inside knot cells: whatever they accept within d, measured "
   "(bumpPatch's bicubic, random triangles in single cells about the size d allows: the cached cell bound's fast "
   "accept among them)") {

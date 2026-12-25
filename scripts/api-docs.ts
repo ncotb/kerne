@@ -85,10 +85,7 @@ export function entryPoints(root = repo): { file: string; name: string }[] {
  * members, must each have one (`undocumented`): `npm run api-docs` refuses to make the reference otherwise, and
  * test/api-docs.test.ts fails.
  */
-export const DOCS_PENDING: Record<string, string> = {
-  'cad-scene': 'its API is reworked by the mesh slots (docs/plans/2026-12-11-mesh-slots-plan.md)',
-  'cad-brep': 'its TypeScript geometry moves onto cad-geom',
-};
+export const DOCS_PENDING: Record<string, string> = {};
 
 // (TypeDoc's own types live in its install, which the repository's typecheck doesn't see: what's used here.)
 type Part = { kind: 'text'; text: string };

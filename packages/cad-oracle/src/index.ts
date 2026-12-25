@@ -1,11 +1,16 @@
-// cad-oracle's TypeScript layer: the WebAssembly module (dist/cad_oracle.wasm, build.sh's `module`) loaded by `init`,
-// and an Oracle per B-rep model buffer (cad-brep's format) giving its edges' lengths, its faces' areas and
-// perimeters and their polynomial moments, each with its error estimate, status and flags; and points against its
-// closed shells by rays, its faces' sides of their shells (shell-side.ts's ShellSide), its bodies' shells nested.
-// What each means and how it's computed: native/include/cad_oracle/oracle.h; the module's C API is
+// cad-oracle's TypeScript layer: the module loaded by `init` (in Node its native binding where it's built,
+// dist/cad_oracle-<platform>-<arch>.node, build.sh's `native`; else the WebAssembly module, dist/cad_oracle.wasm,
+// build.sh's `module`: core.ts), and an Oracle per B-rep model buffer (cad-brep's format) giving its edges' lengths,
+// its faces' areas and perimeters and their polynomial moments, each with its error estimate, status and flags; and
+// points against its closed shells by rays, its faces' sides of their shells (shell-side.ts's ShellSide), its bodies'
+// shells nested. What each means and how it's computed: native/include/cad_oracle/oracle.h; the module's C API is
 // native/src/cad_oracle_api.cpp.
 
 import { BrepFormatError } from '@ncotb/cad-brep';
+import { type CoreArg, loadNative, nativeCore, nativeFile, type NativeUnavailable, type OracleCore,
+  type OracleExports, wasmCore } from './core.ts';
+
+export type { NativeUnavailable } from './core.ts';
 
 /** result.h's Status, by code. */
 export const STATUS = ['ok', 'unsupported', 'outOfDomain', 'singular', 'noConvergence', 'invalidModel'] as const;
@@ -105,9 +110,11 @@ const whyOf = (k: number): OracleWhy | undefined => (k > 0 && k < WHYS.length ? 
 
 /** Numbers per face co_judge_mesh writes (its kJudgeOut). */
 const OUT = 18;
+/** Numbers per polyline co_judge_edges writes (its kEdgeJudgeOut). */
+const EDGE_OUT = 6;
 
 /** The module's C API version this layer speaks (co_api_version). */
-const API_VERSION = 14;
+const API_VERSION = 16;
 
 /** A computed real with an a posteriori estimate of its error (result.h's Estimate). */
 /** What an Oracle refuses, a caller's bug, by OracleError's code: its data. */
@@ -123,6 +130,8 @@ export interface OracleErrorData {
   module: { missing?: string; version?: { have: number; want: number } };
   /** judgeMesh's face (by its place in the mesh's faces) whose triangles' range runs past the indices. */
   faceRange: { face: number; start: number; count: number; indices: number };
+  /** judgeEdges' polyline (by its place in the mesh's edges) whose range runs past the points. */
+  edgeRange: { edge: number; start: number; count: number; points: number };
 }
 /** An OracleError's kind (OracleErrorData has each one's data). */
 export type OracleErrorCode = keyof OracleErrorData;
@@ -135,6 +144,8 @@ const ORACLE_ERROR_MESSAGES: { readonly [C in OracleErrorCode]: (d: OracleErrorD
     + 'module), with its glue from the same build',
   faceRange: (d) => `cad-oracle: the mesh's face ${d.face} runs past its ${d.indices} indices (from ${d.start}, `
     + `${d.count} of them)`,
+  edgeRange: (d) => `cad-oracle: the mesh's edge polyline ${d.edge} runs past its ${d.points} points (from `
+    + `${d.start}, ${d.count} of them)`,
 };
 
 /** An Oracle's refusal: `code` its kind, `data` its facts, the message made from them. */
@@ -199,16 +210,6 @@ export function trusted(m: FaceMeasure, relative = 1e-6): boolean {
     && m.area.error <= relative * m.area.value;
 }
 
-type Fn = (...args: number[]) => number;
-interface OracleExports {
-  HEAPU8: Uint8Array;
-  HEAP32: Int32Array;
-  HEAPF64: Float64Array;
-  UTF8ToString(ptr: number): string;
-  _malloc(n: number): number;
-  _free(p: number): void;
-  [name: `_co_${string}`]: Fn;
-}
 type OracleFactory = (opts: {
   instantiateWasm: (imports: WebAssembly.Imports, done: (i: WebAssembly.Instance) => void) => object;
   print: (text: string) => void;
@@ -221,12 +222,26 @@ export interface OracleInitOptions {
   glue?: OracleFactory | URL | string;
   /** The module: its bytes, its URL, or compiled. Default dist/cad_oracle.wasm. */
   wasm?: BufferSource | URL | string | WebAssembly.Module;
+  /**
+   * Which build answers: 'wasm', the WebAssembly module; 'native', the Node-API binding for this platform (build.sh
+   * native: dist/cad_oracle-<platform>-<arch>.node; Node only), and where it can't be loaded the WebAssembly module,
+   * the loaded module saying why (`nativeUnavailable`). Unset: the binding where its file exists in Node and no
+   * `wasm` or `glue` is given, else the module, saying why only of a binding there (or a `native` file given) that
+   * failed to load or is of another API version. A native crash ends the process, where the module's trap throws.
+   */
+  runAs?: 'native' | 'wasm';
+  /** The native binding's file, in place of dist's for this platform (where the binding is tried). */
+  native?: string | URL;
 }
 
 /** A loaded module: pass it to Oracle (one module serves any number of models). */
 export interface OracleModule {
-  /** The module's C functions and memory, as Emscripten's glue gives them. */
-  readonly exports: OracleExports;
+  /** The build's C API, for this layer's use. */
+  readonly core: OracleCore;
+  /** Which build it is. */
+  readonly ranAs: 'native' | 'wasm';
+  /** Why the native binding, tried, isn't the one loaded; absent where it is, or it wasn't worth saying. */
+  readonly nativeUnavailable?: NativeUnavailable;
 }
 
 async function fetchBytes(url: URL): Promise<BufferSource> {
@@ -235,23 +250,51 @@ async function fetchBytes(url: URL): Promise<BufferSource> {
 }
 
 let defaultModule: Promise<OracleModule> | undefined;
+/** The thread's first init's load, cleared where it fails: what a plain init() answers once there is one. */
+let first: Promise<OracleModule> | undefined;
 
 /**
  * Loads the module: a host's glue and wasm (a bundler's URLs, bytes, a compiled module), or the package's dist/ by
- * default, that one loaded once and shared.
+ * default, that one loaded once and shared. A plain init() (no options) answers the thread's first module, whatever
+ * options loaded it, so code that loads its module plainly (kerne-workers' workers) follows the build its host chose
+ * by loading first; only where nothing was loaded yet is it the default. A plain init() while the first load is still
+ * pending waits for it, and fails where it fails.
  */
 export function init(opts?: OracleInitOptions): Promise<OracleModule> {
-  if (opts === undefined || (opts.glue === undefined && opts.wasm === undefined)) {
-    return defaultModule ??= load({}).catch((e) => {
-      defaultModule = undefined;
-      throw e;
-    });
-  }
-  return load(opts);
+  const plain = opts === undefined || (opts.glue === undefined && opts.wasm === undefined
+    && opts.runAs === undefined && opts.native === undefined);
+  if (plain && first) return first;
+  const p = plain ? defaultModule ??= load({}).catch((e) => {
+    defaultModule = undefined;
+    throw e;
+  }) : load(opts);
+  if (first) return p;
+  const f: Promise<OracleModule> = p.catch((e) => {
+    if (first === f) first = undefined;
+    throw e;
+  });
+  return first = f;
 }
+
+/**
+ * Whether `init(options)` tries the native binding: runAs 'native', or runAs unset with no module or glue given
+ * (a caller passing either means the WebAssembly module).
+ */
+const triesNative = (o: OracleInitOptions) => o.runAs === 'native'
+  || o.runAs === undefined && o.wasm === undefined && o.glue === undefined;
 
 async function load(opts: OracleInitOptions): Promise<OracleModule> {
   const { glue, wasm } = opts;
+  let nativeUnavailable: NativeUnavailable | undefined;
+  if (triesNative(opts)) {
+    const file = opts.native === undefined ? nativeFile() : opts.native instanceof URL
+      ? decodeURIComponent(opts.native.pathname) : String(opts.native);
+    const b = loadNative(file, API_VERSION);
+    if ('binding' in b) return { core: nativeCore(b.binding), ranAs: 'native' };
+    // (Unasked, no binding or not Node is the module by design; a binding there that fails is worth saying.)
+    const asked = opts.runAs === 'native' || opts.native !== undefined, why = b.unavailable;
+    if (asked || why.kind === 'loadFailed' || why.kind === 'apiVersion') nativeUnavailable = why;
+  }
   const glueUrl = glue === undefined ? new URL('../dist/cad_oracle.mjs', import.meta.url).href : String(glue);
   const factory = typeof glue === 'function' ? glue : (await import(glueUrl)).default as OracleFactory;
   const module = wasm instanceof WebAssembly.Module ? wasm : await WebAssembly.compile(
@@ -271,7 +314,7 @@ async function load(opts: OracleInitOptions): Promise<OracleModule> {
   if (typeof version !== 'function') throw new OracleError('module', { missing: 'co_api_version' });
   const have = version();
   if (have !== API_VERSION) throw new OracleError('module', { version: { have, want: API_VERSION } });
-  return { exports };
+  return { core: wasmCore(exports), ranAs: 'wasm', ...(nativeUnavailable ? { nativeUnavailable } : {}) };
 }
 
 /** How an Oracle measures and classifies, fixed for its life (oracle.h's Options). */
@@ -443,31 +486,62 @@ export interface MeshJudgement {
   skips: { degenerate: number; singular: number; thin: number; noNormal: number; uncertain: number };
 }
 
+/** A mesh's edges as judgeEdges reads them (cad-scene's TessellationResult has them, edges asked for). */
+export interface JudgedEdges {
+  /** The part's origin, which the points are relative to. */
+  readonly origin: ArrayLike<number>;
+  /** Every polyline's points, concatenated, 3 floats each. */
+  readonly edgePositions: Float32Array;
+  /** Each polyline: its edge's id (null: none, not judged) and its range of the points (in points). */
+  readonly edges: readonly { readonly entityId: number | null; readonly start: number; readonly count: number }[];
+}
+
+/**
+ * judgeEdges' answer: a row per edge id the polylines have (not null), in the order each first comes, a split edge's
+ * polylines as one: crit-edge-distance's value (`deviation`, mm, the worst over its polylines; NaN where not judged:
+ * no 3D curve, no parameters, a polyline of fewer than two points, or no edge of that id or several), its chords
+ * (`segments`) and its tolerance (the largest of its own, its vertices' and the part's; NaN without an edge); the
+ * samples and the work of the distances (edgeDistance's starts and steps that came nearer), over every edge.
+ */
+export interface EdgeJudgement {
+  /** Each edge's id. */
+  entityId: Uint32Array;
+  /** Each edge's worst distance of its polylines from its 3D curve found (mm); NaN where not judged. */
+  deviation: Float64Array;
+  /** Each edge's chords judged. */
+  segments: Uint32Array;
+  /** Each edge's tolerance (mm). */
+  tolerance: Float64Array;
+  /** The samples judged, over every edge. */
+  samples: number;
+  /** The distances' work, over every edge. */
+  work: number;
+}
+
 /** The oracle of one model: its own copy of the buffer in the module, until dispose. */
 export class Oracle {
-  private readonly x: OracleExports;
+  private readonly c: OracleCore;
   private h: number;
 
   constructor(module: OracleModule, buffer: ArrayBuffer | ArrayBufferView, opts: OracleOptions = {}) {
-    this.x = module.exports;
+    this.c = module.core;
     const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer)
       : new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
-    const p = this.x._malloc(Math.max(8, bytes.length));
-    this.x.HEAPU8.set(bytes, p);
     const a = opts.analysis === undefined ? undefined : opts.analysis instanceof Uint8Array ? opts.analysis
       : new Uint8Array(opts.analysis instanceof ArrayBuffer ? opts.analysis : opts.analysis.buffer);
-    const q = a ? this.x._malloc(Math.max(8, a.length)) : 0;
-    if (a) this.x.HEAPU8.set(a, q);
-    const pr = opts.projections, r = pr?.length ? this.x._malloc(8 * pr.length) : 0;
-    if (r) this.x.HEAPF64.set(pr!, (r >>> 0) / 8);
-    // co_model_new owns p from here on, freed even where it isn't a model; the analysis and the projections are read,
-    // then ours to free.
-    this.h = this.x._co_model_new!(p, bytes.length, opts.relTol ?? 0, q, a?.length ?? 0,
-      (opts.projectMissing === false ? 1 : 0) | (opts.checkSecondRay ? 2 : 0), r, r ? pr!.length : 0,
+    const pr = opts.projections?.length ? Float64Array.from(opts.projections) : undefined;
+    // co_model_new owns a copy of the bytes from here on, freed even where it isn't a model; the analysis and the
+    // projections are read, then ours.
+    this.h = this.call('model_new', { owned: bytes }, bytes.length, opts.relTol ?? 0, { in: a }, a?.length ?? 0,
+      (opts.projectMissing === false ? 1 : 0) | (opts.checkSecondRay ? 2 : 0), { in: pr }, pr?.length ?? 0,
       opts.refuseRelative ?? 0);
-    if (q) this.x._free(q);
-    if (r) this.x._free(r);
     if (this.h < 0) throw new BrepFormatError('refused', { reader: 'cad-oracle' });
+  }
+
+  /** The build's co_<name> called; OracleError 'module' where it has none. */
+  private call(name: string, ...args: CoreArg[]): number {
+    if (!this.c.has(name)) throw new OracleError('module', { missing: `co_${name}` });
+    return this.c.call(name, ...args);
   }
 
   /** An Oracle on the default module (init()). */
@@ -480,7 +554,7 @@ export class Oracle {
    * fine.
    */
   dispose(): void {
-    if (this.h >= 0) this.x._co_model_free!(this.h);
+    if (this.h >= 0) this.call('model_free', this.h);
     this.h = -1;
   }
   /** dispose, for `using`. */
@@ -502,14 +576,9 @@ export class Oracle {
 
   /** Edge row `edge`'s length (oracle.h's edgeLength). */
   edgeLength(edge: number): Estimate {
-    const x = this.x, p = x._malloc(24);
-    try {
-      x._co_edge_length!(this.live(), edge, p);
-      const o = x.HEAPF64.subarray(p / 8, p / 8 + 3);
-      return { value: o[0]!, error: o[1]!, status: STATUS[o[2]!]! };
-    } finally {
-      x._free(p);
-    }
+    const o = new Float64Array(3);
+    this.call('edge_length', this.live(), edge, { out: o });
+    return { value: o[0]!, error: o[1]!, status: STATUS[o[2]!]! };
   }
 
   /**
@@ -528,15 +597,10 @@ export class Oracle {
     for (let t = 0; t <= degree; t++)
       for (let a = t; a >= 0; a--)
         for (let b = t - a; b >= 0; b--) exponents.push([a, b, t - a - b]);
-    const x = this.x, p = x._malloc(72 * exponents.length);
-    try {
-      x._co_face_moments!(this.live(), face, cx, cy, cz, degree, p);
-      const o = x.HEAPF64.subarray(p / 8, p / 8 + 9 * exponents.length);
-      const at = (k: number): Estimate => ({ value: o[3 * k]!, error: o[3 * k + 1]!, status: STATUS[o[3 * k + 2]!]! });
-      return exponents.map((exponent, m) => ({ exponent, n: [at(3 * m), at(3 * m + 1), at(3 * m + 2)] }));
-    } finally {
-      x._free(p);
-    }
+    const o = new Float64Array(9 * exponents.length);
+    this.call('face_moments', this.live(), face, cx, cy, cz, degree, { out: o });
+    const at = (k: number): Estimate => ({ value: o[3 * k]!, error: o[3 * k + 1]!, status: STATUS[o[3 * k + 2]!]! });
+    return exponents.map((exponent, m) => ({ exponent, n: [at(3 * m), at(3 * m + 1), at(3 * m + 2)] }));
   }
 
   /**
@@ -545,26 +609,17 @@ export class Oracle {
    * integrated alone, so cheaper.
    */
   faceFlux(face: number, center: [number, number, number] = [0, 0, 0]): [Estimate, Estimate, Estimate] {
-    const x = this.x, p = x._malloc(72);
-    try {
-      x._co_face_flux!(this.live(), face, center[0], center[1], center[2], p);
-      const o = x.HEAPF64.subarray(p / 8, p / 8 + 9);
-      const at = (k: number): Estimate => ({ value: o[3 * k]!, error: o[3 * k + 1]!, status: STATUS[o[3 * k + 2]!]! });
-      return [at(0), at(1), at(2)];
-    } finally {
-      x._free(p);
-    }
+    const o = new Float64Array(9);
+    this.call('face_flux', this.live(), face, center[0], center[1], center[2], { out: o });
+    const at = (k: number): Estimate => ({ value: o[3 * k]!, error: o[3 * k + 1]!, status: STATUS[o[3 * k + 2]!]! });
+    return [at(0), at(1), at(2)];
   }
 
   /** Point `p` against closed shell row `shell` by rays (oracle.h's classify). */
   classify(shell: number, p: Vec3): PointClass {
-    const x = this.x, o = x._malloc(13 * 8 + 8);
-    try {
-      x._co_classify!(this.live(), shell, p[0], p[1], p[2], o, o + 104);
-      return pointClass(x.HEAPF64.slice(o / 8, o / 8 + 13), x.HEAP32[(o + 104) / 4]!);
-    } finally {
-      x._free(o);
-    }
+    const o = new Float64Array(13), why = new Int32Array(1);
+    this.call('classify', this.live(), shell, p[0], p[1], p[2], { out: o }, { out: why });
+    return pointClass(o, why[0]!);
   }
 
   /**
@@ -573,15 +628,12 @@ export class Oracle {
    * inside it (oracle.h's shellSide).
    */
   shellSide(shell: number, face: number, eps: number): FaceSide {
-    const x = this.x, o = x._malloc(21 * 8 + 8);
-    try {
-      x._co_shell_side!(this.live(), shell, face, eps, o, o + 168);
-      const v = x.HEAPF64.slice(o / 8, o / 8 + 21), why = whyOf(x.HEAP32[(o + 168) / 4]!);
-      return { side: FACE_SIDE[v[0]!]!, ...(why ? { why } : {}), from: [v[1]!, v[2]!, v[3]!],
-        point: [v[4]!, v[5]!, v[6]!], eps: v[7]!, classified: pointClass(v.subarray(8), x.HEAP32[(o + 172) / 4]!) };
-    } finally {
-      x._free(o);
-    }
+    // (The side's why, then the classified point's.)
+    const v = new Float64Array(21), whys = new Int32Array(2);
+    this.call('shell_side', this.live(), shell, face, eps, { out: v }, { out: whys });
+    const why = whyOf(whys[0]!);
+    return { side: FACE_SIDE[v[0]!]!, ...(why ? { why } : {}), from: [v[1]!, v[2]!, v[3]!],
+      point: [v[4]!, v[5]!, v[6]!], eps: v[7]!, classified: pointClass(v.subarray(8), whys[1]!) };
   }
 
   /**
@@ -589,16 +641,11 @@ export class Oracle {
    * holding it, -1 for none, -2 where it can't be told (an open shell, a point unknown against another).
    */
   nesting(body: number): number[] {
-    const x = this.x;
     for (let room = 8; ; room *= 4) {
-      const o = x._malloc(4 * room);
-      try {
-        const n = x._co_nesting!(this.live(), body, o, room);
-        if (n < 0) return [];
-        if (n <= room) return Array.from(x.HEAP32.subarray(o / 4, o / 4 + n));
-      } finally {
-        x._free(o);
-      }
+      const o = new Int32Array(room);
+      const n = this.call('nesting', this.live(), body, { out: o }, room);
+      if (n < 0) return [];
+      if (n <= room) return Array.from(o.subarray(0, n));
     }
   }
 
@@ -606,11 +653,14 @@ export class Oracle {
    * A mesh judged against the model, face by face (oracle.h's judgeFace and FaceJudgement), `deflection` the linear
    * deflection it was made for and `angle` the angular one (radians; absent, none: no loose corners left out): per face
    * of `mesh.faces`, in order, crit-distance's and crit-angle's values (NaN where not judged: no triangles, no surface,
-   * nothing resolved, or no face of that id or several), each a lower bound on the mesh's worst (samples); and the
-   * work, summed over the faces. Faces with no id aren't judged.
+   * nothing resolved, or no face of that id or several), each the worst at its samples (a lower bound on the mesh's
+   * worst), except that a distance within the deflection may overstate where a sample's local foot landed on a
+   * farther part of the surface; and the work, summed over the faces. `exact`: every foot by the search over the
+   * surface's domain (no local foot or window), so no distance overstates, at a search's work per sample (for
+   * re-checking a few faces). Faces with no id aren't judged.
    */
-  judgeMesh(mesh: JudgedMesh, deflection: number, angle?: number): MeshJudgement {
-    const x = this.x, n = mesh.faces.length, ix = mesh.indices;
+  judgeMesh(mesh: JudgedMesh, deflection: number, angle?: number, opts: { exact?: boolean } = {}): MeshJudgement {
+    const n = mesh.faces.length, ix = mesh.indices;
     for (let f = 0; f < n; f++) {
       const { start, count } = mesh.faces[f]!;
       if (start < 0 || count < 0 || start + count > ix.length) {
@@ -618,52 +668,92 @@ export class Oracle {
       }
     }
     const nv = Math.floor(mesh.positions.length / 3);
-    const p = x._malloc(Math.max(4, 12 * nv)), q = x._malloc(Math.max(4, 4 * ix.length));
-    const r = x._malloc(Math.max(4, 12 * n)), o = x._malloc(Math.max(8, 8 * OUT * n));
-    try {
-      new Float32Array(x.HEAPU8.buffer, p, 3 * nv).set(mesh.positions.length === 3 * nv ? mesh.positions
-        : mesh.positions.subarray(0, 3 * nv));
-      new Uint32Array(x.HEAPU8.buffer, q, ix.length).set(ix);
-      const F = new Uint32Array(x.HEAPU8.buffer, r, 3 * n);
-      for (let f = 0; f < n; f++) {
-        const g = mesh.faces[f]!;
-        F[3 * f] = g.entityId ?? 0, F[3 * f + 1] = g.start, F[3 * f + 2] = g.entityId === null ? 0 : g.count;
-      }
-      const [ox, oy, oz] = [mesh.origin[0]!, mesh.origin[1]!, mesh.origin[2]!];
-      x._co_judge_mesh!(this.live(), p, nv, ox, oy, oz, q, ix.length, r, n, deflection, angle ?? NaN, o);
-      const O = x.HEAPF64.subarray(o / 8, o / 8 + OUT * n);
-      const out: MeshJudgement = { entityId: new Uint32Array(n), deviation: new Float64Array(n),
-        normalAngle: new Float64Array(n), uncertain: new Float64Array(n), angleExcluded: new Float64Array(n),
-        samples: 0, local: 0, windowed: 0, global: 0,
-        boundaryWork: 0, windowRects: 0, globalRects: 0, allowed: 0, allowanceWork: 0,
-        skips: { degenerate: 0, singular: 0, thin: 0, noNormal: 0, uncertain: 0 } };
-      // (A value not judged comes as NaN; the judged bits say the same.)
-      for (let f = 0; f < n; f++) {
-        out.entityId[f] = mesh.faces[f]!.entityId ?? 0;
-        const at = OUT * f;
-        out.deviation[f] = O[at]!, out.normalAngle[f] = O[at + 1]!;
-        out.samples += O[at + 3]!, out.local += O[at + 4]!, out.windowed += O[at + 5]!;
-        out.global += O[at + 6]!, out.boundaryWork += O[at + 7]!;
-        out.windowRects += O[at + 8]!, out.globalRects += O[at + 9]!;
-        out.skips.degenerate += O[at + 10]!, out.skips.singular += O[at + 11]!, out.skips.thin += O[at + 12]!;
-        out.skips.noNormal += O[at + 13]!, out.skips.uncertain += O[at + 14]!, out.uncertain[f] = O[at + 14]!;
-        out.allowed += O[at + 15]!, out.allowanceWork += O[at + 16]!, out.angleExcluded[f] = O[at + 17]!;
-      }
-      return out;
-    } finally {
-      x._free(p), x._free(q), x._free(r), x._free(o);
+    const positions = mesh.positions.length === 3 * nv ? mesh.positions : mesh.positions.subarray(0, 3 * nv);
+    const F = new Uint32Array(3 * n), O = new Float64Array(OUT * n);
+    for (let f = 0; f < n; f++) {
+      const g = mesh.faces[f]!;
+      F[3 * f] = g.entityId ?? 0, F[3 * f + 1] = g.start, F[3 * f + 2] = g.entityId === null ? 0 : g.count;
     }
+    const [ox, oy, oz] = [mesh.origin[0]!, mesh.origin[1]!, mesh.origin[2]!];
+    this.call('judge_mesh', this.live(), { in: positions }, nv, ox, oy, oz, { in: ix }, ix.length, { in: F }, n,
+      deflection, angle ?? NaN, opts.exact ? 1 : 0, { out: O });
+    const out: MeshJudgement = { entityId: new Uint32Array(n), deviation: new Float64Array(n),
+      normalAngle: new Float64Array(n), uncertain: new Float64Array(n), angleExcluded: new Float64Array(n),
+      samples: 0, local: 0, windowed: 0, global: 0,
+      boundaryWork: 0, windowRects: 0, globalRects: 0, allowed: 0, allowanceWork: 0,
+      skips: { degenerate: 0, singular: 0, thin: 0, noNormal: 0, uncertain: 0 } };
+    // (A value not judged comes as NaN; the judged bits say the same.)
+    for (let f = 0; f < n; f++) {
+      out.entityId[f] = mesh.faces[f]!.entityId ?? 0;
+      const at = OUT * f;
+      out.deviation[f] = O[at]!, out.normalAngle[f] = O[at + 1]!;
+      out.samples += O[at + 3]!, out.local += O[at + 4]!, out.windowed += O[at + 5]!;
+      out.global += O[at + 6]!, out.boundaryWork += O[at + 7]!;
+      out.windowRects += O[at + 8]!, out.globalRects += O[at + 9]!;
+      out.skips.degenerate += O[at + 10]!, out.skips.singular += O[at + 11]!, out.skips.thin += O[at + 12]!;
+      out.skips.noNormal += O[at + 13]!, out.skips.uncertain += O[at + 14]!, out.uncertain[f] = O[at + 14]!;
+      out.allowed += O[at + 15]!, out.allowanceWork += O[at + 16]!, out.angleExcluded[f] = O[at + 17]!;
+    }
+    return out;
+  }
+
+  /**
+   * A mesh's edges' polylines judged against the model, each against its edge's 3D curve (oracle.h's judgeEdge and
+   * EdgeJudgement): a row per edge id (EdgeJudgement). Polylines with no id aren't judged.
+   */
+  judgeEdges(mesh: JudgedEdges): EdgeJudgement {
+    const n = mesh.edges.length, ep = mesh.edgePositions, np = Math.floor(ep.length / 3);
+    for (let k = 0; k < n; k++) {
+      const { start, count } = mesh.edges[k]!;
+      if (start < 0 || count < 0 || start + count > np) {
+        throw new OracleError('edgeRange', { edge: k, start, count, points: np });
+      }
+    }
+    // Rows: each id's place, in the order it first comes (the polylines sorted by id then place, typed: a part's
+    // edges can outgrow a Map).
+    let withId = 0;
+    for (const e of mesh.edges) if (e.entityId !== null) withId++;
+    const order = new Uint32Array(withId);
+    for (let k = 0, j = 0; k < n; k++) if (mesh.edges[k]!.entityId !== null) order[j++] = k;
+    const idOf = (k: number) => mesh.edges[k]!.entityId!;
+    order.sort((a, b) => idOf(a) - idOf(b) || a - b);
+    const rowOf = new Uint32Array(n), firsts: number[] = [];
+    for (let j = 0; j < withId; j++) if (j === 0 || idOf(order[j]!) !== idOf(order[j - 1]!)) firsts.push(order[j]!);
+    const byFirst = Uint32Array.from(firsts).sort();
+    const m = byFirst.length, place = new Uint32Array(n);
+    for (let i = 0; i < m; i++) place[byFirst[i]!] = i;
+    for (let j = 0, first = 0; j < withId; j++) {
+      if (j === 0 || idOf(order[j]!) !== idOf(order[j - 1]!)) first = order[j]!;
+      rowOf[order[j]!] = place[first]!;
+    }
+    const out: EdgeJudgement = { entityId: Uint32Array.from(byFirst, idOf), deviation: new Float64Array(m).fill(NaN),
+      segments: new Uint32Array(m), tolerance: new Float64Array(m).fill(NaN), samples: 0, work: 0 };
+    const F = new Uint32Array(3 * n), O = new Float64Array(EDGE_OUT * n);
+    for (let k = 0; k < n; k++) {
+      const e = mesh.edges[k]!;
+      F[3 * k] = e.entityId ?? 0, F[3 * k + 1] = e.start, F[3 * k + 2] = e.entityId === null ? 0 : e.count;
+    }
+    this.call('judge_edges', this.live(), { in: ep.length === 3 * np ? ep : ep.subarray(0, 3 * np) }, np,
+      mesh.origin[0]!, mesh.origin[1]!, mesh.origin[2]!, { in: F }, n, { out: O });
+    // (An id on no edge row or several: every polyline of it unjudged, its deviation and tolerance NaN.)
+    for (let k = 0; k < n; k++) {
+      const id = mesh.edges[k]!.entityId;
+      if (id === null) continue;
+      const i = rowOf[k]!, at = EDGE_OUT * k;
+      out.tolerance[i] = O[at + 1]!;
+      if (O[at + 2]! & 1) {
+        out.deviation[i] = Number.isNaN(out.deviation[i]!) ? O[at]! : Math.max(out.deviation[i]!, O[at]!);
+      }
+      out.segments[i] = out.segments[i]! + O[at + 3]!, out.samples += O[at + 4]!, out.work += O[at + 5]!;
+    }
+    return out;
   }
 
   /** Face row `face`'s area, perimeter and flags (oracle.h's face). */
   face(face: number): FaceMeasure {
-    const x = this.x, p = x._malloc(88);
-    try {
-      x._co_face!(this.live(), face, p, p + 80);
-      return faceMeasure(x.HEAPF64.subarray(p / 8, p / 8 + 10), x.HEAP32[(p + 80) / 4]!);
-    } finally {
-      x._free(p);
-    }
+    const o = new Float64Array(10), why = new Int32Array(1);
+    this.call('face', this.live(), face, { out: o }, { out: why });
+    return faceMeasure(o, why[0]!);
   }
 
   /**
@@ -673,17 +763,12 @@ export class Oracle {
    */
   faceAndFlux(face: number, center: [number, number, number] = [0, 0, 0]):
     { measure: FaceMeasure; flux?: [Estimate, Estimate, Estimate] } {
-    const x = this.x, p = x._malloc(168);
-    try {
-      x._co_face_and_flux!(this.live(), face, center[0], center[1], center[2], p, p + 160);
-      const o = x.HEAPF64.subarray(p / 8, p / 8 + 20);
-      const at = (k: number): Estimate => ({ value: o[10 + 3 * k]!, error: o[11 + 3 * k]!,
-        status: STATUS[o[12 + 3 * k]!]! });
-      const measure = faceMeasure(o, x.HEAP32[(p + 160) / 4]!);
-      return o[19] ? { measure, flux: [at(0), at(1), at(2)] } : { measure };
-    } finally {
-      x._free(p);
-    }
+    const o = new Float64Array(20), why = new Int32Array(1);
+    this.call('face_and_flux', this.live(), face, center[0], center[1], center[2], { out: o }, { out: why });
+    const at = (k: number): Estimate => ({ value: o[10 + 3 * k]!, error: o[11 + 3 * k]!,
+      status: STATUS[o[12 + 3 * k]!]! });
+    const measure = faceMeasure(o, why[0]!);
+    return o[19] ? { measure, flux: [at(0), at(1), at(2)] } : { measure };
   }
 }
 export { AREA_ORACLE_ID, areaOracle, JUDGE_PROJECT, JUDGE_PROJECT_BARE, JUDGE_REL_TOL, JUDGE_RELATIVE, type JudgedArea,

@@ -1,10 +1,10 @@
 // Tree paths: a node of the scene's tree named by the names from a root down, the grammar kerne-gui's README gives
 // (links): each occurrence's name (its own, else its component's), each placed part's (placedName), an empty name as
-// `group`, `%`, `/` and `:` escaped as in URLs, joined by `/`; the k-th sibling of one name (k > 1) `name:k`. A node's
-// siblings are its parent component's children (those that don't close a cycle, as `instances` walks them) then its
-// part references; the tops, the root parts then the roots (kerne-gui's scene-graph.ts orders its tree so). kerne-gui's
-// tree (model.ts) is built in that order and names its nodes by segmentsOf, so a path names the same node in the
-// viewer, in a link and in kerne-cli. Paths below a part (`faces/face#12`) are the viewer's own.
+// `group`, `%`, `/`, `:` and `#` escaped as in URLs, joined by `/`; the k-th sibling of one name (k > 1) `name:k`. A
+// node's siblings are its parent component's children (those that don't close a cycle, as `instances` walks them)
+// then its part references; the tops, the root parts then the roots (kerne-gui's scene-graph.ts orders its tree so).
+// kerne-gui's tree (model.ts) is built in that order and names its nodes by segmentsOf, so a path names the same node
+// in the viewer, in a link and in kerne-cli. Paths below a part (`faces/face#12`) are the viewer's own.
 
 import { placedName } from './export.ts';
 import type { Occurrence, PartRef, Scene } from './scene.ts';
@@ -17,9 +17,12 @@ export interface TreeNodeRef {
   ref?: number;
 }
 
-/** A name as a path segment: `%`, `/` and `:` escaped as in URLs. */
+/**
+ * A name as a path segment: `%`, `/`, `:` and `#` escaped as in URLs (`#` so a key's leading `#<id>`, appearance.ts's,
+ * is never a name).
+ */
 export function escapeSegment(name: string): string {
-  return name.replace(/[%/:]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
+  return name.replace(/[%/:#]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
 }
 
 /** The segments of siblings named so, in order: each escaped, the k-th of one name (k > 1) with `:k`. */

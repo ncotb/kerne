@@ -1,9 +1,9 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.4; speed 6066 on 1 thread, 74696 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.8; speed 6128 on 1 thread, 75352 on 18
 runner: IDLE_MS=0, the watchdog off
-517 files (0 over the size limit), 3258 parts; 60764 faces compared (trusted by the oracle, at least 0.010 mm^2, measured by OCCT); 2342 trusted faces OCCT didn't measure; 542 trusted faces withheld under manufacturing, not compared
-2 parts failed to mesh, their faces unmeasured:
+builds: kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files (0 over the size limit), 3258 parts; 63006 faces compared (trusted by the oracle, at least 0.010 mm^2, measured by OCCT); 100 trusted faces OCCT didn't measure; 542 trusted faces withheld under manufacturing, not compared
+1 parts failed to mesh, their faces unmeasured:
   gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
-  gkv311-opencascade-dataset/step/bug24024_slow_import.stp #76247: OCCT: aborted inside OCCT
 
 The oracle's coverage (every face of every part):
    27278  trusted: plane
@@ -42,13 +42,14 @@ The oracle's coverage (every face of every part):
        2  untrusted: sphere, off-surface
        2  untrusted: torus, no-loops
 
-OCCT's measured area against the oracle's, relative difference: <= 1e-9: 47147, <= 1e-6: 8118, <= 1e-4: 3615, <= 1e-3: 992, <= 1e-2: 704, <= 1e-1: 171, <= inf: 17
-  within 1e-4: 96.9 %
-OCCT's perimeter against the oracle's, planes only: <= 1e-9: 23954, <= 1e-6: 2463, <= 1e-4: 379, <= 1e-3: 78, <= 1e-2: 40, <= 1e-1: 41, <= inf: 13
+OCCT's measured area against the oracle's, relative difference: <= 1e-9: 49388, <= 1e-6: 8117, <= 1e-4: 3617, <= 1e-3: 992, <= 1e-2: 704, <= 1e-1: 171, <= inf: 17
+  within 1e-4: 97.0 %
+OCCT's perimeter against the oracle's, planes only: <= 1e-9: 23964, <= 1e-6: 2463, <= 1e-4: 379, <= 1e-3: 78, <= 1e-2: 40, <= 1e-1: 41, <= inf: 14
 
 faceFailures with OCCT's measures (as the library judges) and with the oracle's:
-   60761  OCCT's measures: ok         oracle: ok
+   63002  OCCT's measures: ok         oracle: ok
        3  OCCT's measures: partly     oracle: ok
+       1  OCCT's measures: unverified oracle: ok
 
 OCCT's measured area more than 1 % off the oracle's (188):
   gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #61662 (part #11, plane): oracle 169.08036, OCCT measured 165.95082, mesh 169.08023 mm^2
@@ -242,7 +243,8 @@ OCCT's measured area more than 1 % off the oracle's (188):
 
 Failures only the oracle finds: the library can't see them (0):
 
-Failures only OCCT's measures find (3):
+Failures only OCCT's measures find (4):
   gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #26838 (part #27964, plane): OCCT's measures partly; oracle 5654.8668, OCCT measured 5889.8850, mesh 5652.9062 mm^2
   gkv311-opencascade-dataset/step/bug31711.stp #22345 (part #11, plane): OCCT's measures partly; oracle 286.69808, OCCT measured 302.81824, mesh 287.14432 mm^2
   gkv311-opencascade-dataset/step/bug31711.stp #22397 (part #11, plane): OCCT's measures partly; oracle 286.69808, OCCT measured 302.81824, mesh 287.14433 mm^2
+  gkv311-opencascade-dataset/step/bug24383_224013.stp #9940 (part #11, plane): OCCT's measures unverified; oracle 46.910994, OCCT measured 46.910841 (invalid), mesh 46.901723 mm^2

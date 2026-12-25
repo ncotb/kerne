@@ -10,7 +10,7 @@
 //   &cut=x:12.5  &cut=y:-3:flip  &caps=0
 //   &ao=0  &smaa=0  &edges=0  &triangleEdges=all  &shininess=50  &aoIntensity=3  &aoRadius=16  &aoQuality=Low
 //   &aoMethod=gtao  &edgeStyle=thin  &edgeWidth=2  &specular=0.3  &ambient=1  &light=2.5  &capStyle=parts
-//   &hatchWidth=2  &vertices=1  &revealAlpha=0.2  &peel=1  &peelLayers=8
+//   &hatchWidth=2  &vertices=1  &meshEdges=1  &revealAlpha=0.2  &peel=1  &peelLayers=8
 //   &tree=0  &detail=1  &pick=detail  &instances=1
 //   &hide=<path>  &show=<path>  &alpha=0.3:<path>  &alpha=default:<path>  &tri=on:<path>  &reveal=<path>
 //   &unreveal=<path>  &select=<path>           each repeated
@@ -28,8 +28,8 @@ import type { PickLevel } from './selection.ts';
 import { fixesNamed, HEAL_FIXES, type HealFix } from '@ncotb/cad-heal/options';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import type { MeshProfile } from '@ncotb/cad-scene';
-import { BACKEND_NAMES, defaultFixes, profileSettings, TARGET_NAMES, usesKerne, withEdgeAngle, type Backend,
-  type TessellationSettings } from './tessellation.ts';
+import { BACKEND_NAMES, defaultFixes, fallbackFor, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings, TARGET_NAMES,
+  timeoutFor, usesKerne, withEdgeAngle, type Backend, type TessellationSettings } from './tessellation.ts';
 import { DEFAULT_RENDER, type RenderSettings } from './style.ts';
 
 export type Vec3 = [number, number, number];
@@ -81,7 +81,7 @@ const VIEW_NAMES: readonly ViewName[] = ['front', 'back', 'left', 'right', 'top'
   'isoRightBack', 'isoBackLeft', 'isoLeftFront', 'iso', 'isoX', 'isoY', 'isoZ'];
 const PICKS: readonly PickLevel[] = ['assembly', 'part', 'detail'];
 const QUALITIES: readonly RenderSettings['aoQuality'][] = ['Performance', 'Low', 'Medium', 'High', 'Ultra'];
-const FLAGS = ['ao', 'smaa', 'edges', 'vertices', 'peel'] as const;
+const FLAGS = ['ao', 'smaa', 'edges', 'vertices', 'meshEdges', 'peel'] as const;
 const TRIANGLE_EDGES: readonly RenderSettings['triangleEdges'][] = ['off', 'selected', 'all'];
 const NUMBERS = ['shininess', 'aoIntensity', 'aoRadius', 'edgeWidth', 'specular', 'ambient', 'light',
   'hatchWidth', 'depthOffset', 'highlightWidth', 'revealAlpha', 'peelLayers'] as const;
@@ -254,10 +254,12 @@ export function renderChanges(r: RenderSettings): Partial<RenderSettings> {
  * backends then the address's, else the settings' `current`).
  */
 export function backendsFromQuery(params: URLSearchParams, current: Pick<TessellationSettings, 'backend' |
-  'fallback'>): { meshing?: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'minAngle' |
-  'keepFailing'>>; problems: AddressProblem[] } {
+  'fallback'> & Partial<Pick<TessellationSettings, 'target' | 'timeout'>>): { meshing?: Partial<Pick<
+  TessellationSettings, 'backend' | 'fallback' | 'target' | 'timeout' | 'minAngle' | 'keepFailing'>>;
+  problems: AddressProblem[] } {
   const problems: AddressProblem[] = [];
-  const out: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'minAngle' | 'keepFailing'>> = {};
+  const out: Partial<Pick<TessellationSettings, 'backend' | 'fallback' | 'target' | 'timeout' | 'minAngle' |
+    'keepFailing'>> = {};
   const backend = params.get('backend'), fallback = params.get('fallback');
   if (backend !== null) {
     if ((BACKEND_NAMES as readonly string[]).includes(backend)) out.backend = backend as Backend;
@@ -268,10 +270,20 @@ export function backendsFromQuery(params: URLSearchParams, current: Pick<Tessell
       out.fallback = fallback as Backend | 'none';
     } else problems.push({ kind: 'notOneOf', param: 'fallback', value: fallback, allowed: [...BACKEND_NAMES, 'none'] });
   }
+  // (A backend without a fallback: the one that goes with it, as Settings' Backend gives it.)
+  if (out.backend && fallback === null) {
+    const f = fallbackFor(out.backend, current.backend, current.fallback);
+    if (f !== current.fallback) out.fallback = f;
+  }
   const target = params.get('target');
   if (target !== null) {
     if ((TARGET_NAMES as readonly string[]).includes(target)) out.target = target as TessellationSettings['target'];
     else problems.push({ kind: 'notOneOf', param: 'target', value: target, allowed: TARGET_NAMES });
+  }
+  // (The timeout that goes with the target, as Settings' Target gives it.)
+  if (out.target && current.target && current.timeout !== undefined) {
+    const t = timeoutFor(out.target, current.target, current.timeout);
+    if (t !== current.timeout) out.timeout = t;
   }
   const kerne = usesKerne({ backend: out.backend ?? current.backend, fallback: out.fallback ?? current.fallback });
   const min = params.get('minAngle');
@@ -295,8 +307,8 @@ export function backendsFromQuery(params: URLSearchParams, current: Pick<Tessell
 const PROFILES = ['coarse', 'medium', 'fine', 'custom'] as const;
 /** The settings' deflections, in millimetres and degrees. */
 type Deflections = Pick<TessellationSettings, 'linearDeflection' | 'angularDeflection' | 'edgeAngularDeflection'>;
-/** The largest angle (degrees) `angularDeflection=` and `edgeAngularDeflection=` take: the controls'. */
-const MAX_ANGLE_DEGREES = 90;
+/** The largest angle (degrees) `angularDeflection=` and `edgeAngularDeflection=` take: the settings'. */
+const MAX_ANGLE_DEGREES = MAX_DEFLECTION_ANGLE_DEGREES;
 
 /**
  * The meshing's deflections from the address, for the model it opens (address only, as healing): `profile=` one of
@@ -352,6 +364,25 @@ export function deflectionQuery(m: Pick<TessellationSettings, 'profile' | 'linea
   // (An older model's without the edges' angle: as it was meshed.)
   return [['linearDeflection', String(m.linearDeflection)], ['angularDeflection', String(m.angularDeflection)],
     ['edgeAngularDeflection', String(withEdgeAngle(m).edgeAngularDeflection)]];
+}
+
+/**
+ * The importers' choices from the address, for the model it opens (address only, as healing): `dropDegenerate=` and
+ * `repairNestedEdges=` 1 or 0, `creaseAngle=` degrees from 0 to 180; what's malformed is left out, with a message.
+ */
+export function importFromQuery(params: URLSearchParams): { meshing?: Partial<Pick<TessellationSettings,
+  'dropDegenerate' | 'repairNestedEdges' | 'creaseAngle'>>; problems: AddressProblem[] } {
+  const problems: AddressProblem[] = [];
+  const drop = bool(params.get('dropDegenerate')), repair = bool(params.get('repairNestedEdges'));
+  const text = params.get('creaseAngle'), value = text === null ? undefined : text.trim() ? Number(text) : NaN;
+  const crease = value !== undefined && value >= 0 && value <= 180 ? value : undefined;
+  if (text !== null && crease === undefined) {
+    problems.push({ kind: 'malformed', param: 'creaseAngle', value: text, form: 'degreesFromZero', max: 180 });
+  }
+  const meshing = { ...(drop !== undefined ? { dropDegenerate: drop } : {}),
+    ...(repair !== undefined ? { repairNestedEdges: repair } : {}), ...(crease !== undefined ? { creaseAngle: crease }
+      : {}) };
+  return Object.keys(meshing).length ? { meshing, problems } : { problems };
 }
 
 /**

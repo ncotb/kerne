@@ -220,6 +220,22 @@ test('a healed split edge: shown by its source\'s id (its name, Copy IDs, Select
   assert.ok(nodesWithIds(model, new Set([40])).includes(edge));
   assert.ok(!nodesWithIds(model, new Set([4])).includes(edge));
   assert.equal(model.shownSource(find(plateLeft, 'vertex #210')), 210);
+  // An id from the part's counter (as a mesh edge with no model edge has): the part's own, no STEP id. (The
+  // plate's face 8 stands in: the scene's fresh ids from 8.)
+  const freshScene = { ...scene(), firstFreshId: 8 };
+  freshScene.parts[0]!.sources = [{ format: 'step', id: 10 }];
+  const fresh = new SceneGraph(freshScene, 'model');
+  fresh.addMesh(0, plate());
+  const freshModel = new NodeModel(fresh.root, fresh);
+  freshModel.setDetail(true);
+  const freshPlate = freshModel.children(freshModel.children(freshModel.roots[0]!)[0]!)[0]!;
+  const freshFace = detailOf(freshModel, freshPlate).find((c) => freshModel.nodes[c]!.face?.source === 8)!;
+  assert.deepEqual(nodeStepIds(freshModel, freshFace), []);
+  assert.ok(!nodesWithIds(freshModel, new Set([8])).includes(freshFace));
+  const belowFresh = detailOf(freshModel, freshPlate).find((c) => {
+    const x = freshModel.nodes[c]!.face?.source ?? freshModel.nodes[c]!.item?.source;
+    return x !== undefined && x !== null && x < 8; });
+  assert.ok(belowFresh !== undefined && nodeStepIds(freshModel, belowFresh).length === 1);
   // Its geometry found by its own id.
   assert.ok(details(model, [edge], undefined, graph.sources).includes('Curve: circle, radius 3 mm, centre (0, 0, 0), '
     + 'axis (0, 0, 1)'));
@@ -430,6 +446,9 @@ test('edges, curves, points and vertices: their ranges of their objects, measure
   const b = new BrepBuilder();
   b.addVertex({ point: [25.4, 0, 0], id: 21 });
   b.addVertex({ point: [50.8, 25.4, 0], id: 22 });
+  // (The plate's B-rep edges, so its mesh's edges 4 and 5 aren't mesh-made.)
+  b.addEdge({ id: 4, sameSense: true });
+  b.addEdge({ id: 5, sameSense: true });
   graph.holdModel(0, { model: b.finish().buffer });
   for (const p of graph.placements.get(0)!) model.invalidate(p.group);
   const dots = mesh.children.find((c) => c.name === 'vertices') as THREE.Points;

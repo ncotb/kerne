@@ -35,7 +35,13 @@ test('an assembly tessellated by OCCT in two workers, a fresh one per part, equa
   await pool.init();
   try {
     // (Its version names the workers' area oracle, cad-oracle's, whose areas its results with measures carry.)
-    assert.deepEqual(pool.info, { ...direct.info, version: `${direct.info.version}, area oracle ${AREA_ORACLE_ID}` });
+    // (And its builds, the workers' cad-geom and cad-oracle with OCCT's own, the build each ran as, as here.)
+    const { builds, ...info } = pool.info, { builds: own, ...directInfo } = direct.info;
+    assert.deepEqual(info, { ...directInfo, version: `${direct.info.version}, area oracle ${AREA_ORACLE_ID}` });
+    assert.deepEqual(Object.keys(own ?? {}), ['occt']);
+    assert.deepEqual(Object.keys(builds ?? {}).sort(), ['cad-geom', 'cad-oracle', 'occt']);
+    assert.equal(builds?.occt, own?.occt);
+    for (const b of Object.values(builds ?? {})) assert.ok(b === 'native' || b === 'wasm', b);
     const done: number[] = [];
     const got = await tessellateScene(scene, new StepTessellator(pool), { ...opts, concurrency: 2,
       onPart: (i) => done.push(i) });

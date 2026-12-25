@@ -20,6 +20,11 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
       'B-rep model: 7 x an edge missing from the file (#1, #2, #3, #4, #5, ...)'],
     [{ problem: { kind: 'missing', what: 'curve' }, count: 2, ids: [1, 2] },
       'B-rep model: 2 x a curve missing from the file (#1, #2)'],
+    // (Every id in the data, the words naming five.)
+    [{ problem: { kind: 'missing', what: 'edge' }, count: 7, ids: [1, 2, 3, 4, 5, 6, 7] },
+      'B-rep model: 7 x an edge missing from the file (#1, #2, #3, #4, #5, ...)'],
+    [{ problem: { kind: 'missing', what: 'edge' }, count: 6, ids: [1, 2, 3, 4, 5, 6] },
+      'B-rep model: 6 x an edge missing from the file (#1, #2, #3, #4, #5, ...)'],
     [{ problem: { kind: 'unsupported', what: 'surface', types: ['A', 'B'] }, count: 1, ids: [3] },
       'B-rep model: an unsupported surface (A+B) (#3)'],
     [{ problem: { kind: 'seams', count: 2 }, count: 1, ids: [] },
@@ -71,8 +76,9 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
       'presentation style by context whose context is not one occurrence\'s placement shape'],
     [{ kind: 'asOcct' }, 'presentation style by context read as its occurrence\'s style, as OCCT writes them'],
   ],
-  'import.emptyAssemblies': [[{ count: 1 }, 'an empty assembly (nothing drawn beneath) left out'],
-    [{ count: 3 }, '3 empty assemblies (nothing drawn beneath) left out']],
+  'import.emptyAssemblies': [[{ count: 1, ids: [] }, 'an empty assembly (nothing drawn beneath) left out'],
+    [{ count: 2, ids: [4, 9] }, '2 empty assemblies (nothing drawn beneath) left out (#4, #9)'],
+    [{ count: 3, ids: [] }, '3 empty assemblies (nothing drawn beneath) left out']],
   'import.stretchesBaked': [[{ placements: 4, parts: 2, components: 1 }, '4 placements mirrored, scaled or sheared: '
     + 'their stretches baked into 2 copies of parts and 1 of components']],
   'import.brepNotStretched': [[{}, 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its exact '
@@ -87,8 +93,37 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
   'import.filesMissing': [[{ files: ['a.bin', 'b.bin'] }, 'files not given: a.bin, b.bin']],
   'import.notGltf': [[{ error: 'bad' }, 'not glTF, or not readable: bad']],
   'import.gltfLog': [[{ text: 'odd' }, 'glTF reader: odd']],
+  'import.manifoldIgnored': [[{ mesh: 2, why: 'layout' }, 'mesh 2\'s EXT_mesh_manifold set aside (its primitives or '
+    + 'merge lists aren\'t as the extension asks): welded by position'], [{ mesh: 0, why: 'range' }, 'mesh 0\'s '
+    + 'EXT_mesh_manifold set aside (a merge names a corner or vertex that isn\'t there): welded by position'],
+  [{ mesh: 1, why: 'positions' }, 'mesh 1\'s EXT_mesh_manifold set aside (a merge joins two positions): welded by '
+    + 'position']],
   'import.srgbColours': [[{ generator: 'W' }, 'colours read as sRGB: W writes them so (glTF\'s are linear)']],
   'import.instancesNotRestored': [[{}, 'the root\'s nodes and the tree disagree: instances not restored']],
+  'import.notStl': [[{ size: 12 }, 'not STL: 12 bytes, neither binary STL nor text starting with "solid"']],
+  'import.stlSize': [
+    [{ count: 5, facets: 3, extraBytes: 0 }, 'the binary STL\'s header says 5 facets, its size holds 3: 3 read'],
+    [{ count: 5, facets: 3, extraBytes: 7 },
+      'the binary STL\'s header says 5 facets, its size holds 3 and 7 bytes more: 3 read']],
+  'import.stlAttributes': [[{ facets: 4, first: 2 },
+    '4 facets have attribute bytes (the first facet 2), which some writers use for colours: not read']],
+  'import.stlText': [
+    [{ problem: 'facet', count: 2, line: 9 }, '2 facets without three vertices, left out (the first at line 9)'],
+    [{ problem: 'number', count: 1, line: 3 },
+      '1 numbers that don\'t read, their facets left out (the first at line 3)'],
+    [{ problem: 'token', count: 4, line: 1 }, '4 words that aren\'t STL\'s, skipped (the first at line 1)'],
+    [{ problem: 'end', count: 1, line: 20 }, '1 times the file ended inside a solid (the first at line 20)']],
+  'import.objText': [
+    [{ problem: 'index', count: 2, line: 7 }, '2 vertex indices out of range, their elements left out (the first at '
+      + 'line 7)'],
+    [{ problem: 'number', count: 1, line: 3 },
+      '1 numbers that don\'t read, their lines left out (the first at line 3)'],
+    [{ problem: 'face', count: 3, line: 9 },
+      '3 faces of fewer than three vertices or repeating one, left out (the first at line 9)'],
+    [{ file: 'a.mtl', problem: 'material', count: 1, line: 2 },
+      'a.mtl: 1 materials not defined, their faces without one (the first at line 2)'],
+    [{ problem: 'freeForm', count: 5, line: 11 }, '5 free-form statements, not read (the first at line 11)'],
+    [{ problem: 'keyword', count: 4, line: 1 }, '4 statements OBJ doesn\'t have, skipped (the first at line 1)']],
   'import.not3mf': [[{ error: 'no zip' }, 'not a 3MF package: no zip']],
   'import.noModel': [[{ path: 'a/b.model' }, 'no model: the package\'s model part a/b.model could not be read']],
   'import.relationshipsUnread': [[{ error: 'bad' }, 'the package\'s relationships could not be read: bad']],
@@ -211,6 +246,7 @@ const BREP: [BrepProblem, string][] = [
   [{ kind: 'loopEdgeUnread' }, 'a loop with an edge that can\'t be read (the loop left out)'],
   [{ kind: 'edgePcurves' }, 'an edge with more than two p-curves on one surface (none used)'],
   [{ kind: 'loopEmpty' }, 'an empty edge loop (left out)'],
+  [{ kind: 'loopNotChained' }, 'an edge loop whose edges don\'t meet at a shared vertex (read as the file gives it)'],
   [{ kind: 'vertexLoopNoVertex' }, 'a vertex loop without its vertex (left out)'],
   [{ kind: 'polyLoopNoPoints' }, 'a poly loop without its points'],
   [{ kind: 'faceNoSurface' }, 'a face whose surface can\'t be read (left out)'],
@@ -239,5 +275,5 @@ test('import codes: every code\'s builder gives its words from its data, each B-
   // Every B-rep problem's kind among them.
   const kinds = new Set(BREP.map(([x]) => x.kind));
   for (const k of ['missing', 'unsupported'] as const) kinds.add(k);
-  assert.equal(kinds.size, 52);
+  assert.equal(kinds.size, 53);
 });

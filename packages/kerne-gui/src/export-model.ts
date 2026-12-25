@@ -8,15 +8,19 @@
 import { drain, exportView, LENGTH_UNITS, type Mesh, paced, type Diagnostic, type Scene } from '@ncotb/cad-scene';
 import { threemf, threemfAsync } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
+import { obj, objAsync } from '@ncotb/obj-export';
 import { exportStep } from '@ncotb/step-export';
+import { stl, stlAsync } from '@ncotb/stl-export';
 import { EXPORT_FORMATS, type ExportRequest } from './export-formats.ts';
 import { subtreeOf } from './subtree.ts';
 
 export interface Exported {
-  /** The file's pieces; a .gltf not embedded has its buffer in `bin`. */
+  /** The file's pieces, and the file beside it (EXPORT_FORMATS' `second`): a .gltf's buffer, an OBJ's MTL. */
   chunks: (string | Uint8Array)[];
   bin?: Uint8Array;
   diagnostics: Diagnostic[];
+  /** Parts failing the target, the export refused (ExportRequest's `failing`): nothing written, `chunks` empty. */
+  refused?: boolean;
 }
 
 /**
@@ -42,7 +46,9 @@ export async function exportModel(scene: Scene, r: ExportRequest,
     return { chunks: pause ? await paced(steps, pause) : drain(steps), diagnostics: x.diagnostics };
   }
   const lines = EXPORT_FORMATS[r.format].lines;
-  const view = exportView(s, { edges: lines && r.edges, curves: lines && r.curves });
+  // (glTF writes a part with nothing to draw, its meshes left out, as a node without a mesh: kerne-cli's `bare`.)
+  const view = exportView(s, { edges: lines && r.edges, curves: lines && r.curves,
+    bare: EXPORT_FORMATS[r.format].gltf });
   const gltf = { name: r.name, doubleSided: r.doubleSided, hidden: r.keepHidden ? 'extension' as const
     : 'omit' as const, unlitLines: r.unlitLines, extras: r.extras, meshRecords: r.extras && r.meshRecords,
   compression: r.compression,
@@ -65,20 +71,34 @@ export async function exportModel(scene: Scene, r: ExportRequest,
       const o = pause ? await threemfAsync(s, view, pause, opts) : threemf(s, view, opts);
       return { chunks: [...o.chunks], diagnostics: o.diagnostics };
     }
+    case 'stl': {
+      const opts = { name: r.name, encoding: r.stlEncoding, hidden: r.keepHidden ? 'keep' as const
+        : 'omit' as const, ...unit };
+      const o = pause ? await stlAsync(s, view, pause, opts) : stl(s, view, opts);
+      return { chunks: [...o.chunks], diagnostics: o.diagnostics };
+    }
+    case 'obj': {
+      const opts = { up: r.objUp, mtl: r.mtl ?? `${r.name}.mtl`, hidden: r.keepHidden ? 'keep' as const
+        : 'omit' as const, ...unit };
+      const o = pause ? await objAsync(s, view, pause, opts) : obj(s, view, opts);
+      return { chunks: [...o.chunks], ...(o.mtl ? { bin: o.mtl } : {}), diagnostics: o.diagnostics };
+    }
   }
 }
 
 /**
  * `write` with each part's export mesh (Part.meshForExport) the one `meshes` gives it (the model worker's
- * chooseExportMeshes), or an empty one where it gives none (the export view then writes nothing of it),
- * every one cleared once `write` ends, however it ends: an export mesh lives only as long as its export.
+ * chooseExportMeshes), none where it gives none (each exporter then says the part wasn't written), every one cleared
+ * once `write` ends, however it ends: an export mesh lives only as long as its export.
  */
 export async function withExportMeshes<T>(scene: Scene, meshes: ReadonlyMap<number, Mesh>, write: () => Promise<T>):
   Promise<T> {
-  const none = (): Mesh => ({ origin: [0, 0, 0], positions: new Float32Array(), indices: new Uint32Array(),
-    faces: [] });
   try {
-    scene.parts.forEach((p, i) => { p.meshForExport = meshes.get(i) ?? none(); });
+    scene.parts.forEach((p, i) => {
+      const m = meshes.get(i);
+      if (m) p.meshForExport = m;
+      else delete p.meshForExport;
+    });
     return await write();
   } finally {
     for (const p of scene.parts) delete p.meshForExport;

@@ -34,7 +34,9 @@ test("each backend's results from a directory, in a new process's store, equal t
   for (const C of [OcctTessellator, SmlibTessellator]) {
     const backend: Tessellator = new C();
     await backend.init();
-    assert.match(backend.info.version, /, wasm [0-9a-f]{12}(, adapter \d+(, native builder|, unbudgeted)?)?$/);
+    // (Each names the build it meshes with by its inputs' hash: OCCT's module as "wasm <id>", SMLib's by its build id,
+    // the same for its module and its native binding.)
+    assert.match(backend.info.version, /, (wasm )?[0-9a-f]{12}(, adapter \d+(, native builder|, unbudgeted)?)?$/);
     // (Models through StepTessellator, which passes them through to the backends' native routes.)
     const direct = new StepTessellator(backend);
     const expected = await tessellateScene(scene, direct, opts);
@@ -60,7 +62,7 @@ test('in front of a worker pool, a cached part never reaches a worker', { skip }
   try {
     // (The workers' area oracle named: their results' areas are cad-oracle's.)
     assert.match(t.info.version,
-      /^OCCT .*, wasm [0-9a-f]{12}, adapter \d+, native builder, area oracle cad-oracle .+$/);
+      /^OCCT .*, [0-9a-f]{12}, adapter \d+, native builder, area oracle cad-oracle .+$/);
     const a = await tessellateScene(scene, t, { ...opts, concurrency: 2 });
     const n = sent;
     assert.ok(n >= 5);

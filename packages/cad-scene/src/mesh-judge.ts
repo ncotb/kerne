@@ -4,15 +4,20 @@
 // cad-oracle's (its judge.ts, meshJudge; kerne-workers' oracleHere for any other thread). A thread that records or
 // tidies results with faces to judge must have one: none set is a host's wiring bug (MeshJudgeError), since its
 // records would silently differ from a worker's; a thread that can't have one (cad-oracle failed to load) sets
-// NO_MESH_JUDGE, and those faces' checks are CHECK.noJudge.
+// NO_MESH_JUDGE, and those faces' checks stay CHECK.unmeasured.
 
 import type { BrepData } from '@ncotb/cad-brep';
 import type { TessellationResult } from './tessellator.ts';
 
 /** A judge's answer: per face of the result's `faces`, in order, its id and values (NaN where not judged). */
 export interface MeshJudgement {
+  /** Each face's source id. */
   readonly entityId: ArrayLike<number>;
-  /** crit-distance's: the worst distance from the face's surface at samples, mm (a lower bound). */
+  /**
+   * crit-distance's: the worst distance from the face's surface at samples, mm. Past the deflection it's the global
+   * search's, a lower bound on the face's worst, so pass or fail is right; within it, it may overstate, where a
+   * sample's nearest point was taken on a farther part of the surface (cad-oracle's judgeMesh).
+   */
   readonly deviation: ArrayLike<number>;
   /** crit-angle's: the worst angle between a facet's normal and the surface's, turned by the face's sense, radians. */
   readonly normalAngle: ArrayLike<number>;
@@ -20,7 +25,24 @@ export interface MeshJudgement {
   readonly angleExcluded?: ArrayLike<number>;
 }
 
+/**
+ * A judge's answer for edges: a row per distinct edge id of the polylines it was given (a split edge's pieces one), in
+ * order of first appearance, with its values (NaN where not judged: no 3D curve, no such edge, an id several edges
+ * hold).
+ */
+export interface EdgeJudgement {
+  /** Each row's edge id. */
+  readonly entityId: ArrayLike<number>;
+  /** crit-edge-distance's: the worst distance of its polyline from its 3D curve at samples, mm (a lower bound). */
+  readonly deviation: ArrayLike<number>;
+}
+
+/**
+ * What measures crit-distance and crit-angle for faces their backend doesn't report, against their exact surfaces
+ * (setMeshJudge sets a thread's).
+ */
 export interface MeshJudge {
+  /** Whose judge it is, for people. */
   readonly name: string;
   /**
    * The faces of `r` (its `faces`, which may be a subset of a result's) judged against `model`, `deflection` the linear
@@ -29,9 +51,15 @@ export interface MeshJudge {
    */
   judge(model: BrepData, r: Pick<TessellationResult, 'origin' | 'positions' | 'indices' | 'faces'>,
     deflection: number, angle?: number): MeshJudgement;
+  /**
+   * The edges' polylines of `r` (its `edges`, which may be a subset of a result's) judged against `model`'s 3D curves.
+   * Absent: the judge doesn't judge edges, and their crit-edge-distance is unmeasured.
+   */
+  judgeEdges?(model: BrepData, r: { origin: ArrayLike<number>; edgePositions: Float32Array;
+    edges: NonNullable<TessellationResult['edges']> }): EdgeJudgement;
 }
 
-/** A thread's deliberate lack of a judge (setMeshJudge): the faces it would judge are CHECK.noJudge. */
+/** A thread's deliberate lack of a judge (setMeshJudge): the faces it would judge stay CHECK.unmeasured. */
 export const NO_MESH_JUDGE = null;
 
 /** What a MeshJudgeError says went wrong, by its `code`. */
@@ -45,6 +73,7 @@ export const MESH_JUDGE_ERROR_WORDS: { [C in MeshJudgeErrorCode]: string } = {
 
 /** Results recorded or tidied on a thread whose host set no mesh judge (`code`): a wiring bug, not the input's. */
 export class MeshJudgeError extends Error {
+  /** What went wrong; its words are MESH_JUDGE_ERROR_WORDS'. */
   readonly code: MeshJudgeErrorCode;
 
   constructor(code: MeshJudgeErrorCode) {

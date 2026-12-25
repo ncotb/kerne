@@ -7,6 +7,8 @@
 //   - orientation: faces whose sampled triangles face opposite to the nearest of OCCT's;
 //   - faceFailures (cad-scene) on each backend's mesh by its own measures: failed, partly, excess;
 //   - triangles and meshing time, and the SMLib builder's warnings.
+// A survey of two backends: their differences are tallied, not failures. Exit 1 on an SMLib crash (thrownClass
+// 'crash': a trap or a lost worker) on a part OCCT meshes, or a file that threw (runner.ts).
 // Usage: node corpus_checks/smlib_occt.ts [file-list.txt] [max MB, default 1000]   (progress on standard error)
 //   WORKERS=<n> workers per backend in each process (default: half the process's share, runner.ts)
 //   FACES=<dir>  write every problem face there, a JSON line each in <file>.ndjson: where, its problems, its
@@ -27,6 +29,7 @@ import { corpusFiles, diagnosticKey, errorKey, shortName } from './corpus.ts';
 import { addInto, division, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+import { backendOptions, buildsLine, poolBuilds } from './run_as.ts';
 
 /**
  * What its logs were made with (log-args.ts): its defaults. IDLE_MS=0, runner.ts's watchdog off: a large part's
@@ -222,8 +225,9 @@ export const check: FileCheck<undefined, Tallies> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
-    const pool = (pkg: string, cls: string, options?: Record<string, unknown>) => new PooledTessellator(new KernePool({
-      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, options }, workers }));
+    const pool = (pkg: string, cls: string, options?: Record<string, unknown>) => new PooledTessellator(
+      new KernePool({ ...poolBuilds(), backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`),
+        export: cls, options: { ...backendOptions(pkg).options, ...options } }, workers }));
     smlib = pool('kerne-smlib', 'SmlibTessellator', process.env.SMLIB_TIMES ? { times: true } : undefined);
     occt = pool('kerne-occt', 'OcctTessellator');
     await Promise.all([smlib.init(), occt.init()]);
@@ -422,6 +426,7 @@ export const check: FileCheck<undefined, Tallies> = {
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
+  console.log(await buildsLine(['kerne-smlib', 'kerne-occt']));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
   const { children, meshWorkers } = division();
@@ -478,4 +483,5 @@ if (import.meta.main) {
   for (const [k, t] of [...T.tally].sort((x, y) => y[1].n - x[1].n)) console.log(
     `${String(t.n).padStart(8)} ${k}  e.g. ${t.ex.join('; ')}`);
   for (const r of rows) console.log(r);
+  if (T.status.crash) process.exitCode = 1;
 }

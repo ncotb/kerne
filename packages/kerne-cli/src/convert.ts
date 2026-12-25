@@ -1,16 +1,19 @@
-// kerne-cli convert: STEP (Part 21, or gzipped .stpZ) to a tessellated format, or to STEP again. See the package's
-// README.md and each output format's package README.
+// kerne-cli convert: a model file (STEP, glTF, 3MF, STL or OBJ: @ncotb/importers' formats) to a tessellated format,
+// or to STEP. See the package's README.md and each format's package README.
 //
-//   import (step-import) -> heal every part's model (cad-heal, --heal: in the pool's workers, or one without a backend
-//   when nothing is meshed) -> judge and choose the file's meshes against the healed models (cad-scene's
-//   judgeFileMeshes, chooseFileMeshes) -> tessellate the parts left (a backend, in that pool unless --workers 0,
-//   cached with tess-cache when --cache names a directory; a fallback backend, its own pool and cache, for the parts
+//   import (step-import; the others by @ncotb/importers, their meshes passing through: nothing healed or tessellated,
+//   each part's export mesh its file's, judged under the target) -> heal every part's model (cad-heal, --heal: in the
+//   pool's workers, or one without a backend when nothing is meshed) -> judge and choose the file's meshes against
+//   the healed models (cad-scene's judgeFileMeshes, chooseFileMeshes) -> tessellate the parts left (a backend, in
+//   that pool unless --workers 0, cached with tess-cache when --cache names a directory; a fallback backend, its own
+//   pool and cache, for the parts
 //   the first fails: cad-scene's FallbackTessellator, its results tidied in the first's pool)
 //   -> the export view (cad-scene)
 //   -> an exporter, chosen by the output's extension or --format. STEP output writes the exact geometry, so nothing
 //   is meshed or written as a mesh unless --step-meshes asks for meshes (without, a part without a B-rep isn't
 //   written). A summary and the diagnostics go to standard error.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,11 +25,16 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   chooseFileMeshes, judgeFileMeshes, judgeMeshJob, measureScene, type MeshJudger, poolJudge, poolMeasurer,
   tessellateScene,
   type Criterion, type Deflections,
-  type Diagnostic, type ExpectedFrom, type Mesh,
+  type Diagnostic, type ExpectedFrom, type Mesh, applyFailing, type FailingParts, appearanceEdits, type AppearanceEntry,
+  type AppearanceFile, otherModel, readAppearance, type TreeNodeRef,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
+import { DEFAULT_IMPORT_CHOICES, formatOf, type ImportChoices, importModel, INPUT_FORMAT_NAMES, INPUT_FORMATS,
+  type InputFormat, type ModelInput, resourcesNamed, withImportChoices } from '@ncotb/importers';
+import { obj } from '@ncotb/obj-export';
+import { stl } from '@ncotb/stl-export';
 import { glb, gltfJson, type Compression, type GltfOptions } from '@ncotb/gltf-export';
 import { fixesNamed, HEAL_BY_DEFAULT, HEAL_FIXES, type HealFix, type HealSceneOptions, PCURVE_FIT_TOLERANCE,
   poolHealer } from '@ncotb/cad-heal';
@@ -34,19 +42,28 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, oracleHere, PooledTessellator, poolTriage }
+import { DEFAULT_TIMEOUT_MS, KernePool, type ModuleBuilds, oracleHere, PooledTessellator, poolTriage }
   from '@ncotb/kerne-workers';
 import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
 import { init as initGeom } from '@ncotb/cad-geom';
+import { init as initOracle } from '@ncotb/cad-oracle';
 import type { Io } from './step2json.ts';
 import { type RefusalCode, type RefusalData, ConvertRefusal } from './refusals.ts';
 
 interface Format {
   extensions: string[];
   description: string;
-  /** Needs a file beside the output (so can't write standard output), unless --gltf-embed. */
+  /**
+   * Its file beside the output (so then not to standard output): with --gltf-separate-bin (else embedded), or
+   * always (`sidecarAlways`: OBJ's MTL).
+   */
   sidecar?: string;
+  sidecarAlways?: boolean;
+  /** Options that don't apply to it, refused as notFor (STL's and OBJ's: 3MF's and STEP's are their own rules). */
+  refuses?: readonly ConvertOption[];
+  /** The name notFor gives it. */
+  notForName?: 'stl' | 'obj';
   /** Takes the --gltf-* options. */
   gltf?: boolean;
   /** Takes the --3mf-* options; has no lines (no --with-edges, --with-curves, --unlit-lines), no double-sided faces. */
@@ -74,12 +91,18 @@ interface FormatOptions {
   compression: Compression;
   dracoBits: number;
   instancing: boolean;
+  /** glTF: EXT_mesh_manifold where a part mesh's classes are by topology. */
+  manifold: boolean;
   keepEmpty: boolean;
   stepSchema: StepSchema;
   /** STEP: the target its meshes are for, with --step-meshes; absent: no meshes written. */
   stepMeshes?: TargetName;
   /** Millimetres per unit written; absent: the format's default. */
   unit?: number;
+  /** STL: ASCII rather than binary. */
+  stlAscii: boolean;
+  /** OBJ: its up axis, Y (the usual) or the scene's Z. */
+  objUp: 'y' | 'z';
 }
 
 interface Written {
@@ -103,7 +126,7 @@ const FORMATS: Record<string, Format> = {
   },
   gltf: {
     extensions: ['.gltf'],
-    description: 'glTF 2.0, JSON with its buffer in a .bin beside it (or embedded: --gltf-embed)',
+    description: 'glTF 2.0, JSON with its buffer embedded (or in a .bin beside it: --gltf-separate-bin)',
     sidecar: '.bin',
     gltf: true,
     target: 'rendering',
@@ -140,13 +163,51 @@ const FORMATS: Record<string, Format> = {
       return { chunks: r.chunks, diagnostics: r.diagnostics };
     },
   },
+  stl: {
+    extensions: ['.stl'],
+    description: 'STL, binary (ASCII: --stl-ascii): triangles in world coordinates, no names or colours',
+    target: 'manufacturing',
+    refuses: ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-empty', 'extras'],
+    notForName: 'stl',
+    write: (scene, view, o) => {
+      const r = stl(scene, view, { encoding: o.stlAscii ? 'ascii' : 'binary', hidden: o.keepHidden ? 'keep' : 'omit',
+        name: o.name, ...(o.unit !== undefined ? { unit: o.unit } : {}) });
+      return { chunks: r.chunks, diagnostics: r.diagnostics };
+    },
+  },
+  obj: {
+    extensions: ['.obj'],
+    description: 'Wavefront OBJ, an object per placed part, its colours in an .mtl beside it',
+    sidecar: '.mtl',
+    sidecarAlways: true,
+    target: 'rendering',
+    refuses: ['unlit-lines', 'double-sided', 'keep-empty', 'extras'],
+    notForName: 'obj',
+    write: (scene, view, o) => {
+      const r = obj(scene, view, { mtl: o.sidecar, up: o.objUp, hidden: o.keepHidden ? 'keep' : 'omit',
+        ...(o.unit !== undefined ? { unit: o.unit } : {}) });
+      return { chunks: r.chunks, ...(r.mtl ? { sidecar: r.mtl } : {}), diagnostics: r.diagnostics };
+    },
+  },
 };
+
+/** The command line's options that a format may refuse (Format's `refuses`), by name. */
+type ConvertOption = 'with-edges' | 'with-curves' | 'unlit-lines' | 'double-sided' | 'keep-empty' | 'extras';
+
+/**
+ * The options that apply to B-rep parts alone (healing, meshing, the backends, STEP's text), refused with input whose
+ * parts are meshes (an input format without B-reps: needsBrep). --with-edges writes B-rep edges.
+ */
+const BREP_OPTIONS = ['backend', 'fallback', 'min-angle', 'cap-ceiling', 'keep-failing', 'run-as', 'profile',
+  ...MESH_PROFILE_NAMES, 'deflection', 'angular-deflection', 'edge-angular-deflection', 'with-edges', 'heal',
+  'no-heal', 'heal-on', 'heal-off', 'heal-fit', 'timeout', 'cache', 'cache-size', 'encoding',
+  'no-repair-nested-edges'] as const;
 
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
     unlitLines: o.unlitLines, extras: o.extras, meshRecords: o.meshRecords, compression: o.compression,
-    dracoPositionBits: o.dracoBits,
-    instancing: o.instancing, keepEmpty: o.keepEmpty, ...(o.unit !== undefined ? { unit: o.unit } : {}) };
+    dracoPositionBits: o.dracoBits, instancing: o.instancing, manifold: o.manifold, keepEmpty: o.keepEmpty,
+    ...(o.unit !== undefined ? { unit: o.unit } : {}) };
 }
 
 const BACKENDS: Record<string, { module: string; export: string }> = {
@@ -170,12 +231,29 @@ class WithOptions implements Tessellator {
 }
 
 
+/** A backend run on this thread, its info naming this thread's cad-geom and cad-oracle builds besides its own. */
+class WithBuilds implements Tessellator {
+  private readonly inner: Tessellator;
+  private readonly builds: Record<string, 'native' | 'wasm'>;
+  constructor(inner: Tessellator, builds: Record<string, 'native' | 'wasm'>) {
+    this.inner = inner;
+    this.builds = builds;
+  }
+  get info() { return { ...this.inner.info, builds: { ...this.inner.info.builds, ...this.builds } }; }
+  init(opts?: Record<string, unknown>) { return this.inner.init(opts); }
+  tessellate(...a: Parameters<Tessellator['tessellate']>) { return this.inner.tessellate(...a); }
+  dispose() { this.inner.dispose(); }
+}
+
 const defaultWorkers = () => Math.max(1, os.availableParallelism() - 1);
 const degrees = (rad: number) => (rad * 180) / Math.PI;
 /** Deflections as the summary and the usage show them: millimetres, and degrees to at most 2 decimals. */
 const describe = (d: Deflections) => `${d.linearDeflection} mm, ${+degrees(d.angularDeflection).toFixed(2)} deg, `
   + `edges ${+degrees(edgeAngle(d)).toFixed(2)} deg`;
 
+const INPUT_LINES = INPUT_FORMAT_NAMES
+  .map((k) => `  ${k.padEnd(10)} ${INPUT_FORMATS[k].extensions.join(', ').padEnd(25)} ${INPUT_FORMATS[k].description}`)
+  .join('\n');
 const FORMAT_LINES = Object.entries(FORMATS)
   .map(([k, f]) => `  ${k.padEnd(10)} ${f.extensions.join(', ').padEnd(12)} ${f.description}`).join('\n');
 /** parseArgs' options for the profiles' and targets' switches (--coarse, --rendering, ...), from their names. */
@@ -186,32 +264,44 @@ const TARGET_SWITCHES = TARGET_NAMES.map((n) => `--${n}`).join(', ');
 const PROFILE_LINES = MESH_PROFILE_NAMES.map((n) => `${' '.repeat(29)}${n.padEnd(8)}${describe(MESH_PROFILES[n])}`)
   .join('\n');
 
-const USAGE = `Usage: kerne-cli convert [options] <file.stp | file.stpZ | -> -o <output>
+const USAGE = `Usage: kerne-cli convert [options] <input | -> -o <output>
 
-Converts a STEP file to a tessellated format, or to STEP again, chosen by the output's extension or --format. '-'
-reads standard input; '-o -' writes standard output (with --format).
+Converts a model file to a tessellated format, or to STEP, chosen by the output's extension or --format. The input's
+format is its extension's, or --input-format's (else STEP); '-' reads standard input; '-o -' writes standard output
+(with --format). A STEP file's B-rep parts are healed and meshed; the other formats' parts are meshes, written as
+the file has them (judged under the target), so the B-rep options don't apply to them.
 
-Formats:
+Input formats:
+${INPUT_LINES}
+
+Output formats:
 ${FORMAT_LINES}
 
 Options:
   -o, --output <file>      the output file
   -f, --format <format>    the output format, whatever the extension
+  -i, --input-format <format>
+                           the input's format, whatever its extension (standard input: default STEP); a .gltf's
+                           buffers and an OBJ's MTL files are read beside it
   -b, --backend <name>     kerne (our own tessellator, tess-kerne; the default), occt or smlib
       --fallback <name>    the backend for parts the first fails (faces without triangles or wrong by their
                            measures, open edges, errors): occt, smlib, kerne or none (default smlib, kerne for
                            smlib); the part keeps the better mesh (a face missing worst)
       --min-angle <deg>    kerne: the smallest angle its refinement aims for in the triangles, in degrees, 0 to
                            ${MAX_MIN_ANGLE_DEGREES} (default its own, 10; 0 none)
+      --cap-ceiling <n>    kerne: the most triangles one face may take (its point cap's ceiling), a whole number
+                           (default its own, 10,000,000); a face its refinement would take past it fails
       --keep-failing       kerne, for debugging: keep the faces it would fail for their mesh (past the deflection,
                            at the point cap, triangles turned against the surface) as meshed, so they're seen and no
                            fallback meshes them, and keep the faces in error under the target (--keep-failing-faces);
                            not with --cache
-      --run-as <build>     kerne: native, its Node-API binding for this platform (build.sh native), the
-                           WebAssembly module where it can't be loaded (each part warned of); or wasm, its
-                           WebAssembly module, as the viewer meshes. Default native where the binding's file is
-                           there, its pool's workers then child processes (on this thread with --workers 0), else
-                           wasm
+      --run-as <build>     the build of every module with a native one: native, its Node-API binding for this
+                           platform (build.sh native), or wasm, its WebAssembly module, as the viewer runs. The
+                           backends kerne, smlib and occt mesh with the WebAssembly module where their binding can't be
+                           loaded (each part warned of), their pool's workers child processes where it's there;
+                           cad-geom and cad-oracle (healing, the mesh judge, the area oracle), here and in every
+                           worker, refuse to start where theirs can't. Default each module's own: native where
+                           its binding's file is there, else wasm
 ${PROFILE_SWITCHES}, --profile <name>
                            the meshing profile (default ${DEFAULT_MESH_PROFILE}), with its deflections:
 ${PROFILE_LINES}
@@ -223,8 +313,8 @@ ${PROFILE_LINES}
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
       --unit <mm|cm|m|in|ft>
-                           the length unit written (default: STEP and 3MF the source's, else mm; glTF m, its
-                           convention, which other readers assume whatever is written)
+                           the length unit written (default: STEP and 3MF the source's, else mm; glTF and OBJ m,
+                           their convention, which other readers assume whatever is written; STL mm)
       --with-edges         write B-rep edges (not 3MF, which has no lines)
       --with-curves        write wireframe curves and points (not 3MF)
       --unlit-lines        edges, curves and points in a flat colour: glTF with KHR_materials_unlit (not 3MF)
@@ -246,20 +336,40 @@ ${PROFILE_LINES}
       --gltf-instancing    each part placed more than once as one node with EXT_mesh_gpu_instancing (required),
                            out of the assembly tree, losing its occurrence names (edges, curves and points stay
                            a node per placement)
-      --gltf-embed         .gltf: the buffer embedded as base64 instead of a .bin beside it (a third bigger)
+      --gltf-separate-bin  .gltf: the buffer in a .bin beside it, named after it, instead of embedded as base64
+                           (a third bigger); not to standard output
+      --gltf-manifold      EXT_mesh_manifold on each part mesh whose vertices are one by the model's topology and
+                           form an oriented 2-manifold, so readers needn't weld (needs --gltf-compression
+                           meshopt or none)
       --3mf-colorgroup     3MF: colours as the Materials extension's colorgroup (print colours, opaque) instead
                            of basematerials (display colours)
       --3mf-assembly       3MF: one build item, the assembly as components, instead of an item per placed part
       --3mf-surfaces       3MF: meshes that aren't closed manifolds, and parts the source says are open, as
                            surface objects instead of left out
+      --stl-ascii          STL: ASCII rather than binary
+      --obj-up <y|z>       OBJ: the up axis written, Y (the default: as most OBJ readers take it) or the model's Z
       --step-schema <ap242|ap214>
                            STEP: the schema (default ap242; ap214 for older readers, without tessellated geometry)
       --step-meshes        STEP: meshes written as tessellated geometry (AP242), each part's under the target:
                            a B-rep part's beside its exact geometry, for readers that can't mesh it, a part without
                            a B-rep's as its shape; without it, no meshes, and a part without a B-rep isn't written
+                           (always on from input without B-reps)
       --encoding <name>    the text encoding of names written in raw non-ASCII bytes (Part 21 asks for ASCII
                            with escapes): auto (default: guessed per file, said in a warning), utf-8, gbk,
                            shift_jis, euc-kr, windows-1250, windows-1251, iso-8859-1
+      --no-drop-degenerate keep the file's triangles with two corners at one position (default: dropped, an info
+                           each part)
+      --no-repair-nested-edges
+                           STEP: read an ORIENTED_EDGE nested in another (Part 42 forbids it) as it is, rather
+                           than as the edge that joins its loop's gap (default: repaired, a warning each)
+      --crease-angle <deg> 3MF, STL and OBJ input: edges between triangles whose normals differ by more than this
+                           shade sharp, 0 to 180 (default ${DEFAULT_IMPORT_CHOICES.creaseAngle})
+      --appearance <file>  the viewer's hiding, opacity and reveal (its Save Appearance...): overrides by node key,
+                           the whole of the appearance (the file's own hiding replaced); a key naming nothing
+                           warned of and left out
+      --hide <key>         hide this node (repeatable), after --appearance's: a key is a tree path (as
+                           --subtree's), or #<id> a scene id's placements, with a part's faces/face#<id> below it
+      --only <key>         only these nodes shown (repeatable): every other top hidden, in the model's frame
       --subtree <path>     only this node of the model's tree and what's beneath it, in its own frame (its placement
                            the identity); a tree path, as the viewer's Copy Tree Path gives it: names from the top
                            joined by /, the k-th sibling of a name name:k; only it is healed, meshed and written
@@ -272,7 +382,7 @@ ${PROFILE_LINES}
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
                            sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
-                           curveFromFaces, edgeSew (all on by default but
+                           curveFromFaces, edgeSew, cornerSplit, poleEdgeDrop (all on by default but cornerSplit,
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -284,9 +394,10 @@ ${PROFILE_LINES}
                            vertex whose uses meet at points apart a vertex per point; looseSide gives a loose face
                            with one loop on a sphere or torus the side away from its neighbours, and reverses the
                            loops of a loose face on a surface not closed both ways that run against its sense;
-                           poleClose closes a face's loop left open at a pole through the pole; shortEdgeCollapse
-                           collapses edges shorter than their tolerance, merging their vertices, removing a face
-                           left with none;
+                           poleClose closes a face's loop left open at a pole through the pole; poleEdgeDrop
+                           drops an edge on a curve that is one point at a pole of its faces, merging its vertices;
+                           shortEdgeCollapse collapses edges shorter than their tolerance, merging their vertices,
+                           removing a face left with none;
                            sliverCollapse removes a face narrower than its tolerance along its whole length, its
                            sides made one edge; segmentJoin joins a curve-bounded face's boundary segments that meet
                            in another order or sense than the source gives; loopSense takes a face's free edge on
@@ -298,7 +409,8 @@ ${PROFILE_LINES}
                            while its vertices lie on them the line through its vertices, curveFromFaces the line
                            or circle its two elementary faces meet in through them; edgeSew sews faces whose free
                            edges lie on each other, joining the bodies and loose faces that connects, a closed
-                           shell a solid)
+                           shell a solid; cornerSplit splits a vertex standing for two corners, where two faces'
+                           edges cross at each, at the corners, the stretch between a new edge)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:
@@ -308,7 +420,8 @@ ${PROFILE_LINES}
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default ${DEFAULT_FILE_BYTES / 2 ** 20})
       --strict             exit 3 if anything was withheld or left out: a face in error withheld, a part
-                           written without meshes (the output is written all the same)
+                           written without meshes, an appearance key naming nothing (the output is written all the
+                           same)
       --target <name>, ${TARGET_SWITCHES}
                            what the meshes are for (cad-scene's README): the target's meshing limits asked of the
                            backends, each face's mesh chosen between the backend's and the fallback's by its
@@ -316,7 +429,11 @@ ${PROFILE_LINES}
                            mesh, or under manufacturing and analysis a mesh not a closed manifold, the holes
                            counted) written without meshes (3MF: left out), each said in a warning (default: 3MF
                            and STEP with --step-meshes manufacturing, glTF rendering)
-      --all-or-nothing     a part failing the target fails the run: exit 4, nothing written
+      --failing-parts <leave-out|refuse|write>
+                           the parts failing the target: written without their meshes (leave-out, the default),
+                           the run failed (refuse: exit 4, nothing written), or written with them all the same
+                           (write); each way said in a warning, or refuse's error
+      --all-or-nothing     --failing-parts refuse
       --keep-failing-faces the faces in error under the target kept in the mesh, each still said as an error,
                            rather than withheld; not with --all-or-nothing
       --describe-target <name>
@@ -333,12 +450,63 @@ ${PROFILE_LINES}
 `;
 
 /**
- * The scene of a STEP file, the file dropped. In a function of its own: a local of convert's, though dead, stays in
- * its suspended frame's registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
+ * The scene of the input (a file, or `-` standard input) in its format, the file dropped; `name` names an STL's part
+ * and an OBJ's root. A STEP file is read as it streams in, unhealed; another format's whole, with the files it names
+ * beside it (resourcesNamed; a .gltf's by URI, decoded) that are there (none from standard input): one missing is the
+ * importer's to say. In a function of its own: a local of convert's, though dead, stays in its suspended frame's
+ * registers across the awaits that follow, keeping the file (bytes and index) for the whole run.
  */
-async function importScene(source: Parameters<typeof readStep>[0], encoding: TextEncoding | 'auto'):
-  Promise<Scene> {
-  return (await importStep(await readStep(source, { encoding }), { heal: { heal: false } })).scene;
+async function importScene(input: string, stdin: Readable, format: InputFormat, name: string,
+  encoding: TextEncoding | 'auto', choices: Partial<ImportChoices>): Promise<Scene> {
+  const opts = withImportChoices(choices);
+  if (format === 'step') {
+    const source = input === '-' ? (Readable.toWeb(stdin) as ReadableStream<Uint8Array>) : fs.readFileSync(input);
+    return (await importStep(await readStep(source, { encoding }), { ...opts.step, heal: { heal: false } })).scene;
+  }
+  // (Copies: a Buffer from readFileSync may view a pooled ArrayBuffer, which glTF-Transform reads whole.)
+  const bytes = input === '-' ? await bytesOf(stdin) : new Uint8Array(fs.readFileSync(input));
+  const resources: Record<string, Uint8Array> = {};
+  if (input !== '-') {
+    for (const named of resourcesNamed(format, bytes)) {
+      let file: string;
+      try {
+        file = path.join(path.dirname(input), format === 'gltf' ? decodeURIComponent(named) : named);
+      } catch {
+        continue;  // (A URI that doesn't decode: missing.)
+      }
+      if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+        resources[named] = new Uint8Array(fs.readFileSync(file));
+      }
+    }
+  }
+  const model: ModelInput = { format, bytes, resources, name };
+  return importModel(model, opts);
+}
+
+/** A file's SHA-256 (hex), read in pieces. */
+function fileSha256(file: string): string {
+  const hash = createHash('sha256'), fd = fs.openSync(file, 'r'), buf = Buffer.alloc(1 << 20);
+  try {
+    for (let n; (n = fs.readSync(fd, buf)) > 0;) hash.update(buf.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
+}
+
+/** A stream's bytes, whole. */
+async function bytesOf(stream: Readable): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for await (const c of stream) {
+    const b = typeof c === 'string' ? Buffer.from(c) : c as Uint8Array;
+    chunks.push(b);
+    n += b.length;
+  }
+  const out = new Uint8Array(n);
+  let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.length; }
+  return out;
 }
 
 /** --heal-on's or --heal-off's fixes (an alias, cad-heal's FIX_ALIASES, as its fixes), or the usage error. */
@@ -378,9 +546,11 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       options: {
         output: { type: 'string', short: 'o' },
         format: { type: 'string', short: 'f' },
-        backend: { type: 'string', short: 'b', default: 'kerne' },
+        'input-format': { type: 'string', short: 'i' },
+        backend: { type: 'string', short: 'b' },
         fallback: { type: 'string' },
         'min-angle': { type: 'string' },
+        'cap-ceiling': { type: 'string' },
         'keep-failing': { type: 'boolean', default: false },
         'run-as': { type: 'string' },
         ...SWITCHES,
@@ -398,17 +568,23 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         'mesh-records': { type: 'boolean', default: false },
         'gltf-compression': { type: 'string' },
         'gltf-draco-bits': { type: 'string' },
-        'gltf-embed': { type: 'boolean', default: false },
+        'gltf-separate-bin': { type: 'boolean', default: false },
         'gltf-instancing': { type: 'boolean', default: false },
+        'gltf-manifold': { type: 'boolean', default: false },
         '3mf-colorgroup': { type: 'boolean', default: false },
         '3mf-assembly': { type: 'boolean', default: false },
         '3mf-surfaces': { type: 'boolean', default: false },
+        'stl-ascii': { type: 'boolean', default: false },
+        'obj-up': { type: 'string' },
         'step-schema': { type: 'string' },
-        encoding: { type: 'string', default: 'auto' },
+        encoding: { type: 'string' },
         subtree: { type: 'string' },
         'step-meshes': { type: 'boolean', default: false },
         heal: { type: 'boolean', default: false },
         'no-heal': { type: 'boolean', default: false },
+        'no-drop-degenerate': { type: 'boolean', default: false },
+        'no-repair-nested-edges': { type: 'boolean', default: false },
+        'crease-angle': { type: 'string' },
         'heal-on': { type: 'string' },
         'heal-off': { type: 'string' },
         'heal-fit': { type: 'string' },
@@ -420,6 +596,10 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         strict: { type: 'boolean', default: false },
         target: { type: 'string' },
         'all-or-nothing': { type: 'boolean', default: false },
+        'failing-parts': { type: 'string' },
+        appearance: { type: 'string' },
+        hide: { type: 'string', multiple: true },
+        only: { type: 'string', multiple: true },
         'keep-failing-faces': { type: 'boolean', default: false },
         'describe-target': { type: 'string' },
         verbose: { type: 'boolean', short: 'v', default: false },
@@ -461,7 +641,24 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   const format = FORMATS[formatName];
   if (!format) return no('unknownFormat', { format: formatName });
-  const gltfGiven = (['gltf-embed', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing'] as const).find(
+  const input = args.positionals[0]!;
+  const inputText = o['input-format'];
+  if (inputText !== undefined && !Object.hasOwn(INPUT_FORMATS, inputText)) {
+    return no('notAllowed', { option: 'input-format', given: inputText, allowed: [...INPUT_FORMAT_NAMES] });
+  }
+  // (A name with no format's extension, or standard input (`-`, which has none), is read as STEP.)
+  const inputFormat = (inputText as InputFormat | undefined) ?? formatOf(input) ?? 'step';
+  const brepInput = INPUT_FORMATS[inputFormat].brep;
+  const brepOnly = BREP_OPTIONS.find((f) => (o as Record<string, unknown>)[f] !== undefined
+    && (o as Record<string, unknown>)[f] !== false);
+  if (!brepInput && brepOnly) return no('needsBrep', { option: brepOnly, format: inputFormat });
+  if (o['crease-angle'] !== undefined && !INPUT_FORMATS[inputFormat].creases) {
+    return no('needsCreases', { option: 'crease-angle', format: inputFormat,
+      formats: INPUT_FORMAT_NAMES.filter((f) => INPUT_FORMATS[f].creases) });
+  }
+  const backendName = o.backend ?? 'kerne';
+  const gltfGiven = (['gltf-separate-bin', 'gltf-compression', 'gltf-draco-bits', 'gltf-instancing',
+    'gltf-manifold'] as const).find(
     (f) => o[f] !== undefined && o[f] !== false);
   if (gltfGiven && !format.gltf) return no('onlyFor', { option: gltfGiven, format: 'gltf' });
   const compression = (o['gltf-compression'] ?? 'draco') as Compression;
@@ -471,6 +668,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (o['gltf-draco-bits'] !== undefined && compression !== 'draco') {
     return no('needs', { option: 'gltf-draco-bits', needs: 'draco' });
   }
+  if (o['gltf-manifold'] && compression === 'draco') return no('needs', { option: 'gltf-manifold', needs: 'notDraco' });
   const dracoBits = Number(o['gltf-draco-bits'] ?? 14);
   if (!(Number.isInteger(dracoBits) && dracoBits >= 1 && dracoBits <= 30)) {
     return no('badNumber', { option: 'gltf-draco-bits', rule: 'range', min: 1, max: 30 });
@@ -480,7 +678,15 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const notThreemf = (['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-empty'] as const).find(
     (f) => o[f]);
   if (notThreemf && format.threemf) return no('notFor', { option: notThreemf, format: '3mf' });
-  if (o['gltf-embed'] && !format.sidecar) return no('onlyFor', { option: 'gltf-embed', format: 'gltfFile' });
+  if (o['gltf-separate-bin'] && !format.sidecar) {
+    return no('onlyFor', { option: 'gltf-separate-bin', format: 'gltfFile' });
+  }
+  if (o['stl-ascii'] && formatName !== 'stl') return no('onlyFor', { option: 'stl-ascii', format: 'stl' });
+  const objUp = o['obj-up'] ?? 'y';
+  if (objUp !== 'y' && objUp !== 'z') return no('notAllowed', { option: 'obj-up', given: objUp, allowed: ['y', 'z'] });
+  if (o['obj-up'] !== undefined && formatName !== 'obj') return no('onlyFor', { option: 'obj-up', format: 'obj' });
+  const refused = format.refuses?.find((f) => o[f]);
+  if (refused) return no('notFor', { option: refused, format: format.notForName! });
   const stepGiven = (['step-schema', 'step-meshes'] as const).find((f) => o[f] !== undefined && o[f] !== false);
   if (stepGiven && !format.step) return no('onlyFor', { option: stepGiven, format: 'step' });
   const meshOnly = ['with-edges', 'with-curves', 'unlit-lines', 'double-sided', 'keep-hidden', 'keep-empty'] as const;
@@ -490,7 +696,11 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (!['ap242', 'ap214'].includes(stepSchema)) {
     return no('notAllowed', { option: 'step-schema', given: stepSchema, allowed: ['ap242', 'ap214'] });
   }
-  if (o['step-meshes'] && stepSchema === 'ap214') return no('needs', { option: 'step-meshes', needs: 'ap242' });
+  // (Input without B-reps has only meshes to write.)
+  const stepMeshes = o['step-meshes'] || !brepInput;
+  if (stepMeshes && format.step && stepSchema === 'ap214') {
+    return no('needs', { option: o['step-meshes'] ? 'step-meshes' : 'step-schema', needs: 'ap242' });
+  }
   // (STEP's only extras are the records, asked for by --mesh-records; glTF's and 3MF's records sit in our extras.)
   if (o.extras && format.step) return no('notFor', { option: 'extras', format: 'step' });
   if (o['mesh-records'] && !format.step && !o.extras) return no('needs', { option: 'mesh-records', needs: 'extras' });
@@ -500,29 +710,41 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   const unit = unitName === undefined ? undefined : LENGTH_UNITS[unitName as LengthUnitName];
   // Whether parts are meshed: always, but for STEP without --step-meshes.
-  const meshing = !format.step || o['step-meshes'];
+  const meshing = !format.step || stepMeshes;
   const targetGiven = targetsGiven[0];
   if (targetGiven && !meshing) return no('needs', { option: targetGiven[1].split(' ')[0]!, needs: 'meshes' });
-  const meshOpt = (['all-or-nothing', 'keep-failing-faces', 'mesh-records'] as const).find((f) => o[f]);
+  // (--all-or-nothing: --failing-parts refuse's other name.)
+  const failingText = o['failing-parts'];
+  const FAILING_WORDS: Record<string, FailingParts> = { 'leave-out': 'leaveOut', refuse: 'refuse', write: 'write' };
+  if (failingText !== undefined && !Object.hasOwn(FAILING_WORDS, failingText)) {
+    return no('notAllowed', { option: 'failing-parts', given: failingText, allowed: Object.keys(FAILING_WORDS) });
+  }
+  if (o['all-or-nothing'] && failingText !== undefined && failingText !== 'refuse') {
+    return no('together', { options: ['all-or-nothing', `failing-parts ${failingText}`] });
+  }
+  const failingChoice: FailingParts = o['all-or-nothing'] ? 'refuse' : FAILING_WORDS[failingText ?? 'leave-out']!;
+  const meshOpt = failingText !== undefined ? 'failing-parts'
+    : (['all-or-nothing', 'keep-failing-faces', 'mesh-records'] as const).find((f) => o[f]);
   if (meshOpt && !meshing) return no('needs', { option: meshOpt, needs: 'meshes' });
-  if (o['all-or-nothing'] && o['keep-failing-faces']) {
-    return no('together', { options: ['all-or-nothing', 'keep-failing-faces'] });
+  if (failingChoice === 'refuse' && o['keep-failing-faces']) {
+    return no('together', { options: [o['all-or-nothing'] ? 'all-or-nothing' : 'failing-parts refuse',
+      'keep-failing-faces'] });
   }
   // (Every mesh is made for a target; none only where nothing is meshed.)
   const target = meshing ? TARGETS[targetGiven?.[0] ?? format.target] : undefined;
   const keepFailingFaces = o['keep-failing-faces'] || o['keep-failing'];
-  const embed = o['gltf-embed'];
-  if (format.sidecar && !embed && o.output === '-') {
-    return no('sidecarToStdout', { format: formatName, sidecar: format.sidecar });
+  const separate = format.sidecar !== undefined && (format.sidecarAlways || o['gltf-separate-bin']);
+  if (separate && o.output === '-') {
+    return no('sidecarToStdout', { format: formatName, sidecar: format.sidecar! });
   }
-  const backend = BACKENDS[o.backend];
-  if (!backend) return no('notAllowed', { option: 'backend', given: o.backend, allowed: Object.keys(BACKENDS) });
-  const fallbackName = o.fallback ?? (o.backend === 'smlib' ? 'kerne' : 'smlib');
+  const backend = BACKENDS[backendName];
+  if (!backend) return no('notAllowed', { option: 'backend', given: backendName, allowed: Object.keys(BACKENDS) });
+  const fallbackName = o.fallback ?? (backendName === 'smlib' ? 'kerne' : 'smlib');
   const fallback = fallbackName === 'none' ? undefined : BACKENDS[fallbackName];
   if (fallbackName !== 'none' && !fallback) {
     return no('notAllowed', { option: 'fallback', given: fallbackName, allowed: [...Object.keys(BACKENDS), 'none'] });
   }
-  if (fallbackName === o.backend) return no('fallbackIsBackend', { backend: o.backend });
+  if (fallbackName === backendName) return no('fallbackIsBackend', { backend: backendName });
   // (The first number refused, said after all are read.)
   let bad: ConvertRefusal | undefined;
   const number = (name: string, text: string | undefined, fallback: number, positive: boolean) => {
@@ -566,26 +788,54 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     bad ??= new ConvertRefusal('badNumber', { option: 'min-angle', rule: 'atMost', max: MAX_MIN_ANGLE_DEGREES });
   }
   const minAngle = minAngleText === undefined ? undefined : (minAngleDegrees * Math.PI) / 180;
+  const capCeilingText = o['cap-ceiling'];
+  const capCeiling = capCeilingText === undefined ? undefined : number('cap-ceiling', capCeilingText, 0, true);
   const timeout = number('timeout', o.timeout, DEFAULT_TIMEOUT_MS / 1000, false);
   const cacheMb = number('cache-size', o['cache-size'], DEFAULT_FILE_BYTES / 2 ** 20, false);
   const healFit = number('heal-fit', o['heal-fit'], PCURVE_FIT_TOLERANCE, true);
+  const creaseAngle = number('crease-angle', o['crease-angle'], DEFAULT_IMPORT_CHOICES.creaseAngle, false);
+  if (creaseAngle > 180) bad ??= new ConvertRefusal('badNumber', { option: 'crease-angle', rule: 'atMost', max: 180 });
+  // (The importers' choices given, the rest their defaults.)
+  const choices: Partial<ImportChoices> = { ...(o['no-drop-degenerate'] ? { dropDegenerate: false } : {}),
+    ...(o['no-repair-nested-edges'] ? { repairNestedEdges: false } : {}),
+    ...(o['crease-angle'] !== undefined ? { creaseAngle } : {}) };
   if (bad) return refuse(bad);
+  // The appearance (--appearance's file, then --hide's and --only's keys): the file read before anything else is.
+  let appearance: AppearanceFile | undefined;
+  if (o.appearance !== undefined) {
+    let text: string;
+    try {
+      text = fs.readFileSync(o.appearance, 'utf8');
+    } catch (e) {
+      return no('read', { input: o.appearance, ...said(e) });
+    }
+    const r = readAppearance(text);
+    const problem = r.diagnostics.find((d) => d.severity === 'error');
+    if (problem) return no('appearance', { file: o.appearance, problem });
+    appearance = r.file;
+  }
   if (!Number.isInteger(workers)) return no('badNumber', { option: 'workers', rule: 'whole' });
+  if (capCeiling !== undefined && !Number.isInteger(capCeiling)) {
+    return no('badNumber', { option: 'cap-ceiling', rule: 'whole' });
+  }
   if (o['cache-size'] !== undefined && o.cache === undefined) {
     return no('needs', { option: 'cache-size', needs: 'cache' });
   }
-  const kerne = o.backend === 'kerne' || fallbackName === 'kerne';
-  const runAs = o['run-as'];
-  if (runAs !== undefined && runAs !== 'native' && runAs !== 'wasm') {
-    return no('notAllowed', { option: 'run-as', given: runAs, allowed: ['native', 'wasm'] });
+  const kerne = backendName === 'kerne' || fallbackName === 'kerne';
+  const given = o['run-as'];
+  if (given !== undefined && given !== 'native' && given !== 'wasm') {
+    return no('notAllowed', { option: 'run-as', given, allowed: ['native', 'wasm'] });
   }
-  for (const f of ['min-angle', 'keep-failing', 'run-as'] as const) {
+  const runAs: 'native' | 'wasm' | undefined = given;
+  // (Every pool's workers load cad-geom's and cad-oracle's modules as asked, first.)
+  const builds = runAs ? { builds: { geom: runAs, oracle: runAs } } : {};
+  for (const f of ['min-angle', 'cap-ceiling', 'keep-failing'] as const) {
     if (o[f] !== undefined && o[f] !== false && !kerne) return no('needs', { option: f, needs: 'kerne' });
   }
   if (o['keep-failing'] && o.cache !== undefined) return no('together', { options: ['keep-failing', 'cache'] });
   if (o.verbose && o.quiet) return no('together', { options: ['verbose', 'quiet'] });
   if (o.heal && o['no-heal']) return no('together', { options: ['heal', 'no-heal'] });
-  const encoding = o.encoding as TextEncoding | 'auto';
+  const encoding = (o.encoding ?? 'auto') as TextEncoding | 'auto';
   if (encoding !== 'auto' && !(TEXT_ENCODINGS as readonly string[]).includes(encoding)) {
     return no('notAllowed', { option: 'encoding', given: encoding, allowed: ['auto', ...TEXT_ENCODINGS] });
   }
@@ -597,26 +847,38 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   const both = healOn.find((f) => healOff.includes(f));
   if (both) return no('fixTwice', { fix: both });
-  const healing = !o['no-heal'] && (o.heal || healOn.length > 0 || healOff.length > 0 || o['heal-fit'] !== undefined
+  const healing = brepInput && !o['no-heal'] && (o.heal || healOn.length > 0 || healOff.length > 0
+    || o['heal-fit'] !== undefined
     || HEAL_BY_DEFAULT);
   const fixes = Object.fromEntries([...healOn.map((f) => [f, true]), ...healOff.map((f) => [f, false])]);
 
-  const input = args.positionals[0]!;
-  const name = input === '-' ? 'stdin' : path.basename(input).replace(/\.(stp|step|p21|stpz)$/i, '');
+  const name = input === '-' ? 'stdin' : formatOf(input) ? path.basename(input, path.extname(input))
+    : path.basename(input);
   const times = { import: 0, heal: 0, tessellate: 0, export: 0 };
   let t = performance.now();
   const lap = (k: keyof typeof times) => { const now = performance.now(); times[k] += now - t; t = now; };
 
   let scene: Scene;
   try {
-    scene = await importScene(input === '-' ? (Readable.toWeb(io.stdin) as ReadableStream<Uint8Array>)
-      : fs.readFileSync(input), encoding);
+    scene = await importScene(input, io.stdin, inputFormat, name, encoding, choices);
   } catch (e) {
     return no('read', { input, ...said(e) });
   }
   lap('import');
-  // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges).
-  await initGeom();
+  // cad-geom's module, for every step after that asks it synchronously (healing, outlines, the bulge, STEP's edges),
+  // and cad-oracle's, both as --run-as asks: loaded first, so every plain load here answers them. A thread whose first
+  // module (what its plain loads answer) is another build, an earlier convert's in this process, is refused too.
+  const build = runAs ? { runAs } : undefined;
+  // (What this thread's plain loads answer, for the summary.)
+  const here: Record<'geom' | 'oracle', 'native' | 'wasm'> = { geom: 'wasm', oracle: 'wasm' };
+  for (const [module, key, init] of [['cad-geom', 'geom', initGeom], ['cad-oracle', 'oracle', initOracle]] as const) {
+    const own = (await init(build)).ranAs, thread = (await init()).ranAs;
+    if (runAs && own !== runAs) return no('build', { module, asked: runAs, ranAs: own, why: 'binding' });
+    if (runAs && thread !== runAs) return no('build', { module, asked: runAs, ranAs: thread, why: 'thread' });
+    here[key] = thread;
+  }
+  // (What the first pool's workers said they loaded, where --run-as asked: the summary's.)
+  let workerBuilds: ModuleBuilds | undefined;
   // (A sub-tree right after the import, so only it is healed and meshed.)
   if (o.subtree !== undefined) {
     const node = new TreePaths(scene).find(o.subtree), sub = node && subScene(scene, node);
@@ -634,7 +896,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   }
   if (out !== io.stdout) out.on('error', (e: Error) => { outError = e; out.emit('drain'); });
   // The sidecar (glTF's .bin): beside the output, named after it.
-  const sidecar = format.sidecar && !embed ? `${path.basename(o.output, path.extname(o.output))}${format.sidecar}` : '';
+  const sidecar = separate ? `${path.basename(o.output, path.extname(o.output))}${format.sidecar}` : '';
   const sidecarPath = path.join(path.dirname(o.output), sidecar);
   let sidecarWritten = false;
   // On a failure after this, no partial file is left (and nothing removed that this run didn't write).
@@ -658,19 +920,22 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   let triage: typeof triageJob = triageJob;
   // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
   // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
-  // are CHECK.noJudge, said once.)
+  // stay CHECK.unmeasured, said once.)
   let oracleFailed: string | undefined;
-  if (meshing) try {
+  // (Input without B-reps: nothing to mesh, so no backend.)
+  if (meshing && brepInput) try {
     oracleFailed = await oracleHere();
     const store = o.cache === undefined ? undefined : new FileStore({ dir: o.cache, maxBytes: cacheMb * 2 ** 20 });
     const make = async (name: string, b: { module: string; export: string }): Promise<Tessellator> => {
       let t: Tessellator;
-      const options = name === 'kerne' && (o['keep-failing'] || runAs) ? { ...(o['keep-failing'] ? KEEP_FAILING : {}),
-        ...(runAs ? { runAs } : {}) } : undefined;
+      const options = name === 'kerne' && (o['keep-failing'] || runAs || capCeiling !== undefined) ? {
+        ...(o['keep-failing'] ? KEEP_FAILING : {}), ...(runAs ? { runAs } : {}),
+        ...(capCeiling !== undefined ? { capCeiling } : {}) }
+        : (name === 'smlib' || name === 'occt') && runAs ? { runAs } : undefined;
       if (workers > 0) {
         const p = new KernePool(
           { backend: { module: import.meta.resolve(b.module), export: b.export, ...(options ? { options } : {}) },
-            workers, ...(timeoutMs === undefined ? {} : { timeoutMs }) });  // else the pool's default
+            workers, ...builds, ...(timeoutMs === undefined ? {} : { timeoutMs }) });  // else the pool's default
         t = new PooledTessellator(p);
         pool ??= p;
       } else {
@@ -679,6 +944,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         // (Its records measured by FallbackTessellator or tessellateScene here as a pool's worker measures them, so
         // the target judges alike either way.)
         t = options ? new WithOptions(own, options) : own;
+        // (Its measures and records made here, by this thread's cad-oracle and cad-geom: their builds in the info a
+        // cache keys on, as a pool's workers name theirs.)
+        t = new WithBuilds(t, { 'cad-geom': here.geom, 'cad-oracle': here.oracle });
       }
       // (Every backend here takes models, which StepTessellator passes through, adding the open-edge error and the
       // oracle's areas; OCCT's STEP route would get them written as STEP. After the cache, which keys on the model.)
@@ -690,7 +958,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       }
       return t;
     };
-    tess = await make(o.backend, backend);
+    tess = await make(backendName, backend);
     // (Results tidied in the primary's pool, the fallback's and tessellateScene's, so a large part's tidy doesn't
     // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
     if (pool) {
@@ -704,7 +972,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     await tess.init();
   } catch (e) {
     abandon();
-    return no('backendStart', { backend: o.backend, ...(fallback ? { fallback: fallbackName } : {}),
+    return no('backendStart', { backend: backendName, ...(fallback ? { fallback: fallbackName } : {}),
       said: (e as Error).message });
   }
 
@@ -721,11 +989,12 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       + `${tess ? `tessellating ${told.meshed}/${told.meshing}` : ''}`);
   };
   // (In the backend's pool, or (nothing meshed) one of its own; on this thread with --workers 0.)
-  const own = healing && !pool && workers > 0 ? new KernePool({ workers }) : undefined;
+  const own = healing && !pool && workers > 0 ? new KernePool({ workers, ...builds }) : undefined;
   if (healing) {
     const healer = pool ?? own;
     try {
       await own?.init();
+      workerBuilds ??= own?.workerBuilds;
       const heal: HealSceneOptions = { heal: true, fixes, pcurveFitTolerance: healFit,
         ...(healer ? { concurrency: workers, healer: poolHealer(healer, import.meta.resolve('@ncotb/cad-heal')) }
           : {}) };
@@ -786,29 +1055,35 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // (Meshed: healing's wall time is in tessellation's; `work` splits them.)
   lap(tess ? 'tessellate' : 'heal');
 
-  // The parts failing the target (failingParts): written without meshes, or with --all-or-nothing the run fails, the
-  // parts without a B-rep kept with a file mesh in error then among them (best effort writes those as they are).
+  // The parts failing the target (cad-scene's applyFailing): written without meshes, or with --failing-parts refuse
+  // the run fails, the parts without a B-rep kept with a file mesh in error then among them (best effort writes those
+  // as they are), or with write written with their meshes.
   const asked = minAngle ?? target?.meshing.minAngle;
   // (Each part drawn by its export mesh: the file's chosen, or the one tessellated with forExport.)
   const wanted = { edges: o['with-edges'], curves: o['with-curves'],
     // (glTF writes a part failing its target as a node without a mesh.)
     bare: format.gltf === true };
-  const failing = target ? failingParts(scene, target.name, o['all-or-nothing'] ? chosen?.failing : undefined) : [];
   // (Before the failing parts' export meshes go, read from them: those with faces withheld, for the summary and
-  // --strict; where their triage's expected counts came from, and the parts failing for their mesh, for the summary.)
+  // --strict; where their triage's expected counts came from, for the summary.)
   const withheldParts = target ? scene.parts.flatMap((p, i) => (p.meshForExport?.withheldFaces?.length ? [i] : []))
     : [];
   const withheldFaces = target ? withheldOf(diagnostics) : undefined;
   const expectedFrom = target ? expectedFromOf(scene) : undefined;
-  const notManifold = target ? notManifoldParts(scene, failing, target.name) : [];
+  // (The run refused, or the failing parts' meshes left out, or written: --failing-parts. The parts failing for their
+  // mesh, for the summary.)
+  const applied = target ? applyFailing(scene, target.name, failingChoice, chosen?.failing) : undefined;
+  const failing = applied?.failing ?? [];
+  const notManifold = applied?.notManifold ?? [];
   // The summary: as data (ConvertSummary, to --summary-json and onSummary) and as text from it on standard error.
   const report = (exit: number, meshed: number | undefined, view: ExportView, written: number) => {
+    workerBuilds ??= pool?.workerBuilds;
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
       deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
       ...(expectedFrom ? { expectedFrom } : {}),
       ...(target ? { target: target.name } : {}),
       ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
-      ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined });
+      ...(pool ? { timeoutMs: pool.timeoutMs } : {}), fallback: fallback !== undefined,
+      builds: { here, ...(workerBuilds ? { workers: workerBuilds } : {}) } });
     opts.onSummary?.(data);
     if (o['summary-json'] !== undefined) {
       const fd = fs.openSync(o['summary-json'], 'w');
@@ -816,24 +1091,40 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     }
     if (!o.quiet) io.stderr.write(summaryText(data, diagnostics, o.verbose));
   };
-  const failingRefs = failing.map((part) => {
-    const id = scene.parts[part]!.sources[0]?.id;
-    return id === undefined ? { part } : { part, id };
-  });
-  if (failing.length && o['all-or-nothing']) {
-    diagnostics.unshift(coded('error', 'target.partsFailing', { target: target!.name, parts: failingRefs,
-      written: false }));
+  if (applied?.refused) {
+    diagnostics.unshift(applied.diagnostic!);
     abandon();
     // (The summary's placed parts and triangles those the output would have had.)
     report(4, meshes.size, exportView(scene, wanted), 0);
     return 4;
   }
-  if (failing.length) {
-    diagnostics.unshift(coded('warning', 'target.partsFailing', { target: target!.name, parts: failingRefs,
-      written: true }));
+  if (applied?.diagnostic) diagnostics.unshift(applied.diagnostic);
+  // The appearance: the file's overrides the whole of it (else the scene's own hiding kept), then --hide's keys hidden,
+  // then with --only every top hidden but the keys' nodes (cad-scene's appearanceEdits, as the viewer's export).
+  const hides = o.hide ?? [], onlys = o.only ?? [];
+  let noMatch = false;
+  if (appearance || hides.length || onlys.length) {
+    const paths = new TreePaths(scene);
+    const tops: TreeNodeRef[] = [...(scene.rootParts ?? []).map((_, r) => ({ path: [], ref: r })),
+      ...scene.roots.map((_, i) => ({ path: [i] }))];
+    const topsHidden = onlys.length ? tops.flatMap((t) => {
+      const node = paths.pathOf(t);
+      return node ? [{ node, hidden: true }] : [];
+    }) : [];
+    const entries: AppearanceEntry[] = [...appearance?.overrides ?? [],
+      ...hides.map((node) => ({ node, hidden: true })), ...topsHidden,
+      ...onlys.map((node) => ({ node, hidden: false }))];
+    const edits = appearanceEdits(scene, entries, { keepScene: !appearance,
+      ...(appearance?.revealAlpha !== undefined ? { revealAlpha: appearance.revealAlpha } : {}) });
+    for (const m of edits.materials) scene.materials.push(m);
+    scene.overrides = edits.overrides;
+    // (Made on another model: its SHA-256, else its name, not the input's.)
+    const other = appearance && otherModel(appearance, { name: path.basename(input),
+      ...(input !== '-' ? { sha256: fileSha256(input) } : {}) });
+    if (other) diagnostics.push(other);
+    for (const d of edits.diagnostics) diagnostics.push(d);
+    noMatch = edits.diagnostics.some((d) => d.code === 'appearance.noMatch');
   }
-  // (A failing part written without a mesh: its export mesh gone.)
-  for (const i of failing) delete scene.parts[i]!.meshForExport;
   const view = exportView(scene, wanted);
   let written = 0;
   try {
@@ -841,7 +1132,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
       name, doubleSided: o['double-sided'], keepHidden: o['keep-hidden'], sidecar, unlitLines: o['unlit-lines'],
       colorgroup: o['3mf-colorgroup'], assembly: o['3mf-assembly'], surfaces: o['3mf-surfaces'], extras: o.extras,
       meshRecords: o['mesh-records'],
-      compression, dracoBits, instancing: o['gltf-instancing'], keepEmpty: o['keep-empty'], stepSchema,
+      compression, dracoBits, instancing: o['gltf-instancing'], manifold: o['gltf-manifold'],
+      keepEmpty: o['keep-empty'], stepSchema, stlAscii: o['stl-ascii'], objUp,
       // (STEP has a target only with --step-meshes.)
       ...(target ? { stepMeshes: target.name } : {}), ...(unit !== undefined ? { unit } : {}),
     });
@@ -866,7 +1158,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   lap('export');
 
   // (The parts without a mesh are among the failing: meshed, every part has a target.)
-  const code = o.strict && (failing.length || withheldParts.length) ? 3 : 0;
+  const code = o.strict && (failing.length || withheldParts.length || noMatch) ? 3 : 0;
   report(code, meshing ? meshes.size : undefined, view, written);
   return code;
 }
@@ -877,37 +1169,6 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
  */
 export function partsToMesh(scene: Scene): number[] {
   return scene.parts.flatMap((p, i) => (p.brep && !p.meshForExport ? [i] : []));
-}
-
-/**
- * The brep parts failing the target named, by their export mesh (`meshForExport`, which tessellateScene clears where a
- * part fails): none, or, under a target whose crit-manifold is an error (manufacturing, analysis), one with a face
- * withheld (`withheldFaces`: a hole) or not a closed, oriented manifold over its closed shells (`defectFaces`); by
- * index. Under rendering a face withheld leaves its part written with a hole. `kept`, the parts without a B-rep kept
- * with a file mesh that has a face in error (chooseFileMeshes' `failing`), are among them.
- */
-export function failingParts(scene: Scene, target: string, kept?: readonly number[]): number[] {
-  const out: number[] = [];
-  const manifold = TARGETS[target as TargetName]?.levels['crit-manifold'].error !== undefined;
-  const meshOnly = new Set(kept);
-  scene.parts.forEach((part, i) => {
-    if (!part.brep) {
-      if (meshOnly.has(i)) out.push(i);
-      return;
-    }
-    const m = part.meshForExport;
-    if (!m || (manifold && (m.withheldFaces?.length || m.defectFaces?.length))) out.push(i);
-  });
-  return out;
-}
-
-/**
- * Of the parts failing the target (failingParts), those failing it for an export mesh not a closed, oriented manifold
- * over its closed shells (Mesh.defectFaces), under a target that makes that an error; by index.
- */
-export function notManifoldParts(scene: Scene, failing: readonly number[], target: string): number[] {
-  if (TARGETS[target as TargetName]?.levels['crit-manifold'].error === undefined) return [];
-  return failing.filter((i) => scene.parts[i]!.meshForExport?.defectFaces?.length);
 }
 
 /** A run's progress in healing and meshing: the parts done and the parts to do of each. */
@@ -1000,6 +1261,12 @@ export interface ConvertSummary {
   fallback?: FallbackCounts;
   /** Under a target, each part's mesh in the output and where it came from (exportMeshesOf), in part order. */
   exportMeshes?: ExportMeshRef[];
+  /**
+   * The builds cad-geom's and cad-oracle's modules ran as: `here`, this thread's (what its plain loads answer); and
+   * `workers`, what the first worker of the backend's pool (or healing's own) said it loaded, where --run-as asked
+   * (absent where it didn't, or no pool started).
+   */
+  builds?: { here: { geom: 'native' | 'wasm'; oracle: 'native' | 'wasm' }; workers?: ModuleBuilds };
 }
 
 /** A part's mesh in the output (ConvertSummary.exportMeshes): where it came from, and how it was made. */
@@ -1146,7 +1413,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
   withheldFaces?: ConvertSummary['withheld']; expectedFrom?: ConvertSummary['expectedFrom']; target?: string;
   minAngle?: number;
-  keptFailing: boolean; timeoutMs?: number; fallback?: boolean }): ConvertSummary {
+  keptFailing: boolean; timeoutMs?: number; fallback?: boolean; builds?: ConvertSummary['builds'] }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
   let placed = 0, triangles = 0;
   const walk = (n: ExportView['roots'][number]) => {
@@ -1190,6 +1457,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
     ...(r.timeoutMs !== undefined ? { timeoutMs: r.timeoutMs } : {}),
     ...(meshed && r.fallback ? { fallback: fallbackOf(r.diagnostics) } : {}),
     ...(r.target ? { exportMeshes: exportMeshesOf(scene, r.view) } : {}),
+    ...(r.builds ? { builds: r.builds } : {}),
   };
 }
 

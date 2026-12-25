@@ -22,6 +22,8 @@
 //   with a face use swapped between two shells (a shell in pieces). Each must show, each counted only as planted and
 //   seen, never in the per-set and per-pair counts. The run exits 1 if nothing was planted or a plant went unseen
 //   (corpus.ts' plantVerdict).
+// The run exits 1 too if any healed model is invalid or any set's healing again or pair's composition differs: its
+// log holds none, so any is a regression, whatever its cause (a new validateBrep error fails it as a healing bug does).
 import fs from 'node:fs';
 import { analysisRowCount, type BrepAnalysis, type BrepData, brepFromJson, brepToJson, CURVE_KIND, openAnalysis,
   openBrep, rowCount, SHELL_KIND, validateBrep } from '../packages/cad-brep/src/index.ts';
@@ -35,6 +37,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { buildsLine } from './run_as.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -326,6 +329,7 @@ export const check: FileCheck<undefined, Result> = {
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
+  console.log(await buildsLine());
   const started = Date.now();
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
@@ -370,4 +374,11 @@ if (import.meta.main) {
   }
   counts('Composition, per pair: h(h(m, A), B) given its analysis, valid and canonical, the carried facts as h(m, A) '
     + 'left them where B runs neither orientShells nor looseSide:', all.pairs);
+  const invalid = Object.values(all.invalid).reduce((n, T) => n + Object.values(T).reduce((m, e) => m + e.n, 0), 0);
+  const differing = [...Object.values(all.idem), ...Object.values(all.pairs)].reduce((n, P) => n + P.differ, 0);
+  if (invalid || differing) {
+    process.stderr.write(`heal_again failed: ${invalid} healed models invalid, ${differing} healings again or `
+      + 'compositions differing (summed over sets and pairs)\n');
+    process.exitCode = 1;
+  }
 }

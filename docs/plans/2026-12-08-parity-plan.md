@@ -52,7 +52,11 @@ Each one makes one side do what the other already does.
 8. Workers: a viewer setting with Auto (today's count) as its default.
 9. Describing a target: the viewer shows `describeTarget`'s text beside the Target setting, as `--describe-target` prints it.
 
+**As built, the viewer's side (viewer-refinement, 2026-12-20):** 1 `.p21` in `formats.ts`; 3 `fallbackFor` (Settings' Backend, `backend=` without `fallback=`, the export's B-rep meshing: a fallback that was the last backend's default becomes the new one's); 5 `timeoutFor` likewise with the target (`defaultTimeout`: analysis's 900 s, else 120; the slider to 1800 s); 6 `typedPast` (typed values past the sliders: any deflection above 0, angles to 180; `angularDeflection=`/`edgeAngularDeflection=` to 180); 7 Settings' **Triangle cap** (Auto the device's, or 1M to 20M; `Meshing.capCeiling` the cap in effect): kerne-cli's `--cap-ceiling` is still to do; 8 Settings' **Workers** (Auto or 1 to the cores, not replayed); 9 **Describe the target...** under Target. Browser checks `fallback and timeout follow`, `meshing typed past the sliders`, `triangle cap setting`, `workers setting`, `describe the target`.
+
 Decision 2 (within this phase): whether the differences that look deliberate stay so: the mesh cache on by default in the viewer and off in kerne-cli; a .gltf's buffer embedded by default in the viewer (a browser can't save two files in one go) and beside it in kerne-cli; kerne-cli's workers uncapped.
+
+**Decided (the user, 2026-12-20):** the mesh cache stays on in the viewer and off in kerne-cli (alternatives: on in both, off in both); a .gltf's buffer embedded by default in both, with an option not to in both (the viewer's Embed box already; kerne-cli's default to change, a flag for the .bin beside it: the lanes'; alternatives: as it was, beside it in both); the viewer's desktop workers uncapped, one less than the cores as kerne-cli's, phones and tablets still at most 3 (alternatives: as it was, kerne-cli capped at 8).
 
 ## Phase 3: every input format in kerne-cli (medium)
 
@@ -64,6 +68,15 @@ Decision 2 (within this phase): whether the differences that look deliberate sta
 
 Optional in this phase: the importers' options in both (`dropDegenerate`, `repairNestedEdges`, 3MF's crease angle), which neither exposes today.
 
+**As built:**
+- **The format table:** `@ncotb/importers` (`INPUT_FORMATS`, `formatOf`, `resourcesNamed`, `importModel`), used by kerne-cli convert and the viewer's model worker. Every input format is in kerne-cli: STEP, glTF, GLB, 3MF, STL and OBJ (three.js JSON was removed), with `--input-format`. Mesh input passes through, the B-rep options refused (`needsBrep`), and STEP output from it writes its meshes.
+- **The importers' choices,** in both by one name each: `ImportChoices` (`withImportChoices`, `DEFAULT_IMPORT_CHOICES`).
+  - kerne-cli: `--no-drop-degenerate`, `--no-repair-nested-edges` (refused with mesh input) and `--crease-angle` (0 to 180 degrees; refused, `needsCreases`, where the input's file gives its normals: STEP, glTF, GLB).
+  - The viewer: Settings' **Import** and the address's `dropDegenerate=`, `repairNestedEdges=`, `creaseAngle=`; Mesh again loads the file again where they changed.
+- **The viewer's STEP export from a model without B-rep parts** always writes its meshes, as kerne-cli does.
+- **The check:** the browser checks `parity with kerne-cli: as1.stp` (a B-rep model, healed) and `: as1.glb` (a mesh model). Each exports every output format (GLB, glTF, 3MF, STL, OBJ with its MTL, STEP) with the dialog's defaults, runs kerne-cli convert on the same file with its defaults, and compares the bytes: the same for every format on both models. `PARITY_PLANT=<format>:<options>` changes one format's options on kerne-cli's side to show it failing.
+- **Not built:** the round-trip corpus check named above stays as it was.
+
 ## Phase 4: the target at export, and parts that fail it (involved)
 
 Today the viewer meshes under its settings' target (rendering by default) whatever the export, and writes parts that fail it; kerne-cli meshes under the output format's target and writes nothing (exit 4) or leaves the failing parts out.
@@ -72,10 +85,23 @@ Decision 3: how the viewer handles the export format's target.
 - A: the export dialog shows the target the model was meshed under and, where the format's default differs (3MF: manufacturing), offers to mesh again under it before exporting.
 - B: the export uses the meshes as they are, and the dialog warns that the format's target wasn't applied.
 - C: kerne-cli's default becomes the user's target only (rendering by default) whatever the format, matching the viewer, and 3MF's manufacturing target is asked for explicitly.
+- Decided (the user, 2026-12-23): the output format only gives a default target, used when the user states none; the user can always set the export's target. The viewer's export dialog has controls for the export meshes' target (defaulting to the format's), and exporting meshes the model again under it where its meshes were made under another target. kerne-cli keeps its `--target` over the format's default as now.
+- As built: already so, from the mesh-slots plan (`2026-12-11-mesh-slots-plan.md`, section 5, the viewer's exports): the export dialog's target defaults to the format's (`export-formats.ts`, the same table as kerne-cli's), each part's export mesh taken from its slots that meet it, else the file's, else meshed again with progress shown (`packages/kerne-gui/docs/dev-notes.md`). Left for phase 4: the target control moves from behind "B-rep meshing..." to the dialog's top level, beside the failing-parts option.
 
 Decision 4: what the viewer does with parts that fail the target: refuse the export, leave them out, or write them anyway, as an export option with one of them the default; and whether kerne-cli gets the third (writing them anyway, which it can't today).
+- Decided (the user, 2026-12-23): leaving the failing parts out (reported) is the default in both the viewer's export dialog and kerne-cli; refusing the export and writing them anyway are the option's other choices, kerne-cli gaining the third.
 
 The work: the export dialog's target and failing-parts options; the manifold check under manufacturing and analysis at export (kerne-cli's `failingParts`, moved into cad-scene for both); a new kerne-cli flag if decision 4 adds one; tests on both sides.
+
+**As built (phase 4):**
+- **cad-scene's `applyFailing`** (`failing.ts`, with `failingParts` and `notManifoldParts` moved from kerne-cli) takes the choice `FailingParts`:
+  - `leaveOut`, the default: the failing parts' meshes are left out, each part written without one (glTF a node, STEP its exact geometry, 3MF and STL nothing);
+  - `refuse`: nothing is written;
+  - `write`: the parts are written with their meshes.
+  - `target.partsFailing` gains `meshes`.
+- **kerne-cli:** `--failing-parts <leave-out|refuse|write>`, `--all-or-nothing` its `refuse`.
+- **The viewer's export dialog:** at its top level, **Target** (each format's by default) and **Parts failing the target**. B-rep meshing... keeps the rest of the meshing. A refused export writes nothing and says why. glTF writes a part whose meshes are left out as a node, as kerne-cli does.
+- **The check:** browser check `parity with kerne-cli: target and failing parts`, on bug31292 (#62 failing manufacturing). It exports 3MF with each choice and GLB with the target set to manufacturing, and gets the same bytes as kerne-cli's `--failing-parts` and `--manufacturing`; refused on both sides.
 
 ## Phase 5: appearance overrides in kerne-cli (the most involved)
 
@@ -87,8 +113,22 @@ The work: the export dialog's target and failing-parts options; the manifold che
 6. The viewer: "Copy as kerne-cli command": the command line that makes the same export with the same settings (and the appearance file saved beside it).
 
 Decision 5: the node key (names, indices or source ids, and what happens when a file has two siblings of one name), and the appearance file's format.
+- Decided (the user, 2026-12-23): a node is named either by its persistent id or by a path of names (an index only between same-named siblings), and one appearance file or one kerne-cli run may mix the two. Scene node ids are unique across the scene, but a part's row ids (faces, edges and so on) only within their part, so anything below a part is named by its part's key (id or path) together with the row's id. The appearance file is versioned JSON.
 
 Not part of parity: colour overrides. Neither side has them; adding them would be new work on both.
+
+**As built (phase 5):**
+- **The library:** cad-scene's `appearance.ts`.
+  - The file: versioned JSON (`APPEARANCE_VERSION` 1), its `model` (name, SHA-256), its `revealAlpha` where not the default, and its overrides in order (`readAppearance`, `writeAppearance`).
+  - Keys (`AppearanceKeys`): `#<id>`, the tree nodes an occurrence's, part reference's, component's or part's scene id places, in every instance; or a tree path. Either is followed below a part by its detail's path. Tree paths now escape `#` in names.
+  - `appearanceEdits`: the export's overrides and materials, resolved as the viewer's node model does (inheritance, reveal's ghosts).
+  - Codes: `appearance.malformed`, `appearance.version`, `appearance.noMatch`, `appearance.firstOfSeveral`, `appearance.unwritable`, and `appearance.otherModel` (`otherModel`) for a file made on another model: another SHA-256, else another name.
+- **kerne-cli:** `--appearance` (the whole of the appearance; a file not of this version refused, `appearance`), `--hide` and `--only` (repeatable), `--strict` exiting 3 for a key naming nothing, and `--obj-up`, which the viewer offered and kerne-cli lacked.
+- **The viewer:**
+  - Its export applies the viewer's hiding through `appearanceEdits` (`export-shown.ts`, its tests unchanged but for codes).
+  - File has Save Appearance... and Open Appearance...
+  - The export dialog has Copy as kerne-cli command (`cli-command.ts`), which saves the appearance file beside the model where the export applies the viewer's hiding.
+- **The checks:** browser checks `parity with kerne-cli: appearance` (as1 with a part hidden and another transparent, then an assembly revealed; GLB and 3MF), `parity with kerne-cli: the copied command` (coarse profile, a healing fix off, the manufacturing target for a GLB with failing parts written, an uncompressed GLB, 3MF colorgroup in cm, OBJ Z up, ASCII STL) and `appearance saved and opened`. Each runs the copied command and gets the same bytes.
 
 ## The check that proves parity
 

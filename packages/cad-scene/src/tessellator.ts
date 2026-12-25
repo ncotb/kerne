@@ -12,7 +12,9 @@ export type PayloadFormat = 'cad-brep' | 'step' | 'iges' | 'brep';
 
 /** Whose triangles a result's faces have (TessellationResult's `meshedBy`; on a mesh, `facesFromFallback`). */
 export interface MeshedBy {
+  /** The primary backend's name and version (its result's `backend`). */
   primary: string;
+  /** The fallback backend's name and version. */
   fallback: string;
   /** The faces whose mesh is the fallback's, by id, ascending. */
   faces: number[];
@@ -20,17 +22,24 @@ export interface MeshedBy {
   whole?: true;
 }
 
+/** What a tessellator is and what it can do, known before `init`. */
 export interface TessellatorInfo {
+  /** The backend's name (a FallbackTessellator's joins its two backends' for people: read `backends`). */
   name: string;
   /**
    * A FallbackTessellator's two backends, by name and version (its `name` and `version` join them for people; the
    * versions absent from an info that doesn't say them).
    */
   backends?: { primary: string; fallback: string; primaryVersion?: string; fallbackVersion?: string };
+  /** The backend's version, which a cache keys on. */
   version: string;
+  /** The backend's license as an SPDX expression (a FallbackTessellator's: both, joined where they differ). */
   license: string;
+  /** The payload formats `tessellate` takes. */
   formats: PayloadFormat[];
+  /** Whether results' `faces` name their source faces (`entityId`). */
   supportsFaceIds: boolean;
+  /** Whether results include B-rep edges as polylines when asked (TessellationRequest.edges). */
   supportsEdges: boolean;
   /** Whether results include wireframe curves and points (`curves`, `points`). */
   supportsCurves: boolean;
@@ -45,6 +54,14 @@ export interface TessellatorInfo {
    * backend's defaults, which its version keys.
    */
   meshOptions?: Record<string, boolean | number | string>;
+  /**
+   * The builds its results were made by, by module (a FallbackTessellator's fallback's under `fallback.` before the
+   * name): the backend's own module as it ran ('native' or 'wasm', where it has both), and where its results carry
+   * measures or records, cad-oracle's and cad-geom's in the thread making them (kerne-workers' pool adds those). A
+   * cache counts them in the backend's version (tess-cache's keyPrefix): one build's meshes and measures differ from
+   * the other's in their last bits. Absent: one build only.
+   */
+  builds?: Record<string, 'native' | 'wasm'>;
   /**
    * The limits the backend's init resolved and meshes under, set and unset ones alike (an unset one as the default
    * it actually uses): the most triangles a face's point cap allows (tess-kerne's capCeiling) and the part's memory
@@ -62,7 +79,9 @@ export interface TessellatorLimits {
   memoryBudget?: number;
 }
 
+/** One part to mesh: its payload, the limits to mesh it within, and what to return besides the mesh. */
 export interface TessellationRequest {
+  /** The payload's format, one of the backend's `info.formats`. */
   format: PayloadFormat;
   /** One part's payload (a B-rep model's buffer, a STEP file); faces keep their source ids. */
   data: Uint8Array;
@@ -114,6 +133,7 @@ export interface TessellationRequest {
    * screw thread than defeature it raises them.
    */
   elementaryStretchBudget?: number;
+  /** As elementaryStretchBudget, for free-form faces. */
   freeFormStretchBudget?: number;
   /**
    * Each face's interior sides flipped for its facets' shape after meshing (their tilt off the surface, then their
@@ -175,6 +195,7 @@ export interface TessellationRequest {
 
 /** Where a request's or job's times in workers are told: each from its start to its end, on performance.now(). */
 export interface WorkMeter {
+  /** One job's time in a worker, from its start to its end, in milliseconds on performance.now(). */
   add(startMs: number, endMs: number): void;
 }
 
@@ -183,6 +204,7 @@ export interface WorkMeter {
  * a worker transfers them). Counts and lengths in the payload's units, angles in radians; NaN or -1 where absent.
  */
 export interface FaceRecords {
+  /** Each row's source face id. */
   entityId: Uint32Array;
   /** crit-longest-edge's reference: the part's size (cad-geom's partSize), NaN where unknown. */
   partSize: number;
@@ -196,8 +218,12 @@ export interface FaceRecords {
    * B-rep edge's polyline (a hole; -1 where the result has no edges).
    */
   overusedEdges: Uint32Array;
+  /** crit-manifold (within the face): mesh edges used twice the same way. */
   misorientedEdges: Uint32Array;
+  /** crit-manifold (within the face): mesh edges used once (its boundary, or holes). */
   openEdges: Uint32Array;
+  /** crit-manifold (within the face): its open edges on no B-rep edge's polyline (a hole); -1 where the result has no
+   * edges. */
   holeEdges: Int32Array;
   /**
    * crit-manifold (within the face), by the result's vertex classes (`splitOf`; split by position and fan where it has
@@ -209,7 +235,9 @@ export interface FaceRecords {
    * AREA.
    */
   area: Float64Array;
+  /** crit-area: the area oracle's area of the face, times its shells' uses; NaN where it trusts none. */
   oracleArea: Float64Array;
+  /** crit-area: the mesh's area against the oracle's, as records.ts's AREA. */
   areaClass: Uint8Array;
   /**
    * crit-distance's face tolerance: tess-kerne's Tolerances::face, the part's (its uncertainty, else 1e-5, at least
@@ -221,8 +249,11 @@ export interface FaceRecords {
    * facet's normal and the surface's (degrees), each found as records.ts's CHECK says (NaN where it has no value).
    */
   maxSurfaceDeflectionMillimeters: Float64Array;
+  /** crit-distance: how maxSurfaceDeflectionMillimeters was found, as records.ts's CHECK. */
   deflectionCheck: Uint8Array;
+  /** crit-angle: the worst angle between a facet's normal and the surface's, in degrees (NaN where it has no value). */
   maxSurfaceAngleDeviationDegrees: Float64Array;
+  /** crit-angle: how maxSurfaceAngleDeviationDegrees was found, as records.ts's CHECK. */
   surfaceAngleCheck: Uint8Array;
   /**
    * crit-angle's triangles left out of the angle and counted apart, not judged, as the backend's measure or the mesh
@@ -238,6 +269,7 @@ export interface FaceRecords {
    * once). A coarse mesh of a small blend can turn that far without folding, so targets judge the area's share.
    */
   folds: Uint32Array;
+  /** crit-folds: the summed area of the smaller triangle of each fold, each triangle once. */
   foldArea: Float64Array;
   /** crit-smallest-angle: its smallest triangle angle (radians). */
   minAngle: Float64Array;
@@ -261,12 +293,45 @@ export interface FaceRecords {
    * Written by tidyResult once the result is joined, filled and oriented.
    */
   misorientedAcrossEdges: Int32Array;
+  /** crit-oriented: as records.ts's ORIENTATION, written where the result is joined and oriented. */
   orientation: Uint8Array;
   /**
    * crit-complete: 1 where only the sliver fill meshed the face (fill.ts's fillResult: no backend did), its row then
    * measured on the filled mesh; 0 otherwise.
    */
   filled: Uint8Array;
+  /**
+   * crit-edge-distance: the records of the model's edges, its faces' boundary judged edge by edge; absent where not
+   * recorded (records read from a file form that doesn't carry them), so the criterion is unchecked.
+   */
+  edges?: EdgeRecords;
+}
+
+/**
+ * Each model edge's record for crit-edge-distance (records.ts' edgeRecords), a row per edge id the model's faces use,
+ * columns per value: how far its polyline in the result lies from its 3D curve, and the faces it classes.
+ */
+export interface EdgeRecords {
+  /** Each row's source edge id. */
+  entityId: Uint32Array;
+  /** The polyline's chords in the result (its pieces' summed); 0 where the result has none for it. */
+  segments: Uint32Array;
+  /**
+   * The edge's tolerance: the largest of its own, its end vertices' and the part's (faceTolerance's part); on an id
+   * several rows of the model share, the largest of theirs.
+   */
+  tolerance: Float64Array;
+  /**
+   * The worst distance of its polyline from its 3D curve (millimetres), found as records.ts's CHECK says (NaN where it
+   * has no value; 0 where not applicable: no 3D curve).
+   */
+  maxEdgeDeflectionMillimeters: Float64Array;
+  /** crit-edge-distance: how maxEdgeDeflectionMillimeters was found, as records.ts's CHECK. */
+  edgeDeflectionCheck: Uint8Array;
+  /** The ids of the faces using each edge: those of row k at `faceIds[faceStart[k]]` to `faceIds[faceStart[k + 1]]`. */
+  faceStart: Uint32Array;
+  /** The faces' ids, row after row, as faceStart delimits them. */
+  faceIds: Uint32Array;
 }
 
 /**
@@ -286,13 +351,16 @@ export interface ExpectedTriangles {
 export interface SmlibStats {
   /** Faces SMLib meshed without triangles, and faces the builder left out (its warnings say why). */
   failures: number;
+  /** Faces the builder left out of SMLib's B-rep. */
   leftOut: number;
   /** Faces meshed badly in their shells and meshed again alone (the retry), and those of them better so. */
   retried: number;
+  /** Of the retried faces, those whose mesh alone was better. */
   improved: number;
   /** Faces whose meshes were off their areas measured coarsely (to 1e-3), measured again finely (to 1e-6) before being
    * judged, and those of them no longer off. */
   remeasured: number;
+  /** Of the remeasured faces, those no longer off once measured finely. */
   remeasuredFine: number;
   /** Triangles SMLib made twice or folded back on themselves, removed. */
   folded: number;
@@ -310,12 +378,21 @@ export interface SmlibStats {
  * and the cap the memory budget lowered it from; out of memory or an exception, its cap and the memory in use (GiB).
  */
 export interface KerneCauseFigures {
+  /** Triangles turned against the surface. */
   turned?: number;
+  /** Past the deflection d: at least `timesD` x d, past `limit` x max(d, tol), which is `within` mm. */
   deviation?: { timesD: number; limit: number; within: number };
+  /** An edge or vertex (by id) off the face's surface by `distance` mm, `ratio` x max(d, tol). */
   offSurface?: { kind: 'edge' | 'vertex'; id: number; distance: number; ratio: number };
+  /** A pole's fan's edges used twice the same way. */
   foldedEdges?: number;
+  /** Edges used twice the same way or more than twice. */
   windingFaults?: number;
+  /** At its point cap: the triangles it stopped at, the cap, the expected count, and the cap the memory budget
+   * lowered it from. */
   capped?: { triangles: number; cap: number; expected: number; capBefore?: number };
+  /** Out of memory or an exception: its cap, the expected count, the cap before the memory budget lowered it, and
+   * the memory in use (GiB). */
   thrown?: { cap: number; expected: number; capBefore?: number; memoryGiB?: number };
 }
 
@@ -419,6 +496,7 @@ export interface KerneStats {
   tangles?: { edge: number; lo: number; hi: number; reach: number; faces: number[] }[];
   /** Faces with boundary folds repaired, and the folds in all. */
   folded?: number[];
+  /** The boundary folds repaired, over all the faces in `folded`. */
   folds?: number;
   /** Faces bounded by holes only, meshed as their surface's natural extent less them. */
   holesOnly?: number[];
@@ -436,12 +514,15 @@ export interface KerneStats {
   expected?: number[];
 }
 
+/** One part's mesh, with what was asked besides it and what went wrong. */
 export interface TessellationResult {
   /** The origin that was subtracted (echoed from the request). */
   origin: Vec3;
   /** Positions minus `origin`, in the payload's units. */
   positions: Float32Array;
+  /** A normal per vertex (three floats each), where the backend gives them. */
   normals?: Float32Array;
+  /** Triangles, three vertex indices each. */
   indices: Uint32Array;
   /**
    * Which vertices are one point: vertex i is a split of `splitOf[i]`, its class's smallest index, every vertex of a
@@ -482,6 +563,11 @@ export interface TessellationResult {
    */
   reported?: { entityId: number; deflectionCheck: number; maxSurfaceDeflectionMillimeters: number;
     surfaceAngleCheck: number; maxSurfaceAngleDeviationRadians: number; expected: number; angleExcluded?: number }[];
+  /**
+   * What the backend bounds of its own edges' polylines (tess-kerne's): each edge's id and an upper bound on its
+   * polyline's distance from its 3D curve (millimetres; NaN where it has none), a row per edge id it meshed.
+   */
+  reportedEdges?: { entityId: Uint32Array; bound: Float64Array };
   /** Each face's triage record, with TessellationRequest.records. */
   records?: FaceRecords;
   /**
@@ -510,6 +596,7 @@ export interface TessellationResult {
   kerne?: KerneStats;
   /** B-rep edges as polylines, when requested; points coincide with mesh vertices. All polylines concatenated. */
   edgePositions?: Float32Array;
+  /** The B-rep edges' polylines in edgePositions, when requested. */
   edges?: {
     /** Null for backend-made edges (OCCT seams, pole edges); may repeat if split. */
     entityId: number | null;
@@ -525,6 +612,7 @@ export interface TessellationResult {
    * `origin`, whenever the part has them. All polylines concatenated.
    */
   curvePositions?: Float32Array;
+  /** The wireframe curves' polylines in curvePositions. */
   curves?: {
     /** The curve as the source names it (STEP: the geometric set's element); null if unknown; may repeat if split. */
     entityId: number | null;
@@ -537,6 +625,7 @@ export interface TessellationResult {
    * (OCCT): exact where a split face's piece failed, which the source's own face can't say.
    */
   outlinePositions?: Float32Array;
+  /** The outlines' polylines in outlinePositions (points), by the face they bound, or null where unknown. */
   outlines?: { entityId: number | null; start: number; count: number }[];
   /** Isolated points (STEP: a geometric set's points), minus `origin`, whenever the part has them. */
   points?: Float32Array;
@@ -551,8 +640,8 @@ export interface TessellationResult {
   backend?: string;
   /**
    * Which build of the backend made it, where it has more than one (tess-kerne: its native binding or its
-   * WebAssembly module): provenance, for timings and comparisons, never in a cache's key (both builds of the same
-   * sources share their results).
+   * WebAssembly module): provenance, for timings and comparisons; a cache reads the build from the backend's info
+   * (TessellatorInfo.builds), not from here.
    */
   ranAs?: 'native' | 'wasm';
 }
@@ -562,25 +651,34 @@ export interface TessellationResult {
  * and row), the round of its work and how many of the round's faces it has done.
  */
 export interface TessellationProgress {
+  /** Where the backend is, in words, for people (never read by code: read `phase`). */
   message: string;
   /**
    * The backend's phase, where it says one, what consumers read (never the message): tess-kerne's `surfaces`,
    * `edges`, `criteria`, `meshing`, `splitting`, `deviation` (part.h's PartProgress).
    */
   phase?: string;
+  /** The face it's on, by entity id; null where the face has none. */
   faceId?: number | null;
+  /** The face it's on, by its row in the model. */
   row?: number;
+  /** The round of its work it's in. */
   round?: number;
+  /** How many of the round's faces it has done. */
   facesDone?: number;
+  /** How many faces the round has. */
   facesTotal?: number;
   /** In a phase over edges and their uses (tess-kerne's `edges`): how many done, of how many. */
   edgesDone?: number;
+  /** In a phase over edges and their uses: how many in all. */
   edgesTotal?: number;
   /** In a phase over edge spans (tess-kerne's `splitting`): how many spans. */
   spans?: number;
 }
 
+/** A meshing backend, one part per request (see README.md). */
 export interface Tessellator {
+  /** What it is and can do, readable before `init`. */
   readonly info: TessellatorInfo;
   /** Load and compile the backend (WASM). */
   init(opts?: Record<string, unknown>): Promise<void>;
@@ -601,5 +699,6 @@ export interface Tessellator {
   holds?(req: TessellationRequest): Promise<boolean>;
   /** The time limit per request, in milliseconds, that this tessellator enforces (0: none). Absent if it has none. */
   readonly timeoutMs?: number;
+  /** Free the backend's memory; the tessellator isn't used after. */
   dispose(): void;
 }

@@ -24,7 +24,8 @@ struct Entry {
   std::unique_ptr<Oracle> oracle;
   ~Entry() { std::free(buffer); }
 };
-std::vector<std::unique_ptr<Entry>> models;
+// (Per thread: a native build serves every worker thread of a process, each with its own models.)
+thread_local std::vector<std::unique_ptr<Entry>> models;
 
 Entry* entry(int32_t h) {
   return h >= 0 && h < static_cast<int32_t>(models.size()) ? models[h].get() : nullptr;
@@ -54,7 +55,7 @@ Integrand fluxIntegrand(Vec3 c) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t co_api_version() { return 14; }
+int32_t co_api_version() { return 16; }
 
 /** Why `k`'s name (oracle.h's whyName), "" past the last: for the wrapper's test of its numbering. */
 const char* co_why_name(int32_t k) { return k >= 0 ? whyName(static_cast<Why>(k)) : ""; }
@@ -225,7 +226,8 @@ constexpr int32_t kJudgeOut = 18;
 /**
  * A mesh judged against the model (Oracle::judgeFace), face by face: `vertices` positions (3 floats each) relative to
  * (ox, oy, oz), triangles' indices, and `faces` faces as (face id, first index, index count) triples, `deflection` the
- * linear deflection it was made for, `angle` its angular deflection (radians; 0 or NaN none). Into out[kJudgeOut f ..]:
+ * linear deflection it was made for, `angle` its angular deflection (radians; 0 or NaN none), `exact` nonzero for
+ * every foot by the search over the domain (judgeFace's `exact`). Into out[kJudgeOut f ..]:
  * deviation, angle, judged (bit 1 the distance, 2 the angle; 4 no face row of that id, or several), samples, feet tried
  * locally, windows searched, searches over the domain, the boundary test's steps, the rectangles the windows' searches
  * examined, the domain's; for the angle, triangles skipped of no area and at a pole or apex, samples skipped thin, with
@@ -235,7 +237,7 @@ constexpr int32_t kJudgeOut = 18;
  */
 int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, double ox, double oy, double oz,
   const uint32_t* indices, uint32_t indexCount, const uint32_t* faces, uint32_t faceCount, double deflection,
-  double angle, double* out) {
+  double angle, int32_t exact, double* out) {
   Entry* e = entry(h);
   if (!e) return -1;
   for (uint32_t f = 0; f < faceCount; f++)
@@ -257,7 +259,7 @@ int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, doub
       continue;
     }
     const JudgedTriangles t{positions, vertices, {ox, oy, oz}, indices + faces[3 * f + 1], faces[3 * f + 2] / 3};
-    const FaceJudgement j = e->oracle->judgeFace(it->second, t, deflection, angle, scratch);
+    const FaceJudgement j = e->oracle->judgeFace(it->second, t, deflection, angle, scratch, exact != 0);
     o[0] = j.deviation, o[1] = j.angle, o[2] = (j.distanceJudged ? 1 : 0) | (j.angleJudged ? 2 : 0);
     o[3] = static_cast<double>(j.samples), o[4] = static_cast<double>(j.local);
     o[5] = static_cast<double>(j.windowed), o[6] = static_cast<double>(j.global);
@@ -268,6 +270,43 @@ int32_t co_judge_mesh(int32_t h, const float* positions, uint32_t vertices, doub
     o[14] = static_cast<double>(j.skipUncertain);
     o[15] = static_cast<double>(j.allowed), o[16] = static_cast<double>(j.allowanceWork);
     o[17] = static_cast<double>(j.excluded);
+  }
+  return 0;
+}
+
+/** Numbers per polyline co_judge_edges writes. */
+constexpr int32_t kEdgeJudgeOut = 6;
+
+/**
+ * Edges' polylines judged against the model (Oracle::judgeEdge): `points` positions (3 floats each) relative to
+ * (ox, oy, oz), and `ranges` polylines as (edge id, first point, point count) triples. Into out[kEdgeJudgeOut k ..]:
+ * deviation, tolerance, judged (bit 1; 4 no edge row of that id, or several), chords, samples, edgeDistance's work.
+ * 0; -1 for a bad handle, -2 for a polyline's range past the points.
+ */
+int32_t co_judge_edges(int32_t h, const float* positions, uint32_t points, double ox, double oy, double oz,
+  const uint32_t* ranges, uint32_t count, double* out) {
+  Entry* e = entry(h);
+  if (!e) return -1;
+  for (uint32_t k = 0; k < count; k++)
+    if (static_cast<uint64_t>(ranges[3 * k + 1]) + ranges[3 * k + 2] > points) return -2;
+  // Edge ids to rows, sorted; an id on several rows judged on none.
+  const cadgeom::Model& m = e->oracle->model();
+  std::vector<std::pair<uint32_t, int32_t>> rows(m.edges());
+  for (int32_t r = 0; r < m.edges(); r++) rows[r] = {m.u32(CBR_EDGE_ID)[r], r};
+  std::sort(rows.begin(), rows.end());
+  for (uint32_t k = 0; k < count; k++) {
+    double* o = out + kEdgeJudgeOut * k;
+    const uint32_t id = ranges[3 * k];
+    auto it = std::lower_bound(rows.begin(), rows.end(), std::make_pair(id, int32_t{-1}));
+    const bool one = id != 0 && it != rows.end() && it->first == id && (it + 1 == rows.end() || (it + 1)->first != id);
+    if (!one) {
+      o[0] = o[1] = NAN, o[2] = 4, o[3] = o[4] = o[5] = 0;
+      continue;
+    }
+    const JudgedPolyline p{positions + 3 * static_cast<size_t>(ranges[3 * k + 1]), ranges[3 * k + 2], {ox, oy, oz}};
+    const EdgeJudgement j = e->oracle->judgeEdge(it->second, p);
+    o[0] = j.deviation, o[1] = j.tolerance, o[2] = j.judged ? 1 : 0;
+    o[3] = static_cast<double>(j.segments), o[4] = static_cast<double>(j.samples), o[5] = static_cast<double>(j.work);
   }
   return 0;
 }

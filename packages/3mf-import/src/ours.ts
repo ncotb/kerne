@@ -2,8 +2,8 @@
 // were written from (the package's README.md): the tree the metadata describes, made a TreeNode tree as glTF files
 // give one, its placed parts' meshes from their build items' objects, and cad-scene's sceneFromTree
 // the rest (components by our index, parts by ours, what one placement shows differently an override). What 3MF can't
-// hold stays lost: faces are by colour (mesh.ts), and there are no edges, curves or points. Our files without extras
-// are read as anyone's.
+// hold stays lost: faces are by colour (cad-scene's buildMesh), and there are no edges, curves or points. Our files
+// without extras are read as anyone's.
 
 import { identity, multiply, sceneFromTree, type Diagnostic, type Mat4, type Properties, type Scene,
   type TreeExtras, type TreeMaterial, type TreeMesh, type TreeNode } from '@ncotb/cad-scene';
@@ -69,8 +69,9 @@ export function oursFromTree(root: ModelFile, world: (item: number) => { object:
       return { start: f.start, count: f.count, ...(material ? { material } : {}) };
     });
     return [{ key: `${o.id}`, mode: 'triangles', positions: mesh.positions, normals: mesh.normals,
-      indices: mesh.indices, groups, extras: { faces: mesh.faces.map((f) => ({ source: f.source, start: f.start,
-        count: f.count })) } }];
+      indices: mesh.indices, ...mesh.splitOf ? { splitOf: mesh.splitOf } : {},
+      ...mesh.splitOfBy ? { splitOfBy: mesh.splitOfBy } : {}, groups,
+      extras: { faces: mesh.faces.map((f) => ({ source: f.source, start: f.start, count: f.count })) } }];
   };
   let bad = 0;
   const node = (j: unknown, parentWorld: Mat4): TreeNode | undefined => {
@@ -103,6 +104,8 @@ export function oursFromTree(root: ModelFile, world: (item: number) => { object:
   return sceneFromTree({ name: '', matrix: identity(), visible: true, extras: { unit: 'millimetre', up: 'z',
     ...(obj(tree.properties) ? { properties: tree.properties } : {}),
     ...(tree.bounds !== undefined ? { bounds: tree.bounds } : {}),
-    ...(tree.sourceUnit !== undefined ? { sourceUnit: tree.sourceUnit } : {}) }, meshes: [], children: roots },
+    ...(tree.sourceUnit !== undefined ? { sourceUnit: tree.sourceUnit } : {}),
+    ...(tree.nextId !== undefined ? { nextId: tree.nextId } : {}),
+    ...(tree.materialIds !== undefined ? { materialIds: tree.materialIds } : {}) }, meshes: [], children: roots },
     { frame: identity(), properties: own });
 }

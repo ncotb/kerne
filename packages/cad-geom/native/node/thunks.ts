@@ -1,0 +1,117 @@
+// Writes a Node-API binding's thunks for a C API: every `<prefix>...` function defined at a line's start in the API's
+// file (cad-geom's cad_geom_api.cpp, cad-oracle's cad_oracle_api.cpp) as a napi_callback, named as the function, and
+// THUNKS, the table the binding exports them by. Arguments: a number for each int32_t, uint32_t or double; a typed
+// array of the pointer's element type for each pointer, read and written in place (the call is synchronous), null or
+// undefined for a null pointer; a `uint8_t* buffer` the callee takes (from malloc) copied into one. Results: a
+// number, a string for `const char*`, undefined for void. A function returning another pointer (cad-geom's
+// cg_scratch) is left to the binding, as are those named after the file.
+// Usage: node native/node/thunks.ts <api.cpp> <prefix> <out.h> [skipped names...]
+import fs from 'node:fs';
+
+/** A pointer parameter's element type: the typed array JavaScript passes, and its Node-API type. */
+const POINTERS: Record<string, string> = {
+  double: 'napi_float64_array', float: 'napi_float32_array', uint8_t: 'napi_uint8_array',
+  int32_t: 'napi_int32_array', uint32_t: 'napi_uint32_array',
+};
+const SCALARS = new Set(['int32_t', 'uint32_t', 'double']);
+const RESULTS = new Set(['int32_t', 'uint32_t', 'double', 'void', 'const char*']);
+
+export interface Param { type: string; name: string }
+export interface Fn { ret: string; name: string; params: Param[] }
+
+/** The functions of `source` named `prefix...` defined at a line's start, their parameters as declared. */
+export function parse(source: string, prefix: string): Fn[] {
+  const out: Fn[] = [];
+  const re = new RegExp(`^((?:const )?[a-z0-9_]+\\*?) (${prefix}[a-z0-9_]+)\\(([^)]*)\\)`, 'gm');
+  for (const m of source.matchAll(re)) {
+    const params = m[3]!.split(',').map((p) => p.replace(/\s+/g, ' ').trim()).filter((p) => p !== '')
+      .map((p) => {
+        const k = /^(.*?)\s*([A-Za-z_][A-Za-z0-9_]*)$/.exec(p);
+        if (!k) throw new Error(`${m[2]}: can't read the parameter "${p}"`);
+        return { type: k[1]!.replace(/\s*\*$/, '*'), name: k[2]! };
+      });
+    out.push({ ret: m[1]!, name: m[2]!, params });
+  }
+  return out;
+}
+
+/** Whether the binding's generic thunk can take `f` (its result and every parameter of a kind above). */
+export function supported(f: Fn): boolean {
+  return RESULTS.has(f.ret) && f.params.every((p) => SCALARS.has(p.type) || pointee(p.type) !== undefined);
+}
+
+/** A pointer type's element type, where it's one of POINTERS. */
+function pointee(type: string): string | undefined {
+  const m = /^(?:const )?([a-z0-9_]+)\*$/.exec(type);
+  return m && POINTERS[m[1]!] ? m[1] : undefined;
+}
+
+/** `f`'s thunk, in C++ (napi_args.h's helpers). */
+export function thunk(f: Fn): string {
+  const lines = [`napi_value th_${f.name}(napi_env env, napi_callback_info info) {`,
+    `  napi_args::Args a;`,
+    `  if (!napi_args::get(env, info, a) || a.n < ${f.params.length}) return napi_args::fail(env, "ERR_NATIVE_ARG", `
+      + `"${f.name} takes ${f.params.length} arguments");`];
+  const args: string[] = [];
+  f.params.forEach((p, i) => {
+    const v = `p${i}`;
+    if (SCALARS.has(p.type)) {
+      lines.push(`  const ${p.type} ${v} = static_cast<${p.type}>(napi_args::num(env, a.v[${i}]));`);
+    } else if (p.type === 'uint8_t*' && p.name === 'buffer') {
+      // (Taken by the callee, which frees it: a copy from malloc.)
+      lines.push(`  uint8_t* ${v} = nullptr;`,
+        `  if (!napi_args::owned(env, a.v[${i}], ${v})) return napi_args::fail(env, "ERR_NATIVE_ARG", `
+          + `"${f.name}: ${p.name}, a Uint8Array");`);
+    } else {
+      const el = pointee(p.type)!;
+      lines.push(`  ${el}* ${v} = nullptr;`,
+        `  if (!napi_args::typed(env, a.v[${i}], ${POINTERS[el]}, ${v})) return napi_args::fail(env, `
+          + `"ERR_NATIVE_ARG", "${f.name}: ${p.name}, a ${typedName(el)} or null");`);
+    }
+    args.push(v);
+  });
+  const call = `${f.name}(${args.join(', ')})`;
+  lines.push('  try {');
+  if (f.ret === 'void') lines.push(`    ${call};`, '    return nullptr;');
+  else if (f.ret === 'const char*') lines.push(`    return napi_args::text(env, ${call});`);
+  else lines.push(`    return napi_args::number(env, static_cast<double>(${call}));`);
+  lines.push('  } catch (const std::exception& e) {', '    return napi_args::fail(env, "ERR_NATIVE", e.what());',
+    '  } catch (...) {', `    return napi_args::fail(env, "ERR_NATIVE", "${f.name}: a native exception");`, '  }',
+    '}');
+  return lines.join('\n');
+}
+
+const typedName = (el: string) => ({ double: 'Float64Array', float: 'Float32Array', uint8_t: 'Uint8Array',
+  int32_t: 'Int32Array', uint32_t: 'Uint32Array' })[el]!;
+
+/** The header: the functions' declarations, their thunks, and THUNKS. */
+export function header(fns: Fn[], source: string): string {
+  const decl = (f: Fn) => `${f.ret} ${f.name}(${f.params.map((p) => `${p.type} ${p.name}`).join(', ')});`;
+  return [`// Generated by native/node/thunks.ts from ${source}: don't edit.`, '#pragma once',
+    '#include <exception>', '#include "napi_args.h"', '', 'extern "C" {', ...fns.map(decl), '}', '',
+    'namespace {', '', ...fns.map(thunk).flatMap((t) => [t, '']),
+    'struct Thunk {', '  const char* name;', '  napi_callback cb;', '};',
+    `const Thunk THUNKS[] = {${fns.map((f) => `{"${f.name}", th_${f.name}}`).join(', ')}};`, '', '}  // namespace',
+    ''].join('\n');
+}
+
+if (import.meta.main) {
+  const [api, prefix, out, ...skip] = process.argv.slice(2);
+  if (!api || !prefix || !out) {
+    process.stderr.write('usage: node native/node/thunks.ts <api.cpp> <prefix> <out.h> [skipped names...]\n');
+    process.exit(2);
+  }
+  const all = parse(fs.readFileSync(api, 'utf8'), prefix);
+  const fns = all.filter((f) => !skip.includes(f.name));
+  const refused = fns.filter((f) => !supported(f));
+  if (refused.length) {
+    process.stderr.write(`thunks.ts: no thunk for ${refused.map((f) => f.name).join(', ')} (skip them and bind `
+      + 'them by hand)\n');
+    process.exit(1);
+  }
+  if (!fns.length) {
+    process.stderr.write(`thunks.ts: no ${prefix} functions in ${api}\n`);
+    process.exit(1);
+  }
+  fs.writeFileSync(out, header(fns, api.slice(api.lastIndexOf('/') + 1)));
+}

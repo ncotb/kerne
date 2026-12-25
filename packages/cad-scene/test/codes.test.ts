@@ -31,10 +31,29 @@ test('codes: each builder\'s message from its data', () => {
     edges: [{ kind: 'misoriented', uses: [[2, 1], [3, 1]], on: [9] }] }),
   'not a closed, oriented manifold over its closed shells: 1 mesh edge (1 used twice the same way: on edge #9, by #2 '
     + 'and #3) and 1 vertex whose triangles aren\'t one fan; faces #2');
+  assert.equal(messageOf('mesh.notManifold', { open: 8, misoriented: 0, nonManifold: 0, vertices: 0, faces: [21, 23],
+    edges: [], apart: 8 }), 'not a closed, oriented manifold over its closed shells: 8 mesh edges (8 used once (8 of '
+    + 'them closed only by position, not by the model)); faces #21, #23');
   assert.equal(messageOf('smlib.retried', { retried: 3, improved: 2 }), '3 faces meshed badly in their shells, meshed '
     + 'again alone, unhealed, healed, with shorter edges or larger (2 better so)');
   assert.equal(messageOf('smlib.folded', { count: 4 }),
     '4 triangles SMLib made twice or folded back on themselves removed');
+  const unavailable = (kind: 'missing' | 'loadFailed' | 'apiVersion' | 'notNode', reason = '') =>
+    messageOf('smlib.nativeUnavailable', { kind, file: 'k.node', reason });
+  assert.deepEqual([unavailable('missing'), unavailable('notNode'), unavailable('apiVersion'),
+    unavailable('loadFailed', 'bad')], [
+    'SMLib meshed with its WebAssembly module, not its native build: no k.node for this platform',
+    'SMLib meshed with its WebAssembly module, not its native build: not in Node',
+    'SMLib meshed with its WebAssembly module, not its native build: k.node is of another API version: rebuild it '
+      + '(build.sh native)',
+    'SMLib meshed with its WebAssembly module, not its native build: k.node failed to load (bad)']);
+  assert.deepEqual((['missing', 'notNode', 'apiVersion', 'loadFailed'] as const).map((kind) =>
+    messageOf('occt.nativeUnavailable', { kind, file: 'o.node', reason: kind === 'loadFailed' ? 'bad' : '' })), [
+    'OCCT meshed with its WebAssembly module, not its native build: no o.node for this platform',
+    'OCCT meshed with its WebAssembly module, not its native build: not in Node',
+    'OCCT meshed with its WebAssembly module, not its native build: o.node is of another API version: rebuild it '
+      + '(build.sh native)',
+    'OCCT meshed with its WebAssembly module, not its native build: o.node failed to load (bad)']);
   assert.equal(messageOf('smlib.memoryCoarsened', { budget: 2 ** 31, estimate: 1.5 * 2 ** 30, from: 0.1, to: 0.4237 }),
     'SMLib: the part\'s estimated memory passed its budget (2.00 GiB, memoryBudget), so it was meshed at a linear '
     + 'deflection of 0.424 mm, not 0.1 mm (1.50 GiB estimated)');
@@ -61,7 +80,7 @@ test('codes: each builder\'s message from its data', () => {
     '2 B-rep parts not meshed: the backend (b) takes step, not B-rep models (cad-brep)');
   const fails = 'the analysis target (a face in error, a mesh not a closed manifold where the target says so, or no '
     + 'mesh), so ';
-  const none = 'nothing is written (as --all-or-nothing asks): ';
+  const none = 'nothing is written (the export refused): ';
   assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: [{ part: 0, id: 41 }], written: false }),
     `1 part fails ${fails}${none}#41`);
   const parts11 = Array.from({ length: 11 }, (_, i) => (i === 1 ? { part: i } : { part: i, id: 100 + i }));
@@ -73,6 +92,10 @@ test('codes: each builder\'s message from its data', () => {
     `1 part fails ${fails}it is written without meshes: #41`);
   assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: parts11.slice(0, 2), written: true }),
     `2 parts fail ${fails}they are written without meshes: #100, #part 1`);
+  assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: parts11.slice(0, 2), written: true,
+    meshes: true }), `2 parts fail ${fails}they are written with their meshes all the same: #100, #part 1`);
+  assert.equal(messageOf('target.partsFailing', { target: 'analysis', parts: [{ part: 0, id: 41 }], written: true,
+    meshes: false }), `1 part fails ${fails}it is written without meshes: #41`);
   assert.equal(messageOf('pool.oracleFailed', { error: 'E: x' }),
     'the area oracle (cad-oracle) failed to load, cad-scene\'s used: E: x');
   assert.equal(messageOf('pool.measureFailed', { error: 'E: y', code: 'timeout' }),
@@ -100,18 +123,53 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
   // Every code has a builder (healing's: heal-codes.test.ts; the importers': import-codes.test.ts; the exporters':
   // export-codes.test.ts; tess-kerne's: kerne-codes.test.ts).
   assert.deepEqual(Object.keys(DIAGNOSTIC_MESSAGES).filter((k) => !/^(heal|import|export|kerne)\./.test(k))
-    .sort(), ['build.warning', 'face.noTriangles', 'face.verdict', 'fallback.faces',
+    .sort(), ['appearance.firstOfSeveral', 'appearance.malformed', 'appearance.noMatch', 'appearance.otherModel',
+    'appearance.unwritable',
+    'appearance.version', 'build.warning', 'face.noTriangles', 'face.verdict', 'fallback.faces',
     'fallback.failedToo', 'fallback.noBetter', 'fallback.part', 'fallback.wire', 'mesh.areaOff',
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
     'mesh.partFailed',
     'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'occt.curvesNoPolygon',
-    'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.printed', 'occt.printedLeftOut', 'pool.judgeFailed',
+    'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.nativeUnavailable', 'occt.printed', 'occt.printedLeftOut',
+    'pool.judgeFailed',
     'pool.measureFailed',
     'pool.oracleFailed', 'pool.recordInputsFailed',
-    'smlib.folded', 'smlib.memoryCoarsened', 'smlib.memoryRefused', 'smlib.retried', 'smlib.tessellateStatus',
+    'smlib.folded', 'smlib.memoryCoarsened', 'smlib.memoryRefused', 'smlib.nativeUnavailable', 'smlib.retried',
+    'smlib.tessellateStatus',
     'target.partsFailing', 'target.summary',
     'tessellation.brepRefused', 'tessellation.failed']);
+});
+
+test('codes: the appearance file\'s messages from their data', () => {
+  const m = messageOf;
+  assert.equal(m('appearance.malformed', { at: '', reason: 'json' }), 'the appearance file isn\'t JSON');
+  assert.equal(m('appearance.malformed', { at: 'kerne', reason: 'notAppearance' }),
+    'the appearance file isn\'t an appearance file (no "kerne": "appearance") at kerne');
+  assert.equal(m('appearance.malformed', { at: 'overrides', reason: 'notList' }),
+    'the appearance file has no list of overrides at overrides');
+  assert.equal(m('appearance.malformed', { at: 'overrides[1].hidden', reason: 'type' }),
+    'the appearance file has a value of the wrong type at overrides[1].hidden');
+  assert.equal(m('appearance.malformed', { at: 'overrides[0].alpha', reason: 'range' }),
+    'the appearance file has an alpha outside 0 to 1 at overrides[0].alpha');
+  assert.equal(m('appearance.malformed', { at: 'overrides[0].colour', reason: 'unknown' }),
+    'the appearance file has a field it doesn\'t take at overrides[0].colour');
+  assert.equal(m('appearance.version', { version: '2', supported: [1] }),
+    'the appearance file\'s version 2 isn\'t read (only 1)');
+  assert.equal(m('appearance.otherModel', { name: 'm.stp' }), 'the appearance file was made on m.stp, not this one: '
+    + 'its keys may name other nodes, or none');
+  assert.equal(m('appearance.otherModel', {}), 'the appearance file was made on another model, not this one: its keys '
+    + 'may name other nodes, or none');
+  assert.equal(m('appearance.noMatch', { key: 'A/B:3' }), 'appearance: A/B:3 names no node of the model, its override '
+    + 'left out');
+  assert.equal(m('appearance.firstOfSeveral', { key: 'A/B', segment: 'B', count: 3 }),
+    'appearance: A/B: B is the first of 3 of that name (B:2 the second)');
+  assert.equal(m('appearance.unwritable', { what: 'faceHidden', count: 1 }), '1 hidden face written shown: the '
+    + 'formats have no hiding of one face of a placed part');
+  assert.equal(m('appearance.unwritable', { what: 'faceHidden', count: 2 }), '2 hidden faces written shown: the '
+    + 'formats have no hiding of one face of a placed part');
+  assert.equal(m('appearance.unwritable', { what: 'triangleEdges', count: 1 }), 'triangle edges aren\'t written: the '
+    + 'formats have no such setting');
 });
 
 test('codes: the mesh notes\' and the tessellation\'s messages from their data', () => {
@@ -174,6 +232,12 @@ test('codes: the verdicts\' and the fallback\'s messages from their data', () =>
     sampled: true }] }),
     'face #3: up to 0.5 mm off its surface where sampled, past 0.1; its normals up to 45 deg off where sampled, '
     + 'past 15 (a\'s mesh; an error under the rendering target\'s limits, so withheld)');
+  assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion:
+    'crit-edge-distance', value: 0.3, limit: 0.1, sampled: true, edge: 12 }, { criterion: 'crit-edge-distance',
+    value: 0.2, limit: 0.1 }], fallback: { by: 'b', criteria: ['crit-edge-distance'] } }),
+    'face #3: its edge #12 up to 0.3 mm off its curve where sampled, past 0.1; its edge up to 0.2 mm off its curve, '
+    + 'past 0.1 (a\'s mesh; an error under the rendering target\'s limits, so withheld); the fallback\'s (b) mesh of '
+    + 'it is in error too (an edge off its curve past the linear deflection)');
   assert.equal(m('face.verdict', { face: 3, target, error: true, by: 'a', findings: [{ criterion: 'crit-manifold',
     value: 2 }], kept: true }),
     'face #3: 2 edges not manifold or not sewn (a\'s mesh; an error under the rendering target\'s limits, kept as '

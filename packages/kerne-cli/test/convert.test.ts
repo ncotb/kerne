@@ -9,8 +9,8 @@ import { PassThrough, Readable } from 'node:stream';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import * as THREE from 'three';
-import { CHECK, coded, type Diagnostic, type ExportView, exportView, hasCode, type Mesh, meshDeflections, type Scene,
-  TARGETS, tessellateScene } from '@ncotb/cad-scene';
+import { CHECK, coded, type Diagnostic, type ExportView, exportView, failingParts, hasCode, type Mesh,
+  meshDeflections, notManifoldParts, type Scene, TARGETS, tessellateScene } from '@ncotb/cad-scene';
 import { glb } from '@ncotb/gltf-export';
 import { exportStep, StepTessellator } from '@ncotb/step-export';
 import { importStep, readMeshRecords } from '@ncotb/step-import';
@@ -19,17 +19,32 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { KerneTessellator } from '@ncotb/tess-kerne';
 import { SmlibTessellator } from '@ncotb/kerne-smlib';
 import { KernePool } from '@ncotb/kerne-workers';
-import { exportMeshesOf, failedParts, failingParts, fallbackOf, listed, notManifoldParts, convert, type ConvertProgress,
-  type ConvertSummary, partsToMesh, summaryText } from '../src/convert.ts';
+import { exportMeshesOf, failedParts, fallbackOf, listed, convert, type ConvertProgress, type ConvertSummary,
+  partsToMesh, summaryText } from '../src/convert.ts';
 import { type RefusalCode, refusalMessage } from '../src/refusals.ts';
 import { assembly, kerneBuilt, cube, load, loadFile, NONE, refusal, refusedWith, root, run, saidWith, sink, skip,
   smlibBuilt, tmp, triangles, wireframe } from './convert-helpers.ts';
 import { oracleHere } from '@ncotb/kerne-workers';
+import { init as initGeom } from '@ncotb/cad-geom';
+import { init as initOracle } from '@ncotb/cad-oracle';
 
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
 await oracleHere();
 
 type Run = Awaited<ReturnType<typeof run>>;
+
+/**
+ * A run in a process of its own (the bin), where --run-as is the first load of cad-geom's and cad-oracle's modules (in
+ * this one they're loaded already): its exit code, and its summary (--summary-json) where it wrote one.
+ */
+function apart(args: string[]): { code: number | null; summary?: ConvertSummary } {
+  const json = path.join(tmp, `apart-${process.pid}.json`);
+  fs.rmSync(json, { force: true });
+  const r = spawnSync(process.execPath, [path.join(import.meta.dirname, '../bin/kerne-cli.ts'), 'convert', ...args,
+    '--summary-json', json, '-q'], { encoding: 'utf8' });
+  return { code: r.status, ...fs.existsSync(json)
+    ? { summary: JSON.parse(fs.readFileSync(json, 'utf8')) as ConvertSummary } : {} };
+}
 /** A run's parts: all, tessellated (absent: not meshed), with B-rep models, placed; and its triangles. */
 const counted = (r: Run) => { const d = r.summary!; return [d.parts.total, d.parts.tessellated, d.parts.brep,
   d.parts.placed, d.triangles]; };
@@ -168,8 +183,8 @@ test('convert: --strict exits 3 when a part fails, with the output written', { s
   assert.deepEqual(counted(lax).slice(0, 3), [1, 0, 1]);
   fs.rmSync(out);
   assert.equal((await run([broken, '-o', out, '-j', '0', '--strict'])).code, 3);
-  // Nothing to draw: a .gltf without a buffer, so no .bin.
-  assert.equal((await run([broken, '-o', path.join(tmp, 'empty.gltf'), '-j', '0'])).code, 0);
+  // Nothing to draw: a .gltf without a buffer, so no .bin even when asked for.
+  assert.equal((await run([broken, '-o', path.join(tmp, 'empty.gltf'), '-j', '0', '--gltf-separate-bin'])).code, 0);
   assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'empty.gltf'), 'utf8')).buffers, undefined);
   assert.ok(!fs.existsSync(path.join(tmp, 'empty.bin')));
   // (A GLB with nothing to draw: no meshes.)
@@ -186,14 +201,68 @@ test('convert: --run-as reaches tess-kerne, in the pool and on the main thread: 
   + 'loaded, the WebAssembly module, each part warned of; wasm, nothing said', { skip }, async () => {
   const binding = path.join(root, 'packages/tess-kerne/dist', `tess_kerne-${process.platform}-${process.arch}.node`);
   const out = path.join(tmp, 'runas.glb');
-  const warned = (r: Run) => r.summary!.diagnostics.list.filter((d) => d.code === 'kerne.nativeUnavailable').length;
+  const warned = (r: { summary?: ConvertSummary }) => r.summary!.diagnostics.list
+    .filter((d) => d.code === 'kerne.nativeUnavailable').length;
+  // (Each in a process of its own: this one's cad-geom and cad-oracle are one build already. Native only where
+  // theirs are built, else refused before meshing.)
+  const helpers = ['cad-geom', 'cad-oracle'].every((p) => fs.existsSync(path.join(root, 'packages', p, 'dist',
+    `${p.replace('-', '_')}-${process.platform}-${process.arch}.node`)));
   for (const j of ['0', '1']) {
-    const n = await run([cube, '-o', out, '--run-as', 'native', '--fallback', 'none', '-j', j]);
-    assert.equal(n.code, 0);
-    assert.equal(warned(n), fs.existsSync(binding) ? 0 : 1, `-j ${j}`);
-    const w = await run([cube, '-o', out, '--run-as', 'wasm', '--fallback', 'none', '-j', j]);
+    const n = apart([cube, '-o', out, '--run-as', 'native', '--fallback', 'none', '-j', j]);
+    if (helpers) {
+      assert.equal(n.code, 0);
+      assert.equal(warned(n), fs.existsSync(binding) ? 0 : 1, `-j ${j}`);
+    } else assert.equal(n.code, 2);
+    const w = apart([cube, '-o', out, '--run-as', 'wasm', '--fallback', 'none', '-j', j]);
     assert.deepEqual([w.code, warned(w)], [0, 0]);
   }
+});
+
+test('convert: --run-as reaches SMLib and, here and in the workers, cad-geom and cad-oracle: wasm, nothing said, '
+  + 'whatever the backend; native where cad-geom\'s or cad-oracle\'s binding isn\'t built refused, saying which',
+  { skip }, async () => {
+  const out = path.join(tmp, 'runas-all.glb');
+  const warned = (r: { summary?: ConvertSummary }) => r.summary!.diagnostics.list
+    .filter((d) => d.code === 'smlib.nativeUnavailable').length;
+  const w = apart([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '--run-as', 'wasm', '-j', '1']);
+  assert.deepEqual([w.code, warned(w)], [0, 0]);
+  // (The summary says the builds here and in the pool's workers, which said them as they started.)
+  const wasm = { geom: 'wasm', oracle: 'wasm' };
+  assert.deepEqual(w.summary!.builds, { here: wasm, workers: wasm });
+  // Not asked: this process's defaults here, the workers' not said; on this thread (-j 0) no workers either way.
+  const plain = apart([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '-j', '1']).summary!.builds!;
+  assert.equal(plain.workers, undefined);
+  assert.deepEqual(apart([cube, '-o', out, '-b', 'smlib', '--fallback', 'none', '--run-as', 'wasm', '-j', '0'])
+    .summary!.builds, { here: wasm });
+  // (Any backend takes it now: OCCT's run has cad-geom and cad-oracle as asked.)
+  assert.equal(apart([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', 'wasm', '-j', '1']).code, 0);
+  const binding = (p: string, f: string) => fs.existsSync(path.join(root, 'packages', p, 'dist',
+    `${f}-${process.platform}-${process.arch}.node`));
+  const missing = !binding('cad-geom', 'cad_geom') ? 'cad-geom' : !binding('cad-oracle', 'cad_oracle') ? 'cad-oracle'
+    : undefined;
+  // (Here, so the refusal's data can be read: asking native, a binding missing is said before this thread's build.)
+  if (missing) {
+    const n = await run([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', 'native', '-j', '1']);
+    assert.deepEqual(refusal(n), [2, 'build', { module: missing, asked: 'native', ranAs: 'wasm', why: 'binding' }]);
+  } else {
+    assert.equal(apart([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', 'native', '-j', '1']).code, 0);
+  }
+});
+
+test('convert: two runs in one process asking different builds: the one this thread\'s cad-geom and cad-oracle '
+  + 'already are meshes, the other refused, saying the thread\'s build', { skip }, async () => {
+  const out = path.join(tmp, 'runas-thread.glb');
+  // (This thread's modules: what its plain loads answer, loaded at the file's start.)
+  const geom = (await initGeom()).ranAs, oracle = (await initOracle()).ranAs;
+  const other = geom === 'native' ? 'wasm' : 'native';
+  const same = await run([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', geom, '-j', '1']);
+  assert.deepEqual(oracle === geom ? same.code : refusal(same), oracle === geom ? 0
+    : [2, 'build', { module: 'cad-oracle', asked: geom, ranAs: oracle, why: 'thread' }]);
+  const refused = await run([cube, '-o', out, '-b', 'occt', '--fallback', 'none', '--run-as', other, '-j', '1']);
+  const unbuilt = other === 'native' && !fs.existsSync(path.join(root, 'packages/cad-geom/dist',
+    `cad_geom-${process.platform}-${process.arch}.node`));
+  assert.deepEqual(refusal(refused), [2, 'build', { module: 'cad-geom', asked: other,
+    ranAs: unbuilt ? 'wasm' : geom, why: unbuilt ? 'binding' : 'thread' }]);
 });
 
 test('convert: wireframe curves on request; --workers 0 starts no worker, -j 1 one per backend',
@@ -380,8 +449,8 @@ test('convert: smlib', { skip: skip || (!smlibBuilt && 'kerne-smlib not built') 
 // minAngle; --keep-failing keeps a face failed by construction, seen as meshed: conical-surface's face #77 at a
 // deflection of 1.2e-6 mm, past its point cap (it meshes within the cap from 3e-6 up), whatever the mesher's other
 // failures.
-test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt && 'tess-kerne not built') },
-  async () => {
+test('convert: kerne, --min-angle, --cap-ceiling, --keep-failing',
+  { skip: skip || (!kerneBuilt && 'tess-kerne not built') }, async () => {
   const expected = async (minAngle?: number) => {
     const tess = new KerneTessellator();
     await tess.init();
@@ -405,6 +474,15 @@ test('convert: kerne, --min-angle, --keep-failing', { skip: skip || (!kerneBuilt
       workers, ...NONE]);
     assert.equal(m.code, 0, m.stderr);
     assert.deepEqual(new Uint8Array(fs.readFileSync(out)), none, `--min-angle 0, workers ${workers}`);
+  }
+  // --cap-ceiling reaches tess-kerne, in the pool and here: faces at their point cap (kept as defects under
+  // rendering), more of them under a ceiling of 1 triangle than of 20.
+  for (const workers of ['1', '0']) {
+    const capped = async (...flags: string[]) => saidWith(await run([assembly, '-o', out, '-b', 'kerne', '--fallback',
+      'none', '-j', workers, ...NONE, ...flags]), 'mesh.keptDefects').reduce((n, d) => n
+      + d.data.defects.filter((f) => f.capped).length, 0);
+    const [one, twenty] = [await capped('--cap-ceiling', '1'), await capped('--cap-ceiling', '20')];
+    assert.ok(one > twenty && twenty > 0, `workers ${workers}: ${one}, ${twenty}`);
   }
   // HEAD_BACK.stp #593 under analysis: kerne's faces in error withheld, the part failing; either switch keeps them.
   if (fs.existsSync(overArea)) {
@@ -467,11 +545,11 @@ test('convert: usage errors and failures', async () => {
   await usage([], 'inputs', { given: 0 });
   await usage([input], 'noOutput', {});
   await usage([input, '-o', '-'], 'stdoutNeedsFormat', {});
-  await usage([input, '-o', path.join(tmp, 'x.obj')], 'formatFromName', { name: '.obj' });
+  await usage([input, '-o', path.join(tmp, 'x.ply')], 'formatFromName', { name: '.ply' });
   // (three.js JSON, removed.)
   await usage([input, '-o', path.join(tmp, 'x.json')], 'formatFromName', { name: '.json' });
   await usage([input, '-o', scratch, '-f', 'threejs'], 'unknownFormat', { format: 'threejs' });
-  await usage([input, '-o', scratch, '-f', 'stl'], 'unknownFormat', { format: 'stl' });
+  await usage([input, '-o', scratch, '-f', 'ply'], 'unknownFormat', { format: 'ply' });
   await usage([input, '-o', scratch, '-b', 'nope'], 'notAllowed', { option: 'backend', given: 'nope',
     allowed: ['occt', 'smlib', 'kerne'] });
   await usage([input, '-o', scratch, '--encoding', 'ebcdic'], 'notAllowed', { option: 'encoding', given: 'ebcdic',
@@ -489,7 +567,8 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', scratch, '--unit', 'furlong'], 'notAllowed', { option: 'unit', given: 'furlong',
     allowed: ['mm', 'cm', 'm', 'in', 'ft'] });
   // Options renamed or removed since 0.1.0 are unknown.
-  for (const old of ['--edges', '--curves', '--gltf-no-edges', '--gltf-faces-only', '--gltf-unlit-lines']) {
+  for (const old of ['--edges', '--curves', '--gltf-no-edges', '--gltf-faces-only', '--gltf-unlit-lines',
+    '--gltf-embed']) {
     await unknown([input, '-o', scratch, old]);
   }
   await unknown([input, '-o', scratch, '--angular', '10']);
@@ -497,7 +576,7 @@ test('convert: usage errors and failures', async () => {
   await usage([input, '-o', scratch, '-j', '1.5'], 'badNumber', { option: 'workers', rule: 'whole' });
   await usage([input, '-o', scratch, '--timeout=-3'], 'badNumber', nonNegative('timeout'));
   await usage([input, '-o', scratch, '--cache-size', '5'], 'needs', { option: 'cache-size', needs: 'cache' });
-  for (const f of [['--min-angle', '5'], ['--keep-failing'], ['--run-as', 'native']]) {
+  for (const f of [['--min-angle', '5'], ['--cap-ceiling', '1000'], ['--keep-failing']]) {
     const needs = { option: f[0]!.slice(2), needs: 'kerne' };
     await usage([input, '-o', scratch, '-b', 'occt', ...f], 'needs', needs);
     // (SMLib's fallback is tess-kerne by default, which takes them.)
@@ -509,6 +588,9 @@ test('convert: usage errors and failures', async () => {
   }
   await usage([input, '-o', scratch, '-b', 'kerne', '--min-angle', '31'], 'badNumber', atMost('min-angle', 30));
   await usage([input, '-o', scratch, '-b', 'kerne', '--min-angle=-1'], 'badNumber', nonNegative('min-angle'));
+  await usage([input, '-o', scratch, '--cap-ceiling', '0'], 'badNumber', positive('cap-ceiling'));
+  await usage([input, '-o', scratch, '--cap-ceiling', 'x'], 'badNumber', positive('cap-ceiling'));
+  await usage([input, '-o', scratch, '--cap-ceiling', '1.5'], 'badNumber', { option: 'cap-ceiling', rule: 'whole' });
   await usage([input, '-o', scratch, '-b', 'kerne', '--keep-failing', '--cache', tmp], 'together',
     { options: ['keep-failing', 'cache'] });
   await usage([input, '-o', scratch, '-b', 'kerne', '--fallback', 'kerne'], 'fallbackIsBackend', { backend: 'kerne' });
@@ -596,9 +678,11 @@ test('convert: STEP, the same as the library, nothing meshed; --step-meshes mesh
       proven.set(rd.str(brep, 'name')!, worst === 0 ? undefined : worst);
     }
     assert.equal(proven.size, back.parts.length);
+    // The stated chordal deviation takes the faces' edges too (tess-kerne bounds each edge's polyline), whose records
+    // the file's text form doesn't carry: every part's faces proven here, so each states one, at least their worst.
     for (const part of back.parts) {
       const want = proven.get(part.name), got = part.meshesFromFile![0]!.statedAccuracy?.chordal;
-      assert.ok(want === undefined ? got === undefined : Math.abs(got! - want) <= 1e-9 * want, `${part.name}: ${got}`);
+      assert.ok(want !== undefined && got !== undefined && got >= want * (1 - 1e-9), `${part.name}: ${want} ${got}`);
     }
     // Converted again under the same target and limits: a part whose mesh's records cover every face of its model,
     // each distance and angle measured, nothing withheld, writes that mesh from the file, unmeshed; the others are
@@ -774,12 +858,22 @@ test('convert: --describe-target prints a target\'s levels, meshing limits and f
   // A target, or what applies under one, for STEP's exact geometry, which meshes nothing; the two opt-ins together.
   const stp = path.join(tmp, 'x.stp'), glb = path.join(tmp, 'x.glb');
   for (const [args, option] of [[['--target', 'rendering'], 'target'], [['--manufacturing'], 'manufacturing'],
-    [['--all-or-nothing'], 'all-or-nothing'], [['--keep-failing-faces'], 'keep-failing-faces']] as const) {
+    [['--all-or-nothing'], 'all-or-nothing'], [['--keep-failing-faces'], 'keep-failing-faces'],
+    [['--failing-parts', 'write'], 'failing-parts']] as const) {
     assert.deepEqual(refusal(await run([cube, '-o', stp, ...args])), [1, 'needs', { option, needs: 'meshes' }],
       args.join(' '));
   }
   assert.deepEqual(refusal(await run([cube, '-o', glb, '--all-or-nothing', '--keep-failing-faces'])),
     [1, 'together', { options: ['all-or-nothing', 'keep-failing-faces'] }]);
+  assert.deepEqual(refusal(await run([cube, '-o', glb, '--failing-parts', 'refuse', '--keep-failing-faces'])),
+    [1, 'together', { options: ['failing-parts refuse', 'keep-failing-faces'] }]);
+  assert.deepEqual(refusal(await run([cube, '-o', glb, '--all-or-nothing', '--failing-parts', 'write'])),
+    [1, 'together', { options: ['all-or-nothing', 'failing-parts write'] }]);
+  assert.deepEqual(refusal(await run([cube, '-o', glb, '--failing-parts', 'skip'])), [1, 'notAllowed',
+    { option: 'failing-parts', given: 'skip', allowed: ['leave-out', 'refuse', 'write'] }]);
+  // (With --all-or-nothing, refuse is the same.)
+  assert.notEqual(refusal(await run([cube, '-o', glb, '--all-or-nothing', '--failing-parts', 'refuse']))?.[1],
+    'together');
   // Synonyms that disagree, each named as given; a profile no profile's name.
   for (const [args, code, data] of [
     [['--manufacturing', '--target', 'analysis'], 'targets', { targets: ['manufacturing', 'target analysis'] }],
@@ -844,6 +938,20 @@ test('convert: the target by format (glTF rendering, 3MF and STEP with --step-me
     assert.equal(all.code, 4, all.stderr);
     assert.ok(!fs.existsSync(out));
     assert.deepEqual(partsFailing(all), [['error', 'analysis', ['number'], false]]);
+    // --failing-parts: refuse as --all-or-nothing; leave-out the default; write, the part kept with its mesh (here
+    // every face withheld: nothing to draw), said so.
+    const refused = await run([cube, '-o', out, '-b', 'occt', '--analysis', '--failing-parts', 'refuse', '-j',
+      workers]);
+    assert.deepEqual([refused.code, fs.existsSync(out), partsFailing(refused)], [4, false,
+      [['error', 'analysis', ['number'], false]]]);
+    assert.equal((await run([cube, '-o', out, '-b', 'occt', '--analysis', '--failing-parts', 'leave-out', '-j',
+      workers])).code, 0);
+    assert.deepEqual(fs.readFileSync(out), bytes);
+    const w = await run([cube, '-o', out, '-b', 'occt', '--analysis', '--failing-parts', 'write', '-j', workers]);
+    assert.deepEqual([w.code, partsFailing(w), saidWith(w, 'target.partsFailing')[0]?.data.meshes], [0,
+      [['warning', 'analysis', ['number'], true]], true]);
+    assert.equal((await run([cube, '-o', out, '-b', 'occt', '--analysis', '--failing-parts', 'write', '--strict', '-j',
+      workers])).code, 3);
     // --keep-failing-faces: the faces kept, each still an error, the part whole and passing.
     const k = await run([cube, '-o', out, '-b', 'occt', '--target', 'analysis', '--keep-failing-faces', '--strict',
       '-j', workers]);

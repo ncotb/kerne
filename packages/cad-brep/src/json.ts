@@ -7,20 +7,31 @@ import { type BrepData, rowCount } from './data.ts';
 import * as decode from './decode.ts';
 import type { Body, Copy, Curve, Edge, Face, Item, PartInfo, Shell, Surface, Vertex } from './types.ts';
 
+/** A model as JSON: its part's values and every table's rows, decoded, in row order (references are row indices). */
 export interface BrepJson extends PartInfo {
+  /** Always 'cad-brep'. */
   format: 'cad-brep';
+  /** The curve rows. */
   curves: Curve[];
+  /** The surface rows. */
   surfaces: Surface[];
+  /** The vertex rows. */
   vertices: Vertex[];
+  /** The edge rows. */
   edges: Edge[];
+  /** The face rows, each with its loops and their coedges. */
   faces: Face[];
+  /** The shell rows. */
   shells: Shell[];
+  /** The body rows. */
   bodies: Body[];
+  /** The item rows: the part's roots. */
   items: Item[];
   /** Baked copies' fresh ids; absent where there are none. */
   copies?: Copy[];
 }
 
+/** A model's rows as JSON, in its canonical forms. */
 export function brepToJson(d: BrepData): BrepJson {
   const all = <T>(table: Parameters<typeof rowCount>[1], f: (d: BrepData, k: number) => T) =>
     Array.from({ length: rowCount(d, table) }, (_, k) => f(d, k));
@@ -30,6 +41,10 @@ export function brepToJson(d: BrepData): BrepJson {
     items: all('item', decode.item), ...(rowCount(d, 'copy') ? { copies: all('copy', decode.copy) } : {}) };
 }
 
+/**
+ * The model a BrepJson describes, built again (BrepBuilder): `brepFromJson(brepToJson(d))` has d's bytes.
+ * @throws TypeError where `format` isn't 'cad-brep', and whatever the builder throws on rows it refuses.
+ */
 export function brepFromJson(j: BrepJson): BrepData {
   if (j.format !== 'cad-brep') throw new TypeError(`format ${JSON.stringify(j.format)}, not cad-brep`);
   const b = new BrepBuilder({ ...j.uncertainty === undefined ? {} : { uncertainty: j.uncertainty },

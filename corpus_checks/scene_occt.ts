@@ -19,6 +19,7 @@ import { corpusDir, corpusFiles, shortName, judgeHere } from './corpus.ts';
 import { triageJob } from '../packages/kerne-workers/src/triage-job.ts';
 import { addInto, type FileCheck, importProgress, runFiles } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
+import { buildsLine, kerneOptions } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -82,7 +83,7 @@ export const check: FileCheck<undefined, Tallies> = {
     maxBytes = Number(args[1] ?? 5) * 1e6;
     occt = await loadOcct();
     tess = new OcctTessellator();
-    await tess.init();
+    await tess.init(kerneOptions());
   },
   async file(f, _job, ctx) {
     const A = fresh(), { totals, rows } = A;
@@ -212,6 +213,7 @@ export const check: FileCheck<undefined, Tallies> = {
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
+  console.log(await buildsLine(['kerne-occt']));
   const all = fresh(), { totals, rows } = all;
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
     argv, (f, out) => {

@@ -20,6 +20,7 @@ import { corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+import { backendOptions, buildsLine, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -143,9 +144,9 @@ export const check: FileCheck<undefined, Result> = {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
-    tess = new PooledTessellator(new KernePool({
+    tess = new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-        export: 'OcctTessellator' }, workers }));
+        export: 'OcctTessellator', ...backendOptions('kerne-occt') }, workers }));
     await tess.init();
   },
   async file(f) {
@@ -189,6 +190,7 @@ export const check: FileCheck<undefined, Result> = {
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
+  console.log(await buildsLine(['kerne-occt']));
   const maxMb = Number(argv[1] ?? 1000);
   const all = fresh();
   const t0 = Date.now();

@@ -38,7 +38,7 @@ import { fixesNamed, type JobRunner, poolHealer } from '../packages/cad-heal/src
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { init, Oracle, type OracleModule, trusted } from '../packages/cad-oracle/src/index.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
-import { backendOptions, runAsLine } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 import { failedCauseKeys, failedCauses } from './kerne_causes.ts';
 import { runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
@@ -126,9 +126,9 @@ export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
-    const pool = (pkg?: string, cls?: string) => new PooledTessellator(new KernePool({ ...pkg ? { backend: {
-      module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls!, ...backendOptions(pkg) },
-    cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS } : {}, workers: meshWorkers }));
+    const pool = (pkg?: string, cls?: string) => new PooledTessellator(new KernePool({ ...poolBuilds(),
+      ...pkg ? { backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls!,
+        ...backendOptions(pkg) }, cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS } : {}, workers: meshWorkers }));
     if (backends.includes('occt') || hybrid) pools.occt = pool('kerne-occt', 'OcctTessellator');
     if (backends.includes('smlib')) pools.smlib = pool('kerne-smlib', 'SmlibTessellator');
     if (backends.includes('kerne')) pools.kerne = pool('tess-kerne', 'KerneTessellator');
@@ -334,7 +334,9 @@ function merge(all: Result, r: Result) {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader(backends.includes('kerne') ? runAsLine() : undefined));
+  console.log(await checkHeader(undefined, { backends: [...backends.includes('kerne') ? ['tess-kerne' as const] : [],
+    ...backends.includes('smlib') ? ['kerne-smlib' as const] : [],
+    ...backends.includes('occt') || hybrid ? ['kerne-occt' as const] : []] }));
   const all = fresh(), failed: string[] = [];
   const t0 = performance.now();
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((p) => ({ path: p, job: undefined })),

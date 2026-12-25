@@ -145,6 +145,16 @@ function facesMeshed(r: TessellationResult): number[] {
 }
 
 /**
+ * A backend's failure as a result to judge; a MeshJudgeError or AreaOracleError (no mesh judge or area oracle on the
+ * thread) rethrown, a host's wiring bug that must stop the run, never read as the backend's failure.
+ */
+const failure = (e: unknown): Error => {
+  if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
+  if (e instanceof GeometryError && e.code === 'notReady') throw e;
+  return e instanceof Error ? e : new Error(String(e));
+};
+
+/**
  * The primary tessellator, and where the request's target sends a face of its result to the fallback (wantsFallback)
  * or the primary failed the part, the fallback's too, each face's mesh chosen by the target (byTarget, the package's
  * README.md: choosing a mesh). The result says which (`backend`, `meshedBy`), with a warning naming what was wrong
@@ -155,18 +165,13 @@ function facesMeshed(r: TessellationResult): number[] {
  * (to join by), which the result keeps only if the request asked (records always: a target's choice is made by them).
  * Both start at init (a worker pool starts one worker then, the rest as requests come).
  */
-/**
- * A backend's failure as a result to judge; a MeshJudgeError or AreaOracleError (no mesh judge or area oracle on the
- * thread) rethrown, a host's wiring bug that must stop the run, never read as the backend's failure.
- */
-const failure = (e: unknown): Error => {
-  if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
-  if (e instanceof GeometryError && e.code === 'notReady') throw e;
-  return e instanceof Error ? e : new Error(String(e));
-};
-
 export class FallbackTessellator implements Tessellator {
+  /** The backend asked first, for every part. */
   readonly primary: Tessellator;
+  /**
+   * The backend asked where the target sends a face of the primary's to it or the primary failed the part, and for
+   * wireframe curves and points the primary's result lacks.
+   */
   readonly fallback: Tessellator;
 
   /** Whether results are joined (joinResult) before they're judged; tessellateScene's `join` should agree. */
@@ -208,6 +213,10 @@ export class FallbackTessellator implements Tessellator {
     this.triage = opts.triage;
   }
 
+  /**
+   * The two backends' infos combined: `backends` names both; formats and support both have; the options and
+   * analysis that change either's meshes.
+   */
   get info(): TessellatorInfo {
     const p = this.primary.info, f = this.fallback.info;
     return {
@@ -222,6 +231,8 @@ export class FallbackTessellator implements Tessellator {
       ...(p.readsAnalysis || f.readsAnalysis ? { readsAnalysis: true } : {}),
       ...(p.meshOptions || f.meshOptions ? { meshOptions: { ...p.meshOptions,
         ...Object.fromEntries(Object.entries(f.meshOptions ?? {}).map(([k, v]) => [`fallback.${k}`, v])) } } : {}),
+      ...(p.builds || f.builds ? { builds: { ...p.builds,
+        ...Object.fromEntries(Object.entries(f.builds ?? {}).map(([k, v]) => [`fallback.${k}`, v])) } } : {}),
     };
   }
 
@@ -442,6 +453,7 @@ export class FallbackTessellator implements Tessellator {
     return (this.primary.memoryBytes?.() ?? 0) + (this.fallback.memoryBytes?.() ?? 0);
   }
 
+  /** Disposes both backends. */
   dispose(): void {
     this.primary.dispose();
     this.fallback.dispose();

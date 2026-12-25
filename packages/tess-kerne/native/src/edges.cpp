@@ -301,27 +301,38 @@ bool refine(const Geom& g, double a, double b, const Criteria& k, std::vector<do
 /** Parameters from t0 to t1 (either way round), each span within the criteria; a closed edge in at least 3 spans. */
 std::vector<double> sample(const Geom& g, double t0, double t1, bool closed, const Criteria& k, Status& status) {
   double lo = std::min(t0, t1), hi = std::max(t0, t1);
-  std::vector<double> cuts;
-  g.breaks(lo, hi, cuts);
-  if (closed) cuts.insert(cuts.end(), {lo + (hi - lo) / 3, lo + 2 * (hi - lo) / 3});
-  std::sort(cuts.begin(), cuts.end());
+  std::vector<double> breaks;
+  g.breaks(lo, hi, breaks);
+  std::sort(breaks.begin(), breaks.end());
   // A break at the last kept one or at the range's end in 3D, within the coordinates' rounding, is that point: a
   // B-spline's knot 1e-13 from where its vertex inverts (LMP1 #505096's, 3e-14 off) would make a span of rounding,
   // a spike in (u, v) that refinement beside it runs into.
   const Vec3 end = g.at(hi);
   auto one = [](Vec3 x, Vec3 y) { return norm(x - y) <= 1e-12 * (1 + std::fmax(norm(x), norm(y))); };
-  std::vector<double> t{lo};
-  bool ok = true;
-  double a = lo;
+  std::vector<double> cuts{lo};
   Vec3 pa = g.at(lo);
-  for (double b : cuts) {
-    if (!(b > a) || !(b < hi)) continue;
+  for (double b : breaks) {
+    if (!(b > cuts.back()) || !(b < hi)) continue;
     const Vec3 pb = g.at(b);
     if (one(pb, pa) || one(pb, end)) continue;
-    ok = refine(g, a, b, k, t, 0) && ok;
-    a = b, pa = pb;
+    cuts.push_back(b), pa = pb;
   }
-  if (hi > a) ok = refine(g, a, hi, k, t, 0) && ok;
+  if (hi > cuts.back()) cuts.push_back(hi);
+  // A closed edge in at least 3 spans: where the breaks make fewer, the longest span in equal pieces, as many as
+  // make 3 (no break: thirds). Never a fixed fraction of the range beside the breaks: a closed B-spline's knot
+  // written to 12 digits (0.333333333333) beside the range's third would be a span of rounding, two samples one point
+  // in any output precision yet apart by the classes.
+  if (closed && cuts.size() < 4 && hi > lo) {
+    size_t i = 0;
+    for (size_t j = 1; j + 1 < cuts.size(); j++)
+      if (cuts[j + 1] - cuts[j] > cuts[i + 1] - cuts[i]) i = j;
+    const double a = cuts[i], s = cuts[i + 1] - a;
+    const int n = static_cast<int>(5 - cuts.size());
+    for (int j = n - 1; j >= 1; j--) cuts.insert(cuts.begin() + static_cast<long>(i) + 1, a + j * s / n);
+  }
+  std::vector<double> t{lo};
+  bool ok = true;
+  for (size_t i = 0; i + 1 < cuts.size(); i++) ok = refine(g, cuts[i], cuts[i + 1], k, t, 0) && ok;
   status = ok ? Status::ok : Status::noConvergence;
   if (t0 > t1) std::reverse(t.begin(), t.end());
   return t;
@@ -3981,6 +3992,42 @@ const EdgeSamples& EdgeMesh::edge(int e) const { return impl_->edges[e].s; }
 Vec3 EdgeMesh::point(int e, double t) const {
   const Impl::Edge& E = impl_->edges[e];
   return E.geom ? E.geom->at(t) : Vec3{NAN, NAN, NAN};
+}
+double EdgeMesh::chordBound(int e) const {
+  const Impl::Edge& E = impl_->edges[e];
+  const EdgeSamples& s = E.s;
+  if (e >= impl_->nModel || !E.geom || E.pcurveOnly || s.status != Status::ok || s.points.size() < 2 ||
+      s.t.size() != s.points.size())
+    return NAN;
+  // Over each span, the chord P0 P1 against Q, the path P0, C(a), C at the curve's breaks inside it (a span can cross
+  // one once samples are dropped), C(b), P1: Q runs from P0 to P1, so each point x of the chord is the projection onto
+  // its line of some point y of Q, within `line` of x, the farthest of Q's corners from that line (a band about a line
+  // is convex). And y is within `near` of the curve: on a piece of the curve's chords, its s^2 max |C''| / 8; on an
+  // end's link, that end's distance from C (a sample moved off it, an end at its vertex).
+  double worst = 0;
+  std::vector<double> at;
+  for (size_t i = 0; i + 1 < s.points.size(); i++) {
+    const Vec3 p0 = s.points[i], p1 = s.points[i + 1], c = p1 - p0;
+    const double ta = s.t[i], tb = s.t[i + 1], a = std::fmin(ta, tb), b = std::fmax(ta, tb), cc = dot(c, c);
+    const auto fromLine = [&](Vec3 q) {
+      const Vec3 w = q - p0;
+      return cc > 0 ? norm(w - (dot(w, c) / cc) * c) : norm(w);
+    };
+    double near = std::fmax(norm(p0 - E.geom->at(ta)), norm(p1 - E.geom->at(tb))), line = 0;
+    at.assign(1, a);
+    if (b > a) E.geom->breaks(a, b, at);
+    at.push_back(b);
+    for (size_t k = 0; k < at.size(); k++) {
+      line = std::fmax(line, fromLine(E.geom->at(at[k])));
+      if (k + 1 < at.size() && at[k + 1] > at[k]) {
+        const double h = at[k + 1] - at[k];
+        near = std::fmax(near, h * h * E.geom->bound(at[k], at[k + 1], 2) / 8);
+      }
+    }
+    if (!std::isfinite(line) || !std::isfinite(near)) return INFINITY;
+    worst = std::fmax(worst, line + near);
+  }
+  return worst;
 }
 const CoedgeSamples& EdgeMesh::coedge(int c) const { return impl_->coedges[c].s; }
 const ProjectionCounts& EdgeMesh::projections() const { return impl_->projections; }

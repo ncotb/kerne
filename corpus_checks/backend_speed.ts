@@ -13,12 +13,12 @@ import { TARGETS, failedPart, meshDeflections, poolErrorIs } from '../packages/c
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { corpusFiles, shortName } from './corpus.ts';
-import { backendOptions, runAsLine } from './run_as.ts';
+import { backendOptions, buildsLine, poolBuilds } from './run_as.ts';
 import { hostLine } from '../scripts/host.ts';
 
 if (import.meta.main) {
   console.log(await hostLine());
-  console.log(runAsLine());
+  console.log(await buildsLine(['tess-kerne', 'kerne-smlib', 'kerne-occt']));
 
   const maxBytes = Number(process.argv[3] ?? 2) * 1e6;
   const workers = Math.max(1, os.availableParallelism() - 1);
@@ -26,7 +26,7 @@ if (import.meta.main) {
   const MESHING = meshDeflections({ profile: 'medium' });
   const BACKENDS = ['occt', 'kerne', 'smlib'] as const;
   type Backend = (typeof BACKENDS)[number];
-  const pool = (pkg: string, name: string) => new PooledTessellator(new KernePool({ backend: {
+  const pool = (pkg: string, name: string) => new PooledTessellator(new KernePool({ ...poolBuilds(), backend: {
     module: new URL(`../packages/${pkg}/src/index.ts`, import.meta.url).href, export: name, ...backendOptions(pkg) },
     workers,
     timeoutMs: 120_000 }));

@@ -28,9 +28,9 @@ import { bareOnGrown, type CurvesRecord, grewFrom, healCurves } from './curves.t
 import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
-import { boundsCappedSaid, boundsSaid, closeSaid, coincidentSaid, collapseSaid, finsSaid, joinSaid, looseSaid,
-  loopsTurnedSaid, flatSaid, overshootSaid, rebuildSaid, senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid,
-  sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
+import { boundsCappedSaid, boundsSaid, closeSaid, coincidentSaid, collapseSaid, cornerSaid, finsSaid, joinSaid,
+  looseSaid, loopsTurnedSaid, flatSaid, overshootSaid, poleEdgesSaid, rebuildSaid, senseSaid, sensesSaid,
+  shellsTurnedSaid, sliversSaid, sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -45,12 +45,14 @@ import { type JoinResult, joinSegments } from './fix/join.ts';
 import { BOUNDS_PASSES, type BoundsOptions, boundsPasses, type BoundsResult, faceBounds, type SenseResult, senseLoops }
   from './fix/sense.ts';
 import { mendTouches, type RowsFrom, rowsFrom, type TouchResult } from './fix/touch.ts';
+import { type CornerResult, splitCorners } from './fix/corner.ts';
 import { type CloseResult, closeAtPoles } from './fix/close.ts';
-import { collapseShortEdges, type CollapseResult } from './fix/collapse.ts';
+import { collapseShortEdges, type CollapseResult, dropPoleEdges } from './fix/collapse.ts';
 import { collapseSlivers, type SliverResult } from './fix/sliver.ts';
 import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { dropFins, type FinResult } from './fix/fin.ts';
 import { rebuildCurves, type RebuildResult } from './fix/rebuild.ts';
+import { faceRemoved, facesRemoved } from './removed.ts';
 import { confirmAgainst, faceSenses, flipSenses, loopTurns, type ShellVerdict, shellVerdicts, turnFaces,
   turnShells } from './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
@@ -82,6 +84,11 @@ export interface HealedPart {
    * the model was kept.
    */
   diagnostics: Diagnostic[];
+  /**
+   * The ids of the given model's faces the healed one lacks (removed: a sliver, a fin, a flat piece), ascending;
+   * absent where none was. healScene drops the scene's face materials for them.
+   */
+  removedFaces?: number[];
   /**
    * The part's healing time: the wall time of its healPart call (milliseconds, performance.now) on the thread it ran
    * on, a pool's worker for poolHealer's (so not the time it waited for one). Outside the model and analysis, which
@@ -178,6 +185,14 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     close = closeAtPoles(geom, fixed);
     if (close) closeSaid(close, diagnostics), fixed = close.model;
   }
+  // Edges at a pole of their faces shorter than their tolerance collapsed, their vertices merged, before the curves'
+  // fixes so they measure the edges at the merged vertices (rows change).
+  let poleEdges: CollapseResult | undefined;
+  if (fixes.has('poleEdgeDrop')) {
+    progress({ fix: 'poleEdgeDrop' });
+    poleEdges = dropPoleEdges(geom, fixed);
+    if (poleEdges) poleEdgesSaid(poleEdges, diagnostics), fixed = poleEdges.model;
+  }
   // Edges shorter than their tolerance collapsed, their vertices merged, before the curves' fixes so they measure the
   // edges at the merged vertices (rows change).
   let collapse: CollapseResult | undefined;
@@ -264,6 +279,18 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
       healed = trim.model;
     } else trim = undefined;
   }
+  // A vertex standing for two corners split at them, the stretch between a new edge, on the trimmed rows (rows
+  // change).
+  let corner: CornerResult | undefined;
+  if (fixes.has('cornerSplit')) {
+    progress({ fix: 'cornerSplit' });
+    corner = splitCorners(geom, healed, curves.ranges, opts.firstFreshId);
+    if (corner) {
+      cornerSaid(corner, diagnostics);
+      curves = mergedRecord(curves, healed, corner);
+      healed = corner.model;
+    }
+  }
   // Loops of one face meeting at a point to rounding made to share a vertex there, on the trimmed rows (rows change).
   let touch: TouchResult | undefined;
   if (fixes.has('vertexOnEdge')) {
@@ -280,7 +307,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // them. Before the bare uses are given p-curves and the ends settled, which take its sewn uses too, and before the
   // face bounds and the shells (rows change).
   let resew: SewResult | undefined;
-  if (fixes.has('edgeSew') && (merge || touch || grew || rebuilt?.rebuilt.length)) {
+  if (fixes.has('edgeSew') && (merge || corner || touch || grew || rebuilt?.rebuilt.length)) {
     progress({ fix: 'edgeSew' });
     const r = sewEdges(geom, healed, opts.firstFreshId);
     if (r?.sewn.length) {
@@ -296,7 +323,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // one at the grown). Only those fixes (and pcurveReparam, whose range clamp takes the written p-curves' domains), on
   // the rows as they are now.
   const missing = MISSING_FIXES.filter((x) => fixes.has(x));
-  if ((merge || trim || touch || resew || grownBare) && missing.length) {
+  if ((merge || trim || corner || touch || resew || grownBare) && missing.length) {
     progress({ fix: missing[0]! });
     const only = new Set<HealFix>(fixes.has('pcurveReparam') ? [...missing, 'pcurveReparam'] : missing);
     const after = new ModelEdit(healed);
@@ -308,7 +335,7 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // The ends' gaps measured again where those fixes split or moved things (fix/settle.ts): tolerances grown to cover
   // them, as the curves' fixes would on the result. Not after the second sewing: sewing grows the edge it keeps and the
   // vertices it merges over every gap it makes, so the ends it leaves are within them already.
-  if (merge || trim || touch) {
+  if (merge || trim || corner || touch) {
     const s = settleEnds(geom, healed, fixes);
     if (s) {
       for (const x of s.growth.diagnostics(true)) diagnostics.push(x);
@@ -493,8 +520,8 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // before the analysis, which is tied to the model's bytes.
   const ids = withFreshIds(healed, opts.firstFreshId);
   healed = ids.model;
-  const onward = rowsFrom(sew, rowsFrom(close, rowsFrom(collapse, rowsFrom(slivers, rowsFrom(fins, rowsFrom(sense,
-    rowsFrom(merge, rowsFrom(touch, rowsFrom(resew, flat)))))))));
+  const onward = rowsFrom(sew, rowsFrom(close, rowsFrom(poleEdges, rowsFrom(collapse, rowsFrom(slivers, rowsFrom(fins,
+    rowsFrom(sense, rowsFrom(merge, rowsFrom(corner, rowsFrom(touch, rowsFrom(resew, flat)))))))))));
   const rows = rowsFrom(join, rowsFrom(split, onward));
   // (looseSide's faces on the healed model's rows: the faces each became, sewn into a shell or still loose.)
   const sided = { reversed: [...facesOnto(onward, loose?.reversed ?? []), ...against?.reversed ?? []],
@@ -511,7 +538,9 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   const out = await analysisOf(healed, givenRows(given, rows), curves, { fixes: fixesMask(fixes), fit,
     strayPoles: moved }, judged, shells, sided, bounds, lateBounds, carry);
   if (source) for (const x of diagnostics) x.source = source;
-  return { model: changed ? healed : model, changed, analysis: out, state: 'healed', diagnostics };
+  const removedFaces = changed ? facesRemoved(model, healed) : [];
+  return { model: changed ? healed : model, changed, analysis: out, state: 'healed', diagnostics,
+    ...(removedFaces.length ? { removedFaces } : {}) };
 }
 
 /** The face API's projection records (Geometry.projectionRecord) of every coedge without a p-curve, concatenated, for
@@ -975,8 +1004,28 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
 }
 
 /**
+ * The scene's face materials for part `part`'s faces `removed` names dropped (its own, and instance overrides' for it),
+ * so none names a face its healed model lacks.
+ */
+function dropFaceMaterials(scene: Scene, part: number, removed: readonly number[]): void {
+  const p = scene.parts[part]!;
+  if (p.faceMaterials) {
+    const kept = p.faceMaterials.filter((f) => !faceRemoved(removed, f.face));
+    if (kept.length) p.faceMaterials = kept;
+    else delete p.faceMaterials;
+  }
+  for (const o of scene.overrides) {
+    if (!o.faceMaterials) continue;
+    const kept = o.faceMaterials.filter((f) => f.part !== part || !faceRemoved(removed, f.face));
+    if (kept.length) o.faceMaterials = kept;
+    else delete o.faceMaterials;
+  }
+}
+
+/**
  * Heals every part's model in the scene (or those of the parts `parts` names) in place, its analysis (of the healed
- * model) set beside it, and its diagnostics added to the scene's in the parts' order however many heal at once. A part
+ * model) set beside it, the face materials (its own and overrides') of faces healing removed dropped, and its
+ * diagnostics added to the scene's in the parts' order however many heal at once. A part
  * healed before heals as it is (healPart's rules); with healing off nothing is done, a part healed before staying
  * healed. `progress` is told each part as it starts, and where healing is in it after the part's name. A part a
  * healer elsewhere fails on (its worker crashed, a time limit) keeps its model as it was, with a warning; healing
@@ -1033,6 +1082,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
         continue;
       }
       if (r.changed) brep.model = r.model;
+      if (r.removedFaces?.length) dropFaceMaterials(scene, i, r.removedFaces);
       if (r.analysis) brep.analysis = r.analysis;
       // (Present exactly where the model is a healed one, the time of the healing that made it.)
       if (r.state === 'healed') brep.healMs = r.ms;

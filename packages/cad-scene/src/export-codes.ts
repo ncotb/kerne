@@ -101,12 +101,25 @@ export interface ExportDiagnosticData {
    */
   'export.notManifold': { part: number; name: string; problems: ManifoldProblem[]; sourceClosed?: boolean;
     surface: boolean };
-  /** Hidden part instances left out, the format having no visibility (3MF; glTF without KHR_node_visibility). */
-  'export.hiddenLeftOut': { count: number; format: '3MF' | 'glTF' };
+  /**
+   * Hidden part instances left out, the format having no visibility (3MF, STL, OBJ; glTF without
+   * KHR_node_visibility).
+   */
+  'export.hiddenLeftOut': { count: number; format: '3MF' | 'glTF' | 'STL' | 'OBJ' };
   /** Transparent materials written opaque (3MF's colorgroup colours are opaque). */
   'export.transparentOpaque': { count: number };
   /** Degenerate triangles (two corners at one position) dropped from `parts` part meshes (3mf-export). */
   'export.degenerateDropped': { triangles: number; parts: number };
+  /**
+   * Part meshes whose vertices were joined by exact position, their classes not by the model's topology (Mesh's
+   * `splitOfBy` `position` or absent; 3mf-export).
+   */
+  'export.weldedByPosition': { parts: number };
+  /**
+   * Parts (indices) whose faces' meshes were written without EXT_mesh_manifold (gltf-export's `manifold`): their
+   * vertex classes not the model's topology (`notByTopology`), or merged not an oriented 2-manifold (`notManifold`).
+   */
+  'export.manifoldLeftOut': { notByTopology: number[]; notManifold: number[] };
 }
 
 /** A writer's problem in words, its count and the first of its ids. */
@@ -116,6 +129,7 @@ function stepWriteWords({ problem, count, ids }: ExportDiagnosticData['export.st
   return `${count === 1 ? '' : `${count} x `}${STEP_WRITE_WORDS[problem]}${idWords}`;
 }
 
+/** Each exporter code's message from its data. */
 export const EXPORT_MESSAGES: { readonly [C in keyof ExportDiagnosticData]: (data: ExportDiagnosticData[C]) => string }
   = {
     'export.stepWrite': (x) => (x.writing ? 'writing STEP: ' : '')
@@ -144,9 +158,15 @@ export const EXPORT_MESSAGES: { readonly [C in keyof ExportDiagnosticData]: (dat
         ...problems.map(manifoldWords)].join(', ')})${sourceClosed ? ', though the source says it\'s closed' : ''}; `
       + (surface ? 'written as a surface object' : 'left out'),
     'export.hiddenLeftOut': ({ count: n, format }) => `${n} hidden part ${n === 1 ? 'instance' : 'instances'} left `
-      + `out (${format === '3MF' ? '3MF has no visibility' : 'glTF has no visibility without KHR_node_visibility'})`,
+      + `out (${format} has no visibility${format === 'glTF' ? ' without KHR_node_visibility' : ''})`,
     'export.transparentOpaque': ({ count: n }) => `${n} transparent ${n === 1 ? 'material' : 'materials'} written `
       + 'opaque (colorgroup colours are opaque)',
     'export.degenerateDropped': ({ triangles: t, parts: p }) => `${t} degenerate ${t === 1 ? 'triangle' : 'triangles'} `
       + `dropped from ${p} part ${p === 1 ? 'mesh' : 'meshes'} (two corners at one position)`,
+    'export.weldedByPosition': ({ parts: p }) => `${p} part ${p === 1 ? 'mesh' : 'meshes'} joined by position, `
+      + 'not by the model\'s topology',
+    'export.manifoldLeftOut': ({ notByTopology: t, notManifold: m }) => 'EXT_mesh_manifold left out of '
+      + [t.length ? `${t.length} ${t.length === 1 ? 'part' : 'parts'} whose vertices are one by position, not by the `
+        + 'model' : '', m.length ? `${m.length} ${m.length === 1 ? 'part' : 'parts'} not an oriented 2-manifold`
+        : ''].filter((x) => x).join(' and '),
   };

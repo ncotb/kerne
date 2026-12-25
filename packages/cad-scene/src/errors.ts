@@ -8,9 +8,14 @@ import type { TessellationProgress, TessellationResult } from './tessellator.ts'
  * What stopped a request or job in a worker pool (kerne-workers' KernePool), for callers to tell apart without
  * reading messages: `timeout` its wall-time limit, `cpuTimeout` its limit on its worker thread's CPU time, `trap` a
  * backend trap (WebAssembly) on the part, `jobFailed` the job (or a backend's request) threw, `workerLost` its worker
- * failed, exited or couldn't start, `disposed` the pool was disposed.
+ * failed, exited or couldn't start, `disposed` the pool was disposed, `buildRefused` a worker's module loaded as
+ * another build than the pool asked (`build` says which).
  */
-export type PoolErrorCode = 'timeout' | 'cpuTimeout' | 'disposed' | 'workerLost' | 'jobFailed' | 'trap';
+export type PoolErrorCode = 'timeout' | 'cpuTimeout' | 'disposed' | 'workerLost' | 'jobFailed' | 'trap'
+  | 'buildRefused';
+
+/** A step a tidy request takes (tidy.ts's tidySteps), in the order it takes them. */
+export type TidyStep = 'compose' | 'zip' | 'join' | 'fill' | 'orient' | 'report';
 
 /** A PoolError's or TessellationError's fields beside its message. */
 export interface PoolErrorFields {
@@ -24,6 +29,15 @@ export interface PoolErrorFields {
   signal?: string;
   /** A lost worker's: the code it exited with, where it exited rather than being ended by a signal. */
   exitCode?: number;
+  /** A refused build's: the module, the build the pool asked, and the one the worker loaded. */
+  build?: { module: 'geom' | 'oracle'; asked: 'native' | 'wasm'; ranAs: 'native' | 'wasm' | undefined };
+  /**
+   * A 'jobFailed''s: the code of what the job or request threw, where it had one (a string `code`), since the error
+   * itself can't cross the thread. A MeshJudgeError or AreaOracleError is rethrown as itself instead (kerne-workers).
+   */
+  thrownCode?: string;
+  /** A tidy's (cad-scene's poolTidier): the steps it was taking. */
+  tidySteps?: TidyStep[];
 }
 
 /**
@@ -31,12 +45,16 @@ export interface PoolErrorFields {
  * failure or timeout, a worker lost, the pool disposed. `code` says which.
  */
 export class PoolError extends Error implements PoolErrorFields {
+  /** What stopped the request or job. */
   readonly code: PoolErrorCode;
   readonly job?: string;
   readonly timeoutMs?: number;
   readonly lastProgress?: TessellationProgress;
   readonly signal?: string;
   readonly exitCode?: number;
+  readonly build?: PoolErrorFields['build'];
+  readonly thrownCode?: string;
+  readonly tidySteps?: TidyStep[];
 
   constructor(message: string, code: PoolErrorCode, fields: PoolErrorFields = {}) {
     super(message);
@@ -47,6 +65,9 @@ export class PoolError extends Error implements PoolErrorFields {
     if (fields.lastProgress !== undefined) this.lastProgress = fields.lastProgress;
     if (fields.signal !== undefined) this.signal = fields.signal;
     if (fields.exitCode !== undefined) this.exitCode = fields.exitCode;
+    if (fields.build !== undefined) this.build = fields.build;
+    if (fields.thrownCode !== undefined) this.thrownCode = fields.thrownCode;
+    if (fields.tidySteps !== undefined) this.tidySteps = [...fields.tidySteps];
   }
 }
 
@@ -56,6 +77,7 @@ export class PoolError extends Error implements PoolErrorFields {
  * the machine's load as much as the part's.
  */
 export class TessellationError extends Error implements PoolErrorFields {
+  /** What stopped the request: a backend trap, or the wall-time or CPU-time limit. */
   readonly code: 'timeout' | 'cpuTimeout' | 'trap';
   readonly timeoutMs?: number;
   readonly lastProgress?: TessellationProgress;
@@ -83,9 +105,13 @@ export type BackendErrorCode = 'notInitialized' | 'formatRefused' | 'needsVersio
  * version; `moduleLacks`, a module `missing` the exports it needs; `badOption`, an init `option` of the wrong type.
  */
 export class BackendError extends Error {
+  /** How the tessellator was used wrongly. */
   readonly code: BackendErrorCode;
+  /** `formatRefused`'s: the request's format, which the tessellator doesn't take. */
   readonly format?: string;
+  /** `moduleLacks`'s: the names of the exports the module lacks. */
   readonly missing?: string[];
+  /** `badOption`'s: the name of the init option of the wrong type. */
   readonly option?: string;
 
   constructor(message: string, code: BackendErrorCode, data: { format?: string; missing?: string[]; option?: string }
@@ -104,7 +130,9 @@ export class BackendError extends Error {
  * `component 2 (asm), child 1`), `transform` its matrix. Thrown: a bug of the caller (assertRigid, SceneBuilder).
  */
 export class NotRigidError extends RangeError {
+  /** Which placement, for people (`root 0`, `component 2 (asm), child 1`): nothing should parse it. */
   readonly where: string;
+  /** The placement's matrix, column-major. */
   readonly transform: Mat4;
 
   constructor(message: string, where: string, transform: Mat4) {
@@ -131,7 +159,9 @@ export const INVARIANT_WORDS = {
  * Thrown so a change that breaks the invariant fails loudly.
  */
 export class InvariantError extends Error {
+  /** Which invariant broke. */
   readonly code: InvariantCode;
+  /** The model's entity id it broke at. */
   readonly id: number;
 
   constructor(code: InvariantCode, id: number) {
@@ -154,5 +184,6 @@ export function thrownData(e: Error): Thrown {
   if (!(e instanceof PoolError || e instanceof TessellationError)) return { error: e.message };
   return { error: e.message, errorCode: e.code, ...(e.timeoutMs !== undefined ? { timeoutMs: e.timeoutMs } : {}),
     ...(e instanceof PoolError && e.signal !== undefined ? { signal: e.signal } : {}),
-    ...(e instanceof PoolError && e.exitCode !== undefined ? { exitCode: e.exitCode } : {}) };
+    ...(e instanceof PoolError && e.exitCode !== undefined ? { exitCode: e.exitCode } : {}),
+    ...(e instanceof PoolError && e.tidySteps !== undefined ? { tidySteps: [...e.tidySteps] } : {}) };
 }

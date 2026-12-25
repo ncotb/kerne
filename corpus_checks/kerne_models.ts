@@ -53,7 +53,7 @@ import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_causes.ts';
 import { checkHeader, corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
-import { backendOptions, runAsLine } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -178,11 +178,11 @@ if (import.meta.main) {
   const NONE_IN_ERROR = 'no criterion in error';
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 
-  console.log(await checkHeader(runAsLine(), { runner: false }));
+  console.log(await checkHeader(undefined, { runner: false, backends: ['tess-kerne', 'kerne-smlib', 'kerne-occt'] }));
   console.log(`profile medium (linear ${PROFILE.linearDeflection} mm, angular ${PROFILE.angularDeflection}), healed, `
     + `chain ours -> SMLib -> OCCT; WORKERS=${WORKERS} CPU_MS=${CPU_MS}${PLANT ? ` PLANT=${PLANT}` : ''}`
     + `${Object.keys(healOn).length ? ` HEAL_ON=${Object.keys(healOn).join(',')}` : ''}`);
-  const pool = (pkg: string, cls: string, cpu?: number) => new PooledTessellator(new KernePool({
+  const pool = (pkg: string, cls: string, cpu?: number) => new PooledTessellator(new KernePool({ ...poolBuilds(),
     backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, ...backendOptions(pkg) },
     workers: WORKERS, timeoutMs: 4 * 3600e3, ...(cpu ? { cpuTimeoutMs: cpu } : {}) }));
   const kernePool = pool('tess-kerne', 'KerneTessellator', CPU_MS);

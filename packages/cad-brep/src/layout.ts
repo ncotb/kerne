@@ -7,6 +7,7 @@
 /** The first four bytes of every buffer; the digit is the format's version. */
 export const MAGIC = 'CBR7';
 
+/** A column's element type: its values read as a Uint8Array, Int32Array, Uint32Array or Float64Array. */
 export type ColumnType = 'u8' | 'i32' | 'u32' | 'f64';
 
 /**
@@ -75,36 +76,48 @@ export const TABLES = {
   copy: [['id', 'u32', 1], ['source', 'u32', 1], ['first', 'i32', 1], ['count', 'i32', 1]],
 } as const satisfies Record<string, readonly (readonly [string, ColumnType, number])[]>;
 
+/** A table of the buffer, by its name in TABLES. */
 export type TableName = keyof typeof TABLES;
 
 /** Three-valued: STEP's LOGICAL (closed, self-intersecting), unknown included. */
 export const LOGICAL = { false: 0, true: 1, unknown: 2 } as const;
+/** A coedge's use of its edge: forward runs the edge from start to end, reversed from end to start. */
 export const ORIENTATION = { forward: 0, reversed: 1, internal: 2, external: 3 } as const;
+/** A loop's kind: a cycle of coedges, or one vertex (a face bounded at a point). */
 export const LOOP_KIND = { edge: 1, vertex: 2 } as const;
+/** A loop's role in its face: the outer boundary, an inner one (a hole), or not said by the source. */
 export const BOUND = { unknown: 0, outer: 1, inner: 2 } as const;
+/** A shell's kind by its topology: closed where every edge its faces bound is used exactly twice, once each way. */
 export const SHELL_KIND = { closed: 1, open: 2 } as const;
 /** `faceSet`: neither said closed nor open (STEP's CONNECTED_FACE_SET). */
 export const SHELL_DECLARED = { closed: 1, open: 2, faceSet: 3 } as const;
+/** A body's kind: a solid (its shells closed, the outer first), a sheet (open shells), or a wire (edges). */
 export const BODY_KIND = { solid: 1, sheet: 2, wire: 3 } as const;
+/** What an item, one of the part's roots, refers to: a body, a curve, a surface, a face or a point. */
 export const ITEM_KIND = { body: 1, curve: 2, surface: 3, face: 4, point: 5 } as const;
 
+/** A curve row's kind; what each keeps in the pools is CURVE_LAYOUTS'. */
 export const CURVE_KIND = {
   line: 1, circle: 2, ellipse: 3, hyperbola: 4, parabola: 5, bspline: 6, polyline: 7, trimmed: 8, composite: 9,
   offset: 10,
 } as const;
+/** A surface row's kind; what each keeps in the pools is SURFACE_LAYOUTS'. */
 export const SURFACE_KIND = {
   plane: 1, cylinder: 2, cone: 3, sphere: 4, torus: 5, bspline: 6, extrusion: 7, revolution: 8, offset: 9,
   rectangularTrimmed: 10, curveSwept: 11, fixedReferenceSwept: 12,
 } as const;
 
-/** Part 42's enumerations, by their index here. */
+/** Part 42's B-spline curve forms, a B-spline curve's form by its index here. */
 export const CURVE_FORMS = ['unspecified', 'polyline_form', 'circular_arc', 'elliptic_arc', 'parabolic_arc',
   'hyperbolic_arc'] as const;
+/** Part 42's B-spline surface forms, a B-spline surface's form by its index here. */
 export const SURFACE_FORMS = ['unspecified', 'plane_surf', 'cylindrical_surf', 'conical_surf', 'spherical_surf',
   'toroidal_surf', 'surf_of_revolution', 'ruled_surf', 'generalised_cone', 'quadric_surf',
   'surf_of_linear_extrusion'] as const;
+/** Part 42's transition codes between a composite curve's segments, by their index here. */
 export const TRANSITIONS = ['discontinuous', 'continuous', 'cont_same_gradient',
   'cont_same_gradient_same_curvature'] as const;
+/** Part 42's trimming preferences (a trimmed curve's master representation), by their index here. */
 export const TRIM_PREFERENCES = ['unspecified', 'parameter', 'cartesian'] as const;
 
 /**
@@ -135,6 +148,10 @@ export const CURVE_LAYOUTS: Record<keyof typeof CURVE_KIND, { reals: string; int
     + '(LOGICAL)' },
 };
 
+/**
+ * What each surface kind keeps in the pools, from its row's offsets, as text for the C header and readers (placements
+ * as CURVE_LAYOUTS' 3D ones).
+ */
 export const SURFACE_LAYOUTS: Record<keyof typeof SURFACE_KIND, { reals: string; ints: string }> = {
   plane: { reals: 'placement', ints: '' },
   cylinder: { reals: 'placement, radius', ints: '' },

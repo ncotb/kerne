@@ -4,17 +4,18 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import fs from 'node:fs';
 import path from 'node:path';
 import { exportView, identity, leafParts, multiply, partInstances, placedName, pruneView, scaleMesh, scaling,
-  tessellateScene, validate, viewDifferences, type ExportNode, type Mat4, type Mesh, type Occurrence, type PartRef,
-  type Diagnostic, type Scene, CHECK } from '@ncotb/cad-scene';
+  sceneNodes, tessellateScene, topologyProblems, validate, viewDifferences, type ExportNode, type Mat4, type Mesh,
+  type Occurrence, type PartRef, type Diagnostic, type Scene, CHECK } from '@ncotb/cad-scene';
 import { emptyRecords } from '../../cad-scene/src/records.ts';
-import { float32Text, threemf, transformText, type ThreeMfOptions } from '@ncotb/3mf-export';
+import { idsOf, numbered } from '../../cad-scene/test/node-ids.ts';
+import { threemf, transformText, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { StepTessellator } from '@ncotb/step-export';
 import { importStep } from '@ncotb/step-import';
 import { OcctTessellator } from '@ncotb/kerne-occt';
 import { import3mf as importAsRead } from '../src/index.ts';
 import { XmlTokenizer } from '../src/xml.ts';
 import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
-import { setMeshJudge } from '@ncotb/cad-scene';
+import { float32Text, setMeshJudge } from '@ncotb/cad-scene';
 import '../../cad-scene/test/host-modules.ts';
 
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
@@ -224,7 +225,7 @@ for (const [label, opts] of [['an item per placed part, basematerials', {}],
     const cubePart = back.scene.parts.find((p) => p.name === 'cube')!;
     assert.equal(cubePart.closed, true);
     const faces = cubePart.meshesFromFile![0]!.faces;
-    assert.deepEqual(faces.map((f) => f.source), [0, 1, 2]);
+    assert.deepEqual(faces.map((f) => f.source), [1, 2, 3]);
     assert.deepEqual(faces.map((f) => f.count / 3).sort(), [2, 2, 8]);
     assert.equal(back.scene.parts.find((p) => p.name === 'sheet')?.closed, sheetLeftOut ? undefined : false);
     if (opts.build === 'assembly') {
@@ -295,6 +296,32 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
     3 * tm.indices[last + k]! + 3)).map((x) => Math.round(x * 1e6) / 1e6 + 0)), [[1, 0, 0], [1, 0, 0]]);
 });
 
+test('which vertices are one point: the file\'s own vertices, by topology, whatever their positions', () => {
+  // The cube: 8 file vertices, each split by normal into 3 (one per face at its corner), each three one class whose
+  // representative is its first; closed by its classes.
+  const r = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, '', ...SHARED_CUBE)}</resources>`
+    + '<build><item objectid="1"/></build>') }));
+  const box = r.scene.parts[0]!.meshesFromFile![0]!;
+  assert.equal(box.splitOfBy, 'topology');
+  const at = (m: Mesh, v: number) => Array.from(m.positions.subarray(3 * v, 3 * v + 3)).join();
+  // (The cube's corners are 8 distinct points: a class is the vertices at one of them, its least index first.)
+  const least = new Map<string, number>();
+  for (let v = 0; v < 24; v++) if (!least.has(at(box, v))) least.set(at(box, v), v);
+  assert.equal(least.size, 8);
+  assert.deepEqual(Array.from(box.splitOf!), Array.from({ length: 24 }, (_, v) => least.get(at(box, v))));
+  assert.deepEqual(topologyProblems(box), { by: 'topology', problems: [] });
+  // Each triangle's own three vertices, smooth so none split: every vertex its own class, the array not kept, and
+  // open by its classes (the file says no triangle shares a point), though closed by position.
+  const [v, t] = SHARED_CUBE, own = t.flatMap((x) => x.map((k) => v[k]!));
+  const apart = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, '', own, t.map((_, k) =>
+    [3 * k, 3 * k + 1, 3 * k + 2]))}</resources><build><item objectid="1"/></build>`) }), { creaseAngle: Math.PI });
+  const am = apart.scene.parts[0]!.meshesFromFile![0]!;
+  assert.deepEqual([am.positions.length / 3, am.splitOf, am.splitOfBy], [36, undefined, 'topology']);
+  assert.deepEqual(topologyProblems(am).problems.map((x) => [x.kind, 'edges' in x ? x.edges : 0]),
+    [['boundary', 36]]);
+  assert.deepEqual(topologyProblems({ ...am, splitOfBy: undefined }).problems, []);
+});
+
 test('colours: faces by colour wherever their triangles are, per-triangle properties, alpha, closed by type', () => {
   const [v, t] = SHARED_CUBE;
   // Triangles 0-11: the object's colour (group 1, entry 0) unless p1 says, interleaved; one blends its corners.
@@ -310,12 +337,12 @@ test('colours: faces by colour wherever their triangles are, per-triangle proper
   assert.deepEqual(said(r), [['info', 'import.meshBad', { path: '3D/3dmodel.model', object: 3, problem: 'gradients',
     count: 1 }]]);
   const box = r.scene.parts[0]!;
-  assert.deepEqual(box.meshesFromFile![0]!.faces.map((f) => [f.source, f.count / 3]), [[0, 7], [1, 4], [2, 1]]);
+  assert.deepEqual(box.meshesFromFile![0]!.faces.map((f) => [f.source, f.count / 3]), [[1, 7], [2, 4], [3, 1]]);
   assert.deepEqual(r.scene.materials.map((m) => [m.name, m.color.map((c) => Math.round(c * 255)).join(),
     Math.round(m.opacity * 255)]), [['steel', '128,128,128', 255], ['glass', '0,0,255', 128],
     [undefined, '255,0,0', 255]]);
   assert.equal(box.material, 0);
-  assert.deepEqual(box.faceMaterials, [{ face: 1, material: 1 }, { face: 2, material: 2 }]);
+  assert.deepEqual(box.faceMaterials, [{ face: 2, material: 1 }, { face: 3, material: 2 }]);
   assert.deepEqual(box.properties, { type: 'model', partNumber: 'B-1', uuid: 'u-3' });
   assert.equal(box.closed, true);
   assert.equal(r.scene.parts[1]!.closed, undefined);
@@ -346,6 +373,8 @@ test('structure: a components object used twice, nested; the build of one item i
     + '</resources><build><item objectid="3" partnumber="T" transform="1 0 0 0 1 0 0 0 1 0 0 1"/></build>',
   'unit="centimeter" xml:lang="en"') }));
   assert.deepEqual(said(r), []);
+  // (Numbered: validate checks every node's id against the counter.)
+  assert.ok(r.scene.nextId !== undefined);
   assert.deepEqual(validate(r.scene), []);
   const { scene } = r;
   assert.deepEqual(scene.components.map((c) => [c.name, c.parts.length, c.children.length]), [['top', 0, 2],
@@ -625,7 +654,9 @@ test('our 3MF without extras: read as anyone\'s, the placed parts flat under the
   const back = import3mf(exported(source(), {}));
   assert.deepEqual(back.scene.components, []);
   assert.equal(back.scene.rootParts!.length, 2);
-  assert.deepEqual(back.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [0, 1, 2]);
+  assert.deepEqual(back.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [1, 2, 3]);
+  // The part's counter above them (cad-scene's mesh-ids.ts).
+  assert.equal(back.scene.parts[0]!.nextId, 4);
 });
 
 test('our faces that don\'t match the triangles: faces by colour, said', () => {
@@ -634,7 +665,7 @@ test('our faces that don\'t match the triangles: faces by colour, said', () => {
     '><metadatagroup><metadata name="kerne:faces">[[7,5]]</metadata></metadatagroup><mesh>')}</resources>`
     + '<build><item objectid="1"/></build>') }));
   assert.deepEqual(said(r), [['warning', 'import.ourFaces', { path: '3D/3dmodel.model', object: 1 }]]);
-  assert.deepEqual(r.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [0]);
+  assert.deepEqual(r.scene.parts[0]!.meshesFromFile![0]!.faces.map((f) => f.source), [1]);
 });
 
 const assembly = path.resolve(import.meta.dirname,
@@ -953,5 +984,19 @@ test('our 3MF read back: each part\'s mesh a file mesh (no level), with the reco
   for (const p of plain.parts) {
     assert.deepEqual([p.meshesFromFile?.length, 'lods' in p, p.meshesFromFile?.[0]!.provenance,
       p.meshesFromFile?.[0]!.tessParams], [1, false, 'file', undefined]);
+  }
+});
+
+test('our extras (the tree, with an item per placed part) carry the scene\'s node ids and counter back as written; '
+  + 'as components (no tree) or without extras, numbered afresh', () => {
+  const s = numbered(source());
+  // (The open sheet written as a surface, so every part is.)
+  const back = import3mf(exported(s, { extras: true, hidden: 'keep', nonManifold: 'surface' }));
+  assert.deepEqual([said(back), validate(back.scene)], [[], []]);
+  assert.deepEqual(idsOf(back.scene), idsOf(s));
+  for (const o of [{}, { extras: true, build: 'assembly' }] as ThreeMfOptions[]) {
+    const plain = import3mf(exported(s, o)).scene;
+    const ids = [...sceneNodes(plain)].map((n) => n.node.id!).sort((a, b) => a - b);
+    assert.deepEqual([ids[0], plain.nextId], [1, ids.at(-1)! + 1], JSON.stringify(o));
   }
 });

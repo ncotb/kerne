@@ -7,28 +7,38 @@ import type { ColumnType } from './layout.ts';
 
 if (new Uint8Array(new Uint16Array([1]).buffer)[0] !== 1) throw new Error('cad-brep needs a little-endian platform');
 
+/** A layout's tables: each a list of columns, [name, type, values per row]. */
 export type TableSpecs = Record<string, readonly (readonly [string, ColumnType, number])[]>;
 
 /** A format: its magic, its tables in buffer order, and the table that must have exactly one row. */
 export interface ColumnLayout<T extends TableSpecs = TableSpecs> {
+  /** The first four bytes of its buffers. */
   readonly magic: string;
+  /** Its tables, in buffer order. */
   readonly tables: T;
+  /** The table with exactly one row. */
   readonly single: keyof T & string;
 }
 
+/** One column of a layout: its table, name, element type and values per row. */
 export interface ColumnOf<T extends string> {
+  /** Its table. */
   table: T;
+  /** Its name in the table. */
   column: string;
+  /** Its element type. */
   type: ColumnType;
   /** Values per row. */
   width: number;
 }
 
+/** The typed array a column of a type is viewed as. */
 export type ArrayOf<T extends ColumnType> = T extends 'u8' ? Uint8Array : T extends 'i32' ? Int32Array
   : T extends 'u32' ? Uint32Array : Float64Array;
 /** A layout's tables as typed views: `d.edge.curve`. */
 export type TablesOf<T extends TableSpecs> = { [N in keyof T]: { [C in T[N][number] as C[0]]: ArrayOf<C[1]> } };
 
+/** Each column type's bytes per value. */
 export const BYTES: Record<ColumnType, number> = { u8: 1, i32: 4, u32: 4, f64: 8 };
 
 /** Every column of a layout's tables, in buffer order. */
@@ -37,6 +47,7 @@ export function columnsOf<T extends TableSpecs>(tables: T): ColumnOf<keyof T & s
     cols.map(([column, type, width]) => ({ table: table as keyof T & string, column, type, width })));
 }
 
+/** A buffer's header length for a number of columns: magic and count, then an offset and a count per column. */
 export const headerBytes = (columns: number) => 8 + 8 * columns;
 
 /**
@@ -53,16 +64,27 @@ export type BrepReader = 'KerneTessellator.expectedCounts' | 'KerneTessellator.p
 
 /** Each code's data: what its words state. */
 export interface BrepFormatData {
+  /** The buffer's length in bytes, under its header's. */
   tooShort: { bytes: number };
+  /** The buffer's first four bytes, and the format's. */
   magic: { magic: string; want: string };
+  /** The header's column count, and the format's. */
   columns: { count: number; want: number };
+  /** A column whose values, `count` from byte `offset`, run past the buffer or aren't aligned. */
   columnFit: { table: string; column: string; count: number; offset: number };
+  /** A column whose `count` values aren't whole rows of `width`. */
   columnWidth: { table: string; column: string; count: number; width: number };
+  /** A table whose columns hold these different row counts. */
   tableRows: { table: string; rows: number[] };
+  /** The table that must have exactly one row, and hasn't. */
   single: { table: string };
+  /** An analysis whose model hash isn't the model buffer's. */
   otherModel: Record<string, never>;
+  /** An analysis table with `rows` rows where the model's table has `want`. */
   analysisRows: { table: string; rows: number; want: number };
+  /** An analysis trace row naming coedge `coedge` of a model with `coedges`. */
   traceRows: { row: number; coedge: number; coedges: number };
+  /** A native reader's refusal. */
   refused: { reader: BrepReader };
 }
 
@@ -93,7 +115,9 @@ export const BREP_FORMAT_MESSAGES: { [C in BrepFormatCode]: (x: BrepFormatData[C
  * them, for people). Thrown: a bug of whoever made it.
  */
 export class BrepFormatError<C extends BrepFormatCode = BrepFormatCode> extends Error {
+  /** What's wrong, as a code. */
   readonly code: C;
+  /** The code's data: the values its message states. */
   readonly data: BrepFormatData[C];
 
   constructor(code: C, data: BrepFormatData[C]) {
@@ -109,8 +133,11 @@ export class BrepFormatError<C extends BrepFormatCode = BrepFormatCode> extends 
  * added so far). Thrown: a bug of the caller.
  */
 export class NotAddedError extends RangeError {
+  /** The table referred to. */
   readonly table: string;
+  /** The row index referred to. */
   readonly index: number;
+  /** The rows added to the table so far. */
   readonly count: number;
 
   constructor(message: string, table: string, index: number, count: number) {

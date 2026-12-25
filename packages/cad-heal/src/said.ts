@@ -7,6 +7,7 @@ import type { CloseResult } from './fix/close.ts';
 import type { CollapseResult } from './fix/collapse.ts';
 import type { JoinResult } from './fix/join.ts';
 import type { TrimResult } from './fix/overshoot.ts';
+import type { CornerResult } from './fix/corner.ts';
 import type { BoundsResult, SenseResult } from './fix/sense.ts';
 import { type faceSenses, type loopTurns, type ShellVerdict } from './fix/shells.ts';
 import type { SideResult } from './fix/side.ts';
@@ -74,6 +75,14 @@ export function overshootSaid(r: TrimResult, diagnostics: Diagnostic[]): void {
     tolBefore: t.tolBefore, tolAfter: t.tolAfter })), dropped: r.dropped.length }));
 }
 
+/** cornerSplit's diagnostic: a warning with each vertex split, its faces and edges, the new edge, the tolerances. */
+export function cornerSaid(r: CornerResult, diagnostics: Diagnostic[]): void {
+  diagnostics.push(coded('warning', 'heal.cornerSplit', { split: r.split.map((x) => ({ vertex: x.vertex,
+    faces: [...x.faces], edges: [...x.edges], moved: [...x.moved], tails: [...x.tails], length: x.length,
+    offFaces: x.offFaces, tolerance: x.tolerance, tolBefore: x.tolBefore, tolAfter: [...x.tolAfter] })),
+  dropped: r.pcurvesDropped }));
+}
+
 /**
  * looseSide's diagnostics: a warning with the faces whose loops were reversed by their neighbours' side, one with those
  * reversed for running against their sense, an info with those no neighbour decided (left as their loops have them).
@@ -119,6 +128,12 @@ export function touchSaid(r: TouchResult, diagnostics: Diagnostic[]): void {
 export function closeSaid(r: CloseResult, diagnostics: Diagnostic[]): void {
   diagnostics.push(coded('warning', 'heal.poleClose', { closed: r.closed.map((c) => ({ face: c.face, edge: c.edge,
     distances: [c.distances[0], c.distances[1]], offSurface: [...c.offSurface], tolerance: c.tolerance })) }));
+}
+
+/** poleEdgeDrop's diagnostic: a warning with the edges dropped, their lengths, the faces removed. */
+export function poleEdgesSaid(r: CollapseResult, diagnostics: Diagnostic[]): void {
+  diagnostics.push(coded('warning', 'heal.poleEdgeDrop', { dropped: r.collapsed.map((c) => ({ edge: c.edge,
+    length: c.length })), vertices: r.vertices, removed: [...r.removed] }));
 }
 
 /** shortEdgeCollapse's diagnostic: a warning with the edges collapsed, their lengths, the faces removed. */

@@ -17,10 +17,9 @@ import { chooseFileMeshes, judgeFileMeshes, measureScene, partFeed, partInstance
   type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
 import { type KernePoolBase, poolTriage } from '@ncotb/kerne-workers/browser';
-import { import3mf } from '@ncotb/3mf-import';
-import { importGltf, type GltfImportOptions } from '@ncotb/gltf-import';
-import { importStep, type ImportOptions, type ImportProgress, type TextEncoding } from '@ncotb/step-import';
-import type { Format } from './formats.ts';
+import type { GltfImportOptions } from '@ncotb/gltf-import';
+import { type ImportChoices, importModel, type ModelInput, withImportChoices } from '@ncotb/importers';
+import type { ImportOptions, ImportProgress, TextEncoding } from '@ncotb/step-import';
 import { OpenError } from './outcomes.ts';
 import { subtreeOf } from './subtree.ts';
 import { partModelBuffers, type PartModel } from './part-model.ts';
@@ -30,7 +29,7 @@ import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
 import { pushAll } from './arrays.ts';
 import { deflectionsOf, healingOf, keepsFailing, limitsOf, minAngleOf, SLOT_OF, slotOf, targetOf, TIDY_MODULE,
-  TRIAGE_MODULE, type Tessellation, type TessellationSettings } from './tessellation.ts';
+  TRIAGE_MODULE, type Tessellation, type TessellationSettings, importChoicesOf } from './tessellation.ts';
 
 /**
  * What meshed a model: the backend's name and version, the workers, the cache's counts (if it was on: since its pool
@@ -41,6 +40,8 @@ export interface Meshing { backend: string; workers: number; cache?: CacheStats;
   cacheRun?: CacheRun[];
   /** The mesh cache's limit in bytes (tess-cache's storageLimit: the browser's quota's share, the device's cap). */
   cacheLimit?: number;
+  /** tess-kerne's most triangles a face, as its init resolved it (Settings' Triangle cap), where it meshes. */
+  capCeiling?: number;
   /** The faces of the parts meshed (facesOf), and how many of them the fallback meshed. */
   faces?: number; fallbackFaces?: number;
   /**
@@ -114,27 +115,8 @@ export function meshedByOf(info: Pick<TessellatorInfo, 'name' | 'backends'>,
   return { primary, ...(fallback ? { fallback } : {}), parts };
 }
 
-/** A model's file: its format, its bytes, and the files a .gltf names (its .bin), by the names it uses. */
-export interface ModelInput {
-  format: Format;
-  bytes: Uint8Array;
-  resources?: Record<string, Uint8Array>;
-}
-
-/**
- * The scene a file holds, by its format's importer (problems in it are the scene's diagnostics); `step` the STEP
- * importer's options (its progress, its healing: loadModelIn heals afterwards, in the pool's workers).
- */
-export async function importModel(input: ModelInput, gltf: GltfImportOptions = {},
-  step: Pick<ImportOptions, 'onProgress' | 'heal' | 'encoding'> = {}): Promise<Scene> {
-  switch (input.format) {
-    case 'step': return (await importStep(input.bytes, step)).scene;
-    case 'glb': return (await importGltf(input.bytes, gltf)).scene;
-    case 'gltf': return (await importGltf({ json: new TextDecoder().decode(input.bytes),
-      ...(input.resources ? { resources: input.resources } : {}) }, gltf)).scene;
-    case '3mf': return import3mf(input.bytes).scene;
-  }
-}
+/** A model's file (@ncotb/importers' ModelInput): its format, its bytes, the files it names, its name. */
+export type { ModelInput };
 
 /** A load's file, taken out (`input` cleared) as the import begins: only the import needs it. */
 /** What a load reads (its input, taken), and how edges are found for meshes without their own (else the defaults). */
@@ -156,13 +138,14 @@ export interface ModelSource {
  * the bytes would keep them through the meshing that follows.
  */
 function importTaken(source: ModelSource, gltf: GltfImportOptions,
-  step: Pick<ImportOptions, 'onProgress' | 'heal' | 'encoding'>): Promise<Scene> {
+  step: Pick<ImportOptions, 'onProgress' | 'heal' | 'encoding'>, choices: ImportChoices): Promise<Scene> {
   if (source.encoding) step = { ...step, encoding: source.encoding };
   const input = source.input;
   if (!input) throw new Error('loadModelIn: the source has no input (already taken)');
   source.input = undefined;
   const subtree = source.subtree;
-  return importModel(input, gltf, step).then((scene) => {
+  // (Every format by @ncotb/importers: the STEP importer's progress and healing, glTF's Draco; the rest their own.)
+  return importModel(input, withImportChoices(choices, { gltf, step })).then((scene) => {
     if (subtree === undefined) return scene;
     const sub = subtreeOf(scene, subtree);
     if (!sub) throw new OpenError('noSubtree', `no node ${subtree} in the file's tree`);
@@ -426,7 +409,7 @@ export async function loadModelIn(source: ModelSource, settings: TessellationSet
     [told, phase] = [now, progress.phase];
     emit({ type: 'importing', progress });
   };
-  const scene = await importTaken(source, gltf, { onProgress, heal: { heal: false } });
+  const scene = await importTaken(source, gltf, { onProgress, heal: { heal: false } }, importChoicesOf(settings));
   if (cancelled()) return;
   ownBuffers(scene);
   // (Kept by the caller, to export and mesh again later.)

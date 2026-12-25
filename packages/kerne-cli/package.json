@@ -1,7 +1,7 @@
 {
   "name": "@ncotb/kerne-cli",
   "version": "0.5.0",
-  "description": "The kerne-cli command: convert (STEP to glTF, 3MF or STEP) and step2json",
+  "description": "The kerne-cli command: convert (STEP, glTF, 3MF, STL or OBJ to glTF, 3MF, STL, OBJ or STEP) and step2json",
   "license": "AGPL-3.0-only",
   "type": "module",
   "bin": {
@@ -13,6 +13,7 @@
   "dependencies": {
     "@ncotb/cad-geom": "0.5.0",
     "@ncotb/cad-heal": "0.5.0",
+    "@ncotb/cad-oracle": "0.5.0",
     "@ncotb/cad-scene": "0.5.0",
     "@ncotb/3mf-export": "0.5.0",
     "@ncotb/gltf-export": "0.5.0",
@@ -23,7 +24,10 @@
     "@ncotb/tess-kerne": "0.5.0",
     "@ncotb/kerne-occt": "0.5.0",
     "@ncotb/kerne-smlib": "0.5.0",
-    "@ncotb/kerne-workers": "0.5.0"
+    "@ncotb/kerne-workers": "0.5.0",
+    "@ncotb/importers": "0.5.0",
+    "@ncotb/obj-export": "0.5.0",
+    "@ncotb/stl-export": "0.5.0"
   },
   "devDependencies": {
     "@3mfconsortium/lib3mf": "2.5.0-fix.2",

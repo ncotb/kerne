@@ -2,6 +2,7 @@
 // settings (docs/dev-notes.md). Kept apart from render.ts, which imports N8AO and postprocessing, so the rest can
 // run in Node's tests.
 
+import { DEFAULT_REVEAL_ALPHA } from '@ncotb/cad-scene';
 import type { EdgeStyle } from './fat-edges.ts';
 import { HATCH_WIDTH, type CapStyle } from './section.ts';
 import type { TriangleEdgesMode } from './triangle-edges.ts';
@@ -45,6 +46,11 @@ export interface RenderSettings {
   /** The model's B-rep vertices as discs in the edges' colour (vertex-points.ts), a little wider than the edges. */
   vertices: boolean;
   /**
+   * B-rep parts' mesh-made edges drawn (items.ts's MESH_MADE_EDGES: a tessellator's seams, a bare surface's boundary),
+   * grey (scene-graph.ts's MESH_MADE_COLOR); off, only their B-rep edges.
+   */
+  meshEdges: boolean;
+  /**
    * How far the vertices' dots and edges' highlights are drawn toward the camera, in the view's pixels (depth-bias.ts):
    * so the faces they lie on don't cut into them; what's behind a face by less shows through it. No control: 0 by
    * default (vertices popped through nearer faces), a link may still set it.
@@ -74,10 +80,10 @@ export interface RenderSettings {
 
 export const DEFAULT_RENDER: RenderSettings = { ao: true, aoIntensity: 5, aoRadius: 32, aoQuality: 'High',
   aoMethod: 'n8ao', peel: true, peelLayers: 8, smaa: true, edges: true, edgeStyle: 'fat', edgeWidth: 1.5,
-  vertices: false, depthOffset: 0, triangleEdges: 'off',
+  vertices: false, meshEdges: false, depthOffset: 0, triangleEdges: 'off',
   shininess: 30, specular: 0.2, ambient: 1, light: 2.5, capStyle: 'parts', hatchWidth: HATCH_WIDTH,
   highlightColor: '#ffe100', highlightWidth: 2.5, selectionColor: '#ff9a2e',
-  alertColor: '#ff0000', revealAlpha: 0.25 };
+  alertColor: '#ff0000', revealAlpha: DEFAULT_REVEAL_ALPHA };
 
 /**
  * The settings whose defaults depend on the device's class (device.ts), over DEFAULT_RENDER: on phones and tablets

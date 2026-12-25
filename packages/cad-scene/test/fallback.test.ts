@@ -11,7 +11,7 @@ import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts
 import { NO_AREA_ORACLE, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
 import './geom-module.ts';
 
-// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 // cad-oracle as this thread's area oracle, as every host that judges sets it (cad-scene has none of its own).
 const ORACLE = cadOracle(await initOracle());
@@ -214,6 +214,12 @@ test('fallback: info joins both; timeout the primary\'s; dispose both; tessellat
   assert.deepEqual(new FallbackTessellator(opted('a', {}), opted('b', { meshOptions: { x: 2 } })).info.meshOptions,
     { 'fallback.x': 2 });
   assert.equal('meshOptions' in new FallbackTessellator(opted('a', {}), opted('b', {})).info, false);
+  assert.deepEqual(new FallbackTessellator(opted('a', { builds: { a: 'native', 'cad-oracle': 'wasm' } }),
+    opted('b', { builds: { b: 'wasm', 'cad-oracle': 'native' } })).info.builds,
+  { a: 'native', 'cad-oracle': 'wasm', 'fallback.b': 'wasm', 'fallback.cad-oracle': 'native' });
+  assert.deepEqual(new FallbackTessellator(opted('a', {}), opted('b', { builds: { b: 'wasm' } })).info.builds,
+    { 'fallback.b': 'wasm' });
+  assert.equal('builds' in new FallbackTessellator(opted('a', {}), opted('b', {})).info, false);
   const scene: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
     properties: {}, diagnostics: [], parts: [{ name: 'p', sources: [{ format: 'step', id: 7 }], properties: {},
       origin: [0, 0, 0], brep: { model } }] };

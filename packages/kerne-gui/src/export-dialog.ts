@@ -5,18 +5,21 @@
 // never across sessions.
 
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
-import { LENGTH_UNITS, TARGET_NAMES } from '@ncotb/cad-scene';
+import { type FailingParts, LENGTH_UNITS, TARGET_NAMES, type TargetName } from '@ncotb/cad-scene';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { showDialog } from './dialog.ts';
-import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest, writesMeshes }
-  from './export-formats.ts';
-import { BACKEND_NAMES, profileSettings } from './tessellation.ts';
+import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportFormat, type ExportMeshing, type ExportRequest,
+  meshingOf, stepMeshesOf, writesMeshes } from './export-formats.ts';
+import { BACKEND_NAMES, fallbackFor, MAX_DEFLECTION_ANGLE_DEGREES, profileSettings }
+  from './tessellation.ts';
 
 /**
  * The dialog's choices: the request's options, and the viewer's hiding and opacity applied or not; `meshing` the
  * B-rep meshing chosen in it (absent: the viewer's, the format's target: exportMeshingOf).
  */
-export type ExportChoice = Omit<ExportRequest, 'name' | 'bin' | 'shown'> & { shown: boolean };
+export type ExportChoice = Omit<ExportRequest, 'name' | 'bin' | 'shown'> & { shown: boolean;
+  /** The target chosen at the dialog's top level, for every format until changed; absent: each format's. */
+  target?: TargetName };
 
 /** The last choices made in this page (not remembered across reloads: settings-store.ts). */
 let last: ExportChoice | undefined;
@@ -36,15 +39,15 @@ export function setExportMeshing(m: ExportMeshing | undefined): void {
 }
 
 /**
- * The options the dialog shows, each with the formats it applies to (`lines`: those with lines; gltf; 3mf; `meshes`:
- * the mesh formats, not STEP; `stepMeshes`: STEP in AP242; `records`: either, enabled only where it applies: with
- * our extras, or STEP's meshes).
+ * The options the dialog shows, each with the formats it applies to (`lines`: those with lines, glTF and OBJ; gltf;
+ * 3mf; `meshes`: the mesh formats, not STEP; `extras`: those with our extras, glTF and 3MF; `stepMeshes`: STEP in
+ * AP242; `records`: extras' or STEP's in AP242, enabled only where it applies: with our extras, or STEP's meshes).
  */
-const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' | 'threemf' | 'meshes'
+const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' | 'threemf' | 'meshes' | 'extras'
   | 'stepMeshes' | 'records'][] = [
   ['edges', 'B-rep edges', 'lines'],
   ['curves', 'Curves and points', 'lines'],
-  ['doubleSided', 'Double-sided faces', 'lines'],
+  ['doubleSided', 'Double-sided faces', 'gltf'],
   ['unlitLines', 'Unlit lines', 'gltf'],
   ['instancing', 'GPU instancing (EXT_mesh_gpu_instancing)', 'gltf'],
   ['embed', 'Embed the buffer (else a .bin saved beside it)', 'gltfFile'],
@@ -52,19 +55,22 @@ const BOXES: [keyof ExportChoice, string, 'all' | 'lines' | 'gltf' | 'gltfFile' 
   ['assembly', 'The assembly as components (else an item per placed part)', 'threemf'],
   ['surfaces', 'Open meshes as surfaces (else left out)', 'threemf'],
   ['stepMeshes', "B-rep parts' meshes beside them", 'stepMeshes'],
-  ['keepHidden', 'Keep hidden instances (written hidden)', 'meshes'],
-  ['keepEmpty', 'Keep empty nodes', 'lines'],
-  ['extras', "Our extras (kerne's metadata)", 'meshes'],
+  ['keepHidden', 'Keep hidden instances (glTF: written hidden)', 'meshes'],
+  ['keepEmpty', 'Keep empty nodes', 'gltf'],
+  ['extras', "Our extras (kerne's metadata)", 'extras'],
   ['meshRecords', "Mesh records (how each mesh was made and judged)", 'records'],
   ['shown', "Apply the viewer's hiding and opacity", 'all'],
 ];
 
 /**
  * Asks for a format and its options, starting from `start`; undefined if cancelled. `viewers` is the meshing an
- * export of a format meets unless B-rep meshing... chooses one (exportMeshingOf with the viewer's settings).
+ * export of a format meets unless B-rep meshing... chooses one (exportMeshingOf with the viewer's settings). `brep`:
+ * whether the model has B-rep parts; without, STEP always writes its meshes (as kerne-cli convert from mesh input),
+ * shown checked and fixed, not remembered (stepMeshesOf). `copy`: its Copy as kerne-cli command, with the choices as
+ * they are.
  */
-export async function askExport(start: ExportChoice, viewers: (format: ExportFormat) => ExportMeshing):
-  Promise<ExportChoice | undefined> {
+export async function askExport(start: ExportChoice, viewers: (format: ExportFormat) => ExportMeshing,
+  brep = true, copy?: (c: ExportChoice) => Promise<void>): Promise<ExportChoice | undefined> {
   const c: ExportChoice = { ...start };
   const box = document.createElement('div');
   const format = document.createElement('select');
@@ -87,10 +93,43 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   meshingRow.append(meshingButton, ' ', meshingNote);
   box.append(meshingRow);
   meshingButton.addEventListener('click', async () => {
-    const m = await askExportMeshing(c.meshing ?? viewers(c.format), () => viewers(c.format));
+    const m = await askExportMeshing(meshingOf(c, viewers), () => meshingOf({ format: c.format, target: c.target },
+      viewers));
     if (m) c.meshing = m;
     show();
   });
+  // The meshes' target (each format's by default: 3MF, STL and STEP manufacturing, glTF and OBJ rendering), and what
+  // the export does with the parts failing it (cad-scene's applyFailing); both only where meshes are written.
+  const targetRow = document.createElement('label');
+  targetRow.textContent = 'Target';
+  const targetSelect = document.createElement('select');
+  targetSelect.dataset.key = 'target';
+  for (const t of TARGET_NAMES) targetSelect.add(new Option(t[0]!.toUpperCase() + t.slice(1), t));
+  targetRow.append(targetSelect);
+  targetSelect.addEventListener('change', () => {
+    c.target = targetSelect.value as TargetName;
+    show();
+  });
+  const failingRow = document.createElement('label');
+  failingRow.textContent = 'Parts failing the target';
+  const failingSelect = document.createElement('select');
+  failingSelect.dataset.key = 'failing';
+  for (const [v, text] of [['leaveOut', 'Leave out their meshes (reported)'], ['refuse', 'Refuse the export'],
+    ['write', 'Write them anyway']] as [FailingParts, string][]) failingSelect.add(new Option(text, v));
+  failingRow.append(failingSelect);
+  failingSelect.addEventListener('change', () => {
+    c.failing = failingSelect.value as FailingParts;
+    show();
+  });
+  fl.after(targetRow, failingRow);
+  // Copy as kerne-cli command: the command that makes the same file (`copy`: cli-command.ts's, copied).
+  if (copy) {
+    const button = Object.assign(document.createElement('button'), { type: 'button',
+      textContent: 'Copy as kerne-cli command' });
+    button.dataset.key = 'copyCommand';
+    button.addEventListener('click', () => void copy({ ...c }));
+    box.append(button);
+  }
   // The node exported alone (a node's Export... fills it in; File's leaves it empty, the whole model).
   const sl = document.createElement('label');
   sl.textContent = 'Sub-tree';
@@ -139,7 +178,23 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   schema.dataset.key = 'stepSchema';
   schemaRow.append(schema);
   box.append(schemaRow);
-  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's metres), or one chosen.
+  // STL's encoding, OBJ's up axis.
+  const pick = (key: 'stlEncoding' | 'objUp', label: string, options: [string, string][]) => {
+    const row = document.createElement('label');
+    row.textContent = label;
+    const s = document.createElement('select');
+    for (const [v, t] of options) s.add(new Option(t, v));
+    s.value = c[key];
+    s.dataset.key = key;
+    s.addEventListener('change', () => { (c as Record<string, unknown>)[key] = s.value; });
+    row.append(s);
+    box.append(row);
+    return row;
+  };
+  const stlRow = pick('stlEncoding', 'Encoding', [['binary', 'Binary'], ['ascii', 'ASCII (larger)']]);
+  const objRow = pick('objUp', 'Up axis', [['y', 'Y (as most OBJ readers take it)'], ['z', 'Z (the model\'s)']]);
+  // The length unit: the format's default (STEP's and 3MF's the source's, glTF's and OBJ's metres, STL's millimetres),
+  // or one chosen.
   const unitRow = document.createElement('label');
   unitRow.textContent = 'Unit';
   const unit = document.createElement('select');
@@ -157,23 +212,30 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   box.append(comp, bitsRow);
   const show = () => {
     const f = EXPORT_FORMATS[c.format];
-    meshingButton.disabled = !writesMeshes(c);
-    const m = c.meshing ?? viewers(c.format);
-    meshingNote.textContent = !writesMeshes(c) ? 'no meshes written' : `meshes for ${m.target}, ${m.profile === 'custom'
+    const writes = writesMeshes(stepMeshesOf(c, brep));
+    meshingButton.disabled = !writes;
+    const m = meshingOf(c, viewers);
+    targetSelect.value = m.target;
+    failingSelect.value = c.failing ?? 'leaveOut';
+    targetSelect.disabled = failingSelect.disabled = !writes;
+    meshingNote.textContent = !writes ? 'no meshes written' : `meshes for ${m.target}, ${m.profile === 'custom'
       ? `${m.linearDeflection} mm, ${m.angularDeflection} deg` : m.profile}${c.meshing ? ' (chosen here)'
       : ' (the viewer\'s)'}`;
     const ap242 = f.step && c.stepSchema === 'ap242';
     for (const { row, input, when } of rows) {
       row.hidden = !(when === 'all' || (when === 'lines' && f.lines) || (when === 'gltf' && f.gltf) ||
         (when === 'gltfFile' && c.format === 'gltf') || (when === 'threemf' && f.threemf) ||
-        ((when === 'meshes' || when === 'records') && !f.step) || ((when === 'stepMeshes' || when === 'records')
-          && ap242));
-      if (when === 'records') input.disabled = f.step ? !c.stepMeshes : !c.extras;
+        (when === 'meshes' && !f.step) || ((when === 'extras' || when === 'records') && (f.gltf || f.threemf)) ||
+        ((when === 'stepMeshes' || when === 'records') && ap242));
+      if (when === 'records') input.disabled = f.step ? !c.stepMeshes && brep : !c.extras;
+      if (when === 'stepMeshes') Object.assign(input, { disabled: !brep, checked: c.stepMeshes || !brep });
     }
     schemaRow.hidden = !f.step;
-    const metres = f.gltf;
-    unit.options[0]!.text = metres ? 'Default: metre (the format\'s)' : 'Default: the source\'s, else millimetre';
-    unitNote.textContent = metres && c.unit !== 'default' && c.unit !== 'm' ? 'glTF '
+    stlRow.hidden = !f.stl;
+    objRow.hidden = !f.obj;
+    unit.options[0]!.text = f.unit === 'source' ? 'Default: the source\'s, else millimetre'
+      : `Default: ${f.unit} (the format's)`;
+    unitNote.textContent = f.gltf && c.unit !== 'default' && c.unit !== 'm' ? 'glTF '
       + 'readers take lengths for metres whatever is written: other applications will show the model at the wrong '
       + 'size.' : '';
     unitNote.hidden = !unitNote.textContent;
@@ -211,6 +273,20 @@ export async function askExport(start: ExportChoice, viewers: (format: ExportFor
   return c;
 }
 
+/** A number control with its typed values' range where it's wider than its slider's (`typed`), else the slider's. */
+export type TypedRange = { _typed?: { min: number; max: number } };
+
+/**
+ * A number control whose box takes any value above 0 and at most `max` (kerne-cli's ranges), its slider as it was;
+ * a value typed outside left as it was. (lil-gui clamps a typed value to the slider's range: its `_clamp`, replaced.)
+ */
+export function typedPast<C extends object>(c: C, max = Infinity): C {
+  const n = c as unknown as { _clamp(v: number): number; getValue(): number } & TypedRange;
+  n._clamp = (v) => v > 0 && v <= max ? v : n.getValue();
+  n._typed = { min: Number.MIN_VALUE, max };
+  return c;
+}
+
 /**
  * B-rep meshing...: a copy of B-Rep Meshing's settings (Settings' folder, its names and ranges) for an export,
  * starting from `start`; The viewer's sets them back to `viewers()`. Undefined if cancelled; the viewer's own settings
@@ -221,10 +297,14 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
   const m: ExportMeshing = { ...start };
   const gui = new GUI({ title: 'B-rep meshing', autoPlace: false });
   gui.domElement.classList.add('cv-settings');
-  gui.add(m, 'backend', [...BACKEND_NAMES]).name('Backend');
-  gui.add(m, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
-  gui.add(m, 'target', Object.fromEntries(TARGET_NAMES.map((t) => [t[0]!.toUpperCase() + t.slice(1), t])))
-    .name('Target');
+  // (A backend chosen moves a default fallback to the new backend's, as Settings' Backend: fallbackFor.)
+  let was = m.backend;
+  gui.add(m, 'backend', [...BACKEND_NAMES]).name('Backend').onChange((b: ExportMeshing['backend']) => {
+    m.fallback = fallbackFor(b, was, m.fallback);
+    was = b;
+    fallback.updateDisplay();
+  });
+  const fallback = gui.add(m, 'fallback', ['none', ...BACKEND_NAMES]).name('Fallback');
   const refresh = () => { for (const c of gui.controllersRecursive()) c.updateDisplay(); };
   gui.add(m, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' }).name('Profile')
     .onChange((p: ExportMeshing['profile']) => {
@@ -236,14 +316,17 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
     m.profile = 'custom';
     refresh();
   };
-  gui.add(m, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom);
-  gui.add(m, 'angularDeflection', 1, 90).name('Surface angle (degrees)').onChange(custom);
-  gui.add(m, 'edgeAngularDeflection', 1, 90).name('Edge angle (degrees)').onChange(custom);
+  // (Typed values past the sliders, as Settings': typedPast.)
+  const deg = MAX_DEFLECTION_ANGLE_DEGREES;
+  typedPast(gui.add(m, 'linearDeflection', 0.001, 10).name('Deflection (mm)').onChange(custom));
+  typedPast(gui.add(m, 'angularDeflection', 1, deg).name('Surface angle (degrees)').onChange(custom), deg);
+  typedPast(gui.add(m, 'edgeAngularDeflection', 1, deg).name('Edge angle (degrees)').onChange(custom), deg);
   gui.add(m, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
-  gui.add(m, 'timeout', 0, 600, 1).name('Timeout (s, 0: none)');
+  gui.add(m, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   gui.add(m, 'keepFailing').name('Keep faces that would fail');
   gui.add({ viewers: () => {
     Object.assign(m, viewers());
+    was = m.backend;
     refresh();
   } }, 'viewers').name('The viewer\'s');
   const r = await showDialog({ key: 'exportMeshing', title: 'B-rep meshing for the export', body: ['The meshes '

@@ -123,11 +123,13 @@ test('crit-distance and crit-angle by the thread\'s mesh judge: the faces the ba
   const none = faceRecords(req, r, model);
   assert.deepEqual([of(none, 22).deflectionCheck, of(none, 24).surfaceAngleCheck, of(none, 21).deflectionCheck],
     [CHECK.unmeasured, CHECK.unmeasured, CHECK.measured]);
-  // None set: a host's wiring bug, thrown; not where every face is reported (nothing to judge).
+  // None set: a host's wiring bug, thrown; not where every face is reported (nothing to judge) and the result has no
+  // edges' polylines to judge.
   setMeshJudge(undefined);
   try {
     assert.throws(() => faceRecords(req, r, model), (e) => e instanceof MeshJudgeError && e.code === 'noMeshJudge');
-    faceRecords(req, { ...base, reported: FACES.map((entityId) => ({ entityId, deflectionCheck: CHECK.bounded,
+    const { edges: _e, edgePositions: _p, ...noEdges } = base;
+    faceRecords(req, { ...noEdges, reported: FACES.map((entityId) => ({ entityId, deflectionCheck: CHECK.bounded,
       maxSurfaceDeflectionMillimeters: 0.001, surfaceAngleCheck: CHECK.bounded, maxSurfaceAngleDeviationRadians: 0.01,
       expected: 2 })) }, model);
   } finally {

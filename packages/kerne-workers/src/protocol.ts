@@ -29,14 +29,27 @@ export interface JobSpec {
   export: string;
 }
 
+/**
+ * The builds a pool's workers load cad-geom's and cad-oracle's modules as (their init's `runAs`), before the backend
+ * and anything else: a plain init() answers a thread's first module (cad-geom's and cad-oracle's), so healing, the
+ * mesh judge and the area oracle in the worker run as asked. Unset: each package's default.
+ */
+export interface ModuleBuilds {
+  /** cad-geom's build. */
+  geom?: 'native' | 'wasm';
+  /** cad-oracle's build. */
+  oracle?: 'native' | 'wasm';
+}
+
 export type ToWorker =
-  /** No backend: a pool that only runs jobs. */
-  | { type: 'init'; backend?: BackendSpec }
+  /** No backend: a pool that only runs jobs. `builds`: what the worker loads first (ModuleBuilds). */
+  | { type: 'init'; backend?: BackendSpec; builds?: ModuleBuilds }
   | { type: 'tessellate'; id: number; req: TessellationRequest }
   | { type: 'run'; id: number; job: JobSpec; input: unknown };
 
 export type FromWorker =
-  | { type: 'ready'; info: TessellatorInfo }
+  /** `ranAs`: the build each module the init's `builds` named loaded as. */
+  | { type: 'ready'; info: TessellatorInfo; ranAs?: ModuleBuilds }
   | { type: 'initError'; message: string }
   /** `cpuMs` (here and on progress): the worker thread's CPU time on the request so far, where the host gives it. */
   | { type: 'result'; id: number; result: TessellationResult; memory?: number; cpuMs?: number }
@@ -47,9 +60,18 @@ export type FromWorker =
   | { type: 'jobProgress'; id: number; message: string; data?: unknown; cpuMs?: number }
   /**
    * `code`: 'trap' (a WASM trap), or a TessellationError's own (with its `timeoutMs`): the part's failure; else
-   * 'jobFailed', the job or request threw.
+   * 'jobFailed', the job or request threw, `thrown` what it threw where that had a code (ThrownCode).
    */
-  | { type: 'error'; id: number; message: string; code: PoolErrorCode; timeoutMs?: number };
+  | { type: 'error'; id: number; message: string; code: PoolErrorCode; timeoutMs?: number; thrown?: ThrownCode };
+
+/**
+ * A job's or request's error's code, which the error itself can't carry across the thread; `class` where it's one the
+ * pool rethrows as itself (a MeshJudgeError or AreaOracleError: a wiring bug its caller must not read as the part's).
+ */
+export interface ThrownCode {
+  class?: 'MeshJudgeError' | 'AreaOracleError';
+  code: string;
+}
 
 /** One worker, as the pool sees it. */
 export interface KerneWorker {

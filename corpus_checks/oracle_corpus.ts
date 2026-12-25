@@ -42,6 +42,7 @@ import { type FaceMeasure, init, Oracle, type OracleModule, trusted } from '../p
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName, judgeHere, triageIn } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -208,19 +209,19 @@ export const check: FileCheck<undefined, Result> = {
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    pool = new PooledTessellator(new KernePool({
+    pool = new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-        export: 'OcctTessellator' }, workers: meshWorkers }));
+        export: 'OcctTessellator', ...backendOptions('kerne-occt') }, workers: meshWorkers }));
     await pool.init();
     if (heal) {
-      healPool = new KernePool({ workers: meshWorkers });
+      healPool = new KernePool({ ...poolBuilds(), workers: meshWorkers });
       await healPool.init();
       healWorkers = meshWorkers;
     }
     if (useSmlib) {
-      smlib = new PooledTessellator(new KernePool({
+      smlib = new PooledTessellator(new KernePool({ ...poolBuilds(),
         backend: { module: import.meta.resolve('../packages/kerne-smlib/src/index.ts'),
-          export: 'SmlibTessellator' }, workers: meshWorkers }));
+          export: 'SmlibTessellator', ...backendOptions('kerne-smlib') }, workers: meshWorkers }));
       await smlib.init();
     }
     module = await init();
@@ -400,7 +401,7 @@ function merge(all: Result, r: Result) {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader());
+  console.log(await checkHeader(undefined, { backends: ['kerne-occt'] }));
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),
     argv, (f, out) => {

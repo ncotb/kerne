@@ -1070,6 +1070,15 @@ private:
     return std::isfinite(out);
   }
 
+  /**
+   * A cone's nappe at height h along its axis from centre_: 1 where its radius r0 + k h is positive, -1 past the apex
+   * (Part 42's cone takes both), 0 at the apex.
+   */
+  double nappe(double h) const {
+    const double r = radius_ + second_ * h;
+    return r < 0 ? -1 : r > 0 ? 1 : 0;
+  }
+
   /** x's nearest point on the closed form's shape (x where that isn't one point: the centre, the axis). */
   Vec3 onShape(Vec3 x) const {
     const Vec3 d = x - centre_;
@@ -1080,7 +1089,8 @@ private:
     if (!(rho > 0)) return x;
     const Vec3 rad = (1 / rho) * r;
     if (kind_ == Kind::cone) {
-      // The foot on the generator rho = r0 + k h in the meridian plane.
+      // The foot on the generator rho = r0 + k h in the meridian plane (a proven shape's, whose patch cad-geom fits on
+      // that nappe).
       const double k = second_, t = (h + k * (rho - radius_)) / (1 + k * k);
       return centre_ + t * axis_ + (radius_ + k * t) * rad;
     }
@@ -1097,7 +1107,9 @@ private:
    * Cone: g = -((rho - r0) - k h) / sqrt(1 + k^2) in its meridian plane (rho the distance to the axis, h the height,
    * k = tan of the semi-angle), concave as rho is convex; the facet lies in the solid nappe (convex: rho <= r0 + k h)
    * and from inside it the foot on the generator is outward, rho growing by |g| / sqrt(1 + k^2), so on the nappe's
-   * ray: g is the distance to the generator there, at least the distance to the surface.
+   * ray: g is the distance to the generator there, at least the distance to the surface. Past the apex (Part 42's
+   * cone takes both nappes) the same with the axis and r0 negated: rho <= -(r0 + k h); a triangle with corners on both
+   * nappes has none.
    * Torus: g = r - rho_c (rho_c the distance to the core circle), Hess rho_c's eigenvalues 0, 1 / rho_c and
    * t / (rho_c s) (s the distance to the axis, t = s - R): concave with g >= 0 where the triangle stays at t >= 0, the
    * tube locally convex there (t >= L at the anchor keeps it, L the longest side).
@@ -1123,10 +1135,26 @@ private:
       split(c, h, rho, rad);
       if (!(rho > 0)) continue;
       if (kind_ == Kind::cone) {
-        double k = second_, w = std::sqrt(1 + k * k), g = -((rho - radius_) - k * h) / w;
-        Vec3 grad = (-1 / w) * (rad - k * axis_);
+        // On the anchor's nappe: a corner on the other one (g isn't the distance there; an apex corner a rounding
+        // past it reads so) moved to the apex, the triangle so made lying in the solid nappe, and the largest move
+        // added, each point of the triangle within it of its image. A triangle across the apex gets about its
+        // reach past the apex, a fan's corner at the apex a rounding.
+        const double sg = nappe(h) < 0 ? -1 : 1;
+        Vec3 q[3] = {p[0], p[1], p[2]};
+        double moved = 0;
+        if (second_ != 0) {
+          const Vec3 apex = centre_ + (-radius_ / second_) * axis_;
+          for (Vec3& x : q)
+            if (nappe(dot(x - centre_, axis_)) * sg < 0) moved = std::fmax(moved, norm(x - apex)), x = apex;
+        }
+        const Vec3 cq = (1.0 / 3) * (q[0] + q[1] + q[2]);
+        split(cq, h, rho, rad);
+        if (!(rho > 0) || nappe(h) * sg < 0) continue;
+        double k = second_, w = std::sqrt(1 + k * k), g = -((rho - sg * radius_) - k * sg * h) / w;
+        Vec3 grad = (-1 / w) * (rad - (k * sg) * axis_);
         bound = g;
-        for (int i = 0; i < 3; i++) bound = std::fmax(bound, g + dot(grad, p[i] - c));
+        for (int i = 0; i < 3; i++) bound = std::fmax(bound, g + dot(grad, q[i] - cq));
+        bound += moved;
       } else {
         double R = radius_, r = second_, t = rho - R, rc = std::hypot(t, h);
         if (!(rc - L > 0) || !(rho - L > 0)) continue;

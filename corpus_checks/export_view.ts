@@ -20,6 +20,7 @@ import { corpusFiles, fileMeshesForExport, shortName, judgeHere, triageIn } from
 import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
+import { backendOptions, buildsLine, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -51,9 +52,9 @@ export const check: FileCheck<undefined, Tallies> = {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     workers = meshWorkers;
-    tess = new PooledTessellator(new KernePool({
+    tess = new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'),
-        export: 'OcctTessellator' }, workers }));
+        export: 'OcctTessellator', ...backendOptions('kerne-occt') }, workers }));
     await tess.init();
   },
   async file(f, _job, ctx) {
@@ -161,6 +162,7 @@ export const check: FileCheck<undefined, Tallies> = {
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   console.log(await hostLine());
+  console.log(await buildsLine(['kerne-occt']));
   const maxMb = Number(argv[1] ?? 1000);
   const all = fresh(), { totals } = all;
   const t0 = Date.now();
@@ -178,4 +180,5 @@ if (import.meta.main) {
     + `${totals.triangles}`);
   console.log(`problems ${totals.problems}`);
   for (const p of problems) console.log(`  ${p}`);
+  if (totals.problems) process.exitCode = 1;
 }

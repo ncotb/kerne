@@ -7,95 +7,9 @@ import { type Diagnostic, healFix } from '@ncotb/cad-scene';
 import { type HealOptions, healPart } from '../src/index.ts';
 import { facesMeet } from '../src/fix/rebuild.ts';
 import { dataOf, healedAgain, sameParameterGap } from './util.ts';
+import { type V3, rebuildBox as box } from './fixtures.ts';
 
 const module = await init();
-type V3 = [number, number, number];
-
-interface BoxOpts {
-  /** Edge 0-1's line moved by this (its direction kept). */
-  shift?: V3;
-  /** Edge 0-1's line turned: its end this far off the chord, across it in y. */
-  tilt?: number;
-  /** Edge 0-1 a quadratic B-spline from corner 0 to corner 1, its middle pole moved by this. */
-  bow?: V3;
-  /** Edge 0-1's line run from corner 1 to corner 0, the edge against it. */
-  against?: boolean;
-  /** Edge 0-1's uses given p-curves at the true edge (by the line's parameter). */
-  pcurves?: boolean;
-  /** Corner 1 moved by this. */
-  corner1?: V3;
-  /** Edge 0-1's tolerance. */
-  tolerance?: number;
-  uncertainty?: number;
-}
-
-/**
- * A box 4 x 3 x 2 (cad-brep's test box, closed, its faces' planes through their corners) whose edge from corner 0
- * (0, 0, 0) to corner 1 (4, 0, 0), between the bottom (z = 0) and the front (y = 0), has the curve `opts` says.
- * Returns the model and that edge's row.
- */
-function box(opts: BoxOpts = {}): { d: BrepData; e: number } {
-  const b = new BrepBuilder({ uncertainty: opts.uncertainty ?? 1e-6 });
-  const size: V3 = [4, 3, 2];
-  const corner = (k: number): V3 => [k & 1 ? size[0] : 0, k & 2 ? size[1] : 0, k & 4 ? size[2] : 0];
-  const sub = (a: V3, c: V3): V3 => [a[0] - c[0], a[1] - c[1], a[2] - c[2]];
-  const cross = (a: V3, c: V3): V3 => [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
-  const unit = (a: V3): V3 => { const l = Math.hypot(...a); return [a[0] / l, a[1] / l, a[2] / l]; };
-  const at = (k: number): V3 => {
-    const p = corner(k), m = k === 1 ? opts.corner1 ?? [0, 0, 0] : [0, 0, 0];
-    return [p[0] + m[0]!, p[1] + m[1]!, p[2] + m[2]!];
-  };
-  const vs = Array.from({ length: 8 }, (_, k) => b.addVertex({ point: at(k), id: 1 + k }));
-  const quads = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
-  const edges = new Map<string, number>(), starts = new Map<string, number>();
-  let moved = -1;
-  for (const q of quads) for (let j = 0; j < 4; j++) {
-    const a = q[j]!, c = q[(j + 1) % 4]!, key = `${Math.min(a, c)},${Math.max(a, c)}`;
-    if (edges.has(key)) continue;
-    const [s, t] = a < c ? [a, c] : [c, a];
-    const p = corner(s), d = sub(corner(t), p);
-    let curve: number, sameSense = true, range: [number, number] = [0, 1];
-    if (key === '0,1' && opts.bow) {
-      const m: V3 = [2 + opts.bow[0], opts.bow[1], opts.bow[2]];
-      curve = b.addCurve({ kind: 'bspline', degree: 2, knots: [0, 1], multiplicities: [3, 3], poles: [p, m, at(1)],
-        closed: false, selfIntersect: false, form: 'unspecified' });
-    } else if (key === '0,1') {
-      const sh = opts.shift ?? [0, 0, 0];
-      const dir = unit([d[0], opts.tilt ?? 0, 0]);
-      const from: V3 = opts.against ? [4 + sh[0], sh[1], sh[2]] : sh;
-      curve = b.addCurve({ kind: 'line', point: from, direction: opts.against ? [-dir[0], -dir[1], -dir[2]] : dir,
-        magnitude: 4 });
-      if (opts.against) sameSense = false, range = [1, 0];
-    } else {
-      curve = b.addCurve({ kind: 'line', point: p, direction: unit(d), magnitude: Math.hypot(...d) });
-    }
-    const e = b.addEdge({ curve, start: vs[s]!, end: vs[t]!, sameSense, range, id: 9 + edges.size,
-      ...(key === '0,1' && opts.tolerance !== undefined ? { tolerance: opts.tolerance } : {}) });
-    if (key === '0,1') moved = e;
-    edges.set(key, e), starts.set(key, s);
-  }
-  // The true edge's image on the bottom (u along y, v along x) and the front (u along x, v along z), by the line's
-  // parameter (x = 4 t; run back where the line runs from corner 1).
-  const pc = (face: number) => {
-    const [p, dir] = opts.against ? [face === 0 ? [0, 4] : [4, 0], face === 0 ? [0, -1] : [-1, 0]]
-      : [[0, 0], face === 0 ? [0, 1] : [1, 0]];
-    return b.addCurve({ kind: 'line', point: p, direction: dir, magnitude: 4 });
-  };
-  const faces = quads.map((q, j) => {
-    const p0 = corner(q[0]!), x = unit(sub(corner(q[1]!), p0)), n = unit(cross(x, sub(corner(q[3]!), p0)));
-    const plane = b.addSurface({ kind: 'plane', position: { origin: p0, axis: n.map((c) => c + 0), xDir: x } });
-    const coedges = q.map((a, i) => {
-      const c = q[(i + 1) % 4]!, key = `${Math.min(a, c)},${Math.max(a, c)}`;
-      return { edge: edges.get(key)!, orientation: starts.get(key) === a ? 'forward' as const : 'reversed' as const,
-        ...(key === '0,1' && opts.pcurves ? { pcurve: pc(j) } : {}) };
-    });
-    return b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges }],
-      id: 30 + j });
-  });
-  const shell = b.addShell({ kind: 'closed', faces: faces.map((face) => ({ face, sense: true })) });
-  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }] }) });
-  return { d: b.finish(), e: moved };
-}
 
 /**
  * Half a cylinder of radius 2 about z (y >= 0, or y <= 0 where `pole` is negative; z from 0 to 3) and the half disk

@@ -163,8 +163,9 @@ test('polylineSegments: consecutive pairs within each polyline, none across', ()
   assert.equal(polylineSegments([]).length, 0);
 });
 
-test('workers: one less than the cores, at most 8, at most 3 on touch devices, at least 1', () => {
-  assert.equal(workerCount('desktop', 10), 8);
+test('workers: one less than the cores (as kerne-cli\'s), at most 3 on touch devices, at least 1', () => {
+  assert.equal(workerCount('desktop', 10), 9);
+  assert.equal(workerCount('desktop', 32), 31);
   assert.equal(workerCount('desktop', 6), 5);
   assert.equal(workerCount('phone', 8), 3);
   assert.equal(workerCount('tablet', 8), 3);

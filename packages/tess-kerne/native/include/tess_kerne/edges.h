@@ -424,6 +424,16 @@ public:
    * surface): between samples, for a caller that judges the curve itself (a pole's ring, against its chords).
    */
   cadgeom::Vec3 point(int e, double t) const;
+  /**
+   * An upper bound on how far model edge e's polyline (its samples' points as they stand, joined by chords) strays
+   * from its 3D curve: over each span between samples, the farthest of C at its ends and at the curve's breaks
+   * inside it (a span crosses one where samples were dropped) from the chord's line, plus the largest of the pieces'
+   * s^2 max |C''| / 8 between them (s the piece in parameter, the bound cadgeom's derivBound gives) and the ends'
+   * distances from C at their parameters (a sample moved off the curve, an end at its vertex). Infinite where a
+   * piece's bound is; NaN for an edge with no 3D curve (sampled through a p-curve), a pseudo-edge, or one with fewer
+   * than two samples.
+   */
+  double chordBound(int e) const;
   const CoedgeSamples& coedge(int c) const;
   /** How the uses the model gives no p-curve were sampled (EdgeOptions::projectMissingPcurves). */
   const ProjectionCounts& projections() const;

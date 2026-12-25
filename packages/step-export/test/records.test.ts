@@ -270,9 +270,15 @@ test('a mesh part\'s validation properties on its product; no marker: it is the 
   assert.deepEqual(await bindProblems(text), []);
 });
 
-/** The fixture's mesh with its first two faces' distances and angles proven: face 22 bounded at 0.05 mm, 12 degrees. */
+/**
+ * The fixture's mesh with its first two faces' distances and angles proven: face 22 bounded at 0.05 mm, 12 degrees;
+ * the edge they share measured at 0.01 mm (within the faces' own).
+ */
 const proven = (m: Mesh) => {
   const r = m.faceTriageRecords!;
+  r.edges = { entityId: Uint32Array.of(1), segments: Uint32Array.of(1), tolerance: Float64Array.of(1e-5),
+    maxEdgeDeflectionMillimeters: Float64Array.of(0.01), edgeDeflectionCheck: Uint8Array.of(CHECK.measured),
+    faceStart: Uint32Array.of(0, 2), faceIds: Uint32Array.from(m.faces.map((f) => f.source!)) };
   r.deflectionCheck[1] = CHECK.bounded, r.maxSurfaceDeflectionMillimeters[1] = 0.05;
   r.surfaceAngleCheck.set([CHECK.measured, CHECK.measured]);
   r.maxSurfaceAngleDeviationDegrees.set([6, 12]), r.longestEdge.set([1, Math.SQRT2]);
@@ -323,6 +329,7 @@ function roundTripScene(): Scene {
   const all = m.faceTriageRecords!, two = emptyRecords([1021, 1022], 1.75);
   for (const [k, col] of Object.entries(two)) if (ArrayBuffer.isView(col)) (col as Float64Array).set(
     (all[k as keyof typeof all] as Float64Array).subarray(0, 2));
+  two.edges = all.edges!;
   m.faceTriageRecords = two;
   delete m.withheldFaces;
   return s;

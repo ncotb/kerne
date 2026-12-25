@@ -1,0 +1,20 @@
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.2; speed 6025 on 1 thread, 73007 on 18
+runner: IDLE_MS=0, the watchdog off
+builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+tess-kerne: native against WebAssembly (each pool asks its build: runAs)
+517 files (0 over the size limit), 6 at once, 1 workers per build in each, 736 s
+parts 3258: the same bytes 1817, the same triangles (positions within 4 float32 steps) 80, other meshes 1355; failed on both 6, natively only 0, as WebAssembly only 0
+triangles over the parts both meshed: natively 16470247, as WebAssembly 16463561 (0.0%)
+  each part's count's difference: within 0.1% 2886, 1% 284, 5% 64, worse 18
+faces meshed by both 85809, with the same triangle count 83134 (96.9%)
+  each face's area's difference: within 0.1% 85713, 1% 88, 5% 8, worse 0
+faces warned of under the rendering target by one build only: natively 11, as WebAssembly 13
+meshing CPU time (the workers', over the 3254 parts both builds meshed; both pools at once): natively 1441 s, as WebAssembly 1799 s
+tallied (count, examples):
+      13 a face warned of as WebAssembly only: gkv311-opencascade-dataset/step/bug32049_sp7_10nx_242.stp #2882 face #6564; gkv311-opencascade-dataset/step/bug32049_sp7_10nx_242.stp #2882 face #6566; gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #287; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15730 face #20351
+      11 a face warned of natively only: gkv311-opencascade-dataset/step/as1_motor.step #7316 face #8883; gkv311-opencascade-dataset/step/bug24593_281946.stp #13 face #49; gkv311-opencascade-dataset/step/bug24593_281946.stp #13 face #50; gkv311-opencascade-dataset/step/bug24593_281946.stp #13 face #56
+       4 failed on both: TessellationError cpuTimeout: gkv311-opencascade-dataset/step/bug28366_fuselage.stp #368; gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9; gkv311-opencascade-dataset/step/as1_motor.step #6322; gkv311-opencascade-dataset/step/as1_motor.step #1070
+       3 a face whose area differs by over 1%: gkv311-opencascade-dataset/step/bug33261.stp #75611 face #75138: 3.29%; gkv311-opencascade-dataset/step/bug33261.stp #71454 face #71042: 2.35%; gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #57200: 3.03%
+       2 failed on both: no triangles, an error said: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775
+known problems 0 (KNOWN, by file, part and kind)
+problems 0

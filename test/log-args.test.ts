@@ -10,6 +10,7 @@ import { type CheckLogs, chosenLog, LOG_VAR, logDefaults, logEnv, logLine, Unkno
   from '../corpus_checks/log-args.ts';
 import { logOf } from '../corpus_checks/round.ts';
 import { checkHeader, IDLE_MS_DEFAULT, idleLine, idleMs, listPath, repoDir } from '../corpus_checks/corpus.ts';
+import { buildsLine } from '../corpus_checks/run_as.ts';
 
 const dir = path.join(import.meta.dirname, '../corpus_checks');
 const committed = fs.readdirSync(dir).filter((f) => f.endsWith('.log')).map((f) => f.slice(0, -4)).sort();
@@ -155,19 +156,21 @@ test('idleMs and idleLine: the watchdog said whatever its value, unset told from
   assert.equal(idleLine({ IDLE_MS: '1500' }), 'runner: IDLE_MS=1500, a child silent 1.5 s on a file killed');
 });
 
-test('checkHeader: the watchdog\'s line after the host\'s, before extra; none where the check has no runner',
-  async () => {
+test('checkHeader: the watchdog\'s line after the host\'s (none where the check has no runner), then the builds\' '
+  + '(run_as.ts\'s, with the backends given), then extra', async () => {
   const saved = { idle: process.env.IDLE_MS, speed: process.env.HOST_SPEED, plant: process.env.PLANT };
   try {
     process.env.HOST_SPEED = '0';
     delete process.env.PLANT;
     delete process.env.IDLE_MS;
-    assert.deepEqual((await checkHeader()).split('\n').slice(1), [idleLine({})]);
-    assert.deepEqual((await checkHeader('x')).split('\n').slice(1), [idleLine({}), 'x']);
-    assert.deepEqual((await checkHeader('x', { runner: false })).split('\n').slice(1), ['x']);
-    assert.equal((await checkHeader(undefined, { runner: false })).split('\n').length, 1);
+    const builds = await buildsLine(), kerne = await buildsLine(['tess-kerne']);
+    assert.deepEqual((await checkHeader()).split('\n').slice(1), [idleLine({}), builds]);
+    assert.deepEqual((await checkHeader('x')).split('\n').slice(1), [idleLine({}), builds, 'x']);
+    assert.deepEqual((await checkHeader('x', { runner: false })).split('\n').slice(1), [builds, 'x']);
+    assert.deepEqual((await checkHeader(undefined, { runner: false, backends: ['tess-kerne'] })).split('\n')
+      .slice(1), [kerne]);
     process.env.IDLE_MS = '0';
-    assert.deepEqual((await checkHeader('x')).split('\n').slice(1), [idleLine({ IDLE_MS: '0' }), 'x']);
+    assert.deepEqual((await checkHeader('x')).split('\n').slice(1), [idleLine({ IDLE_MS: '0' }), builds, 'x']);
   } finally {
     for (const [k, v] of [['IDLE_MS', saved.idle], ['HOST_SPEED', saved.speed], ['PLANT', saved.plant]] as const) {
       if (v === undefined) delete process.env[k];

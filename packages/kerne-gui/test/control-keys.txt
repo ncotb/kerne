@@ -9,6 +9,7 @@ Settings/Interaction
 Settings/Section
 Settings/Appearances
 Settings/Lighting
+Settings/Import
 Settings/B-Rep Healing
 Settings/B-Rep Meshing
 Settings/B-Rep Healing/Healing fixes
@@ -17,6 +18,8 @@ File/Open File Subtree...
 File/Load Demo or URL...
 File/Save original...
 File/Export...
+File/Save Appearance...
+File/Open Appearance...
 File/About...
 File/Settings...
 View/Show the tree
@@ -103,6 +106,7 @@ Settings/Appearances/Custom background
 Settings/Appearances/Background
 Settings/Appearances/Edge lines
 Settings/Appearances/Edge width (pixels)
+Settings/Appearances/Mesh-made edges
 Settings/Appearances/Use appearance defaults
 Settings/Lighting/Antialiasing (SMAA)
 Settings/Lighting/Shininess
@@ -117,6 +121,10 @@ Settings/Lighting/AO radius (pixels)
 Settings/Lighting/Depth-peeled transparency
 Settings/Lighting/Maximum layers
 Settings/Lighting/Reset lighting to defaults
+Settings/Import/Drop degenerate triangles
+Settings/Import/Repair nested edges (STEP)
+Settings/Import/Crease angle (3MF, STL, OBJ)
+Settings/Import/Use Import Defaults
 Settings/B-Rep Healing/Heal B-reps
 Settings/B-Rep Healing/Use Healing Defaults
 Settings/B-Rep Healing/Healing fixes/strayPole
@@ -145,10 +153,13 @@ Settings/B-Rep Healing/Healing fixes/finDrop
 Settings/B-Rep Healing/Healing fixes/lineOnVertices
 Settings/B-Rep Healing/Healing fixes/curveFromFaces
 Settings/B-Rep Healing/Healing fixes/edgeSew
+Settings/B-Rep Healing/Healing fixes/cornerSplit
+Settings/B-Rep Healing/Healing fixes/poleEdgeDrop
 Settings/B-Rep Healing/Healing fixes/Fit (mm)
 Settings/B-Rep Meshing/Backend
 Settings/B-Rep Meshing/Fallback
 Settings/B-Rep Meshing/Target
+Settings/B-Rep Meshing/Describe the target...
 Settings/B-Rep Meshing/Profile
 Settings/B-Rep Meshing/Deflection (mm)
 Settings/B-Rep Meshing/Surface angle (degrees)
@@ -157,4 +168,6 @@ Settings/B-Rep Meshing/Min triangle corner (degrees)
 Settings/B-Rep Meshing/Timeout (s, 0: none)
 Settings/B-Rep Meshing/Keep faces that would fail
 Settings/B-Rep Meshing/Cache (IndexedDB)
+Settings/B-Rep Meshing/Triangle cap
+Settings/B-Rep Meshing/Workers
 Settings/B-Rep Meshing/Defaults

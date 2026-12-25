@@ -5,11 +5,13 @@ import { BrepFormatError, BYTES, type ColumnLayout, type ColumnOf, columnsOf, he
   type TablesOf, writeColumns } from './columns.ts';
 import { MAGIC, TABLES, type TableName } from './layout.ts';
 
+/** A model's tables, each its columns as typed arrays by name (`d.edge.curve`). */
 export type BrepTables = TablesOf<typeof TABLES>;
 
 /** A part's B-rep: the buffer, and its columns as views of it (`d.edge.curve[i]`). Read-only by convention. */
 export type BrepData = BrepTables & { readonly buffer: ArrayBuffer };
 
+/** One column of a model: its table, name, element type and values per row. */
 export type ColumnSpec = ColumnOf<TableName>;
 
 /** The model's format. */
@@ -19,6 +21,7 @@ export const MODEL_LAYOUT: ColumnLayout<typeof TABLES> = { magic: MAGIC, tables:
 export const COLUMNS: readonly ColumnSpec[] = columnsOf(TABLES);
 
 export { BrepFormatError, BYTES };
+/** A model buffer's header length in bytes. */
 export const HEADER_BYTES = headerBytes(COLUMNS.length);
 
 /** The number of rows in a table (for `pool`, the length of `curveReal`). */

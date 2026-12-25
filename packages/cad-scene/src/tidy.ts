@@ -8,7 +8,9 @@
 
 import { openBrep, type BrepData } from '@ncotb/cad-brep';
 import { composeResults } from './compose.ts';
-import { PoolError } from './errors.ts';
+import { AreaOracleError } from './area-oracle.ts';
+import { PoolError, type TidyStep } from './errors.ts';
+import { MeshJudgeError } from './mesh-judge.ts';
 import { fillResult } from './fill.ts';
 import { joinEdges, joinResult } from './join.ts';
 import { orientResult } from './orient.ts';
@@ -16,16 +18,21 @@ import { recordAcross } from './records.ts';
 import type { TessellationResult, WorkMeter } from './tessellator.ts';
 import { zipJoin } from './zip.ts';
 
+/** What tidyResult does to a result: each step on where true. */
 export interface TidyOptions {
   /** The request's linear deflection. */
   deflection: number;
   /** The request's angular deflection, radians, for the mesh judge (MeshJudge.judge's `angle`). */
   angularDeflection?: number;
+  /** Zip the fallback's faces (`taken`) where the join would leave them open (zipJoin). */
   zip: boolean;
+  /** Join the open edges (joinResult). */
   join: boolean;
+  /** Fill the sliver faces without triangles (fillResult). */
   fill: boolean;
   /** fillResult's byTolerance. */
   fillTolerance: boolean;
+  /** Turn over shells facing into the material (orientResult). */
   orient: boolean;
   /** A composite's faces from the fallback (zipped where the join would leave them open); none, nothing zipped. */
   taken?: readonly number[];
@@ -37,7 +44,12 @@ export interface TidyOptions {
 
 /** A tidied result, and the join's report on it where asked (TidyOptions.report). */
 export interface Tidied {
+  /** The tidied result. */
   result: TessellationResult;
+  /**
+   * With TidyOptions.report: the edges still open, by id, and for those not joined for one face's boundary, each
+   * edge's id with that face's (Joined's `open` and `culprits`).
+   */
   joined?: { open: number[]; culprits: [number, number][] };
 }
 
@@ -56,9 +68,13 @@ export function tidyResult(d: BrepData, r: TessellationResult, o: TidyOptions): 
  * result is first composed (composeResults) with `with`'s meshes of `faces`.
  */
 export interface TidyRequest {
+  /** The part's B-rep model's buffer. */
   model: Uint8Array;
+  /** The result to tidy (with `compose`, the primary's). */
   result: TessellationResult;
+  /** How to tidy it. */
   options: TidyOptions;
+  /** Where given, `result` first composed with `with`'s meshes of the faces `faces` (by id). */
   compose?: { with: TessellationResult; faces: number[] };
 }
 
@@ -84,37 +100,51 @@ export function tidyJob(req: TidyRequest): Tidied {
 
 /** What poolTidier needs of a pool: kerne-workers' KernePool, its `run` and its limits. */
 export interface TidyRunner {
+  /** Runs `job`'s export on `input` in a worker under the given limits, resolving to its output. */
   run<T>(job: { module: string; export: string }, input: unknown,
     opts?: { meter?: WorkMeter; timeoutMs?: number; cpuTimeoutMs?: number }): Promise<T>;
-  /** Its requests' limits (ms, 0 none), which a tidy runs under too. */
+  /** Its requests' time limit (ms, 0 none), which a tidy runs under too. */
   readonly timeoutMs?: number;
+  /** Its requests' CPU-time limit (ms, 0 none), which a tidy runs under too. */
   readonly cpuTimeoutMs?: number;
 }
 
-/** The steps a tidy request takes, for its errors: `tidying (join, fill, orient)`. */
-export function tidyingOf(req: TidyRequest): string {
+/** The steps a tidy request takes, in order: its errors' data (PoolError's `tidySteps`). */
+export function tidySteps(req: TidyRequest): TidyStep[] {
   const o = req.options;
-  const steps = [req.compose && 'compose', o.zip && o.taken && 'zip', o.join && 'join', o.fill && 'fill',
-    o.orient && 'orient', o.report && 'report'].filter(Boolean);
-  return `tidying (${steps.join(', ')})`;
+  const all: [unknown, TidyStep][] = [[req.compose, 'compose'], [o.zip && o.taken, 'zip'],
+    [o.join, 'join'], [o.fill, 'fill'], [o.orient, 'orient'], [o.report, 'report']];
+  return all.flatMap(([on, step]) => (on ? [step] : []));
+}
+
+/** Each tidy step's words, for messages. */
+const STEP_WORDS: Record<TidyStep, string> = { compose: 'compose', zip: 'zip', join: 'join', fill: 'fill',
+  orient: 'orient', report: 'report' };
+
+/** The steps a tidy request takes, for its errors' messages: `tidying (join, fill, orient)`. */
+export function tidyingOf(req: TidyRequest): string {
+  return `tidying (${tidySteps(req).map((s) => STEP_WORDS[s]).join(', ')})`;
 }
 
 /**
  * A Tidier running tidyJob in `pool`'s workers under the pool's limits; `module` the specifier the workers import
  * cad-scene by (a URL, or the key a bundled worker entry gives it). Its errors are the pool's PoolErrors, code and
  * fields kept, their messages naming the tidying as a backend's timeout names the tessellation (`tidying (join,
- * fill, orient) timed out after 900000 ms of CPU time`).
+ * fill, orient) timed out after 900000 ms of CPU time`). A MeshJudgeError or AreaOracleError (the pool's rethrown) is
+ * thrown as itself: a thread's wiring, which FallbackTessellator and tessellateScene stop on.
  */
 export function poolTidier(pool: TidyRunner, module: string): Tidier {
   const job = { module, export: 'tidyJob' };
   return (req, meter) => pool.run<Tidied>(job, req, { ...(meter ? { meter } : {}),
     ...(pool.timeoutMs ? { timeoutMs: pool.timeoutMs } : {}), ...(pool.cpuTimeoutMs ? { cpuTimeoutMs:
     pool.cpuTimeoutMs } : {}) }).catch((e: unknown) => {
-    const what = tidyingOf(req);
+    if (e instanceof MeshJudgeError || e instanceof AreaOracleError) throw e;
+    const what = tidyingOf(req), steps = tidySteps(req);
     if (!(e instanceof PoolError)) throw new PoolError(`${what} failed: ${e instanceof Error ? e.message : e}`,
-      'jobFailed', { job: job.export });
+      'jobFailed', { job: job.export, tidySteps: steps });
     const last = e.lastProgress ? ` (last: ${e.lastProgress.message})` : '';
     throw new PoolError(e.code === 'timeout' || e.code === 'cpuTimeout' ? `${what} timed out after ${e.timeoutMs} ms`
-      + `${e.code === 'cpuTimeout' ? ' of CPU time' : ''}${last}` : `${what} failed: ${e.message}`, e.code, e);
+      + `${e.code === 'cpuTimeout' ? ' of CPU time' : ''}${last}` : `${what} failed: ${e.message}`, e.code,
+      { ...e, tidySteps: steps });
   });
 }

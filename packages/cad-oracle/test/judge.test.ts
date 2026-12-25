@@ -8,7 +8,14 @@ import { Geometry, init as initGeom } from '../../cad-geom/src/index.ts';
 import { areaOracle, init, JUDGE_PROJECT, JUDGE_PROJECT_BARE, JUDGE_REL_TOL, JUDGE_RELATIVE, Oracle, shellVolumes }
   from '../src/index.ts';
 
-const module = await init(), geom = await initGeom();
+// The oracle and cad-geom on one core: the projections cad-geom records are compared bit for bit with the oracle's
+// own, and the native and WebAssembly builds needn't agree in the last bits. Each's default where both load the same
+// build, else both WebAssembly (one's binding not built).
+const [module, geom] = await (async () => {
+  const o = await init(), g = await initGeom();
+  return o.ranAs === g.ranAs ? [o, g] as const
+    : [await init({ runAs: 'wasm' }), await initGeom({ runAs: 'wasm' })] as const;
+})();
 
 test('judging\'s level (JUDGE_RELATIVE, 1e-2) apart from the oracle\'s verdicts\' and healing\'s (1e-3)', async () => {
   // A cylinder's side (area 20 pi) whose bottom circle is d = 0.014 off it: its boundary's bound about d (4 pi + 10),

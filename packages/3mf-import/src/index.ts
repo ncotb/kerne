@@ -7,16 +7,17 @@
 // the model part it's written in, and an object in another model part (the Production extension) is converted from
 // that part's unit first (the extension doesn't say; each part's `unit` is honoured).
 //
-//   faces and normals: mesh.ts (a face per colour; normals by a crease angle).
+//   faces and normals: cad-scene's buildMesh (a face per colour; normals by a crease angle).
 //   closed: `type="model"` true (3MF requires a closed manifold), `surface` false, other types unknown.
 //   colours: basematerials (with alpha) and colorgroup, sRGB; other property groups (textures, composites,
 //     multiproperties) are noted, and what uses them has no colour of its own.
 //   properties: an object's or item's type, part number, Production UUID and metadata (by name as written).
 //   our files with extras: the scene they were written from, as far as 3MF holds it (ours.ts).
 
-import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, multiply, propertiesFrom,
-  rigidPlacements, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData, type Mat4,
-  type Material, type Occurrence, type Part, type Properties, type Scene, type SourceId } from '@ncotb/cad-scene';
+import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, giveMeshIds, giveSceneIds, leafParts,
+  multiply, propertiesFrom, rigidPlacements, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
+  type Mat4, type Material, type Occurrence, type Part, type Properties, type Scene, type SourceId }
+  from '@ncotb/cad-scene';
 import { readModel, type ItemDef, type ModelFile, type ObjectDef } from './model.ts';
 import { oursFromTree } from './ours.ts';
 import { XmlTokenizer } from './xml.ts';
@@ -59,6 +60,8 @@ export function import3mf(input: Uint8Array, opts: ThreeMfImportOptions = {}): T
   dropEmptyAssemblies(r.scene);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(r.scene);
   boundScene(r.scene);
+  giveSceneIds(r.scene);
+  giveMeshIds(r.scene);
   return r;
 }
 

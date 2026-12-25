@@ -132,14 +132,19 @@ export interface MeshedWith {
   keepFailing: boolean;
   /** What the meshes were judged for (absent: an older recording's, the rendering target). */
   target?: TessellationSettings['target'];
+  /** The importers' choices the file was read with (absent: an older recording's, their defaults). */
+  dropDegenerate?: boolean;
+  repairNestedEdges?: boolean;
+  creaseAngle?: number;
 }
 
 /** The settings' MeshedWith (copies). */
 export function meshedWithOf(s: TessellationSettings): MeshedWith {
   const { backend, fallback, profile, linearDeflection, angularDeflection, edgeAngularDeflection, timeout, heal,
-    healFixes, healFit, minAngle, keepFailing, target } = s;
+    healFixes, healFit, minAngle, keepFailing, target, dropDegenerate, repairNestedEdges, creaseAngle } = s;
   return { backend, fallback, profile, linearDeflection, angularDeflection, edgeAngularDeflection, timeout, heal,
-    healFixes: { ...healFixes }, healFit, minAngle, keepFailing, target };
+    healFixes: { ...healFixes }, healFit, minAngle, keepFailing, target, dropDegenerate, repairNestedEdges,
+    creaseAngle };
 }
 
 /** How long zoom all, zoom selected and the views take to get there, in milliseconds. */
@@ -152,6 +157,12 @@ export const FLIGHT_MS = 1000;
 export const DOUBLE_TAP_MS = 400;
 export const DOUBLE_TAP_PX = 8;
 export const DOUBLE_TAP_TOUCH_PX = 30;
+
+/**
+ * How long the gnomon stays held (Viewer.gnomonHeld) after a finger lifts from it, milliseconds, by default
+ * (Viewer.gnomonHoldMs): a following tap, aimed where it was, lands there.
+ */
+export const GNOMON_HOLD_MS = 1000;
 
 /** A finger's tap that moved more than a tap may but at most this far (CSS pixels) is marked as one that slipped. */
 export const SLIPPED_TAP_PX = 30;
@@ -411,6 +422,40 @@ export class Viewer {
   onGnomonMenu?: (at: { clientX: number; clientY: number }) => void;
   /** The view cube's tooltip (cubeTip), made when first shown. */
   private tip?: HTMLElement;
+  /**
+   * The gnomon's hold (gnomonHeld): the pointers down on it, whether a mouse or a pen is over it, the timer of the
+   * moment after a finger lifts from it.
+   */
+  private holding = { down: new Set<number>(), over: false, lifted: undefined as ReturnType<typeof setTimeout>
+    | undefined, held: false };
+  /** How long the gnomon stays held after a finger lifts from it (gnomonHeld), milliseconds. */
+  gnomonHoldMs = GNOMON_HOLD_MS;
+  /** The gnomon's hold began or ended (gnomonHeld). */
+  onGnomonHeld?: (held: boolean) => void;
+
+  /**
+   * Whether the gnomon is to stay where its box is (the page moves the box when the status's height changes: ui.ts):
+   * while a pointer is down on it or a mouse or a pen is over it, and for GNOMON_HOLD_MS after a finger lifts from
+   * it, so what a pointer aims at stays under it.
+   */
+  get gnomonHeld(): boolean {
+    return this.holding.held;
+  }
+
+  /** Whether a point (client pixels) is on the gnomon as last drawn: in its box, or a target a finger reaches. */
+  private onGnomon(clientX: number, clientY: number, touch: boolean): boolean {
+    const p = this.gnomonPoint(clientX, clientY), box = this.gnomonDrawn;
+    if (!p || !box) return false;
+    return p.x >= 0 && p.y >= 0 && p.x <= box.width && p.y <= box.height || !!this.gnomon.hit(p.x, p.y, touch);
+  }
+
+  /** The hold's state told again (onGnomonHeld) where it changed. */
+  private holdChanged(): void {
+    const h = this.holding, held = h.down.size > 0 || h.over || h.lifted !== undefined;
+    if (held === h.held) return;
+    h.held = held;
+    this.onGnomonHeld?.(held);
+  }
 
   /** The element that places the gnomon (its lower left corner; sized here to hold it). */
   get gnomonBox(): HTMLElement | undefined {
@@ -440,6 +485,16 @@ export class Viewer {
   readonly detectedDevice: DeviceClass = classifyDevice(deviceSignals());
   /** The class used: detected, or Settings' Device (ui.ts); it caps the workers (from the next load). */
   device: DeviceClass = this.detectedDevice;
+  /**
+   * Parts meshed at once, each in a worker (Settings' Workers, from the next load or Mesh again); undefined: the
+   * device's (workerCount). A machine's setting: not in links or recordings.
+   */
+  workers?: number;
+  /**
+   * tess-kerne's most triangles a face (Settings' Triangle cap, from the next load or Mesh again); undefined: the
+   * device's (capCeilingOf). Not in links; a change empties tess-kerne's mesh cache once (tess-cache's limitsOf).
+   */
+  capCeiling?: number;
   /**
    * The text encoding a STEP file's raw non-ASCII text is read in (step-import's `encoding`): auto guesses it per file.
    * Taken at a load; Mesh again reads the file again where it's changed since.
@@ -685,6 +740,33 @@ export class Viewer {
     canvas.addEventListener('pointercancel', (e) => {
       down.delete(e.pointerId);
       if (press?.id === e.pointerId) stopPress();
+    });
+    // The gnomon held (gnomonHeld) while a pointer is down on it or a mouse or pen is over it, and a moment after a
+    // finger lifts from it.
+    const hold = this.holding;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.onGnomon(e.clientX, e.clientY, e.pointerType === 'touch')) hold.down.add(e.pointerId);
+      this.holdChanged();
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch') hold.over = this.onGnomon(e.clientX, e.clientY, false);
+      this.holdChanged();
+    });
+    for (const type of ['pointerup', 'pointercancel'] as const) {
+      canvas.addEventListener(type, (e) => {
+        if (hold.down.delete(e.pointerId) && e.pointerType === 'touch') {
+          clearTimeout(hold.lifted);
+          hold.lifted = setTimeout(() => {
+            hold.lifted = undefined;
+            this.holdChanged();
+          }, this.gnomonHoldMs);
+        }
+        this.holdChanged();
+      });
+    }
+    canvas.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'touch') hold.over = false;
+      this.holdChanged();
     });
     // A hand over the gnomon's targets; over a face of the view cube, its view's name and key in a tooltip; what of the
     // cube a click there takes highlighted (a mouse's or a pen's: a finger moves only while down).
@@ -1176,6 +1258,7 @@ export class Viewer {
     this.highlights.setColor(parseInt(s.highlightColor.slice(1), 16));
     this.gnomon.highlight.setHex(parseInt(s.highlightColor.slice(1), 16));
     this.alerts.setColor(parseInt(s.alertColor.slice(1), 16));
+    this.nodes?.setMeshMadeEdges(s.meshEdges);
     this.nodeAlerts.setColor(parseInt(s.highlightColor.slice(1), 16));
     this.display.traverse((o) => {
       const m = (o as THREE.Mesh).material;
@@ -1400,6 +1483,7 @@ export class Viewer {
     this.hovered = '';
     this.root = root;
     this.nodes = new NodeModel(root, looks);
+    this.nodes.setMeshMadeEdges(this.render.meshEdges);
     this.nodes.loadingParts = () => ({ parts: this.pending, healing: this.unhealed, version: this.pendingVersion });
     this.triangleEdgesOverridden = false;
     this.display.add(root);
@@ -1520,6 +1604,11 @@ export class Viewer {
    * page has no meshes on the CPU (picking, caps and the like would find none), so the caller blocks the page
    * (showBusy). Rejects when nothing's loaded there, or the exporter fails; the meshes come back either way.
    */
+  /** The workers a load, Mesh again or export meshes with: Settings' Workers, else the device's. */
+  workerCount(): number {
+    return this.workers ?? workerCount(this.device);
+  }
+
   async exportModel(request: ExportRequest, progress?: (done: number, total: number) => void): Promise<Exported> {
     // (A cancelled run's models all come first, as for Mesh again.)
     await this.quiet;
@@ -1570,7 +1659,7 @@ export class Viewer {
         if (m.type === 'exported') resolve(m.result);
         else reject(new Error(m.message));
       });
-      const msg: ToModelWorker = { type: 'export', id, request, meshes, models, workers: workerCount(this.device) };
+      const msg: ToModelWorker = { type: 'export', id, request, meshes, models, workers: this.workerCount() };
       worker.postMessage(msg, [...buffers, ...models.flatMap(([, b]) => partModelBuffers(b))]);
     });
   }
@@ -1791,7 +1880,8 @@ export class Viewer {
     this.meshing = true;
     try {
       const msg: ToModelWorker = { type: 'load', load: gen, input, settings: { ...this.settings,
-        capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: workerCount(this.device),
+        capCeiling: this.capCeiling ?? capCeilingOf(this.device), handheld: this.device !== 'desktop' },
+        workers: this.workerCount(),
         edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}),
         ...(src.subtree !== undefined ? { subtree: src.subtree } : {}) };
       for await (const ev of this.events(gen, msg, [input.bytes.buffer as ArrayBuffer,
@@ -2016,7 +2106,8 @@ export class Viewer {
       const meshes: LentMeshes = graph.scene.parts.flatMap((p, part) => (p.brep ? meshKeys(p) : [])
         .filter(([key]) => key.startsWith('f')).map(([key, m]) => [part, key, arraysOf(m)] as LentMeshes[number]));
       const msg: ToModelWorker = { type: 'remesh', load: gen, settings: { ...this.settings,
-        capCeiling: capCeilingOf(this.device), handheld: this.device !== 'desktop' }, workers: workerCount(this.device),
+        capCeiling: this.capCeiling ?? capCeilingOf(this.device), handheld: this.device !== 'desktop' },
+        workers: this.workerCount(),
         models, edges: { ...this.edgeDetection }, meshes };
       for await (const ev of this.events(gen, msg, [...models.flatMap(([, b]) => partModelBuffers(b)),
         ...arrayBuffers(meshes.map(([, , a]) => a))])) {

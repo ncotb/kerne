@@ -1,6 +1,7 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.2; speed 6016 on 1 thread, 76520 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.2; speed 5861 on 1 thread, 76045 on 18
 runner: IDLE_MS=0, the watchdog off
-517 files, 3258 B-rep parts, 86142 faces, 411866 coedges, with OCCT; 301 s
+builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files, 3258 B-rep parts, 86142 faces, 411866 coedges, with OCCT; 230 s
 
 ## Projections made, by status, method and surface
   171942  ok: planeAffine (plane)
@@ -121,10 +122,10 @@ runner: IDLE_MS=0, the watchdog off
   171248  under 0.01 x tol (planeAffine)
   120657  under 0.01 x tol (isoLine)
   41127  under 0.01 x tol (affineFeet)
-  35250  0.1-1 x tol (traced)
+  35249  0.1-1 x tol (traced)
   6703  0.01-0.1 x tol (traced)
   6364  0.01-0.1 x tol (affineFeet)
-  6153  under 0.01 x tol (traced)
+  6154  under 0.01 x tol (traced)
   5393  0.1-1 x tol (affineFeet)
   474  0.01-0.1 x tol (planeAffine)
   386  0.01-0.1 x tol (isoLine)
@@ -144,13 +145,13 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #378 coedge 44
       gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #378 coedge 45
       gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61566 coedge 26
-  520  affineFeet (bspline)
+  519  affineFeet (bspline)
       gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #140 coedge 481
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #6222 coedge 610
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #6299 coedge 617
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #6529 coedge 637
       gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #6529 coedge 638
-  363  affineFeet (sphere)
+  362  affineFeet (sphere)
       gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #75 face #697 coedge 10
       gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #75 face #699 coedge 13
       gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #74 face #704 coedge 0
@@ -639,19 +640,19 @@ runner: IDLE_MS=0, the watchdog off
   10988  the same: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
   10148  not a whole number of periods apart, 0.1-1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #974 coedge 20: ours (0.008230975836659854, -0.000572158903125934), OCCT (0.008230284657970148, -0.0005719392879694047), tol 0.0001
-      gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #1871 coedge 26: ours (0.008813094227287516, 0.7796553356246264), OCCT (0.008815776076995869, 0.7796572333166085), tol 0.0001
+      gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #1871 coedge 26: ours (0.008813094227287516, 0.7796553356246265), OCCT (0.008815776076995869, 0.7796572333166085), tol 0.0001
       gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #4440 coedge 48: ours (0.00822909070812431, -0.0005718319147344528), OCCT (0.008228382069062063, -0.0005715990970348731), tol 0.0001
-      gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #4636 coedge 56: ours (0.008817155267139762, 0.7796556629743141), OCCT (0.008819838823117201, 0.7796575617464332), tol 0.0001
-      gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295 coedge 3: ours (0.20784531673229067, 5.3003864380889444e-17), OCCT (0.20782536808265445, 0), tol 0.01
+      gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #4636 coedge 56: ours (0.008817155267139769, 0.7796556629743143), OCCT (0.008819838823117201, 0.7796575617464332), tol 0.0001
+      gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295 coedge 3: ours (0.20784531673229067, 5.300386438088944e-17), OCCT (0.20782536808265445, 0), tol 0.01
   8081  not a whole number of periods apart, 0.1-1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cylinder)
-      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1502 coedge 216: ours (0.07888927276958779, 21.233225348613548), OCCT (0.07912627509837428, 21.23324419964645), tol 0.001
+      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1502 coedge 216: ours (0.0788892727695879, 21.233225348613548), OCCT (0.07912627509837428, 21.23324419964645), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1528 coedge 220: ours (0.07888927124563005, 37.52074892045124), OCCT (0.07912627386192236, 37.52073006941637), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1840 coedge 263: ours (5.999938826974491, -44.1934654889378), OCCT (5.999936802422971, -44.193355768656104), tol 0.001
-      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1840 coedge 264: ours (4.522022144366341, -31.691869959732248), OCCT (4.5220307304434035, -31.691827332282656), tol 0.001
-      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1840 coedge 265: ours (3.9028022626666217, -41.96887125683632), OCCT (3.9027938952362065, -41.96891047786466), tol 0.001
+      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1840 coedge 264: ours (4.52202214436634, -31.69186995973224), OCCT (4.5220307304434035, -31.691827332282656), tol 0.001
+      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1840 coedge 265: ours (3.9028022626666217, -41.96887125683633), OCCT (3.9027938952362065, -41.96891047786466), tol 0.001
   6483  not a whole number of periods apart, 0.01-0.1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
       gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1900 face #2795 coedge 25: ours (0.7334898172288872, 0.3480206569407027), OCCT (0.7342828453309207, 0.34807839841463906), tol 0.01
-      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #891 face #3211 coedge 13: ours (4.000000000000001, 0.10542660343356036), OCCT (4, 0.10542607843763303), tol 0.01
+      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #891 face #3211 coedge 13: ours (4.0000000000000036, 0.10542660343356047), OCCT (4, 0.10542607843763303), tol 0.01
       gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #38 coedge 1: ours (1.2197271313260325, 2.6858888365294087), OCCT (1.2197443354106174, 2.6858920864550173), tol 0.01
       gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #38 coedge 3: ours (1.2197180949110686, 3.5972964420317264), OCCT (1.2197352963933077, 3.5972931925988783), tol 0.01
       gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #39 coedge 5: ours (2.686201318864238, 1.1148016315609066), OCCT (2.686203512507401, 1.1148132375277189), tol 0.01
@@ -666,22 +667,22 @@ runner: IDLE_MS=0, the watchdog off
   3912  the same: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (sphere)
   3298  the same: the shape's own (the model's: OCCT echoing it) (bspline)
   2516  not a whole number of periods apart, 0.1-1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
-      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #243 coedge 21: ours (5.074463861253504, 4.974099229980843), OCCT (5.074714509474865, 4.975715351327294), tol 0.005
-      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #243 coedge 23: ours (3.1995923590171405, 3.0012907530644535), OCCT (3.199752276622516, 2.9982598142796246), tol 0.005
-      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #378 coedge 43: ours (0.05799953983147979, 3.0012897131632092), OCCT (0.058159554767706304, 2.9982595102299916), tol 0.005
-      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #378 coedge 46: ours (1.9328712413783697, 4.974099296826535), OCCT (1.933121884170942, 4.975715432289232), tol 0.005
-      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61566 coedge 24: ours (1.6868409785134775, 12.35229375187112), OCCT (1.6846604911915428, 12.34923440667077), tol 0.0735144909614523
+      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #243 coedge 21: ours (5.074463861253472, 4.9740992299809665), OCCT (5.074714509474865, 4.975715351327294), tol 0.005
+      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #243 coedge 23: ours (3.1995923590171924, 3.00129075306432), OCCT (3.199752276622516, 2.9982598142796246), tol 0.005
+      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #378 coedge 43: ours (0.05799953983140252, 3.0012897131620635), OCCT (0.058159554767706304, 2.9982595102299916), tol 0.005
+      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #378 coedge 46: ours (1.9328712413786364, 4.974099296827513), OCCT (1.933121884170942, 4.975715432289232), tol 0.005
+      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61566 coedge 24: ours (1.686840978513371, 12.352293751875033), OCCT (1.6846604911915428, 12.34923440667077), tol 0.0735144909614523
   1989  not compared: OCCT's (u, v) differs on revolution
   1777  not a whole number of periods apart, 0.01-0.1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cylinder)
-      gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1296 coedge 30: ours (1.0767530401143035, 2.403070871013604), OCCT (1.0767953264843504, 2.4029472184111844), tol 0.013647142049885342
-      gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1443 coedge 38: ours (0.08357713834744918, 17.68053380082214), OCCT (0.08357839795080922, 17.680686266247918), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1296 coedge 30: ours (1.0767530401143035, 2.4030708710136035), OCCT (1.0767953264843504, 2.4029472184111844), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1443 coedge 38: ours (0.08357713834744929, 17.68053380082214), OCCT (0.08357839795080922, 17.680686266247918), tol 0.013647142049885342
       gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1474 coedge 50: ours (1.2182690969620646, 2.190345072328548), OCCT (1.2182682664581008, 2.190923621470162), tol 0.013647142049885342
       gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1515 coedge 60: ours (4.359731520198044, 2.1903854508669918), OCCT (4.359699073670202, 2.1909644876622085), tol 0.013647142049885342
-      gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #2100 coedge 256: ours (0.08357713834744918, 17.68053034964794), OCCT (0.08357839795080922, 17.68068281507371), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #2100 coedge 256: ours (0.08357713834744929, 17.68053034964794), OCCT (0.08357839795080922, 17.68068281507371), tol 0.013647142049885342
   1405  the same, a whole number of periods apart: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #218 coedge 13: ours (-3.8546943414985425e-13, 5.404825990123523), OCCT (6.283185307179586, 5.4048259901233), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #327 coedge 21: ours (6.283185307180755, 5.426202579150886), OCCT (0, 5.426202579150388), tol 0.001
-      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1459 coedge 206: ours (0.1783031661747465, 4.71238898038469), OCCT (6.461488473360221, 4.712388980384454), tol 0.001
+      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1459 coedge 206: ours (0.17830316617474606, 4.71238898038469), OCCT (6.461488473360221, 4.712388980384454), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1459 coedge 207: ours (-5.842659689392349e-12, 3.635915176857629), OCCT (6.283185307179586, 3.635915176849858), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #14910 coedge 72: ours (6.283185307179586, 1.147725699364233), OCCT (0, 1.1477256993642329), tol 0.0000010000000000000002
   1390  not a whole number of periods apart, under 0.01 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
@@ -691,11 +692,11 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #47 coedge 72: ours (3.919275717661468, 3.5643880634840333e-7), OCCT (3.919280081752221, -9.305344678027038e-7), tol 0.01
       gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #47 coedge 73: ours (13.5489703316824, 0.07143322754639408), OCCT (13.549026518859055, 0.07143320513325281), tol 0.01
   1120  not a whole number of periods apart, 0.1-1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (sphere)
-      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1417 coedge 199: ours (0.08636665321142556, -0.7627975215590385), OCCT (0.08635319107353302, -0.7628041043972356), tol 0.001
+      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1417 coedge 199: ours (0.08636665321142933, -0.7627975215590369), OCCT (0.08635319107353302, -0.7628041043972356), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1437 coedge 202: ours (6.195235388382054, -0.042244213229043814), OCCT (6.195093820167039, -0.04229182247095181), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1767 coedge 248: ours (3.128029438173391, -0.543396930616639), OCCT (3.127863927158475, -0.5434609296908988), tol 0.001
-      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1803 coedge 251: ours (5.363319046795062, -0.19407448660758442), OCCT (5.363319937659785, -0.19407420252974789), tol 0.001
-      gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1079 coedge 2: ours (4.372064093674276, 1.1322715962135095), OCCT (4.374365623212044, 1.1329402670873563), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1803 coedge 251: ours (5.363319046795229, -0.1940744866079832), OCCT (5.363319937659785, -0.19407420252974789), tol 0.001
+      gkv311-opencascade-dataset/step/trj8_k1-pe-203.stp #2173 face #1079 coedge 2: ours (4.372064093674215, 1.1322715962135146), OCCT (4.374365623212044, 1.1329402670873563), tol 0.013647142049885342
   1022  the same, a whole number of periods apart: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #999 coedge 87: ours (6.283185307179586, -0.10102327857481155), OCCT (0, -0.10102327857480796), tol 0.1
       gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #1012 coedge 91: ours (6.283185406460225, -0.10102293317491116), OCCT (9.927199476513076e-8, -0.10102293317491005), tol 0.1
@@ -715,30 +716,30 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392627 coedge 3: ours (6.731984257692409, 0), OCCT (0.44879895051282764, 0), tol 0.0001
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392762 coedge 11: ours (-0.44879895051374213, 0), OCCT (5.8343863566671725, 0), tol 0.0001
   696  not a whole number of periods apart, 0.1-1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
-      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1459 coedge 208: ours (0.20861082023339972, 3.553105826213775), OCCT (0.2086145923440025, 3.553105590090436), tol 0.001
-      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1476 coedge 212: ours (0.24727037079125097, 3.5531149994966547), OCCT (0.24729681541057566, 3.553105297399016), tol 0.001
-      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1884 coedge 281: ours (0.6088091789442711, 2.7300109867827325), OCCT (0.6088088173522617, 2.730009591348455), tol 0.001
+      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1459 coedge 208: ours (0.20861082023339972, 3.5531058262134496), OCCT (0.2086145923440025, 3.553105590090436), tol 0.001
+      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1476 coedge 212: ours (0.24727037079125086, 3.5531149994966547), OCCT (0.24729681541057566, 3.553105297399016), tol 0.001
+      gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1884 coedge 281: ours (0.6088091789429415, 2.7300109867763456), OCCT (0.6088088173522617, 2.730009591348455), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1901 coedge 285: ours (0.28666917697563027, 2.73008823247077), OCCT (0.28663426157539307, 2.730081619517299), tol 0.001
-      gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp #1947 face #1479 coedge 208: ours (0.20861082023339972, 3.553105826213775), OCCT (0.2086145923440025, 3.553105590090436), tol 0.001
+      gkv311-opencascade-dataset/step/trj7_k1-ct-203.stp #1947 face #1479 coedge 208: ours (0.20861082023339972, 3.5531058262134496), OCCT (0.2086145923440025, 3.553105590090436), tol 0.001
   668  not a whole number of periods apart, 0.1-1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (cylinder)
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #4624 coedge 183: ours (0.10901074501958163, 5.8799623556305916), OCCT (0.10890168615038295, 5.880887379722759), tol 0.01
-      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #4772 coedge 187: ours (1.4554600860997353, 5.8799624961502595), OCCT (1.4555691472545813, 5.880887529953037), tol 0.01
-      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #4920 coedge 188: ours (3.1470577549838064, 6.193780659309008), OCCT (3.147057833030214, 6.193803712130613), tol 0.01
-      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #5447 coedge 192: ours (6.277720205786084, 6.19378065944328), OCCT (-0.005465179439878656, 6.193803712265116), tol 0.01
+      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #4772 coedge 187: ours (1.4554600860997358, 5.8799624961502595), OCCT (1.4555691472545813, 5.880887529953037), tol 0.01
+      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #4920 coedge 188: ours (3.1470577549838064, 6.193780659309006), OCCT (3.147057833030214, 6.193803712130613), tol 0.01
+      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #5447 coedge 192: ours (6.277720205786083, 6.19378065944328), OCCT (-0.005465179439878656, 6.193803712265116), tol 0.01
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #5974 coedge 198: ours (0.10897319580526688, -4.880181319242089), OCCT (0.10886012595041697, -4.88175718320328), tol 0.01
   648  the same: the shape's own (the model's: OCCT echoing it) (torus)
   560  not a whole number of periods apart, under 0.01 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cylinder)
-      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #336 coedge 35: ours (0.5802905115212393, 1.116283104298129), OCCT (0.5802935031034626, 1.1162831042981296), tol 0.005
+      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #336 coedge 35: ours (0.5802905115212394, 1.116283104298129), OCCT (0.5802935031034626, 1.1162831042981296), tol 0.005
       gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #336 coedge 37: ours (2.2155259229597752, 1.120730586543726), OCCT (2.2155196906775703, 1.1207305865437278), tol 0.005
       gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #401 coedge 51: ours (1.3903118834668304, -4.527815309292881), OCCT (1.3903166415291504, -4.527815309292881), tol 0.005
-      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #401 coedge 53: ours (0.03502849819758472, -1.5208313247811454), OCCT (0.03502366661385085, -1.5208313247811471), tol 0.005
+      gkv311-opencascade-dataset/step/bug25045_ick_0433.stp #109 face #401 coedge 53: ours (0.035028498197584704, -1.5208313247811454), OCCT (0.03502366661385085, -1.5208313247811471), tol 0.005
       gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61625 coedge 349: ours (3.663205095323664, 76.86889431925387), OCCT (3.6632109555018424, 76.86894974529977), tol 0.0735144909614523
   502  not a whole number of periods apart, 1-10 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
-      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1052 face #3392 coedge 6: ours (0.31887404322399043, 0.0831023904750876), OCCT (0.3187948767068568, 0.08318499018556433), tol 0.01
-      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1052 face #3392 coedge 7: ours (0.6781071908297425, 0.09005068396716925), OCCT (0.6781850379049239, 0.09013190701580462), tol 0.01
-      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #569 face #4315 coedge 5: ours (0.9169093019610961, 0.6810857886892916), OCCT (0.9168150098144354, 0.6812051232931432), tol 0.01
-      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #569 face #4621 coedge 26: ours (0.9169093019610968, 0.3189142113107091), OCCT (0.9168150098144356, 0.3187948767068569), tol 0.01
-      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #569 face #5022 coedge 80: ours (0.3540594887792181, 0.07011721036022511), OCCT (0.3540866294503048, 0.07020399848881252), tol 0.01
+      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1052 face #3392 coedge 6: ours (0.3188740432239905, 0.0831023904750876), OCCT (0.3187948767068568, 0.08318499018556433), tol 0.01
+      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1052 face #3392 coedge 7: ours (0.6781071908297424, 0.09005068396716925), OCCT (0.6781850379049239, 0.09013190701580462), tol 0.01
+      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #569 face #4315 coedge 5: ours (0.9169093019610964, 0.6810857886892914), OCCT (0.9168150098144354, 0.6812051232931432), tol 0.01
+      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #569 face #4621 coedge 26: ours (0.9169093019610965, 0.3189142113107092), OCCT (0.9168150098144356, 0.3187948767068569), tol 0.01
+      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #569 face #5022 coedge 80: ours (0.3540594887792182, 0.07011721036022511), OCCT (0.3540866294503048, 0.07020399848881252), tol 0.01
   480  not a whole number of periods apart, over 100 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (sphere)
       gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #75 face #697 coedge 10: ours (1.5707963267948948, 1.121997376282069), OCCT (7.853982480928133, 1.1219977124571474), tol 0.00002
       gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #75 face #699 coedge 13: ours (1.570796326794895, 1.121997376282069), OCCT (7.8539828485981165, 1.1219977124571474), tol 0.00002
@@ -746,11 +747,11 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj5_s1-ug-214.stp #74 face #707 coedge 5: ours (1.570796326794897, 1.121997376282069), OCCT (1.5707942140059374, 1.1219977124571474), tol 0.00002
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #2590 face #2421 coedge 8: ours (3.141592653589794, -1.1219973762820632), OCCT (3.141587982492397, -1.1219977124571474), tol 0.0000254
   441  not a whole number of periods apart, over 100 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
-      gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295 coedge 1: ours (-0.207845316732292, 1.0000000000000002), OCCT (3.7921746319173453, 1), tol 0.01
-      gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #891 face #1735 coedge 2: ours (-0.20784531673229178, 1.0000000000000002), OCCT (3.792174631917345, 1), tol 0.01
-      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1900 face #2866 coedge 27: ours (-0.06031636617198244, 1.3373123351466152e-17), OCCT (2.606350118378325, -1.6407641400333464e-17), tol 0.01
+      gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1589 face #3295 coedge 1: ours (-0.20784531673229178, 1.0000000000000004), OCCT (3.7921746319173453, 1), tol 0.01
+      gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #891 face #1735 coedge 2: ours (-0.20784531673229178, 1.0000000000000004), OCCT (3.792174631917345, 1), tol 0.01
+      gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1900 face #2866 coedge 27: ours (-0.06031636617198244, 1.3373123351466146e-17), OCCT (2.606350118378325, -1.6407641400333464e-17), tol 0.01
       gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1374 face #6268 coedge 92: ours (-0.11906984808717092, 0.3837068299373052), OCCT (1.7515209265792095, 0.3837154965590439), tol 0.01
-      gkv311-opencascade-dataset/step/trj6_k1-id-203.stp #127 face #1461 coedge 152: ours (-0.14163072532404997, 0.577349260918549), OCCT (1.3583828658847223, 0.5773492609183105), tol 0.010000000000010802
+      gkv311-opencascade-dataset/step/trj6_k1-id-203.stp #127 face #1461 coedge 152: ours (-0.14163072532405008, 0.5773492609185488), OCCT (1.3583828658847223, 0.5773492609183105), tol 0.010000000000010802
   415  the same, a whole number of periods apart: the shape's own (the model's: OCCT echoing it) (torus)
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392710 coedge 7: ours (-1.3018492521142067e-37, -0.44879895051350793), OCCT (0, 5.8343863566671725), tol 0.0001
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392310 face #392499 coedge 13: ours (1.5707963267948966, 6.7319842576924165), OCCT (1.570796326795, 0.44879895051282764), tol 0.0001
@@ -767,8 +768,8 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #954 coedge 119: ours (6.283185307179586, 0.1121997376282069), OCCT (0, 0.1121997376282069), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1437 coedge 204: ours (6.283185307179586, -0.5421712014852584), OCCT (0, -0.5421712014852584), tol 0.001
       gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #31440 face #31200 coedge 5: ours (6.283185307179586, 1.4585965891666897), OCCT (0, 1.4585965891666897), tol 0.0000010000000000000002
-      gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #8639 coedge 1150: ours (6.283185307179586, 0.11219973762820712), OCCT (0, 0.1121997376282069), tol 0.005
-      gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #8849 coedge 1192: ours (6.283185307179586, 0.11219973762820712), OCCT (0, 0.1121997376282069), tol 0.005
+      gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #8639 coedge 1150: ours (6.283185307179586, 0.1121997376282069), OCCT (0, 0.1121997376282069), tol 0.005
+      gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #8849 coedge 1192: ours (6.283185307179586, 0.1121997376282069), OCCT (0, 0.1121997376282069), tol 0.005
   385  not a whole number of periods apart, over 100 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (bspline)
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1037 coedge 20: ours (0.9935194440386226, 0.7198923141129445), OCCT (0.9932922219728967, 0.7198847873673437), tol 0.0000010000000000000002
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1037 coedge 22: ours (0.07781290304702321, 0.7177763243345926), OCCT (0.07802712982361912, 0.7177706744915542), tol 0.0000010000000000000002
@@ -776,35 +777,35 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #1312 coedge 30: ours (0.92218709695499, 0.7822236756653541), OCCT (0.9219728701784033, 0.7822293255083917), tol 0.0000010000000000000002
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #4395 coedge 99: ours (0.18423405945931923, 0.25428453996431394), OCCT (0.18423166707133912, 0.2540627720419422), tol 0.0000010000000000000002
   366  not a whole number of periods apart, 0.01-0.1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
-      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61603 coedge 191: ours (1.0097287738866603, 4.814088567970632), OCCT (1.0097423461800354, 4.8148512699652946), tol 0.0735144909614523
-      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61603 coedge 195: ours (1.864847052409903, -0.12150554754200327), OCCT (1.8648239387414978, 6.16279958396176), tol 0.0735144909614523
+      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61603 coedge 191: ours (1.0097287738866605, 4.814088567970637), OCCT (1.0097423461800354, 4.8148512699652946), tol 0.0735144909614523
+      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61603 coedge 195: ours (1.864847052409903, -0.12150554754200182), OCCT (1.8648239387414978, 6.16279958396176), tol 0.0735144909614523
       gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61607 coedge 222: ours (4.530559432720043, -0.12150554753180232), OCCT (4.530536319051411, 6.162799583967419), tol 0.0735144909614523
-      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61608 coedge 227: ours (0.40904366759517924, 4.814088567846917), OCCT (0.40905723988845866, 4.814851269844975), tol 0.0735144909614523
-      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61612 coedge 257: ours (0.8990009938453981, 4.814088567929632), OCCT (0.899014566138689, 4.814851269927316), tol 0.0735144909614523
+      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61608 coedge 227: ours (0.4090436675951789, 4.8140885678469205), OCCT (0.40905723988845866, 4.814851269844975), tol 0.0735144909614523
+      gkv311-opencascade-dataset/step/bug25281_tess_infloop_extract.step #11 face #61612 coedge 257: ours (0.8990009938453981, 4.814088567929631), OCCT (0.899014566138689, 4.814851269927316), tol 0.0735144909614523
   282  not a whole number of periods apart, 0.01-0.1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
-      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #495 coedge 536: ours (1.1436544912677453, -12.934227910614068), OCCT (1.1435881246820543, -12.935282897490218), tol 0.050800000000000005
-      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #495 coedge 540: ours (2.024258949415531, -13.458845774720707), OCCT (2.0242799547896935, -13.460856409685494), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #495 coedge 536: ours (1.143654491267745, -12.934227910614068), OCCT (1.1435881246820543, -12.935282897490218), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #495 coedge 540: ours (2.0242589494155308, -13.458845774720707), OCCT (2.0242799547896935, -13.460856409685494), tol 0.050800000000000005
       gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #5727 face #6905 coedge 115: ours (4.57706230313555, -51.03237093521859), OCCT (4.577062304238268, -51.03243758512383), tol 0.001
       gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #5727 face #6905 coedge 125: ours (4.844877557657475, -29.434474659809656), OCCT (4.844877554538842, -29.434417627099563), tol 0.001
-      gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #1544 face #3532 coedge 167: ours (2.987757745047547, -11.666629422174761), OCCT (2.987757932795691, -11.666627300034516), tol 0.0002
+      gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #1544 face #3532 coedge 167: ours (2.9877577450475465, -11.66662942217476), OCCT (2.987757932795691, -11.666627300034516), tol 0.0002
   246  not a whole number of periods apart, 0.01-0.1 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (sphere)
       gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #15255 coedge 2143: ours (2.948433622600615, 0.740822008415939), OCCT (2.9484636369771033, 0.7408089568918891), tol 0.005
       gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #15387 coedge 2163: ours (2.948433622619805, 0.7408220084523268), OCCT (2.948463636996454, 0.7408089569283272), tol 0.005
       gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7607 coedge 494: ours (2.6480684191521804, -1.0703044831954869), OCCT (2.6480270871881473, -1.0703343214409409), tol 0.005
-      gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7607 coedge 497: ours (0.03528991449030394, -0.636795887402439), OCCT (0.035215829341457616, -0.6368570570541225), tol 0.005
-      gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7641 coedge 501: ours (5.821446920624752, -0.7838747526971603), OCCT (5.8213505573628765, -0.7837755230121681), tol 0.005
+      gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7607 coedge 497: ours (0.035289914490310825, -0.636795887402431), OCCT (0.035215829341457616, -0.6368570570541225), tol 0.005
+      gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7641 coedge 501: ours (5.82144692062475, -0.783874752697159), OCCT (5.8213505573628765, -0.7837755230121681), tol 0.005
   201  not a whole number of periods apart, 0.1-1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (torus)
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136 coedge 2472: ours (3.978142245085375, 0.13879293588054864), OCCT (3.97814347328305, 0.13880712799303113), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136 coedge 2474: ours (0.6768917637316254, 0.9925765496692046), OCCT (0.676892789527315, 0.9925650901819252), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136 coedge 2475: ours (0.7064706295725856, 0.9191063577683263), OCCT (0.7062793841275725, 0.9189522670544428), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68339 coedge 2499: ours (5.41063759150274, 0.10049285794637297), OCCT (5.410669647474637, 0.10034750376574592), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68339 coedge 2500: ours (5.60629354344856, 0.9925765496662733), OCCT (5.606292517652168, 0.9925650901785242), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136 coedge 2472: ours (3.9781422450853605, 0.13879293588054809), OCCT (3.97814347328305, 0.13880712799303113), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136 coedge 2474: ours (0.6768917637316253, 0.9925765496692045), OCCT (0.676892789527315, 0.9925650901819252), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68136 coedge 2475: ours (0.7064706295724974, 0.9191063577682917), OCCT (0.7062793841275725, 0.9189522670544428), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68339 coedge 2499: ours (5.410637591502731, 0.10049285794637086), OCCT (5.410669647474637, 0.10034750376574592), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #68339 coedge 2500: ours (5.606293543448572, 0.9925765496662717), OCCT (5.606292517652168, 0.9925650901785242), tol 0.005
   181  not a whole number of periods apart, 10-100 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (sphere)
       gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #13260 coedge 55: ours (4.963516014274934, -1.1451021269069646), OCCT (4.963476736121022, -1.1450937831419181), tol 0.0000010000000000000002
-      gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #13260 coedge 57: ours (3.5554269270242536, -0.10279809269737672), OCCT (3.555426396635785, -0.10279812173183261), tol 0.0000010000000000000002
-      gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #14570 coedge 66: ours (1.3196692929046536, -1.145102126906964), OCCT (1.3197085710585648, -1.1450937831419181), tol 0.0000010000000000000002
-      gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #14570 coedge 67: ours (2.7277583801553362, -0.10279809269737683), OCCT (2.727758910543801, -0.10279812173183261), tol 0.0000010000000000000002
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #477097 face #477155 coedge 419: ours (2.574898259850511, -1.5043370099241278), OCCT (2.5771407848162617, -1.5045614988702671), tol 0.00001
+      gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #13260 coedge 57: ours (3.555426927024253, -0.10279809269737672), OCCT (3.555426396635785, -0.10279812173183261), tol 0.0000010000000000000002
+      gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #14570 coedge 66: ours (1.3196692929046534, -1.1451021269069641), OCCT (1.3197085710585648, -1.1450937831419181), tol 0.0000010000000000000002
+      gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #14570 coedge 67: ours (2.727758380155336, -0.10279809269737672), OCCT (2.727758910543801, -0.10279812173183261), tol 0.0000010000000000000002
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #477097 face #477155 coedge 419: ours (2.5748982598505346, -1.5043370099241289), OCCT (2.5771407848162617, -1.5045614988702671), tol 0.00001
   169  a seam's use a whole number of periods apart (below): ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1138 face #1920 coedge 0: ours (1, 0.014285714072840591), OCCT (0, 0.014285714072840723), tol 0.01
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1138 face #1920 coedge 2: ours (7.462807759682016e-17, 0.014285714072840591), OCCT (1, 0.014285714072840723), tol 0.01
@@ -813,11 +814,11 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj2_as1-id-203.stp #1138 face #2058 coedge 8: ours (1, 0.014285714072840528), OCCT (0, 0.01428571407284058), tol 0.01
   160  the same: the shape's own (the model's: OCCT echoing it) (cone)
   154  not a whole number of periods apart, 10-100 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
-      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #517 coedge 628: ours (0.99939439590936, -0.052452315941653394), OCCT (0.9994961435592418, 0.9474471136478981), tol 0.050800000000000005
-      gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #285 coedge 134: ours (0.05818549902107463, 0.930801470903167), OCCT (0.058019622371797266, -0.06945374386610834), tol 0.050800000000000005
-      gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #287 coedge 145: ours (0.05818549902109991, 0.9308014709020638), OCCT (0.058019622371796954, -0.06945374386610817), tol 0.050800000000000005
-      gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #118 coedge 60: ours (0.3052237361504209, 0.08018346962929469), OCCT (0.30522355710178206, 1.0801842037624005), tol 0.050800000000000005
-      gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #122 coedge 76: ours (0.30522373615094023, 0.08018346962928409), OCCT (0.3052235571017864, 1.0801842037624003), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #517 coedge 628: ours (0.9993943959093597, -0.052452315941653394), OCCT (0.9994961435592418, 0.9474471136478981), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #285 coedge 134: ours (0.05818549902107463, 0.9308014709031669), OCCT (0.058019622371797266, -0.06945374386610834), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #287 coedge 145: ours (0.058185499021099915, 0.9308014709020638), OCCT (0.058019622371796954, -0.06945374386610817), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #118 coedge 60: ours (0.3052237361504209, 0.0801834696292947), OCCT (0.30522355710178206, 1.0801842037624005), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #122 coedge 76: ours (0.30522373615094023, 0.08018346962928412), OCCT (0.3052235571017864, 1.0801842037624003), tol 0.050800000000000005
   145  the same, a whole number of periods apart: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (bspline)
       gkv311-opencascade-dataset/step/bug30790.step #2433 face #4855 coedge 195: ours (0.07142857142857187, 1), OCCT (1.0714285714285714, 1), tol 0.001
       gkv311-opencascade-dataset/step/bug30790.step #2430 face #4467 coedge 197: ours (-0.0714285714285727, 5.7466116967152546e-18), OCCT (0.9285714285714286, 1.4242616595358107e-15), tol 0.001
@@ -829,44 +830,44 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/t4mec.stp #9 face #472 coedge 22: ours (1, -0.1938260919957765), OCCT (1, 0.07142857142857142), tol 0.006
       gkv311-opencascade-dataset/step/t4mec.stp #9 face #618 coedge 26: ours (0.09947862713592728, 0.963710275646489), OCCT (0.09947707475218656, 0.9637104276603499), tol 0.006
       gkv311-opencascade-dataset/step/t4mec.stp #9 face #1825 coedge 65: ours (0.505585117931519, 0.018181151383670824), OCCT (0.505583338739067, 0.018181075827351546), tol 0.006
-      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #13691 coedge 322: ours (4.981510094513194, 4.821173621910664), OCCT (4.981508827618035, 4.821173620763848), tol 0.01
+      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #13691 coedge 322: ours (4.981510094513194, 4.821173621910663), OCCT (4.981508827618035, 4.821173620763848), tol 0.01
   139  not a whole number of periods apart, under 0.01 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
-      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #6225 coedge 547: ours (1.2967476870662873, -0.6195959600803095), OCCT (1.2967476074560558, -0.6196156480357025), tol 0.01
-      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #6631 coedge 576: ours (6.051463918684496, -7.798576156934732), OCCT (6.051463922726692, -7.798588008541402), tol 0.01
-      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #6831 coedge 609: ours (0.23172138849518653, -7.798576156933592), OCCT (0.23172138445298923, -7.798588008540271), tol 0.01
-      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #9427 coedge 947: ours (4.986437620113316, -0.6195959600822898), OCCT (4.986437699723547, -0.6196156480376939), tol 0.01
+      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #6225 coedge 547: ours (1.2967476870662873, -0.6195959600803118), OCCT (1.2967476074560558, -0.6196156480357025), tol 0.01
+      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #6631 coedge 576: ours (6.051463918684496, -7.79857615693473), OCCT (6.051463922726692, -7.798588008541402), tol 0.01
+      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #6831 coedge 609: ours (0.23172138849518648, -7.798576156933594), OCCT (0.23172138445298923, -7.798588008540271), tol 0.01
+      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #9427 coedge 947: ours (4.986437620113316, -0.6195959600822957), OCCT (4.986437699723547, -0.6196156480376939), tol 0.01
       gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #495 coedge 537: ours (1.2333267268589847, -12.518329441500187), OCCT (1.2333548136368624, -12.518135428292378), tol 0.050800000000000005
   139  not a whole number of periods apart, under 0.01 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (sphere)
-      gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #117 coedge 46: ours (1.929329633423848, -0.7607008585740496), OCCT (1.9293966757472987, -0.7607103904764562), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #117 coedge 46: ours (1.9293296334238472, -0.7607008585740496), OCCT (1.9293966757472987, -0.7607103904764562), tol 0.050800000000000005
       gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #117 coedge 56: ours (4.353855673755739, 0.7607008585740498), OCCT (4.353788631432288, 0.7607103904764552), tol 0.050800000000000005
-      gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #134 coedge 130: ours (1.929329633423848, -0.7607008585740496), OCCT (1.9293966757472987, -0.7607103904764562), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #134 coedge 130: ours (1.9293296334238472, -0.7607008585740496), OCCT (1.9293966757472987, -0.7607103904764562), tol 0.050800000000000005
       gkv311-opencascade-dataset/step/bug25823_280612.stp #13 face #134 coedge 140: ours (4.353855673755739, 0.7607008585740498), OCCT (4.353788631432288, 0.7607103904764552), tol 0.050800000000000005
-      gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7641 coedge 503: ours (4.182697336842273, -1.5565507792635216), OCCT (4.182722921590775, -1.5565507728840176), tol 0.005
+      gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #7641 coedge 503: ours (4.182697336842764, -1.5565507792635216), OCCT (4.182722921590775, -1.5565507728840176), tol 0.005
   122  the same: the shape's own (the model's: OCCT echoing it) (sphere)
   107  the same, a whole number of periods apart: the shape's own (the model's: OCCT echoing it) (cone)
-      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #2453 coedge 104: ours (6.277950049886563, 3.0114595119611884), OCCT (-0.005235257292978201, 3.0114595119692185), tol 0.01
+      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #2453 coedge 104: ours (6.277950049886564, 3.0114595119611884), OCCT (-0.005235257292978201, 3.0114595119692185), tol 0.01
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #2453 coedge 105: ours (6.276859963795387, 0.38528003060483434), OCCT (-0.006325343384585999, 0.3852800306046691), tol 0.01
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #2453 coedge 106: ours (6.277950049886562, 0.18326622434667594), OCCT (-0.0052352572934082076, 0.1832662243547065), tol 0.01
-      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #3022 coedge 129: ours (0.005235257293024701, -0.18326622434667594), OCCT (6.2884205644723075, -0.18326622439586313), tol 0.01
+      gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #3022 coedge 129: ours (0.0052352572930247, -0.18326622434667594), OCCT (6.2884205644723075, -0.18326622439586313), tol 0.01
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #3022 coedge 130: ours (0.006325343384198924, -0.38528003060491506), OCCT (6.289510650563999, -0.3852800306129952), tol 0.01
   89  not a whole number of periods apart, 1-10 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (sphere)
       gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #509 coedge 31: ours (4.71238898038469, -0.5771282004571185), OCCT (4.712386635993635, -0.5771280764051124), tol 0.020000000000000007
       gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #510 coedge 33: ours (1.5707963267948966, 0.577128200457119), OCCT (1.5707986711859512, 0.577128076405113), tol 0.020000000000000007
       gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #518 coedge 53: ours (1.5707963267948966, -1.121997376282069), OCCT (1.5707986711859512, -1.1219977124571472), tol 0.020000000000000007
-      gkv311-opencascade-dataset/step/bug30014.stp #82431 face #73053 coedge 8: ours (5.753031345281375, 0.19442489176242544), OCCT (5.753039774375497, 0.19442606219984954), tol 0.00001
-      gkv311-opencascade-dataset/step/bug30014.stp #82431 face #48206 coedge 24: ours (3.6717466154880087, -0.19442489176242544), OCCT (3.671738186393882, -0.19442606219984962), tol 0.00001
+      gkv311-opencascade-dataset/step/bug30014.stp #82431 face #73053 coedge 8: ours (5.753031345281375, 0.1944248917624251), OCCT (5.753039774375497, 0.19442606219984954), tol 0.00001
+      gkv311-opencascade-dataset/step/bug30014.stp #82431 face #48206 coedge 24: ours (3.6717466154880087, -0.1944248917624255), OCCT (3.671738186393882, -0.19442606219984962), tol 0.00001
   83  not a whole number of periods apart, 0.01-0.1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (cylinder)
       gkv311-opencascade-dataset/step/bm2_ec_leverrod-A.stp #9 face #2221 coedge 139: ours (0.486144350250151, -0.5714285320457293), OCCT (0.4861443505542762, -0.5711266034865533), tol 0.015000000000000001
       gkv311-opencascade-dataset/step/bm2_ec_leverrod-A.stp #9 face #2221 coedge 143: ours (0.5103430185769087, -72.57142729524753), OCCT (0.5103430182719182, -72.57166897901595), tol 0.015000000000000001
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #13240 coedge 284: ours (2.1102833254079245, -42.11347076872528), OCCT (2.110288421003069, -42.11306286608509), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #32951 coedge 998: ours (1.264188053837116, 10.090808745089365), OCCT (1.2641770197322142, 10.090457409175126), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #38564 coedge 1213: ours (2.106509370093858, 271.5130642867197), OCCT (2.106511194628009, 271.513090930196), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #13240 coedge 284: ours (2.110283325407924, -42.11347076872528), OCCT (2.110288421003069, -42.11306286608509), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #32951 coedge 998: ours (1.264188053837116, 10.090808745089367), OCCT (1.2641770197322142, 10.090457409175126), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #38564 coedge 1213: ours (2.1065093700938586, 271.51306428671967), OCCT (2.106511194628009, 271.513090930196), tol 0.005
   72  not a whole number of periods apart, 0.1-1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (sphere)
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #38569 coedge 1215: ours (2.501716338331238, 1.1382784629490472), OCCT (2.502315568856038, 1.138419154917144), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #38569 coedge 1216: ours (1.8245139405043929, 0.09057779227634721), OCCT (1.8245392777143663, 0.090566891002144), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #38569 coedge 1215: ours (2.501716338331237, 1.1382784629490474), OCCT (2.502315568856038, 1.138419154917144), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #38569 coedge 1216: ours (1.8245139405043935, 0.09057779227634732), OCCT (1.8245392777143663, 0.090566891002144), tol 0.005
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #39956 coedge 1280: ours (4.0725126651261325, 1.1382784629490454), OCCT (4.073111895645385, 1.1384191549191809), tol 0.005
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #39956 coedge 1281: ours (3.3953102672992883, 0.0905777922763471), OCCT (3.3953356045088414, 0.09056689100200449), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #43537 coedge 1469: ours (1.7773651810489661, 1.0291517381701167), OCCT (1.7773809317729845, 1.029162466764736), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #43537 coedge 1469: ours (1.7773651810489728, 1.0291517381701176), OCCT (1.7773809317729845, 1.029162466764736), tol 0.005
   66  a seam's use a whole number of periods apart (below): the shape's own (the model's: OCCT echoing it) (cylinder)
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #392941 coedge 0: ours (12.566370613693698, 14.285714285714278), OCCT (6.28318530718, 14.28571428571428), tol 0.00001
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #392941 coedge 2: ours (6.2831853065141114, 14.285714285714278), OCCT (0, 14.28571428571428), tol 0.00001
@@ -874,11 +875,11 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392627 coedge 2: ours (6.283185306514717, 14.285714285714278), OCCT (0, 14.28571428571428), tol 0.0001
       gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392624 face #392865 coedge 16: ours (12.566370613361523, 14.285714285714292), OCCT (6.28318530718, 14.28571428571428), tol 0.0001
   64  not a whole number of periods apart, 1-10 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cylinder)
-      gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #12740 coedge 50: ours (0.4948845700940827, -8.594112988508117), OCCT (0.4948862723010702, -8.594113136558773), tol 0.0000010000000000000002
-      gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #35919 coedge 1054: ours (0.31097320344677376, 5.128462512487021), OCCT (0.31046475429833886, 5.130011696554554), tol 0.002
-      gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #35919 coedge 1078: ours (5.542120332928977, 5.128519987295336), OCCT (5.54212034441224, 5.128519840093993), tol 0.002
-      gkv311-opencascade-dataset/step/bug30014.stp #8211 face #23071 coedge 0: ours (3.2951367297351277, 6.7052611978285235), OCCT (3.2951371911967104, 6.705275709669721), tol 0.00001
-      gkv311-opencascade-dataset/step/bug30014.stp #8211 face #23071 coedge 2: ours (-0.1535440761453324, 4.309676784323795), OCCT (6.12964076957267, 4.309662272482595), tol 0.00001
+      gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #12740 coedge 50: ours (0.4948845700940828, -8.594112988508114), OCCT (0.4948862723010702, -8.594113136558773), tol 0.0000010000000000000002
+      gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #35919 coedge 1054: ours (0.31097320344677387, 5.128462512487022), OCCT (0.31046475429833886, 5.130011696554554), tol 0.002
+      gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #35919 coedge 1078: ours (5.54212033292897, 5.128519987295298), OCCT (5.54212034441224, 5.128519840093993), tol 0.002
+      gkv311-opencascade-dataset/step/bug30014.stp #8211 face #23071 coedge 0: ours (3.2951367297351255, 6.70526119782852), OCCT (3.2951371911967104, 6.705275709669721), tol 0.00001
+      gkv311-opencascade-dataset/step/bug30014.stp #8211 face #23071 coedge 2: ours (-0.1535440761453324, 4.309676784323791), OCCT (6.12964076957267, 4.309662272482595), tol 0.00001
   62  a seam's use a whole number of periods apart (below): ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
       gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #9366 coedge 936: ours (6.283185307179586, 2.9201455219290335), OCCT (0, 2.9201455219287498), tol 0.01
       gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #9366 coedge 938: ours (0, 2.9201455219290335), OCCT (6.283185307179586, 2.9201455219287498), tol 0.01
@@ -889,30 +890,30 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3594 coedge 38: ours (3.8611670317522417, 1.2526638705226483), OCCT (3.861167031752243, 7.535849177701822), tol 0.0005
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3691 coedge 46: ours (4.777867591817065, 4.3942565241116975), OCCT (4.777867591817109, -1.8889287830677282), tol 0.0005
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #2743 face #2835 coedge 8: ours (4.749685440273412, 4.956733327072002), OCCT (4.749685440273512, -1.3264519801067072), tol 0.001
-      gkv311-opencascade-dataset/step/ec_exhaust-A.stp #2743 face #2932 coedge 16: ours (4.227535001824444, 1.8151406734822215), OCCT (4.2275350018244415, 8.098325980662489), tol 0.001
-      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #10055 coedge 1099: ours (0, 0.2243994752564129), OCCT (6.283185307179586, 6.507584782436), tol 0.01
+      gkv311-opencascade-dataset/step/ec_exhaust-A.stp #2743 face #2932 coedge 16: ours (4.227535001824444, 1.8151406734822213), OCCT (4.2275350018244415, 8.098325980662489), tol 0.001
+      gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #10055 coedge 1099: ours (0, 0.2243994752564138), OCCT (6.283185307179586, 6.507584782436), tol 0.01
   50  not a whole number of periods apart, under 0.01 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
-      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #532 coedge 692: ours (1.1510621041364162, 4.642374282505086), OCCT (1.1511067334994736, 4.642555989586603), tol 0.050800000000000005
+      gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #532 coedge 692: ours (1.1510621041364162, 4.642374282505088), OCCT (1.1511067334994736, 4.642555989586603), tol 0.050800000000000005
       gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #8810 coedge 1213: ours (3.814788573422949, 4.712390462223346), OCCT (3.814791085722989, 4.712388980384701), tol 0.005
       gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #8865 coedge 1221: ours (3.814788573422922, 4.712390462223344), OCCT (3.814791085722998, 4.712388980384686), tol 0.005
       gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #9026 coedge 1245: ours (3.8147885734229408, 4.712390462223343), OCCT (3.8147910857229963, 4.712388980384691), tol 0.005
       gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #9250 coedge 1279: ours (3.8147885734229448, 4.712390462223344), OCCT (3.8147910857229963, 4.712388980384691), tol 0.005
   48  not a whole number of periods apart, 10-100 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (bspline)
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2238 coedge 6: ours (0.00003560806772208224, 0.05667428346398168), OCCT (1.3314930080771424e-9, 0.07946957089499039), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2238 coedge 6: ours (0.00003560806772208221, 0.05667428346398168), OCCT (1.3314930080771424e-9, 0.07946957089499039), tol 0.013647142049885342
       gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2238 coedge 7: ours (0.07466701984293689, 0.008040999466419), OCCT (0.08280580754940411, 0.008040999479985595), tol 0.013647142049885342
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2238 coedge 8: ours (0.9999916779519351, 0.05643533698874248), OCCT (0.9999990293422937, 0.07946957105882636), tol 0.013647142049885342
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2238 coedge 9: ours (0.07466693428657134, 0.9919590070889657), OCCT (0.08280569553592085, 0.9919590070773102), tol 0.013647142049885342
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2404 coedge 11: ours (-1.1483672726641156, -0.4920152262018941), OCCT (-1.132772761191479, -0.5247456023012362), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2238 coedge 8: ours (0.9999916779519348, 0.056435336988742424), OCCT (0.9999990293422937, 0.07946957105882636), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2238 coedge 9: ours (0.07466693428657128, 0.9919590070889657), OCCT (0.08280569553592085, 0.9919590070773102), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2404 coedge 11: ours (-1.1483672726641156, -0.49201522620189403), OCCT (-1.132772761191479, -0.5247456023012362), tol 0.013647142049885342
   46  not a whole number of periods apart, 10-100 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cylinder)
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #419928 coedge 6768: ours (0.9941220013393238, 29.73792596468241), OCCT (0.9941350314105577, 29.73792593752888), tol 0.00001
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #257730 coedge 429: ours (5.449310353739361, 39.078435954256385), OCCT (5.449310353741179, 39.078435954256406), tol 0.00001
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #105724 coedge 447: ours (5.22490135998291, 24.31490838358678), OCCT (5.224901359981052, 24.31490838358204), tol 0.00001
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #4736 coedge 474: ours (5.995993840118929, 21.214609817661152), OCCT (5.995995993163669, 21.214494712743015), tol 0.00001
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #38625 coedge 16130: ours (4.671628633357932, 36.97569355041394), OCCT (4.6716286363468225, 36.975693550413695), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #257730 coedge 429: ours (5.449310353739361, 39.07843595425637), OCCT (5.449310353741179, 39.078435954256406), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #105724 coedge 447: ours (5.22490135998291, 24.314908383586776), OCCT (5.224901359981052, 24.31490838358204), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #4736 coedge 474: ours (5.995993840118932, 21.21460981766115), OCCT (5.995995993163669, 21.214494712743015), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #38625 coedge 16130: ours (4.671628633357933, 36.975693550413936), OCCT (4.6716286363468225, 36.975693550413695), tol 0.00001
   36  the same, a whole number of periods apart: the shape's own (the model's: OCCT echoing it) (sphere)
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071 coedge 15: ours (3.141592653589793, 0.08918450677119029), OCCT (-3.1415926535892, 0.08918450677119023), tol 0.0211974296284
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071 coedge 17: ours (6.283185307179586, 0.08918450677119029), OCCT (0, 0.08918450677119023), tol 0.0211974296284
-      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071 coedge 18: ours (3.365992128846207, 1.2485830947966643), OCCT (-2.917193178332786, 1.2485830947963998), tol 0.0211974296284
+      gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12071 coedge 18: ours (3.365992128846207, 1.2485830947966645), OCCT (-2.917193178332786, 1.2485830947963998), tol 0.0211974296284
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12104 coedge 19: ours (6.283185307179586, 1.2878674337805862), OCCT (0, 1.2878674337803973), tol 0.0211974296284
       gkv311-opencascade-dataset/step/trj4_s1-pe-214.stp #12543 face #12104 coedge 20: ours (3.141592653589793, 1.2878674337805862), OCCT (-3.1415926535892, 1.2878674337803973), tol 0.0211974296284
   26  a seam's use a whole number of periods apart (below): the shape's own (the model's: OCCT echoing it) (torus)
@@ -928,35 +929,35 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/trj5_k1-ec-214.stp #10 face #1450 coedge 54: ours (-2.449293598295e-16, -1.5685380274630853), OCCT (12.566370614359172, -1.5685380274630842), tol 0.001
       gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp #1545 face #1626 coedge 11: ours (6.283185307179586, 0.11219973762820686), OCCT (0, 0.11219973762820715), tol 5.000000000000001e-7
   20  not a whole number of periods apart, over 100 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cylinder)
-      gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #395 face #290 coedge 10: ours (2.9313942681617107, 7.4586358929), OCCT (2.931390661706014, 7.4586358928999985), tol 1.364734406395618e-7
-      gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #395 face #313 coedge 20: ours (2.9313942681839142, 0.00007763000000071687), OCCT (2.9313906617281815, 0.00007763000000091827), tol 1.364734406395618e-7
-      gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #395 face #325 coedge 21: ours (0.2101983853679863, 7.4586358928999985), OCCT (0.2102019918236773, 7.4586358929), tol 1.364734406395618e-7
+      gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #395 face #290 coedge 10: ours (2.931394268161711, 7.458635892899999), OCCT (2.931390661706014, 7.4586358928999985), tol 1.364734406395618e-7
+      gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #395 face #313 coedge 20: ours (2.9313942681839142, 0.00007763000000071686), OCCT (2.9313906617281815, 0.00007763000000091827), tol 1.364734406395618e-7
+      gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #395 face #325 coedge 21: ours (0.21019838536798652, 7.458635892899999), OCCT (0.2102019918236773, 7.4586358929), tol 1.364734406395618e-7
       gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #395 face #349 coedge 32: ours (0.21019838534408364, 0.00007763000000071686), OCCT (0.21020199179981994, 0.00007763000000092618), tol 1.364734406395618e-7
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #461041 coedge 16701: ours (5.321276394500561, 2.9484344988331586), OCCT (5.321276312925123, 2.9484339353348945), tol 0.00001
   19  the same, a whole number of periods apart: the shape's own (the model's: OCCT echoing it) (bspline)
-      gkv311-opencascade-dataset/step/xr1-db-214_5.stp #1316 face #1151 coedge 59: ours (0.24999999999999997, -0.07142857142813575), OCCT (0.25, 1.9285714285714284), tol 0.1
-      gkv311-opencascade-dataset/step/xr1-db-214_5.stp #1316 face #1197 coedge 67: ours (0.33333333333333337, -0.07142857142813575), OCCT (0.333333333333333, 1.9285714285714284), tol 0.1
-      gkv311-opencascade-dataset/step/xr1-db-214_5.stp #1316 face #1243 coedge 75: ours (0.3333333333333333, -0.07142857142813464), OCCT (0.333333333333333, 1.9285714285714286), tol 0.1
+      gkv311-opencascade-dataset/step/xr1-db-214_5.stp #1316 face #1151 coedge 59: ours (0.25, -0.07142857142813575), OCCT (0.25, 1.9285714285714284), tol 0.1
+      gkv311-opencascade-dataset/step/xr1-db-214_5.stp #1316 face #1197 coedge 67: ours (0.33333333333333337, -0.07142857142813597), OCCT (0.333333333333333, 1.9285714285714284), tol 0.1
+      gkv311-opencascade-dataset/step/xr1-db-214_5.stp #1316 face #1243 coedge 75: ours (0.33333333333333337, -0.07142857142813464), OCCT (0.333333333333333, 1.9285714285714286), tol 0.1
       gkv311-opencascade-dataset/step/xr1-db-214_5.stp #1316 face #1289 coedge 83: ours (0.33333333333333326, -0.07142857142813486), OCCT (0.333333333333333, 1.9285714285714288), tol 0.1
       gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298 face #460 coedge 7: ours (5.618308658899947e-18, -0.01785714285714282), OCCT (0, 0.9821428571428572), tol 0.0000010000000000000002
   19  not a whole number of periods apart, 0.1-1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (cone)
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1324: ours (6.173743691458254, -147.40019351386601), OCCT (-0.10944161798601414, -147.40020216075945), tol 0.001
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1328: ours (5.987178725949379, -95.46421081949225), OCCT (-0.2960066447150316, -95.46385020945795), tol 0.001
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1330: ours (5.9725193073820035, -104.02182554551251), OCCT (-0.3106658664725901, -104.02131710978318), tol 0.001
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1336: ours (5.419704903468624, -172.7523095067709), OCCT (5.419704898101332, -172.75228113130422), tol 0.001
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1341: ours (5.367074246943831, -32.17713464448232), OCCT (-0.91611304119365, -32.17735237183726), tol 0.001
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1328: ours (5.98717872594938, -95.46421081949225), OCCT (-0.2960066447150316, -95.46385020945795), tol 0.001
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1330: ours (5.972519307381997, -104.02182554551267), OCCT (-0.3106658664725901, -104.02131710978318), tol 0.001
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1336: ours (5.4197049034686176, -172.75230950677076), OCCT (5.419704898101332, -172.75228113130422), tol 0.001
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #29830 coedge 1341: ours (5.367074246943832, -32.17713464448233), OCCT (-0.91611304119365, -32.17735237183726), tol 0.001
   16  not a whole number of periods apart, 0.01-0.1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (torus)
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #111371 coedge 5247: ours (2.4413650371205193, 0.14757047160022652), OCCT (2.441355328866275, 0.14758457654112742), tol 0.005
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #111397 coedge 5249: ours (0.7002276164685325, 0.14757047160060932), OCCT (0.7002373247236828, 0.14758457654175386), tol 0.005
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #111471 coedge 5265: ours (0.010187842907482245, 0.655817788503361), OCCT (0.010198938422816413, 0.6557944210272855), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #111497 coedge 5269: ours (1.3602576522550398, 0.5776823010801475), OCCT (1.3602515332718652, 0.5776795335194392), tol 0.005
-      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #111957 coedge 5310: ours (0.11911621876129308, 0.8484284021263149), OCCT (0.11911602540420886, 0.8484513299749956), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #111497 coedge 5269: ours (1.3602576522550403, 0.5776823010801475), OCCT (1.3602515332718652, 0.5776795335194392), tol 0.005
+      gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #111957 coedge 5310: ours (0.1191162187613457, 0.8484284021262594), OCCT (0.11911602540420886, 0.8484513299749956), tol 0.005
   15  not a whole number of periods apart, 1-10 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (bspline)
       gkv311-opencascade-dataset/step/t4mec.stp #9 face #1825 coedge 72: ours (-9.153718862967266e-12, 0.9441442472629542), OCCT (-2.3039669288770465e-10, 0.9441652688397815), tol 0.006
-      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #855 coedge 26: ours (0.1628276038487233, 22.261072568373855), OCCT (0.16282755619372194, 22.261072543306177), tol 0.0000020000000000000003
-      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #11476 coedge 335: ours (2.0141428388823766, 0.24604744070383802), OCCT (2.014136324325753, 0.24604756017296286), tol 0.0000020000000000000003
-      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #32132 coedge 1318: ours (0.8271217662608397, 10.71473355189956), OCCT (0.8271221078817462, 10.714733796717688), tol 0.0000020000000000000003
-      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #32132 coedge 1321: ours (0.1684501035739484, 8.636006694599999), OCCT (0.16845356315685334, 8.6360066946), tol 0.0000020000000000000003
+      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #855 coedge 26: ours (0.1628276038487232, 22.26107256837385), OCCT (0.16282755619372194, 22.261072543306177), tol 0.0000020000000000000003
+      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #11476 coedge 335: ours (2.0141428388823774, 0.24604744070383808), OCCT (2.014136324325753, 0.24604756017296286), tol 0.0000020000000000000003
+      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #32132 coedge 1318: ours (0.8271217662608398, 10.714733551899561), OCCT (0.8271221078817462, 10.714733796717688), tol 0.0000020000000000000003
+      gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #32132 coedge 1321: ours (0.16845010357394852, 8.6360066946), OCCT (0.16845356315685334, 8.6360066946), tol 0.0000020000000000000003
   12  not a whole number of periods apart, under 0.01 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (cylinder)
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #15421 coedge 352: ours (1.6684714443746582, -1.8697312285454761), OCCT (1.6684714998881627, -1.8697149717257544), tol 0.01
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #15421 coedge 354: ours (1.4462779102920649, -1.869871202791092), OCCT (1.4462778527671933, -1.869856164633359), tol 0.01
@@ -964,11 +965,11 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/ec_soapbox-A.stp #11 face #15770 coedge 371: ours (1.446277885200781, 1.869871338692779), OCCT (1.4462778276754116, 1.869856299558411), tol 0.01
       gkv311-opencascade-dataset/step/tr9_r1001-ec.stp #11 face #29183 coedge 957: ours (1.9423092732804916, 20.64777161531038), OCCT (1.94230814235752, 20.647797471094535), tol 0.005
   12  not a whole number of periods apart, 1-10 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #501415 coedge 120: ours (1.657569052803499, -2.945128352002357), OCCT (1.6575690528045264, -2.9451283525156127), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #501415 coedge 120: ours (1.657569052803499, -2.945128352002356), OCCT (1.6575690528045264, -2.9451283525156127), tol 0.00001
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #373321 coedge 448: ours (0.11022080427079761, -0.04140006815180898), OCCT (0.11022112250648788, -0.04140127058765446), tol 0.00001
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #106722 coedge 1107: ours (1.4732809346667899, -5.8794939996380045), OCCT (1.4732809778971645, -5.879522716041282), tol 0.00001
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #223558 coedge 1162: ours (1.8126207441781785, -0.19891208060038582), OCCT (1.812621763731522, -0.19892205996401136), tol 0.00001
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #501349 coedge 1293: ours (1.4834028442387583, -3.0037283576219758), OCCT (1.4834028436070357, -3.003728572842026), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #106722 coedge 1107: ours (1.4732809346667903, -5.8794939996380045), OCCT (1.4732809778971645, -5.879522716041282), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #223558 coedge 1162: ours (1.812620744178179, -0.19891208060038582), OCCT (1.812621763731522, -0.19892205996401136), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383 face #501349 coedge 1293: ours (1.4834028442387586, -3.0037283576219767), OCCT (1.4834028436070357, -3.003728572842026), tol 0.00001
   10  a seam's use a whole number of periods apart (below): the shape's own (the model's: OCCT echoing it) (cone)
       gkv311-opencascade-dataset/step/trj2_io1-ec-214.stp #9 face #86 coedge 3: ours (0, -2.626396615834571), OCCT (-6.28318530718, -2.626396615834747), tol 0.0000020000000000000003
       gkv311-opencascade-dataset/step/trj2_io1-ec-214.stp #9 face #86 coedge 5: ours (6.283185307179586, -2.626396615834571), OCCT (0, -2.626396615834747), tol 0.0000020000000000000003
@@ -976,22 +977,22 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/bm2_ec_leverrod-A.stp #9 face #2777 coedge 190: ours (6.2831853072085675, -4.545686318390148), OCCT (-8.881784197001e-16, -4.5456863183860055), tol 0.015000000000000001
       gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #36721 coedge 1569: ours (6.283185307179586, -6.152376162464727), OCCT (0, -6.152376162464626), tol 0.0000020000000000000003
   9  not a whole number of periods apart, over 100 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
-      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #17208 coedge 79: ours (1.4000571263964912, 4.712418706559257), OCCT (1.4000572256395971, 4.712418428016358), tol 0.00001
-      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #72486 coedge 138: ours (3.234717175368722, 4.712374075768646), OCCT (3.2347171753666246, 4.712374074814245), tol 0.00001
+      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #17208 coedge 79: ours (1.4000571263964914, 4.712418706559257), OCCT (1.4000572256395971, 4.712418428016358), tol 0.00001
+      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #72486 coedge 138: ours (3.234717175368722, 4.712374075768647), OCCT (3.2347171753666246, 4.712374074814245), tol 0.00001
       gkv311-opencascade-dataset/step/bug30014.stp #41105 face #72486 coedge 140: ours (4.792905876068627, 4.712378933836741), OCCT (4.792905876068075, 4.712378933199368), tol 0.00001
-      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #22031 coedge 158: ours (-0.11291227710034057, 1.5708386342394727), OCCT (6.170273028306954, 1.570838648352874), tol 0.00001
-      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #22031 coedge 159: ours (4.599476703279833, 1.5708386160571222), OCCT (4.59947670150754, 1.5708386301705224), tol 0.00001
+      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #22031 coedge 158: ours (-0.11291227710034057, 1.570838634239473), OCCT (6.170273028306954, 1.570838648352874), tol 0.00001
+      gkv311-opencascade-dataset/step/bug30014.stp #41105 face #22031 coedge 159: ours (4.5994767032798345, 1.5708386160571222), OCCT (4.59947670150754, 1.5708386301705224), tol 0.00001
   8  not a whole number of periods apart, 10-100 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
-      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #376 coedge 22: ours (3.4718908834497446, 1.047197549305168), OCCT (3.4719210723424996, 1.0471975493052934), tol 0.00001
-      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #376 coedge 23: ours (2.8112944237208075, 4.9666193685076845), OCCT (2.8112642348283123, 4.966619368507205), tol 0.00001
+      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #376 coedge 22: ours (3.4718908834497464, 1.0471975493051873), OCCT (3.4719210723424996, 1.0471975493052934), tol 0.00001
+      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #376 coedge 23: ours (2.811294423720806, 4.9666193685076845), OCCT (2.8112642348283123, 4.966619368507205), tol 0.00001
       gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #686 coedge 37: ours (0.3302982298602286, 4.71238898038311), OCCT (0.3303284187527078, 4.712388980383105), tol 0.00001
-      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #686 coedge 38: ours (2.8112944237208075, 1.0437286299253696), OCCT (2.8112642348283123, 1.0437286299259578), tol 0.00001
-      gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #331 coedge 22: ours (3.4718908834497446, 1.047197549305168), OCCT (3.4719210723424996, 1.0471975493052934), tol 0.00001
+      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #686 coedge 38: ours (2.811294423720806, 1.0437286299253703), OCCT (2.8112642348283123, 1.0437286299259578), tol 0.00001
+      gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #331 coedge 22: ours (3.4718908834497464, 1.0471975493051873), OCCT (3.4719210723424996, 1.0471975493052934), tol 0.00001
   8  not a whole number of periods apart, over 100 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (sphere)
       gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1640 coedge 27: ours (6.283185307179586, 1.5414384354813429), OCCT (6.28318530718, -4.741746871698657), tol 0.001
       gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1640 coedge 28: ours (-2.449293598295e-16, 1.5414384354813429), OCCT (0, -4.741746871698657), tol 0.001
       gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355 coedge 15: ours (1.5707963267948966, -1.4585965891666897), OCCT (1.5707963267946, 4.824588718012007), tol 0.3446599718419
-      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355 coedge 16: ours (3.141592653589793, -0.11219973762820684), OCCT (3.1415926535892, 6.170985569550193), tol 0.3446599718419
+      gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355 coedge 16: ours (3.141592653589793, -0.11219973762820683), OCCT (3.1415926535892, 6.170985569550193), tol 0.3446599718419
       gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp #971 face #355 coedge 17: ours (1.6829960644231035, 0), OCCT (1.6829960644228068, 6.2831853071784), tol 0.3446599718419
   7  not a whole number of periods apart, under 0.01 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (bspline)
       gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #3945 coedge 161: ours (0.14369416655187386, 0.09307855022355105), OCCT (0.1436948746257652, 0.09307885325930865), tol 0.013647142049885342
@@ -1001,42 +1002,42 @@ runner: IDLE_MS=0, the watchdog off
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #82392 coedge 3687: ours (0.9867296862734349, 166.02874785967927), OCCT (0.986739645249469, 166.02874785968), tol 0.001
   6  the same: the shape's own (the model's: OCCT echoing it) (plane)
   5  not a whole number of periods apart, 0.01-0.1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (sphere)
-      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1640 coedge 26: ours (-1.2045355978750025, 1.4820608107212616), OCCT (5.077610517492875, 1.4821730904946315), tol 0.001
-      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1640 coedge 29: ours (1.5348829122914571, 0.49409356572899044), OCCT (1.5348833780403426, 0.4940936847498188), tol 0.001
-      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #3166 coedge 51: ours (4.74830239488813, -0.49409356572899144), OCCT (4.748301929139658, -0.49409368475008697), tol 0.001
-      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #3166 coedge 53: ours (1.2045355978749994, -1.4820608107212612), OCCT (1.205574789684999, -1.4821730904946433), tol 0.001
-      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #7409 coedge 133: ours (4.686180324649462, 1.1218640667111306), OCCT (4.685781685144502, 1.1218589697814083), tol 0.001
+      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1640 coedge 26: ours (-1.204535597875003, 1.4820608107212618), OCCT (5.077610517492875, 1.4821730904946315), tol 0.001
+      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1640 coedge 29: ours (1.5348829122914567, 0.49409356572899044), OCCT (1.5348833780403426, 0.4940936847498188), tol 0.001
+      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #3166 coedge 51: ours (4.74830239488813, -0.4940935657289911), OCCT (4.748301929139658, -0.49409368475008697), tol 0.001
+      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #3166 coedge 53: ours (1.2045355978749988, -1.4820608107212603), OCCT (1.205574789684999, -1.4821730904946433), tol 0.001
+      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #7409 coedge 133: ours (4.686180324649463, 1.121864066711131), OCCT (4.685781685144502, 1.1218589697814083), tol 0.001
   4  not a whole number of periods apart, 10-100 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (cone)
-      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #758 coedge 41: ours (0.3302982298602286, 8.519418994273321), OCCT (0.3303284187527078, 8.519418994273284), tol 0.00001
-      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #758 coedge 42: ours (0.33029822985995416, 11.359225325697745), OCCT (0.3303284187527078, 11.359225325697725), tol 0.00001
-      gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #669 coedge 41: ours (0.3302982298602286, 8.519418994273321), OCCT (0.3303284187527078, 8.519418994273284), tol 0.00001
-      gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #669 coedge 42: ours (0.33029822985995416, 11.359225325697745), OCCT (0.3303284187527078, 11.359225325697725), tol 0.00001
+      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #758 coedge 41: ours (0.3302982298602286, 8.519418994273318), OCCT (0.3303284187527078, 8.519418994273284), tol 0.00001
+      gkv311-opencascade-dataset/step/trj4_k1_top-tu-214.stp #2402 face #758 coedge 42: ours (0.33029822985995416, 11.359225325697741), OCCT (0.3303284187527078, 11.359225325697725), tol 0.00001
+      gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #669 coedge 41: ours (0.3302982298602286, 8.519418994273318), OCCT (0.3303284187527078, 8.519418994273284), tol 0.00001
+      gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #669 coedge 42: ours (0.33029822985995416, 11.359225325697741), OCCT (0.3303284187527078, 11.359225325697725), tol 0.00001
   4  not a whole number of periods apart, 10-100 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (sphere)
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2055 coedge 0: ours (4.372064093674276, 1.1322715962135095), OCCT (-2.0418386474499846, 1.1052349504807066), tol 0.013647142049885342
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2116 coedge 3: ours (2.0720199332405547, -1.0973743087901064), OCCT (-4.240964413350503, -1.1051431614822915), tol 0.013647142049885342
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2059 coedge 0: ours (4.372064093674276, 1.1322715962135095), OCCT (-2.0418386474499846, 1.1052349504807066), tol 0.013647142049885342
-      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2120 coedge 3: ours (2.0720199332405547, -1.0973743087901064), OCCT (-4.240964413350503, -1.1051431614822915), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2055 coedge 0: ours (4.372064093674215, 1.1322715962135146), OCCT (-2.0418386474499846, 1.1052349504807066), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp #6268 face #2116 coedge 3: ours (2.0720199332404374, -1.0973743087899737), OCCT (-4.240964413350503, -1.1051431614822915), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2059 coedge 0: ours (4.372064093674215, 1.1322715962135146), OCCT (-2.0418386474499846, 1.1052349504807066), tol 0.013647142049885342
+      gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp #6272 face #2120 coedge 3: ours (2.0720199332404374, -1.0973743087899737), OCCT (-4.240964413350503, -1.1051431614822915), tol 0.013647142049885342
   3  not a whole number of periods apart, 0.1-1 x tol apart in 3D: computed on request (a plane's) (plane)
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #50774 coedge 1209: ours (-2.2060378939733987, 108.6864609217788), OCCT (-2.2060289312458807, 108.6864609217788), tol 0.00001
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #45387 coedge 1247: ours (-2.206037893947123, 187.4344784352715), OCCT (-2.2060289201058736, 187.43447843527184), tol 0.00001
       gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #282728 coedge 1277: ours (2.2060378939740883, -108.6864609286017), OCCT (2.2060289118583167, -108.68646092860169), tol 0.00001
   3  not a whole number of periods apart, 1-10 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (torus)
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #22400 coedge 986: ours (1.250003342430341, 1.1348957568087898), OCCT (1.2500049074289539, 1.1349085005845967), tol 0.001
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #54003 coedge 2601: ours (3.355619656140462, 0.4263819669948566), OCCT (3.355581774749841, 0.42638194323020573), tol 0.001
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #54386 coedge 2638: ours (3.040859532287063, 0.4263828853845579), OCCT (3.040858892068171, 0.426382882835), tol 0.001
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #22400 coedge 986: ours (1.2500033424303403, 1.1348957568087905), OCCT (1.2500049074289539, 1.1349085005845967), tol 0.001
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #54003 coedge 2601: ours (3.355619656140448, 0.42638196699431624), OCCT (3.355581774749841, 0.42638194323020573), tol 0.001
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #54386 coedge 2638: ours (3.040859532287063, 0.42638288538455776), OCCT (3.040858892068171, 0.426382882835), tol 0.001
   3  not a whole number of periods apart, 1-10 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (cylinder)
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #28120 coedge 1251: ours (5.5658374724513395, 101.34552395258211), OCCT (-0.7173400682339439, 101.34552438044564), tol 0.001
-      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #55416 coedge 2719: ours (0.8383556600991801, -54.68063951007757), OCCT (7.121437660898445, -54.680856472426555), tol 0.001
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #28120 coedge 1251: ours (5.5658374724513395, 101.3455239525821), OCCT (-0.7173400682339439, 101.34552438044564), tol 0.001
+      gkv311-opencascade-dataset/step/OCC8228.stp #10 face #55416 coedge 2719: ours (0.83835566009918, -54.68063951007757), OCCT (7.121437660898445, -54.680856472426555), tol 0.001
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #79058 coedge 3615: ours (0.26425251896006907, -77.95194251118461), OCCT (-6.018995004352133, -77.95215430700719), tol 0.001
   2  not a whole number of periods apart, 1-10 x tol apart in 3D: ShapeFix_Edge::FixAddPCurve (OCCT projecting) (torus)
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #257299 coedge 21640: ours (2.1545563253435094, 1.5707825503211374), OCCT (2.154556324772572, 1.5707825518105993), tol 0.00001
-      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #359850 coedge 21673: ours (0.1643640635294485, 1.5707825479599489), OCCT (0.16436406295841913, 1.5707825494496315), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #257299 coedge 21640: ours (2.1545563253435103, 1.5707825503211374), OCCT (2.154556324772572, 1.5707825518105993), tol 0.00001
+      gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #359850 coedge 21673: ours (0.16436406352944843, 1.5707825479599489), OCCT (0.16436406295841913, 1.5707825494496315), tol 0.00001
   2  not a whole number of periods apart, under 0.01 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (sphere)
       gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #1640 coedge 30: ours (1.7656289896320332, 0.41134235520704643), OCCT (1.7656161818983263, 0.41134234819267446), tol 0.001
-      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #3166 coedge 52: ours (1.7656296463172882, -0.4113423552038258), OCCT (1.765616838870662, -0.4113423481926743), tol 0.001
+      gkv311-opencascade-dataset/step/trj4_k1_top-ec-214.stp #10 face #3166 coedge 52: ours (1.7656296463172818, -0.4113423552038513), OCCT (1.765616838870662, -0.4113423481926743), tol 0.001
   2  not a whole number of periods apart, over 100 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (cylinder)
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #197 coedge 9: ours (-1.4585965891664145, -250), OCCT (1.4585965891652286, -250), tol 0.3446599718419
-      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 coedge 13: ours (0.2243994752569649, -250), OCCT (-0.22439947525755818, -249.99999999999994), tol 0.3446599718419
+      gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #262 coedge 13: ours (0.22439947525696535, -250), OCCT (-0.22439947525755818, -249.99999999999994), tol 0.3446599718419
   2  not a whole number of periods apart, over 100 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (torus)
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823 coedge 33: ours (0, 1.682996064423378), OCCT (0, -1.6829960644239712), tol 0.3446599718419
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #823 coedge 34: ours (0, 0.11219973762848179), OCCT (0, -3.2537923912185716), tol 0.3446599718419
@@ -1048,7 +1049,7 @@ runner: IDLE_MS=0, the watchdog off
   1  not a whole number of periods apart, under 0.01 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (cone)
       gkv311-opencascade-dataset/step/OCC8228.stp #10 face #83014 coedge 3713: ours (6.116713020900472, 2.5696155764107065), OCCT (-0.16647228646007808, 2.5696113416047677), tol 0.001
   1  not a whole number of periods apart, 0.01-0.1 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (cone)
-      gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #12370 coedge 230: ours (5.120065329231513, -3.6179644001565876), OCCT (-1.1631200957502106, -3.6179767144652564), tol 0.0002
+      gkv311-opencascade-dataset/step/ec_turbine-A.stp #11 face #12370 coedge 230: ours (5.1200653292315135, -3.6179644001565836), OCCT (-1.1631200957502106, -3.6179767144652564), tol 0.0002
   1  not a whole number of periods apart, over 100 x tol apart in 3D: the shape's own (the model's: OCCT echoing it) (plane)
       gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp #877 face #68 coedge 1: ours (496.85610494662245, 55.9822380516434), OCCT (492.25469320444637, 87.6659775645602), tol 0.3446599718419
 

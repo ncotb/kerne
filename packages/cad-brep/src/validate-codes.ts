@@ -111,8 +111,11 @@ export interface BrepDiagnosticData {
   'brep.copyPathId': { row: number };
   /** A copy whose id no row has. */
   'brep.copyWithoutRow': { row: number; id: number };
-  /** A source id given to two rows (`first` the earlier). */
-  'brep.duplicateId': { table: TableName; row: number; id: number; first: number };
+  /**
+   * An id two rows of the part have (`firstTable`'s row `first` the earlier, in ID_TABLES' then row order; an item
+   * carrying the id of the row it refers to is none).
+   */
+  'brep.duplicateId': { table: TableName; row: number; id: number; firstTable: TableName; first: number };
   /** A row without an id (every row has one: its source's, or a fresh one, cad-brep's ids.ts). */
   'brep.noId': { table: TableName; row: number };
   /** An id (a copy's id or source too) not below the model's counter, `next` (`part.nextId`; layout.ts). */
@@ -145,6 +148,7 @@ export interface BrepDiagnosticData {
   'brep.sweptMirrored': At & { kind: string };
 }
 
+/** A BrepDiagnostic's code: validateBrep's, the builder's and a copy's. */
 export type BrepDiagnosticCode = keyof BrepDiagnosticData;
 
 const name = (t: string, x: At) => `${t} ${x.row}${x.id ? ` (#${x.id})` : ''}`;
@@ -231,7 +235,7 @@ export const BREP_MESSAGES: { [C in BrepDiagnosticCode]: (data: BrepDiagnosticDa
   'brep.copyPath': (x) => `copy ${x.row}: path ${x.first}, ${x.count} out of range`,
   'brep.copyPathId': (x) => `copy ${x.row}: a path with an instance without an id`,
   'brep.copyWithoutRow': (x) => `copy ${x.row}: id #${x.id} is no row's`,
-  'brep.duplicateId': (x) => `${x.table} ${x.row}: source id #${x.id}, as ${x.table} ${x.first}`,
+  'brep.duplicateId': (x) => `${x.table} ${x.row}: id #${x.id}, as ${x.firstTable} ${x.first}`,
   'brep.noId': (x) => `${x.table} ${x.row}: no id`,
   'brep.idPastCounter': (x) => `${x.table} ${x.row}: id #${x.id} not below the counter, ${x.next}`,
   'brep.more': (x) => `and ${x.count} more`,

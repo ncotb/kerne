@@ -13,10 +13,10 @@ import {
   type Diagnostic as StepDiagnostic, type Mat4, type OpenOptions, type Semantics, type StepFile, type StepModel,
   type StepSource, type Style, type TextEncoding,
 } from '@ncotb/step-parser';
-import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, leafParts, rigidPlacements,
-  type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
-  type Layer, type Material, type Mesh, type Part, type Properties, type Scene, type StatedAccuracy,
-  type Vec3 } from '@ncotb/cad-scene';
+import { authorOf, boundScene, classesByPosition, coded, dropEmptyAssemblies, dropSourceDegenerate, giveMeshIds,
+  giveSceneIds, leafParts, rigidPlacements, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
+  type Layer, type Material, type Mesh, type Part, type Properties, type Scene, type StatedAccuracy, type Vec3 }
+  from '@ncotb/cad-scene';
 import { largestIdOf, stepBrep } from './brep.ts';
 import { readMeshRecords } from './records.ts';
 import type { GeomModule } from '@ncotb/cad-geom';
@@ -286,13 +286,16 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     // The origin: the centre of the bounding box of the part's vertices, which lie on its shape; else (no vertices: a
     // geometric set's curves and points, tessellated faces) of all its points. Not of all points whatever: a B-spline's
     // control points can lie far off (bug24383_224013.stp has some 30 km away from a 32 mm part), and positions are
-    // float32 minus the origin, so its faces lost their triangles to rounding.
+    // float32 minus the origin, so its faces lost their triangles to rounding. Only points of the context's dimension:
+    // a p-curve's points are (u, v) in its own two-dimensional context, not positions (trj4_k1_geo-pe-203.stp's
+    // geometric set has some 9 m off a 123 mm part); without a stated dimension, every point of two or three.
+    const dimension = s.representations.get(rep.id)?.context?.dimension;
     const box = () => ({ lo: [Infinity, Infinity, Infinity] as Vec3, hi: [-Infinity, -Infinity, -Infinity] as Vec3 });
     const all = box(), vertices = box();
     const extend = (b: ReturnType<typeof box>, p: number) => {
       const c = r.attr(p, 'coordinates');
       const xs = c && (c.k === 'reals' || c.k === 'ints') ? Array.from(c.v as ArrayLike<number>) : undefined;
-      if (xs && xs.length >= 2) for (let k = 0; k < 3; k++) {
+      if (xs && xs.length >= 2 && (dimension === undefined || xs.length === dimension)) for (let k = 0; k < 3; k++) {
         const x = (xs[k] ?? 0) * mm;
         if (x < b.lo[k]!) b.lo[k] = x;
         if (x > b.hi[k]!) b.hi[k] = x;
@@ -498,6 +501,8 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   // made and those withheld), where they read whole; else a warning, the mesh judged again. Its stated accuracy is the
   // file's accuracy parameters, never the records'.
   for (const part of parts) for (const mesh of part.meshesFromFile ?? []) {
+    // (Which vertices are one point: a tessellated face says only by position.)
+    classesByPosition(mesh);
     const at = recordsAt.get(mesh);
     if (!at) continue;
     const read = readMeshRecords(r, model.resolve(at.mesh), model.resolve(at.keyed));
@@ -696,6 +701,8 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   dropEmptyAssemblies(scene);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
   boundScene(scene);
+  giveSceneIds(scene);
+  giveMeshIds(scene);
   return { scene, model, semantics: sem, partOf };
 }
 

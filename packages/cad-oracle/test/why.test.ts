@@ -3,10 +3,10 @@ import test from 'node:test';
 import { init, ORACLE_WHY_WORDS, type OracleWhy, shellVolumeWhyWords, WHYS } from '../src/index.ts';
 
 test('WHYS: the module\'s numbering of oracle.h\'s Why, name for name, every one', async () => {
-  const x = (await init()).exports as unknown as { _co_why_name(k: number): number; UTF8ToString(p: number): string };
+  const core = (await init()).core;
   const names: string[] = [];
   for (let k = 0; ; k++) {
-    const name = x.UTF8ToString(x._co_why_name(k));
+    const name = core.text('why_name', k);
     if (!name) break;
     names.push(name);
   }

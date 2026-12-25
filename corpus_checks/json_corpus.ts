@@ -1,7 +1,8 @@
 // Phase 1 step 4: round-trip every corpus file through raw JSON and back to Part 21:
 // parse (A) -> raw JSON -> load (B) -> Part 21 -> parse (C), checking A == B and A == C instance by instance, plus the
 // header and DATA sections. Also checks that the JSON is standard JSON (JSON.parse accepts it), that writing B
-// again gives the same bytes, and that the NDJSON form loads back to B too.
+// again gives the same bytes, and that the NDJSON form loads back to B too. A diagnostic of C's the original has too
+// is the input's, tallied but not a failure; exit 1 on any failure.
 // Usage: node corpus_checks/json_corpus.ts [file-list.txt]
 import fs from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
@@ -21,8 +22,10 @@ if (import.meta.main) {
   console.log(await hostLine());
 
   const problems = new Map<string, { n: number; ex: string }>();
-  const note = (k: string, ex: string) => { const p = problems.get(k); if (p) p.n++;
-    else problems.set(k, { n: 1, ex }); };
+  // (Each tallied; failures those that aren't the input's own: what the run exits 1 on.)
+  let failures = 0;
+  const note = (k: string, ex: string, fails = true) => { if (fails) failures++;
+    const p = problems.get(k); if (p) p.n++; else problems.set(k, { n: 1, ex }); };
   let files = 0, inBytes = 0, jsonBytes = 0, nInst = 0, skipped = 0, diffB = 0, diffC = 0, tWrite = 0, tRead = 0;
   const decoder = new TextDecoder();
 
@@ -73,8 +76,11 @@ if (import.meta.main) {
       'NDJSON: loads to something other than B', short(path));
 
     const c = parseStep(writeStep(b));
+    // (A diagnostic the original has too is the input's, carried through: tallied, not a failure.)
+    const inA = new Set(a.diagnostics.map(diagnosticKey));
     for (const d of c.diagnostics) {
-      if (d.severity !== 'info') note(`C: ${diagnosticKey(d)}`, `${short(path)}: ${d.message}`);
+      if (d.severity !== 'info') note(`C: ${diagnosticKey(d)}`, `${short(path)}: ${d.message}`,
+        !inA.has(diagnosticKey(d)));
     }
     if (!isDeepStrictEqual(c.header, a.header)) note('C: header differs', short(path));
     if (!isDeepStrictEqual(c.dataSections.map((d) => [d.name, d.schemas]),
@@ -89,4 +95,6 @@ if (import.meta.main) {
     + `of JSON); read JSON ${(tRead / 1000).toFixed(1)} s (${(jsonBytes / 1e6 / (tRead / 1000)).toFixed(0)} MB/s)`);
   for (const [k, v] of [...problems].sort((a, b) => b[1].n - a[1].n)) console.log(String(v.n).padStart(7), k,
     ' e.g.', v.ex);
+  console.log(`failures ${failures}`);
+  if (failures) process.exitCode = 1;
 }

@@ -7,7 +7,7 @@
 import type { Measures, Mesh, Part, Scene } from './scene.ts';
 import { coded, messageOf } from './codes.ts';
 import type { ManifoldProblem } from './export-codes.ts';
-import { fansOf } from './split.ts';
+import { fansOf, splitAfterCollapse, withSplit } from './split.ts';
 
 /** A mesh scaled by `k` (millimetres per its unit): positions, origin and box; normals as they are. */
 export function scaleMesh(mesh: Mesh, k: number): Mesh {
@@ -168,7 +168,9 @@ export type FaceFailure = 'failed' | 'partly' | 'excess' | 'unverified';
  * hide any mesh, so where the bulge is measured it replaces d x P for excess.
  */
 export const MISSING_FRACTION = 0.03;
+/** The excess allowed as a fraction of the face's area (the formula above). */
 export const EXCESS_FRACTION = 0.1;
+/** The boundary strip allowed, as a multiple of d x P (the formula above). */
 export const BOUNDARY_SLACK = 1;
 /**
  * How many times its boundary chords' bulge a face's mesh may be over its area: sound meshes reach 1.0-1.2 times it
@@ -244,9 +246,11 @@ export function faceFailures(mesh: Mesh, opts: { expected?: readonly number[];
 /**
  * The mesh without its triangles that have two corners at one position (exactly, -0 as 0): they cover nothing, and in a
  * welded mesh they would join pieces that only touch there. Removing one never opens the mesh, since its two other
- * edges are one edge both ways. Slivers with three distinct corners on a line stay: their long edge is a neighbour's
- * too. Faces keep their entries (with fewer triangles, perhaps none); vertices, normals and edges are shared with the
- * original. Returns the same mesh if nothing was dropped.
+ * edges are one edge both ways: by position, and by classes made by topology once its corners at one position are
+ * made one class (splitAfterCollapse), which they may not be where a model edge is shorter than a float32 step. Slivers
+ * with three distinct corners on a line stay: their long edge is a neighbour's too. Faces keep their entries (with
+ * fewer triangles, perhaps none); vertices, normals and edges are shared with the original. Returns the same mesh if
+ * nothing was dropped.
  */
 export function dropDegenerate(mesh: Mesh): { mesh: Mesh; dropped: number } {
   const ix = mesh.indices, p = mesh.positions;
@@ -272,7 +276,11 @@ export function dropDegenerate(mesh: Mesh): { mesh: Mesh; dropped: number } {
     return { ...f, start, count };
   });
   if (!mesh.faces.length) keep(0, ix.length);
-  return { mesh: { ...mesh, indices, faces }, dropped };
+  if (mesh.splitOfBy !== 'topology') return { mesh: { ...mesh, indices, faces }, dropped };
+  const gone = new Uint32Array(dropped);
+  for (let t = 0, k = 0; t < ix.length; t += 3) if (degenerate(t)) gone[k++] = t;
+  const c = splitAfterCollapse(mesh, p, ix, gone);
+  return { mesh: withSplit({ ...mesh, indices, faces }, c), dropped };
 }
 
 /** Directions for the enclosure test's rays: unlikely to run along a CAD model's edges or faces. */

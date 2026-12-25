@@ -19,9 +19,11 @@ import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import { SmlibTessellator } from '../packages/kerne-smlib/src/index.ts';
 import { corpusFiles } from './corpus.ts';
 import { hostLine } from '../scripts/host.ts';
+import { buildsLine, kerneOptions } from './run_as.ts';
 
 if (import.meta.main) {
   console.log(await hostLine());
+  console.log(await buildsLine(['kerne-smlib', 'kerne-occt']));
 
   /** The files, by their paths in the corpus: the NIST PMI models, some of gkv311's, and the bicycle. */
   const FILES = [/\/NIST-PMI-STEP-Files\/[^/]+\.stp$/, /\/trj2_as1-(id-203|tc-214)\.stp$/,
@@ -80,7 +82,7 @@ if (import.meta.main) {
     + `${leftOut} representations left out: no part of their files' scenes)`);
   for (const C of [OcctTessellator, SmlibTessellator]) {
     const backend: Tessellator = new C();
-    await backend.init();
+    await backend.init(kerneOptions());
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cache-check-'));
     try {
       const direct = await run(backend);

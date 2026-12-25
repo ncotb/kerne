@@ -4,10 +4,10 @@ import { tagged, tagOf } from './models.ts';
 import { dropDegenerate, faceFailures, manifoldProblems, type ManifoldProblem, manifoldWords, orientShells, scaleMesh,
   scalePart, tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
-import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import { checkSplitOf, NO_MESH_JUDGE, setMeshJudge, splitAfterCollapse } from '../src/index.ts';
 import './geom-module.ts';
 
-// (No mesh judge on this thread: the faces a judge would take stay unjudged, CHECK.noJudge.)
+// (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
 setMeshJudge(NO_MESH_JUDGE);
 
 // A box's corners and faces, each counter-clockwise seen from outside.
@@ -169,6 +169,60 @@ test('dropDegenerate: triangles with two corners at one position go, slivers and
   assert.equal(dropDegenerate(
     { ...flat, positions: Float32Array.of(NaN, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0),
     indices: Uint32Array.of(0, 0, 1, 1, 3, 2), faces: [] }).dropped, 1);
+});
+
+test('dropDegenerate: classes by topology keep the mesh closed, the corners of a dropped triangle at one position '
+  + 'made one class', () => {
+  // A tetrahedron (apex O over Q, R, S) whose apex is two model vertices, a and b, joined by an edge shorter than a
+  // float32 step: one position, two points by topology. Faces 1 (O Q S) and 2 (O R Q) share the edges a-b and a-Q;
+  // face 3 (O S R) has only b. Each face's vertices are its own, as a tessellator gives them.
+  const at: Record<string, number[]> = { a: [0, 0, 1], b: [0, 0, 1], Q: [1, 0, 0], R: [-1, -1, 0], S: [0, 1, 0] };
+  // (The two degenerate triangles' corners rotated: a and b first and second, second and third, third and first.)
+  const turn = (t: string[], k: number) => [...t.slice(k), ...t.slice(0, k)];
+  for (const k of [0, 1, 2]) {
+    const faceTris: [number, string[][]][] = [
+      [1, [turn(['b', 'a', 'S'], k), ['a', 'Q', 'S']]],
+      [2, [turn(['a', 'b', 'R'], k), ['a', 'R', 'Q']]],
+      [3, [['b', 'S', 'R']]],
+      [4, [['Q', 'R', 'S']]],
+    ];
+    const positions: number[] = [], splitOf: number[] = [], indices: number[] = [], faces: Mesh['faces'] = [];
+    const first: Record<string, number> = {};
+    for (const [source, tris] of faceTris) {
+      const own: Record<string, number> = {}, start = indices.length;
+      for (const t of tris) for (const name of t) {
+        if (own[name] === undefined) {
+          own[name] = positions.length / 3;
+          positions.push(...at[name]!);
+          first[name] ??= own[name]!;
+          splitOf.push(first[name]!);
+        }
+        indices.push(own[name]!);
+      }
+      faces.push({ source, start, count: indices.length - start });
+    }
+    const mesh: Mesh = { origin: [0, 0, 0], positions: Float32Array.from(positions),
+      indices: Uint32Array.from(indices), faces, splitOf: Uint32Array.from(splitOf), splitOfBy: 'topology' };
+    // (Closed by its classes as given, the two degenerate triangles in.)
+    const closedByClasses = (m: Mesh) => manifoldProblems(m.positions,
+      Uint32Array.from(m.indices, (v) => m.splitOf![v]!));
+    assert.deepEqual(closedByClasses(mesh), []);
+    const r = dropDegenerate(mesh);
+    assert.equal(r.dropped, 2);
+    assert.equal(r.mesh.splitOfBy, 'topology');
+    assert.deepEqual(closedByClasses(r.mesh), []);
+    // Every vertex of a and b one class, the least of them; the others' classes as they were.
+    const ab = splitOf.flatMap((_, v) => (positions[3 * v + 2] === 1 ? [v] : []));
+    assert.deepEqual(ab.map((v) => r.mesh.splitOf![v]), ab.map(() => ab[0]));
+    splitOf.forEach((c, v) => { if (!ab.includes(v)) assert.equal(r.mesh.splitOf![v], c); });
+    assert.deepEqual(checkSplitOf(r.mesh), []);
+    // Classes by position are left as they are.
+    const byPosition = dropDegenerate({ ...mesh, splitOfBy: 'position' });
+    assert.equal(byPosition.mesh.splitOf, mesh.splitOf);
+    assert.equal(byPosition.mesh.splitOfBy, 'position');
+    const gone = Uint32Array.of(0, 6), position = { splitOf: mesh.splitOf, splitOfBy: 'position' as const };
+    assert.equal(splitAfterCollapse(position, mesh.positions, mesh.indices, gone), position);
+  }
 });
 
 test('tessellateScene: degenerate triangles dropped and inside-out shells turned as the meshes are made, with '

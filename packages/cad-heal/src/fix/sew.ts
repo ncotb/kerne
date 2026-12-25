@@ -19,10 +19,10 @@
 //
 // Runs early, after segmentJoin and vertexSplit, on the source's edges: coincidentEdges merges a free edge into its
 // neighbour in its own face, leaving its partner none (trj4_k1_top-tc-214 #5699's #4962), and the orientation fixes
-// turn each open face alone; orientShells then orients the shells it makes. Again after coincidentEdges, trimOvershoot
-// and vertexOnEdge where the fixes since grew tolerances or gave edges new curves (index.ts), so the pairs they bring
-// within reach are sewn in the same healing. Rows change; the result carries each row's given row, as coincidentEdges'
-// does.
+// turn each open face alone; orientShells then orients the shells it makes. Again after coincidentEdges, trimOvershoot,
+// cornerSplit and vertexOnEdge where the fixes since grew tolerances or gave edges new curves (index.ts), so the pairs
+// they bring within reach are sewn in the same healing. Rows change; the result carries each row's given row, as
+// coincidentEdges' does.
 
 import { BODY_KIND, BOUND, type BrepData, ITEM_KIND, LOOP_KIND, ORIENTATION, rowCount, SHELL_KIND, writeBrep }
   from '@ncotb/cad-brep';
@@ -448,8 +448,11 @@ function reshell(m: BrepData, sewnRows: Set<number>): Pick<SewResult, 'model' | 
     for (let j = 0; j < x.faces.length; j++) faceUse.push(x.faces[j]!);
   }
   // Each item is drawn once (cad-brep's README, "Items"). Items naming a joined body name the body it joined, the first
-  // kept (its id), the others dropped; a face item whose face is now in a body's shell (a loose face sewn) is drawn
-  // by that body: dropped where an item names the body, else made its item (its row and id kept), the body's first.
+  // kept, the others dropped; a face item whose face is now in a body's shell (a loose face sewn) is drawn by that
+  // body: dropped where an item names the body, else made its item (its row kept), the body's first. An item that
+  // held the id of the row it named holds its new row's (0 for a made body, given the body's at healing's exit:
+  // cad-brep's withFreshIds), never the old one's, which the face still holds (validateBrep's duplicateId); an item
+  // with an id of its own keeps it.
   const bodyOfFace = new Int32Array(nf).fill(-1);
   for (let b = 0; b < bd.kind.length; b++) {
     if (bd.kind[b] === BODY_KIND.wire) continue;
@@ -464,17 +467,20 @@ function reshell(m: BrepData, sewnRows: Set<number>): Pick<SewResult, 'model' | 
   const item = { kind: [] as number[], ref: [] as number[], id: [] as number[] };
   const kept = new Uint8Array(bd.kind.length);
   for (let i = 0; i < m.item.kind.length; i++) {
-    let kind = m.item.kind[i]!, ref = m.item.ref[i]!;
+    let kind = m.item.kind[i]!, ref = m.item.ref[i]!, id = m.item.id[i]!;
     if (kind === ITEM_KIND.body && ref >= 0) {
-      ref = bodyTo[ref]!;
+      const was = ref;
+      ref = bodyTo[was]!;
       if (kept[ref]) continue;
       kept[ref] = 1;
+      if (id === m.body.id[was]) id = bd.id[ref]!;
     } else if (kind === ITEM_KIND.face && ref >= 0 && bodyOfFace[ref]! >= 0) {
       const b = bodyOfFace[ref]!;
       if (named[b] || kept[b]) continue;
+      if (id === m.face.id[ref]) id = bd.id[b]!;
       kind = ITEM_KIND.body, ref = b, kept[b] = 1;
     }
-    item.kind.push(kind), item.ref.push(ref), item.id.push(m.item.id[i]!);
+    item.kind.push(kind), item.ref.push(ref), item.id.push(id);
   }
   // A loose face now in a shell is an advanced face (written so: step-export), whose bounds besides its outer one are
   // inner (step-import's rule for advanced faces); a curve-bounded face's are unknown where its source said nothing.

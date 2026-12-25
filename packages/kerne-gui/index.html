@@ -151,6 +151,8 @@
       --folder-indent: 7px; --scrollbar-width: 5px; --slider-input-min-width: 45px;
     }
     :root.cv-coarse .cv-settings-box .lil-gui.lil-gui { --widget-height: 24px; --input-font-size: 16px; }
+    /* Describe the target...: kerne-cli's text, its indents kept, its long lines wrapped on a phone. */
+    .cv-dialog pre.cv-target { white-space: pre-wrap; font-size: 0.85em; margin: 0; }
     .cv-dialog p.update { display: flex; align-items: baseline; gap: 0.5em; }
     .cv-dialog p.update button { flex: none; }
     .cv-dialog p.update span { min-width: 0; }
@@ -194,6 +196,8 @@
     /* Faded after a while with no change (ui.ts's autoHide). */
     #status, #details { transition: opacity 0.6s; }
     #status.faded, #details.faded { opacity: 0; pointer-events: none; }
+    /* Nor while the gnomon is held where it was (ui.ts), the status perhaps grown over it. */
+    :root.cv-gnomon-held #status { pointer-events: none; }
     #status.error { color: var(--error-fg); }
     /* While a load or Mesh again is under way (ui.ts): a spinner before the text, so a long wait doesn't look
        stalled, a plain ring while the file is read; a tree row still healing or meshing, or holding a part that is

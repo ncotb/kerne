@@ -762,7 +762,9 @@ private:
     // very large for the deflection (a torus of 300 m bounding a face of 3 cm took 5.6 GB) the turns are fitted to
     // the boundary instead: where the pieces round (2 pi over the angle a chord of that height spans, multiplied
     // where both directions turn) pass 20,000. Only there: fitted spans make SMLib's healer spoil more faces, and
-    // abort on some (in SmSurfOfRevolution::MakeNurbWithSweepParams, on tori; not reproduced alone).
+    // abort on some (in SmSurfOfRevolution::MakeNurbWithSweepParams, on tori). A torus's fitted v span from -180
+    // degrees or below corrupts memory in SMLib's AdjustSTEPUVDomain (the heap's, natively, so whatever runs next may
+    // abort): it is moved up a turn (below).
     auto pieces = [&](double radius) {
       return radius > 0 && lin > 0 && lin < radius ? PI / std::sqrt(2 * lin / radius) : 1.0;
     };
@@ -840,6 +842,9 @@ private:
     case CBR_SURFACE_TORUS: {
       if (natural) u0 = v0 = 0;
       turn(u0, u1, su0, su1); turn(v0, v1, sv0, sv1);
+      // (A face of as1_motor.step's #7316 retried at a larger scale: v fitted to -181.8..-88.2, or clamped to -180
+      // there, corrupts; 178.2..271.8 and whole turns don't.)
+      if (sv1 - sv0 < 360 && sv0 <= -180) { sv0 += 360; sv1 += 360; }
       SmTorus* p = nullptr;
       if (r[9] > r[10] && r[10] > 0 && SmTorus::CreateCanonical(ctx, placement(fr), r[9], r[10], p) == SM_SUCCESS)
         g.surface = p;

@@ -17,7 +17,7 @@ test('view state: every field through the query and back; numbers to 6 decimals;
     view: 'top',
     camera: { position: [1.23456789, -2, 3], target: [0, 0, 0.5], up: [0, 0, 1], height: 125.5 },
     cut: { x: { at: 12.5, flip: false }, z: { at: -3, flip: true } }, caps: false,
-    render: { ao: false, smaa: true, edges: false, vertices: true, shininess: 50, aoIntensity: 2.5,
+    render: { ao: false, smaa: true, edges: false, vertices: true, meshEdges: true, shininess: 50, aoIntensity: 2.5,
       aoRadius: 16, aoQuality: 'Low', aoMethod: 'gtao', edgeStyle: 'thin', edgeWidth: 2.5, specular: 0.25,
       ambient: 0.8, light: 3, capStyle: 'parts', hatchWidth: 2.25, depthOffset: 0, highlightWidth: 5,
       highlightColor: '#00ff7f', selectionColor: '#a0b1c2', alertColor: '#c00000', revealAlpha: 0.25 },
@@ -84,7 +84,7 @@ test('backendsFromQuery: backend= and fallback= by name, minAngle= and keepFaili
   const { backendsFromQuery } = await import('../src/view-state.ts');
   const occt = { backend: 'occt', fallback: 'smlib' } as const;
   const kerne = { backend: 'kerne', fallback: 'smlib' } as const;
-  const q = (s: string, cur: { backend: 'occt' | 'kerne'; fallback: 'smlib' } = occt) =>
+  const q = (s: string, cur: { backend: 'occt' | 'kerne' | 'smlib'; fallback: 'smlib' | 'kerne' | 'none' } = occt) =>
     backendsFromQuery(new URLSearchParams(s), cur);
   assert.deepEqual(q(''), { problems: [] });
   assert.deepEqual(q('backend=kerne'), { meshing: { backend: 'kerne' }, problems: [] });
@@ -108,6 +108,15 @@ test('backendsFromQuery: backend= and fallback= by name, minAngle= and keepFaili
     assert.deepEqual(q(`minAngle=${v}`, kerne), { problems: [{ kind: 'malformed', param: 'minAngle', value: v,
       form: 'degreesFromZero', max: 30 }] });
   }
+  // SMLib named alone: tess-kerne its fallback where the settings' was the default (kerne-cli's), else as it was;
+  // named with a fallback, that one.
+  assert.deepEqual(q('backend=smlib'), { meshing: { backend: 'smlib', fallback: 'kerne' }, problems: [] });
+  assert.deepEqual(q('backend=smlib', { backend: 'occt', fallback: 'none' }), { meshing: { backend: 'smlib' },
+    problems: [] });
+  assert.deepEqual(q('backend=smlib&fallback=occt'), { meshing: { backend: 'smlib', fallback: 'occt' },
+    problems: [] });
+  assert.deepEqual(q('backend=occt', { backend: 'smlib', fallback: 'kerne' }), { meshing: { backend: 'occt',
+    fallback: 'smlib' }, problems: [] });
   assert.deepEqual(q('backend=ours&fallback=cad'), { problems: [notOneOf('backend', 'ours', BACKEND_NAMES),
     notOneOf('fallback', 'cad', [...BACKEND_NAMES, 'none'])] });
 });
@@ -141,10 +150,12 @@ test('deflectionFromQuery: profile= by name, linearDeflection=, angularDeflectio
     'custom'])] });
   const mm = (v: string) => ({ kind: 'malformed', param: 'linearDeflection', value: v, form: 'positiveMillimetres' });
   const degrees = (k: string, v: string) => ({ kind: 'malformed', param: k, value: v, form: 'degreesAboveZero',
-    max: 90 });
+    max: 180 });
   for (const v of ['0', '-1', 'x', '', 'Infinity']) assert.deepEqual(q(`linearDeflection=${v}`), { problems: [mm(v)] });
   for (const k of ['angularDeflection', 'edgeAngularDeflection']) {
-    for (const v of ['0', '91', 'x']) assert.deepEqual(q(`${k}=${v}`), { problems: [degrees(k, v)] });
+    for (const v of ['0', '181', 'x']) assert.deepEqual(q(`${k}=${v}`), { problems: [degrees(k, v)] });
+    // (To 180 degrees, as kerne-cli's.)
+    assert.equal(q(`${k}=180`).meshing?.[k as 'angularDeflection'], 180);
   }
   // A bad deflection beside a good one: the good one, custom.
   assert.deepEqual(q('linearDeflection=x&angularDeflection=30'), { meshing: { profile: 'custom', linearDeflection: 0.1,
@@ -236,6 +247,22 @@ async () => {
     && !keepsFailing(d));
 });
 
+test('importFromQuery: dropDegenerate and repairNestedEdges 1 or 0, creaseAngle 0 to 180 degrees, what\'s malformed '
+  + 'said and left out', async () => {
+  const { importFromQuery } = await import('../src/view-state.ts');
+  const q = (s: string) => importFromQuery(new URLSearchParams(s));
+  assert.deepEqual(q(''), { problems: [] });
+  assert.deepEqual(q('dropDegenerate=0&repairNestedEdges=1&creaseAngle=45'), { meshing: { dropDegenerate: false,
+    repairNestedEdges: true, creaseAngle: 45 }, problems: [] });
+  assert.deepEqual(q('repairNestedEdges=0'), { meshing: { repairNestedEdges: false }, problems: [] });
+  assert.deepEqual(q('creaseAngle=0'), { meshing: { creaseAngle: 0 }, problems: [] });
+  assert.deepEqual(q('creaseAngle=180'), { meshing: { creaseAngle: 180 }, problems: [] });
+  for (const v of ['181', '-1', 'x', '']) {
+    assert.deepEqual(q(`dropDegenerate=1&creaseAngle=${v}`), { meshing: { dropDegenerate: true }, problems: [
+      { kind: 'malformed', param: 'creaseAngle', value: v, form: 'degreesFromZero', max: 180 }] }, v);
+  }
+});
+
 test('healingFromQuery: heal=1 or 0, healOn and healOff from the defaults turning healing on, what\'s malformed '
   + 'said and left out', async () => {
   const { healingFromQuery } = await import('../src/view-state.ts');
@@ -276,4 +303,36 @@ test('healingOf: the fixes on, and the fit tolerance where it isn\'t cad-heal\'s
   assert.equal(healingOf(on), healingOf({ ...on, healFit: PCURVE_FIT_TOLERANCE }), 'the default: no fit said');
   assert.equal(healingOf({ ...on, healFit: 0.01 }), `${healingOf(on)};fit=0.01`);
   assert.equal(healingOf({ heal: false, healFit: 0.01 }), '');
+});
+
+test('fallbackFor: a backend chosen gets its default fallback (kerne-cli convert\'s: tess-kerne for SMLib, else SMLib) '
+  + 'where the fallback was the last backend\'s default, else the fallback as it was', async () => {
+  const { fallbackFor, defaultSettings } = await import('../src/tessellation.ts');
+  assert.equal(defaultSettings('medium').fallback, 'smlib');
+  assert.equal(fallbackFor('smlib', 'kerne', 'smlib'), 'kerne');
+  assert.equal(fallbackFor('occt', 'smlib', 'kerne'), 'smlib');
+  assert.equal(fallbackFor('occt', 'kerne', 'smlib'), 'smlib');
+  assert.equal(fallbackFor('smlib', 'kerne', 'none'), 'none');
+  assert.equal(fallbackFor('smlib', 'kerne', 'occt'), 'occt');
+  assert.equal(fallbackFor('kerne', 'smlib', 'occt'), 'occt');
+});
+
+test('timeoutFor: a target chosen gets its default timeout (kerne-cli convert\'s: analysis 900 s, else the pool\'s '
+  + '120) where the timeout was the last target\'s default, else the timeout as it was; target= likewise',
+async () => {
+  const { timeoutFor, defaultTimeout, defaultSettings } = await import('../src/tessellation.ts');
+  const { backendsFromQuery } = await import('../src/view-state.ts');
+  assert.deepEqual(['rendering', 'manufacturing', 'analysis'].map((t) => defaultTimeout(t as 'analysis')),
+    [120, 120, 900]);
+  assert.equal(defaultSettings('medium').timeout, 120);
+  assert.equal(timeoutFor('analysis', 'rendering', 120), 900);
+  assert.equal(timeoutFor('rendering', 'analysis', 900), 120);
+  assert.equal(timeoutFor('manufacturing', 'analysis', 900), 120);
+  assert.equal(timeoutFor('analysis', 'rendering', 0), 0);
+  assert.equal(timeoutFor('analysis', 'rendering', 300), 300);
+  const cur = { backend: 'kerne', fallback: 'smlib', target: 'rendering', timeout: 120 } as const;
+  assert.deepEqual(backendsFromQuery(new URLSearchParams('target=analysis'), cur),
+    { meshing: { target: 'analysis', timeout: 900 }, problems: [] });
+  assert.deepEqual(backendsFromQuery(new URLSearchParams('target=analysis'), { ...cur, timeout: 30 }),
+    { meshing: { target: 'analysis' }, problems: [] });
 });

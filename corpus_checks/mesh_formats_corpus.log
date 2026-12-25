@@ -1,0 +1,7 @@
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.5; speed 6083 on 1 thread, 76814 on 18
+runner: IDLE_MS=0, the watchdog off
+builds: tess-kerne native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+files 517 (0 over 1000 MB skipped), 475 s
+placed parts 4861, triangles 9889667
+STL 494.5 MB (ASCII 1748.0 MB), OBJ 915.3 MB; export 31.72 s; read back 36.18 s
+problems 0
