@@ -70,7 +70,7 @@ import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  manufacturing_corpus: { args: FULL, env: { CHILDREN: '2', IDLE_MS: '0' } },
+  manufacturing_corpus: { args: FULL, env: { IDLE_MS: '0' } },
 };
 
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;

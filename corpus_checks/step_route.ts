@@ -39,7 +39,7 @@ import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  step_route: { args: FULL, env: { CHILDREN: '2' } },
+  step_route: { args: FULL },
 };
 
 // Medium, the default, as users get it.
