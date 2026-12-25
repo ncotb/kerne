@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { boxesSphere, type Box } from '@ncotb/cad-scene';
 import { biasTowardCamera, keepBias } from './depth-bias.ts';
-import { disposeBorrowing, itemsOf, rangeOf } from './items.ts';
+import { disposeBorrowing, itemsOf, MESH_MADE_EDGES, rangeOf } from './items.ts';
 import type { NodeModel } from './model.ts';
 import { pushAll } from './arrays.ts';
 
@@ -58,18 +58,22 @@ export function piecesOf(model: NodeModel, ids: Iterable<number>): Piece[] {
       const ranges = (mesh?.userData.faceRanges ?? []) as FaceRange[];
       if (mesh) some(mesh, ranges.filter((f) => f.source === n.face!.source));
     } else if (n.item) {
-      const r = rangeOf(n.item.object, n.item.k);
-      if (r) some(n.item.object as Drawable, [r]);
+      for (const k of [n.item.k, ...n.item.more ?? []]) {
+        const r = rangeOf(n.item.object, k);
+        if (r) some(n.item.object as Drawable, [r]);
+      }
     } else if (n.kind === 'faces') {
       part.traverse((o) => {
         const face = (o as THREE.Mesh).isMesh || o.userData.outlineFace !== undefined;
         if (isDrawable(o) && face && !o.userData.highlight) whole.add(o);
       });
     } else if (n.members) for (const m of n.members) whole.add(m as Drawable);
-    // (Not a part's defect edges: alerts, not its look.)
+    // (Not a part's defect edges: alerts, not its look; nor its mesh-made edges, which nothing refers to: items.ts.)
     else {
       n.object?.traverse((o) => {
-        if (isDrawable(o) && !o.userData.highlight && !o.userData.defectEdges) whole.add(o);
+        if (isDrawable(o) && !o.userData.highlight && !o.userData.defectEdges && o.name !== MESH_MADE_EDGES) {
+          whole.add(o);
+        }
       });
     }
   }
@@ -190,7 +194,7 @@ export function nodeForPick(model: NodeModel, object: THREE.Object3D, faceIndex:
   if (own !== undefined && own !== part) {
     const one = item === undefined ? undefined : model.children(own).find((c) => {
       const i = model.nodes[c]!.item;
-      return i?.object === object && i.k === item;
+      return i?.object === object && (i.k === item || !!i.more?.includes(item));
     });
     return one ?? own;
   }

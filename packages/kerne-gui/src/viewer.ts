@@ -1258,6 +1258,7 @@ export class Viewer {
     this.highlights.setColor(parseInt(s.highlightColor.slice(1), 16));
     this.gnomon.highlight.setHex(parseInt(s.highlightColor.slice(1), 16));
     this.alerts.setColor(parseInt(s.alertColor.slice(1), 16));
+    this.nodes?.setMeshMadeEdges(s.meshEdges);
     this.nodeAlerts.setColor(parseInt(s.highlightColor.slice(1), 16));
     this.display.traverse((o) => {
       const m = (o as THREE.Mesh).material;
@@ -1482,6 +1483,7 @@ export class Viewer {
     this.hovered = '';
     this.root = root;
     this.nodes = new NodeModel(root, looks);
+    this.nodes.setMeshMadeEdges(this.render.meshEdges);
     this.nodes.loadingParts = () => ({ parts: this.pending, healing: this.unhealed, version: this.pendingVersion });
     this.triangleEdgesOverridden = false;
     this.display.add(root);
