@@ -83,6 +83,7 @@ function nonDegenerate(p: Float32Array, indices: Uint32Array): [number, number, 
 }
 
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;

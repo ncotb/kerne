@@ -69,6 +69,8 @@ It touches the most packages, so it goes alone: the lanes take the library and t
 
 ### Wave 3: what builds on the slots, in parallel
 
+Done 2026-12-24 (own-tessellator, gated at combined-gate 4d683c51), except where a row says otherwise: OCCT native included; cad-heal's cornerSplit off by default for its cost (cad-heal's dev notes, Backlog); our own scene format in the backlog.
+
 | Work | Lane | Needs |
 |---|---|---|
 | native-node-backends steps 4-8 (cad-geom and the oracle, SMLib, OCCT, npm packaging, the corpus on both builds; step 3 moved to wave 1) | a9; step 6 (OCCT) sandbox3, required in this roadmap by the user's choice (2026-12-23) | the slots' pool changes |

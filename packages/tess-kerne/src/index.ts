@@ -8,7 +8,8 @@
 import type { Diagnostic, EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest,
   TessellationResult, Tessellator, TessellatorInfo, TessellatorLimits } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
-import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256, workerProcessRss }
+  from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
 const API_VERSION = 39;
@@ -222,7 +223,11 @@ export interface KerneCore extends Setters {
   diag(): string;
   /** Frees the last result. */
   free(): void;
-  /** The memory the build holds, in bytes: the module's linear memory; 0 for the native binding, which holds none. */
+  /**
+   * The memory the build holds, in bytes: the module's linear memory; for the native binding the process's resident
+   * memory in a kerne-workers worker process (cad-scene's workerProcessRss: its allocator keeps a large part's memory),
+   * else 0.
+   */
   memoryBytes(): number;
   /** Called with the meshing's progress during a call, where set. */
   progress: ProgressHook | undefined;
@@ -235,12 +240,15 @@ type NativeExports = Setters & Omit<KerneCore, keyof Setters | 'progress' | 'mem
   buildId: string;
 };
 
-/** The core over the native binding: native memory is given back as each result is freed, so none is held. */
+/**
+ * The core over the native binding: its memory the worker process's (workerProcessRss), which the allocator doesn't
+ * give back after a large part.
+ */
 function nativeCore(b: NativeExports): KerneCore {
   let hook: ProgressHook | undefined;
   return {
     ...b,
-    memoryBytes: () => 0,
+    memoryBytes: workerProcessRss,
     get progress() { return hook; },
     set progress(h) { hook = h; b.setProgress(h); },
   };
