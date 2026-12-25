@@ -6,8 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import zlib from 'node:zlib';
-import { addInto, admit, childWords, type ChildPool, division, initAll, NATIVE_WORKER_MEMORY, runFiles,
-  THREAD_WORKER_MEMORY, uncompressedSize, workerMemory } from '../corpus_checks/runner.ts';
+import { addInto, admit, childWords, type ChildPool, division, initAll, NATIVE_PART_RISE, NATIVE_WORKER_MEMORY,
+  runFiles, THREAD_WORKER_MEMORY, uncompressedSize, workerMemory } from '../corpus_checks/runner.ts';
+import { PROCESS_MEMORY_LIMIT } from '../packages/kerne-workers/src/node.ts';
 import { check } from './runner-fixture.ts';
 
 const FIXTURE = new URL('./runner-fixture.ts', import.meta.url).href;
@@ -386,6 +387,13 @@ test('workerMemory: a native backend\'s workers at its figure each, threads (Web
     // (The figures are positive, and a native worker given more room than a thread.)
     for (const b of ['tess-kerne', 'kerne-smlib', 'kerne-occt'] as const) {
       assert.ok(NATIVE_WORKER_MEMORY[b] > THREAD_WORKER_MEMORY && THREAD_WORKER_MEMORY > 0, b);
+    }
+    // A native worker's room: the pool's recycling limit, checked only after a part, plus at least the largest rise
+    // one part made (kerne-workers' docs/dev-notes.md: tess-kerne 0.51 GiB, SMLib 3.73, OCCT 0.50).
+    const measured = { 'tess-kerne': 0.51, 'kerne-smlib': 3.73, 'kerne-occt': 0.50 } as const;
+    for (const [b, rise] of Object.entries(measured) as [keyof typeof measured, number][]) {
+      assert.equal(NATIVE_WORKER_MEMORY[b], PROCESS_MEMORY_LIMIT + NATIVE_PART_RISE[b], b);
+      assert.ok(NATIVE_PART_RISE[b] >= rise * 2 ** 30 && NATIVE_PART_RISE[b] < (rise + 0.5) * 2 ** 30, b);
     }
   });
 

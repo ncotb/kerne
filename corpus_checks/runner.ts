@@ -43,6 +43,7 @@ import { fork, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import { usableMemory } from '../scripts/host.ts';
+import { PROCESS_MEMORY_LIMIT } from '../packages/kerne-workers/src/node.ts';
 import { idleMs as idleMsOf, shortName } from './corpus.ts';
 import { type BuiltBackend, type RunAs, workerProcesses } from './run_as.ts';
 
@@ -82,13 +83,23 @@ export interface ChildPool {
 }
 
 /**
+ * The most one part raises a native backend's worker process's memory over what it held at the part's start, over the
+ * corpus's largest parts (kerne-workers' docs/dev-notes.md, its table of native workers' memory), rounded up to a
+ * quarter GiB.
+ */
+export const NATIVE_PART_RISE: Readonly<Record<BuiltBackend, number>> = {
+  'tess-kerne': 0.75 * 2 ** 30, 'kerne-smlib': 3.75 * 2 ** 30, 'kerne-occt': 0.75 * 2 ** 30,
+};
+
+/**
  * Bytes a native backend's worker process is given room for (it runs outside the child, so the child's own memory
- * doesn't hold it). The pool doesn't recycle a native worker, whose memory only rises to its high-water mark, so this
- * is the most one worker of each backend held over the corpus's largest parts (4 from each of the 12 heaviest files,
- * twice, healed, medium: tess-kerne 1.39 GiB, OCCT 1.07, SMLib 6.54), rounded up to a quarter GiB.
+ * doesn't hold it): the pool replaces a worker process past PROCESS_MEMORY_LIMIT (no check sets the pool's
+ * maxProcessMemoryBytes), but only after a part, so one can reach the limit plus its backend's NATIVE_PART_RISE.
  */
 export const NATIVE_WORKER_MEMORY: Readonly<Record<BuiltBackend, number>> = {
-  'tess-kerne': 1.5 * 2 ** 30, 'kerne-smlib': 6.75 * 2 ** 30, 'kerne-occt': 1.25 * 2 ** 30,
+  'tess-kerne': PROCESS_MEMORY_LIMIT + NATIVE_PART_RISE['tess-kerne'],
+  'kerne-smlib': PROCESS_MEMORY_LIMIT + NATIVE_PART_RISE['kerne-smlib'],
+  'kerne-occt': PROCESS_MEMORY_LIMIT + NATIVE_PART_RISE['kerne-occt'],
 };
 
 /**
