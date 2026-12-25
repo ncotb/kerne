@@ -3468,8 +3468,11 @@ await check('tap marks and cube faces', async () => {
     })()`) as { pose: unknown; face: string; points: number[][]; count: number }[];
     const results: { face: string; at: number[]; back: number[]; held: number; moved: number[] }[] = [];
     // (The time between a finger's down and up as the page saw it: on a loaded host the two touch events can arrive
-    // further apart than a tap may take (LONG_PRESS_MS, then the cube's menu), so such a tap is tried again.)
+    // further apart than a tap may take (LONG_PRESS_MS, then the cube's menu), so such a tap is tried again. No hold of
+    // the gnomon after a finger lifts (Viewer.gnomonHoldMs), so a box that moves between a tap's aim and its finger's
+    // down still shows here: the hold's own check is the next.)
     await evaluate(sid, `(() => { const c = viewer.renderer.domElement; globalThis.held = undefined;
+      viewer.gnomonHoldMs = 0;
       c.addEventListener('pointerdown', (e) => { globalThis.downAt = e.timeStamp;
         const b = viewer.gnomonBox.getBoundingClientRect(); globalThis.boxAt = [b.left, b.bottom]; }, true);
       c.addEventListener('pointerup', (e) => { globalThis.held = e.timeStamp - globalThis.downAt; }, true);
@@ -3550,6 +3553,186 @@ await check('tap marks and cube faces', async () => {
     return n.reduce((s, c, k) => s + c * t.back[k]!, 0) < 0.9999;
   });
   expect(a.results.length === 6 * 9 && !wrong.length, `taps on the faces: ${JSON.stringify(wrong)} of ${j}`);
+  return undefined;
+});
+// The view cube held where it is while a finger is down on it and a moment after (Viewer.gnomonHeld), and while a
+// mouse is over it, though the status below changes height meanwhile (the gnomon rides above it): a tap lands on the
+// face it was aimed at. Once let go, the cube follows the status.
+await check('the cube held under a pointer', async () => {
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  // (Long enough to wrap to several lines at a phone's width, so the cube's box moves when it shows or goes.)
+  const say = (k: number) => `viewer.onStatus(${JSON.stringify(`${k}: ` + 'a status line long enough to wrap to '
+    + 'several lines on a narrow screen, so that the box of the view cube moves up while it shows'.repeat(2))})`;
+  // The box's lower left once drawn; the status's height.
+  const at = `(async () => { await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const b = viewer.gnomonBox.getBoundingClientRect();
+    return [b.left, b.bottom, Math.round(document.getElementById('status').getBoundingClientRect().height),
+      viewer.gnomonHeld]; })()`;
+  // A face of the cube from the iso: its point furthest inside it (client pixels), and its direction.
+  const face = `(async () => {
+    const s = document.getElementById('status'), settled = () => s.classList.contains('faded') || !s.textContent;
+    if (!settled()) await new Promise((res) => new MutationObserver((_, o) => { if (settled()) { o.disconnect();
+      res(); } }).observe(s, { attributes: true, childList: true, subtree: true, characterData: true }));
+    const t = viewer.cameraState(), d = Math.hypot(...t.position.map((c, k) => c - t.target[k]));
+    viewer.setCamera({ ...t, position: t.target.map((c, k) => c + [1, -1, 1][k] / Math.sqrt(3) * d), up: [0, 0, 1],
+      pan: undefined });
+    viewer.redraw(); await viewer.frames.whenIdle();
+    await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+    const b = viewer.gnomonBox.getBoundingClientRect(), hit = (x, y) => {
+      const h = viewer.gnomonTarget(x, y, true);
+      return typeof h === 'object' && /^-?[01],-?[01],-?[01]$/.test(h.cube.join()) ? h.cube.join() : undefined; };
+    let best;
+    for (let y = Math.floor(b.top); y <= b.bottom; y++) for (let x = Math.floor(b.left); x <= b.right; x++) {
+      const f = hit(x, y);
+      if (!f) continue;
+      let r = 1;
+      while (r < 40 && [[r, 0], [-r, 0], [0, r], [0, -r]].every(([dx, dy]) => hit(x + dx, y + dy) === f)) r++;
+      if (!best || r > best.r) best = { x, y, r, face: f };
+    }
+    return best; })()`;
+  const back = `(async () => { await cadViewer.idle(); const s = viewer.cameraState();
+    const v = s.position.map((c, k) => c - s.target[k]), n = Math.hypot(...v); return v.map((c) => c / n); })()`;
+  type At = [number, number, number, boolean];
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0&gnomon=1&cube=1`, 'true',
+    { phone: true, then: async (sid) => {
+      const f = await evaluate(sid, face) as { x: number; y: number; face: string };
+      const touch = (type: string, points: number[][]) => send('Input.dispatchTouchEvent', { type,
+        touchPoints: points.map(([px, py], id) => ({ x: px, y: py, id })) }, sid);
+      const before = await evaluate(sid, at) as At;
+      // A finger down on the face; the status shows (its height changes); the finger lifts; the status changes again
+      // in the moment after; then, the moment over, the cube follows it.
+      await touch('touchStart', [[f.x, f.y]]);
+      await evaluate(sid, say(1));
+      const pressed = await evaluate(sid, at) as At;
+      await touch('touchEnd', []);
+      const lifted = await evaluate(sid, at) as At;
+      await evaluate(sid, say(2));
+      const after = await evaluate(sid, at) as At;
+      const turned = await evaluate(sid, back) as number[];
+      await evaluate(sid, `new Promise((res) => setTimeout(res, viewer.gnomonHoldMs + 300))`);
+      const letGo = await evaluate(sid, at) as At;
+      return { face: f.face, before, pressed, lifted, after, turned, letGo };
+    } }) as { then: { face: string; before: At; pressed: At; lifted: At; after: At; turned: number[]; letGo: At } };
+  // A mouse over the cube, on a desktop's page: the status shows, the cube stays; the mouse moves off, the cube
+  // follows.
+  const m = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0&gnomon=1&cube=1`, 'true',
+    { size: { width: 420, height: 700 }, then: async (sid) => {
+      const f = await evaluate(sid, face) as { x: number; y: number; face: string };
+      const move = (x: number, y: number) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y,
+        button: 'none' }, sid);
+      const before = await evaluate(sid, at) as At;
+      await move(f.x, f.y);
+      await evaluate(sid, say(1));
+      const over = await evaluate(sid, at) as At;
+      await move(f.x + 200, f.y - 300);
+      const off = await evaluate(sid, at) as At;
+      return { before, over, off };
+    } }) as { then: { before: At; over: At; off: At } };
+  const a = r.then, j = JSON.stringify({ touch: a, mouse: m.then });
+  const same = (p: At, q: At) => p[0] === q[0] && p[1] === q[1];
+  // (The status tall enough that the cube moves for it: the box's bottom is 3 px above it, at least 28.)
+  expect(a.pressed[2] > 40 && a.after[2] > 40 && m.then.over[2] > 40, `the status tall enough to move the cube: ${j}`);
+  expect(same(a.before, a.pressed) && a.pressed[3], `the cube held while a finger is down on it: ${j}`);
+  expect(same(a.before, a.lifted) && same(a.before, a.after) && a.after[3],
+    `the cube held a moment after the finger lifts: ${j}`);
+  const n = a.face.split(',').map(Number);
+  expect(n.reduce((s, c, k) => s + c * a.turned[k]!, 0) > 0.9999, `the tap turned the view to its face: ${j}`);
+  expect(!a.letGo[3] && a.letGo[1] < a.before[1] - 10, `the cube follows the status once let go: ${j}`);
+  expect(same(m.then.before, m.then.over) && m.then.over[3], `the cube held while a mouse is over it: ${j}`);
+  expect(!m.then.off[3] && m.then.off[1] < m.then.before[1] - 10, `the cube follows the status once the mouse is off`
+    + `: ${j}`);
+  return undefined;
+});
+// Mesh-made edges (items.ts's MESH_MADE_EDGES): a B-rep part's mesh edges no row of its model names, planted here
+// through a face under the pointer (one without an id, one with an id no row has), as a tessellator's seam or a bare
+// surface's boundary would be. Not drawn by default; Settings' Mesh-made edges draws them grey, where B-rep edges are
+// black; no tree node, and a link naming one by its id quiet; a pick there takes the face behind.
+await check('mesh-made edges', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check&tree=0`, `(async () => {
+    await cadViewer.idle();
+    // (Wide fat lines, no AO or SMAA, so the pixel the lines cross is theirs alone.)
+    const plain = (more) => viewer.setRender({ ...viewer.render, ao: false, smaa: false, edgeStyle: 'fat',
+      edgeWidth: 4, ...more });
+    plain({});
+    const graph = viewer.graph, model = viewer.nodes, b = viewer.renderer.domElement.getBoundingClientRect();
+    // A face of a B-rep part under a point of the view.
+    let hit;
+    for (let i = 3; i < 8 && !hit; i++) for (let k = 3; k < 8 && !hit; k++) {
+      const x = b.left + i / 10 * b.width, y = b.top + k / 10 * b.height, h = viewer.pickAt(x, y);
+      if (h?.faceIndex !== undefined) hit = { h, x, y };
+    }
+    const obj = hit.h.object;
+    const part = graph.scene.parts.findIndex((_, p) => graph.madeFor(p).includes(obj));
+    const partNode = model.nodes.find((n) => n.kind === 'part' && n.object === obj.parent).id;
+    const partPath = model.pathOf(partNode);
+    model.setDetail(true);
+    const edgesGroup = () => model.children(partNode).find((g) => model.nodes[g].kind === 'edges');
+    const edgeNames = () => model.children(edgesGroup()).map((e) => model.nodes[e].name);
+    const before = edgeNames();
+    // Two segments through the point, along the triangle's sides, 2% of the model across.
+    const mesh = graph.meshes.get(part), ix = mesh.indices, at = 3 * hit.h.faceIndex;
+    const v = (j) => { const q = 3 * ix[at + j]; return [0, 1, 2].map((c) => mesh.positions[q + c]); };
+    const local = obj.worldToLocal(hit.h.point.clone()).toArray();
+    const len = viewer.modelSphere().radius * 0.02;
+    const along = (a, c) => { const d = a.map((x, k) => c[k] - x), n = Math.hypot(...d);
+      return [...local.map((x, k) => x - d[k] / n * len), ...local.map((x, k) => x + d[k] / n * len)]; };
+    const n = mesh.edgePositions.length / 3;
+    const added = [...along(v(0), v(1)), ...along(v(0), v(2))];
+    const positions = new Float32Array(mesh.edgePositions.length + added.length);
+    positions.set(mesh.edgePositions); positions.set(added, mesh.edgePositions.length);
+    const MADE = 4000000000;
+    graph.addMesh(part, { ...mesh, edgePositions: positions, edges: [...mesh.edges,
+      { source: null, start: n, count: 2, kind: 'seam' }, { source: MADE, start: n + 2, count: 2, kind: 'free' }] });
+    viewer.partChanged(graph, part);
+    await settled();
+    const objs = graph.madeFor(part);
+    const made = objs.map((o) => o.children.find((c) => c.name === 'meshMadeEdges'));
+    const gl = viewer.renderer.getContext(), canvas = viewer.renderer.domElement;
+    const pixel = async () => { viewer.redraw(); await settled(); viewer.composer.render();
+      const px = new Uint8Array(4), dpr = canvas.width / b.width;
+      gl.readPixels(Math.round((hit.x - b.left) * dpr), Math.round((b.bottom - hit.y) * dpr), 1, 1, gl.RGBA,
+        gl.UNSIGNED_BYTE, px);
+      return [...px.slice(0, 3)]; };
+    const off = { pixel: await pixel(), visible: made.map((m) => m?.visible ?? 'none') };
+    const control = ui.controls().find((c) => c.key === 'Mesh-made edges');
+    control.setValue(true); control._callOnFinishChange();
+    // (The control sets the whole look: the plain one again, with what it set.)
+    const set = viewer.render.meshEdges;
+    plain({ meshEdges: set });
+    const on = { set, pixel: await pixel(), visible: made.map((m) => m?.visible ?? 'none'),
+      pick: (() => { const p = viewer.pickAt(hit.x, hit.y);
+        return { face: p?.faceIndex !== undefined, same: objs.includes(p?.object), item: p?.item ?? null }; })() };
+    // The placement hidden: its mesh-made edges with it (the part's other placements' not).
+    const mine = made[objs.findIndex((o) => o.parent === model.nodes[partNode].object)];
+    ui.setHidden([partNode], true);
+    const hidden = [mine.visible, made.filter((m) => m !== mine).every((m) => m.visible)];
+    ui.setHidden([partNode], false);
+    return { part, partPath, before, after: edgeNames(), added: made.map((m) => !!m),
+      pickIndex: made.map((m) => !!m?.geometry.getAttribute('pickIndex')),
+      colour: made[0] && '#' + made[0].material.color.getHexString(),
+      found: model.find(partPath + '/edges/edge#' + MADE) ?? null,
+      quiet: cadViewer.select([partPath + '/edges/edge#' + MADE]),
+      loud: cadViewer.select([partPath + '/edges/no-such-edge']), off, on, hidden };
+  })()`) as { after: { part: number; partPath: string; before: string[]; after: string[]; added: boolean[];
+    pickIndex: boolean[]; colour: string; found: number | null; quiet: unknown[]; loud: { kind: string }[];
+    off: { pixel: number[]; visible: unknown[] }; on: { set: boolean; pixel: number[]; visible: unknown[];
+      pick: { face: boolean; same: boolean; item: number | null } }; hidden: unknown[] } };
+  const a = r.after, j = JSON.stringify(a);
+  expect(a.added.length > 0 && a.added.every(Boolean) && !a.pickIndex.some(Boolean),
+    `a line object of their own on each placement, no items: ${j}`);
+  expect(JSON.stringify(a.before) === JSON.stringify(a.after) && a.found === null,
+    `no tree node, no path: ${j}`);
+  expect(a.quiet.length === 0 && a.loud.length === 1 && a.loud[0]!.kind === 'noNode',
+    `a link naming one by its id quiet, another path that names nothing not: ${j}`);
+  expect(a.off.visible.every((v) => v === false), `not drawn by default: ${j}`);
+  expect(a.colour === '#9a9a9a', `grey: ${j}`);
+  // (Drawn: the pixel the lines cross grey, neither black nor white, apart from what the face was there.)
+  const grey = ([r, g, b]: number[]) => Math.abs(r! - g!) <= 8 && Math.abs(r! - b!) <= 8 && r! >= 60 && r! <= 220;
+  expect(a.on.set === true && a.on.visible.some((v) => v === true) && grey(a.on.pixel) && !grey(a.off.pixel),
+    `Mesh-made edges draws them grey: ${j}`);
+  expect(a.on.pick.face && a.on.pick.same && a.on.pick.item === null, `a pick on them takes the face behind: ${j}`);
+  expect(a.hidden[0] === false && a.hidden[1] === true, `hidden with their placement, not another's: ${j}`);
   return undefined;
 });
 // The page's clock stood in for (performance.now, which flights and frames read), each step drawing a frame at a
@@ -8792,7 +8975,7 @@ await check('control folders', async () => {
     ['Section', true, ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)', 'Use section defaults']],
     ['Appearances', true, ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour',
       'Alert colour', 'Custom background', 'Background (off)', 'Edge lines', 'Edge width (pixels)',
-      'Use appearance defaults']],
+      'Mesh-made edges', 'Use appearance defaults']],
     ['Lighting', true, ['Antialiasing (SMAA)', 'Shininess', 'Specular', 'Ambient light', 'Headlight',
       'Ambient occlusion', 'AO method', 'AO quality', 'AO intensity', 'AO radius (pixels)', 'Depth-peeled transparency',
       'Maximum layers', 'Reset lighting to defaults']],
@@ -12426,7 +12609,7 @@ await check('settings folder defaults', async () => {
       'Cube', 'Tap marks', 'Tap mark ms', 'Wait for double tap', 'Limit ms', 'Confirm before leaving'],
       Section: ['Caps on closed parts', 'Cap style', 'Hatch width (pixels)'],
       Appearances: ['Highlight colour', 'Highlight width (pixels)', 'Reveal alpha', 'Selection colour', 'Alert colour',
-        'Custom background', 'Background', 'Edge lines', 'Edge width (pixels)'] };
+        'Custom background', 'Background', 'Edge lines', 'Edge width (pixels)', 'Mesh-made edges'] };
     const values = () => Object.fromEntries(Object.entries(folders).flatMap(([f, keys]) => keys.map((k) =>
       [f + '/' + k, c(f + '/' + k).getValue()])));
     const set = (path, v) => { c(path).setValue(v); c(path)._callOnFinishChange(); };
@@ -12449,7 +12632,8 @@ await check('settings folder defaults', async () => {
       'Appearances/Selection colour': '#234567', 'Appearances/Alert colour': '#345678',
       'Appearances/Custom background': true, 'Appearances/Background': '#456789',
       'Appearances/Edge lines': start.values['Appearances/Edge lines'] === 'fat' ? 'thin' : 'fat',
-      'Appearances/Edge width (pixels)': 4.5 };
+      'Appearances/Edge width (pixels)': 4.5,
+      'Appearances/Mesh-made edges': !start.values['Appearances/Mesh-made edges'] };
     for (const [path, v] of Object.entries(away)) set(path, v);
     set('Theme', 'dark');
     set('Lighting/Shininess', 80);
@@ -12467,7 +12651,7 @@ await check('settings folder defaults', async () => {
   })()`, { asIs: true }) as { after: Record<string, any> };
   const a = r.after, j = JSON.stringify(a);
   const keys = Object.keys(a.away);
-  expect(keys.length === 23 && keys.every((k) => a.moved.values[k] === a.away[k] && a.moved.values[k] !==
+  expect(keys.length === 24 && keys.every((k) => a.moved.values[k] === a.away[k] && a.moved.values[k] !==
     a.start.values[k] && a.moved.stored[k] === a.away[k]) && a.moved.classes.join() === 'cv-coarse',
   `each set away from its default, remembered: ${j}`);
   expect(JSON.stringify(a.back.values) === JSON.stringify(a.start.values) &&

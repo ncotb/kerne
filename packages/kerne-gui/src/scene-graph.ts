@@ -28,8 +28,8 @@ import { DEFAULT_PART_COLOR, faceFailures, instances, partInstances, placedName,
 import type { Looks, PlacementLook } from './model.ts';
 import type { PartModel } from './part-model.ts';
 import type { DetailSources } from './details.ts';
-import { geometryOf, type Geometry } from './geometry-info.ts';
-import { DETECTED_EDGES, setItems, type Item } from './items.ts';
+import { geometryOf, rowOf, type Geometry } from './geometry-info.ts';
+import { DETECTED_EDGES, MESH_MADE_EDGES, setItems, type Item } from './items.ts';
 import { faceIndexAttribute, PICK_INDEX } from './pick-ids.ts';
 import { DEFAULT_RENDER, EDGES, REVEAL, VERTICES } from './style.ts';
 import { DiscMaterial } from './vertex-points.ts';
@@ -40,6 +40,9 @@ export const DEFAULT_COLOR: readonly [number, number, number] = DEFAULT_PART_COL
 /** The angle between faces (degrees) above which a part without B-rep edges gets an edge drawn. */
 
 const EDGE_KINDS = new Set(['shared', 'free']);
+
+/** Mesh-made edges' colour (MESH_MADE_EDGES): grey, apart from the B-rep edges' black. */
+export const MESH_MADE_COLOR = 0x9a9a9a;
 
 const matrix = (m: Mat4) => new THREE.Matrix4().fromArray(m);
 /** The STEP entities among sources, each once. */
@@ -138,6 +141,13 @@ export class SceneGraph implements Looks {
   readonly twins = new THREE.Group();
   private readonly twinOf = new Map<THREE.Mesh, THREE.Mesh>();
   private readonly lineMaterial = new THREE.LineBasicMaterial({ color: 0x000000 });
+  private readonly meshMadeMaterial = new THREE.LineBasicMaterial({ color: MESH_MADE_COLOR });
+  /**
+   * Each part's edges as its placements draw them (edgeSets): its B-rep edges (items, the tree's edge nodes) and its
+   * mesh-made ones, by whether its model, where held, has a row of each edge's id.
+   */
+  private readonly edgeSets = new Map<number, { mesh: Mesh | undefined; made: number; brepCount: number;
+    brep?: { geometry: THREE.BufferGeometry; items: Item[] }; lines?: THREE.BufferGeometry }>();
   private readonly meshed = new Map<number, MeshedPart>();
   /**
    * Each placement's look (the node model's overrides resolved: hidden and transparent faces), by its PartInstance, so
@@ -173,13 +183,16 @@ export class SceneGraph implements Looks {
     // (Healed again, its surfaces, curves and copies may be others.)
     this.kinds.delete(part);
     this.sourceIds.delete(part);
+    const objs = this.made.get(part) ?? [];
+    // (A mesh drawn before its model came, a file's: its edges told apart again, by the model's rows.)
+    const edgesChanged = this.splitEdges(part);
+    if (edgesChanged) for (const obj of objs) this.addEdges(part, obj);
     const was = this.vertices.get(part);
     const now = { points: Float64Array.from(model.vertex.point), ids: Uint32Array.from(model.vertex.id) };
     const same = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length &&
       Array.prototype.every.call(a, (x: number, i: number) => Object.is(x, b[i]));
-    if (was && same(was.points, now.points) && same(was.ids, now.ids)) return [];
+    if (was && same(was.points, now.points) && same(was.ids, now.ids)) return edgesChanged ? [...objs] : [];
     this.vertices.set(part, now);
-    const objs = this.made.get(part) ?? [];
     for (const obj of objs) this.addVertices(part, obj);
     return [...objs];
   }
@@ -213,6 +226,12 @@ export class SceneGraph implements Looks {
     return g;
   }
 
+  /** Whether a B-rep part's model, where held, has an edge row of an id (NodeModel's Looks.edgeRow). */
+  edgeRow(part: number, id: number): boolean | undefined {
+    const model = this.scene.parts[part]?.brep ? this.modelOf(part) : undefined;
+    return model && rowOf(model, 'edge', id) !== undefined;
+  }
+
   /** geometry's answers by part (null: none), until the part's model changes. */
   private readonly kinds = new Map<number, Map<string, Geometry | null>>();
   /** Each part's model's ids to its sources' (sourceOf), made once its model is held. */
@@ -230,6 +249,59 @@ export class SceneGraph implements Looks {
   /** The objects drawn for a part's placements (its mesh's, one per placement), none without a mesh. */
   madeFor(part: number): readonly THREE.Object3D[] {
     return this.made.get(part) ?? [];
+  }
+
+  /**
+   * A part's mesh's edges told apart (edgeSets), its old geometries disposed: those of a B-rep part that no row of its
+   * model names, by id (none where the model isn't held), or without an id, are mesh-made, of any kind but
+   * degenerate; the rest, shared and free, its B-rep edges (a mesh-only part's lines are all its own: all B-rep
+   * edges here). Only where the part has triangles. Returns whether which edges are mesh-made changed.
+   */
+  private splitEdges(part: number): boolean {
+    const mesh = this.meshes.get(part), old = this.edgeSets.get(part);
+    const p = this.scene.parts[part], model = this.modelOf(part);
+    const brep: NonNullable<Mesh['edges']> = [], made: NonNullable<Mesh['edges']> = [];
+    if (mesh?.indices.length && mesh.edgePositions) {
+      for (const e of mesh.edges ?? []) {
+        const meshMade = !!p?.brep && (e.source === null || (model !== undefined && rowOf(model, 'edge', e.source)
+          === undefined));
+        if (meshMade) {
+          if (e.kind !== 'degenerate') made.push(e);
+        } else if (EDGE_KINDS.has(e.kind)) brep.push(e);
+      }
+    }
+    if (old && old.mesh === mesh && old.made === made.length && old.brepCount === brep.length) return false;
+    old?.brep?.geometry.dispose();
+    old?.lines?.dispose();
+    const lines = (list: typeof brep) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(mesh!.edgePositions!, 3));
+      g.setIndex(new THREE.BufferAttribute(polylineSegments(list), 1));
+      return g;
+    };
+    this.edgeSets.set(part, { mesh, made: made.length, brepCount: brep.length,
+      ...(brep.length ? { brep: { geometry: lines(brep), items: polylineItems(brep) } } : {}),
+      ...(made.length ? { lines: lines(made) } : {}) });
+    return true;
+  }
+
+  /** A placement's edges' line objects (edgeSets), in place of any it had. */
+  private addEdges(part: number, obj: THREE.Object3D): void {
+    for (const old of obj.children.filter((c) => c.name === 'edges' || c.name === MESH_MADE_EDGES)) obj.remove(old);
+    const set = this.edgeSets.get(part);
+    if (set?.brep) {
+      const e = Object.assign(new THREE.LineSegments(set.brep.geometry, this.lineMaterial), { name: 'edges' });
+      e.layers.set(EDGES);
+      setItems(e, set.brep.items);
+      obj.add(e);
+    }
+    if (set?.lines) {
+      // (Hidden until the node model's look shows them: model.ts's applyPart.)
+      const e = Object.assign(new THREE.LineSegments(set.lines, this.meshMadeMaterial), { name: MESH_MADE_EDGES,
+        visible: false });
+      e.layers.set(EDGES);
+      obj.add(e);
+    }
   }
 
   /**
@@ -387,8 +459,6 @@ export class SceneGraph implements Looks {
     const triangles = mesh.indices.length > 0;
     let attrs: Attributes | undefined;
     const geometries = new Map<string, THREE.BufferGeometry>();
-    let edges: THREE.BufferGeometry | undefined;
-    let edgeItems: Item[] | undefined;
     if (triangles) {
       attrs = { position: new THREE.BufferAttribute(mesh.positions, 3), index: new THREE.BufferAttribute(mesh.indices,
         1) };
@@ -404,15 +474,9 @@ export class SceneGraph implements Looks {
         attrs.split = { position: new THREE.BufferAttribute(position, 3), index: new THREE.BufferAttribute(index, 1),
           pickIndex: new THREE.BufferAttribute(faces.pickIndex, 1) };
       }
-      const kept = (mesh.edges ?? []).filter((e) => EDGE_KINDS.has(e.kind));
-      // (A mesh without edges of its own gets edges found from its triangles later: setFoundEdges.)
-      if (mesh.edgePositions && kept.length) {
-        edges = new THREE.BufferGeometry();
-        edges.setAttribute('position', new THREE.BufferAttribute(mesh.edgePositions, 3));
-        edges.setIndex(new THREE.BufferAttribute(polylineSegments(kept), 1));
-        edgeItems = polylineItems(kept);
-      }
     }
+    // (A mesh without edges of its own gets edges found from its triangles later: setFoundEdges.)
+    this.splitEdges(part);
     let curves: THREE.BufferGeometry | undefined;
     if (mesh.curvePositions && mesh.curves?.length) {
       curves = new THREE.BufferGeometry();
@@ -485,12 +549,7 @@ export class SceneGraph implements Looks {
       Object.defineProperty(obj.userData, 'faceReport', { get: faceReport, enumerable: true });
       obj.name = group.name;
       obj.position.set(...mesh.origin);
-      if (edges) {
-        const e = Object.assign(new THREE.LineSegments(edges, this.lineMaterial), { name: 'edges' });
-        e.layers.set(EDGES);
-        setItems(e, edgeItems!);
-        obj.add(e);
-      }
+      this.addEdges(part, obj);
       if (curves) {
         const c = Object.assign(new THREE.LineSegments(curves, this.material(instance.material, 'curve')),
           { name: 'curves' });
@@ -552,6 +611,7 @@ export class SceneGraph implements Looks {
       (g.userData.pick as THREE.BufferGeometry | undefined)?.dispose();
     }
     this.made.delete(part);
+    this.edgeSets.delete(part);
     this.meshes.delete(part);
     this.meshed.delete(part);
   }

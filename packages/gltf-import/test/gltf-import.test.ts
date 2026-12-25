@@ -151,7 +151,8 @@ test('a foreign glTF: its tree, a part per mesh (its primitives faces), shared, 
     { source: 2, start: 3, count: 3 }]);
   assert.deepEqual(Array.from(two.meshesFromFile![0]!.indices), [0, 1, 2, 5, 7, 6]);
   assert.deepEqual([two.material, two.faceMaterials], [0, [{ face: 2, material: 1 }]]);
-  assert.equal(s.parts[1]!.meshesFromFile![0]!.curves!.length, 3);
+  // (The strip's three segments one primitive: one id, its part's first.)
+  assert.deepEqual(s.parts[1]!.meshesFromFile![0]!.curves!.map((c) => c.source), [1, 1, 1]);
   // Linear colours to sRGB; the root turned from Y up, its metres made millimetres in the meshes (a placement holds no
   // scale: cad-scene's rigid.ts), its translation in millimetres.
   assert.deepEqual(s.materials.map((m) => [m.name, m.color.map((c) => Math.round(c * 255)), m.opacity]),
@@ -794,10 +795,11 @@ test('mesh ids: our extras carry a part\'s counter, so what the file holds witho
   const wire = ours.parts.find((p) => p.name === 'wire')!;
   assert.deepEqual([wire.meshesFromFile![0]!.curves!.map((c) => c.source), wire.meshesFromFile![0]!.pointSources,
     wire.nextId], [[9], [11], 12]);
-  // Without extras: the plate's faces its primitives (one per material: two), 1 and 2, its edge 3.
+  // Without extras: the plate's faces its primitives (one per material: two), 1 and 2; its edge, lines our layout
+  // reads as edges, none (nothing names it).
   const plain = (await importGltf((await glb(s, exportView(s, lines), {})).bytes)).scene;
   assert.deepEqual(validate(plain), []);
-  assert.deepEqual(ids(plain), [[1, 2], [3], 4]);
+  assert.deepEqual(ids(plain), [[1, 2], [null], 3]);
 });
 
 test('a foreign glTF: which vertices are one point, by position once at import, apart where only a corner touches',

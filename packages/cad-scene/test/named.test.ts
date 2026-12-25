@@ -141,6 +141,8 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   [...edge(40, 41, 42, 43, 44), ...body(45, 46), ...face(47, 48)]]],
   'heal.shortEdgeCollapse': [[{ collapsed: [{ edge: 26, length: 0.001 }], vertices: 1, removed: [27] },
     [...edge(26), ...face(27)]]],
+  'heal.poleEdgeDrop': [[{ dropped: [{ edge: 34, length: 0 }], vertices: 1, removed: [35] },
+    [...edge(34), ...face(35)]]],
   'heal.loopsSettled': [[{ turned: [row(28)], reversed: [row(29)], alone: [row(30)] }, face(28, 29, 30)]],
   'heal.loopsLeft': [[{ faces: [row(31)] }, face(31)]],
   'heal.boundsCapped': [[{ passes: 8, faces: [row(32)] }, face(32)]],

@@ -270,7 +270,7 @@ Options:
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
                            sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
-                           curveFromFaces, edgeSew, cornerSplit (all on by default but
+                           curveFromFaces, edgeSew, cornerSplit, poleEdgeDrop (all on by default but cornerSplit,
                            shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
                            on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
                            the last two;
@@ -282,9 +282,10 @@ Options:
                            vertex whose uses meet at points apart a vertex per point; looseSide gives a loose face
                            with one loop on a sphere or torus the side away from its neighbours, and reverses the
                            loops of a loose face on a surface not closed both ways that run against its sense;
-                           poleClose closes a face's loop left open at a pole through the pole; shortEdgeCollapse
-                           collapses edges shorter than their tolerance, merging their vertices, removing a face
-                           left with none;
+                           poleClose closes a face's loop left open at a pole through the pole; poleEdgeDrop
+                           drops an edge on a curve that is one point at a pole of its faces, merging its vertices;
+                           shortEdgeCollapse collapses edges shorter than their tolerance, merging their vertices,
+                           removing a face left with none;
                            sliverCollapse removes a face narrower than its tolerance along its whole length, its
                            sides made one edge; segmentJoin joins a curve-bounded face's boundary segments that meet
                            in another order or sense than the source gives; loopSense takes a face's free edge on

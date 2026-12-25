@@ -1,8 +1,8 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.2; speed 6067 on 1 thread, 74612 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.6; speed 5990 on 1 thread, 76053 on 18
 builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 ## as read (heal: false)
 
-517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 3258 B-rep models as the oracle says; 15905915 reals checked
+517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 3258 with B-rep models, 3258 as the oracle says; 15905915 reals checked
      32  vertex.tolerance within 1e-12 of the model's size only (rounding near zero)
            gkv311-opencascade-dataset/step/trj4_k1_geo-md-203.stp #542: [11] 2.5757174171303632e-14, 2.5579538487363607e-13
            gkv311-opencascade-dataset/step/trj4_k1_geo-ac-214.stp #10298: [18] 2.7755575615628914e-17, 1.790180836524724e-15
@@ -18,6 +18,11 @@ builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
            gkv311-opencascade-dataset/step/2.stp #332: [2254] -3.9968028886505635e-15 x 10, -4.04121180963557e-14
            gkv311-opencascade-dataset/step/2.stp #312: [1244] -6.426740112308593e-10 x 10, -6.426740140064169e-9
            gkv311-opencascade-dataset/step/2.stp #262: [51] -1.970645868709653e-15 x 10, -1.9761969838327786e-14
+      6  parts without a B-rep model (not compared)
+           gkv311-opencascade-dataset/step/bug33410.step #77
+           gkv311-opencascade-dataset/step/bug33638.stp #54
+           gkv311-opencascade-dataset/step/bug33100_window.step #32
+           gkv311-opencascade-dataset/step/nist/bug33661_nist_ftc_08_asme1_ap242-e1-tg.stp #106
       4  parts whose factor isn't the file's (a representation's unit not the one changed)
            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938
            nist-pmi-models/NIST_MBE_PMI_FTC_Definitions/NIST_MBE_PMI_FTC_Definitions/nist_ftc_07_asme1_rd.stp #7830
@@ -30,7 +35,7 @@ builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 
 ## healed (cad-heal's default fixes)
 
-517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 3005 B-rep models as the oracle says; 12747848 reals checked
+517 files, 517 with a length unit changed (x 10: 467, x 0.1: 35, x 1000: 15); 3264 parts, 3258 with B-rep models, 3005 as the oracle says; 12747848 reals checked
    1549  a 2D line's vector not scaled as its surface's parameters
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [86255]
            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787: [87502]
@@ -116,6 +121,11 @@ builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592: [9361] 9.045982346558642, 90.45982348957915
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858: [1239] 45.919425058027485, 459.1942427080098
            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: [15] -149.5999962784179, -1495.9999627746067
+      6  parts without a B-rep model (not compared)
+           gkv311-opencascade-dataset/step/bug33410.step #77
+           gkv311-opencascade-dataset/step/bug33638.stp #54
+           gkv311-opencascade-dataset/step/bug33100_window.step #32
+           gkv311-opencascade-dataset/step/nist/bug33661_nist_ftc_08_asme1_ap242-e1-tg.stp #106
       5  copy rows differ in number
            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #168383: 15, 17
            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12450: 0, 2

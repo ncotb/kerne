@@ -158,8 +158,8 @@ test('the given p-curve a fix replaced is dropped with the rest of what nothing 
   assert.notDeepEqual(r.model.coedge.pcurve[0], -1);
   assert.equal(rowCount(r.model, 'curve'), rowCount(m, 'curve'), 'the given row dropped, the replacement added');
   assert.deepEqual([a.healing.fixes[0], a.healing.version[0], a.healing.strayPoles[0]],
-    [fixesMask(HEAL_FIXES.filter((f) => !f.startsWith('pcurveMissing') && f !== 'shortEdgeCollapse')), HEAL_VERSION,
-      0]);
+    [fixesMask(HEAL_FIXES.filter((f) => !f.startsWith('pcurveMissing') && f !== 'shortEdgeCollapse'
+      && f !== 'cornerSplit')), HEAL_VERSION, 0]);
   assertRebuilt(r.model);
 });
 

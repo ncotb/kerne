@@ -11,8 +11,8 @@ import { HEAL_FIXES, type HealFix, healPart } from '../src/index.ts';
 import { ballWithFlat, bsplineCylinder, cylinderSide, looseTorusPatch, planeArc, planeHalves, sphereOverPole,
   strayPole, UP, wireLine } from './models.ts';
 import { healParts } from './scene.ts';
-import { apart, boxFaces, can, corners, finned, halfCaps, joinFace, overshoot, rebuildBox, seamTrimmed, sewPart,
-  shellOf, strip, touching } from './fixtures.ts';
+import { apart, boxFaces, can, corners, finned, halfCaps, joinFace, overshoot, poleEdges, rebuildBox, seamTrimmed,
+  sewPart, shellOf, strip, touching } from './fixtures.ts';
 import { box } from '../../cad-brep/test/models.ts';
 
 const module = await init();
@@ -52,6 +52,7 @@ function fixtures(): { name: string; model: BrepData }[] {
     { name: 'touching, a neighbour', model: touching({ neighbour: true }) },
     { name: 'vertex apart', model: apart({ h: 1.2 }) },
     { name: 'half caps', model: halfCaps() },
+    { name: 'pole edges', model: poleEdges() },
     { name: 'ball with a cap, a thin box before', model: ballWithFlat({ cap: true, before: thinBox }).finish() },
     { name: 'hole chained the outer loop\'s way', model: joinFace({ turn: [2], hole: true, holeAll: true }) },
     { name: 'fin with a hole', model: finned({ th: 0.001, hole: true }) },

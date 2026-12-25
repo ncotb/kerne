@@ -90,9 +90,12 @@ interface ObjObject {
   polygonProperty: Grow;
   /** Each property's group name and material (an index into the file's material names, -1 none). */
   properties: KeyIndex;
+  /** Each line's vertices, then its size and its property; each point's vertex and its property. */
   lines: Grow;
   lineSize: Grow;
+  lineProperty: Grow;
   points: Grow;
+  pointProperty: Grow;
 }
 
 /** Reads an OBJ file. Problems in the file are diagnostics. */
@@ -132,7 +135,7 @@ export function importObj(input: Uint8Array, opts: ObjImportOptions = {}): ObjIm
   named(groupNames, groupIndex, '');
   const object = (name: string): ObjObject => ({ name, polygon: new Grow(), polygonSize: new Grow(),
     polygonProperty: new Grow(), properties: new KeyIndex(2), lines: new Grow(), lineSize: new Grow(),
-    points: new Grow() });
+    lineProperty: new Grow(), points: new Grow(), pointProperty: new Grow() });
   const here = () => current ?? (objects.push(current = object(fileName)), current);
 
   const statements = new Statements(input);
@@ -184,7 +187,11 @@ export function importObj(input: Uint8Array, opts: ObjImportOptions = {}): ObjIm
         if (vs.length < 2) { problem('face', line); continue; }
         for (const v of vs) o.lines.push(v);
         o.lineSize.push(vs.length);
-      } else for (const v of vs) o.points.push(v);
+        o.lineProperty.push(o.properties.add(group, material + 1));
+      } else {
+        const prop = o.properties.add(group, material + 1);
+        for (const v of vs) { o.points.push(v); o.pointProperty.push(prop); }
+      }
     } else if (key === 'o') {
       objects.push(current = object(rest() || fileName));
       group = 0;
@@ -315,22 +322,31 @@ function objectPart(o: ObjObject, vertices: Float64Array, local: Int32Array, uni
   const at = (k: number, out: Float32Array, i: number) => {
     for (let j = 0; j < 3; j++) out[3 * i + j] = v[3 * k + j]! * unit - mesh.origin[j]!;
   };
+  // Lines and points: one id per group and material (the source's partition, as its faces'), numbered after the
+  // faces (1 to n, buildMesh's), the lines' in order of first use, then the points'.
+  let next = mesh.faces.length + 1;
+  const ids = new Map<number, number>(), pointIds = new Map<number, number>();
+  const idOf = (m: Map<number, number>, prop: number) => {
+    let id = m.get(prop);
+    if (id === undefined) m.set(prop, id = next++);
+    return id;
+  };
   if (lineIdx.length) {
     // (A polyline's points, each segment's start and end shared: curves are polylines.)
-    const sizes = o.lineSize.view, pos = new Float32Array(3 * lineIdx.length);
+    const sizes = o.lineSize.view, props = o.lineProperty.view, pos = new Float32Array(3 * lineIdx.length);
     lineIdx.forEach((k, i) => at(k, pos, i));
     const curves: NonNullable<Mesh['curves']> = [];
     for (let l = 0, s = 0; l < sizes.length; s += sizes[l]!, l++) {
-      curves.push({ source: null, start: s, count: sizes[l]! });
+      curves.push({ source: idOf(ids, props[l]!), start: s, count: sizes[l]! });
     }
     mesh.curvePositions = pos;
     mesh.curves = curves;
   }
   if (pointIdx.length) {
-    const pos = new Float32Array(3 * pointIdx.length);
+    const pos = new Float32Array(3 * pointIdx.length), props = o.pointProperty.view;
     pointIdx.forEach((k, i) => at(k, pos, i));
     mesh.points = pos;
-    mesh.pointSources = Array.from({ length: pointIdx.length }, () => null);
+    mesh.pointSources = Array.from({ length: pointIdx.length }, (_, i) => idOf(pointIds, props[i]!));
   }
   const faceMaterials = faceProperties.flatMap((p, f) => {
     const m = o.properties.word(p, 1) - 1, s = m >= 0 ? sceneMaterial[m] : undefined;

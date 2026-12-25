@@ -29,7 +29,7 @@ import { identity, multiply, scaling } from './walk.ts';
 import { scalePart } from './mesh.ts';
 import { classesByPosition, splitConcat, type SplitOfBy } from './split.ts';
 import { dropRepeatedIds, isNodeId } from './scene-ids.ts';
-import { isMeshId } from './mesh-ids.ts';
+import { giveMeshIds, isMeshId } from './mesh-ids.ts';
 
 /** A node id from our extras, as a node's spread: absent where it isn't a valid one (isNodeId). */
 const idOf = (v: unknown): { id?: number } => (isNodeId(v) ? { id: v } : {});
@@ -596,16 +596,31 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
         }
         return out;
       });
+      // Ids at the source's partition: its faces 1 to n, then one per lines primitive (each of its segments a range
+      // holding it), then one per points primitive (each of its points holding it).
+      if (!mesh.faces.length && mesh.indices.length) mesh.faces = [{ source: 1, start: 0, count: mesh.indices.length }];
+      let next = mesh.faces.length + 1;
+      const vertices = (m: TreeMesh) => m.indices?.length ?? m.positions.length / 3;
       if (lines.length) {
         const c = placed(lines, true);
         mesh.curvePositions = Float32Array.from(c);
-        mesh.curves = Array.from({ length: c.length / 6 }, (_, k) => ({ source: null, start: 2 * k, count: 2 }));
+        mesh.curves = [];
+        for (const { m } of lines) {
+          const id = next++;
+          for (let k = 0; k < Math.floor(vertices(m) / 2); k++) {
+            mesh.curves.push({ source: id, start: 2 * mesh.curves.length, count: 2 });
+          }
+        }
         if (!tris.length) materials.push(b.material(lines[0]!.m.groups[0]?.material));
       }
       if (points.length) {
         const q = placed(points, false);
         mesh.points = Float32Array.from(q);
-        mesh.pointSources = Array<null>(q.length / 3).fill(null);
+        mesh.pointSources = [];
+        for (const { m } of points) {
+          const id = next++;
+          for (let k = 0; k < vertices(m); k++) mesh.pointSources.push(id);
+        }
         if (!tris.length && !lines.length) materials.push(b.material(points[0]!.m.groups[0]?.material));
       }
       return { mesh, materials };
@@ -752,7 +767,8 @@ export function axesOf(frame: Mat4): Mat4 | undefined {
  * metadata, the scene's; but ours with the properties of the scene we exported have those, the file's own as their
  * `container`. `ourLayout`: our exporter wrote the file (its generator says so: GENERATORS), so without our extras a
  * placed part's children named `edges`, `curves` and `points` are its lines and points; in anyone else's file no node
- * is read by its name.
+ * is read by its name. Every part's faces, curves and points have ids at the source's partition (giveMeshIds); lines
+ * read as a part's edges (an `edges` child) have them only where our extras wrote them.
  */
 export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: boolean; properties?: Properties;
   ourLayout?: boolean } = {}): { scene: Scene; diagnostics: Diagnostic[] } {
@@ -803,5 +819,8 @@ export function sceneFromTree(root: TreeNode, opts: { frame?: Mat4; container?: 
   leafParts(scene);
   // Which vertices are one point: the file's meshes say only by position.
   for (const part of scene.parts) for (const mesh of part.meshesFromFile ?? []) classesByPosition(mesh);
+  // Every face, line object and points object an id, the written ones kept (mesh-ids.ts); an importer that makes
+  // more meshes after this runs giveMeshIds again, last.
+  giveMeshIds(scene);
   return { scene, diagnostics: b.diagnostics };
 }

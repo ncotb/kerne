@@ -63,15 +63,14 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
     const slow = poolTidier(pool, new URL('./slow-tidy.ts', import.meta.url).href);
     const D = { target: 'rendering' as const, linearDeflection: 0.1 };
     const own = scene(), r = await tessellateScene(own, tess, { ...D, tidier: slow });
-    // (The tidy's CPU limit, and its steps, as data: the message is made from them, never read. tessellateScene's
-    // own tidy gives edges their ids; the fallback's, before a composite is made, doesn't.)
+    // (The tidy's CPU limit, and its steps, as data: the message is made from them, never read.)
     const failed = (ds: typeof r.diagnostics) => ds.map(({ severity, code, source, data }) => {
       const { error: _, ...rest } = data as { error: string };
       return { severity, code, source, data: rest };
     });
     const timedOut = (tidySteps: TidyStep[]) => [{ severity: 'error', code: 'tessellation.failed',
       source: { format: 'step', id: 7 }, data: { errorCode: 'cpuTimeout', timeoutMs: 200, tidySteps } }];
-    assert.deepEqual(failed(r.diagnostics), timedOut(['join', 'fill', 'orient', 'edgeIds']));
+    assert.deepEqual(failed(r.diagnostics), timedOut(['join', 'fill', 'orient']));
     assert.deepEqual([r.meshes.size, own.parts[0]!.meshForRendering], [0, undefined]);
     // (The fallback's tidy of the primary's result times out first: the part fails, the fallback not asked.)
     let asked = 0;

@@ -146,7 +146,10 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
     const missing: AddressProblem[] = [];
     for (const p of paths) {
       const id = model?.find(p);
-      if (id === undefined) missing.push({ kind: 'noNode', path: p });
+      // (A B-rep part's mesh-made edge, which has no node: nothing, unremarked.)
+      if (id === undefined) {
+        if (!model?.meshMadeEdge(p)) missing.push({ kind: 'noNode', path: p });
+      }
       else ids.push(id);
     }
     return { ids, missing };

@@ -107,7 +107,7 @@ function jointsOf(d: BrepData): Map<number, Joint[]> {
 }
 
 /** The first split d takes (vertex rows in order, those in `done` skipped), measured; undefined where none. */
-function planOne(g: Geometry, d: BrepData, P: Params, done: Set<number>): Plan | undefined {
+function planOne(g: Geometry, d: BrepData, P: Params, done: Set<number>, stats?: CornerStats): Plan | undefined {
   const tol = tolerances(d), joints = jointsOf(d);
   const edgesAt = new Map<number, Set<number>>(), uses = new Int32Array(rowCount(d, 'edge'));
   for (let e = 0; e < rowCount(d, 'edge'); e++) {
@@ -124,6 +124,18 @@ function planOne(g: Geometry, d: BrepData, P: Params, done: Set<number>): Plan |
     const q = g.evalCurve(c, [t], 0);
     return q.status === 'ok' && !q.statuses[0] ? [q.values[0]!, q.values[1]!, q.values[2]!] : undefined;
   };
+  // A joint's loop in trouble: the face API sees it cross or overlap itself (once per loop), or its pair crosses in
+  // (u, v) along their stretch.
+  const selfOf = new Map<number, boolean>();
+  const troubled = (j: Joint, v: number) => {
+    if (!selfOf.has(j.l)) {
+      const self = g.selfIntersectFace(j.f, j.l - d.face.firstLoop[j.f]!);
+      selfOf.set(j.l, self.status === 'ok' && (self.crossings > 0 || self.overlaps > 0));
+    }
+    const A = fromVertex(P, d, j.ea, v), B = fromVertex(P, d, j.eb, v);
+    return selfOf.get(j.l)! || !!A && !!B && lastCrossing(g, P, d, { f: j.f, l: j.l, a: j.a, b: j.b, v }, A, B, A[1],
+      B[1]) !== undefined;
+  };
   for (const [v, js] of joints) {
     if (done.has(v) || inVertexLoop.has(v)) continue;
     const es = edgesAt.get(v);
@@ -132,12 +144,17 @@ function planOne(g: Geometry, d: BrepData, P: Params, done: Set<number>): Plan |
     if ([...es].some((e) => uses[e] !== 2 || d.edge.curve[e]! < 0 || d.edge.start[e] === d.edge.end[e])) continue;
     if (js.some((j) => j.ea === j.eb)) continue;
     const V = d.vertex.point.subarray(3 * v, 3 * v + 3), tolV = tol.vertex(v);
+    // A split needs a crossing face's loop in trouble: the joints in trouble found first, so a vertex with none pays
+    // no crossing() search (whose refinement is the fix's cost).
+    const inTrouble = js.filter((j) => troubled(j, v));
+    if (!inTrouble.length) continue;
     // Each joint's crossing near v, as trimOvershoot finds it.
     const crossed: Crossed[] = [];
     for (const j of js) {
       const A = fromVertex(P, d, j.ea, v), B = fromVertex(P, d, j.eb, v);
       if (!A || !B) continue;
       const ca = d.edge.curve[j.ea]!, cb = d.edge.curve[j.eb]!;
+      if (stats) stats.searched++;
       const x = crossing(g, ca, A, cb, B, V, tolV, tol.part);
       if (!x) continue;
       const inside = (t: number, [t0, t1]: [number, number]) => (t - t0) * (t1 - t) >= 0 && t !== t1;
@@ -185,13 +202,7 @@ function planOne(g: Geometry, d: BrepData, P: Params, done: Set<number>): Plan |
     }
     if (!(off <= tolV)) continue;
     // A crossing face's loop in trouble.
-    const troubled = crossed.some((c) => {
-      const self = g.selfIntersectFace(c.f, c.l - d.face.firstLoop[c.f]!);
-      return self.status === 'ok' && (self.crossings > 0 || self.overlaps > 0)
-        || lastCrossing(g, P, d, { f: c.f, l: c.l, a: c.a, b: c.b, v }, fromVertex(P, d, c.ea, v)!,
-          fromVertex(P, d, c.eb, v)!, fromVertex(P, d, c.ea, v)![1], fromVertex(P, d, c.eb, v)![1]) !== undefined;
-    });
-    if (!troubled) continue;
+    if (!crossed.some((c) => inTrouble.some((j) => j.a === c.a))) continue;
     return { v, cross: [c1, c2], join, length: sub(c1.X, 0, c2.X, 0), off,
       tol: GROWTH * Math.max(tol.part, straight[k]!, off) };
   }
@@ -251,13 +262,19 @@ function apply(g: Geometry, d: BrepData, P: Params, p: Plan, firstFreshId: numbe
     tolBefore, tolAfter } };
 }
 
+/** Work counted for tests of growth: the joints whose crossing near their vertex was searched for. */
+export interface CornerStats {
+  /** crossing() calls, every round's. */
+  searched: number;
+}
+
 /**
  * cornerSplit on a model (`ranges` the curves' fixes' edge ranges, by row, NaN where not asked; `firstFreshId` the
- * least fresh id Topo takes): every vertex standing for two corners split, one at a time, or undefined where there's
- * none.
+ * least fresh id Topo takes; `stats`, where given, counts the work): every vertex standing for two corners split, one
+ * at a time, or undefined where there's none.
  */
-export function splitCorners(module: GeomModule, given: BrepData, ranges?: Float64Array, firstFreshId = 1):
-  CornerResult | undefined {
+export function splitCorners(module: GeomModule, given: BrepData, ranges?: Float64Array, firstFreshId = 1,
+  stats?: CornerStats): CornerResult | undefined {
   let d = given, maps: RowsFrom | undefined, dropped = 0;
   const split: CornerSplit[] = [], done = new Set<number>();
   for (let round = 0; round < MAX_SPLITS; round++) {
@@ -272,7 +289,7 @@ export function splitCorners(module: GeomModule, given: BrepData, ranges?: Float
         return r.status === 'ok' && Number.isFinite(r.t0) && Number.isFinite(r.t1) && r.t0 !== r.t1 ? [r.t0, r.t1]
           : undefined;
       };
-      const plan = planOne(g, d, P, done);
+      const plan = planOne(g, d, P, done, stats);
       if (!plan) break;
       const r = apply(g, d, P, plan, firstFreshId);
       // (Vertex rows keep their order through a split, the new one last: both corners are done.)

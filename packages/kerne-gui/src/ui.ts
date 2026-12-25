@@ -380,8 +380,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const statusShown = autoHide(status, LONG_STATUS);
   // The gnomon rides above the status while it shows, however many lines it wraps to (index.html's #gnomon, by
   // --status-height): its height followed as it changes, fades or empties, the view drawn again (the gnomon is drawn
-  // where its box is).
+  // where its box is). Not while the gnomon is held (Viewer.gnomonHeld: a pointer on it), which it follows when let go.
   const statusHeight = () => {
+    if (viewer.gnomonHeld) return;
     const h = status.classList.contains('faded') || !status.textContent ? 0 : status.getBoundingClientRect().height;
     const now = `${Math.round(h)}px`;
     if (document.documentElement.style.getPropertyValue('--status-height') === now) return;
@@ -389,6 +390,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     viewer.redraw();
   };
   new ResizeObserver(statusHeight).observe(status);
+  // (While held, the status lets the pointer through: grown meanwhile, it can reach over the cube, and would take a
+  // mouse resting there, ending the hold.)
+  viewer.onGnomonHeld = (held) => {
+    document.documentElement.classList.toggle('cv-gnomon-held', held);
+    if (!held) statusHeight();
+  };
   new MutationObserver(statusHeight).observe(status, { attributes: true, attributeFilter: ['class'],
     childList: true, characterData: true, subtree: true });
   // Opens under way (a load, Mesh again): the status line stays while there are any (meshing can go quiet for longer
@@ -1263,6 +1270,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     });
   const edgeWidth = appearances.add(look, 'edgeWidth', 0.5, 6, 0.25).name('Edge width (pixels)').onChange(restyle);
   edgeWidth.show(look.edgeStyle === 'fat');
+  // B-rep parts' edges no row of their model names (a tessellator's seams, a bare surface's boundary), grey.
+  appearances.add(look, 'meshEdges').name('Mesh-made edges').onChange(restyle);
   // (Edge lines' default the device's, chosen or detected, as Device sets it.)
   appearances.add({ defaults: () => useDefaults(appearances, (path) => path !== 'Appearances/Edge lines' ? undefined
     : renderFor(viewer.device).edgeStyle ?? DEFAULT_RENDER.edgeStyle) }, 'defaults').name('Use appearance defaults');

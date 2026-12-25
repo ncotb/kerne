@@ -106,6 +106,7 @@ Settings/Appearances/Custom background
 Settings/Appearances/Background
 Settings/Appearances/Edge lines
 Settings/Appearances/Edge width (pixels)
+Settings/Appearances/Mesh-made edges
 Settings/Appearances/Use appearance defaults
 Settings/Lighting/Antialiasing (SMAA)
 Settings/Lighting/Shininess
@@ -153,6 +154,7 @@ Settings/B-Rep Healing/Healing fixes/lineOnVertices
 Settings/B-Rep Healing/Healing fixes/curveFromFaces
 Settings/B-Rep Healing/Healing fixes/edgeSew
 Settings/B-Rep Healing/Healing fixes/cornerSplit
+Settings/B-Rep Healing/Healing fixes/poleEdgeDrop
 Settings/B-Rep Healing/Healing fixes/Fit (mm)
 Settings/B-Rep Meshing/Backend
 Settings/B-Rep Meshing/Fallback
