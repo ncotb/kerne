@@ -94,6 +94,14 @@ test('other formats pass through; its info names the writer and takes models (un
   const bare = backend();
   delete (bare as { memoryBytes?: unknown }).memoryBytes;
   assert.equal(new StepTessellator(bare).memoryBytes, undefined);
+  // countExpected: the inner one's, on the request as given (the model, not its STEP); none without.
+  assert.equal(new StepTessellator(bare).countExpected, undefined);
+  const asked: unknown[] = [];
+  const counts = { entityId: Float64Array.of(4), count: Float64Array.of(9) };
+  const counting = Object.assign(backend(), { countExpected: async (r: unknown) => (asked.push(r), counts) });
+  const cr = { data: new Uint8Array(d.buffer), linearDeflection: 1, angularDeflection: 1 };
+  assert.equal(await new StepTessellator(counting).countExpected!(cr), counts);
+  assert.deepEqual(asked, [cr]);
 });
 
 test('the writer\'s ids read back as the model\'s: none for an entity without a source id, a face\'s copy its id',

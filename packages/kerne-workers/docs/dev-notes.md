@@ -24,11 +24,12 @@ Measured on an M5 Max (2026-12-24), every backend native, one worker process eac
 
 ## A huge part's time limit
 
-Manufacturing and analysis mesh a huge part at the deflection asked (bug28366_fuselage #368: 63 m, 9.9 M triangles at medium, 322 s), so its time limit is raised by the work it's expected to take: cad-scene counts its faces' expected triangles before posting it (`poolCounter`, the counting under the pool's own limits) and puts the least limit on the request (`timeLimit`, `MS_PER_EXPECTED_TRIANGLE` ms a triangle). Where it's raised:
+Manufacturing and analysis mesh a huge part at the deflection asked (bug28366_fuselage #368: 63 m, 9.9 M triangles at medium, 322 s), so its time limit is raised by the work it's expected to take: cad-scene counts its faces' expected triangles before posting it (`PooledTessellator.countExpected`, `poolCounter`, the counting under the pool's own limits, asked by default wherever the tessellator has it) and puts the least limit on the request (`timeLimit`, `MS_PER_EXPECTED_TRIANGLE` ms a triangle). Where it's raised:
 
 - **In PooledTessellator, per backend:** each backend's pool has its own limits, so the floor is a time, not a limit: a pool raises its CPU limit to it (its wall limit where it has no CPU limit) and its other limit by the same factor, so a wall backstop keeps its multiple (`raisedLimits`). A primary and a fallback of any kind each raise their own; a backend outside a pool has no limit to raise. The counting is tess-kerne's whatever the backend, so the limit tracks the part, not the backend.
 - **Not sent, not cached:** `KernePoolBase.tessellate` drops `timeLimit` from what it sends, and tess-cache's key leaves it out: a limit doesn't change a mesh.
 - **Bounded by memory:** the part's memory budget bounds its triangles (tess-kerne's point caps), so a raised limit is bounded too; the count clips each face at the target's ceiling.
+- **The count's module in every worker:** the count is tess-kerne's job, so a pool of any backend loads tess-kerne's module in its workers the first time it counts (as its triage job does); a bundled worker entry serves it by the key `@ncotb/tess-kerne` (the viewer's tess-worker.ts does).
 - **Counted first, on the host:** the alternative, tess-kerne reporting the count from its worker once its criteria had counted, saves the second pass but serves only a backend that reports it; counting first works for any combination of backends.
 
 ## Threads and SharedArrayBuffer (not used)

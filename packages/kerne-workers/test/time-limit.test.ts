@@ -2,10 +2,13 @@
 // timeLimit (raisedLimits), saying so: a huge part under manufacturing or analysis given time by its expected
 // triangles.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { hasCode, MS_PER_EXPECTED_TRIANGLE, TARGETS, TessellationError, type TessellationRequest }
   from '@ncotb/cad-scene';
 import { EXPECTED_COUNTS_JOB } from '@ncotb/tess-kerne';
+import { cube } from '../../cad-brep/test/models.ts';
 import { KernePool, PooledTessellator, poolCounter, raisedLimits } from '../src/node.ts';
 
 const backend = { module: new URL('./fake-backend.ts', import.meta.url).href, export: 'FakeTessellator' };
@@ -55,8 +58,8 @@ test('the raised limit grows with the work a part is expected to take, not with 
     if (limit > pool.cpuTimeoutMs && !raisedFrom) raisedFrom = n;
     if (msEach * n * (n / 1e5) > limit && !quadraticStopped) quadraticStopped = n;
   }
-  // Raised only past 120 s / 0.125 ms = 960,000 triangles; work quadratic in them stopped well before 10^7.
-  assert.ok(raisedFrom > 960_000 && raisedFrom <= 1_800_000, `${raisedFrom}`);
+  // Raised only past 120 s / 0.3125 ms = 384,000 triangles; work quadratic in them stopped well before 10^7.
+  assert.ok(raisedFrom > 384_000 && raisedFrom <= 720_000, `${raisedFrom}`);
   assert.ok(quadraticStopped > 0 && quadraticStopped < 1e7, `${quadraticStopped}`);
 });
 
@@ -99,4 +102,24 @@ test('poolCounter: tess-kerne\'s expected-counts job run on the pool under the p
   ran.length = 0;
   await poolCounter({ ...runner, timeoutMs: 0, cpuTimeoutMs: 0 })(req);
   assert.deepEqual(ran[0]![2], {});
+});
+
+const kerneBuilt = fs.existsSync(path.join(import.meta.dirname, '..', '..', 'tess-kerne', 'dist', 'tess_kerne.wasm'))
+  ? false : 'tess-kerne\'s module not built';
+
+test('PooledTessellator.countExpected: each face\'s expected triangles counted in the pool\'s workers, whatever its '
+  + 'backend, by tess-kerne\'s job', { skip: kerneBuilt }, async () => {
+  const t = new PooledTessellator(new KernePool({ backend, workers: 1 }));
+  await t.init();
+  try {
+    const model = cube().finish();
+    const faces = [...model.face.id].filter((id) => id > 0).sort((a, b) => a - b);
+    assert.equal(faces.length, 6);
+    const c = await t.countExpected({ data: new Uint8Array(model.buffer), linearDeflection: 0.1,
+      angularDeflection: 0.5 });
+    assert.deepEqual([...c.entityId].sort((a, b) => a - b), faces);
+    assert.ok([...c.count].every((n) => n > 0), String([...c.count]));
+  } finally {
+    t.dispose();
+  }
 });

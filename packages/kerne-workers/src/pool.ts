@@ -8,8 +8,9 @@
 import { AREA_ORACLE_ERROR_WORDS, AreaOracleError, type AreaOracleErrorCode, BackendError, coded,
   MESH_JUDGE_ERROR_WORDS, MeshJudgeError, type MeshJudgeErrorCode, PoolError, TessellationError,
   type TessellationProgress, type TessellationRequest, type TessellationResult, type Tessellator, type TessellatorInfo,
-  type TimeLimitFloor, type WorkMeter } from '@ncotb/cad-scene';
+  type TimeLimitFloor, type TriageCounts, type TriageRequest, type WorkMeter } from '@ncotb/cad-scene';
 import type { BackendSpec, FromWorker, JobSpec, KerneWorker, ModuleBuilds, ToWorker } from './protocol.ts';
+import { poolCounter } from './triage.ts';
 
 /** A pool's options: its backend, workers, limits and recycling. */
 export interface KernePoolOptions {
@@ -474,6 +475,15 @@ export class PooledTessellator implements Tessellator {
     const { expected, msPerTriangle } = req.timeLimit!;
     return { ...r, diagnostics: [...r.diagnostics, coded('info', 'mesh.timeLimitRaised', { backend: this.info.name,
       ...raised, expected, msPerTriangle })] };
+  }
+
+  /**
+   * Counts a part's faces' expected triangles in the pool's workers under the pool's own limits (poolCounter), for
+   * tessellateScene's time limit; its workers need tess-kerne's module (a bundled worker entry serves it by the key
+   * '@ncotb/tess-kerne').
+   */
+  countExpected(req: TriageRequest): Promise<TriageCounts> {
+    return poolCounter(this.pool)(req);
   }
 
   /** Disposes the pool. */

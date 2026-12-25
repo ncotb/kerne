@@ -77,7 +77,11 @@ if (import.meta.main) {
   class Recorder implements Tessellator {
     readonly results = new Map<ArrayBufferLike, TessellationResult | Error>();
     readonly inner: Tessellator;
-    constructor(inner: Tessellator) { this.inner = inner; }
+    readonly countExpected?: Tessellator['countExpected'];
+    constructor(inner: Tessellator) {
+      this.inner = inner;
+      if (inner.countExpected) this.countExpected = (req) => inner.countExpected!(req);
+    }
     get info() { return this.inner.info; }
     get timeoutMs() { return this.inner.timeoutMs; }
     init(opts?: Record<string, unknown>) { return this.inner.init(opts); }

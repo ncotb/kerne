@@ -116,10 +116,10 @@ export const H_FLOOR = 200_000;
 export const H_MULTIPLE = 64;
 /**
  * Manufacturing's and analysis's `limits.msPerTriangle`: the time a part may take a triangle it's expected to have,
- * several times the slowest seen (bug28366_fuselage #368 meshed 9.9 M triangles in 322 s, 33 us each), for a slower
- * core and a loaded host.
+ * twice the slowest seen per meshed triangle among parts of 100,000 triangles or more that finished (bug24593_281946
+ * #13: 289,020 triangles in 45 s of CPU, 0.156 ms each, healed, one worker), for a slower core and a loaded host.
  */
-export const MS_PER_EXPECTED_TRIANGLE = 0.125;
+export const MS_PER_EXPECTED_TRIANGLE = 0.3125;
 
 // (Rendering: crit-smallest-angle neither warned of nor an error, as thin triangles draw as well as any; its minAngle
 // still asked. Its thinTilt 0: no bound on thin facets' tilt, whose refinement can take many times a face's time

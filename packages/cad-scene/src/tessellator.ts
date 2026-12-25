@@ -6,6 +6,7 @@ import type { Diagnostic, EdgeKind, Vec3 } from './scene.ts';
 import type { FaceDefect } from './codes.ts';
 import type { SplitOfBy } from './split.ts';
 import type { Criterion, Target } from './targets.ts';
+import type { TriageCounts, TriageRequest } from './triage.ts';
 
 /** `cad-brep`: a B-rep model's buffer (cad-brep's BrepData.buffer) as bytes. */
 export type PayloadFormat = 'cad-brep' | 'step' | 'iges' | 'brep';
@@ -705,6 +706,13 @@ export interface Tessellator {
    * request (a timeout) can say how far it got. Backends may ignore it.
    */
   tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult>;
+  /**
+   * Counts a part's faces' expected triangles in its workers, under their own limits (kerne-workers'
+   * PooledTessellator: tess-kerne's expected-counts job), which tessellateScene does before posting a part under a
+   * target with `limits.msPerTriangle`, for its `timeLimit`. Optional: absent where nothing runs in workers (a
+   * backend on the calling thread); a tessellator in front of others passes on theirs.
+   */
+  countExpected?(req: TriageRequest): Promise<TriageCounts>;
   /**
    * The backend's memory in bytes (WASM: its linear memory, which never shrinks), so a host can recycle an instance
    * that has grown too large. Optional.
