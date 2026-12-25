@@ -274,6 +274,7 @@ async function mesh(req: TessellationRequest):
 }
 
 export const check: FileCheck<undefined, Result> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     pool = new PooledTessellator(new KernePool({ ...poolBuilds(),

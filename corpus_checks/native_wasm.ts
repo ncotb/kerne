@@ -40,7 +40,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { DEFAULT_MEMORY_BUDGET, surfaceKinds } from '../packages/kerne-smlib/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, errorKey, plantVerdict, shortName } from './corpus.ts';
-import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 import { poolBuilds } from './run_as.ts';
 
@@ -340,10 +340,18 @@ const fresh = () => ({
 });
 type Tallies = ReturnType<typeof fresh>;
 
+/** Each build's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersEach = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+
 export const check: FileCheck<undefined, Tallies> = {
+  // (Each build's pool asks its build; SMLib's check counts with tess-kerne's WebAssembly build beside them.)
+  pools: (meshWorkers) => [...BUILDS.map((runAs) => ({ backend: PKG, options: { runAs },
+    workers: workersEach(meshWorkers) })),
+    ...(BACKEND === 'smlib' ? [{ backend: 'tess-kerne' as const, options: { runAs: 'wasm' as const },
+      workers: workersEach(meshWorkers) }] : [])],
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+    const workers = workersEach(meshWorkers);
     const pool = (runAs: Build) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${PKG}/src/index.ts`), export: CLS, options: { runAs } },
       workers, cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS }));
@@ -473,10 +481,10 @@ if (import.meta.main) {
   console.log(await checkHeader(`${PKG}: native against WebAssembly (each pool asks its build: runAs)`));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
-  const { children, meshWorkers } = division();
   const t0 = performance.now();
   const failedFiles: string[] = [];
-  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })), argv,
+  const { children, meshWorkers } = await runFiles(import.meta.url, check,
+    corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })), argv,
     (f, out) => {
       if ('error' in out) { failedFiles.push(`${shortName(f)}: ${out.error.split('\n')[0]}`); return; }
       const r = out.result;
@@ -489,7 +497,7 @@ if (import.meta.main) {
       const { tally: _t, ...rest } = r;
       addInto(all, rest);
     });
-  const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+  const workers = workersEach(meshWorkers);
   console.log(`${all.files} files (${all.skippedBig} over the size limit), ${children} at once, ${workers} workers `
     + `per build in each, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
   console.log(`parts ${all.parts}: the same bytes ${all.kinds.sameBytes}, the same triangles (positions within `

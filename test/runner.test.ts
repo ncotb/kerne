@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, test } from 'node:test';
 import zlib from 'node:zlib';
-import { addInto, admit, division, initAll, runFiles, uncompressedSize } from '../corpus_checks/runner.ts';
+import { addInto, admit, childWords, type ChildPool, division, initAll, NATIVE_WORKER_MEMORY, runFiles,
+  THREAD_WORKER_MEMORY, uncompressedSize, workerMemory } from '../corpus_checks/runner.ts';
 import { check } from './runner-fixture.ts';
 
 const FIXTURE = new URL('./runner-fixture.ts', import.meta.url).href;
@@ -212,30 +213,35 @@ test('addInto: numbers, pairs element by element, rows appended, maps by key, ob
 test('division: a third of the threads as children, fewer where memory is short; CHILDREN and MESH_WORKERS override; '
   + 'in-process checks a child per thread',
   () => {
+    // (The division's children and meshing workers; childBytes is the estimate's, below.)
+    const dv = (...a: Parameters<typeof division>) => {
+      const { children, meshWorkers } = division(...a);
+      return { children, meshWorkers };
+    };
     const GiB = 2 ** 30, saved = { c: process.env.CHILDREN, m: process.env.MESH_WORKERS };
     delete process.env.CHILDREN;
     delete process.env.MESH_WORKERS;
     try {
       // An Apple M4 (10 threads), a 14-core i9 with 28, 8 threads (a third rounded down), a 64-thread machine short of
       // memory, the smallest.
-      assert.deepEqual(division(10, 16 * GiB), { children: 3, meshWorkers: 2 });
-      assert.deepEqual(division(28, 62.5 * GiB), { children: 9, meshWorkers: 2 });
-      assert.deepEqual(division(8, 16 * GiB), { children: 2, meshWorkers: 2 });
-      assert.deepEqual(division(64, 32 * GiB), { children: 8, meshWorkers: 6 });
-      assert.deepEqual(division(64, 31.9 * GiB), { children: 7, meshWorkers: 8 });
-      assert.deepEqual(division(1, 1 * GiB), { children: 1, meshWorkers: 1 });
+      assert.deepEqual(dv(10, 16 * GiB), { children: 3, meshWorkers: 2 });
+      assert.deepEqual(dv(28, 62.5 * GiB), { children: 9, meshWorkers: 2 });
+      assert.deepEqual(dv(8, 16 * GiB), { children: 2, meshWorkers: 2 });
+      assert.deepEqual(dv(64, 32 * GiB), { children: 8, meshWorkers: 6 });
+      assert.deepEqual(dv(64, 31.9 * GiB), { children: 7, meshWorkers: 8 });
+      assert.deepEqual(dv(1, 1 * GiB), { children: 1, meshWorkers: 1 });
       // A check that meshes in its own process: a child per thread but one, as memory allows, no meshing workers.
-      assert.deepEqual(division(10, 24 * GiB, { inProcess: true }), { children: 6, meshWorkers: 0 });
-      assert.deepEqual(division(10, 24 * GiB, { inProcess: true, childMemory: 2 * GiB }), { children: 9,
+      assert.deepEqual(dv(10, 24 * GiB, { inProcess: true }), { children: 6, meshWorkers: 0 });
+      assert.deepEqual(dv(10, 24 * GiB, { inProcess: true, childMemory: 2 * GiB }), { children: 9,
         meshWorkers: 0 });
-      assert.deepEqual(division(1, 24 * GiB, { inProcess: true }), { children: 1, meshWorkers: 0 });
-      assert.deepEqual(division(10, 2 * GiB, { inProcess: true }), { children: 1, meshWorkers: 0 });
+      assert.deepEqual(dv(1, 24 * GiB, { inProcess: true }), { children: 1, meshWorkers: 0 });
+      assert.deepEqual(dv(10, 2 * GiB, { inProcess: true }), { children: 1, meshWorkers: 0 });
       process.env.CHILDREN = '0';
-      assert.deepEqual(division(28, 62.5 * GiB), { children: 0, meshWorkers: 26 });
-      assert.deepEqual(division(28, 62.5 * GiB, { inProcess: true }), { children: 0, meshWorkers: 0 });
+      assert.deepEqual(dv(28, 62.5 * GiB), { children: 0, meshWorkers: 26 });
+      assert.deepEqual(dv(28, 62.5 * GiB, { inProcess: true }), { children: 0, meshWorkers: 0 });
       process.env.CHILDREN = '5';
       process.env.MESH_WORKERS = '7';
-      assert.deepEqual(division(28, 62.5 * GiB), { children: 5, meshWorkers: 7 });
+      assert.deepEqual(dv(28, 62.5 * GiB), { children: 5, meshWorkers: 7 });
     } finally {
       for (const [k, v] of [['CHILDREN', saved.c], ['MESH_WORKERS', saved.m]] as const) {
         if (v === undefined) delete process.env[k];
@@ -352,6 +358,136 @@ test('runFiles divides by the check\'s kind: an in-process one\'s children get n
       assert.deepEqual(await sizes({ ...check, inProcess: true }), { children: 2, workers: [0] });
     } finally {
       for (const [k, v] of [['CHILDREN', saved.c], ['MESH_WORKERS', saved.m]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+test('workerMemory: a native backend\'s workers at its figure each, threads (WebAssembly, jobs) at the thread figure',
+  () => {
+    // (Which pools run as processes: given, so the test doesn't depend on which bindings this host built.)
+    const native = (p: ChildPool) => p.backend !== undefined && p.options?.runAs !== 'wasm';
+    const pools: ChildPool[] = [{ backend: 'tess-kerne', workers: 2 }, { backend: 'kerne-smlib', workers: 1 },
+      { backend: 'kerne-occt', options: { runAs: 'wasm' }, workers: 3 }, { workers: 4 }];
+    const w = workerMemory(pools, native);
+    assert.deepEqual(w.each.map((e) => [e.native, e.bytes]), [[true, 2 * NATIVE_WORKER_MEMORY['tess-kerne']],
+      [true, NATIVE_WORKER_MEMORY['kerne-smlib']], [false, 3 * THREAD_WORKER_MEMORY],
+      [false, 4 * THREAD_WORKER_MEMORY]]);
+    assert.equal(w.bytes, 2 * NATIVE_WORKER_MEMORY['tess-kerne'] + NATIVE_WORKER_MEMORY['kerne-smlib']
+      + 7 * THREAD_WORKER_MEMORY);
+    assert.deepEqual(workerMemory([], native), { bytes: 0, each: [] });
+    // By default, by the build each pool asks: one asking WebAssembly a thread, whatever this host built; a pool of
+    // jobs a thread.
+    const wasm: ChildPool = { backend: 'kerne-occt', options: { runAs: 'wasm' }, workers: 2 };
+    assert.deepEqual(workerMemory([wasm, { workers: 1 }]), { bytes: 3 * THREAD_WORKER_MEMORY, each: [{ pool: wasm,
+      native: false, bytes: 2 * THREAD_WORKER_MEMORY }, { pool: { workers: 1 }, native: false,
+      bytes: THREAD_WORKER_MEMORY }] });
+    // (The figures are positive, and a native worker given more room than a thread.)
+    for (const b of ['tess-kerne', 'kerne-smlib', 'kerne-occt'] as const) {
+      assert.ok(NATIVE_WORKER_MEMORY[b] > THREAD_WORKER_MEMORY && THREAD_WORKER_MEMORY > 0, b);
+    }
+  });
+
+test('division with declared pools: the most children, up to a third of the threads, whose estimates (their own '
+  + 'and their workers\') and the largest file\'s fit in the budget; CHILDREN overrides; the line says the estimate',
+  () => {
+    const GiB = 2 ** 30, saved = { c: process.env.CHILDREN, m: process.env.MESH_WORKERS };
+    delete process.env.CHILDREN;
+    delete process.env.MESH_WORKERS;
+    try {
+      const none = () => false, all = () => true;
+      const terms = (budget: number) => ({ budget: budget * GiB, factor: 15, childBase: 0.5 * GiB });
+      // A pool of jobs with as many workers as the child's meshing workers (threads, at THREAD_WORKER_MEMORY each):
+      // with 18 threads, n children have floor((17 - n) / n) meshing workers each, so a child is its own 0.5 GiB and
+      // t x that: n = 6: 1 each; 5: 2; 4: 3; 3: 4; 2: 7; 1: 16.
+      const t = THREAD_WORKER_MEMORY / GiB;
+      const jobs = { pools: (mw: number): ChildPool[] => [{ workers: mw }] };
+      const at = (budget: number, largest: number) => {
+        const d = division(18, 64 * GiB, jobs, largest * GiB, terms(budget), none);
+        return [d.children, d.meshWorkers, d.childBytes / GiB];
+      };
+      assert.deepEqual(at(6 * (0.5 + t), 0), [6, 1, 0.5 + t]);
+      // Short of that, fewer children each have more workers, none fitting but one, which always runs.
+      assert.deepEqual(at(6 * (0.5 + t) - 0.01, 0), [1, 16, 0.5 + 16 * t]);
+      // Room kept for the largest file.
+      assert.deepEqual(at(6 * (0.5 + t) + 1, 1), [6, 1, 0.5 + t]);
+      assert.deepEqual(at(6 * (0.5 + t) + 1, 1.01), [1, 16, 0.5 + 16 * t]);
+      // Native workers: three backends, one worker each at their figures (so their sum, plus the child's own, a child).
+      const three = { pools: (): ChildPool[] => (['tess-kerne', 'kerne-smlib', 'kerne-occt'] as const).map((backend) =>
+        ({ backend, workers: 1 })) };
+      const each = 0.5 * GiB + NATIVE_WORKER_MEMORY['tess-kerne'] + NATIVE_WORKER_MEMORY['kerne-smlib']
+        + NATIVE_WORKER_MEMORY['kerne-occt'];
+      const fits = (budget: number, memory = 1000 * GiB) => division(18, memory, three, 0, { budget, factor: 15,
+        childBase: 0.5 * GiB }, all).children;
+      assert.deepEqual([fits(2 * each), fits(2 * each - 1), fits(6 * each), fits(100 * each)], [2, 1, 6, 6]);
+      // The host's memory too, where it's less than the budget (not CHILD_MEMORY's room: 3 of these fit 8 GiB).
+      assert.deepEqual([fits(100 * each, 3 * each), fits(100 * each, 3 * each - 1)], [3, 2]);
+      const small = { pools: (): ChildPool[] => [{ workers: 3 }] };
+      assert.equal(division(18, 8 * GiB, small, 0, terms(100), none).children,
+        Math.min(6, Math.floor(8 / (0.5 + 3 * t))));
+      assert.equal(division(18, 64 * GiB, three, 0, terms(24), all).childBytes, each);
+      // Which pools are processes, as given: OCCT's a thread here.
+      const occtThread = (p: ChildPool) => p.backend !== 'kerne-occt';
+      assert.equal(division(18, 64 * GiB, three, 0, terms(24), occtThread).childBytes,
+        each - NATIVE_WORKER_MEMORY['kerne-occt'] + THREAD_WORKER_MEMORY);
+      // CHILDREN overrides; the estimate still the child's.
+      process.env.CHILDREN = '4';
+      assert.deepEqual(at(1, 0), [4, 3, 0.5 + 3 * t]);
+      delete process.env.CHILDREN;
+      // Undeclared pools: as before, by CHILD_MEMORY in the host's memory, and the child's own memory alone.
+      assert.deepEqual(division(18, 64 * GiB, {}, 0, terms(1)).children, 6);
+      assert.equal(division(18, 64 * GiB, {}, 0, terms(1)).childBytes, 0.5 * GiB);
+      // The runner's line: the child's estimate, its own memory and each pool's workers.
+      const d = division(18, 64 * GiB, { pools: () => [{ backend: 'kerne-smlib', workers: 2 }, { workers: 1 }] }, 0,
+        terms(24), (p) => p.backend !== undefined);
+      const smlib = NATIVE_WORKER_MEMORY['kerne-smlib'] / GiB;
+      assert.equal(childWords({ pools: () => [{ backend: 'kerne-smlib', workers: 2 }, { workers: 1 }] }, d,
+        terms(24), (p) => p.backend !== undefined), `a child estimated at ${(0.5 + 2 * smlib + t).toFixed(2)} GiB `
+        + `(0.50 its own, its workers kerne-smlib native 2 x ${smlib.toFixed(2)}, jobs threads 1 x ${t.toFixed(2)})`);
+      assert.equal(childWords({}, division(18, 64 * GiB, {}, 0, terms(24)), terms(24)),
+        'a child estimated at 0.50 GiB (0.50 its own, its pools undeclared)');
+    } finally {
+      for (const [k, v] of [['CHILDREN', saved.c], ['MESH_WORKERS', saved.m]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+test('every corpus check that starts a pool of workers declares its pools (FileCheck\'s pools), so the memory '
+  + 'budget counts them', () => {
+    const dir = new URL('../corpus_checks/', import.meta.url);
+    const missing: string[] = [];
+    for (const name of fs.readdirSync(dir).filter((f) => f.endsWith('.ts'))) {
+      const text = fs.readFileSync(new URL(name, dir), 'utf8');
+      if (!/export const check: FileCheck/.test(text) || !/new KernePool\(/.test(text)) continue;
+      if (!/\n  pools: \(/.test(text)) missing.push(name);
+    }
+    assert.deepEqual(missing, []);
+  });
+
+test('runFiles: a file waits for room while the children\'s estimates, their workers counted, fill the budget',
+  { timeout: 60_000 }, async () => {
+    const saved = { b: process.env.MEM_BUDGET, w: process.env.FIXTURE_POOL_WORKERS, c: process.env.CHILDREN };
+    // (Three children; the files' paths aren't files, so they're estimated at nothing: only the children fill it.)
+    const quick = Array.from({ length: 6 }, (_, k) => ({ path: `q${k}`, job: { ms: 20 } }));
+    const waited = async (workers: number) => {
+      process.env.FIXTURE_POOL_WORKERS = String(workers);
+      return (await runFiles(FIXTURE, check, quick, [], () => {})).waited;
+    };
+    try {
+      process.env.CHILDREN = '3';
+      // 3 children at their own 0.5 GiB fit 2 GiB; with two threads' workers each (1 GiB each at 0.5) they don't, so
+      // files run one at a time, the rest waiting.
+      process.env.MEM_BUDGET = '2';
+      const t = THREAD_WORKER_MEMORY / 2 ** 30;
+      assert.ok(3 * 0.5 <= 2 && 3 * (0.5 + 2 * t) > 2);
+      assert.equal(await waited(0), 0);
+      assert.ok(await waited(2) > 0);
+    } finally {
+      const env = [['MEM_BUDGET', saved.b], ['FIXTURE_POOL_WORKERS', saved.w], ['CHILDREN', saved.c]] as const;
+      for (const [k, v] of env) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }

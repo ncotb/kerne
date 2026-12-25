@@ -6,17 +6,23 @@
 // The largest files are handed out first, so the slowest start early and the rest fill in around them (the log is
 // the same: results still go to the check in file order). Within a memory budget (MEM_BUDGET GiB, default 24): a file
 // starts only while the files running, each estimated at MEM_FACTOR (default 15) x its size (a gzipped file's
-// uncompressed), plus MEM_CHILD_BASE GiB (default 0.5) a child, stay within it, else the largest that fits starts, or
-// none until one ends; a file alone always starts. Largest first alone started the six largest files together, two
-// copies of one 271 MB model among them: 17-19 GiB in the first minute, though no child passed 6 GiB.
+// uncompressed), plus each child's estimate, stay within it, else the largest that fits starts, or none until one
+// ends; a file alone always starts. Largest first alone started the six largest files together, two copies of one
+// 271 MB model among them: 17-19 GiB in the first minute, though no child passed 6 GiB. A child's estimate is its own
+// memory (MEM_CHILD_BASE GiB, default 0.5) and its pools' workers, which the check declares (FileCheck's `pools`):
+// a native backend's worker is a process of its own, outside the child (NATIVE_WORKER_MEMORY), a WebAssembly
+// backend's or a pool of jobs' a thread in it (THREAD_WORKER_MEMORY). A check that starts a pool without declaring it
+// leaves its workers out of the budget (test/runner.test.ts refuses that).
 //
 // The machine is divided so no thread waits for a core: CHILDREN children, each with MESH_WORKERS meshing workers of
 // its own (default: what's left of the threads but one, shared out). CHILDREN defaults to a third of the hardware
 // threads (more gain little: the files' main-thread work and the largest parts set the time), and to no more than fit
-// in memory at CHILD_MEMORY each. A part can still take longer than with one check alone: an Apple M4's 10 cores
-// include 6 efficiency cores, slower than the 4 a lone meshing worker would get (bug24024_slow_import.stp's largest
-// part took 29 s in one run, 64 s in another). So timeouts need room: the pool's default 120 s, not less (that part
-// timed out at 60 s). CHILDREN=0 runs every file in the main process (for debugging and timing).
+// in memory: for a check that declares its pools, as many as fit in the budget at their estimate with room for the
+// largest file's; else at CHILD_MEMORY each in the host's memory. A part can still take longer than with one check
+// alone: an Apple M4's 10 cores include 6 efficiency cores, slower than the 4 a lone meshing worker would get
+// (bug24024_slow_import.stp's largest part took 29 s in one run, 64 s in another). So timeouts need room: the pool's
+// default 120 s, not less (that part timed out at 60 s). CHILDREN=0 runs every file in the main process (for
+// debugging and timing).
 //
 // A check that meshes in its own process, if at all (no worker pool: `inProcess`), gets a child per thread but one
 // instead, as memory allows at its `childMemory` each, and no meshing workers: a third of the threads would leave the
@@ -38,6 +44,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { usableMemory } from '../scripts/host.ts';
 import { idleMs as idleMsOf, shortName } from './corpus.ts';
+import { type BuiltBackend, type RunAs, workerProcesses } from './run_as.ts';
 
 /** A check's per-file part, run in the children. */
 export interface FileCheck<J, R> {
@@ -54,6 +61,51 @@ export interface FileCheck<J, R> {
   inProcess?: boolean;
   /** The memory a child is given room for (default CHILD_MEMORY), from its peak over the corpus. */
   childMemory?: number;
+  /**
+   * The pools its setup starts in each child, given the `meshWorkers` setup is given: for the memory budget, which
+   * counts their workers (above). Every check that starts a pool declares it, its workers as setup computes them.
+   */
+  pools?(meshWorkers: number): ChildPool[];
+}
+
+/**
+ * A pool a check starts in each child: its backend's package (none for a pool of jobs: healing, tidying), the
+ * options it gives the backend where they set its build (`runAs`; by default RUN_AS's), and its workers.
+ */
+export interface ChildPool {
+  /** The backend's package; none for a pool of jobs. */
+  backend?: BuiltBackend;
+  /** The backend's build, where the pool asks one (else RUN_AS's, else each backend's default). */
+  options?: { runAs?: RunAs };
+  /** The pool's workers. */
+  workers: number;
+}
+
+/**
+ * Bytes a native backend's worker process is given room for (it runs outside the child, so the child's own memory
+ * doesn't hold it): the most it holds between requests before the pool recycles it, plus the most one request (the
+ * corpus's largest part) adds to that.
+ */
+export const NATIVE_WORKER_MEMORY: Readonly<Record<BuiltBackend, number>> = {
+  'tess-kerne': 6.5 * 2 ** 30, 'kerne-smlib': 6.5 * 2 ** 30, 'kerne-occt': 6.5 * 2 ** 30,
+};
+
+/**
+ * Bytes a worker thread is given room for in its child (a WebAssembly backend's, recycled once its memory passes the
+ * pool's maxMemoryBytes, or a pool of jobs'), beyond the child's own memory.
+ */
+export const THREAD_WORKER_MEMORY = 0.5 * 2 ** 30;
+
+/** The bytes a child's pools' workers are given room for (above), and each pool's share. */
+export function workerMemory(pools: readonly ChildPool[], processes: (p: ChildPool) => boolean = (p) =>
+  p.backend !== undefined && workerProcesses(p.backend, p.options)): { bytes: number; each: { pool: ChildPool;
+  native: boolean; bytes: number }[] } {
+  const each = pools.map((pool) => {
+    const native = processes(pool);
+    const each = native ? NATIVE_WORKER_MEMORY[pool.backend!] : THREAD_WORKER_MEMORY;
+    return { pool, native, bytes: pool.workers * each };
+  });
+  return { bytes: each.reduce((n, e) => n + e.bytes, 0), each };
 }
 
 /** What a check's file is given: `progress(what)` restarts the child's idle clock, `what` named if it's killed. */
@@ -108,7 +160,7 @@ export function uncompressedSize(p: string): number {
 /**
  * The next file to start (its position in `queue`, file indices largest first), or -1 for none: the first whose
  * estimate fits in what the budget leaves after `inFlight` (the running files' estimates, bytes) and the children's
- * base, any file where nothing runs.
+ * (`childBase` each: a child's estimate, Division's `childBytes`), any file where nothing runs.
  */
 export function admit(queue: readonly number[], estimate: (file: number) => number, inFlight: number, running: number,
   children: number, terms: { budget: number; childBase: number }): number {
@@ -121,23 +173,53 @@ export function admit(queue: readonly number[], estimate: (file: number) => numb
 /** How long (ms) a child that has sent its final stats may take to exit before it's killed (EXIT_GRACE_MS). */
 const exitGrace = () => Number(process.env.EXIT_GRACE_MS ?? 30_000);
 
+/** How the machine is divided: the children, each one's meshing workers, and each one's estimate (bytes). */
+export interface Division {
+  children: number;
+  meshWorkers: number;
+  /** A child's estimate for the budget: MEM_CHILD_BASE and its declared pools' workers (workerMemory). */
+  childBytes: number;
+}
+
 /**
  * How the machine is divided (above): `threads` and `memory` (bytes) the host's, by default this one's; `kind` the
- * check's (FileCheck's `inProcess`, `childMemory`).
+ * check's (FileCheck's `inProcess`, `childMemory`, `pools`); `largest` the largest file's estimate (bytes), which
+ * the budget keeps room for beside the children of a check that declares its pools; `terms` the budget's.
  */
 export function division(threads = os.availableParallelism(), memory = usableMemory(),
-  kind: { inProcess?: boolean; childMemory?: number } = {}):
-  { children: number; meshWorkers: number } {
+  kind: Pick<FileCheck<unknown, unknown>, 'inProcess' | 'childMemory' | 'pools'> = {}, largest = 0,
+  terms = memoryBudget(), processes?: (p: ChildPool) => boolean): Division {
   const room = Math.floor(memory / (kind.childMemory ?? CHILD_MEMORY));
+  const meshWorkersOf = (children: number) => Number(process.env.MESH_WORKERS ?? Math.max(1,
+    Math.floor((threads - 1 - Math.max(1, children)) / Math.max(1, children))));
+  const childBytes = (meshWorkers: number) => terms.childBase
+    + (kind.pools ? workerMemory(kind.pools(meshWorkers), processes).bytes : 0);
   if (kind.inProcess) {
     const children = Math.max(0, Number(process.env.CHILDREN ?? Math.max(1, Math.min(threads - 1, room))));
-    return { children, meshWorkers: 0 };
+    return { children, meshWorkers: 0, childBytes: childBytes(0) };
   }
-  const fallback = Math.max(1, Math.min(Math.floor(threads / 3), room));
+  let fallback = Math.max(1, Math.min(Math.floor(threads / 3), room));
+  // (Declared pools: the most children, up to a third of the threads, whose estimates and the largest file's fit in
+  // the budget and the host's memory.)
+  if (kind.pools) {
+    const cap = Math.min(terms.budget, memory);
+    fallback = Math.max(1, Math.floor(threads / 3));
+    while (fallback > 1 && fallback * childBytes(meshWorkersOf(fallback)) + largest > cap) fallback--;
+  }
   const children = Math.max(0, Number(process.env.CHILDREN ?? fallback));
-  const meshWorkers = Number(process.env.MESH_WORKERS ?? Math.max(1,
-    Math.floor((threads - 1 - Math.max(1, children)) / Math.max(1, children))));
-  return { children, meshWorkers };
+  const meshWorkers = meshWorkersOf(children);
+  return { children, meshWorkers, childBytes: childBytes(meshWorkers) };
+}
+
+/** A child's estimate in words, for the runner's line: its own memory and each pool's workers. */
+export function childWords(kind: Pick<FileCheck<unknown, unknown>, 'pools'>, d: Division,
+  terms: { childBase: number }, processes?: (p: ChildPool) => boolean): string {
+  const gib = (n: number) => (n / 2 ** 30).toFixed(2);
+  const pools = workerMemory(kind.pools?.(d.meshWorkers) ?? [], processes).each.map((e) =>
+    `${e.pool.backend ?? 'jobs'} `
+    + `${e.native ? 'native' : 'threads'} ${e.pool.workers} x ${gib(e.bytes / Math.max(1, e.pool.workers))}`);
+  return `a child estimated at ${gib(d.childBytes)} GiB (${gib(terms.childBase)} its own`
+    + `${kind.pools ? pools.length ? `, its workers ${pools.join(', ')}` : ', no workers' : ', its pools undeclared'})`;
 }
 
 /**
@@ -154,20 +236,23 @@ export async function initAll(pools: Record<string, { init(): Promise<unknown> }
 
 /**
  * Runs `check` (exported by the module at `moduleUrl`, the caller's `import.meta.url`) over the files, each with its
- * job, and gives `merge` each file's result (or the error it threw, or its child's crash) in file order. `args` are
+ * job, and gives `merge` each file's result (or the error it threw, or its child's crash) in file order; returns how
+ * the machine was divided, and how many files waited for room in the budget (`waited`). `args` are
  * given to setup (the check's command line, so children read it as the main process does). A file that threw or
  * crashed is the check's failure, not a finding (a check catches what the data does to it): when the files are done,
  * those are named on standard error and the process's exit code set to 1, so a run in which files didn't run is never
  * taken for a clean one.
  */
 export async function runFiles<J, R>(moduleUrl: string, check: FileCheck<J, R>, files: { path: string; job: J }[],
-  args: string[], merge: (path: string, r: { result: R } | { error: string }) => void): Promise<void> {
+  args: string[], merge: (path: string, r: { result: R } | { error: string }) => void):
+  Promise<Division & { waited: number }> {
   const failed: string[] = [];
-  await runAll(moduleUrl, check, files, args, (path, r) => {
+  const d = await runAll(moduleUrl, check, files, args, (path, r) => {
     if ('error' in r) failed.push(shortName(path));
     merge(path, r);
   });
   failedFiles(failed, files.length);
+  return d;
 }
 
 /** Names the files that failed on standard error and sets the exit code to 1, if any did. */
@@ -179,8 +264,13 @@ export function failedFiles(failed: readonly string[], of: number): void {
 }
 
 async function runAll<J, R>(moduleUrl: string, check: FileCheck<J, R>, files: { path: string; job: J }[],
-  args: string[], merge: (path: string, r: { result: R } | { error: string }) => void): Promise<void> {
-  const { children, meshWorkers } = division(undefined, undefined, check);
+  args: string[], merge: (path: string, r: { result: R } | { error: string }) => void):
+  Promise<Division & { waited: number }> {
+  // The files' sizes, for the budget (a path that isn't a file counts as empty), and the division by them.
+  const sizes = files.map((f) => uncompressedSize(f.path));
+  const terms = memoryBudget(), estimate = (k: number) => terms.factor * sizes[k]!;
+  const d = division(undefined, undefined, check, sizes.reduce((m, n) => Math.max(m, terms.factor * n), 0), terms);
+  const { children, meshWorkers } = d;
   const peak = new Peak();
   if (children === 0) {
     await check.setup?.({ meshWorkers, args });
@@ -195,20 +285,18 @@ async function runAll<J, R>(moduleUrl: string, check: FileCheck<J, R>, files: { 
     await check.teardown?.();
     peak.note(process.resourceUsage().maxRSS * 1024, files.at(-1)?.path);
     peak.report(children, meshWorkers);
-    return;
+    return { ...d, waited: 0 };
   }
   const done: ({ result: R } | { error: string } | undefined)[] = new Array(files.length);
   let delivered = 0;
-  // The files still to start, largest first (a path that isn't a file counts as empty), and the budget's state: the
-  // running files' estimates, children waiting for room, files that waited.
-  const sizes = files.map((f) => uncompressedSize(f.path));
+  // The files still to start, largest first, and the budget's state: the running files' estimates, children waiting
+  // for room, files that waited.
   const queue = sizes.map((n, k) => [n, k] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, k]) => k);
-  const terms = memoryBudget(), estimate = (k: number) => terms.factor * sizes[k]!;
   let inFlight = 0, runningFiles = 0;
   const waiting: (() => void)[] = [];
   const held = new Set<number>();
   process.stderr.write(`runner: memory budget ${(terms.budget / 2 ** 30).toFixed(1)} GiB, a file estimated at `
-    + `${terms.factor} x its uncompressed size, ${(terms.childBase / 2 ** 30).toFixed(2)} GiB a child\n`);
+    + `${terms.factor} x its uncompressed size, ${childWords(check, d, terms)}\n`);
   const idleMs = idleMsOf(), retried = new Set<number>();
   const deliver = () => {
     while (delivered < files.length && done[delivered]) {
@@ -254,7 +342,8 @@ async function runAll<J, R>(moduleUrl: string, check: FileCheck<J, R>, files: { 
       };
       const give = () => {
         if (!queue.length) { c.send({ type: 'end' }); return; }
-        const at = admit(queue, estimate, inFlight, runningFiles, children, terms);
+        const at = admit(queue, estimate, inFlight, runningFiles, children, { budget: terms.budget,
+          childBase: d.childBytes });
         // (A file waited when it was next in line and didn't fit; counted once.)
         if (at !== 0) held.add(queue[0]!);
         if (at < 0) {
@@ -332,6 +421,7 @@ async function runAll<J, R>(moduleUrl: string, check: FileCheck<J, R>, files: { 
   deliver();
   if (held.size) process.stderr.write(`runner: ${held.size} files waited for room in the memory budget\n`);
   peak.report(children, meshWorkers);
+  return { ...d, waited: held.size };
 }
 
 /** The largest peak resident memory of a process running files, and the file it rose to it on, for sizing CHILDREN. */
