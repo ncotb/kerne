@@ -59,6 +59,7 @@ function sourceId(x: number | undefined): number {
   return x;
 }
 
+/** How a BrepBuilder assigns fresh ids and joins a curve-bounded face's segments. */
 export interface BuilderOptions {
   /**
    * The least fresh id (above the file's largest id, so never a real entity's), for baked copies, the canonical form's
@@ -86,6 +87,11 @@ export const SURFACE_CURVES: Partial<Record<number, readonly number[]>> = {
 /** A builder item: written as a row, or (a transform or an instance) kept to be baked by `finish`. */
 type ItemInfo = { row: number } | { pending: Item };
 
+/**
+ * Builds a part's model row by row: geometry, then topology referring to it by the indices the `add` methods return,
+ * then items; `finish` writes the buffer (canonical, B-splines clamped, transforms baked). A reference to a row not yet
+ * added throws NotAddedError, a malformed row RangeError: both the caller's bugs.
+ */
 export class BrepBuilder {
   /** What `finish` said of the source while baking (a transform it refused, a p-curve left out); set by each call. */
   diagnostics: BrepDiagnostic[] = [];
@@ -347,11 +353,13 @@ export class BrepBuilder {
     return this.row('surface', { kind: SURFACE_KIND[s.kind], real, int, id });
   }
 
+  /** A vertex; its index among those added. */
   addVertex(v: Vertex): number {
     if (v.point.length !== 3) throw new RangeError(`vertex ${this.counts.vertex}: a point of ${v.point.length}`);
     return this.row('vertex', { point: v.point, tolerance: opt(v.tolerance), id: this.sid(v.id) });
   }
 
+  /** An edge between added vertices, on an added 3D curve; its index among the edges added. */
   addEdge(e: Edge): number {
     const what = `edge ${this.edges.length}`;
     if (e.curve !== undefined) this.curveRef(e.curve, 3, what);
@@ -388,6 +396,7 @@ export class BrepBuilder {
     return this.faces.length - 1;
   }
 
+  /** A shell of added faces; its index among the shells added. */
   addShell(s: Shell): number {
     for (const u of s.faces) this.check('face', u.face, `shell ${this.shells.length}`);
     if (SHELL_DECLARED[s.declared ?? s.kind] === undefined) {
@@ -398,6 +407,7 @@ export class BrepBuilder {
     return this.shells.length - 1;
   }
 
+  /** A body of added shells (a wire's: added edges); its index among the bodies added. */
   addBody(b: Body): number {
     for (const m of b.members) this.check(b.kind === 'wire' ? 'edge' : 'shell', m.ref, `body ${this.bodies.length}`);
     if (BODY_KIND[b.kind] === undefined) throw new RangeError(`body ${this.bodies.length}: kind ${b.kind}`);

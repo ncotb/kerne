@@ -54,8 +54,6 @@ const sayTo = (warn: Warn, text: string, severity: 'error' | 'warning' | 'info',
 /** Items that carry nothing of the part's geometry: skipped without a word. */
 const SILENT = ['AXIS2_PLACEMENT_3D', 'AXIS2_PLACEMENT_2D', 'MAPPED_ITEM', 'STYLED_ITEM', 'TEXT_LITERAL',
   'COMPOSITE_TEXT', 'DRAUGHTING_CALLOUT', 'ANNOTATION_OCCURRENCE', 'CARTESIAN_TRANSFORMATION_OPERATOR'];
-/** Up to this many ids in a repeated problem's diagnostic. */
-const MAX_IDS = 5;
 
 type Scale = [number, number];
 const ONE: Scale = [1, 1];
@@ -142,7 +140,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
   /** Seams whose p-curves couldn't be given to their uses (edge and surface positions), counted once each. */
   const seamsMet = new Set<string>();
 
-  // Problems seen many times are said once, with a count and the first few ids.
+  // Problems seen many times are said once, with a count and every id (the words name the first few).
   // (Keyed by the problem's data.)
   const problems = new Map<string, { problem: BrepProblem; n: number; ids: number[];
     severity: 'error' | 'warning' | 'info' }>();
@@ -150,7 +148,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     const key = JSON.stringify(problem);
     const x = problems.get(key) ?? { problem, n: 0, ids: [], severity };
     x.n++;
-    if (x.ids.length < MAX_IDS && p >= 0) x.ids.push(r.id(p));
+    if (p >= 0) x.ids.push(r.id(p));
     problems.set(key, x);
     return undefined;
   };
@@ -565,6 +563,8 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
 
   /** Per EDGE_CURVE: its row, and its p-curves (PCURVE positions) for the coedges of faces on their surfaces. */
   const edges = new Map<number, { row: number; pcurves: number[] } | null>();
+  /** Each edge row's start and end vertex rows, as added. */
+  const edgeEnds: [number | undefined, number | undefined][] = [];
   function edge(p: number): { row: number; pcurves: number[] } | undefined {
     const known = edges.get(p);
     if (known !== undefined) return known ?? undefined;
@@ -582,6 +582,7 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     const spec: Edge = { sameSense: bool(p, 'same_sense'), id: id(p), ...(c !== undefined ? { curve: c } : {}),
       ...(start !== undefined ? { start } : {}), ...(end !== undefined ? { end } : {}) };
     const out = { row: b.addEdge(spec), pcurves };
+    edgeEnds[out.row] = [start, end];
     count('edge');
     edges.set(p, out);
     return out;
@@ -668,6 +669,22 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
     return side > 0 ? rows[0] : rows[1];
   }
 
+  /**
+   * Whether a loop's coedges chain: each ends at the vertex row the next starts at (rows are per VERTEX_POINT), where
+   * both are known; as validateBrep's brep.loopOpen reads a loop.
+   */
+  function chains(coedges: readonly Coedge[]): boolean {
+    const ends = (c: Coedge) => {
+      const e = edgeEnds[c.edge]!;
+      return c.orientation === 'reversed' ? [e[1], e[0]] : e;
+    };
+    for (let j = 0; j < coedges.length; j++) {
+      const end = ends(coedges[j]!)[1], start = ends(coedges[(j + 1) % coedges.length]!)[0];
+      if (end !== undefined && start !== undefined && end !== start) return false;
+    }
+    return true;
+  }
+
   function loop(bound: number, surfaceP: number, hasOuter: boolean, faceSame: boolean):
     Loop | undefined {
     const l = r.ref(bound, 'bound');
@@ -699,6 +716,9 @@ export function stepBrep(r: Reader, items: number[], o: StepBrepOptions, warn: W
           ...(pcurve !== undefined ? { pcurve } : {}), ...(oe !== q ? { id: id(oe) } : {}) });
       }
       if (!coedges.length) return note({ kind: 'loopEmpty' }, bound);
+      // (A loop whose edges, as read, don't meet at one vertex where each ends and the next starts: the file's, said
+      // here, where cad-brep's validateBrep would only say brep.loopOpen.)
+      if (!chains(coedges)) note({ kind: 'loopNotChained' }, bound);
       for (const c of coedges) if (c.pcurve !== undefined) seamUses.push(c);
       return { kind: 'edge', coedges, ...base };
     }

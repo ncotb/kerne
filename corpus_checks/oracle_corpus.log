@@ -1,6 +1,7 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 5.9; speed 6062 on 1 thread, 75395 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.9; speed 5872 on 1 thread, 76244 on 18
 runner: IDLE_MS=0, the watchdog off
-517 files (0 over the size limit), 3258 parts, 85917 faces; the oracle 414.7 s, today's 52.5 s
+builds: kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+517 files (0 over the size limit), 3258 parts, 85917 faces; the oracle 325.3 s, today's 52.3 s
 
 Coverage (every face of every part), by surface kind:
    26924  plane       trusted
@@ -216,12 +217,12 @@ Against today's area oracle (area-oracle.ts):
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #816
             gkv311-opencascade-dataset/step/trj2_io1-ct-203.stp #1242 face #999
     1279  both trust, areas agree (vertices off their curves)
-            gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #5075: 1.2885490326694018 vs 1.2885489756037383 (+/- 5.6e-8, vertex gap 8.6e-8, OCCT 1.2885464772593296)
-            gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #5099: 1.2885490313643995 vs 1.2885489742987002 (+/- 5.6e-8, vertex gap 8.6e-8, OCCT 1.2885511791189843)
+            gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #5075: 1.2885490326694018 vs 1.2885489756037383 (+/- 5.6e-8, vertex gap 8.6e-8, OCCT 1.2885464772593294)
+            gkv311-opencascade-dataset/step/trj7_k1-ec-214.stp #6446 face #5099: 1.2885490313643995 vs 1.2885489742987002 (+/- 5.6e-8, vertex gap 8.6e-8, OCCT 1.288551179118984)
             gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13456 face #920: 133073.7446439285 vs 133073.77708360687 (+/- 0.00018, vertex gap 0.00025, OCCT 133073.95316395664)
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp #390426 face #390564: 46412.46944809081 vs 46412.46944846404 (+/- 3.7e-7, vertex gap 0.000015, OCCT 46412.46944809873)
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp #389484 face #389622: 46412.47289709881 vs 46412.47289747593 (+/- 3.7e-7, vertex gap 0.000015, OCCT 46412.47289711509)
-            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #389484 face #389673: 1539.6594362482272 vs 1539.659435873984 (+/- 3.7e-7, vertex gap 0.000015, OCCT 1539.6582865701666)
+            gkv311-opencascade-dataset/step/bug32314_corrupted.stp #389484 face #389673: 1539.659436248227 vs 1539.659435873984 (+/- 3.7e-7, vertex gap 0.000015, OCCT 1539.6582865701666)
      270  ours trusts, today's doesn't (its error)
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504
@@ -252,11 +253,11 @@ Against today's area oracle (area-oracle.ts):
             gkv311-opencascade-dataset/step/OCC8229.stp #5 face #1198
       11  both trust, areas DISAGREE within the tolerance strip, OCCT nearer ours
             gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #11008: 423.3609965469186 vs 423.3609328536468 (+/- 0.0000093, vertex gap 3.1e-12, OCCT 423.36099654695886)
-            gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #37172: 201.43126781005066 vs 201.43137657168737 (+/- 0.000083, vertex gap 6.3e-12, OCCT 201.4312678100268)
-            gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #38383: 379.07034393172756 vs 379.07044589985486 (+/- 0.000055, vertex gap 5.9e-11, OCCT 379.061775718117)
+            gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #37172: 201.4312678100508 vs 201.43137657168737 (+/- 0.000083, vertex gap 6.3e-12, OCCT 201.43126781002675)
+            gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #38383: 379.0703439317277 vs 379.07044589985486 (+/- 0.000055, vertex gap 5.9e-11, OCCT 379.061775718117)
             gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #39072: 201.43126781626606 vs 201.43137657795614 (+/- 0.000083, vertex gap 8.7e-12, OCCT 201.43126781637255)
-            gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #40412: 197.7453464892096 vs 197.74537506539835 (+/- 0.0000078, vertex gap 9.7e-12, OCCT 197.74534648909122)
-            gkv311-opencascade-dataset/step/bug30014.stp #41105 face #53376: 140.3007723018664 vs 140.30071872357178 (+/- 1.2e-10, vertex gap 8.7e-10, OCCT 140.38189182729144)
+            gkv311-opencascade-dataset/step/r0901_ec.stp #11 face #40412: 197.7453464892096 vs 197.74537506539835 (+/- 0.0000078, vertex gap 9.7e-12, OCCT 197.74534648909128)
+            gkv311-opencascade-dataset/step/bug30014.stp #41105 face #53376: 140.3007723018664 vs 140.30071872357178 (+/- 1.2e-10, vertex gap 8.7e-10, OCCT 140.381891827289)
        8  ours trusts, today's doesn't (no-loops)
             gkv311-opencascade-dataset/step/bug32314_corrupted.stp #392938 face #393024
             gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #1361 face #1364
@@ -265,12 +266,12 @@ Against today's area oracle (area-oracle.ts):
             gkv311-opencascade-dataset/step/pr1sy.stp #293 face #206
             gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp #1499 face #1489
        7  both trust, areas DISAGREE, OCCT nearer ours
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14375 face #19809: 132.27913567648315 vs 132.27921135534658 (+/- 5.7e-11, vertex gap 4.4e-9, OCCT 132.27913566963326)
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11555 face #18681: 198.81683433371288 vs 198.81736164631536 (+/- 1.5e-11, vertex gap 4.1e-10, OCCT 198.81683433377643)
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11305 face #18581: 147.15360462148513 vs 147.15370833865174 (+/- 1.4e-10, vertex gap 4.7e-10, OCCT 147.15360283461376)
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10975 face #18449: 118.6042995510376 vs 118.6040679866516 (+/- 2.7e-11, vertex gap 9.0e-10, OCCT 118.60429955126091)
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10930 face #18431: 132.27913525617637 vs 132.2792109348029 (+/- 4.1e-10, vertex gap 4.1e-10, OCCT 132.2791352476885)
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10775 face #18369: 147.15360462126046 vs 147.15370833854988 (+/- 6.1e-12, vertex gap 4.7e-10, OCCT 147.15360283479038)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14375 face #19809: 132.27913567647704 vs 132.27921135534658 (+/- 5.7e-11, vertex gap 4.4e-9, OCCT 132.27913566963332)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11555 face #18681: 198.81683433371308 vs 198.81736164631536 (+/- 1.5e-11, vertex gap 4.1e-10, OCCT 198.81683433377648)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11305 face #18581: 147.15360462128277 vs 147.15370833865174 (+/- 1.4e-10, vertex gap 4.7e-10, OCCT 147.15360283461376)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10975 face #18449: 118.60429955103457 vs 118.6040679866516 (+/- 2.7e-11, vertex gap 9.0e-10, OCCT 118.60429955126091)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10930 face #18431: 132.27913525617637 vs 132.2792109348029 (+/- 4.1e-10, vertex gap 4.1e-10, OCCT 132.27913524768874)
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10775 face #18369: 147.15360462115916 vs 147.15370833854988 (+/- 6.1e-12, vertex gap 4.7e-10, OCCT 147.1536028347904)
        6  today's trusts, ours doesn't (noConvergence)
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1406 face #1481
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #1406 face #1533
@@ -279,7 +280,7 @@ Against today's area oracle (area-oracle.ts):
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #13 face #16
             gkv311-opencascade-dataset/step/trj3_s1-md-214.stp #13 face #53
        4  both trust, areas DISAGREE within the tolerance strip, OCCT nearer today's
-            gkv311-opencascade-dataset/step/bug30014.stp #41105 face #107300: 140.30076690213005 vs 140.30071332396915 (+/- 1.2e-10, vertex gap 2.1e-9, OCCT 140.2176748516884)
+            gkv311-opencascade-dataset/step/bug30014.stp #41105 face #107300: 140.30076690213005 vs 140.30071332396915 (+/- 1.2e-10, vertex gap 2.1e-9, OCCT 140.21767485168795)
             gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #4521: 0.6380108378161606 vs 0.63801232882623 (+/- 7.7e-15, vertex gap 2.2e-13, OCCT 0.6380118318234647)
             gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #12576: 0.6380108378189266 vs 0.6380123288261524 (+/- 1.4e-13, vertex gap 1.8e-13, OCCT 0.6380118318234645)
             gkv311-opencascade-dataset/step/bug23202_Leuchte.stp #29007 face #21877: 0.6380108378164733 vs 0.6380123288261705 (+/- 1.5e-13, vertex gap 1.4e-13, OCCT 0.6380118318234722)
@@ -295,11 +296,11 @@ Against today's area oracle (area-oracle.ts):
             gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2757 face #17901
        1  ours trusts, today's doesn't (sphere-side)
             gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp #2080 face #803
-  the largest agreeing difference: 9.52e-7 (gkv311-opencascade-dataset/step/bug33398.step #13688 face #185)
+  the largest agreeing difference: 9.52e-7 (gkv311-opencascade-dataset/step/bug33398.step #13688 face #184)
 
 Against OCCT's measures, where ours is trusted and OCCT's valid:
-   25778  plane       within 1e-6
-   18750  cylinder    within 1e-6
+   25788  plane       within 1e-6
+   20981  cylinder    within 1e-6
     3678  cone        within 1e-6
     2709  torus       within 1e-6
     1758  bspline     within 1e-6
@@ -310,7 +311,7 @@ Against OCCT's measures, where ours is trusted and OCCT's valid:
      396  plane       within 0.01
      371  bspline     within 1e-4
      355  cylinder    within 0.01
-     348  cylinder    within 1e-4
+     349  cylinder    within 1e-4
      343  sphere      within 1e-4
      306  extrusion   within 0.01
      143  extrusion   within 1e-4
@@ -325,8 +326,8 @@ Against OCCT's measures, where ours is trusted and OCCT's valid:
        9  plane       past 0.01
        9  torus       within 0.01
        2  bspline     past 0.01
-  relative difference of the area: <= 1e-12: 45583, <= 1e-9: 5226, <= 1e-6: 4003, <= 1e-4: 2069, <= 1e-2: 1734, <= 1e-1: 45, <= inf: 9
-  of the perimeter, planes only: <= 1e-12: 25783, <= 1e-9: 457, <= 1e-6: 380, <= 1e-4: 253, <= 1e-2: 29, <= 1e-1: 2, <= inf: 4
+  relative difference of the area: <= 1e-12: 47830, <= 1e-9: 5221, <= 1e-6: 4002, <= 1e-4: 2070, <= 1e-2: 1734, <= 1e-1: 45, <= inf: 9
+  of the perimeter, planes only: <= 1e-12: 25794, <= 1e-9: 456, <= 1e-6: 380, <= 1e-4: 253, <= 1e-2: 29, <= 1e-1: 2, <= inf: 4
 
 OCCT's measure more than 1 % off ours, by its own mesh:
       31  sphere      its mesh nearer ours
@@ -362,72 +363,72 @@ OCCT's measure more than 1 % off ours, by its own mesh:
             gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504: ours 20976.735, OCCT's 15321.868, its mesh 15311.532
 
 The trust rule with the boundary's bound against the rule before it (no flags, the error alone): faces newly trusted or refused, by the nearer of OCCT's and SMLib's measures:
-    3241  newly refused: cylinder    the nearer measure within 1e-6
+    3235  newly refused: cylinder    the nearer measure within 1e-6
     2188  newly refused: cylinder    the nearer measure within 1e-9
-    1467  newly trusted: bspline     the nearer measure within 1e-6
-     732  newly trusted: bspline     the nearer measure within 1e-9
+    1462  newly trusted: bspline     the nearer measure within 1e-6
+     733  newly trusted: bspline     the nearer measure within 1e-9
      617  newly trusted: extrusion   the nearer measure within 1e-9
-     575  newly refused: cylinder    the nearer measure within 1e-4
-     485  newly refused: torus       the nearer measure within 1e-6
+     581  newly refused: cylinder    the nearer measure within 1e-4
+     480  newly refused: torus       the nearer measure within 1e-6
      477  newly refused: bspline     the nearer measure within 1e-6
      461  newly refused: cone        the nearer measure within 1e-6
      386  newly refused: plane       the nearer measure within 1e-6
      379  newly refused: plane       the nearer measure within 1e-9
-     372  newly trusted: extrusion   the nearer measure within 1e-6
+     369  newly trusted: extrusion   the nearer measure within 1e-6
      356  newly refused: cone        the nearer measure within 1e-4
      327  newly refused: bspline     the nearer measure within 1e-4
-     207  newly refused: torus       the nearer measure within 1e-9
      206  newly refused: plane       the nearer measure within 1e-4
-     191  newly refused: sphere      the nearer measure within 1e-6
+     206  newly refused: torus       the nearer measure within 1e-9
+     189  newly refused: sphere      the nearer measure within 1e-6
      173  newly refused: cone        the nearer measure within 1e-2
             gkv311-opencascade-dataset/step/bug32745_pmi1.stp #791 face #291: 6.760020011189753 vs 6.75772713528801, boundary 0.000991
             gkv311-opencascade-dataset/step/bug32745_pmi1.stp #791 face #581: 6.760020011189487 vs 6.757727135288148, boundary 0.000991
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #324164 face #323301: 4.484784398371253 vs 4.4843143858715635, boundary 0.00364
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #324164 face #170938: 4.484784398371206 vs 4.484314385871499, boundary 0.00364
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #324164 face #323301: 4.484784398371238 vs 4.484314385871564, boundary 0.00364
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #324164 face #170938: 4.484784398371199 vs 4.4843143858714996, boundary 0.00364
             gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #16409: 20.26306734558404 vs 20.259913235834496, boundary 0.0194
-            gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #16420: 20.263067345584044 vs 20.259913235834496, boundary 0.0194
+            gkv311-opencascade-dataset/step/sp7_04-do-242.stp #17823 face #16420: 20.26306734558404 vs 20.259913235834496, boundary 0.0194
      153  newly refused: bspline     the nearer measure within 1e-2
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #14: 5490.160933006111 vs 5488.544408213709, 5487.917244143194, boundary 11.4
-            gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #2612: 5490.160933028081 vs 5488.544408237606, 5487.917244164594, boundary 11.4
-            gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #319: 7.951037253323186 vs 7.975683677421095, 7.953339286089996, boundary 0.0157
-            gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #589: 173.47171325176222 vs 181.66584249502364, 173.541240287291, boundary 0.0185
-            gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #698: 173.46413864935798 vs 170.97838183521952, 173.5321688652318, boundary 0.0185
-            gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #765: 7.950979817770828 vs 7.768600066152765, 7.953974709734365, boundary 0.0186
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #14: 5490.160933006111 vs 5488.544408213709, 5487.917244143204, boundary 11.4
+            gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 face #2612: 5490.160933028081 vs 5488.544408237606, 5487.917244164625, boundary 11.4
+            gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #319: 7.951037253323186 vs 7.975683677421095, 7.953339286089986, boundary 0.0157
+            gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #589: 173.47171325176222 vs 181.66584249502364, 173.54124028729112, boundary 0.0185
+            gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #698: 173.46413864935798 vs 170.97838183521952, 173.53216886523157, boundary 0.0185
+            gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #765: 7.950979817770828 vs 7.768600066152765, 7.953974709734347, boundary 0.0186
      137  newly refused: bspline     the nearer measure within 1e-9
      133  newly refused: cone        the nearer measure within 1e-9
      126  newly refused: sphere      the nearer measure within 1e-4
-     110  newly refused: torus       the nearer measure within 1e-4
+     116  newly refused: torus       the nearer measure within 1e-4
      109  newly trusted: revolution  the nearer measure within 1e-9
-      90  newly trusted: bspline     the nearer measure within 1e-4
-      84  newly trusted: extrusion   the nearer measure within 1e-4
+      94  newly trusted: bspline     the nearer measure within 1e-4
+      87  newly trusted: extrusion   the nearer measure within 1e-4
       83  newly refused: cylinder    the nearer measure within 1e-2
-            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #8554: 176.77246275863527 vs 174.13505531864303, 176.60085592625344, boundary 0.172
-            gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489 face #1446: 0.7835527412118384 vs 0.7833296881799832, 0.6470034934961595, boundary 0.000630
+            gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #8554: 176.77246275863527 vs 174.13505531864305, 176.60090917516342, boundary 0.172
+            gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489 face #1446: 0.7835527412118384 vs 0.7833296881799832, 0.6469985516339208, boundary 0.000630
             gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2126 face #2055: 8455.385670661119 vs 8454.285981276253, boundary 0.0910
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #17100 face #20899: 248.8390283444272 vs 248.91004959315902, boundary 0.315
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14210 face #19743: 4.199723698639538 vs 4.200951171859724, boundary 0.00429
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14210 face #19743: 4.199723698639539 vs 4.2009511718597246, boundary 0.00429
             gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12590 face #19095: 7.481499361240403 vs 7.484188335938067, boundary 0.00177
       68  newly refused: plane       the nearer measure within 1e-2
             gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #309: 0.00006901274121713767 vs 0.000069422927297981, boundary 0.000138
             gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #318: 0.00006901274121723141 vs 0.00006942292729793012, boundary 0.000138
-            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #1606: 2.1514147347641965 vs 2.147964790748694, 2.149141433322784, boundary 0.00393
-            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #2057: 2.151414734764244 vs 2.1479647907465553, 2.149141434111659, boundary 0.00393
-            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #3039: 2.151422260667637 vs 2.1489632323521413, 2.149144350923363, boundary 0.00393
-            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #3184: 2.151422260667741 vs 2.148963232960586, 2.1491443512008335, boundary 0.00393
-      30  newly refused: sphere      the nearer measure within 1e-9
+            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #1606: 2.1514147347641965 vs 2.147964790748694, 2.1491414333227814, boundary 0.00393
+            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #2057: 2.151414734764244 vs 2.1479647907465553, 2.149141434111688, boundary 0.00393
+            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #3039: 2.151422260667637 vs 2.1489632323521484, 2.149144350923372, boundary 0.00393
+            gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827 face #3184: 2.151422260667741 vs 2.1489632329606057, 2.14914435120083, boundary 0.00393
+      32  newly refused: sphere      the nearer measure within 1e-9
       28  newly trusted: revolution  the nearer measure within 1e-6
       14  newly refused: revolution  the nearer measure within 1e-6
       12  newly trusted: revolution  the nearer measure within 1e-4
       11  newly refused: sphere      the nearer measure within 1e-2
-            gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2126 face #1885: 2421.26054793573 vs 2421.7165138770706, boundary 0.0316
-            gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2126 face #1970: 2421.2603125423484 vs 2422.694705929859, boundary 0.00877
-            nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp #14149 face #9598: 13.080630478135163 vs 13.100237884388346, boundary 0.0000630
-            nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp #14149 face #11067: 8.157745920915204 vs 8.178402770726667, boundary 0.0000335
-            nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp #14149 face #11222: 8.15774592091509 vs 8.178402776298604, boundary 0.0000335
-            nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_04_asme1_rd.stp #14149 face #9598: 13.080630478135163 vs 13.100237884388346, boundary 0.0000630
+            gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2126 face #1885: 2421.26054793573 vs 2421.7165138770674, boundary 0.0316
+            gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp #2126 face #1970: 2421.2603125423484 vs 2422.694705929867, boundary 0.00877
+            nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp #14149 face #9598: 13.080630478135163 vs 13.100237884388328, boundary 0.0000630
+            nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp #14149 face #11067: 8.157745920915204 vs 8.178402770726649, boundary 0.0000335
+            nist-pmi-models/NIST_MBE_PMI_CTC_Definitions/NIST_MBE_PMI_CTC_Definitions/nist_ctc_04_asme1_rd.stp #14149 face #11222: 8.15774592091509 vs 8.178402776298565, boundary 0.0000335
+            nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/AP203 geometry only/nist_ctc_04_asme1_rd.stp #14149 face #9598: 13.080630478135163 vs 13.100237884388328, boundary 0.0000630
        8  newly trusted: torus       the nearer measure within 1e-9
        7  newly refused: cylinder    the nearer measure past 1e-2
-            nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1203: 0.16144709291405832 vs 0.15568112530998482, boundary 0.0103
+            nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1203: 0.16144709291405832 vs 0.15568112530998487, boundary 0.0103
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1205: 0.021246273259903768 vs 0.020740409610858428, boundary 0.000717
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1209: 0.17931704451894576 vs 0.1750475910780186, boundary 0.0104
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1211: 0.02675644316570716 vs 0.026119384995094974, boundary 0.000751
@@ -435,10 +436,10 @@ The trust rule with the boundary's bound against the rule before it (no flags, t
             nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_11_asme1_ap242-e2.stp #466 face #1229: 0.08571301126575154 vs 0.08367222528323358, boundary 0.00603
        5  newly refused: extrusion   the nearer measure within 1e-4
        4  newly refused: torus       the nearer measure within 1e-2
-            gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4623: 26.337227778967012 vs 26.340439318422305, 26.34427430449635, boundary 0.122
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #78193 face #77610: 129.46691913909703 vs 129.48121131480204, boundary 0.000301
+            gkv311-opencascade-dataset/step/OCC5157.stp #11 face #4623: 26.337227778967012 vs 26.340439318422305, 26.34427430449619, boundary 0.122
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #78193 face #77610: 129.46691913909703 vs 129.48121131480207, boundary 0.000301
             gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #607: 81.21871232845436 vs 81.22853644461925, boundary 0.0226
-            gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #709: 81.21871232685608 vs 81.22853644521446, boundary 0.0226
+            gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 face #709: 81.2187123268561 vs 81.22853644521446, boundary 0.0226
        3  newly refused: extrusion   the nearer measure within 1e-6
        3  newly refused: plane       the nearer measure past 1e-2
             gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp #27964 face #21363: 0.00033252543634197033 vs 0.00033680200689310575, boundary 0.000665
@@ -447,30 +448,30 @@ The trust rule with the boundary's bound against the rule before it (no flags, t
        3  newly refused: revolution  the nearer measure within 1e-4
        3  newly refused: sphere      the nearer measure past 1e-2
             gkv311-opencascade-dataset/step/trj3_s1-ct-203.stp #2255 face #1939: 10788.75519457314 vs 34449.91600850475, boundary 0.0358
-            gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10152: 3.2016119861518133 vs 2.9238188826033693, boundary 0.000340
+            gkv311-opencascade-dataset/step/bug24383_224013.stp #11 face #10152: 3.2016119861518133 vs 2.923818114967935, boundary 0.000340
             gkv311-opencascade-dataset/step/trj3_s1-ct-214.stp #2221 face #1905: 10788.75519457314 vs 34449.91600850475, boundary 0.0358
        1  newly refused: torus       the nearer measure past 1e-2
-            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10885 face #18413: 5.615829034000288 vs 5.895445350603827, boundary 0.00103
+            gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #10885 face #18413: 5.615829034000257 vs 5.895445350603924, boundary 0.00103
        1  newly trusted: bspline     the nearer measure no measure
             gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1295: 593.4014989417603 vs , boundary 1.58e-11
 
 Faces judged (trusted) at each threshold, of 85917: 0.000001: 60923 (before the bound 67949); 0.0001: 69876 (before the bound 67952); 0.001: 78358 (before the bound 67952)
 
 Free-form faces against OCCT's and SMLib's measures, past 1e-4 by OCCT's mesh:
-    4753  not trusted (projectedBoundary): within 1e-6 of SMLib's measure only
-    3474  not trusted (projectedBoundary): within 1e-4 of a measure
-    2280  not trusted (projectedBoundary): within 1e-6 of both measures
-    1632  trusted: within 1e-6 of both measures
-    1372  not trusted (projectedBoundary): within 1e-6 of OCCT's measure only
-     817  not trusted (projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
+    4746  not trusted (projectedBoundary): within 1e-6 of SMLib's measure only
+    3480  not trusted (projectedBoundary): within 1e-4 of a measure
+    2283  not trusted (projectedBoundary): within 1e-6 of both measures
+    1630  trusted: within 1e-6 of both measures
+    1369  not trusted (projectedBoundary): within 1e-6 of OCCT's measure only
+     818  not trusted (projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
             gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1900 face #2795: ours 3.024894580 (+/- 0.0047), OCCT's 3.025828560, SMLib's 3.025831873, OCCT's mesh 3.0775711
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #40: ours 63.52567387 (+/- 0.35), OCCT's 63.55174185, SMLib's 63.55234867, OCCT's mesh 64.196513
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #134: ours 63.52614008 (+/- 0.35), OCCT's 63.54041756, SMLib's 63.55310403, OCCT's mesh 64.161768
-            gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #138: ours 63.11269145 (+/- 0.77), OCCT's 62.69655757, SMLib's 63.19105407, OCCT's mesh 61.362687
+            gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #138: ours 63.11269145 (+/- 0.77), OCCT's 62.69655757, SMLib's 63.19105372, OCCT's mesh 61.362687
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #139: ours 2.974651462 (+/- 0.033), OCCT's 2.976602882, SMLib's 2.975898008, OCCT's mesh 2.9633323
-            gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #140: ours 2.971834833 (+/- 0.038), OCCT's 2.973863843, SMLib's 2.973422040, OCCT's mesh 2.9625678
-     781  trusted: within 1e-6 of SMLib's measure only
-     468  not trusted (projectedBoundary): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
+            gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #140: ours 2.971834833 (+/- 0.038), OCCT's 2.973863843, SMLib's 2.973422579, OCCT's mesh 2.9625678
+     779  trusted: within 1e-6 of SMLib's measure only
+     467  not trusted (projectedBoundary): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
             gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1578 face #5507: ours 510.1133817 (+/- 0.55), OCCT's 510.1165811, SMLib's 510.1166843, OCCT's mesh 508.98767
             gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1374 face #5860: ours 1965.995539 (+/- 0.80), OCCT's 1966.005671, SMLib's 1966.006841, OCCT's mesh 1962.8110
             gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #38: ours 940.4100942 (+/- 0.086), OCCT's 940.4012425, SMLib's 940.4008153, OCCT's mesh 938.93826
@@ -487,10 +488,10 @@ Free-form faces against OCCT's and SMLib's measures, past 1e-4 by OCCT's mesh:
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #589: ours 173.4717133 (+/- 0.019), OCCT's 181.6658425, SMLib's 173.5412403, OCCT's mesh 173.56731
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #698: ours 173.4641386 (+/- 0.019), OCCT's 170.9783818, SMLib's 173.5321689, OCCT's mesh 173.50947
             gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #765: ours 7.950979818 (+/- 0.019), OCCT's 7.768600066, SMLib's 7.953974710, OCCT's mesh 7.9517045
+     128  trusted: within 1e-6 of OCCT's measure only
      126  not trusted (its error): within 1e-6 of OCCT's measure only
-     126  trusted: within 1e-6 of OCCT's measure only
-     101  trusted: within 1e-4 of a measure
-      75  not trusted (projectedBoundary): within 1e-6 of SMLib's measure
+     103  trusted: within 1e-4 of a measure
+      76  not trusted (projectedBoundary): within 1e-6 of SMLib's measure
       48  not trusted (offSurface, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
             gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64: ours 19.02678618 (+/- 0.60), OCCT's 19.17294571, SMLib's 18.92725388, OCCT's mesh 18.773558
             gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #4006: ours 35.48165948 (+/- 3.7), OCCT's 35.37404694, SMLib's 35.53154149, OCCT's mesh 35.412032
@@ -506,31 +507,30 @@ Free-form faces against OCCT's and SMLib's measures, past 1e-4 by OCCT's mesh:
             gkv311-opencascade-dataset/step/trj5_k1-pe-203.stp #5316 face #4954: ours 46.64453154 (+/- 30), OCCT's 46.64418862, SMLib's 46.64417724, OCCT's mesh 46.392260
             gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #2357: ours 46.64453154 (+/- 30), OCCT's 46.64418862, SMLib's 46.64417724, OCCT's mesh 46.392259
             gkv311-opencascade-dataset/step/trj5_k1-pe-214.stp #5316 face #4954: ours 46.64453154 (+/- 30), OCCT's 46.64418862, SMLib's 46.64417724, OCCT's mesh 46.392260
-            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #848: ours 2.731680044 (+/- 0.0045), OCCT's 2.731673984, SMLib's 2.731676612, OCCT's mesh 2.7077165
+            gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 face #848: ours 2.731680044 (+/- 0.0045), OCCT's 2.731673984, SMLib's 2.731676611, OCCT's mesh 2.7077165
       11  not trusted (offSurface, projectedBoundary): within 1e-6 of both measures
        9  not trusted (offSurface, projectedBoundary): within 1e-6 of OCCT's measure only
        9  not trusted (orientation, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
             gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #794022: ours 0.004867647984 (+/- 0.0013), OCCT's 0.004879011782, SMLib's 0.004906692274, OCCT's mesh 0.0050778353
             gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793880: ours 0.1108918026 (+/- 0.042), OCCT's 0.1100849960, SMLib's 0.1103011437, OCCT's mesh 0.10882506
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #54267: ours 30.03314693 (+/- 0.12), OCCT's 30.02509239, SMLib's 30.02500330, OCCT's mesh 29.993771
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #54337: ours 30.03314586 (+/- 0.12), OCCT's 30.02508959, SMLib's 30.02504249, OCCT's mesh 30.031274
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #55172: ours 30.03314585 (+/- 0.12), OCCT's 30.02508958, SMLib's 30.02504059, OCCT's mesh 30.031304
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #54337: ours 30.03314586 (+/- 0.12), OCCT's 30.02508959, SMLib's 30.02504217, OCCT's mesh 30.031274
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #55172: ours 30.03314585 (+/- 0.12), OCCT's 30.02508958, SMLib's 30.02504132, OCCT's mesh 30.031304
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #55273: ours 30.03314693 (+/- 0.12), OCCT's 30.02509241, SMLib's 30.02500314, OCCT's mesh 29.993747
        8  not trusted (orientation, projectedBoundary): the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #41387: ours 88.95919175 (+/- 0.14), OCCT's 88.96240268, SMLib's 88.96239170, OCCT's mesh 88.868255
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #43459: ours 88.95919176 (+/- 0.14), OCCT's 88.96240253, SMLib's 88.96239171, OCCT's mesh 88.868251
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #48591: ours 93.62742232 (+/- 0.18), OCCT's 93.63106121, SMLib's 93.63104101, OCCT's mesh 93.607829
             gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #50540: ours 88.95919178 (+/- 0.14), OCCT's 88.96240249, SMLib's 88.96241825, OCCT's mesh 88.868249
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #51753: ours 30.03314585 (+/- 0.12), OCCT's 30.02508959, SMLib's 30.02506291, OCCT's mesh 30.031290
-            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #56069: ours 30.03046389 (+/- 0.13), OCCT's 30.02507666, SMLib's 30.02505642, OCCT's mesh 29.982046
-       5  not trusted (sphereSide, projectedBoundary): within 1e-4 of a measure
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #51753: ours 30.03314585 (+/- 0.12), OCCT's 30.02508959, SMLib's 30.02506054, OCCT's mesh 30.031290
+            gkv311-opencascade-dataset/step/wgehaeuse_surface.stp #71291 face #56069: ours 30.03046389 (+/- 0.13), OCCT's 30.02507666, SMLib's 30.02505632, OCCT's mesh 29.982046
+       7  not trusted (sphereSide, projectedBoundary): within 1e-4 of a measure
        5  trusted: within 1e-6 of SMLib's measure
        4  not trusted (its error): past 1e-4 of the measures, OCCT's mesh nearer ours
-            gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #2491: ours 23166.74276 (+/- 1.9e+3), OCCT's 22974.66631, SMLib's 22995.55421, OCCT's mesh 23303.310
-            gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3502: ours 56706.90690 (+/- 2.0e+3), OCCT's 56517.89620, SMLib's 56535.78264, OCCT's mesh 57018.178
-            gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3629: ours 23166.74276 (+/- 1.9e+3), OCCT's 22974.66631, SMLib's 22995.54983, OCCT's mesh 23303.310
-            gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4061: ours 23166.74276 (+/- 2.0e+3), OCCT's 22974.85845, SMLib's 22995.27668, OCCT's mesh 23303.230
-       3  not trusted (sphereSide, projectedBoundary): within 1e-6 of SMLib's measure only
+            gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #2491: ours 23166.74276 (+/- 1.9e+3), OCCT's 22974.66631, SMLib's 22995.57810, OCCT's mesh 23303.310
+            gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3502: ours 56706.90690 (+/- 2.0e+3), OCCT's 56517.89620, SMLib's 56535.67223, OCCT's mesh 57018.178
+            gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3629: ours 23166.74276 (+/- 1.9e+3), OCCT's 22974.66631, SMLib's 22995.56624, OCCT's mesh 23303.310
+            gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4061: ours 23166.74276 (+/- 2.0e+3), OCCT's 22974.85845, SMLib's 22995.30325, OCCT's mesh 23303.230
        2  not trusted (its error): within 1e-6 of SMLib's measure
        2  not trusted (offSurface): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
             gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 face #21309: ours 0.8185489551 (+/- 0.11), OCCT's 0.8197534230, SMLib's 0.8187487857, OCCT's mesh 0.83137542
@@ -541,17 +541,18 @@ Free-form faces against OCCT's and SMLib's measures, past 1e-4 by OCCT's mesh:
             gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #16311
             gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18168
        2  not trusted (projectedBoundary): past 1e-4, OCCT's mesh nearer SMLib's measure: DISAGREE
-            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #206982: ours 0.004288769232 (+/- 0.0019), OCCT's 3.296041636, SMLib's 3.295903773, OCCT's mesh 3.2857877
-            gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2022 face #21557: ours 3512.197717 (+/- 0.13), SMLib's 637.0415120, OCCT's mesh 401.50621
+            gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #329592 face #206982: ours 0.004288769232 (+/- 0.0019), OCCT's 3.296041636, SMLib's 3.295904549, OCCT's mesh 3.2857877
+            gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2022 face #21557: ours 3512.197717 (+/- 0.13), SMLib's 637.0392231, OCCT's mesh 401.50621
        1  not trusted (offSurface, projectedBoundary): no referee (neither measured it)
             gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1299
        1  not trusted (offSurface, projectedBoundary): within 1e-6 of SMLib's measure
        1  not trusted (orientation, offSurface, projectedBoundary): past 1e-4 of the measures, within OCCT's mesh's resolution (perimeter x deflection)
             gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 face #793922: ours 0.005866160681 (+/- 0.0019), OCCT's 0.005730924640, SMLib's 0.005851602489, OCCT's mesh 0.0062239557
        1  not trusted (orientation, projectedBoundary): within 1e-6 of both measures
+       1  not trusted (sphereSide, projectedBoundary): within 1e-6 of SMLib's measure only
        1  trusted: no referee (neither measured it)
             gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 face #1295
        1  trusted: the measures within 1e-6 of each other, not of ours, within the tolerance strip: DISAGREE
-            gkv311-opencascade-dataset/step/bug31670_russian.stp #26312 face #15906: ours 0.03562203640 (+/- 3.6e-9), OCCT's 0.03562197812, SMLib's 0.03562195252, OCCT's mesh 0.035610277
-  trusted, the nearer measure's relative difference: <= 1e-12: 773, <= 1e-9: 142, <= 1e-6: 1629, <= 1e-4: 102, <= 1e-2: 0, <= 1e-1: 0, <= inf: 0
-  the free-form faces' oracle time 379.9 s, the slowest 84915 ms (gkv311-opencascade-dataset/step/bug26889_export.step #33 face #1854); SMLib failed on 0 parts
+            gkv311-opencascade-dataset/step/bug31670_russian.stp #26312 face #15906: ours 0.03562203640 (+/- 3.6e-9), OCCT's 0.03562197812, SMLib's 0.03562195262, OCCT's mesh 0.035610277
+  trusted, the nearer measure's relative difference: <= 1e-12: 773, <= 1e-9: 144, <= 1e-6: 1625, <= 1e-4: 104, <= 1e-2: 0, <= 1e-1: 0, <= inf: 0
+  the free-form faces' oracle time 298.5 s, the slowest 71202 ms (gkv311-opencascade-dataset/step/bug26889_export.step #33 face #1854); SMLib failed on 0 parts

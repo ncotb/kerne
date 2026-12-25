@@ -17,7 +17,7 @@ test('view state: every field through the query and back; numbers to 6 decimals;
     view: 'top',
     camera: { position: [1.23456789, -2, 3], target: [0, 0, 0.5], up: [0, 0, 1], height: 125.5 },
     cut: { x: { at: 12.5, flip: false }, z: { at: -3, flip: true } }, caps: false,
-    render: { ao: false, smaa: true, edges: false, vertices: true, shininess: 50, aoIntensity: 2.5,
+    render: { ao: false, smaa: true, edges: false, vertices: true, meshEdges: true, shininess: 50, aoIntensity: 2.5,
       aoRadius: 16, aoQuality: 'Low', aoMethod: 'gtao', edgeStyle: 'thin', edgeWidth: 2.5, specular: 0.25,
       ambient: 0.8, light: 3, capStyle: 'parts', hatchWidth: 2.25, depthOffset: 0, highlightWidth: 5,
       highlightColor: '#00ff7f', selectionColor: '#a0b1c2', alertColor: '#c00000', revealAlpha: 0.25 },
@@ -245,6 +245,22 @@ async () => {
   assert.deepEqual(knownBackends({ profile: 'coarse' } as Partial<typeof d>), { profile: 'coarse' });
   assert.ok(!keepsFailing(s({ backend: 'occt', keepFailing: true })) && keepsFailing(s({ keepFailing: true }))
     && !keepsFailing(d));
+});
+
+test('importFromQuery: dropDegenerate and repairNestedEdges 1 or 0, creaseAngle 0 to 180 degrees, what\'s malformed '
+  + 'said and left out', async () => {
+  const { importFromQuery } = await import('../src/view-state.ts');
+  const q = (s: string) => importFromQuery(new URLSearchParams(s));
+  assert.deepEqual(q(''), { problems: [] });
+  assert.deepEqual(q('dropDegenerate=0&repairNestedEdges=1&creaseAngle=45'), { meshing: { dropDegenerate: false,
+    repairNestedEdges: true, creaseAngle: 45 }, problems: [] });
+  assert.deepEqual(q('repairNestedEdges=0'), { meshing: { repairNestedEdges: false }, problems: [] });
+  assert.deepEqual(q('creaseAngle=0'), { meshing: { creaseAngle: 0 }, problems: [] });
+  assert.deepEqual(q('creaseAngle=180'), { meshing: { creaseAngle: 180 }, problems: [] });
+  for (const v of ['181', '-1', 'x', '']) {
+    assert.deepEqual(q(`dropDegenerate=1&creaseAngle=${v}`), { meshing: { dropDegenerate: true }, problems: [
+      { kind: 'malformed', param: 'creaseAngle', value: v, form: 'degreesFromZero', max: 180 }] }, v);
+  }
 });
 
 test('healingFromQuery: heal=1 or 0, healOn and healOff from the defaults turning healing on, what\'s malformed '

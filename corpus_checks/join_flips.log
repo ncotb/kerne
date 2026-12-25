@@ -1,7 +1,7 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.5; speed 6067 on 1 thread, 76430 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.3; speed 6007 on 1 thread, 75317 on 18
 builds: tess-kerne native, kerne-smlib native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 runs fine:rendering, fine:manufacturing, fine:analysis, medium:rendering, medium:manufacturing, medium:analysis (profile:target); healed, chain ours -> SMLib per face; lists test_corpus/demos.txt; WORKERS=4
-20085 s
+20023 s
 fine:rendering: 3408 B-rep parts, 37 composed per face (37 composites); 2 holes (a face taken, then no triangles), 0 of them beside an edge refused as splitFlips (path 2); 79 edges refused as splitFlips in all composites, 70 left open by the tidy
   every edge refused as splitFlips, by why (points moved onto the edge / kept):
         51  fanTurns / fanTurns
@@ -232,7 +232,7 @@ medium:analysis: 3408 B-rep parts, 1144 composed per face (1149 composites); 9 h
          1  a moveTurns edge; crossing none
          1  only fanTurns and twoSplits edges; overlapping a neighbour
   the control, faces taken and kept (not holes), by their crossings with neighbours:
-      9506  crossing none
+      9505  crossing none
        627  crossing one along an edge only
        129  overlapping a neighbour
   holes:

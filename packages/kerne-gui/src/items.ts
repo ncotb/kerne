@@ -13,6 +13,14 @@ import { itemIndexAttribute, PICK_INDEX } from './pick-ids.ts';
  */
 export const DETECTED_EDGES = 'detectedEdges';
 
+/**
+ * The name of a placement's line object of a B-rep part's mesh-made edges (scene-graph.ts's addMesh: its mesh's edges
+ * no row of its model names, a tessellator's seams and a bare surface's boundary): no items, so no tree node, path or
+ * pick of their own (a pick passes through to the face or part behind); drawn only with Settings' Mesh-made edges, in
+ * their own colour (model.ts's applyPart).
+ */
+export const MESH_MADE_EDGES = 'meshMadeEdges';
+
 /** An item: its source id (null: none known), and its range of the object's full index. */
 export interface Item { source: number | null; start: number; count: number }
 

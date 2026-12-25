@@ -1,8 +1,9 @@
 // The ends' gaps measured again after the fixes that change topology or move vertices (coincidentEdges,
-// trimOvershoot, vertexOnEdge): they split edges and their p-curves at new or moved vertices, which the curves' fixes
-// measured before they were there. Each edge's curve's ends against its vertices (vertexTolerance's rule) and each
-// use's p-curve's ends through its surface (pcurveEnds' rule), tolerances grown to cover them where they're past, as
-// the curves' fixes grow them: else healing the healed model again, as a fresh source, finds that work left.
+// trimOvershoot, cornerSplit, vertexOnEdge): they split edges and their p-curves at new or moved vertices, which the
+// curves' fixes measured before they were there. Each edge's curve's ends against its vertices (vertexTolerance's
+// rule) and each use's p-curve's ends through its surface (pcurveEnds' rule), tolerances grown to cover them where
+// they're past, as the curves' fixes grow them: else healing the healed model again, as a fresh source, finds that
+// work left.
 
 import { type BrepData, LOOP_KIND, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';

@@ -6,7 +6,7 @@ import { coded, type DiagnosticCode, type DiagnosticData, idsNamed, type Named, 
 const of = (kind: NamedKind) => (...ids: number[]): Named[] => ids.map((id) => ({ kind, id }));
 const face = of('face'), edge = of('edge'), vertex = of('vertex'), shell = of('shell'), curve = of('curve'),
   body = of('body');
-const coedge = of('coedge'), point = of('point'), entity = of('entity');
+const coedge = of('coedge'), point = of('point'), entity = of('entity'), loop = of('loop');
 const row = (id: number, r = 0) => ({ id, row: r });
 const ce = (c: number, e: number) => ({ coedge: c, edge: e });
 const target = { name: 'rendering', minAngle: 10 };
@@ -90,6 +90,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'smlib.memoryRefused': [[{ budget: 1, estimate: 2, linearDeflection: 1 }, []]],
   'smlib.tessellateStatus': [[{ statuses: [{ status: 1001, count: 2 }], faces: [5, 6] }, face(5, 6)],
     [{ statuses: [{ status: 1001, count: 1 }], faces: [] }, []]],
+  'occt.nativeUnavailable': [[{ kind: 'missing', file: 'o.node', reason: '' }, []]],
   'occt.printed': [[{ text: 't', charsLeftOut: 5 }, []]],
   'occt.printedLeftOut': [[{ count: 1 }, []]],
   'occt.facesUnmapped': [[{ count: 2 }, []]],
@@ -99,6 +100,12 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'target.partsFailing': [[{ target: 'analysis', parts: [{ part: 0, id: 41 }, { part: 1 }], written: true },
     entity(41)]],
   'pool.oracleFailed': [[{ error: 'x' }, []]],
+  'appearance.malformed': [[{ at: '', reason: 'json' }, []]],
+  'appearance.version': [[{ version: '2', supported: [1] }, []]],
+  'appearance.noMatch': [[{ key: 'A/B:3' }, []]],
+  'appearance.otherModel': [[{ name: 'm.stp' }, []]],
+  'appearance.firstOfSeveral': [[{ key: 'A/B', segment: 'B', count: 2 }, []]],
+  'appearance.unwritable': [[{ what: 'faceHidden', count: 2 }, []]],
   'pool.recordInputsFailed': [[{ error: 'x' }, []]],
   'pool.judgeFailed': [[{ error: 'x' }, []]],
   'pool.measureFailed': [[{ error: 'x', code: 'timeout' }, []]],
@@ -115,6 +122,9 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'heal.strayPoles': [[{ moves: [{ curve: row(11), pole: 2, out: 3 }], size: 1, far: 2, span: 0.1 }, curve(11)]],
   'heal.trimOvershoot': [[{ trimmed: [{ face: 12, edges: [13, 14], vertex: 15, moved: 0.1, tails: [0.1, 0.2],
     tolBefore: 0.1, tolAfter: 0.2 }], dropped: 0 }, [...face(12), ...edge(13, 14), ...vertex(15)]]],
+  'heal.cornerSplit': [[{ split: [{ vertex: 15, faces: [12, 16, 0, 19], edges: [13, 14, 0, 18], moved: [0.1, 0.1],
+    tails: [0.1, 0.2, 0.1, 0.2], length: 0.2, offFaces: 0, tolerance: 0.001, tolBefore: 0.1, tolAfter: [0, 0] }],
+  dropped: 0 }, [...face(12, 16, 19), ...edge(13, 14, 18), ...vertex(15)]]],
   'heal.looseSide': [[{ faces: [row(16)], how: 'undecided' }, face(16)]],
   'heal.vertexSplit': [[{ split: [{ vertex: 17, added: 1, distance: 0.1, tolerance: 0.01, edges: [18, 0] }] },
     [...vertex(17), ...edge(18)]]],
@@ -131,6 +141,8 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   [...edge(40, 41, 42, 43, 44), ...body(45, 46), ...face(47, 48)]]],
   'heal.shortEdgeCollapse': [[{ collapsed: [{ edge: 26, length: 0.001 }], vertices: 1, removed: [27] },
     [...edge(26), ...face(27)]]],
+  'heal.poleEdgeDrop': [[{ dropped: [{ edge: 34, length: 0 }], vertices: 1, removed: [35] },
+    [...edge(34), ...face(35)]]],
   'heal.loopsSettled': [[{ turned: [row(28)], reversed: [row(29)], alone: [row(30)] }, face(28, 29, 30)]],
   'heal.loopsLeft': [[{ faces: [row(31)] }, face(31)]],
   'heal.boundsCapped': [[{ passes: 8, faces: [row(32)] }, face(32)]],
@@ -188,6 +200,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     [{ problem: { kind: 'unsupported', what: 'shell', types: ['X'] }, count: 1, ids: [65] }, shell(65)],
     [{ problem: { kind: 'unsupported', what: 'toString', types: ['X'] }, count: 1, ids: [65] }, entity(65)],
     [{ problem: { kind: 'seams', count: 4 }, count: 1, ids: [] }, []],
+    [{ problem: { kind: 'loopNotChained' }, count: 1, ids: [66] }, loop(66)],
     [{ nestedRepaired: { edge: 66, element: 67, curve: 68, vertices: [69, 70] } },
       [...coedge(66, 67), ...edge(68), ...vertex(69, 70)]],
     [{ text: 't', from: { code: 'brep.faceSegmentNoEnds', data: { id: 71 } } }, face(71)],
@@ -202,7 +215,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'import.tessellationClaimed': [[{}, []]],
   'import.meshRecordsRefused': [[{ why: 'digest' }, []]],
   'import.styleByContext': [[{ kind: 'notChain' }, []]],
-  'import.emptyAssemblies': [[{ count: 1 }, []]],
+  'import.emptyAssemblies': [[{ count: 1, ids: [] }, []], [{ count: 2, ids: [4, 9] }, [...entity(4), ...entity(9)]]],
   'import.stretchesBaked': [[{ placements: 1, parts: 1, components: 1 }, []]],
   'import.brepNotStretched': [[{}, []]],
   'import.brepStretched': [[{ text: 't', code: 'brep.curve2Refused', data: { row: 1, id: 77, why: 'conicMirrored' } },

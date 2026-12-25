@@ -300,10 +300,11 @@ export function sceneProblems(scene: Scene): SceneProblem[] {
 }
 
 /**
- * Mesh-only parts' ids (mesh-ids.ts), for a part with a counter (Part.nextId) and no B-rep model: every face, edge,
- * curve and point of its file meshes has a valid id below the counter (a mesh of triangles with no face ranges, a face
- * without one, as are points without sources), and no id is held by two kinds (a face's and an edge's, say); one
- * kind may hold an id more than once (a face in several ranges, a curve in several meshes). By one sort of each
+ * Mesh-only parts' ids (mesh-ids.ts), for a part with a counter (Part.nextId) and no B-rep model: every face, curve
+ * and point of its file meshes has a valid id below the counter (a mesh of triangles with no face ranges, a face
+ * without one, as are points without sources), an edge an id like them or none (one the source doesn't name isn't
+ * referable), and no id is held by two kinds (a face's and an edge's, say); one kind may hold an id more than once (a
+ * face in several ranges, a line object's segments, a curve in several meshes). By one sort of each
  * part's ids, not a hash.
  */
 function meshIds(scene: Scene, say: (kind: SceneProblemKind, at: string, words: string) => void): void {
@@ -332,7 +333,7 @@ function meshIds(scene: Scene, say: (kind: SceneProblemKind, at: string, words: 
       ls.forEach((ids, kind) => {
         for (let i = 0; i < ids.length; i++) {
           const id = ids[i]!;
-          if (id === null) say('meshIdMissing', at(k, kind, i), 'no id');
+          if (id === null) { if (KINDS[kind] !== 'edges') say('meshIdMissing', at(k, kind, i), 'no id'); }
           else if (!isMeshId(id)) say('meshIdInvalid', at(k, kind, i), `id ${id} isn't a valid id`);
           else {
             if (isMeshId(next) && id >= next) {

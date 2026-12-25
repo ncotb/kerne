@@ -453,24 +453,31 @@ export interface Mesh {
   /** How the classes were made (split.ts); absent: unknown (`splitOf` absent too). */
   splitOfBy?: SplitOfBy;
   /**
-   * Index ranges per source face; they partition `indices`. A face may repeat; null for ranges with no known source.
+   * Index ranges per source face; they partition `indices`. A face may repeat. A mesh-only part's every range has an
+   * id (mesh-ids.ts); a B-rep part's has its face's, null where no model face names it (OCCT's STEP reader's own).
    */
   faces: { source: number | null; start: number; count: number }[];
   /** The B-rep's edges' polylines, all concatenated, 3 numbers a point. */
   edgePositions?: Float32Array;
   /**
-   * Each edge's points in `edgePositions` (`start` and `count` in points): its source id or null, its kind, and for a
-   * shared edge `dihedral`, the largest angle between the two faces' normals along it (radians). A tessellated mesh's
-   * edges all have ids: one no model row names takes one at or above the model's counter (tidy.ts' withEdgeIds).
+   * Each edge's points in `edgePositions` (`start` and `count` in points): its id, null where nothing in the source
+   * names it (a backend's seam, an edge derived from a mesh: not referable), its kind, and for a shared edge
+   * `dihedral`, the largest angle between the two faces' normals along it (radians).
    */
   edges?: { source: number | null; start: number; count: number; kind: EdgeKind; dihedral?: number }[];
-  /** Wireframe curves (not faces' edges) as polylines, all concatenated; a curve may repeat, null if unknown. */
+  /** Wireframe curves (not faces' edges) as polylines, all concatenated. */
   curvePositions?: Float32Array;
-  /** Each curve's points in `curvePositions` (`start` and `count` in points). */
+  /**
+   * Each curve's points in `curvePositions` (`start` and `count` in points) and its id: its item's, or its line
+   * object's (every segment of a glTF lines primitive, say, the same); null only in a mesh built by hand.
+   */
   curves?: { source: number | null; start: number; count: number }[];
-  /** Isolated points, and each one's source (or null). */
+  /** Isolated points, 3 numbers a point. */
   points?: Float32Array;
-  /** Each point's source id, or null. */
+  /**
+   * Each point's id: its item's, or its points object's (every point of a glTF points primitive, say, the same);
+   * null only in a mesh built by hand.
+   */
   pointSources?: (number | null)[];
   /**
    * Outlines of faces that failed to mesh (faceFailures), from the backend (a failed piece's edges) or else the

@@ -12,10 +12,11 @@
 // scaling of one plane p-curve's coordinates in about every 10th part's scaled model, PLANT=translation one placement's
 // translation, PLANT=knots scales one B-spline's knots; each must be seen.
 // Twice, a section each: the models as read (heal: false), what this check is of (the importer's lengths), which
-// must be exact: a part or a scene's value not as the oracle says fails the run (what isn't checked, such as a file
-// of several units, doesn't). Then healed (cad-heal's default fixes, as importers give them), counted, not a
-// failure: healing is scale-dependent by design, its tolerances absolute lengths, so a healed model may not scale as
-// its file does, and the section shows where.
+// must be exact: a model or a scene's value not as the oracle says fails the run, as does a B-rep model in one
+// reading only (what isn't checked, such as a file of several units or a part without a B-rep model, doesn't).
+// Then healed (cad-heal's default fixes, as importers give them), counted, not a failure: healing is scale-dependent
+// by design, its tolerances absolute lengths, so a healed model may not scale as its file does, and the section
+// shows where.
 // Usage: node --max-old-space-size=12000 corpus_checks/unit_scale.ts [file-list.txt] [max MB]
 import fs from 'node:fs';
 import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND }
@@ -46,7 +47,8 @@ if (import.meta.main) {
     if (t.ex.length < EXAMPLES) t.ex.push(ex);
     tally.set(k, t);
   };
-  let files = 0, changed = 0, parts = 0, partsSame = 0, realsChecked = 0, planted = 0, plantedSeen = 0, faults = 0;
+  let files = 0, changed = 0, parts = 0, models = 0, partsSame = 0, realsChecked = 0, planted = 0, plantedSeen = 0,
+    faults = 0;
   /** A disagreement with the oracle outside the models (the scene's origins, boxes, meshes, placements, unit). */
   const fault = (k: string, ex: string) => { faults++; note(k, ex); };
   const factors = new Map<number, number>();
@@ -101,7 +103,10 @@ if (import.meta.main) {
           Math.hypot(...m.origin) * k * 1e-7))) fault('a source mesh\'s positions not times k', where);
       }
       const ma = p.brep?.model, mb = q.brep?.model;
-      if (!ma || !mb) return;
+      // (A part without a B-rep model in either reading isn't compared; in one only, the readings disagree.)
+      if (!ma && !mb) { note('parts without a B-rep model (not compared)', where); return; }
+      if (!ma || !mb) { fault('a B-rep model in one reading only', where); return; }
+      models++;
       let b2 = mb;
       const isPlanted = plant !== undefined && plantHere(i);
       if (isPlanted) {
@@ -167,7 +172,8 @@ if (import.meta.main) {
   }
 
   for (const heal of [false, true]) {
-    files = 0; changed = 0; parts = 0; partsSame = 0; realsChecked = 0; planted = 0; plantedSeen = 0; faults = 0;
+    files = 0; changed = 0; parts = 0; models = 0; partsSame = 0; realsChecked = 0; planted = 0; plantedSeen = 0;
+    faults = 0;
     factors.clear();
     tally.clear();
     console.log(heal ? '\n## healed (cad-heal\'s default fixes)\n' : '## as read (heal: false)\n');
@@ -202,14 +208,15 @@ if (import.meta.main) {
     }
 
     console.log(`${files} files, ${changed} with a length unit changed (${[...factors].map(([k, n]) => `x ${k}: ${n}`)
-      .join(', ')}); ${parts} parts, ${partsSame} B-rep models as the oracle says; ${realsChecked} reals checked`);
+      .join(', ')}); ${parts} parts, ${models} with B-rep models, ${partsSame} as the oracle says; ${realsChecked} `
+      + 'reals checked');
     if (plant) {
       console.log(`PLANT=${plant}: ${planted} planted, ${plantedSeen} seen`);
       plantVerdict(planted, plantedSeen);
-    } else if (!heal && (partsSame < parts || faults)) {
+    } else if (!heal && (partsSame < models || faults)) {
       // (As read, every length must scale exactly: a part or a scene's value not as the oracle says fails the run.
       // Healed, the same counts are findings, not failures: healing's tolerances are absolute lengths.)
-      process.stderr.write(`unit_scale: as read, ${parts - partsSame} parts not as the oracle says and ${faults} `
+      process.stderr.write(`unit_scale: as read, ${models - partsSame} models not as the oracle says and ${faults} `
         + 'disagreements in the scenes\n');
       process.exitCode = 1;
     }

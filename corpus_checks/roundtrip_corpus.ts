@@ -49,7 +49,7 @@ import { checkHeader, corpusFiles, fileMeshesForExport, plantVerdict, shortName,
   from './corpus.ts';
 import { type FileCheck, importProgress, runFiles } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
-import { poolBuilds } from './run_as.ts';
+import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -64,7 +64,8 @@ export const LIMITS: Readonly<Record<string, number>> = {
   'gkv311-opencascade-dataset/step/bug24024_slow_import.stp': 600_000,
 };
 
-const OCCT = { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'), export: 'OcctTessellator' };
+const OCCT = { module: import.meta.resolve('../packages/kerne-occt/src/index.ts'), export: 'OcctTessellator',
+  ...backendOptions('kerne-occt') };
 // The process's own meshing pool and workers. (A file LIMITS names gets a pool of its own for its meshing, ended
 // once it's meshed, so its workers don't stay.)
 let tess: PooledTessellator, workers = 1;
@@ -129,6 +130,38 @@ function largest(view: ExportView): { extent: number; reach: number; local: numb
   // (The scene's root parts as a node at the top.)
   walk({ transform: identity(), parts: view.parts, children: view.roots } as unknown as ExportNode, identity());
   return { extent: most, reach, local: far };
+}
+
+/**
+ * Drops the part references `keep` doesn't keep, each component's and the root parts, in place, and renumbers the
+ * overrides' `ref`s with them (an override naming a dropped reference dropped too), as leafParts renumbers them: an
+ * override names its reference by index in the component its path ends at (the root parts for an empty path).
+ */
+export function dropRefs(scene: Scene, keep: (r: PartRef) => boolean): void {
+  const kept = (list: PartRef[]) => {
+    const to: number[] = [], out: PartRef[] = [];
+    for (const r of list) to.push(keep(r) ? out.push(r) - 1 : -1);
+    return { to, out };
+  };
+  const byComponent = scene.components.map((c) => kept(c.parts)), root = kept(scene.rootParts ?? []);
+  // (The component at each override's path, read before anything changes: children aren't dropped.)
+  const at = (path: number[]): number | undefined => {
+    let comp: number | undefined;
+    for (const [k, i] of path.entries()) {
+      comp = (k === 0 ? scene.roots[i] : scene.components[comp!]!.children[i])?.component;
+      if (comp === undefined) return undefined;
+    }
+    return comp;
+  };
+  scene.overrides = scene.overrides.flatMap((o) => {
+    if (o.ref === undefined) return [o];
+    const comp = o.path.length ? at(o.path) : undefined;
+    const to = o.path.length ? (comp === undefined ? undefined : byComponent[comp]!.to) : root.to;
+    const ref = to?.[o.ref];
+    return ref === undefined || ref < 0 ? [] : [{ ...o, ref }];
+  });
+  scene.components.forEach((c, i) => { c.parts = byComponent[i]!.out; });
+  if (scene.rootParts) scene.rootParts = root.out;
 }
 
 /**
@@ -254,7 +287,7 @@ export const check: FileCheck<undefined, Result> = {
           children: n.children.map(spaced) });
         // For 3MF, the scene as the file holds it, read back as any scene is: a component left with one part
         // (another having no triangles, or hidden and left out) is then a leaf, the part placed (leafParts). (The
-        // corpus's scenes have no overrides, which dropping part references would renumber.)
+        // part references dropped, the overrides' references renumbered with them: dropRefs.)
         const drawn = new Set(view.looks.filter((l) => l.mesh.indices.length > 0 && l.groups.length > 0)
           .map((l) => l.part));
         const keepRef = (r: PartRef) => drawn.has(r.part) && (o3?.hidden === 'keep' || r.visible !== false);
@@ -263,11 +296,12 @@ export const check: FileCheck<undefined, Result> = {
         const named = (r: PartRef): PartRef => (asm ? { ...r, name: placedName(held, r).replace(/[\t\n\r]/g, ' ') }
           : r);
         const held: Scene = o3 ? { ...scene, components: scene.components.map(({ external, ...c }) => ({ ...c,
-          ...(external && !asm ? { external } : {}), parts: c.parts.filter(keepRef),
+          ...(external && !asm ? { external } : {}), parts: [...c.parts],
           children: c.children.map((x) => ({ ...x })) })),
-        roots: scene.roots.map((x) => ({ ...x })), ...(scene.rootParts ? { rootParts:
-          scene.rootParts.filter(keepRef) } : {}) } : scene;
+        roots: scene.roots.map((x) => ({ ...x })), ...(scene.rootParts ? { rootParts: [...scene.rootParts] } : {}) }
+          : scene;
         if (o3) {
+          dropRefs(held, keepRef);
           leafParts(held);
           // (Placed parts named as they're read back, once leaves are placed.)
           for (const c of held.components) c.parts = c.parts.map(named);
@@ -301,7 +335,7 @@ export const check: FileCheck<undefined, Result> = {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader());
+  console.log(await checkHeader(undefined, { backends: ['kerne-occt'] }));
   const maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = corpusFiles(argv[0]);
   const list = all.filter((f) => fs.statSync(f).size <= maxBytes);
@@ -349,5 +383,6 @@ if (import.meta.main) {
     console.log(`PLANT=${plant}: ${planted} files and forms planted, ${seen} seen`);
     console.log(`  not seen: ${unseen.slice(0, 20).join('; ') || 'none'}`);
     plantVerdict(planted, seen);
-  }
+  // (A planted run's problems are its plants': plantVerdict decides.)
+  } else if (problems.length) process.exitCode = 1;
 }

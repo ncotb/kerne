@@ -1,5 +1,6 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 7.8; speed 6074 on 1 thread, 76485 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.2; speed 5866 on 1 thread, 76537 on 18
 runner: IDLE_MS=0, the watchdog off
+builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 517 files, 86142 model faces; 63873 trusted by both oracles, 63873 agreeing
 largest relative difference where both are trusted: 9.74e-8 (gkv311-opencascade-dataset/step/trj5_s1-in-214.stp #2667)
       49 model trusted, file unsupported: againstSense  e.g. gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #9390: vertices against the curve's sense; gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #12490: vertices against the curve's sense; gkv311-opencascade-dataset/step/r0901_ec.stp #33698: vertices against the curve's sense; gkv311-opencascade-dataset/step/r0901_ec.stp #38237: vertices against the curve's sense

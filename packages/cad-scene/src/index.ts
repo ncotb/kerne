@@ -2,12 +2,12 @@ export type * from './scene.ts';
 export type * from './tessellator.ts';
 export { idsNamed, type Named, type NamedKind } from './named.ts';
 export { BackendError, type BackendErrorCode, failedPart, INVARIANT_WORDS, type InvariantCode, InvariantError,
-  NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, type PoolErrorFields, TessellationError, thrownData }
-  from './errors.ts';
+  NotRigidError, PoolError, type PoolErrorCode, poolErrorIs, type PoolErrorFields, TessellationError, thrownData,
+  type TidyStep } from './errors.ts';
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
 export { giveSceneIds, isNodeId, sceneNodes, type NodeAt } from './scene-ids.ts';
-export { giveMeshIds, isMeshId, partCounter } from './mesh-ids.ts';
+export { giveMeshIds, isMeshId } from './mesh-ids.ts';
 export { appendScene, type Appended } from './append.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
@@ -51,6 +51,11 @@ export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, 
   H_MULTIPLE, type Level,
   modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
+export { APPEARANCE_VERSION, appearanceEdits, type AppearanceEditOptions, type AppearanceEdits, type AppearanceEntry,
+  type AppearanceFile, AppearanceKeys, type AppearanceOverride, DEFAULT_PART_COLOR, DEFAULT_REVEAL_ALPHA,
+  type KeyTarget, otherModel, readAppearance, writeAppearance } from './appearance.ts';
+export { applyFailing, FAILING_PARTS, type FailingApplied, type FailingParts, failingParts, notManifoldParts }
+  from './failing.ts';
 export { type CountExpected, type ExpectedFrom, type TriageCounts, type TriageInput, type TriageOutput, triagePart,
   type TriageRequest } from './triage.ts';
 export { earsOf, JOIN_CORNER, JOIN_SKIP_WORDS, JOIN_SNAP, type JoinSkip, joinedMessage, joinEdges, joinResult,
@@ -66,7 +71,7 @@ export { sourceBrepHash } from './brep-hash.ts';
 export { type JudgedMesh, type JudgeMeshRequest, judgeMeshHere, judgeMeshJob, type JudgeRunner, type MeshJudger,
   poolJudge } from './judge-mesh.ts';
 export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, type TidyOptions, type TidyRequest,
-  tidyResult, type TidyRunner, withEdgeIds } from './tidy.ts';
+  tidyResult, type TidyRunner, tidySteps } from './tidy.ts';
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
 export { meshingLimits, TARGET_SLOTS, tessellateScene, tessellationParameters, toMesh, type TessellateOptions,

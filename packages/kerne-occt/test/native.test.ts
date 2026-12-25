@@ -41,14 +41,19 @@ const built = fs.existsSync(path.join(import.meta.dirname, '../dist/kerne_occt.w
 const skip = built ? false : 'kerne-occt not built (run packages/kerne-occt/build.sh)';
 const XY = { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
 
-let routes: Promise<{ step: StepTessellator; native: OcctTessellator }> | undefined;
-function both() {
-  return routes ??= (async () => {
-    const step = new StepTessellator(new OcctTessellator({ route: 'step' })), native = new OcctTessellator();
-    await step.init();
-    await native.init();
-    return { step, native };
-  })();
+// (Both routes on one build: the default, native where the binding is built; `runAs` another.)
+const routes = new Map<string, Promise<{ step: StepTessellator; native: OcctTessellator }>>();
+function both(runAs?: 'native' | 'wasm') {
+  const key = runAs ?? 'default';
+  if (!routes.has(key)) {
+    routes.set(key, (async () => {
+      const step = new StepTessellator(new OcctTessellator({ route: 'step' })), native = new OcctTessellator();
+      await step.init(runAs ? { runAs } : {});
+      await native.init(runAs ? { runAs } : {});
+      return { step, native };
+    })());
+  }
+  return routes.get(key)!;
 }
 const request = (data: Uint8Array, unit = 1): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
   data, origin: [0, 0, 0],
@@ -461,13 +466,20 @@ test('the native route: closed B-splines, a surface in periodic form, a sphere c
     cases.push(['a vertex off its edges\' lines', b]);
   }
   const areas: number[] = [];
+  // (Both routes alike on both builds: the module, and the binding where it's built, its arithmetic the module's.)
+  const wasm = await both('wasm');
   for (const [what, b] of cases) {
     const req = request(new Uint8Array(b.finish().buffer));
-    const r1 = await step.tessellate(req), r2 = await native.tessellate(req);
+    const r1 = await wasm.step.tessellate(req), r2 = await wasm.native.tessellate(req);
+    assert.deepEqual([r1.ranAs, r2.ranAs], ['wasm', 'wasm']);
     assert.ok(r2.indices.length > 0, what);
     assert.deepEqual(r2.diagnostics.filter((x) => x.severity !== 'info'), [], what);
     same(r1, r2, what, 1e-9, req.data);
     areas.push(faces(r2).get(5)!.area);
+    const n1 = await step.tessellate(req), n2 = await native.tessellate(req);
+    assert.deepEqual(n2.diagnostics.filter((x) => x.severity !== 'info'), [], what);
+    same(n1, n2, `${what} (${n2.ranAs})`, 1e-9, req.data);
+    same(r2, n2, `${what}: ${n2.ranAs} as the module`, 1e-9, req.data);
   }
   // The prism's side 4; the caps 2 pi r h of the sphere: h 1 above the circle, 3 below.
   assert.ok(Math.abs(areas[2]! - 4) < 1e-2, `prism ${areas[2]}`);

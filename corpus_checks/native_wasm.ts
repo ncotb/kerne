@@ -1,4 +1,4 @@
-// A backend's native build against its WebAssembly build (tess-kerne's, or with BACKEND=smlib SMLib's), part by
+// A backend's native build against its WebAssembly build (tess-kerne's, or BACKEND's: SMLib's or OCCT's), part by
 // part: every B-rep part of every listed file (healed at import, as by default) meshed by both, each in a
 // kerne-workers pool of its own (the native one in child processes, the backend's workerIsolation), each part's CPU
 // time limited (MESH_CPU_MS; a part over it failed, on that build), at the medium profile under the rendering
@@ -12,15 +12,18 @@
 // error under the rendering target (cad-scene's classify of its records) from one build only; a result whose
 // `ranAs` isn't the build its pool asked (a binding that didn't load). A face warned of by one build only is tallied
 // with examples, not a problem (a face near a warning's line lands on either side: the same plan's fine record).
+// Known problems (KNOWN, by backend: each by file, part and kind, with its reason) are listed apart; the rest, and a
+// file that fails, are the problems, exit 1 (a planted run: plantVerdict). Known entries not seen are listed.
 // The mesh cache isn't used: it keys both builds alike, so it would serve one build's mesh for the other's.
 // Times per build are summed but not compared: both pools run at once, sharing the cores.
 // Usage: node corpus_checks/native_wasm.ts [file-list.txt] [max MB, default 1000]   (progress on standard error)
-//   BACKEND=kerne|smlib  the backend (default kerne). SMLib's requests carry tess-kerne's expected counts, as
-//               FallbackTessellator's do: each part meshed first by tess-kerne's WebAssembly module (bounded by its
-//               4 GB), its reported counts the SMLib requests' expectedTriangles, and both builds given the module's
-//               budget (DEFAULT_MEMORY_BUDGET), so they compare at one budget and no part is meshed natively past
-//               it. A part without a count for every face and surface item (SMLib's budget would be none) is
-//               meshed by neither build and listed: never natively without a budget.
+//   BACKEND=kerne|smlib|occt  the backend (default kerne). OCCT's requests are tess-kerne's (OCCT has no memory
+//               budget). SMLib's carry tess-kerne's expected counts, as FallbackTessellator's do: each part meshed
+//               first by tess-kerne's WebAssembly module (bounded by its 4 GB), its reported counts the SMLib
+//               requests' expectedTriangles, and both builds given the module's budget (DEFAULT_MEMORY_BUDGET), so
+//               they compare at one budget and no part is meshed natively past it. A part without a count for every
+//               face and surface item (SMLib's budget would be none) is meshed by neither build and listed: never
+//               natively without a budget.
 //   WORKERS=<n> workers per build in each process (default: half the process's share, runner.ts)
 //   PLANT=<bug> a bug planted in the native build's results before they're compared, to prove the check sees it:
 //               fail (each file's first part failed), face (each part's first meshed face emptied), error (each
@@ -41,21 +44,84 @@ import { addInto, division, importProgress, runFiles, type FileCheck } from './r
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 import { poolBuilds } from './run_as.ts';
 
+/** A problem's kind: with its file and part, what KNOWN is keyed by. */
+export type ProblemKind = 'ranAs' | 'nativeOnlyFailed' | 'wasmOnlyFailed' | 'meshedNativeOnly' | 'meshedWasmOnly'
+  | 'errorNativeOnly' | 'errorWasmOnly';
+
+/** A problem found: its file (shortName), part (its source id), kind, and its words for the log. */
+export interface Problem { file: string; part: number | undefined; kind: ProblemKind; text: string }
+
+/** A known divergence of a backend's two builds: its file, part and kind, and why it's known. */
+export interface Known { file: string; part: number; kind: ProblemKind; why: string }
+
+const GKV = 'gkv311-opencascade-dataset/step/';
+const K1 = 'one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model '
+  + '(cause not investigated)';
+const WASM_ERR = 'a face in error as WebAssembly only (cause not investigated)';
+const TIPS = 'bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other';
+const k1 = (file: string, face: string): Known[] => [{ file: GKV + file, part: 11, kind: 'errorNativeOnly',
+  why: `${K1}: #${face}` }, { file: GKV + file, part: 11, kind: 'meshedWasmOnly', why: `${K1}: #${face}` }];
+const tips = (part: number, ...kinds: ProblemKind[]): Known[] => kinds.map((kind) => ({ file: `${GKV}bug30790.step`,
+  part, kind, why: TIPS }));
+
+/**
+ * The known divergences of each backend's two builds (corpus_checks/README.md's classification), listed apart and
+ * not failed; any other problem, or a known one of another kind, fails. One not seen is listed, not failed.
+ */
+export const KNOWN: Record<'kerne' | 'smlib' | 'occt', readonly Known[]> = {
+  kerne: [],
+  smlib: [...k1('trj4_k1_top-ug-214.stp', '128'), ...k1('trj5_k1-ug-214.stp', '128'),
+    ...k1('trj6_k1-ug-214.stp', '519'), ...k1('trj7_k1-ug-214.stp', '517'), ...k1('trj8_k1-ug-214.stp', '517'),
+    { file: `${GKV}OCC5099.stp`, part: 14343, kind: 'errorWasmOnly', why: `${WASM_ERR}: #22328, #22788` },
+    { file: `${GKV}OCC5099.stp`, part: 14343, kind: 'meshedNativeOnly', why: `${WASM_ERR}: #22328, #22788` },
+    { file: `${GKV}trj4_s1-ec-214.stp`, part: 2017, kind: 'errorWasmOnly', why: `${WASM_ERR}: #2507` },
+    { file: `${GKV}trj3_s1-ec-203.stp`, part: 1258, kind: 'errorWasmOnly', why: `${WASM_ERR}: #1461` },
+    { file: `${GKV}trj3_s1-ec-214.stp`, part: 1132, kind: 'errorWasmOnly', why: `${WASM_ERR}: #1335` },
+    { file: `${GKV}bug24055_8MTF-75LS05.step`, part: 93397, kind: 'errorWasmOnly', why: `${WASM_ERR}: #9652` },
+    { file: `${GKV}as1_motor.step`, part: 6322, kind: 'wasmOnlyFailed', why: 'meshed natively (3.3 million '
+      + 'triangles, about 8 GB), out of memory as WebAssembly (its 4 GB)' }],
+  occt: [...tips(2448, 'errorNativeOnly', 'meshedWasmOnly'), ...tips(2445, 'meshedNativeOnly', 'errorWasmOnly'),
+    ...tips(2439, 'errorNativeOnly', 'meshedWasmOnly'), ...tips(2421, 'meshedNativeOnly', 'errorWasmOnly'),
+    ...tips(2418, 'meshedNativeOnly', 'errorWasmOnly'),
+    ...tips(2409, 'meshedNativeOnly', 'errorNativeOnly', 'meshedWasmOnly', 'errorWasmOnly'),
+    { file: `${GKV}bug24024_slow_import.stp`, part: 76247, kind: 'wasmOnlyFailed', why: 'meshed natively (437,500 '
+      + 'triangles in about a minute), aborted inside OCCT as WebAssembly (mesh.partFailed, aborted)' }],
+};
+
+/**
+ * The problems sorted by `known` (by file, part and kind): those it doesn't name (failures), those it does, with
+ * the entry, and its entries none matched.
+ */
+export function sortProblems(problems: readonly Problem[], known: readonly Known[]):
+  { failing: Problem[]; known: { p: Problem; k: Known }[]; unseen: Known[] } {
+  const out = { failing: [] as Problem[], known: [] as { p: Problem; k: Known }[], unseen: [] as Known[] };
+  const seen = new Set<Known>();
+  for (const p of problems) {
+    const k = known.find((x) => x.file === p.file && x.part === p.part && x.kind === p.kind);
+    if (k) out.known.push({ p, k }), seen.add(k);
+    else out.failing.push(p);
+  }
+  for (const k of known) if (!seen.has(k)) out.unseen.push(k);
+  return out;
+}
+
 /** Float32 steps two builds' positions may differ by and still be the same triangles. */
 export const STEPS = 4;
 const EXAMPLES = 4;
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 const PLANT = process.env.PLANT ?? '';
 /** The backend compared (BACKEND), by its package and class. */
-const BACKENDS = { kerne: ['tess-kerne', 'KerneTessellator'], smlib: ['kerne-smlib', 'SmlibTessellator'] } as const;
-/** What its logs were made with (log-args.ts): its defaults, tess-kerne's, and SMLib's. */
+const BACKENDS = { kerne: ['tess-kerne', 'KerneTessellator'], smlib: ['kerne-smlib', 'SmlibTessellator'],
+  occt: ['kerne-occt', 'OcctTessellator'] } as const;
+/** What its logs were made with (log-args.ts): its defaults, tess-kerne's, SMLib's and OCCT's. */
 export const logs: CheckLogs = {
   native_wasm: { args: FULL },
   native_wasm_smlib: { args: FULL, env: { BACKEND: 'smlib' } },
+  native_wasm_occt: { args: FULL, env: { BACKEND: 'occt' } },
 };
 
 const BACKEND = logEnv(import.meta.filename, logs)('BACKEND') ?? 'kerne';
-if (!Object.hasOwn(BACKENDS, BACKEND)) throw new Error(`BACKEND=${BACKEND}: kerne or smlib`);
+if (!Object.hasOwn(BACKENDS, BACKEND)) throw new Error(`BACKEND=${BACKEND}: kerne, smlib or occt`);
 const [PKG, CLS] = BACKENDS[BACKEND as keyof typeof BACKENDS];
 /** Each part's CPU limit, and its wall limit, a backstop (heal_effect.ts's). */
 const MESH_CPU_MS = 120_000, MESH_WALL_MS = Math.max(4 * MESH_CPU_MS, 60_000);
@@ -265,7 +331,7 @@ const fresh = () => ({
   faces: { both: 0, sameCount: 0 },
   areas: { '0.1%': 0, '1%': 0, '5%': 0, worse: 0 } as Record<Bin, number>,
   warnOnly: { native: 0, wasm: 0 },
-  problems: [] as string[],
+  problems: [] as Problem[],
   /** By key, a count and examples: what's tallied but not a problem. */
   tally: new Map<string, { n: number; ex: string[] }>(),
   plantedMissed: [] as string[],
@@ -339,6 +405,8 @@ export const check: FileCheck<undefined, Tallies> = {
     results.forEach((x, i) => {
       const { p } = x;
       const where = `${name} #${p.sources[0]?.id ?? '?'}`;
+      const problem = (kind: ProblemKind, text: string) => T.problems.push({ file: name, part: p.sources[0]?.id,
+        kind, text: `${where}: ${text}` });
       const { n, w } = x;
       if (!n || !w) {
         const u = x.uncountedFaces!;
@@ -361,10 +429,10 @@ export const check: FileCheck<undefined, Tallies> = {
         else T.plantedMissed.push(where);
       }
       T.kinds[c.kind]++;
-      for (const x of c.ranAsWrong) T.problems.push(`${where}: ${x.build} pool's result ran as ${x.said}`);
+      for (const x of c.ranAsWrong) problem('ranAs', `${x.build} pool's result ran as ${x.said}`);
       const why = (o: Outcome) => (o instanceof Error ? errorKey(o) : 'no triangles, an error said');
-      if (c.kind === 'nativeOnlyFailed') T.problems.push(`${where}: failed natively only: ${why(planted.o)}`);
-      if (c.kind === 'wasmOnlyFailed') T.problems.push(`${where}: failed as WebAssembly only: ${why(w.r)}`);
+      if (c.kind === 'nativeOnlyFailed') problem('nativeOnlyFailed', `failed natively only: ${why(planted.o)}`);
+      if (c.kind === 'wasmOnlyFailed') problem('wasmOnlyFailed', `failed as WebAssembly only: ${why(w.r)}`);
       if (c.kind === 'bothFailed') note(`failed on both: ${why(planted.o)}`, where);
       if (c.kind === 'nativeOnlyFailed' || c.kind === 'wasmOnlyFailed' || c.kind === 'bothFailed') return;
       T.triangles.native += c.triangles.native;
@@ -382,10 +450,12 @@ export const check: FileCheck<undefined, Tallies> = {
         const other = b === 'native' ? 'WebAssembly' : 'natively';
         const label = b === 'native' ? 'natively' : 'as WebAssembly';
         if (c.meshedOnly[b].length) {
-          T.problems.push(`${where}: faces meshed ${label} only (none ${other}): #${c.meshedOnly[b].join(', #')}`);
+          problem(b === 'native' ? 'meshedNativeOnly' : 'meshedWasmOnly', `faces meshed ${label} only (none ${other}): `
+            + `#${c.meshedOnly[b].join(', #')}`);
         }
         if (c.errorOnly[b].length) {
-          T.problems.push(`${where}: faces in error ${label} only: #${c.errorOnly[b].join(', #')}`);
+          problem(b === 'native' ? 'errorNativeOnly' : 'errorWasmOnly', `faces in error ${label} only: `
+            + `#${c.errorOnly[b].join(', #')}`);
         }
         T.warnOnly[b] += c.warnOnly[b].length;
         for (const id of c.warnOnly[b]) note(`a face warned of ${label} only`, `${where} face #${id}`);
@@ -445,7 +515,13 @@ if (import.meta.main) {
   for (const [k, t] of [...all.tally].sort((a, b) => b[1].n - a[1].n || (a[0] < b[0] ? -1 : 1))) {
     console.log(`  ${String(t.n).padStart(6)} ${k}: ${t.ex.join('; ')}`);
   }
-  const problems = [...failedFiles.map((x) => `file failed: ${x}`), ...all.problems];
+  // (Known divergences listed apart, by file, part and kind; a file that failed is always a problem.)
+  const sorted = sortProblems(all.problems, KNOWN[BACKEND as keyof typeof KNOWN]);
+  console.log(`known problems ${sorted.known.length} (KNOWN, by file, part and kind)`);
+  for (const { p, k } of sorted.known) console.log(`  ${p.text} [${k.why}]`);
+  if (sorted.unseen.length) console.log(`known, not seen ${sorted.unseen.length}`);
+  for (const k of sorted.unseen) console.log(`  ${k.file} #${k.part} ${k.kind} [${k.why}]`);
+  const problems = [...failedFiles.map((x) => `file failed: ${x}`), ...sorted.failing.map((p) => p.text)];
   console.log(`problems ${problems.length}`);
   for (const p of problems) console.log(`  ${p}`);
   if (PLANT === 'uncounted') {
@@ -455,5 +531,6 @@ if (import.meta.main) {
     console.log(`planted ${PLANT}: ${all.plantedSeen} of ${all.plantedParts} parts seen`);
     for (const m of all.plantedMissed.slice(0, 20)) console.log(`  missed: ${m}`);
     plantVerdict(all.plantedParts, all.plantedSeen);
-  }
+  // (A planted run's problems are its plants': plantVerdict decides.)
+  } else if (problems.length) process.exitCode = 1;
 }

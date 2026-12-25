@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.2; speed 6060 on 1 thread, 75566 on 18
-builds: tess-kerne native, kerne-smlib native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.1; speed 6095 on 1 thread, 75529 on 18
+builds: tess-kerne native, kerne-smlib native, kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 profile medium (linear 0.1 mm, angular 0.2617993877991494), healed, chain ours -> SMLib -> OCCT; WORKERS=6 CPU_MS=600000
 
 per file: faces; failed by ours alone (by class); holes after the fallback (by class); withheld by the target (by criterion in error); kept with defects by ours, meshed (by defect)
@@ -43,21 +43,21 @@ parts the chain gives no triangles: with faces 0; with no faces 13 (GEOMETRICALL
 
 parts with loose curves or points (curve items, wire bodies, point items): 13; whose curves or points no backend delivers: 0
 
-ours's time, CPU (the worker thread's) summed over parts: 2105.4 s; the slowest parts: CPU s, wall s, file, part, faces
-  63.9	64.0	../demos/ender3-printer.stpZ	#442725	52 faces
-  60.0	60.2	../demos/aquarium.stpZ	#30843	58 faces
-  53.1	53.1	../demos/ftc-23511-decode.stpZ	#153925	35 faces
-  42.0	42.1	../demos/sit-stand-ap214.stpZ	#1663	150 faces
-  42.0	42.1	../demos/sit-stand-ap242.stpZ	#1655	150 faces
-  42.0	42.1	../demos/sit-stand-ap203.stpZ	#1663	150 faces
-  35.2	35.2	../demos/ender3-printer.stpZ	#131637	348 faces
-  33.8	33.8	../demos/race-car.stpZ	#172440	2857 faces
-  25.3	25.4	../demos/automotive-engine.stpZ	#2404	323 faces
-  23.0	23.9	../demos/ftc-23511-decode.stpZ	#154197	24 faces
-  20.9	21.0	../demos/automotive-engine.stpZ	#2422	343 faces
-  20.8	22.5	../demos/race-car.stpZ	#172878	2490 faces
-  19.2	19.3	../demos/race-car.stpZ	#172353	478 faces
-  18.6	18.6	../demos/race-car.stpZ	#173505	1130 faces
+ours's time, CPU (the worker thread's) summed over parts: 2102.2 s; the slowest parts: CPU s, wall s, file, part, faces
+  63.2	63.3	../demos/ender3-printer.stpZ	#442725	52 faces
+  58.4	58.7	../demos/aquarium.stpZ	#30843	58 faces
+  53.6	53.6	../demos/ftc-23511-decode.stpZ	#153925	35 faces
+  43.2	43.3	../demos/sit-stand-ap214.stpZ	#1663	150 faces
+  42.9	43.0	../demos/sit-stand-ap242.stpZ	#1655	150 faces
+  41.8	41.9	../demos/sit-stand-ap203.stpZ	#1663	150 faces
+  35.0	35.0	../demos/ender3-printer.stpZ	#131637	348 faces
+  33.8	34.0	../demos/race-car.stpZ	#172440	2857 faces
+  24.9	25.0	../demos/automotive-engine.stpZ	#2404	323 faces
+  23.0	25.0	../demos/ftc-23511-decode.stpZ	#154197	24 faces
+  21.0	21.0	../demos/automotive-engine.stpZ	#2422	343 faces
+  20.9	22.1	../demos/race-car.stpZ	#172878	2490 faces
+  19.2	19.2	../demos/race-car.stpZ	#172353	478 faces
+  18.5	18.7	../demos/race-car.stpZ	#173505	1130 faces
   18.2	18.4	../demos/race-car.stpZ	#172338	392 faces
 
 per surface kind: faces, failed by ours alone, holes after the fallback, kept with defects, withheld

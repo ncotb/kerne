@@ -387,6 +387,61 @@ export function halfCaps({ tol = 1, theta = 0.08, closed = false, rest = true, t
   return b.finish();
 }
 
+// collapse.test.ts' poleEdgeDrop.
+/**
+ * Two faces (ids 1, 2) on the sphere of radius 10 about the origin, each a half of the cap about its north pole N = (0,
+ * 0, 10) cut along y = 0, closed through the pole, and face 3 (id 3) the rest of the sphere, all one shell; uncertainty
+ * `tol` (0.01 by default). The cap's rim, at the polar angle 0.08, runs between V1 = (r, 0, z) and V2 = (-r, 0, z) (ids
+ * 5, 6): face 1's half through +y (edge 11), face 2's through -y (edge 12). Meridian arcs run from V1 up to P1 (edge
+ * 14) and from P2 down to V2 (edge 13), and between P2 and P1 (ids 7, 8, both at N) edge 15 on a cubic B-spline whose
+ * eleven poles are all N, on knots 2 to 10, as a curve-bounded surface's boundary at its nose is in trj3_s1-al-214
+ * (#1090): face 1 runs V1 V2 P2 P1, face 2 the other way round. `one`: P2 the same vertex as P1 (edge 15 closed).
+ * `off`: the B-spline's poles, P1 and P2 moved that far along +y off the pole (the curve still one point, not at the
+ * pole; the arcs still end at the pole). `flat`: face 2 on the plane z = 10 instead (no pole). `loose`: edge 16 too, on
+ * the same curve from P1 to P3 (id 9, at N), used by no face.
+ */
+export function poleEdges({ tol = 0.01, one = false, off = 0, flat = false, loose = false } = {}): BrepData {
+  const b = new BrepBuilder({ uncertainty: tol });
+  const R = 10, theta = 0.08, rho = R * Math.sin(theta), h = R * Math.cos(theta);
+  const sphere = b.addSurface({ kind: 'sphere', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
+    radius: R });
+  const rim = b.addCurve({ kind: 'circle', position: { origin: [0, 0, h], axis: [0, 0, 1], xDir: [1, 0, 0] },
+    radius: rho });
+  // (In the plane y = 0: R (cos t, 0, sin t), V1 at t = pi / 2 - theta, the pole at pi / 2, V2 at pi / 2 + theta.)
+  const meridian = b.addCurve({ kind: 'circle', position: { origin: [0, 0, 0], axis: [0, -1, 0], xDir: [1, 0, 0] },
+    radius: R });
+  const N: [number, number, number] = [0, off, R];
+  const point = b.addCurve({ kind: 'bspline', degree: 3, knots: [2, 3, 4, 5, 6, 7, 8, 9, 10],
+    multiplicities: [4, 1, 1, 1, 1, 1, 1, 1, 4], poles: Array.from({ length: 11 }, () => [...N]), closed: false,
+    selfIntersect: false, form: 'unspecified' });
+  const V1 = b.addVertex({ point: [rho, 0, h], id: 5 }), V2 = b.addVertex({ point: [-rho, 0, h], id: 6 });
+  const P1 = b.addVertex({ point: N, id: 7 }), P2 = one ? P1 : b.addVertex({ point: N, id: 8 });
+  const e11 = b.addEdge({ curve: rim, range: [0, Math.PI], start: V1, end: V2, sameSense: true, id: 11 });
+  const e12 = b.addEdge({ curve: rim, range: [Math.PI, 2 * Math.PI], start: V2, end: V1, sameSense: true, id: 12 });
+  const e13 = b.addEdge({ curve: meridian, range: [Math.PI / 2, Math.PI / 2 + theta], start: P2, end: V2,
+    sameSense: true, id: 13 });
+  const e14 = b.addEdge({ curve: meridian, range: [Math.PI / 2 - theta, Math.PI / 2], start: V1, end: P1,
+    sameSense: true, id: 14 });
+  const e15 = b.addEdge({ curve: point, range: [2, 10], start: P2, end: P1, sameSense: true, id: 15 });
+  const loop = (uses: [number, 'forward' | 'reversed'][]) => [{ kind: 'edge' as const, bound: 'outer' as const,
+    coedges: uses.map(([edge, orientation]) => ({ edge, orientation })) }];
+  const f1 = b.addFace({ surface: sphere, sameSense: true, id: 1, loops: loop([[e11, 'forward'], [e13, 'reversed'],
+    [e15, 'forward'], [e14, 'reversed']]) });
+  if (loose) {
+    b.addEdge({ curve: point, range: [2, 10], start: P1, end: b.addVertex({ point: N, id: 9 }), sameSense: true,
+      id: 16 });
+  }
+  const plane = flat ? b.addSurface({ kind: 'plane', position: { origin: [0, 0, R], axis: [0, 0, 1],
+    xDir: [1, 0, 0] } }) : sphere;
+  const f2 = b.addFace({ surface: plane, sameSense: true, id: 2, loops: loop([[e12, 'forward'], [e14, 'forward'],
+    [e15, 'reversed'], [e13, 'forward']]) });
+  const f3 = b.addFace({ surface: sphere, sameSense: true, id: 3, loops: loop([[e12, 'reversed'],
+    [e11, 'reversed']]) });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: [f1, f2, f3].map((face) => ({ face, sense: true })) }), sense: true }] }) });
+  return b.finish();
+}
+
 // join.test.ts's.
 export type Pt = [number, number];
 
@@ -890,4 +945,149 @@ export function rebuildBox(opts: BoxOpts = {}): { d: BrepData; e: number } {
   const shell = b.addShell({ kind: 'closed', faces: faces.map((face) => ({ face, sense: true })) });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }] }) });
   return { d: b.finish(), e: moved };
+}
+
+// corner.test.ts's.
+export interface CornersOpts {
+  /** The through edges' stretches past their crossings bent off the line between the corners. */
+  bent?: boolean;
+  /** The triangle's plane this far above z = 0. */
+  lift?: number;
+  /** A fifth edge out of V, used by a face of its own. */
+  fifth?: boolean;
+  /** V's tolerance. */
+  tolV?: number;
+  /** The side lines' tolerance. */
+  tolS?: number;
+  /** The side edges' uses in the quads with p-curves that reach V from above, so no loop crosses itself in (u, v). */
+  calm?: boolean;
+  /** The cap with an inner vertex loop at V. */
+  vloop?: boolean;
+  /** The through edges' p-curves this far along v from their curves. */
+  pcOff?: number;
+  /** The triangle the first face row, before the cap. */
+  triangleFirst?: boolean;
+}
+
+/**
+ * Four faces on the plane z = 0 meeting at V (id 21) = (0, 0), tolerance `tolV` (0.3), standing for two corners X1 =
+ * (-0.25, 0) and X2 = (0.25, 0) as cornerSplit's: the cap (id 1) below y = 0, its top the through edges t1 (id 11,
+ * a line from A1 = (-2, 0) to V) and t2 (id 12, from V to A2 = (2, 0)); the triangle (id 2) between the side edges s1
+ * (id 13, a degree-1 B-spline from B1 = (-0.25, 2) down to (-0.25, -0.1), then to V) and s2 (id 14, its mirror image,
+ * from V), its top from B2 = (0.25, 2) to B1; the quads Q1 (id 3: t1, s1 back to B1, then to (-2, 2) and A1) and Q2
+ * (id 4: t2, then (2, 2) and B2, s2 back to V), in each of which the through edge and the side edge cross at a corner
+ * and run on past it to V. Other edges ids 60 on, vertices 50 on; tolerances 1e-3 (the side edges' `tolS`),
+ * uncertainty 1e-6; (u, v) is (x, y), the through edges' uses in the quads with p-curves at their edges' parameters,
+ * the rest bare.
+ * `bent`: t1 and t2 degree-1 B-splines with a pole at their corner, their stretches to V ending 0.05 above it.
+ * `lift`: the triangle's plane z = lift (its edges lie off it). `fifth`: an edge (id 40) from V down to (0, -2)
+ * splitting the cap in two faces (ids 1 and 5). `calm`: s1's and s2's uses in the quads with p-curves from their
+ * top corners by (-/+0.1, 0.1) to V, so no loop crosses itself in (u, v). `vloop`: the cap has an inner vertex loop
+ * at V. `pcOff`: the through edges' p-curves moved this far along v. `triangleFirst`: the triangle the first face
+ * row.
+ */
+export function corners({ bent = false, lift = 0, fifth = false, tolV = 0.3, tolS = 1e-3, calm = false,
+  vloop = false, pcOff = 0, triangleFirst = false }:
+  CornersOpts = {}):
+  BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const plane = (z: number) => b.addSurface({ kind: 'plane', position: { origin: [0, 0, z], axis: [0, 0, 1],
+    xDir: [1, 0, 0] } });
+  const flat = plane(0), top = lift ? plane(lift) : flat;
+  let nextV = 50, nextE = 60;
+  const vx = (x: number, y: number, id = nextV++) => b.addVertex({ point: [x, y, 0], tolerance: 1e-3, id });
+  const V = b.addVertex({ point: [0, 0, 0], tolerance: tolV, id: 21 });
+  const A1 = vx(-2, 0), A2 = vx(2, 0), B1 = vx(-0.25, 2), B2 = vx(0.25, 2), C1 = vx(-2, 2), C2 = vx(2, 2);
+  const D1 = vx(-2, -2), D2 = vx(2, -2);
+  const line = (p: number[], q: number[]) => {
+    const L = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!);
+    return { curve: b.addCurve({ kind: 'line', point: [p[0]!, p[1]!, 0], direction: [(q[0]! - p[0]!) / L,
+      (q[1]! - p[1]!) / L, 0], magnitude: 1 }), range: [0, L] as [number, number] };
+  };
+  const poly = (ps: number[][]) => ({ curve: b.addCurve({ kind: 'bspline', degree: 1,
+    knots: ps.map((_, i) => i), multiplicities: ps.map((_, i) => i === 0 || i === ps.length - 1 ? 2 : 1),
+    poles: ps.map((p) => [p[0]!, p[1]!, 0]), closed: false, selfIntersect: false, form: 'unspecified' }),
+  range: [0, ps.length - 1] as [number, number] });
+  const edge = (c: { curve: number; range: [number, number] }, start: number, end: number, id = nextE++,
+    tolerance = 1e-3) => b.addEdge({ ...c, start, end, sameSense: true, tolerance, id });
+  const T1 = bent ? [[-2, 0], [-0.25, 0], [0, 0.05]] : [[-2, 0], [0, 0]];
+  const T2 = bent ? [[0, 0.05], [0.25, 0], [2, 0]] : [[0, 0], [2, 0]];
+  const t1 = edge(bent ? poly(T1) : line(T1[0]!, T1[1]!), A1, V, 11);
+  const t2 = edge(bent ? poly(T2) : line(T2[0]!, T2[1]!), V, A2, 12);
+  // (Their uses in the quads with p-curves at their edges' parameters: their curves in (u, v).)
+  const pc = (ps0: number[][]) => {
+    const ps = ps0.map((p) => [p[0]!, p[1]! + pcOff]);
+    return b.addCurve(bent ? { kind: 'bspline', degree: 1, knots: ps.map((_, i) => i),
+      multiplicities: ps.map((_, i) => i === 0 || i === ps.length - 1 ? 2 : 1), poles: ps, closed: false,
+      selfIntersect: false, form: 'unspecified' } : { kind: 'line', point: ps[0]!, direction: [1, 0], magnitude: 1 });
+  };
+  const s1 = edge(poly([[-0.25, 2], [-0.25, -0.1], [0, 0]]), B1, V, 13, tolS);
+  const s2 = edge(poly([[0, 0], [0.25, -0.1], [0.25, 2]]), V, B2, 14, tolS);
+  const fw = (e: number) => ({ edge: e, orientation: 'forward' as const });
+  const rv = (e: number) => ({ edge: e, orientation: 'reversed' as const });
+  const face = (surface: number, id: number,
+    coedges: { edge: number; orientation: 'forward' | 'reversed'; pcurve?: number }[]) => ({
+    face: b.addFace({ surface, sameSense: true, id, loops: [{ kind: 'edge', bound: 'outer', coedges },
+      ...(vloop && id === 1 ? [{ kind: 'vertex' as const, bound: 'inner' as const, sense: true, vertex: V }] : [])] }),
+    sense: true });
+  const faces: { face: number; sense: boolean }[] = [];
+  const triangle = () => face(top, 2, [fw(s2), fw(edge(line([0.25, 2], [-0.25, 2]), B2, B1)), fw(s1)]);
+  if (triangleFirst) faces.push(triangle());
+  const bottomL = edge(line([-2, 0], [-2, -2]), A1, D1), bottomR = edge(line([2, -2], [2, 0]), D2, A2);
+  if (fifth) {
+    const M = vx(0, -2), down = edge(line([0, 0], [0, -2]), V, M, 40);
+    const l = edge(line([-2, -2], [0, -2]), D1, M), r = edge(line([0, -2], [2, -2]), M, D2);
+    faces.push(face(flat, 1, [rv(t1), fw(bottomL), fw(l), rv(down)]));
+    faces.push(face(flat, 5, [rv(t2), fw(down), fw(r), fw(bottomR)]));
+  } else {
+    faces.push(face(flat, 1, [rv(t2), rv(t1), fw(bottomL), fw(edge(line([-2, -2], [2, -2]), D1, D2)),
+      fw(bottomR)]));
+  }
+  if (!triangleFirst) faces.push(triangle());
+  // (calm: s1's and s2's p-curves at their edges' parameters, from B1 by (-0.1, 0.1) to V and mirrored.)
+  const side = (e: number, ps: number[][]) => calm ? { ...rv(e), pcurve: b.addCurve({ kind: 'bspline', degree: 1,
+    knots: [0, 1, 2], multiplicities: [2, 1, 2], poles: ps, closed: false, selfIntersect: false,
+    form: 'unspecified' }) } : rv(e);
+  faces.push(face(flat, 3, [{ ...fw(t1), pcurve: pc(T1) }, side(s1, [[-0.25, 2], [-0.1, 0.1], [0, 0]]),
+    fw(edge(line([-0.25, 2], [-2, 2]), B1, C1)),
+    fw(edge(line([-2, 2], [-2, 0]), C1, A1))]));
+  faces.push(face(flat, 4, [{ ...fw(t2), pcurve: pc(T2) }, fw(edge(line([2, 0], [2, 2]), A2, C2)),
+    fw(edge(line([2, 2], [0.25, 2]), C2, B2)), side(s2, [[0, 0], [0.1, 0.1], [0.25, 2]])]));
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
+    sense: true }] }) });
+  return b.finish();
+}
+
+/**
+ * An n x n grid of unit squares on the plane z = 0, sewn: each inner vertex has four edges, each used twice, in four
+ * faces, and every edge's curve ends at its vertices.
+ */
+export function grid(n: number): BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const V: number[] = [];
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) V.push(b.addVertex({ point: [j, i, 0], tolerance: 1e-6 }));
+  const at = (i: number, j: number) => V[i * (n + 1) + j]!;
+  const edge = (p: number[], q: number[], start: number, end: number) => b.addEdge({ curve: b.addCurve({ kind: 'line',
+    point: [p[0]!, p[1]!, 0], direction: [q[0]! - p[0]!, q[1]! - p[1]!, 0], magnitude: 1 }), range: [0, 1], start,
+  end, sameSense: true, tolerance: 1e-6 });
+  // (h[i][j] from (j, i) along x, v[i][j] from (j, i) along y.)
+  const h: number[][] = [], v: number[][] = [];
+  for (let i = 0; i <= n; i++) {
+    h.push([]), v.push([]);
+    for (let j = 0; j <= n; j++) {
+      if (j < n) h[i]!.push(edge([j, i], [j + 1, i], at(i, j), at(i, j + 1)));
+      if (i < n) v[i]!.push(edge([j, i], [j, i + 1], at(i, j), at(i + 1, j)));
+    }
+  }
+  const faces: { face: number; sense: boolean }[] = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    faces.push({ face: b.addFace({ surface: plane, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges: [
+      { edge: h[i]![j]!, orientation: 'forward' }, { edge: v[i]![j + 1]!, orientation: 'forward' },
+      { edge: h[i + 1]![j]!, orientation: 'reversed' }, { edge: v[i]![j]!, orientation: 'reversed' }] }] }),
+    sense: true });
+  }
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
+    sense: true }] }) });
+  return b.finish();
 }

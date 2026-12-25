@@ -510,13 +510,12 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
           ...(minAngle !== undefined ? { minAngle } : {}) }, r, brep.model,
           partSize !== undefined ? { partSize } : {}) };
       }
-      // Joined, filled and oriented, and its edges without an id given one (withEdgeIds): by the tidier where there is
-      // one (its failure the part's, caught below), also where the edges asked for are all it does.
-      if (join || fill || (opts.orient ?? true) || asked.edges) {
+      // Joined, filled and oriented: by the tidier where there is one (its failure the part's, caught below).
+      if (join || fill || (opts.orient ?? true)) {
         const tr: TidyRequest = { model: new Uint8Array(brep.model.buffer), result: r, options: {
           deflection: lin, angularDeflection: asked.angularDeflection, zip: false, join, fill,
           fillTolerance: opts.fillTolerance ?? true,
-          orient: opts.orient ?? true, edgeIds: true,
+          orient: opts.orient ?? true,
           ...(shellsOriented(brep.analysis) ? { healed: { backend: r.backend ?? backend } } : {}) } };
         r = (opts.tidier ? await opts.tidier(tr, meter) : tidyHere(brep.model, tr)).result;
       }

@@ -171,6 +171,12 @@ test('heal codes: each builder\'s message from its data', () => {
     { edge: 15, length: 0.04243 }], vertices: 2, removed: [2] }), 'shortEdgeCollapse: 3 edges shorter than the '
     + 'tolerance collapsed, 2 vertices merged, the longest 0.042 mm: #16 (0.030 mm), #17 (0.030 mm), #15 (0.042 mm); '
     + '1 face left with no area removed: #2');
+  assert.equal(m('heal.poleEdgeDrop', { dropped: [{ edge: 1090, length: 0 }, { edge: 1098, length: 0 }], vertices: 2,
+    removed: [] }), 'poleEdgeDrop: 2 edges on a curve that is one point at a pole of their faces dropped, 2 vertices '
+    + 'merged: #1090 (0.0 mm), #1098 (0.0 mm)');
+  assert.equal(m('heal.poleEdgeDrop', { dropped: [{ edge: 5, length: 0.001 }], vertices: 0, removed: [7] }),
+    'poleEdgeDrop: 1 edge on a curve that is one point at a pole of its faces dropped, 0 vertices merged: #5 '
+    + '(0.0010 mm); 1 face left with no area removed: #7');
   assert.equal(m('heal.sliverRemoved', { face: 2, length: 10, width: 0.1, tolerance: 0.2, sides: [13, 16], ends: [15,
     17], moved: 0.1, grown: null }), 'sliverCollapse: face #2 removed (10.0 mm long, 0.10 mm wide at most, its '
     + 'tolerance 0.20 mm): edge #16 made #13, #15, #17 collapsed; edges\' ends moved up to 0.10 mm');
@@ -214,6 +220,13 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.vertexOnEdge', { touched: [{ kind: 'split', face: 1, other: 11, vertex: 21, gap: 0 }],
     pcurvesDropped: 0 }), 'vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex '
     + 'there: 1 edge split at a vertex of another loop of the face lying on it (face #1\'s #11 at #21 (0.0 mm))');
+  assert.equal(m('heal.cornerSplit', { split: [{ vertex: 21, faces: [1, 2, 3, 0], edges: [11, 12, 13, 14],
+    moved: [0.025, 0.02501], tails: [0.0114, 0.025, 0.0114, 0.025], length: 0.05, offFaces: 0.0012,
+    tolerance: 0.00132, tolBefore: 0.0275, tolAfter: [1e-15, 1e-15] }], dropped: 2 }), 'cornerSplit: 1 vertex '
+    + 'standing for two corners split at them, the edges crossing there trimmed and the stretch between made a new '
+    + 'edge (#21 between face #1 and face #2 (corners 0.0250 and 0.0250 mm from it, a new edge 0.0500 mm long in face '
+    + '#3 and face without an id, tolerance 0.0013)); 2 trimmed uses\' p-curves dropped (not at their edge\'s '
+    + 'parameter and not trimmable)');
   // Rows without an id (0) said so, in every builder that names faces, edges or vertices.
   assert.equal(m('heal.vertexOnEdge', { touched: [{ kind: 'split', face: 0, other: 0, vertex: 0, gap: 0 }],
     pcurvesDropped: 0 }), 'vertexOnEdge: loops of one face meeting at a point to rounding made to share a vertex '

@@ -2,6 +2,8 @@
 // message builder (REFUSAL_MESSAGES, refusalMessage), whose words are what standard error says. A usage refusal (the
 // command line, exit 1) is followed there by the usage text; a failure (exit 2) isn't.
 
+import { type Diagnostic, messageOf } from '@ncotb/cad-scene';
+
 /** Each refusal's data. Options are named without their dashes. */
 export interface RefusalData {
   /** The command line refused by Node's parseArgs: its words, and its error code where it gives one. */
@@ -10,6 +12,8 @@ export interface RefusalData {
   targetName: { option: 'describe-target' | 'target'; given: string; targets: string[] };
   /** Not one input file. */
   inputs: { given: number };
+  /** --appearance's file not one this reads (`problem`: cad-scene's appearance.malformed or appearance.version). */
+  appearance: { file: string; problem: Diagnostic };
   /** No -o. */
   noOutput: Record<string, never>;
   /** -o - without --format. */
@@ -20,14 +24,15 @@ export interface RefusalData {
   unknownFormat: { format: string };
   /** A value not among those an option takes. */
   notAllowed: { option: 'gltf-compression' | 'step-schema' | 'unit' | 'heal-on' | 'heal-off' | 'encoding' | 'backend'
-    | 'fallback' | 'profile' | 'run-as' | 'input-format'; given: string; allowed: string[] };
+    | 'fallback' | 'profile' | 'run-as' | 'input-format' | 'failing-parts' | 'obj-up'; given: string;
+    allowed: string[] };
   /** A number an option refuses: not positive, negative, not whole, out of its range, past its most. */
   badNumber: { option: string; rule: 'positive' | 'nonNegative' | 'whole' | 'range' | 'atMost'; min?: number;
     max?: number };
   /** An option that needs another, or a setting it lacks. */
   needs: { option: string; needs: 'draco' | 'ap242' | 'cache' | 'meshes' | 'kerne' | 'extras' | 'notDraco' };
   /** An option for other formats' output: glTF (glb and gltf), gltf alone (its separate buffer), 3MF or STEP. */
-  onlyFor: { option: string; format: 'gltf' | 'gltfFile' | '3mf' | 'step' | 'stl' };
+  onlyFor: { option: string; format: 'gltf' | 'gltfFile' | '3mf' | 'step' | 'stl' | 'obj' };
   /** An option that doesn't apply to this output's format. */
   notFor: { option: string; format: '3mf' | 'step' | 'stl' | 'obj' };
   /**
@@ -35,6 +40,11 @@ export interface RefusalData {
    * format whose parts are meshes (`format`, @ncotb/importers' name).
    */
   needsBrep: { option: string; format: string };
+  /**
+   * An option for input whose importer makes its meshes' normals (`formats`, @ncotb/importers' names: INPUT_FORMATS'
+   * `creases`), with input in another (`format`).
+   */
+  needsCreases: { option: string; format: string; formats: string[] };
   /** Two options given together that exclude each other. */
   together: { options: [string, string] };
   /** More than one meshing profile (each as given: `coarse`, `profile fine`). */
@@ -126,6 +136,8 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
   notFor: (d) => `--${d.option} doesn't apply to ${d.format} output`,
   needsBrep: (d) => `--${d.option} applies to B-rep parts (STEP input); ${d.format} input holds meshes, written as `
     + 'they are',
+  needsCreases: (d) => `--${d.option} applies to ${d.formats.join(', ')} input, whose normals it makes; ${d.format} `
+    + 'input has its own',
   together: (d) => (d.options[0] === 'keep-failing' && d.options[1] === 'cache'
     ? '--keep-failing with --cache: its meshes aren\'t to be cached as normal ones'
     : `--${d.options[0]} and --${d.options[1]} together`),
@@ -136,6 +148,7 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (d: RefusalData[C]) => stri
   fixTwice: (d) => `${d.fix} both in --heal-on and --heal-off`,
   subtree: (d) => `--subtree: no node '${d.given}' in the model's tree`,
   read: (d) => `can't read ${d.input}: ${d.said}`,
+  appearance: (d) => `${d.file}: ${messageOf(d.problem.code, d.problem.data as never)}`,
   write: (d) => `can't write ${d.output}: ${d.said}`,
   backendStart: (d) => `can't start the ${d.backend}${d.fallback ? ` or ${d.fallback}` : ''} backend: ${d.said}`,
   heal: (d) => `can't heal: ${d.said}`,

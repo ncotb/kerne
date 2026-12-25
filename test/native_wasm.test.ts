@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHECK, faceRecords, MESH_PROFILES, type TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { bin, comparePart, expectedOf, f32Step, plant, plantSeen, STEPS, uncounted }
-  from '../corpus_checks/native_wasm.ts';
+import { bin, comparePart, expectedOf, f32Step, type Known, KNOWN, plant, plantSeen, type Problem, sortProblems, STEPS,
+  uncounted } from '../corpus_checks/native_wasm.ts';
 
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 
@@ -178,4 +178,30 @@ test('BACKEND=smlib: tess-kerne\'s reported counts as SMLib\'s expectedTriangles
   assert.deepEqual(uncounted(kinds(0, 1), { ...e, entityId: Float64Array.of(1, 0, 7) }), [0]);
   assert.deepEqual(uncounted(kinds(3, 1), { ...e, expected: Float64Array.of(-1, 0, 0) }), [1, 3]);
   assert.deepEqual(uncounted(kinds(1, 2), undefined), [1, 2]);
+});
+
+test('sortProblems: a problem known by its file, part and kind listed apart with its entry; another kind, part or '
+  + 'file, or no part, failing; entries none matched unseen', () => {
+  const k = (file: string, part: number, kind: Known['kind']): Known => ({ file, part, kind, why: `${file}${part}` });
+  const known = [k('a', 1, 'errorNativeOnly'), k('a', 1, 'meshedWasmOnly'), k('b', 2, 'wasmOnlyFailed')];
+  const p = (file: string, part: number | undefined, kind: Problem['kind']): Problem => ({ file, part, kind,
+    text: `${file} ${part} ${kind}` });
+  const problems = [p('a', 1, 'errorNativeOnly'), p('a', 1, 'errorWasmOnly'), p('a', 2, 'errorNativeOnly'),
+    p('c', 1, 'errorNativeOnly'), p('a', undefined, 'errorNativeOnly'), p('b', 2, 'wasmOnlyFailed')];
+  const r = sortProblems(problems, known);
+  assert.deepEqual(r.failing, [problems[1], problems[2], problems[3], problems[4]]);
+  assert.deepEqual(r.known, [{ p: problems[0], k: known[0] }, { p: problems[5], k: known[2] }]);
+  assert.deepEqual(r.unseen, [known[1]]);
+  assert.deepEqual(sortProblems([], known).unseen, known);
+  assert.deepEqual(sortProblems(problems, []).failing, problems);
+});
+
+test('KNOWN: none for tess-kerne; each entry once by file, part and kind, with a reason', () => {
+  assert.deepEqual(KNOWN.kerne, []);
+  for (const list of [KNOWN.smlib, KNOWN.occt]) {
+    const keys = list.map((x) => `${x.file} ${x.part} ${x.kind}`);
+    assert.equal(new Set(keys).size, keys.length);
+    assert.ok(list.every((x) => x.why.length > 0));
+  }
+  assert.deepEqual([KNOWN.smlib.length, KNOWN.occt.length], [17, 15]);
 });

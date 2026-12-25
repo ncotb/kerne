@@ -41,6 +41,7 @@ import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import { NO_AREA_ORACLE, setAreaOracle, TARGETS, failedPart } from '../packages/cad-scene/src/index.ts';
 import { checkHeader, corpusFiles, partFailedKey, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
+import { kerneOptions } from './run_as.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -153,7 +154,7 @@ export const check: FileCheck<undefined, Result> = {
       occt = new OcctTessellator();
       // (OCCT's own measures compared, never an oracle's: no area oracle on this thread, so none is computed.)
       setAreaOracle(NO_AREA_ORACLE);
-      await occt.init();
+      await occt.init(kerneOptions());
     }
   },
   async file(path) {
@@ -457,7 +458,7 @@ function printTally(title: string, t: Tally) {
 
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
-  console.log(await checkHeader());
+  console.log(await checkHeader(undefined, { backends: withOcct ? ['kerne-occt'] : [] }));
   maxMB = Number(argv[1] ?? 1000);
   const all = fresh();
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })),

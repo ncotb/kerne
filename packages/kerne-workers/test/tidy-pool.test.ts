@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import { openBrep } from '@ncotb/cad-brep';
 import { AreaOracleError, hasCode, FallbackTessellator, MeshJudgeError, openEdges, openEdgesError, poolTidier,
-  type Scene, type TessellationResult, tessellateScene, type Tessellator, type TidyOptions,
+  type Scene, type TessellationResult, tessellateScene, type Tessellator, type TidyOptions, type TidyStep,
   tidyResult } from '../../cad-scene/src/index.ts';
 import { cube } from '../../cad-brep/test/models.ts';
 import { PoolError, type PoolErrorCode, KernePool, PooledTessellator } from '../src/node.ts';
@@ -42,7 +42,7 @@ test('poolTidier: tidyJob in a pool\'s workers gives what tidyResult gives here,
     await assert.rejects(poolTidier({ run: (job, input) => pool.run({ ...job, export: 'noSuchJob' }, input) },
       module)({ model: bytes.slice(), result: r, options }), (e: unknown) => e instanceof PoolError
       && e.code === 'jobFailed' && e.job === 'noSuchJob'
-      && /^tidying \(zip, join, fill, orient\) failed: .*has no function 'noSuchJob'/.test(e.message));
+      && JSON.stringify(e.tidySteps) === JSON.stringify(['zip', 'join', 'fill', 'orient']));
   } finally {
     pool.dispose();
   }
@@ -61,15 +61,16 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
   await pool.init();
   try {
     const slow = poolTidier(pool, new URL('./slow-tidy.ts', import.meta.url).href);
-    // (tessellateScene's own tidy gives edges their ids; the fallback's, before a composite is made, doesn't.)
-    const failed = (steps: string) => {
-      const timedOut = `tidying (${steps}) timed out after 200 ms of CPU time`;
-      return [{ severity: 'error', message: `tessellation failed: ${timedOut}`, code: 'tessellation.failed',
-        data: { error: timedOut, errorCode: 'cpuTimeout', timeoutMs: 200 }, source: { format: 'step', id: 7 } }];
-    };
     const D = { target: 'rendering' as const, linearDeflection: 0.1 };
     const own = scene(), r = await tessellateScene(own, tess, { ...D, tidier: slow });
-    assert.deepEqual(r.diagnostics, failed('join, fill, orient, edge ids'));
+    // (The tidy's CPU limit, and its steps, as data: the message is made from them, never read.)
+    const failed = (ds: typeof r.diagnostics) => ds.map(({ severity, code, source, data }) => {
+      const { error: _, ...rest } = data as { error: string };
+      return { severity, code, source, data: rest };
+    });
+    const timedOut = (tidySteps: TidyStep[]) => [{ severity: 'error', code: 'tessellation.failed',
+      source: { format: 'step', id: 7 }, data: { errorCode: 'cpuTimeout', timeoutMs: 200, tidySteps } }];
+    assert.deepEqual(failed(r.diagnostics), timedOut(['join', 'fill', 'orient']));
     assert.deepEqual([r.meshes.size, own.parts[0]!.meshForRendering], [0, undefined]);
     // (The fallback's tidy of the primary's result times out first: the part fails, the fallback not asked.)
     let asked = 0;
@@ -77,7 +78,7 @@ test('poolTidier under the pool\'s limits: a tidy that never ends stopped at its
       holds: async () => false, tessellate: (q, p) => { asked++; return tess.tessellate(q, p); } };
     const fb = scene();
     const f = await tessellateScene(fb, new FallbackTessellator(tess, counted, { tidier: slow }), D);
-    assert.deepEqual(f.diagnostics, failed('join, fill, orient'));
+    assert.deepEqual(failed(f.diagnostics), timedOut(['join', 'fill', 'orient']));
     assert.deepEqual([f.meshes.size, fb.parts[0]!.meshForRendering, asked], [0, undefined, 0]);
     // The pool's next tidy, cad-scene's: the part meshed, as without a tidier.
     const ok = scene(), plain = scene();
@@ -111,10 +112,12 @@ test('poolTidier: each tidy run with the pool\'s limits and the meter; the pool\
   // The pool's errors: their code and fields kept, their messages naming the tidying's steps; anything else thrown
   // a 'jobFailed'.
   const t = poolTidier(runner({}), 'm');
-  const is = (code: PoolErrorCode, message: string, timeoutMs?: number) => (e: unknown) => {
+  // (poolTidier builds these messages: its own test pins their words; the steps are data too.)
+  const is = (code: PoolErrorCode, message: string, timeoutMs?: number,
+    steps: TidyStep[] = ['join', 'orient']) => (e: unknown) => {
     assert.ok(e instanceof PoolError);
-    assert.deepEqual([e.code, e.message, e.timeoutMs, e.lastProgress], [code, message, timeoutMs,
-      timeoutMs === undefined ? undefined : { message: 'x' }]);
+    assert.deepEqual([e.code, e.message, e.timeoutMs, e.lastProgress, e.tidySteps], [code, message, timeoutMs,
+      timeoutMs === undefined ? undefined : { message: 'x' }, steps]);
     return true;
   };
   const at = { job: 'tidyJob', lastProgress: { message: 'x' } };
@@ -128,7 +131,8 @@ test('poolTidier: each tidy run with the pool\'s limits and the meter; the pool\
   fail = new PoolError('worker failed: gone', 'workerLost');
   await assert.rejects(t({ ...req, options: { ...options, taken: [3], report: true },
     compose: { with: req.result, faces: [3] } }),
-  is('workerLost', 'tidying (compose, zip, join, orient, report) failed: worker failed: gone'));
+  is('workerLost', 'tidying (compose, zip, join, orient, report) failed: worker failed: gone', undefined,
+    ['compose', 'zip', 'join', 'orient', 'report']));
   fail = new Error('not the pool\'s');
   await assert.rejects(t(req), is('jobFailed', 'tidying (join, orient) failed: not the pool\'s'));
   // A thrown code kept; a MeshJudgeError or AreaOracleError (the pool's rethrown) passed on as itself.

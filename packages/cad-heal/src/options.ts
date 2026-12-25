@@ -59,23 +59,30 @@ import type { HealProgress } from './progress.ts';
  * (fix/rebuild.ts). `edgeSew` runs after looseSide, before poleClose: faces whose free edges lie on each other (ends
  * and midpoints within their tolerances, each the other's only candidate) sewn, the bodies and loose faces that joins
  * made one sheet body, its shells re-formed by connectivity, a body of one closed shell a solid (fix/sew.ts).
+ * `cornerSplit` runs after trimOvershoot, before vertexOnEdge: a vertex where four edges meet whose two crossing pairs
+ * (trimOvershoot's, in two faces) cross at two points apart split at them, the pairs trimmed there and the straight
+ * stretch between joined by a new line edge in the other two faces (fix/corner.ts). `poleEdgeDrop` runs
+ * after poleClose, before shortEdgeCollapse: an edge on a curve that is one point lying within its tolerance of a pole
+ * of each of its faces collapsed as shortEdgeCollapse collapses one (fix/collapse.ts).
  * (The order is also the healing row's bit order: a fix added goes last.)
  */
 export const HEAL_FIXES = ['strayPole', 'pcurveMissingOnPlane', 'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm',
   'pcurveReparam', 'pcurveReplace', 'pcurveEnds', 'edgeTolerance', 'vertexTolerance', 'orientShells', 'pcurveTight',
   'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose',
   'shortEdgeCollapse', 'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop', 'lineOnVertices',
-  'curveFromFaces', 'edgeSew'] as const;
+  'curveFromFaces', 'edgeSew', 'cornerSplit', 'poleEdgeDrop'] as const;
 /** A fix's name: one of HEAL_FIXES. */
 export type HealFix = (typeof HEAL_FIXES)[number];
 
 /**
  * The fixes off unless asked for: the pcurveMissing fixes, since the face API and the tessellator project a missing
- * p-curve on demand, and the healed model stores one only where healing changes its edge; and shortEdgeCollapse, since
- * the mesher fans a face under the tolerance and a collapse moves topology by up to the tolerance.
+ * p-curve on demand, and the healed model stores one only where healing changes its edge; shortEdgeCollapse, since
+ * the mesher fans a face under the tolerance and a collapse moves topology by up to the tolerance; and cornerSplit,
+ * since its search (the loops' trouble and the crossings near each vertex of four edges) costs more than the rest of
+ * healing on parts with many such vertices (cad-heal's dev notes).
  */
 export const FIXES_OFF_BY_DEFAULT: readonly HealFix[] = ['pcurveMissingOnPlane', 'pcurveMissingOnElementary',
-  'pcurveMissingOnFreeForm', 'shortEdgeCollapse'];
+  'pcurveMissingOnFreeForm', 'shortEdgeCollapse', 'cornerSplit'];
 
 /**
  * Names a host's settings take for several fixes at once (a viewer's healOn=, kerne-cli convert's --heal-on):
@@ -136,7 +143,7 @@ export const PCURVE_FIT_TOLERANCE = 0.0025;
  * The version of what healing makes: bumped when the same model and options heal to other bytes, so a model healed by
  * another version is healed again rather than given back as healed (the analysis's healing row).
  */
-export const HEAL_VERSION = 44;
+export const HEAL_VERSION = 46;
 
 /** The fixes as the analysis's healing row holds them: a bit per fix, in HEAL_FIXES order. */
 export function fixesMask(fixes: Iterable<HealFix>): number {

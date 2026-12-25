@@ -335,7 +335,8 @@ function merge(all: Result, r: Result) {
 if (import.meta.main) {
   const argv = logDefaults(import.meta.filename, logs);
   console.log(await checkHeader(undefined, { backends: [...backends.includes('kerne') ? ['tess-kerne' as const] : [],
-    ...backends.includes('smlib') ? ['kerne-smlib' as const] : []] }));
+    ...backends.includes('smlib') ? ['kerne-smlib' as const] : [],
+    ...backends.includes('occt') || hybrid ? ['kerne-occt' as const] : []] }));
   const all = fresh(), failed: string[] = [];
   const t0 = performance.now();
   await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((p) => ({ path: p, job: undefined })),

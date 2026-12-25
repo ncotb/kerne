@@ -132,14 +132,19 @@ export interface MeshedWith {
   keepFailing: boolean;
   /** What the meshes were judged for (absent: an older recording's, the rendering target). */
   target?: TessellationSettings['target'];
+  /** The importers' choices the file was read with (absent: an older recording's, their defaults). */
+  dropDegenerate?: boolean;
+  repairNestedEdges?: boolean;
+  creaseAngle?: number;
 }
 
 /** The settings' MeshedWith (copies). */
 export function meshedWithOf(s: TessellationSettings): MeshedWith {
   const { backend, fallback, profile, linearDeflection, angularDeflection, edgeAngularDeflection, timeout, heal,
-    healFixes, healFit, minAngle, keepFailing, target } = s;
+    healFixes, healFit, minAngle, keepFailing, target, dropDegenerate, repairNestedEdges, creaseAngle } = s;
   return { backend, fallback, profile, linearDeflection, angularDeflection, edgeAngularDeflection, timeout, heal,
-    healFixes: { ...healFixes }, healFit, minAngle, keepFailing, target };
+    healFixes: { ...healFixes }, healFit, minAngle, keepFailing, target, dropDegenerate, repairNestedEdges,
+    creaseAngle };
 }
 
 /** How long zoom all, zoom selected and the views take to get there, in milliseconds. */
@@ -152,6 +157,12 @@ export const FLIGHT_MS = 1000;
 export const DOUBLE_TAP_MS = 400;
 export const DOUBLE_TAP_PX = 8;
 export const DOUBLE_TAP_TOUCH_PX = 30;
+
+/**
+ * How long the gnomon stays held (Viewer.gnomonHeld) after a finger lifts from it, milliseconds, by default
+ * (Viewer.gnomonHoldMs): a following tap, aimed where it was, lands there.
+ */
+export const GNOMON_HOLD_MS = 1000;
 
 /** A finger's tap that moved more than a tap may but at most this far (CSS pixels) is marked as one that slipped. */
 export const SLIPPED_TAP_PX = 30;
@@ -411,6 +422,40 @@ export class Viewer {
   onGnomonMenu?: (at: { clientX: number; clientY: number }) => void;
   /** The view cube's tooltip (cubeTip), made when first shown. */
   private tip?: HTMLElement;
+  /**
+   * The gnomon's hold (gnomonHeld): the pointers down on it, whether a mouse or a pen is over it, the timer of the
+   * moment after a finger lifts from it.
+   */
+  private holding = { down: new Set<number>(), over: false, lifted: undefined as ReturnType<typeof setTimeout>
+    | undefined, held: false };
+  /** How long the gnomon stays held after a finger lifts from it (gnomonHeld), milliseconds. */
+  gnomonHoldMs = GNOMON_HOLD_MS;
+  /** The gnomon's hold began or ended (gnomonHeld). */
+  onGnomonHeld?: (held: boolean) => void;
+
+  /**
+   * Whether the gnomon is to stay where its box is (the page moves the box when the status's height changes: ui.ts):
+   * while a pointer is down on it or a mouse or a pen is over it, and for GNOMON_HOLD_MS after a finger lifts from
+   * it, so what a pointer aims at stays under it.
+   */
+  get gnomonHeld(): boolean {
+    return this.holding.held;
+  }
+
+  /** Whether a point (client pixels) is on the gnomon as last drawn: in its box, or a target a finger reaches. */
+  private onGnomon(clientX: number, clientY: number, touch: boolean): boolean {
+    const p = this.gnomonPoint(clientX, clientY), box = this.gnomonDrawn;
+    if (!p || !box) return false;
+    return p.x >= 0 && p.y >= 0 && p.x <= box.width && p.y <= box.height || !!this.gnomon.hit(p.x, p.y, touch);
+  }
+
+  /** The hold's state told again (onGnomonHeld) where it changed. */
+  private holdChanged(): void {
+    const h = this.holding, held = h.down.size > 0 || h.over || h.lifted !== undefined;
+    if (held === h.held) return;
+    h.held = held;
+    this.onGnomonHeld?.(held);
+  }
 
   /** The element that places the gnomon (its lower left corner; sized here to hold it). */
   get gnomonBox(): HTMLElement | undefined {
@@ -695,6 +740,33 @@ export class Viewer {
     canvas.addEventListener('pointercancel', (e) => {
       down.delete(e.pointerId);
       if (press?.id === e.pointerId) stopPress();
+    });
+    // The gnomon held (gnomonHeld) while a pointer is down on it or a mouse or pen is over it, and a moment after a
+    // finger lifts from it.
+    const hold = this.holding;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.onGnomon(e.clientX, e.clientY, e.pointerType === 'touch')) hold.down.add(e.pointerId);
+      this.holdChanged();
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch') hold.over = this.onGnomon(e.clientX, e.clientY, false);
+      this.holdChanged();
+    });
+    for (const type of ['pointerup', 'pointercancel'] as const) {
+      canvas.addEventListener(type, (e) => {
+        if (hold.down.delete(e.pointerId) && e.pointerType === 'touch') {
+          clearTimeout(hold.lifted);
+          hold.lifted = setTimeout(() => {
+            hold.lifted = undefined;
+            this.holdChanged();
+          }, this.gnomonHoldMs);
+        }
+        this.holdChanged();
+      });
+    }
+    canvas.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'touch') hold.over = false;
+      this.holdChanged();
     });
     // A hand over the gnomon's targets; over a face of the view cube, its view's name and key in a tooltip; what of the
     // cube a click there takes highlighted (a mouse's or a pen's: a finger moves only while down).
@@ -1186,6 +1258,7 @@ export class Viewer {
     this.highlights.setColor(parseInt(s.highlightColor.slice(1), 16));
     this.gnomon.highlight.setHex(parseInt(s.highlightColor.slice(1), 16));
     this.alerts.setColor(parseInt(s.alertColor.slice(1), 16));
+    this.nodes?.setMeshMadeEdges(s.meshEdges);
     this.nodeAlerts.setColor(parseInt(s.highlightColor.slice(1), 16));
     this.display.traverse((o) => {
       const m = (o as THREE.Mesh).material;
@@ -1410,6 +1483,7 @@ export class Viewer {
     this.hovered = '';
     this.root = root;
     this.nodes = new NodeModel(root, looks);
+    this.nodes.setMeshMadeEdges(this.render.meshEdges);
     this.nodes.loadingParts = () => ({ parts: this.pending, healing: this.unhealed, version: this.pendingVersion });
     this.triangleEdgesOverridden = false;
     this.display.add(root);
