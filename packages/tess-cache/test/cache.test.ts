@@ -871,3 +871,21 @@ test('sourceBrepHash: kept with an entry where the key covers the model and anal
   assert.equal((await n.tessellate(r0(6))).sourceBrepHash, 'h6--');
   assert.equal(not.calls, 2);
 });
+
+test('countExpected: the backend\'s, where it has one; a request\'s timeLimit not in the key (a limit doesn\'t change '
+  + 'a mesh)', async () => {
+  const fake = new Fake();
+  assert.equal(new CachedTessellator(fake, new MemoryStore()).countExpected, undefined);
+  const counts = { entityId: Float64Array.of(1), count: Float64Array.of(5) };
+  const asked: unknown[] = [];
+  const counting = Object.assign(new Fake(), { countExpected: async (r: unknown) => (asked.push(r), counts) });
+  const t = new CachedTessellator(counting, new MemoryStore());
+  const cr = { data: new Uint8Array(1), linearDeflection: 1, angularDeflection: 1 };
+  assert.equal(await t.countExpected!(cr), counts);
+  assert.deepEqual(asked, [cr]);
+  await t.tessellate(r0());
+  const timeLimit = { atLeastMs: 5, expected: 40, msPerTriangle: 0.125 };
+  assert.equal(await t.holds({ ...r0(), timeLimit }), true);
+  await t.tessellate({ ...r0(), timeLimit });
+  assert.equal(counting.calls, 1);
+});

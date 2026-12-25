@@ -101,9 +101,11 @@ export interface Target {
   /**
    * The resources a part may take under it where they differ from the host's defaults: `timeoutMs` a part's meshing
    * in a worker (absent: the pool's, kerne-workers' DEFAULT_TIMEOUT_MS). A host with a lower limit of its own keeps
-   * it (targetTimeoutMs).
+   * it (targetTimeoutMs). `msPerTriangle`: a part's time limits in a pool's workers raised to this many ms per
+   * expected triangle where that's more (tessellateScene's `countExpected` counts them before the part is posted;
+   * TessellationRequest's `timeLimit`), so a huge part meshes at the deflection asked; absent, never raised.
    */
-  limits?: { timeoutMs?: number };
+  limits?: { timeoutMs?: number; msPerTriangle?: number };
 }
 
 const deg = (d: number) => (d * Math.PI) / 180;
@@ -112,6 +114,12 @@ const DESKTOP_CEILING = 10_000_000;
 export const H_FLOOR = 200_000;
 /** crit-triangles' multiple of the face's expected count (H_FLOOR's formula). */
 export const H_MULTIPLE = 64;
+/**
+ * Manufacturing's and analysis's `limits.msPerTriangle`: the time a part may take a triangle it's expected to have,
+ * twice the slowest seen per meshed triangle among parts of 100,000 triangles or more that finished (bug24593_281946
+ * #13: 289,020 triangles in 45 s of CPU, 0.156 ms each, healed, one worker), for a slower core and a loaded host.
+ */
+export const MS_PER_EXPECTED_TRIANGLE = 0.3125;
 
 // (Rendering: crit-smallest-angle neither warned of nor an error, as thin triangles draw as well as any; its minAngle
 // still asked. Its thinTilt 0: no bound on thin facets' tilt, whose refinement can take many times a face's time
@@ -127,13 +135,15 @@ export const TARGETS: Readonly<Record<TargetName, Target>> = {
       'crit-folds': { warn: 1, warnFraction: 0.001, errorFraction: 0.05 }, 'crit-smallest-angle': {},
       'crit-longest-edge': { warn: 1 } } },
   manufacturing: { name: 'manufacturing', ceiling: DESKTOP_CEILING, fallbackOn: 'error',
+    limits: { msPerTriangle: MS_PER_EXPECTED_TRIANGLE },
     meshing: { minAngle: deg(10), elementaryStretchCap: 16, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { warn: 1, errorFraction: 0.15 },
       'crit-distance': { warn: 1, error: 2 }, 'crit-edge-distance': { warn: 1, error: 2 },
       'crit-angle': { warn: 1, error: 2 },
       'crit-folds': { warn: 1, errorFraction: 0.01 }, 'crit-smallest-angle': { warn: 1 },
       'crit-longest-edge': { warn: 1 } } },
-  analysis: { name: 'analysis', ceiling: DESKTOP_CEILING, fallbackOn: 'warn', limits: { timeoutMs: 900_000 },
+  analysis: { name: 'analysis', ceiling: DESKTOP_CEILING, fallbackOn: 'warn',
+    limits: { timeoutMs: 900_000, msPerTriangle: MS_PER_EXPECTED_TRIANGLE },
     meshing: { minAngle: deg(10), maxEdge: 0.05, elementaryStretchCap: 1, elementaryWidthSize: 1, freeFormStretchCap: 1,
       elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000, flipShape: true, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { error: 1 },
@@ -464,6 +474,9 @@ export function describeTarget(t: Target): string {
     + `${m.flipShape ? ', shape flips' : ''}`
     + `${m.thinTilt === undefined ? '' : `, thin facets' tilt ${m.thinTilt
       ? `at most ${m.thinTilt} x the angle` : 'unbounded'}`}`);
+  if (t.limits?.msPerTriangle) {
+    lines.push(`  time per part: raised to ${t.limits.msPerTriangle} ms per expected triangle where that's more`);
+  }
   lines.push(`  fallback: asked where a face ${t.fallbackOn === 'error' ? 'is in error'
     : 'misses a true limit (warned of or in error)'}, or the part failed`);
   return lines.join('\n') + '\n';

@@ -66,6 +66,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'mesh.measuresReplaced': [[{ count: 2, beyond: 1 }, []]],
   'mesh.wiresMissing': [[{ curves: [5], points: [6], backend: 'b' }, [...curve(5), ...point(6)]]],
   'mesh.partFailed': [[{ backend: 'b', kind: 'k', reason: 'r' }, []]],
+  'mesh.timeLimitRaised': [[{ backend: 'b', fromMs: 1, toMs: 2, cpu: true, expected: 3, msPerTriangle: 1 }, []]],
   'build.warning': [[{ builder: 'b', kind: 'k', ids: [31, 32], reason: 'r' }, entity(31, 32)]],
   'mesh.outlineFailed': [[{ error: 'x' }, []]],
   'tessellation.failed': [[{ error: 'x', errorCode: 'cpuTimeout', timeoutMs: 5 }, []]],
