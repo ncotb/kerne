@@ -222,6 +222,8 @@ function spawn(args: string[]): Promise<{ code: number; stdout: string; stderr: 
 }
 
 export const check: FileCheck<{ sample: boolean }, Result> = {
+  pools: (meshWorkers) => [{ backend: 'tess-kerne', workers: meshWorkers },
+    { backend: 'kerne-smlib', workers: meshWorkers }],
   async setup({ meshWorkers }) {
     workers = meshWorkers;
     // (Tidied as kerne-cli convert tidies, in the primary's pool, with cad-oracle as this thread's mesh judge for what

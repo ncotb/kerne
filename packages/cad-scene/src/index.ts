@@ -6,6 +6,7 @@ export { BackendError, type BackendErrorCode, failedPart, INVARIANT_WORDS, type 
   type TidyStep } from './errors.ts';
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
+export { inWorkerProcess, WORKER_PROCESS_MARK, workerProcessRss } from './worker-process.ts';
 export { giveSceneIds, isNodeId, sceneNodes, type NodeAt } from './scene-ids.ts';
 export { giveMeshIds, isMeshId } from './mesh-ids.ts';
 export { appendScene, type Appended } from './append.ts';

@@ -44,10 +44,14 @@ export interface KernePoolOptions {
   maxPartsPerWorker?: number;
   /**
    * Recycle a worker once its backend reports more memory than this after a part (`Tessellator.memoryBytes`). 0:
-   * never. Default 256 MiB, above what all but the heaviest parts need (the package's README.md).
+   * never. Default 256 MiB, above what all but the heaviest parts need (the package's README.md). For workers on
+   * threads or in a browser; node.ts's process workers have their own (`maxProcessMemoryBytes`).
    */
   maxMemoryBytes?: number;
 }
+
+/** maxMemoryBytes's default: a WebAssembly backend's linear memory, which never shrinks. */
+export const DEFAULT_MAX_MEMORY_BYTES = 256 * 2 ** 20;
 
 /**
  * A job's options: progress, and its own limits (ms; 0, the default, none: unlike a part's meshing): `timeoutMs` on
@@ -166,7 +170,12 @@ export class KernePoolBase {
     this.cpuTimeoutMs = opts.cpuTimeoutMs ?? 0;
     this.cpuPollMs = opts.cpuPollMs ?? DEFAULT_CPU_POLL_MS;
     this.maxParts = opts.maxPartsPerWorker ?? 0;
-    this.maxMemory = opts.maxMemoryBytes ?? 256 * 2 ** 20;
+    this.maxMemory = opts.maxMemoryBytes ?? DEFAULT_MAX_MEMORY_BYTES;
+  }
+
+  /** The memory past which a worker is recycled after a part (0: never): maxMemoryBytes here, a platform's its own. */
+  protected memoryLimit(): number {
+    return this.maxMemory;
   }
 
   /** The backend's info, as its first worker reported it. */
@@ -312,8 +321,9 @@ export class KernePoolBase {
           ...(msg.cpuMs === undefined ? {} : { cpuMs: msg.cpuMs }) });
         job?.resolve(msg.result as never);
         s.parts++;
+        const maxMemory = this.memoryLimit();
         if ((this.maxParts > 0 && s.parts >= this.maxParts) || (
-          this.maxMemory > 0 && (msg.memory ?? 0) > this.maxMemory)) this.kill(s);
+          maxMemory > 0 && (msg.memory ?? 0) > maxMemory)) this.kill(s);
         else this.idle(s);
         break;
       }

@@ -3,7 +3,8 @@
 import { KernePoolBase, type KernePoolOptions } from './pool.ts';
 import type { KerneWorker } from './protocol.ts';
 
-export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase, type KernePoolOptions,
+export { DEFAULT_CPU_POLL_MS, DEFAULT_MAX_MEMORY_BYTES, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase,
+  type KernePoolOptions,
   PooledTessellator, raisedLimits,
   type RequestTimes, type RunOptions, type TessellateLimits } from './pool.ts';
 export type { BackendSpec, JobSpec, KerneWorker, ModuleBuilds } from './protocol.ts';

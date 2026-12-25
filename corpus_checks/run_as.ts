@@ -99,6 +99,16 @@ export function backendBuild(pkg: BuiltBackend, runAs = runAsAsked()): RunAs {
   return build;
 }
 
+/**
+ * Whether a pool's workers for backend `pkg`, given `options` (its build: `runAs`; by default RUN_AS's), are processes
+ * of their own (a native backend's) rather than threads of the process that starts the pool. Never throws: a build
+ * that can't run as asked fails at the pool's init, not here.
+ */
+export function workerProcesses(pkg: BuiltBackend, options: { runAs?: RunAs } = kerneOptions()): boolean {
+  const isolation = { 'tess-kerne': kerneIsolation, 'kerne-smlib': smlibIsolation, 'kerne-occt': occtIsolation }[pkg];
+  return isolation(options) === 'process';
+}
+
 const WORD: Record<RunAs, string> = { native: 'native', wasm: 'WebAssembly' };
 
 /**

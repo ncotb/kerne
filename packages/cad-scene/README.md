@@ -909,7 +909,7 @@ How each backend works: [tess-kerne](https://github.com/ncotb/kerne/blob/main/pa
 | `info` | `TessellatorInfo`: `name`, `version` (must change whenever output could: caches key on it), `license`, `formats` (the payloads it takes, `PayloadFormat`: `'cad-brep'`, `'step'`, `'iges'`, `'brep'`), `supportsFaceIds`, `supportsEdges`, `supportsCurves` (wireframe curves and points), and `readsAnalysis` (whether its meshes depend on a request's `analysis`, so a cache keys on it) |
 | `init(opts?)` | loads and compiles the backend (WebAssembly) |
 | `tessellate(req, onProgress?)` | one part's request to its result; `onProgress` is told where the backend is (`TessellationProgress`: a phrase, and where it can say them the face, the round and how many faces it has done), so a host that stops a request can say how far it got; backends may ignore it |
-| `memoryBytes?()` | the backend's memory (WebAssembly's linear memory, which never shrinks), so a host can recycle an instance grown too large |
+| `memoryBytes?()` | the backend's memory (WebAssembly's linear memory, which never shrinks; a native backend's in a kerne-workers worker process the process's resident memory, `workerProcessRss`, else 0), so a host can recycle an instance grown too large |
 | `holds?(req)` | whether it would answer `req` without meshing it (a cache holding it), for `tessellateScene`'s `order: 'cached'`; absent, never |
 | `timeoutMs?` | the time limit per request it enforces (0: none) |
 | `dispose()` | frees it |

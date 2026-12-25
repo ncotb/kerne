@@ -48,6 +48,7 @@ const fresh = () => ({ totals: { files: 0, skipped: 0, partInstances: 0, drawn: 
 type Tallies = ReturnType<typeof fresh>;
 
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
