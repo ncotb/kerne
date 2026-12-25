@@ -1,0 +1,22 @@
+var searchData=
+[
+  ['length_0',['length',['../structcadgeom_1_1_fold.html#a99d54ab54da70b90c8a80328dee6d2b5',1,'cadgeom::Fold::length'],['../structcadoracle_1_1_point_class.html#ab34a856a7245b753f6a31604dbbdfbba',1,'cadoracle::PointClass::length']]],
+  ['lift_1',['Lift',['../structcadgeom_1_1_lift.html',1,'cadgeom']]],
+  ['linehit_2',['LineHit',['../structcadgeom_1_1_line_hit.html',1,'cadgeom']]],
+  ['lineintersection_3',['LineIntersection',['../structcadgeom_1_1_line_intersection.html',1,'cadgeom']]],
+  ['lo_4',['lo',['../structcadgeom_1_1_crease.html#a5afa3f8fa41ea98220166fdc3a6461e6',1,'cadgeom::Crease::lo'],['../structcadgeom_1_1_d_d.html#ac62c7fe78ea27af42b01495c60c350b5',1,'cadgeom::DD::lo'],['../structcadgeom_1_1_interval.html#af203799d5e0a2d00105c77d2ccec4c61',1,'cadgeom::Interval::lo'],['../structcadgeom_1_1_range.html#ae77a5d36b4f8d1b0ff725fcd6b043cfe',1,'cadgeom::Range::lo']]],
+  ['local_5',['local',['../structcadoracle_1_1_face_judgement.html#a136cd220243bbf2b3556b52d3f2d3ecd',1,'cadoracle::FaceJudgement::local'],['../structcadoracle_1_1_judge_scratch.html#a7db0c1ffbc237669ebf14358c00f76d9',1,'cadoracle::JudgeScratch::local']]],
+  ['localfoot_6',['LocalFoot',['../structcadgeom_1_1_local_foot.html',1,'cadgeom']]],
+  ['localfoot_7',['localFoot',['../namespacecadgeom.html#a7738963b68e2c76d14b197ae52d650c6',1,'cadgeom']]],
+  ['loonboundary_8',['loOnBoundary',['../structcadgeom_1_1_crease.html#a00b95f17898bc7e568dc17d8c8e922ca',1,'cadgeom::Crease']]],
+  ['loop2_9',['Loop2',['../structcadgeom_1_1_loop2.html',1,'cadgeom']]],
+  ['loopcount_10',['loopCount',['../classcadgeom_1_1_model.html#a7394a046b704fcd05e3b8d8d6465d511',1,'cadgeom::Model']]],
+  ['loopfirst_11',['loopFirst',['../classcadgeom_1_1_model.html#aaaf49e47fd1a27e38f668bf48498cea5',1,'cadgeom::Model']]],
+  ['loopkind_12',['loopKind',['../classcadgeom_1_1_model.html#a7884071505761a4a294932d206d739bd',1,'cadgeom::Model::loopKind()'],['../namespacecadoracle.html#ae6eb5e1c0f8ad7e3b5fc92700db0f8c7a0b8de0961f684434f626c11625f95f0a',1,'cadoracle::loopKind']]],
+  ['looppiece_13',['LoopPiece',['../structcadgeom_1_1_loop_piece.html',1,'cadgeom']]],
+  ['loops_14',['loops',['../classcadgeom_1_1_model.html#ae4d50df04726e5323588680fc2ce2ffd',1,'cadgeom::Model']]],
+  ['loopsagainstsense_15',['loopsAgainstSense',['../namespacecadoracle.html#ae6eb5e1c0f8ad7e3b5fc92700db0f8c7a70000d92d5389bf25a7a99bb3cf457ba',1,'cadoracle']]],
+  ['loopsense_16',['loopSense',['../namespacecadgeom.html#a97ee33ee42646db2d654c498f7edfcef',1,'cadgeom']]],
+  ['loopwinds_17',['loopWinds',['../namespacecadgeom.html#a182e66b50a0a5777aeb344d7dc781ffa',1,'cadgeom']]],
+  ['loose_18',['loose',['../namespacecadgeom.html#a686265566ea132646d42d44770166644ab3b44e43aa5421d268e5747dd2d5f5c8',1,'cadgeom']]]
+];

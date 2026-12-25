@@ -1,0 +1,175 @@
+var cad__brep_8h =
+[
+    [ "cbr_view", "structcbr__view.html", "structcbr__view" ],
+    [ "CBR_F64", "cad__brep_8h.html#aacd523b189501c3bba95a6f596924ed5", null ],
+    [ "CBR_HEADER_BYTES", "cad__brep_8h.html#ae2b41bc68776e06882717bdbb096d4d5", null ],
+    [ "CBR_I32", "cad__brep_8h.html#aff75f4c43e3dfc1f12a9b6f041da3fb8", null ],
+    [ "CBR_MAGIC", "cad__brep_8h.html#a7d57e05e897633df61bb420b5260e9da", null ],
+    [ "CBR_U32", "cad__brep_8h.html#a4c58db38ecb74ecdcc22ebddb5d404f8", null ],
+    [ "CBR_U8", "cad__brep_8h.html#a4200d2bcea7c76e85b326581a6a20f4c", null ],
+    [ "cbr_body_kind", "cad__brep_8h.html#af4558ee9c90bb2dc856c35c3c5562d5a", [
+      [ "CBR_BODY_SOLID", "cad__brep_8h.html#af4558ee9c90bb2dc856c35c3c5562d5aadc7d932781bc2607615e60a5c7367d30", null ],
+      [ "CBR_BODY_SHEET", "cad__brep_8h.html#af4558ee9c90bb2dc856c35c3c5562d5aa2db156cff0e25d5fbb9c0eaff961c570", null ],
+      [ "CBR_BODY_WIRE", "cad__brep_8h.html#af4558ee9c90bb2dc856c35c3c5562d5aa566aff9e8f0fc64d4913c22b00e97ffa", null ]
+    ] ],
+    [ "cbr_bound", "cad__brep_8h.html#acaf34fac5f1d2e48fb5b92775e9a3031", [
+      [ "CBR_BOUND_UNKNOWN", "cad__brep_8h.html#acaf34fac5f1d2e48fb5b92775e9a3031ae203bf9e693acb7e3d0055d95003c3cd", null ],
+      [ "CBR_BOUND_OUTER", "cad__brep_8h.html#acaf34fac5f1d2e48fb5b92775e9a3031a626ee787603bda1a9477a62974c2520b", null ],
+      [ "CBR_BOUND_INNER", "cad__brep_8h.html#acaf34fac5f1d2e48fb5b92775e9a3031aebcb326730f8e176ba359682296a3fc0", null ]
+    ] ],
+    [ "cbr_column", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdf", [
+      [ "CBR_PART_UNCERTAINTY", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa49bd91ea005778a8e19b9bb83b2315d5", null ],
+      [ "CBR_PART_NEXT_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa6dd5f5f982d0dd41c6e0da9adc706ea1", null ],
+      [ "CBR_POOL_CURVE_REAL", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa15d79db8dcf74f11b57ca410beca69fd", null ],
+      [ "CBR_POOL_CURVE_INT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa71060595a25e6eb70f878a7ea80766a7", null ],
+      [ "CBR_POOL_SURFACE_REAL", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfaa31e3247e27254a00b6d67d7ac867de0", null ],
+      [ "CBR_POOL_SURFACE_INT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa81d5a7f77a04cb9d89e2ef3d40425b2e", null ],
+      [ "CBR_POOL_ITEM_REAL", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfac9d696a09697a7fa149cff2599947416", null ],
+      [ "CBR_POOL_COPY_PATH", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfac4a8e441a75059115159e025bf131548", null ],
+      [ "CBR_CURVE_KIND", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa2aec3bafc0b8f2fae2bb2651c33e4bd2", null ],
+      [ "CBR_CURVE_DIM", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfab3531bca9a8a120c85564bc693e016e0", null ],
+      [ "CBR_CURVE_REAL", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa88c6c7100f023a7a462965b44ace0e94", null ],
+      [ "CBR_CURVE_INT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa8c319849a56d859e6f1bf5ec1fd5bbd1", null ],
+      [ "CBR_CURVE_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa3a8c7a705372ac33fed296456a860b73", null ],
+      [ "CBR_SURFACE_KIND", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa97f32a8c317b7387481bcfc7d516974b", null ],
+      [ "CBR_SURFACE_REAL", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa9b03a477972eb989c2009730d31b550c", null ],
+      [ "CBR_SURFACE_INT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfae90b2f4fcc86e025b6392f2c3bb753ed", null ],
+      [ "CBR_SURFACE_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfadcac6381fa7758370a672ee9177a4b1d", null ],
+      [ "CBR_VERTEX_POINT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfafd14009a31d3386d9e2a712ba59b4cfb", null ],
+      [ "CBR_VERTEX_TOLERANCE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa81efa01c32c021c221b4fb118a360a73", null ],
+      [ "CBR_VERTEX_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa9fd393f781b2574c76dd28526ff1a2c6", null ],
+      [ "CBR_EDGE_CURVE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa1b9a5f441b618a379068b2ed4a4d8a81", null ],
+      [ "CBR_EDGE_START", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa5570ec80edbcd98885aff724f33a9dbd", null ],
+      [ "CBR_EDGE_END", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa274b10240d37e743f5a65ce37dd9d39e", null ],
+      [ "CBR_EDGE_SAME_SENSE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa6632648872c4c3ccf7fafaa04da991de", null ],
+      [ "CBR_EDGE_RANGE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfae7688ec148506b836dc276e3b28a50a7", null ],
+      [ "CBR_EDGE_TOLERANCE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa120f120942de70c3ad34966230d300da", null ],
+      [ "CBR_EDGE_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa171c6f3e83ffd061d90c099bd840a456", null ],
+      [ "CBR_COEDGE_EDGE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa96dbd53bd547ad73af6facc7d65c5f0c", null ],
+      [ "CBR_COEDGE_ORIENTATION", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa4f6049a1328f2e14540915f8e9373738", null ],
+      [ "CBR_COEDGE_PCURVE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfafaf28f33d3bc178ab56d05f1ecad9483", null ],
+      [ "CBR_COEDGE_RANGE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa7340e98716797b9828568bb7c91be95f", null ],
+      [ "CBR_COEDGE_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfadf3128ca4b17d9b8400cfee16d443920", null ],
+      [ "CBR_LOOP_KIND", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa1d0f45d1968bfe0c8996a75a0a6d3fa2", null ],
+      [ "CBR_LOOP_BOUND", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfaf38350d40cb23a746c01a21efa317798", null ],
+      [ "CBR_LOOP_FIRST", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa3f6ab1174c84e4a33381ba464b96585e", null ],
+      [ "CBR_LOOP_COUNT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfaad77e999d46b9b87ed6608faf09bb54e", null ],
+      [ "CBR_LOOP_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfaec20121f4576b6d6751db893d5d8752c", null ],
+      [ "CBR_FACE_SURFACE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa2aefb1b6ee49ab9efc605d95a1bc096f", null ],
+      [ "CBR_FACE_SAME_SENSE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfac99775cac20a042205b76dcff6932073", null ],
+      [ "CBR_FACE_FIRST_LOOP", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa1b97928cd66d591b500b5abcc1d0a536", null ],
+      [ "CBR_FACE_LOOP_COUNT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfac43cff621359330d3c0213c751cabda2", null ],
+      [ "CBR_FACE_TOLERANCE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa746969b66c1a9e5837eff19222516e80", null ],
+      [ "CBR_FACE_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfac35563f4341711fa132c68b4624ce1e8", null ],
+      [ "CBR_SHELL_KIND", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa9c061126f28411554867bf247822de0e", null ],
+      [ "CBR_SHELL_DECLARED", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa9da0c65969810a21bd55554d05783f88", null ],
+      [ "CBR_SHELL_FIRST", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfaf2d0a4e81aed846d382f5a804b7c33b9", null ],
+      [ "CBR_SHELL_COUNT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa4ff2e080f4be22b7f0869505debe8dbb", null ],
+      [ "CBR_SHELL_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa5a5874fac254321665de0db8a98d7b3b", null ],
+      [ "CBR_BODY_KIND", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa8bbd6aeca757452f575da442d63a9997", null ],
+      [ "CBR_BODY_DECLARED", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa53c372af1343e98f89849467669d56df", null ],
+      [ "CBR_BODY_FIRST", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa932e4b90b578026e09c65ee064f01412", null ],
+      [ "CBR_BODY_COUNT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfafe55d92af427da13d9268a2d135272ec", null ],
+      [ "CBR_BODY_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfaf01f1f922c23a1d7b9dff4bda2e09d06", null ],
+      [ "CBR_FACE_USE_FACE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa25148e48a69cdc3539753b70af3d7e36", null ],
+      [ "CBR_MEMBER_REF", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfaa12973431e0c36409f2ddcc124de3a57", null ],
+      [ "CBR_ITEM_KIND", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa94b71f41cdadd821a46312d335b12065", null ],
+      [ "CBR_ITEM_REF", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa7d11ad3918ef00f0c6d39cd2fab346b0", null ],
+      [ "CBR_ITEM_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfab4c4180f4fdcc8bebcefcf5d843448c1", null ],
+      [ "CBR_COPY_ID", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa6f0610c20144ed4ab15a20dc945fd6ec", null ],
+      [ "CBR_COPY_SOURCE", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa8084e0865bab2e2616674c57524bbabc", null ],
+      [ "CBR_COPY_FIRST", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa0a3a34b7f89324df5897bb88034df790", null ],
+      [ "CBR_COPY_COUNT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa9040bbf56bc55a12096ec8610e2f4e69", null ],
+      [ "CBR_COLUMN_COUNT", "cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdfa51501a1858a1ed81e294d7babcd0238d", null ]
+    ] ],
+    [ "cbr_curve_form", "cad__brep_8h.html#a047d8644121f674af6346e2f37d90ab7", [
+      [ "CBR_CURVE_FORM_UNSPECIFIED", "cad__brep_8h.html#a047d8644121f674af6346e2f37d90ab7add17b090cf6a6cc9042d32c8e6238324", null ],
+      [ "CBR_CURVE_FORM_POLYLINE_FORM", "cad__brep_8h.html#a047d8644121f674af6346e2f37d90ab7a920125de6c0a70b09ea778ba573d09cb", null ],
+      [ "CBR_CURVE_FORM_CIRCULAR_ARC", "cad__brep_8h.html#a047d8644121f674af6346e2f37d90ab7a2f0c99d49b30f6f20573650c32afe865", null ],
+      [ "CBR_CURVE_FORM_ELLIPTIC_ARC", "cad__brep_8h.html#a047d8644121f674af6346e2f37d90ab7a4ce9b5cb7176cab4501453aebbefee33", null ],
+      [ "CBR_CURVE_FORM_PARABOLIC_ARC", "cad__brep_8h.html#a047d8644121f674af6346e2f37d90ab7a4999184988e6c89e1fc6962f630bfe09", null ],
+      [ "CBR_CURVE_FORM_HYPERBOLIC_ARC", "cad__brep_8h.html#a047d8644121f674af6346e2f37d90ab7a01ec74568f7a86ee9f770c2aeebd2f00", null ]
+    ] ],
+    [ "cbr_curve_kind", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953d", [
+      [ "CBR_CURVE_LINE", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953dab027be8c3ebd012af7cb48b79567a3b9", null ],
+      [ "CBR_CURVE_CIRCLE", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953da652eb3b4a9e9ddaf01b803cd252e9172", null ],
+      [ "CBR_CURVE_ELLIPSE", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953dab0a89487d7547cc6aa42ba1e84e680d6", null ],
+      [ "CBR_CURVE_HYPERBOLA", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953dacbaa70aed6732d848550f2814b88674f", null ],
+      [ "CBR_CURVE_PARABOLA", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953daed862846f5fea487dfaaff2898cb05cd", null ],
+      [ "CBR_CURVE_BSPLINE", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953daaa4e61d2f383543f457c18dc10b75271", null ],
+      [ "CBR_CURVE_POLYLINE", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953daef464e76417c39c1ad8ccfd244dc757d", null ],
+      [ "CBR_CURVE_TRIMMED", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953da0e2f14e6fd75f0a750b073d8dbe22432", null ],
+      [ "CBR_CURVE_COMPOSITE", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953da4211a677f85be11ac4474b95cc1c35cf", null ],
+      [ "CBR_CURVE_OFFSET", "cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953daef0a3e24297ffb1f1e0693c05da9638e", null ]
+    ] ],
+    [ "cbr_item_kind", "cad__brep_8h.html#a33f2f7c2401d61f567b08c426f359269", [
+      [ "CBR_ITEM_BODY", "cad__brep_8h.html#a33f2f7c2401d61f567b08c426f359269a83cbbc47ea8e8af0441039af05b0a381", null ],
+      [ "CBR_ITEM_CURVE", "cad__brep_8h.html#a33f2f7c2401d61f567b08c426f359269ac0e21d008ce6b87fe331a39e82662d97", null ],
+      [ "CBR_ITEM_SURFACE", "cad__brep_8h.html#a33f2f7c2401d61f567b08c426f359269a41366b29acc5f0e9a4348d359bb918e5", null ],
+      [ "CBR_ITEM_FACE", "cad__brep_8h.html#a33f2f7c2401d61f567b08c426f359269a977577225b72a2233ec1209adc019176", null ],
+      [ "CBR_ITEM_POINT", "cad__brep_8h.html#a33f2f7c2401d61f567b08c426f359269a2d6221c51a31bae1701b0c0649165dec", null ]
+    ] ],
+    [ "cbr_logical", "cad__brep_8h.html#a0c0731a904c2269526ecab7c38c6bb21", [
+      [ "CBR_LOGICAL_FALSE", "cad__brep_8h.html#a0c0731a904c2269526ecab7c38c6bb21a630aeb71acd2f591af0488479c5b8abc", null ],
+      [ "CBR_LOGICAL_TRUE", "cad__brep_8h.html#a0c0731a904c2269526ecab7c38c6bb21ad427f904831c549c8faf0b0be7c7f9ed", null ],
+      [ "CBR_LOGICAL_UNKNOWN", "cad__brep_8h.html#a0c0731a904c2269526ecab7c38c6bb21ae1265e097f0934be447db868ae0478f4", null ]
+    ] ],
+    [ "cbr_loop_kind", "cad__brep_8h.html#a368684fe845e9be84ac792bda896208a", [
+      [ "CBR_LOOP_EDGE", "cad__brep_8h.html#a368684fe845e9be84ac792bda896208aa8081ea0155233d5bbdb045e9c1f8339b", null ],
+      [ "CBR_LOOP_VERTEX", "cad__brep_8h.html#a368684fe845e9be84ac792bda896208aa21f0aac04aa32a0206a267ba985ee69a", null ]
+    ] ],
+    [ "cbr_orientation", "cad__brep_8h.html#aaf0725b7d100f1c6b1887fe05ca7c0e3", [
+      [ "CBR_ORIENTATION_FORWARD", "cad__brep_8h.html#aaf0725b7d100f1c6b1887fe05ca7c0e3aeec586a821fd3713f96138a0db421358", null ],
+      [ "CBR_ORIENTATION_REVERSED", "cad__brep_8h.html#aaf0725b7d100f1c6b1887fe05ca7c0e3a93c07e36a0940e2487612ddeb20c3acc", null ],
+      [ "CBR_ORIENTATION_INTERNAL", "cad__brep_8h.html#aaf0725b7d100f1c6b1887fe05ca7c0e3a615205b775a9f6d3b21c426e964cc3aa", null ],
+      [ "CBR_ORIENTATION_EXTERNAL", "cad__brep_8h.html#aaf0725b7d100f1c6b1887fe05ca7c0e3a7f9bce771e76ed0e325efa5910fa1e52", null ]
+    ] ],
+    [ "cbr_shell_declared", "cad__brep_8h.html#ac2748eb0770a6b4a12321532bf781e6d", [
+      [ "CBR_SHELL_DECLARED_CLOSED", "cad__brep_8h.html#ac2748eb0770a6b4a12321532bf781e6dabf6c9623d592d67e62609147a057e344", null ],
+      [ "CBR_SHELL_DECLARED_OPEN", "cad__brep_8h.html#ac2748eb0770a6b4a12321532bf781e6daca790234c81a76e8f86403190385d370", null ],
+      [ "CBR_SHELL_DECLARED_FACE_SET", "cad__brep_8h.html#ac2748eb0770a6b4a12321532bf781e6da72fe5b1237618a142b7979efb7162fcc", null ]
+    ] ],
+    [ "cbr_shell_kind", "cad__brep_8h.html#aa46dbd8479af9dddf1f4956a183e4835", [
+      [ "CBR_SHELL_CLOSED", "cad__brep_8h.html#aa46dbd8479af9dddf1f4956a183e4835ae2fedd115f76018576f32818ce8b4047", null ],
+      [ "CBR_SHELL_OPEN", "cad__brep_8h.html#aa46dbd8479af9dddf1f4956a183e4835af1581af3c0aff4e331261243f348d752", null ]
+    ] ],
+    [ "cbr_surface_form", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767", [
+      [ "CBR_SURFACE_FORM_UNSPECIFIED", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767a4a5aa8d92f8f44cfeba1d0e2c6e3ea62", null ],
+      [ "CBR_SURFACE_FORM_PLANE_SURF", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767a84d965695f72a6468a69f8735b05288a", null ],
+      [ "CBR_SURFACE_FORM_CYLINDRICAL_SURF", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767a4f4f1f4622b92939fdd34236ed4ef05a", null ],
+      [ "CBR_SURFACE_FORM_CONICAL_SURF", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767a034a789490eb2605938de6113876a881", null ],
+      [ "CBR_SURFACE_FORM_SPHERICAL_SURF", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767ae40f13843176768b52b9b5364d7b838e", null ],
+      [ "CBR_SURFACE_FORM_TOROIDAL_SURF", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767ac96e735ca77191b996b7c091df84a906", null ],
+      [ "CBR_SURFACE_FORM_SURF_OF_REVOLUTION", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767aaaad2e398a894748de72ec6c39095320", null ],
+      [ "CBR_SURFACE_FORM_RULED_SURF", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767a25a12db546df4f393226b43e998697c5", null ],
+      [ "CBR_SURFACE_FORM_GENERALISED_CONE", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767a2c951c80d31de4aa7b0e9024ef2ed89c", null ],
+      [ "CBR_SURFACE_FORM_QUADRIC_SURF", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767ae12281acf342751bdfdae5b415219f41", null ],
+      [ "CBR_SURFACE_FORM_SURF_OF_LINEAR_EXTRUSION", "cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767aa1dd56fe877ab2f311b305b4cc3edffd", null ]
+    ] ],
+    [ "cbr_surface_kind", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaa", [
+      [ "CBR_SURFACE_PLANE", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaa3e37fb5f720630712b2e6971e90f5f1f", null ],
+      [ "CBR_SURFACE_CYLINDER", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaac51776fbac6fc5e4f2a5080182653973", null ],
+      [ "CBR_SURFACE_CONE", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaac3f9949bd5e4d0df1c839ac9ef7b82fb", null ],
+      [ "CBR_SURFACE_SPHERE", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaaed220ae99e59eb925a32f742651e653f", null ],
+      [ "CBR_SURFACE_TORUS", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaa2ef3527e9cd60309ae518acb4b840662", null ],
+      [ "CBR_SURFACE_BSPLINE", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaaf53b4ab28ad5a693733e1335512dd98d", null ],
+      [ "CBR_SURFACE_EXTRUSION", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaaa044005248ec921bbbb52ae1d708f107", null ],
+      [ "CBR_SURFACE_REVOLUTION", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaaa8d14f9b83708580c494a7ede9cc8e9e", null ],
+      [ "CBR_SURFACE_OFFSET", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaa0b1d85bdedfe115721f2b8d1a85206fc", null ],
+      [ "CBR_SURFACE_RECTANGULAR_TRIMMED", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaa3af260ff5580908d0083e55cd1009577", null ],
+      [ "CBR_SURFACE_CURVE_SWEPT", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaa38316e390c62bb5b5e8f365124e64d4a", null ],
+      [ "CBR_SURFACE_FIXED_REFERENCE_SWEPT", "cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaaa4ab6b28a1b8386e969a50946d8c6c719", null ]
+    ] ],
+    [ "cbr_transition", "cad__brep_8h.html#a81fb8698d529903dd7916eb564ab2560", [
+      [ "CBR_TRANSITION_DISCONTINUOUS", "cad__brep_8h.html#a81fb8698d529903dd7916eb564ab2560ad48ffef7de138d2b8dd3603608b4e160", null ],
+      [ "CBR_TRANSITION_CONTINUOUS", "cad__brep_8h.html#a81fb8698d529903dd7916eb564ab2560ac810b49c5df868b3a75ba4ce72f73130", null ],
+      [ "CBR_TRANSITION_CONT_SAME_GRADIENT", "cad__brep_8h.html#a81fb8698d529903dd7916eb564ab2560a358528505bdeca6c325c44708ab9823d", null ],
+      [ "CBR_TRANSITION_CONT_SAME_GRADIENT_SAME_CURVATURE", "cad__brep_8h.html#a81fb8698d529903dd7916eb564ab2560aa4c95ae6aec245bde2507faded83b901", null ]
+    ] ],
+    [ "cbr_trim_preference", "cad__brep_8h.html#a6a19ef384b21e709ec9b43e95d506888", [
+      [ "CBR_TRIM_UNSPECIFIED", "cad__brep_8h.html#a6a19ef384b21e709ec9b43e95d506888a6958951d261d1cbaff7ee76a674faa53", null ],
+      [ "CBR_TRIM_PARAMETER", "cad__brep_8h.html#a6a19ef384b21e709ec9b43e95d506888a7215a536e28aaae257a8b915e8384002", null ],
+      [ "CBR_TRIM_CARTESIAN", "cad__brep_8h.html#a6a19ef384b21e709ec9b43e95d506888ac1b23c5b096ae53b94448a2098c3a127", null ]
+    ] ],
+    [ "cbr_open", "cad__brep_8h.html#a3dc38b2f3b70864e8408b207aa893bc5", null ]
+];

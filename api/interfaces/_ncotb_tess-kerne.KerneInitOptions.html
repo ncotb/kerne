@@ -1,0 +1,439 @@
+<!DOCTYPE html><html class="default" lang="en" data-base="../"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>KerneInitOptions | kerne</title><meta name="description" content="Documentation for kerne"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="../assets/style.css"/><link rel="stylesheet" href="../assets/highlight.css"/><script defer src="../assets/main.js"></script><script async src="../assets/icons.js" id="tsd-icons-script"></script><script async src="../assets/search.js" id="tsd-search-script"></script><script async src="../assets/navigation.js" id="tsd-nav-script"></script><script async src="../assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
+<div class="tsd-toolbar-contents container"><a href="../index.html" class="title">kerne</a>
+<div id="tsd-toolbar-links"></div><button id="tsd-search-trigger" class="tsd-widget" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-search"></use></svg></button><dialog id="tsd-search" aria-label="Search"><input role="combobox" id="tsd-search-input" aria-controls="tsd-search-results" aria-autocomplete="list" aria-expanded="true" autocapitalize="off" autocomplete="off" placeholder="Search the docs" maxLength="100"/>
+<ul role="listbox" id="tsd-search-results"></ul>
+<div id="tsd-search-status" aria-live="polite" aria-atomic="true">
+<div>Preparing search index...</div></div></dialog><a href="#" class="tsd-widget menu" id="tsd-toolbar-menu-trigger" data-toggle="menu" aria-label="Menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-menu"></use></svg></a></div></header>
+<div class="container container-main">
+<div class="col-content">
+<div class="tsd-page-title">
+<ul class="tsd-breadcrumb" aria-label="Breadcrumb">
+<li><a href="../modules/_ncotb_tess-kerne.html">@ncotb/tess-kerne</a></li>
+<li><a href="" aria-current="page">KerneInitOptions</a></li></ul>
+<h1>Interface KerneInitOptions</h1></div>
+<section class="tsd-panel tsd-comment">
+<div class="tsd-comment tsd-typography"><p>What KerneTessellator's init takes: the build to load, and the options every later request is meshed with.</p>
+</div></section>
+<div class="tsd-signature"><span class="tsd-signature-keyword">interface</span> <span class="tsd-kind-interface">KerneInitOptions</span> <span class="tsd-signature-symbol">{</span><br/>    <a class="tsd-kind-property" href="#apexcorners">apexCorners</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#areabalance">areaBalance</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#capceiling">capCeiling</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#capfloor">capFloor</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#capmultiple">capMultiple</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#checkdeviation">checkDeviation</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#collapseneedles">collapseNeedles</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#consistentfans">consistentFans</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#countangles">countAngles</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#countexpected">countExpected</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#countinsertions">countInsertions</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#countrounds">countRounds</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#develop">develop</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#elementarystretchbudget">elementaryStretchBudget</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#elementarystretchcap">elementaryStretchCap</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#elementarywidthsize">elementaryWidthSize</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#failcapped">failCapped</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#failfoldedfans">failFoldedFans</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#failturnedover">failTurnedOver</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#fanundertolerance">fanUnderTolerance</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#flipshape">flipShape</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#freeformstretchbudget">freeFormStretchBudget</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#freeformstretchcap">freeFormStretchCap</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#glue">glue</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">URL</span> <span class="tsd-signature-symbol">|</span> <a href="../types/_ncotb_tess-kerne.KerneFactory.html" class="tsd-signature-type tsd-kind-type-alias">KerneFactory</a><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#keepdefects">keepDefects</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#listpoles">listPoles</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#maxedge">maxEdge</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#maxpointsperface">maxPointsPerFace</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#memorybudget">memoryBudget</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#meshcurls">meshCurls</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#minangle">minAngle</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#native">native</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">URL</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#projectmissingpcurves">projectMissingPcurves</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#runas">runAs</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">&quot;native&quot;</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;wasm&quot;</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#stepovertangles">stepOverTangles</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#thintilt">thinTilt</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#thintiltbudget">thinTiltBudget</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#thintiltbudgetfloor">thinTiltBudgetFloor</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#thintiltrestore">thinTiltRestore</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#version">version</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <a class="tsd-kind-property" href="#wasm">wasm</a><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">BufferSource</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">URL</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">Module</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span></div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L391">packages/tess-kerne/src/index.ts:391</a></li></ul></aside>
+<section class="tsd-panel-group tsd-index-group">
+<section class="tsd-panel tsd-index-panel">
+<details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h5 class="tsd-index-heading uppercase">Index</h5></summary>
+<div class="tsd-accordion-details">
+<section class="tsd-index-section">
+<h3 class="tsd-index-heading tsd-anchor-link" id="properties">Properties<a href="#properties" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-index-list"><a href="#apexcorners" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>apex<wbr/>Corners?</span></a>
+<a href="#areabalance" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>area<wbr/>Balance?</span></a>
+<a href="#capceiling" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>cap<wbr/>Ceiling?</span></a>
+<a href="#capfloor" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>cap<wbr/>Floor?</span></a>
+<a href="#capmultiple" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>cap<wbr/>Multiple?</span></a>
+<a href="#checkdeviation" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>check<wbr/>Deviation?</span></a>
+<a href="#collapseneedles" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>collapse<wbr/>Needles?</span></a>
+<a href="#consistentfans" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>consistent<wbr/>Fans?</span></a>
+<a href="#countangles" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>count<wbr/>Angles?</span></a>
+<a href="#countexpected" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>count<wbr/>Expected?</span></a>
+<a href="#countinsertions" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>count<wbr/>Insertions?</span></a>
+<a href="#countrounds" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>count<wbr/>Rounds?</span></a>
+<a href="#develop" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>develop?</span></a>
+<a href="#elementarystretchbudget" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>elementary<wbr/>Stretch<wbr/>Budget?</span></a>
+<a href="#elementarystretchcap" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>elementary<wbr/>Stretch<wbr/>Cap?</span></a>
+<a href="#elementarywidthsize" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>elementary<wbr/>Width<wbr/>Size?</span></a>
+<a href="#failcapped" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>fail<wbr/>Capped?</span></a>
+<a href="#failfoldedfans" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>fail<wbr/>Folded<wbr/>Fans?</span></a>
+<a href="#failturnedover" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>fail<wbr/>Turned<wbr/>Over?</span></a>
+<a href="#fanundertolerance" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>fan<wbr/>Under<wbr/>Tolerance?</span></a>
+<a href="#flipshape" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>flip<wbr/>Shape?</span></a>
+<a href="#freeformstretchbudget" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>free<wbr/>Form<wbr/>Stretch<wbr/>Budget?</span></a>
+<a href="#freeformstretchcap" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>free<wbr/>Form<wbr/>Stretch<wbr/>Cap?</span></a>
+<a href="#glue" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>glue?</span></a>
+<a href="#keepdefects" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>keep<wbr/>Defects?</span></a>
+<a href="#listpoles" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>list<wbr/>Poles?</span></a>
+<a href="#maxedge" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>Edge?</span></a>
+<a href="#maxpointsperface" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>Points<wbr/>Per<wbr/>Face?</span></a>
+<a href="#memorybudget" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>memory<wbr/>Budget?</span></a>
+<a href="#meshcurls" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>mesh<wbr/>Curls?</span></a>
+<a href="#minangle" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>min<wbr/>Angle?</span></a>
+<a href="#native" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>native?</span></a>
+<a href="#projectmissingpcurves" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>project<wbr/>Missing<wbr/>Pcurves?</span></a>
+<a href="#runas" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>run<wbr/>As?</span></a>
+<a href="#stepovertangles" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>step<wbr/>Over<wbr/>Tangles?</span></a>
+<a href="#thintilt" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>thin<wbr/>Tilt?</span></a>
+<a href="#thintiltbudget" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>thin<wbr/>Tilt<wbr/>Budget?</span></a>
+<a href="#thintiltbudgetfloor" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>thin<wbr/>Tilt<wbr/>Budget<wbr/>Floor?</span></a>
+<a href="#thintiltrestore" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>thin<wbr/>Tilt<wbr/>Restore?</span></a>
+<a href="#version" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>version?</span></a>
+<a href="#wasm" class="tsd-index-link"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>wasm?</span></a>
+</div></section></div></details></section></section>
+<details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h2 class="tsd-anchor-link" id="properties-1">Properties<a href="#properties-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
+<section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="apexcorners"><code class="tsd-tag">Optional</code><span>apex<wbr/>Corners</span><a href="#apexcorners" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">apexCorners</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Keep an apex's needle corners out of its faces' meshes (apexCorners); default true.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L528">packages/tess-kerne/src/index.ts:528</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="areabalance"><code class="tsd-tag">Optional</code><span>area<wbr/>Balance</span><a href="#areabalance" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">areaBalance</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>The most a face's mesh area may gain or lose from its boundary's chords, a fraction of its area (part.h's
+PartOptions::areaBalance: a face narrower than its chords' sag, past it, has the spans whose slivers point its
+way split, matched on its other side); default 0.02, 0 for no limit.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L468">packages/tess-kerne/src/index.ts:468</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="capceiling"><code class="tsd-tag">Optional</code><span>cap<wbr/>Ceiling</span><a href="#capceiling" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">capCeiling</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>The point cap's most triangles a face (capCeiling); default 10M.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L543">packages/tess-kerne/src/index.ts:543</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="capfloor"><code class="tsd-tag">Optional</code><span>cap<wbr/>Floor</span><a href="#capfloor" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">capFloor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>Each face's point cap (part.h's PartOptions::capFloor, capMultiple, capCeiling): max(capFloor, capMultiple x the
+triangles its size metric expects over its domain) triangles, at most capCeiling. Defaults 200,000, 64 and 10M;
+a phone's or tablet's host passes a ceiling of 2M.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L539">packages/tess-kerne/src/index.ts:539</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="capmultiple"><code class="tsd-tag">Optional</code><span>cap<wbr/>Multiple</span><a href="#capmultiple" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">capMultiple</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>The point cap's multiple of the face's expected triangles (capMultiple); default 64.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L541">packages/tess-kerne/src/index.ts:541</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="checkdeviation"><code class="tsd-tag">Optional</code><span>check<wbr/>Deviation</span><a href="#checkdeviation" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">checkDeviation</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Check each face's deviation after the rounds: a face whose mesh is farther from its surface than the larger of the
+linear deflection and the face's tolerance fails (part.h's PartOptions::checkDeviation: its refused triangles'
+points inverted onto its surface), going the failed faces' way (a fallback, where configured), or is kept with
+its defect (keepDefects); default true, false never checked.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L419">packages/tess-kerne/src/index.ts:419</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="collapseneedles"><code class="tsd-tag">Optional</code><span>collapse<wbr/>Needles</span><a href="#collapseneedles" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">collapseNeedles</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Collapse each face's needles once meshed (part.h's PartOptions::collapseNeedles: thinner than the refinement
+floor, the corners' normals agreeing, the facet against all three); default true.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L491">packages/tess-kerne/src/index.ts:491</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="consistentfans"><code class="tsd-tag">Optional</code><span>consistent<wbr/>Fans</span><a href="#consistentfans" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">consistentFans</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>The rules against such folds (part.h's PartOptions::consistentFans, apexCorners); default true each. False, for
+tests and measuring, leaves a pole's fans as their normals choose them, or an apex's needle corners in.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L526">packages/tess-kerne/src/index.ts:526</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="countangles"><code class="tsd-tag">Optional</code><span>count<wbr/>Angles</span><a href="#countangles" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">countAngles</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Count each face's triangles whose smallest angle in the metric is under minAngle (part.h's
+PartOptions::countAngles): an info diagnostic of their totals, the per-face rows in the module's diagnostics
+(tc_diag's &quot;thin&quot;); the same mesh; default false.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L430">packages/tess-kerne/src/index.ts:430</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="countexpected"><code class="tsd-tag">Optional</code><span>count<wbr/>Expected</span><a href="#countexpected" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">countExpected</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Give each face's triangles as its own size metric expects them (part.h's FaceMesh::expectedTriangles: the integral
+of sqrt(det M) of the criteria's graded grid over its mesh in (u, v), over sqrt(3) / 4) beside its mesh's in the
+result's <code>kerne.expected</code>, 3 numbers each: face id, expected, meshed (its mesher's and its pole fans' triangles; 0
+for a face failed after meshing, at its point cap or turned). Every face its mesher meshed is there, failed after
+or not; the same mesh; default false.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L449">packages/tess-kerne/src/index.ts:449</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="countinsertions"><code class="tsd-tag">Optional</code><span>count<wbr/>Insertions</span><a href="#countinsertions" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">countInsertions</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Count the mesher's insertions by what queued them, in the result's <code>kerne.inserted</code> (INSERTED_KINDS; part.h's
+PartOptions::countInsertions): the same mesh, up to 2 x the time; default false.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L424">packages/tess-kerne/src/index.ts:424</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="countrounds"><code class="tsd-tag">Optional</code><span>count<wbr/>Rounds</span><a href="#countrounds" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">countRounds</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Give the part's rounds of splitting edges and meshing their faces again (part.h's PartMesher::rounds;
+PartOptions::maxSplitRounds the most) in the result's <code>kerne.rounds</code>; the same mesh; default false.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L435">packages/tess-kerne/src/index.ts:435</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="develop"><code class="tsd-tag">Optional</code><span>develop</span><a href="#develop" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">develop</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Mesh each face's first triangulation in the plane its domain develops to (part.h's PartOptions::develop: a
+cone's exact development, another face's mean first fundamental form); default true. False meshes in (u, v), for
+comparing the two, and tests.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L462">packages/tess-kerne/src/index.ts:462</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="elementarystretchbudget"><code class="tsd-tag">Optional</code><span>elementary<wbr/>Stretch<wbr/>Budget</span><a href="#elementarystretchbudget" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">elementaryStretchBudget</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>Expected triangles past which an elementary face's stretch cap is raised (to at most 1.5) and a free-form face
+keeps its own stretch, with a warning naming it (part.h's PartOptions::elementaryStretchBudget,
+freeFormStretchBudget); absent: 200,000 each; 0: none. A request's take their place for that request.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L577">packages/tess-kerne/src/index.ts:577</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="elementarystretchcap"><code class="tsd-tag">Optional</code><span>elementary<wbr/>Stretch<wbr/>Cap</span><a href="#elementarystretchcap" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">elementaryStretchCap</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>Elementary faces' size metric's stretch capped at this from their first meshing (part.h's PartOptions::
+elementaryStretchCap); 0 or absent: none. A request's elementaryStretchCap takes its place for that request.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L560">packages/tess-kerne/src/index.ts:560</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="elementarywidthsize"><code class="tsd-tag">Optional</code><span>elementary<wbr/>Width<wbr/>Size</span><a href="#elementarywidthsize" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">elementaryWidthSize</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>Elementary faces' size held to this times their width (part.h's PartOptions::elementaryWidthSize); 0 or absent:
+none. A request's elementaryWidthSize takes its place for that request.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L565">packages/tess-kerne/src/index.ts:565</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="failcapped"><code class="tsd-tag">Optional</code><span>fail<wbr/>Capped</span><a href="#failcapped" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">failCapped</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Fail a face whose refinement reached its point cap (part.h's PartOptions::failCapped), and one with a triangle
+turned against its surface (failTurnedOver); default true each. False keeps them as meshed, for measuring.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L454">packages/tess-kerne/src/index.ts:454</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="failfoldedfans"><code class="tsd-tag">Optional</code><span>fail<wbr/>Folded<wbr/>Fans</span><a href="#failfoldedfans" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">failFoldedFans</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Fail a face whose pole's fan folds over itself, its output welded at shipped positions not manifold there
+(part.h's PartOptions::failFoldedFans); default true. False keeps them as meshed, for measuring.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L521">packages/tess-kerne/src/index.ts:521</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="failturnedover"><code class="tsd-tag">Optional</code><span>fail<wbr/>Turned<wbr/>Over</span><a href="#failturnedover" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">failTurnedOver</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Fail a face with a triangle turned against its surface (failTurnedOver); default true.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L456">packages/tess-kerne/src/index.ts:456</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="fanundertolerance"><code class="tsd-tag">Optional</code><span>fan<wbr/>Under<wbr/>Tolerance</span><a href="#fanundertolerance" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">fanUnderTolerance</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Fan a face smaller than the part's tolerance (one loop, its samples within it of each other) from its boundary's
+own samples rather than mesh it, so the part stays watertight (part.h's PartOptions::fanUnderTolerance), and zip a
+face narrower than it (every point within it of both of two sides of its loop) that still fails after the rounds
+between those sides, each said in a warning (a strip's naming its width); default true. False meshes them as any
+face.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L505">packages/tess-kerne/src/index.ts:505</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="flipshape"><code class="tsd-tag">Optional</code><span>flip<wbr/>Shape</span><a href="#flipshape" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">flipShape</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Each face's interior sides flipped where that lowers its facets' tilt off the surface, then raises their least
+angle (part.h's PartOptions::flipShape); default false. A request's flipShape takes its place for that request.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L587">packages/tess-kerne/src/index.ts:587</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="freeformstretchbudget"><code class="tsd-tag">Optional</code><span>free<wbr/>Form<wbr/>Stretch<wbr/>Budget</span><a href="#freeformstretchbudget" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">freeFormStretchBudget</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>Expected triangles past which a free-form face keeps its own stretch, with a warning (freeFormStretchBudget);
+absent: 200,000; 0: none.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L582">packages/tess-kerne/src/index.ts:582</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="freeformstretchcap"><code class="tsd-tag">Optional</code><span>free<wbr/>Form<wbr/>Stretch<wbr/>Cap</span><a href="#freeformstretchcap" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">freeFormStretchCap</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>Free-form faces' size metric's stretch capped at this from their first meshing, their point cap then 8 x their
+expected triangles (part.h's PartOptions::freeFormStretchCap); 0 or absent: none. A request's freeFormStretchCap
+takes its place for that request.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L571">packages/tess-kerne/src/index.ts:571</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="glue"><code class="tsd-tag">Optional</code><span>glue</span><a href="#glue" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">glue</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">URL</span> <span class="tsd-signature-symbol">|</span> <a href="../types/_ncotb_tess-kerne.KerneFactory.html" class="tsd-signature-type tsd-kind-type-alias">KerneFactory</a></div>
+<div class="tsd-comment tsd-typography"><p>The Emscripten glue: its factory (the .mjs's default export), or its URL. Default dist/tess_kerne.mjs.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L393">packages/tess-kerne/src/index.ts:393</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="keepdefects"><code class="tsd-tag">Optional</code><span>keep<wbr/>Defects</span><a href="#keepdefects" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">keepDefects</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Keep a face whose defect is small rather than fail it (part.h's PartOptions::keepDefects: a few triangles turned,
+a little past its deflection, at its point cap), the defect said in a warning (KEPT_HEAD); default true.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L516">packages/tess-kerne/src/index.ts:516</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="listpoles"><code class="tsd-tag">Optional</code><span>list<wbr/>Poles</span><a href="#listpoles" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">listPoles</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>List every face's poles and apexes as tess-kerne's closed surface has them (the ones its turned-over check exempts
+corners at) in the result's <code>kerne.poles</code>, 5 numbers each: face id, cad-geom's Singularity kind, x, y, z (the
+part's coordinates, not minus the origin); the same mesh; default false.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L441">packages/tess-kerne/src/index.ts:441</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="maxedge"><code class="tsd-tag">Optional</code><span>max<wbr/>Edge</span><a href="#maxedge" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">maxEdge</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>The longest a triangle's edge may be, as a fraction of each part's size (criteria.h's Deflections::maxEdge,
+cad-geom's partSize: its box's diagonal, faces' surfaces included); 0 or absent: no limit. A request's maxEdge
+takes its place for that request.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L555">packages/tess-kerne/src/index.ts:555</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="maxpointsperface"><code class="tsd-tag">Optional</code><span>max<wbr/>Points<wbr/>Per<wbr/>Face</span><a href="#maxpointsperface" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">maxPointsPerFace</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>Steiner points per face at most (part.h's PartOptions::maxPointsPerFace), in place of each face's cap below: a
+refinement that reaches it stops there, the face failed (failCapped). For tests and tuning; default none.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L533">packages/tess-kerne/src/index.ts:533</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="memorybudget"><code class="tsd-tag">Optional</code><span>memory<wbr/>Budget</span><a href="#memorybudget" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">memoryBudget</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>The part's memory budget in bytes, against which each face's point cap is lowered to fit what the part holds
+and its meshing takes, with a warning naming the faces (part.h's PartOptions::memoryBudget); 0: none; absent: the
+WebAssembly module's, its 4 GB less half a GB, and the native build's, half the machine's memory (a pool of
+several workers divides it by the part memory budget it gives each request). Lower on phones. A request's
+memoryBudget takes its place for that request.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L595">packages/tess-kerne/src/index.ts:595</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="meshcurls"><code class="tsd-tag">Optional</code><span>mesh<wbr/>Curls</span><a href="#meshcurls" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">meshCurls</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Mesh a face whose loop crosses itself in 3D, two of its edges' curves meeting within the part's tolerance and the
+loop curling round inside itself, as its two loops, the curl covered twice as the model gives it, watertight
+(part.h's PartOptions::meshCurls), said in a warning; default true. False leaves such a face failed.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L511">packages/tess-kerne/src/index.ts:511</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="minangle"><code class="tsd-tag">Optional</code><span>min<wbr/>Angle</span><a href="#minangle" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">minAngle</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>The smallest angle refinement aims for in each face's triangles, in radians (part.h's PartOptions::minAngle;
+default 10 degrees, pi / 18; at most 30 degrees, more clamped; 0 none): the triangles' shape, which neither
+deflection asks for. A request's minAngle (TessellationRequest) takes its place for that request.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L549">packages/tess-kerne/src/index.ts:549</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="native"><code class="tsd-tag">Optional</code><span>native</span><a href="#native" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">native</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">URL</span></div>
+<div class="tsd-comment tsd-typography"><p>The native binding's file, in place of dist's for this platform (where the binding is tried).</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L407">packages/tess-kerne/src/index.ts:407</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="projectmissingpcurves"><code class="tsd-tag">Optional</code><span>project<wbr/>Missing<wbr/>Pcurves</span><a href="#projectmissingpcurves" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">projectMissingPcurves</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Uses without p-curves given one projected from their edge's 3D curve (part.h's PartOptions::projectMissingPcurves;
+default true), else placed by inversion: for comparing the two, and tests.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L412">packages/tess-kerne/src/index.ts:412</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="runas"><code class="tsd-tag">Optional</code><span>run<wbr/>As</span><a href="#runas" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">runAs</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">&quot;native&quot;</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">&quot;wasm&quot;</span></div>
+<div class="tsd-comment tsd-typography"><p>Which build meshes: 'wasm', the WebAssembly module; 'native', the Node-API binding for this platform (<a href="http://build.sh">build.sh</a>
+native: dist/tess_kerne-<platform>-<arch>.node; Node only), and where it can't be loaded the WebAssembly module,
+each result saying so (kerne.nativeUnavailable). Unset: the binding where its file exists in Node and no <code>wasm</code>
+or <code>glue</code> is given, else the module, warned only of a binding there (or a <code>native</code> file given) that failed to
+load or is of another API version. Each result says which ran (<code>ranAs</code>).</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L405">packages/tess-kerne/src/index.ts:405</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="stepovertangles"><code class="tsd-tag">Optional</code><span>step<wbr/>Over<wbr/>Tangles</span><a href="#stepovertangles" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">stepOverTangles</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span></div>
+<div class="tsd-comment tsd-typography"><p>Step over each edge whose curve crosses itself beyond its tolerance (part.h's PartOptions::stepOverTangles: its
+samples between the crossing's two parameters dropped, every face using it the same, said in a warning naming
+the edge, its faces, the parameters and how far the mesh strays from the curve there); default true.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L497">packages/tess-kerne/src/index.ts:497</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="thintilt"><code class="tsd-tag">Optional</code><span>thin<wbr/>Tilt</span><a href="#thintilt" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">thinTilt</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>How far a triangle thinner than the refinement floor may tilt against its corners' normals, as a multiple of the
+angle, before it's refused as any facet past the angle (criteria.h's Deflections::thinTilt: a tilted facet adds
+area); default 2, 0 for no bound. A request's thinTilt takes its place for that request.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L474">packages/tess-kerne/src/index.ts:474</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="thintiltbudget"><code class="tsd-tag">Optional</code><span>thin<wbr/>Tilt<wbr/>Budget</span><a href="#thintiltbudget" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">thinTiltBudget</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>The thin tilt bound per face at most this times its triangles without it (part.h's PartOptions::thinTiltBudget:
+a face past it is meshed without the bound, said in an info, <code>kerne.thinTiltDropped</code>); default 2, 0 for no limit.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L479">packages/tess-kerne/src/index.ts:479</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="thintiltbudgetfloor"><code class="tsd-tag">Optional</code><span>thin<wbr/>Tilt<wbr/>Budget<wbr/>Floor</span><a href="#thintiltbudgetfloor" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">thinTiltBudgetFloor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>The triangles past which a face's thin tilt budget applies (PartOptions::thinTiltBudgetFloor); default 0.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L481">packages/tess-kerne/src/index.ts:481</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="thintiltrestore"><code class="tsd-tag">Optional</code><span>thin<wbr/>Tilt<wbr/>Restore</span><a href="#thintiltrestore" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">thinTiltRestore</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
+<div class="tsd-comment tsd-typography"><p>After the rounds, a face the budget left without the bound that is still past 1 + this over its patch gets the
+bound back (PartOptions::thinTiltRestore: said in kerne.thinTiltDropped's <code>restored</code>); default 0.05, 0 never.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L486">packages/tess-kerne/src/index.ts:486</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="version"><code class="tsd-tag">Optional</code><span>version</span><a href="#version" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">version</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span></div>
+<div class="tsd-comment tsd-typography"><p>Names the build in <code>info.version</code> in place of its build id; required with a compiled module.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L397">packages/tess-kerne/src/index.ts:397</a></li></ul></aside></section>
+<section class="tsd-panel tsd-member">
+<h3 class="tsd-anchor-link" id="wasm"><code class="tsd-tag">Optional</code><span>wasm</span><a href="#wasm" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
+<div class="tsd-signature"><span class="tsd-kind-property">wasm</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">BufferSource</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">URL</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">Module</span></div>
+<div class="tsd-comment tsd-typography"><p>The module: its bytes, its URL, or compiled (then <code>version</code> is required). Default dist/tess_kerne.wasm.</p>
+</div><aside class="tsd-sources">
+<ul>
+<li>Defined in <a href="https://github.com/ncotb/kerne/blob/main/packages/tess-kerne/src/index.ts#L395">packages/tess-kerne/src/index.ts:395</a></li></ul></aside></section></section></details></div>
+<div class="col-sidebar">
+<div class="page-menu">
+<div class="tsd-navigation settings">
+<details class="tsd-accordion"><summary class="tsd-accordion-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h3>Settings</h3></summary>
+<div class="tsd-accordion-details">
+<div class="tsd-filter-visibility"><span class="settings-label">Member Visibility</span>
+<ul id="tsd-filter-options">
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-protected" name="protected"/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>Protected</span></label></li>
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-inherited" name="inherited" checked/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>Inherited</span></label></li>
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-external" name="external"/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>External</span></label></li></ul></div>
+<div class="tsd-theme-toggle"><label class="settings-label" for="tsd-theme">Theme</label><select id="tsd-theme"><option value="os">OS</option><option value="light">Light</option><option value="dark">Dark</option></select></div></div></details></div>
+<details open class="tsd-accordion tsd-page-navigation"><summary class="tsd-accordion-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h3>On This Page</h3></summary>
+<div class="tsd-accordion-details">
+<details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Properties</summary>
+<div><a href="#apexcorners"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>apex<wbr/>Corners</span></a><a href="#areabalance"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>area<wbr/>Balance</span></a><a href="#capceiling"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>cap<wbr/>Ceiling</span></a><a href="#capfloor"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>cap<wbr/>Floor</span></a><a href="#capmultiple"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>cap<wbr/>Multiple</span></a><a href="#checkdeviation"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>check<wbr/>Deviation</span></a><a href="#collapseneedles"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>collapse<wbr/>Needles</span></a><a href="#consistentfans"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>consistent<wbr/>Fans</span></a><a href="#countangles"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>count<wbr/>Angles</span></a><a href="#countexpected"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>count<wbr/>Expected</span></a><a href="#countinsertions"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>count<wbr/>Insertions</span></a><a href="#countrounds"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>count<wbr/>Rounds</span></a><a href="#develop"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>develop</span></a><a href="#elementarystretchbudget"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>elementary<wbr/>Stretch<wbr/>Budget</span></a><a href="#elementarystretchcap"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>elementary<wbr/>Stretch<wbr/>Cap</span></a><a href="#elementarywidthsize"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>elementary<wbr/>Width<wbr/>Size</span></a><a href="#failcapped"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>fail<wbr/>Capped</span></a><a href="#failfoldedfans"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>fail<wbr/>Folded<wbr/>Fans</span></a><a href="#failturnedover"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>fail<wbr/>Turned<wbr/>Over</span></a><a href="#fanundertolerance"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>fan<wbr/>Under<wbr/>Tolerance</span></a><a href="#flipshape"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>flip<wbr/>Shape</span></a><a href="#freeformstretchbudget"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>free<wbr/>Form<wbr/>Stretch<wbr/>Budget</span></a><a href="#freeformstretchcap"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>free<wbr/>Form<wbr/>Stretch<wbr/>Cap</span></a><a href="#glue"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>glue</span></a><a href="#keepdefects"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>keep<wbr/>Defects</span></a><a href="#listpoles"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>list<wbr/>Poles</span></a><a href="#maxedge"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>Edge</span></a><a href="#maxpointsperface"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>max<wbr/>Points<wbr/>Per<wbr/>Face</span></a><a href="#memorybudget"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>memory<wbr/>Budget</span></a><a href="#meshcurls"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>mesh<wbr/>Curls</span></a><a href="#minangle"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>min<wbr/>Angle</span></a><a href="#native"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>native</span></a><a href="#projectmissingpcurves"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>project<wbr/>Missing<wbr/>Pcurves</span></a><a href="#runas"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>run<wbr/>As</span></a><a href="#stepovertangles"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>step<wbr/>Over<wbr/>Tangles</span></a><a href="#thintilt"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>thin<wbr/>Tilt</span></a><a href="#thintiltbudget"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>thin<wbr/>Tilt<wbr/>Budget</span></a><a href="#thintiltbudgetfloor"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>thin<wbr/>Tilt<wbr/>Budget<wbr/>Floor</span></a><a href="#thintiltrestore"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>thin<wbr/>Tilt<wbr/>Restore</span></a><a href="#version"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>version</span></a><a href="#wasm"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Property"><use href="../assets/icons.svg#icon-1024"></use></svg><span>wasm</span></a></div></details></div></details></div>
+<div class="site-menu">
+<nav class="tsd-navigation"><a href="../index.html">kerne</a>
+<ul class="tsd-small-nested-navigation" id="tsd-nav-container">
+<li>Loading...</li></ul></nav></div></div></div><footer>
+<p class="tsd-generator">Generated using <a href="https://typedoc.org/" target="_blank">TypeDoc</a></p></footer>
+<div class="overlay"></div></body></html>

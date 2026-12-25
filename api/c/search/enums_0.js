@@ -1,0 +1,27 @@
+var searchData=
+[
+  ['cba_5fcolumn_0',['cba_column',['../cad__analysis_8h.html#a40f5cb25ba87bfa7da2d06e43d469d01',1,'cad_analysis.h']]],
+  ['cba_5fcontinuity_1',['cba_continuity',['../cad__analysis_8h.html#a91408ebb9fe8308d2de547a0afbc1cc8',1,'cad_analysis.h']]],
+  ['cba_5ffacing_2',['cba_facing',['../cad__analysis_8h.html#a81235e18d18d969da37b39614eeae1c3',1,'cad_analysis.h']]],
+  ['cba_5ffacing_5ffrom_3',['cba_facing_from',['../cad__analysis_8h.html#a49c29f73dd7e3ad76addda8a1a13ca14',1,'cad_analysis.h']]],
+  ['cba_5flogical_4',['cba_logical',['../cad__analysis_8h.html#ab0bcebfac7d608806134bcbee0666ae8',1,'cad_analysis.h']]],
+  ['cba_5fmeasure_5ftrust_5',['cba_measure_trust',['../cad__analysis_8h.html#abdb6d092544339559706810c59906d54',1,'cad_analysis.h']]],
+  ['cba_5fprovenance_6',['cba_provenance',['../cad__analysis_8h.html#a0cabb10fc196ed95b9e96ecc38803fae',1,'cad_analysis.h']]],
+  ['cba_5fsingularity_7',['cba_singularity',['../cad__analysis_8h.html#add99caa7b981fd752dd72f774d590ea7',1,'cad_analysis.h']]],
+  ['cbr_5fbody_5fkind_8',['cbr_body_kind',['../cad__brep_8h.html#af4558ee9c90bb2dc856c35c3c5562d5a',1,'cad_brep.h']]],
+  ['cbr_5fbound_9',['cbr_bound',['../cad__brep_8h.html#acaf34fac5f1d2e48fb5b92775e9a3031',1,'cad_brep.h']]],
+  ['cbr_5fcolumn_10',['cbr_column',['../cad__brep_8h.html#a987564df4dd0f25ada38e324fb18bbdf',1,'cad_brep.h']]],
+  ['cbr_5fcurve_5fform_11',['cbr_curve_form',['../cad__brep_8h.html#a047d8644121f674af6346e2f37d90ab7',1,'cad_brep.h']]],
+  ['cbr_5fcurve_5fkind_12',['cbr_curve_kind',['../cad__brep_8h.html#a65446ecdeaef080c25ccc00f7546953d',1,'cad_brep.h']]],
+  ['cbr_5fitem_5fkind_13',['cbr_item_kind',['../cad__brep_8h.html#a33f2f7c2401d61f567b08c426f359269',1,'cad_brep.h']]],
+  ['cbr_5flogical_14',['cbr_logical',['../cad__brep_8h.html#a0c0731a904c2269526ecab7c38c6bb21',1,'cad_brep.h']]],
+  ['cbr_5floop_5fkind_15',['cbr_loop_kind',['../cad__brep_8h.html#a368684fe845e9be84ac792bda896208a',1,'cad_brep.h']]],
+  ['cbr_5forientation_16',['cbr_orientation',['../cad__brep_8h.html#aaf0725b7d100f1c6b1887fe05ca7c0e3',1,'cad_brep.h']]],
+  ['cbr_5fshell_5fdeclared_17',['cbr_shell_declared',['../cad__brep_8h.html#ac2748eb0770a6b4a12321532bf781e6d',1,'cad_brep.h']]],
+  ['cbr_5fshell_5fkind_18',['cbr_shell_kind',['../cad__brep_8h.html#aa46dbd8479af9dddf1f4956a183e4835',1,'cad_brep.h']]],
+  ['cbr_5fsurface_5fform_19',['cbr_surface_form',['../cad__brep_8h.html#adcaabb0b86c72387f64412d1a41ba767',1,'cad_brep.h']]],
+  ['cbr_5fsurface_5fkind_20',['cbr_surface_kind',['../cad__brep_8h.html#a9cfd0e754815c80fdb8bfc7f424c7aaa',1,'cad_brep.h']]],
+  ['cbr_5ftransition_21',['cbr_transition',['../cad__brep_8h.html#a81fb8698d529903dd7916eb564ab2560',1,'cad_brep.h']]],
+  ['cbr_5ftrim_5fpreference_22',['cbr_trim_preference',['../cad__brep_8h.html#a6a19ef384b21e709ec9b43e95d506888',1,'cad_brep.h']]],
+  ['certainty_23',['Certainty',['../namespacecadgeom.html#a3b559e37fc244471a08c5caafebf98d3',1,'cadgeom']]]
+];
