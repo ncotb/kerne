@@ -193,6 +193,6 @@ test('logs: a log whose entry sets IDLE_MS gets it from logDefaults, so its head
     }
   }
   // (The logs made with the watchdog off: heal_again, named, heal_effect's two, oracle, classify, coverage,
-  // manufacturing, smlib_occt.)
-  assert.equal(off, 9);
+  // manufacturing, smlib_occt, thin_survey.)
+  assert.equal(off, 10);
 });

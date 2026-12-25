@@ -36,7 +36,7 @@ What exists already: `gltf-export` writes 16-bit indices, quantized positions in
 
 **c, octahedral normals.** 2 bytes a normal (worst error about 0.9 degrees), encoded with the paper's precise variant (the best of the four roundings). On by default for every target; option `octNormals: false`. Records: `tessParams` says so.
 
-**d, quantized positions.** Rendering target only, and only where the grid's worst error, `sqrt(3)/2 * step`, with `step = largest extent / 65535`, is within a fraction of the part's absolute linear deflection (`linearOf(model)`, in scope in `tessellateScene`); otherwise the part keeps floats. One grid for the whole part, so vertices two faces share on an edge (the same numbers today) land on the same grid point: no cracks. Triangles the grid collapses are dropped and the face ranges kept right. `statedAccuracy` grows by the grid's error; `tessParams` records the step. Option `quantizePositions: false`. A quantized mesh never serves the manufacturing or analysis target: `chooseExportMeshes` (`packages/kerne-gui/src/model-load.ts`) and the slot reuse in cad-scene refuse it by `tessParams`.
+**d, quantized positions.** Rendering target only, and only where the grid's worst error, `sqrt(3)/2 * step`, with `step = largest extent / 65535`, is within 1/8 of the part's absolute linear deflection (the user's choice, by step 1's survey: 95.2% of the demo models' vertices qualify, 47.9% of today's bytes against 47.3% were all to) (`linearOf(model)`, in scope in `tessellateScene`); otherwise the part keeps floats. One grid for the whole part, so vertices two faces share on an edge (the same numbers today) land on the same grid point: no cracks. Triangles the grid collapses are dropped and the face ranges kept right. `statedAccuracy` grows by the grid's error; `tessParams` records the step. Option `quantizePositions: false`. A quantized mesh never serves the manufacturing or analysis target: `chooseExportMeshes` (`packages/kerne-gui/src/model-load.ts`) and the slot reuse in cad-scene refuse it by `tessParams`.
 
 **The viewer** (`packages/kerne-gui/src/scene-graph.ts` `addMesh`, three.js 0.186 on WebGL2):
 
@@ -53,7 +53,7 @@ What exists already: `gltf-export` writes 16-bit indices, quantized positions in
 
 Each ends with its tests passing, planted bugs caught, and its notes updated. Lanes: cad-scene, kerne-workers, the exporters and the CLI are the Lead's lanes' (this plan is their brief); the viewer steps are mine.
 
-1. **Measure first** (`corpus_checks/thin_survey.ts`, over the demo models at medium, rendering): bytes by array today; the share of triangles in parts under 65536 vertices; the share of parts the grid test admits at several fractions; the saving each of a to d would give. Its log decides the fraction in d and whether step 8 is worth it.
+1. **Measure first** (`corpus_checks/thin_survey.ts`, over the demo models at medium, rendering): bytes by array today; the share of triangles in parts under 65536 vertices; the share of parts the grid test admits at several fractions; the saving each of a to d would give. Done: `corpus_checks/thin_survey.log`. On the demo models (34.9 million triangles, 1085 MiB held, 32.6 bytes a triangle), thin meshes come to 48% of today's bytes (42% with step 8); parts of at most 65535 vertices hold 66% of the triangles; the backend's triangle order misses a FIFO cache of 32 2.10 times a triangle, against 0.74 at best.
 2. **cad-scene: the encoders, alone.** Octahedral encode and decode, the grid, the reorder, the index narrowing, as pure functions with tests whose expectations are independent (angle errors against the paper's bounds over many directions; ACMR before and after counted with a simulated cache; grid error against its bound; faces' triangle sets unchanged).
 3. **cad-scene: the `Mesh` type, the accessors, `thinMesh`/`fatMesh`**, every consumer in cad-scene moved; `tessellateScene` still makes plain meshes (the options exist, default off). Typecheck is the list of work.
 4. **Exporters, importers, cad-oracle callers, corpus checks** through the accessors. Round trips of thin meshes tested per format.
@@ -64,7 +64,6 @@ Each ends with its tests passing, planted bugs caught, and its notes updated. La
 
 ## Decisions for the user, one at a time, as their steps come
 
-- The fraction of the deflection the grid's error may take (step 1's table).
 - Whether a stays if the benchmark shows no gain (step 5).
 - Step 8.
 - Whether file meshes ever get c (their normals would no longer round-trip exactly).
