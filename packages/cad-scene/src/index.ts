@@ -48,7 +48,7 @@ export { MESH_RECORDS_ATTRIBUTE, MESH_RECORDS_TAG, MESH_RECORDS_TEXT_VERSION, ty
   statedAccuracyFrom, tessParamsFrom } from './mesh-records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
   type CriterionClass, deflectionFor, describeTarget, edgesByFace, type FaceClass, type FaceClasses, H_FLOOR,
-  H_MULTIPLE, type Level,
+  H_MULTIPLE, type Level, MS_PER_EXPECTED_TRIANGLE,
   modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
 export { APPEARANCE_VERSION, appearanceEdits, type AppearanceEditOptions, type AppearanceEdits, type AppearanceEntry,
@@ -75,7 +75,7 @@ export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, typ
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
 export { meshingLimits, TARGET_SLOTS, tessellateScene, tessellationParameters, toMesh, type TessellateOptions,
-  type TessellateResult } from './tessellate.ts';
+  type TessellateResult, timeLimited } from './tessellate.ts';
 export { chooseFileMeshes, type FileChoice, type FileChoiceOptions, type FileJudgeOptions, judgeFileMeshes }
   from './file-choice.ts';
 export { buildMesh, type RawMesh } from './build-mesh.ts';

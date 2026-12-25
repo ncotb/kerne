@@ -160,6 +160,14 @@ export interface TessellationRequest {
    */
   expectedTriangles?: ExpectedTriangles;
   /**
+   * The least time limit the part's meshing is given in a pool's worker (tessellateScene's, by its expected triangles
+   * under a target with `limits.msPerTriangle`): a pooled tessellator (kerne-workers' PooledTessellator) raises its
+   * pool's limits to it where they're lower, its CPU limit (where it has one, else its wall limit) to `atLeastMs`
+   * and its other limit by the same factor, and says so (mesh.timeLimitRaised). Never sent to a backend, nor in a
+   * cache's key: a limit doesn't change the mesh.
+   */
+  timeLimit?: TimeLimitFloor;
+  /**
    * The target (targets.ts) the mesh is for, which a tessellator choosing among backends chooses each face's mesh by
    * (FallbackTessellator, which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing
    * limits, the fields above, are). Required: every mesh is made for a purpose.
@@ -345,6 +353,16 @@ export interface ExpectedTriangles {
   expected: Float64Array;
   /** The part's size (FaceRecords' partSize: cad-geom's), NaN where unknown. */
   partSize: number;
+}
+
+/** TessellationRequest's `timeLimit`: the least time limit and what it's made from. */
+export interface TimeLimitFloor {
+  /** The least limit, ms: `expected` x `msPerTriangle`. */
+  atLeastMs: number;
+  /** The part's expected triangles. */
+  expected: number;
+  /** The target's ms per expected triangle. */
+  msPerTriangle: number;
 }
 
 /** kerne-smlib's counts of its run (TessellationResult.smlib), each 0 where nothing happened. */

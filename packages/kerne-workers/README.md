@@ -81,7 +81,7 @@ What the package exports, by kind:
 
 ## Limits
 
-- **Timeouts:** 120 s by default (`DEFAULT_TIMEOUT_MS`, exported here, which `kerne-cli convert` and the viewer use too). The slowest parts in kerne's test corpus take about a minute with OCCT at the medium profile, so slower machines or finer settings may time them out; `cpuTimeoutMs` makes the limit independent of the host's load where there's thread CPU time (Node).
+- **Timeouts:** 120 s by default (`DEFAULT_TIMEOUT_MS`, exported here, which `kerne-cli convert` and the viewer use too). The slowest parts in kerne's test corpus take about a minute with OCCT at the medium profile, so slower machines or finer settings may time them out; `cpuTimeoutMs` makes the limit independent of the host's load where there's thread CPU time (Node). A request can have its own (`tessellate`'s third argument, `TessellateLimits`); `PooledTessellator` raises the pool's to a request's `timeLimit` (cad-scene's, by its part's expected triangles under manufacturing and analysis: `raisedLimits`), and `poolCounter` counts those triangles in the pool's workers before the part is posted.
 - **Workers:** cores - 1 by default; each backend's module single-threaded, one per worker, the pool giving the parallelism.
 - **Memory:** a worker is replaced when its backend's memory passes `maxMemoryBytes` (default 256 MiB; a restart costs about 250 ms), as WebAssembly memory never shrinks.
 

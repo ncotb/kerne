@@ -1,6 +1,6 @@
 // The calling side of the triage job (triage-job.ts): a cad-scene Triage running it in a pool's workers.
 
-import type { TriageInput, TriageOutput, WorkMeter } from '@ncotb/cad-scene';
+import type { CountExpected, TriageInput, TriageOutput, WorkMeter } from '@ncotb/cad-scene';
 import type { JobSpec } from './protocol.ts';
 
 /** The triage job's function, as JobSpec's `export`. */
@@ -27,5 +27,17 @@ export interface TriageRunner {
 export function poolTriage(pool: TriageRunner, module: string): (input: TriageInput) => Promise<TriageOutput> {
   const job = { module, export: TRIAGE_JOB_EXPORT };
   return (input) => pool.run<TriageOutput>(job, input, { ...(pool.timeoutMs ? { timeoutMs: pool.timeoutMs } : {}),
+    ...(pool.cpuTimeoutMs ? { cpuTimeoutMs: pool.cpuTimeoutMs } : {}) });
+}
+
+/**
+ * A CountExpected (tessellateScene's `countExpected`) running tess-kerne's expected-counts job (its
+ * EXPECTED_COUNTS_JOB: `{ module: '@ncotb/tess-kerne', export: 'expectedCountsJob' }`, or `job`, the key a bundled
+ * worker entry gives it) in `pool`'s workers under the pool's limits, which the counting doesn't raise. Its errors are
+ * the pool's PoolErrors, as poolTriage's.
+ */
+export function poolCounter(pool: TriageRunner, job: JobSpec = { module: '@ncotb/tess-kerne',
+  export: 'expectedCountsJob' }): CountExpected {
+  return (req) => pool.run(job, req, { ...(pool.timeoutMs ? { timeoutMs: pool.timeoutMs } : {}),
     ...(pool.cpuTimeoutMs ? { cpuTimeoutMs: pool.cpuTimeoutMs } : {}) });
 }

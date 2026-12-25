@@ -26,7 +26,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   tessellateScene,
   type Criterion, type Deflections,
   type Diagnostic, type ExpectedFrom, type Mesh, applyFailing, type FailingParts, appearanceEdits, type AppearanceEntry,
-  type AppearanceFile, otherModel, readAppearance, type TreeNodeRef,
+  type AppearanceFile, type CountExpected, otherModel, readAppearance, type TreeNodeRef,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
     type WorkTimes } from '@ncotb/cad-scene';
@@ -42,7 +42,7 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, type ModuleBuilds, oracleHere, PooledTessellator, poolTriage }
+import { DEFAULT_TIMEOUT_MS, KernePool, type ModuleBuilds, oracleHere, PooledTessellator, poolCounter, poolTriage }
   from '@ncotb/kerne-workers';
 import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
@@ -918,6 +918,9 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // Where each part's mesh is triaged: the first backend's pool, else (--workers 0) here, tess-kerne counting either
   // way.
   let triage: typeof triageJob = triageJob;
+  // Where each part's expected triangles are counted before it's posted, for its time limit under manufacturing and
+  // analysis: the first backend's pool; none with --workers 0 (no limit to raise).
+  let countExpected: CountExpected | undefined;
   // (cad-oracle as this thread's area oracle and mesh judge, as every worker has it: results are recorded and tidied
   // here with --workers 0, and recorded here where a result comes without records; failing, the faces it would judge
   // stay CHECK.unmeasured, said once.)
@@ -964,6 +967,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     if (pool) {
       tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
       triage = poolTriage(pool, import.meta.resolve('@ncotb/kerne-workers/triage-job'));
+      countExpected = poolCounter(pool);
     }
     if (fallback) {
       tess = new FallbackTessellator(tess, await make(fallbackName, fallback),
@@ -1029,7 +1033,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const [m] = await Promise.allSettled([!tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
     concurrency: Math.max(1, workers), target: target!, keepFailingFaces, forExport: true, parts,
-    ...(tidier ? { tidier } : {}), triage,
+    ...(tidier ? { tidier } : {}), triage, ...(countExpected ? { countExpected } : {}),
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
       tell();
