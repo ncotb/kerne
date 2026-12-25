@@ -12,7 +12,8 @@
 //   - the faces ours meshes kept with a defect (tess-kerne's keepDefects: turned, past d, capped), counted, and by
 //     defect, among the meshed;
 //   - every part and face ours doesn't mesh listed in full at the end, per list (the coverage's record).
-// The references are the raw backends, as smlib_occt.ts runs them: no fallback, join or fill.
+// The references are the raw backends, as smlib_occt.ts runs them: no fallback, join or fill; SMLib given ours's
+// expected counts (corpus.ts's withExpected), so its memory budget applies as behind the fallback.
 // Usage: node corpus_checks/coverage_corpus.ts [list[,list...]] [max MB, default 1000]   (progress on standard error)
 //   lists: comma-separated, each judged and reported apart, then together (default test_corpus/third_party.txt and
 //          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
@@ -85,8 +86,8 @@ import { type RequestTimes, KernePool, PooledTessellator } from '../packages/ker
 import { BEYOND_REPAIR, beyondRepair, defectsOf, failedCauseKeys, failedCauses, failedKinds, thrownClass }
   from './kerne_causes.ts';
 import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
-import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
-  from './corpus.ts';
+import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName,
+  withExpected } from './corpus.ts';
 import { backendOptions, kerneOptions, poolBuilds } from './run_as.ts';
 import { addInto, initAll, runFiles, type FileCheck } from './runner.ts';
 import { Geometry } from '../packages/cad-geom/src/index.ts';
@@ -538,8 +539,11 @@ export const check: FileCheck<string, Tallies> = {
         data: new Uint8Array(p.brep!.model.buffer),
         ...analysisOf(p),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
-      // (Ours timed by the pool, from its start in a worker: its wall and its thread's CPU time.)
-      const rs = await Promise.all(BACKENDS.map((b) => pools[b].tessellate(req).catch((e: Error) => e)));
+      // (Ours timed by the pool, from its start in a worker: its wall and its thread's CPU time. SMLib's request with
+      // ours's expected counts, so its memory budget applies.)
+      const counted = await withExpected(pools.kerne, req);
+      const rs = await Promise.all(BACKENDS.map((b) => pools[b].tessellate(b === 'smlib' ? counted : req)
+        .catch((e: Error) => e)));
       const ours = rs[0]!;
       const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
       return { p, times, r: Object.fromEntries(BACKENDS.map((b, i) => [b, rs[i]!])) as
@@ -924,8 +928,9 @@ if (import.meta.main) {
         data: new Uint8Array(p.brep!.model.buffer),
           ...analysisOf(p), origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
         const ours = await pools.kerne.tessellate(req).catch((e: Error) => e);
+        const counted = await withExpected(pools.kerne, req);
         const [occt, smlib] = await Promise.all([pools.occt.tessellate(req).catch((e: Error) => e),
-          pools.smlib.tessellate(req).catch((e: Error) => e)]);
+          pools.smlib.tessellate(counted).catch((e: Error) => e)]);
         const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
         const facesBefore = per.get(l!)!.faces;
         await tallyPart(per.get(l!)!, file, shortName(file), p, times, { kerne: ours, occt, smlib });

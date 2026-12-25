@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSubset, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
-import { chooseFileMeshes, type FileChoiceOptions, hasCode, type Scene, type TessellationResult }
-  from '../packages/cad-scene/src/index.ts';
+import { chooseFileMeshes, type FileChoiceOptions, hasCode, type Scene, type TessellationRequest,
+  type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { triageRequestOf } from '../packages/cad-scene/src/triage.ts';
 import { type KernePoolBase, oracleHere, type PooledTessellator, poolTriage }
   from '../packages/kerne-workers/src/node.ts';
 import { refuseStaleModules } from '../scripts/check-dist.ts';
@@ -197,4 +198,15 @@ export function triageIn(pool: PooledTessellator | KernePoolBase): ReturnType<ty
  */
 export async function fileMeshesForExport(scene: Scene, opts: Omit<FileChoiceOptions, 'forExport'>): Promise<void> {
   await chooseFileMeshes(scene, { ...opts, forExport: true });
+}
+
+/**
+ * `req` with tess-kerne's expected counts as SMLib's `expectedTriangles` (its memory budget, kerne-smlib's budget.ts,
+ * applies only with them), as the fallback gives them, partSize unknown; `req` itself where the count fails. `counter`
+ * a tess-kerne pool (its countExpected job).
+ */
+export async function withExpected(counter: Pick<PooledTessellator, 'countExpected'>, req: TessellationRequest):
+  Promise<TessellationRequest> {
+  const c = await counter.countExpected(triageRequestOf(req)).catch(() => undefined);
+  return c ? { ...req, expectedTriangles: { entityId: c.entityId, expected: c.count, partSize: NaN } } : req;
 }
