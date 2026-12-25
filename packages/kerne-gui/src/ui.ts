@@ -142,7 +142,7 @@ export interface Ui {
   source(): Source | undefined;
   /**
    * The kerne-cli convert command (its words) that makes the export these choices ask of the model shown, the same
-   * bytes (cli-command.ts): Export's Copy as kerne-cli command. Where the choices apply the viewer's hiding and
+   * bytes (cli-command.ts): Export's Copy CLI command. Where the choices apply the viewer's hiding and
    * opacity, it reads `<model>.appearance.json` beside the model, appearanceText's.
    */
   exportCommand(choice: ExportChoice): string[] | undefined;
@@ -187,7 +187,7 @@ export interface Ui {
   edgeDetection(): EdgeDetection;
   /** Mesh edge detection's values set, remembered in this browser (valid ones: edges.ts's detectionProblem). */
   setEdgeDetection(d: EdgeDetection): void;
-  /** The B-rep meshing the page's later exports meet (Export's B-rep meshing...: a replay of its choice). */
+  /** The B-rep meshing the page's later exports meet (Export's Meshing...: a replay of its choice). */
   setExportMeshing(m: ExportMeshing): void;
   /**
    * Mesh edge detection's Detect: edges detected again on every part with triangles, or (`selectionOnly`) the
@@ -265,7 +265,7 @@ export type UiEvent =
   | { type: 'appearance'; id: number; override: AppearanceOverride }
   /** Mesh edge detection's values set. */
   | { type: 'detection'; detection: EdgeDetection }
-  /** Export's B-rep meshing... chosen, for the page's later exports (export-dialog.ts). */
+  /** Export's Meshing... chosen, for the page's later exports (export-dialog.ts). */
   | { type: 'exportMeshing'; meshing: ExportMeshing }
   /** A view along a corner or an edge of the view cube (Viewer.onCubeLook), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift: boolean }
@@ -661,7 +661,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const brep = graph.scene.parts.some((p) => p.brep);
     const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f),
       brep, async (c) => {
-        // Copy as kerne-cli command: the command copied, the appearance file it reads saved beside the model.
+        // Copy CLI command: the command copied, the appearance file it reads saved beside the model.
         const words = ui.exportCommand(c), text = c.shown ? ui.appearanceText() : undefined;
         if (!words) return;
         if (text !== undefined) {
@@ -678,7 +678,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         }
       });
     if (!choice) return;
-    // (B-rep meshing...'s choice, kept for the page's later exports: recorded, so a replay keeps it too.)
+    // (Meshing...'s choice, kept for the page's later exports: recorded, so a replay keeps it too.)
     if (choice.meshing && JSON.stringify(choice.meshing) !== JSON.stringify(was)) {
       hooks.onEvent?.({ type: 'exportMeshing', meshing: { ...choice.meshing } });
     }
@@ -715,7 +715,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       } finally {
         done();
       }
-      // (Parts failing the target, the export refused by the dialog's choice: nothing written.)
+      // (Parts failing the meshing target, the export aborted by the dialog's choice: nothing written.)
       if (r.refused) {
         say(`${name} not exported: parts fail its target`, true);
         record({ op: 'export', name, ok: false, refused: true });
@@ -1354,13 +1354,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       targetWas = t;
       if (s !== settings.timeout) timeoutControl.setValue(s);
     });
-  // The target's levels, criteria, meshing limits and fallback, as kerne-cli convert's --describe-target prints them.
-  step.add({ describe: () => {
-    const text = Object.assign(document.createElement('pre'), { className: 'cv-target',
-      textContent: describeTarget(TARGETS[settings.target]) });
-    void showDialog({ key: 'describeTarget', title: `The ${settings.target} target`, body: [text],
-      buttons: [{ label: 'Close', value: 'close', primary: true }] });
-  } }, 'describe').name('Describe the target...');
   step.add(settings, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' })
     .name('Profile').onChange((p: typeof settings.profile) => {
       if (p !== 'custom') Object.assign(settings, profileSettings(p));
@@ -1396,6 +1389,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     (_, i) => [String(i + 1), i + 1])) }).name('Workers').onChange((n: number) => {
     viewer.workers = n || undefined;
   });
+  // The target's levels, criteria, meshing limits and fallback, as kerne-cli convert's --describe-target prints them
+  // (keyed as it was first named).
+  keyed(step.add({ describe: () => {
+    const text = Object.assign(document.createElement('pre'), { className: 'cv-target',
+      textContent: describeTarget(TARGETS[settings.target]) });
+    void showDialog({ key: 'describeTarget', title: `The ${settings.target} target`, body: [text],
+      buttons: [{ label: 'Close', value: 'close', primary: true }] });
+  } }, 'describe').name('Describe target...'), 'Describe the target...');
   // Each folder's defaults button sets its own settings alone (the device's defaults; keyed as it was first named).
   const defaultsOf = () => defaultSettings(DEVICE_PROFILES[viewer.device]);
   keyed(step.add({ defaults: () => {

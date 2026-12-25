@@ -70,7 +70,7 @@ export type RecordedEvent = { t: number } & (
   | { type: 'control'; path: string; value?: unknown; shift?: true }
   /** Mesh edge detection's values set (edge-dialog.ts). */
   | { type: 'detection'; detection: EdgeDetection }
-  /** Export's B-rep meshing... chosen (export-dialog.ts): replayed as the page's later exports' meshing. */
+  /** Export's Meshing... chosen (export-dialog.ts): replayed as the page's later exports' meshing. */
   | { type: 'exportMeshing'; meshing: ExportMeshing }
   /** A view along a corner or an edge of the view cube (its direction and up in the world), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift?: true }

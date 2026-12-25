@@ -8937,7 +8937,8 @@ await check('control folders', async () => {
         const f = ui.settings.folders.find((x) => x.domElement === el);
         if (f) return [f.key, f._closed, f.controllers.map((x) => x.key + (x._disabled ? ' (off)' : ''))];
         return ui.settings.controllers.find((x) => x.domElement === el).key;
-      }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults', 'Reset lighting to defaults'].map((k) =>
+      }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults', 'Reset lighting to defaults',
+        'Describe the target...'].map((k) =>
         ui.settings.controllersRecursive()
         .find((x) => x.key === k).$name.textContent),
       lightingTitle: ui.settings.folders.find((f) => f.key === 'Lighting')?._title, enabled: !!b && !b._disabled && document.fullscreenEnabled };
@@ -8972,7 +8973,8 @@ await check('control folders', async () => {
   // (Laid out on the page: its controls, then its folders; the deflections greyed but with
   // Custom.)
   // (By their keys: four reworded keep their old ones, shown as reworded; Rendering's folder its old key, Lighting.)
-  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use rendering defaults' &&
+  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use rendering defaults,'
+    + 'Describe target...' &&
     a.lightingTitle === 'Rendering', `reworded: ${j}`);
   expect(JSON.stringify(a.settings) === JSON.stringify(['Text encoding (STEP)', 'Theme', 'Device', 'Layout',
     ['Interaction', true, ['Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes', 'Cube',
@@ -8988,10 +8990,10 @@ await check('control folders', async () => {
     ['Import', true, ['Drop degenerate triangles', 'Repair nested edges (STEP)', 'Crease angle (3MF, STL, OBJ)',
       'Use Import Defaults']],
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
-    ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Describe the target...', 'Profile',
+    ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile',
       'Deflection (mm) (off)', 'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)',
       'Min triangle corner (degrees)', 'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)',
-      'Triangle cap', 'Workers', 'Defaults']]]),
+      'Triangle cap', 'Workers', 'Describe the target...', 'Defaults']]]),
     `Settings: its controls, then Interaction, Section, Appearances, Lighting (antialiasing first, its defaults ` +
     `last), Import, B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
@@ -14714,13 +14716,55 @@ await check('export', async () => {
 // swallowed, its meshes handed away all the same (as a dead worker keeps them), the silence allowed 1.5 s: the watchdog
 // says so, an error dialog, the worker stopped, and the model loaded and meshed again as it was, its view and overrides
 // kept, its meshes back (no detached attributes), the controls' meshing as they were.
-// Export's B-rep meshing...: without it, the viewer's meshing (the format's target); with it, the session's choice
-// (here the fine profile: finer than every part's drawn mesh, so each placed B-rep part meshed for the export, told
-// in the busy dialog), the viewer's own settings untouched, later exports starting from it, The viewer's setting it
-// back; disabled where no meshes are written (STEP without them).
-/** One export in the export meshes check: its dialog's meshing note before and after B-rep meshing..., the file. */
+/**
+ * The meshing Export's Meshing... shows for the dialog `d` (`waitFor` the page's), as `<target>, <profile>`, opened
+ * and cancelled; 'disabled' where its button is.
+ */
+const MESHING_SHOWN = `async (d, waitFor) => {
+  const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+  const b = d.querySelector('.buttons button[value=meshing]');
+  if (b.disabled) return 'disabled';
+  b.click();
+  const m = await waitFor(() => dialog('exportMeshing'));
+  const sel = (name) => [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+    === name).querySelector('select');
+  // (lil-gui's options' values are their labels.)
+  const out = (sel('Target').value + ', ' + sel('Profile').value).toLowerCase();
+  m.querySelector('button[value=cancel]').click();
+  await waitFor(() => !dialog('exportMeshing'));
+  return out;
+}`;
+/** Export's Meshing... for the dialog `d` (`waitFor` the page's) opened, its Target set to `target`, and OK. */
+const MESHING_TARGET = `async (d, waitFor, target) => {
+  const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+  d.querySelector('.buttons button[value=meshing]').click();
+  const m = await waitFor(() => dialog('exportMeshing'));
+  const s = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+    === 'Target').querySelector('select');
+  s.value = [...s.options].find((o) => o.textContent.toLowerCase() === target).value;
+  s.dispatchEvent(new Event('change'));
+  m.querySelector('button.primary').click();
+  await waitFor(() => !dialog('exportMeshing'));
+}`;
+/**
+ * In a dialog, its buttons' labels left to right as drawn, and the parts shown in its content box from the top, each
+ * by its control's data-key (else its text).
+ */
+const DIALOG_LAYOUT = `(d) => ({ buttons: [...d.querySelectorAll('.buttons button')].filter((b) => b.offsetParent)
+  .sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x).map((b) => b.textContent),
+  parts: [...d.querySelectorAll('form > div:not(.buttons):not(.lil-gui) > *')].filter((e) => e.offsetParent)
+    .map((e) => e.dataset.key ?? e.querySelector('[data-key]')?.dataset.key ?? e.textContent.trim()) })`;
+// Export's Meshing...: without it, the viewer's meshing (the format's target); with it, the session's choice (here the
+// fine profile: finer than every part's drawn mesh, so each placed B-rep part meshed for the export, told in the busy
+// dialog), the viewer's own settings untouched, later exports starting from it, Current viewer settings setting it
+// back; disabled where no meshes are written (STEP without them). The dialog from the top: the sub-tree, the format
+// (unlabelled), the options, the parts failing the target; its buttons Copy CLI command, Meshing..., Cancel,
+// Export...; Meshing...'s modal: its title, no words, no folder bar, Target above Profile, the deflections enabled
+// only with Custom, its buttons Current viewer settings, Cancel, OK.
+/** One export in the export meshes check: the meshing Meshing... shows before and after it's chosen, the file. */
 type ExportRun = { before: string; disabled: boolean; after?: string; size?: number; lines?: string[];
-  profileShown?: string };
+  profileShown?: string; layout?: { buttons: string[]; parts: string[] }; modal?: { title: string; words: number;
+  bar: boolean; names: string[]; offs: string[]; customOffs: string[]; layout: { buttons: string[] } } };
 await check('export meshes', async () => {
   const r = await page(`?check`, `(async () => {
     await cadViewer.ready;
@@ -14744,29 +14788,37 @@ await check('export meshes', async () => {
     watch.observe(document.body, { subtree: true, childList: true, characterData: true });
     const choose = (d, key, value) => { const s = d.querySelector('select[data-key=' + key + ']'); s.value = value;
       s.dispatchEvent(new Event('change')); };
-    // Export... as GLB: with \`meshing\` set, B-rep meshing... opened first and its profile chosen (or The viewer's).
+    // Export... as GLB: with \`meshing\` set, Meshing... opened first and its profile chosen (or Current viewer settings).
     const run = async (format, meshing, peek) => {
       files.length = 0;
       lines.length = 0;
       const done = exp.getValue().call(exp.object);
       const d = await waitFor(() => dialog('export'));
       choose(d, 'format', format);
-      const note = () => d.querySelector('[data-key=meshingNote]').textContent;
-      const out = { before: note(), disabled: d.querySelector('button[data-key=meshing]').disabled };
+      const note = () => (${MESHING_SHOWN})(d, waitFor);
+      const out = { before: await note(), disabled: d.querySelector('.buttons button[value=meshing]').disabled,
+        layout: (${DIALOG_LAYOUT})(d) };
       if (meshing) {
-        d.querySelector('button[data-key=meshing]').click();
+        d.querySelector('.buttons button[value=meshing]').click();
         const m = await waitFor(() => dialog('exportMeshing'));
-        out.opened = m.querySelector('select')?.value;
-        const profile = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
-          === 'Profile');
+        const controllers = [...m.querySelectorAll('.controller')];
+        const profile = controllers.find((c) => c.querySelector('.name')?.textContent === 'Profile');
+        const offs = () => controllers.filter((c) => c.classList.contains('disabled'))
+          .map((c) => c.querySelector('.name').textContent);
         out.profileShown = profile?.querySelector('select')?.selectedOptions[0]?.textContent;
+        out.modal = { title: m.querySelector('h2').textContent, words: m.querySelectorAll('form > p').length,
+          bar: !!m.querySelector('.lil-gui > .title')?.offsetParent, names: controllers.map((c) =>
+          c.querySelector('.name').textContent), offs: offs(), layout: (${DIALOG_LAYOUT})(m) };
+        const ps = profile.querySelector('select');
+        ps.value = 'Custom'; ps.dispatchEvent(new Event('change'));
+        out.modal.customOffs = offs();
         if (meshing === 'viewers') [...m.querySelectorAll('button')].find((b) => b.textContent.trim()
-          === "The viewer's").click();
-        else { const s = profile.querySelector('select');
-          s.value = [...s.options].find((o) => o.textContent === meshing).value; s.dispatchEvent(new Event('change')); }
+          === 'Current viewer settings').click();
+        else { ps.value = [...ps.options].find((o) => o.textContent === meshing).value;
+          ps.dispatchEvent(new Event('change')); }
         m.querySelector('button.primary').click();
         await waitFor(() => !dialog('exportMeshing'));
-        out.after = note();
+        out.after = await note();
       }
       if (peek) { d.querySelector('button[value=cancel]').click(); await done; return out; }
       d.querySelector('button.primary').click();
@@ -14785,17 +14837,26 @@ await check('export meshes', async () => {
   })()`) as { after: Record<'plain' | 'fine' | 'again' | 'back' | 'step', ExportRun> & { parts: number;
     same: boolean } };
   const a = r.after, j = JSON.stringify(r.after);
-  expect(a.plain.before === 'meshes for rendering, medium (the viewer\'s)' && !a.plain.disabled,
-    `the viewer's meshing by default: ${j}`);
-  expect(a.fine.after === 'meshes for rendering, fine (chosen here)' && a.fine.profileShown === 'Medium',
-    `B-rep meshing... from the viewer's, fine chosen: ${j}`);
+  expect(a.plain.before === 'rendering, medium' && !a.plain.disabled, `the viewer's meshing by default: ${j}`);
+  expect(a.fine.after === 'rendering, fine' && a.fine.profileShown === 'Medium',
+    `Meshing... from the viewer's, fine chosen: ${j}`);
+  expect(JSON.stringify(a.plain.layout) === JSON.stringify({ buttons: ['Copy CLI command', 'Meshing...', 'Cancel',
+    'Export...'], parts: ['subtree', 'format', 'edges', 'curves', 'doubleSided', 'unlitLines', 'instancing',
+    'keepHidden', 'keepEmpty', 'extras', 'meshRecords', 'shown', 'unit', 'compression', 'dracoBits', 'failing'] }),
+  `the dialog: the sub-tree first, the format unlabelled, the failing parts last; its buttons: ${j}`);
+  const modal = a.fine.modal, deflections = ['Deflection (mm)', 'Surface angle (degrees)', 'Edge angle (degrees)'];
+  expect(modal?.title === 'B-rep meshing for export' && modal.words === 0 && !modal.bar
+    && modal.names.slice(0, 4).join() === 'Backend,Fallback,Target,Profile'
+    && modal.offs.join() === deflections.join() && modal.customOffs.length === 0
+    && modal.layout.buttons.join() === 'Current viewer settings,Cancel,OK',
+  `Meshing...'s modal: titled, no words or folder bar, Target above Profile, the deflections off but with Custom, `
+    + `its buttons: ${j}`);
   expect((a.fine.lines ?? []).includes(`Meshing ${a.parts} of ${a.parts} parts for the export; the view is paused `
     + 'until the file is made.'), `every part meshed for the fine export, told: ${j}`);
   expect(a.fine.size! > a.plain.size! && a.plain.size! > 0, `the fine export larger: ${j}`);
-  expect(a.again.before === 'meshes for rendering, fine (chosen here)', `the next export starts from it: ${j}`);
-  expect(a.back.after === 'meshes for rendering, medium (the viewer\'s)' || a.back.after
-    === 'meshes for rendering, medium (chosen here)', `The viewer's sets it back: ${j}`);
-  expect(a.step.disabled && a.step.before === 'no meshes written', `STEP without meshes: none: ${j}`);
+  expect(a.again.before === 'rendering, fine', `the next export starts from it: ${j}`);
+  expect(a.back.after === 'rendering, medium', `Current viewer settings sets it back: ${j}`);
+  expect(a.step.disabled && a.step.before === 'disabled', `STEP without meshes: none: ${j}`);
   expect(a.same, `the viewer's settings untouched: ${j}`);
   return undefined;
 });
@@ -14859,7 +14920,7 @@ await check('B-rep parts from their file meshes', async () => {
   expect(all(medium, 'file') && made(medium) === 0, `medium again: the file's chosen again: ${j}`);
   return undefined;
 });
-// Export's B-rep meshing... recorded once an export takes it (exportMeshing); a replay sets it for the page's later
+// Export's Meshing... recorded once an export takes it (exportMeshing); a replay sets it for the page's later
 // exports, the next Export... starting from it.
 await check('export meshing recorded', async () => {
   const exportWith = `async (choose) => {
@@ -14872,7 +14933,7 @@ await check('export meshing recorded', async () => {
     const done = exp.getValue().call(exp.object);
     const d = await waitFor(() => dialog('export'));
     if (choose) {
-      d.querySelector('button[data-key=meshing]').click();
+      d.querySelector('.buttons button[value=meshing]').click();
       const m = await waitFor(() => dialog('exportMeshing'));
       const s = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
         === 'Profile').querySelector('select');
@@ -14881,7 +14942,7 @@ await check('export meshing recorded', async () => {
       m.querySelector('button.primary').click();
       await waitFor(() => !dialog('exportMeshing'));
     }
-    const note = d.querySelector('[data-key=meshingNote]').textContent;
+    const note = await (${MESHING_SHOWN})(d, waitFor);
     d.querySelector(choose ? 'button.primary' : 'button[value=cancel]').click();
     await done;
     return note;
@@ -14901,13 +14962,13 @@ await check('export meshing recorded', async () => {
     await cadViewer.idle();
     return { divergences: report.divergences, note: await (${exportWith})(false) };
   })()`) as { after: { divergences: unknown[]; note: string } };
-  expect(replayed.after.note === 'meshes for rendering, fine (chosen here)',
+  expect(replayed.after.note === 'rendering, fine',
     `replayed: the next export starts from it: ${JSON.stringify(replayed.after)}`);
   return undefined;
 });
 // SMLib chosen as the backend gets tess-kerne as its fallback where the fallback was the default (kerne-cli convert's),
 // and back to SMLib for another backend; a fallback chosen stays. Likewise the timeout with the target (analysis's
-// 900 s, else 120). In Settings and in Export's B-rep meshing... (its target the dialog's).
+// 900 s, else 120). In Settings and in Export's Meshing... (its target its own, kept for the next time it's opened).
 await check('fallback and timeout follow', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -14926,15 +14987,15 @@ await check('fallback and timeout follow', async () => {
       timeouts.push(viewer.settings.target + '/' + viewer.settings.timeout);
     }
     ctl('Timeout (s, 0: none)').setValue(120);
-    // Export's B-rep meshing...: its own Backend and Fallback (the viewer's kerne/smlib to start).
+    // Export's Meshing...: its own Backend and Fallback (the viewer's kerne/smlib to start).
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
     const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
     const done = ctl('Export...').getValue().call(ctl('Export...').object);
     const d = await waitFor(() => dialog('export'));
-    d.querySelector('button[data-key=meshing]').click();
+    d.querySelector('.buttons button[value=meshing]').click();
     const m = await waitFor(() => dialog('exportMeshing'));
-    const select = (name) => [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')
+    const select = (name, gui = m) => [...gui.querySelectorAll('.controller')].find((c) => c.querySelector('.name')
       ?.textContent === name).querySelector('select');
     const exported = [];
     for (const b of ['smlib', 'occt']) {
@@ -14943,14 +15004,18 @@ await check('fallback and timeout follow', async () => {
       s.dispatchEvent(new Event('change'));
       exported.push(b + '/' + select('Fallback').selectedOptions[0].textContent);
     }
-    m.querySelector('button[value=cancel]').click();
-    await waitFor(() => !dialog('exportMeshing'));
-    // (The target at the dialog's top level: B-rep meshing... opened again, its timeout analysis's.)
-    const t = d.querySelector('select[data-key=target]');
-    t.value = 'analysis';
+    // (Its Target: the timeout analysis's at once, and when Meshing... is opened again after OK.)
+    const t = select('Target');
+    t.value = 'Analysis';
     t.dispatchEvent(new Event('change'));
-    d.querySelector('button[data-key=meshing]').click();
+    const timeout = (gui) => [...gui.querySelectorAll('.controller')].find((c) => c.querySelector('.name')
+      ?.textContent === 'Timeout (s, 0: none)').querySelector('input').value;
+    exported.push(timeout(m));
+    m.querySelector('button.primary').click();
+    await waitFor(() => !dialog('exportMeshing'));
+    d.querySelector('.buttons button[value=meshing]').click();
     const m2 = await waitFor(() => dialog('exportMeshing'));
+    exported.push(select('Target', m2).value.toLowerCase());
     exported.push([...m2.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
       === 'Timeout (s, 0: none)').querySelector('input').value);
     m2.querySelector('button[value=cancel]').click();
@@ -14965,7 +15030,7 @@ await check('fallback and timeout follow', async () => {
     `Settings: ${j}`);
   expect(a.timeouts.join() === 'analysis/900,rendering/120,rendering/30,analysis/30,rendering/30',
     `Settings' timeout: ${j}`);
-  expect(a.exported.join() === 'smlib/kerne,occt/smlib,900' && a.viewer === 'kerne/smlib/rendering/120',
+  expect(a.exported.join() === 'smlib/kerne,occt/smlib,900,analysis,900' && a.viewer === 'kerne/smlib/rendering/120',
     `Export's meshing: ${j}`);
   return undefined;
 });
@@ -15248,9 +15313,10 @@ for (const file of ['as1.stp', 'as1.glb']) {
 }
 // Parity with kerne-cli under a target and its failing parts (the parity plan's phase 4): broken.stp (bug31292), one
 // part of five (#62) failing manufacturing. Exported as 3MF (manufacturing, its format's) with each choice of the
-// dialog's Parts failing the target, and as GLB with its Target set to manufacturing (rendering by default): the
-// same bytes as kerne-cli convert's --failing-parts and --manufacturing; refused, nothing written and the refusal
-// said in a dialog naming the part. (Each choice set: the dialog keeps the last for the page's next export.)
+// dialog's Parts failing the meshing target, and as GLB with Meshing...'s Target set to manufacturing (rendering by
+// default): the same bytes as kerne-cli convert's --failing-parts and --manufacturing; aborted, nothing written and
+// the refusal said in a dialog naming the part. (Each choice set: the dialog keeps the last for the page's next
+// export.)
 await check('parity with kerne-cli: target and failing parts', async () => {
   const asked = [{ format: '3mf', failing: 'leaveOut', cli: [] }, { format: '3mf', failing: 'write',
     cli: ['--failing-parts', 'write'] }, { format: '3mf', failing: 'refuse', cli: ['--failing-parts', 'refuse'] },
@@ -15278,9 +15344,9 @@ await check('parity with kerne-cli: target and failing parts', async () => {
       const set = (k, v) => { const x = d.querySelector('select[data-key=' + k + ']'); x.value = v;
         x.dispatchEvent(new Event('change')); };
       set('format', a.format);
-      const shown = { target: d.querySelector('select[data-key=target]').value,
+      const shown = { target: (await (${MESHING_SHOWN})(d, waitFor)).split(',')[0],
         failing: d.querySelector('select[data-key=failing]').value };
-      if (a.target) set('target', a.target);
+      if (a.target) await (${MESHING_TARGET})(d, waitFor, a.target);
       if (a.failing) set('failing', a.failing);
       d.querySelector('button.primary').click();
       const refusal = await Promise.race([done.then(() => undefined), waitFor(() => dialog('exportRefused'))]);
@@ -15319,9 +15385,10 @@ await check('parity with kerne-cli: target and failing parts', async () => {
   return undefined;
 });
 /**
- * Exports from the viewer and Copy as kerne-cli command's command for each, run as it reads (with what it saved beside
+ * Exports from the viewer and Copy CLI command's command for each, run as it reads (with what it saved beside
  * the model: the appearance file), on `file` opened with `query`: each `looks` set in turn (overrides by path, the
- * model's nodes as `pick` names them), each export (`format` and the dialog's choices: selects by key, boxes by key)
+ * model's nodes as `pick` names them), each export (`format` and the dialog's choices: selects by key, `target` by
+ * Meshing..., boxes by key)
  * for each. Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
  * (PARITY_PLANT as the other parity checks'.)
  */
@@ -15359,14 +15426,16 @@ async function copiedParity(file: string, query: string, looks: string, exports:
           const set = (k, v) => { const e = d.querySelector('select[data-key=' + k + ']'); e.value = v;
             e.dispatchEvent(new Event('change')); };
           set('format', x.format);
-          for (const [k, v] of Object.entries({ failing: 'leaveOut', ...x.selects })) set(k, v);
+          const { target, ...selects } = { failing: 'leaveOut', ...x.selects };
+          for (const [k, v] of Object.entries(selects)) set(k, v);
+          if (target) await (${MESHING_TARGET})(d, waitFor, target);
           for (const [k, v] of Object.entries(x.boxes ?? {})) {
             const box = d.querySelector('input[data-key=' + k + ']');
             if (box.checked !== v) box.click();
           }
           if (copy) {
             copied = undefined;
-            d.querySelector('button[data-key=copyCommand]').click();
+            d.querySelector('.buttons button[value=copyCommand]').click();
             await waitFor(() => copied);
             [...d.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
           } else {

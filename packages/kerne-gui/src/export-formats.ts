@@ -59,7 +59,7 @@ export interface ExportRequest {
    */
   subtree?: string;
   /**
-   * The B-rep meshing its meshes meet (exportMeshingOf, or the dialog's B-rep meshing...): each part's mesh one it
+   * The B-rep meshing its meshes meet (exportMeshingOf, or the dialog's Meshing...): each part's mesh one it
    * has that does, else one made so (the model worker's chooseExportMeshes). Absent: no meshes written (STEP without
    * them).
    */
@@ -101,8 +101,8 @@ export function exportMeshingOf(s: TessellationSettings, format: ExportFormat): 
 }
 
 /**
- * The meshing an export's meshes meet: B-rep meshing...'s choice (`meshing`), else the viewer's (`viewers`), with
- * the target chosen at the dialog's top level (`target`), else the format's; a timeout that was the last target's
+ * The meshing an export's meshes meet: Meshing...'s choice (`meshing`), else the viewer's (`viewers`), with
+ * the target chosen in Meshing... (`target`), else the format's; a timeout that was the last target's
  * default moved to this one's (timeoutFor).
  */
 export function meshingOf(c: Pick<ExportRequest, 'format' | 'meshing'> & { target?: TargetName },
@@ -117,7 +117,7 @@ export interface SecondFile { ext: string; mime: string; label: string }
 /**
  * Each format's file extension, MIME type and words, which options it takes, its default unit's words (`unit`: the
  * source's, else millimetres; metres; millimetres), the file it writes beside it (`second`), and the target its
- * meshes meet unless the export's B-rep meshing... says otherwise (kerne-cli convert's FORMATS' default target).
+ * meshes meet unless the export's Meshing... says otherwise (kerne-cli convert's FORMATS' default target).
  * (Every format holds the model's placements: they're rigid, a mirror, scale or shear baked into its parts by the
  * importer: cad-scene's rigid.ts.)
  */

@@ -1,4 +1,4 @@
-// Export's "Copy as kerne-cli command": the kerne-cli convert command that makes the same file as the export the
+// Export's "Copy CLI command": the kerne-cli convert command that makes the same file as the export the
 // dialog asks for (the parity plan: exports are deterministic, so the same input, settings and appearance give the
 // same bytes on either side; the browser check's parity checks run it). Each option is given only where it differs
 // from kerne-cli's default, and only where kerne-cli takes it for the input's and the output's formats (it refuses
