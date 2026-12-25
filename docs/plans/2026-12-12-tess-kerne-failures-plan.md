@@ -90,6 +90,6 @@ Step 0 first; then steps 1-4 in parallel, each merging when it passes. The round
 
 ## Decisions for the user
 
-1. **Huge parts under manufacturing and analysis** (as1_motor #1070: 76 m at 0.1 mm): (a) mesh them at the asked deflection whatever the time, the CPU limit raised for parts above a size; (b) a size-relative floor for those targets too, larger than rendering's (each target's own factor); (c) leave them to the fallback and the memory budget as now.
+1. **Huge parts under manufacturing and analysis** (as1_motor #1070: 76 m at 0.1 mm): (a) mesh them at the asked deflection whatever the time, the CPU limit raised for parts above a size; (b) a size-relative floor for those targets too, larger than rendering's (each target's own factor); (c) leave them to the fallback and the memory budget as now. Decided (the user, 2026-12-25): (a), mesh at the asked deviation, the CPU limit raised for parts above a size, the part's memory budget still applying; rendering keeps its floor. The fuselage (`bug28366_fuselage` #368) is the same case: a 63 m part in feet, about 322 s of CPU and 9.9 M triangles at medium, healed or not.
 2. **Where this round goes:** decided (the user, 2026-12-12): late in the roadmap, its wave 4, after the slots and what builds on them.
 3. **Bad input that crosses in 3D** (step 2 (c)): (a) healing splits or merges it, a diagnostic and an opt-out as every fix; (b) the mesher meshes it anyway as `meshCurls` does (the crossing covered twice), a warning; (c) it stays a failure for the fallback.
