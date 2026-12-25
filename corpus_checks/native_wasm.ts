@@ -55,12 +55,10 @@ export interface Problem { file: string; part: number | undefined; kind: Problem
 export interface Known { file: string; part: number; kind: ProblemKind; why: string }
 
 const GKV = 'gkv311-opencascade-dataset/step/';
-const K1 = 'one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model '
-  + '(cause not investigated)';
-const WASM_ERR = 'a face in error as WebAssembly only (cause not investigated)';
+const K1 = 'one face in error natively only in the k1 UG translations of one model (cause not investigated)';
 const TIPS = 'bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other';
-const k1 = (file: string, face: string): Known[] => [{ file: GKV + file, part: 11, kind: 'errorNativeOnly',
-  why: `${K1}: #${face}` }, { file: GKV + file, part: 11, kind: 'meshedWasmOnly', why: `${K1}: #${face}` }];
+const k1 = (file: string, face: string): Known => ({ file: GKV + file, part: 11, kind: 'errorNativeOnly',
+  why: `${K1}: #${face}` });
 const tips = (part: number, ...kinds: ProblemKind[]): Known[] => kinds.map((kind) => ({ file: `${GKV}bug30790.step`,
   part, kind, why: TIPS }));
 
@@ -70,16 +68,8 @@ const tips = (part: number, ...kinds: ProblemKind[]): Known[] => kinds.map((kind
  */
 export const KNOWN: Record<'kerne' | 'smlib' | 'occt', readonly Known[]> = {
   kerne: [],
-  smlib: [...k1('trj4_k1_top-ug-214.stp', '128'), ...k1('trj5_k1-ug-214.stp', '128'),
-    ...k1('trj6_k1-ug-214.stp', '519'), ...k1('trj7_k1-ug-214.stp', '517'), ...k1('trj8_k1-ug-214.stp', '517'),
-    { file: `${GKV}OCC5099.stp`, part: 14343, kind: 'errorWasmOnly', why: `${WASM_ERR}: #22328, #22788` },
-    { file: `${GKV}OCC5099.stp`, part: 14343, kind: 'meshedNativeOnly', why: `${WASM_ERR}: #22328, #22788` },
-    { file: `${GKV}trj4_s1-ec-214.stp`, part: 2017, kind: 'errorWasmOnly', why: `${WASM_ERR}: #2507` },
-    { file: `${GKV}trj3_s1-ec-203.stp`, part: 1258, kind: 'errorWasmOnly', why: `${WASM_ERR}: #1461` },
-    { file: `${GKV}trj3_s1-ec-214.stp`, part: 1132, kind: 'errorWasmOnly', why: `${WASM_ERR}: #1335` },
-    { file: `${GKV}bug24055_8MTF-75LS05.step`, part: 93397, kind: 'errorWasmOnly', why: `${WASM_ERR}: #9652` },
-    { file: `${GKV}as1_motor.step`, part: 6322, kind: 'wasmOnlyFailed', why: 'meshed natively (3.3 million '
-      + 'triangles, about 8 GB), out of memory as WebAssembly (its 4 GB)' }],
+  smlib: [k1('trj4_k1_top-ug-214.stp', '128'), k1('trj5_k1-ug-214.stp', '128'), k1('trj6_k1-ug-214.stp', '519'),
+    k1('trj7_k1-ug-214.stp', '517'), k1('trj8_k1-ug-214.stp', '517')],
   occt: [...tips(2448, 'errorNativeOnly', 'meshedWasmOnly'), ...tips(2445, 'meshedNativeOnly', 'errorWasmOnly'),
     ...tips(2439, 'errorNativeOnly', 'meshedWasmOnly'), ...tips(2421, 'meshedNativeOnly', 'errorWasmOnly'),
     ...tips(2418, 'meshedNativeOnly', 'errorWasmOnly'),
