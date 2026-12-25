@@ -1,9 +1,9 @@
 // A pool of workers running a backend: one request per worker at a time, a per-request timeout that terminates a
 // stuck worker, and recycling (a fresh worker and backend instance) after a backend error, after a number of parts or
-// when the backend's memory grows too large. The same workers run jobs (`run`, protocol.ts: cad-heal's healJob healing
-// parts ahead of their meshing), queued with the requests; a pool without a backend runs jobs only. PooledTessellator
-// is the Tessellator over a pool. Written against KerneWorker; node.ts and browser.ts each export a KernePool whose
-// workers are theirs by default.
+// when the backend's memory grows too large (checked after each part and each job). The same workers run jobs (`run`,
+// protocol.ts: cad-heal's healJob healing parts ahead of their meshing), queued with the requests; a pool without a
+// backend runs jobs only. PooledTessellator is the Tessellator over a pool. Written against KerneWorker; node.ts and
+// browser.ts each export a KernePool whose workers are theirs by default.
 
 import { AREA_ORACLE_ERROR_WORDS, AreaOracleError, type AreaOracleErrorCode, BackendError, MESH_JUDGE_ERROR_WORDS,
   MeshJudgeError, type MeshJudgeErrorCode, PoolError, TessellationError, type TessellationProgress,
@@ -43,8 +43,8 @@ export interface KernePoolOptions {
   /** Recycle a worker after this many parts. 0: never. Default 0. */
   maxPartsPerWorker?: number;
   /**
-   * Recycle a worker once its backend reports more memory than this after a part (`Tessellator.memoryBytes`). 0:
-   * never. Default 256 MiB, above what all but the heaviest parts need (the package's README.md). For workers on
+   * Recycle a worker once its backend reports more memory than this after a part or a job (`Tessellator.memoryBytes`).
+   * 0: never. Default 256 MiB, above what all but the heaviest parts need (the package's README.md). For workers on
    * threads or in a browser; node.ts's process workers have their own (`maxProcessMemoryBytes`).
    */
   maxMemoryBytes?: number;
@@ -165,9 +165,23 @@ export class KernePoolBase {
     this.maxMemory = opts.maxMemoryBytes ?? DEFAULT_MAX_MEMORY_BYTES;
   }
 
-  /** The memory past which a worker is recycled after a part (0: never): maxMemoryBytes here, a platform's its own. */
+  /**
+   * The memory past which a worker is recycled after a part or a job (0: never): maxMemoryBytes here, a platform's its
+   * own.
+   */
   protected memoryLimit(): number {
     return this.maxMemory;
+  }
+
+  /**
+   * After a request ends with a result or a job's output (`memory` what its worker reported): the worker recycled
+   * once it has done maxPartsPerWorker parts or holds more than the memory limit, else idle. An error replaces it
+   * anyway.
+   */
+  private afterRequest(s: Slot, memory: number | undefined): void {
+    const maxMemory = this.memoryLimit();
+    if ((this.maxParts > 0 && s.parts >= this.maxParts) || (maxMemory > 0 && (memory ?? 0) > maxMemory)) this.kill(s);
+    else this.idle(s);
   }
 
   /** The backend's info, as its first worker reported it. */
@@ -291,7 +305,7 @@ export class KernePoolBase {
       }
       case 'output': {
         this.finish(s)?.resolve(msg.output as never);
-        this.idle(s);
+        this.afterRequest(s, msg.memory);
         break;
       }
       case 'jobProgress': {
@@ -310,10 +324,7 @@ export class KernePoolBase {
           ...(msg.cpuMs === undefined ? {} : { cpuMs: msg.cpuMs }) });
         job?.resolve(msg.result as never);
         s.parts++;
-        const maxMemory = this.memoryLimit();
-        if ((this.maxParts > 0 && s.parts >= this.maxParts) || (
-          maxMemory > 0 && (msg.memory ?? 0) > maxMemory)) this.kill(s);
-        else this.idle(s);
+        this.afterRequest(s, msg.memory);
         break;
       }
       case 'progress': {
