@@ -14,9 +14,9 @@ import {
   type StepSource, type Style, type TextEncoding,
 } from '@ncotb/step-parser';
 import { authorOf, boundScene, classesByPosition, coded, dropEmptyAssemblies, dropSourceDegenerate, giveMeshIds,
-  giveSceneIds, leafParts, rigidPlacements, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
-  type Layer, type Material, type Mesh, type Part, type Properties, type Scene, type StatedAccuracy, type Vec3 }
-  from '@ncotb/cad-scene';
+  giveSceneIds, leafParts, rigidPlacements, thinSourceMeshes, type Component, type Diagnostic, type DiagnosticCode,
+  type DiagnosticData, type Layer, type Material, type Mesh, type Part, type Properties, type Scene,
+  type StatedAccuracy, type Vec3 } from '@ncotb/cad-scene';
 import { largestIdOf, stepBrep } from './brep.ts';
 import { readMeshRecords } from './records.ts';
 import type { GeomModule } from '@ncotb/cad-geom';
@@ -31,6 +31,11 @@ export interface ImportOptions extends OpenOptions {
    * an info diagnostic per part. Default true; false keeps every triangle the file gives.
    */
   dropDegenerate?: boolean;
+  /**
+   * The file's meshes' normals as oct16 (cad-scene's thinSourceMeshes, which also narrows their indices to 16 bits
+   * where they fit, keeping their order and positions). Default true; false keeps the normals' floats.
+   */
+  octNormals?: boolean;
   /**
    * Where an ORIENTED_EDGE's edge_element is another ORIENTED_EDGE (Part 42 forbids it) and its loop doesn't chain
    * there, read the one EDGE_CURVE no oriented edge uses that joins the gap instead, with a warning each. Default true;
@@ -700,6 +705,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
   rigidPlacements(scene);
   dropEmptyAssemblies(scene);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
+  thinSourceMeshes(scene, { octNormals: opts.octNormals ?? true });
   boundScene(scene);
   giveSceneIds(scene);
   giveMeshIds(scene);

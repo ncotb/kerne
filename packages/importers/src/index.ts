@@ -96,13 +96,15 @@ export interface ModelInput {
 export interface ImportModelOptions {
   /** step-import's: healing, progress, the text encoding, ... */
   step?: ImportOptions;
-  /** gltf-import's: Draco's decoder, dropDegenerate. */
+  /** gltf-import's: Draco's decoder, dropDegenerate, octNormals. */
   gltf?: GltfImportOptions;
-  /** 3mf-import's: the crease angle, dropDegenerate. */
+  /** 3mf-import's: the crease angle, dropDegenerate, octNormals. */
   '3mf'?: ThreeMfImportOptions;
-  /** stl-import's: unit, up axis, crease angle, dropDegenerate (its name is ModelInput's). */
+  /** stl-import's: unit, up axis, crease angle, dropDegenerate, octNormals (its name is ModelInput's). */
   stl?: Omit<StlImportOptions, 'name'>;
-  /** obj-import's: unit, up axis, crease angle, dropDegenerate (its name and resources ModelInput's). */
+  /**
+   * obj-import's: unit, up axis, crease angle, dropDegenerate, octNormals (its name and resources ModelInput's).
+   */
   obj?: Omit<ObjImportOptions, 'name' | 'resources'>;
 }
 
@@ -113,6 +115,11 @@ export interface ImportModelOptions {
 export interface ImportChoices {
   /** Every format: triangles with two corners at one position dropped from the file's meshes, an info each part. */
   dropDegenerate: boolean;
+  /**
+   * Every format: the file's meshes' normals as oct16, their indices 16 bits where they fit, their order and
+   * positions as read (cad-scene's thinSourceMeshes).
+   */
+  octNormals: boolean;
   /** STEP: an ORIENTED_EDGE nested in another, its loop not chaining there, read as the edge that joins the gap. */
   repairNestedEdges: boolean;
   /**
@@ -124,7 +131,7 @@ export interface ImportChoices {
 
 /** The importers' own defaults, as ImportChoices. */
 export const DEFAULT_IMPORT_CHOICES: Readonly<ImportChoices> = Object.freeze({ dropDegenerate: true,
-  repairNestedEdges: true, creaseAngle: 30 });
+  octNormals: true, repairNestedEdges: true, creaseAngle: 30 });
 
 /**
  * `opts` with the choices made (those given; the rest each importer's default) set in each format's options.
@@ -132,18 +139,19 @@ export const DEFAULT_IMPORT_CHOICES: Readonly<ImportChoices> = Object.freeze({ d
  */
 export function withImportChoices(choices: Partial<ImportChoices>, opts: ImportModelOptions = {}):
   ImportModelOptions {
-  const { dropDegenerate, repairNestedEdges, creaseAngle } = choices;
+  const { dropDegenerate, octNormals, repairNestedEdges, creaseAngle } = choices;
   if (creaseAngle !== undefined && !(creaseAngle >= 0 && creaseAngle <= 180)) {
     throw new RangeError(`crease angle ${creaseAngle}: not within 0 to 180 degrees`);
   }
-  const drop = dropDegenerate !== undefined ? { dropDegenerate } : {};
+  const meshes = { ...(dropDegenerate !== undefined ? { dropDegenerate } : {}),
+    ...(octNormals !== undefined ? { octNormals } : {}) };
   const crease = creaseAngle !== undefined ? { creaseAngle: creaseAngle * Math.PI / 180 } : {};
   return { ...opts,
-    step: { ...opts.step, ...drop, ...(repairNestedEdges !== undefined ? { repairNestedEdges } : {}) },
-    gltf: { ...opts.gltf, ...drop },
-    '3mf': { ...opts['3mf'], ...drop, ...crease },
-    stl: { ...opts.stl, ...drop, ...crease },
-    obj: { ...opts.obj, ...drop, ...crease } };
+    step: { ...opts.step, ...meshes, ...(repairNestedEdges !== undefined ? { repairNestedEdges } : {}) },
+    gltf: { ...opts.gltf, ...meshes },
+    '3mf': { ...opts['3mf'], ...meshes, ...crease },
+    stl: { ...opts.stl, ...meshes, ...crease },
+    obj: { ...opts.obj, ...meshes, ...crease } };
 }
 
 /**

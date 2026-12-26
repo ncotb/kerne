@@ -18,6 +18,9 @@ import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle'
 import { fatMesh, float32Text, setMeshJudge } from '@ncotb/cad-scene';
 import '../../cad-scene/test/host-modules.ts';
 
+/** The normals as made, floats (the default reads them as oct16, within 0.65 degrees). */
+const FLOATS = { octNormals: false };
+
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
 setMeshJudge(oracleJudge(await initOracle()));
 
@@ -253,7 +256,7 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
   }).flat();
   const r = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, 'name="cube"', ...SHARED_CUBE)}`
     + `${mesh(2, 'name="tube" type="surface"', ring, wall)}</resources><build><item objectid="1"/>`
-    + '<item objectid="2"/></build>') }));
+    + '<item objectid="2"/></build>') }), FLOATS);
   assert.deepEqual(said(r), []);
   const [box, tube] = r.scene.parts.map((p) => p.meshesFromFile![0]!);
   // The cube: 24 vertices, each normal along an axis, the triangle's own.
@@ -279,7 +282,8 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
   // A writer giving each triangle vertices of its own: smooth all the same (vertices at one position are one).
   const own = wall.flatMap((x) => x.map((k) => ring[k]!));
   const apart = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(2, '', own, own.map((_, k) => k)
-    .filter((k) => k % 3 === 0).map((k) => [k, k + 1, k + 2]))}</resources><build><item objectid="2"/></build>`) }));
+    .filter((k) => k % 3 === 0).map((k) => [k, k + 1, k + 2]))}</resources><build><item objectid="2"/></build>`) }),
+    FLOATS);
   const am = apart.scene.parts[0]!.meshesFromFile![0]!;
   for (let k = 0; k < am.positions!.length / 3; k++) {
     const [x, y] = [am.positions![3 * k]! + am.origin[0], am.positions![3 * k + 1]! + am.origin[1]];
@@ -289,7 +293,7 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
   // A degenerate triangle (three distinct corners in a line) takes each vertex's whole smooth normal.
   const mid = ring.length;
   const thin = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(2, '', [...ring, [1, 0, 0.5]],
-    [...wall, [0, mid, 1]])}</resources><build><item objectid="2"/></build>`) }));
+    [...wall, [0, mid, 1]])}</resources><build><item objectid="2"/></build>`) }), FLOATS);
   const tm = thin.scene.parts[0]!.meshesFromFile![0]!;
   const last = tm.indices.length - 3;
   assert.deepEqual([0, 2].map((k) => Array.from(tm.normals!.subarray(3 * tm.indices[last + k]!,
