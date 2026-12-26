@@ -72,7 +72,6 @@ const ALLOWED: [string, string, string, string][] = [
     'others.map((p) => Math.hypot(p.x - (origin.x + s * size), p.y - origin.y))', 'the gnomon\'s other labels'],
   ['packages/kerne-gui/src/gnomon.ts', 'THREE.Vector3', 'VIEWS[v].dir', 'a vector'],
   ['packages/kerne-gui/src/load-fit.ts', 'THREE.Vector3', 'bounds.center', 'a point'],
-  ['packages/kerne-gui/src/scene-graph.ts', 'obj.position.set', 'mesh.origin', 'a point'],
   ['packages/kerne-gui/src/selection.ts', 'THREE.Vector3', 's.center', 'a point'],
   ['packages/kerne-gui/src/ui.ts', '(folder.controllers as unknown[]).splice',
     'order.filter((c) => !(c instanceof GUI))', 'a folder\'s own controls'],

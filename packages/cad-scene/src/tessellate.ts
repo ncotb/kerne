@@ -28,7 +28,7 @@ import { type CountExpected, type ExpectedFrom, reportedCounts, type Triage, tri
   triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
-import { fatMesh, type Thinner, thinMesh } from './thin-mesh.ts';
+import { fatMesh, type Thinner, thinMesh, vertexCount } from './thin-mesh.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 import { partMeter, spanOf } from './work.ts';
 import { describeWires, missingWires, noneMissing } from './wires.ts';
@@ -712,13 +712,14 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       if (expectedFromOf[k]) mesh.expectedFrom = expectedFromOf[k];
     }
     // Made thin last: everything above reads the mesh's arrays plain.
-    // (By the thinner where there is one; its failure the part's, as a tidy's is.)
+    // (By the thinner where there is one; its failure the part's, as a tidy's is. A mesh without vertices, a failed
+    // part's outlines alone, here: nothing to thin, and a part out of time would lose its outlines in the pool.)
     if (mesh) {
       const tr = { mesh, options: { octNormals: opts.octNormals ?? true,
         ...((opts.quantizePositions ?? true) && target.name === 'rendering' ? { quantizeWithin: lin,
           ...(opts.dropDegenerate === false ? { keepCollapsed: true } : {}) } : {}) } };
       try {
-        mesh = opts.thinner ? await opts.thinner(tr, meter) : thinMesh(tr.mesh, tr.options);
+        mesh = opts.thinner && vertexCount(mesh) ? await opts.thinner(tr, meter) : thinMesh(tr.mesh, tr.options);
       } catch (e) {
         if (poolErrorIs(e, 'disposed')) {
           if (opts.signal?.aborted) return;
