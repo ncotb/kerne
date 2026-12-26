@@ -6274,6 +6274,17 @@ await check('thin meshes', async () => {
     }
     return off / covered;
   };
+  // (The mean difference, levels a channel, over the pixels the model covers in either.)
+  const meanApart = (a: number[], b: number[]) => {
+    const bg = (x: number[], i: number) => [0, 1, 2].every((k) => Math.abs(x[i + k]! - x[k]!) <= 16);
+    let sum = 0, covered = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (bg(a, i) && bg(b, i)) continue;
+      covered++;
+      for (let k = 0; k < 3; k++) sum += Math.abs(a[i + k]! - b[i + k]!) / 3;
+    }
+    return sum / covered;
+  };
   const has = (list: string[], k: string) => list.includes(k);
   const said: string[] = [];
   let picked = 0;
@@ -6281,6 +6292,7 @@ await check('thin meshes', async () => {
   for (const file of ['as1.stp', 'conical-surface.step']) {
     const { thin, plain, greyed, ungreyed } = await compare(file);
     const share = apartShare(thin.px, plain.px), selectedShare = apartShare(thin.selected, plain.selected);
+    const mean = meanApart(thin.px, plain.px), selectedMean = meanApart(thin.selected, plain.selected);
     const summary = `${file}: ${JSON.stringify({ thin: thin.kinds, plain: plain.kinds, bytes: [thin.bytes,
       plain.bytes], share, selectedShare, area: [thin.area, plain.area], with: [thin.meshedWith, plain.meshedWith],
       greyed, ungreyed })}`;
@@ -6305,6 +6317,7 @@ await check('thin meshes', async () => {
     expect(greyed && ungreyed, `Compact positions greyed under analysis, not under rendering: ${summary}`);
     said.push(`${file} attributes ${thin.bytes} bytes against ${plain.bytes} (${(thin.bytes / plain.bytes)
       .toFixed(3)}), pixels apart ${(100 * share).toFixed(3)}% (selected ${(100 * selectedShare).toFixed(3)}%), `
+      + `mean ${mean.toFixed(3)} levels (selected ${selectedMean.toFixed(3)}), `
       + `${pairs.length} picks`);
   }
   expect(picked >= 10, `picks: ${picked}`);
