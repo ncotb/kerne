@@ -60,8 +60,9 @@ struct Deflections {
    * distance itself, by inversion at seven points (as near a pole), within the deflection: on a B-spline whose rows
    * bunch, the parametric deviation the sample and the bound measure is mostly along the surface, not off it, and
    * refining for it runs to the point cap. Not a triangle with a corner on a boundary point more than the deflection
-   * off the surface (setBoundaryPoints), which keeps the strict test. False: the strict test everywhere but near a
-   * pole.
+   * off the surface (setBoundaryPoints), which keeps the strict test, nor one with the surface's normal at a foot
+   * past the angle from its facet (a narrow ridge or groove its corners' normals don't see: the distance alone isn't
+   * the shape). False: the strict test everywhere but near a pole.
    */
   bool byInversion = true;
 };

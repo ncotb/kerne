@@ -1067,8 +1067,10 @@ function facetClasses(r: TessellationResult, face: number, floor: number, poles:
 test('reported: a face\'s angle by the crit-angle rule every backend is judged by: over the triangles thicker than '
   + 'the floor, and the thin ones only where turned over; those below the floor, at a pole and by a fold left out and '
   + 'counted, natively and as WebAssembly', { skip }, async () => {
-  const builds = [await tessellator(), new KerneTessellator()];
-  await builds[1]!.init({ runAs: 'wasm' });
+  // (Without acceptance by inversion: with it vanishingCornerPatch meshes with no facet below the floor to leave out.)
+  const builds = [new KerneTessellator(), new KerneTessellator()];
+  await builds[0]!.init({ byInversion: false });
+  await builds[1]!.init({ runAs: 'wasm', byInversion: false });
   const deg = (x: number) => x * 180 / Math.PI;
   for (const [k, t] of builds.entries()) {
     const run = async (make: () => BrepBuilder, extra: object = {}, lin = 0.01, ang = 0.26) => {
