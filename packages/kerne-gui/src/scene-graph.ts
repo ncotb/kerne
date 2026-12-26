@@ -23,8 +23,9 @@
 
 import { brepSourceOf, openAnalysis, openBrep, type BrepAnalysis, type BrepData } from '@ncotb/cad-brep';
 import * as THREE from 'three';
-import { DEFAULT_PART_COLOR, faceFailures, instances, partInstances, placedName, stretchWords, type FaceFailure,
-  type Mat4, type Measures, type Mesh, type PartInstance, type Scene, type SourceId } from '@ncotb/cad-scene';
+import { DEFAULT_PART_COLOR, faceFailures, floatPositions, instances, partInstances, placedName, stretchWords,
+  type FaceFailure, type Mat4, type Measures, type Mesh, type PartInstance, type Scene, type SourceId }
+  from '@ncotb/cad-scene';
 import type { Looks, PlacementLook } from './model.ts';
 import type { PartModel } from './part-model.ts';
 import type { DetailSources } from './details.ts';
@@ -460,17 +461,18 @@ export class SceneGraph implements Looks {
     let attrs: Attributes | undefined;
     const geometries = new Map<string, THREE.BufferGeometry>();
     if (triangles) {
-      attrs = { position: new THREE.BufferAttribute(mesh.positions, 3), index: new THREE.BufferAttribute(mesh.indices,
+      const positions = floatPositions(mesh);
+      attrs = { position: new THREE.BufferAttribute(positions, 3), index: new THREE.BufferAttribute(mesh.indices,
         1) };
       if (mesh.normals) attrs.normal = new THREE.BufferAttribute(mesh.normals, 3);
-      const n = mesh.positions.length / 3;
+      const n = positions.length / 3;
       const faces = faceIndexAttribute(mesh.indices, mesh.faces, n);
       if (!faces.split) attrs.pickIndex = new THREE.BufferAttribute(faces.pickIndex, 1);
       else {
         const { index, copies } = faces.split;
         const position = new Float32Array(3 * (n + copies.length));
-        position.set(mesh.positions);
-        copies.forEach((v, i) => position.set(mesh.positions.subarray(3 * v, 3 * v + 3), 3 * (n + i)));
+        position.set(positions);
+        copies.forEach((v, i) => position.set(positions.subarray(3 * v, 3 * v + 3), 3 * (n + i)));
         attrs.split = { position: new THREE.BufferAttribute(position, 3), index: new THREE.BufferAttribute(index, 1),
           pickIndex: new THREE.BufferAttribute(faces.pickIndex, 1) };
       }
@@ -785,7 +787,7 @@ export interface FaceReport { failure?: FaceFailure; area?: number; meshArea: nu
 /** Each face's report, by source id (faces with a source only). */
 function reportOf(mesh: Mesh, failures: ReadonlyMap<number, FaceFailure>,
   measures: Measures | undefined): Record<number, FaceReport> {
-  const p = mesh.positions, ix = mesh.indices, out: Record<number, FaceReport> = {};
+  const p = floatPositions(mesh), ix = mesh.indices, out: Record<number, FaceReport> = {};
   for (const f of mesh.faces) {
     if (f.source === null) continue;
     const r = out[f.source] ??= { meshArea: 0 };

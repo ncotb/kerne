@@ -254,8 +254,8 @@ for (const p of partInstances(scene)) {
   triangles += m.indices.length / 3;
   for (const e of m.edges ?? []) if (e.kind === 'shared' || e.kind === 'free') segments += e.count - 1;
   const t = p.transform;
-  for (let i = 0; i < m.positions.length; i += 3) {
-    const [x, y, z] = [0, 1, 2].map((k) => m.positions[i + k]! + m.origin[k]!) as [number, number, number];
+  for (let i = 0; i < m.positions!.length; i += 3) {
+    const [x, y, z] = [0, 1, 2].map((k) => m.positions![i + k]! + m.origin[k]!) as [number, number, number];
     for (let k = 0; k < 3; k++) {
       const w = t[k]! * x + t[4 + k]! * y + t[8 + k]! * z + t[12 + k]!;
       lo[k] = Math.min(lo[k]!, w);

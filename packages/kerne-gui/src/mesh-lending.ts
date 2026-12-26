@@ -53,7 +53,7 @@ function standIn(length: number, bytes: number): never {
 }
 
 /** Whether a mesh's arrays are lent (its positions a stand-in). */
-export const isLentMesh = (mesh: Mesh) => standIns.has(mesh.positions);
+export const isLentMesh = (mesh: Mesh) => mesh.positions !== undefined && standIns.has(mesh.positions);
 
 /** The distinct buffers of arrays, to transfer. */
 export function arrayBuffers(arrays: readonly MeshArrays[]): ArrayBuffer[] {

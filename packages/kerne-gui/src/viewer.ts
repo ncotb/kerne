@@ -12,8 +12,8 @@
 import { VIEW_BACKGROUNDS, type Theme } from './theme.ts';
 import * as THREE from 'three';
 import { TrackballControls } from 'three/addons/controls/TrackballControls.js';
-import { around, describeStretched, hasCode, meshDeflections, type Diagnostic, type Mesh,
-  type Properties, type Vec3 } from '@ncotb/cad-scene';
+import { around, describeStretched, floatPositions, hasCode, meshDeflections, wideIndices, type Diagnostic,
+  type Mesh, type Properties, type Vec3 } from '@ncotb/cad-scene';
 import { AXIS_VIEWS, clipTo, cornerView, cubeLook, fitCamera, fitSphere, interpolateCamera, legCamera, lookLegs,
   setAspect, smoothstep, turnOf, viewCamera, VIEWS, type Leg, type Look, type LookMotion, type ViewName }
   from './camera.ts';
@@ -1745,7 +1745,7 @@ export class Viewer {
       this.edgeWorker = w;
     }
     const id = ++this.edgeIds;
-    const req: EdgeRequest = { id, positions: mesh.positions.slice(), indices: mesh.indices.slice(),
+    const req: EdgeRequest = { id, positions: floatPositions(mesh).slice(), indices: wideIndices(mesh).slice(),
       detection: { ...d } };
     return new Promise((resolve, reject) => {
       this.edgeRequests.set(id, (a) => a.positions ? resolve(a.positions) : reject(new Error(a.error ?? 'failed')));
