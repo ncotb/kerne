@@ -388,9 +388,9 @@ test('workerMemory: a native backend\'s workers at its figure each, threads (Web
     for (const b of ['tess-kerne', 'kerne-smlib', 'kerne-occt'] as const) {
       assert.ok(NATIVE_WORKER_MEMORY[b] > THREAD_WORKER_MEMORY && THREAD_WORKER_MEMORY > 0, b);
     }
-    // A native worker's room: the pool's recycling limit, checked only after a part, plus at least the largest rise
-    // one part made past it (kerne-workers' docs/dev-notes.md: tess-kerne 0.51 GiB, OCCT 0.50; SMLib 4.9, its 5.8
-    // GiB rise in a full run counted from a recycled worker near 0.1 GiB, 0.9 below the limit).
+    // A native worker's room: the pool's recycling limit, checked only after a part or a job, plus at least the
+    // largest rise one part made past it (kerne-workers' docs/dev-notes.md: tess-kerne 0.51 GiB, OCCT 0.50; SMLib 4.9,
+    // its 5.8 GiB rise in a full run counted from a recycled worker near 0.1 GiB, 0.9 below the limit).
     const measured = { 'tess-kerne': 0.51, 'kerne-smlib': 4.9, 'kerne-occt': 0.50 } as const;
     for (const [b, rise] of Object.entries(measured) as [keyof typeof measured, number][]) {
       assert.equal(NATIVE_WORKER_MEMORY[b], PROCESS_MEMORY_LIMIT + NATIVE_PART_RISE[b], b);

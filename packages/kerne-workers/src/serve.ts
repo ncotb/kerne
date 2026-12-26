@@ -186,7 +186,8 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         const t0 = threadCpu?.();
         const output = await f(msg.input, (message, data) => port.post({ type: 'jobProgress', id, message,
           ...(data === undefined ? {} : { data }), ...(t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 }) }, []));
-        port.post({ type: 'output', id, output }, outputBuffers(output));
+        const memory = tess?.memoryBytes?.();
+        port.post({ type: 'output', id, output, ...(memory === undefined ? {} : { memory }) }, outputBuffers(output));
       } catch (e) {
         port.post({ type: 'error', id, message: message(e), code: 'jobFailed', ...thrownOf(e) }, []);
       }

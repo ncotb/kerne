@@ -55,8 +55,11 @@ export type FromWorker =
   | { type: 'result'; id: number; result: TessellationResult; memory?: number; cpuMs?: number }
   /** Where the backend is in request `id` (the backend throttles them). */
   | { type: 'progress'; id: number; progress: TessellationProgress; cpuMs?: number }
-  /** Job `id`'s output, and where it is meanwhile (`cpuMs` as a request's). */
-  | { type: 'output'; id: number; output: unknown }
+  /**
+   * Job `id`'s output (`memory` the backend's, as a result's: the pool recycles the worker past its limit after a
+   * job too), and where it is meanwhile (`cpuMs` as a request's).
+   */
+  | { type: 'output'; id: number; output: unknown; memory?: number }
   | { type: 'jobProgress'; id: number; message: string; data?: unknown; cpuMs?: number }
   /**
    * `code`: 'trap' (a WASM trap), or a TessellationError's own (with its `timeoutMs`): the part's failure; else
