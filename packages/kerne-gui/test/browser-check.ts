@@ -6189,14 +6189,14 @@ await check('picks match what is drawn', async () => {
   console.log(`picks match what is drawn: points on parts ${out.join(', ')}`);
   return undefined;
 });
-// Thin meshes (cad-scene's thin-mesh.ts, thin-draw.ts), on by default: as1's parts drawn from 16-bit positions on
-// each part's grid, oct16 normals, 16-bit indices and pick ids, no float copy; then with Compact normals and Compact
-// positions off and Mesh again, from floats. The two the same to the eye (pixels apart by more than 16 levels in a
-// channel at most 1% of those the model covers: oct16 turns a normal by 0.9 degrees at worst, a few levels of diffuse
-// light; the grid moves a point by under 1/8 of the deflection, under a pixel here), and so with every part selected
-// (the selection's copies of the materials), the same face picked at the same spot (within 0.01 mm),
-// the mesh's face areas within 1e-4 of each other, the attributes' bytes thin at most 0.6 of plain. Compact positions
-// is greyed under another target than rendering, in Settings.
+// Thin meshes (cad-scene's thin-mesh.ts, thin-draw.ts), on by default: as1's parts (mostly flat) and a cone's (shaded
+// by its normals everywhere), each drawn from 16-bit positions on each part's grid, oct16 normals, 16-bit indices and
+// pick ids, no float copy; then with Compact normals and Compact positions off and Mesh again, from floats. The two the
+// same to the eye (pixels apart by more than 16 levels in a channel at most 1% of those the model covers: oct16 turns
+// a normal by 0.9 degrees at worst, a few levels of diffuse light; the grid moves a point by under 1/8 of the
+// deflection, under a pixel here), and so with every part selected (the selection's copies of the materials), the
+// same face picked at the same spot (within 0.01 mm), the mesh's face areas within 1e-4 of each other, the attributes'
+// bytes thin at most 0.6 of plain. Compact positions is greyed under another target than rendering, in Settings.
 await check('thin meshes', async () => {
   const look = `(() => {
     viewer.draw();
@@ -6237,7 +6237,11 @@ await check('thin meshes', async () => {
     return { px: Array.from(px), selected: Array.from(selected), kinds: [...kinds].sort(), bytes: bytes.n, picks, area,
       meshedWith: viewer.model.meshedWith };
   })()`;
-  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+  type Look = { px: number[]; selected: number[]; kinds: string[]; bytes: number;
+    picks: ({ face: string | null; point: number[] } | null)[]; area: number;
+    meshedWith: { octNormals: boolean; quantizePositions: boolean } };
+  const compare = async (file: string) => (await page(`?url=${encodeURIComponent(`/content/${file}`)}&check`,
+    `(async () => {
     await cadViewer.idle();
     const thin = ${look};
     const folder = ui.folders().find((f) => f.key === 'B-Rep Meshing');
@@ -6257,10 +6261,7 @@ await check('thin meshes', async () => {
     await cadViewer.idle();
     const plain = ${look};
     return { thin, plain, greyed, ungreyed };
-  })()`) as { after: Record<'thin' | 'plain', { px: number[]; selected: number[]; kinds: string[]; bytes: number;
-    picks: ({ face: string | null; point: number[] } | null)[]; area: number;
-    meshedWith: { octNormals: boolean; quantizePositions: boolean } }> & { greyed: boolean; ungreyed: boolean } };
-  const { thin, plain, greyed, ungreyed } = r.after;
+  })()`)).after as Record<'thin' | 'plain', Look> & { greyed: boolean; ungreyed: boolean };
   // (Of the pixels the model covers in either: those apart from the background, the first pixel's colour.)
   const apartShare = (a: number[], b: number[]) => {
     const apart = (x: number[], i: number, y: number[], j: number) => [0, 1, 2].some((k) => Math.abs(x[i + k]!
@@ -6273,31 +6274,41 @@ await check('thin meshes', async () => {
     }
     return off / covered;
   };
-  const share = apartShare(thin.px, plain.px), selectedShare = apartShare(thin.selected, plain.selected);
   const has = (list: string[], k: string) => list.includes(k);
-  const summary = JSON.stringify({ thin: thin.kinds, plain: plain.kinds, bytes: [thin.bytes, plain.bytes], share,
-    selectedShare,
-    area: [thin.area, plain.area], with: [thin.meshedWith, plain.meshedWith], greyed, ungreyed });
-  expect(thin.meshedWith.octNormals && thin.meshedWith.quantizePositions && !plain.meshedWith.octNormals
-    && !plain.meshedWith.quantizePositions, `meshed thin by default, plain after: ${summary}`);
-  expect(has(thin.kinds, 'position:Uint16Array:3') && has(thin.kinds, 'octNormal:Int8Array:2n')
-    && has(thin.kinds, 'pickIndex:Uint16Array:1') && has(thin.kinds, 'index:Uint16Array')
-    && !thin.kinds.some((k) => k.startsWith('normal:') || k.startsWith('position:Float32Array')),
-  `drawn thin: 16-bit positions, oct16 normals, 16-bit pick ids and indices, no floats: ${summary}`);
-  expect(has(plain.kinds, 'position:Float32Array:3') && has(plain.kinds, 'normal:Float32Array:3')
-    && !plain.kinds.some((k) => k.startsWith('octNormal:') || k.startsWith('position:Uint16Array')),
-  `drawn plain with the options off: ${summary}`);
-  expect(thin.bytes <= 0.6 * plain.bytes, `the attributes' bytes: ${summary}`);
-  expect(share <= 0.01 && selectedShare <= 0.01, `the same to the eye, selected or not: ${summary}`);
-  expect(Math.abs(thin.area - plain.area) <= 1e-4 * plain.area, `the faces' mesh areas: ${summary}`);
-  const pairs = thin.picks.map((t, i) => [t, plain.picks[i]] as const).filter(([t, p]) => t || p);
-  const apart = pairs.filter(([t, p]) => !t || !p || t.face !== p.face
-    || Math.hypot(...t.point.map((x, k) => x - p.point[k]!)) > 0.01);
-  expect(pairs.length >= 10 && apart.length <= 1, `the same faces picked at the same spots: ${pairs.length} picks, `
-    + `apart ${JSON.stringify(apart)}`);
-  expect(greyed && ungreyed, `Compact positions greyed under analysis, not under rendering: ${summary}`);
-  console.log(`thin meshes: attributes ${thin.bytes} bytes against ${plain.bytes} (${(thin.bytes / plain.bytes)
-    .toFixed(3)}), pixels apart ${(100 * share).toFixed(3)}% (selected ${(100 * selectedShare).toFixed(3)}%), ${pairs.length} picks`);
+  const said: string[] = [];
+  let picked = 0;
+  // (as1, mostly flat; the cone, its shading its normals' everywhere.)
+  for (const file of ['as1.stp', 'conical-surface.step']) {
+    const { thin, plain, greyed, ungreyed } = await compare(file);
+    const share = apartShare(thin.px, plain.px), selectedShare = apartShare(thin.selected, plain.selected);
+    const summary = `${file}: ${JSON.stringify({ thin: thin.kinds, plain: plain.kinds, bytes: [thin.bytes,
+      plain.bytes], share, selectedShare, area: [thin.area, plain.area], with: [thin.meshedWith, plain.meshedWith],
+      greyed, ungreyed })}`;
+    expect(thin.meshedWith.octNormals && thin.meshedWith.quantizePositions && !plain.meshedWith.octNormals
+      && !plain.meshedWith.quantizePositions, `meshed thin by default, plain after: ${summary}`);
+    expect(has(thin.kinds, 'position:Uint16Array:3') && has(thin.kinds, 'octNormal:Int8Array:2n')
+      && has(thin.kinds, 'pickIndex:Uint16Array:1') && has(thin.kinds, 'index:Uint16Array')
+      && !thin.kinds.some((k) => k.startsWith('normal:') || k.startsWith('position:Float32Array')),
+    `drawn thin: 16-bit positions, oct16 normals, 16-bit pick ids and indices, no floats: ${summary}`);
+    expect(has(plain.kinds, 'position:Float32Array:3') && has(plain.kinds, 'normal:Float32Array:3')
+      && !plain.kinds.some((k) => k.startsWith('octNormal:') || k.startsWith('position:Uint16Array')),
+    `drawn plain with the options off: ${summary}`);
+    expect(thin.bytes <= 0.6 * plain.bytes, `the attributes' bytes: ${summary}`);
+    expect(share <= 0.01 && selectedShare <= 0.01, `the same to the eye, selected or not: ${summary}`);
+    expect(Math.abs(thin.area - plain.area) <= 1e-4 * plain.area, `the faces' mesh areas: ${summary}`);
+    const pairs = thin.picks.map((t, i) => [t, plain.picks[i]] as const).filter(([t, p]) => t || p);
+    const apart = pairs.filter(([t, p]) => !t || !p || t.face !== p.face
+      || Math.hypot(...t.point.map((x, k) => x - p.point[k]!)) > 0.01);
+    picked += pairs.length;
+    expect(apart.length <= 1, `${file}: the same faces picked at the same spots: ${pairs.length} picks, `
+      + `apart ${JSON.stringify(apart)}`);
+    expect(greyed && ungreyed, `Compact positions greyed under analysis, not under rendering: ${summary}`);
+    said.push(`${file} attributes ${thin.bytes} bytes against ${plain.bytes} (${(thin.bytes / plain.bytes)
+      .toFixed(3)}), pixels apart ${(100 * share).toFixed(3)}% (selected ${(100 * selectedShare).toFixed(3)}%), `
+      + `${pairs.length} picks`);
+  }
+  expect(picked >= 10, `picks: ${picked}`);
+  console.log(`thin meshes: ${said.join('; ')}`);
   return undefined;
 });
 // A phone (emulated: narrow, touch): the tree and the controls start closed, the page doesn't scroll or bounce,

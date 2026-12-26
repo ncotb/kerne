@@ -10,7 +10,8 @@
 //
 // oct16 normals go as a 2-component attribute of signed normalized bytes (WebGL reads each as max(c / 127, -1), as
 // cad-scene's octDecode does), decoded in the face material's vertex shader in place of three's `normal`
-// (octNormalPatched). A material patched so draws only geometries with the attribute: the scene graph keeps the two
+// (octNormalPatched), shaded smooth as with `normal` (three would shade flat without it). A material patched so draws
+// only geometries with the attribute: the scene graph keeps the two
 // kinds apart, and every copy of a face material is patched again (keepOctNormals: Material.clone copies userData but
 // not onBeforeCompile).
 
@@ -43,8 +44,11 @@ export function octNormalPatched<M extends THREE.Material>(m: M): M {
   const own = m.onBeforeCompile.bind(m), key = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = (shader, renderer) => {
     own(shader, renderer);
-    shader.vertexShader = `attribute vec2 ${OCT_NORMAL};\n`
+    // (three flat-shades a lit material on a geometry without a `normal` attribute, defining FLAT_SHADED before the
+    // shader's own text: undone at its top, so the decoded normals light it.)
+    shader.vertexShader = `#undef FLAT_SHADED\nattribute vec2 ${OCT_NORMAL};\n`
       + shader.vertexShader.replace('#include <beginnormal_vertex>', OCT_DECODE);
+    shader.fragmentShader = `#undef FLAT_SHADED\n${shader.fragmentShader}`;
   };
   m.customProgramCacheKey = () => `${key()}|oct`;
   m.needsUpdate = true;
