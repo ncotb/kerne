@@ -27,6 +27,7 @@
 #include "cad_geom/surface.h"
 #include "mesh2d_impl.h"
 #include "develop.h"
+#include "chain.h"
 #include "deviation.h"
 #include "flip.h"
 #include "measure.h"
@@ -1629,8 +1630,7 @@ struct PartMesher::Impl {
    * does (PartOptions::failTurnedOver): wrong output however small. Such a triangle is one its criteria refused that
    * refinement didn't mend (they refuse a facet turned against any corner's normal above the refinement floor), or
    * one within the floor, which they accept. Not judged so: a pole's fans, and a triangle with a corner within the
-   * face's tolerance of a pole or apex, or of an apex-like point (SurfaceCriteria::apexes) (the normal there a limit,
-   * on a strongly curved patch).
+   * face's tolerance of a pole or apex (the normal there a limit, on a strongly curved patch).
    */
   /**
    * The round's requests with the chains at edges' ends split in one (PartOptions::chainSplits): a run's requests
@@ -1661,7 +1661,7 @@ struct PartMesher::Impl {
         const double width = std::fabs(es.t[end == 0 ? k : n - k] - tEnd);
         runs[{e, end}] = width;
         const auto last = lastRuns.find({e, end});
-        if (last == lastRuns.end() || !(width <= 0.75 * last->second)) continue;
+        if (last == lastRuns.end() || !chainContinues(width, last->second)) continue;
         chainsSplit++;
         for (int j = 0; j < k; j++) {
           const int sp = span(j);
@@ -2004,7 +2004,12 @@ struct PartMesher::Impl {
     }
   }
 
-  /** Whether the output triangle (a, b, c) of face f is turned as checkFacing judges it (a pole's corner aside). */
+  /**
+   * Whether the output triangle (a, b, c) of face f is turned as checkFacing judges it (a pole's corner aside), for
+   * the flip and collapse passes: not with a corner within the face's tolerance of an apex-like point either
+   * (SurfaceCriteria::apexes), whose points those passes would otherwise move (the fuselage's tails: a few more
+   * collapsed there, apexTailCut).
+   */
   bool turnedAsShipped(int f, int32_t a, int32_t b, int32_t c, const std::vector<Singularity>& sing,
     double near) const {
     const FaceMesh& fm = faces[f];
@@ -2499,14 +2504,9 @@ struct PartMesher::Impl {
       std::vector<Singularity> sing;
       surfaces[f]->singularities(sing);
       const double near = tols.face(static_cast<int>(f));
-      // (And an apex-like point that isn't a pole's: SurfaceCriteria::apexes.)
-      static const std::vector<Vec3> noApexes;
-      const std::vector<Vec3>& apexes = criteria[f] ? criteria[f]->apexes() : noApexes;
       auto atSingular = [&](Vec3 p) {
         for (const Singularity& g : sing)
           if (g.kind != Singularity::normalVanishes && norm(p - g.point) <= near) return true;
-        for (const Vec3& q : apexes)
-          if (norm(p - q) <= near) return true;
         return false;
       };
       int against = 0;

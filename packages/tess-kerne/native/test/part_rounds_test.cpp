@@ -4,6 +4,7 @@
 // (chainSplits) and triangles accepted by inversion (Deflections::byInversion) on a whole face.
 
 #include "part_common.h"
+#include "../src/chain.h"
 
 #include "../src/deviation.h"
 
@@ -1292,6 +1293,14 @@ TEST_CASE("chainSplits: tailCorner at 0.1 mm, its refusals round its apex-like c
     CHECK(x.points.size() <= 3 * y.points.size() / 2);
   }
   CHECK_EQ(edges, 2);
+}
+
+TEST_CASE("chainContinues: a run that halved since the last round, or shrank further, continues a chain; one asked "
+  "again at about its width, or wider, doesn't") {
+  // (Halving the spans by the end each round shrinks the run to about half; a third of it and less, the rounds having
+  // halved more than once, still a chain. Nine tenths, the same width or wider: the same refusals asked again.)
+  for (double r : {0.5, 0.3, 0.1, 0.6}) CHECK(chainContinues(r * 2.0, 2.0));
+  for (double r : {0.9, 1.0, 1.2}) CHECK(!chainContinues(r * 2.0, 2.0));
 }
 
 TEST_CASE("Deflections::byInversion on a whole face: noseSpan at 1 mm, its rows bunched along its axis, meshed within "

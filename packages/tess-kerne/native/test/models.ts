@@ -7,7 +7,7 @@ import { ANALYSIS_TABLES } from '../../../cad-brep/src/analysis-layout.ts';
 import { type AnalysisRows, writeAnalysis } from '../../../cad-brep/src/analysis.ts';
 import { Copier } from '../../../cad-brep/src/copy.ts';
 import { openBrep } from '../../../cad-brep/src/data.ts';
-import { part } from '../../../cad-brep/src/decode.ts';
+import { part, surface as decodedSurface } from '../../../cad-brep/src/decode.ts';
 import { IDENTITY } from '../../../cad-brep/src/transform.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -4381,6 +4381,17 @@ function cut(file: string): BrepBuilder {
  */
 export const lmp1NeedleOrder = (): BrepBuilder => cut('lmp1-needle-order.cbr');
 /**
+ * bug28366_fuselage's tail surface #207 (a geometric set's B-spline, in mm), as a face without loops over its knot
+ * rectangle, as tess_kerne_api meshes a surface item: its corner (1, 1), where the last row's last two poles are one,
+ * apex-like (its normal's limit turning 90 degrees with the way to it).
+ */
+export function apexTailCut(): BrepBuilder {
+  const d = openBrep(new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, 'data', 'fuselage-tail.cbr'))));
+  const b = new BrepBuilder(part(d));
+  sheet(b, b.addFace({ surface: b.addSurface(decodedSurface(d, 0)), sameSense: true, loops: [] }));
+  return b;
+}
+/**
  * sit-stand's (the mcad-step demo's sit-stand-ap214.stpZ) #1628 face #38974 alone, healed: a rational B-spline,
  * degree 3 by 2 over 124 conic spans joined smoothly, whose stretched metric meshes it in triangles thinner than the
  * floor almost everywhere (0.37 long, 0.0085 across); at d 0.1 and 15 degrees some tilt 33-35 degrees, and refining
@@ -4702,7 +4713,8 @@ export function apexCones(oneShell: boolean): BrepBuilder {
 export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(),
   cornerCubes: () => cornerCubes(false), cornerCubesOneShell: () => cornerCubes(true),
   apexCones: () => apexCones(false), apexConesOneShell: () => apexCones(true),
-  curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder, sitStandStretched,
+  curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder, apexTailCut,
+  sitStandStretched,
   wgehaeuseConeRounds, wgehaeuseTorusKept, raceCarRestored,
   lmp1FewerTurned, lmp1FewerLeft,
   longBand, bands64: () => bands(64), bandZ, longSweep,

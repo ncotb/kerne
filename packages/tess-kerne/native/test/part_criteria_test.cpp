@@ -1400,6 +1400,68 @@ TEST_CASE("the criteria's bounds across a narrow knot span: a proof by its width
   CHECK(worst < 1.05);
 }
 
+// A closed form is exact, so acceptance by inversion, a sample, must not judge what it refuses (Deflections::
+// byInversion, deviationRefusal): on a cylinder (cylinderLong, radius 2, u round it, v along it), with inversion on,
+// no triangle accepted lies past d by its exact distance, R less its flat points' distance from the axis, over a
+// barycentric grid (which can only find less than the worst).
+TEST_CASE("acceptance by inversion leaves a closed form's verdict alone: on a cylinder, with it on, no random triangle "
+  "accepted past d by its exact distance, sizes from well within d to past it") {
+  cadgeom::Model m = load("cylinderLong");
+  REQUIRE(m.ok());
+  cadgeom::Status st;
+  auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+  REQUIRE(s);
+  const double d = 0.01, R = 2;
+  auto c = makeCriteria(m, 0, *s, cadgeom::Box2{{0, M_PI}, {0, 4000}}, Deflections{d, 0}, st);
+  REQUIRE(c);
+  auto at = [&](Vec2 x) {
+    cadgeom::SurfacePoint q;
+    s->eval(x.x, x.y, 0, q);
+    return q.p;
+  };
+  // (The axis along z through the origin: cylinderLong's.)
+  const Vec3 probe = at({0.3, 1.0});
+  REQUIRE(std::fabs(std::hypot(probe.x, probe.y) - R) < 1e-9);
+  auto exact = [&](const Vec2 t[3]) {
+    const Vec3 p[3] = {at(t[0]), at(t[1]), at(t[2])};
+    double dev = 0;
+    const int g = 40;
+    for (int i = 0; i <= g; i++)
+      for (int j = 0; i + j <= g; j++) {
+        const Vec3 x = double(i) / g * p[0] + double(j) / g * p[1] + (1 - double(i + j) / g) * p[2];
+        dev = std::fmax(dev, R - std::hypot(x.x, x.y));
+      }
+    return dev;
+  };
+  std::mt19937 rng(41);
+  std::uniform_real_distribution<double> u01(0, 1);
+  int accepted = 0, refused = 0, past = 0;
+  for (int k = 0; k < 300; k++) {
+    Vec2 e[3];
+    for (int i = 0; i < 3; i++) {
+      const double a = 2 * M_PI * (i + 0.4 * (u01(rng) - 0.5)) / 3 + u01(rng);
+      e[i] = {std::cos(a) * (0.3 + u01(rng)), std::sin(a) * (0.3 + 2 * u01(rng))};
+    }
+    const Vec2 o{0.5 + 2 * u01(rng), 10 + 100 * u01(rng)};
+    for (double r : {0.05, 0.08, 0.1, 0.12, 0.15, 0.2}) {
+      Vec2 t[3];
+      for (int i = 0; i < 3; i++) t[i] = {o.x + r * e[i].x, o.y + r * e[i].y};
+      if ((t[1].x - t[0].x) * (t[2].y - t[0].y) - (t[2].x - t[0].x) * (t[1].y - t[0].y) <= 0) std::swap(t[1], t[2]);
+      if (!c->accept(t)) {
+        refused++;
+        continue;
+      }
+      accepted++;
+      if (exact(t) > d * (1 + 1e-9)) past++;
+    }
+  }
+  if (!(past == 0) || !(accepted >= 100) || !(refused >= 100))
+    std::printf("  cylinderLong: %d accepted, %d refused, %d accepted past d\n", accepted, refused, past);
+  CHECK(past == 0);
+  CHECK(accepted >= 100);
+  CHECK(refused >= 100);
+}
+
 // A ridge narrower than the triangles across it (ridgeRun: flat but for a run of four spans 0.04 mm wide in x, its
 // middle pole raised 0.08, so its crest about 0.053 high and its flanks some 30 to 45 degrees steep): a triangle over
 // it with its corners on the flat either side is within d = 0.1 by distance at every point, its corners' normals the

@@ -3611,6 +3611,53 @@ TEST_CASE("a B-spline corner where S_u all but vanishes, its vertex on it, is a 
   CHECK(vanishingCorners(*b, cadgeom::Box2{{D.u.lo, D.u.hi}, {D.v.lo, D.v.hi}}, 1e-5).empty());
 }
 
+// The fuselage's tail #207 (apexTailCut) shipped as float32 about its box's centre. At its apex-like corner the
+// surface's normal is a limit that depends on the way in, so triangles there read as turned as shipped by it; the flip
+// and collapse passes leave them be (turnedAsShipped's exemption, SurfaceCriteria::apexes) rather than collapse their
+// neighbours onto the corner, the triangles meeting there then more.
+TEST_CASE("an apex-like corner left by the flip and collapse passes: apexTailCut at 0.1 mm as float32 about its "
+  "middle, meshed, its corner's triangles the few the mesher leaves there, no neighbour collapsed onto it") {
+  cadgeom::Model m = load("apexTailCut");
+  REQUIRE(m.ok());
+  cadgeom::Status st;
+  const auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+  REQUIRE(s);
+  const cadgeom::SurfaceDomain D = s->domain();
+  const double angle = 15 * M_PI / 180;
+  std::vector<Vec3> apexes;
+  for (const VanishingCorner& c : vanishingCorners(*s, cadgeom::Box2{{D.u.lo, D.u.hi}, {D.v.lo, D.v.hi}}, 1e-5))
+    if (c.spread > angle) apexes.push_back(c.point);
+  REQUIRE(apexes.size() == 1);
+  PartOptions o = options(0.1, angle);
+  o.edgeAngle = angle / 2;
+  // (The output's origin the first meshing's box centre, as a part's origin is near its middle.)
+  Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+  {
+    PartMesher first(m, o);
+    for (const Vec3& x : first.face(0).points)
+      lo = {std::fmin(lo.x, x.x), std::fmin(lo.y, x.y), std::fmin(lo.z, x.z)},
+      hi = {std::fmax(hi.x, x.x), std::fmax(hi.y, x.y), std::fmax(hi.z, x.z)};
+  }
+  const Vec3 origin = 0.5 * (lo + hi);
+  o.outputOrigin[0] = origin.x, o.outputOrigin[1] = origin.y, o.outputOrigin[2] = origin.z;
+  PartMesher pm(m, o);
+  const FaceMesh& fm = pm.face(0);
+  REQUIRE(fm.status == cadgeom::Status::ok);
+  CHECK(fm.collapsed > 0);
+  // The triangles with a corner within the refinement floor (0.01 mm) of the corner. (Measured: 10; 14 with the
+  // passes collapsing there, the exemption off.)
+  const double near = refinementFloor(cadgeom::Tolerances(m).part(), 0.1);
+  int at = 0;
+  for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+    bool corner = false;
+    for (int k = 0; k < 3; k++) corner = corner || cadgeom::norm(fm.points[fm.triangles[t + k]] - apexes[0]) <= near;
+    at += corner;
+  }
+  if (!(at > 0 && at <= 12)) std::printf("  apexTailCut: %d triangles at its apex-like corner\n", at);
+  CHECK(at > 0);
+  CHECK(at <= 12);
+}
+
 TEST_CASE("a face no wider than the part's tolerance is fanned from its boundary's own samples, its edges' spans its "
   "sides: underToleranceTriangles' 0.03 triangle, dart and kite, as fanned (the dart's turned triangle kept, not "
   "judged; the kite's needles not flipped), not the 10 mm one, the one 0.064 across or the squares with a hole or a "
