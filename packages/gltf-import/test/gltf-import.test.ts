@@ -670,8 +670,10 @@ test('our glTF read back: each part\'s mesh a file mesh (no level, no slot), wit
   const [plate, wire] = back.scene.parts;
   assert.deepEqual([plate!.meshesFromFile!.length, 'lods' in plate!, plate!.meshForExport], [1, false, undefined]);
   const m = plate!.meshesFromFile![0]!;
+  // (Its records saying its normals are oct16: the import made them so.)
   assert.deepEqual([m.provenance, m.tessParams, m.faceTriageRecords, m.facesFromFallback, m.withheldFaces,
-    m.statedAccuracy], ['file', slot.tessParams, slot.faceTriageRecords, [9], [7], { chordal: 0.05 }]);
+    m.statedAccuracy], ['file', { ...slot.tessParams, octNormals: true }, slot.faceTriageRecords, [9], [7],
+  { chordal: 0.05 }]);
   // (The wire had no export mesh: a file mesh without records.)
   const w = wire!.meshesFromFile![0]!;
   assert.deepEqual(['lods' in wire!, w.provenance, w.tessParams, w.faceTriageRecords], [false, 'file', undefined,

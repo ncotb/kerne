@@ -966,8 +966,10 @@ test('our 3MF read back: each part\'s mesh a file mesh (no level), with the reco
   assert.deepEqual(validate(back.scene), []);
   const c = back.scene.parts.find((p) => p.name === 'cube')!, sheet = back.scene.parts.find((p) => p.name === 'sheet')!;
   const m = c.meshesFromFile![0]!;
+  // (Its records saying its normals are oct16: the import made them so.)
   assert.deepEqual([c.meshesFromFile!.length, 'lods' in c, c.meshForExport, m.provenance, m.tessParams,
-    m.faceTriageRecords, m.withheldFaces], [1, false, undefined, 'file', slot.tessParams, r, [14]]);
+    m.faceTriageRecords, m.withheldFaces], [1, false, undefined, 'file', { ...slot.tessParams, octNormals: true }, r,
+    [14]]);
   const w = sheet.meshesFromFile![0]!;
   assert.deepEqual(['lods' in sheet, w.provenance, w.faceTriageRecords], [false, 'file', undefined]);
   // With extras but no records: read as ours (the tree's names and sources), file meshes without records, nothing said.
