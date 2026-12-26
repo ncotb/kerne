@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exportView } from '@ncotb/cad-scene';
+import { exportView, fatMesh, type Scene, thinMesh } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { obj } from '@ncotb/obj-export';
@@ -75,6 +75,53 @@ test('importModel: each format\'s file, written by its exporter, read back by it
     assert.deepEqual(back.diagnostics.filter((d) => d.severity === 'error').map((d) => d.code), [], format);
     assert.deepEqual(placedTriangles(back), want, format);
   }
+});
+
+test('importModel: a thin part (positions on the grid, oct16 normals, 16-bit indices) written by each exporter, '
+  + 'read back: its plain equivalent\'s placed triangles; glTF\'s primitives share one position and normal accessor, '
+  + 'its indices 16 bits', async () => {
+  const s = scene(), plain = s.parts[0]!.meshForExport!;
+  // (Two faces of two materials, each vertex a unit normal away from the centroid.)
+  const normals = new Float32Array(12);
+  for (let v = 0; v < 4; v++) {
+    const d = [0, 1, 2].map((i) => plain.positions![3 * v + i]! - 0.25), l = Math.hypot(d[0]!, d[1]!, d[2]!);
+    for (let i = 0; i < 3; i++) normals[3 * v + i] = d[i]! / l;
+  }
+  const thin = thinMesh({ ...plain, normals, faces: [{ source: 5, start: 0, count: 6 }, { source: 6, start: 6,
+    count: 6 }] }, { quantizeWithin: 1 });
+  assert.ok(thin.quantizedPositions && !thin.positions && thin.octNormals && !thin.normals);
+  assert.ok(thin.indices instanceof Uint16Array);
+  const withMesh = (m: typeof thin): Scene => ({ ...s, parts: [{ ...s.parts[0]!, meshForExport: m,
+    faceMaterials: [{ face: 6, material: 1 }] }],
+  materials: [...s.materials, { name: 'blue', color: [0, 0, 1], opacity: 1, sources: [] }] });
+  const t = withMesh(thin), view = exportView(t);
+  const want = placedTriangles(withMesh(fatMesh(thin)));
+  assert.equal(want.length, 4);
+  const gltf = await gltfJson(t, view, 'm.bin', { compression: 'none' });
+  const files: Record<InputFormat, { bytes: Uint8Array; resources?: Record<string, Uint8Array> }> = {
+    step: { bytes: join(exportStep(t, { meshes: true }).chunks) },
+    glb: { bytes: (await glb(t, view, { compression: 'none' })).bytes },
+    gltf: { bytes: text(gltf.json), resources: { 'm.bin': gltf.bin! } },
+    '3mf': { bytes: join(threemf(t, view).chunks) },
+    stl: { bytes: join(stl(t, view).chunks) },
+    obj: (() => {
+      const r = obj(t, view, { mtl: 'm.mtl' });
+      return { bytes: join(r.chunks), resources: { 'm.mtl': r.mtl! } };
+    })(),
+  };
+  for (const format of INPUT_FORMAT_NAMES) {
+    const back = await importModel({ format, ...files[format], name: 'model' });
+    assert.deepEqual(back.diagnostics.filter((d) => d.severity === 'error').map((d) => d.code), [], format);
+    assert.deepEqual(placedTriangles(back), want, format);
+  }
+  const json = JSON.parse(gltf.json) as { meshes: { primitives: { attributes: Record<string, number>;
+    indices: number }[] }[]; accessors: { componentType: number }[] };
+  const prims = json.meshes.flatMap((m) => m.primitives);
+  assert.equal(prims.length, 2);
+  assert.equal(new Set(prims.map((p) => p.attributes.POSITION)).size, 1);
+  assert.equal(new Set(prims.map((p) => p.attributes.NORMAL)).size, 1);
+  // (5123: UNSIGNED_SHORT.)
+  assert.deepEqual(prims.map((p) => json.accessors[p.indices]!.componentType), [5123, 5123]);
 });
 
 test('importModel: the name given names STL\'s part and OBJ\'s root; each importer\'s options reach it', async () => {
