@@ -21,8 +21,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { describeTarget, type Diagnostic, exportView, FallbackTessellator, idsNamed, multiply, TARGETS,
-  partInstances, tessellateScene } from '@ncotb/cad-scene';
+import { describeTarget, type Diagnostic, exportView, FallbackTessellator, floatPositions, idsNamed, multiply,
+  TARGETS, partInstances, tessellateScene } from '@ncotb/cad-scene';
 import { threemf, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { importGltf } from '@ncotb/gltf-import';
@@ -254,8 +254,9 @@ for (const p of partInstances(scene)) {
   triangles += m.indices.length / 3;
   for (const e of m.edges ?? []) if (e.kind === 'shared' || e.kind === 'free') segments += e.count - 1;
   const t = p.transform;
-  for (let i = 0; i < m.positions!.length; i += 3) {
-    const [x, y, z] = [0, 1, 2].map((k) => m.positions![i + k]! + m.origin[k]!) as [number, number, number];
+  const positions = floatPositions(m);
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y, z] = [0, 1, 2].map((k) => positions[i + k]! + m.origin[k]!) as [number, number, number];
     for (let k = 0; k < 3; k++) {
       const w = t[k]! * x + t[4 + k]! * y + t[8 + k]! * z + t[12 + k]!;
       lo[k] = Math.min(lo[k]!, w);
@@ -14896,14 +14897,21 @@ const MESHING_SHOWN = `async (d, waitFor) => {
   return out;
 }`;
 /** Export's Meshing... for the dialog `d` (`waitFor` the page's) opened, its Target set to `target`, and OK. */
-const MESHING_TARGET = `async (d, waitFor, target) => {
+// (Export's Meshing...: its Target set where given, the checkboxes named in `off` unticked.)
+const MESHING_TARGET = `async (d, waitFor, target, off = []) => {
   const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
   d.querySelector('.buttons button[value=meshing]').click();
   const m = await waitFor(() => dialog('exportMeshing'));
-  const s = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
-    === 'Target').querySelector('select');
-  s.value = [...s.options].find((o) => o.textContent.toLowerCase() === target).value;
-  s.dispatchEvent(new Event('change'));
+  const named = (n) => [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent === n);
+  if (target) {
+    const s = named('Target').querySelector('select');
+    s.value = [...s.options].find((o) => o.textContent.toLowerCase() === target).value;
+    s.dispatchEvent(new Event('change'));
+  }
+  for (const n of off) {
+    const box = named(n).querySelector('input');
+    if (box.checked) box.click();
+  }
   m.querySelector('button.primary').click();
   await waitFor(() => !dialog('exportMeshing'));
 }`;
@@ -15550,12 +15558,12 @@ await check('parity with kerne-cli: target and failing parts', async () => {
  * Exports from the viewer and Copy CLI command's command for each, run as it reads (with what it saved beside
  * the model: the appearance file), on `file` opened with `query`: each `looks` set in turn (overrides by path, the
  * model's nodes as `pick` names them), each export (`format` and the dialog's choices: selects by key, `target` by
- * Meshing..., boxes by key)
+ * Meshing..., `meshingOff` the Meshing... checkboxes unticked by name, boxes by key)
  * for each. Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
  * (PARITY_PLANT as the other parity checks'.)
  */
 async function copiedParity(file: string, query: string, looks: string, exports: { format: string;
-  selects?: Record<string, string>; boxes?: Record<string, boolean> }[]) {
+  selects?: Record<string, string>; boxes?: Record<string, boolean>; meshingOff?: string[] }[]) {
   const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}${query}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const exp = ui.controls().find((c) => c.key === 'Export...');
@@ -15590,7 +15598,7 @@ async function copiedParity(file: string, query: string, looks: string, exports:
           set('format', x.format);
           const { target, ...selects } = { failing: 'leaveOut', ...x.selects };
           for (const [k, v] of Object.entries(selects)) set(k, v);
-          if (target) await (${MESHING_TARGET})(d, waitFor, target);
+          if (target || x.meshingOff) await (${MESHING_TARGET})(d, waitFor, target, x.meshingOff);
           for (const [k, v] of Object.entries(x.boxes ?? {})) {
             const box = d.querySelector('input[data-key=' + k + ']');
             if (box.checked !== v) box.click();
@@ -15702,12 +15710,19 @@ await check('parity with kerne-cli: the copied command', async () => {
   const results = await copiedParity('as1.stp', '&heal=1&healOff=strayPole&profile=coarse', '[[]]', [
     { format: 'glb', selects: { target: 'manufacturing', failing: 'write', compression: 'none' } },
     { format: '3mf', selects: { unit: 'cm' }, boxes: { colorgroup: true } },
-    { format: 'obj', selects: { objUp: 'z' } }, { format: 'stl', selects: { stlEncoding: 'ascii' } }]);
+    { format: 'obj', selects: { objUp: 'z' } }, { format: 'stl', selects: { stlEncoding: 'ascii' } },
+    // (Thin meshes off, under rendering, where both apply; then oct16 alone off under manufacturing. The target set
+    // each time: an export's is kept for the page's later ones.)
+    { format: 'glb', selects: { target: 'rendering', compression: 'none' },
+      meshingOff: ['Compact normals', 'Compact positions'] },
+    { format: 'glb', selects: { target: 'manufacturing', compression: 'none' }, meshingOff: ['Compact normals'] }]);
   const j = JSON.stringify(results);
   // (Each choice in its command.)
   const asked = [/--gltf-compression none --target manufacturing --failing-parts write/, /--3mf-colorgroup --unit cm/,
-    /--obj-up z/, /--stl-ascii/];
-  expect(results.length === 4 && results.every((x, k) => asked[k]!.test(x.command) && /--profile coarse/.test(x.command)
+    /--obj-up z/, /--stl-ascii/, /--no-oct-normals --no-quantize-positions/, /--no-oct-normals/];
+  expect(!/--no-quantize-positions/.test(results[5]?.command ?? '') && !results.slice(0, 4).some((x) =>
+    /--no-oct|--no-quantize/.test(x.command)), `the thin options only where off and they apply: ${j}`);
+  expect(results.length === 6 && results.every((x, k) => asked[k]!.test(x.command) && /--profile coarse/.test(x.command)
     && /--heal-off strayPole/.test(x.command)), `the choices in the commands: ${j}`);
   expect(results.every((x) => x.code === 0 && x.same), `the same bytes as kerne-cli's: ${j}`);
   return undefined;
