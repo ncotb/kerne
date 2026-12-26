@@ -119,7 +119,8 @@ export const check: FileCheck<undefined, Tallies> = {
       if (seen === undefined) lookOf.set(sig, p.look);
       else if (seen !== p.look) problem(`${key} part ${pi.part}: look ${p.look}, but an equal instance has ${seen}`);
       // Triangles with materials: expected from the scene, actual from the look's groups.
-      const tri = (ix: Uint32Array, i: number, m: number | undefined) => `${ix[i]},${ix[i + 1]},${ix[i + 2]}:${m}`;
+      const tri = (ix: Uint16Array | Uint32Array, i: number, m: number | undefined) =>
+        `${ix[i]},${ix[i + 1]},${ix[i + 2]}:${m}`;
       const expected: string[] = [];
       for (const r of mesh.faces) {
         const m = (r.source === null ? undefined : pi.faceMaterials.get(r.source)) ?? pi.material;

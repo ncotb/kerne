@@ -109,7 +109,7 @@ export function positionGrid(positions: Float32Array): Quantization {
 }
 
 /** The farthest a position can lie from its grid point: half a step on each axis. */
-export function gridError(grid: Quantization): number {
+export function gridError(grid: Pick<Quantization, 'step'>): number {
   return Math.sqrt(3) / 2 * grid.step;
 }
 

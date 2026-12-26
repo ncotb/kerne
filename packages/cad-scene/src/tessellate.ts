@@ -167,14 +167,17 @@ export interface TessellateOptions {
    */
   tidier?: Tidier;
   /**
-   * Store each mesh's normals as oct16 (Mesh.octNormals, about 0.64 degrees off at worst), the mesh made thin
-   * (thinMesh: its triangles also reordered for the vertex cache, its indices 16 bits where they fit). Default false.
+   * Store each mesh's normals as oct16 (Mesh.octNormals, about 0.64 degrees off at worst). Default false. Every mesh
+   * is made thin whatever this says (thinMesh: its triangles reordered for the vertex cache, its vertices renumbered
+   * in order of first use, its indices 16 bits where they fit); this and `quantizePositions` choose only the lossy
+   * parts.
    */
   octNormals?: boolean;
   /**
    * Under the rendering target, move each mesh's positions to a 16-bit grid (Mesh.quantizedPositions) where its error
-   * is within GRID_FRACTION of the part's linear deflection (thin.ts), the mesh made thin as with `octNormals`.
-   * Default false; other targets keep float positions.
+   * is within GRID_FRACTION of the part's linear deflection (thin.ts), dropping the triangles it collapses; its
+   * tessParams.positionStep the grid's step, positionError what that adds to the records' distances. Default false;
+   * other targets keep float positions.
    */
   quantizePositions?: boolean;
   /** Called after each part, in the order parts finish, for progress reporting. */
@@ -705,9 +708,14 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       if (expectedFromOf[k]) mesh.expectedFrom = expectedFromOf[k];
     }
     // Made thin last: everything above reads the mesh's arrays plain.
-    if (mesh && (opts.octNormals || opts.quantizePositions)) {
+    if (mesh) {
       mesh = thinMesh(mesh, { octNormals: opts.octNormals ?? false,
         ...(opts.quantizePositions && target.name === 'rendering' ? { quantizeWithin: lin } : {}) });
+      // The grid moves points by up to half a step: the box of the points as they now are.
+      if (mesh.quantizedPositions) {
+        const moved = meshBox(mesh);
+        if (moved) mesh.box = moved;
+      }
     }
     found[k] = mesh;
     opts.onPart?.(i, mesh, ++done, todo.length);
