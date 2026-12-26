@@ -7,7 +7,8 @@ import { init } from '@ncotb/cad-geom';
 import { checkSplitOf, fatMesh, firstUseOrder, floatNormals, floatPositions, type Mesh, octDecode, positionError,
   renumberIndices, reorderForCache, tessellateScene, thinMesh, vertexCount, wideIndices, type Scene,
   type TessellationParameters, type TessellationRequest, type TessellationResult,
-  type Tessellator } from '../src/index.ts';
+  type Tessellator, hasCode, PoolError, poolThinner, thinJob,
+  type ThinRequest } from '../src/index.ts';
 import { tagged } from './models.ts';
 
 await init();
@@ -150,6 +151,11 @@ test('thinMesh: floats kept without quantizeWithin or where the grid is too coar
   // The order reorderForCache gives (its own test in thin.test.ts), renumbered in first use.
   const nv = mesh.positions!.length / 3, reordered = reorderForCache(wideIndices(mesh), mesh.faces, nv);
   assert.deepEqual(Array.from(plain.indices), Array.from(renumberIndices(reordered, firstUseOrder(reordered, nv))));
+  // keepCollapsed: on the grid, the triangle it collapses kept, the face's count as given.
+  const keep = thinMesh(mesh, { quantizeWithin: 1, keepCollapsed: true });
+  assert.ok(keep.quantizedPositions);
+  assert.equal(keep.faces[1]!.count, 387);
+  assert.equal(thinMesh(mesh, { quantizeWithin: 1 }).faces[1]!.count, 384);
   // A grid whose error passes an eighth of 0.01 mm: floats.
   const coarse = thinMesh(mesh, { quantizeWithin: 0.01 });
   assert.ok(coarse.positions instanceof Float32Array);
@@ -216,24 +222,24 @@ function oneTriangle(): { scene: Scene; tess: Tessellator } {
 }
 
 test('tessellateScene: every mesh reordered with narrow indices; octNormals and quantizePositions (rendering only) '
-  + 'the lossy parts', async () => {
+  + 'the lossy parts, both on by default', async () => {
   const run = async (opts: Partial<Parameters<typeof tessellateScene>[2]>) => {
     const { scene, tess } = oneTriangle();
     const r = await tessellateScene(scene, tess, { target: 'rendering', linearDeflection: 1, ...opts });
     return r.meshes.get(0)!;
   };
-  const plain = await run({});
+  const plain = await run({ octNormals: false, quantizePositions: false });
   assert.ok(plain.positions instanceof Float32Array && plain.normals instanceof Float32Array);
-  assert.ok(plain.indices instanceof Uint16Array, 'thin without options: indices narrowed');
+  assert.ok(plain.indices instanceof Uint16Array, 'thin with both off: indices narrowed');
   assert.equal(plain.tessParams!.octNormals, undefined);
   assert.equal(plain.tessParams!.positionStep, undefined);
-  const oct = await run({ octNormals: true });
+  const oct = await run({ quantizePositions: false });
   assert.deepEqual(Array.from(octDecode(oct.octNormals!)), [0, 0, 1, 0, 0, 1, 0, 0, 1]);
   assert.equal(oct.normals, undefined);
   assert.ok(oct.positions instanceof Float32Array);
   assert.ok(oct.indices instanceof Uint16Array);
   assert.equal(oct.tessParams!.octNormals, true);
-  const grid = await run({ quantizePositions: true });
+  const grid = await run({ octNormals: false });
   assert.equal(grid.tessParams!.positionStep, 1 / 65535);
   assert.ok(grid.quantizedPositions instanceof Uint16Array);
   assert.ok(grid.normals instanceof Float32Array, 'normals as they are without octNormals');
@@ -242,15 +248,103 @@ test('tessellateScene: every mesh reordered with narrow indices; octNormals and 
   assert.ok(top > Math.fround(0.3));
   assert.deepEqual(grid.box, { min: [0, 0, 0], max: [1, 1, top] });
   assert.deepEqual(plain.box, { min: [0, 0, 0], max: [1, 1, Math.fround(0.3)] });
+  // The defaults: both.
+  const both = await run({});
+  assert.ok(both.quantizedPositions instanceof Uint16Array && both.octNormals instanceof Int8Array);
+  assert.equal(both.positions, undefined);
+  assert.equal(both.normals, undefined);
+  assert.equal(both.tessParams!.octNormals, true);
+  assert.equal(both.tessParams!.positionStep, 1 / 65535);
   // A grid whose error passes an eighth of the deflection: floats.
-  const fine = await run({ quantizePositions: true, linearDeflection: 1e-6 });
+  const fine = await run({ linearDeflection: 1e-6 });
   assert.ok(fine.positions instanceof Float32Array);
   assert.equal(fine.tessParams!.positionStep, undefined);
   for (const target of ['manufacturing', 'analysis'] as const) {
-    const m = await run({ quantizePositions: true, target });
+    const m = await run({ target });
     assert.ok(m.positions instanceof Float32Array, target);
     assert.equal(m.tessParams!.positionStep, undefined, target);
+    assert.equal(m.tessParams!.octNormals, true, target);
+    assert.ok(m.octNormals instanceof Int8Array, target);
   }
+});
+
+test('tessellateScene with a thinner: the mesh it gives the part\'s, the same as thinned here, asked with the plain '
+  + 'mesh and thinMesh\'s options; one that rejects fails the part (tessellation.failed, its data\'s thinning and the '
+  + 'pool\'s code), its slot left empty, the mesh not thinned on this thread', async () => {
+  const opts = { target: 'rendering', linearDeflection: 1 } as const;
+  const a = oneTriangle();
+  const here = (await tessellateScene(a.scene, a.tess, opts)).meshes.get(0)!;
+  const asked: ThinRequest[] = [];
+  const b = oneTriangle();
+  const there = (await tessellateScene(b.scene, b.tess, { ...opts, thinner: async (req) => {
+    asked.push(req);
+    return thinJob(structuredClone(req));
+  } })).meshes.get(0)!;
+  assert.deepEqual(there, here);
+  assert.equal(b.scene.parts[0]!.meshForRendering, there);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]!.options.octNormals, true);
+  assert.equal(typeof asked[0]!.options.quantizeWithin, 'number');
+  assert.ok(asked[0]!.mesh.positions instanceof Float32Array && asked[0]!.mesh.normals instanceof Float32Array);
+  assert.ok(asked[0]!.mesh.indices instanceof Uint32Array);
+  // Manufacturing's: no grid asked; with both off, neither.
+  const m = oneTriangle(), mAsked: ThinRequest[] = [];
+  await tessellateScene(m.scene, m.tess, { ...opts, target: 'manufacturing', thinner: async (req) => {
+    mAsked.push(req);
+    return thinJob(req);
+  } });
+  assert.deepEqual(mAsked.map((x) => x.options), [{ octNormals: true }]);
+  const off = oneTriangle(), offAsked: ThinRequest[] = [];
+  await tessellateScene(off.scene, off.tess, { ...opts, octNormals: false, quantizePositions: false,
+    thinner: async (req) => {
+      offAsked.push(req);
+      return thinJob(req);
+    } });
+  assert.deepEqual(offAsked.map((x) => x.options), [{ octNormals: false }]);
+  // dropDegenerate: false keeps the triangles the grid collapses too.
+  const deg = oneTriangle(), degAsked: ThinRequest[] = [];
+  await tessellateScene(deg.scene, deg.tess, { ...opts, dropDegenerate: false, thinner: async (req) => {
+    degAsked.push(req);
+    return thinJob(req);
+  } });
+  assert.deepEqual(degAsked.map((x) => x.options.keepCollapsed), [true]);
+  assert.equal(asked[0]!.options.keepCollapsed, undefined);
+  const c = oneTriangle();
+  c.scene.parts[0]!.meshForRendering = here;
+  const failed = await tessellateScene(c.scene, c.tess, { ...opts, thinner: async () => {
+    throw new PoolError('thinning timed out', 'cpuTimeout', { job: 'thinJob', timeoutMs: 5 });
+  } });
+  assert.equal(failed.meshes.get(0), undefined);
+  assert.equal(c.scene.parts[0]!.meshForRendering, undefined);
+  assert.deepEqual(failed.diagnostics.filter((d) => hasCode(d, 'tessellation.failed'))
+    .map((d) => [d.severity, d.data.thinning, d.data.errorCode, d.data.timeoutMs]), [['error', true, 'cpuTimeout', 5]]);
+  // A plain error (no pool's code): the part failed all the same.
+  const e = oneTriangle();
+  const threw = await tessellateScene(e.scene, e.tess, { ...opts, thinner: async () => { throw new Error('no'); } });
+  assert.equal(threw.meshes.get(0), undefined);
+  assert.deepEqual(threw.diagnostics.filter((d) => hasCode(d, 'tessellation.failed'))
+    .map((d) => [d.data.thinning, d.data.errorCode]), [[true, undefined]]);
+});
+
+test('poolThinner: thinJob run under the pool\'s limits; its PoolErrors rethrown with code and fields kept, any '
+  + 'other error as a jobFailed naming the job', async () => {
+  const runs: unknown[] = [];
+  const ok = poolThinner({ timeoutMs: 7, cpuTimeoutMs: 9, run: async <T>(job: unknown, input: unknown,
+    o?: unknown) => {
+    runs.push([job, o]);
+    return thinJob(input as ThinRequest) as T;
+  } }, 'm');
+  const mesh = fixture();
+  assert.deepEqual(await ok({ mesh, options: { octNormals: false } }), thinMesh(fixture(), { octNormals: false }));
+  assert.deepEqual(runs, [[{ module: 'm', export: 'thinJob' }, { timeoutMs: 7, cpuTimeoutMs: 9 }]]);
+  const late = poolThinner({ run: async () => {
+    throw new PoolError('x', 'cpuTimeout', { job: 'thinJob', timeoutMs: 9 });
+  } }, 'm');
+  await assert.rejects(late({ mesh, options: {} }), (e: unknown) => e instanceof PoolError && e.code === 'cpuTimeout'
+    && e.timeoutMs === 9 && e.job === 'thinJob');
+  const odd = poolThinner({ run: async () => { throw new Error('odd'); } }, 'm');
+  await assert.rejects(odd({ mesh, options: {} }), (e: unknown) => e instanceof PoolError && e.code === 'jobFailed'
+    && e.job === 'thinJob');
 });
 
 test('positionError: half the step on each axis, 0 without a grid', () => {

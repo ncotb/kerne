@@ -93,9 +93,9 @@ test('a 10 mm cube: faces with entity ids, edges, the origin subtracted in doubl
   for (let i = 0; i < plain.positions.length; i++) assert.equal(shifted.positions[i],
     Math.fround(plain.positions[i]! - origin[i % 3]!));
   assert.equal(shifted.edgePositions![0], Math.fround(plain.edgePositions![0]! - origin[0]));
-  // Through the driver: the importer's origin is the cube's centre.
+  // Through the driver: the importer's origin is the cube's centre (positions as made, off the grid).
   const { meshes } = await tessellateScene(scene, new StepTessellator(tess),
-    { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5 });
+    { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5, quantizePositions: false });
   const mesh = meshes.get(0)!;
   assert.deepEqual(mesh.origin, part.origin);
   assert.ok(mesh.positions!.every((x) => Math.abs(x) <= 5 + 1e-6)); // within +/-5 mm of the centre

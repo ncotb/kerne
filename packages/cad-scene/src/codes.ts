@@ -123,6 +123,8 @@ export interface Thrown {
   exitCode?: number;
   /** A tidy's (cad-scene's poolTidier) error: the steps it was taking. */
   tidySteps?: TidyStep[];
+  /** Set where the part's mesh failed in being made thin (tessellateScene's thinner, or thinMesh on its thread). */
+  thinning?: true;
 }
 
 /** What was wrong with a backend's mesh of a part (fallback.ts's judgeResult and the target's choice), by kind. */

@@ -4,7 +4,7 @@ import { tagged, tagOf } from './models.ts';
 import { dropDegenerate, faceFailures, manifoldProblems, type ManifoldProblem, manifoldWords, orientShells, scaleMesh,
   scalePart, tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
-import { checkSplitOf, fatMesh, NO_MESH_JUDGE, setMeshJudge, splitAfterCollapse, wideIndices }
+import { checkSplitOf, fatMesh, floatPositions, NO_MESH_JUDGE, setMeshJudge, splitAfterCollapse, wideIndices }
   from '../src/index.ts';
 import './geom-module.ts';
 
@@ -44,7 +44,7 @@ function boxes(...specs: Box[]): Mesh {
 const INSIDE_OUT: ManifoldProblem = { kind: 'insideOut' };
 /** The welded mesh's problems, as 3MF's check sees them. */
 function problems(m: Mesh): ManifoldProblem[] {
-  const w = weld(m.positions!);
+  const w = weld(floatPositions(m));
   return manifoldProblems(w.positions, Uint32Array.from(m.indices, (v) => w.remap[v]!));
 }
 /** Per triangle, whether its vertex normals point the way its winding does. */
@@ -269,8 +269,10 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
   assert.deepEqual(problems(r.meshes.get(0)!), []);
   assert.deepEqual(problems(r.meshes.get(1)!), []);
   assert.equal(seen[0], r.meshes.get(0));
+  // (On rendering's grid, the default: the degenerate triangle kept by it too.)
   const kept = await tessellateScene(scene, backend,
     { target: 'rendering', linearDeflection: 0.1, angularDeflection: 0.5, orient: false, dropDegenerate: false });
+  assert.ok(kept.meshes.get(1)!.quantizedPositions);
   assert.deepEqual([kept.diagnostics.filter(own), problems(kept.meshes.get(0)!), kept.meshes.get(1)!.indices.length],
     [[], [INSIDE_OUT], 39]);
   const one = await tessellateScene(scene, backend,
