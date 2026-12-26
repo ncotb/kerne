@@ -1400,6 +1400,87 @@ TEST_CASE("the criteria's bounds across a narrow knot span: a proof by its width
   CHECK(worst < 1.05);
 }
 
+// A ridge narrower than the triangles across it (ridgeRun: flat but for a run of four spans 0.04 mm wide in x, its
+// middle pole raised 0.08, so its crest about 0.053 high and its flanks some 30 to 45 degrees steep): a triangle over
+// it with its corners on the flat either side is within d = 0.1 by distance at every point, its corners' normals the
+// same, yet the surface under its middle faces past the angle.
+TEST_CASE("acceptance by inversion holds the surface's normal at each foot to the angle of the facet: a triangle over "
+  "a narrow ridge, within d by distance and its corners' normals agreeing, refused with an angle, accepted without; "
+  "over random triangles across it, every one accepted faces within twice the angle of the surface at its points' "
+  "nearest") {
+  const double d = 0.1, angle = 15 * M_PI / 180;
+  cadgeom::Model m = load("ridgeRun");
+  REQUIRE(m.ok());
+  cadgeom::Status st;
+  auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+  REQUIRE(s);
+  auto ci = makeCriteria(m, 0, *s, {{0, 1}, {0, 1}}, Deflections{d, angle}, st);
+  auto flat = makeCriteria(m, 0, *s, {{0, 1}, {0, 1}}, Deflections{d, 0}, st);
+  REQUIRE(ci);
+  REQUIRE(flat);
+  // (Its corners on the flat, its centroid at u = 0.504, x = 5.04: on the ridge's flank.)
+  const Vec2 over[3] = {{0.4, 0.3}, {0.602, 0.3}, {0.51, 0.7}};
+  CHECK(flat->accept(over));
+  CHECK(flat->invertedAny());
+  CHECK(!ci->accept(over));
+  // The oracle: z along the strip (x = 10 u, y = 10 v exactly, z a function of u alone), the nearest point to (x, z)
+  // by a search over u at 2e-6 steps within 0.02 of x / 10, its normal (-z', 0, 10) up to scale, z' by differences.
+  auto z = [&](double u) {
+    cadgeom::SurfacePoint q;
+    s->eval(u, 0.5, 0, q);
+    return q.p.z;
+  };
+  auto nearestNormal = [&](Vec3 x) {
+    double best = INFINITY, bu = x.x / 10;
+    for (double u = std::fmax(0, x.x / 10 - 0.02); u <= std::fmin(1, x.x / 10 + 0.02); u += 2e-6) {
+      const double dx = 10 * u - x.x, dz = z(u) - x.z, e = dx * dx + dz * dz;
+      if (e < best) best = e, bu = u;
+    }
+    const double h = 1e-7, dz = (z(bu + h) - z(bu - h)) / (2 * h);
+    return Vec3{-dz, 0, 10};
+  };
+  std::mt19937 rng(31);
+  std::uniform_real_distribution<double> u01(0, 1);
+  int accepted = 0, refused = 0, wide = 0;
+  double worst = 0;
+  // (The points inversion takes, as nearestDeviation's: the centroid, the edges' middles, and halfway to the corners.)
+  const double w[7][3] = {{1. / 3, 1. / 3, 1. / 3}, {0.5, 0.5, 0}, {0, 0.5, 0.5}, {0.5, 0, 0.5},
+    {2. / 3, 1. / 6, 1. / 6}, {1. / 6, 2. / 3, 1. / 6}, {1. / 6, 1. / 6, 2. / 3}};
+  for (int k = 0; k < 400; k++) {
+    // Every corner on the flat (short of u = 0.492 or beyond 0.508, so its normals the same), two either side.
+    const double r = 0.02 + 0.1 * u01(rng), v0 = 0.2 + 0.6 * u01(rng);
+    const double third = u01(rng) < 0.5 ? 0.491 - r * u01(rng) : 0.509 + r * u01(rng);
+    Vec2 t[3] = {{0.491 - r * u01(rng), v0}, {0.509 + r * u01(rng), v0 + r * (u01(rng) - 0.5)},
+      {third, v0 + r * (0.3 + u01(rng))}};
+    if ((t[1].x - t[0].x) * (t[2].y - t[0].y) - (t[2].x - t[0].x) * (t[1].y - t[0].y) <= 0) std::swap(t[1], t[2]);
+    if (!flat->accept(t)) continue;
+    if (!ci->accept(t)) {
+      refused++;
+      continue;
+    }
+    accepted++;
+    Vec3 p[3];
+    for (int i = 0; i < 3; i++) {
+      cadgeom::SurfacePoint q;
+      s->eval(t[i].x, t[i].y, 0, q);
+      p[i] = q.p;
+    }
+    const Vec3 g = cross(p[1] - p[0], p[2] - p[0]);
+    for (const auto& b : w) {
+      const Vec3 n = nearestNormal(b[0] * p[0] + b[1] * p[1] + b[2] * p[2]);
+      const double off = std::acos(std::clamp(dot(g, n) / (norm(g) * norm(n)), -1.0, 1.0));
+      worst = std::fmax(worst, off);
+      if (off > 2 * angle) wide++;
+    }
+  }
+  if (!(wide == 0) || !(refused >= 20) || !(accepted >= 20))
+    std::printf("  ridgeRun: %d accepted, %d refused for the normals, %d points past twice the angle (worst %.3g "
+      "deg)\n", accepted, refused, wide, worst * 180 / M_PI);
+  CHECK(wide == 0);
+  CHECK(refused >= 20);
+  CHECK(accepted >= 20);
+}
+
 TEST_CASE("accept() holds every triangle to the angle, at an apex too; acceptDeviation() judges a fan's there") {
   // bsplineApex's row v = 0 is its apex, its normal's limit there depending on u (about 70 degrees across); the
   // dome's v = 1 a sphere's pole, one limit. A triangle within 0.1 of each point, its corners' normals further apart

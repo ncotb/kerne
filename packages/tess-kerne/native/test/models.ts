@@ -4737,6 +4737,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   kinkStripRunShapedV: () => kinkStrip(true, false, 0.004, true, 0, { along: 2, shear: 0.3, vary: true }),
   rippleRun: () => kinkStrip(false, false, 0.004, true, 0.002), rippleRunV: () => kinkStrip(true, false, 0.004, true,
     0.002),
+  ridgeRun: () => kinkStrip(false, false, 0.004, true, 0.08),
   affineFeetOff, plateHoles,
   bsplineApexHole, offPoleArcLoose, loopless, looplessBsplines, bsplineBall: () => bsplineBall(),
   bsplineBallNoisy: () => bsplineBall(3e-6), bsplineBallV: () => bsplineBall(0, true),
