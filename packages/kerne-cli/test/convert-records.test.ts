@@ -48,7 +48,7 @@ for (const workers of ['1', '0']) {
 
 test('convert: meshes thin by default, oct16 normals under every target and positions on a grid under rendering, '
   + 'their records saying so; --no-oct-normals and --no-quantize-positions keep floats (the latter no effect under '
-  + 'manufacturing); thinned in the pool or here, the same meshes', async (t) => {
+  + 'manufacturing); thinned in the pool or here, the same file', async (t) => {
   if (skip || !fs.existsSync(cube)) return t.skip(skip || 'corpus not fetched');
   const back = async (name: string, ...args: string[]) => {
     const out = path.join(tmp, `thin-${name}.glb`);
@@ -57,16 +57,11 @@ test('convert: meshes thin by default, oct16 normals under every target and posi
     const s = await importModel({ format: 'glb', bytes: new Uint8Array(fs.readFileSync(out)) });
     const params = s.parts.map((p) => p.meshesFromFile![0]!.tessParams!);
     assert.ok(params.length > 0 && params.every((p) => p !== undefined), name);
-    // (The meshes: the GLB's BIN chunk, after its JSON chunk's 8-byte header and its length.)
-    const bytes = fs.readFileSync(out), json = bytes.readUInt32LE(12);
-    return { bytes, bin: bytes.subarray(20 + json),
-      said: params.map((p) => [p.octNormals, p.positionStep !== undefined]) };
+    return { bytes: fs.readFileSync(out), said: params.map((p) => [p.octNormals, p.positionStep !== undefined]) };
   };
   const both = await back('default');
   assert.deepEqual(both.said, both.said.map(() => [true, true]));
-  // (Here, the versions' text lacks the area oracle, which runs only in the pool: the meshes compared.)
-  const here = await back('here', '-j', '0');
-  assert.deepEqual([here.bin, here.said], [both.bin, both.said]);
+  assert.deepEqual((await back('here', '-j', '0')).bytes, both.bytes);
   const neither = await back('neither', '--no-oct-normals', '--no-quantize-positions');
   assert.deepEqual(neither.said, neither.said.map(() => [undefined, false]));
   const floats = await back('floats', '--no-quantize-positions');

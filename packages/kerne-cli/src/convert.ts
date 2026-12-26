@@ -42,7 +42,8 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, type ModuleBuilds, oracleHere, PooledTessellator, poolTriage }
+import { DEFAULT_TIMEOUT_MS, KernePool, type ModuleBuilds, oracleHere, PooledTessellator, poolTriage,
+  withOracleVersion }
   from '@ncotb/kerne-workers';
 import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
@@ -231,7 +232,10 @@ class WithOptions implements Tessellator {
 }
 
 
-/** A backend run on this thread, its info naming this thread's cad-geom and cad-oracle builds besides its own. */
+/**
+ * A backend run on this thread, its info naming this thread's cad-geom and cad-oracle builds besides its own, and its
+ * version the area oracle's after its own, as a pool's worker names it (withOracleVersion).
+ */
 class WithBuilds implements Tessellator {
   private readonly inner: Tessellator;
   private readonly builds: Record<string, 'native' | 'wasm'>;
@@ -239,7 +243,10 @@ class WithBuilds implements Tessellator {
     this.inner = inner;
     this.builds = builds;
   }
-  get info() { return { ...this.inner.info, builds: { ...this.inner.info.builds, ...this.builds } }; }
+  get info() {
+    return { ...this.inner.info, version: withOracleVersion(this.inner.info.version),
+      builds: { ...this.inner.info.builds, ...this.builds } };
+  }
   init(opts?: Record<string, unknown>) { return this.inner.init(opts); }
   tessellate(...a: Parameters<Tessellator['tessellate']>) { return this.inner.tessellate(...a); }
   dispose() { this.inner.dispose(); }
