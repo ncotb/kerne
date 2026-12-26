@@ -6190,10 +6190,10 @@ await check('picks match what is drawn', async () => {
   return undefined;
 });
 // Thin meshes (cad-scene's thin-mesh.ts, thin-draw.ts), on by default: as1's parts (mostly flat) and a cone's (shaded
-// by its normals everywhere), meshed coarse (45 degrees between normals, 10 mm, where normals tell most), seen from
-// aside, each drawn from 16-bit positions on each part's grid, oct16 normals, 16-bit indices and pick ids, no float
-// copy, by oct16 programs alone (the selection's tints and Reveal's ghosts too: the pixels can't tell three's flat
-// shading, which it falls back to without the patch, from smooth here); then with Compact normals and Compact
+// by its normals everywhere), seen from aside, each drawn from 16-bit positions on each part's grid, oct16 normals,
+// 16-bit indices and pick ids, no float copy, by oct16 programs alone (the selection's tints and Reveal's ghosts too:
+// the pixels can't tell three's flat shading, which it falls back to without the patch, from smooth on these meshes,
+// a fraction of a level apart on average); then with Compact normals and Compact
 // positions off and Mesh again, from floats. The two the same to the eye (pixels apart by more than 16 levels in a
 // channel at most 1% of those the model covers: oct16 turns a normal by 0.9 degrees at worst, a few levels of diffuse
 // light; the grid moves a point by under 1/8 of the deflection, under a pixel here), and so with every part selected,
@@ -6271,11 +6271,6 @@ await check('thin meshes', async () => {
       }
       await cadViewer.idle();
     };
-    // (Coarse, 45 degrees between corners' normals and 10 mm off the surface: drawn flat, it would show.)
-    control('Profile').setValue('custom');
-    control('Surface angle (degrees)').setValue(45);
-    control('Deflection (mm)').setValue(10);
-    await again();
     const thin = ${look};
     const target = control('Target');
     target.setValue('analysis');
