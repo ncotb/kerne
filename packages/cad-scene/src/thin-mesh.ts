@@ -3,13 +3,22 @@
 // thin.ts); and the accessors that give any mesh's arrays as plain ones, for the consumers that need them. A decoded
 // copy is the caller's to drop: hold it only while the part is written or judged.
 
-import type { Mesh } from './scene.ts';
+import type { Mesh, TessellationParameters } from './scene.ts';
 import { type SplitClasses, splitAfterCollapse, splitAfterRenumber, withSplit } from './split.ts';
-import { dequantizePositions, dropCollapsed, firstUseOrder, gridAdmits, narrowIndices, octDecode, octEncode,
+import { dequantizePositions, dropCollapsed, firstUseOrder, gridAdmits, gridError, narrowIndices, octDecode, octEncode,
   permuteVertices, positionGrid, quantizePositions, renumberIndices, reorderForCache } from './thin.ts';
 
 /** A mesh with plain arrays: float positions, 32-bit indices (fatMesh's). */
 export type PlainMesh = Mesh & { positions: Float32Array; indices: Uint32Array };
+
+/**
+ * The farthest a tessellated mesh's positions can lie from where they were made: its grid's error (gridError, half
+ * `params.positionStep` on each axis), 0 for float positions or no params. Its faceTriageRecords were measured before
+ * the grid: what reports a mesh's distance from its faces from them adds this.
+ */
+export function positionError(params: Pick<TessellationParameters, 'positionStep'> | undefined): number {
+  return params?.positionStep ? gridError({ step: params.positionStep }) : 0;
+}
 
 /** A mesh's positions as floats (3 numbers a vertex, minus its origin): its own array where it holds them so. */
 export function floatPositions(mesh: Pick<Mesh, 'positions' | 'quantizedPositions' | 'quantization'>): Float32Array {

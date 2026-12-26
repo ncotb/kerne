@@ -4,9 +4,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { init } from '@ncotb/cad-geom';
-import { checkSplitOf, fatMesh, firstUseOrder, floatNormals, floatPositions, type Mesh, octDecode, renumberIndices,
-  reorderForCache, tessellateScene, thinMesh, vertexCount, wideIndices, type Scene, type TessellationParameters,
-  type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { checkSplitOf, fatMesh, firstUseOrder, floatNormals, floatPositions, type Mesh, octDecode, positionError,
+  renumberIndices, reorderForCache, tessellateScene, thinMesh, vertexCount, wideIndices, type Scene,
+  type TessellationParameters, type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { tagged } from './models.ts';
 
 await init();
@@ -205,7 +205,8 @@ function oneTriangle(): { scene: Scene; tess: Tessellator } {
     async init() {},
     dispose() {},
     async tessellate(req: TessellationRequest): Promise<TessellationResult> {
-      return { origin: req.origin!, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
+      // (0.3 is off the grid: its grid point lies above it.)
+      return { origin: req.origin!, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0.3),
         normals: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), indices: Uint32Array.of(0, 1, 2), faces: [],
         splitOfBy: 'position', diagnostics: [] };
     },
@@ -213,8 +214,8 @@ function oneTriangle(): { scene: Scene; tess: Tessellator } {
   return { scene, tess };
 }
 
-test('tessellateScene: plain meshes by default; octNormals and quantizePositions (rendering only) make them thin',
-  async () => {
+test('tessellateScene: every mesh reordered with narrow indices; octNormals and quantizePositions (rendering only) '
+  + 'the lossy parts', async () => {
   const run = async (opts: Partial<Parameters<typeof tessellateScene>[2]>) => {
     const { scene, tess } = oneTriangle();
     const r = await tessellateScene(scene, tess, { target: 'rendering', linearDeflection: 1, ...opts });
@@ -222,8 +223,9 @@ test('tessellateScene: plain meshes by default; octNormals and quantizePositions
   };
   const plain = await run({});
   assert.ok(plain.positions instanceof Float32Array && plain.normals instanceof Float32Array);
-  assert.ok(plain.indices instanceof Uint32Array);
+  assert.ok(plain.indices instanceof Uint16Array, 'thin without options: indices narrowed');
   assert.equal(plain.tessParams!.octNormals, undefined);
+  assert.equal(plain.tessParams!.positionStep, undefined);
   const oct = await run({ octNormals: true });
   assert.deepEqual(Array.from(octDecode(oct.octNormals!)), [0, 0, 1, 0, 0, 1, 0, 0, 1]);
   assert.equal(oct.normals, undefined);
@@ -234,6 +236,11 @@ test('tessellateScene: plain meshes by default; octNormals and quantizePositions
   assert.equal(grid.tessParams!.positionStep, 1 / 65535);
   assert.ok(grid.quantizedPositions instanceof Uint16Array);
   assert.ok(grid.normals instanceof Float32Array, 'normals as they are without octNormals');
+  // The box the grid's points span, which passes the floats' at z = 0.3.
+  const step = 1 / 65535, top = Math.fround(Math.round(Math.fround(0.3) / step) * step);
+  assert.ok(top > Math.fround(0.3));
+  assert.deepEqual(grid.box, { min: [0, 0, 0], max: [1, 1, top] });
+  assert.deepEqual(plain.box, { min: [0, 0, 0], max: [1, 1, Math.fround(0.3)] });
   // A grid whose error passes an eighth of the deflection: floats.
   const fine = await run({ quantizePositions: true, linearDeflection: 1e-6 });
   assert.ok(fine.positions instanceof Float32Array);
@@ -243,4 +250,11 @@ test('tessellateScene: plain meshes by default; octNormals and quantizePositions
     assert.ok(m.positions instanceof Float32Array, target);
     assert.equal(m.tessParams!.positionStep, undefined, target);
   }
+});
+
+test('positionError: half the step on each axis, 0 without a grid', () => {
+  assert.equal(positionError({ positionStep: 2 }), Math.sqrt(3));
+  assert.equal(positionError({ positionStep: 0.5 }), Math.sqrt(3) / 4);
+  assert.equal(positionError({}), 0);
+  assert.equal(positionError(undefined), 0);
 });
