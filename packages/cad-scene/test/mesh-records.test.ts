@@ -48,6 +48,21 @@ test('meshRecordsJson: read back as written, through JSON text; of another versi
   }
 });
 
+test('tessParamsFrom: a thin mesh\'s octNormals and positionStep read back, in JSON and in text; of the wrong kind, '
+  + 'the parameters left out', () => {
+  const thin = { ...params, octNormals: true, positionStep: 0.0015 };
+  assert.deepEqual(tessParamsFrom(JSON.parse(JSON.stringify(thin))), thin);
+  assert.deepEqual(meshRecordsFromJson(JSON.parse(JSON.stringify(meshRecordsJson({ tessParams: thin }))))!.tessParams,
+    thin);
+  assert.deepEqual(meshRecordsFromText(text({ tessParams: thin }), { digest: DIGEST, faceOf }),
+    { ok: true, records: { tessParams: thin } });
+  assert.deepEqual(tessParamsFrom({ ...params, octNormals: false }), { ...params, octNormals: false });
+  for (const bad of [{ octNormals: 'yes' }, { octNormals: 1 }, { positionStep: 0 }, { positionStep: -1 },
+    { positionStep: '0.1' }, { positionStep: Infinity }]) {
+    assert.equal(tessParamsFrom({ ...params, ...bad }), undefined, JSON.stringify(bad));
+  }
+});
+
 const keyOf = (f: number) => `0.${f * 3}`;
 const faceOf = (k: string) => (/^0\.\d+$/.test(k) && Number(k.slice(2)) % 3 === 0 ? Number(k.slice(2)) / 3 : undefined);
 const DIGEST = 'ab12';

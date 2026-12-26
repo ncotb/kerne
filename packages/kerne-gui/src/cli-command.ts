@@ -1,4 +1,4 @@
-// Export's "Copy as kerne-cli command": the kerne-cli convert command that makes the same file as the export the
+// Export's "Copy CLI command": the kerne-cli convert command that makes the same file as the export the
 // dialog asks for (the parity plan: exports are deterministic, so the same input, settings and appearance give the
 // same bytes on either side; the browser check's parity checks run it). Each option is given only where it differs
 // from kerne-cli's default, and only where kerne-cli takes it for the input's and the output's formats (it refuses
@@ -81,6 +81,9 @@ export function cliCommand(x: CommandInput): string[] {
     flag(kerne && m.minAngle !== DEFAULT_MIN_ANGLE_DEGREES, '--min-angle', String(m.minAngle));
     flag(kerne && m.keepFailing, '--keep-failing');
     flag(kerne && x.capCeiling !== undefined, '--cap-ceiling', String(x.capCeiling));
+    // (Thin meshes are kerne-cli's default too; its grid only under the rendering target.)
+    flag(m.octNormals === false, '--no-oct-normals');
+    flag(m.quantizePositions === false && m.target === 'rendering', '--no-quantize-positions');
   }
   // How the file was read and healed.
   if (input.brep) {

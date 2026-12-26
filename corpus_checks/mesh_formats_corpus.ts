@@ -24,7 +24,7 @@
 //   node --max-old-space-size=8192 corpus_checks/mesh_formats_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { exportView, identity, meshDeflections, multiply, tessellateScene, type ExportNode, type Mat4,
-  type Scene } from '../packages/cad-scene/src/index.ts';
+  type Scene, floatPositions } from '../packages/cad-scene/src/index.ts';
 import { stl } from '../packages/stl-export/src/index.ts';
 import { obj } from '../packages/obj-export/src/index.ts';
 import { importStl } from '../packages/stl-import/src/index.ts';
@@ -65,7 +65,7 @@ interface Placed { part: number; triangles: number; area: number; bound: number 
 export function placedParts(view: ReturnType<typeof exportView>): Placed[] {
   const out: Placed[] = [];
   const add = (look: number, world: Mat4) => {
-    const l = view.looks[look]!, m = l.mesh, p = m.positions!, o = m.origin;
+    const l = view.looks[look]!, m = l.mesh, p = floatPositions(m), o = m.origin;
     const at = (v: number) => {
       const x = p[3 * v]! + o[0], y = p[3 * v + 1]! + o[1], z = p[3 * v + 2]! + o[2];
       return [world[0]! * x + world[4]! * y + world[8]! * z + world[12]!,

@@ -206,7 +206,9 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   const s = scene();
   // (The target's verdicts aside: crit-oriented's warnings on the faces of the shells turned.)
   const own = (d: { code?: string }) => d.code !== 'face.verdict' && d.code !== 'target.summary';
-  const out = await tessellateScene(s, backend(quads(d)), { target: 'rendering', linearDeflection: 0.1 });
+  // (Positions as made, off the grid, so the volumes are exact.)
+  const out = await tessellateScene(s, backend(quads(d)), { target: 'rendering', linearDeflection: 0.1,
+    quantizePositions: false });
   assert.deepEqual(out.diagnostics.filter(own).map((x) => [x.code, x.data]), [turned]);
   const mesh = s.parts[0]!.meshForRendering!;
   const asResult = { ...quads(d), positions: mesh.positions!, indices: wideIndices(mesh),
@@ -214,7 +216,7 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   assert.equal(volume(asResult, inVoid), -1);
   const off = scene();
   const kept = await tessellateScene(off, backend(quads(d)), { target: 'rendering', linearDeflection: 0.1,
-    orient: false });
+    orient: false, quantizePositions: false });
   assert.deepEqual(kept.diagnostics.filter(own), []);
   const m2 = off.parts[0]!.meshForRendering!;
   assert.equal(volume({ ...asResult, positions: m2.positions!, indices: wideIndices(m2) }, inVoid), 1);

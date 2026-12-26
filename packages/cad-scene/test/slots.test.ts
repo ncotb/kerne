@@ -60,9 +60,12 @@ test('tessellateScene: the mesh tessellated, its parameters, records and slot', 
     keepFailingFaces: true });
   assert.equal(p.meshForManufacturing, m);
   assert.equal(p.meshForRendering, p.meshForExport);
-  assert.deepEqual(p.meshForRendering!.tessParams, { primaryBackend: 'k', primaryBackendVersion: '2',
+  // (Its positions on a grid, rendering's default: the step recorded.)
+  const { positionStep, ...made } = p.meshForRendering!.tessParams!;
+  assert.deepEqual(made, { primaryBackend: 'k', primaryBackendVersion: '2',
     target: 'rendering', deflectionLimitMillimeters: 0.05, surfaceAngleLimitDegrees: 7.5, edgeAngleLimitDegrees: 3.75,
     minTriCornerLimitDegrees: 10, keepFailingFaces: true });
+  assert.ok(positionStep! > 0);
   // Angles given in radians: degrees as a setting gives them.
   await tessellateScene(scene, fake('k', '2', sound), { target: 'analysis', angularDeflection: 20 * Math.PI / 180,
     edgeAngularDeflection: 0.3 * Math.PI / 180, linearDeflection: 0.02 });

@@ -21,8 +21,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { Document, NodeIO } from '@gltf-transform/core';
-import { describeTarget, type Diagnostic, exportView, FallbackTessellator, idsNamed, multiply, TARGETS,
-  partInstances, tessellateScene } from '@ncotb/cad-scene';
+import { describeTarget, type Diagnostic, exportView, FallbackTessellator, floatPositions, idsNamed, multiply,
+  TARGETS, partInstances, tessellateScene } from '@ncotb/cad-scene';
 import { threemf, type ThreeMfOptions } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { importGltf } from '@ncotb/gltf-import';
@@ -254,8 +254,9 @@ for (const p of partInstances(scene)) {
   triangles += m.indices.length / 3;
   for (const e of m.edges ?? []) if (e.kind === 'shared' || e.kind === 'free') segments += e.count - 1;
   const t = p.transform;
-  for (let i = 0; i < m.positions!.length; i += 3) {
-    const [x, y, z] = [0, 1, 2].map((k) => m.positions![i + k]! + m.origin[k]!) as [number, number, number];
+  const positions = floatPositions(m);
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y, z] = [0, 1, 2].map((k) => positions[i + k]! + m.origin[k]!) as [number, number, number];
     for (let k = 0; k < 3; k++) {
       const w = t[k]! * x + t[4 + k]! * y + t[8 + k]! * z + t[12 + k]!;
       lo[k] = Math.min(lo[k]!, w);
@@ -6189,6 +6190,167 @@ await check('picks match what is drawn', async () => {
   console.log(`picks match what is drawn: points on parts ${out.join(', ')}`);
   return undefined;
 });
+// Thin meshes (cad-scene's thin-mesh.ts, thin-draw.ts), on by default: as1's parts (mostly flat) and a cone's (shaded
+// by its normals everywhere), seen from aside, each drawn from 16-bit positions on each part's grid, oct16 normals,
+// 16-bit indices and pick ids, no float copy, by oct16 programs alone (the selection's tints and Reveal's ghosts too:
+// the pixels can't tell three's flat shading, which it falls back to without the patch, from smooth on these meshes,
+// a fraction of a level apart on average); then with Compact normals and Compact
+// positions off and Mesh again, from floats. The two the same to the eye (pixels apart by more than 16 levels in a
+// channel at most 1% of those the model covers: oct16 turns a normal by 0.9 degrees at worst, a few levels of diffuse
+// light; the grid moves a point by under 1/8 of the deflection, under a pixel here), and so with every part selected,
+// the same face picked at the same spot (within 0.01 mm), the mesh's face areas within 1e-4 of each other, the
+// attributes' bytes thin at most 0.6 of plain. Compact positions is greyed under another target than rendering.
+await check('thin meshes', async () => {
+  // (From aside: down a cone's axis, its normals all meet the light alike.)
+  const look = `(() => {
+    viewer.setView({ dir: [0.8, 0.5, 0.33], up: [0, 0, 1] }, { instant: true });
+    viewer.draw();
+    const canvas = viewer.renderer.domElement, gl = viewer.renderer.getContext();
+    const px = new Uint8Array(4 * canvas.width * canvas.height);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    // (Every part selected: drawn with the selection's copies of their materials.)
+    ui.select(ui.panel().model.nodes.filter((n) => n.kind === 'part').map((n) => n.id));
+    viewer.draw();
+    const selected = new Uint8Array(px.length);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, selected);
+    ui.select([]);
+    const meshes = [];
+    viewer.root.traverse((o) => { if (o.isMesh && o.userData.faceRanges && o.geometry) meshes.push(o); });
+    // The programs of what draws faces (their materials' keys, the hidden faces' aside): as drawn, every part selected
+    // (the tints), one revealed (the others' ghosts, the scene graph's twins).
+    const programs = new Set();
+    const note = (list) => { for (const m of list.flatMap((o) => [o.material].flat())) if (m.visible) {
+      programs.add(m.customProgramCacheKey().includes('|oct') ? 'oct' : 'plain'); } };
+    note(meshes);
+    ui.select(ui.panel().model.nodes.filter((n) => n.kind === 'part').map((n) => n.id));
+    note(meshes);
+    ui.select([ui.panel().model.nodes.find((n) => n.kind === 'part').id]);
+    ui.revealSelected();
+    note(viewer.graph.twins.children);
+    const ghosts = viewer.graph.twins.children.length;
+    ui.revealSelected();
+    ui.select([]);
+    const geoms = [...new Set(meshes.map((o) => o.geometry))];
+    const kinds = new Set(), bytes = { n: 0 };
+    for (const g of geoms) {
+      for (const [name, a] of Object.entries(g.attributes)) {
+        kinds.add(name + ':' + a.array.constructor.name + ':' + a.itemSize + (a.normalized ? 'n' : ''));
+        bytes.n += a.array.byteLength;
+      }
+      kinds.add('index:' + g.index.array.constructor.name);
+      bytes.n += g.index.array.byteLength;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const source = (hit) => {
+      const r = hit?.object.userData.faceRanges?.find((f) => 3 * hit.faceIndex >= f.start
+        && 3 * hit.faceIndex < f.start + f.count);
+      return r ? hit.object.name + '#' + r.source : null;
+    };
+    const picks = [];
+    for (let i = 1; i < 8; i++) for (let k = 1; k < 8; k++) {
+      const hit = viewer.pickAt(rect.left + rect.width * i / 8, rect.top + rect.height * k / 8);
+      picks.push(hit ? { face: source(hit), point: hit.point.toArray() } : null);
+    }
+    let area = 0;
+    for (const o of meshes) for (const r of Object.values(o.userData.faceReport)) area += r.meshArea;
+    return { programs: [...programs].sort(), ghosts, px: Array.from(px), selected: Array.from(selected), kinds: [...kinds].sort(), bytes: bytes.n, picks, area,
+      meshedWith: viewer.model.meshedWith };
+  })()`;
+  type Look = { programs: string[]; ghosts: number; px: number[]; selected: number[]; kinds: string[]; bytes: number;
+    picks: ({ face: string | null; point: number[] } | null)[]; area: number;
+    meshedWith: { octNormals: boolean; quantizePositions: boolean } };
+  const compare = async (file: string) => (await page(`?url=${encodeURIComponent(`/content/${file}`)}&check`,
+    `(async () => {
+    await cadViewer.idle();
+    const folder = ui.folders().find((f) => f.key === 'B-Rep Meshing');
+    const control = (k) => folder.controllers.find((c) => c.key === k);
+    const again = async () => {
+      const model = viewer.nextLoad();
+      void ui.meshAgain();
+      for (let t = 0; t < 1200 && (viewer.nextLoad() === model || !viewer.model?.meshing); t++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await cadViewer.idle();
+    };
+    const thin = ${look};
+    const target = control('Target');
+    target.setValue('analysis');
+    const greyed = control('Compact positions').domElement.closest('.controller').classList.contains('disabled');
+    target.setValue('rendering');
+    const ungreyed = !control('Compact positions').domElement.closest('.controller').classList.contains('disabled');
+    control('Compact normals').setValue(false);
+    control('Compact positions').setValue(false);
+    await again();
+    const plain = ${look};
+    return { thin, plain, greyed, ungreyed };
+  })()`)).after as Record<'thin' | 'plain', Look> & { greyed: boolean; ungreyed: boolean };
+  // (Of the pixels the model covers in either: those apart from the background, the first pixel's colour.)
+  const apartShare = (a: number[], b: number[]) => {
+    const apart = (x: number[], i: number, y: number[], j: number) => [0, 1, 2].some((k) => Math.abs(x[i + k]!
+      - y[j + k]!) > 16);
+    let off = 0, covered = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (!apart(a, i, a, 0) && !apart(b, i, b, 0)) continue;
+      covered++;
+      if (apart(a, i, b, i)) off++;
+    }
+    return off / covered;
+  };
+  // (The mean difference, levels a channel, over the pixels the model covers in either.)
+  const meanApart = (a: number[], b: number[]) => {
+    const bg = (x: number[], i: number) => [0, 1, 2].every((k) => Math.abs(x[i + k]! - x[k]!) <= 16);
+    let sum = 0, covered = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (bg(a, i) && bg(b, i)) continue;
+      covered++;
+      for (let k = 0; k < 3; k++) sum += Math.abs(a[i + k]! - b[i + k]!) / 3;
+    }
+    return sum / covered;
+  };
+  const has = (list: string[], k: string) => list.includes(k);
+  const said: string[] = [];
+  let picked = 0;
+  // (as1, mostly flat; the cone, its shading its normals' everywhere.)
+  for (const file of ['as1.stp', 'conical-surface.step']) {
+    const { thin, plain, greyed, ungreyed } = await compare(file);
+    const share = apartShare(thin.px, plain.px), selectedShare = apartShare(thin.selected, plain.selected);
+    const mean = meanApart(thin.px, plain.px), selectedMean = meanApart(thin.selected, plain.selected);
+    const summary = `${file}: ${JSON.stringify({ thin: thin.kinds, plain: plain.kinds, bytes: [thin.bytes,
+      plain.bytes], share, selectedShare, area: [thin.area, plain.area], with: [thin.meshedWith, plain.meshedWith],
+      greyed, ungreyed })}`;
+    expect(thin.meshedWith.octNormals && thin.meshedWith.quantizePositions && !plain.meshedWith.octNormals
+      && !plain.meshedWith.quantizePositions, `meshed thin by default, plain after: ${summary}`);
+    expect(has(thin.kinds, 'position:Uint16Array:3') && has(thin.kinds, 'octNormal:Int8Array:2n')
+      && has(thin.kinds, 'pickIndex:Uint16Array:1') && has(thin.kinds, 'index:Uint16Array')
+      && !thin.kinds.some((k) => k.startsWith('normal:') || k.startsWith('position:Float32Array')),
+    `drawn thin: 16-bit positions, oct16 normals, 16-bit pick ids and indices, no floats: ${summary}`);
+    expect(has(plain.kinds, 'position:Float32Array:3') && has(plain.kinds, 'normal:Float32Array:3')
+      && !plain.kinds.some((k) => k.startsWith('octNormal:') || k.startsWith('position:Uint16Array')),
+    `drawn plain with the options off: ${summary}`);
+    expect(thin.bytes <= 0.6 * plain.bytes, `the attributes' bytes: ${summary}`);
+    // (The cone a part alone: none to ghost when it's revealed.)
+    expect(thin.programs.join() === 'oct' && plain.programs.join() === 'plain'
+      && (file === 'conical-surface.step' || thin.ghosts > 0),
+      `${file}: faces drawn by oct16 programs alone where thin (tints and ghosts too), by none where plain: `
+      + `${JSON.stringify([thin.programs, plain.programs, thin.ghosts])}`);
+    expect(share <= 0.01 && selectedShare <= 0.01, `the same to the eye, selected or not: ${summary}`);
+    expect(Math.abs(thin.area - plain.area) <= 1e-4 * plain.area, `the faces' mesh areas: ${summary}`);
+    const pairs = thin.picks.map((t, i) => [t, plain.picks[i]] as const).filter(([t, p]) => t || p);
+    const apart = pairs.filter(([t, p]) => !t || !p || t.face !== p.face
+      || Math.hypot(...t.point.map((x, k) => x - p.point[k]!)) > 0.01);
+    picked += pairs.length;
+    expect(apart.length <= 1, `${file}: the same faces picked at the same spots: ${pairs.length} picks, `
+      + `apart ${JSON.stringify(apart)}`);
+    expect(greyed && ungreyed, `Compact positions greyed under analysis, not under rendering: ${summary}`);
+    said.push(`${file} attributes ${thin.bytes} bytes against ${plain.bytes} (${(thin.bytes / plain.bytes)
+      .toFixed(3)}), pixels apart ${(100 * share).toFixed(3)}% (selected ${(100 * selectedShare).toFixed(3)}%), `
+      + `mean ${mean.toFixed(3)} levels (selected ${selectedMean.toFixed(3)}), `
+      + `${pairs.length} picks`);
+  }
+  expect(picked >= 10, `picks: ${picked}`);
+  console.log(`thin meshes: ${said.join('; ')}`);
+  return undefined;
+});
 // A phone (emulated: narrow, touch): the tree and the controls start closed, the page doesn't scroll or bounce,
 // detected as a phone, so three workers at most and the coarse profile, no handle for the tree's width, and a tap
 // (touch events) on a part selects it.
@@ -8937,7 +9099,8 @@ await check('control folders', async () => {
         const f = ui.settings.folders.find((x) => x.domElement === el);
         if (f) return [f.key, f._closed, f.controllers.map((x) => x.key + (x._disabled ? ' (off)' : ''))];
         return ui.settings.controllers.find((x) => x.domElement === el).key;
-      }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults', 'Reset lighting to defaults'].map((k) =>
+      }), renamed: ['Text encoding (STEP)', 'Limit ms', 'Defaults', 'Reset lighting to defaults',
+        'Describe the target...'].map((k) =>
         ui.settings.controllersRecursive()
         .find((x) => x.key === k).$name.textContent),
       lightingTitle: ui.settings.folders.find((f) => f.key === 'Lighting')?._title, enabled: !!b && !b._disabled && document.fullscreenEnabled };
@@ -8972,7 +9135,8 @@ await check('control folders', async () => {
   // (Laid out on the page: its controls, then its folders; the deflections greyed but with
   // Custom.)
   // (By their keys: four reworded keep their old ones, shown as reworded; Rendering's folder its old key, Lighting.)
-  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use rendering defaults' &&
+  expect(a.renamed.join() === 'STEP text encoding,Double tap limit ms,Use Meshing Defaults,Use rendering defaults,'
+    + 'Describe target...' &&
     a.lightingTitle === 'Rendering', `reworded: ${j}`);
   expect(JSON.stringify(a.settings) === JSON.stringify(['Text encoding (STEP)', 'Theme', 'Device', 'Layout',
     ['Interaction', true, ['Touch behaviours', 'Shortcut hints', 'Selected details', 'Look and fit', 'Axes', 'Cube',
@@ -8988,10 +9152,10 @@ await check('control folders', async () => {
     ['Import', true, ['Drop degenerate triangles', 'Repair nested edges (STEP)', 'Crease angle (3MF, STL, OBJ)',
       'Use Import Defaults']],
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
-    ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Describe the target...', 'Profile',
+    ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile',
       'Deflection (mm) (off)', 'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)',
-      'Min triangle corner (degrees)', 'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)',
-      'Triangle cap', 'Workers', 'Defaults']]]),
+      'Min triangle corner (degrees)', 'Timeout (s, 0: none)', 'Keep faces that would fail', 'Compact normals',
+      'Compact positions', 'Cache (IndexedDB)', 'Triangle cap', 'Workers', 'Describe the target...', 'Defaults']]]),
     `Settings: its controls, then Interaction, Section, Appearances, Lighting (antialiasing first, its defaults ` +
     `last), Import, B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
@@ -14714,13 +14878,62 @@ await check('export', async () => {
 // swallowed, its meshes handed away all the same (as a dead worker keeps them), the silence allowed 1.5 s: the watchdog
 // says so, an error dialog, the worker stopped, and the model loaded and meshed again as it was, its view and overrides
 // kept, its meshes back (no detached attributes), the controls' meshing as they were.
-// Export's B-rep meshing...: without it, the viewer's meshing (the format's target); with it, the session's choice
-// (here the fine profile: finer than every part's drawn mesh, so each placed B-rep part meshed for the export, told
-// in the busy dialog), the viewer's own settings untouched, later exports starting from it, The viewer's setting it
-// back; disabled where no meshes are written (STEP without them).
-/** One export in the export meshes check: its dialog's meshing note before and after B-rep meshing..., the file. */
+/**
+ * The meshing Export's Meshing... shows for the dialog `d` (`waitFor` the page's), as `<target>, <profile>`, opened
+ * and cancelled; 'disabled' where its button is.
+ */
+const MESHING_SHOWN = `async (d, waitFor) => {
+  const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+  const b = d.querySelector('.buttons button[value=meshing]');
+  if (b.disabled) return 'disabled';
+  b.click();
+  const m = await waitFor(() => dialog('exportMeshing'));
+  const sel = (name) => [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
+    === name).querySelector('select');
+  // (lil-gui's options' values are their labels.)
+  const out = (sel('Target').value + ', ' + sel('Profile').value).toLowerCase();
+  m.querySelector('button[value=cancel]').click();
+  await waitFor(() => !dialog('exportMeshing'));
+  return out;
+}`;
+/** Export's Meshing... for the dialog `d` (`waitFor` the page's) opened, its Target set to `target`, and OK. */
+// (Export's Meshing...: its Target set where given, the checkboxes named in `off` unticked.)
+const MESHING_TARGET = `async (d, waitFor, target, off = []) => {
+  const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
+  d.querySelector('.buttons button[value=meshing]').click();
+  const m = await waitFor(() => dialog('exportMeshing'));
+  const named = (n) => [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent === n);
+  if (target) {
+    const s = named('Target').querySelector('select');
+    s.value = [...s.options].find((o) => o.textContent.toLowerCase() === target).value;
+    s.dispatchEvent(new Event('change'));
+  }
+  for (const n of off) {
+    const box = named(n).querySelector('input');
+    if (box.checked) box.click();
+  }
+  m.querySelector('button.primary').click();
+  await waitFor(() => !dialog('exportMeshing'));
+}`;
+/**
+ * In a dialog, its buttons' labels left to right as drawn, and the parts shown in its content box from the top, each
+ * by its control's data-key (else its text).
+ */
+const DIALOG_LAYOUT = `(d) => ({ buttons: [...d.querySelectorAll('.buttons button')].filter((b) => b.offsetParent)
+  .sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x).map((b) => b.textContent),
+  parts: [...d.querySelectorAll('form > div:not(.buttons):not(.lil-gui) > *')].filter((e) => e.offsetParent)
+    .map((e) => e.dataset.key ?? e.querySelector('[data-key]')?.dataset.key ?? e.textContent.trim()) })`;
+// Export's Meshing...: without it, the viewer's meshing (the format's target); with it, the session's choice (here the
+// fine profile: finer than every part's drawn mesh, so each placed B-rep part meshed for the export, told in the busy
+// dialog), the viewer's own settings untouched, later exports starting from it, Current viewer settings setting it
+// back; disabled where no meshes are written (STEP without them). The dialog from the top: the sub-tree, the format
+// (unlabelled), the options, the parts failing the target; its buttons Copy CLI command, Meshing..., Cancel,
+// Export...; Meshing...'s modal: its title, no words, no folder bar, Target above Profile, the deflections enabled
+// only with Custom, its buttons Current viewer settings, Cancel, OK.
+/** One export in the export meshes check: the meshing Meshing... shows before and after it's chosen, the file. */
 type ExportRun = { before: string; disabled: boolean; after?: string; size?: number; lines?: string[];
-  profileShown?: string };
+  profileShown?: string; layout?: { buttons: string[]; parts: string[] }; modal?: { title: string; words: number;
+  bar: boolean; names: string[]; offs: string[]; customOffs: string[]; layout: { buttons: string[] } } };
 await check('export meshes', async () => {
   const r = await page(`?check`, `(async () => {
     await cadViewer.ready;
@@ -14744,29 +14957,37 @@ await check('export meshes', async () => {
     watch.observe(document.body, { subtree: true, childList: true, characterData: true });
     const choose = (d, key, value) => { const s = d.querySelector('select[data-key=' + key + ']'); s.value = value;
       s.dispatchEvent(new Event('change')); };
-    // Export... as GLB: with \`meshing\` set, B-rep meshing... opened first and its profile chosen (or The viewer's).
+    // Export... as GLB: with \`meshing\` set, Meshing... opened first and its profile chosen (or Current viewer settings).
     const run = async (format, meshing, peek) => {
       files.length = 0;
       lines.length = 0;
       const done = exp.getValue().call(exp.object);
       const d = await waitFor(() => dialog('export'));
       choose(d, 'format', format);
-      const note = () => d.querySelector('[data-key=meshingNote]').textContent;
-      const out = { before: note(), disabled: d.querySelector('button[data-key=meshing]').disabled };
+      const note = () => (${MESHING_SHOWN})(d, waitFor);
+      const out = { before: await note(), disabled: d.querySelector('.buttons button[value=meshing]').disabled,
+        layout: (${DIALOG_LAYOUT})(d) };
       if (meshing) {
-        d.querySelector('button[data-key=meshing]').click();
+        d.querySelector('.buttons button[value=meshing]').click();
         const m = await waitFor(() => dialog('exportMeshing'));
-        out.opened = m.querySelector('select')?.value;
-        const profile = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
-          === 'Profile');
+        const controllers = [...m.querySelectorAll('.controller')];
+        const profile = controllers.find((c) => c.querySelector('.name')?.textContent === 'Profile');
+        const offs = () => controllers.filter((c) => c.classList.contains('disabled'))
+          .map((c) => c.querySelector('.name').textContent);
         out.profileShown = profile?.querySelector('select')?.selectedOptions[0]?.textContent;
+        out.modal = { title: m.querySelector('h2').textContent, words: m.querySelectorAll('form > p').length,
+          bar: !!m.querySelector('.lil-gui > .title')?.offsetParent, names: controllers.map((c) =>
+          c.querySelector('.name').textContent), offs: offs(), layout: (${DIALOG_LAYOUT})(m) };
+        const ps = profile.querySelector('select');
+        ps.value = 'Custom'; ps.dispatchEvent(new Event('change'));
+        out.modal.customOffs = offs();
         if (meshing === 'viewers') [...m.querySelectorAll('button')].find((b) => b.textContent.trim()
-          === "The viewer's").click();
-        else { const s = profile.querySelector('select');
-          s.value = [...s.options].find((o) => o.textContent === meshing).value; s.dispatchEvent(new Event('change')); }
+          === 'Current viewer settings').click();
+        else { ps.value = [...ps.options].find((o) => o.textContent === meshing).value;
+          ps.dispatchEvent(new Event('change')); }
         m.querySelector('button.primary').click();
         await waitFor(() => !dialog('exportMeshing'));
-        out.after = note();
+        out.after = await note();
       }
       if (peek) { d.querySelector('button[value=cancel]').click(); await done; return out; }
       d.querySelector('button.primary').click();
@@ -14785,17 +15006,27 @@ await check('export meshes', async () => {
   })()`) as { after: Record<'plain' | 'fine' | 'again' | 'back' | 'step', ExportRun> & { parts: number;
     same: boolean } };
   const a = r.after, j = JSON.stringify(r.after);
-  expect(a.plain.before === 'meshes for rendering, medium (the viewer\'s)' && !a.plain.disabled,
-    `the viewer's meshing by default: ${j}`);
-  expect(a.fine.after === 'meshes for rendering, fine (chosen here)' && a.fine.profileShown === 'Medium',
-    `B-rep meshing... from the viewer's, fine chosen: ${j}`);
+  expect(a.plain.before === 'rendering, medium' && !a.plain.disabled, `the viewer's meshing by default: ${j}`);
+  expect(a.fine.after === 'rendering, fine' && a.fine.profileShown === 'Medium',
+    `Meshing... from the viewer's, fine chosen: ${j}`);
+  expect(JSON.stringify(a.plain.layout) === JSON.stringify({ buttons: ['Copy CLI command', 'Meshing...', 'Cancel',
+    'Export...'], parts: ['subtree', 'format', 'edges', 'curves', 'doubleSided', 'unlitLines', 'instancing',
+    'keepHidden', 'keepEmpty', 'extras', 'meshRecords', 'shown', 'unit', 'compression', 'dracoBits', 'failing'] }),
+  `the dialog: the sub-tree first, the format unlabelled, the failing parts last; its buttons: ${j}`);
+  const modal = a.fine.modal, deflections = ['Deflection (mm)', 'Surface angle (degrees)', 'Edge angle (degrees)'];
+  expect(modal?.title === 'B-rep meshing for export' && modal.words === 0 && !modal.bar
+    && modal.names.slice(0, 4).join() === 'Backend,Fallback,Target,Profile'
+    && modal.offs.join() === deflections.join() && modal.customOffs.length === 0
+    && modal.layout.buttons.join() === 'Current viewer settings,Cancel,OK'
+    && modal.names.slice(-3).join() === 'Keep faces that would fail,Compact normals,Compact positions',
+  `Meshing...'s modal: titled, no words or folder bar, Target above Profile, the deflections off but with Custom, `
+    + `Compact normals and positions last (on under rendering), its buttons: ${j}`);
   expect((a.fine.lines ?? []).includes(`Meshing ${a.parts} of ${a.parts} parts for the export; the view is paused `
     + 'until the file is made.'), `every part meshed for the fine export, told: ${j}`);
   expect(a.fine.size! > a.plain.size! && a.plain.size! > 0, `the fine export larger: ${j}`);
-  expect(a.again.before === 'meshes for rendering, fine (chosen here)', `the next export starts from it: ${j}`);
-  expect(a.back.after === 'meshes for rendering, medium (the viewer\'s)' || a.back.after
-    === 'meshes for rendering, medium (chosen here)', `The viewer's sets it back: ${j}`);
-  expect(a.step.disabled && a.step.before === 'no meshes written', `STEP without meshes: none: ${j}`);
+  expect(a.again.before === 'rendering, fine', `the next export starts from it: ${j}`);
+  expect(a.back.after === 'rendering, medium', `Current viewer settings sets it back: ${j}`);
+  expect(a.step.disabled && a.step.before === 'disabled', `STEP without meshes: none: ${j}`);
   expect(a.same, `the viewer's settings untouched: ${j}`);
   return undefined;
 });
@@ -14859,7 +15090,7 @@ await check('B-rep parts from their file meshes', async () => {
   expect(all(medium, 'file') && made(medium) === 0, `medium again: the file's chosen again: ${j}`);
   return undefined;
 });
-// Export's B-rep meshing... recorded once an export takes it (exportMeshing); a replay sets it for the page's later
+// Export's Meshing... recorded once an export takes it (exportMeshing); a replay sets it for the page's later
 // exports, the next Export... starting from it.
 await check('export meshing recorded', async () => {
   const exportWith = `async (choose) => {
@@ -14872,7 +15103,7 @@ await check('export meshing recorded', async () => {
     const done = exp.getValue().call(exp.object);
     const d = await waitFor(() => dialog('export'));
     if (choose) {
-      d.querySelector('button[data-key=meshing]').click();
+      d.querySelector('.buttons button[value=meshing]').click();
       const m = await waitFor(() => dialog('exportMeshing'));
       const s = [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
         === 'Profile').querySelector('select');
@@ -14881,7 +15112,7 @@ await check('export meshing recorded', async () => {
       m.querySelector('button.primary').click();
       await waitFor(() => !dialog('exportMeshing'));
     }
-    const note = d.querySelector('[data-key=meshingNote]').textContent;
+    const note = await (${MESHING_SHOWN})(d, waitFor);
     d.querySelector(choose ? 'button.primary' : 'button[value=cancel]').click();
     await done;
     return note;
@@ -14901,13 +15132,13 @@ await check('export meshing recorded', async () => {
     await cadViewer.idle();
     return { divergences: report.divergences, note: await (${exportWith})(false) };
   })()`) as { after: { divergences: unknown[]; note: string } };
-  expect(replayed.after.note === 'meshes for rendering, fine (chosen here)',
+  expect(replayed.after.note === 'rendering, fine',
     `replayed: the next export starts from it: ${JSON.stringify(replayed.after)}`);
   return undefined;
 });
 // SMLib chosen as the backend gets tess-kerne as its fallback where the fallback was the default (kerne-cli convert's),
 // and back to SMLib for another backend; a fallback chosen stays. Likewise the timeout with the target (analysis's
-// 900 s, else 120). In Settings and in Export's B-rep meshing... (its target the dialog's).
+// 900 s, else 120). In Settings and in Export's Meshing... (its target its own, kept for the next time it's opened).
 await check('fallback and timeout follow', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
@@ -14926,15 +15157,15 @@ await check('fallback and timeout follow', async () => {
       timeouts.push(viewer.settings.target + '/' + viewer.settings.timeout);
     }
     ctl('Timeout (s, 0: none)').setValue(120);
-    // Export's B-rep meshing...: its own Backend and Fallback (the viewer's kerne/smlib to start).
+    // Export's Meshing...: its own Backend and Fallback (the viewer's kerne/smlib to start).
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const waitFor = async (f) => { for (let i = 0; i < 600; i++) { const x = f(); if (x) return x; await frame(); } };
     const dialog = (key) => [...document.querySelectorAll('dialog.cv-dialog')].find((x) => x.dataset.key === key);
     const done = ctl('Export...').getValue().call(ctl('Export...').object);
     const d = await waitFor(() => dialog('export'));
-    d.querySelector('button[data-key=meshing]').click();
+    d.querySelector('.buttons button[value=meshing]').click();
     const m = await waitFor(() => dialog('exportMeshing'));
-    const select = (name) => [...m.querySelectorAll('.controller')].find((c) => c.querySelector('.name')
+    const select = (name, gui = m) => [...gui.querySelectorAll('.controller')].find((c) => c.querySelector('.name')
       ?.textContent === name).querySelector('select');
     const exported = [];
     for (const b of ['smlib', 'occt']) {
@@ -14943,14 +15174,18 @@ await check('fallback and timeout follow', async () => {
       s.dispatchEvent(new Event('change'));
       exported.push(b + '/' + select('Fallback').selectedOptions[0].textContent);
     }
-    m.querySelector('button[value=cancel]').click();
-    await waitFor(() => !dialog('exportMeshing'));
-    // (The target at the dialog's top level: B-rep meshing... opened again, its timeout analysis's.)
-    const t = d.querySelector('select[data-key=target]');
-    t.value = 'analysis';
+    // (Its Target: the timeout analysis's at once, and when Meshing... is opened again after OK.)
+    const t = select('Target');
+    t.value = 'Analysis';
     t.dispatchEvent(new Event('change'));
-    d.querySelector('button[data-key=meshing]').click();
+    const timeout = (gui) => [...gui.querySelectorAll('.controller')].find((c) => c.querySelector('.name')
+      ?.textContent === 'Timeout (s, 0: none)').querySelector('input').value;
+    exported.push(timeout(m));
+    m.querySelector('button.primary').click();
+    await waitFor(() => !dialog('exportMeshing'));
+    d.querySelector('.buttons button[value=meshing]').click();
     const m2 = await waitFor(() => dialog('exportMeshing'));
+    exported.push(select('Target', m2).value.toLowerCase());
     exported.push([...m2.querySelectorAll('.controller')].find((c) => c.querySelector('.name')?.textContent
       === 'Timeout (s, 0: none)').querySelector('input').value);
     m2.querySelector('button[value=cancel]').click();
@@ -14965,7 +15200,7 @@ await check('fallback and timeout follow', async () => {
     `Settings: ${j}`);
   expect(a.timeouts.join() === 'analysis/900,rendering/120,rendering/30,analysis/30,rendering/30',
     `Settings' timeout: ${j}`);
-  expect(a.exported.join() === 'smlib/kerne,occt/smlib,900' && a.viewer === 'kerne/smlib/rendering/120',
+  expect(a.exported.join() === 'smlib/kerne,occt/smlib,900,analysis,900' && a.viewer === 'kerne/smlib/rendering/120',
     `Export's meshing: ${j}`);
   return undefined;
 });
@@ -15248,9 +15483,10 @@ for (const file of ['as1.stp', 'as1.glb']) {
 }
 // Parity with kerne-cli under a target and its failing parts (the parity plan's phase 4): broken.stp (bug31292), one
 // part of five (#62) failing manufacturing. Exported as 3MF (manufacturing, its format's) with each choice of the
-// dialog's Parts failing the target, and as GLB with its Target set to manufacturing (rendering by default): the
-// same bytes as kerne-cli convert's --failing-parts and --manufacturing; refused, nothing written and the refusal
-// said in a dialog naming the part. (Each choice set: the dialog keeps the last for the page's next export.)
+// dialog's Parts failing the meshing target, and as GLB with Meshing...'s Target set to manufacturing (rendering by
+// default): the same bytes as kerne-cli convert's --failing-parts and --manufacturing; aborted, nothing written and
+// the refusal said in a dialog naming the part. (Each choice set: the dialog keeps the last for the page's next
+// export.)
 await check('parity with kerne-cli: target and failing parts', async () => {
   const asked = [{ format: '3mf', failing: 'leaveOut', cli: [] }, { format: '3mf', failing: 'write',
     cli: ['--failing-parts', 'write'] }, { format: '3mf', failing: 'refuse', cli: ['--failing-parts', 'refuse'] },
@@ -15278,9 +15514,9 @@ await check('parity with kerne-cli: target and failing parts', async () => {
       const set = (k, v) => { const x = d.querySelector('select[data-key=' + k + ']'); x.value = v;
         x.dispatchEvent(new Event('change')); };
       set('format', a.format);
-      const shown = { target: d.querySelector('select[data-key=target]').value,
+      const shown = { target: (await (${MESHING_SHOWN})(d, waitFor)).split(',')[0],
         failing: d.querySelector('select[data-key=failing]').value };
-      if (a.target) set('target', a.target);
+      if (a.target) await (${MESHING_TARGET})(d, waitFor, a.target);
       if (a.failing) set('failing', a.failing);
       d.querySelector('button.primary').click();
       const refusal = await Promise.race([done.then(() => undefined), waitFor(() => dialog('exportRefused'))]);
@@ -15319,14 +15555,15 @@ await check('parity with kerne-cli: target and failing parts', async () => {
   return undefined;
 });
 /**
- * Exports from the viewer and Copy as kerne-cli command's command for each, run as it reads (with what it saved beside
+ * Exports from the viewer and Copy CLI command's command for each, run as it reads (with what it saved beside
  * the model: the appearance file), on `file` opened with `query`: each `looks` set in turn (overrides by path, the
- * model's nodes as `pick` names them), each export (`format` and the dialog's choices: selects by key, boxes by key)
+ * model's nodes as `pick` names them), each export (`format` and the dialog's choices: selects by key, `target` by
+ * Meshing..., `meshingOff` the Meshing... checkboxes unticked by name, boxes by key)
  * for each. Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
  * (PARITY_PLANT as the other parity checks'.)
  */
 async function copiedParity(file: string, query: string, looks: string, exports: { format: string;
-  selects?: Record<string, string>; boxes?: Record<string, boolean> }[]) {
+  selects?: Record<string, string>; boxes?: Record<string, boolean>; meshingOff?: string[] }[]) {
   const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}${query}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
     const exp = ui.controls().find((c) => c.key === 'Export...');
@@ -15359,14 +15596,16 @@ async function copiedParity(file: string, query: string, looks: string, exports:
           const set = (k, v) => { const e = d.querySelector('select[data-key=' + k + ']'); e.value = v;
             e.dispatchEvent(new Event('change')); };
           set('format', x.format);
-          for (const [k, v] of Object.entries({ failing: 'leaveOut', ...x.selects })) set(k, v);
+          const { target, ...selects } = { failing: 'leaveOut', ...x.selects };
+          for (const [k, v] of Object.entries(selects)) set(k, v);
+          if (target || x.meshingOff) await (${MESHING_TARGET})(d, waitFor, target, x.meshingOff);
           for (const [k, v] of Object.entries(x.boxes ?? {})) {
             const box = d.querySelector('input[data-key=' + k + ']');
             if (box.checked !== v) box.click();
           }
           if (copy) {
             copied = undefined;
-            d.querySelector('button[data-key=copyCommand]').click();
+            d.querySelector('.buttons button[value=copyCommand]').click();
             await waitFor(() => copied);
             [...d.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
           } else {
@@ -15471,12 +15710,19 @@ await check('parity with kerne-cli: the copied command', async () => {
   const results = await copiedParity('as1.stp', '&heal=1&healOff=strayPole&profile=coarse', '[[]]', [
     { format: 'glb', selects: { target: 'manufacturing', failing: 'write', compression: 'none' } },
     { format: '3mf', selects: { unit: 'cm' }, boxes: { colorgroup: true } },
-    { format: 'obj', selects: { objUp: 'z' } }, { format: 'stl', selects: { stlEncoding: 'ascii' } }]);
+    { format: 'obj', selects: { objUp: 'z' } }, { format: 'stl', selects: { stlEncoding: 'ascii' } },
+    // (Thin meshes off, under rendering, where both apply; then oct16 alone off under manufacturing. The target set
+    // each time: an export's is kept for the page's later ones.)
+    { format: 'glb', selects: { target: 'rendering', compression: 'none' },
+      meshingOff: ['Compact normals', 'Compact positions'] },
+    { format: 'glb', selects: { target: 'manufacturing', compression: 'none' }, meshingOff: ['Compact normals'] }]);
   const j = JSON.stringify(results);
   // (Each choice in its command.)
   const asked = [/--gltf-compression none --target manufacturing --failing-parts write/, /--3mf-colorgroup --unit cm/,
-    /--obj-up z/, /--stl-ascii/];
-  expect(results.length === 4 && results.every((x, k) => asked[k]!.test(x.command) && /--profile coarse/.test(x.command)
+    /--obj-up z/, /--stl-ascii/, /--no-oct-normals --no-quantize-positions/, /--no-oct-normals/];
+  expect(!/--no-quantize-positions/.test(results[5]?.command ?? '') && !results.slice(0, 4).some((x) =>
+    /--no-oct|--no-quantize/.test(x.command)), `the thin options only where off and they apply: ${j}`);
+  expect(results.length === 6 && results.every((x, k) => asked[k]!.test(x.command) && /--profile coarse/.test(x.command)
     && /--heal-off strayPole/.test(x.command)), `the choices in the commands: ${j}`);
   expect(results.every((x) => x.code === 0 && x.same), `the same bytes as kerne-cli's: ${j}`);
   return undefined;

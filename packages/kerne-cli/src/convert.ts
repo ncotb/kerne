@@ -21,7 +21,7 @@ import { Readable, type Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTessellator,
   MESH_PROFILE_NAMES, MESH_PROFILES, meshDeflections, meshProfileOf, partInstances, LENGTH_UNITS, poolTidier,
-  TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
+  poolThinner, TARGET_NAMES, TARGETS, targetTimeoutMs, coded,
   chooseFileMeshes, judgeFileMeshes, judgeMeshJob, measureScene, type MeshJudger, poolJudge, poolMeasurer,
   tessellateScene,
   type Criterion, type Deflections,
@@ -29,7 +29,7 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   type AppearanceFile, otherModel, readAppearance, type TreeNodeRef,
   type ExportView, hasCode, type LengthUnitName,
   type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
-    type WorkTimes } from '@ncotb/cad-scene';
+    type Thinner, type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { DEFAULT_IMPORT_CHOICES, formatOf, type ImportChoices, importModel, INPUT_FORMAT_NAMES, INPUT_FORMATS,
   type InputFormat, type ModelInput, resourcesNamed, withImportChoices } from '@ncotb/importers';
@@ -42,7 +42,8 @@ import { healImported, importStep } from '@ncotb/step-import';
 import { KEEP_FAILING, MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { readStep, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-parser';
 import { CachedTessellator, FileStore, DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
-import { DEFAULT_TIMEOUT_MS, KernePool, type ModuleBuilds, oracleHere, PooledTessellator, poolTriage }
+import { DEFAULT_TIMEOUT_MS, KernePool, type ModuleBuilds, oracleHere, PooledTessellator, poolTriage,
+  withOracleVersion }
   from '@ncotb/kerne-workers';
 import { triageJob } from '@ncotb/kerne-workers/triage-job';
 import { exportStep, StepTessellator, type StepSchema } from '@ncotb/step-export';
@@ -201,7 +202,7 @@ type ConvertOption = 'with-edges' | 'with-curves' | 'unlit-lines' | 'double-side
 const BREP_OPTIONS = ['backend', 'fallback', 'min-angle', 'cap-ceiling', 'keep-failing', 'run-as', 'profile',
   ...MESH_PROFILE_NAMES, 'deflection', 'angular-deflection', 'edge-angular-deflection', 'with-edges', 'heal',
   'no-heal', 'heal-on', 'heal-off', 'heal-fit', 'timeout', 'cache', 'cache-size', 'encoding',
-  'no-repair-nested-edges'] as const;
+  'no-repair-nested-edges', 'no-oct-normals', 'no-quantize-positions'] as const;
 
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
@@ -231,7 +232,10 @@ class WithOptions implements Tessellator {
 }
 
 
-/** A backend run on this thread, its info naming this thread's cad-geom and cad-oracle builds besides its own. */
+/**
+ * A backend run on this thread, its info naming this thread's cad-geom and cad-oracle builds besides its own, and its
+ * version the area oracle's after its own, as a pool's worker names it (withOracleVersion).
+ */
 class WithBuilds implements Tessellator {
   private readonly inner: Tessellator;
   private readonly builds: Record<string, 'native' | 'wasm'>;
@@ -239,7 +243,10 @@ class WithBuilds implements Tessellator {
     this.inner = inner;
     this.builds = builds;
   }
-  get info() { return { ...this.inner.info, builds: { ...this.inner.info.builds, ...this.builds } }; }
+  get info() {
+    return { ...this.inner.info, version: withOracleVersion(this.inner.info.version),
+      builds: { ...this.inner.info.builds, ...this.builds } };
+  }
   init(opts?: Record<string, unknown>) { return this.inner.init(opts); }
   tessellate(...a: Parameters<Tessellator['tessellate']>) { return this.inner.tessellate(...a); }
   dispose() { this.inner.dispose(); }
@@ -312,6 +319,12 @@ ${PROFILE_LINES}
       --edge-angular-deflection <deg>
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
+      --no-oct-normals     keep the meshes' normals as 32-bit floats (default: 16 bits a normal, oct16, at most
+                           about 0.64 degrees off; every target)
+      --no-quantize-positions
+                           keep the meshes' positions as 32-bit floats (default under the rendering target: each
+                           part's on a 16-bit grid where its error is within an eighth of the deflection); no
+                           effect under the other targets, whose positions are always floats
       --unit <mm|cm|m|in|ft>
                            the length unit written (default: STEP and 3MF the source's, else mm; glTF and OBJ m,
                            their convention, which other readers assume whatever is written; STL mm)
@@ -559,6 +572,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
         'angular-deflection': { type: 'string' },
         'edge-angular-deflection': { type: 'string' },
         'with-edges': { type: 'boolean', default: false },
+        'no-oct-normals': { type: 'boolean', default: false },
+        'no-quantize-positions': { type: 'boolean', default: false },
         'with-curves': { type: 'boolean', default: false },
         'unlit-lines': { type: 'boolean', default: false },
         'double-sided': { type: 'boolean', default: false },
@@ -915,6 +930,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   // The first backend's pool, which heals too, and tidies the results (the fallback's and tessellateScene's).
   let pool: KernePool | undefined;
   let tidier: Tidier | undefined;
+  let thinner: Thinner | undefined;
   // Where each part's mesh is triaged: the first backend's pool, else (--workers 0) here, tess-kerne counting either
   // way.
   let triage: typeof triageJob = triageJob;
@@ -963,6 +979,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     // hold up the others' dispatch; a part whose tidy fails or times out there fails.)
     if (pool) {
       tidier = poolTidier(pool, import.meta.resolve('@ncotb/cad-scene'));
+      thinner = poolThinner(pool, import.meta.resolve('@ncotb/cad-scene'));
       triage = poolTriage(pool, import.meta.resolve('@ncotb/kerne-workers/triage-job'));
     }
     if (fallback) {
@@ -1029,7 +1046,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   const [m] = await Promise.allSettled([!tess ? Promise.resolve(undefined) : tessellateScene(scene, tess, {
     ...deflections, ...(minAngle !== undefined ? { minAngle } : {}), edges: o['with-edges'],
     concurrency: Math.max(1, workers), target: target!, keepFailingFaces, forExport: true, parts,
-    ...(tidier ? { tidier } : {}), triage,
+    ...(tidier ? { tidier } : {}), ...(thinner ? { thinner } : {}), triage,
+    octNormals: !o['no-oct-normals'], quantizePositions: !o['no-quantize-positions'],
     onPart: (_p, _m, done, total) => {
       told.meshed = done, told.meshing = total;
       tell();

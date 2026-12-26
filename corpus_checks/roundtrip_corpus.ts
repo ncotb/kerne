@@ -37,7 +37,7 @@
 import fs from 'node:fs';
 import { exportView, hasCode, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, partInstances,
   placedName, pruneView, tessellateScene, validate, viewDifferences, type ExportView, type ExportNode, type Mat4,
-  type PartRef, type Scene } from '../packages/cad-scene/src/index.ts';
+  type PartRef, type Scene, fatMesh } from '../packages/cad-scene/src/index.ts';
 import { import3mf } from '../packages/3mf-import/src/index.ts';
 import { threemf, type ThreeMfOptions } from '../packages/3mf-export/src/index.ts';
 import { glb, type GltfOptions } from '../packages/gltf-export/src/index.ts';
@@ -174,8 +174,8 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
   if (!plant) return false;
   const part = s.parts.find((p) => p.meshForExport?.indices.length);
   if (plant === 'move' && part) {
-    const m = part.meshForExport!;
-    m.positions![m.indices[0]! * 3] = m.positions![m.indices[0]! * 3]! + Math.max(1, 10 * compares.tolerance);
+    const m = part.meshForExport = fatMesh(part.meshForExport!);
+    m.positions[m.indices[0]! * 3] = m.positions[m.indices[0]! * 3]! + Math.max(1, 10 * compares.tolerance);
     return true;
   }
   if (plant === 'colour' && s.materials[0]) {

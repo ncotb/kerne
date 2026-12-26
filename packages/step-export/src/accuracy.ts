@@ -4,7 +4,7 @@
 // the true worst. The chordal deviation takes each face's edges too (crit-edge-distance): the faces' own distance
 // leaves out their boundary's sides, which lie along the edges' polylines.
 
-import { CHECK, edgesByFace, IdMap, type Mesh } from '@ncotb/cad-scene';
+import { CHECK, edgesByFace, IdMap, type Mesh, positionError } from '@ncotb/cad-scene';
 
 /** Accuracy parameters in millimetres and radians, each absent where not proven or not positive. */
 export interface MeshAccuracy {
@@ -21,7 +21,8 @@ export interface MeshAccuracy {
  * crit-angle's worst where measured or bounded (records.ts's CHECK), the chordal deviation with its edges' polylines'
  * (crit-edge-distance's, each measured or bounded: none recorded, or any edge of it not, proves none), and the longest
  * edge. Each is the worst over the faces, and absent if a face written has no record, no such value, or the result
- * isn't positive.
+ * isn't positive. The chordal deviation adds the mesh's grid's error (positionError): the records were measured
+ * before its positions were moved to the grid.
  */
 export function measuredAccuracy(mesh: Mesh): MeshAccuracy {
   const rec = mesh.faceTriageRecords;
@@ -71,6 +72,7 @@ export function measuredAccuracy(mesh: Mesh): MeshAccuracy {
     at = Math.max(at, f.start + f.count);
   }
   if (at < mesh.indices.length) return {};
+  if (chordal !== undefined) chordal += positionError(mesh.tessParams);
   return { ...(chordal! > 0 ? { chordal } : {}), ...(angular! > 0 ? { angular } : {}),
     ...(edge! > 0 ? { maximumEdge: edge } : {}) };
 }

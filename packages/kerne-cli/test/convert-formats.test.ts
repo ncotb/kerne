@@ -106,7 +106,8 @@ test('convert: the B-rep options refused with mesh input; STL\'s and OBJ\'s opti
   for (const [args, option] of [[['-d', '0.1'], 'deflection'], [['--heal'], 'heal'], [['--no-heal'], 'no-heal'],
     [['-b', 'kerne'], 'backend'], [['--fine'], 'fine'], [['--cache', dir], 'cache'], [['--with-edges'], 'with-edges'],
     [['--encoding', 'gbk'], 'encoding'], [['--timeout', '3'], 'timeout'],
-    [['--no-repair-nested-edges'], 'no-repair-nested-edges']] as [string[], string][]) {
+    [['--no-repair-nested-edges'], 'no-repair-nested-edges'], [['--no-oct-normals'], 'no-oct-normals'],
+    [['--no-quantize-positions'], 'no-quantize-positions']] as [string[], string][]) {
     assert.deepEqual(refusal(await run([files['3mf'], '-o', out, ...args])),
       [1, 'needsBrep', { option, format: '3mf' }], option);
   }

@@ -108,6 +108,25 @@ test('a file mesh\'s tessParams: no looser than the limits in effect (finer or e
   assert.equal(q.meshForManufacturing, m);
 });
 
+test('a file mesh whose tessParams give a position grid\'s step fills the rendering slot alone; oct16 normals '
+  + 'refuse no target', async () => {
+  for (const brep of [true, false]) {
+    for (const target of ['rendering', 'manufacturing', 'analysis'] as const) {
+      const slot = ({ rendering: 'meshForRendering', manufacturing: 'meshForManufacturing',
+        analysis: 'meshForAnalysis' } as const)[target];
+      const grid = { ...fileMesh(1), tessParams: { ...params(0.1, 15), positionStep: 0.001 } };
+      const p = part([grid], brep);
+      await chooseFileMeshes(sceneOf([p]), { target, ...LIMITS });
+      assert.equal(p[slot], target === 'rendering' ? grid : undefined, `${brep} ${target}`);
+      // The finer mesh without a grid chosen over the coarser on one.
+      const fine = { ...fileMesh(4), tessParams: { ...params(0.1, 15), octNormals: true } };
+      const q = part([{ ...grid }, fine], brep);
+      await chooseFileMeshes(sceneOf([q]), { target, ...LIMITS });
+      assert.equal(q[slot], target === 'rendering' ? q.meshesFromFile![0] : fine, `${brep} ${target} both`);
+    }
+  }
+});
+
 test('a face triage would send to the fallback disqualifies: under analysis a warning too, under rendering not',
   async () => {
   // 0.15 mm against 0.1: past the limit, short of the error level.

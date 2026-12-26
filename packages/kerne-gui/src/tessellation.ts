@@ -85,6 +85,13 @@ export interface TessellationSettings {
    */
   keepFailing: boolean;
   /**
+   * Thin meshes (cad-scene's thin-mesh.ts): each mesh's normals held as oct16, 2 bytes a vertex (tessellateScene's
+   * octNormals), and under the rendering target its positions on a 16-bit grid where the grid's error is within
+   * GRID_FRACTION of the part's deflection (quantizePositions). Absent (an older recording's): off.
+   */
+  octNormals: boolean;
+  quantizePositions: boolean;
+  /**
    * The importers' choices (@ncotb/importers' ImportChoices, kerne-cli convert's --no-drop-degenerate,
    * --no-repair-nested-edges, --crease-angle): read as the file is, so a change takes loading it again.
    */
@@ -143,7 +150,7 @@ export { TARGET_NAMES };
 /** The default target, and an older recording's (from before there was one). */
 export const TARGET: TargetName = 'rendering';
 
-/** cad-scene's module in the pool's workers: the key the viewer's tess-worker.ts gives it (for its tidyJob). */
+/** cad-scene's module in the pool's workers: the key the viewer's tess-worker.ts gives it (its tidyJob, thinJob). */
 export const TIDY_MODULE = '@ncotb/cad-scene';
 
 /** kerne-workers' triage job in the pool's workers: the key tess-worker.ts gives it (poolTriage's module). */
@@ -189,7 +196,8 @@ export function defaultSettings(profile: MeshProfile): TessellationSettings {
     cache: true,
     timeout: defaultTimeout(TARGET),
     heal: HEAL_BY_DEFAULT, healFixes: defaultFixes(), healFit: PCURVE_FIT_TOLERANCE,
-    minAngle: DEFAULT_MIN_ANGLE_DEGREES, keepFailing: false, ...DEFAULT_IMPORT_CHOICES };
+    minAngle: DEFAULT_MIN_ANGLE_DEGREES, keepFailing: false, octNormals: true, quantizePositions: true,
+    ...DEFAULT_IMPORT_CHOICES };
 }
 
 /** The importers' choices of settings (an older recording's without them: the importers' defaults). */
@@ -216,6 +224,15 @@ export function minAngleOf(s: Pick<TessellationSettings, 'backend' | 'fallback'>
   'minAngle'>>): number | undefined {
   if (!usesKerne(s) || s.minAngle === undefined || s.minAngle === DEFAULT_MIN_ANGLE_DEGREES) return undefined;
   return s.minAngle * Math.PI / 180;
+}
+
+/**
+ * The thin meshes the settings ask of tessellateScene: oct16 normals, and positions on a grid only under the
+ * rendering target (tessellateScene quantizes under no other); each absent (an older recording's) off.
+ */
+export function thinOf(s: Partial<Pick<TessellationSettings, 'octNormals' | 'quantizePositions' | 'target'>>):
+  { octNormals: boolean; quantizePositions: boolean } {
+  return { octNormals: !!s.octNormals, quantizePositions: !!s.quantizePositions && targetOf(s) === 'rendering' };
 }
 
 /** Whether tess-kerne's debugging switch is on and tess-kerne meshes. */

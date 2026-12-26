@@ -130,6 +130,9 @@ export interface MeshedWith {
   /** tess-kerne's smallest angle (degrees) and its debugging switch (each read only where tess-kerne meshed). */
   minAngle: number;
   keepFailing: boolean;
+  /** Thin meshes (absent: an older recording's, off). */
+  octNormals?: boolean;
+  quantizePositions?: boolean;
   /** What the meshes were judged for (absent: an older recording's, the rendering target). */
   target?: TessellationSettings['target'];
   /** The importers' choices the file was read with (absent: an older recording's, their defaults). */
@@ -141,10 +144,11 @@ export interface MeshedWith {
 /** The settings' MeshedWith (copies). */
 export function meshedWithOf(s: TessellationSettings): MeshedWith {
   const { backend, fallback, profile, linearDeflection, angularDeflection, edgeAngularDeflection, timeout, heal,
-    healFixes, healFit, minAngle, keepFailing, target, dropDegenerate, repairNestedEdges, creaseAngle } = s;
+    healFixes, healFit, minAngle, keepFailing, octNormals, quantizePositions, target, dropDegenerate, repairNestedEdges,
+    creaseAngle } = s;
   return { backend, fallback, profile, linearDeflection, angularDeflection, edgeAngularDeflection, timeout, heal,
-    healFixes: { ...healFixes }, healFit, minAngle, keepFailing, target, dropDegenerate, repairNestedEdges,
-    creaseAngle };
+    healFixes: { ...healFixes }, healFit, minAngle, keepFailing, octNormals, quantizePositions, target, dropDegenerate,
+    repairNestedEdges, creaseAngle };
 }
 
 /** How long zoom all, zoom selected and the views take to get there, in milliseconds. */

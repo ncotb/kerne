@@ -19,7 +19,9 @@ export interface Exported {
   chunks: (string | Uint8Array)[];
   bin?: Uint8Array;
   diagnostics: Diagnostic[];
-  /** Parts failing the target, the export refused (ExportRequest's `failing`): nothing written, `chunks` empty. */
+  /**
+   * Parts failing the meshing target, the export aborted (ExportRequest's `failing`): nothing written, `chunks` empty.
+   */
   refused?: boolean;
 }
 

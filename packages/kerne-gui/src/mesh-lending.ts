@@ -9,8 +9,8 @@
 import type { Mesh, Part } from '@ncotb/cad-scene';
 
 /** A mesh's typed arrays: what moves between the threads (the rest, metadata, stays on each side). */
-export const MESH_ARRAYS = ['positions', 'normals', 'indices', 'splitOf', 'edgePositions', 'curvePositions', 'points',
-  'faceOutlinePositions', 'defectEdgePositions'] as const;
+export const MESH_ARRAYS = ['positions', 'quantizedPositions', 'normals', 'octNormals', 'indices', 'splitOf',
+  'edgePositions', 'curvePositions', 'points', 'faceOutlinePositions', 'defectEdgePositions'] as const;
 
 /** A mesh's arrays, by name, as they move between the threads. */
 export type MeshArrays = Partial<Pick<Mesh, typeof MESH_ARRAYS[number]>>;
@@ -52,8 +52,11 @@ function standIn(length: number, bytes: number): never {
   return s as never;
 }
 
-/** Whether a mesh's arrays are lent (its positions a stand-in). */
-export const isLentMesh = (mesh: Mesh) => mesh.positions !== undefined && standIns.has(mesh.positions);
+/** Whether a mesh's arrays are lent (its positions, float or on its grid, a stand-in). */
+export const isLentMesh = (mesh: Mesh) => {
+  const p = mesh.positions ?? mesh.quantizedPositions;
+  return p !== undefined && standIns.has(p);
+};
 
 /** The distinct buffers of arrays, to transfer. */
 export function arrayBuffers(arrays: readonly MeshArrays[]): ArrayBuffer[] {

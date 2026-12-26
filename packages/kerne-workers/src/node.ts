@@ -11,7 +11,7 @@ export { DEFAULT_CPU_POLL_MS, DEFAULT_MAX_MEMORY_BYTES, DEFAULT_TIMEOUT_MS, defa
   PooledTessellator, raisedLimits,
   type RequestTimes, type RunOptions, type TessellateLimits } from './pool.ts';
 export type { BackendSpec, JobSpec, KerneWorker, ModuleBuilds } from './protocol.ts';
-export { NO_BACKEND, oracleHere } from './serve.ts';
+export { NO_BACKEND, oracleHere, withOracleVersion } from './serve.ts';
 export { poolCounter, poolTriage, TRIAGE_JOB_EXPORT, type TriageRunner } from './triage.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 

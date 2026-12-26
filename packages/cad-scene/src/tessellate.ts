@@ -28,7 +28,7 @@ import { type CountExpected, type ExpectedFrom, reportedCounts, type Triage, tri
   triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
-import { fatMesh, thinMesh } from './thin-mesh.ts';
+import { fatMesh, type Thinner, thinMesh } from './thin-mesh.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 import { partMeter, spanOf } from './work.ts';
 import { describeWires, missingWires, noneMissing } from './wires.ts';
@@ -167,16 +167,25 @@ export interface TessellateOptions {
    */
   tidier?: Tidier;
   /**
-   * Store each mesh's normals as oct16 (Mesh.octNormals, about 0.64 degrees off at worst), the mesh made thin
-   * (thinMesh: its triangles also reordered for the vertex cache, its indices 16 bits where they fit). Default false.
+   * Store each mesh's normals as oct16 (Mesh.octNormals, about 0.64 degrees off at worst). Default true. Every mesh
+   * is made thin whatever this says (thinMesh: its triangles reordered for the vertex cache, its vertices renumbered
+   * in order of first use, its indices 16 bits where they fit); this and `quantizePositions` choose only the lossy
+   * parts.
    */
   octNormals?: boolean;
   /**
    * Under the rendering target, move each mesh's positions to a 16-bit grid (Mesh.quantizedPositions) where its error
-   * is within GRID_FRACTION of the part's linear deflection (thin.ts), the mesh made thin as with `octNormals`.
-   * Default false; other targets keep float positions.
+   * is within GRID_FRACTION of the part's linear deflection (thin.ts), dropping the triangles it collapses; its
+   * tessParams.positionStep the grid's step, positionError what that adds to the records' distances. Default true;
+   * other targets keep float positions.
    */
   quantizePositions?: boolean;
+  /**
+   * Where each mesh is made thin (a Thinner, thin-mesh.ts: poolThinner, in a pool's workers under its limits): there,
+   * a part whose thinning fails or times out fails, an error saying so (`tessellation.failed`, its data's `thinning`),
+   * and is never thinned on this thread instead. Without one, on this thread. The same output either way.
+   */
+  thinner?: Thinner;
   /** Called after each part, in the order parts finish, for progress reporting. */
   onPart?: (part: number, mesh: Mesh | undefined, done: number, total: number) => void;
   /**
@@ -692,8 +701,6 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       diagnostics, source, part.measures);
     const box = mesh && meshBox(mesh);
     if (box) mesh!.box = box;
-    const t1 = performance.now();
-    part.work = { ...part.work, mesh: spanOf(meter, t0, t1, back === undefined ? 0 : t1 - back) };
     // The mesh's facts (its sourceBrepHash set with it), so `onPart` sees them.
     if (mesh) {
       mesh.provenance = 'tessellated', mesh.tessParams = params;
@@ -705,10 +712,30 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       if (expectedFromOf[k]) mesh.expectedFrom = expectedFromOf[k];
     }
     // Made thin last: everything above reads the mesh's arrays plain.
-    if (mesh && (opts.octNormals || opts.quantizePositions)) {
-      mesh = thinMesh(mesh, { octNormals: opts.octNormals ?? false,
-        ...(opts.quantizePositions && target.name === 'rendering' ? { quantizeWithin: lin } : {}) });
+    // (By the thinner where there is one; its failure the part's, as a tidy's is.)
+    if (mesh) {
+      const tr = { mesh, options: { octNormals: opts.octNormals ?? true,
+        ...((opts.quantizePositions ?? true) && target.name === 'rendering' ? { quantizeWithin: lin,
+          ...(opts.dropDegenerate === false ? { keepCollapsed: true } : {}) } : {}) } };
+      try {
+        mesh = opts.thinner ? await opts.thinner(tr, meter) : thinMesh(tr.mesh, tr.options);
+      } catch (e) {
+        if (poolErrorIs(e, 'disposed')) {
+          if (opts.signal?.aborted) return;
+          throw e;
+        }
+        diagnostics.push({ ...coded('error', 'tessellation.failed', { ...thrownData(e as Error), thinning: true }),
+          ...(source ? { source } : {}) });
+        mesh = undefined;
+      }
+      // The grid moves points by up to half a step: the box of the points as they now are.
+      if (mesh?.quantizedPositions) {
+        const moved = meshBox(mesh);
+        if (moved) mesh.box = moved;
+      }
     }
+    const t1 = performance.now();
+    part.work = { ...part.work, mesh: spanOf(meter, t0, t1, back === undefined ? 0 : t1 - back) };
     found[k] = mesh;
     opts.onPart?.(i, mesh, ++done, todo.length);
   };

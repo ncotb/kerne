@@ -3,13 +3,24 @@
 // thin.ts); and the accessors that give any mesh's arrays as plain ones, for the consumers that need them. A decoded
 // copy is the caller's to drop: hold it only while the part is written or judged.
 
-import type { Mesh } from './scene.ts';
+import { PoolError } from './errors.ts';
+import type { Mesh, TessellationParameters } from './scene.ts';
 import { type SplitClasses, splitAfterCollapse, splitAfterRenumber, withSplit } from './split.ts';
-import { dequantizePositions, dropCollapsed, firstUseOrder, gridAdmits, narrowIndices, octDecode, octEncode,
+import type { WorkMeter } from './tessellator.ts';
+import { dequantizePositions, dropCollapsed, firstUseOrder, gridAdmits, gridError, narrowIndices, octDecode, octEncode,
   permuteVertices, positionGrid, quantizePositions, renumberIndices, reorderForCache } from './thin.ts';
 
 /** A mesh with plain arrays: float positions, 32-bit indices (fatMesh's). */
 export type PlainMesh = Mesh & { positions: Float32Array; indices: Uint32Array };
+
+/**
+ * The farthest a tessellated mesh's positions can lie from where they were made: its grid's error (gridError, half
+ * `params.positionStep` on each axis), 0 for float positions or no params. Its faceTriageRecords were measured before
+ * the grid: what reports a mesh's distance from its faces from them adds this.
+ */
+export function positionError(params: Pick<TessellationParameters, 'positionStep'> | undefined): number {
+  return params?.positionStep ? gridError({ step: params.positionStep }) : 0;
+}
 
 /** A mesh's positions as floats (3 numbers a vertex, minus its origin): its own array where it holds them so. */
 export function floatPositions(mesh: Pick<Mesh, 'positions' | 'quantizedPositions' | 'quantization'>): Float32Array {
@@ -44,14 +55,16 @@ export interface ThinOptions {
    * GRID_FRACTION of it (gridAdmits); absent: positions kept as floats.
    */
   quantizeWithin?: number;
+  /** Keep the triangles the grid collapses rather than dropping them (tessellateScene's `dropDegenerate: false`). */
+  keepCollapsed?: boolean;
 }
 
 /**
  * A mesh made thin: positions quantized where `options.quantizeWithin` admits the grid (the triangles it collapses
- * dropped, the classes by topology joined across them), normals as oct16 unless `options.octNormals` is false, each
- * face's triangles reordered for the vertex cache, vertices renumbered in order of first use (normals and classes
- * with them), indices narrowed where they fit. Its tessParams, where it has them, say what was done. Arrays already
- * thin are kept as they are; the mesh given is left as it is.
+ * dropped unless `options.keepCollapsed`, the classes by topology joined across them), normals as oct16 unless
+ * `options.octNormals` is false, each face's triangles reordered for the vertex cache, vertices renumbered in order
+ * of first use (normals and classes with them), indices narrowed where they fit. Its tessParams, where it has them,
+ * say what was done. Arrays already thin are kept as they are; the mesh given is left as it is.
  */
 export function thinMesh(mesh: Mesh, options: ThinOptions = {}): Mesh {
   const nv = vertexCount(mesh);
@@ -63,8 +76,8 @@ export function thinMesh(mesh: Mesh, options: ThinOptions = {}): Mesh {
     if (gridAdmits(grid, options.quantizeWithin)) {
       quantized = quantizePositions(positions, grid);
       quantization = grid;
-      const kept = dropCollapsed(indices, faces, quantized);
-      if (kept.dropped.length) {
+      const kept = options.keepCollapsed ? undefined : dropCollapsed(indices, faces, quantized);
+      if (kept?.dropped.length) {
         classes = splitAfterCollapse(classes, dequantizePositions(quantized, grid), indices, kept.dropped);
         faces = faces.map((f, k) => ({ ...f, start: kept.faces[k]!.start, count: kept.faces[k]!.count }));
         indices = kept.indices;
@@ -104,4 +117,49 @@ export function fatMesh(mesh: Mesh): PlainMesh {
   const normals = floatNormals(mesh);
   if (normals) out.normals = normals;
   return out;
+}
+
+/** A thinning request: a part's mesh as tessellateScene made it, and what thinMesh is to do with it. */
+export interface ThinRequest {
+  /** The mesh, plain (thinJob makes it thin). */
+  mesh: Mesh;
+  /** thinMesh's options. */
+  options: ThinOptions;
+}
+
+/** Makes a mesh thin somewhere (thinJob's work, the same output); rejects where it fails or times out there. */
+export type Thinner = (req: ThinRequest, meter?: WorkMeter) => Promise<Mesh>;
+
+/** thinMesh as a pool's job (kerne-workers' `run`). */
+export function thinJob(req: ThinRequest): Mesh {
+  return thinMesh(req.mesh, req.options);
+}
+
+/** What poolThinner needs of a pool: kerne-workers' KernePool, its `run` and its limits. */
+export interface ThinRunner {
+  /** Runs `job`'s export on `input` in a worker under the given limits, resolving to its output. */
+  run<T>(job: { module: string; export: string }, input: unknown,
+    opts?: { meter?: WorkMeter; timeoutMs?: number; cpuTimeoutMs?: number }): Promise<T>;
+  /** Its requests' limit on wall time (ms, 0 none), which a thinning runs under too. */
+  readonly timeoutMs?: number;
+  /** Its requests' limit on CPU time (ms, 0 none), which a thinning runs under too. */
+  readonly cpuTimeoutMs?: number;
+}
+
+/**
+ * A Thinner running thinJob in `pool`'s workers under the pool's limits; `module` the specifier the workers import
+ * cad-scene by (as poolTidier's). Its errors are the pool's PoolErrors, code and fields kept, their messages naming
+ * the thinning; tessellateScene fails the part on one, never thinning it on the calling thread instead.
+ */
+export function poolThinner(pool: ThinRunner, module: string): Thinner {
+  const job = { module, export: 'thinJob' };
+  return (req, meter) => pool.run<Mesh>(job, req, { ...(meter ? { meter } : {}),
+    ...(pool.timeoutMs ? { timeoutMs: pool.timeoutMs } : {}), ...(pool.cpuTimeoutMs ? { cpuTimeoutMs:
+    pool.cpuTimeoutMs } : {}) }).catch((e: unknown) => {
+    if (!(e instanceof PoolError)) {
+      throw new PoolError(`thinning failed: ${e instanceof Error ? e.message : e}`, 'jobFailed', { job: job.export });
+    }
+    throw new PoolError(e.code === 'timeout' || e.code === 'cpuTimeout' ? `thinning timed out after ${e.timeoutMs} ms`
+      + `${e.code === 'cpuTimeout' ? ' of CPU time' : ''}` : `thinning failed: ${e.message}`, e.code, e);
+  });
 }

@@ -2,9 +2,10 @@
 // versions on a line of their own: a version names its modules too), what it was made with (its tessParams), the faces
 // withheld, the accuracy the file states, what its records measured over its faces (the worst distance and angle off
 // the exact surfaces, and how each was found), and whether the part's measures are of the model it was made from; for
-// one face, its own row of the records. Millimetres and degrees; ASCII only.
+// one face, its own row of the records. Millimetres and degrees; ASCII only. A mesh on a grid (16-bit positions) was
+// judged before it was put on it, so its distances are said with the grid's worst error added (positionError).
 
-import { CHECK, type Measures, type Mesh } from '@ncotb/cad-scene';
+import { CHECK, positionError, type Measures, type Mesh } from '@ncotb/cad-scene';
 
 const num = (n: number) => n.toLocaleString('en-US');
 const mm = (x: number) => x.toLocaleString('en-US', { maximumSignificantDigits: 3 });
@@ -45,7 +46,9 @@ export function meshLines(mesh: Mesh, files: readonly Mesh[] = [], measures?: Me
   if (p) {
     out.push(`Made for ${p.target}: deflection ${mm(p.deflectionLimitMillimeters)} mm, surface angle `
       + `${deg(p.surfaceAngleLimitDegrees)} deg, edge angle ${deg(p.edgeAngleLimitDegrees)} deg, smallest corner `
-      + `${deg(p.minTriCornerLimitDegrees)} deg${p.keepFailingFaces ? ', faces in error kept' : ''}`);
+      + `${deg(p.minTriCornerLimitDegrees)} deg${p.keepFailingFaces ? ', faces in error kept' : ''}`
+      + `${p.octNormals ? ', oct16 normals' : ''}${p.positionStep ? `, positions on a ${mm(p.positionStep)} mm grid`
+        : ''}`);
   }
   if (mesh.withheldFaces?.length) {
     out.push(`Withheld: ${plural(mesh.withheldFaces.length, 'face')} in error${p ? ` under ${p.target}` : ''}`);
@@ -57,7 +60,7 @@ export function meshLines(mesh: Mesh, files: readonly Mesh[] = [], measures?: Me
   }
   const r = mesh.faceTriageRecords;
   if (r && r.entityId.length) {
-    out.push(worstLine('Off the surfaces', r.maxSurfaceDeflectionMillimeters, r.deflectionCheck, (x) => `${mm(x)} mm`));
+    out.push(worstLine('Off the surfaces', r.maxSurfaceDeflectionMillimeters, r.deflectionCheck, offBy(mesh)));
     out.push(worstLine('Normals off the surfaces', r.maxSurfaceAngleDeviationDegrees, r.surfaceAngleCheck,
       (x) => `${deg(x)} deg`));
   } else if (r) out.push('Judged: no faces named (the file names none)');
@@ -67,6 +70,12 @@ export function meshLines(mesh: Mesh, files: readonly Mesh[] = [], measures?: Me
       : 'Measures: of another model than this mesh\'s (healed since, or not yet)');
   }
   return out;
+}
+
+/** A distance off the surface as said: the grid's worst error added where the mesh is on one. */
+function offBy(mesh: Mesh): (x: number) => string {
+  const grid = positionError(mesh.tessParams);
+  return grid ? (x) => `${mm(x + grid)} mm, the grid's ${mm(grid)} mm in it` : (x) => `${mm(x)} mm`;
 }
 
 /** The worst of a record's values over the faces that have one, and how many faces found it each way. */
@@ -89,7 +98,7 @@ export function faceRecordLines(mesh: Mesh | undefined, face: number): string[] 
   if (k < 0) return [];
   const value = (x: number, check: number, unit: (v: number) => string) =>
     `${Number.isFinite(x) ? unit(x) : 'none'} (${HOW[check] ?? 'unknown'})`;
-  return [`Off its surface: ${value(r.maxSurfaceDeflectionMillimeters[k]!, r.deflectionCheck[k]!,
-    (x) => `${mm(x)} mm`)}`, `Normals off its surface: ${value(r.maxSurfaceAngleDeviationDegrees[k]!,
+  return [`Off its surface: ${value(r.maxSurfaceDeflectionMillimeters[k]!, r.deflectionCheck[k]!, offBy(mesh!))}`,
+    `Normals off its surface: ${value(r.maxSurfaceAngleDeviationDegrees[k]!,
     r.surfaceAngleCheck[k]!, (x) => `${deg(x)} deg`)}`];
 }
