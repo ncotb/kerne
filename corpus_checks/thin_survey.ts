@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { deflectionFor, meshDeflections, modelSize, TARGETS, tessellateScene, type Mesh }
+import { deflectionFor, floatPositions, meshDeflections, modelSize, TARGETS, tessellateScene, type Mesh }
   from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -64,7 +64,7 @@ const bytesNow = (s: Sums) => 28 * s.vertices + 12 * s.triangles;
 
 /** A part mesh's sums. `lin`: its linear deflection, mm. */
 function survey(mesh: Mesh, lin: number): Sums {
-  const s = sums(), p = mesh.positions, ix = mesh.indices;
+  const s = sums(), p = floatPositions(mesh), ix = mesh.indices;
   const nv = p.length / 3, nt = ix.length / 3;
   s.parts = 1; s.triangles = nt; s.vertices = nv; s.faces = mesh.faces.length;
   s.lineVertices = ((mesh.edgePositions?.length ?? 0) + (mesh.curvePositions?.length ?? 0)
