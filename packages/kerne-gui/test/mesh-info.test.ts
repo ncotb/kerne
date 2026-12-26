@@ -68,6 +68,26 @@ test('meshLines: a file\'s mesh, which of them, the accuracy it states; not judg
   assert.match(meshLines({ ...b, faceTriageRecords: r })[1]!, /^Off the surfaces: none found \(/);
 });
 
+test('meshLines and faceRecordLines: a mesh on a grid, its step said and its worst error added to each distance; '
+  + 'oct16 normals said', () => {
+  // (Step 0.002 mm: the grid's worst error sqrt(3)/2 x 0.002 = 0.001732 mm, said as 0.00173.)
+  const m: Mesh = { ...tris(), provenance: 'tessellated', faceTriageRecords: records(),
+    tessParams: { ...params, octNormals: true, positionStep: 0.002 } };
+  const lines = meshLines(m);
+  assert.equal(lines[2], 'Made for manufacturing: deflection 0.05 mm, surface angle 15 deg, edge angle 7.5 deg, '
+    + 'smallest corner 0 deg, oct16 normals, positions on a 0.002 mm grid');
+  assert.equal(lines[3], 'Off the surfaces: worst 0.127 mm, the grid\'s 0.00173 mm in it (1 measured, 1 bounded, '
+    + '1 unmeasurable)');
+  assert.equal(lines[4], 'Normals off the surfaces: worst 40 deg (1 measured, 2 sampled)');
+  assert.deepEqual(faceRecordLines(m, 7), ['Off its surface: 0.0217 mm, the grid\'s 0.00173 mm in it (measured)',
+    'Normals off its surface: 3 deg (measured)']);
+  assert.equal(faceRecordLines(m, 9)[0], 'Off its surface: none (unmeasurable)');
+  // Oct16 normals alone: no grid said or added.
+  const oct = meshLines({ ...m, tessParams: { ...params, octNormals: true } });
+  assert.ok(oct[2]!.endsWith(', oct16 normals'));
+  assert.equal(oct[3], 'Off the surfaces: worst 0.125 mm (1 measured, 1 bounded, 1 unmeasurable)');
+});
+
 test('faceRecordLines: a face\'s row, its distance and angle and how each was found; none without a row', () => {
   const m: Mesh = { ...tris(), faceTriageRecords: records() };
   assert.deepEqual(faceRecordLines(m, 8), ['Off its surface: 0.125 mm (bounded)',
