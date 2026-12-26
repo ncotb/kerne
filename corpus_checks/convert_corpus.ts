@@ -49,7 +49,7 @@ import validator from 'gltf-validator';
 import { chooseFileMeshes, DEFAULT_MESH_PROFILE, exportView, FallbackTessellator, judgeFileMeshes, TARGETS,
   type TargetName, manifoldProblems, meshDeflections, type MeshJudger, placedName, poolJudge, poolTidier,
   representative, tessellateScene, weld, type ExportNode, type ExportPart, type ExportView, type PartRef, type Scene,
-  type Tidier }
+  type Tidier, floatPositions }
   from '../packages/cad-scene/src/index.ts';
 import { convert, type ConvertSummary, type FallbackCounts } from '../packages/kerne-cli/src/convert.ts';
 import { HEAL_BY_DEFAULT } from '../packages/cad-heal/src/index.ts';
@@ -144,10 +144,10 @@ function placedParts(view: ExportView, scene: Scene): { part: number; ref: PartR
       const look = view.looks[l]!, m = look.mesh;
       // A vertex per class where the classes are the model's topology (coincident sheets stay apart, as 3MF's
       // manifold by index allows), else welded by position.
-      const w = m.splitOfBy === 'topology' ? undefined : weld(m.positions!);
+      const p = floatPositions(m), w = m.splitOfBy === 'topology' ? undefined : weld(p);
       const tris = Uint32Array.from(look.indices, (v) => w ? w.remap[v]! : representative(m, v));
       // (And not said to be open by the source: then never a model.)
-      solid.set(l, (s = manifoldProblems(w ? w.positions : m.positions!, tris).length === 0 &&
+      solid.set(l, (s = manifoldProblems(w ? w.positions : p, tris).length === 0 &&
         scene.parts[look.part]!.closed !== false));
     }
     return s;

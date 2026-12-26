@@ -200,6 +200,12 @@ Options:
       --edge-angular-deflection <deg>
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
+      --no-oct-normals     keep the meshes' normals as 32-bit floats (default: 16 bits a normal, oct16, at most
+                           about 0.64 degrees off; every target)
+      --no-quantize-positions
+                           keep the meshes' positions as 32-bit floats (default under the rendering target: each
+                           part's on a 16-bit grid where its error is within an eighth of the deflection); no
+                           effect under the other targets, whose positions are always floats
       --unit <mm|cm|m|in|ft>
                            the length unit written (default: STEP and 3MF the source's, else mm; glTF and OBJ m,
                            their convention, which other readers assume whatever is written; STL mm)

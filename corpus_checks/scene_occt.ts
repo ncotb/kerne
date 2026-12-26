@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { partInstances, tessellateScene } from '../packages/cad-scene/src/index.ts';
+import { floatPositions, partInstances, tessellateScene } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { OcctTessellator } from '../packages/kerne-occt/src/index.ts';
 import { StepTessellator } from '../packages/step-export/src/index.ts';
@@ -170,14 +170,13 @@ export const check: FileCheck<undefined, Tallies> = {
     for (const pi of partInstances(scene)) {
       const mesh = meshes.get(pi.part);
       if (!mesh || !pi.visible) continue;
-      const m = pi.transform, o = mesh.origin;
+      const m = pi.transform, o = mesh.origin, pos = floatPositions(mesh);
       const world = (i: number): V => {
-        const x = mesh.positions![i * 3]! + o[0], y = mesh.positions![i * 3 + 1]! + o[1],
-        z = mesh.positions![i * 3 + 2]! + o[2];
+        const x = pos[i * 3]! + o[0], y = pos[i * 3 + 1]! + o[1], z = pos[i * 3 + 2]! + o[2];
         return [m[0]! * x + m[4]! * y + m[8]! * z + m[12]!, m[1]! * x + m[5]! * y + m[9]! * z + m[13]!,
           m[2]! * x + m[6]! * y + m[10]! * z + m[14]!];
       };
-      const nv = mesh.positions!.length / 3, step = Math.max(1, Math.floor(nv / 100));
+      const nv = pos.length / 3, step = Math.max(1, Math.floor(nv / 100));
       for (let i = 0; i < nv; i += step) { samples++; if (nearest(world(i)).d <= tol) onSurface++; }
       // Colours: a few triangle centroids per face.
       for (const face of mesh.faces) {

@@ -37,7 +37,7 @@ import zlib from 'node:zlib';
 import { openBrep } from '../packages/cad-brep/src/index.ts';
 import { composeResults, edgeUsers, type JoinSkip, joinEdges, type Mesh, MESH_PROFILES, type MeshProfile,
   openEdges, type SplitFlipsWhy, type TargetName, type Tidied, type Tidier, tidyHere,
-  type TessellationResult, type TidyRequest, zipFaces } from '../packages/cad-scene/src/index.ts';
+  type TessellationResult, type TidyRequest, zipFaces, floatPositions } from '../packages/cad-scene/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -241,7 +241,8 @@ if (import.meta.main) {
   const hash = (m: Mesh | undefined) => {
     if (!m) return 'no mesh';
     const h = createHash('sha256');
-    h.update(new Uint8Array(m.positions!.buffer, m.positions!.byteOffset, m.positions!.byteLength));
+    const p = floatPositions(m);
+    h.update(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
     h.update(new Uint8Array(m.indices.buffer, m.indices.byteOffset, m.indices.byteLength));
     h.update(JSON.stringify(m.faces));
     return h.digest('hex');
@@ -282,10 +283,10 @@ if (import.meta.main) {
       if (B) {
         B.composites.clear();
         const rb = await B.api.tessellateScene(scene, B.chain, { profile, target, concurrency: WORKERS });
-        const first = PLANT === 'hash' ? scene.parts.findIndex((_, i) => rb.meshes.get(i)?.positions!.length) : -1;
+        const first = PLANT === 'hash' ? scene.parts.findIndex((_, i) => rb.meshes.get(i)?.indices.length) : -1;
         if (first >= 0) {
           const m = rb.meshes.get(first)!;
-          rb.meshes.set(first, { ...m, positions: Float32Array.from(m.positions!, (x, k) => (k ? x : x + 1)) });
+          rb.meshes.set(first, { ...m, positions: Float32Array.from(floatPositions(m), (x, k) => (k ? x : x + 1)) });
           plantedHash++;
         }
         scene.parts.forEach((p, i) => {
