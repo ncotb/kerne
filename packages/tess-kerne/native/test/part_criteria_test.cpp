@@ -1,10 +1,19 @@
 // criteria.h through part.h's faces: the size metric, the deviation bounds and verdicts (belowFloor, deviationBound,
-// knot cells and spans), the facet and turn tests on boundary points, needles, crowding, facetAgainst, accept(); a
-// flat triangle's deviation at its lattice (deviation.h).
+// knot cells and spans), the facet and turn tests on boundary points, needles, crowding, facetAgainst, accept(),
+// acceptance by inversion (Deflections::byInversion), vanishing corners and apexes; a flat triangle's deviation at its
+// lattice (deviation.h).
 
 #include "part_common.h"
 
 #include "../src/deviation.h"
+
+// Deflections judging deviation by the sample and the bounds alone (Deflections::byInversion off): for the tests of
+// the bounds themselves, whose refusals acceptance by inversion would override.
+static Deflections boundsOnly(double linear, double angular) {
+  Deflections d{linear, angular};
+  d.byInversion = false;
+  return d;
+}
 
 TEST_CASE("the criteria's facet tests on the boundary's own points (setBoundaryPoints): a triangle accepted on the "
   "surface's points refused where a corner's own point turns its facet; its deviation still on the surface's") {
@@ -678,7 +687,7 @@ TEST_CASE("the criteria's deviation verdicts sound inside knot cells: whatever t
   const cadgeom::SurfaceDomain D = s->domain();
   int nearAll = 0;
   for (double d : {0.3, 0.1, 1e-2}) {
-    auto crit = makeCriteria(m, 0, *s, cadgeom::Box2{{D.u.lo, D.u.hi}, {D.v.lo, D.v.hi}}, Deflections{d, 0.26}, st);
+    auto crit = makeCriteria(m, 0, *s, cadgeom::Box2{{D.u.lo, D.u.hi}, {D.v.lo, D.v.hi}}, boundsOnly(d, 0.26), st);
     REQUIRE(crit);
     std::mt19937 rng(5);
     std::uniform_real_distribution<double> unit(0, 1);
@@ -741,7 +750,7 @@ TEST_CASE("the criteria's piece bounds stop once past d (deviationWithin) with t
     auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
     REQUIRE(s);
     const cadgeom::SurfaceDomain D = s->domain();
-    auto crit = makeCriteria(m, 0, *s, cadgeom::Box2{{D.u.lo, D.u.hi}, {D.v.lo, D.v.hi}}, Deflections{c.d, 0.26}, st);
+    auto crit = makeCriteria(m, 0, *s, cadgeom::Box2{{D.u.lo, D.u.hi}, {D.v.lo, D.v.hi}}, boundsOnly(c.d, 0.26), st);
     REQUIRE(crit);
     std::mt19937 rng(17);
     std::uniform_real_distribution<double> unit(0, 1);
@@ -787,7 +796,7 @@ TEST_CASE("the criteria's metric: sizes from the principal curvatures, every dir
     keep.push_back(load(name));
     cadgeom::Status st;
     s = cadgeom::makeSurface(keep.back(), keep.back().faceSurface(f), st);
-    return makeCriteria(keep.back(), f, *s, box, Deflections{d, angle}, st);
+    return makeCriteria(keep.back(), f, *s, box, boundsOnly(d, angle), st);
   };
   std::unique_ptr<cadgeom::Surface> s;
   // A cylinder of radius 2: round it the size is sqrt(6 d r) = 0.346 at d 0.01 (or angle r, 0.2 at 0.1), along it
@@ -1273,8 +1282,13 @@ TEST_CASE("the criteria's metric: sizes from the principal curvatures, every dir
 // stays bounded), and those under kTight of it accepted, where the strip's maxima over its square alone would refuse
 // all of them (the bound within 1.1 x the deviation for most, 3.6 x with a corner on the crease and the triangle thin
 // along it). Across a v-crease too, and with the crease anywhere in the triangle.
-TEST_CASE("the criteria's bounds across a narrow knot span: a proof by its width, tight enough to accept") {
+TEST_CASE("the criteria's bounds across a narrow knot span: a proof by its width, tight enough to accept; acceptance "
+  "by inversion a sample there, accepting some triangles past d (its seven points missing the crease's deepest), "
+  "within a stated multiple of d, the criteria then sampled") {
   const double d = 0.01, kTight = 0.25;
+  // (By inversion: the triangles past d, those it accepts and the worst of them over d, every fixture's.)
+  int past = 0, inverted = 0;
+  double worst = 0;
   // (The quadratic's second partial uniform across its crease, the cubic's not: the bound tight on both.)
   for (const char* name : {"kinkStrip", "kinkStripV", "kinkStripQuadratic"}) {
     const bool inV = name[9] == 'V';
@@ -1283,8 +1297,11 @@ TEST_CASE("the criteria's bounds across a narrow knot span: a proof by its width
     cadgeom::Status st;
     auto s = cadgeom::makeSurface(keep.back(), keep.back().faceSurface(0), st);
     REQUIRE(s);
-    auto c = makeCriteria(keep.back(), 0, *s, {{0, 1}, {0, 1}}, Deflections{d, 0}, st);
+    auto c = makeCriteria(keep.back(), 0, *s, {{0, 1}, {0, 1}}, boundsOnly(d, 0), st);
     REQUIRE(c && c->bounded());
+    auto ci = makeCriteria(keep.back(), 0, *s, {{0, 1}, {0, 1}}, Deflections{d, 0}, st);
+    REQUIRE(ci);
+    const int invertedBefore = inverted;
     auto at = [&](Vec2 x) {
       cadgeom::SurfacePoint q;
       s->eval(x.x, x.y, 0, q);
@@ -1360,12 +1377,27 @@ TEST_CASE("the criteria's bounds across a narrow knot span: a proof by its width
         if (!c->accept(t)) std::printf("  %s: refused at deviation %g (%g of d)\n", name, dev, dev / d);
         CHECK(c->accept(t));
       }
+      // By inversion (the default), from the scale just past d to four times it, the triangle within the face.
+      for (double f : {1.0, 1.5, 2.0, 3.0, 4.0}) {
+        const double dv = place(f * hi);
+        bool inside = true;
+        for (const Vec2& x : t) inside = inside && x.x >= 0 && x.x <= 1 && x.y >= 0 && x.y <= 1;
+        if (!inside || dv <= d) continue;
+        past++;
+        if (ci->accept(t)) inverted++, worst = std::fmax(worst, dv / d);
+      }
     }
     CHECK(over >= 100);
     CHECK(under >= 100);
-    // (Judged by the bounds throughout: none sampled.)
+    // (Judged by the bounds throughout: none sampled. By inversion, sampled once it accepts one.)
     CHECK(c->bounded());
+    CHECK(ci->bounded() == (inverted == invertedBefore));
   }
+  // (Measured: 248 of 1788 accepted, every one at the scale of 1.02 d, none from 1.5 x it: the worst 1.02 d.)
+  if (!(inverted > 0) || !(worst < 1.05))
+    std::printf("  by inversion: %d of %d triangles past d accepted, the worst %.3g d\n", inverted, past, worst);
+  CHECK(inverted > 0);
+  CHECK(worst < 1.05);
 }
 
 TEST_CASE("accept() holds every triangle to the angle, at an apex too; acceptDeviation() judges a fan's there") {
@@ -1706,4 +1738,105 @@ TEST_CASE("a flat triangle's deviation at its lattice (latticeWithin): within ju
   CHECK_EQ(counts.local, 15u);
   CHECK_EQ(counts.global, 0u);
   CHECK(!latticeWithin(*s, p, off, 0.99 * far, 1e-4));
+}
+
+TEST_CASE("Deflections::byInversion: on noseSpan's cylinder, its rows bunched along the axis, a triangle long in u "
+  "whose parametric deviation the sample and the bound put past d, its distance from the surface under d, accepted by "
+  "inversion, and counted so; refused without it, and with a corner on a boundary point more than d off; within d of "
+  "one, accepted; the work at most seven inversions of eight evaluations a triangle") {
+  // The truth by hand, at d = 1 mm. The triangle (0.1, 0.4), (0.4, 0.4), (0.25, 0.42): along u the surface is a
+  // straight line (each row's x one value), so its distance from the surface is the sag across v alone, the arc of
+  // 0.02 x a quarter turn on radius 3098 mm: 3098 x 0.0314^2 / 8, some 0.4 mm. Its parametric deviation at its long
+  // side's middle, x(0.25) against the mean of x(0.1) and x(0.4), is x'' 0.3^2 / 8 with x'' = 6 ((X2 - 2 X1 + X0)
+  // (1 - u) + (X3 - 2 X2 + X1) u), 84,000 mm at u = 0.25 (the rows' x, X, in mm): some 950 mm, along the axis.
+  cadgeom::Model m = load("noseSpan");
+  REQUIRE(m.ok());
+  cadgeom::Status st;
+  auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+  REQUIRE(s);
+  const cadgeom::Box2 box{{0, 1}, {0, 1}};
+  Deflections on{1, 0.26}, off = on;
+  off.byInversion = false;
+  CHECK(Deflections{}.byInversion);
+  const Vec2 t[3] = {{0.1, 0.4}, {0.4, 0.4}, {0.25, 0.42}};
+  const Vec2 small[3] = {{0.5, 0.5}, {0.501, 0.5}, {0.5005, 0.5005}};
+  auto strict = makeCriteria(m, 0, *s, box, off, st);
+  REQUIRE(strict);
+  const Refusal r = strict->refusal(t);
+  CHECK((r == Refusal::deviationSampled || r == Refusal::deviationBounded));
+  CHECK(!strict->accept(t));
+  CHECK(!strict->invertedAny());
+  CHECK(!strict->acceptedByInversion(t));
+  auto c = makeCriteria(m, 0, *s, box, on, st);
+  REQUIRE(c);
+  CHECK(!c->acceptedByInversion(t));  // (none yet)
+  CHECK(c->refusal(t) == Refusal::none);
+  CHECK(c->accept(t));
+  CHECK(c->invertedAny());
+  CHECK(c->acceptedByInversion(t));
+  // A triangle the strict test takes isn't counted.
+  CHECK(strict->accept(small));
+  CHECK(c->accept(small));
+  CHECK(!c->acceptedByInversion(small));
+  // A corner on a boundary point 2 mm off the surface (along its normal) keeps the strict test; 0.2 mm off, the limit
+  // d - 0.2 still past the sag, accepted.
+  cadgeom::SurfacePoint q;
+  REQUIRE(s->eval(t[0].x, t[0].y, 1, q) == cadgeom::Status::ok);
+  const Vec3 n = cross(q.du, q.dv) * (1 / norm(cross(q.du, q.dv)));
+  for (double away : {2.0, 0.2}) {
+    auto b = makeCriteria(m, 0, *s, box, on, st);
+    REQUIRE(b);
+    b->setBoundaryPoints({{t[0], q.p + away * n}});
+    const Refusal rb = b->refusal(t);
+    if (away > 1) CHECK((rb == Refusal::deviationSampled || rb == Refusal::deviationBounded));
+    else CHECK(rb == Refusal::none);
+  }
+  // The work: each triangle like t (shifted along v, so none is a memo's) at least one evaluation per inverted point
+  // and at most 7 x 8.
+  for (int count : {10, 40, 160}) {
+    auto w = makeCriteria(m, 0, *s, box, on, st);
+    REQUIRE(w);
+    int accepted = 0;
+    for (int k = 0; k < count; k++) {
+      const double dv = 0.5 * k / count - 0.3;
+      const Vec2 tk[3] = {{t[0].x, t[0].y + dv}, {t[1].x, t[1].y + dv}, {t[2].x, t[2].y + dv}};
+      accepted += w->accept(tk);
+    }
+    CHECK_EQ(accepted, count);
+    CHECK(w->inversionSteps() >= static_cast<size_t>(7 * count));
+    CHECK(w->inversionSteps() <= static_cast<size_t>(56 * count));
+  }
+}
+
+TEST_CASE("vanishingCorners' spread: tailCorner's corner (1, 1), where S_v vanishes, apex-like (its normal's limits "
+  "along its two sides 90 degrees apart), the criteria's one apex (SurfaceCriteria::apexes); its other corners not "
+  "vanishing; bumpPatch none") {
+  // By hand from its poles (models.ts): along u = 1 the normal is S_u x S_v with S_u (6.21, 0, -1.66) and S_v along
+  // +z, so (0, -1, 0); along v = 1, S_v along -y, so S_u x -y, (-1.66, 0, -6.21) normalized: at right angles.
+  cadgeom::Model m = load("tailCorner");
+  REQUIRE(m.ok());
+  cadgeom::Status st;
+  auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+  REQUIRE(s);
+  const cadgeom::Box2 box{{0, 1}, {0, 1}};
+  const std::vector<VanishingCorner> vc = vanishingCorners(*s, box, 1e-6);
+  REQUIRE(vc.size() == 1);
+  CHECK(std::fabs(vc[0].uv.x - 1) < 1e-12);
+  CHECK(std::fabs(vc[0].uv.y - 1) < 1e-12);
+  CHECK(norm(vc[0].point - Vec3{304.8 * 206.5, 0, 304.8 * 5.2495985}) < 1e-9);
+  CHECK(vc[0].spread > 85 * M_PI / 180);
+  CHECK(vc[0].spread < 95 * M_PI / 180);
+  auto c = makeCriteria(m, 0, *s, box, Deflections{0.1, 0.26}, st);
+  REQUIRE(c);
+  REQUIRE(c->apexes().size() == 1);
+  CHECK(norm(c->apexes()[0] - vc[0].point) == 0);
+  // At an angle past the spread, not apex-like.
+  auto wide = makeCriteria(m, 0, *s, box, Deflections{0.1, 1.7}, st);
+  REQUIRE(wide);
+  CHECK(wide->apexes().empty());
+  cadgeom::Model bm = load("bumpPatch");
+  REQUIRE(bm.ok());
+  auto bs = cadgeom::makeSurface(bm, bm.faceSurface(0), st);
+  REQUIRE(bs);
+  CHECK(vanishingCorners(*bs, cadgeom::Box2{{0, 4}, {0, 4}}, 1e-6).empty());
 }

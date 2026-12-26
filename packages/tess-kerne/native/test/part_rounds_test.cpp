@@ -1,8 +1,11 @@
 // part.h's rounds on whole parts: split rounds and their end, verdicts reused across meshings (reuseVerdicts),
 // keepSteiner, defects kept or failed (keepDefects, keepDeviation, failTurnedOver), point caps (freezeCapped),
-// retries (retryStretch) and narrow faces' areas balanced (areaBalance).
+// retries (retryStretch), narrow faces' areas balanced (areaBalance), chains of splits at an edge's end split in one
+// (chainSplits) and triangles accepted by inversion (Deflections::byInversion) on a whole face.
 
 #include "part_common.h"
+
+#include "../src/deviation.h"
 
 TEST_CASE("a face left past its deflection, max(d, tol), measured to keepDeviation's limit: past it, marked past the "
   "limits (failed without keepDefects), as measuring every refused triangle would say, the measure a lower bound; "
@@ -710,8 +713,11 @@ TEST_CASE("freezeCapped: a face frozen at its cap while its neighbour still spli
   // sharp face's splits run on. Every meshing reports its face and round (PartProgress).
   cadgeom::Model m = load("bumpPair");
   REQUIRE(m.ok());
+  // (Deflections::byInversion and chainSplits off: with inversion the gentle face is neither frozen nor capped, with
+  // the chains frozen but not capped.)
   PartOptions c = options(0.003, 0.26);
   c.capFloor = 1000, c.capMultiple = 16, c.retryStretch = 0;
+  c.d.byInversion = false, c.chainSplits = false;
   std::map<int, std::set<int>> rounds;
   c.progress = [&](const PartProgress& p) {
     if (p.phase == PartProgress::meshing) rounds[p.row].insert(p.round);
@@ -1250,4 +1256,72 @@ TEST_CASE("retryStretch: a failed face (its boundary crossing itself in (u, v)) 
   CHECK(!fm.retried);
   CHECK(fm.triangles.size() > 300);
   CHECK(pm.rounds() > 1);
+}
+
+TEST_CASE("chainSplits: tailCorner at 0.1 mm, its refusals round its apex-like corner halving with the spans, each "
+  "round asking the halves of the last's at an edge's end: the run split in one, in fewer rounds than a round a "
+  "halving down to the floor; no span at the corner under half the floor, nor many more samples on its edges than the "
+  "rounds alone leave") {
+  // The truth by hand: the refusals at the corner reach some 12 spans out whatever their size (a triangle beside the
+  // edge k spans from the corner spans about 1 / k radians round it, the normal turning some 3 radians a radian
+  // there), so each round halves the spans near the corner until they're within the floor (0.01 mm): from about 1 mm,
+  // log2(100), some 7 rounds. Seeing the chain takes two; splitting it leaves at most a round or two more.
+  cadgeom::Model m = load("tailCorner");
+  REQUIRE(m.ok());
+  PartOptions on = options(0.1, 0.26), off = on;
+  off.chainSplits = false;
+  CHECK(PartOptions{}.chainSplits);
+  PartMesher a(m, on), b(m, off);
+  CHECK(b.rounds() >= 9);
+  CHECK(a.rounds() + 3 <= b.rounds());
+  CHECK(a.chainsSplit() >= 1);
+  CHECK_EQ(b.chainsSplit(), 0);
+  for (const PartMesher* pm : {&a, &b}) {
+    CHECK(pm->face(0).status == cadgeom::Status::ok);
+    CHECK(pm->face(0).rejected.empty());
+  }
+  // The edges ending at the corner: on each, the spans' chords and the samples.
+  const Vec3 corner{304.8 * 206.5, 0, 304.8 * 5.2495985};
+  const double floor = refinementFloor(cadgeom::Tolerances(m).part(), 0.1);
+  int edges = 0;
+  for (int e = 0; e < m.edges(); e++) {
+    const EdgeSamples &x = a.edges().edge(e), &y = b.edges().edge(e);
+    if (!(norm(x.points.front() - corner) < 1e-6 || norm(x.points.back() - corner) < 1e-6)) continue;
+    edges++;
+    for (size_t i = 0; i + 1 < x.points.size(); i++) CHECK(norm(x.points[i + 1] - x.points[i]) > 0.5 * floor);
+    CHECK(x.points.size() <= 3 * y.points.size() / 2);
+  }
+  CHECK_EQ(edges, 2);
+}
+
+TEST_CASE("Deflections::byInversion on a whole face: noseSpan at 1 mm, its rows bunched along its axis, meshed within "
+  "a few times the triangles its metric expects, each triangle within d of the surface by its lattice, those "
+  "accepted by inversion counted (FaceMesh::byInversion); without it, refinement runs to the point cap") {
+  cadgeom::Model m = load("noseSpan");
+  REQUIRE(m.ok());
+  PartOptions on = options(1, 0.26), off = on;
+  on.capFloor = off.capFloor = 20000;
+  off.d.byInversion = false;
+  off.failCapped = false;
+  PartMesher a(m, on), b(m, off);
+  const FaceMesh &x = a.face(0), &y = b.face(0);
+  REQUIRE(x.status == cadgeom::Status::ok);
+  CHECK(!x.capped);
+  CHECK(x.rejected.empty());
+  CHECK(x.triangles.size() / 3 <= 8 * x.capExpected);
+  CHECK(x.byInversion > 0);
+  CHECK(static_cast<size_t>(x.byInversion) <= x.triangles.size() / 3);
+  cadgeom::Status st;
+  auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+  REQUIRE(s);
+  int past = 0;
+  for (size_t t = 0; t + 2 < x.triangles.size(); t += 3) {
+    Vec3 p[3];
+    cadgeom::Vec2 uv[3];
+    for (int k = 0; k < 3; k++) p[k] = x.points[x.triangles[t + k]], uv[k] = x.uv[x.triangles[t + k]];
+    past += !latticeWithin(*s, p, uv, 1.0, 1.0);
+  }
+  CHECK_EQ(past, 0);
+  CHECK(y.capped);
+  CHECK_EQ(y.byInversion, 0);
 }

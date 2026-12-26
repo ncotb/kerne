@@ -81,6 +81,9 @@ function kerneSaid(r: TessellationResult): [string, string, unknown][] {
     w('warning', 'kerne.splitsDropped', { faces: k.splitsDropped.map((x) => ({ face: x.entityId, count: x.count })) });
   }
   if (k.sampled.length) w('info', 'kerne.sampled', { faces: k.sampled });
+  if (k.byInversion?.length) {
+    w('info', 'kerne.byInversion', { faces: k.byInversion.map((x) => ({ face: x.entityId, triangles: x.triangles })) });
+  }
   if (k.fanned?.length) w('warning', 'kerne.fanned', { faces: k.fanned });
   if (k.stripped?.length) {
     w('warning', 'kerne.stripped', { faces: k.stripped.map((x) => ({ face: x.entityId, width: x.width })) });
@@ -856,12 +859,42 @@ test('refinement blocked by a pole ring\'s fixed segment, said with the face and
   assert.deepEqual(await blocked(0.05), []);
 });
 
+test('triangles accepted by inversion, said (kerne.byInversion) with their count: noseSpan\'s cylinder at 1 mm, its '
+  + 'rows bunched along its axis, under a few times its expected triangles, no triangle refused; a sphere\'s (its '
+  + 'closed form) none', { skip }, async () => {
+  const t = new KerneTessellator();
+  await t.init({ countExpected: true });
+  const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS.noseSpan().finish().buffer),
+    linearDeflection: 1 });
+  const k = r.kerne!;
+  assert.equal(k.byInversion?.length, 1, JSON.stringify(k.byInversion));
+  assert.ok(k.byInversion![0]!.triangles > 0);
+  assert.ok(k.byInversion![0]!.triangles <= r.indices.length / 3);
+  assert.equal(k.refused.triangles, 0);
+  const [, expected, meshed] = k.expected!;
+  assert.ok(meshed! <= 8 * expected!, `${meshed} against ${expected}`);
+  const s = await t.tessellate({ ...req('spheres'), linearDeflection: 0.1 });
+  assert.deepEqual(s.kerne!.byInversion, []);
+});
+
 test('faces with deviations sampled, said: a free-form B-spline dome\'s at its pole; a torus\'s inner half (bounded by '
   + 'its derivatives where its closed form fails), a sphere\'s, a B-spline dome that is exactly a sphere (its closed '
-  + 'form), a B-spline\'s without a pole not', { skip }, async () => {
+  + 'form), a B-spline\'s without a pole not; a face with triangles accepted by inversion (a sample) sampled, the '
+  + 'torus\'s and bumpPatch\'s, bounded without it', { skip }, async () => {
+    // (Without acceptance by inversion; with it, the torus's and bumpPatch's faces sampled exactly where it accepted.)
     const t = await tessellator();
-    const sampled = async (data: Uint8Array) => (await t.tessellate({ ...req('cube'), data })).kerne!.sampled.length;
-    assert.equal(await sampled(new Uint8Array(torusOuterHalf().finish().buffer)), 0);
+    const strict = new KerneTessellator();
+    await strict.init({ byInversion: false });
+    const sampled = async (data: Uint8Array) =>
+      (await strict.tessellate({ ...req('cube'), data })).kerne!.sampled.length;
+    for (const model of [torusOuterHalf(), bumpPatch()]) {
+      const data = new Uint8Array(model.finish().buffer);
+      const inverted = (await t.tessellate({ ...req('cube'), data })).kerne!;
+      assert.ok(inverted.byInversion!.length > 0);
+      assert.deepEqual(inverted.sampled, inverted.byInversion!.map((x) => x.entityId));
+      const bounded = (await strict.tessellate({ ...req('cube'), data })).kerne!;
+      assert.deepEqual([bounded.sampled.length, bounded.byInversion!.length], [0, 0]);
+    }
     assert.equal(await sampled(new Uint8Array(bsplineDome(1e-3).finish().buffer)), 1);
     assert.equal(await sampled(new Uint8Array(bsplineDome().finish().buffer)), 0);
     assert.equal(await sampled(new Uint8Array(bumpPatch().finish().buffer)), 0);
@@ -1772,9 +1805,10 @@ test('a request\'s thinTilt takes init\'s place for that request (a target\'s: r
 test('kerne.overPatch, record only: a face 1% or more over its patch listed with its ratio and triangles '
   + '(smallTorusPatch unbounded, lanternSliver both ways), none under it (smallTorusPatch by default, the cube)',
 { skip }, async () => {
+  // (Without acceptance by inversion: with it smallTorusPatch at thinTilt 0 meshes under 1% over its patch.)
   const at = async (name: 'smallTorusPatch' | 'lanternSliver', thinTilt?: number) => {
     const t = new KerneTessellator();
-    await t.init(thinTilt === undefined ? {} : { thinTilt });
+    await t.init(thinTilt === undefined ? { byInversion: false } : { thinTilt, byInversion: false });
     return t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS[name]().finish().buffer),
       linearDeflection: 0.1, angularDeflection: 0.26 });
   };

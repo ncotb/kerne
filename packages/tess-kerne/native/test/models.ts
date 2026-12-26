@@ -1176,6 +1176,70 @@ export function bumpPatch(half = false): BrepBuilder {
 }
 
 /**
+ * A bicubic Bezier patch (poles by rows, u the row, v the column) as a sheet bounded by its four sides, each the
+ * patch's own row or column as a Bezier curve, with line p-curves; corners counterclockwise in (u, v): (0, 0), (1, 0),
+ * (1, 1), (0, 1).
+ */
+function bezierSheet(poles: number[][][]): BrepBuilder {
+  const b = new BrepBuilder();
+  const s = b.addSurface({ kind: 'bspline', uDegree: 3, vDegree: 3, uKnots: [0, 1], vKnots: [0, 1],
+    uMultiplicities: [4, 4], vMultiplicities: [4, 4], poles, uClosed: false, vClosed: false, selfIntersect: false,
+    form: 'unspecified' });
+  const uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  // (Each side's poles from its first corner.)
+  const side = (k: number): number[][] => [
+    [0, 1, 2, 3].map((i) => poles[i]![0]!), [0, 1, 2, 3].map((j) => poles[3]![j]!),
+    [3, 2, 1, 0].map((i) => poles[i]![3]!), [3, 2, 1, 0].map((j) => poles[0]![j]!)][k]!;
+  const vs = [0, 1, 2, 3].map((k) => b.addVertex({ point: side(k)[0]! }));
+  const coedges = [0, 1, 2, 3].map((k) => {
+    const curve = b.addCurve({ kind: 'bspline', degree: 3, knots: [0, 1], multiplicities: [4, 4], poles: side(k),
+      closed: false, selfIntersect: false, form: 'unspecified' });
+    const edge = b.addEdge({ curve, start: vs[k]!, end: vs[(k + 1) % 4]!, sameSense: true, range: [0, 1] });
+    const [a, c] = [uv[k]!, uv[(k + 1) % 4]!];
+    const pcurve = b.addCurve({ kind: 'line', point: a, direction: [c[0]! - a[0]!, c[1]! - a[1]!], magnitude: 1 });
+    return { edge, orientation: 'forward' as const, pcurve };
+  });
+  sheet(b, b.addFace({ surface: s, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges }] }));
+  return b;
+}
+
+/**
+ * bug28366_fuselage's tail (its surface #207's last Bezier span, u 2 to 3 there, 0 to 1 here; feet as millimetres,
+ * x 304.8) as a bezierSheet: corner (1, 1) is a point where S_v vanishes, its last row's last two poles the same
+ * point, so the row u = 1 (a straight segment in y = 0) stops there with no speed. No pole row: the surface's
+ * singularities name none. The normal's limit there turns 90 degrees with the way to it: (0, -1, 0) along u = 1,
+ * along v = 1 the cross of the row's end tangent (6.21, 0, -1.66) and -y.
+ */
+export function tailCorner(): BrepBuilder {
+  const ft = [
+    [[181.6471055, 6.5, 1.966801], [181.6471055, 6.5, 5.55277676795297], [181.6471055, 3.58985087390016, 8.4597845],
+      [181.6471055, 0, 8.4597845]],
+    [[185.824522685665, 6.13452335343597, 1.966801], [185.824522685665, 6.13452335343597, 5.37003844467096],
+      [185.824522685665, 3.40711255061814, 8.09430785343597],
+      [185.824522685665, 7.40148683083438e-17, 8.09430785343597]],
+    [[200.287489484016, 1.66463717572778, 3.361253], [200.287489484016, 1.66463717572778, 5.23647600992549],
+      [200.287489484016, 0.83231858786389, 6.91423567572778],
+      [200.287489484016, -2.96059473233375e-16, 6.91423567572778]],
+    [[206.5, 0, 3.361253], [206.5, 0, 4.4041574220616], [206.5, 0, 5.2495985], [206.5, 0, 5.2495985]],
+  ];
+  return bezierSheet(ft.map((row) => row.map((p) => p.map((x) => 304.8 * x))));
+}
+
+/**
+ * bug28366_fuselage's nose cylinder (its surface #55's middle Bezier span, u 1 to 2 there, 0 to 1 here; feet as
+ * millimetres, x 304.8) as a bezierSheet: a quarter of a cylinder of radius 10.165 ft about the x axis (each row a
+ * cubic's quarter circle, its inner poles 0.5523 of the radius out), straight along u from x = 31.74 to 146.27 ft,
+ * but its rows' x bunched at the ends (31.74, 40.11, 143.64, 146.27): x(u) runs slow, fast, slow, so S_uu is large
+ * along the axis where the surface is straight. A triangle's parametric deviation there is mostly along the surface.
+ */
+export function noseSpan(): BrepBuilder {
+  const xs = [31.742354, 40.1085966694325, 143.635007139782, 146.268493];
+  const r = 10.165, k = 5.61397448203002;
+  const ft = xs.map((x) => [[x, r, 0], [x, r, k], [x, k, r], [x, 0, r]]);
+  return bezierSheet(ft.map((row) => row.map((p) => p.map((x) => 304.8 * x))));
+}
+
+/**
  * A half-cylinder as as1-oc-214's holes are written: a rational B-spline of degrees (1, 3), u along the axis over
  * [uLo, uHi] (z from `length` down to 0), v over [0, 30] the semicircle of radius 5 about the z axis through
  * (0, -5) (poles (-5, 0), (-5, -10), (5, -10), (5, 0), weights 1, `third`, `third`, 1); facing out of the axis
@@ -4678,7 +4742,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   bsplineBallNoisy: () => bsplineBall(3e-6), bsplineBallV: () => bsplineBall(0, true),
   bsplineBallNoisyV: () => bsplineBall(3e-6, true), wholeTorus, wholeSphereVertex,
   bsplineApex: () => bsplineApex(), poleHole, smallHole, sBend, cuspEdge: () => cuspEdge(), nearCusp6,
-  bumpPatch: () => bumpPatch(), halfBump: () => bumpPatch(true),
+  bumpPatch: () => bumpPatch(), halfBump: () => bumpPatch(true), tailCorner, noseSpan,
   bumpPair: () => bumpPair(), bumpPairSharpFirst: () => bumpPair(0.1, true),
   sineSheet40: () => sineSheet(40), thinBand, tubeGapFaceTolerance, tubeGapUncertainty,
   tubeGapBySize, tubeGapOpen, torusOuterHalf, lanternBand: () => lanternBand(),

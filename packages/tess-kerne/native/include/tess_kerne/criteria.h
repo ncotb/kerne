@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <vector>
 
 #include "cad_geom/folds.h"
 #include "cad_geom/interval.h"
@@ -54,6 +55,15 @@ struct Deflections {
    * area, triangle by triangle. 0: exempt whatever its tilt.
    */
   double thinTilt = 2;
+  /**
+   * A triangle the deviation's sample or bound refuses (not a closed form's, which is exact) taken by the surface's
+   * distance itself, by inversion at seven points (as near a pole), within the deflection: on a B-spline whose rows
+   * bunch, the parametric deviation the sample and the bound measure is mostly along the surface, not off it, and
+   * refining for it runs to the point cap. Not a triangle with a corner on a boundary point more than the deflection
+   * off the surface (setBoundaryPoints), which keeps the strict test. False: the strict test everywhere but near a
+   * pole.
+   */
+  bool byInversion = true;
 };
 
 /**
@@ -214,6 +224,25 @@ public:
    */
   virtual bool deviationBound(const cadgeom::Vec2 tri[3], double& out, bool pieces = true) const = 0;
   /**
+   * Whether the triangle, accepted, is accepted only by inversion (Deflections::byInversion): the deviation's sample
+   * or bound refuses it, away from a pole. For the count (FaceMesh::byInversion); false while invertedAny() is false.
+   */
+  virtual bool acceptedByInversion(const cadgeom::Vec2 tri[3]) const { (void)tri; return false; }
+  /** Whether any triangle was accepted by inversion (Deflections::byInversion) so far. */
+  virtual bool invertedAny() const { return false; }
+  /** The surface's evaluations its inversions took so far (near a pole and Deflections::byInversion): for tests. */
+  virtual size_t inversionSteps() const { return 0; }
+  /**
+   * The face's apex-like points other than its poles' (vanishingCorners with a spread past the angle): a triangle
+   * with a corner within the face's tolerance of one isn't counted turned, as at a pole (no normal there to judge a
+   * facet by). Off the point the normals are held as anywhere: they do turn past the angle across a triangle that
+   * spans enough of the way round it, at any size.
+   */
+  virtual const std::vector<cadgeom::Vec3>& apexes() const {
+    static const std::vector<cadgeom::Vec3> none;
+    return none;
+  }
+  /**
    * The surface's normal at uv at the tolerance's scale (foldNormal, at the criteria's tolerance): in a fold narrower
    * than it, the fold's sides' normal; `folded` says so. The criteria accept a fold's sliver by it (thinner than the
    * refinement floor, a corner in a fold) where its normals would refuse it; PartMesher ships these at the vertices a
@@ -240,11 +269,15 @@ using cadgeom::foldNormal;
  * the point and the curvature from the derivatives is 1 / that partial (bug29979_firetherm_12 #14259's B-spline,
  * |S_u| 3.5e-4 at its corner against 0.3 to 5 inside: its expected triangles 265 where 29 do, refinement chasing the
  * grid's sizes into the corner, its slivers there turned): the criteria's grid node nearest one takes a neighbour's
- * metric, as on a pole's line. Their (u, v) and 3D points.
+ * metric, as on a pole's line. Their (u, v) and 3D points, and the normals' spread round each (radians): the most
+ * between the surface's normals a hundred-thousandth of the box from it, every way into the domain. Where that's past
+ * the angle the point is apex-like (a fuselage tail's B-spline, its last two poles of the last row one: the normal's
+ * limit there turns 90 degrees with the way to it): SurfaceCriteria::apexes.
  */
 struct VanishingCorner {
   cadgeom::Vec2 uv;
   cadgeom::Vec3 point;
+  double spread = 0;
 };
 std::vector<VanishingCorner> vanishingCorners(const cadgeom::Surface& s, cadgeom::Box2 uv, double tol);
 

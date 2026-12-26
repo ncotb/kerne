@@ -724,6 +724,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `kerne.thinTiltDropped` | `{ faces: { face: number; bounded: number; unbounded: number; restored: boolean }[] }` | Faces meshed without the thin facets' tilt bound (thinTiltBudget): each one's triangles under the bound, past the budget's multiple of `unbounded`, its triangles without it; `restored` where the face, still over its patch without the bound after the rounds, was given it back (thinTiltRestore) and its mesh is under it. |
 | `kerne.splitsDropped` | `{ faces: { face: number; count: number }[] }` | Faces with split requests no edge's, crease's or ring's segment takes, dropped: each one's count. |
 | `kerne.sampled` | `{ faces: number[] }` | Faces meshed with their deviation from the surface sampled, not bounded. |
+| `kerne.byInversion` | `{ faces: { face: number; triangles: number }[] }` | Faces with triangles accepted only by their distance from the surface by inversion, the deviation's sample or bound refusing them, and how many each. |
 | `kerne.fanned` | `{ faces: number[] }` | Faces smaller than the part's tolerance fanned from their boundary's samples (fanUnderTolerance). |
 | `kerne.stripped` | `{ faces: { face: number; width: number }[] }` | Faces narrower than the part's tolerance zipped between two sides (fanUnderTolerance): each one's width (mm). |
 | `kerne.curled` | `{ faces: number[] }` | Faces with a loop crossing itself in 3D past the part's tolerance, meshed as its two loops (meshCurls). |

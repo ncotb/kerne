@@ -72,6 +72,11 @@ export interface KerneDiagnosticData {
   'kerne.splitsDropped': { faces: { face: number; count: number }[] };
   /** Faces meshed with their deviation from the surface sampled, not bounded. */
   'kerne.sampled': { faces: number[] };
+  /**
+   * Faces with triangles accepted only by the surface's distance by inversion, the deviation's sample or bound
+   * refusing them (tess-kerne's Deflections::byInversion): each one's count.
+   */
+  'kerne.byInversion': { faces: { face: number; triangles: number }[] };
   /** Faces smaller than the part's tolerance fanned from their boundary's samples (fanUnderTolerance). */
   'kerne.fanned': { faces: number[] };
   /** Faces narrower than the part's tolerance zipped between two sides (fanUnderTolerance): each one's width (mm). */
@@ -163,6 +168,9 @@ export const KERNE_MESSAGES: { readonly [C in keyof KerneDiagnosticData]: (data:
     + `ring's segment): ${faces.map((f) => `#${f.face} (${f.count})`).join(', ')}`,
   'kerne.sampled': ({ faces }) => `${faces.length} faces meshed with their deviation from the surface sampled, not `
     + 'bounded (their surfaces\' derivative bounds not yet tight)',
+  'kerne.byInversion': ({ faces }) => `${faces.length} ${faces.length === 1 ? 'face' : 'faces'} with triangles `
+    + 'accepted by their distance from the surface by inversion, their deviation\'s sample or bound past the '
+    + `deflection: ${faces.map((f) => `#${f.face} (${count(f.triangles)})`).join(', ')}`,
   'kerne.fanned': ({ faces }) => `${faces.length} faces smaller than the part's tolerance fanned from their `
     + 'boundary\'s samples, not meshed, their triangles not judged (fanUnderTolerance): '
     + faces.map((i) => `#${i}`).join(', '),

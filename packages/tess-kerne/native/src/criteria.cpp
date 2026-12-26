@@ -15,7 +15,9 @@
 // their distance functions where those hold (distanceBound), and samples the rest, cones elsewhere among them (the
 // centroid and edges' middles: makeCriteria says why). A rational B-spline cad-geom proves exactly a cylinder, cone,
 // sphere or torus (exactlyElementary) takes that shape's closed form (a cylinder's as a cone's of semi-angle 0), on
-// its corners moved onto the shape, plus twice its residual (closedForm). The normals are sampled: the corners' within
+// its corners moved onto the shape, plus twice its residual (closedForm). A triangle the sample or a bound refuses is
+// judged by the surface's distance itself, by inversion at seven points (Deflections::byInversion; near a pole
+// always). The normals are sampled: the corners' within
 // the angle of one another and of the facet's own (a triangle turned over in 3D). No check of the facet's tilt for
 // area: with its corners on the surface and its normal within the angle of theirs, the patch it stands for is a graph
 // over it, whose area (the integral of 1 / cos of the normals' tilt) is at least the facet's. But a triangle thinner
@@ -150,6 +152,8 @@ public:
     for (const Singularity& g : sing)
       if (g.kind != Singularity::normalVanishes) poles_.push_back(g.point);
     vanishing_ = vanishingCorners(s, uv, tolerance);
+    for (const VanishingCorner& c : vanishing_)
+      if (d.angular > 0 && c.spread > d.angular) apexes_.push_back(c.point);
     {
       const SurfaceDomain D = s.domain();
       if (std::isfinite(D.u.lo) && std::isfinite(D.u.hi) && std::isfinite(D.v.lo) && std::isfinite(D.v.hi)) {
@@ -674,11 +678,38 @@ private:
     // Near a pole (a corner within twice the triangle's size of it) the sample and the bound overstate: a triangle
     // wide in u is small in 3D, S's tangential part large, and a bound over its (u, v) box reaches far from it.
     // There the surface's distance itself, by inversion, at the same points (the face then counted as sampled).
-    if (!nearPole(p, longest3)) return r;
-    if (!nearestDeviation(t, p, deviationLimit(t, p))) return Refusal::deviationNearPole;
-    sampledAny_ = true;
+    if (nearPole(p, longest3)) {
+      if (!nearestDeviation(t, p, deviationLimit(t, p))) return Refusal::deviationNearPole;
+      sampledAny_ = true;
+      return Refusal::none;
+    }
+    // Elsewhere too where the sample or a bound refuses it, a closed form being exact (Deflections::byInversion), but
+    // not with a corner on a boundary point past the deflection off the surface: that keeps the strict test.
+    if (!d_.byInversion || r == Refusal::deviationClosedForm || offBoundary(t, p)) return r;
+    if (!nearestDeviation(t, p, deviationLimit(t, p))) return r;
+    sampledAny_ = invertedAny_ = true;
     return Refusal::none;
   }
+
+  /** A corner on a boundary point (setBoundaryPoints) more than the deflection off the surface's point there. */
+  bool offBoundary(const Vec2 t[3], const Vec3 p[3]) const {
+    for (int i = 0; i < 3; i++)
+      if (const Vec3* b = boundaryAt(t[i]); b && norm(*b - p[i]) > d_.linear) return true;
+    return false;
+  }
+
+  bool acceptedByInversion(const Vec2 t[3]) const override {
+    if (!invertedAny_) return false;
+    Vec3 p[3];
+    const bool evaluated = corners(t, p);
+    if (!evaluated || belowFloor(t, p, evaluated)) return false;
+    const double longest3 = std::max({norm(p[1] - p[0]), norm(p[2] - p[1]), norm(p[0] - p[2])});
+    if (nearPole(p, longest3)) return false;
+    // (deviationWithin may mark the face sampled: it already is, invertedAny_ having marked it.)
+    return deviationWithin(t, p) != Refusal::none;
+  }
+  bool invertedAny() const override { return invertedAny_; }
+  size_t inversionSteps() const override { return inversionSteps_; }
 
   /**
    * The deviation the triangle on the surface's points at its corners may have: the deflection, less where its
@@ -801,6 +832,15 @@ private:
     return false;
   }
 
+  /** A corner within `reach` of an apex-like point that isn't a pole's (apexes()). */
+  bool nearApex(const Vec3 p[3], double reach) const {
+    for (const Vec3& q : apexes_)
+      for (int i = 0; i < 3; i++)
+        if (norm(p[i] - q) <= reach) return true;
+    return false;
+  }
+  const std::vector<Vec3>& apexes() const override { return apexes_; }
+
   bool nearPole(const Vec3 p[3], double size) const {
     for (Vec3 q : poles_)
       for (int i = 0; i < 3; i++)
@@ -831,6 +871,7 @@ private:
     double best = INFINITY;
     for (int it = 0; it < 8; it++) {
       SurfacePoint q;
+      inversionSteps_++;
       if (s_.eval(uv.x, uv.y, 1, q) != Status::ok) break;
       Vec3 r = x - q.p;
       best = std::min(best, norm(r));
@@ -1289,6 +1330,7 @@ private:
     for (const Vec3& s : poles_)
       for (int i = 0; i < 3; i++)
         if (norm(q[i] - s) <= tolerance_) return false;
+    if (nearApex(q, tolerance_)) return false;
     const Vec3 g = facet(q);
     Vec3 sum{0, 0, 0};
     for (int i = 0; i < 3; i++) {
@@ -1309,6 +1351,7 @@ private:
     for (const Vec3& s : poles_)
       for (int i = 0; i < 3; i++)
         if (norm(q[i] - s) <= tolerance_) return false;
+    if (nearApex(q, tolerance_)) return false;
     const Vec3 g = facet(q);
     const double gl = norm(g), longest = std::max({norm(q[1] - q[0]), norm(q[2] - q[1]), norm(q[0] - q[2])});
     if (!(gl > 1e-9 * longest * longest) || gl / longest <= floor_) return false;
@@ -1372,6 +1415,7 @@ private:
     for (const Vec3& q : poles_)
       for (int i = 0; i < 3; i++)
         if (norm(p[i] - q) <= tolerance_) return false;
+    if (nearApex(p, tolerance_)) return false;
     const Vec3 g = facet(p);
     const double longest = std::max({norm(p[1] - p[0]), norm(p[2] - p[1]), norm(p[0] - p[2])});
     if (!(norm(g) > 1e-9 * longest * longest)) return false;
@@ -1586,6 +1630,9 @@ private:
   bool elementary_;
   /** Whether any triangle's deviation was sampled so far (a bound unavailable there: bounded() then false). */
   mutable bool sampledAny_ = false;
+  /** Whether a triangle was accepted by inversion (Deflections::byInversion). */
+  mutable bool invertedAny_ = false;
+  mutable size_t inversionSteps_ = 0;
   /** Each knot cell cut so many times each way into sub-cells (cellDeviation), and the most a box may cover. */
   static constexpr int kCellSplit = 4, kCellsCovered = 16;
   /** The surface's sub-cells (cellDeviation): their edges each way, and each one's bounds once made. */
@@ -1609,8 +1656,9 @@ private:
   bool plane_ = false;
   /** The surface's poles' and apexes' points. */
   std::vector<Vec3> poles_;
-  /** The surface's corners where a partial vanishes (vanishingCorners). */
+  /** The surface's corners where a partial vanishes (vanishingCorners), and the apex-like ones' points (apexes()). */
   std::vector<VanishingCorner> vanishing_;
+  std::vector<Vec3> apexes_;
   double tolerance_;
   /** The part's deviation check's limit for this face (PartMesher's checkDeviation): max(d, the face's tolerance). */
   double within_;
@@ -1665,7 +1713,23 @@ std::vector<VanishingCorner> vanishingCorners(const Surface& s, Box2 uv, double 
       bool collapsed = false;
       for (const Singularity& g : sing)
         collapsed = collapsed || (g.kind != Singularity::normalVanishes && norm(g.point - q.p) <= tol);
-      if (!collapsed) out.push_back({{u, v}, q.p});
+      if (collapsed) continue;
+      // (The spread over every way into the domain round the point: at a corner a quarter turn of them, the normal's
+      // limit along each the one sampled a hundred-thousandth of the box off.)
+      const double eu = 1e-5 * (uv.x.hi - uv.x.lo), ev = 1e-5 * (uv.y.hi - uv.y.lo);
+      constexpr int kWays = 32;
+      std::vector<Vec3> ns;
+      for (int k = 0; k < kWays; k++) {
+        const double a = 2 * M_PI * k / kWays, x = u + eu * std::cos(a), y = v + ev * std::sin(a);
+        if (x < D.u.lo || x > D.u.hi || y < D.v.lo || y > D.v.hi) continue;
+        Vec3 n;
+        if (s.normal(x, y, n) == Status::ok && std::isfinite(norm(n)) && norm(n) > 0.5) ns.push_back(n);
+      }
+      double spread = 0;
+      for (size_t i = 0; i < ns.size(); i++)
+        for (size_t j = i + 1; j < ns.size(); j++)
+          spread = std::max(spread, std::atan2(norm(cross(ns[i], ns[j])), dot(ns[i], ns[j])));
+      out.push_back({{u, v}, q.p, spread});
     }
   return out;
 }
