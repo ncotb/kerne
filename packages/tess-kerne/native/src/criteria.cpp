@@ -860,13 +860,6 @@ private:
     return false;
   }
 
-  /** A corner within `reach` of an apex-like point that isn't a pole's (apexes()). */
-  bool nearApex(const Vec3 p[3], double reach) const {
-    for (const Vec3& q : apexes_)
-      for (int i = 0; i < 3; i++)
-        if (norm(p[i] - q) <= reach) return true;
-    return false;
-  }
   const std::vector<Vec3>& apexes() const override { return apexes_; }
 
   bool nearPole(const Vec3 p[3], double size) const {
@@ -1365,7 +1358,6 @@ private:
     for (const Vec3& s : poles_)
       for (int i = 0; i < 3; i++)
         if (norm(q[i] - s) <= tolerance_) return false;
-    if (nearApex(q, tolerance_)) return false;
     const Vec3 g = facet(q);
     Vec3 sum{0, 0, 0};
     for (int i = 0; i < 3; i++) {
@@ -1386,7 +1378,6 @@ private:
     for (const Vec3& s : poles_)
       for (int i = 0; i < 3; i++)
         if (norm(q[i] - s) <= tolerance_) return false;
-    if (nearApex(q, tolerance_)) return false;
     const Vec3 g = facet(q);
     const double gl = norm(g), longest = std::max({norm(q[1] - q[0]), norm(q[2] - q[1]), norm(q[0] - q[2])});
     if (!(gl > 1e-9 * longest * longest) || gl / longest <= floor_) return false;
@@ -1450,7 +1441,6 @@ private:
     for (const Vec3& q : poles_)
       for (int i = 0; i < 3; i++)
         if (norm(p[i] - q) <= tolerance_) return false;
-    if (nearApex(p, tolerance_)) return false;
     const Vec3 g = facet(p);
     const double longest = std::max({norm(p[1] - p[0]), norm(p[2] - p[1]), norm(p[0] - p[2])});
     if (!(norm(g) > 1e-9 * longest * longest)) return false;

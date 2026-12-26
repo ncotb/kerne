@@ -235,9 +235,10 @@ public:
   virtual size_t inversionSteps() const { return 0; }
   /**
    * The face's apex-like points other than its poles' (vanishingCorners with a spread past the angle): a triangle
-   * with a corner within the face's tolerance of one isn't counted turned, as at a pole (no normal there to judge a
-   * facet by). Off the point the normals are held as anywhere: they do turn past the angle across a triangle that
-   * spans enough of the way round it, at any size.
+   * with a corner within the face's tolerance of one isn't taken as turned as shipped by the part's flip and collapse
+   * passes (part.cpp's turnedAsShipped; no normal there to judge a facet by), which would otherwise move the points
+   * there. The criteria and the part's facing check judge it as anywhere: the normals do turn past the angle across a
+   * triangle that spans enough of the way round it, at any size.
    */
   virtual const std::vector<cadgeom::Vec3>& apexes() const {
     static const std::vector<cadgeom::Vec3> none;
