@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSubset, Reader, type StepModel } from '../packages/step-parser/src/index.ts';
+import { Geometry } from '../packages/cad-geom/src/index.ts';
 import { chooseFileMeshes, type FileChoiceOptions, hasCode, type Scene, type TessellationRequest,
   type TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { triageRequestOf } from '../packages/cad-scene/src/triage.ts';
@@ -202,11 +203,21 @@ export async function fileMeshesForExport(scene: Scene, opts: Omit<FileChoiceOpt
 
 /**
  * `req` with tess-kerne's expected counts as SMLib's `expectedTriangles` (its memory budget, kerne-smlib's budget.ts,
- * applies only with them), as the fallback gives them, partSize unknown; `req` itself where the count fails. `counter`
- * a tess-kerne pool (its countExpected job).
+ * applies only with them), as the fallback gives them: with the part's size (cad-geom's partSize, as the fallback
+ * takes it from its primary's records), without which a part past the budget can't be coarsened and is refused; NaN
+ * where cad-geom fails on the model. `req` itself where the count fails. `counter` a tess-kerne pool (its
+ * countExpected job).
  */
 export async function withExpected(counter: Pick<PooledTessellator, 'countExpected'>, req: TessellationRequest):
   Promise<TessellationRequest> {
   const c = await counter.countExpected(triageRequestOf(req)).catch(() => undefined);
-  return c ? { ...req, expectedTriangles: { entityId: c.entityId, expected: c.count, partSize: NaN } } : req;
+  if (!c) return req;
+  const partSize = await partSizeOf(req.data).catch(() => NaN);
+  return { ...req, expectedTriangles: { entityId: c.entityId, expected: c.count, partSize } };
+}
+
+/** The part's size by cad-geom (Geometry's partSize), its module loaded on first use. */
+async function partSizeOf(data: Uint8Array): Promise<number> {
+  using g = await Geometry.open(data);
+  return g.partSize();
 }
