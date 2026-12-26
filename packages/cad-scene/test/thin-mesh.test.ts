@@ -397,8 +397,8 @@ test('thinSourceMeshes: every file mesh thin in its own order, one held twice th
       faces: [{ source: 1, start: 0, count: 3 * t }], provenance: 'file' };
   };
   const shared = file(30, true), bare = file(30, false), big = file(65536, true);
-  const scene = { parts: [{ meshesFromFile: [shared, bare] }, { meshesFromFile: [shared, big] }, {}] } as unknown
-    as Scene;
+  const parts = [{ meshesFromFile: [shared, bare] }, { meshesFromFile: [shared, big] }, {}];
+  const scene = { parts } as unknown as Scene;
   thinSourceMeshes(scene);
   const [a, b] = [scene.parts[0]!.meshesFromFile!, scene.parts[1]!.meshesFromFile!];
   assert.equal(a[0], b[0]);
