@@ -88,7 +88,7 @@ export function placeFaces(obj: THREE.Object3D, mesh: Pick<Mesh, 'origin' | 'qua
 /** The mesh's origin of a face object placeFaces placed (its position less the grid's offset). */
 export function originOf(obj: THREE.Object3D): THREE.Vector3 {
   const grid = obj.userData.grid as DrawnGrid | undefined, p = obj.position.clone();
-  return grid ? p.sub(new THREE.Vector3(...grid.min)) : p;
+  return grid ? p.sub(new THREE.Vector3().fromArray(grid.min)) : p;
 }
 
 /**

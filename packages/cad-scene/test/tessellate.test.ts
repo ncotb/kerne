@@ -267,6 +267,16 @@ test('tessellateScene outlines: faces with no triangles or no range outlined; a 
   assert.deepEqual(m2.origin, [2, 0, 0]);
   assert.deepEqual(r.diagnostics.filter((d) => hasCode(d, 'tessellation.failed')).map((d) => [d.severity, d.data]),
     [['error', { error: 'boom' }]]);
+  // A thinner out of time (as a part out of time is): the failed part's outlines kept, never asked of it (its mesh has
+  // no vertices); the meshed parts fail.
+  const thinned: number[] = [];
+  const late = await tessellateScene(s, t, { target: 'rendering', linearDeflection: 0.2, angularDeflection: 0.5,
+    outlines: true, thinner: async (req) => {
+      thinned.push(req.mesh.indices.length);
+      throw new Error('late');
+    } });
+  assert.deepEqual(late.meshes.get(2)!.faceOutlines!.map((o) => o.source), m2.faceOutlines!.map((o) => o.source));
+  assert.ok(!late.meshes.has(0) && !late.meshes.has(1) && thinned.every((n) => n > 0));
   // Off by default: no outlines, failed parts absent.
   const plain = await tessellateScene(s, fake(), { target: 'rendering', linearDeflection: 0.2 });
   assert.ok(!plain.meshes.has(2) && [...plain.meshes.values()].every((m) => !m.faceOutlines));

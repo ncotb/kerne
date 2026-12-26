@@ -125,6 +125,7 @@ function readStep(f: string): Uint8Array {
 }
 
 export const check: FileCheck<undefined, Result> = {
+  pools: (meshWorkers) => [{ backend: 'tess-kerne', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;

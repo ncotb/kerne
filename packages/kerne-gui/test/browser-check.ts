@@ -2367,7 +2367,10 @@ await check('alerts in the alert colour', async () => {
     const px = new Uint8Array(4 * canvas.width * canvas.height);
     gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
     let red = 0;
-    for (let i = 0; i < px.length; i += 4) if (px[i] > 200 && px[i + 1] < 60 && px[i + 2] < 60) red++;
+    // (Red by its hue, not its brightness: the outline is a 1.5-pixel line round a face under a millimetre across,
+    // its brightest pixel blended down by where the line falls within it, as the fit puts it; nothing else drawn
+    // has red without green or blue.)
+    for (let i = 0; i < px.length; i += 4) if (px[i] > 120 && px[i + 1] < 30 && px[i + 2] < 30) red++;
     return { alerts: viewer.alerts.count, line: viewer.alerts.line.color.getHexString(),
       setting: viewer.render.alertColor, red, address: location.search };
   })()`, { asIs: true }) as { after: { alerts: number; line: string; setting: string; red: number } };
@@ -3672,9 +3675,13 @@ await check('mesh-made edges', async () => {
     const edgeNames = () => model.children(edgesGroup()).map((e) => model.nodes[e].name);
     const before = edgeNames();
     // Two segments through the point, along the triangle's sides, 2% of the model across.
+    // (The face object's frame is the part's grid where it's thin: its vertices and the point in millimetres from
+    // the mesh's origin, as the edges' positions are.)
     const mesh = graph.meshes.get(part), ix = mesh.indices, at = 3 * hit.h.faceIndex;
-    const v = (j) => { const q = 3 * ix[at + j]; return [0, 1, 2].map((c) => mesh.positions[q + c]); };
-    const local = obj.worldToLocal(hit.h.point.clone()).toArray();
+    const grid = obj.userData.grid, mm = (x, k) => grid ? grid.min[k] + x * grid.step : x;
+    const drawn = obj.geometry.getAttribute('position');
+    const v = (j) => [0, 1, 2].map((c) => mm(drawn.getComponent(ix[at + j], c), c));
+    const local = obj.worldToLocal(hit.h.point.clone()).toArray().map(mm);
     const len = viewer.modelSphere().radius * 0.02;
     const along = (a, c) => { const d = a.map((x, k) => c[k] - x), n = Math.hypot(...d);
       return [...local.map((x, k) => x - d[k] / n * len), ...local.map((x, k) => x + d[k] / n * len)]; };
@@ -14769,7 +14776,8 @@ await check('export', async () => {
         if (at.array?.buffer && at.array.buffer.byteLength === 0) detached++;
       } });
     out.back = { pick: cadViewer.pickAt(0.5, 0.5)?.path === pickBefore && pickBefore !== undefined,
-      positions: viewer.graph.meshes.values().next().value.positions.length > 0, detached, attributes };
+      positions: (({ positions: f, quantizedPositions: q }) => (f ?? q).length > 0)(
+        viewer.graph.meshes.values().next().value), detached, attributes };
     out.draco = { files: x.files, magic: text(x.bytes[0].subarray(0, 4)), ext: glbJson(x.bytes[0])
       .includes('KHR_draco_mesh_compression'), boxes: x.shownBoxes, status: x.status };
     // Uncompressed, for reading back here: the model's own triangles in it.
