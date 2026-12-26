@@ -8,7 +8,7 @@ import { checkSplitOf, fatMesh, firstUseOrder, floatNormals, floatPositions, typ
   renumberIndices, reorderForCache, tessellateScene, thinMesh, vertexCount, wideIndices, type Scene,
   type TessellationParameters, type TessellationRequest, type TessellationResult,
   type Tessellator, hasCode, PoolError, poolThinner, thinJob,
-  type ThinRequest } from '../src/index.ts';
+  type ThinRequest, thinSourceMeshes } from '../src/index.ts';
 import { tagged } from './models.ts';
 
 await init();
@@ -352,4 +352,70 @@ test('positionError: half the step on each axis, 0 without a grid', () => {
   assert.equal(positionError({ positionStep: 0.5 }), Math.sqrt(3) / 4);
   assert.equal(positionError({}), 0);
   assert.equal(positionError(undefined), 0);
+});
+
+/** The largest angle in degrees between corresponding unit normals of `a` and `b` (3 numbers a vertex). */
+function worstAngle(a: Float32Array, b: Float32Array): number {
+  let worst = 0;
+  for (let i = 0; i < a.length; i += 3) {
+    const d = (a[i]! * b[i]! + a[i + 1]! * b[i + 1]! + a[i + 2]! * b[i + 2]!)
+      / Math.hypot(a[i]!, a[i + 1]!, a[i + 2]!) / Math.hypot(b[i]!, b[i + 1]!, b[i + 2]!);
+    worst = Math.max(worst, Math.acos(Math.min(1, d)) * 180 / Math.PI);
+  }
+  return worst;
+}
+
+test('thinMesh with keepOrder: triangles, vertices, positions and classes as given; indices narrowed, normals as '
+  + 'oct16', () => {
+  const given = fixture(), plain = fixture();
+  const m = thinMesh(given, { keepOrder: true });
+  assert.ok(m.indices instanceof Uint16Array);
+  assert.deepEqual([...m.indices], [...plain.indices]);
+  assert.deepEqual(m.faces, plain.faces);
+  assert.ok(Buffer.from(m.positions!.buffer).equals(Buffer.from(plain.positions!.buffer)));
+  assert.deepEqual([...m.splitOf!], [...plain.splitOf!]);
+  assert.equal(m.normals, undefined);
+  // (oct16's worst error, precise rounding, is under a degree.)
+  assert.ok(worstAngle(floatNormals(m)!, plain.normals!) < 1);
+  assert.equal(m.tessParams?.octNormals, true);
+  // The mesh given left as it was.
+  assert.ok(given.indices instanceof Uint32Array && given.normals);
+  // octNormals false: the normals' own floats.
+  const f = thinMesh(fixture(), { keepOrder: true, octNormals: false });
+  assert.ok(Buffer.from(f.normals!.buffer).equals(Buffer.from(plain.normals!.buffer)));
+  assert.equal(f.octNormals, undefined);
+});
+
+test('thinSourceMeshes: every file mesh thin in its own order, one held twice thinned once; none without normals '
+  + 'given them; 32-bit indices kept past 65535 vertices; octNormals false keeps floats', () => {
+  const file = (n: number, normals: boolean): Mesh => {
+    // n vertices on a line of triangles (each three consecutive vertices), its normals all +z.
+    const t = Math.floor(n / 3);
+    return { origin: [0, 0, 0], positions: Float32Array.from({ length: 3 * n }, (_, i) => i % 3 === 0 ? i : 0),
+      ...(normals ? { normals: Float32Array.from({ length: 3 * n }, (_, i) => i % 3 === 2 ? 1 : 0) } : {}),
+      indices: Uint32Array.from({ length: 3 * t }, (_, i) => (i * 7) % (3 * t)),
+      faces: [{ source: 1, start: 0, count: 3 * t }], provenance: 'file' };
+  };
+  const shared = file(30, true), bare = file(30, false), big = file(65536, true);
+  const scene = { parts: [{ meshesFromFile: [shared, bare] }, { meshesFromFile: [shared, big] }, {}] } as unknown
+    as Scene;
+  thinSourceMeshes(scene);
+  const [a, b] = [scene.parts[0]!.meshesFromFile!, scene.parts[1]!.meshesFromFile!];
+  assert.equal(a[0], b[0]);
+  assert.notEqual(a[0], shared);
+  assert.ok(a[0]!.indices instanceof Uint16Array && a[0]!.octNormals && !a[0]!.normals);
+  assert.deepEqual([...a[0]!.indices], [...shared.indices]);
+  assert.ok(Buffer.from(a[0]!.positions!.buffer).equals(Buffer.from(shared.positions!.buffer)));
+  assert.ok(worstAngle(floatNormals(a[0]!)!, shared.normals!) < 1);
+  assert.equal(a[1]!.normals, undefined);
+  assert.equal(a[1]!.octNormals, undefined);
+  assert.ok(a[1]!.indices instanceof Uint16Array);
+  assert.ok(b[1]!.indices instanceof Uint32Array && b[1]!.octNormals);
+  assert.deepEqual([...b[1]!.indices], [...big.indices]);
+  assert.equal(a[0]!.tessParams, undefined);
+  assert.equal(scene.parts[2]!.meshesFromFile, undefined);
+  const off = { parts: [{ meshesFromFile: [file(30, true)] }] } as unknown as Scene;
+  thinSourceMeshes(off, { octNormals: false });
+  const o = off.parts[0]!.meshesFromFile![0]!;
+  assert.ok(o.indices instanceof Uint16Array && o.normals instanceof Float32Array && !o.octNormals);
 });
