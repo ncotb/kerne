@@ -131,7 +131,7 @@ Blobs are encoded once and kept encoded (under a budget). `--compress auto` (the
 
 ### Transport, connection loss and slow clients
 
-- **A WebSocket** for commands and events, binary frames not needed. Which implementation is decision 1.
+- **A WebSocket** for commands and events, binary frames not needed, by the `ws` package, pinned, in `kerne-cli` (decision 1).
 - **Heartbeats:** the server sends a beat every 40 ms when it has sent nothing else; a client that has heard nothing for 100 ms (a setting) disables its controls and shows the spinner, and connects again with backoff. The connection lives in a worker in the client, so a long task on the page (adding a large mesh) isn't mistaken for a lost server.
 - **A client that falls behind** (its send buffer past a bound) is dropped, and joins again when it can. There is no per-client queueing beyond that.
 - **Sequence gaps can't happen** on one WebSocket; a client that sees one joins again.
@@ -184,7 +184,7 @@ Steps 2, 4 and the server's skeleton in 5 can go in parallel once step 1 is done
 
 One at a time, as their steps come. The first three before step 2.
 
-1. **The WebSocket's implementation.** (a) The `ws` package, pinned: the standard one, one small dependency in `kerne-cli` (which isn't a core package). (b) Our own over `node:http`'s upgrade: a few hundred lines for the frames we use, no dependency, ours to get right. (c) No WebSocket: server-sent events down and POSTs up, all built in, but two channels to keep in order and no binary. Recommended: (a).
+1. **The WebSocket's implementation.** (a) The `ws` package, pinned: the standard one, one small dependency in `kerne-cli` (which isn't a core package). (b) Our own over `node:http`'s upgrade: a few hundred lines for the frames we use, no dependency, ours to get right. (c) No WebSocket: server-sent events down and POSTs up, all built in, but two channels to keep in order and no binary. **Decided (the user, 2026-12-26): (a).**
 2. **The standalone viewer moved onto the session core first** (step 3), or left alone with the client mode beside it. Moving it gives one code path, undo in the standalone viewer and recordings that are session events, at the price of a refactor of working code before anything new shows. Leaving it is faster to a first server and leaves two implementations of overrides, selection and settings to keep alike. Recommended: move it.
 3. **Whether clients apply their own commands before the server answers.** Not doing so is simple and can't diverge, and costs the round trip (measured in step 1) before a click shows. Doing so for selection alone is the usual middle. Recommended: not at first; decide again with step 1's numbers.
 4. **Undo with several users.** Whose stack: one for the session (anyone's undo takes back the last change, whoever made it), or one per user (my undo takes back my last change; where someone has since changed the same node or setting, either that part is skipped and said, or the undo is refused). And whether the selection is undoable. These are close; no recommendation yet.
