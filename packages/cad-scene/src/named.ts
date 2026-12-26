@@ -181,6 +181,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
       ...j.bodies])), ...many('face', x.made.flat())],
   'heal.shortEdgeCollapse': (x) => [...many('edge', x.collapsed.map((c) => c.edge)), ...many('face', x.removed)],
   'heal.poleEdgeDrop': (x) => [...many('edge', x.dropped.map((c) => c.edge)), ...many('face', x.removed)],
+  'heal.surfaceFace': (x) => [...many('surface', x.surfaces), ...many('face', x.faces)],
   'heal.loopsSettled': (x) => [...rows('face', x.turned), ...rows('face', x.reversed), ...rows('face', x.alone)],
   'heal.loopsLeft': (x) => rows('face', x.faces),
   'heal.boundsCapped': (x) => rows('face', x.faces),

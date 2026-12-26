@@ -17,6 +17,7 @@ import type { FinResult } from './fix/fin.ts';
 import type { RebuildResult } from './fix/rebuild.ts';
 import type { SewResult } from './fix/sew.ts';
 import type { SplitResult } from './fix/split.ts';
+import type { SurfaceResult } from './fix/surface.ts';
 import { MIN_FIT, type Tight } from './fix/tight.ts';
 import type { TouchResult } from './fix/touch.ts';
 
@@ -116,6 +117,11 @@ export function sewSaid(r: SewResult, diagnostics: Diagnostic[]): void {
     gap: x.gap, tolerance: x.tolerance })), unsewn: [...r.unsewn], apart: r.apart.map((x) => [x[0], x[1]]),
     joined: r.joined.map((x) => ({ body: x.body, bodies: [...x.bodies] })), made: r.made.map((x) => [...x]),
     shells: r.shells, closed: r.closed, solids: r.solids }));
+}
+
+/** surfaceFace's diagnostic: a warning with the surfaces made faces and the faces made of them (ids, paired). */
+export function surfaceSaid(r: SurfaceResult, diagnostics: Diagnostic[]): void {
+  diagnostics.push(coded('warning', 'heal.surfaceFace', { surfaces: [...r.surfaces], faces: [...r.faces] }));
 }
 
 /** vertexOnEdge's diagnostic: a warning with the edges split and the vertices merged, each with its gap. */

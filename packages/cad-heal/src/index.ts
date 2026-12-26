@@ -30,7 +30,7 @@ import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
 import { boundsCappedSaid, boundsSaid, closeSaid, coincidentSaid, collapseSaid, cornerSaid, finsSaid, joinSaid,
   looseSaid, loopsTurnedSaid, flatSaid, overshootSaid, poleEdgesSaid, rebuildSaid, senseSaid, sensesSaid,
-  shellsTurnedSaid, sliversSaid, sewSaid, splitSaid, tightSaid, touchSaid } from './said.ts';
+  shellsTurnedSaid, sliversSaid, sewSaid, splitSaid, surfaceSaid, tightSaid, touchSaid } from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -39,6 +39,7 @@ import { type CoincidentResult, mergeCoincident } from './fix/coincident.ts';
 import { type TrimResult, trimOvershoots } from './fix/overshoot.ts';
 import { settleEnds } from './fix/settle.ts';
 import { type SewResult, sewEdges } from './fix/sew.ts';
+import { type SurfaceResult, surfaceFaces } from './fix/surface.ts';
 import { type SplitResult, splitVertices } from './fix/split.ts';
 import { looseAgainstSense, looseFaces, looseSides, type SideResult } from './fix/side.ts';
 import { type JoinResult, joinSegments } from './fix/join.ts';
@@ -170,6 +171,14 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // Faces whose edges lie on each other's sewn, and the shells they join re-formed, on the source's edges before
   // anything merges a free edge into a neighbour in its own face (coincidentEdges) or turns an open face alone (rows
   // change).
+  // A part's bare surfaces made faces where edgeSew, next, sews them to each other (rows appended: every row keeps its
+  // index).
+  let surf: SurfaceResult | undefined;
+  if (fixes.has('surfaceFace')) {
+    progress({ fix: 'surfaceFace' });
+    surf = surfaceFaces(geom, fixed, opts.firstFreshId);
+    if (surf) surfaceSaid(surf, diagnostics), fixed = surf.model;
+  }
   let sew: SewResult | undefined;
   if (fixes.has('edgeSew')) {
     progress({ fix: 'edgeSew' });
@@ -520,8 +529,9 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
   // before the analysis, which is tied to the model's bytes.
   const ids = withFreshIds(healed, opts.firstFreshId);
   healed = ids.model;
-  const onward = rowsFrom(sew, rowsFrom(close, rowsFrom(poleEdges, rowsFrom(collapse, rowsFrom(slivers, rowsFrom(fins,
-    rowsFrom(sense, rowsFrom(merge, rowsFrom(corner, rowsFrom(touch, rowsFrom(resew, flat)))))))))));
+  const onward = rowsFrom(surf, rowsFrom(sew, rowsFrom(close, rowsFrom(poleEdges, rowsFrom(collapse,
+    rowsFrom(slivers, rowsFrom(fins, rowsFrom(sense, rowsFrom(merge, rowsFrom(corner, rowsFrom(touch,
+    rowsFrom(resew, flat))))))))))));
   const rows = rowsFrom(join, rowsFrom(split, onward));
   // (looseSide's faces on the healed model's rows: the faces each became, sewn into a shell or still loose.)
   const sided = { reversed: [...facesOnto(onward, loose?.reversed ?? []), ...against?.reversed ?? []],
