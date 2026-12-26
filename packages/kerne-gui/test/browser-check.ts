@@ -6190,13 +6190,14 @@ await check('picks match what is drawn', async () => {
   return undefined;
 });
 // Thin meshes (cad-scene's thin-mesh.ts, thin-draw.ts), on by default: as1's parts (mostly flat) and a cone's (shaded
-// by its normals everywhere), each drawn from 16-bit positions on each part's grid, oct16 normals, 16-bit indices and
-// pick ids, no float copy; then with Compact normals and Compact positions off and Mesh again, from floats. The two the
-// same to the eye (pixels apart by more than 16 levels in a channel at most 1% of those the model covers: oct16 turns
-// a normal by 0.9 degrees at worst, a few levels of diffuse light; the grid moves a point by under 1/8 of the
-// deflection, under a pixel here), and so with every part selected (the selection's copies of the materials), the
-// same face picked at the same spot (within 0.01 mm), the mesh's face areas within 1e-4 of each other, the attributes'
-// bytes thin at most 0.6 of plain. Compact positions is greyed under another target than rendering, in Settings.
+// by its normals everywhere), meshed coarse (45 degrees between normals, 10 mm: drawn flat, it would show), seen
+// from aside, each drawn from 16-bit positions on each part's grid, oct16 normals, 16-bit indices and pick ids, no float copy,
+// by oct16 programs alone (the selection's tints and Reveal's ghosts too); then with Compact normals and Compact
+// positions off and Mesh again, from floats. The two the same to the eye (pixels apart by more than 16 levels in a
+// channel at most 1% of those the model covers: oct16 turns a normal by 0.9 degrees at worst, a few levels of diffuse
+// light; the grid moves a point by under 1/8 of the deflection, under a pixel here), and so with every part selected,
+// the same face picked at the same spot (within 0.01 mm), the mesh's face areas within 1e-4 of each other, the
+// attributes' bytes thin at most 0.6 of plain. Compact positions is greyed under another target than rendering.
 await check('thin meshes', async () => {
   // (From aside: down a cone's axis, its normals all meet the light alike.)
   const look = `(() => {
@@ -6213,6 +6214,20 @@ await check('thin meshes', async () => {
     ui.select([]);
     const meshes = [];
     viewer.root.traverse((o) => { if (o.isMesh && o.userData.faceRanges && o.geometry) meshes.push(o); });
+    // The programs of what draws faces (their materials' keys, the hidden faces' aside): as drawn, every part selected
+    // (the tints), one revealed (the others' ghosts, the scene graph's twins).
+    const programs = new Set();
+    const note = (list) => { for (const m of list.flatMap((o) => [o.material].flat())) if (m.visible) {
+      programs.add(m.customProgramCacheKey().includes('|oct') ? 'oct' : 'plain'); } };
+    note(meshes);
+    ui.select(ui.panel().model.nodes.filter((n) => n.kind === 'part').map((n) => n.id));
+    note(meshes);
+    ui.select([ui.panel().model.nodes.find((n) => n.kind === 'part').id]);
+    ui.revealSelected();
+    note(viewer.graph.twins.children);
+    const ghosts = viewer.graph.twins.children.length;
+    ui.revealSelected();
+    ui.select([]);
     const geoms = [...new Set(meshes.map((o) => o.geometry))];
     const kinds = new Set(), bytes = { n: 0 };
     for (const g of geoms) {
@@ -6236,18 +6251,31 @@ await check('thin meshes', async () => {
     }
     let area = 0;
     for (const o of meshes) for (const r of Object.values(o.userData.faceReport)) area += r.meshArea;
-    return { px: Array.from(px), selected: Array.from(selected), kinds: [...kinds].sort(), bytes: bytes.n, picks, area,
+    return { programs: [...programs].sort(), ghosts, px: Array.from(px), selected: Array.from(selected), kinds: [...kinds].sort(), bytes: bytes.n, picks, area,
       meshedWith: viewer.model.meshedWith };
   })()`;
-  type Look = { px: number[]; selected: number[]; kinds: string[]; bytes: number;
+  type Look = { programs: string[]; ghosts: number; px: number[]; selected: number[]; kinds: string[]; bytes: number;
     picks: ({ face: string | null; point: number[] } | null)[]; area: number;
     meshedWith: { octNormals: boolean; quantizePositions: boolean } };
   const compare = async (file: string) => (await page(`?url=${encodeURIComponent(`/content/${file}`)}&check`,
     `(async () => {
     await cadViewer.idle();
-    const thin = ${look};
     const folder = ui.folders().find((f) => f.key === 'B-Rep Meshing');
     const control = (k) => folder.controllers.find((c) => c.key === k);
+    const again = async () => {
+      const model = viewer.nextLoad();
+      void ui.meshAgain();
+      for (let t = 0; t < 1200 && (viewer.nextLoad() === model || !viewer.model?.meshing); t++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await cadViewer.idle();
+    };
+    // (Coarse, 45 degrees between corners' normals and 10 mm off the surface: drawn flat, it would show.)
+    control('Profile').setValue('custom');
+    control('Surface angle (degrees)').setValue(45);
+    control('Deflection (mm)').setValue(10);
+    await again();
+    const thin = ${look};
     const target = control('Target');
     target.setValue('analysis');
     const greyed = control('Compact positions').domElement.closest('.controller').classList.contains('disabled');
@@ -6255,12 +6283,7 @@ await check('thin meshes', async () => {
     const ungreyed = !control('Compact positions').domElement.closest('.controller').classList.contains('disabled');
     control('Compact normals').setValue(false);
     control('Compact positions').setValue(false);
-    const model = viewer.nextLoad();
-    void ui.meshAgain();
-    for (let t = 0; t < 1200 && (viewer.nextLoad() === model || !viewer.model?.meshing); t++) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    await cadViewer.idle();
+    await again();
     const plain = ${look};
     return { thin, plain, greyed, ungreyed };
   })()`)).after as Record<'thin' | 'plain', Look> & { greyed: boolean; ungreyed: boolean };
@@ -6308,6 +6331,11 @@ await check('thin meshes', async () => {
       && !plain.kinds.some((k) => k.startsWith('octNormal:') || k.startsWith('position:Uint16Array')),
     `drawn plain with the options off: ${summary}`);
     expect(thin.bytes <= 0.6 * plain.bytes, `the attributes' bytes: ${summary}`);
+    // (The cone a part alone: none to ghost when it's revealed.)
+    expect(thin.programs.join() === 'oct' && plain.programs.join() === 'plain'
+      && (file === 'conical-surface.step' || thin.ghosts > 0),
+      `${file}: faces drawn by oct16 programs alone where thin (tints and ghosts too), by none where plain: `
+      + `${JSON.stringify([thin.programs, plain.programs, thin.ghosts])}`);
     expect(share <= 0.01 && selectedShare <= 0.01, `the same to the eye, selected or not: ${summary}`);
     expect(Math.abs(thin.area - plain.area) <= 1e-4 * plain.area, `the faces' mesh areas: ${summary}`);
     const pairs = thin.picks.map((t, i) => [t, plain.picks[i]] as const).filter(([t, p]) => t || p);
