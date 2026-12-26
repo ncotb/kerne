@@ -142,6 +142,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'kerne.thinTiltDropped': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.splitsDropped': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.sampled': (x) => many('face', x.faces),
+  'kerne.byInversion': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.fanned': (x) => many('face', x.faces),
   'kerne.stripped': (x) => many('face', x.faces.map((f) => f.face)),
   'kerne.curled': (x) => many('face', x.faces),

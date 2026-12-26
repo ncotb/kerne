@@ -36,6 +36,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     face(3, 9)]],
   'kerne.splitsDropped': [[{ faces: [{ face: 6, count: 1 }] }, face(6)]],
   'kerne.sampled': [[{ faces: [1] }, face(1)]],
+  'kerne.byInversion': [[{ faces: [{ face: 2, triangles: 3 }, { face: 9, triangles: 1 }] }, face(2, 9)]],
   'kerne.fanned': [[{ faces: [4, 7] }, face(4, 7)]],
   'kerne.stripped': [[{ faces: [{ face: 8, width: 0.1 }] }, face(8)]],
   'kerne.curled': [[{ faces: [5] }, face(5)]],

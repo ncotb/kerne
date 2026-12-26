@@ -455,6 +455,13 @@ export interface KerneStats {
   /** Faces whose refinement asked a pole ring's fixed segment split, and in how many rounds. */
   ringBlocked?: { entityId: number; rounds: number }[];
   /**
+   * Faces with triangles accepted only by the surface's distance by inversion, the deviation's sample or bound
+   * refusing them (tess-kerne's Deflections::byInversion), and how many each.
+   */
+  byInversion?: { entityId: number; triangles: number }[];
+  /** The runs of edge splits at an edge's end split as a chain in one round (tess-kerne's PartOptions::chainSplits). */
+  chainsSplit?: number;
+  /**
    * Free-form faces meshed at their own stretch past freeFormStretchBudget: an even mesh's expected count, the
    * budget.
    */

@@ -2543,8 +2543,10 @@ TEST_CASE("bentApex's ring in pieces from end to end of its chain, not its run's
   }  // At 0.01 the ring stays as cut while refinement asks for it split: counted, meshing by meshing
   // (FaceMesh::ringBlocked).
   cadgeom::Model m = load("bentApex");
+  // (Deflections::byInversion off: with it no round is blocked.)
   PartOptions po = options(0.01, 0.26);
   po.checkDeviation = false;
+  po.d.byInversion = false;
   PartMesher pm(m, po);
   CHECK(pm.face(0).ringBlocked >= 2);
   CHECK(pm.face(0).ringBlocked <= pm.rounds() + 1);
@@ -3363,9 +3365,11 @@ TEST_CASE("flipShape (off by default): lanternBand5's facets across its thin ban
     const bool against = name[12] == 'A';
     cadgeom::Model m = load(name);
     REQUIRE(m.ok());
-    // (Thin facets' tilt unbounded, Deflections::thinTilt 0: bounded, they're refined and there's little to flip.)
+    // (Thin facets' tilt unbounded, Deflections::thinTilt 0: bounded, they're refined and there's little to flip. And
+    // chainSplits off: with it, as WebAssembly, a facet near square to the surface is left in both meshes.)
     PartOptions on = options(0.03, 0.26);
     on.d.thinTilt = 0;
+    on.chainSplits = false;
     PartOptions off = on;
     on.flipShape = true;
     on.countAngles = off.countAngles = true;

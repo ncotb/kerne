@@ -392,6 +392,9 @@ struct PartMesher::Impl {
   int rounds = 0;
   /** In the rounds: the poles whose rings were shrunk for a split asked inside them, the faces meshed again for it. */
   int ringsShrunk = 0, ringFacesRemeshed = 0;
+  /** In the rounds: the runs split as chains (chainSplit), and each edge end's run's width the round before. */
+  int chainsSplit = 0;
+  std::map<std::pair<int, int>, double> lastRuns;
   /** Faces meshed again by balanceArea, over its passes. */
   int areaBalanced = 0, areaUndone = 0;
   /** The progress of the pass under way (PartOptions::progress). */
@@ -1269,6 +1272,26 @@ struct PartMesher::Impl {
    * the way in (a cone's apex: each generator's own): a facet takes it as the limit along itself, on the pole's line at
    * the middle of its other corners' coordinates along it. A degenerate facet, no normal, not judged.
    */
+  /**
+   * Each face's mesher triangles accepted only by inversion (FaceMesh::byInversion), as the part leaves them: judged
+   * again, the strict test alone, where the face's criteria took any so (SurfaceCriteria::invertedAny).
+   */
+  void countByInversion() {
+    for (int f = 0; f < static_cast<int>(faces.size()); f++) {
+      FaceMesh& fm = faces[f];
+      fm.byInversion = 0;
+      if (fm.status != Status::ok || !criteria[f] || !criteria[f]->invertedAny() || fm.uv.size() != fm.points.size())
+        continue;
+      std::vector<bool> refused(fm.triangles.size() / 3, false);
+      for (int32_t t : fm.rejected)
+        if (t >= 0 && static_cast<size_t>(t) < refused.size()) refused[t] = true;
+      for (size_t t = 0; t + 2 < fm.triangles.size() && t / 3 < mesherTriangles[f]; t += 3) {
+        if (refused[t / 3]) continue;
+        const Vec2 q[3] = {fm.uv[fm.triangles[t]], fm.uv[fm.triangles[t + 1]], fm.uv[fm.triangles[t + 2]]};
+        fm.byInversion += criteria[f]->acceptedByInversion(q);
+      }
+    }
+  }
   void measureFaces() {
     const cadgeom::Tolerances tols(m);
     for (int f = 0; f < static_cast<int>(faces.size()); f++) {
@@ -1606,8 +1629,66 @@ struct PartMesher::Impl {
    * does (PartOptions::failTurnedOver): wrong output however small. Such a triangle is one its criteria refused that
    * refinement didn't mend (they refuse a facet turned against any corner's normal above the refinement floor), or
    * one within the floor, which they accept. Not judged so: a pole's fans, and a triangle with a corner within the
-   * face's tolerance of a pole or apex (the normal there a limit, on a strongly curved patch).
+   * face's tolerance of a pole or apex, or of an apex-like point (SurfaceCriteria::apexes) (the normal there a limit,
+   * on a strongly curved patch).
    */
+  /**
+   * The round's requests with the chains at edges' ends split in one (PartOptions::chainSplits): a run's requests
+   * replaced by exact ones at the points the rounds after would add, if each asked the pieces nearer the end than
+   * the run's width over 2^level, down to the refinement floor (a piece's chord, as a share of its span's, within it
+   * not halved, as EdgeMesh::split drops it). Each edge end's run's width kept for the next round's.
+   */
+  std::vector<SplitRequest> chainSplit(const std::vector<SplitRequest>& requests) {
+    std::map<int, std::vector<const SplitRequest*>> byEdge;
+    for (const SplitRequest& r : requests) byEdge[r.edge].push_back(&r);
+    const double floor = refinementFloor(cadgeom::Tolerances(m).part(), o.d.linear);
+    std::map<std::pair<int, int>, double> runs;
+    std::set<std::pair<int, int>> chained;
+    std::vector<SplitRequest> deep;
+    for (const auto& [e, rs] : byEdge) {
+      const EdgeSamples& es = em->edge(e);
+      const int n = static_cast<int>(es.t.size()) - 1;
+      if (n < 1 || !es.rings.empty()) continue;
+      std::set<int> asked, special;
+      for (const SplitRequest* r : rs) (r->exact || r->crossing ? special : asked).insert(r->span);
+      for (int end = 0; end < 2; end++) {
+        // (The run: spans from the end, each asked, none another run of this round's took.)
+        auto span = [&](int k) { return end == 0 ? k : n - 1 - k; };
+        int k = 0;
+        while (k < n && asked.count(span(k)) && !special.count(span(k)) && !chained.count({e, span(k)})) k++;
+        if (k < 2) continue;
+        const double tEnd = end == 0 ? es.t.front() : es.t.back();
+        const double width = std::fabs(es.t[end == 0 ? k : n - k] - tEnd);
+        runs[{e, end}] = width;
+        const auto last = lastRuns.find({e, end});
+        if (last == lastRuns.end() || !(width <= 0.75 * last->second)) continue;
+        chainsSplit++;
+        for (int j = 0; j < k; j++) {
+          const int sp = span(j);
+          chained.insert({e, sp});
+          const double t0 = es.t[sp], t1 = es.t[sp + 1], chord = norm(es.points[sp + 1] - es.points[sp]);
+          // (Fractions of the span; a piece halved at `level` where its nearer side is within width / 2^level of
+          // the end and its chord past the floor.)
+          auto halve = [&](auto&& self, double f0, double f1, int level) -> void {
+            const double near = std::fmin(std::fabs(t0 + f0 * (t1 - t0) - tEnd),
+              std::fabs(t0 + f1 * (t1 - t0) - tEnd));
+            if (level > 60 || !(near < std::ldexp(width, -level)) || !((f1 - f0) * chord > floor)) return;
+            const double mid = 0.5 * (f0 + f1);
+            deep.push_back({e, sp, mid, true, false});
+            self(self, f0, mid, level + 1), self(self, mid, f1, level + 1);
+          };
+          halve(halve, 0, 1, 0);
+        }
+      }
+    }
+    lastRuns = std::move(runs);
+    if (chained.empty()) return requests;
+    std::vector<SplitRequest> out;
+    for (const SplitRequest& r : requests)
+      if (!chained.count({r.edge, r.span})) out.push_back(r);
+    out.insert(out.end(), deep.begin(), deep.end());
+    return out;
+  }
   /**
    * The faces' requests whose point is inside the ring of a pole the face hasn't (EdgeMesh::split drops them; a
    * pole's own faces were sized their rings), each pole's (within `tol`) least reach to the point, never nearer the
@@ -1928,9 +2009,14 @@ struct PartMesher::Impl {
     double near) const {
     const FaceMesh& fm = faces[f];
     const int32_t v[3] = {a, b, c};
-    for (int32_t x : v)
+    static const std::vector<Vec3> noApexes;
+    const std::vector<Vec3>& apexes = criteria[f] ? criteria[f]->apexes() : noApexes;
+    for (int32_t x : v) {
       for (const Singularity& g : sing)
         if (g.kind != Singularity::normalVanishes && norm(fm.points[x] - g.point) <= near) return false;
+      for (const Vec3& q : apexes)
+        if (norm(fm.points[x] - q) <= near) return false;
+    }
     const double* O = o.outputOrigin;
     if (std::isfinite(O[0]) && std::isfinite(O[1]) && std::isfinite(O[2])) {
       auto asFloat = [](Vec3 p) {
@@ -2413,9 +2499,14 @@ struct PartMesher::Impl {
       std::vector<Singularity> sing;
       surfaces[f]->singularities(sing);
       const double near = tols.face(static_cast<int>(f));
+      // (And an apex-like point that isn't a pole's: SurfaceCriteria::apexes.)
+      static const std::vector<Vec3> noApexes;
+      const std::vector<Vec3>& apexes = criteria[f] ? criteria[f]->apexes() : noApexes;
       auto atSingular = [&](Vec3 p) {
         for (const Singularity& g : sing)
           if (g.kind != Singularity::normalVanishes && norm(p - g.point) <= near) return true;
+        for (const Vec3& q : apexes)
+          if (norm(p - q) <= near) return true;
         return false;
       };
       int against = 0;
@@ -4017,6 +4108,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     if (I.toRetry(f)) I.retryFace(f), I.capCheck(f);
   I.rounds = 0;
   auto runRounds = [&](int upTo) {
+  I.lastRuns.clear();  // (a chain is runs in consecutive rounds of one call: a retry's first round has no last)
   for (; I.rounds < upTo; I.rounds++) {
     // Every face's wanted splits, each span once (the first face's fraction).
     std::vector<SplitRequest> requests;
@@ -4035,6 +4127,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
       }
       creased.insert(f);
     }
+    if (I.o.chainSplits) requests = I.chainSplit(requests);
     if (requests.empty() && creased.empty()) break;
     I.report({PartProgress::splitting, -1, I.rounds + 1, 0, static_cast<int>(requests.size())});
     // Only the edges the split changed: it drops a request inside a pole's ring or on a span within the refinement
@@ -4110,6 +4203,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.failCapped();
   I.checkDeviation();
   I.measureFaces();
+  I.countByInversion();
   I.checkOffSurface();
   I.checkFacing();
   I.checkFoldedFans();
@@ -4121,6 +4215,7 @@ const FaceMesh& PartMesher::face(int f) const { return impl_->faces[f]; }
 const EdgeMesh& PartMesher::edges() const { return *impl_->em; }
 int PartMesher::rounds() const { return impl_->rounds; }
 int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
+int PartMesher::chainsSplit() const { return impl_->chainsSplit; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
 void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
   Impl& I = *impl_;
