@@ -6192,9 +6192,9 @@ await check('picks match what is drawn', async () => {
 // Thin meshes (cad-scene's thin-mesh.ts, thin-draw.ts), on by default: as1's parts drawn from 16-bit positions on
 // each part's grid, oct16 normals, 16-bit indices and pick ids, no float copy; then with Compact normals and Compact
 // positions off and Mesh again, from floats. The two the same to the eye (pixels apart by more than 16 levels in a
-// channel at most 1%: oct16 turns a normal by 0.9 degrees at worst, a few levels of diffuse light; the grid moves a
-// point by under 1/8 of the deflection, under a pixel here), and so with every part selected (the selection's copies
-// of the materials), the same face picked at the same spot (within 0.01 mm),
+// channel at most 1% of those the model covers: oct16 turns a normal by 0.9 degrees at worst, a few levels of diffuse
+// light; the grid moves a point by under 1/8 of the deflection, under a pixel here), and so with every part selected
+// (the selection's copies of the materials), the same face picked at the same spot (within 0.01 mm),
 // the mesh's face areas within 1e-4 of each other, the attributes' bytes thin at most 0.6 of plain. Compact positions
 // is greyed under another target than rendering, in Settings.
 await check('thin meshes', async () => {
@@ -6261,10 +6261,17 @@ await check('thin meshes', async () => {
     picks: ({ face: string | null; point: number[] } | null)[]; area: number;
     meshedWith: { octNormals: boolean; quantizePositions: boolean } }> & { greyed: boolean; ungreyed: boolean } };
   const { thin, plain, greyed, ungreyed } = r.after;
+  // (Of the pixels the model covers in either: those apart from the background, the first pixel's colour.)
   const apartShare = (a: number[], b: number[]) => {
-    let off = 0;
-    for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some((k) => Math.abs(a[i + k]! - b[i + k]!) > 16)) off++;
-    return off / (a.length / 4);
+    const apart = (x: number[], i: number, y: number[], j: number) => [0, 1, 2].some((k) => Math.abs(x[i + k]!
+      - y[j + k]!) > 16);
+    let off = 0, covered = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      if (!apart(a, i, a, 0) && !apart(b, i, b, 0)) continue;
+      covered++;
+      if (apart(a, i, b, i)) off++;
+    }
+    return off / covered;
   };
   const share = apartShare(thin.px, plain.px), selectedShare = apartShare(thin.selected, plain.selected);
   const has = (list: string[], k: string) => list.includes(k);
@@ -6290,7 +6297,7 @@ await check('thin meshes', async () => {
     + `apart ${JSON.stringify(apart)}`);
   expect(greyed && ungreyed, `Compact positions greyed under analysis, not under rendering: ${summary}`);
   console.log(`thin meshes: attributes ${thin.bytes} bytes against ${plain.bytes} (${(thin.bytes / plain.bytes)
-    .toFixed(3)}), pixels apart ${(100 * share).toFixed(3)}%, ${pairs.length} picks`);
+    .toFixed(3)}), pixels apart ${(100 * share).toFixed(3)}% (selected ${(100 * selectedShare).toFixed(3)}%), ${pairs.length} picks`);
   return undefined;
 });
 // A phone (emulated: narrow, touch): the tree and the controls start closed, the page doesn't scroll or bounce,
