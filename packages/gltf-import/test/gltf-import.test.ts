@@ -16,7 +16,7 @@ import { importGltf as importAsRead, srgbFactorsFrom } from '../src/index.ts';
 import { scene } from './fixture.ts';
 import { idsOf, numbered } from '../../cad-scene/test/node-ids.ts';
 import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
-import { setMeshJudge } from '@ncotb/cad-scene';
+import { fatMesh, setMeshJudge } from '@ncotb/cad-scene';
 import '../../cad-scene/test/host-modules.ts';
 
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
@@ -353,7 +353,7 @@ test('a foreign glTF with GPU instances: a placement per instance, at its transf
   const walk = (n: ExportView['roots'][number], t: Float64Array) => {
     const w = Float64Array.from(multiply(t, n.transform));
     for (const p of n.parts) {
-      const m = multiply(w, p.transform), pos = view.looks[p.look]!.mesh.positions;
+      const m = multiply(w, p.transform), pos = view.looks[p.look]!.mesh.positions!;
       corners.push([0, 1, 2].map((k) => Math.round(m[k]! * pos[0]! + m[4 + k]! * pos[1]! + m[8 + k]! * pos[2]! +
         m[12 + k]!)));
     }
@@ -596,7 +596,7 @@ function samePoints(got: string[], want: string[], tol: number, what: string) {
 const worldPoints = (sc: Scene, k = 1) => [...new Set([...partInstances(sc)].flatMap((pi) => {
   const part = sc.parts[pi.part]!, mesh = part.meshForExport ?? part.meshesFromFile?.[0];
   if (!mesh || !pi.visible) return [];
-  const m = pi.transform, o = mesh.origin, p = mesh.positions, out: string[] = [];
+  const m = pi.transform, o = mesh.origin, p = mesh.positions!, out: string[] = [];
   for (let v = 0; v < p.length; v += 3) {
     const x = p[v]! + o[0], y = p[v + 1]! + o[1], z = p[v + 2]! + o[2];
     out.push([m[0]! * x + m[4]! * y + m[8]! * z + m[12]!, m[1]! * x + m[5]! * y + m[9]! * z + m[13]!,
@@ -817,7 +817,7 @@ test('a foreign glTF: which vertices are one point, by position once at import, 
     .addPrimitive(doc.createPrimitive().setAttribute('POSITION', pos).setIndices(ix))));
   const { scene: s } = await importAsRead(await new WebIO().writeBinary(doc));
   const m = s.parts[0]!.meshesFromFile![0]!;
-  assert.deepEqual([m.splitOfBy, m.positions.length / 3], ['position', 11]);
+  assert.deepEqual([m.splitOfBy, m.positions!.length / 3], ['position', 11]);
   assert.deepEqual(Array.from(m.splitOf!), [0, 1, 2, 3, 1, 5, 6, 2, 8, 9, 10]);
 });
 
@@ -845,7 +845,7 @@ test('EXT_mesh_manifold read back: the cube\'s classes by topology across its tw
     layers: [], overrides: [], properties: {}, diagnostics: [] };
   /** The read mesh's classes: how, how many, and whether closed by them alone. */
   const classes = (m: Mesh) => {
-    const reps = new Set(Array.from({ length: m.positions.length / 3 }, (_, v) => m.splitOf?.[v] ?? v));
+    const reps = new Set(Array.from({ length: m.positions!.length / 3 }, (_, v) => m.splitOf?.[v] ?? v));
     // (Closed by the classes: every directed edge's reverse once.)
     const directed = new Map<string, number>();
     for (let t = 0; t < m.indices.length; t += 3) {
@@ -857,10 +857,10 @@ test('EXT_mesh_manifold read back: the cube\'s classes by topology across its tw
     }
     const closed = [...directed].every(([k, n]) => n === 1 && directed.get(k.split(',').reverse().join()) === 1);
     // (Each class's representative its least vertex, every one at its position.)
-    assert.deepEqual(checkSplitOf(m), []);
-    for (let v = 0; v < m.positions.length / 3; v++) {
+    assert.deepEqual(checkSplitOf(fatMesh(m)), []);
+    for (let v = 0; v < m.positions!.length / 3; v++) {
       const r = m.splitOf?.[v] ?? v;
-      assert.deepEqual(Array.from(m.positions.subarray(3 * v, 3 * v + 3)), Array.from(m.positions.subarray(3 * r,
+      assert.deepEqual(Array.from(m.positions!.subarray(3 * v, 3 * v + 3)), Array.from(m.positions!.subarray(3 * r,
         3 * r + 3)));
     }
     return [m.splitOfBy, reps.size, closed];

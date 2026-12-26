@@ -65,7 +65,7 @@ interface Placed { part: number; triangles: number; area: number; bound: number 
 export function placedParts(view: ReturnType<typeof exportView>): Placed[] {
   const out: Placed[] = [];
   const add = (look: number, world: Mat4) => {
-    const l = view.looks[look]!, m = l.mesh, p = m.positions, o = m.origin;
+    const l = view.looks[look]!, m = l.mesh, p = m.positions!, o = m.origin;
     const at = (v: number) => {
       const x = p[3 * v]! + o[0], y = p[3 * v + 1]! + o[1], z = p[3 * v + 2]! + o[2];
       return [world[0]! * x + world[4]! * y + world[8]! * z + world[12]!,
@@ -106,7 +106,7 @@ export function readParts(scene: Scene): { triangles: number; area: number }[] {
   return scene.parts.map((part) => {
     const m = part.meshesFromFile?.[0];
     if (!m) return { triangles: 0, area: 0 };
-    const p = m.positions;
+    const p = m.positions!;
     const at = (v: number) => [p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!];
     let area = 0;
     for (let t = 0; t < m.indices.length; t += 3) area += triangleArea(at(m.indices[t]!), at(m.indices[t + 1]!),

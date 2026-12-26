@@ -11,9 +11,9 @@
 // judging's, healing's and the tessellation's diagnostics and what meshed it.
 
 import { openAnalysis, openBrep } from '@ncotb/cad-brep';
-import { chooseFileMeshes, judgeFileMeshes, measureScene, partFeed, partInstances, poolJudge, poolMeasurer,
-  poolTidier, tessellateScene, workTimes, type Diagnostic, type Measures, type Mesh, type Part, type Scene,
-  type SceneBounds, TARGETS, type TargetName, type TessellationParameters, tessellationParameters,
+import { chooseFileMeshes, floatPositions, judgeFileMeshes, measureScene, partFeed, partInstances, poolJudge,
+  poolMeasurer, poolTidier, tessellateScene, workTimes, type Diagnostic, type Measures, type Mesh, type Part,
+  type Scene, type SceneBounds, TARGETS, type TargetName, type TessellationParameters, tessellationParameters,
   type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
 import { type KernePoolBase, poolTriage } from '@ncotb/kerne-workers/browser';
@@ -335,8 +335,8 @@ export function ownBuffers(scene: Scene): void {
 export const needsEdges = (mesh: Mesh) => mesh.indices.length > 0 && !mesh.edges?.length;
 
 /** A mesh's edges found as `d` says (meshes and placements are millimetres, placements rigid: its grid in mm). */
-export const edgesOf = (mesh: Mesh, d: EdgeDetection = DEFAULT_DETECTION) => findEdges(mesh.positions, mesh.indices,
-  d.angle, 1 / d.grid);
+export const edgesOf = (mesh: Mesh, d: EdgeDetection = DEFAULT_DETECTION) => findEdges(floatPositions(mesh),
+  mesh.indices, d.angle, 1 / d.grid);
 
 /** The parts placed somewhere in the tree. */
 function placedParts(scene: Scene): Set<number> {

@@ -14,7 +14,7 @@ function mesh(): Mesh {
 
 test('lendMesh: the arrays out, stand-ins that keep the lengths and throw on any other use; restoreMesh puts back',
   () => {
-    const m = mesh(), positions = m.positions, indices = m.indices;
+    const m = mesh(), positions = m.positions!, indices = m.indices;
     const arrays = lendMesh(m);
     assert.equal(arrays.positions, positions);
     assert.equal(arrays.indices, indices);
@@ -22,12 +22,12 @@ test('lendMesh: the arrays out, stand-ins that keep the lengths and throw on any
     assert.ok(isLentMesh(m));
     // What a choice reads: the counts.
     assert.equal(m.indices.length, 6);
-    assert.equal(m.positions.length, 12);
-    assert.equal(m.positions.byteLength, 48);
+    assert.equal(m.positions!.length, 12);
+    assert.equal(m.positions!.byteLength, 48);
     assert.equal(m.edgePositions, undefined);
     // The metadata stays.
     assert.equal(m.faces[0]!.source, 7);
-    assert.throws(() => m.positions[0], (e: unknown) => e instanceof LentMeshError && e.code === 'lent'
+    assert.throws(() => m.positions![0], (e: unknown) => e instanceof LentMeshError && e.code === 'lent'
       && e.key === '0');
     assert.throws(() => m.indices.subarray(0, 3), (e: unknown) => e instanceof LentMeshError && e.code === 'lent');
     assert.throws(() => lendMesh(m), (e: unknown) => e instanceof LentMeshError && e.code === 'alreadyLent');
@@ -47,7 +47,7 @@ test('restoreMesh: an array that didn\'t come back is dropped, not left a stand-
   assert.equal(m.points, undefined);
   assert.equal(m.normals, undefined);
   assert.equal(m.indices.length, 6);
-  assert.equal(m.positions[0], 0);
+  assert.equal(m.positions![0], 0);
 });
 
 test('meshKeys: the file\'s meshes by index, then each tessellated mesh once, by its first slot; meshByKey back',

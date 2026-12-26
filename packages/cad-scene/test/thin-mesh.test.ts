@@ -1,0 +1,246 @@
+// Thin meshes (thin-mesh.ts): thinMesh against expectations worked out here (the grid computed by its definition,
+// each face's triangles as grid points, normals from the surface's formula, classes by shared grid points), fatMesh
+// and the accessors, and tessellateScene's options.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { init } from '@ncotb/cad-geom';
+import { checkSplitOf, fatMesh, firstUseOrder, floatNormals, floatPositions, type Mesh, octDecode, renumberIndices,
+  reorderForCache, tessellateScene, thinMesh, vertexCount, wideIndices, type Scene, type TessellationParameters,
+  type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { tagged } from './models.ts';
+
+await init();
+
+/** The surface z = h(x, y), in millimetres, and its unit normal. */
+const h = (x: number, y: number) => 3 * Math.sin(x / 25) * Math.cos(y / 30);
+function normalAt(x: number, y: number): [number, number, number] {
+  const hx = 3 / 25 * Math.cos(x / 25) * Math.cos(y / 30), hy = -3 / 30 * Math.sin(x / 25) * Math.sin(y / 30);
+  const l = Math.hypot(hx, hy, 1);
+  return [-hx / l, -hy / l, 1 / l];
+}
+
+const PARAMS: TessellationParameters = { primaryBackend: 'fake', primaryBackendVersion: '1', target: 'rendering',
+  deflectionLimitMillimeters: 0.1, surfaceAngleLimitDegrees: 15, edgeAngleLimitDegrees: 7.5,
+  minTriCornerLimitDegrees: 10, keepFailingFaces: false };
+
+/**
+ * Two faces of 8 x 8 quads on the surface, side by side along x = 80 (face 7's last column and face 9's first at the
+ * same points, apart as vertices, one class each by topology), triangles shuffled; face 9 also has a triangle far
+ * smaller than the grid's step. Every vertex its normal from the formula.
+ */
+function fixture(): Mesh {
+  const pos: number[] = [], nrm: number[] = [], splitOf: number[] = [];
+  const vertex = (x: number, y: number, of?: number) => {
+    pos.push(x, y, h(x, y));
+    nrm.push(...normalAt(x, y));
+    splitOf.push(of ?? splitOf.length);
+    return splitOf.length - 1;
+  };
+  const grid = (x0: number, shared?: number[][]) => {
+    const id: number[][] = [];
+    for (let i = 0; i <= 8; i++) {
+      id.push([]);
+      for (let j = 0; j <= 8; j++) id[i]!.push(i === 0 && shared ? vertex(x0, 10 * j, shared[8]![j]!)
+        : vertex(x0 + 10 * i, 10 * j));
+    }
+    return id;
+  };
+  const a = grid(0), b = grid(80, a);
+  const tris = (id: number[][]) => {
+    const t: number[][] = [];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+      t.push([id[i]![j]!, id[i + 1]![j]!, id[i + 1]![j + 1]!], [id[i]![j]!, id[i + 1]![j + 1]!, id[i]![j + 1]!]);
+    }
+    // Shuffled by a fixed permutation.
+    return t.map((x, k) => [x, (k * 37) % t.length] as const).sort((p, q) => p[1] - q[1]).map((p) => p[0]);
+  };
+  const ta = tris(a), tb = tris(b);
+  const tiny = [vertex(120, 45), vertex(120.0002, 45, undefined), vertex(120, 45.0002)];
+  tb.splice(40, 0, tiny);
+  const indices = Uint32Array.from([...ta.flat(), ...tb.flat()]);
+  return { origin: [5, 6, 7], positions: Float32Array.from(pos), normals: Float32Array.from(nrm), indices,
+    faces: [{ source: 7, start: 0, count: 3 * ta.length }, { source: 9, start: 3 * ta.length, count: 3 * tb.length }],
+    splitOf: Uint32Array.from(splitOf), splitOfBy: 'topology', tessParams: PARAMS, provenance: 'tessellated' };
+}
+
+/** The grid by its definition: the smallest corner, and the largest extent over 65535. */
+function expectedGrid(p: Float32Array): { min: number[]; step: number } {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i++) {
+    min[i % 3] = Math.min(min[i % 3]!, p[i]!);
+    max[i % 3] = Math.max(max[i % 3]!, p[i]!);
+  }
+  return { min, step: Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!) / 65535 };
+}
+
+/** Each face's triangles as their corners' grid points (corners in order), sorted; those at fewer than 3 dropped. */
+function gridTriangles(faces: Mesh['faces'], ix: ArrayLike<number>, key: (v: number) => string): string[][] {
+  return faces.map((f) => {
+    const out: string[] = [];
+    for (let t = f.start; t < f.start + f.count; t += 3) {
+      const k = [key(ix[t]!), key(ix[t + 1]!), key(ix[t + 2]!)];
+      if (new Set(k).size === 3) out.push(k.join(' '));
+    }
+    return out.sort();
+  });
+}
+
+test('thinMesh: positions on the part\'s grid, collapsed triangles dropped, faces kept, normals as oct16, indices '
+  + '16 bits, renumbered in first use', () => {
+  const mesh = fixture(), copy = structuredClone(mesh);
+  const out = thinMesh(mesh, { quantizeWithin: 1 });
+  assert.deepEqual(mesh, copy, 'the mesh given is left as it is');
+  assert.equal(out.positions, undefined);
+  assert.equal(out.normals, undefined);
+  assert.ok(out.quantizedPositions instanceof Uint16Array);
+  assert.ok(out.octNormals instanceof Int8Array);
+  assert.ok(out.indices instanceof Uint16Array);
+  const g = expectedGrid(mesh.positions!);
+  assert.deepEqual(out.quantization, { min: g.min, step: g.step });
+  assert.deepEqual(out.tessParams, { ...PARAMS, octNormals: true, positionStep: g.step });
+  assert.deepEqual(out.origin, mesh.origin);
+  // Faces: the same, in order, partitioning the indices; face 9 one triangle fewer.
+  assert.deepEqual(out.faces.map((f) => [f.source, f.count]), [[7, 384], [9, 384]]);
+  assert.deepEqual(out.faces.map((f) => f.start), [0, 384]);
+  assert.equal(out.indices.length, 768);
+  // The same triangles, as grid points.
+  const q = out.quantizedPositions!, p = mesh.positions!;
+  const inKey = (v: number) => [0, 1, 2].map((k) => Math.round((p[3 * v + k]! - g.min[k]!) / g.step)).join(',');
+  const outKey = (v: number) => `${q[3 * v]},${q[3 * v + 1]},${q[3 * v + 2]}`;
+  assert.deepEqual(gridTriangles(out.faces, out.indices, outKey), gridTriangles(mesh.faces, mesh.indices, inKey));
+  // Vertices numbered in order of first use.
+  let next = 0;
+  for (const v of out.indices) if (v === next) next++; else assert.ok(v < next, `vertex ${v} before ${next}`);
+  // Normals within oct16's bound of the formula's at each vertex.
+  const n = octDecode(out.octNormals!);
+  for (let v = 0; v < vertexCount(out); v++) {
+    const x = g.min[0]! + q[3 * v]! * g.step, y = g.min[1]! + q[3 * v + 1]! * g.step;
+    const e = normalAt(x, y);
+    const c = n[3 * v]! * e[0] + n[3 * v + 1]! * e[1] + n[3 * v + 2]! * e[2];
+    assert.ok(Math.acos(Math.min(1, c)) * 180 / Math.PI < 0.64, `vertex ${v}`);
+  }
+  // Classes: valid, and one exactly where vertices share a grid point (the shared column, the collapsed triangle).
+  const fat = fatMesh(out);
+  assert.deepEqual(checkSplitOf(fat), []);
+  assert.equal(out.splitOfBy, 'topology');
+  const firstAt = new Map<string, number>();
+  for (let v = 0; v < vertexCount(out); v++) {
+    const k = outKey(v);
+    if (!firstAt.has(k)) firstAt.set(k, v);
+    assert.equal(out.splitOf![v], firstAt.get(k), `vertex ${v}`);
+  }
+});
+
+test('thinMesh: floats kept without quantizeWithin or where the grid is too coarse; normals kept with octNormals '
+  + 'false; 32-bit indices past 65535 vertices', () => {
+  const mesh = fixture();
+  const plain = thinMesh(mesh, { octNormals: false });
+  assert.ok(plain.positions instanceof Float32Array && plain.normals instanceof Float32Array);
+  assert.equal(plain.quantizedPositions, undefined);
+  assert.equal(plain.octNormals, undefined);
+  assert.deepEqual(plain.tessParams, PARAMS);
+  assert.ok(plain.indices instanceof Uint16Array);
+  // Each vertex moved with its position and normal: the triangles the same by position.
+  const key = (m: Mesh) => (v: number) => Array.from(m.positions!.subarray(3 * v, 3 * v + 3)).join(',')
+    + ';' + Array.from(m.normals!.subarray(3 * v, 3 * v + 3)).join(',');
+  assert.deepEqual(gridTriangles(plain.faces, plain.indices, key(plain)),
+    gridTriangles(mesh.faces, mesh.indices, key(mesh)));
+  assert.equal(plain.faces[1]!.count, 387, 'nothing collapses without a grid');
+  // The order reorderForCache gives (its own test in thin.test.ts), renumbered in first use.
+  const nv = mesh.positions!.length / 3, reordered = reorderForCache(wideIndices(mesh), mesh.faces, nv);
+  assert.deepEqual(Array.from(plain.indices), Array.from(renumberIndices(reordered, firstUseOrder(reordered, nv))));
+  // A grid whose error passes an eighth of 0.01 mm: floats.
+  const coarse = thinMesh(mesh, { quantizeWithin: 0.01 });
+  assert.ok(coarse.positions instanceof Float32Array);
+  assert.equal(coarse.quantization, undefined);
+  assert.equal(coarse.tessParams!.positionStep, undefined);
+  // 65536 vertices: 32 bits.
+  const big: Mesh = { origin: [0, 0, 0], positions: new Float32Array(3 * 65536).map((_, i) => i),
+    indices: Uint32Array.of(0, 1, 65535), faces: [{ source: 1, start: 0, count: 3 }] };
+  const wide = thinMesh(big);
+  assert.ok(wide.indices instanceof Uint32Array);
+  assert.deepEqual(Array.from(wide.indices), [0, 1, 2]);
+  assert.ok(thinMesh({ ...big, positions: big.positions!.subarray(0, 3 * 65535),
+    indices: Uint32Array.of(0, 1, 65534) }).indices instanceof Uint16Array);
+});
+
+test('fatMesh and the accessors: plain arrays, a plain mesh\'s own', () => {
+  const mesh = fixture();
+  assert.equal(fatMesh(mesh), mesh);
+  assert.equal(floatPositions(mesh), mesh.positions);
+  assert.equal(floatNormals(mesh), mesh.normals);
+  assert.equal(wideIndices(mesh), mesh.indices);
+  assert.equal(vertexCount(mesh), mesh.positions!.length / 3);
+  const narrow = { ...mesh, indices: Uint16Array.from(mesh.indices) }, widened = fatMesh(narrow);
+  assert.notEqual(widened, narrow);
+  assert.ok(widened.indices instanceof Uint32Array);
+  assert.equal(widened.positions, mesh.positions);
+  const thin = thinMesh(mesh, { quantizeWithin: 1 });
+  const fat = fatMesh(thin);
+  assert.equal(fat.quantizedPositions, undefined);
+  assert.equal(fat.quantization, undefined);
+  assert.equal(fat.octNormals, undefined);
+  assert.ok(fat.indices instanceof Uint32Array);
+  assert.deepEqual(Array.from(fat.indices), Array.from(thin.indices));
+  const q = thin.quantizedPositions!, s = thin.quantization!;
+  assert.equal(fat.positions.length, q.length);
+  for (let i = 0; i < q.length; i++) assert.equal(fat.positions[i], Math.fround(s.min[i % 3]! + q[i]! * s.step));
+  assert.deepEqual(fat.normals, octDecode(thin.octNormals!));
+  assert.deepEqual(floatPositions(thin), fat.positions);
+  assert.deepEqual(floatNormals(thin), fat.normals);
+  assert.deepEqual(wideIndices(thin), fat.indices);
+  assert.equal(vertexCount(thin), q.length / 3);
+  assert.equal(floatNormals({}), undefined);
+  assert.throws(() => floatPositions({}), TypeError);
+});
+
+/** A scene of one B-rep part, and a backend giving one triangle with normals. */
+function oneTriangle(): { scene: Scene; tess: Tessellator } {
+  const scene: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
+    properties: {}, diagnostics: [], parts: [{ brep: { model: tagged(0) }, name: 'p', sources: [], properties: {},
+      origin: [0, 0, 0] }] };
+  const tess: Tessellator = {
+    info: { name: 'fake', version: '1', license: 'x', formats: ['cad-brep'], supportsFaceIds: true,
+      supportsEdges: false, supportsCurves: false },
+    async init() {},
+    dispose() {},
+    async tessellate(req: TessellationRequest): Promise<TessellationResult> {
+      return { origin: req.origin!, positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
+        normals: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), indices: Uint32Array.of(0, 1, 2), faces: [],
+        splitOfBy: 'position', diagnostics: [] };
+    },
+  };
+  return { scene, tess };
+}
+
+test('tessellateScene: plain meshes by default; octNormals and quantizePositions (rendering only) make them thin',
+  async () => {
+  const run = async (opts: Partial<Parameters<typeof tessellateScene>[2]>) => {
+    const { scene, tess } = oneTriangle();
+    const r = await tessellateScene(scene, tess, { target: 'rendering', linearDeflection: 1, ...opts });
+    return r.meshes.get(0)!;
+  };
+  const plain = await run({});
+  assert.ok(plain.positions instanceof Float32Array && plain.normals instanceof Float32Array);
+  assert.ok(plain.indices instanceof Uint32Array);
+  assert.equal(plain.tessParams!.octNormals, undefined);
+  const oct = await run({ octNormals: true });
+  assert.deepEqual(Array.from(octDecode(oct.octNormals!)), [0, 0, 1, 0, 0, 1, 0, 0, 1]);
+  assert.equal(oct.normals, undefined);
+  assert.ok(oct.positions instanceof Float32Array);
+  assert.ok(oct.indices instanceof Uint16Array);
+  assert.equal(oct.tessParams!.octNormals, true);
+  const grid = await run({ quantizePositions: true });
+  assert.equal(grid.tessParams!.positionStep, 1 / 65535);
+  assert.ok(grid.quantizedPositions instanceof Uint16Array);
+  assert.ok(grid.normals instanceof Float32Array, 'normals as they are without octNormals');
+  // A grid whose error passes an eighth of the deflection: floats.
+  const fine = await run({ quantizePositions: true, linearDeflection: 1e-6 });
+  assert.ok(fine.positions instanceof Float32Array);
+  assert.equal(fine.tessParams!.positionStep, undefined);
+  for (const target of ['manufacturing', 'analysis'] as const) {
+    const m = await run({ quantizePositions: true, target });
+    assert.ok(m.positions instanceof Float32Array, target);
+    assert.equal(m.tessParams!.positionStep, undefined, target);
+  }
+});

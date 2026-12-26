@@ -172,12 +172,12 @@ export const check: FileCheck<undefined, Tallies> = {
       if (!mesh || !pi.visible) continue;
       const m = pi.transform, o = mesh.origin;
       const world = (i: number): V => {
-        const x = mesh.positions[i * 3]! + o[0], y = mesh.positions[i * 3 + 1]! + o[1],
-        z = mesh.positions[i * 3 + 2]! + o[2];
+        const x = mesh.positions![i * 3]! + o[0], y = mesh.positions![i * 3 + 1]! + o[1],
+        z = mesh.positions![i * 3 + 2]! + o[2];
         return [m[0]! * x + m[4]! * y + m[8]! * z + m[12]!, m[1]! * x + m[5]! * y + m[9]! * z + m[13]!,
           m[2]! * x + m[6]! * y + m[10]! * z + m[14]!];
       };
-      const nv = mesh.positions.length / 3, step = Math.max(1, Math.floor(nv / 100));
+      const nv = mesh.positions!.length / 3, step = Math.max(1, Math.floor(nv / 100));
       for (let i = 0; i < nv; i += step) { samples++; if (nearest(world(i)).d <= tol) onSurface++; }
       // Colours: a few triangle centroids per face.
       for (const face of mesh.faces) {

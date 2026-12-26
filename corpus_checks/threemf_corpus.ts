@@ -71,7 +71,7 @@ function volume(p: number[], t: number[]): number {
   return v;
 }
 /** A mesh's triangles (as vertex triples) that welding by exact position leaves non-degenerate. */
-function nonDegenerate(p: Float32Array, indices: Uint32Array): [number, number, number][] {
+function nonDegenerate(p: Float32Array, indices: Uint16Array | Uint32Array): [number, number, number][] {
   const out: [number, number, number][] = [];
   const same = (a: number, b: number) => p[3 * a]! === p[3 * b]! && p[3 * a + 1]! === p[3 * b + 1]! && p[
     3 * a + 2]! === p[3 * b + 2]!;
@@ -163,7 +163,7 @@ export const check: FileCheck<undefined, Tallies> = {
     let k = 0;
     for (const e of expected) {
       const look = view.looks[e.look]!;
-      if (!nonDegenerate(look.mesh.positions, look.indices).length) continue;
+      if (!nonDegenerate(look.mesh.positions!, look.indices).length) continue;
       const item = items[k++];
       if (!item) { problem(`${items.length} items, expected more`); break; }
       totals.items++;
@@ -201,7 +201,7 @@ export const check: FileCheck<undefined, Tallies> = {
       if ((m.type === OBJECT_TYPE.model) !== solid) problem(
         `object ${id} (part ${look.part}): type ${m.type}, lib3mf's manifold check ${m.manifold}, volume `
         + `${volume(m.positions, m.triangles)}`);
-      const p = look.mesh.positions;
+      const p = look.mesh.positions!;
       let t = 0;
       for (const g of look.groups) {
         const material = g.material === undefined ? undefined : scene.materials[g.material];

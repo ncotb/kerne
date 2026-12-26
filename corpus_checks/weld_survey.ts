@@ -74,10 +74,10 @@ function weld(p: Float32Array, tol: number): Uint32Array {
 type Kind = 'closed' | 'open' | 'misoriented' | 'non-manifold';
 function classify(mesh: Mesh, tol: number): { kind: Kind; degenerate: number; boundary: number; nonManifold: number;
   vertices: number } {
-  const w = weld(mesh.positions, tol);
+  const w = weld(mesh.positions!, tol);
   // Each edge as (lower vertex x count + higher) x 2 + direction, sorted, so an edge's uses are adjacent (a Map
   // tops out at 2^24 entries).
-  const nv = mesh.positions.length / 3;
+  const nv = mesh.positions!.length / 3;
   const ix = mesh.indices;
   const keys = new Float64Array(ix.length);
   let n = 0, degenerate = 0;
@@ -108,8 +108,8 @@ const tolerances: [string, (m: Mesh) => number][] = [
 ];
 function diag(m: Mesh): number {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < m.positions.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k]!, m.positions[i]!);
-    hi[k] = Math.max(hi[k]!, m.positions[i]!); }
+  for (let i = 0; i < m.positions!.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k]!, m.positions![i]!);
+    hi[k] = Math.max(hi[k]!, m.positions![i]!); }
   return Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!);
 }
 
@@ -164,7 +164,7 @@ export const check: FileCheck<undefined, Result> = {
       if (!mesh.indices.length) continue;
       R.parts++;
       R.triangles += mesh.indices.length / 3;
-      R.vertices += mesh.positions.length / 3;
+      R.vertices += mesh.positions!.length / 3;
       tolerances.forEach(([label, tol], k) => {
         const r = classify(mesh, tol(mesh));
         if (k === 0) R.welded += r.vertices;

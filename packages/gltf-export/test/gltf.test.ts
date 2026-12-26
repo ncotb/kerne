@@ -145,7 +145,7 @@ test('GLB: valid; the tree, transforms to metres and Y up, shared accessors, mat
   const prims = (m: typeof m0) => m!.listPrimitives();
   assert.equal(prims(m0)[0]!.getAttribute('POSITION'), prims(m1)[0]!.getAttribute('POSITION'));
   assert.equal(prims(m0)[0]!.getAttribute('NORMAL'), prims(m1)[0]!.getAttribute('NORMAL'));
-  assert.deepEqual(Array.from(prims(m0)[0]!.getAttribute('POSITION')!.getArray()!), Array.from(plate().positions));
+  assert.deepEqual(Array.from(prims(m0)[0]!.getAttribute('POSITION')!.getArray()!), Array.from(plate().positions!));
   assert.deepEqual(Array.from(prims(m0)[0]!.getAttribute('NORMAL')!.getArray()!), Array.from(plate().normals!));
   assert.deepEqual(prims(m0).map((p) => [p.getMode(), Array.from(p.getIndices()!.getArray()!)]),
     [[4, [0, 1, 2]], [4, [0, 2, 3]]]);
@@ -587,6 +587,30 @@ test('Draco with extras: faces by a _FACE vertex attribute, vertices two faces s
   // Without extras, or with meshopt, no limit.
   await glbOf(one, viewOf(one, new Map([[0, many(MAX_DRACO_FACES + 1)]])));
   assert.equal(MAX_DRACO_FACES, 65535);
+});
+
+test('Draco with extras on a thin mesh\'s 16-bit indices: the copies of shared vertices numbered past 65535 as they '
+  + 'are, each triangle\'s corners of one face', async () => {
+  // 21845 one-triangle faces (65535 vertices, so 16-bit indices); the last two each take a corner of the first face,
+  // so its two copies are vertices 65535 and 65536 before Draco drops the two corners no triangle uses.
+  const faces = 21845;
+  const indices = Uint16Array.from({ length: 3 * faces }, (_, i) => i);
+  indices[3 * faces - 1] = 0;
+  indices[3 * faces - 4] = 1;
+  const mesh: Mesh = { origin: [0, 0, 0],
+    positions: Float32Array.from({ length: 9 * faces }, (_, i) => (i % 9 === 3 || i % 9 === 7 ? 1 : 0)
+      + Math.floor(i / 9) * (i % 3 === 2 ? 1 : 0)),
+    indices, faces: Array.from({ length: faces }, (_, f) => ({ source: f + 1, start: 3 * f, count: 3 })) };
+  const one = scene();
+  one.parts = [{ ...one.parts[0]!, material: undefined, faceMaterials: [] } as typeof one.parts[0]];
+  one.components[1]!.parts = [{ part: 0, transform: identity() }];
+  one.overrides = [];
+  const doc = await decoding.readBinary((await glbOf(one, viewOf(one, new Map([[0, mesh]])), { extras: true }))
+    .bytes);
+  const n = byName(doc.getRoot().listNodes(), 'plate')[0]!, p = n.getMesh()!.listPrimitives()[0]!;
+  const face = p.getAttribute('_FACE')!, got = worldTriangles(n, p);
+  assert.equal(got.length, faces);
+  for (const t of got) assert.equal(new Set(t.v.map((v) => face.getScalar(v))).size, 1);
 });
 
 test('meshopt: positions in 16 bits, faces reordered within their ranges, the volume in the part node', async () => {

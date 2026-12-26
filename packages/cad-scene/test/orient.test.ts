@@ -7,7 +7,7 @@ import { TARGETS, coded, FallbackTessellator, hasCode, orientResult, shellsOrien
   wrongShells, type Scene, type TessellationResult, type Tessellator } from '../src/index.ts';
 import { unworded } from './diagnostics.ts';
 import { checkSplitOf, splitByPosition, topologyProblems } from '../src/split.ts';
-import { NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import { NO_MESH_JUDGE, setMeshJudge, wideIndices } from '../src/index.ts';
 import './geom-module.ts';
 
 // (No mesh judge on this thread but where a test sets one: the faces a judge would take stay CHECK.unmeasured.)
@@ -209,7 +209,7 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
   const out = await tessellateScene(s, backend(quads(d)), { target: 'rendering', linearDeflection: 0.1 });
   assert.deepEqual(out.diagnostics.filter(own).map((x) => [x.code, x.data]), [turned]);
   const mesh = s.parts[0]!.meshForRendering!;
-  const asResult = { ...quads(d), positions: mesh.positions, indices: mesh.indices,
+  const asResult = { ...quads(d), positions: mesh.positions!, indices: wideIndices(mesh),
     faces: mesh.faces.map((f) => ({ entityId: f.source, start: f.start, count: f.count })) };
   assert.equal(volume(asResult, inVoid), -1);
   const off = scene();
@@ -217,7 +217,7 @@ test('tessellateScene and the fallback orient (orient: false opts out)', async (
     orient: false });
   assert.deepEqual(kept.diagnostics.filter(own), []);
   const m2 = off.parts[0]!.meshForRendering!;
-  assert.equal(volume({ ...asResult, positions: m2.positions, indices: m2.indices }, inVoid), 1);
+  assert.equal(volume({ ...asResult, positions: m2.positions!, indices: wideIndices(m2) }, inVoid), 1);
   const req = { format: 'cad-brep' as const, target: TARGETS.rendering, data: new Uint8Array(d.buffer),
     linearDeflection: 0.1,
     angularDeflection: 0.5 };

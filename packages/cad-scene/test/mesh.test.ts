@@ -4,7 +4,8 @@ import { tagged, tagOf } from './models.ts';
 import { dropDegenerate, faceFailures, manifoldProblems, type ManifoldProblem, manifoldWords, orientShells, scaleMesh,
   scalePart, tessellateScene, weld, type FaceMeasures, type Mesh, type Part, type Scene, type TessellationRequest,
   type TessellationResult, type Tessellator } from '../src/index.ts';
-import { checkSplitOf, NO_MESH_JUDGE, setMeshJudge, splitAfterCollapse } from '../src/index.ts';
+import { checkSplitOf, fatMesh, NO_MESH_JUDGE, setMeshJudge, splitAfterCollapse, wideIndices }
+  from '../src/index.ts';
 import './geom-module.ts';
 
 // (No mesh judge on this thread: the faces a judge would take stay CHECK.unmeasured.)
@@ -43,12 +44,12 @@ function boxes(...specs: Box[]): Mesh {
 const INSIDE_OUT: ManifoldProblem = { kind: 'insideOut' };
 /** The welded mesh's problems, as 3MF's check sees them. */
 function problems(m: Mesh): ManifoldProblem[] {
-  const w = weld(m.positions);
+  const w = weld(m.positions!);
   return manifoldProblems(w.positions, Uint32Array.from(m.indices, (v) => w.remap[v]!));
 }
 /** Per triangle, whether its vertex normals point the way its winding does. */
 function normalsFollowWinding(m: Mesh): boolean[] {
-  const p = m.positions, n = m.normals!, out: boolean[] = [];
+  const p = m.positions!, n = m.normals!, out: boolean[] = [];
   for (let t = 0; t < m.indices.length; t += 3) {
     const [a, b, c] = [m.indices[t]!, m.indices[t + 1]!, m.indices[t + 2]!];
     const u = [0, 1, 2].map((k) => p[3 * b + k]! - p[3 * a + k]!),
@@ -117,7 +118,7 @@ test('orientShells: voids stay inward; only shells no other encloses are turned'
   assert.equal(orientShells(beside).turned, 1);
   // A degenerate triangle (two corners at one place) touching both of two separate boxes doesn't join them.
   const bridged = boxes({}, { lo: [5, 0, 0], turned: true, normals: 'winding' });
-  const bp = Float32Array.from([...bridged.positions, 0, 0, 0]);
+  const bp = Float32Array.from([...bridged.positions!, 0, 0, 0]);
   const bridge: Mesh = { ...bridged, positions: bp, normals: Float32Array.from([...bridged.normals!, 0, 0, 1]),
     indices: Uint32Array.from([...bridged.indices, 0, bp.length / 3 - 1, 24]) };
   assert.equal(orientShells(bridge).turned, 1);
@@ -135,7 +136,7 @@ test('dropDegenerate: triangles with two corners at one position go, slivers and
   const box = boxes({});
   assert.equal(dropDegenerate(box).mesh, box);
   // Extra vertices: one at corner 0's position with -0s, one in the middle of the bottom's edge 0-1.
-  const positions = Float32Array.from([...box.positions, -0, -0, 0, 0.5, 0, 0]);
+  const positions = Float32Array.from([...box.positions!, -0, -0, 0, 0.5, 0, 0]);
   const zero = positions.length / 3 - 2, mid = zero + 1;
   // Into face 0 (the bottom): triangles through the twin of vertex 0 (its first and third corners at one place),
   // using a vertex twice (first and second), and with its second and third at one place; then a sliver on the
@@ -204,7 +205,7 @@ test('dropDegenerate: classes by topology keep the mesh closed, the corners of a
     const mesh: Mesh = { origin: [0, 0, 0], positions: Float32Array.from(positions),
       indices: Uint32Array.from(indices), faces, splitOf: Uint32Array.from(splitOf), splitOfBy: 'topology' };
     // (Closed by its classes as given, the two degenerate triangles in.)
-    const closedByClasses = (m: Mesh) => manifoldProblems(m.positions,
+    const closedByClasses = (m: Mesh) => manifoldProblems(m.positions!,
       Uint32Array.from(m.indices, (v) => m.splitOf![v]!));
     assert.deepEqual(closedByClasses(mesh), []);
     const r = dropDegenerate(mesh);
@@ -215,13 +216,13 @@ test('dropDegenerate: classes by topology keep the mesh closed, the corners of a
     const ab = splitOf.flatMap((_, v) => (positions[3 * v + 2] === 1 ? [v] : []));
     assert.deepEqual(ab.map((v) => r.mesh.splitOf![v]), ab.map(() => ab[0]));
     splitOf.forEach((c, v) => { if (!ab.includes(v)) assert.equal(r.mesh.splitOf![v], c); });
-    assert.deepEqual(checkSplitOf(r.mesh), []);
+    assert.deepEqual(checkSplitOf(fatMesh(r.mesh)), []);
     // Classes by position are left as they are.
     const byPosition = dropDegenerate({ ...mesh, splitOfBy: 'position' });
     assert.equal(byPosition.mesh.splitOf, mesh.splitOf);
     assert.equal(byPosition.mesh.splitOfBy, 'position');
     const gone = Uint32Array.of(0, 6), position = { splitOf: mesh.splitOf, splitOfBy: 'position' as const };
-    assert.equal(splitAfterCollapse(position, mesh.positions, mesh.indices, gone), position);
+    assert.equal(splitAfterCollapse(position, mesh.positions!, wideIndices(mesh), gone), position);
   }
 });
 
@@ -248,7 +249,7 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
     dispose() {},
     async tessellate(req: TessellationRequest): Promise<TessellationResult> {
       const m = tagOf(req.data) === 0 ? key : cube;
-      return { origin: [0, 0, 0], positions: m.positions, normals: m.normals!, indices: m.indices,
+      return { origin: [0, 0, 0], positions: m.positions!, normals: m.normals!, indices: wideIndices(m),
         faces: m.faces.map((f) => ({ entityId: f.source, start: f.start, count: f.count })),
           splitOfBy: 'position', diagnostics: [] };
     },
@@ -279,7 +280,7 @@ test('tessellateScene: degenerate triangles dropped and inside-out shells turned
 
 test("manifoldProblems", () => {
   const c = boxes({});
-  const w = weld(c.positions);
+  const w = weld(c.positions!);
   const tris = Array.from(c.indices, (v) => w.remap[v]!).filter((_, i, a) => {
     const t = i - (i % 3);
     return a[t] !== a[t + 1] && a[t + 1] !== a[t + 2] && a[t + 2] !== a[t];

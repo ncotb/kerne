@@ -205,11 +205,13 @@ export function splitByPosition(positions: Float32Array, indices: Uint32Array): 
 /**
  * A mesh read from a file without a model (no topology to say which vertices are one point) given its classes by
  * welding exact positions, once (splitByPosition; `position`); one whose classes are known is left as it is. In place.
+ * @throws TypeError where the mesh holds no float positions (a file's meshes always do).
  */
-export function classesByPosition<T extends SplitClasses & { positions: Float32Array; indices: Uint32Array }>(m: T):
-  T {
+export function classesByPosition<T extends SplitClasses &
+  { positions?: Float32Array; indices: Uint16Array | Uint32Array }>(m: T): T {
   if (m.splitOfBy) return m;
-  const c = splitByPosition(m.positions, m.indices);
+  if (!m.positions) throw new TypeError('a mesh without float positions');
+  const c = splitByPosition(m.positions, m.indices instanceof Uint32Array ? m.indices : Uint32Array.from(m.indices));
   if (c.splitOf) m.splitOf = c.splitOf;
   m.splitOfBy = 'position';
   return m;

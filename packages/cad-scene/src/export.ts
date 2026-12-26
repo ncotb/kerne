@@ -34,8 +34,11 @@ export interface Look {
    * The material of faces without one of their own, and of edges, curves and points; undefined: the viewer's default.
    */
   material?: number;
-  /** The mesh's triangles, reordered so each group is contiguous (the mesh's own when there's one group). */
-  indices: Uint32Array;
+  /**
+   * The mesh's triangles, reordered so each group is contiguous (the mesh's own when there's one group), as wide as
+   * the mesh's: 16 bits where a thin mesh's are.
+   */
+  indices: Uint16Array | Uint32Array;
   /** Ranges of `indices`, in the order their materials first appear; they partition `indices`. */
   groups: { material: number | undefined; start: number; count: number }[];
   /** The mesh's face ranges, moved with their triangles: ranges of `indices`, for picking. */
@@ -231,7 +234,8 @@ function group(mesh: Mesh, perFace: (number | undefined)[],
     return { indices: mesh.indices,
       groups: mesh.indices.length ? [{ material: m, start: 0, count: mesh.indices.length }] : [], faces: mesh.faces };
   }
-  const indices = new Uint32Array(mesh.indices.length);
+  const indices = mesh.indices instanceof Uint16Array ? new Uint16Array(mesh.indices.length)
+    : new Uint32Array(mesh.indices.length);
   const groups: Look['groups'] = [];
   const faces: Look['faces'] = [];
   let at = 0;

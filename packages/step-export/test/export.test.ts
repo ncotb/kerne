@@ -351,8 +351,8 @@ test('a part without a B-rep in another unit: its positions and chordal deviatio
   const m = back.parts[0]!.meshesFromFile![0]!, src = s.parts[0]!.meshForExport!;
   assert.ok(Math.abs(m.statedAccuracy!.chordal! - 0.2) < 1e-12);
   // The same points, in millimetres (the origins added back; once each: the reader gives each face its own), to 1e-4.
-  const world = (x: typeof m) => [...new Set(Array.from({ length: x.positions.length / 3 }, (_, v) => [0, 1, 2]
-    .map((k) => (Math.round((x.positions[3 * v + k]! + x.origin[k]!) * 1e4) / 1e4 + 0).toFixed(4)).join(' ')))]
+  const world = (x: typeof m) => [...new Set(Array.from({ length: x.positions!.length / 3 }, (_, v) => [0, 1, 2]
+    .map((k) => (Math.round((x.positions![3 * v + k]! + x.origin[k]!) * 1e4) / 1e4 + 0).toFixed(4)).join(' ')))]
     .sort();
   assert.deepEqual(world(m), world(src));
 });
@@ -587,7 +587,7 @@ test('a mesh\'s edges as the tessellation practice has them: connecting edges be
   // Faces 7 (corners 0, 1, 2 and 1, 4, 2), 8 (0, 1, 3) and one without an id (1, 5, 4): 21 between 7 and 8, 22 between
   // 7 and the unnamed, 23 on 7's free boundary, 24 a seam on 7, 25 degenerate at corner 3, 26 on no face.
   const p = meshPart(), mesh = p.meshForExport!;
-  const corner = (v: number) => Array.from(mesh.positions.subarray(3 * v, 3 * v + 3));
+  const corner = (v: number) => Array.from(mesh.positions!.subarray(3 * v, 3 * v + 3));
   const runs: [number, 'shared' | 'seam' | 'free' | 'degenerate', number[][]][] = [
     [21, 'shared', [corner(0), corner(1)]], [22, 'shared', [corner(1), corner(4)]],
     [23, 'free', [corner(0), corner(2)]], [24, 'seam', [corner(2), corner(4)]],

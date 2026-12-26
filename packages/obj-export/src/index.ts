@@ -16,8 +16,9 @@
 // Hidden part instances are left out (OBJ has no visibility), or with `hidden: 'keep'` written as ordinary parts.
 // Written in pieces, so its size isn't bound by the longest string one piece may be.
 
-import { assertRigid, coded, drain, float32Text, identity, multiply, paced, placedName, type Diagnostic,
-  type ExportNode, type ExportPart, type ExportView, type Look, type Mat4, type Scene } from '@ncotb/cad-scene';
+import { assertRigid, coded, type Diagnostic, drain, type ExportNode, type ExportPart, type ExportView, float32Text,
+  floatNormals, floatPositions, identity, type Look, type Mat4, multiply, paced, placedName, type Scene }
+  from '@ncotb/cad-scene';
 
 /** How `obj` writes a scene; every option has a default. */
 export interface ObjOptions {
@@ -153,14 +154,14 @@ function* write(scene: Scene, view: ExportView, opts: ObjOptions): Generator<voi
     text += `o ${p.name.replace(/[\r\n]+/g, ' ')}\n`;
     // Faces: the mesh's vertices and normals, then each face range's triangles.
     if (look.indices.length) {
-      const base = vertices, nv = mesh.positions.length / 3;
+      const pos = floatPositions(mesh), base = vertices, nv = pos.length / 3;
       for (let v = 0; v < nv; v++) {
-        text += vertex(mesh.positions, 3 * v, m);
+        text += vertex(pos, 3 * v, m);
         items++;
         yield* flush();
       }
       vertices += nv;
-      const nrm = mesh.normals;
+      const nrm = floatNormals(mesh);
       const nbase = normals;
       if (nrm) {
         for (let v = 0; v < nv; v++) {

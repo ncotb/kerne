@@ -8,11 +8,12 @@
 
 import type { Box, Mat4, Mesh, Part, Scene, SceneBounds, Sphere, Vec3 } from './scene.ts';
 import { identity, instances, multiply } from './walk.ts';
+import { floatPositions } from './thin-mesh.ts';
 
 /** The box of everything a mesh draws (triangles' vertices, edges, curves, points), in its coordinates; else none. */
 export function meshBox(mesh: Mesh): Box | undefined {
   const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
-  for (const a of [mesh.positions, mesh.edgePositions, mesh.curvePositions, mesh.points]) {
+  for (const a of [floatPositions(mesh), mesh.edgePositions, mesh.curvePositions, mesh.points]) {
     if (!a) continue;
     for (let i = 0; i + 2 < a.length; i += 3) {
       for (let k = 0; k < 3; k++) {

@@ -90,6 +90,11 @@ export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifold
 export { checkSplitOf, classesByPosition, faceNeighbours, fansOf, mergedIndices, mergePairs, representative,
   splitAfterCollapse, splitAfterCopies, splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan,
   topologyProblems, vertexFaces, withSplit, type SplitClasses, type SplitOfBy, type SplitOfProblem } from './split.ts';
+export { dequantizePositions, dropCollapsed, firstUseOrder, GRID_FRACTION, gridAdmits, gridError, narrowIndices,
+  octDecode, octEncode, permuteVertices, positionGrid, type Quantization, quantizePositions, renumberIndices,
+  reorderForCache } from './thin.ts';
+export { fatMesh, floatNormals, floatPositions, type PlainMesh, thinMesh, type ThinOptions, vertexCount,
+  wideIndices } from './thin-mesh.ts';
 export { exportView, placedName, pruneView, type ExportBare, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
 export { closeTransforms, isOurTree, MM_Z_UP, propertiesFrom, sceneFromTree, type TreeExtras, type TreeMaterial,

@@ -96,9 +96,9 @@ test('by default metres and Y up, as obj-import reads it back: the same corners,
   const corners = sc.parts.map((p) => {
     const m = p.meshesFromFile![0]!, out: number[][] = [];
     const t = sc.roots[0]!.transform;
-    for (let k = 0; k < m.positions.length; k += 3) {
-      const x = m.positions[k]! + p.origin[0], y = m.positions[k + 1]! + p.origin[1];
-      const z = m.positions[k + 2]! + p.origin[2];
+    for (let k = 0; k < m.positions!.length; k += 3) {
+      const x = m.positions![k]! + p.origin[0], y = m.positions![k + 1]! + p.origin[1];
+      const z = m.positions![k + 2]! + p.origin[2];
       out.push([0, 1, 2].map((j) => Math.round(1e3 * (t[j]! * x + t[4 + j]! * y + t[8 + j]! * z + t[12 + j]!)) / 1e3));
     }
     return out.map((c) => c.join(',')).sort().join(' ');

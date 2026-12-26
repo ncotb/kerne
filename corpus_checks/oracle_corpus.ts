@@ -94,7 +94,7 @@ function bin(h: number[], x: number) {
 
 /** Each face's mesh area, by its source id. */
 function meshAreas(mesh: Mesh): Map<number, number> {
-  const out = new Map<number, number>(), p = mesh.positions, ix = mesh.indices;
+  const out = new Map<number, number>(), p = mesh.positions!, ix = mesh.indices;
   for (const f of mesh.faces) {
     if (f.source === null) continue;
     let a = 0;
