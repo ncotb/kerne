@@ -1,25 +1,23 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.2; speed 6083 on 1 thread, 76837 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.5; speed 6036 on 1 thread, 76725 on 18
 runner: IDLE_MS=0, the watchdog off
 builds: tess-kerne native, kerne-smlib native, kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
-manufacturing: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, medium profile (0.1 mm, 0.2617993877991494 rad), healing off, welded at the meshes' positions, per closed shell; crossing sampled at 4000 triangles a shell; ours's limit 120 s of CPU, the references' 600 s of wall; 1778 s, 2 processes x 1 workers per backend
+manufacturing: tess-kerne, OCCT (native route) and SMLib, tessellateScene's meshes, medium profile (0.1 mm, 0.2617993877991494 rad), healing off, welded at the meshes' positions, per closed shell; crossing sampled at 4000 triangles a shell; ours's limit 120 s of CPU, the references' 600 s of wall; 1534 s, 2 processes x 1 workers per backend
 
 ## test_corpus/third_party.txt
 517 files (0 over 1000 MB skipped, 0 failed), 3258 B-rep parts
-  ours: parts without faces 142; meshed 3108, failed whole 2; with a face without triangles (not checked): not meshed 20, every face meshed and some withheld 45; without a closed shell 1916; checked 1133: manifold 1132 of 1133 (99.9%), crossing (sampled) 26, manifold and no crossing 1107 of 1133 (97.7%)
+  ours: parts without faces 142; meshed 3110, failed whole 0; with a face without triangles (not checked): not meshed 20, every face meshed and some withheld 44; without a closed shell 1917; checked 1135: manifold 1134 of 1135 (99.9%), crossing (sampled) 27, manifold and no crossing 1108 of 1135 (97.6%)
     withheld with every face meshed, parts (faces) by criterion in error:
-      crit-manifold 26 (164)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1665 (1); gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1781 (1); gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1884 (2)
-      crit-angle 19 (44)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 (12); gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2075 (1); gkv311-opencascade-dataset/step/OCC5157.stp #11 (2)
-        faces by check and ratio to the limit: measured <=5x 1, sampled <=10x 4, sampled <=3x 13, sampled <=5x 16, sampled >10x 10
+      crit-manifold 28 (167)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1665 (1); gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1781 (1); gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1884 (2)
+      crit-angle 17 (39)  e.g. gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1549 (12); gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 (1); gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 (2)
+        faces by check and ratio to the limit: measured <=5x 1, sampled <=10x 2, sampled <=3x 10, sampled <=5x 17, sampled >10x 9
+      crit-distance 4 (10)  e.g. gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 (4); gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step #2134 (2); gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 (2)
+        faces by check and ratio to the limit: sampled <=10x 2, sampled <=3x 3, sampled <=5x 1, sampled >10x 4
       crit-folds 4 (9)  e.g. gkv311-opencascade-dataset/step/bug25013_25013faces.stp #821282 (1); gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 (2); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 (3)
-      crit-distance 3 (6)  e.g. gkv311-opencascade-dataset/step/bug25287_bad_tess_face_plus.step #2134 (2); gkv311-opencascade-dataset/step/bug31251_Albatros_d2_elisa_a.STEP #787 (2); gkv311-opencascade-dataset/step/nist/bug28444_nist_ftc_06_asme1_ct5240_rd.stp #7107 (2)
-        faces by check and ratio to the limit: sampled <=10x 2, sampled <=3x 3, sampled <=5x 1
-    failed whole, by why:
-      2 error tessellation.failed errorCode=cpuTimeout  e.g. gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation failed: tessellation timed out after 135248 ms of CPU time (last: face #1808 (row 5), split round 11, 2 of 
     parts with (total): edges used once 0 (0), edges used twice the same way 0 (0), edges used more than twice 1 (337), degenerate triangles 0 (0), non-manifold vertices 1 (318)
     parts with every face meshed and vertices of more than one fan by their vertex classes (total): 0 (0)
-    by its classes: parts meshed by how their classes were made: topology 1133; parts checked with classes 1133, closed by both 1129, by position only 0, by topology only 4, by neither 0
+    by its classes: parts meshed by how their classes were made: topology 1135; parts checked with classes 1135, closed by both 1131, by position only 0, by topology only 4, by neither 0
       edges paired by position, apart by the classes, parts (edges): within one face 0 (0), between faces sharing a model edge 0 (0), between faces sharing none 0 (0)
-      classes whose positions differ, parts (vertices): 0 (0); parts with classes otherwise invalid: none; splitOf 53.7 MB beside the meshes' 571.7 MB (9.4%)
+      classes whose positions differ, parts (vertices): 0 (0); parts with classes otherwise invalid: none; splitOf 52.8 MB beside the meshes' 560.3 MB (9.4%)
   OCCT: parts without faces 142; meshed 3114, failed whole 1; with a face without triangles (not checked): not meshed 17, every face meshed and some withheld 305; without a closed shell 1819; checked 974: manifold 973 of 974 (99.9%), crossing (sampled) 2, manifold and no crossing 972 of 974 (99.8%)
     withheld with every face meshed, parts (faces) by criterion in error:
       crit-angle 284 (2382)  e.g. gkv311-opencascade-dataset/step/2.stp #322 (2); gkv311-opencascade-dataset/step/2.stp #342 (2); gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 (120)
@@ -63,19 +61,19 @@ manufacturing: tess-kerne, OCCT (native route) and SMLib, tessellateScene's mesh
   gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827: edges used more than twice 429, non-manifold vertices 384; 8972 triangles in 1 closed shell; faces with most: #2350 (346), #5029 (346), #4945 (128), #7403 (128); crossing 178 of 4486 tested
   gkv311-opencascade-dataset/step/trj3_s1-id-203.stp #1374: edges used more than twice 1, non-manifold vertices 2; 368 triangles in 1 closed shell; faces with most: #6268 (2), #6296 (2)
 
-### ours's 12 worst crossing rates (of 26 parts crossing)
-  gkv311-opencascade-dataset/step/bug30790.step #2442: 143 of 4027 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2439: 130 of 4059 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2433: 118 of 4024 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2436: 116 of 4033 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2445: 115 of 4061 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2463: 119 of 4266 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2430: 112 of 4039 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2418: 112 of 4047 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2478: 115 of 4253 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2427: 109 of 4058 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2409: 108 of 4033 sampled triangles crossing
-  gkv311-opencascade-dataset/step/bug30790.step #2421: 107 of 4042 sampled triangles crossing
+### ours's 12 worst crossing rates (of 27 parts crossing)
+  gkv311-opencascade-dataset/step/bug30790.step #2409: 138 of 4219 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2424: 128 of 4226 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2433: 127 of 4224 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2427: 125 of 4214 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2442: 124 of 4230 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2421: 121 of 4237 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2436: 120 of 4228 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2445: 119 of 4193 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2418: 119 of 4217 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2439: 119 of 4223 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2448: 113 of 4219 sampled triangles crossing
+  gkv311-opencascade-dataset/step/bug30790.step #2430: 111 of 4239 sampled triangles crossing
 
 ### OCCT's 12 worst crossing rates (of 2 parts crossing)
   gkv311-opencascade-dataset/step/bug28389_CONFIDENTIAL_SHEET_METAL_F3D.stp #7827: 169 of 6698 sampled triangles crossing; not manifold (edges used more than twice 389, non-manifold vertices 288)

@@ -1,37 +1,34 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.2; speed 6060 on 1 thread, 76698 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.3; speed 6020 on 1 thread, 76103 on 18
 runner: IDLE_MS=0, the watchdog off
 builds: tess-kerne native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
-517 files (0 over the size limit), 3258 B-rep parts, 86142 faces; the run 1801.0 s
+517 files (0 over the size limit), 3258 B-rep parts, 86142 faces; the run 1684.9 s
 
 Healing with cad-heal's default fixes.
-Cost: healing 1187.6 s of CPU (the importing process's, its healing pool included), 780.7 s of wall time summed over files; importing (without healing) 29.0 s of CPU
+Cost: healing 1185.7 s of CPU (the importing process's, its healing pool included), 776.5 s of wall time summed over files; importing (without healing) 28.6 s of CPU
   parts whose healing failed (kept as imported): 0
   the slowest files to heal (wall):
-     106.6 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
-      71.7 s  gkv311-opencascade-dataset/step/OCC5157.stp
-      43.0 s  gkv311-opencascade-dataset/step/bug31711.stp
-      23.7 s  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
-      23.1 s  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
-      22.7 s  gkv311-opencascade-dataset/step/bug32239.STEP
+     106.4 s  gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
+      71.1 s  gkv311-opencascade-dataset/step/OCC5157.stp
+      42.9 s  gkv311-opencascade-dataset/step/bug31711.stp
+      23.4 s  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
+      23.0 s  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
+      22.9 s  gkv311-opencascade-dataset/step/bug32239.STEP
       22.6 s  gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp
-      21.8 s  gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp
-      21.7 s  gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp
-      19.0 s  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
+      21.7 s  gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp
+      21.5 s  gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp
+      18.3 s  gkv311-opencascade-dataset/step/bug24383_224013.stp
 
-kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not meshed: 142 / 142), faces meshed 86024 / 85832, triangles 21701723 / 20351821, valid measures 0 / 0, meshing 1937.2 s / 1769.3 s (each request's wall time, summed)
-  faces gained 33, lost 225; parts gained 4, lost 0
-    part failed as imported: gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #1944 (row 32), split round 10, 0 of 6 faces done)
+kerne: as imported / healed: parts failed 6 / 3 (of 3258; without faces, so not meshed: 142 / 142), faces meshed 86100 / 85850, triangles 20621751 / 19301832, valid measures 0 / 0, meshing 1683.4 s / 1639.2 s (each request's wall time, summed)
+  faces gained 33, lost 283; parts gained 4, lost 1
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: 1 faces failed to mesh: #20441
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15360: 1 faces failed to mesh: #20203
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14705: 1 faces failed to mesh: #19941
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775: 1 faces failed to mesh: #19169
     part failed as imported: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11240: 1 faces failed to mesh: #18555
-    part failed as imported: gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #2933 (row 11), split round 8, 6 of 8 faces done)
     part failed as imported: gkv311-opencascade-dataset/step/bug25013_25013face.stp #2003: 1 faces failed to mesh: #4157
-    part failed healed:      gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #3228 (row 35), split round 8, 3 of 8 faces done)
+    part failed healed:      gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
     part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955: 1 faces failed to mesh: #20441
     part failed healed:      gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775: 1 faces failed to mesh: #19169
-    part failed healed:      gkv311-opencascade-dataset/step/as1_motor.step #1070: tessellation timed out after 120000 ms of CPU time (last: face #2933 (row 11), split round 8, 6 of 8 faces done)
     gained: gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 (as imported: unsupported: its edge loops all holes, and its surface has no natural extent to bound them)
     gained: gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504 (as imported: unsupported: its edge loops all holes, and its surface has no natural extent to bound them)
     gained: gkv311-opencascade-dataset/step/bug25415_part_of_hdrv8w64p254_4x2_1016x502h838p.stp #418 face #54 (as imported: invalidModel: two of its boundary's points at one (u, v) (an edge, an edge))
@@ -79,6 +76,64 @@ kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not 
     lost:   gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #7284: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #310: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/bug24593_285330.stp #13 face #314: not in the healed model (healing removed it or merged it into another)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #12: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #88: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #147: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #201: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #210: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #418: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #499: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #553: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #607: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #661: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #693: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #752: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #795: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #966: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1025: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1101: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1155: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1209: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1263: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1295: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1308: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1396: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1449: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1505: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1563: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1623: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1708: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1788: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1870: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1877: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1906: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1935: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #1944: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #2491: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #2765: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3228: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3502: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3629: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #3903: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4061: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4188: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4199: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4212: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4288: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4347: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4401: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4410: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4486: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4575: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4660: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4712: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4799: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4854: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4884: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4937: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4944: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #4970: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
+    lost:   gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #5022: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done)
     lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #4371: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #5122: not in the healed model (healing removed it or merged it into another)
     lost:   gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #6476: not in the healed model (healing removed it or merged it into another)
@@ -292,30 +347,32 @@ kerne: as imported / healed: parts failed 8 / 4 (of 3258; without faces, so not 
     lost:   gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp #10 face #19527: not in the healed model (healing removed it or merged it into another)
   the faces lost, by the mesher's cause healed (where it gives one):
        225  not in the healed model (healing removed it or merged it into another)  (gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17: not in the healed model (healing removed it or merged it into another); gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #5439: not in the healed model (healing removed it or merged it into another))
-  shells meshed facing into the material (the mesh rule, joined): as imported 52, healed 2 (against the corrected model); the rule's time 11.9 s
+        58  the part: TessellationError cpuTimeout  (gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #12: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done); gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 face #88: tessellation timed out after 120000 ms of CPU time (last: face #3502 (row 36), split round 18, 2 of 6 faces done))
+  shells meshed facing into the material (the mesh rule, joined): as imported 52, healed 2 (against the corrected model); the rule's time 11.6 s
     healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #56 (row 8, mesh volume -9306.68)
     healed: gkv311-opencascade-dataset/step/trj3_s1-al-214.stp #6704 shell #58 (row 10, mesh volume -9306.68)
   the files losing the most faces (lost, gained, triangles as imported -> healed):
-        90     0  173208 -> 172524  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
-        83     0  25388 -> 19796  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
-         8     0  24778 -> 24674  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
-         8     0  33964 -> 33474  gkv311-opencascade-dataset/step/OCC5099.stp
-         8     0  24756 -> 24652  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
-         8     0  25954 -> 24952  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
-         6     0  125128 -> 125144  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp
-         6     2  119393 -> 119394  gkv311-opencascade-dataset/step/bug24383_224013.stp
-         4     0  24906 -> 24886  gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
-         2     0  108392 -> 108400  gkv311-opencascade-dataset/step/bug24593_285330.stp
-         2     0  31531 -> 31170  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
+        90     0  171950 -> 171266  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step
+        83     0  25704 -> 20034  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
+        58     0  25604 -> 0  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+         8     0  22458 -> 22354  gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp
+         8     0  34072 -> 33582  gkv311-opencascade-dataset/step/OCC5099.stp
+         8     0  22442 -> 22338  gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp
+         8     0  22760 -> 22414  gkv311-opencascade-dataset/step/trj6_b1-ec-214.stp
+         6     0  118038 -> 118046  gkv311-opencascade-dataset/step/trj12_b3-tu-203.stp
+         6     2  117899 -> 117804  gkv311-opencascade-dataset/step/bug24383_224013.stp
+         4     0  23256 -> 23236  gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp
+         2     0  106962 -> 106966  gkv311-opencascade-dataset/step/bug24593_285330.stp
+         2     0  17218 -> 16826  gkv311-opencascade-dataset/step/trj3_s1-al-214.stp
   the files changing most in triangles:
-    1909596 -> 530573  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
-    24248 -> 45968  gkv311-opencascade-dataset/step/OCC22459-TEST2.stp
-    18956 -> 35514  gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp
-    20238 -> 35433  gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp
-    13612 -> 6324  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp
-    13612 -> 6324  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp
-    166717 -> 172894  gkv311-opencascade-dataset/step/OCC8228.stp
-    16533 -> 10878  gkv311-opencascade-dataset/step/trj4_k1_geo-tu-214.stp
+    2034923 -> 736690  gkv311-opencascade-dataset/step/wgehaeuse_surface.stp
+    25604 -> 0  gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp
+    11733 -> 20835  gkv311-opencascade-dataset/step/bm2_pe_t4-A.stp
+    14076 -> 20790  gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp
+    144384 -> 150664  gkv311-opencascade-dataset/step/OCC8228.stp
+    12437 -> 6280  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-203.stp
+    12437 -> 6280  gkv311-opencascade-dataset/step/trj4_k1_geo-pe-214.stp
+    25704 -> 20034  gkv311-opencascade-dataset/step/bug27453_165-174_piattello.stp
 
 orientShells: 86 shells turned; faces: 878 senses flipped to their loops', 136 turned whole to agree with their shells
     gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 shell #22 (row 0, volume -8916.34)

@@ -1,18 +1,18 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 5.0; speed 6111 on 1 thread, 74629 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.4; speed 6106 on 1 thread, 75132 on 18
 builds: kerne-smlib native, kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 SMLib against OCCT (native route), medium profile: 517 files (0 over 1000 MB skipped), 3258 B-rep parts; OCCT meshes 3118 (140 empty or failed, not compared)
-  SMLib status: ok 3113, error 5, timeout 0, crash 0, empty 0
-  faces: 127 of 85924 (0.15%) of OCCT's without SMLib triangles; 0 extra; 254 facing opposite to OCCT's (against the model face's normal: SMLib's 11, OCCT's 230, not told 13)
-  mesh area against OCCT's (faces both mesh): within 0.1% 62464, within 1% 19817, within 5% 2854, > 5% 662
-  exact area (SMLib's measure) against OCCT's measure: within 0.1% 81925, within 1% 2775, within 5% 485, > 5% 612, unmeasured 0
-  against the area oracle (65791 faces both mesh it trusts): smlibExact 0.1% 65743 1% 17 5% 8 >5% 23; occtExact 0.1% 64818 1% 759 5% 161 >5% 53; smlibMesh 0.1% 52116 1% 12400 5% 1221 >5% 54; occtMesh 0.1% 50073 1% 14983 5% 635 >5% 100
+  SMLib status: ok 3114, error 4, timeout 0, crash 0, empty 0
+  faces: 98 of 85924 (0.11%) of OCCT's without SMLib triangles; 0 extra; 254 facing opposite to OCCT's (against the model face's normal: SMLib's 11, OCCT's 230, not told 13)
+  mesh area against OCCT's (faces both mesh): within 0.1% 62493, within 1% 19817, within 5% 2854, > 5% 662
+  exact area (SMLib's measure) against OCCT's measure: within 0.1% 81954, within 1% 2775, within 5% 485, > 5% 612, unmeasured 0
+  against the area oracle (65820 faces both mesh it trusts): smlibExact 0.1% 65772 1% 17 5% 8 >5% 23; occtExact 0.1% 64847 1% 759 5% 161 >5% 53; smlibMesh 0.1% 52145 1% 12400 5% 1221 >5% 54; occtMesh 0.1% 50102 1% 14983 5% 635 >5% 100
   faceFailures by its own measures, smlib: failed 61, partly 9, excess 73, unverified 0
   faceFailures by its own measures, occt: failed 82, partly 32, excess 192, unverified 21
-  complete (no face missing, off by 5% or flipped): 2975 of 3118 (95.41%) parts
+  complete (no face missing, off by 5% or flipped): 2976 of 3118 (95.45%) parts
   faces meshed again alone: 763, 324 better so
   open model edges (edges of two or more meshed faces whose meshes don't meet along them, vertices matched exactly): SMLib 61 in 18 parts (its own error: 61 in 18), OCCT 34 in 10; shared edges without an edge polyline, not judged: SMLib 99, OCCT 2
-  triangles: SMLib 14073223, OCCT 32179637; meshing 15411.7 s SMLib, 4544.3 s OCCT (wall time per request, summed); SMLib's (SMLIB_TIMES): build 0.0 s, tessellate 0.0 s, measures 0.0 s
-  1279 s, 2 processes x 1 workers per backend
+  triangles: SMLib 15938485, OCCT 32179637; meshing 15532.1 s SMLib, 4559.6 s OCCT (wall time per request, summed); SMLib's (SMLIB_TIMES): build 0.0 s, tessellate 0.0 s, measures 0.0 s
+  1284 s, 2 processes x 1 workers per backend
 
      662 mesh areas differ by over 5%  e.g. gkv311-opencascade-dataset/step/trj3_s1-tc-214.stp #2536 face #2501; gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #141; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #64; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #9325
      612 exact areas (measures) differ by over 5%  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18496; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #7475; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #17500; gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #8708
@@ -34,4 +34,4 @@ SMLib against OCCT (native route), medium profile: 517 files (0 over 1000 MB ski
        2 warning build.warning kind=faceNoBounds  e.g. gkv311-opencascade-dataset/step/tr8_ha1_db.stp #346: SMLib builder: plane faces without bounds (loose surfaces left out); gkv311-opencascade-dataset/step/bug33665.step #10: SMLib builder: plane faces without bounds (faces without loops left out)
        1 warning build.warning kind=bsplineVerticesOff  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10: SMLib builder: B-spline edges whose vertices SMLib can't place on their curve (faces left out)
        1 warning build.warning kind=edgeNoCurve  e.g. gkv311-opencascade-dataset/step/bug22871_null-swept-curve.stp #10: SMLib builder: edges without a 3D curve (faces left out)
-       1 error smlib.memoryRefused  e.g. gkv311-opencascade-dataset/step/as1_motor.step #6322: SMLib: the part's estimated memory (37.24 GiB) passes its budget (32.00 GiB, memoryBudget) even at a linear deflection of 0.1 mm, so it was not meshed
+       1 warning smlib.memoryCoarsened  e.g. gkv311-opencascade-dataset/step/as1_motor.step #6322: SMLib: the part's estimated memory passed its budget (32.00 GiB, memoryBudget), so it was meshed at a linear deflection of 0.122 mm, not 0.1 mm (30.48 GiB estimated)

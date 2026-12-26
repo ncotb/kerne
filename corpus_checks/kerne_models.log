@@ -1,4 +1,4 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.1; speed 6095 on 1 thread, 75529 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.9; speed 5968 on 1 thread, 74429 on 18
 builds: tess-kerne native, kerne-smlib native, kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 profile medium (linear 0.1 mm, angular 0.2617993877991494), healed, chain ours -> SMLib -> OCCT; WORKERS=6 CPU_MS=600000
 
@@ -7,9 +7,9 @@ per file: faces; failed by ours alone (by class); holes after the fallback (by c
   ../demos/AXIOM-Beta.stpZ: 3052 faces; ours 0 (none); after 0 (none); withheld 3 (crit-manifold 3); kept 0 (none)
   ../demos/FireSpokeViralSphere.stpZ: 1140 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/aquarium.stpZ: 11777 faces; ours 1 (topology or sampling 1); after 0 (none); withheld 8 (crit-manifold 8); kept 1 (turned 1)
-  ../demos/automotive-engine.stpZ: 16480 faces; ours 0 (none); after 0 (none); withheld 10 (crit-distance 2, crit-angle 10); kept 10 (past deflection 6, turned 4)
+  ../demos/automotive-engine.stpZ: 16480 faces; ours 0 (none); after 0 (none); withheld 20 (crit-distance 2, crit-angle 20); kept 10 (past deflection 6, turned 4)
   ../demos/cnc-box.stpZ: 1950 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
-  ../demos/cr10-printer.stpZ: 13026 faces; ours 30 (boundary crossing 30); after 0 (none); withheld 27 (crit-complete 27); kept 21 (turned 21)
+  ../demos/cr10-printer.stpZ: 13026 faces; ours 31 (boundary crossing 30, topology or sampling 1); after 0 (none); withheld 27 (crit-complete 27); kept 21 (turned 21)
   ../demos/ender3-printer.stpZ: 9075 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/espresso-machine.stpZ: 2062 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/ftc-23511-decode.stpZ: 46318 faces; ours 21 (topology or sampling 21); after 0 (none); withheld 37 (crit-manifold 37); kept 0 (none)
@@ -23,8 +23,8 @@ per file: faces; failed by ours alone (by class); holes after the fallback (by c
   ../demos/petc-heater.stpZ: 1459 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/petc-psu.stpZ: 717 faces; ours 0 (none); after 0 (none); withheld 1 (crit-manifold 1); kept 0 (none)
   ../demos/projector-lift.stpZ: 778 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
-  ../demos/race-car.stpZ: 64055 faces; ours 0 (none); after 0 (none); withheld 29 (crit-manifold 21, crit-distance 4, crit-angle 8); kept 27 (past deflection 6, turned + past deflection 1, turned 20)
-  ../demos/rpbp.stpZ: 2561 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
+  ../demos/race-car.stpZ: 64055 faces; ours 0 (none); after 0 (none); withheld 28 (crit-manifold 21, crit-distance 4, crit-angle 7); kept 26 (past deflection 6, turned + past deflection 1, turned 19)
+  ../demos/rpbp.stpZ: 2561 faces; ours 0 (none); after 0 (none); withheld 1 (crit-angle 1); kept 0 (none)
   ../demos/shady-v3.stpZ: 2782 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 0 (none)
   ../demos/sit-stand-ap203.stpZ: 2229 faces; ours 0 (none); after 0 (none); withheld 2 (crit-manifold 1, crit-angle 1); kept 0 (none)
   ../demos/sit-stand-ap214.stpZ: 2229 faces; ours 0 (none); after 0 (none); withheld 2 (crit-manifold 1, crit-angle 1); kept 0 (none)
@@ -33,32 +33,32 @@ per file: faces; failed by ours alone (by class); holes after the fallback (by c
   ../demos/so100-arm-leader.stpZ: 2942 faces; ours 0 (none); after 0 (none); withheld 0 (none); kept 1 (turned 1)
   ../demos/so101-arm.stpZ: 8077 faces; ours 0 (none); after 0 (none); withheld 5 (crit-angle 2, crit-folds 3); kept 0 (none)
 
-total: 219853 faces; ours alone failed 52; holes after the fallback 0; withheld by the target (manufacturing) 154
-  ours alone by class: boundary crossing 30, topology or sampling 22
+total: 219853 faces; ours alone failed 53; holes after the fallback 0; withheld by the target (manufacturing) 164
+  ours alone by class: boundary crossing 30, topology or sampling 23
   after the fallback by class: none
-  withheld by criterion in error: crit-complete 27, crit-manifold 89, crit-distance 6, crit-angle 35, crit-folds 3
-  kept with defects by ours (meshed, not failed): 64; by defect: past deflection 12, turned + past deflection 1, turned 51
+  withheld by criterion in error: crit-complete 27, crit-manifold 89, crit-distance 6, crit-angle 45, crit-folds 3
+  kept with defects by ours (meshed, not failed): 63; by defect: past deflection 12, turned + past deflection 1, turned 50
 
 parts the chain gives no triangles: with faces 0; with no faces 13 (GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION 13)
 
 parts with loose curves or points (curve items, wire bodies, point items): 13; whose curves or points no backend delivers: 0
 
-ours's time, CPU (the worker thread's) summed over parts: 2102.2 s; the slowest parts: CPU s, wall s, file, part, faces
-  63.2	63.3	../demos/ender3-printer.stpZ	#442725	52 faces
-  58.4	58.7	../demos/aquarium.stpZ	#30843	58 faces
-  53.6	53.6	../demos/ftc-23511-decode.stpZ	#153925	35 faces
-  43.2	43.3	../demos/sit-stand-ap214.stpZ	#1663	150 faces
-  42.9	43.0	../demos/sit-stand-ap242.stpZ	#1655	150 faces
-  41.8	41.9	../demos/sit-stand-ap203.stpZ	#1663	150 faces
-  35.0	35.0	../demos/ender3-printer.stpZ	#131637	348 faces
-  33.8	34.0	../demos/race-car.stpZ	#172440	2857 faces
-  24.9	25.0	../demos/automotive-engine.stpZ	#2404	323 faces
-  23.0	25.0	../demos/ftc-23511-decode.stpZ	#154197	24 faces
-  21.0	21.0	../demos/automotive-engine.stpZ	#2422	343 faces
-  20.9	22.1	../demos/race-car.stpZ	#172878	2490 faces
-  19.2	19.2	../demos/race-car.stpZ	#172353	478 faces
-  18.5	18.7	../demos/race-car.stpZ	#173505	1130 faces
-  18.2	18.4	../demos/race-car.stpZ	#172338	392 faces
+ours's time, CPU (the worker thread's) summed over parts: 2108.3 s; the slowest parts: CPU s, wall s, file, part, faces
+  64.6	64.7	../demos/ender3-printer.stpZ	#442725	52 faces
+  60.9	61.1	../demos/aquarium.stpZ	#30843	58 faces
+  50.7	50.7	../demos/ftc-23511-decode.stpZ	#153925	35 faces
+  46.6	46.7	../demos/sit-stand-ap214.stpZ	#1663	150 faces
+  46.4	46.5	../demos/sit-stand-ap203.stpZ	#1663	150 faces
+  46.0	46.1	../demos/sit-stand-ap242.stpZ	#1655	150 faces
+  36.3	36.3	../demos/race-car.stpZ	#172440	2857 faces
+  35.6	35.6	../demos/ender3-printer.stpZ	#131637	348 faces
+  26.6	26.6	../demos/automotive-engine.stpZ	#2404	323 faces
+  23.4	23.4	../demos/ftc-23511-decode.stpZ	#154197	24 faces
+  22.8	22.8	../demos/automotive-engine.stpZ	#2422	343 faces
+  21.9	21.9	../demos/race-car.stpZ	#172878	2490 faces
+  19.0	19.0	../demos/race-car.stpZ	#173505	1130 faces
+  18.9	22.4	../demos/ftc-23511-decode.stpZ	#154164	7 faces
+  18.9	18.9	../demos/race-car.stpZ	#172353	478 faces
 
 per surface kind: faces, failed by ours alone, holes after the fallback, kept with defects, withheld
   primitives (plane, cylinder, cone, sphere, torus): 190280 faces, failed 19, holes 0, kept 2, withheld 87
@@ -67,8 +67,8 @@ per surface kind: faces, failed by ours alone, holes after the fallback, kept wi
     torus: 12747 faces, failed 0, holes 0, kept 2, withheld 30
     cone: 9922 faces, failed 0, holes 0, kept 0, withheld 3
     sphere: 2611 faces, failed 0, holes 0, kept 0, withheld 3
-  the rest (free-form, swept, offset): 29573 faces, failed 33, holes 0, kept 62, withheld 67
-    bspline: 29573 faces, failed 33, holes 0, kept 62, withheld 67
+  the rest (free-form, swept, offset): 29573 faces, failed 34, holes 0, kept 61, withheld 77
+    bspline: 29573 faces, failed 34, holes 0, kept 61, withheld 77
 
 every face ours fails: file, part, face, surface, class: cause, after the fallback
   ../demos/aquarium.stpZ	#30942	#217762	cylinder	topology or sampling: unsupported: no cut crossing each winding loop once away from a pole	fallback meshes it
@@ -97,6 +97,7 @@ every face ours fails: file, part, face, surface, class: cause, after the fallba
   ../demos/cr10-printer.stpZ	#164215	#74088	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#134478	#130027	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#59460	#199486	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
+  ../demos/cr10-printer.stpZ	#59460	#222413	bspline	topology or sampling: invalidModel: two of its boundary's points at one (u, v) (an edge, an edge)	fallback meshes it
   ../demos/cr10-printer.stpZ	#59460	#224338	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#172874	#389622	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
   ../demos/cr10-printer.stpZ	#172874	#190505	bspline	boundary crossing: invalidModel: its boundary in (u, v) crossing itself (an edge and an edge)	fallback meshes it, withheld
@@ -128,8 +129,8 @@ every face ours keeps with a defect: file, part, face, surface, defect: as said
   ../demos/aquarium.stpZ	#30896	#216089	bspline	turned: 2980 triangles turned, past the limits
   ../demos/automotive-engine.stpZ	#2472	#300507	bspline	past deflection: 1.651 x the larger of d and tol
   ../demos/automotive-engine.stpZ	#2472	#300523	bspline	past deflection: 1.656 x the larger of d and tol
-  ../demos/automotive-engine.stpZ	#2404	#293936	bspline	turned: 2 triangles turned
-  ../demos/automotive-engine.stpZ	#2404	#293952	bspline	turned: 2 triangles turned
+  ../demos/automotive-engine.stpZ	#2404	#293936	bspline	turned: 1 triangles turned
+  ../demos/automotive-engine.stpZ	#2404	#293952	bspline	turned: 1 triangles turned
   ../demos/automotive-engine.stpZ	#2399	#292799	bspline	past deflection: 3.134 x the larger of d and tol, edge #151049 0.6267 mm off its surface, past the limits	withheld
   ../demos/automotive-engine.stpZ	#2399	#292801	bspline	past deflection: 3.144 x the larger of d and tol, edge #151052 0.6287 mm off its surface, past the limits	withheld
   ../demos/automotive-engine.stpZ	#2399	#292803	bspline	past deflection: 1.294 x the larger of d and tol, edge #151041 0.2588 mm off its surface	withheld
@@ -151,7 +152,7 @@ every face ours keeps with a defect: file, part, face, surface, defect: as said
   ../demos/cr10-printer.stpZ	#164215	#350785	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#134478	#278739	bspline	turned: 3 triangles turned
   ../demos/cr10-printer.stpZ	#134478	#292651	bspline	turned: 3 triangles turned
-  ../demos/cr10-printer.stpZ	#59460	#480117	bspline	turned: 1 triangles turned
+  ../demos/cr10-printer.stpZ	#59460	#480117	bspline	turned: 4 triangles turned
   ../demos/cr10-printer.stpZ	#172874	#144781	bspline	turned: 1 triangles turned
   ../demos/cr10-printer.stpZ	#17812	#384601	bspline	turned: 3 triangles turned
   ../demos/cr10-printer.stpZ	#17812	#95585	bspline	turned: 3 triangles turned
@@ -178,14 +179,13 @@ every face ours keeps with a defect: file, part, face, surface, defect: as said
   ../demos/race-car.stpZ	#172627	#1055103	bspline	turned: 1 triangles turned
   ../demos/race-car.stpZ	#172535	#1050722	bspline	past deflection: 1.023 x the larger of d and tol, edge #534347 0.2046 mm off its surface
   ../demos/race-car.stpZ	#172470	#1044625	bspline	past deflection: 1.018 x the larger of d and tol, edge #520327 0.2035 mm off its surface
-  ../demos/race-car.stpZ	#172440	#1042245	bspline	turned: 1 triangles turned
   ../demos/race-car.stpZ	#172440	#1042389	bspline	turned: 4 triangles turned
   ../demos/race-car.stpZ	#172434	#1039897	bspline	turned: 1 triangles turned
   ../demos/race-car.stpZ	#172433	#1039841	bspline	turned: 2 triangles turned
   ../demos/race-car.stpZ	#172433	#1039872	bspline	turned: 5 triangles turned
   ../demos/race-car.stpZ	#172428	#1039682	bspline	turned: 5 triangles turned	withheld
-  ../demos/race-car.stpZ	#172427	#1039663	bspline	turned: 4 triangles turned
-  ../demos/race-car.stpZ	#172427	#1039664	bspline	turned: 2 triangles turned
+  ../demos/race-car.stpZ	#172427	#1039663	bspline	turned: 3 triangles turned
+  ../demos/race-car.stpZ	#172427	#1039664	bspline	turned: 4 triangles turned
   ../demos/race-car.stpZ	#172390	#1037927	bspline	turned: 1 triangles turned
   ../demos/so100-arm-follower.stpZ	#118	#56646	torus	turned: 113 triangles turned, past the limits
   ../demos/so100-arm-leader.stpZ	#164	#53651	torus	turned: 113 triangles turned, past the limits
@@ -202,12 +202,22 @@ every face withheld by the target: file, part, face, surface, criteria in error,
   ../demos/aquarium.stpZ	#30702	#210179	plane	crit-manifold	meshed by ours
   ../demos/aquarium.stpZ	#30702	#210199	cone	crit-manifold	meshed by ours
   ../demos/aquarium.stpZ	#30702	#210212	plane	crit-manifold	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#297984	bspline	crit-angle	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#297987	bspline	crit-angle	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#297990	bspline	crit-angle	meshed by ours
   ../demos/automotive-engine.stpZ	#2434	#297993	bspline	crit-angle	meshed by ours
   ../demos/automotive-engine.stpZ	#2434	#297996	bspline	crit-angle	meshed by ours
   ../demos/automotive-engine.stpZ	#2434	#297999	bspline	crit-angle	meshed by ours
   ../demos/automotive-engine.stpZ	#2434	#298002	bspline	crit-angle	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#298052	bspline	crit-angle	meshed by ours
   ../demos/automotive-engine.stpZ	#2434	#298055	bspline	crit-angle	meshed by ours
   ../demos/automotive-engine.stpZ	#2434	#298058	bspline	crit-angle	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#298061	bspline	crit-angle	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#298064	bspline	crit-angle	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#298067	bspline	crit-angle	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#298070	bspline	crit-angle	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#298073	bspline	crit-angle	meshed by ours
+  ../demos/automotive-engine.stpZ	#2434	#298076	bspline	crit-angle	meshed by ours
   ../demos/automotive-engine.stpZ	#2399	#292799	bspline	crit-distance, crit-angle	meshed by ours
   ../demos/automotive-engine.stpZ	#2399	#292801	bspline	crit-distance, crit-angle	meshed by ours
   ../demos/automotive-engine.stpZ	#2399	#292803	bspline	crit-angle	meshed by ours
@@ -309,7 +319,6 @@ every face withheld by the target: file, part, face, surface, criteria in error,
   ../demos/race-car.stpZ	#173505	#1093126	plane	crit-manifold	meshed by ours
   ../demos/race-car.stpZ	#173474	#1091496	plane	crit-manifold	meshed by ours
   ../demos/race-car.stpZ	#173466	#1091329	torus	crit-manifold	meshed by ours
-  ../demos/race-car.stpZ	#173452	#1090931	bspline	crit-angle	meshed by ours
   ../demos/race-car.stpZ	#173403	#1088147	plane	crit-manifold	meshed by ours
   ../demos/race-car.stpZ	#173403	#1088148	plane	crit-manifold	meshed by ours
   ../demos/race-car.stpZ	#173403	#1088153	plane	crit-manifold	meshed by ours
@@ -334,6 +343,7 @@ every face withheld by the target: file, part, face, surface, criteria in error,
   ../demos/race-car.stpZ	#172651	#1055434	bspline	crit-distance, crit-angle	meshed by ours
   ../demos/race-car.stpZ	#172651	#1055468	bspline	crit-distance, crit-angle	meshed by ours
   ../demos/race-car.stpZ	#172428	#1039682	bspline	crit-angle	meshed by ours
+  ../demos/rpbp.stpZ	#2700	#49510	bspline	crit-angle	meshed by ours
   ../demos/sit-stand-ap203.stpZ	#1663	#40114	bspline	crit-angle	meshed by ours
   ../demos/sit-stand-ap203.stpZ	#1639	#39302	plane	crit-manifold	meshed by ours
   ../demos/sit-stand-ap214.stpZ	#1663	#40114	bspline	crit-angle	meshed by ours
@@ -346,7 +356,7 @@ every face withheld by the target: file, part, face, surface, criteria in error,
   ../demos/so101-arm.stpZ	#1734	#156589	sphere	crit-folds	meshed by ours
   ../demos/so101-arm.stpZ	#1734	#156594	sphere	crit-folds	meshed by ours
 
-ours's faces over their patch (mesh area over the surface's under it), record only: 1 % or more 2460, 2 % or more 348, 5 % or more 52
+ours's faces over their patch (mesh area over the surface's under it), record only: 1 % or more 2587, 2 % or more 386, 5 % or more 58
   each 2 % or more: file, part, face, ratio, triangles
   ../demos/so101-arm.stpZ	#1734	#156589	10760611900.00000	11
   ../demos/so101-arm.stpZ	#1734	#156594	10758664500.00000	11
@@ -355,13 +365,16 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/race-car.stpZ	#172482	#1046216	18.80886	2
   ../demos/race-car.stpZ	#172522	#1049651	6.17780	2
   ../demos/race-car.stpZ	#172482	#1046184	6.17780	2
-  ../demos/race-car.stpZ	#172440	#1040592	1.47789	74
+  ../demos/race-car.stpZ	#172440	#1040592	1.47782	70
   ../demos/ftc-23511-decode.stpZ	#153928	#814786	1.41768	867
   ../demos/ftc-23511-decode.stpZ	#153928	#814769	1.41765	869
   ../demos/ftc-23511-decode.stpZ	#153928	#814778	1.41199	765
   ../demos/ftc-23511-decode.stpZ	#153928	#814763	1.41195	767
   ../demos/race-car.stpZ	#172522	#1049704	1.22788	4
+  ../demos/race-car.stpZ	#172878	#1063256	1.17575	23
   ../demos/race-car.stpZ	#172440	#1040593	1.08122	14
+  ../demos/race-car.stpZ	#172922	#1068144	1.06681	25
+  ../demos/race-car.stpZ	#172719	#1058186	1.06681	25
   ../demos/ftc-23511-decode.stpZ	#154181	#841185	1.06460	46
   ../demos/ftc-23511-decode.stpZ	#154142	#834993	1.05928	14
   ../demos/ftc-23511-decode.stpZ	#154006	#826286	1.05928	14
@@ -375,6 +388,7 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/ftc-23511-decode.stpZ	#153961	#818666	1.05448	10
   ../demos/ftc-23511-decode.stpZ	#154252	#850786	1.05446	3
   ../demos/ftc-23511-decode.stpZ	#154252	#850795	1.05446	3
+  ../demos/ftc-23511-decode.stpZ	#154252	#850798	1.05446	3
   ../demos/ftc-23511-decode.stpZ	#154252	#850819	1.05446	3
   ../demos/ftc-23511-decode.stpZ	#154252	#850828	1.05446	3
   ../demos/ftc-23511-decode.stpZ	#154252	#850837	1.05446	3
@@ -396,40 +410,47 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/ender3-printer.stpZ	#122933	#354112	1.05257	11
   ../demos/ender3-printer.stpZ	#122933	#235093	1.05257	11
   ../demos/ender3-printer.stpZ	#122933	#179844	1.05257	11
+  ../demos/ftc-23511-decode.stpZ	#154181	#840270	1.05252	49
   ../demos/ftc-23511-decode.stpZ	#153927	#813854	1.05208	11
   ../demos/automotive-engine.stpZ	#2472	#300507	1.05204	160
-  ../demos/ftc-23511-decode.stpZ	#154181	#840270	1.05145	49
   ../demos/automotive-engine.stpZ	#2472	#300523	1.05106	167
+  ../demos/race-car.stpZ	#172922	#1067981	1.05101	51
+  ../demos/race-car.stpZ	#172719	#1058023	1.05096	51
   ../demos/race-car.stpZ	#172881	#1065918	1.04966	5
   ../demos/race-car.stpZ	#172726	#1058841	1.04966	5
-  ../demos/race-car.stpZ	#172380	#1037549	1.04961	178
   ../demos/ftc-23511-decode.stpZ	#153927	#813861	1.04959	10
   ../demos/race-car.stpZ	#172881	#1065891	1.04953	5
   ../demos/race-car.stpZ	#172726	#1058814	1.04953	5
-  ../demos/race-car.stpZ	#172380	#1037522	1.04918	182
   ../demos/so101-arm.stpZ	#1726	#155947	1.04717	20
+  ../demos/race-car.stpZ	#172394	#1038211	1.04661	174
+  ../demos/race-car.stpZ	#172367	#1036417	1.04531	160
   ../demos/race-car.stpZ	#172440	#1041747	1.04530	20
+  ../demos/race-car.stpZ	#172380	#1037522	1.04527	152
   ../demos/so101-arm.stpZ	#1726	#155950	1.04473	20
   ../demos/race-car.stpZ	#172440	#1041743	1.04468	20
+  ../demos/race-car.stpZ	#172367	#1036444	1.04453	154
   ../demos/race-car.stpZ	#172944	#1070734	1.04194	121
   ../demos/ftc-23511-decode.stpZ	#154246	#849440	1.04132	16
+  ../demos/race-car.stpZ	#172878	#1063562	1.04124	176
   ../demos/so101-arm.stpZ	#1726	#155961	1.03965	20
   ../demos/neutron.stpZ	#1633	#77777	1.03958	131
   ../demos/ftc-23511-decode.stpZ	#153911	#810347	1.03955	15
   ../demos/so101-arm.stpZ	#1726	#155957	1.03884	20
-  ../demos/so100-arm-leader.stpZ	#168	#54475	1.03863	17
-  ../demos/race-car.stpZ	#172878	#1063562	1.03858	184
+  ../demos/so100-arm-leader.stpZ	#168	#54475	1.03862	15
   ../demos/espresso-machine.stpZ	#5836	#32361	1.03848	3147
   ../demos/espresso-machine.stpZ	#5836	#32360	1.03800	52250
   ../demos/so101-arm.stpZ	#1734	#156538	1.03790	56
   ../demos/so101-arm.stpZ	#1734	#156545	1.03790	56
   ../demos/so101-arm.stpZ	#1726	#155867	1.03767	18
+  ../demos/automotive-engine.stpZ	#2404	#294057	1.03740	2045
+  ../demos/automotive-engine.stpZ	#2404	#294066	1.03740	2045
   ../demos/espresso-machine.stpZ	#5836	#32375	1.03736	29016
   ../demos/so101-arm.stpZ	#1726	#155952	1.03703	20
+  ../demos/automotive-engine.stpZ	#2404	#294055	1.03636	2178
   ../demos/so101-arm.stpZ	#1726	#155953	1.03556	20
   ../demos/so101-arm.stpZ	#1726	#155960	1.03520	20
   ../demos/so101-arm.stpZ	#1726	#155956	1.03514	20
-  ../demos/race-car.stpZ	#172440	#1042389	1.03477	581
+  ../demos/race-car.stpZ	#172878	#1063557	1.03464	54
   ../demos/ftc-23511-decode.stpZ	#154217	#847765	1.03412	19939
   ../demos/automotive-engine.stpZ	#2404	#293917	1.03405	169
   ../demos/automotive-engine.stpZ	#2404	#293929	1.03405	169
@@ -442,17 +463,17 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/so101-arm.stpZ	#1723	#155637	1.03386	56
   ../demos/so101-arm.stpZ	#1723	#155638	1.03386	56
   ../demos/race-car.stpZ	#173233	#1082380	1.03382	110
-  ../demos/automotive-engine.stpZ	#2404	#294068	1.03368	4743
-  ../demos/automotive-engine.stpZ	#2404	#294059	1.03368	4759
-  ../demos/race-car.stpZ	#172878	#1063557	1.03277	46
+  ../demos/automotive-engine.stpZ	#2404	#294062	1.03369	2594
+  ../demos/ftc-23511-decode.stpZ	#154195	#843981	1.03312	41
+  ../demos/automotive-engine.stpZ	#2408	#294450	1.03270	12
   ../demos/so101-arm.stpZ	#1726	#155959	1.03264	20
-  ../demos/ftc-23511-decode.stpZ	#154195	#843981	1.03255	41
+  ../demos/race-car.stpZ	#172440	#1042389	1.03248	566
   ../demos/so101-arm.stpZ	#1726	#155951	1.03236	20
   ../demos/so101-arm.stpZ	#1726	#155946	1.03210	20
   ../demos/so101-arm.stpZ	#1726	#155955	1.03198	20
   ../demos/so101-arm.stpZ	#1726	#155866	1.03189	16
-  ../demos/automotive-engine.stpZ	#2404	#294057	1.03164	1919
-  ../demos/automotive-engine.stpZ	#2404	#294066	1.03164	1919
+  ../demos/race-car.stpZ	#172922	#1067984	1.03178	162
+  ../demos/race-car.stpZ	#172719	#1058026	1.03178	162
   ../demos/ftc-23511-decode.stpZ	#154282	#854602	1.03163	77
   ../demos/ftc-23511-decode.stpZ	#154195	#843987	1.03149	53
   ../demos/ftc-23511-decode.stpZ	#154212	#847237	1.03143	10108
@@ -465,36 +486,37 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/ftc-23511-decode.stpZ	#154218	#847834	1.03109	4
   ../demos/ftc-23511-decode.stpZ	#154160	#835881	1.03109	4
   ../demos/ftc-23511-decode.stpZ	#154157	#835761	1.03109	4
-  ../demos/race-car.stpZ	#172878	#1063256	1.03105	25
+  ../demos/ftc-23511-decode.stpZ	#154181	#841005	1.03105	311
+  ../demos/automotive-engine.stpZ	#2404	#294059	1.03103	4672
+  ../demos/automotive-engine.stpZ	#2404	#294068	1.03103	4672
   ../demos/ftc-23511-decode.stpZ	#154216	#847748	1.03096	25439
   ../demos/so101-arm.stpZ	#1739	#156917	1.03053	20
   ../demos/ftc-23511-decode.stpZ	#153954	#818503	1.03023	5
   ../demos/ftc-23511-decode.stpZ	#154195	#843924	1.03005	54
   ../demos/so101-arm.stpZ	#1740	#157124	1.03003	27
-  ../demos/race-car.stpZ	#172427	#1039664	1.02963	299
   ../demos/so101-arm.stpZ	#1726	#155958	1.02959	20
-  ../demos/race-car.stpZ	#172922	#1067984	1.02947	170
-  ../demos/race-car.stpZ	#172719	#1058026	1.02947	170
   ../demos/cr10-printer.stpZ	#417203	#286016	1.02938	2
-  ../demos/automotive-engine.stpZ	#2408	#294479	1.02865	24
+  ../demos/race-car.stpZ	#172922	#1067719	1.02897	62
+  ../demos/race-car.stpZ	#172719	#1057761	1.02876	63
+  ../demos/automotive-engine.stpZ	#2408	#294479	1.02841	34
   ../demos/so101-arm.stpZ	#1726	#155954	1.02840	20
-  ../demos/cr10-printer.stpZ	#286272	#151057	1.02830	16935
-  ../demos/cr10-printer.stpZ	#286272	#339266	1.02822	16622
-  ../demos/race-car.stpZ	#172374	#1037098	1.02809	519
-  ../demos/race-car.stpZ	#172363	#1036083	1.02807	593
+  ../demos/automotive-engine.stpZ	#2404	#294064	1.02817	2633
+  ../demos/cr10-printer.stpZ	#286272	#151057	1.02802	17255
   ../demos/ftc-23511-decode.stpZ	#154195	#843949	1.02777	95
   ../demos/ftc-23511-decode.stpZ	#154195	#843978	1.02776	95
+  ../demos/cr10-printer.stpZ	#286272	#339266	1.02771	17022
   ../demos/ftc-23511-decode.stpZ	#153911	#810439	1.02769	9
   ../demos/race-car.stpZ	#173167	#1079976	1.02755	104
-  ../demos/cr10-printer.stpZ	#286272	#173617	1.02731	17160
   ../demos/ftc-23511-decode.stpZ	#154199	#844717	1.02729	138
+  ../demos/race-car.stpZ	#173233	#1082383	1.02723	184
   ../demos/automotive-engine.stpZ	#2408	#294686	1.02716	8
-  ../demos/race-car.stpZ	#173452	#1090881	1.02714	8817
   ../demos/so101-arm.stpZ	#1740	#157122	1.02706	15
   ../demos/race-car.stpZ	#172881	#1065893	1.02692	6
   ../demos/race-car.stpZ	#172726	#1058816	1.02692	6
   ../demos/race-car.stpZ	#172881	#1065916	1.02692	6
   ../demos/race-car.stpZ	#172726	#1058839	1.02692	6
+  ../demos/cr10-printer.stpZ	#286272	#173617	1.02671	17352
+  ../demos/cr10-printer.stpZ	#286272	#421471	1.02671	17340
   ../demos/so101-arm.stpZ	#1739	#156928	1.02667	20
   ../demos/race-car.stpZ	#173428	#1090163	1.02658	21
   ../demos/so101-arm.stpZ	#1740	#157156	1.02642	33
@@ -502,28 +524,28 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/so101-arm.stpZ	#1739	#156924	1.02617	20
   ../demos/automotive-engine.stpZ	#2404	#293935	1.02616	209
   ../demos/automotive-engine.stpZ	#2404	#293951	1.02616	209
+  ../demos/race-car.stpZ	#173452	#1090881	1.02613	8765
+  ../demos/race-car.stpZ	#172374	#1037098	1.02604	540
   ../demos/ftc-23511-decode.stpZ	#154282	#854611	1.02575	73
-  ../demos/ftc-23511-decode.stpZ	#153928	#814757	1.02559	555
-  ../demos/race-car.stpZ	#173452	#1090931	1.02556	12318
+  ../demos/race-car.stpZ	#172878	#1064895	1.02566	132
   ../demos/ftc-23511-decode.stpZ	#154195	#843988	1.02549	96
   ../demos/ftc-23511-decode.stpZ	#154267	#852497	1.02548	580
   ../demos/ftc-23511-decode.stpZ	#154267	#852262	1.02542	986
   ../demos/ftc-23511-decode.stpZ	#154195	#844053	1.02533	1262
-  ../demos/automotive-engine.stpZ	#2404	#294055	1.02526	2598
   ../demos/ftc-23511-decode.stpZ	#154181	#841096	1.02501	81
-  ../demos/race-car.stpZ	#172522	#1049718	1.02492	45
   ../demos/ftc-23511-decode.stpZ	#154191	#843551	1.02491	2476
   ../demos/ftc-23511-decode.stpZ	#154267	#852266	1.02487	992
+  ../demos/race-car.stpZ	#172353	#1035276	1.02485	486
   ../demos/ftc-23511-decode.stpZ	#154191	#843544	1.02475	2462
   ../demos/ftc-23511-decode.stpZ	#154267	#852132	1.02474	3922
   ../demos/ftc-23511-decode.stpZ	#154267	#852143	1.02474	3922
   ../demos/ftc-23511-decode.stpZ	#154267	#852533	1.02473	584
+  ../demos/race-car.stpZ	#172363	#1036083	1.02463	629
+  ../demos/odri-biped.stpZ	#6034	#274160	1.02461	86
   ../demos/ftc-23511-decode.stpZ	#153928	#814592	1.02440	234
   ../demos/ftc-23511-decode.stpZ	#154267	#852173	1.02439	3906
   ../demos/so101-arm.stpZ	#1739	#156919	1.02437	20
-  ../demos/race-car.stpZ	#172353	#1035064	1.02431	537
   ../demos/ftc-23511-decode.stpZ	#154267	#852091	1.02424	2382
-  ../demos/race-car.stpZ	#172353	#1035276	1.02424	534
   ../demos/ftc-23511-decode.stpZ	#154267	#852038	1.02423	1418
   ../demos/ftc-23511-decode.stpZ	#154181	#840524	1.02420	81
   ../demos/ftc-23511-decode.stpZ	#154181	#840575	1.02420	81
@@ -531,9 +553,12 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/ftc-23511-decode.stpZ	#154181	#840468	1.02404	536
   ../demos/ftc-23511-decode.stpZ	#154191	#843548	1.02393	2474
   ../demos/ftc-23511-decode.stpZ	#154195	#844258	1.02393	2313
+  ../demos/race-car.stpZ	#172353	#1035280	1.02390	577
+  ../demos/race-car.stpZ	#172878	#1064885	1.02386	104
+  ../demos/ftc-23511-decode.stpZ	#154181	#841007	1.02371	312
+  ../demos/race-car.stpZ	#172353	#1035082	1.02369	578
   ../demos/so101-arm.stpZ	#1726	#155949	1.02369	16
   ../demos/ftc-23511-decode.stpZ	#154267	#852060	1.02368	1428
-  ../demos/race-car.stpZ	#172353	#1035082	1.02367	510
   ../demos/ftc-23511-decode.stpZ	#154181	#840847	1.02365	880
   ../demos/so101-arm.stpZ	#1739	#156920	1.02364	20
   ../demos/so101-arm.stpZ	#1739	#156927	1.02363	20
@@ -546,6 +571,8 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/ftc-23511-decode.stpZ	#154181	#840576	1.02355	33
   ../demos/ftc-23511-decode.stpZ	#154267	#852087	1.02351	2430
   ../demos/ftc-23511-decode.stpZ	#154195	#844245	1.02350	2762
+  ../demos/ftc-23511-decode.stpZ	#154181	#841189	1.02345	142
+  ../demos/race-car.stpZ	#172353	#1035298	1.02340	544
   ../demos/ftc-23511-decode.stpZ	#154181	#840470	1.02340	530
   ../demos/ftc-23511-decode.stpZ	#154191	#843546	1.02338	2498
   ../demos/so101-arm.stpZ	#1739	#156746	1.02336	18
@@ -561,18 +588,32 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/ftc-23511-decode.stpZ	#154199	#844769	1.02328	4282
   ../demos/ftc-23511-decode.stpZ	#154199	#844771	1.02328	4282
   ../demos/ftc-23511-decode.stpZ	#154199	#844775	1.02328	4282
+  ../demos/race-car.stpZ	#173538	#1095313	1.02325	4232
+  ../demos/race-car.stpZ	#172861	#1062388	1.02325	4232
+  ../demos/race-car.stpZ	#172522	#1049785	1.02322	323
   ../demos/ftc-23511-decode.stpZ	#154267	#852076	1.02321	2397
-  ../demos/race-car.stpZ	#173538	#1095313	1.02318	4232
-  ../demos/race-car.stpZ	#172861	#1062388	1.02318	4232
+  ../demos/automotive-engine.stpZ	#2478	#302002	1.02319	565
+  ../demos/automotive-engine.stpZ	#2478	#301995	1.02319	565
+  ../demos/automotive-engine.stpZ	#2478	#302010	1.02319	565
+  ../demos/automotive-engine.stpZ	#2478	#302018	1.02319	565
   ../demos/ftc-23511-decode.stpZ	#154205	#845946	1.02317	4076
   ../demos/ftc-23511-decode.stpZ	#154205	#845952	1.02317	4076
+  ../demos/race-car.stpZ	#172922	#1068233	1.02316	35
   ../demos/ftc-23511-decode.stpZ	#154267	#852163	1.02313	3918
+  ../demos/automotive-engine.stpZ	#2478	#301991	1.02310	586
+  ../demos/automotive-engine.stpZ	#2478	#302014	1.02310	586
+  ../demos/automotive-engine.stpZ	#2478	#302006	1.02309	586
+  ../demos/odri-biped.stpZ	#6034	#230177	1.02305	70
+  ../demos/race-car.stpZ	#172482	#1045653	1.02305	59
+  ../demos/race-car.stpZ	#172522	#1049120	1.02304	59
   ../demos/ftc-23511-decode.stpZ	#153928	#814590	1.02296	236
   ../demos/ftc-23511-decode.stpZ	#154181	#840424	1.02296	75
+  ../demos/race-car.stpZ	#172949	#1071186	1.02290	203
   ../demos/neutron.stpZ	#1669	#80875	1.02288	688
   ../demos/neutron.stpZ	#1654	#80394	1.02288	688
   ../demos/neutron.stpZ	#1669	#80886	1.02288	690
   ../demos/neutron.stpZ	#1654	#80405	1.02288	690
+  ../demos/race-car.stpZ	#172353	#1035064	1.02287	551
   ../demos/ftc-23511-decode.stpZ	#154268	#853046	1.02281	4258
   ../demos/ftc-23511-decode.stpZ	#154268	#853047	1.02281	4258
   ../demos/ftc-23511-decode.stpZ	#154268	#853048	1.02281	4258
@@ -581,14 +622,15 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/ftc-23511-decode.stpZ	#154182	#842302	1.02281	4258
   ../demos/ftc-23511-decode.stpZ	#154182	#842303	1.02281	4258
   ../demos/ftc-23511-decode.stpZ	#154182	#842304	1.02281	4258
-  ../demos/race-car.stpZ	#172353	#1035280	1.02277	515
   ../demos/ftc-23511-decode.stpZ	#154338	#855049	1.02277	2531
   ../demos/race-car.stpZ	#172922	#1067728	1.02267	74
   ../demos/ftc-23511-decode.stpZ	#153961	#818662	1.02264	16
   ../demos/ftc-23511-decode.stpZ	#153961	#818675	1.02264	16
+  ../demos/race-car.stpZ	#172949	#1071199	1.02264	1072
+  ../demos/race-car.stpZ	#172944	#1070786	1.02264	1072
   ../demos/ftc-23511-decode.stpZ	#154181	#840486	1.02264	2473
   ../demos/ftc-23511-decode.stpZ	#154181	#840589	1.02264	2473
-  ../demos/race-car.stpZ	#173452	#1090879	1.02263	12931
+  ../demos/race-car.stpZ	#172522	#1049645	1.02264	68
   ../demos/ftc-23511-decode.stpZ	#154195	#844271	1.02262	2272
   ../demos/ftc-23511-decode.stpZ	#154205	#845991	1.02262	4068
   ../demos/ftc-23511-decode.stpZ	#154195	#844199	1.02261	4241
@@ -598,7 +640,6 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/ftc-23511-decode.stpZ	#154206	#846789	1.02256	4312
   ../demos/ftc-23511-decode.stpZ	#154205	#845969	1.02255	4080
   ../demos/ftc-23511-decode.stpZ	#154181	#840906	1.02251	1455
-  ../demos/race-car.stpZ	#173452	#1090914	1.02249	12794
   ../demos/ftc-23511-decode.stpZ	#154199	#844866	1.02244	4266
   ../demos/ftc-23511-decode.stpZ	#154199	#844867	1.02244	4266
   ../demos/ftc-23511-decode.stpZ	#154199	#844874	1.02244	4266
@@ -610,30 +651,33 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/ftc-23511-decode.stpZ	#153927	#813859	1.02234	20
   ../demos/race-car.stpZ	#173428	#1090164	1.02231	22
   ../demos/ftc-23511-decode.stpZ	#154195	#844025	1.02230	1256
-  ../demos/race-car.stpZ	#172949	#1071199	1.02227	1074
-  ../demos/race-car.stpZ	#172944	#1070786	1.02227	1074
   ../demos/ftc-23511-decode.stpZ	#154195	#844226	1.02226	2838
   ../demos/ftc-23511-decode.stpZ	#154181	#840533	1.02224	2489
   ../demos/neutron.stpZ	#1633	#77795	1.02209	88
+  ../demos/race-car.stpZ	#173452	#1090916	1.02206	8647
   ../demos/ftc-23511-decode.stpZ	#154181	#840537	1.02205	2471
+  ../demos/race-car.stpZ	#173452	#1090914	1.02198	13000
   ../demos/so101-arm.stpZ	#1739	#156926	1.02197	20
-  ../demos/race-car.stpZ	#172353	#1035298	1.02196	524
+  ../demos/race-car.stpZ	#172719	#1058275	1.02193	37
   ../demos/sit-stand-ap203.stpZ	#1663	#40187	1.02191	33
   ../demos/sit-stand-ap203.stpZ	#1663	#40195	1.02191	33
   ../demos/sit-stand-ap214.stpZ	#1663	#40187	1.02191	33
   ../demos/sit-stand-ap214.stpZ	#1663	#40195	1.02191	33
   ../demos/sit-stand-ap242.stpZ	#1655	#40179	1.02191	33
   ../demos/sit-stand-ap242.stpZ	#1655	#40187	1.02191	33
+  ../demos/automotive-engine.stpZ	#2478	#302029	1.02187	591
   ../demos/so101-arm.stpZ	#1739	#156918	1.02182	20
   ../demos/ftc-23511-decode.stpZ	#154181	#840902	1.02182	1477
   ../demos/ftc-23511-decode.stpZ	#154181	#840944	1.02181	1471
   ../demos/ftc-23511-decode.stpZ	#154205	#845941	1.02181	4106
-  ../demos/race-car.stpZ	#172522	#1049785	1.02180	313
+  ../demos/race-car.stpZ	#172440	#1041214	1.02180	11
+  ../demos/race-car.stpZ	#172878	#1064923	1.02179	112
   ../demos/ftc-23511-decode.stpZ	#154181	#841105	1.02178	156
   ../demos/ftc-23511-decode.stpZ	#154181	#841117	1.02178	156
   ../demos/race-car.stpZ	#172922	#1068004	1.02178	47
   ../demos/ftc-23511-decode.stpZ	#154195	#844171	1.02175	4275
   ../demos/ftc-23511-decode.stpZ	#154195	#844188	1.02175	4275
+  ../demos/race-car.stpZ	#173452	#1090931	1.02172	12715
   ../demos/ftc-23511-decode.stpZ	#154195	#844047	1.02168	1702
   ../demos/ftc-23511-decode.stpZ	#154245	#849415	1.02165	27
   ../demos/neutron.stpZ	#1633	#77815	1.02160	89
@@ -642,57 +686,61 @@ ours's faces over their patch (mesh area over the surface's under it), record on
   ../demos/race-car.stpZ	#172861	#1062414	1.02155	4108
   ../demos/ftc-23511-decode.stpZ	#154181	#840390	1.02155	158
   ../demos/so101-arm.stpZ	#1739	#156922	1.02154	20
-  ../demos/automotive-engine.stpZ	#2478	#301991	1.02150	647
-  ../demos/automotive-engine.stpZ	#2478	#302006	1.02150	647
-  ../demos/automotive-engine.stpZ	#2478	#302014	1.02150	647
+  ../demos/race-car.stpZ	#173452	#1090879	1.02154	12635
   ../demos/ftc-23511-decode.stpZ	#154181	#840386	1.02147	158
-  ../demos/race-car.stpZ	#173538	#1095339	1.02143	4106
-  ../demos/race-car.stpZ	#173452	#1090916	1.02141	8616
+  ../demos/race-car.stpZ	#173538	#1095339	1.02146	4112
+  ../demos/race-car.stpZ	#172353	#1035326	1.02145	477
+  ../demos/race-car.stpZ	#172482	#1046186	1.02143	42
+  ../demos/race-car.stpZ	#172353	#1035059	1.02138	489
   ../demos/cr10-printer.stpZ	#467703	#90704	1.02135	787
   ../demos/ftc-23511-decode.stpZ	#154195	#843933	1.02121	49
+  ../demos/race-car.stpZ	#172482	#1046333	1.02121	144
   ../demos/ftc-23511-decode.stpZ	#154195	#844031	1.02119	1672
   ../demos/ftc-23511-decode.stpZ	#154205	#845936	1.02119	4106
-  ../demos/race-car.stpZ	#172922	#1067719	1.02118	65
   ../demos/ftc-23511-decode.stpZ	#154206	#846801	1.02116	4284
   ../demos/ftc-23511-decode.stpZ	#154206	#846803	1.02116	4284
   ../demos/ftc-23511-decode.stpZ	#154206	#846810	1.02116	4284
   ../demos/ftc-23511-decode.stpZ	#154206	#846818	1.02116	4284
   ../demos/ftc-23511-decode.stpZ	#154267	#852046	1.02107	1440
-  ../demos/automotive-engine.stpZ	#2478	#302002	1.02102	648
-  ../demos/automotive-engine.stpZ	#2478	#302018	1.02102	648
+  ../demos/race-car.stpZ	#172522	#1049682	1.02105	44
   ../demos/ftc-23511-decode.stpZ	#154206	#846781	1.02102	4337
   ../demos/ftc-23511-decode.stpZ	#154206	#846785	1.02102	4337
+  ../demos/race-car.stpZ	#172719	#1058032	1.02100	98
   ../demos/ftc-23511-decode.stpZ	#154205	#845976	1.02097	4058
   ../demos/ftc-23511-decode.stpZ	#154267	#852068	1.02097	1424
-  ../demos/race-car.stpZ	#172719	#1057761	1.02097	66
+  ../demos/race-car.stpZ	#173566	#1096384	1.02097	3987
   ../demos/race-car.stpZ	#172719	#1058046	1.02097	47
-  ../demos/race-car.stpZ	#173566	#1096384	1.02096	3995
   ../demos/ftc-23511-decode.stpZ	#153927	#813866	1.02091	18
+  ../demos/race-car.stpZ	#172482	#1046215	1.02090	40
   ../demos/ftc-23511-decode.stpZ	#154195	#843993	1.02084	4302
   ../demos/ftc-23511-decode.stpZ	#154195	#844240	1.02084	2152
   ../demos/ftc-23511-decode.stpZ	#154181	#840926	1.02080	173
   ../demos/ftc-23511-decode.stpZ	#153911	#810410	1.02079	8
   ../demos/race-car.stpZ	#173535	#1095229	1.02076	1016
   ../demos/race-car.stpZ	#172867	#1062554	1.02076	1016
-  ../demos/race-car.stpZ	#172353	#1035326	1.02070	429
   ../demos/ftc-23511-decode.stpZ	#154268	#853037	1.02068	2120
   ../demos/ftc-23511-decode.stpZ	#154182	#842313	1.02068	2120
+  ../demos/race-car.stpZ	#172594	#1054065	1.02068	1300
+  ../demos/race-car.stpZ	#172594	#1054216	1.02068	1300
   ../demos/ftc-23511-decode.stpZ	#154195	#843776	1.02067	2114
+  ../demos/race-car.stpZ	#172440	#1041307	1.02066	28
   ../demos/ftc-23511-decode.stpZ	#154199	#844720	1.02063	168
+  ../demos/race-car.stpZ	#172522	#1049800	1.02061	144
   ../demos/cr10-printer.stpZ	#467703	#311347	1.02058	806
   ../demos/race-car.stpZ	#172719	#1057770	1.02057	76
-  ../demos/automotive-engine.stpZ	#2478	#302029	1.02049	638
+  ../demos/race-car.stpZ	#172482	#1046251	1.02053	36
   ../demos/ftc-23511-decode.stpZ	#154181	#841112	1.02044	85
-  ../demos/race-car.stpZ	#172594	#1054065	1.02040	1296
-  ../demos/race-car.stpZ	#172594	#1054216	1.02040	1296
   ../demos/ftc-23511-decode.stpZ	#154268	#853013	1.02036	2166
   ../demos/ftc-23511-decode.stpZ	#154182	#842337	1.02036	2166
+  ../demos/race-car.stpZ	#172482	#1046318	1.02035	325
+  ../demos/race-car.stpZ	#172949	#1071238	1.02034	1086
+  ../demos/race-car.stpZ	#172944	#1070747	1.02034	1086
   ../demos/race-car.stpZ	#172719	#1058360	1.02031	51
-  ../demos/race-car.stpZ	#172440	#1042398	1.02017	271
-  ../demos/race-car.stpZ	#172594	#1054223	1.02015	595
+  ../demos/race-car.stpZ	#172482	#1046276	1.02030	76
+  ../demos/race-car.stpZ	#172878	#1064918	1.02029	120
+  ../demos/race-car.stpZ	#172594	#1054223	1.02020	619
+  ../demos/race-car.stpZ	#172482	#1046248	1.02017	264
   ../demos/race-car.stpZ	#172922	#1068318	1.02014	51
   ../demos/ftc-23511-decode.stpZ	#154181	#841176	1.02008	87
   ../demos/ftc-23511-decode.stpZ	#154199	#844834	1.02006	100
-  ../demos/race-car.stpZ	#172353	#1035059	1.02006	482
-  ../demos/automotive-engine.stpZ	#2478	#301995	1.02000	626
-  ../demos/automotive-engine.stpZ	#2478	#302010	1.02000	626
+  ../demos/race-car.stpZ	#173566	#1096347	1.02001	4015
