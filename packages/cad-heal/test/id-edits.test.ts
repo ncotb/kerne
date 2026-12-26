@@ -11,8 +11,8 @@ import { HEAL_FIXES, type HealFix, healPart } from '../src/index.ts';
 import { ballWithFlat, bsplineCylinder, cylinderSide, looseTorusPatch, planeArc, planeHalves, sphereOverPole,
   strayPole, UP, wireLine } from './models.ts';
 import { healParts } from './scene.ts';
-import { apart, boxFaces, can, corners, finned, halfCaps, joinFace, overshoot, poleEdges, rebuildBox, seamTrimmed,
-  sewPart, shellOf, strip, touching } from './fixtures.ts';
+import { apart, bareSurfaces, boxFaces, can, corners, finned, halfCaps, joinFace, overshoot, poleEdges, rebuildBox,
+  seamTrimmed, sewPart, shellOf, spindle, strip, touching } from './fixtures.ts';
 import { box } from '../../cad-brep/test/models.ts';
 
 const module = await init();
@@ -61,7 +61,8 @@ function fixtures(): { name: string; model: BrepData }[] {
       { lineShift: (f, i) => (f === 0 && i >= 0 ? [0, 0, -0.015] : [0, 0, 0]) }) },
     { name: 'loose box faces, their items holding their ids', model: sewPart(boxFaces(10),
       { hold: 'loose', items: true, itemRowIds: true }) },
-    { name: 'box\'s edge moved off', model: rebuildBox({ shift: [0, -0.3, -0.4], pcurves: true }).d }];
+    { name: 'box\'s edge moved off', model: rebuildBox({ shift: [0, -0.3, -0.4], pcurves: true }).d },
+    { name: 'bare surfaces, a spindle facing in', model: bareSurfaces(spindle(true)) }];
 }
 
 /** The fixes a heal says acted: those its warnings and errors name, and those its tolerances' growth names. */

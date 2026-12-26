@@ -6,7 +6,7 @@ import { coded, type DiagnosticCode, type DiagnosticData, idsNamed, type Named, 
 const of = (kind: NamedKind) => (...ids: number[]): Named[] => ids.map((id) => ({ kind, id }));
 const face = of('face'), edge = of('edge'), vertex = of('vertex'), shell = of('shell'), curve = of('curve'),
   body = of('body');
-const coedge = of('coedge'), point = of('point'), entity = of('entity'), loop = of('loop');
+const coedge = of('coedge'), point = of('point'), entity = of('entity'), loop = of('loop'), surface = of('surface');
 const row = (id: number, r = 0) => ({ id, row: r });
 const ce = (c: number, e: number) => ({ coedge: c, edge: e });
 const target = { name: 'rendering', minAngle: 10 };
@@ -145,6 +145,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     [...edge(26), ...face(27)]]],
   'heal.poleEdgeDrop': [[{ dropped: [{ edge: 34, length: 0 }], vertices: 1, removed: [35] },
     [...edge(34), ...face(35)]]],
+  'heal.surfaceFace': [[{ surfaces: [36, 37], faces: [38, 39] }, [...surface(36, 37), ...face(38, 39)]]],
   'heal.loopsSettled': [[{ turned: [row(28)], reversed: [row(29)], alone: [row(30)] }, face(28, 29, 30)]],
   'heal.loopsLeft': [[{ faces: [row(31)] }, face(31)]],
   'heal.boundsCapped': [[{ passes: 8, faces: [row(32)] }, face(32)]],

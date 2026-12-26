@@ -162,6 +162,9 @@ export interface HealDiagnosticData {
   'heal.edgeSew': { sewn: { edge: number; other: number; gap: number; tolerance: number }[]; unsewn: number[];
     apart: [number, number][]; joined: { body: number; bodies: number[] }[]; made: number[][]; shells: number;
     closed: number; solids: number };
+  /** surfaceFace: bare surfaces made faces over their natural bounds for edgeSew to sew (`surfaces` their ids, `faces`
+   * the faces' ids, paired by index). */
+  'heal.surfaceFace': { surfaces: number[]; faces: number[] };
   /** poleEdgeDrop: edges on a curve that is one point at a pole of their faces dropped, `vertices` merged, faces
    * `removed`. */
   'heal.poleEdgeDrop': { dropped: { edge: number; length: number }[]; vertices: number; removed: number[] };
@@ -459,6 +462,9 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
       + (apart.length ? `; ${counted(apart.length, 'pair', 'pairs')} left whose vertices would spread past their `
         + `tolerances: ${ids(apart.map((x) => x[0]))}` : '');
   },
+  'heal.surfaceFace': ({ surfaces, faces }) => `surfaceFace: ${counted(surfaces.length, 'bare surface',
+    'bare surfaces')} made faces over their natural bounds, to be sewn: ${surfaces.slice(0, 10).map((s, k) => `${idOr(s)} as `
+    + `${idOr(faces[k]!)}`).join(', ')}${surfaces.length > 10 ? ', ...' : ''}`,
   'heal.poleEdgeDrop': ({ dropped, vertices, removed }) => {
     const n = dropped.length, list = dropped.slice(0, 10).map((c) => `${idOr(c.edge)} (${p2(c.length)} mm)`).join(', ');
     const faces = removed.length ? `; ${counted(removed.length, 'face', 'faces')} left with no area removed: `
@@ -595,7 +601,7 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.trimOvershoot': 'trimOvershoot', 'heal.cornerSplit': 'cornerSplit', 'heal.looseSide': 'looseSide',
   'heal.vertexSplit': 'vertexSplit',
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
-  'heal.poleEdgeDrop': 'poleEdgeDrop', 'heal.edgeSew': 'edgeSew',
+  'heal.poleEdgeDrop': 'poleEdgeDrop', 'heal.edgeSew': 'edgeSew', 'heal.surfaceFace': 'surfaceFace',
   'heal.lineOnVertices': 'lineOnVertices', 'heal.curveFromFaces': 'curveFromFaces',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
   'heal.boundsCapped': 'loopSense',
