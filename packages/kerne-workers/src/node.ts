@@ -6,12 +6,13 @@ import { Worker } from 'node:worker_threads';
 import { KernePoolBase, type KernePoolOptions } from './pool.ts';
 import type { BackendSpec, FromWorker, KerneWorker } from './protocol.ts';
 
-export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase, type KernePoolOptions,
-  PooledTessellator,
-  type RequestTimes, type RunOptions } from './pool.ts';
+export { DEFAULT_CPU_POLL_MS, DEFAULT_MAX_MEMORY_BYTES, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase,
+  type KernePoolOptions,
+  PooledTessellator, raisedLimits,
+  type RequestTimes, type RunOptions, type TessellateLimits } from './pool.ts';
 export type { BackendSpec, JobSpec, KerneWorker, ModuleBuilds } from './protocol.ts';
 export { NO_BACKEND, oracleHere } from './serve.ts';
-export { poolTriage, TRIAGE_JOB_EXPORT, type TriageRunner } from './triage.ts';
+export { poolCounter, poolTriage, TRIAGE_JOB_EXPORT, type TriageRunner } from './triage.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
 const entry = new URL('./worker.node.ts', import.meta.url);
@@ -175,7 +176,20 @@ export interface NodePoolOptions extends KernePoolOptions {
    * else threads.
    */
   isolation?: Isolation;
+  /**
+   * Recycle a worker process once its backend reports more memory than this after a part, in place of
+   * `maxMemoryBytes`: a native backend there reports the process's resident memory (cad-scene's workerProcessRss).
+   * 0: never. Default `PROCESS_MEMORY_LIMIT`.
+   */
+  maxProcessMemoryBytes?: number;
 }
+
+/**
+ * maxProcessMemoryBytes's default, 1 GiB: a fresh worker process holds about 0.1 GiB and keeps most of what its largest
+ * part needed (SMLib natively several GiB), so this recycles a worker only after a large part. A worker can still pass
+ * it during a part, by as much as that part needs (the package's dev notes: each native backend's measured peaks).
+ */
+export const PROCESS_MEMORY_LIMIT = 2 ** 30;
 
 /**
  * What `backend` asks for: its module's `workerIsolation(backend.options)` where it exports one and answers
@@ -203,6 +217,7 @@ export class KernePool extends KernePoolBase {
   private readonly backendSpec: BackendSpec | undefined;
   private chosen: 'thread' | 'process' | undefined;
   private choosing: Promise<void> | undefined;
+  private readonly maxProcessMemory: number;
 
   constructor(opts: NodePoolOptions = {}) {
     const box: { pool?: KernePool } = {};
@@ -210,7 +225,12 @@ export class KernePool extends KernePoolBase {
     box.pool = this;
     this.isolationAsked = opts.spawn ? 'thread' : opts.isolation ?? 'auto';
     this.backendSpec = opts.backend;
+    this.maxProcessMemory = opts.maxProcessMemoryBytes ?? PROCESS_MEMORY_LIMIT;
     if (!opts.spawn && this.isolationAsked !== 'auto') this.chosen = this.isolationAsked;
+  }
+
+  protected memoryLimit(): number {
+    return this.chosen === 'process' ? this.maxProcessMemory : super.memoryLimit();
   }
 
   /** Where the workers run, once init has decided (undefined with a `spawn` of the caller's, or before). */

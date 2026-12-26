@@ -98,7 +98,7 @@ test('a 10 mm cube: faces with entity ids, edges, the origin subtracted in doubl
     { target: 'rendering', linearDeflection: 0.01, angularDeflection: 0.5 });
   const mesh = meshes.get(0)!;
   assert.deepEqual(mesh.origin, part.origin);
-  assert.ok(mesh.positions.every((x) => Math.abs(x) <= 5 + 1e-6)); // within +/-5 mm of the centre
+  assert.ok(mesh.positions!.every((x) => Math.abs(x) <= 5 + 1e-6)); // within +/-5 mm of the centre
   assert.equal([...partInstances(scene)].length, 1);
 });
 

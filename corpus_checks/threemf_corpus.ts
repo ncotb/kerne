@@ -83,6 +83,7 @@ function nonDegenerate(p: Float32Array, indices: Uint32Array): [number, number, 
 }
 
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
@@ -162,7 +163,7 @@ export const check: FileCheck<undefined, Tallies> = {
     let k = 0;
     for (const e of expected) {
       const look = view.looks[e.look]!;
-      if (!nonDegenerate(look.mesh.positions, look.indices).length) continue;
+      if (!nonDegenerate(look.mesh.positions!, look.indices).length) continue;
       const item = items[k++];
       if (!item) { problem(`${items.length} items, expected more`); break; }
       totals.items++;
@@ -200,7 +201,7 @@ export const check: FileCheck<undefined, Tallies> = {
       if ((m.type === OBJECT_TYPE.model) !== solid) problem(
         `object ${id} (part ${look.part}): type ${m.type}, lib3mf's manifold check ${m.manifold}, volume `
         + `${volume(m.positions, m.triangles)}`);
-      const p = look.mesh.positions;
+      const p = look.mesh.positions!;
       let t = 0;
       for (const g of look.groups) {
         const material = g.material === undefined ? undefined : scene.materials[g.material];

@@ -198,6 +198,7 @@ function settle(us: { k: [number, number] }[], u: { k: [number, number] }):
 const dist3 = (a: ArrayLike<number>, b: ArrayLike<number>, i: number) =>
   Math.hypot(a[3 * i]! - b[3 * i]!, a[3 * i + 1]! - b[3 * i + 1]!, a[3 * i + 2]! - b[3 * i + 2]!);
 
+// (No pools declared: it starts no worker pool; cad-geom and OCCT's probe run in the child itself.)
 export const check: FileCheck<undefined, Result> = {
   async setup({ args }) {
     maxMB = Number(args[1] ?? 1000);

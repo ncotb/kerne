@@ -13,7 +13,7 @@ function corners(m: Mesh, face?: number): number[][][] {
   const f = face === undefined ? { start: 0, count: m.indices.length } : m.faces[face]!;
   for (let t = f.start; t < f.start + f.count; t += 3) {
     out.push([0, 1, 2].map((k) => [0, 1, 2].map((j) =>
-      Math.round((m.positions[3 * m.indices[t + k]! + j]! + m.origin[j]!) * 1e6) / 1e6)));
+      Math.round((m.positions![3 * m.indices[t + k]! + j]! + m.origin[j]!) * 1e6) / 1e6)));
   }
   return out;
 }
@@ -71,8 +71,8 @@ test('objects as parts of a root assembly, each group and material a face, mater
   assert.deepEqual(corners(wall, 1), [[[0, 0, 0], [1, 0, 0], [1, 1, 0]]]);
   assert.deepEqual(s.parts[1]!.faceMaterials, [{ face: 1, material: 1 }, { face: 2, material: 1 }]);
   // Each part's vertices those its elements use: base 4, wall 5 (as distinct points: shading splits some).
-  const points = (m: Mesh) => new Set(Array.from({ length: m.positions.length / 3 },
-    (_, k) => Array.from(m.positions.subarray(3 * k, 3 * k + 3)).join())).size;
+  const points = (m: Mesh) => new Set(Array.from({ length: m.positions!.length / 3 },
+    (_, k) => Array.from(m.positions!.subarray(3 * k, 3 * k + 3)).join())).size;
   assert.deepEqual([points(base), points(wall)], [4, 5]);
 });
 
@@ -229,7 +229,7 @@ test('an object starts in the default group; an unnamed o takes the file\'s name
   // The second object: a face of the default group, then one of x (coplanar: no crease, vertices 1 and 3 shared).
   const m = meshOf(s, 1);
   assert.deepEqual(m.faces.map((f) => [f.source, f.count]), [[1, 3], [2, 3]]);
-  assert.equal(m.positions.length / 3, 4);
+  assert.equal(m.positions!.length / 3, 4);
 });
 
 test('triangulate: an ear candidate holding a reflex vertex is passed over', () => {

@@ -15,6 +15,7 @@ import type { BrepAnalysis, BrepData } from '@ncotb/cad-brep';
 import type { DiagnosticCode, DiagnosticData } from './codes.ts';
 import type { SplitOfBy } from './split.ts';
 import type { TargetName } from './targets.ts';
+import type { Quantization } from './thin.ts';
 import type { FaceRecords } from './tessellator.ts';
 import type { ExpectedFrom } from './triage.ts';
 
@@ -397,6 +398,10 @@ export interface TessellationParameters {
   minTriCornerLimitDegrees: number;
   /** Whether faces in error under the target were kept in the mesh rather than withheld. */
   keepFailingFaces: boolean;
+  /** Whether its normals were stored as oct16 (Mesh.octNormals); absent: as made. */
+  octNormals?: boolean;
+  /** The step of the grid its positions were moved to (Mesh.quantization), in millimetres; absent: none. */
+  positionStep?: number;
 }
 
 /** A file mesh's accuracy as its source states it (STEP's chordal and angular deviation): shown, never deciding. */
@@ -439,12 +444,27 @@ export interface Mesh {
   statedAccuracy?: StatedAccuracy;
   /** The box of everything it draws, in its coordinates (positions' frame); none if it draws nothing (meshBox). */
   box?: Box;
-  /** 3 numbers a vertex, minus `origin`. */
-  positions: Float32Array;
-  /** 3 numbers a vertex: its normal. */
+  /**
+   * 3 numbers a vertex, minus `origin`; absent where `quantizedPositions` holds them (one of the two is always
+   * present: read them through floatPositions where either may be).
+   */
+  positions?: Float32Array;
+  /**
+   * The positions as 3 grid numbers a vertex, on `quantization`'s grid (thin.ts), in place of `positions`;
+   * absent: `positions` holds them.
+   */
+  quantizedPositions?: Uint16Array;
+  /** The grid `quantizedPositions` are on; present exactly where they are. */
+  quantization?: Quantization;
+  /** 3 numbers a vertex: its normal. Absent where `octNormals` holds them, or there are none (floatNormals). */
   normals?: Float32Array;
-  /** 3 vertex indices a triangle. */
-  indices: Uint32Array;
+  /** The normals as oct16, 2 numbers a vertex (thin.ts), in place of `normals`. */
+  octNormals?: Int8Array;
+  /**
+   * 3 vertex indices a triangle: 16 bits where the mesh has at most 65535 vertices and was thinned (thinMesh), else 32
+   * (wideIndices gives 32 bits whatever it holds).
+   */
+  indices: Uint16Array | Uint32Array;
   /**
    * Which vertices are one point: vertex i is a split of `splitOf[i]`, its class's smallest index, every vertex of a
    * class at the same position (split.ts). Absent with `splitOfBy` present: every vertex its own.

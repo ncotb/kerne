@@ -6,6 +6,7 @@ export { BackendError, type BackendErrorCode, failedPart, INVARIANT_WORDS, type 
   type TidyStep } from './errors.ts';
 export { NotAddedError } from '@ncotb/cad-brep';
 export { sha256, sha256Js } from './sha256.ts';
+export { inWorkerProcess, WORKER_PROCESS_MARK, workerProcessRss } from './worker-process.ts';
 export { giveSceneIds, isNodeId, sceneNodes, type NodeAt } from './scene-ids.ts';
 export { giveMeshIds, isMeshId } from './mesh-ids.ts';
 export { appendScene, type Appended } from './append.ts';
@@ -48,7 +49,7 @@ export { MESH_RECORDS_ATTRIBUTE, MESH_RECORDS_TAG, MESH_RECORDS_TEXT_VERSION, ty
   statedAccuracyFrom, tessParamsFrom } from './mesh-records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
   type CriterionClass, deflectionFor, describeTarget, edgesByFace, type FaceClass, type FaceClasses, H_FLOOR,
-  H_MULTIPLE, type Level,
+  H_MULTIPLE, type Level, MS_PER_EXPECTED_TRIANGLE,
   modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
 export { APPEARANCE_VERSION, appearanceEdits, type AppearanceEditOptions, type AppearanceEdits, type AppearanceEntry,
@@ -75,7 +76,7 @@ export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, typ
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
 export { meshingLimits, TARGET_SLOTS, tessellateScene, tessellationParameters, toMesh, type TessellateOptions,
-  type TessellateResult } from './tessellate.ts';
+  type TessellateResult, timeLimited } from './tessellate.ts';
 export { chooseFileMeshes, type FileChoice, type FileChoiceOptions, type FileJudgeOptions, judgeFileMeshes }
   from './file-choice.ts';
 export { buildMesh, type RawMesh } from './build-mesh.ts';
@@ -89,6 +90,11 @@ export { BOUNDARY_SLACK, dropDegenerate, EXCESS_FRACTION, faceFailures, manifold
 export { checkSplitOf, classesByPosition, faceNeighbours, fansOf, mergedIndices, mergePairs, representative,
   splitAfterCollapse, splitAfterCopies, splitAfterRenumber, splitAfterTouch, splitByPosition, splitConcat, splitPerFan,
   topologyProblems, vertexFaces, withSplit, type SplitClasses, type SplitOfBy, type SplitOfProblem } from './split.ts';
+export { dequantizePositions, dropCollapsed, firstUseOrder, GRID_FRACTION, gridAdmits, gridError, narrowIndices,
+  octDecode, octEncode, permuteVertices, positionGrid, type Quantization, quantizePositions, renumberIndices,
+  reorderForCache } from './thin.ts';
+export { fatMesh, floatNormals, floatPositions, type PlainMesh, thinMesh, type ThinOptions, vertexCount,
+  wideIndices } from './thin-mesh.ts';
 export { exportView, placedName, pruneView, type ExportBare, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
 export { closeTransforms, isOurTree, MM_Z_UP, propertiesFrom, sceneFromTree, type TreeExtras, type TreeMaterial,

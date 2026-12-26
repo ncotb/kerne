@@ -5,6 +5,7 @@
 import { KeyIndex } from './coincident.ts';
 import { placedName, type ExportNode, type ExportPart, type ExportView } from './export.ts';
 import type { Mat4, Scene } from './scene.ts';
+import { floatPositions } from './thin-mesh.ts';
 import { identity, multiply } from './walk.ts';
 
 /** How viewDifferences compares two scenes' export views. */
@@ -48,7 +49,7 @@ interface Drawn { meta: string; pts: number[]; triangle: boolean }
 /** A placed part's triangles in the world, each with its face id, colour and opacity. */
 function triangles(scene: Scene, view: ExportView, look: number, world: Mat4, faceIds: boolean): Drawn[] {
   const l = view.looks[look]!;
-  const p = l.mesh.positions;
+  const p = floatPositions(l.mesh);
   const faceAt = new Map<number, number | null>();
   for (const f of l.faces) for (let i = f.start; i < f.start + f.count; i += 3) faceAt.set(i, f.source);
   const out: Drawn[] = [];

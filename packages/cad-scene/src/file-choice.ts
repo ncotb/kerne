@@ -15,6 +15,7 @@ import type { Diagnostic, Mesh, Part, Scene, TessellationParameters } from './sc
 import { CRITERIA, deflectionFor, type FaceClasses, modelSize, resolveTarget, type Target,
   type TargetName, wantsFallback } from './targets.ts';
 import { meshingLimits, TARGET_SLOTS } from './tessellate.ts';
+import { fatMesh } from './thin-mesh.ts';
 import type { FaceRecords } from './tessellator.ts';
 import { type Triage, triagePart } from './triage.ts';
 import type { MeshJudger } from './judge-mesh.ts';
@@ -155,7 +156,7 @@ export async function judgeFileMeshes(scene: Scene, opts: FileJudgeOptions): Pro
     const made = mesh.tessParams?.surfaceAngleLimitDegrees;
     const angularDeflection = made !== undefined ? made * Math.PI / 180 : opts.angularDeflection;
     try {
-      const out = await opts.judge({ mesh, deflection,
+      const out = await opts.judge({ mesh: fatMesh(mesh), deflection,
         ...(angularDeflection !== undefined ? { angularDeflection } : {}),
         ...(model ? { model: new Uint8Array(model.buffer) } : {}),
         ...(model && part.brep!.analysis ? { analysis: new Uint8Array(part.brep!.analysis.buffer) } : {}) });

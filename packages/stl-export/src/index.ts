@@ -13,8 +13,8 @@
 // Edges, curves and points aren't written (STL has none). Written in pieces, so its size isn't bound by the longest
 // string or buffer one piece may be.
 
-import { assertRigid, coded, drain, float32Text, identity, multiply, paced, type Diagnostic, type ExportNode,
-  type ExportPart, type ExportView, type Mat4, type Scene } from '@ncotb/cad-scene';
+import { assertRigid, coded, type Diagnostic, drain, type ExportNode, type ExportPart, type ExportView, float32Text,
+  floatPositions, identity, type Mat4, multiply, paced, type Scene } from '@ncotb/cad-scene';
 
 /** How `stl` writes a scene; every option has a default. */
 export interface StlOptions {
@@ -102,7 +102,7 @@ function* write(view: ExportView, opts: StlOptions): Generator<void, StlResult> 
   // A facet's corners in the file's unit (doubles), and its normal.
   const c = new Float64Array(9), n = new Float64Array(3);
   for (const p of placed) {
-    const look = view.looks[p.look]!, pos = look.mesh.positions, idx = look.indices, m = p.world;
+    const look = view.looks[p.look]!, pos = floatPositions(look.mesh), idx = look.indices, m = p.world;
     const facets = idx.length / 3;
     for (let from = 0; from < facets; from += PIECE_FACETS) {
       const to = Math.min(facets, from + PIECE_FACETS);

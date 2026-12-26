@@ -1,15 +1,15 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.7; speed 6062 on 1 thread, 75227 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.3; speed 6049 on 1 thread, 76453 on 18
 runner: IDLE_MS=0, the watchdog off
 builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 kerne-smlib: native against WebAssembly (each pool asks its build: runAs)
-517 files (0 over the size limit), 6 at once, 1 workers per build in each, 874 s
-parts 3109: the same bytes 657, the same triangles (positions within 4 float32 steps) 436, other meshes 2011; failed on both 5, natively only 0, as WebAssembly only 0
-triangles over the parts both meshed: natively 12863307, as WebAssembly 12856814 (0.1%)
-  each part's count's difference: within 0.1% 3072, 1% 19, 5% 9, worse 4
-faces meshed by both 85309, with the same triangle count 84697 (99.3%)
-  each face's area's difference: within 0.1% 85170, 1% 64, 5% 65, worse 10
-faces warned of under the rendering target by one build only: natively 74, as WebAssembly 75
-meshing CPU time (the workers', over the 3109 parts both builds meshed; both pools at once): natively 1397 s, as WebAssembly 1405 s
+517 files (0 over the size limit), 3 at once, 1 workers per build in each, 1435 s
+parts 3109: the same bytes 1642, the same triangles (positions within 4 float32 steps) 253, other meshes 1209; failed on both 5, natively only 0, as WebAssembly only 0
+triangles over the parts both meshed: natively 12856974, as WebAssembly 12856846 (0.0%)
+  each part's count's difference: within 0.1% 3095, 1% 7, 5% 1, worse 1
+faces meshed by both 85314, with the same triangle count 85158 (99.8%)
+  each face's area's difference: within 0.1% 85278, 1% 11, 5% 19, worse 6
+faces warned of under the rendering target by one build only: natively 19, as WebAssembly 20
+meshing CPU time (the workers', over the 3109 parts both builds meshed; both pools at once): natively 1258 s, as WebAssembly 1309 s
 parts left out, without tess-kerne's count for every face and surface item (SMLib's budget would be none): 149
   gkv311-opencascade-dataset/step/bug32049_sp7_04dx_242.stp #13458: tess-kerne gave no counts
   gkv311-opencascade-dataset/step/trj8_c2-ac-214.stp #248: tess-kerne gave no counts
@@ -161,27 +161,27 @@ parts left out, without tess-kerne's count for every face and surface item (SMLi
   occt-import-js/test/testfiles/cax-if/as1_pe_203.stp #1612: tess-kerne gave no counts
   occt-import-js/test/testfiles/cax-if/as1_pe_203.stp #838: tess-kerne gave no counts
 tallied (count, examples):
-      75 a face warned of as WebAssembly only: gkv311-opencascade-dataset/step/bug32049_sp7_10nx_242.stp #2882 face #6445; gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #10946; gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #22794 face #32227; gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #5727 face #9199
-      74 a face warned of natively only: gkv311-opencascade-dataset/step/bug27693_cornetta-step.stp #22 face #55; gkv311-opencascade-dataset/step/bug28118_18547.stp #11 face #509; gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #4593; gkv311-opencascade-dataset/step/bug25166_piston.stp #30604 face #7167
-       9 a face whose area differs by over 1%: gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #382257: 1.03%; gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #13408: 2.75%; gkv311-opencascade-dataset/step/OCC8228.stp #10 face #64818: 2.99%; gkv311-opencascade-dataset/step/bug24601_216523_2_03.stp #90 face #260: 2.12%
+      20 a face warned of as WebAssembly only: gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #53239; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #206858 face #136044; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #14940 face #20035; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12850 face #19199
+      19 a face warned of natively only: gkv311-opencascade-dataset/step/trj10_b2-oc-214.stp #10 face #7496; gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp #5727 face #17804; gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #518; gkv311-opencascade-dataset/step/bug29979_firetherm_12.step #239746 face #486551
+       8 a face whose area differs by over 1%: gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 face #517: 53.93%; gkv311-opencascade-dataset/step/OCC5099.stp #14343 face #13692: 15.53%; gkv311-opencascade-dataset/step/bug24601_216523_2_03.stp #90 face #260: 2.12%; gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11 face #517: 53.93%
        5 failed on both: no triangles, an error said: gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040
-known problems 16 (KNOWN, by file, part and kind)
+known problems 5 (KNOWN, by file, part and kind)
   gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11: faces in error natively only: #517 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #517]
-  gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #517 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #517]
-  gkv311-opencascade-dataset/step/OCC5099.stp #14343: faces meshed natively only (none WebAssembly): #22328, #22788 [a face in error as WebAssembly only (cause not investigated): #22328, #22788]
-  gkv311-opencascade-dataset/step/OCC5099.stp #14343: faces in error as WebAssembly only: #22328, #22788 [a face in error as WebAssembly only (cause not investigated): #22328, #22788]
   gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11: faces in error natively only: #517 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #517]
-  gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #517 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #517]
-  gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #2017: faces in error as WebAssembly only: #2507 [a face in error as WebAssembly only (cause not investigated): #2507]
   gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11: faces in error natively only: #519 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #519]
-  gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #519 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #519]
-  gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp #1258: faces in error as WebAssembly only: #1461 [a face in error as WebAssembly only (cause not investigated): #1461]
   gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11: faces in error natively only: #128 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #128]
-  gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #128 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #128]
   gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11: faces in error natively only: #128 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #128]
-  gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11: faces meshed as WebAssembly only (none natively): #128 [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #128]
-  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397: faces in error as WebAssembly only: #9652 [a face in error as WebAssembly only (cause not investigated): #9652]
-  gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp #1132: faces in error as WebAssembly only: #1335 [a face in error as WebAssembly only (cause not investigated): #1335]
-known, not seen 1
+known, not seen 12
+  gkv311-opencascade-dataset/step/trj4_k1_top-ug-214.stp #11 meshedWasmOnly [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #128]
+  gkv311-opencascade-dataset/step/trj5_k1-ug-214.stp #11 meshedWasmOnly [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #128]
+  gkv311-opencascade-dataset/step/trj6_k1-ug-214.stp #11 meshedWasmOnly [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #519]
+  gkv311-opencascade-dataset/step/trj7_k1-ug-214.stp #11 meshedWasmOnly [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #517]
+  gkv311-opencascade-dataset/step/trj8_k1-ug-214.stp #11 meshedWasmOnly [one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model (cause not investigated): #517]
+  gkv311-opencascade-dataset/step/OCC5099.stp #14343 errorWasmOnly [a face in error as WebAssembly only (cause not investigated): #22328, #22788]
+  gkv311-opencascade-dataset/step/OCC5099.stp #14343 meshedNativeOnly [a face in error as WebAssembly only (cause not investigated): #22328, #22788]
+  gkv311-opencascade-dataset/step/trj4_s1-ec-214.stp #2017 errorWasmOnly [a face in error as WebAssembly only (cause not investigated): #2507]
+  gkv311-opencascade-dataset/step/trj3_s1-ec-203.stp #1258 errorWasmOnly [a face in error as WebAssembly only (cause not investigated): #1461]
+  gkv311-opencascade-dataset/step/trj3_s1-ec-214.stp #1132 errorWasmOnly [a face in error as WebAssembly only (cause not investigated): #1335]
+  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 errorWasmOnly [a face in error as WebAssembly only (cause not investigated): #9652]
   gkv311-opencascade-dataset/step/as1_motor.step #6322 wasmOnlyFailed [meshed natively (3.3 million triangles, about 8 GB), out of memory as WebAssembly (its 4 GB)]
 problems 0

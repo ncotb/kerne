@@ -3,12 +3,13 @@
 import { KernePoolBase, type KernePoolOptions } from './pool.ts';
 import type { KerneWorker } from './protocol.ts';
 
-export { DEFAULT_CPU_POLL_MS, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase, type KernePoolOptions,
-  PooledTessellator,
-  type RequestTimes, type RunOptions } from './pool.ts';
+export { DEFAULT_CPU_POLL_MS, DEFAULT_MAX_MEMORY_BYTES, DEFAULT_TIMEOUT_MS, defaultWorkers, KernePoolBase,
+  type KernePoolOptions,
+  PooledTessellator, raisedLimits,
+  type RequestTimes, type RunOptions, type TessellateLimits } from './pool.ts';
 export type { BackendSpec, JobSpec, KerneWorker, ModuleBuilds } from './protocol.ts';
 export { NO_BACKEND, oracleHere } from './serve.ts';
-export { poolTriage, TRIAGE_JOB_EXPORT, type TriageRunner } from './triage.ts';
+export { poolCounter, poolTriage, TRIAGE_JOB_EXPORT, type TriageRunner } from './triage.ts';
 export { PoolError, type PoolErrorCode, poolErrorIs, TessellationError } from '@ncotb/cad-scene';
 
 /** A pool's handle on a module Web Worker whose entry serves the protocol (serveWebWorker). */

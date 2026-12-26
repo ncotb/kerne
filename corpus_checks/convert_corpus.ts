@@ -65,7 +65,7 @@ import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  convert_corpus: { args: FULL, env: { CHILDREN: '2' } },
+  convert_corpus: { args: FULL },
 };
 
 const BIN = path.join(repoDir, 'packages/kerne-cli/bin/kerne-cli.ts');
@@ -144,10 +144,10 @@ function placedParts(view: ExportView, scene: Scene): { part: number; ref: PartR
       const look = view.looks[l]!, m = look.mesh;
       // A vertex per class where the classes are the model's topology (coincident sheets stay apart, as 3MF's
       // manifold by index allows), else welded by position.
-      const w = m.splitOfBy === 'topology' ? undefined : weld(m.positions);
+      const w = m.splitOfBy === 'topology' ? undefined : weld(m.positions!);
       const tris = Uint32Array.from(look.indices, (v) => w ? w.remap[v]! : representative(m, v));
       // (And not said to be open by the source: then never a model.)
-      solid.set(l, (s = manifoldProblems(w ? w.positions : m.positions, tris).length === 0 &&
+      solid.set(l, (s = manifoldProblems(w ? w.positions : m.positions!, tris).length === 0 &&
         scene.parts[look.part]!.closed !== false));
     }
     return s;
@@ -222,6 +222,8 @@ function spawn(args: string[]): Promise<{ code: number; stdout: string; stderr: 
 }
 
 export const check: FileCheck<{ sample: boolean }, Result> = {
+  pools: (meshWorkers) => [{ backend: 'tess-kerne', workers: meshWorkers },
+    { backend: 'kerne-smlib', workers: meshWorkers }],
   async setup({ meshWorkers }) {
     workers = meshWorkers;
     // (Tidied as kerne-cli convert tidies, in the primary's pool, with cad-oracle as this thread's mesh judge for what

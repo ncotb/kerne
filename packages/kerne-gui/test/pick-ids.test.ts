@@ -145,7 +145,7 @@ test('pick ids: the attributes the scene graph gives (faces sharing vertices dra
   // Faces apart: the drawn geometry has the attribute.
   const g = new SceneGraph(scene(), 'model');
   const p = plate();
-  g.addMesh(0, { ...p, positions: Float32Array.of(...p.positions, ...p.positions.slice(0, 3), ...p.positions.slice(6,
+  g.addMesh(0, { ...p, positions: Float32Array.of(...p.positions!, ...p.positions!.slice(0, 3), ...p.positions!.slice(6,
     9)), indices: Uint32Array.of(0, 1, 2, 4, 5, 3) });
   const apart = g.madeFor(0)[0] as THREE.Mesh;
   assert.deepEqual([...apart.geometry.getAttribute(PICK_INDEX).array], [1, 1, 1, 2, 2, 2]);

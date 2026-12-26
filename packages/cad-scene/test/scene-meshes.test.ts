@@ -42,7 +42,7 @@ test('dropSourceDegenerate: file meshes lose triangles with two corners at one p
   parts[0]!.meshesFromFile = [shared], parts[1]!.meshesFromFile = [shared, own];
   parts[2]!.meshForRendering = slot;
   parts[3]!.meshesFromFile = [mesh(1)];
-  parts[3]!.meshesFromFile[0]!.positions.set([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+  parts[3]!.meshesFromFile[0]!.positions!.set([0, 0, 0, 1, 0, 0, 0, 1, 0]);
   const scene: Scene = { unit: 'millimetre', materials: [], layers: [], overrides: [], properties: {},
     diagnostics: [], components: [], roots: [], parts };
   assert.equal(dropSourceDegenerate(scene), 2);

@@ -53,7 +53,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const outcome = (s: Scene, r: Awaited<ReturnType<typeof tessellateScene>>) => ({
   meshes: [...r.meshes.keys()], diagnostics: r.diagnostics,
   slots: s.parts.map((p) => (p.meshForRendering ? { ...p.meshForRendering,
-    positions: [...p.meshForRendering.positions] } : undefined)) });
+    positions: [...p.meshForRendering.positions!] } : undefined)) });
 
 test('partFeed: the parts in the order pushed, then the end; a failure thrown to the reader; misuse throws',
   async () => {

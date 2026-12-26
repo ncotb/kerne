@@ -96,11 +96,11 @@ if (import.meta.main) {
       // (Its meshes from the file, in the order read.)
       for (const [l, m] of (p.meshesFromFile ?? []).entries()) {
         const n = q.meshesFromFile?.[l];
-        if (!n || n.positions.length !== m.positions.length) { fault('a file mesh differs', where); continue; }
+        if (!n || n.positions!.length !== m.positions!.length) { fault('a file mesh differs', where); continue; }
         // Positions are float32 of (point - origin): to float32's precision of the larger.
         const tol = 2 ** -22;
-        if (!m.positions.every((x, j) => Math.abs(x * k - n.positions[j]!) <= tol * Math.max(Math.abs(x * k), 1e-3 * k,
-          Math.hypot(...m.origin) * k * 1e-7))) fault('a source mesh\'s positions not times k', where);
+        if (!m.positions!.every((x, j) => Math.abs(x * k - n.positions![j]!) <= tol * Math.max(Math.abs(x * k),
+          1e-3 * k, Math.hypot(...m.origin) * k * 1e-7))) fault('a source mesh\'s positions not times k', where);
       }
       const ma = p.brep?.model, mb = q.brep?.model;
       // (A part without a B-rep model in either reading isn't compared; in one only, the readings disagree.)

@@ -60,17 +60,18 @@ import type { CriterionFinding, DiagnosticData, FaceRecords, Mesh, TessellationR
 import { CHECK, TARGETS, checkSplitOf, faceNeighbours, fansOf, hasCode, KeyIndex, mergedIndices, MESH_PROFILES,
   splitByPosition, tessellateScene, weld } from '../packages/cad-scene/src/index.ts';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
+import { wideIndices } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, judgeHere, plantedPart, plantVerdict, repoDir,
   shortName, triageIn } from './corpus.ts';
 import { backendOptions, poolBuilds } from './run_as.ts';
-import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
+import { addInto, initAll, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  manufacturing_corpus: { args: FULL, env: { CHILDREN: '2', IDLE_MS: '0' } },
+  manufacturing_corpus: { args: FULL, env: { IDLE_MS: '0' } },
 };
 
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -353,7 +354,7 @@ function faceTriangles(m: TessellationResult | Mesh): Map<number, number[]> {
  * a triangle added at its first triangle's first corner, its other corners two new vertices (PLANT=pinch).
  */
 function classVertices(r: TessellationResult | Mesh, pinch = false, merged = mergedOf(r)): number {
-  let nv = r.positions.length / 3, ix = merged;
+  let nv = r.positions!.length / 3, ix = merged;
   if (pinch && merged.length >= 3) {
     ix = new Uint32Array(merged.length + 3);
     ix.set(merged), ix[merged.length] = merged[0]!, ix[merged.length + 1] = nv, ix[merged.length + 2] = nv + 1;
@@ -364,7 +365,9 @@ function classVertices(r: TessellationResult | Mesh, pinch = false, merged = mer
 
 /** A mesh's merged indices by its classes (by position and fan where it has none). */
 function mergedOf(r: TessellationResult | Mesh): Uint32Array {
-  return mergedIndices(r.splitOfBy ? r : { ...splitByPosition(r.positions, r.indices), indices: r.indices });
+  const ix = wideIndices(r);
+  return mergedIndices(r.splitOfBy ? { splitOf: r.splitOf, splitOfBy: r.splitOfBy, indices: ix }
+    : { ...splitByPosition(r.positions!, ix), indices: ix });
 }
 
 /** Where an edge paired by position lies when the classes keep its two uses apart. */
@@ -420,7 +423,7 @@ export function topologyCounts(topo: Uint32Array, pos: Uint32Array, starts: Uint
 
 /** A mesh's closed shells, welded: their triangles, each one's face, and the welded vertices' positions. */
 function welded(r: TessellationResult | Mesh, d: BrepData, tris: Map<number, number[]>) {
-  const pos = r.positions, idx = r.indices;
+  const pos = r.positions!, idx = r.indices;
   const key = new Map<string, number>(), weld = new Int32Array(pos.length / 3), at: V3[] = [];
   for (let i = 0; i < weld.length; i++) {
     const k = `${pos[3 * i]},${pos[3 * i + 1]},${pos[3 * i + 2]}`;
@@ -482,7 +485,7 @@ function topologySection(T: Tallies, B: PerBackend, where: string, r: Tessellati
   const by = r.splitOfBy ?? 'unknown';
   B.splitBy[by] = (B.splitBy[by] ?? 0) + 1;
   B.splitBytes += r.splitOf?.byteLength ?? 0;
-  B.meshBytes += r.positions.byteLength + (r.normals?.byteLength ?? 0) + r.indices.byteLength;
+  B.meshBytes += r.positions!.byteLength + (r.normals?.byteLength ?? 0) + r.indices.byteLength;
   if (!r.splitOfBy) return;
   // (The closed shells' triangles: each one's first corner and face.)
   let n = 0;
@@ -503,12 +506,13 @@ function topologySection(T: Tallies, B: PerBackend, where: string, r: Tessellati
     for (let k = 0; k < pos.length; k++) pos[k] = remap[r.indices[k]!]!;
     return topologyCounts(m, pos, starts, faces, near);
   };
-  const c = counts(merged, r.positions);
+  const c = counts(merged, r.positions!);
   const differ = (splitOf: Uint32Array | undefined, positions: Float32Array) => checkSplitOf({ splitOf,
     splitOfBy: r.splitOfBy, positions }).reduce((a, p) => a + (p.kind === 'positionDiffers' ? p.count : 0), 0);
-  const nd = differ(r.splitOf, r.positions);
+  const nd = differ(r.splitOf, r.positions!);
   if (nd) B.differParts++, B.differVertices += nd;
-  const kinds = new Set(checkSplitOf(r).filter((p) => p.kind !== 'positionDiffers').map((p) => p.kind));
+  const kinds = new Set(checkSplitOf({ ...r, positions: r.positions! }).filter((p) => p.kind !== 'positionDiffers')
+    .map((p) => p.kind));
   for (const k of kinds) B.invalid[k] = (B.invalid[k] ?? 0) + 1;
   const kind = c.closedByTopology ? (c.closedByPosition ? 'both' : 'topologyOnly')
     : c.closedByPosition ? 'positionOnly' : 'neither';
@@ -538,12 +542,12 @@ function topologySection(T: Tallies, B: PerBackend, where: string, r: Tessellati
     s[v] = v;
     const m = new Uint32Array(r.indices.length);
     for (let k = 0; k < m.length; k++) m[k] = s[r.indices[k]!]!;
-    const p = counts(m, r.positions);
+    const p = counts(m, r.positions!);
     const sum = (x: typeof c) => UNPAIRED.reduce((a, k) => a + x.unpaired[k], 0);
     caught = sum(p) > total;
     if (!caught) T.plantedMissed.push(`${where}: unpair of ${v} (class ${rep0}) not seen`);
   } else {
-    const positions = r.positions.slice(), bits = new Uint32Array(positions.buffer);
+    const positions = r.positions!.slice(), bits = new Uint32Array(positions.buffer);
     bits[3 * v]!++;
     caught = differ(r.splitOf, positions) > nd;
     if (!caught) T.plantedMissed.push(`${where}: move of ${v} not seen`);
@@ -560,10 +564,15 @@ function readStep(f: string): Uint8Array {
   return new Uint8Array(b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b);
 }
 
+/** Each backend's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersEach = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+
 export const check: FileCheck<string, Tallies> = {
+  pools: (meshWorkers) => (['tess-kerne', 'kerne-occt', 'kerne-smlib'] as const).map((backend) => ({ backend,
+    workers: workersEach(meshWorkers) })),
   async setup({ meshWorkers }) {
     await judgeHere();
-    workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+    workers = workersEach(meshWorkers);
     const pool = (b: Backend, cls: string) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${PKG[b]}/src/index.ts`), export: cls,
         ...backendOptions(PKG[b]) }, workers,
@@ -856,7 +865,7 @@ if (import.meta.main) {
   const per = new Map(ls.map((l) => [label(l), fresh()]));
   const errors: string[] = [];
   const t0 = performance.now();
-  await runFiles(import.meta.url, check, files, argv, (f, out) => {
+  const { children, meshWorkers } = await runFiles(import.meta.url, check, files, argv, (f, out) => {
     const into = per.get(listOf.get(f)!)!;
     if ('error' in out) {
       into.failedFiles++;
@@ -867,13 +876,11 @@ if (import.meta.main) {
   });
   const checked = [...per.values()].reduce((a, T) => a + T.files, 0);
   if (!checked) throw new Error(`manufacturing: no file ran: ${files.length} listed, ${errors.length} failed`);
-  const { children, meshWorkers } = division();
-  const perBackend = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
   console.log(`manufacturing: tess-kerne, OCCT (native route) and SMLib, ${RAW ? 'their own results (RAW)'
     : 'tessellateScene\'s meshes'}, ${PROFILE} profile (${LIN} mm, ${ANG} rad), healing off, welded at the meshes' `
     + `positions, per closed shell; crossing sampled at ${SAMPLE} triangles a shell; ours's limit ${CPU_MS / 1000} s `
     + `of CPU, the references' ${TIMEOUT_MS / 1000} s of wall; ${((performance.now() - t0) / 1000).toFixed(0)} s, `
-    + `${children || 1} processes x ${perBackend} workers per backend`);
+    + `${children || 1} processes x ${workersEach(meshWorkers)} workers per backend`);
   console.log();
   for (const [l, T] of per) report(l, T);
   const all = fresh();

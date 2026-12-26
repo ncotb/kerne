@@ -7,7 +7,7 @@
 
 import { BODY_KIND, decode, LOOP_KIND, rowCount, type BrepAnalysis, type BrepData, type Curve, type Surface }
   from '@ncotb/cad-brep';
-import type { Mesh } from '@ncotb/cad-scene';
+import { floatPositions, type Mesh } from '@ncotb/cad-scene';
 
 /** What an icon shows: a surface's or curve's kind as the model names it, a wrapper's (trimmed, offset) its basis's. */
 export type GeometryKind = Surface['kind'] | `curve:${Curve['kind']}`;
@@ -261,7 +261,7 @@ export function meshVolume(d: BrepData, mesh: Mesh): number | undefined {
   if (!all.length) return undefined;
   const ranges = new Map<number, { start: number; count: number }[]>();
   for (const f of mesh.faces) if (f.source !== null) ranges.set(f.source, [...ranges.get(f.source) ?? [], f]);
-  const p = mesh.positions, ix = mesh.indices, [ox, oy, oz] = mesh.origin;
+  const p = floatPositions(mesh), ix = mesh.indices, [ox, oy, oz] = mesh.origin;
   const shellVolume = (s: number): number | undefined => {
     let v = 0;
     const first = d.shell.first[s]!, n = d.shell.count[s]!;

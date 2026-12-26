@@ -46,7 +46,7 @@ import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  oracle_corpus: { args: FULL, env: { CHILDREN: '3', MESH_WORKERS: '2', IDLE_MS: '0' } },
+  oracle_corpus: { args: FULL, env: { MESH_WORKERS: '2', IDLE_MS: '0' } },
 };
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -94,7 +94,7 @@ function bin(h: number[], x: number) {
 
 /** Each face's mesh area, by its source id. */
 function meshAreas(mesh: Mesh): Map<number, number> {
-  const out = new Map<number, number>(), p = mesh.positions, ix = mesh.indices;
+  const out = new Map<number, number>(), p = mesh.positions!, ix = mesh.indices;
   for (const f of mesh.faces) {
     if (f.source === null) continue;
     let a = 0;
@@ -206,6 +206,8 @@ let module: OracleModule, maxBytes = 1e9, healWorkers = 1;
 const heal = process.env.HEAL !== '0';
 
 export const check: FileCheck<undefined, Result> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }, ...(heal ? [{ workers: meshWorkers }] : []),
+    ...(useSmlib ? [{ backend: 'kerne-smlib' as const, workers: meshWorkers }] : [])],
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;

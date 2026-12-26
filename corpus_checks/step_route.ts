@@ -39,7 +39,7 @@ import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  step_route: { args: FULL, env: { CHILDREN: '2' } },
+  step_route: { args: FULL },
 };
 
 // Medium, the default, as users get it.
@@ -164,6 +164,7 @@ async function mesh(req: TessellationRequest):
 /** Where a difference is, its indices left out, so differences at like places tally together. */
 const stepsKey = (steps: (string | number)[]) => steps.map((x) => (typeof x === 'number' ? '[]' : `.${x}`)).join('');
 export const check: FileCheck<undefined, Result> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     pool = new PooledTessellator(new KernePool({ ...poolBuilds(),

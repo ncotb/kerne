@@ -10,6 +10,7 @@ import { cornerCubes } from '../../cad-brep/test/models.ts';
 import { checkSplitOf, composeResults, fansOf, fillFaces, JOIN_SNAP, joinEdges, mergedIndices, NO_MESH_JUDGE,
   setMeshJudge, splitAfterTouch, splitByPosition, tessellateScene, topologyProblems, weld, zipFaces, type Scene,
   type SplitOfBy, type TessellationResult, type Tessellator } from '../src/index.ts';
+import { fatMesh } from '../src/index.ts';
 import { quads } from './meshes.ts';
 
 setMeshJudge(NO_MESH_JUDGE);
@@ -76,7 +77,7 @@ for (const pinched of [false, true]) {
     await tessellateScene(scene, t, { target: 'rendering', linearDeflection: D });
     const mesh = scene.parts[0]!.meshForRendering!;
     assert.equal(mesh.splitOfBy, 'position');
-    assert.equal(multiFan(mesh), 0);
+    assert.equal(multiFan(fatMesh(mesh)), 0);
   });
 }
 

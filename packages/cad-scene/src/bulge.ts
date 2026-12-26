@@ -10,6 +10,7 @@ import { type BrepData, LOOP_KIND, normalAt, type SurfaceEvaluator, surfaceEvalu
 import { Geometry, geomModule } from '@ncotb/cad-geom';
 import { KeyIndex, pointKey } from './coincident.ts';
 import type { Mesh } from './scene.ts';
+import { floatPositions } from './thin-mesh.ts';
 
 type V3 = [number, number, number];
 
@@ -42,7 +43,7 @@ export function chordBulge(d: BrepData, mesh: Mesh, source: number, cache?: Bulg
     }
   }
   if (!edges.length) return undefined;
-  const p = mesh.positions, ix = mesh.indices, o = mesh.origin;
+  const p = floatPositions(mesh), ix = mesh.indices, o = mesh.origin;
   // (Vertices one where their positions are: numbered in the order they first come, past a Map's limit.)
   const ids = new KeyIndex(6), points: V3[] = [];
   const vertex = (i: number) => {

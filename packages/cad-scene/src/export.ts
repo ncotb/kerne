@@ -7,6 +7,7 @@
 //   nodes: the expanded instance tree, with local transforms and each instance's parts as looks.
 
 import type { Component, Mat4, Mesh, Occurrence, PartRef, Scene } from './scene.ts';
+import { wideIndices } from './thin-mesh.ts';
 import { assertRigid } from './scene-builder.ts';
 import { identity, multiply, partInstances, type PartInstance } from './walk.ts';
 
@@ -228,7 +229,7 @@ function group(mesh: Mesh, perFace: (number | undefined)[],
   });
   if (order.length <= 1) {
     const m = order.length ? order[0] : material;
-    return { indices: mesh.indices,
+    return { indices: wideIndices(mesh),
       groups: mesh.indices.length ? [{ material: m, start: 0, count: mesh.indices.length }] : [], faces: mesh.faces };
   }
   const indices = new Uint32Array(mesh.indices.length);
