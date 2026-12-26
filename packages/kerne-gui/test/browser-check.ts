@@ -6198,7 +6198,9 @@ await check('picks match what is drawn', async () => {
 // same face picked at the same spot (within 0.01 mm), the mesh's face areas within 1e-4 of each other, the attributes'
 // bytes thin at most 0.6 of plain. Compact positions is greyed under another target than rendering, in Settings.
 await check('thin meshes', async () => {
+  // (From aside: down a cone's axis, its normals all meet the light alike.)
   const look = `(() => {
+    viewer.setView({ dir: [0.8, 0.5, 0.33], up: [0, 0, 1] }, { instant: true });
     viewer.draw();
     const canvas = viewer.renderer.domElement, gl = viewer.renderer.getContext();
     const px = new Uint8Array(4 * canvas.width * canvas.height);
