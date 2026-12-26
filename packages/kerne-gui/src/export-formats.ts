@@ -79,7 +79,7 @@ export type ExportMeshing = Pick<TessellationSettings, typeof EXPORT_MESHING[num
 
 /** ExportMeshing's settings, in B-Rep Meshing's order. */
 export const EXPORT_MESHING = ['backend', 'fallback', 'profile', 'linearDeflection', 'angularDeflection',
-  'edgeAngularDeflection', 'target', 'timeout', 'minAngle', 'keepFailing'] as const;
+  'edgeAngularDeflection', 'target', 'timeout', 'minAngle', 'keepFailing', 'octNormals', 'quantizePositions'] as const;
 
 /**
  * The choice as exported from a model with or without B-rep parts: without, STEP's meshes always written (its parts'

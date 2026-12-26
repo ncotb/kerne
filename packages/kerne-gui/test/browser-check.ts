@@ -6189,6 +6189,110 @@ await check('picks match what is drawn', async () => {
   console.log(`picks match what is drawn: points on parts ${out.join(', ')}`);
   return undefined;
 });
+// Thin meshes (cad-scene's thin-mesh.ts, thin-draw.ts), on by default: as1's parts drawn from 16-bit positions on
+// each part's grid, oct16 normals, 16-bit indices and pick ids, no float copy; then with Compact normals and Compact
+// positions off and Mesh again, from floats. The two the same to the eye (pixels apart by more than 16 levels in a
+// channel at most 1%: oct16 turns a normal by 0.9 degrees at worst, a few levels of diffuse light; the grid moves a
+// point by under 1/8 of the deflection, under a pixel here), and so with every part selected (the selection's copies
+// of the materials), the same face picked at the same spot (within 0.01 mm),
+// the mesh's face areas within 1e-4 of each other, the attributes' bytes thin at most 0.6 of plain. Compact positions
+// is greyed under another target than rendering, in Settings.
+await check('thin meshes', async () => {
+  const look = `(() => {
+    viewer.draw();
+    const canvas = viewer.renderer.domElement, gl = viewer.renderer.getContext();
+    const px = new Uint8Array(4 * canvas.width * canvas.height);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    // (Every part selected: drawn with the selection's copies of their materials.)
+    ui.select(ui.panel().model.nodes.filter((n) => n.kind === 'part').map((n) => n.id));
+    viewer.draw();
+    const selected = new Uint8Array(px.length);
+    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, selected);
+    ui.select([]);
+    const meshes = [];
+    viewer.root.traverse((o) => { if (o.isMesh && o.userData.faceRanges && o.geometry) meshes.push(o); });
+    const geoms = [...new Set(meshes.map((o) => o.geometry))];
+    const kinds = new Set(), bytes = { n: 0 };
+    for (const g of geoms) {
+      for (const [name, a] of Object.entries(g.attributes)) {
+        kinds.add(name + ':' + a.array.constructor.name + ':' + a.itemSize + (a.normalized ? 'n' : ''));
+        bytes.n += a.array.byteLength;
+      }
+      kinds.add('index:' + g.index.array.constructor.name);
+      bytes.n += g.index.array.byteLength;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const source = (hit) => {
+      const r = hit?.object.userData.faceRanges?.find((f) => 3 * hit.faceIndex >= f.start
+        && 3 * hit.faceIndex < f.start + f.count);
+      return r ? hit.object.name + '#' + r.source : null;
+    };
+    const picks = [];
+    for (let i = 1; i < 8; i++) for (let k = 1; k < 8; k++) {
+      const hit = viewer.pickAt(rect.left + rect.width * i / 8, rect.top + rect.height * k / 8);
+      picks.push(hit ? { face: source(hit), point: hit.point.toArray() } : null);
+    }
+    let area = 0;
+    for (const o of meshes) for (const r of Object.values(o.userData.faceReport)) area += r.meshArea;
+    return { px: Array.from(px), selected: Array.from(selected), kinds: [...kinds].sort(), bytes: bytes.n, picks, area,
+      meshedWith: viewer.model.meshedWith };
+  })()`;
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.idle();
+    const thin = ${look};
+    const folder = ui.folders().find((f) => f.key === 'B-Rep Meshing');
+    const control = (k) => folder.controllers.find((c) => c.key === k);
+    const target = control('Target');
+    target.setValue('analysis');
+    const greyed = control('Compact positions').domElement.closest('.controller').classList.contains('disabled');
+    target.setValue('rendering');
+    const ungreyed = !control('Compact positions').domElement.closest('.controller').classList.contains('disabled');
+    control('Compact normals').setValue(false);
+    control('Compact positions').setValue(false);
+    const model = viewer.nextLoad();
+    void ui.meshAgain();
+    for (let t = 0; t < 1200 && (viewer.nextLoad() === model || !viewer.model?.meshing); t++) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await cadViewer.idle();
+    const plain = ${look};
+    return { thin, plain, greyed, ungreyed };
+  })()`) as { after: Record<'thin' | 'plain', { px: number[]; selected: number[]; kinds: string[]; bytes: number;
+    picks: ({ face: string | null; point: number[] } | null)[]; area: number;
+    meshedWith: { octNormals: boolean; quantizePositions: boolean } }> & { greyed: boolean; ungreyed: boolean } };
+  const { thin, plain, greyed, ungreyed } = r.after;
+  const apartShare = (a: number[], b: number[]) => {
+    let off = 0;
+    for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some((k) => Math.abs(a[i + k]! - b[i + k]!) > 16)) off++;
+    return off / (a.length / 4);
+  };
+  const share = apartShare(thin.px, plain.px), selectedShare = apartShare(thin.selected, plain.selected);
+  const has = (list: string[], k: string) => list.includes(k);
+  const summary = JSON.stringify({ thin: thin.kinds, plain: plain.kinds, bytes: [thin.bytes, plain.bytes], share,
+    selectedShare,
+    area: [thin.area, plain.area], with: [thin.meshedWith, plain.meshedWith], greyed, ungreyed });
+  expect(thin.meshedWith.octNormals && thin.meshedWith.quantizePositions && !plain.meshedWith.octNormals
+    && !plain.meshedWith.quantizePositions, `meshed thin by default, plain after: ${summary}`);
+  expect(has(thin.kinds, 'position:Uint16Array:3') && has(thin.kinds, 'octNormal:Int8Array:2n')
+    && has(thin.kinds, 'pickIndex:Uint16Array:1') && has(thin.kinds, 'index:Uint16Array')
+    && !thin.kinds.some((k) => k.startsWith('normal:') || k.startsWith('position:Float32Array')),
+  `drawn thin: 16-bit positions, oct16 normals, 16-bit pick ids and indices, no floats: ${summary}`);
+  expect(has(plain.kinds, 'position:Float32Array:3') && has(plain.kinds, 'normal:Float32Array:3')
+    && !plain.kinds.some((k) => k.startsWith('octNormal:') || k.startsWith('position:Uint16Array')),
+  `drawn plain with the options off: ${summary}`);
+  expect(thin.bytes <= 0.6 * plain.bytes, `the attributes' bytes: ${summary}`);
+  expect(share <= 0.01 && selectedShare <= 0.01, `the same to the eye, selected or not: ${summary}`);
+  expect(Math.abs(thin.area - plain.area) <= 1e-4 * plain.area, `the faces' mesh areas: ${summary}`);
+  const pairs = thin.picks.map((t, i) => [t, plain.picks[i]] as const).filter(([t, p]) => t || p);
+  const apart = pairs.filter(([t, p]) => !t || !p || t.face !== p.face
+    || Math.hypot(...t.point.map((x, k) => x - p.point[k]!)) > 0.01);
+  expect(pairs.length >= 10 && apart.length <= 1, `the same faces picked at the same spots: ${pairs.length} picks, `
+    + `apart ${JSON.stringify(apart)}`);
+  expect(greyed && ungreyed, `Compact positions greyed under analysis, not under rendering: ${summary}`);
+  console.log(`thin meshes: attributes ${thin.bytes} bytes against ${plain.bytes} (${(thin.bytes / plain.bytes)
+    .toFixed(3)}), pixels apart ${(100 * share).toFixed(3)}%, ${pairs.length} picks`);
+  return undefined;
+});
 // A phone (emulated: narrow, touch): the tree and the controls start closed, the page doesn't scroll or bounce,
 // detected as a phone, so three workers at most and the coarse profile, no handle for the tree's width, and a tap
 // (touch events) on a part selects it.
@@ -8992,8 +9096,8 @@ await check('control folders', async () => {
     ['B-Rep Healing', true, ['Heal B-reps', 'Use Healing Defaults']],
     ['B-Rep Meshing', true, ['Backend', 'Fallback', 'Target', 'Profile',
       'Deflection (mm) (off)', 'Surface angle (degrees) (off)', 'Edge angle (degrees) (off)',
-      'Min triangle corner (degrees)', 'Timeout (s, 0: none)', 'Keep faces that would fail', 'Cache (IndexedDB)',
-      'Triangle cap', 'Workers', 'Describe the target...', 'Defaults']]]),
+      'Min triangle corner (degrees)', 'Timeout (s, 0: none)', 'Keep faces that would fail', 'Compact normals',
+      'Compact positions', 'Cache (IndexedDB)', 'Triangle cap', 'Workers', 'Describe the target...', 'Defaults']]]),
     `Settings: its controls, then Interaction, Section, Appearances, Lighting (antialiasing first, its defaults ` +
     `last), Import, B-Rep Healing and B-Rep Meshing, folded; a defaults button last in each: ${j}`);
   expect(a.enabled && t.on.full && t.on.label === 'Exit fullscreen' && t.on.shown === 'Exit fullscreen'
@@ -14848,9 +14952,10 @@ await check('export meshes', async () => {
   expect(modal?.title === 'B-rep meshing for export' && modal.words === 0 && !modal.bar
     && modal.names.slice(0, 4).join() === 'Backend,Fallback,Target,Profile'
     && modal.offs.join() === deflections.join() && modal.customOffs.length === 0
-    && modal.layout.buttons.join() === 'Current viewer settings,Cancel,OK',
+    && modal.layout.buttons.join() === 'Current viewer settings,Cancel,OK'
+    && modal.names.slice(-3).join() === 'Keep faces that would fail,Compact normals,Compact positions',
   `Meshing...'s modal: titled, no words or folder bar, Target above Profile, the deflections off but with Custom, `
-    + `its buttons: ${j}`);
+    + `Compact normals and positions last (on under rendering), its buttons: ${j}`);
   expect((a.fine.lines ?? []).includes(`Meshing ${a.parts} of ${a.parts} parts for the export; the view is paused `
     + 'until the file is made.'), `every part meshed for the fine export, told: ${j}`);
   expect(a.fine.size! > a.plain.size! && a.plain.size! > 0, `the fine export larger: ${j}`);

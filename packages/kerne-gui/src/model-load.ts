@@ -28,7 +28,7 @@ import { arrayBuffers, isLentMesh, lendMesh, type LentMeshes, MESH_ARRAYS, type 
 import { DEFAULT_DETECTION, findEdges, type EdgeDetection } from './edges.ts';
 import type { CacheStats } from '@ncotb/tess-cache/browser';
 import { pushAll } from './arrays.ts';
-import { deflectionsOf, healingOf, keepsFailing, limitsOf, minAngleOf, SLOT_OF, slotOf, targetOf, TIDY_MODULE,
+import { deflectionsOf, healingOf, keepsFailing, limitsOf, minAngleOf, SLOT_OF, slotOf, targetOf, thinOf, TIDY_MODULE,
   TRIAGE_MODULE, type Tessellation, type TessellationSettings, importChoicesOf } from './tessellation.ts';
 
 /**
@@ -492,13 +492,28 @@ async function chooseFiles(scene: Scene, settings: TessellationSettings, workers
   return [...judged, ...choice.diagnostics];
 }
 
-/** Whether two meshes' parameters are the same, every field (the keep rule's test: TessellationParameters). */
+/**
+ * What thin meshes record of what was done (cad-scene's thinMesh): not asked of the backend, and the grid's step a
+ * part's own, so the keep rule asks the settings' thin meshes of madeThin instead.
+ */
+const THIN_RECORDS: readonly string[] = ['octNormals', 'positionStep'];
+
+/**
+ * Whether two meshes' parameters are the same, every field but THIN_RECORDS (the keep rule's test:
+ * TessellationParameters).
+ */
 export function sameParameters(a: TessellationParameters | undefined, b: TessellationParameters): boolean {
   if (!a) return false;
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof TessellationParameters>;
-  for (const k of keys) if (a[k] !== b[k]) return false;
+  for (const k of keys) if (!THIN_RECORDS.includes(k) && a[k] !== b[k]) return false;
   return true;
 }
+
+/** A settings' thin meshes as a key (thinOf), for the keep rule. */
+const thinKey = (t: ReturnType<typeof thinOf>) => `${t.octNormals}|${t.quantizePositions}`;
+
+/** The thin meshes asked when each tessellated mesh was made (thinKey of the settings' thinOf). */
+const madeThin = new WeakMap<Mesh, string>();
 
 /**
  * The healing each tessellated mesh's model had when the mesh was made (healingOfPart): Mesh again's keep rule keeps
@@ -513,10 +528,11 @@ const madeFromHealing = new WeakMap<Mesh, string>();
  * it was made from its part's now, and the settings' healing that one, or none), its model named (sourceBrepHash).
  */
 export function keepsDrawn(scene: Scene, part: number, mesh: Mesh | undefined, params: TessellationParameters,
-  healing: string): boolean {
+  healing: string, thin: ReturnType<typeof thinOf>): boolean {
   if (!mesh || mesh.provenance !== 'tessellated' || mesh.sourceBrepHash === undefined) return false;
   const now = healingOfPart(scene, part);
-  return sameParameters(mesh.tessParams, params) && madeFromHealing.get(mesh) === now && (!healing || healing === now);
+  return sameParameters(mesh.tessParams, params) && madeThin.get(mesh) === thinKey(thin)
+    && madeFromHealing.get(mesh) === now && (!healing || healing === now);
 }
 
 /**
@@ -541,7 +557,7 @@ export async function remeshModelIn(scene: Scene, settings: TessellationSettings
   for (const [part, p] of scene.parts.entries()) {
     if (!placed.has(part)) continue;
     if (p.brep) {
-      const keepIt = keepsDrawn(scene, part, p[slot], params, healing);
+      const keepIt = keepsDrawn(scene, part, p[slot], params, healing, thinOf(settings));
       for (const k of SLOTS) if (!(keepIt && k === slot)) delete p[k];
     }
     slots.push([part, SLOTS.filter((k) => !!p[k])]);
@@ -657,12 +673,12 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   });
   const counted = countingFaces(tess);
   // Faces that fail to mesh, and parts that do (errors, timeouts), outlined from the file (cad-scene's `outlines`).
-  const min = minAngleOf(settings);
+  const min = minAngleOf(settings), thin = thinOf(settings);
   // Each part's mesh, to find whose it is after.
   const made = new Map<number, Mesh>();
   const mesh = (parts: number[], fed?: typeof feed) => tessellateScene(scene, counted.tess, {
     ...deflectionsOf(settings), ...(min !== undefined ? { minAngle: min } : {}), target,
-    keepFailingFaces: keepsFailing(settings), edges: true, outlines: true,
+    keepFailingFaces: keepsFailing(settings), ...thin, edges: true, outlines: true,
     // (The parts the cache holds first, so they show at once, then the largest first, so a large part doesn't start
     // last and keep the run going alone.)
     concurrency: n, parts, order: 'cached', ...(fed ? { ready: fed } : {}), signal: stop.signal,
@@ -675,6 +691,7 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
       if (kept) {
         made.set(part, kept);
         madeFromHealing.set(kept, healingOfPart(scene, part));
+        madeThin.set(kept, thinKey(thin));
       }
       if (cancelled()) return halt();
       const measures = scene.parts[part]!.measures;
@@ -738,7 +755,8 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
 /**
  * Each placed part's export mesh under `settings` (an export's meshing over the viewer's: export-formats.ts's
  * ExportMeshing): the coarsest of the meshes in its slots that meets them (by triage, as a file's meshes are chosen:
- * chooseFileMeshes), else of its file's meshes not in its slots, else one tessellated so, in `tessellation`'s pool
+ * chooseFileMeshes) and is no thinner than they ask (thinOf), else of its file's meshes not in its slots, else one
+ * tessellated so, in `tessellation`'s pool
  * (its target's slot and measures and the scene's bounds put back as they were: only the export holds
  * that mesh); none where that fails. `progress` told as each part is tessellated. The meshes' arrays must be here
  * (borrowed: mesh-lending.ts), and the models. Returns the meshes by part, and the choice's and meshing's diagnostics.
@@ -758,10 +776,13 @@ export async function chooseExportMeshes(scene: Scene, settings: TessellationSet
     for (const [i, m] of c.chosen) meshes.set(i, m);
     pushAll(said, c.diagnostics);
   };
+  // (No mesh thinner than the export asks: a rendering mesh's grid never serves another target.)
+  const asked = thinOf({ ...settings, target: limits.target });
+  const fits = (m: Mesh) => (asked.octNormals || !m.octNormals) && (asked.quantizePositions || !m.quantizedPositions);
   const slotted = (p: Part) => [...new Set([p.meshForRendering, p.meshForManufacturing, p.meshForAnalysis]
-    .filter((m): m is Mesh => !!m))];
+    .filter((m): m is Mesh => !!m && fits(m)))];
   await pick(slotted);
-  await pick((p) => (p.meshesFromFile ?? []).filter((m) => !slotted(p).includes(m)));
+  await pick((p) => (p.meshesFromFile ?? []).filter((m) => fits(m) && !slotted(p).includes(m)));
   const rest = meshable(scene).filter((i) => !meshes.has(i));
   if (!rest.length) return { meshes, diagnostics: said };
   const slot = SLOT_OF[limits.target], bounds = scene.bounds;
@@ -773,7 +794,8 @@ export async function chooseExportMeshes(scene: Scene, settings: TessellationSet
   let done = 0;
   try {
     const r = await tessellateScene(scene, tess, { ...deflectionsOf(settings), ...(min !== undefined
-      ? { minAngle: min } : {}), target: limits.target, keepFailingFaces: keepsFailing(settings), edges: true,
+      ? { minAngle: min } : {}), target: limits.target, keepFailingFaces: keepsFailing(settings),
+    ...thinOf({ ...settings, target: limits.target }), edges: true,
     concurrency: n, parts: rest, order: 'cached', forExport: true, tidier: poolTidier(pool, TIDY_MODULE), triage,
     onPart: () => progress?.(++done, rest.length) });
     pushAll(said, r.diagnostics);

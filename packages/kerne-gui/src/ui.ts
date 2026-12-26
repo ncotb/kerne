@@ -1308,6 +1308,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const settings = viewer.settings;
   // The deflections, taken only with the Custom profile (another profile sets them).
   const deflections: { enable(on: boolean): unknown }[] = [];
+  // (Compact positions: taken under the rendering target alone.)
+  const renderingOnly: { enable(on: boolean): unknown }[] = [];
   // (The backend before the Backend control's change: set at once, assign's, it's taken as chosen.)
   let backendWas = settings.backend, targetWas = settings.target;
   const shown = () => {
@@ -1315,6 +1317,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     targetWas = settings.target;
     for (const c of sgui.controllersRecursive()) c.updateDisplay();
     for (const c of deflections) c.enable(settings.profile === 'custom');
+    for (const c of renderingOnly) c.enable(settings.target === 'rendering');
   };
   // Settings set at once: the fixes' values into the object their checkboxes are bound to.
   const assign = (m: Partial<TessellationSettings>) => {
@@ -1353,6 +1356,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const s = timeoutFor(t, targetWas, settings.timeout);
       targetWas = t;
       if (s !== settings.timeout) timeoutControl.setValue(s);
+      for (const c of renderingOnly) c.enable(t === 'rendering');
     });
   step.add(settings, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' })
     .name('Profile').onChange((p: typeof settings.profile) => {
@@ -1375,6 +1379,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // (Up to twice the longest target's default, analysis's.)
   const timeoutControl = step.add(settings, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   step.add(settings, 'keepFailing').name('Keep faces that would fail');
+  // Thin meshes (cad-scene's thin-mesh.ts): normals in 2 bytes under every target; positions on a 16-bit grid under
+  // the rendering target alone (taken only there, so disabled under the others).
+  step.add(settings, 'octNormals').name('Compact normals');
+  renderingOnly.push(step.add(settings, 'quantizePositions').name('Compact positions'));
   step.add(settings, 'cache').name('Cache (IndexedDB)');
   // tess-kerne's most triangles a face: Auto (the device's, capCeilingOf: its own 10M, 2M on phones and tablets) or one
   // chosen; read only where kerne meshes.

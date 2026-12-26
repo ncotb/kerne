@@ -855,6 +855,16 @@ test('remeshModelIn: the keep rule: each part\'s drawn mesh kept while it was ma
   const slots = (same.events[0] as Extract<ModelEvent, { type: 'slots' }>).slots;
   assert.ok(brep.every((i) => slots.find(([p]) => p === i)?.[1].join() === 'meshForRendering'));
   assert.deepEqual(brep.map((i) => s.parts[i]!.meshForRendering), drawn);
+  // Thin meshes by default (the fake's triangle, 1 mm across, on its grid under rendering); positions asked as
+  // floats: none kept, made so; asked so again: kept; thin again: none kept.
+  assert.ok(drawn.every((m) => m?.quantizedPositions && !m.positions));
+  const floats = { ...DEFAULT_SETTINGS, quantizePositions: false };
+  assert.equal((await again(floats)).f.requests.length, brep.length);
+  assert.ok(brep.every((i) => s.parts[i]!.meshForRendering?.positions && !s.parts[i]!.meshForRendering
+    ?.quantizedPositions));
+  assert.equal((await again(floats)).f.requests.length, 0);
+  assert.equal((await again(DEFAULT_SETTINGS)).f.requests.length, brep.length);
+  assert.ok(brep.every((i) => s.parts[i]!.meshForRendering?.quantizedPositions));
   // Another deflection: none kept.
   const finer = await again({ ...DEFAULT_SETTINGS, profile: 'custom', linearDeflection: 0.02 });
   assert.equal(finer.f.requests.length, brep.length);
@@ -902,6 +912,8 @@ async () => {
   assert.deepEqual([...r.meshes.keys()].sort(), [...brep].sort());
   assert.ok([...r.meshes.values()].every((m) => m.tessParams?.target === 'manufacturing'
     && m.tessParams.deflectionLimitMillimeters === 0.02));
+  // (On no grid: positions are quantized under the rendering target alone.)
+  assert.ok([...r.meshes.values()].every((m) => m.positions && !m.quantizedPositions));
   // Only the export holds them: each part's slots, levels, measures and the bounds as they were.
   brep.forEach((i, k) => {
     const p = s.parts[i]!;
@@ -926,6 +938,12 @@ async () => {
   const same = await chooseExportMeshes(s, DEFAULT_SETTINGS, 3, g.tessellation);
   assert.equal(g.requests.length, 0);
   assert.deepEqual(brep.map((i) => same.meshes.get(i)), drawn);
+  // Floats asked of the export: the slots' meshes, on their grids, not taken; meshed again.
+  assert.ok(drawn.every((m) => m.quantizedPositions));
+  const floats = fake();
+  const plain = await chooseExportMeshes(s, { ...DEFAULT_SETTINGS, quantizePositions: false }, 3, floats.tessellation);
+  assert.equal(floats.requests.length, brep.length);
+  assert.ok([...plain.meshes.values()].every((m) => m.positions && !m.quantizedPositions));
   // Finer asked than the slot's meshes were made with: meshed again.
   const h = fake();
   await chooseExportMeshes(s, { ...DEFAULT_SETTINGS, profile: 'fine' }, 3, h.tessellation);

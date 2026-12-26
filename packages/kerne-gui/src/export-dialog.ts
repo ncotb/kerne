@@ -291,10 +291,11 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
       targetWas = t;
       refresh();
     });
-  const deflections: { enable(on: boolean): unknown }[] = [];
+  const deflections: { enable(on: boolean): unknown }[] = [], renderingOnly: typeof deflections = [];
   const refresh = () => {
     for (const c of gui.controllersRecursive()) c.updateDisplay();
     for (const c of deflections) c.enable(m.profile === 'custom');
+    for (const c of renderingOnly) c.enable(m.target === 'rendering');
   };
   gui.add(m, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' }).name('Profile')
     .onChange((p: ExportMeshing['profile']) => {
@@ -314,6 +315,9 @@ export async function askExportMeshing(start: ExportMeshing, viewers: () => Expo
   gui.add(m, 'minAngle', 0, MAX_MIN_ANGLE_DEGREES, 0.5).name('Min triangle corner (degrees)');
   gui.add(m, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   gui.add(m, 'keepFailing').name('Keep faces that would fail');
+  // (As Settings': positions on a grid under the rendering target alone.)
+  gui.add(m, 'octNormals').name('Compact normals');
+  renderingOnly.push(gui.add(m, 'quantizePositions').name('Compact positions'));
   refresh();
   // (Drawn right to left: OK, Cancel, Current viewer settings.)
   const r = await showDialog({ key: 'exportMeshing', title: 'B-rep meshing for export', body: [],

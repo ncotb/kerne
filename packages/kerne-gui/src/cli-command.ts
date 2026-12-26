@@ -81,6 +81,9 @@ export function cliCommand(x: CommandInput): string[] {
     flag(kerne && m.minAngle !== DEFAULT_MIN_ANGLE_DEGREES, '--min-angle', String(m.minAngle));
     flag(kerne && m.keepFailing, '--keep-failing');
     flag(kerne && x.capCeiling !== undefined, '--cap-ceiling', String(x.capCeiling));
+    // (Thin meshes are kerne-cli's default too; its grid only under the rendering target.)
+    flag(m.octNormals === false, '--no-oct-normals');
+    flag(m.quantizePositions === false && m.target === 'rendering', '--no-quantize-positions');
   }
   // How the file was read and healed.
   if (input.brep) {
