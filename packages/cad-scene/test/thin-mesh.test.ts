@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { init } from '@ncotb/cad-geom';
 import { checkSplitOf, fatMesh, firstUseOrder, floatNormals, floatPositions, type Mesh, octDecode, positionError,
   renumberIndices, reorderForCache, tessellateScene, thinMesh, vertexCount, wideIndices, type Scene,
-  type TessellationParameters, type TessellationRequest, type TessellationResult, type Tessellator } from '../src/index.ts';
+  type TessellationParameters, type TessellationRequest, type TessellationResult,
+  type Tessellator } from '../src/index.ts';
 import { tagged } from './models.ts';
 
 await init();
