@@ -9,6 +9,7 @@ import { TARGETS, AREA, CHECK, composeRecords, edgeUsers, FallbackTessellator, f
   type FaceRecords, MeshJudgeError, NO_MESH_JUDGE, setMeshJudge, type TessellationRequest, type TessellationResult,
   type Scene, type Tessellator, classify, recordAcross, tessellateScene, triagePart, tidyResult, failedError,
   judgeMeshHere, type MeshJudgement } from '../src/index.ts';
+import { wideIndices } from '../src/index.ts';
 
 import { plate, plateMesh, R } from './plate.ts';
 import './host-modules.ts';
@@ -548,7 +549,7 @@ test('crit-area over judged by the boundary chords\' bulge where the model lets 
     // (Used by several shells: meshed once in each.)
     const indices = Uint32Array.from({ length: uses * m.indices.length }, (_, i) => m.indices[i % m.indices.length]!);
     const r: TessellationResult = { origin: m.origin, indices, splitOfBy: 'position', diagnostics: [],
-      positions: Float32Array.from(m.positions, (x, i) => (lift && i % 6 === 5 ? lift : x)),
+      positions: Float32Array.from(m.positions!, (x, i) => (lift && i % 6 === 5 ? lift : x)),
       faces: Array.from({ length: uses }, (_, k) => ({ entityId: 10, start: k * m.indices.length,
         count: m.indices.length })),
       oracle: [{ entityId: 10, area: 400 - Math.PI * radius * radius, perimeter: 80 + 2 * Math.PI * radius }] };
@@ -571,8 +572,8 @@ test('crit-area over judged by the boundary chords\' bulge where the model lets 
   // The backend's own measure alone (a healed B-spline's can be short by half): not the oracle's, so crit-area is
   // unverified with the model too, the bulge not asked.
   const m = plateMesh([0, 0, 0], 10, 16, R);
-  const own: TessellationResult = { origin: m.origin, indices: m.indices, splitOfBy: 'position', diagnostics: [],
-    positions: Float32Array.from(m.positions, (x, i) => (i % 6 === 5 ? 3.5 : x)),
+  const own: TessellationResult = { origin: m.origin, indices: wideIndices(m), splitOfBy: 'position', diagnostics: [],
+    positions: Float32Array.from(m.positions!, (x, i) => (i % 6 === 5 ? 3.5 : x)),
     faces: [{ entityId: 10, start: 0, count: m.indices.length }],
     measures: [{ entityId: 10, area: 400 - Math.PI * R * R, perimeter: 80 + 2 * Math.PI * R, valid: true }] };
   assert.equal(faceRecords({ linearDeflection: 1 }, own, plate(R)).areaClass[0], AREA.unverified);

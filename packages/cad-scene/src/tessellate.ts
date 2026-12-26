@@ -28,6 +28,7 @@ import { type CountExpected, type ExpectedFrom, reportedCounts, type Triage, tri
   triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
+import { fatMesh, thinMesh } from './thin-mesh.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 import { partMeter, spanOf } from './work.ts';
 import { describeWires, missingWires, noneMissing } from './wires.ts';
@@ -165,6 +166,17 @@ export interface TessellateOptions {
    * thread instead. Without one, on this thread. The same output either way.
    */
   tidier?: Tidier;
+  /**
+   * Store each mesh's normals as oct16 (Mesh.octNormals, about 0.64 degrees off at worst), the mesh made thin
+   * (thinMesh: its triangles also reordered for the vertex cache, its indices 16 bits where they fit). Default false.
+   */
+  octNormals?: boolean;
+  /**
+   * Under the rendering target, move each mesh's positions to a 16-bit grid (Mesh.quantizedPositions) where its error
+   * is within GRID_FRACTION of the part's linear deflection (thin.ts), the mesh made thin as with `octNormals`.
+   * Default false; other targets keep float positions.
+   */
+  quantizePositions?: boolean;
   /** Called after each part, in the order parts finish, for progress reporting. */
   onPart?: (part: number, mesh: Mesh | undefined, done: number, total: number) => void;
   /**
@@ -636,7 +648,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       // warnings.)
       const warnOnly = target.levels['crit-manifold'].error === undefined;
       if (mesh && (opts.manifold ?? true)) {
-        const all = shellDefects(brep.model, mesh), openSaid = openEdgesCount(diagnostics) > 0;
+        const all = shellDefects(brep.model, fatMesh(mesh)), openSaid = openEdgesCount(diagnostics) > 0;
         const x = reported(all, openSaid);
         if (!shellsManifold(x)) {
           diagnostics.push({ ...coded(warnOnly ? 'warning' : 'error', 'mesh.notManifold', notManifoldData(x)),
@@ -691,6 +703,11 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       else if (whom?.faces.length) mesh.facesFromFallback = whom.faces;
       if (withheldOf[k]?.length) mesh.withheldFaces = withheldOf[k];
       if (expectedFromOf[k]) mesh.expectedFrom = expectedFromOf[k];
+    }
+    // Made thin last: everything above reads the mesh's arrays plain.
+    if (mesh && (opts.octNormals || opts.quantizePositions)) {
+      mesh = thinMesh(mesh, { octNormals: opts.octNormals ?? false,
+        ...(opts.quantizePositions && target.name === 'rendering' ? { quantizeWithin: lin } : {}) });
     }
     found[k] = mesh;
     opts.onPart?.(i, mesh, ++done, todo.length);

@@ -8,13 +8,18 @@ import type { Measures, Mesh, Part, Scene } from './scene.ts';
 import { coded, messageOf } from './codes.ts';
 import type { ManifoldProblem } from './export-codes.ts';
 import { fansOf, splitAfterCollapse, withSplit } from './split.ts';
+import { fatMesh, floatPositions, wideIndices } from './thin-mesh.ts';
 
-/** A mesh scaled by `k` (millimetres per its unit): positions, origin and box; normals as they are. */
+/**
+ * A mesh scaled by `k` (millimetres per its unit): positions, origin and box; normals as they are. A thin mesh comes
+ * back with plain arrays (fatMesh).
+ */
 export function scaleMesh(mesh: Mesh, k: number): Mesh {
   if (k === 1) return mesh;
   const times = (a: Float32Array) => a.map((x) => x * k);
-  const out: Mesh = { ...mesh, origin: mesh.origin.map((x) => x * k) as Mesh['origin'],
-    positions: times(mesh.positions) };
+  const fat = fatMesh(mesh);
+  const out: Mesh = { ...fat, origin: mesh.origin.map((x) => x * k) as Mesh['origin'],
+    positions: times(fat.positions!) };
   if (mesh.box) out.box = { min: mesh.box.min.map((x) => x * k) as Mesh['origin'],
     max: mesh.box.max.map((x) => x * k) as Mesh['origin'] };
   if (mesh.edgePositions) out.edgePositions = times(mesh.edgePositions);
@@ -192,7 +197,7 @@ export const MAX_PLAUSIBLE_AREA = 1e20;
 export function faceFailures(mesh: Mesh, opts: { expected?: readonly number[];
   measured?: { measures: Measures; deflection: number; excessSlack?: (source: number) => number | undefined } } = {}):
   Map<number, FaceFailure> {
-  const p = mesh.positions, ix = mesh.indices;
+  const p = floatPositions(mesh), ix = mesh.indices;
   const triangleArea = (start: number, count: number) => {
     let a = 0;
     for (let t = start; t < start + count; t += 3) {
@@ -253,7 +258,7 @@ export function faceFailures(mesh: Mesh, opts: { expected?: readonly number[];
  * nothing was dropped.
  */
 export function dropDegenerate(mesh: Mesh): { mesh: Mesh; dropped: number } {
-  const ix = mesh.indices, p = mesh.positions;
+  const ix = wideIndices(mesh), p = floatPositions(mesh);
   const same = (a: number, b: number) => a === b || (
     p[3 * a] === p[3 * b] && p[3 * a + 1] === p[3 * b + 1] && p[3 * a + 2] === p[3 * b + 2]);
   const degenerate = (t: number) => same(ix[t]!, ix[t + 1]!) || same(ix[t + 1]!, ix[t + 2]!) || same(
@@ -298,9 +303,10 @@ const RAYS = [[0.5773, 0.5774, 0.5775], [-0.6123, 0.3521, 0.7081], [0.2281, -0.8
  * given, counts the boxes and triangles the enclosure test looks at.
  */
 export function orientShells(mesh: Mesh, work?: { visited: number }): { mesh: Mesh; turned: number } {
-  const ix = mesh.indices;
-  if (!ix.length) return { mesh, turned: 0 };
-  const { remap, positions: p } = weld(mesh.positions);
+  if (!mesh.indices.length) return { mesh, turned: 0 };
+  // (Read plain: a thin mesh turned comes back with plain arrays.)
+  const fat = fatMesh(mesh), ix = fat.indices as Uint32Array;
+  const { remap, positions: p } = weld(fat.positions!);
   const nv = p.length / 3;
   // Pieces: connected by the welded vertices of triangles that aren't degenerate.
   const parent = Int32Array.from({ length: nv }, (_, i) => i);
@@ -377,10 +383,10 @@ export function orientShells(mesh: Mesh, work?: { visited: number }): { mesh: Me
   if (!turned) return { mesh, turned: 0 };
 
   const indices = Uint32Array.from(ix);
-  const normals = mesh.normals ? Float32Array.from(mesh.normals) : undefined;
+  const normals = fat.normals ? Float32Array.from(fat.normals) : undefined;
   // Per piece turned: whether its normals followed its winding (then they're turned too).
   const agree = new Float64Array(pieces.length);
-  const n = mesh.normals, q = mesh.positions;
+  const n = fat.normals, q = fat.positions!;
   for (let t = 0; t < ix.length; t += 3) {
     const k = pieceOf[find(remap[ix[t]!]!)]!;
     if (!turn[k]) continue;
@@ -396,7 +402,7 @@ export function orientShells(mesh: Mesh, work?: { visited: number }): { mesh: Me
     agree[k] = agree[k]! + Math.sign(dot);
   }
   if (normals) {
-    const flipped = new Uint8Array(mesh.positions.length / 3);
+    const flipped = new Uint8Array(q.length / 3);
     for (let t = 0; t < ix.length; t++) {
       const v = ix[t]!;
       const k = pieceOf[find(remap[v]!)]!;
@@ -405,7 +411,7 @@ export function orientShells(mesh: Mesh, work?: { visited: number }): { mesh: Me
       for (let k = 0; k < 3; k++) normals[3 * v + k] = -normals[3 * v + k]!;
     }
   }
-  const out: Mesh = { ...mesh, indices };
+  const out: Mesh = { ...fat, indices };
   if (normals) out.normals = normals;
   return { mesh: out, turned };
 }

@@ -118,7 +118,8 @@ function expectedCube(colors: (face: number) => number[]): string[] {
   for (const f of c.faces) {
     for (let t = f.start; t < f.start + f.count; t += 3) {
       const corners = [0, 1, 2].map(
-        (k) => Array.from(c.positions.slice(3 * c.indices[t + k]!, 3 * c.indices[t + k]! + 3), (x) => x + 0).join(','));
+        (k) => Array.from(c.positions!.slice(3 * c.indices[t + k]!, 3 * c.indices[t + k]! + 3), (x) => x + 0)
+          .join(','));
       if (new Set(corners).size < 3) continue;
       out.push(`${rotate(corners)} ${colors(f.source!).join(',')}`);
     }

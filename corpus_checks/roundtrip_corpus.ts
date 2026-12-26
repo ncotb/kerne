@@ -175,7 +175,7 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
   const part = s.parts.find((p) => p.meshForExport?.indices.length);
   if (plant === 'move' && part) {
     const m = part.meshForExport!;
-    m.positions[m.indices[0]! * 3] = m.positions[m.indices[0]! * 3]! + Math.max(1, 10 * compares.tolerance);
+    m.positions![m.indices[0]! * 3] = m.positions![m.indices[0]! * 3]! + Math.max(1, 10 * compares.tolerance);
     return true;
   }
   if (plant === 'colour' && s.materials[0]) {

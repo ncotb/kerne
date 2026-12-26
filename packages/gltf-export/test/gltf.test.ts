@@ -145,7 +145,7 @@ test('GLB: valid; the tree, transforms to metres and Y up, shared accessors, mat
   const prims = (m: typeof m0) => m!.listPrimitives();
   assert.equal(prims(m0)[0]!.getAttribute('POSITION'), prims(m1)[0]!.getAttribute('POSITION'));
   assert.equal(prims(m0)[0]!.getAttribute('NORMAL'), prims(m1)[0]!.getAttribute('NORMAL'));
-  assert.deepEqual(Array.from(prims(m0)[0]!.getAttribute('POSITION')!.getArray()!), Array.from(plate().positions));
+  assert.deepEqual(Array.from(prims(m0)[0]!.getAttribute('POSITION')!.getArray()!), Array.from(plate().positions!));
   assert.deepEqual(Array.from(prims(m0)[0]!.getAttribute('NORMAL')!.getArray()!), Array.from(plate().normals!));
   assert.deepEqual(prims(m0).map((p) => [p.getMode(), Array.from(p.getIndices()!.getArray()!)]),
     [[4, [0, 1, 2]], [4, [0, 2, 3]]]);

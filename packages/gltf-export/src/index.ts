@@ -46,12 +46,10 @@ import { Document, Extension, Format, Logger, PropertyType, WebIO, WriterContext
   type mat4 } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
   KHRMeshQuantization, KHRNodeVisibility } from '@gltf-transform/extensions';
-import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, paced, partExtras, partInstances,
-  placedName,
-  placementJson, pruneView, sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
-  type ExportBare, type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue,
-  type Scene,
-  type SourceId, type Vec3 } from '@ncotb/cad-scene';
+import { assertRigid, coded, type Diagnostic, drain, type ExportBare, type ExportNode, type ExportView, floatNormals,
+  floatPositions, GENERATORS, identity, KeyIndex, type Look, type Mat4, type Mesh, multiply, paced, type Part,
+  partExtras, partInstances, placedName, placementJson, type PropertyValue, pruneView, type Scene, sceneJson,
+  type SourceId, standardMetadata, type Vec3, vertexCount, Y_UP_METRES, yUpFrame } from '@ncotb/cad-scene';
 
 /** A part's `closed` for extras, where the source says it (cad-scene's Part.closed). */
 const closedOf = (part: Part): { closed?: boolean } => (part.closed === undefined ? {} : { closed: part.closed });
@@ -511,7 +509,7 @@ interface Volume { center: Vec3; half: number }
 
 function volume(mesh: Mesh): Volume {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (const a of [mesh.positions, mesh.edgePositions, mesh.curvePositions, mesh.points]) {
+  for (const a of [floatPositions(mesh), mesh.edgePositions, mesh.curvePositions, mesh.points]) {
     if (!a) continue;
     for (let i = 0; i < a.length; i++) {
       lo[i % 3] = Math.min(lo[i % 3]!, a[i]!);
@@ -737,7 +735,7 @@ class Writer {
     if (faces.length > MAX_DRACO_FACES) {
       throw new GltfError('tooManyFaces', { part: name, faces: faces.length, max: MAX_DRACO_FACES });
     }
-    const { positions, normals } = look.mesh;
+    const positions = floatPositions(look.mesh), normals = floatNormals(look.mesh);
     const n = positions.length / 3;
     const face = new Uint16Array(n).fill(65535);
     const extra: number[] = []; // copies: [original vertex, face]
@@ -783,7 +781,7 @@ class Writer {
     if (r) return r;
     r = reorderWithinFaces(look.indices, look.faces, this.reorderMesh);
     let order = this.orders.get(look.mesh);
-    if (!order) this.orders.set(look.mesh, (order = firstUse(r, look.mesh.positions.length / 3)));
+    if (!order) this.orders.set(look.mesh, (order = firstUse(r, vertexCount(look.mesh))));
     for (let i = 0; i < r.length; i++) r[i] = order[r[i]!]!;
     this.reordered.set(look.indices, r);
     return r;
@@ -856,7 +854,7 @@ class Writer {
     let made: GltfMesh | undefined;
     if (look.groups.length) {
       made = this.doc.createMesh(name);
-      const vertices = look.mesh.positions.length / 3;
+      const vertices = vertexCount(look.mesh);
       const meshopt = this.compression === 'meshopt';
       const indices = this.lookIndices(look);
       const order = meshopt ? this.orders.get(look.mesh) : undefined;
@@ -866,10 +864,12 @@ class Writer {
         // Draco reorders triangles: with extras, the faces by vertex attribute, not by range.
         const fa = this.extras && this.compression === 'draco' ? this.faceAttribute(look, g, faces, name) : undefined;
         const p = this.doc.createPrimitive().setMode(4) // TRIANGLES
-          .setAttribute('POSITION', fa?.positions ?? this.vec3(look.mesh.positions, name, look.mesh, meshopt, order))
+          .setAttribute('POSITION', fa?.positions ?? this.vec3(floatPositions(look.mesh), name, look.mesh, meshopt,
+            order))
           .setIndices(fa?.indices ?? this.indices(indices, g.start, g.count, vertices, name))
           .setMaterial(this.material(g.material));
-        if (look.mesh.normals) p.setAttribute('NORMAL', fa?.normals ?? this.vec3(look.mesh.normals,
+        const normals = floatNormals(look.mesh);
+        if (normals) p.setAttribute('NORMAL', fa?.normals ?? this.vec3(normals,
           `${name} normals`, look.mesh, false, order));
         if (fa) {
           p.setAttribute('_FACE', fa.face);
@@ -892,7 +892,7 @@ class Writer {
    */
   private manifold(look: Look, made: GltfMesh, indices: Uint32Array, order: Uint32Array | undefined,
     name: string): void {
-    const mesh = look.mesh, n = mesh.positions.length / 3;
+    const mesh = look.mesh, n = vertexCount(mesh);
     if (mesh.splitOfBy !== 'topology') {
       this.manifoldLeftOut.notByTopology.add(look.part);
       return;
@@ -927,7 +927,7 @@ class Writer {
       return;
     }
     const made2: ManifoldOf = {
-      positions: this.vec3(mesh.positions, name, mesh, meshopt, order),
+      positions: this.vec3(floatPositions(mesh), name, mesh, meshopt, order),
       indices: this.accessor(`${name} manifold`, 'SCALAR', indexArray(merged, n)),
       ...differ ? { mergeIndices: this.accessor(`${name} merge indices`, 'SCALAR', mergeIndices),
         mergeValues: this.accessor(`${name} merge values`, 'SCALAR', mergeValues) } : {} };

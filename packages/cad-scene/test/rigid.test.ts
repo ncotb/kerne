@@ -81,8 +81,8 @@ function world(s: Scene) {
     const part = s.parts[pi.part]!, t = pi.transform, mesh = part.meshesFromFile?.[0];
     const pts: number[][] = [], normals: number[][] = [], winding: number[][] = [];
     if (mesh) {
-      const P = (i: number) => apply(t, [0, 1, 2].map((c) => mesh.origin[c]! + mesh.positions[3 * i + c]!));
-      for (let i = 0; i < mesh.positions.length / 3; i++) pts.push(P(i));
+      const P = (i: number) => apply(t, [0, 1, 2].map((c) => mesh.origin[c]! + mesh.positions![3 * i + c]!));
+      for (let i = 0; i < mesh.positions!.length / 3; i++) pts.push(P(i));
       // Normals by the world map's inverse transpose (for a rotation, the rotation).
       const inv = invert3(t);
       for (let i = 0; i < mesh.normals!.length / 3; i++) {

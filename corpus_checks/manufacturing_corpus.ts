@@ -60,6 +60,7 @@ import type { CriterionFinding, DiagnosticData, FaceRecords, Mesh, TessellationR
 import { CHECK, TARGETS, checkSplitOf, faceNeighbours, fansOf, hasCode, KeyIndex, mergedIndices, MESH_PROFILES,
   splitByPosition, tessellateScene, weld } from '../packages/cad-scene/src/index.ts';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
+import { wideIndices } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, judgeHere, plantedPart, plantVerdict, repoDir,
@@ -353,7 +354,7 @@ function faceTriangles(m: TessellationResult | Mesh): Map<number, number[]> {
  * a triangle added at its first triangle's first corner, its other corners two new vertices (PLANT=pinch).
  */
 function classVertices(r: TessellationResult | Mesh, pinch = false, merged = mergedOf(r)): number {
-  let nv = r.positions.length / 3, ix = merged;
+  let nv = r.positions!.length / 3, ix = merged;
   if (pinch && merged.length >= 3) {
     ix = new Uint32Array(merged.length + 3);
     ix.set(merged), ix[merged.length] = merged[0]!, ix[merged.length + 1] = nv, ix[merged.length + 2] = nv + 1;
@@ -364,7 +365,9 @@ function classVertices(r: TessellationResult | Mesh, pinch = false, merged = mer
 
 /** A mesh's merged indices by its classes (by position and fan where it has none). */
 function mergedOf(r: TessellationResult | Mesh): Uint32Array {
-  return mergedIndices(r.splitOfBy ? r : { ...splitByPosition(r.positions, r.indices), indices: r.indices });
+  const ix = wideIndices(r);
+  return mergedIndices(r.splitOfBy ? { splitOf: r.splitOf, splitOfBy: r.splitOfBy, indices: ix }
+    : { ...splitByPosition(r.positions!, ix), indices: ix });
 }
 
 /** Where an edge paired by position lies when the classes keep its two uses apart. */
@@ -420,7 +423,7 @@ export function topologyCounts(topo: Uint32Array, pos: Uint32Array, starts: Uint
 
 /** A mesh's closed shells, welded: their triangles, each one's face, and the welded vertices' positions. */
 function welded(r: TessellationResult | Mesh, d: BrepData, tris: Map<number, number[]>) {
-  const pos = r.positions, idx = r.indices;
+  const pos = r.positions!, idx = r.indices;
   const key = new Map<string, number>(), weld = new Int32Array(pos.length / 3), at: V3[] = [];
   for (let i = 0; i < weld.length; i++) {
     const k = `${pos[3 * i]},${pos[3 * i + 1]},${pos[3 * i + 2]}`;
@@ -482,7 +485,7 @@ function topologySection(T: Tallies, B: PerBackend, where: string, r: Tessellati
   const by = r.splitOfBy ?? 'unknown';
   B.splitBy[by] = (B.splitBy[by] ?? 0) + 1;
   B.splitBytes += r.splitOf?.byteLength ?? 0;
-  B.meshBytes += r.positions.byteLength + (r.normals?.byteLength ?? 0) + r.indices.byteLength;
+  B.meshBytes += r.positions!.byteLength + (r.normals?.byteLength ?? 0) + r.indices.byteLength;
   if (!r.splitOfBy) return;
   // (The closed shells' triangles: each one's first corner and face.)
   let n = 0;
@@ -503,12 +506,13 @@ function topologySection(T: Tallies, B: PerBackend, where: string, r: Tessellati
     for (let k = 0; k < pos.length; k++) pos[k] = remap[r.indices[k]!]!;
     return topologyCounts(m, pos, starts, faces, near);
   };
-  const c = counts(merged, r.positions);
+  const c = counts(merged, r.positions!);
   const differ = (splitOf: Uint32Array | undefined, positions: Float32Array) => checkSplitOf({ splitOf,
     splitOfBy: r.splitOfBy, positions }).reduce((a, p) => a + (p.kind === 'positionDiffers' ? p.count : 0), 0);
-  const nd = differ(r.splitOf, r.positions);
+  const nd = differ(r.splitOf, r.positions!);
   if (nd) B.differParts++, B.differVertices += nd;
-  const kinds = new Set(checkSplitOf(r).filter((p) => p.kind !== 'positionDiffers').map((p) => p.kind));
+  const kinds = new Set(checkSplitOf({ ...r, positions: r.positions! }).filter((p) => p.kind !== 'positionDiffers')
+    .map((p) => p.kind));
   for (const k of kinds) B.invalid[k] = (B.invalid[k] ?? 0) + 1;
   const kind = c.closedByTopology ? (c.closedByPosition ? 'both' : 'topologyOnly')
     : c.closedByPosition ? 'positionOnly' : 'neither';
@@ -538,12 +542,12 @@ function topologySection(T: Tallies, B: PerBackend, where: string, r: Tessellati
     s[v] = v;
     const m = new Uint32Array(r.indices.length);
     for (let k = 0; k < m.length; k++) m[k] = s[r.indices[k]!]!;
-    const p = counts(m, r.positions);
+    const p = counts(m, r.positions!);
     const sum = (x: typeof c) => UNPAIRED.reduce((a, k) => a + x.unpaired[k], 0);
     caught = sum(p) > total;
     if (!caught) T.plantedMissed.push(`${where}: unpair of ${v} (class ${rep0}) not seen`);
   } else {
-    const positions = r.positions.slice(), bits = new Uint32Array(positions.buffer);
+    const positions = r.positions!.slice(), bits = new Uint32Array(positions.buffer);
     bits[3 * v]!++;
     caught = differ(r.splitOf, positions) > nd;
     if (!caught) T.plantedMissed.push(`${where}: move of ${v} not seen`);

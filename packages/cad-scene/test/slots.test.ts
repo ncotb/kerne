@@ -160,7 +160,7 @@ test('sceneProblems: tessParams on every tessellated mesh, maybe on a file mesh,
 
 test('scalePart: file meshes and slots scaled, a mesh held in several places scaled once', () => {
   const file = tri('file'), made = tri('tessellated');
-  file.positions.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  file.positions!.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const part: Part = { ...sceneOf().parts[0]!, meshesFromFile: [file], meshForRendering: made,
     meshForAnalysis: made, meshForExport: file };
   scalePart(part, 25.4);
@@ -168,13 +168,13 @@ test('scalePart: file meshes and slots scaled, a mesh held in several places sca
   assert.notEqual(part.meshForRendering, made);
   assert.equal(part.meshesFromFile![0], part.meshForExport);
   assert.notEqual(part.meshForExport, file);
-  assert.deepEqual([...part.meshForExport!.positions.slice(0, 3)], [Math.fround(25.4), 0, 0]);
+  assert.deepEqual([...part.meshForExport!.positions!.slice(0, 3)], [Math.fround(25.4), 0, 0]);
   assert.deepEqual(sceneProblems({ ...sceneOf(), parts: [part] }), []);
 });
 
 test('rigidPlacements: a mirrored part\'s copy has its file meshes and slots mirrored together', () => {
   const file = tri('file'), made = tri('tessellated');
-  file.positions.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  file.positions!.set([1, 0, 0, 0, 1, 0, 0, 0, 1]);
   const part: Part = { ...sceneOf().parts[0]!, meshesFromFile: [file], meshForRendering: made,
     meshForAnalysis: made, meshForExport: file };
   delete part.brep;
@@ -187,6 +187,6 @@ test('rigidPlacements: a mirrored part\'s copy has its file meshes and slots mir
   assert.notEqual(copy.meshForRendering, made);
   assert.equal(copy.meshesFromFile![0], copy.meshForExport);
   // (The stretch baked: a mirror, its axis rigidPart's choice, so the positions differ from the file's.)
-  assert.notDeepEqual([...copy.meshForExport!.positions], [...file.positions]);
+  assert.notDeepEqual([...copy.meshForExport!.positions!], [...file.positions!]);
   assert.deepEqual(sceneProblems(scene), []);
 });

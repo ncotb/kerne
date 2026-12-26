@@ -13,6 +13,7 @@
 import fs from 'node:fs';
 import { meshDeflections, exportView, identity, multiply, partInstances, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
+import { wideIndices } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { cachedMesher, reportMeshCache } from './mesh-cache.ts';
@@ -122,10 +123,10 @@ export const check: FileCheck<undefined, Tallies> = {
       const expected: string[] = [];
       for (const r of mesh.faces) {
         const m = (r.source === null ? undefined : pi.faceMaterials.get(r.source)) ?? pi.material;
-        for (let i = r.start; i < r.start + r.count; i += 3) expected.push(tri(mesh.indices, i, m));
+        for (let i = r.start; i < r.start + r.count; i += 3) expected.push(tri(wideIndices(mesh), i, m));
       }
       if (!mesh.faces.length) for (let i = 0; i < mesh.indices.length; i += 3) expected.push(
-        tri(mesh.indices, i, pi.material));
+        tri(wideIndices(mesh), i, pi.material));
       const actual: string[] = [];
       let at = 0;
       for (const g of look.groups) {

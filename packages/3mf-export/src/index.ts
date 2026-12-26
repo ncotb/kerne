@@ -24,10 +24,10 @@
 // The model part is written and compressed in pieces, so its size isn't bound by the longest string V8 allows.
 
 import { Zip, ZipDeflate, strToU8 } from 'fflate';
-import { assertRigid, coded, drain, float32Text, identity, manifoldProblems, multiply, paced, partExtras,
-  partInstances, placedName, placementJson, representative, sceneJson, standardMetadata, weld, type Diagnostic,
-  type ExportNode, type ExportPart, type ExportView, type Look, type ManifoldProblem,
-  type Mat4, type Mesh, type PropertyValue, type Scene, type SourceId, type Vec3 } from '@ncotb/cad-scene';
+import { assertRigid, coded, type Diagnostic, drain, type ExportNode, type ExportPart, type ExportView, float32Text,
+  floatPositions, identity, type Look, type ManifoldProblem, manifoldProblems, type Mat4, type Mesh, multiply, paced,
+  partExtras, partInstances, placedName, placementJson, type PropertyValue, representative, type Scene, sceneJson,
+  type SourceId, standardMetadata, type Vec3, weld } from '@ncotb/cad-scene';
 
 /** How `threemf` writes a scene; every option has a default. */
 export interface ThreeMfOptions {
@@ -144,7 +144,7 @@ interface Solid {
  * their representatives come: each vertex's new index, and the classes' positions.
  */
 function byClasses(mesh: Mesh): { remap: Uint32Array; positions: Float32Array } {
-  const n = mesh.positions.length / 3, remap = new Uint32Array(n);
+  const p = floatPositions(mesh), n = p.length / 3, remap = new Uint32Array(n);
   let count = 0;
   for (let v = 0; v < n; v++) {
     const r = representative(mesh, v);
@@ -152,7 +152,7 @@ function byClasses(mesh: Mesh): { remap: Uint32Array; positions: Float32Array } 
   }
   const positions = new Float32Array(3 * count);
   for (let v = 0; v < n; v++) {
-    if (representative(mesh, v) === v) positions.set(mesh.positions.subarray(3 * v, 3 * v + 3), 3 * remap[v]!);
+    if (representative(mesh, v) === v) positions.set(p.subarray(3 * v, 3 * v + 3), 3 * remap[v]!);
   }
   return { remap, positions };
 }
@@ -392,7 +392,7 @@ class Writer {
   private solid(mesh: Mesh): Solid {
     let s = this.solids.get(mesh);
     if (s) return s;
-    const { remap, positions } = mesh.splitOfBy === 'topology' ? byClasses(mesh) : weld(mesh.positions);
+    const { remap, positions } = mesh.splitOfBy === 'topology' ? byClasses(mesh) : weld(floatPositions(mesh));
     if (mesh.splitOfBy !== 'topology') this.welded++;
     const kept: number[] = [];
     let degenerate = 0;

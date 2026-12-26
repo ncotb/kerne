@@ -46,7 +46,7 @@ test('chordBulge: a hole\'s chords cut into it by the segments between them and 
   }
   // Only the face's own ranges count: another face's triangles beside them change nothing.
   const m = plateMesh(), other = plateMesh([0, 0, -1], 11);
-  const both: Mesh = { origin: [0, 0, 0], positions: Float32Array.from([...m.positions, ...other.positions]),
+  const both: Mesh = { origin: [0, 0, 0], positions: Float32Array.from([...m.positions!, ...other.positions!]),
     indices: Uint32Array.from([...m.indices, ...Array.from(other.indices, (i) => i + 2 * N)]),
     faces: [m.faces[0]!, { source: 11, start: m.indices.length, count: other.indices.length }] };
   assert.equal(chordBulge(d, both, 10), b);
@@ -150,7 +150,7 @@ test('badFaces judges a face over its area by its chords\' bulge where the model
   // The plate with its square's ring of points lifted 3.5 out of the plane: its facets tilt, the mesh 18 % (57 mm^2)
   // over the face's area. At a deflection of 1, d x P (111 mm^2) hides that; the hole's bulge (2 mm^2) doesn't.
   const d = plate(), m = plateMesh();
-  const positions = Float32Array.from(m.positions, (x, i) => (i % 6 === 5 ? 3.5 : x));
+  const positions = Float32Array.from(m.positions!, (x, i) => (i % 6 === 5 ? 3.5 : x));
   const r = { origin: m.origin, positions, indices: m.indices, faces: [{ entityId: 10, start: 0,
     count: m.indices.length }], diagnostics: [] } as never;
   assert.equal(badFaces(r, d, 1).get(10), 'excess');

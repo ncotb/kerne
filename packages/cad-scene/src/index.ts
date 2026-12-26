@@ -93,6 +93,8 @@ export { checkSplitOf, classesByPosition, faceNeighbours, fansOf, mergedIndices,
 export { dequantizePositions, dropCollapsed, firstUseOrder, GRID_FRACTION, gridAdmits, gridError, narrowIndices,
   octDecode, octEncode, permuteVertices, positionGrid, type Quantization, quantizePositions, renumberIndices,
   reorderForCache } from './thin.ts';
+export { fatMesh, floatNormals, floatPositions, type PlainMesh, thinMesh, type ThinOptions, vertexCount,
+  wideIndices } from './thin-mesh.ts';
 export { exportView, placedName, pruneView, type ExportBare, type ExportNode, type ExportPart, type ExportView,
   type ExportViewOptions, type Look } from './export.ts';
 export { closeTransforms, isOurTree, MM_Z_UP, propertiesFrom, sceneFromTree, type TreeExtras, type TreeMaterial,

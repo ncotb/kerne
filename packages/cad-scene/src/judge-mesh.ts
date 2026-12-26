@@ -8,6 +8,7 @@
 import { type BrepData, openBrep } from '@ncotb/cad-brep';
 import { oracleMeasures } from './area-oracle.ts';
 import type { Diagnostic, Mesh } from './scene.ts';
+import type { PlainMesh } from './thin-mesh.ts';
 import { shellDefects } from './manifold.ts';
 import { sourceBrepHash } from './brep-hash.ts';
 import { faceRecords, partSizeHere, recordAcross } from './records.ts';
@@ -19,9 +20,9 @@ export interface JudgeMeshRequest {
   model?: Uint8Array;
   /** The model's analysis buffer (cad-brep's analysis-layout.ts), where it has one: the area oracle reads it. */
   analysis?: Uint8Array;
-  /** The mesh: its faces' `source` the model's face ids. */
-  mesh: Pick<Mesh, 'origin' | 'positions' | 'normals' | 'indices' | 'faces' | 'edges' | 'edgePositions' | 'splitOf'
-    | 'splitOfBy'>;
+  /** The mesh, with plain arrays (fatMesh): its faces' `source` the model's face ids. */
+  mesh: Pick<PlainMesh, 'origin' | 'positions' | 'normals' | 'indices' | 'faces' | 'edges' | 'edgePositions'
+    | 'splitOf' | 'splitOfBy'>;
   /**
    * The linear deflection the records are measured at (crit-area's slack for the chords' bulge, as for a backend's
    * mesh its request's): the mesh's own (`Mesh.tessParams`) where it has one, else the one in effect.

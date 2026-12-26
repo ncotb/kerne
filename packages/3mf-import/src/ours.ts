@@ -5,8 +5,9 @@
 // hold stays lost: faces are by colour (cad-scene's buildMesh), and there are no edges, curves or points. Our files
 // without extras are read as anyone's.
 
-import { identity, multiply, sceneFromTree, type Diagnostic, type Mat4, type Properties, type Scene,
-  type TreeExtras, type TreeMaterial, type TreeMesh, type TreeNode } from '@ncotb/cad-scene';
+import { type Diagnostic, floatNormals, floatPositions, identity, type Mat4, multiply, type Properties, type Scene,
+  sceneFromTree, type TreeExtras, type TreeMaterial, type TreeMesh, type TreeNode, wideIndices }
+  from '@ncotb/cad-scene';
 import type { Warn } from './index.ts';
 import type { ModelFile, ObjectDef } from './model.ts';
 
@@ -68,8 +69,9 @@ export function oursFromTree(root: ModelFile, world: (item: number) => { object:
         ...(typeof index === 'number' ? { index } : {}) } : undefined;
       return { start: f.start, count: f.count, ...(material ? { material } : {}) };
     });
-    return [{ key: `${o.id}`, mode: 'triangles', positions: mesh.positions, normals: mesh.normals,
-      indices: mesh.indices, ...mesh.splitOf ? { splitOf: mesh.splitOf } : {},
+    const normals = floatNormals(mesh);
+    return [{ key: `${o.id}`, mode: 'triangles', positions: floatPositions(mesh), ...normals ? { normals } : {},
+      indices: wideIndices(mesh), ...mesh.splitOf ? { splitOf: mesh.splitOf } : {},
       ...mesh.splitOfBy ? { splitOfBy: mesh.splitOfBy } : {}, groups,
       extras: { faces: mesh.faces.map((f) => ({ source: f.source, start: f.start, count: f.count })) } }];
   };

@@ -109,7 +109,7 @@ test('read back by stl-import: the same triangles, binary and ASCII', () => {
     const m = back.parts[0]!.meshesFromFile![0]!;
     const got: number[][][] = [];
     for (let t = 0; t < m.indices.length; t += 3) {
-      got.push([0, 1, 2].map((k) => [0, 1, 2].map((j) => m.positions[3 * m.indices[t + k]! + j]! + m.origin[j]!)));
+      got.push([0, 1, 2].map((k) => [0, 1, 2].map((j) => m.positions![3 * m.indices[t + k]! + j]! + m.origin[j]!)));
     }
     assert.deepEqual(got, [ROOT, LEFT, TURNED], encoding);
   }

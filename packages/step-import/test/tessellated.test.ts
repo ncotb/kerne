@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exportView, hasCode, partInstances, topologyProblems, validate, type Mesh, type Scene }
+import { exportView, fatMesh, hasCode, partInstances, topologyProblems, validate, type Mesh, type Scene }
   from '@ncotb/cad-scene';
 import { parseStep } from '@ncotb/step-parser';
 import { importStep } from '../src/index.ts';
@@ -48,8 +48,8 @@ function triangles(scene: Scene, part: number | string = 0) {
   const pi = [...partInstances(scene)].find((x) => x.part === part)!;
   const m = scene.parts[part]!.meshesFromFile![0]!, t = pi.transform;
   const at = (v: number) => {
-    const x = m.positions[v * 3]! + m.origin[0], y = m.positions[v * 3 + 1]! + m.origin[1];
-    const z = m.positions[v * 3 + 2]! + m.origin[2];
+    const x = m.positions![v * 3]! + m.origin[0], y = m.positions![v * 3 + 1]! + m.origin[1];
+    const z = m.positions![v * 3 + 2]! + m.origin[2];
     // (+ 0: no -0.)
     return [0, 1, 2].map((k) => Math.round((t[k]! * x + t[4 + k]! * y + t[8 + k]! * z + t[12 + k]!) * 1e6) / 1e6 + 0);
   };
@@ -125,7 +125,7 @@ test('a tessellated solid: faces by id, wound as Part 42 says (strips, fans), no
     const s = 1 / Math.sqrt(3);
     assert.deepEqual(nAt(3), [s, s, s].map((x) => Math.round(x * 1e6) / 1e6));
     // Each face's three corners its own vertices; the six edges shared, none free.
-    assert.equal(m.positions.length, 4 * 3 * 3);
+    assert.equal(m.positions!.length, 4 * 3 * 3);
     assert.equal(segments(m, 'shared'), 6);
     assert.equal(segments(m, 'free'), 0);
     // The derived edges, no entity of the file's: no ids (not referable); the counter above the file's largest #.
@@ -133,12 +133,12 @@ test('a tessellated solid: faces by id, wound as Part 42 says (strips, fans), no
     assert.equal(part.nextId, 301);
     // Which vertices are one point, by position (the tetrahedron's 4 corners, each three faces' vertices): each its
     // least vertex at that position; closed so.
-    const at = (v: number) => Array.from(m.positions.subarray(3 * v, 3 * v + 3)).join();
+    const at = (v: number) => Array.from(m.positions!.subarray(3 * v, 3 * v + 3)).join();
     const least = new Map<string, number>();
     for (let v = 0; v < 12; v++) if (!least.has(at(v))) least.set(at(v), v);
     assert.deepEqual([m.splitOfBy, least.size], ['position', 4]);
     assert.deepEqual(Array.from(m.splitOf!), Array.from({ length: 12 }, (_, v) => least.get(at(v))));
-    assert.deepEqual(topologyProblems(m), { by: 'position', problems: [] });
+    assert.deepEqual(topologyProblems(fatMesh(m)), { by: 'position', problems: [] });
   });
 
 test('strips alternate, fans turn about their first point, repeated corners skipped; a shell says closed or not',
