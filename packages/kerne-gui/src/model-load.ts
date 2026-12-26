@@ -12,9 +12,9 @@
 
 import { openAnalysis, openBrep } from '@ncotb/cad-brep';
 import { chooseFileMeshes, floatPositions, judgeFileMeshes, measureScene, partFeed, partInstances, poolJudge,
-  poolMeasurer, poolTidier, tessellateScene, workTimes, type Diagnostic, type Measures, type Mesh, type Part,
-  type Scene, type SceneBounds, TARGETS, type TargetName, type TessellationParameters, tessellationParameters,
-  type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
+  poolMeasurer, poolThinner, poolTidier, tessellateScene, workTimes, type Diagnostic, type Measures, type Mesh,
+  type Part, type Scene, type SceneBounds, TARGETS, type TargetName, type TessellationParameters,
+  tessellationParameters, type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
 import { healScene, type PartHealer, poolHealer } from '@ncotb/cad-heal';
 import { type KernePoolBase, poolTriage } from '@ncotb/kerne-workers/browser';
 import type { GltfImportOptions } from '@ncotb/gltf-import';
@@ -685,6 +685,8 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
     // (Each part's join, fill and orientation in the pool, not here, where they'd hold every worker idle; one that
     // fails there fails the part.)
     tidier: poolTidier(pool, TIDY_MODULE),
+    // (Each mesh made thin in the pool too, its work growing with the part.)
+    thinner: poolThinner(pool, TIDY_MODULE),
     // (Each part triaged in the pool too, where crit-triangles' expected counts can be made: tess-kerne is there.)
     triage,
     onPart: (part, kept) => {
@@ -796,7 +798,8 @@ export async function chooseExportMeshes(scene: Scene, settings: TessellationSet
     const r = await tessellateScene(scene, tess, { ...deflectionsOf(settings), ...(min !== undefined
       ? { minAngle: min } : {}), target: limits.target, keepFailingFaces: keepsFailing(settings),
     ...thinOf({ ...settings, target: limits.target }), edges: true,
-    concurrency: n, parts: rest, order: 'cached', forExport: true, tidier: poolTidier(pool, TIDY_MODULE), triage,
+    concurrency: n, parts: rest, order: 'cached', forExport: true, tidier: poolTidier(pool, TIDY_MODULE),
+    thinner: poolThinner(pool, TIDY_MODULE), triage,
     onPart: () => progress?.(++done, rest.length) });
     pushAll(said, r.diagnostics);
     for (const i of rest) {

@@ -150,7 +150,7 @@ export { TARGET_NAMES };
 /** The default target, and an older recording's (from before there was one). */
 export const TARGET: TargetName = 'rendering';
 
-/** cad-scene's module in the pool's workers: the key the viewer's tess-worker.ts gives it (for its tidyJob). */
+/** cad-scene's module in the pool's workers: the key the viewer's tess-worker.ts gives it (its tidyJob, thinJob). */
 export const TIDY_MODULE = '@ncotb/cad-scene';
 
 /** kerne-workers' triage job in the pool's workers: the key tess-worker.ts gives it (poolTriage's module). */
