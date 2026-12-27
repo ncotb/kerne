@@ -269,6 +269,8 @@ export class NodeModel {
   private reveals = false;
   /** Whether B-rep parts' mesh-made edges are drawn (Settings' Mesh-made edges: setMeshMadeEdges). */
   private meshMade = false;
+  /** A change is being planned (`plan`): the overrides change, nothing is drawn. */
+  private planning = false;
 
   constructor(root: THREE.Object3D, looks?: Looks) {
     this.looks = looks;
@@ -781,6 +783,7 @@ export class NodeModel {
 
   /** These parts drawn again; every part, if whether anything is revealed changed (every ghost changes). */
   private apply(parts: Iterable<number>): void {
+    if (this.planning) return;
     const was = this.reveals;
     this.reveals = this.nodes.some((n) => n.override?.reveal === true ||
       [...n.detailOverrides?.values() ?? []].some((o) => o.reveal === true));
@@ -809,6 +812,90 @@ export class NodeModel {
   showAll(): void {
     this.clearAll('hidden');
     this.applyAll();
+  }
+
+  /**
+   * What a change of the overrides would change, without making it: each node (by path) whose override would
+   * differ, with the override it would have (null: none). `change` runs on this model as it would for real (what it
+   * returns or sets outside is as real), then the overrides are put back; nothing is drawn. `applyChanges` makes the
+   * changes.
+   */
+  plan(change: (model: NodeModel) => void): [string, AppearanceOverride | null][] {
+    type Kept = { override?: AppearanceOverride; detail?: Map<string, AppearanceOverride> };
+    const before = new Map<number, Kept>();
+    for (const n of this.nodes) {
+      if (n.override || n.detailOverrides?.size) {
+        before.set(n.id, { ...(n.override ? { override: n.override } : {}),
+          ...(n.detailOverrides?.size ? { detail: new Map(n.detailOverrides) } : {}) });
+      }
+    }
+    const text = (o: AppearanceOverride | undefined) => (o ? JSON.stringify(Object.entries(o).sort(([a], [b]) =>
+      (a < b ? -1 : 1))) : '');
+    const out: [string, AppearanceOverride | null][] = [];
+    this.planning = true;
+    try {
+      change(this);
+      for (const n of this.nodes) {
+        const was = before.get(n.id);
+        if (!was && !n.override && !n.detailOverrides?.size) continue;
+        if (text(was?.override) !== text(n.override)) out.push([this.pathOf(n.id), n.override ?? null]);
+        const rels = new Set([...was?.detail?.keys() ?? [], ...n.detailOverrides?.keys() ?? []]);
+        for (const rel of [...rels].sort()) {
+          const a = was?.detail?.get(rel), b = n.detailOverrides?.get(rel);
+          if (text(a) !== text(b)) out.push([`${this.pathOf(n.id)}/${rel}`, b ?? null]);
+        }
+      }
+    } finally {
+      for (const n of this.nodes) {
+        const was = before.get(n.id);
+        if (was?.override) n.override = was.override;
+        else delete n.override;
+        if (was?.detail) n.detailOverrides = was.detail;
+        else delete n.detailOverrides;
+      }
+      this.planning = false;
+    }
+    return out;
+  }
+
+  /**
+   * Overrides set exactly, each node's whole override as given (null: none), and what they change drawn. A path
+   * below a part names its detail by its form, as `setOverrides` reads it. Returns the paths that name nothing.
+   */
+  applyChanges(changes: readonly (readonly [string, AppearanceOverride | null])[]): string[] {
+    const missing: string[] = [], parts = new Set<number>();
+    for (const [path, o] of changes) {
+      const id = this.find(path);
+      if (id !== undefined) {
+        this.put(id, o ?? {});
+        this.partsUnder(id, parts);
+        continue;
+      }
+      const at = this.detailAt(path);
+      if (!at) {
+        missing.push(path);
+        continue;
+      }
+      const map = (this.nodes[at.part]!.detailOverrides ??= new Map());
+      if (o && Object.keys(o).length) map.set(at.rel, { ...o });
+      else map.delete(at.rel);
+      parts.add(at.part);
+    }
+    this.apply(parts);
+    return missing;
+  }
+
+  /** A path's part and its detail's path below it, where it names a detail (made or not) of a part. */
+  private detailAt(path: string): { part: number; rel: string } | undefined {
+    const segs = path.split('/');
+    for (let i = segs.length - 1; i > 0; i--) {
+      const p = this.find(segs.slice(0, i).join('/'));
+      if (p !== undefined && this.nodes[p]!.kind === 'part') {
+        const rel = legacyDetail(segs.slice(i).join('/'));
+        return DETAIL_PATH.test(rel) ? { part: p, rel } : undefined;
+      }
+    }
+    return undefined;
   }
 
   /** Every override, by path, in node order (a part's detail after it, by its path below it). */
@@ -871,6 +958,7 @@ export class NodeModel {
   }
 
   private applyAll(): void {
+    if (this.planning) return;
     this.reveals = this.nodes.some((n) => n.override?.reveal === true ||
       [...n.detailOverrides?.values() ?? []].some((o) => o.reveal === true));
     for (const n of this.nodes) if (n.kind === 'part') this.applyPart(n.id);
