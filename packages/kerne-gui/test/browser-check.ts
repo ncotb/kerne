@@ -15486,8 +15486,14 @@ await check('STL and OBJ', async () => {
 await check('import choices', async () => {
   const look = `(async () => { await cadViewer.idle();
     const dirs = new Set();
-    viewer.root.traverse((o) => { const n = o.isMesh && o.geometry.attributes.normal;
-      if (n) for (let i = 0; i < n.count; i++) dirs.add([n.getX(i), n.getY(i), n.getZ(i)].map((c) => c.toFixed(3)).join()); });
+    // (Compact normals are two components a vertex in their own attribute: distinct ones are distinct directions.)
+    viewer.root.traverse((o) => { if (!o.isMesh) return;
+      for (const n of [o.geometry.attributes.normal, o.geometry.attributes.octNormal]) {
+        if (!n) continue;
+        for (let i = 0; i < n.count; i++) {
+          dirs.add([n.getX(i), n.getY(i), n.itemSize > 2 ? n.getZ(i) : 0].map((c) => c.toFixed(3)).join());
+        }
+      } });
     return { triangles: viewer.stats().triangles, normals: dirs.size, crease: viewer.settings.creaseAngle,
       drop: viewer.settings.dropDegenerate }; })()`;
   const open = `(async () => { await cadViewer.ready;
@@ -15822,7 +15828,7 @@ await check('parity with kerne-cli: the copied command', async () => {
   const j = JSON.stringify(results);
   // (Each choice in its command.)
   const asked = [/--gltf-compression none --target manufacturing --failing-parts write/, /--3mf-colorgroup --unit cm/,
-    /--obj-up z/, /--stl-ascii/, /--no-oct-normals --no-quantize-positions/, /--no-oct-normals/];
+    /--obj-up z/, /--stl-ascii/, /--no-quantize-positions(?= ).* --no-oct-normals/, /--no-oct-normals/];
   expect(!/--no-quantize-positions/.test(results[5]?.command ?? '') && !results.slice(0, 4).some((x) =>
     /--no-oct|--no-quantize/.test(x.command)), `the thin options only where off and they apply: ${j}`);
   expect(results.length === 6 && results.every((x, k) => asked[k]!.test(x.command) && /--profile coarse/.test(x.command)
