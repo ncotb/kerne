@@ -28,9 +28,12 @@ export type ServerMessage =
 export interface BlobStore {
   /**
    * Bytes kept, to be fetched by the hash returned (SHA-256, hex); `kind` says what they are (`mesh`, `model`, ...)
-   * for whoever encodes them. The same bytes give the same hash, kept once.
+   * for whoever encodes them. The same bytes give the same hash, kept once. With `hash`, the caller has computed it
+   * and vouches for it (a pipeline in a worker thread, so the host's thread neither hashes nor copies a large array):
+   * the store takes it as given and keeps the bytes as they are, which are its own (the caller keeps no view of them).
+   * A hash is trusted only from the host's own code, never from a client.
    */
-  put(bytes: Uint8Array, kind: string): Promise<string>;
+  put(bytes: Uint8Array, kind: string, hash?: string): Promise<string>;
 }
 
 /** What a host gives the work it starts. */
