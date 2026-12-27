@@ -2,7 +2,8 @@
 // sessions, that a client joining at any point holds what one that saw every event holds, and what the server does.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyEvent, digest, isRefusal, isRefused, parseCommand, REFUSAL_MESSAGES, refusal, Replica, Session, type Accepted,
+import { applyEvent, digest, isRefusal, isRefused, parseCommand, REFUSAL_MESSAGES, refusal, Replica, Session,
+  type Accepted,
   type Command, type Json, type SessionEvent, type Shared } from '../src/index.ts';
 
 /** A state as plain data, written without the package's own digest or canonical text. */
