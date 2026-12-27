@@ -8,7 +8,7 @@ import { defaultFixes, defaultSettings } from '../src/tessellation.ts';
 
 const settings = defaultSettings('medium');
 const read = { heal: settings.heal, healFixes: defaultFixes(), healFit: settings.healFit, dropDegenerate: true,
-  repairNestedEdges: true, creaseAngle: 30 };
+  repairNestedEdges: true, creaseAngle: 30, octNormals: true };
 const base = (over: Partial<CommandInput> = {}): CommandInput => ({ file: 'm.stp', output: 'm.glb',
   request: { ...DEFAULT_EXPORT }, meshing: exportMeshingOf(settings, 'glb'), read, ...over });
 const opts = (x: CommandInput) => cliCommand(x).slice(5);
@@ -56,6 +56,14 @@ test('cliCommand: the meshing, healing and reading options with B-rep input; wit
   assert.deepEqual(opts(base({ file: 'm.stl', meshing, read: healed, encoding: 'gbk' })), ['--target', 'analysis',
     '--no-drop-degenerate', '--crease-angle', '45']);
   assert.deepEqual(opts(base({ file: 'm.glb', read: healed })), ['--no-drop-degenerate']);
+  // Compact normals off: one flag, for a file's meshes as read (any input) or the B-rep's as meshed, or both.
+  const plain = { ...exportMeshingOf(settings, 'glb'), octNormals: false };
+  assert.deepEqual(opts(base({ file: 'm.glb', read: { ...read, octNormals: false } })), ['--no-oct-normals']);
+  assert.deepEqual(opts(base({ meshing: plain })), ['--no-oct-normals']);
+  assert.deepEqual(opts(base({ meshing: plain, read: { ...read, octNormals: false } })), ['--no-oct-normals']);
+  assert.deepEqual(opts(base({ read: { ...read, octNormals: false } })), ['--no-oct-normals']);
+  // (A mesh file isn't meshed: the export's meshing alone says nothing of its normals.)
+  assert.deepEqual(opts(base({ file: 'm.glb', meshing: plain })), []);
   // STEP's meshes: asked for with B-rep input; from mesh input written whatever (kerne-cli's default there).
   const step = { ...DEFAULT_EXPORT, format: 'step' as const, stepMeshes: true, meshRecords: true };
   assert.deepEqual(opts(base({ output: 'm.stp', request: step, meshing: exportMeshingOf(settings, 'step') })),

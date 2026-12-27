@@ -15567,13 +15567,14 @@ await check('parity with kerne-cli: target and failing parts', async () => {
  * the model: the appearance file), on `file` opened with `query`: each `looks` set in turn (overrides by path, the
  * model's nodes as `pick` names them), each export (`format` and the dialog's choices: selects by key, `target` by
  * Meshing..., `meshingOff` the Meshing... checkboxes unticked by name, boxes by key)
- * for each. Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
+ * for each; `before`, statements run in the page once it has loaded. Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
  * (PARITY_PLANT as the other parity checks'.)
  */
 async function copiedParity(file: string, query: string, looks: string, exports: { format: string;
-  selects?: Record<string, string>; boxes?: Record<string, boolean>; meshingOff?: string[] }[]) {
+  selects?: Record<string, string>; boxes?: Record<string, boolean>; meshingOff?: string[] }[], before = '') {
   const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}${query}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
+    ${before}
     const exp = ui.controls().find((c) => c.key === 'Export...');
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const waitFor = async (f) => { for (let i = 0; i < 1200; i++) { const x = f(); if (x) return x; await frame(); } };
@@ -15733,6 +15734,30 @@ await check('parity with kerne-cli: the copied command', async () => {
   expect(results.length === 6 && results.every((x, k) => asked[k]!.test(x.command) && /--profile coarse/.test(x.command)
     && /--heal-off strayPole/.test(x.command)), `the choices in the commands: ${j}`);
   expect(results.every((x) => x.code === 0 && x.same), `the same bytes as kerne-cli's: ${j}`);
+  return undefined;
+});
+
+// A mesh file's normals as read: compact by default on both sides, and with Settings' Compact normals off (which
+// reads the file again) the command says so once, kerne-cli then reading it the same way.
+await check('parity with kerne-cli: a mesh file\'s normals as read', async () => {
+  const cases = [{ format: 'glb', selects: { compression: 'none' } }, { format: '3mf' }];
+  const on = await copiedParity('as1.glb', '', '[[]]', cases, `window.readAs = [...viewer.graph.meshes.values()]
+    .map((m) => !!m.octNormals);`);
+  const off = await copiedParity('as1.glb', '', '[[]]', cases, `{
+    const folder = ui.folders().find((f) => f.key === 'B-Rep Meshing');
+    folder.controllers.find((c) => c.key === 'Compact normals').setValue(false);
+    const model = viewer.nextLoad();
+    void ui.meshAgain();
+    for (let t = 0; t < 1200 && viewer.nextLoad() === model; t++) await new Promise((r) => setTimeout(r, 100));
+    await cadViewer.idle();
+    const meshes = [...viewer.graph.meshes.values()];
+    if (!meshes.length || meshes.some((m) => m.octNormals || !m.normals)) throw new Error('not read again plain');
+  }`);
+  const j = JSON.stringify([on, off]);
+  expect(on.length === 2 && on.every((x) => !/--no-oct-normals/.test(x.command)), `compact: no flag: ${j}`);
+  expect(off.length === 2 && off.every((x) => x.command.split('--no-oct-normals').length === 2),
+    `plain: the flag, once: ${j}`);
+  expect([...on, ...off].every((x) => x.code === 0 && x.same), `the same bytes as kerne-cli's: ${j}`);
   return undefined;
 });
 

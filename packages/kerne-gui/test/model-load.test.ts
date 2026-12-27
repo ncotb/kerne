@@ -948,6 +948,16 @@ async () => {
   const h = fake();
   await chooseExportMeshes(s, { ...DEFAULT_SETTINGS, profile: 'fine' }, 3, h.tessellation);
   assert.equal(h.requests.length, brep.length);
+  // A part without a B-rep has only its file's mesh, thin as it was read: taken whatever the export asks, the
+  // others meshed.
+  const only = brep[0]!, thin = drawn[0]!;
+  assert.ok(thin.quantizedPositions);
+  s.parts[only] = { ...s.parts[only]!, brep: undefined, meshesFromFile: [thin], meshForRendering: thin };
+  const k = fake();
+  const mixed = await chooseExportMeshes(s, { ...DEFAULT_SETTINGS, octNormals: false, quantizePositions: false }, 3,
+    k.tessellation);
+  assert.equal(mixed.meshes.get(only), thin);
+  assert.equal(k.requests.length, brep.length - 1);
 });
 
 test('healIn: each part\'s healing recorded (healingOfPart) by the time it\'s told ready, before the rest end',
