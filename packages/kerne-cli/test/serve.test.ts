@@ -425,10 +425,11 @@ test('serve: blobs past the budget go least recently used first, never one the s
     const a = await connect(s);
     a.send({ type: 'open', source: A_STP });
     const w = await p.next();
-    const put = (n: number) => w.host.blobs.put(new Uint8Array(4).fill(n), 'mesh');
+    // (The work's own puts stay pinned until it next says something: the rest go to the store as no work's.)
+    const put = (n: number) => s.blobs.put(new Uint8Array(4).fill(n), 'mesh');
     const kept = () => [1, 2, 3, 4, 5, 6].filter((n) => s.blobs.has(hashes[n]!));
     const hashes: Record<number, string> = {};
-    hashes[1] = await put(1);
+    hashes[1] = await w.host.blobs.put(new Uint8Array(4).fill(1), 'mesh');
     w.host.say({ type: 'mesh', part: 0, blobs: [hashes[1]] });
     await caughtUp(a, s);
     hashes[2] = await put(2);

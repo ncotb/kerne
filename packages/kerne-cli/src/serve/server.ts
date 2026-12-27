@@ -39,6 +39,8 @@ export interface ServeOptions {
   client?: string;
   /** The most bytes an upload may have (default 1 GiB). */
   uploadLimit?: number;
+  /** Where uploads are kept (default a new temporary directory, deleted on close; one given is kept, emptied). */
+  uploadDir?: string;
   /** The most bytes the uploads kept may have together (default 4 times uploadLimit). */
   uploadTotal?: number;
   /** How long an export's file is kept at most, in milliseconds (default 10 minutes): its user's next export ends
@@ -496,7 +498,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       req.destroy();
       return;
     }
-    uploadDir ??= await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kerne-serve-'));
+    uploadDir ??= o.uploadDir ?? await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kerne-serve-'));
     const id = randomBytes(16).toString('hex'), file = path.join(uploadDir, id);
     const out = fs.createWriteStream(file);
     let n = 0, refused: ServeRefusal | undefined;
@@ -678,7 +680,8 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       wss.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeAllConnections?.();
-      if (uploadDir) fs.rmSync(uploadDir, { recursive: true, force: true });
+      if (uploadDir && uploadDir !== o.uploadDir) fs.rmSync(uploadDir, { recursive: true, force: true });
+      else for (const u of uploads.values()) fs.rmSync(u.file, { force: true });
     },
   };
 }
