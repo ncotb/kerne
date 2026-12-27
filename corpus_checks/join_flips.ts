@@ -54,7 +54,7 @@ import { type FileCheck, runFiles } from './runner.ts';
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
   join_flips: { args: ['fine:rendering,fine:manufacturing,fine:analysis,medium:rendering,'
-      + 'medium:manufacturing,medium:analysis', 'test_corpus/demos.txt'] },
+      + 'medium:manufacturing,medium:analysis', 'test_corpus/demos.txt'], env: { IDLE_MS: '0' } },
 };
 
 const PLANT = process.env.PLANT ?? '';
