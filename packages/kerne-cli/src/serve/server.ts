@@ -46,6 +46,9 @@ export interface ServeOptions {
   /** How long an export's file is kept at most, in milliseconds (default 10 minutes): its user's next export ends
    * it sooner. */
   exportKeepMs?: number;
+  /** How long an upload no source has named yet is kept, in milliseconds (default 10 minutes): once a source names
+   * it, it's kept until none does. */
+  uploadKeepMs?: number;
   /** The most bytes of blobs kept (default a quarter of RAM). */
   blobBudget?: number;
   /** More host names the server answers to. */
@@ -83,7 +86,7 @@ export interface Server {
   readonly clients: number;
   /** The uploads kept: how many, and their bytes. */
   readonly uploads: { count: number; bytes: number };
-  /** The exports' files kept, by blob hash. */
+  /** The exports' files kept: one per user and blob hash. */
   readonly exports: number;
   /** Stops it: the clients closed, the work stopped, uploads deleted. */
   close(): Promise<void>;
@@ -96,10 +99,13 @@ interface Client {
 }
 
 /** An export's file, for the user whose client asked for it, kept until `timer` or the user's next export. */
-interface ExportFile { user: string; name: string; timer: ReturnType<typeof setTimeout> }
+interface ExportFile { user: string; hash: string; name: string; timer: ReturnType<typeof setTimeout> }
 
-/** An upload kept: its file on disk and its size. */
-interface Upload { file: string; size: number }
+/**
+ * An upload kept: its file on disk and its size; whether a source has named it yet, and until then the timer that
+ * deletes it.
+ */
+interface Upload { file: string; size: number; named: boolean; timer?: ReturnType<typeof setTimeout> }
 
 const DEFAULT_PORT = 5181;
 const LOGIN_BODY_LIMIT = 16 * 1024;
@@ -169,11 +175,16 @@ export async function startServer(o: ServeOptions): Promise<Server> {
   const host = o.host ?? '127.0.0.1', secure = !!o.tls, auth = new Auth(o.auth ?? { kind: 'none' });
   const roots = o.roots ?? [], beatMs = o.beatMs ?? 40, dropBytes = o.dropBytes ?? 64 * 2 ** 20;
   const uploadLimit = o.uploadLimit ?? 2 ** 30, uploadTotal = o.uploadTotal ?? 4 * uploadLimit;
-  const exportKeepMs = o.exportKeepMs ?? 10 * 60_000;
+  const exportKeepMs = o.exportKeepMs ?? 10 * 60_000, uploadKeepMs = o.uploadKeepMs ?? 10 * 60_000;
   const clients = new Map<string, Client>();
-  // (Exports' files by their blobs' hashes, each pinned while kept: fetched only through /export/, by the user who
-  // asked.)
+  // (Exports' files by user and blob hash (exportKey), each entry pinning its blob once while kept: fetched only
+  // through /export/, by the user who asked. Two users exporting the same bytes have an entry each.)
   const exports = new Map<string, ExportFile>();
+  const exportKey = (user: string, hash: string) => `${user}\n${hash}`;
+  const exported = (hash: string) => {
+    for (const e of exports.values()) if (e.hash === hash) return true;
+    return false;
+  };
   const uploads = new Map<string, Upload>();
   let uploadDir: string | undefined, uploadBytes = 0, uploading = 0;
   const blobs = new MemoryBlobStore(o.blobBudget ?? Math.floor(os.totalmem() / 4));
@@ -237,17 +248,30 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     releaseUploads();
   };
 
-  /** Uploads no source of the session's (open, or one an undo or redo would open) names: deleted. */
+  /**
+   * Uploads a source of the session's (open, or one an undo or redo would open) has named and none names any more:
+   * deleted. One no source has named yet is kept (its open may be on its way behind another user's command) until
+   * its timer from upload's end deletes it.
+   */
   const releaseUploads = () => {
     if (!uploads.size) return;
     const named = new Set<string>();
     for (const s of session.sources()) uploadsOf(s, named);
     for (const [id, u] of uploads) {
-      if (named.has(id)) continue;
-      uploads.delete(id);
-      uploadBytes -= u.size;
-      fs.promises.rm(u.file, { force: true }).catch(() => undefined);
+      if (named.has(id)) {
+        u.named = true;
+        if (u.timer) { clearTimeout(u.timer); u.timer = undefined; }
+      } else if (u.named) dropUpload(id);
     }
+  };
+
+  const dropUpload = (id: string) => {
+    const u = uploads.get(id);
+    if (!u) return;
+    if (u.timer) clearTimeout(u.timer);
+    uploads.delete(id);
+    uploadBytes -= u.size;
+    fs.promises.rm(u.file, { force: true }).catch(() => undefined);
   };
 
   /** A file an open's source names, read: a path in a root (checked again: the tree may have changed), an upload. */
@@ -323,13 +347,13 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     }
   };
 
-  /** An export's file let go: unpinned (the budget may take it) and no longer fetched. */
-  const dropExport = (hash: string) => {
-    const e = exports.get(hash);
+  /** An export's entry let go: its pin dropped (the budget may take the blob) and no longer fetched by its user. */
+  const dropExport = (key: string) => {
+    const e = exports.get(key);
     if (!e) return;
     clearTimeout(e.timer);
-    exports.delete(hash);
-    blobs.unpin(hash);
+    exports.delete(key);
+    blobs.unpin(e.hash);
   };
 
   /**
@@ -340,12 +364,13 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     const d = detail as { blob?: unknown; name?: unknown } | undefined;
     if (typeof d?.blob !== 'string') return undefined;
     const hash = d.blob, name = typeof d.name === 'string' ? path.basename(d.name) : 'export';
-    for (const [h, e] of exports) if (e.user === user && h !== hash) dropExport(h);
-    if (!exports.has(hash)) {
+    const key = exportKey(user, hash);
+    for (const [k, e] of exports) if (e.user === user && k !== key) dropExport(k);
+    if (!exports.has(key)) {
       blobs.pin(hash);
-      const timer = setTimeout(() => dropExport(hash), exportKeepMs);
+      const timer = setTimeout(() => dropExport(key), exportKeepMs);
       timer.unref();
-      exports.set(hash, { user, name, timer });
+      exports.set(key, { user, hash, name, timer });
     }
     const b = o.out && name && !name.startsWith('.') ? blobs.get(hash) : undefined;
     if (!b) return undefined;
@@ -527,7 +552,9 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       req.destroy();
       return;
     }
-    uploads.set(id, { file, size: n });
+    const timer = setTimeout(() => { if (!uploads.get(id)?.named) dropUpload(id); }, uploadKeepMs);
+    timer.unref();
+    uploads.set(id, { file, size: n, named: false, timer });
     uploadBytes += n;
     json(res, 200, { upload: id, size: n });
   };
@@ -597,7 +624,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     }
     if (p.startsWith('/blob/')) {
       // (An export's file isn't a blob anyone fetches: only its asker's user, by /export/.)
-      const hash = p.slice(6), b = isBlobName(hash) && !exports.has(hash) ? blobs.get(hash) : undefined;
+      const hash = p.slice(6), b = isBlobName(hash) && !exported(hash) ? blobs.get(hash) : undefined;
       if (!b) { refuse(res, 404, serveRefusal('serve.notFound', { path: p })); return; }
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(b.bytes.length),
         'Cache-Control': 'private, max-age=31536000, immutable', ETag: `"${hash}"` });
@@ -605,7 +632,8 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       return;
     }
     if (p.startsWith('/export/')) {
-      const id = p.slice(8), e = exports.get(id), b = e && e.user === user ? blobs.get(id) : undefined;
+      const id = p.slice(8), e = exports.get(exportKey(user, id));
+      const b = e ? blobs.get(id) : undefined;
       if (!e || !b) { refuse(res, 404, serveRefusal('serve.noExport', { id })); return; }
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(b.bytes.length),
         'Content-Disposition': `attachment; filename="${e.name.replace(/[^\w.-]/g, '_')}"`,
@@ -677,6 +705,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       }
       clients.clear();
       for (const e of exports.values()) clearTimeout(e.timer);
+      for (const u of uploads.values()) if (u.timer) clearTimeout(u.timer);
       wss.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeAllConnections?.();

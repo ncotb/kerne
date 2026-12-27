@@ -10,7 +10,8 @@ import type { Effect, Json, Outcome, SessionEvent, WorkHost } from '@ncotb/kerne
 import { Auth, LOGIN_WINDOW_MS } from '../src/serve/auth.ts';
 import { kerneCli } from '../src/cli.ts';
 import { resolveInRoot } from '../src/serve/roots.ts';
-import { caughtUp, connect, dir, request, root, ScriptedPipeline, server, type Client } from './serve-helpers.ts';
+import { caughtUp, connect, dir, login, request, root, ScriptedPipeline, server, type Client }
+  from './serve-helpers.ts';
 
 const events = (c: Client): SessionEvent[] => c.messages.flatMap((m) => (m.type === 'event' ? [m.event] : []));
 const ended = (c: Client) => events(c).flatMap((e) => (e.type === 'ended' ? [e] : []));
@@ -141,10 +142,61 @@ test('serve robust: an export\'s file let go after exportKeepMs, or when its use
   }
 });
 
-test('serve robust: uploads deleted once no source (open, or an undo or redo away) names them; a total bounded',
+test('serve robust: two users exporting the same bytes: an entry each, fetched by each, let go by each one\'s rule',
   async () => {
+  const { s, p } = await server({ auth: { kind: 'users', users: new Map([['ann', 'a1'], ['bob', 'b2']]) } });
+  try {
+    const ann = await login(s, 'ann', 'a1') as string, bob = await login(s, 'bob', 'b2') as string;
+    const a = await connect(s, { Cookie: ann }), b = await connect(s, { Cookie: bob });
+    a.send({ type: 'open', source: A_STP });
+    (await p.next()).end('done');
+    await a.until(() => ended(a).length === 1);
+    const exportBy = async (c: Client, n: number, bytes: number[]) => {
+      c.send({ type: 'export', request: { format: 'glb' } });
+      const ex = await p.next(n);
+      const hash = await ex.host.blobs.put(new Uint8Array(bytes), 'export');
+      ex.end('done', { blob: hash, name: 'm.glb' });
+      await a.until(() => ended(a).length === n);
+      return hash;
+    };
+    const fetchAs = async (cookie: string, hash: string) =>
+      (await request(s, `/export/${hash}`, { headers: { Cookie: cookie } })).status;
+    const same = await exportBy(a, 2, [5, 5]);
+    assert.equal(await exportBy(b, 3, [5, 5]), same);
+    assert.deepEqual([await fetchAs(ann, same), await fetchAs(bob, same), s.exports], [200, 200, 2]);
+    // Ann's next export ends hers; Bob's stays, its blob still pinned.
+    const other = await exportBy(a, 4, [6]);
+    assert.deepEqual([await fetchAs(ann, same), await fetchAs(bob, same), await fetchAs(ann, other)], [404, 200, 200]);
+    assert.ok(s.blobs.pinned(same));
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve robust: an upload no source has named yet survives other users\' commands until it\'s opened', async () => {
+  const { s, p } = await server();
+  try {
+    const a = await connect(s), b = await connect(s);
+    const id = (await uploadTo(s, 3)).body!.upload as string;
+    // Bob's command lands between Ann's upload and her open.
+    b.send({ type: 'detection', values: { angle: 12 } });
+    await b.until(() => events(b).some((e) => e.type === 'detection'));
+    assert.equal(s.uploads.count, 1);
+    a.send({ type: 'open', source: { files: [{ upload: id, name: 'u.stp' }] } });
+    await p.next();
+    await caughtUp(a, s);
+    assert.ok(!a.messages.some((m) => m.type === 'refused'));
+    assert.equal(s.uploads.count, 1);
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve robust: uploads deleted once no source (open, or an undo or redo away) names them, or never named after '
+  + 'uploadKeepMs; a total bounded', async () => {
   const kept = fs.mkdtempSync(path.join(dir, 'uploads-'));
-  const { s, p } = await server({ uploadLimit: 8, uploadTotal: 12, uploadDir: kept, session: { undoDepth: 1 } });
+  const { s, p } = await server({ uploadLimit: 8, uploadTotal: 12, uploadDir: kept, uploadKeepMs: 300,
+    session: { undoDepth: 1 } });
   const files = () => fs.readdirSync(kept).length;
   try {
     const a = await connect(s);
@@ -166,10 +218,12 @@ test('serve robust: uploads deleted once no source (open, or an undo or redo awa
       duplex: 'half' } as RequestInit);
     assert.deepEqual([streamed.status, streamed.body?.code], [413, 'serve.uploadsFull']);
     assert.deepEqual([s.uploads, files()], [{ count: 2, bytes: 11 }, 2]);
-    // Opened: named by the source; the other, named by nothing, deleted with the change.
+    // Opened: named by the source; the other, never named, kept until uploadKeepMs, then deleted.
     a.send({ type: 'open', source: { files: [{ upload: one, name: 'one.stp' }] } });
     await p.next();
     await caughtUp(a, s);
+    assert.deepEqual(s.uploads, { count: 2, bytes: 11 });
+    await a.until(() => s.uploads.count === 1, 2000);
     assert.deepEqual(s.uploads, { count: 1, bytes: 6 });
     const gone = a.send({ type: 'open', source: { files: [{ upload: two, name: 'two.stp' }] } });
     await a.until((m) => m.type === 'refused' && m.id === gone);
