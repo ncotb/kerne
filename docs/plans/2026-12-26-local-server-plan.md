@@ -11,6 +11,7 @@ Contents:
 * [What exists](#what-exists)
 * [Design](#design)
 * [Steps](#steps)
+* [Briefs](#briefs)
 * [Step 1's findings](#step-1s-findings)
 * [Decisions for the user](#decisions-for-the-user)
 * [Not in this plan](#not-in-this-plan)
@@ -183,6 +184,37 @@ Each with tests whose expectations are independent of the code, planted bugs, an
 10. **Docs and the gate:** kerne-cli's and kerne-gui's READMEs and dev notes, the session package's, `docs/testing.md`; npm test, typecheck, the browser check in dev, with `BUILD=1` and as a client.
 
 Steps 2, 4 and the server's skeleton in 5 can go in parallel once step 1 is done; 3 and 6 follow 2; 7 to 9 follow 6.
+
+## Briefs
+
+For the lanes that take a step. Each on a branch of its own from a base that holds `packages/kerne-session` (viewer-refinement, or own-tessellator once it has merged it). kerne-session is the viewer lane's: ask for what it lacks, don't change it. Choices marked provisional were made while the user was away and are theirs to change.
+
+### Step 5: `kerne-cli serve` (kerne-cli's lane)
+
+A new subcommand in `packages/kerne-cli/src/` (`serve.ts` and files beside it), with its usage, README section and tests. Nothing in kerne-gui.
+
+- **One port,** `node:http`, or `node:https` with `--cert` and `--key` or a self-signed certificate (as kerne-gui's `server/` makes for its LAN mode: move what's shared rather than copy it, and say which files). Loopback and plain http by default; `--host` opens it to the network and is then always https. `--port` (provisional default 5181).
+- **The session:** one `Session` (kerne-session). A WebSocket at `/session` by the `ws` package, pinned, `package-lock.json` committed with it. Messages are `ClientMessage` and `ServerMessage` (`kerne-session/src/wire.ts`), JSON text. On connect: `Session.join`, `welcome` to the joiner, the `joined` event to the others. Each command: `Session.command`; events to every client in order, a refusal to its sender. On close: `Session.leave`. A `beat` after 40 ms of saying nothing to a client. A client whose send buffer passes a bound (provisional 64 MB) is closed.
+- **Work:** the session's effects go to a `Pipeline` (wire.ts): `start` with a `say` that calls `Session.report` and sends its events, its result to `Session.end`; `stop`. The real pipeline is step 4's; serve takes one through its options, and its tests use a scripted one. With no pipeline given, `serve` refuses to start, saying so.
+- **Blobs:** a `BlobStore` in memory by SHA-256 (cad-scene's `sha256`), `GET /blob/<hash>` with `Cache-Control: immutable`, a memory budget (`--blob-budget`, least recently used out first, never one a part's current events name: ask the session's state). No compression yet (step 8).
+- **Static files:** the viewer's build from `--client <dir>` (provisional, until decision 9), with the cross-origin isolation headers the viewer's dev server sets; `GET /session.json` (that this is a server, its version, the user's name once logged in, the backends it has).
+- **Files:** `--root <dir>` (repeatable): `GET /roots` lists them as `scripts/content-listing.ts` lists a content root; an `open` command's source names a root and a path in it, checked as content paths are (each segment, no `.`, `..` or empty). `POST /upload` (a size limit, `--upload-limit`) answers with an id an `open` can name. An export's file: `GET /export/<id>`, for the client that asked; written on the server only under `--out`.
+- **Authentication:** none; `--password` or `--password-file`; `--user name:password` (repeatable) or `--users-file`. A login page and `POST /login` set a session cookie (HttpOnly, SameSite=Strict, Secure over https, 256 random bits, kept in memory); every route but the login checks it. Constant-time comparison; failed logins rate limited per address.
+- **Origin and Host:** the WebSocket's upgrade and every request that isn't a GET are refused unless `Origin` is the server's own and `Host` one it answers to (its addresses and names; `--allow-host` adds one), with or without authentication. Opening the network without authentication is allowed and warned of at startup.
+- **`--log <file>`:** every event as a line of JSON.
+- **Refusals** of requests carry a code in their JSON body; tests assert codes.
+- **Tests** (Node, with Node's own WebSocket client and `fetch`): events in one order to several clients; refusals; a client joining at each point of a scripted load holds the session's state (`Replica`, `digest`); a slow client dropped; beats; stale work's words dropped; each authentication mode; another origin, another host, no cookie, a stale cookie, a path outside the roots, an upload over the limit. Planted bugs, above all in the checks that refuse.
+
+### Step 4: the pipeline in Node (cad-scene's lane, in kerne-gui by these files)
+
+Not before the thin-mesh and file-mesh rounds have landed where this starts from: it moves the files they change.
+
+- **A new package** (provisional name `@ncotb/kerne-pipeline`) holding what the viewer's model worker runs, so a Node server runs the same: from `packages/kerne-gui/src/`, `model-load.ts`, the host-neutral part of `tessellation.ts` (settings, their defaults and readers; the pool and cache stay the host's to give), `export-model.ts`, `export-formats.ts`' types, `mesh-lending.ts`, `part-model.ts`, `edges.ts`' detection, `subtree.ts`, `outcomes.ts`' open errors, and `export-shown.ts`' override rules where they don't need the page. The viewer imports them from there; `model-worker.ts` stays the viewer's. Those files and their tests are the lane's to move and edit; anything else in kerne-gui only by asking.
+- **Nothing changes in the viewer's behaviour:** its unit tests pass as they are (moved with their files), and the viewer lane runs the browser check on the branch before it merges.
+- **The host gives** the pool (kerne-workers' Node or browser build), the mesh cache's store (tess-cache's Node or IndexedDB), and where modules are found; nothing in the package names a browser or Node API.
+- **A `Pipeline`** (kerne-session's `wire.ts`) over it for Node: `open` (a source: files' bytes, import choices, a sub-tree; with the session's settings, which the server passes), `mesh`, `detect`, `export`. It says the pipeline's `ModelEvent`s as `WorkEvent`s, each array-bearing field replaced by a blob's hash: a part's mesh (the slot the clients draw: the settings' target's, for now) as one blob, its B-rep model as another, its analysis not sent (the shell volumes go with its measures), found edges as a blob, the scene whole as JSON in its event. A scene's own hidden placements go in the `scene` event as `overrides` (`[path, { hidden: true }]`, by the viewer's path rules in `model.ts`, which then move too: ask).
+- **The mesh blob's format,** plain for now (codecs are step 8): a JSON header naming each array (its key in `Mesh`, element type, length) and holding everything of the mesh that isn't an array, then the arrays, aligned. `encodeMesh` and `decodeMesh` in the package, usable in a browser. Tested by round trips of thin and plain meshes, arrays compared byte for byte.
+- **Tests:** in Node, a STEP file and a GLB opened, meshed again under other settings, edges detected, exported, through the `Pipeline` with a `BlobStore` in memory; the events' order as the model worker's; every blob named in an event present; decoded meshes equal to the pipeline's own. Planted bugs.
 
 ## Step 1's findings
 
