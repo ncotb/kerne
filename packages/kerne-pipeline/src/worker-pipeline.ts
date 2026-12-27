@@ -7,7 +7,8 @@
 // the hash (BlobStore.put's third argument), so this thread neither hashes nor copies a large array; a read answered
 // with its bytes transferred; the session's state sent at each start as the snapshot the work reads (settings,
 // detection, overrides), never the live object. A stop reaches the worker, and nothing the work says after it is
-// passed on, whatever was already on its way.
+// passed on, whatever was already on its way; its end can still come late, as the worker's heavy steps (an import,
+// an export's encoding) are synchronous and see the stop only between them.
 
 import { type ResourceLimits, Worker } from 'node:worker_threads';
 import type { Effect, Json, Outcome, Override, Pipeline, WorkEvent, WorkHost } from '@ncotb/kerne-session';
