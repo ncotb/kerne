@@ -1,9 +1,9 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 6.0; speed 6016 on 1 thread, 75772 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 6.2; speed 6115 on 1 thread, 74030 on 18
 builds: kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
-files 517 (0 over 1000 MB skipped), 302 s
-part meshes with triangles 3052, triangles 8770957, vertices 6175294 (4836936 after exact welding)
-exact, by B-rep free edges: closed, free 1; closed, no free 1058; misoriented, no free 2; non-manifold, free 7; non-manifold, no free 8; open, free 1860; open, no free 116
-exact: closed 1059, open 1976, misoriented 2, non-manifold 15; degenerate triangles 4358 in 371 parts
+files 517 (0 over 1000 MB skipped), 301 s
+part meshes with triangles 3051, triangles 6793685, vertices 5185351 (3848235 after exact welding)
+exact, by B-rep free edges: closed, no free 1058; misoriented, no free 2; non-manifold, free 8; non-manifold, no free 8; open, free 1859; open, no free 116
+exact: closed 1058, open 1975, misoriented 2, non-manifold 16; degenerate triangles 4354 in 370 parts
   open, e.g.:
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 0 (small_shell): 24 boundary, 0 non-manifold edges, 2 degenerate
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 1 (big_shell): 24 boundary, 0 non-manifold edges, 0 degenerate
@@ -25,8 +25,8 @@ exact: closed 1059, open 1976, misoriented 2, non-manifold 15; degenerate triang
   misoriented, e.g.:
     gkv311-opencascade-dataset/step/trj9_ap209-mp.stp part 0 (idealized_analysis_shape): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/trj9_ap209-mp.stp part 1 (nominal_design_shape): 0 boundary, 0 non-manifold edges, 0 degenerate
-1e-7 diag, by B-rep free edges: closed, free 2; closed, no free 1058; misoriented, no free 2; non-manifold, free 7; non-manifold, no free 8; open, free 1859; open, no free 116
-1e-7 diag: closed 1060, open 1975, misoriented 2, non-manifold 15; degenerate triangles 4945 in 372 parts
+1e-7 diag, by B-rep free edges: closed, free 1; closed, no free 1058; misoriented, no free 2; non-manifold, free 8; non-manifold, no free 8; open, free 1858; open, no free 116
+1e-7 diag: closed 1059, open 1974, misoriented 2, non-manifold 16; degenerate triangles 4941 in 371 parts
   open, e.g.:
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 0 (small_shell): 24 boundary, 0 non-manifold edges, 2 degenerate
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 1 (big_shell): 24 boundary, 0 non-manifold edges, 0 degenerate
@@ -48,8 +48,8 @@ exact: closed 1059, open 1976, misoriented 2, non-manifold 15; degenerate triang
   misoriented, e.g.:
     gkv311-opencascade-dataset/step/trj9_ap209-mp.stp part 0 (idealized_analysis_shape): 0 boundary, 0 non-manifold edges, 0 degenerate
     gkv311-opencascade-dataset/step/trj9_ap209-mp.stp part 1 (nominal_design_shape): 0 boundary, 0 non-manifold edges, 0 degenerate
-1e-5 diag, by B-rep free edges: closed, free 1; closed, no free 1057; misoriented, no free 2; non-manifold, free 21; non-manifold, no free 13; open, free 1846; open, no free 112
-1e-5 diag: closed 1058, open 1958, misoriented 2, non-manifold 34; degenerate triangles 10891 in 400 parts
+1e-5 diag, by B-rep free edges: closed, free 1; closed, no free 1057; misoriented, no free 2; non-manifold, free 21; non-manifold, no free 13; open, free 1845; open, no free 112
+1e-5 diag: closed 1058, open 1957, misoriented 2, non-manifold 34; degenerate triangles 8551 in 399 parts
   open, e.g.:
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 0 (small_shell): 24 boundary, 0 non-manifold edges, 2 degenerate
     gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp part 1 (big_shell): 24 boundary, 0 non-manifold edges, 0 degenerate
