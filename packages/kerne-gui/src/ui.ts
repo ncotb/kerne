@@ -55,7 +55,7 @@ import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
 import { LocalSession } from './session-host.ts';
-import type { OverrideChange } from '@ncotb/kerne-session';
+import type { Json, OverrideChange } from '@ncotb/kerne-session';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
 import { edgeRunShown, edgeValuesShown, showEdgeDetection, type EdgeRun } from './edge-dialog.ts';
@@ -784,6 +784,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         return { cancelled: true };
       }
       const t = performance.now();
+      syncSettings();
       let gen = viewer.nextLoad();
       last = src;
       if (!keep) {
@@ -1212,6 +1213,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const setEdgeDetection = (d: EdgeDetection) => {
     viewer.edgeDetection = { ...d };
     edgeValuesShown(d);
+    sending = true;
+    try {
+      session.send({ type: 'detection', values: plain(d) });
+    } finally {
+      sending = false;
+    }
+    stepControls();
     hooks.onEvent?.({ type: 'detection', detection: { ...d } });
   };
   const runDetection = async (d: EdgeDetection, selectionOnly: boolean, on: DetectOn): Promise<EdgeRun> => {
@@ -1321,6 +1329,25 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const renderingOnly: { enable(on: boolean): unknown }[] = [];
   // (The backend before the Backend control's change: set at once, assign's, it's taken as chosen.)
   let backendWas = settings.backend, targetWas = settings.target;
+  // The page's session (session-host.ts): overrides, the selection, the meshing settings and edge detection's values
+  // change through it. `sending`: a command of this page's own is being sent, whose selection and settings it shows
+  // itself; `clearing`: the change of overrides under way clears the selection after (thenClear), so its command
+  // says so and an undo brings both back; `drafts`: the nodes (by path) a change shown without the session (a
+  // slider being dragged) has touched.
+  const plain = (x: unknown) => JSON.parse(JSON.stringify(x)) as Record<string, Json>;
+  const session = new LocalSession(plain(settings), plain(viewer.edgeDetection));
+  let sending = false, clearing = false;
+  const drafts = new Set<string>();
+  /** The settings as they stand told to the session: after a control is set, and before they're used. */
+  const syncSettings = () => {
+    sending = true;
+    try {
+      session.settings(plain(settings));
+    } finally {
+      sending = false;
+    }
+    stepControls();
+  };
   const shown = () => {
     backendWas = settings.backend;
     targetWas = settings.target;
@@ -1334,6 +1361,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     Object.assign(settings, rest);
     if (healFixes) Object.assign(settings.healFixes, healFixes);
     shown();
+    syncSettings();
   };
   // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile and its edge
   // lines (style.ts's renderFor).
@@ -1346,6 +1374,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     edgeWidth.show(look.edgeStyle === 'fat');
     restyle();
     shown();
+    syncSettings();
     // (Selected details' Auto follows the device.)
     relabelDetails();
     describe();
@@ -1465,13 +1494,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // The selection: the tree's and the 3D view's, one; highlighted, described, zoomed to.
   let selected: readonly number[] = [];
   type SelectSource = 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared';
-  // The page's session (session-host.ts): overrides and the selection change through it. `sending`: a command of
-  // this page's own is being sent, whose selection it shows itself; `clearing`: the change of overrides under way
-  // clears the selection after (thenClear), so its command says so and an undo brings both back; `drafts`: the
-  // nodes (by path) a change shown without the session (a slider being dragged) has touched.
-  const session = new LocalSession();
-  let sending = false, clearing = false;
-  const drafts = new Set<string>();
   /**
    * The node of the tree's row under the mouse, or Pick...'s list's, if any (highlighted as the 3D view's hover is).
    */
@@ -2024,15 +2046,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   /** What the session says: overrides made on the model; a selection not this page's own doing shown. */
   session.onEvent = (ev) => {
     const model = panel?.model;
-    if (!model) return;
-    if (ev.type === 'appearance') {
+    if (ev.type === 'appearance' && model) {
       highlighter.clear();
       model.applyChanges(ev.changes as [string, AppearanceOverride | null][]);
       appearanceShown();
     }
+    // (Settings and detection's values not this call's own setting: an undo's.)
+    if (ev.type === 'settings' && !sending) assign(ev.changes as Partial<TessellationSettings>);
+    if (ev.type === 'detection' && !sending && ev.values) {
+      viewer.edgeDetection = { ...ev.values as unknown as EdgeDetection };
+      edgeValuesShown(viewer.edgeDetection);
+    }
     const paths = ev.type === 'appearance' ? ev.selection : ev.type === 'selection' && ev.mode === 'set' ? ev.paths
       : undefined;
-    if (paths && !sending) showSelection(paths.flatMap((p) => model.find(p) ?? []), 'api', true);
+    if (paths && !sending && model) showSelection(paths.flatMap((p) => model.find(p) ?? []), 'api', true);
   };
   /** A step back or forward in the session's changes (Edit's Undo and Redo); nothing where there's none. */
   const stepBy = (way: 'undo' | 'redo') => {
@@ -2476,6 +2503,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const values = () => new Map(valued().map((c) => [pathIn(c), c.getValue()] as const));
   const defaults = values();
   let quiet = false;
+  // (Each folder's own handler: the settings' top one is the recorder's.)
+  for (const f of [step, healing, reading]) f.onFinishChange(() => syncSettings());
   sgui.onChange(({ controller }) => {
     if (quiet || !ui.remember) return;
     writeSettings(remembered(readSettings(), values(), defaults, pathIn(controller)));

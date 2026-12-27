@@ -19,6 +19,10 @@ export interface SessionOptions {
    * an open then empties both stacks, so no undo reaches back past it.
    */
   undoOpen?: boolean;
+  /** The settings the session starts with (a host's defaults): there before any command, so not undone. */
+  settings?: Record<string, Json>;
+  /** Edge detection's values the session starts with, as its settings. */
+  detection?: Json;
   /**
    * The host's check of a source an `open` names (a path outside its roots, an upload it doesn't have): its refusal,
    * or none. Not asked of a source an undo or redo opens again: it was checked when first opened.
@@ -63,6 +67,8 @@ export class Session {
     this.undoDepth = options.undoDepth ?? 1000;
     this.undoOpen = options.undoOpen ?? true;
     this.checkOpen = options.checkOpen;
+    this.shared.detection = options.detection ?? null;
+    for (const [k, v] of Object.entries(options.settings ?? {})) if (v !== null) this.shared.settings.set(k, v);
   }
 
   private emit(out: SessionEvent[], body: EventBody, more: { by?: Who; undone?: 'undo' | 'redo' } = {}): void {
