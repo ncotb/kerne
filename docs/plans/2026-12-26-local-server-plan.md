@@ -11,6 +11,7 @@ Contents:
 * [What exists](#what-exists)
 * [Design](#design)
 * [Steps](#steps)
+* [Step 1's findings](#step-1s-findings)
 * [Decisions for the user](#decisions-for-the-user)
 * [Not in this plan](#not-in-this-plan)
 * [Checks](#checks)
@@ -180,6 +181,66 @@ Each with tests whose expectations are independent of the code, planted bugs, an
 10. **Docs and the gate:** kerne-cli's and kerne-gui's READMEs and dev notes, the session package's, `docs/testing.md`; npm test, typecheck, the browser check in dev, with `BUILD=1` and as a client.
 
 Steps 2, 4 and the server's skeleton in 5 can go in parallel once step 1 is done; 3 and 6 follow 2; 7 to 9 follow 6.
+
+## Step 1's findings
+
+Measured 2026-12-26 on an Apple M4 (10 cores, 24 GiB, Node 26.13.1, low power mode off, on battery, load 1.4); the scripts and their log are in `workdir/2026-12-26_local-server/` (not kept in git).
+
+### Shared or per client
+
+Every control (`test/control-keys.txt`) and `cadViewer` method, by where its effect lives:
+
+| Where | Controls |
+|---|---|
+| **Shared: commands** | File's Open file, Open File Subtree, Load Demo or URL (decision 7), Export, Open Appearance (the overrides it sets); Selection's Select parent, children, none, all, Invert, Select by ID; Hide, Show and Reveal selected, Hide others, Show others, Show all, Make transparent, Restore opacity; Override Appearance and the context menus' same items; Mesh edge detection's values and runs; Settings' Text encoding and Import (they read the file again); B-Rep Healing, all; B-Rep Meshing's Backend, Fallback, Target, Profile (decision 11), Deflection, the angles, Min triangle corner, Timeout, Keep faces that would fail, Compact normals, Compact positions, Triangle cap, Defaults; `cadViewer.load`, `select`, `hide`, `show`, `showAll`, `apply`'s shared part |
+| **The server's own**, shown and not set by clients | B-Rep Meshing's Cache and Workers (the server's flags) |
+| **Per client** | View, all of it: the tree, its detail, Render edges and vertices, Screenshot, fullscreen, zooms, rolls, Section, Look Along an Axis; Selection's Pick level, Multi-select, All instances and Opacity (how this client's next click or button acts; what they change is shared); Recording; Settings' Theme, Device, Layout, Interaction, Section, Appearances, Lighting; `cadViewer.view`, `zoomAll`, `zoomSelected`, `pickAt`, `screenshot`, `bench`, `nodes`, `state`, `record`, `replay`; `idle` (which also waits for the session's work) |
+| **Answered by the server for one client** | Save original and Save Appearance (downloads), Details' and the problems dialog's facts that need every model (below), Link to this view (a link to the server, with this client's view) |
+| **Arguable** (decision 8) | Reveal and Triangle edges (slots of an override, so shared as built, though each is a way of looking), sections, a follow mode |
+
+### What the page reads of models and analyses
+
+Only `scene-graph.ts`, `geometry-info.ts`, `details.ts` and `step-ids.ts` read a model, all through `SceneGraph.modelOf` and `analysisOf`.
+
+- **One part's model, when the user acts on that part:** the tree's detail names and icons (surface and curve kinds), Details' Surface, Curve and Point lines, a face's edges for the Pick list's cursor, the split of mesh-made edges from B-rep edges, a healed copy's shown id, a mesh-made edge named by a path. Each already copes with the model absent and is made again when it arrives. These suit a fetch on demand.
+- **Every part's model at once:** the context menu's error and warning counts on a top node (every id of every model, each time a menu opens), Details' volume for an assembly (every part under it), Select by ID (the copies' source ids of every part with detail). Under delivery on demand the server answers these: it has the models.
+- **The analysis:** read in one place, the shell volumes for Details' exact volume. Sent with the measures, the analysis buffers need not go to clients at all.
+
+So decision 6's recommendation stands, with three requests to add to the protocol (a node's problems, covered parts' volumes, nodes by id).
+
+### Sizes and codecs
+
+Three demo models at the medium profile, the rendering target, thin meshes on; MB, and each codec's encode and decode time in ms for the whole model, on one thread.
+
+| | lightarm | cr10-printer | automotive-engine |
+|---|---|---|---|
+| parts; triangles | 55; 0.32 M | 121; 0.97 M | 107; 2.27 M |
+| **meshes** as held | 8.3 | 22.3 | 50.3 |
+| ... of which faces, records and parameters as JSON | 1.5 | 3.7 | 4.6 |
+| ... gzip 6 | 3.8 (178; 12) | 10.2 (521; 35) | 24.0 (1411; 77) |
+| ... brotli 5 | 3.2 (121; 25) | 9.3 (318; 69) | 22.0 (668; 152) |
+| ... zstd 3 | 4.6 (23; 8) | 12.5 (57; 21) | 28.4 (126; 48) |
+| meshoptimizer's codecs alone | 5.1 (22; 2) | 12.7 (54; 7) | 25.1 (109; 14) |
+| ... then gzip 6 | 2.3 (111; 7) | 6.2 (320; 18) | 13.2 (703; 37) |
+| ... then brotli 5 | 2.2 (56; 14) | 6.0 (142; 38) | 12.3 (260; 75) |
+| ... then zstd 3 | 2.4 (12; 4) | 6.7 (28; 11) | 13.9 (55; 19) |
+| **B-rep models** | 6.8 | 12.2 | 19.0 |
+| ... gzip 6; brotli 5; zstd 3 | 1.7; 1.3; 1.4 | 3.6; 2.9; 3.1 | 7.1; 5.8; 6.9 |
+| **analyses** | 2.8 | 6.9 | 8.5 |
+| ... zstd 3 | 0.2 | 0.7 | 1.0 |
+| **scene tree** as JSON; gzip 6 | 0.04; 0.01 | 0.72; 0.07 | 0.21; 0.03 |
+
+- **meshoptimizer's codecs halve a thin mesh** for about 50 ms a million triangles to encode and 6 ms to decode: cheaper to decode than any general codec and as small as the best of them alone. A general codec on top halves it again, so a join's meshes are about a quarter of what is held: 6 bytes a triangle.
+- **zstd 3 is the general codec to prefer where a browser takes it:** within 10% of brotli 5's size at a fifth of its time to encode and a quarter to decode. Which browsers ask for it, and over which schemes they ask for brotli, is to be checked in step 8.
+- **A mesh's faces, records and parameters as JSON are a tenth to a fifth of it,** and a third of it once the arrays are encoded. They compress, but a typed layout for the faces' ranges and ids is worth having in the blob's format.
+- **B-rep models are as large as the encoded meshes** (a quarter to a third of them once compressed), which is the case for sending them on demand.
+- **The tree is small:** under 1 MB, under 0.1 MB compressed. Sending it whole is right.
+- **Loopback:** a small request's round trip 0.03 ms (median; 0.08 ms the 99th percentile); large bodies at 4 GB a second. So on the server's own machine compression only costs, and a command's round trip is far below a frame.
+
+### Not measured yet
+
+- A join end to end, and a command's round trip, over a wired LAN and Wi-Fi, and from a phone: they need the server's skeleton (step 5) and a second device. Decision 3 is decided again then.
+- Decoding in a browser (its `Content-Encoding`, meshoptimizer's decoder in a worker), and what a phone holds of each model.
 
 ## Decisions for the user
 
