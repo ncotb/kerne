@@ -17,7 +17,8 @@
 //   face taken before its crossings are counted: each such face must show a deep crossing (exit 1 if one doesn't, or
 //   if nothing was planted).
 // Usage: node --max-old-space-size=12000 corpus_checks/join_flips.ts <profile:target>[,...] <list> [<list> ...];
-// WORKERS per pool (default 4).
+// each file in a child of the runner's (runner.ts: CHILDREN, MESH_WORKERS, the memory budget), whose three pools
+// (ours, SMLib, jobs) have its meshing workers each.
 //   B=<checkout>: an A/B of the join: each file imported and healed once, then meshed by this checkout's cad-scene (A)
 //   and by the other's (B: its tessellateScene and FallbackTessellator, its tidies run by its own copy of this
 //   check), each part's kept mesh hashed (SHA-256 of its positions, indices and face ranges); every part whose
@@ -48,6 +49,7 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { faceCrossings } from './join_crossings.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
+import { type FileCheck, runFiles } from './runner.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
@@ -55,7 +57,6 @@ export const logs: CheckLogs = {
       + 'medium:manufacturing,medium:analysis', 'test_corpus/demos.txt'] },
 };
 
-const WORKERS = Number(process.env.WORKERS ?? 4);
 const PLANT = process.env.PLANT ?? '';
 
 /** An edge a face taken leaves open in its composite once joined: why the join left it. */
@@ -184,120 +185,197 @@ function plantOverlap(d: ReturnType<typeof openBrep>, r: TessellationResult, fac
   return undefined;
 }
 
-if (import.meta.main) {
-  const argv = logDefaults(import.meta.filename, logs);
-  const runs = (argv[0] ?? '').split(',').map((r) => r.split(':') as [MeshProfile, TargetName]);
+/** One run's tallies (profile:target), a file's or the merged files'. */
+export interface Tally {
+  parts: number;
+  composed: number;
+  composites: number;
+  refused: number;
+  refusedOpen: number;
+  holes: number;
+  path2: number;
+  why: Map<string, number>;
+  zip: Map<string, number>;
+  other: Map<string, number>;
+  classes: Map<string, number>;
+  control: Map<string, number>;
+  refusedWhy: Map<string, number>;
+  listed: string[];
+}
+
+/** A file's result: each run's tallies (in the runs' order), the A/B's and the plants' counts. */
+export interface FlipsResult {
+  runs: Tally[];
+  differing: string[];
+  compared: number;
+  plantedHash: number;
+  seenHash: number;
+  planted: number;
+  unseen: number;
+  miscounted: number;
+  /** B's tidies that failed, by their error's code. */
+  failedTidies: Map<string, number>;
+}
+
+const fresh = (): Tally => ({ parts: 0, composed: 0, composites: 0, refused: 0, refusedOpen: 0, holes: 0, path2: 0,
+  why: new Map(), zip: new Map(), other: new Map(), classes: new Map(), control: new Map(), refusedWhy: new Map(),
+  listed: [] });
+const bump = (m: Map<string, number>, k: string, n = 1) => m.set(k, (m.get(k) ?? 0) + n);
+
+/**
+ * A file's result added to the files' before it. Maps take keys in the order they first came, file by file, so the
+ * tables' ties (sorted by count, stably) list as one process over the files in order would.
+ */
+export function mergeFlips(all: FlipsResult, r: FlipsResult): void {
+  r.runs.forEach((x, k) => {
+    const T = all.runs[k]!;
+    for (const n of ['parts', 'composed', 'composites', 'refused', 'refusedOpen', 'holes', 'path2'] as const) {
+      T[n] += x[n];
+    }
+    for (const m of ['why', 'zip', 'other', 'classes', 'control', 'refusedWhy'] as const) {
+      for (const [key, n] of x[m]) bump(T[m], key, n);
+    }
+    for (const l of x.listed) T.listed.push(l);
+  });
+  for (const l of r.differing) all.differing.push(l);
+  for (const n of ['compared', 'plantedHash', 'seenHash', 'planted', 'unseen', 'miscounted'] as const) all[n] += r[n];
+  for (const [key, n] of r.failedTidies) bump(all.failedTidies, key, n);
+}
+
+/** A result with nothing in it, for `runs` runs. */
+export const freshFlips = (runs: number): FlipsResult => ({ runs: Array.from({ length: runs }, fresh), differing: [],
+  compared: 0, plantedHash: 0, seenHash: 0, planted: 0, unseen: 0, miscounted: 0, failedTidies: new Map() });
+
+/** The runs (profile:target) a command line's first argument names; throws on one it doesn't know. */
+export function runsOf(arg: string | undefined): [MeshProfile, TargetName][] {
+  const runs = (arg ?? '').split(',').map((r) => r.split(':') as [MeshProfile, TargetName]);
   if (!runs.length || runs.some(([p, t]) => !MESH_PROFILES[p] || !['rendering', 'manufacturing', 'analysis']
     .includes(t))) throw new Error('usage: join_flips.ts <profile:target>[,...] <list> [<list> ...]');
-  const lists = argv.slice(1);
-  console.log(await checkHeader(undefined, { runner: false, backends: ['tess-kerne', 'kerne-smlib'] }));
-  console.log(`runs ${runs.map(([p, t]) => `${p}:${t}`).join(', ')} (profile:target); healed, chain ours -> SMLib `
-    + `per face; lists ${lists.join(', ')}; WORKERS=${WORKERS}${PLANT ? ` PLANT=${PLANT}` : ''}`);
-  const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({ ...poolBuilds(),
-    backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, ...backendOptions(pkg) },
-    workers: WORKERS, timeoutMs: 4 * 3600e3, cpuTimeoutMs: 600_000 }));
-  const jobs = new KernePool({ ...poolBuilds(), workers: WORKERS, timeoutMs: 4 * 3600e3 });
-  await judgeHere();
-  await jobs.init();
-  // A side: a cad-scene's tessellateScene through its fallback, whose tidies run that checkout's flipTidy, each
-  // part's composites in order by its model's buffer (the fallback composes a part again where it puts a face back).
-  type Scene = typeof import('../packages/cad-scene/src/index.ts');
-  const kerne = pool('tess-kerne', 'KerneTessellator'), smlib = pool('kerne-smlib', 'SmlibTessellator');
-  const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
-  const failedTidies = new Map<string, number>();
-  const side = async (api: Scene, checkout?: string) => {
-    const composites = new Map<ArrayBufferLike, Composite[]>();
-    const job = { module: import.meta.url, export: checkout ? 'otherTidy' : 'flipTidy' };
-    const tidier: Tidier = async (req, meter) => {
-      const o = await jobs.run<{ tidied: Tidied; composite?: Composite } | TidyFailed>(job,
-        checkout ? { checkout, req } : req, meter ? { meter } : {});
-      if ('failed' in o) {
-        bump(failedTidies, o.failed);
-        throw new Error(`B's tidy failed: ${o.failed}`);
-      }
-      if (o.composite) {
-        const c = composites.get(req.model.buffer) ?? [];
-        c.push(o.composite);
-        composites.set(req.model.buffer, c);
-      }
-      return o.tidied;
-    };
-    const chain = new api.FallbackTessellator(kerne, smlib, { tidier });
-    await chain.init();
-    return { api, chain, composites };
+  return runs;
+}
+
+type Scene = typeof import('../packages/cad-scene/src/index.ts');
+/** A side of the A/B: a cad-scene's tessellateScene through its fallback, and the composites its tidies made. */
+interface Side {
+  api: Scene;
+  chain: InstanceType<Scene['FallbackTessellator']>;
+  composites: Map<ArrayBufferLike, Composite[]>;
+  failedTidies: Map<string, number>;
+}
+
+// A child's own: its pools, its sides, its command line's runs. Set by setup.
+let runs: [MeshProfile, TargetName][] = [];
+let workers = 1;
+let kerne: PooledTessellator, smlib: PooledTessellator, jobs: KernePool;
+let A: Side, B: Side | undefined;
+
+/** B's checkout, from B= (A/B mode), resolved; none without it. */
+const otherCheckout = () => (process.env.B ? path.resolve(process.env.B) : undefined);
+
+/**
+ * A side (above): its tidies run that checkout's flipTidy in the jobs pool, each part's composites kept in order by
+ * its model's buffer (the fallback composes a part again where it puts a face back).
+ */
+async function side(api: Scene, checkout?: string): Promise<Side> {
+  const composites = new Map<ArrayBufferLike, Composite[]>(), failedTidies = new Map<string, number>();
+  const job = { module: import.meta.url, export: checkout ? 'otherTidy' : 'flipTidy' };
+  const tidier: Tidier = async (req, meter) => {
+    const o = await jobs.run<{ tidied: Tidied; composite?: Composite } | TidyFailed>(job,
+      checkout ? { checkout, req } : req, meter ? { meter } : {});
+    if ('failed' in o) {
+      bump(failedTidies, o.failed);
+      throw new Error(`B's tidy failed: ${o.failed}`);
+    }
+    if (o.composite) {
+      const c = composites.get(req.model.buffer) ?? [];
+      c.push(o.composite);
+      composites.set(req.model.buffer, c);
+    }
+    return o.tidied;
   };
-  const A = await side(await import('../packages/cad-scene/src/index.ts'));
-  const other = process.env.B ? path.resolve(process.env.B) : undefined;
-  if (other) await readyOther(other);
-  const B = other ? await side(await import(pathToFileURL(`${other}/packages/cad-scene/src/index.ts`).href) as Scene,
-    other) : undefined;
-  // (B of this commit, both clean: the A/B must find nothing. The commit and tracked files compared, not the builds.)
-  const commit = (dir: string) => {
-    const git = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
-    return git('status', '--porcelain', '--untracked-files=no') ? undefined : git('rev-parse', 'HEAD').trim();
-  };
-  const sameCommit = other !== undefined && commit(path.dirname(import.meta.dirname)) !== undefined
-    && commit(path.dirname(import.meta.dirname)) === commit(other);
-  const hash = (m: Mesh | undefined) => {
-    if (!m) return 'no mesh';
-    const h = createHash('sha256');
-    const p = floatPositions(m);
-    h.update(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
-    h.update(new Uint8Array(m.indices.buffer, m.indices.byteOffset, m.indices.byteLength));
-    h.update(JSON.stringify(m.faces));
-    return h.digest('hex');
-  };
-  /** A part's holes: each face taken by its last composite that has no triangles in the kept mesh. */
-  const holesOf = (cs: Composite[] | undefined, m: Mesh | undefined) => {
-    const last = new Map<number, Taken>();
-    for (const c of cs ?? []) for (const t of c.taken) last.set(t.face, t);
-    const meshed = new Set(m ? m.faces.filter((x) => x.count > 0).map((x) => x.source) : []);
-    return { last, meshed, holes: [...last.keys()].filter((f) => !meshed.has(f)) };
-  };
-  const differing: string[] = [];
-  let compared = 0, plantedHash = 0, seenHash = 0;
-  type Tally = { parts: number; composed: number; composites: number; refused: number; refusedOpen: number;
-    holes: number; path2: number; why: Map<string, number>; zip: Map<string, number>; other: Map<string, number>;
-    classes: Map<string, number>; control: Map<string, number>; refusedWhy: Map<string, number>; listed: string[] };
-  const fresh = (): Tally => ({ parts: 0, composed: 0, composites: 0, refused: 0, refusedOpen: 0, holes: 0, path2: 0,
-    why: new Map(), zip: new Map(), other: new Map(), classes: new Map(), control: new Map(), refusedWhy: new Map(),
-    listed: [] });
-  const tallies = new Map(runs.map(([p, t]) => [`${p}:${t}`, fresh()]));
-  let miscounted = 0, planted = 0, unseen = 0;
-  const overlap = (t: Taken) => (t.deep ? 'overlapping a neighbour' : t.crossings ? 'crossing one along an edge only'
-    : 'crossing none');
-  const started = performance.now();
-  for (const f of lists.flatMap((l) => corpusFiles(l))) {
-    const name = shortName(f);
-    process.stderr.write(`${name}: importing\n`);
+  const chain = new api.FallbackTessellator(kerne, smlib, { tidier });
+  await chain.init();
+  return { api, chain, composites, failedTidies };
+}
+
+const hash = (m: Mesh | undefined) => {
+  if (!m) return 'no mesh';
+  const h = createHash('sha256');
+  const p = floatPositions(m);
+  h.update(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
+  h.update(new Uint8Array(m.indices.buffer, m.indices.byteOffset, m.indices.byteLength));
+  h.update(JSON.stringify(m.faces));
+  return h.digest('hex');
+};
+/** A part's holes: each face taken by its last composite that has no triangles in the kept mesh. */
+const holesOf = (cs: Composite[] | undefined, m: Mesh | undefined) => {
+  const last = new Map<number, Taken>();
+  for (const c of cs ?? []) for (const t of c.taken) last.set(t.face, t);
+  const meshed = new Set(m ? m.faces.filter((x) => x.count > 0).map((x) => x.source) : []);
+  return { last, meshed, holes: [...last.keys()].filter((f) => !meshed.has(f)) };
+};
+const overlap = (t: Taken) => (t.deep ? 'overlapping a neighbour' : t.crossings ? 'crossing one along an edge only'
+  : 'crossing none');
+
+/**
+ * The per-file part, in the runner's children: a child's pools are ours and SMLib (WebAssembly or native, as RUN_AS
+ * says) and a pool of jobs (healing, the tidies), `meshWorkers` workers each.
+ */
+export const check: FileCheck<undefined, FlipsResult> = {
+  pools: (meshWorkers) => [{ backend: 'tess-kerne', workers: meshWorkers },
+    { backend: 'kerne-smlib', workers: meshWorkers }, { workers: meshWorkers }],
+  async setup({ meshWorkers, args }) {
+    runs = runsOf(args[0]);
+    workers = meshWorkers;
+    const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({ ...poolBuilds(),
+      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, ...backendOptions(pkg) },
+      workers, timeoutMs: 4 * 3600e3, cpuTimeoutMs: 600_000 }));
+    jobs = new KernePool({ ...poolBuilds(), workers, timeoutMs: 4 * 3600e3 });
+    kerne = pool('tess-kerne', 'KerneTessellator');
+    smlib = pool('kerne-smlib', 'SmlibTessellator');
+    await judgeHere();
+    await jobs.init();
+    A = await side(await import('../packages/cad-scene/src/index.ts'));
+    const other = otherCheckout();
+    if (other) await readyOther(other);
+    B = other ? await side(await import(pathToFileURL(`${other}/packages/cad-scene/src/index.ts`).href) as Scene,
+      other) : undefined;
+  },
+  async teardown() {
+    await Promise.all([kerne.dispose(), smlib.dispose(), jobs.dispose()]);
+  },
+  async file(f, _job, ctx) {
+    const R = freshFlips(runs.length), name = shortName(f);
+    ctx.progress(`${name}: importing`);
     let bytes = new Uint8Array(fs.readFileSync(f));
     if (/\.stpZ$/i.test(f)) bytes = new Uint8Array(zlib.gunzipSync(bytes));
     const { scene } = await importStep(bytes, { heal: { heal: false } });
-    await healImported(scene, { heal: { heal: true, concurrency: WORKERS,
-      healer: poolHealer(jobs, import.meta.resolve('../packages/cad-heal/src/index.ts')) } });
-    for (const [profile, target] of runs) {
-      const T = tallies.get(`${profile}:${target}`)!;
-      process.stderr.write(`${name}: ${profile}:${target}\n`);
+    await healImported(scene, { heal: { heal: true, concurrency: workers,
+      healer: poolHealer(jobs, import.meta.resolve('../packages/cad-heal/src/index.ts')) },
+      onProgress: (p) => ctx.progress(`${name}: healing ${p.done}/${p.total}`) });
+    for (const [k, [profile, target]] of runs.entries()) {
+      const T = R.runs[k]!;
+      ctx.progress(`${name}: ${profile}:${target}`);
       A.composites.clear();
-      const res = await A.api.tessellateScene(scene, A.chain, { profile, target, concurrency: WORKERS });
+      const res = await A.api.tessellateScene(scene, A.chain, { profile, target, concurrency: workers });
       if (B) {
         B.composites.clear();
-        const rb = await B.api.tessellateScene(scene, B.chain, { profile, target, concurrency: WORKERS });
+        const rb = await B.api.tessellateScene(scene, B.chain, { profile, target, concurrency: workers });
         const first = PLANT === 'hash' ? scene.parts.findIndex((_, i) => rb.meshes.get(i)?.indices.length) : -1;
         if (first >= 0) {
           const m = rb.meshes.get(first)!;
-          rb.meshes.set(first, { ...m, positions: Float32Array.from(floatPositions(m), (x, k) => (k ? x : x + 1)) });
-          plantedHash++;
+          rb.meshes.set(first, { ...m, positions: Float32Array.from(floatPositions(m), (x, j) => (j ? x : x + 1)) });
+          R.plantedHash++;
         }
         scene.parts.forEach((p, i) => {
-          compared++;
+          R.compared++;
           const ma = res.meshes.get(i), mb = rb.meshes.get(i);
           if (hash(ma) === hash(mb)) return;
           const key = (m: Map<ArrayBufferLike, Composite[]>) => (p.brep ? m.get(p.brep.model.buffer) : undefined);
-          const ha = holesOf(key(A.composites), ma).holes, hb = holesOf(key(B.composites), mb).holes;
-          differing.push(`${profile}:${target} ${name} #${p.sources[0]?.id}: holes A ${ha.map((f) => `#${f}`)
-            .join(' ') || 'none'}, B ${hb.map((f) => `#${f}`).join(' ') || 'none'}${i === first ? ' (planted)' : ''}`);
-          if (i === first) seenHash++;
+          const ha = holesOf(key(A.composites), ma).holes, hb = holesOf(key(B!.composites), mb).holes;
+          R.differing.push(`${profile}:${target} ${name} #${p.sources[0]?.id}: holes A ${ha.map((x) => `#${x}`)
+            .join(' ') || 'none'}, B ${hb.map((x) => `#${x}`).join(' ') || 'none'}${i === first ? ' (planted)' : ''}`);
+          if (i === first) R.seenHash++;
         });
       }
       scene.parts.forEach((p, i) => {
@@ -308,14 +386,14 @@ if (import.meta.main) {
         T.composed++;
         T.composites += cs.length;
         for (const c of cs) for (const t of c.taken) if (t.planted) {
-          planted++;
-          if (!t.deep) unseen++;
+          R.planted++;
+          if (!t.deep) R.unseen++;
         }
         for (const c of cs) for (const x of c.refused) {
           T.refused++;
           bump(T.refusedWhy, `${x.moved ?? 'cornersApartSnap'} / ${x.kept}`);
           if (x.open) T.refusedOpen++;
-          if (PLANT === 'nozip' && !x.open) miscounted++;
+          if (PLANT === 'nozip' && !x.open) R.miscounted++;
         }
         const { last, meshed } = holesOf(cs, res.meshes.get(i));
         for (const [face, t] of last) {
@@ -341,17 +419,47 @@ if (import.meta.main) {
         }
       });
     }
-  }
-  kerne.dispose();
-  smlib.dispose();
-  jobs.dispose();
-  console.log(`${((performance.now() - started) / 1000).toFixed(0)} s`);
+    // (B's tidies' failures in this file: its side's counts since the last file.)
+    if (B) {
+      for (const [c, n] of B.failedTidies) bump(R.failedTidies, c, n);
+      B.failedTidies.clear();
+    }
+    return R;
+  },
+};
+
+if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
+  const runList = runsOf(argv[0]);
+  const lists = argv.slice(1);
+  console.log(await checkHeader(undefined, { backends: ['tess-kerne', 'kerne-smlib'] }));
+  console.log(`runs ${runList.map(([p, t]) => `${p}:${t}`).join(', ')} (profile:target); healed, chain ours -> SMLib `
+    + `per face; lists ${lists.join(', ')}${PLANT ? ` PLANT=${PLANT}` : ''}`);
+  const other = otherCheckout();
+  // (B of this commit, both clean: the A/B must find nothing. The commit and tracked files compared, not the builds.)
+  const commit = (dir: string) => {
+    const git = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+    return git('status', '--porcelain', '--untracked-files=no') ? undefined : git('rev-parse', 'HEAD').trim();
+  };
+  const sameCommit = other !== undefined && commit(path.dirname(import.meta.dirname)) !== undefined
+    && commit(path.dirname(import.meta.dirname)) === commit(other);
+  const all = freshFlips(runList.length), failed: string[] = [];
+  const started = performance.now();
+  const files = lists.flatMap((l) => corpusFiles(l)).map((p) => ({ path: p, job: undefined }));
+  const { children, meshWorkers } = await runFiles(import.meta.url, check, files, argv, (f, out) => {
+    if ('error' in out) failed.push(`${shortName(f)}: ${out.error.split('\n')[0]}`);
+    else mergeFlips(all, out.result);
+  });
+  for (const l of failed) console.log(`failed: ${l}`);
+  console.log(`${((performance.now() - started) / 1000).toFixed(0)} s, ${children || 1} processes x ${meshWorkers} `
+    + 'meshing workers per pool');
   const table = (title: string, m: Map<string, number>) => {
     console.log(title);
     for (const [k, n] of [...m].sort((a, b) => b[1] - a[1])) console.log(`    ${String(n).padStart(6)}  ${k}`);
   };
-  for (const [run, T] of tallies) {
-    console.log(`${run}: ${T.parts} B-rep parts, ${T.composed} composed per face (${T.composites} composites); `
+  runList.forEach(([p, t], k) => {
+    const T = all.runs[k]!;
+    console.log(`${p}:${t}: ${T.parts} B-rep parts, ${T.composed} composed per face (${T.composites} composites); `
       + `${T.holes} holes (a face taken, then no triangles), ${T.path2} of them beside an edge refused as splitFlips `
       + `(path 2); ${T.refused} edges refused as splitFlips in all composites, ${T.refusedOpen} left open by the tidy`);
     table('  every edge refused as splitFlips, by why (points moved onto the edge / kept):', T.refusedWhy);
@@ -362,9 +470,10 @@ if (import.meta.main) {
     table('  the control, faces taken and kept (not holes), by their crossings with neighbours:', T.control);
     console.log('  holes:');
     for (const l of T.listed) console.log(`    ${l}`);
-  }
-  if (B) {
-    console.log(`A/B: A this checkout, B ${other}: ${compared} parts compared over the runs, ${differing.length} `
+  });
+  const { differing, failedTidies } = all;
+  if (other) {
+    console.log(`A/B: A this checkout, B ${other}: ${all.compared} parts compared over the runs, ${differing.length} `
       + `meshes differing`);
     for (const l of differing) console.log(`    ${l}`);
     console.log(`B's tidies failed: ${[...failedTidies].map(([c, n]) => `${n} ${c}`).join(', ') || 'none'}`
@@ -372,21 +481,22 @@ if (import.meta.main) {
     if (sameCommit && PLANT !== 'hash' && PLANT !== 'unready' && differing.length) process.exitCode = 1;
   }
   if (PLANT === 'unready') {
-    const failed = failedTidies.get('noMeshJudge') ?? 0;
-    console.log(`PLANT=unready: ${differing.length} parts differing, ${failed} of B's tidies failed noMeshJudge`);
-    if (!B || !sameCommit || !differing.length || !failed) process.exitCode = 1;
+    const n = failedTidies.get('noMeshJudge') ?? 0;
+    console.log(`PLANT=unready: ${differing.length} parts differing, ${n} of B's tidies failed noMeshJudge`);
+    if (!other || !sameCommit || !differing.length || !n) process.exitCode = 1;
   }
   if (PLANT === 'hash') {
-    console.log(`PLANT=hash: ${plantedHash} planted, ${plantedHash - seenHash} of them not listed as differing`);
-    if (!B || !plantedHash || seenHash < plantedHash) process.exitCode = 1;
+    console.log(`PLANT=hash: ${all.plantedHash} planted, ${all.plantedHash - all.seenHash} of them not listed as `
+      + 'differing');
+    if (!other || !all.plantedHash || all.seenHash < all.plantedHash) process.exitCode = 1;
   }
   if (PLANT === 'overlap') {
-    console.log(`PLANT=overlap: ${planted} planted, ${unseen} without a deep crossing`);
-    if (!planted || unseen) process.exitCode = 1;
+    console.log(`PLANT=overlap: ${all.planted} planted, ${all.unseen} without a deep crossing`);
+    if (!all.planted || all.unseen) process.exitCode = 1;
   }
   if (PLANT === 'nozip') {
-    const refused = [...tallies.values()].reduce((s, T) => s + T.refused, 0);
-    console.log(`PLANT=nozip: ${refused} refused, ${miscounted} counted mended without the zip`);
-    if (!refused || miscounted) process.exitCode = 1;
+    const refused = all.runs.reduce((s, T) => s + T.refused, 0);
+    console.log(`PLANT=nozip: ${refused} refused, ${all.miscounted} counted mended without the zip`);
+    if (!refused || all.miscounted) process.exitCode = 1;
   }
 }
