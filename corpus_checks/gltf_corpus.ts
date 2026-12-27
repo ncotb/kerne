@@ -114,11 +114,15 @@ function faceExtent(look: Look): number {
   }
   return Math.max(...[0, 1, 2].map((k) => hi[k]! - lo[k]!));
 }
-/** A part mesh's extent over every position it has, faces, edges, curves and points (meshopt's volume). */
+/**
+ * A part mesh's extent over every position it has, faces, edges, curves and points (meshopt's volume). Its faces'
+ * positions as floats: a mesh on a position grid holds them only as integers (`quantizedPositions`).
+ */
 function meshExtent(look: Look): number {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   const m = look.mesh;
-  for (const a of [m.positions, m.edgePositions, m.curvePositions, m.points]) {
+  const faces = m.positions ?? (m.quantizedPositions ? floatPositions(m) : undefined);
+  for (const a of [faces, m.edgePositions, m.curvePositions, m.points]) {
     if (a) for (let i = 0; i < a.length; i++) { lo[i % 3] = Math.min(lo[i % 3]!, a[i]!);
       hi[i % 3] = Math.max(hi[i % 3]!, a[i]!); }
   }
