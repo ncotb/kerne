@@ -32,7 +32,8 @@
 // Usage: node --max-old-space-size=8192 corpus_checks/oracle_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { type BrepData, curveEvaluator, decode, rowCount, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
-import { TARGETS, failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
+import { floatPositions, TARGETS, failedPart, meshDeflections, tessellateScene, type Mesh }
+  from '../packages/cad-scene/src/index.ts';
 import { modelFaceArea, referenceEdgeParams as edgeParams, trusted as trustedArea } from './area_oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
@@ -94,7 +95,7 @@ function bin(h: number[], x: number) {
 
 /** Each face's mesh area, by its source id. */
 function meshAreas(mesh: Mesh): Map<number, number> {
-  const out = new Map<number, number>(), p = mesh.positions!, ix = mesh.indices;
+  const out = new Map<number, number>(), p = floatPositions(mesh), ix = mesh.indices;
   for (const f of mesh.faces) {
     if (f.source === null) continue;
     let a = 0;
