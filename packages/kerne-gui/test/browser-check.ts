@@ -8889,8 +8889,15 @@ await check('undo: settings and detection', async () => {
     await ui.meshAgain();
     await cadViewer.idle();
     out.steps.push([greyed(), now()]);
+    // Settings written by code are told as they're used (Mesh again): undone after.
+    const angle = viewer.settings.minAngle;
+    viewer.settings.minAngle = angle + 1;
+    await ui.meshAgain();
+    await cadViewer.idle();
+    undo();
+    out.byCode = [angle, viewer.settings.minAngle, viewer.settings.linearDeflection];
     return out;
-  })()`) as { after: { steps: [string, string][] } };
+  })()`) as { after: { steps: [string, string][]; byCode: number[] } };
   const s = r.after.steps, j = JSON.stringify(s);
   const [p0, d0, h0, , , , a0] = s[0]![1].split(',');
   const h1 = String(h0 !== 'true');
@@ -8910,6 +8917,8 @@ await check('undo: settings and detection', async () => {
     `the model's start: ${j}`);
   expect(JSON.stringify(s.slice(0, all.length)) === JSON.stringify(all),
     `each setting undone and made again, the controls following: ${j}\nwanted ${JSON.stringify(all)}`);
+  const c = r.after.byCode;
+  expect(c[0] === c[1] && c[2] === 0.3, `settings written by code, told when used, undone: ${JSON.stringify(c)}`);
   expect(s.length === all.length + 1 && s.at(-1)![0] === 'false,true',
     `Mesh again in place keeps the session's changes: ${j}`);
   return undefined;
