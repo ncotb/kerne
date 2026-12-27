@@ -35,6 +35,10 @@
 //               backstop); TIMEOUT_MS=<ms> OCCT's and SMLib's in wall time (default 600000)
 //   IDLE_MS=<ms> runner.ts's watchdog on a child silent on one file (its log's 0, none: every request has its
 //               backend's limit, and one large part can take longer than any fixed watchdog in OCCT or SMLib)
+//   PARTS=<file> each part's outcome per backend written to that file, one line each, sorted (tab-separated: the
+//               file and part, the backend, then noFaces, failedWhole and its why, notMeshed, withheld and each
+//               criterion with its faces' count, noClosedShell, or checked with manifold or not and crossing
+//               triangles), for comparing two runs part by part; the log the same with or without it
 //   PLANT=<bug> a bug planted in ours's mesh of about one checkable part in 10 (a part ours meshes whole with a closed
 //               shell), each planted part checked for the verdict it must get, the missed ones listed: flip (the
 //               shell's first triangle's winding reversed: not manifold, an edge twice the same way), drop (that
@@ -82,6 +86,7 @@ const CPU_MS = Number(process.env.CPU_MS ?? 120_000);
 const TIMEOUT_MS = Number(process.env.TIMEOUT_MS ?? 600_000);
 const RAW = process.env.RAW === '1';
 const PLANT = process.env.PLANT ?? '';
+const PARTS = process.env.PARTS ?? '';
 const PLANTS = ['flip', 'drop', 'cross', 'pinch', 'unpair', 'move'];
 if (PLANT && !PLANTS.includes(PLANT)) throw new Error(`PLANT=${PLANT}: one of ${PLANTS.join(', ')}`);
 const DEFAULT_LISTS = ['test_corpus/third_party.txt', 'test_corpus/demos.txt'];
@@ -185,7 +190,9 @@ export const freshBackend = (): PerBackend => ({ noFaces: 0, meshed: 0, failedWh
 function fresh() {
   return { files: 0, skippedBig: 0, failedFiles: 0, parts: 0,
     by: Object.fromEntries(BACKENDS.map((b) => [b, freshBackend()])) as Record<Backend, PerBackend>,
-    planted: 0, plantedCaught: 0, plantedMissed: [] as string[] };
+    planted: 0, plantedCaught: 0, plantedMissed: [] as string[],
+    /** PARTS: each part's outcome per backend, "where\tbackend\toutcome". */
+    perPart: [] as string[] };
 }
 type Tallies = ReturnType<typeof fresh>;
 
@@ -642,15 +649,17 @@ export const check: FileCheck<string, Tallies> = {
       const d: BrepData = p.brep!.model;
       BACKENDS.forEach((b, bi) => {
         const r = results[k]![bi], B = T.by[b];
-        if (!d.face.id.length) { B.noFaces++; return; }
+        const outcome = (o: string) => { if (PARTS) T.perPart.push(`${where}\t${b}\t${o}`); };
+        if (!d.face.id.length) { B.noFaces++; outcome('noFaces'); return; }
         // (No mesh because every face failed or was withheld: out of the check, as a part with some.)
         if (!r && facesFailed[bi]!.has(k)) {
-          withoutTriangles(B, where, d, undefined, summary[bi]!.get(k), findings[bi]!);
+          outcome(withoutTriangles(B, where, d, undefined, summary[bi]!.get(k), findings[bi]!));
           return;
         }
         if (!r) {
           B.failedWhole++;
           const w = why[bi]!.get(k) ?? { key: 'no error said', words: '' };
+          outcome(`failedWhole\t${w.key}`);
           B.whyWhole[w.key] = (B.whyWhole[w.key] ?? 0) + 1;
           (B.whyExamples[w.key] ??= []).push(`${where}: ${w.words.split('\n')[0]!.slice(0, 120)}`);
           return;
@@ -661,7 +670,7 @@ export const check: FileCheck<string, Tallies> = {
         const tris = faceTriangles(r);
         if ([...d.face.id].some((f) => !tris.get(f)?.length)) {
           const records = (r as Mesh).faceTriageRecords;
-          withoutTriangles(B, where, d, tris, summary[bi]!.get(k), findings[bi]!, records);
+          outcome(withoutTriangles(B, where, d, tris, summary[bi]!.get(k), findings[bi]!, records));
           return;
         }
         const merged = mergedOf(r);
@@ -676,7 +685,7 @@ export const check: FileCheck<string, Tallies> = {
           else T.plantedMissed.push(`${where}: pinch not seen (${nv} before)`);
         }
         const { shells, faceOf, at } = welded(r, d, tris);
-        if (!shells.length) { B.noClosedShell++; return; }
+        if (!shells.length) { B.noClosedShell++; outcome('noClosedShell'); return; }
         topologySection(T, B, where, r, d, tris, merged, b === 'kerne' && plantedPart(where));
         const planted = b === 'kerne' && PLANT !== '' && plantedPart(where) && plant(shells, faceOf, at);
         const byFace = new Map<number, number>();
@@ -686,6 +695,7 @@ export const check: FileCheck<string, Tallies> = {
         if (ok) B.manifold++;
         if (c.crossing) B.crossing++;
         if (ok && !c.crossing) B.fit++;
+        outcome(`checked\t${ok ? 'manifold' : 'not manifold'}\tcrossing ${c.crossing}`);
         for (const k2 of DEFECTS)
           if (c[k2]) B.partsWith[k2] = (B.partsWith[k2] ?? 0) + 1, B.totals[k2] = (B.totals[k2] ?? 0) + c[k2];
         const defects = DEFECTS.filter((k2) => c[k2]).map((k2) => `${DEFECT_LABEL[k2]} ${c[k2]}`).join(', ');
@@ -719,16 +729,18 @@ function lists(arg: string | undefined): string[] {
  * A part with a face without triangles, counted apart: not meshed where a face its backend didn't mesh is among them
  * (crit-complete in error, or not withheld at all), else withheld, its withheld faces tallied by each criterion they're
  * in error by. `tris` its mesh's triangles by face (undefined: no mesh), `said` the part's target.summary (none in
- * RAW, where nothing is withheld).
+ * RAW, where nothing is withheld). Returns the part's outcome for PARTS: notMeshed, or withheld and each criterion
+ * with its withheld faces' count.
  */
 export function withoutTriangles(B: PerBackend, where: string, d: BrepData, tris: Map<number, number[]> | undefined,
   said: DiagnosticData['target.summary'] | undefined, found?: Map<number, CriterionFinding[]>,
-  records?: FaceRecords): void {
+  records?: FaceRecords): string {
   const empty = said?.errors.find((e) => e.criterion === 'crit-complete')?.faces ?? [];
   const held = new Set(said?.withheld ?? []);
   for (const f of empty) held.delete(f);
-  if ([...d.face.id].some((f) => !tris?.get(f)?.length && !held.has(f))) { B.withUnmeshed++; return; }
+  if ([...d.face.id].some((f) => !tris?.get(f)?.length && !held.has(f))) { B.withUnmeshed++; return 'notMeshed'; }
   B.withWithheld++;
+  let outcome = 'withheld';
   // (Each face's row in records, made once.)
   let rows: Map<number, number> | undefined;
   for (const e of said!.errors) {
@@ -737,6 +749,7 @@ export function withoutTriangles(B: PerBackend, where: string, d: BrepData, tris
     B.withheldParts[e.criterion] = (B.withheldParts[e.criterion] ?? 0) + 1;
     B.withheldFaces[e.criterion] = (B.withheldFaces[e.criterion] ?? 0) + n;
     (B.withheldWhere[e.criterion] ??= []).push(`${where} (${n})`);
+    outcome += `\t${e.criterion} ${n}`;
     if (e.criterion !== 'crit-distance' && e.criterion !== 'crit-angle') continue;
     const how = (B.withheldHow[e.criterion] ??= {});
     rows ??= new Map(records ? Array.from(records.entityId, (id, k) => [id, k]) : []);
@@ -747,6 +760,7 @@ export function withoutTriangles(B: PerBackend, where: string, d: BrepData, tris
       how[key] = (how[key] ?? 0) + 1;
     }
   }
+  return outcome;
 }
 
 /** Ratio bands of a withheld value to its limit, by their upper ends, then past the last (the error level is 2). */
@@ -889,4 +903,5 @@ if (import.meta.main) {
   if (PLANT) plantVerdict(all.planted, all.plantedCaught);
   listed(all);
   for (const e of errors) console.log(e);
+  if (PARTS) fs.writeFileSync(PARTS, all.perPart.toSorted().map((l) => `${l}\n`).join(''));
 }
