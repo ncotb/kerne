@@ -1,17 +1,19 @@
-// kerne-cli serve from end to end: a real server on serve's own pipeline (serve/pipeline.ts) and real backends, its
-// clients scripted on Node's WebSocket and fetch: a corpus file opened from a root, a second user joining while it
-// loads, every blob either client's state names fetched, exports (a glb; a glTF and its .bin) fetched by the user
-// who asked and no other.
+// kerne-cli serve from end to end: a real server on serve's own pipeline (serve/pipeline.ts: a worker thread) and
+// real backends, its clients scripted on Node's WebSocket and fetch: a corpus file opened from a root, a second user
+// joining while it loads, every blob either client's state names fetched, exports (a glb; a glTF and its .bin)
+// fetched by the user who asked and no other; and serve's command line making that pipeline itself.
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import type { Json, Pipeline, ServerMessage, WorkHost } from '@ncotb/kerne-session';
 import { servePipeline } from '../src/serve/pipeline.ts';
-import { startServer } from '../src/serve/server.ts';
+import { kerneCli } from '../src/cli.ts';
+import { startServer, type Server } from '../src/serve/server.ts';
 import { connect, login, request, same, type Client } from './serve-helpers.ts';
 
 const dir = path.resolve(import.meta.dirname, '../../../test_corpus/third_party/gkv311-opencascade-dataset/step');
@@ -45,11 +47,12 @@ test('serve e2e: a corpus file opened, a user joining mid-load, every blob fetch
   const joined = new Promise<void>((r) => { open = r; });
   let puts = 0;
   const pipeline: Pipeline = {
-    start: (e, host) => made.pipeline.start(e, { ...host, blobs: { put: async (b: Uint8Array, kind: string) => {
-      const h = await host.blobs.put(b, kind);
-      if (puts++ === 0) await joined;
-      return h;
-    } } } as WorkHost),
+    start: (e, host) => made.pipeline.start(e, { ...host, blobs: {
+      put: async (b: Uint8Array, kind: string, hash?: string) => {
+        const h = await host.blobs.put(b, kind, hash);
+        if (puts++ === 0) await joined;
+        return h;
+      } } } as WorkHost),
     stop: (n) => made.pipeline.stop(n),
   };
   const s = await startServer({ roots: [dir], port: 0, pipeline,
@@ -130,6 +133,63 @@ test('serve e2e: a corpus file opened, a user joining mid-load, every blob fetch
     await Promise.all([a.close(), b.close()]);
   } finally {
     await s.close();
-    made.dispose();
+    await made.close();
+  }
+});
+
+test('serve e2e: the command line makes serve\'s own pipeline: its backends and settings said; stopped, exit 0',
+  async () => {
+  const stop = new AbortController();
+  let serving!: (s: Server) => void;
+  const up = new Promise<Server>((r) => { serving = r; });
+  const io = { stdout: { write: () => true }, stderr: { write: () => true }, stdin: process.stdin } as never;
+  const ran = kerneCli(['serve', '--port', '0', '-j', '1'], io, {}, { signal: stop.signal, onServing: serving });
+  const s = await up;
+  try {
+    assert.deepEqual((await request(s, '/session.json')).body?.backends, ['kerne', 'smlib']);
+    assert.equal(s.session.shared.settings.get('backend'), 'kerne');
+  } finally {
+    stop.abort();
+    assert.equal(await ran, 0);
+  }
+});
+
+test('serve e2e: --cache reaches the pipeline\'s worker: a second load of the same file meshed from the cache', { skip,
+  timeout: 300_000 }, async () => {
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-cache-'));
+  const runs = async (o: { cache?: string }) => {
+    const made = servePipeline({ workers: 1, ...o });
+    const s = await startServer({ roots: [dir], port: 0, pipeline: made.pipeline,
+      session: { settings: made.defaults as unknown as Record<string, Json> } });
+    try {
+      const a = await connect(s);
+      const out: unknown[] = [];
+      for (let i = 1; i <= 2; i++) {
+        a.send({ type: 'open', source: { files: [{ root: 0, path: file }] } });
+        await a.until(() => ends(a).length === i, 240_000);
+        assert.equal((ends(a)[i - 1] as { outcome: string }).outcome, 'done');
+        const done = a.messages.flatMap((m) => m.type === 'event' && m.event.type === 'work'
+          && m.event.event.type === 'done' ? [m.event.event] : []);
+        out.push((done[i - 1]?.meshing as { cacheRun?: unknown } | undefined)?.cacheRun);
+      }
+      await a.close();
+      return out as ({ hits: number; misses: number }[] | undefined)[];
+    } finally {
+      await s.close();
+      await made.close();
+    }
+  };
+  try {
+    const [first, second] = await runs({ cache });
+    // (The primary's cache first: every part meshed anew, then every one a hit.)
+    assert.ok(first && second, 'counts reported');
+    assert.equal(first[0]!.hits, 0);
+    assert.ok(first[0]!.misses > 0);
+    assert.deepEqual([second[0]!.hits, second[0]!.misses], [first[0]!.misses, 0]);
+    assert.ok(fs.readdirSync(cache).length > 0);
+    // Without --cache, no cache in the worker: no counts.
+    assert.deepEqual(await runs({}), [undefined, undefined]);
+  } finally {
+    fs.rmSync(cache, { recursive: true, force: true });
   }
 });

@@ -382,6 +382,22 @@ test('serve robust: a loopback --host stays http without a certificate; an empty
     ['serve.badUsers', 'users-file'], ['serve.badUsers', 'user']]);
 });
 
+test('serve robust: the work\'s put given a hash keeps the bytes under it, as they are', async () => {
+  const { s, p } = await server();
+  try {
+    const a = await connect(s);
+    a.send({ type: 'open', source: A_STP });
+    const w = await p.next();
+    const bytes = new Uint8Array([5, 6, 7]), given = 'ef'.repeat(32);
+    assert.equal(await w.host.blobs.put(bytes, 'mesh', given), given);
+    assert.equal(s.blobs.get(given)!.bytes, bytes);
+    w.end('done');
+    await a.until(() => a.messages.some((m) => m.type === 'event' && m.event.type === 'ended'));
+  } finally {
+    await s.close();
+  }
+});
+
 test('serve robust: a put given its hash keeps the bytes under it, unhashed and uncopied; putPinned pins', async () => {
   const store = new MemoryBlobStore(100);
   const bytes = new Uint8Array([1, 2, 3]), given = 'ab'.repeat(32);

@@ -29,8 +29,10 @@ export interface ServeRefusalData {
   'serve.noUpload': { upload: string };
   /** An export's file asked for by another user than the one who exported it, or one no longer kept. */
   'serve.noExport': { id: string };
-  /** No pipeline: the server has nothing to do work with. */
-  'serve.noPipeline': Record<string, never>;
+  /** serve's pipeline's worker thread ended under a work (`error`, why): that work failed; the next starts another. */
+  'serve.workerLost': { error: string };
+  /** serve's pipeline's worker thread couldn't make its pools (`error`, why): the work failed. */
+  'serve.setupFailed': { error: string };
   /** An option's value the server can't use (`option` without its dashes). */
   'serve.badOption': { option: string; given: string };
   /** A file an option names unreadable (`option`, `file`; `nodeCode`, the file system's error code). */
@@ -69,7 +71,8 @@ export const SERVE_REFUSAL_MESSAGES: { [C in ServeRefusalCode]: (d: ServeRefusal
   'serve.badPath': (d) => `not a file in root ${d.root}: ${d.path}`,
   'serve.noUpload': (d) => `no upload ${d.upload}`,
   'serve.noExport': (d) => `no export ${d.id} for you`,
-  'serve.noPipeline': () => 'no pipeline to do the work with',
+  'serve.workerLost': (d) => `the pipeline's worker ended (${d.error || 'no reason given'}): its work failed`,
+  'serve.setupFailed': (d) => `the pipeline's worker couldn't start (${d.error || 'no reason given'}): its work failed`,
   'serve.badOption': (d) => `--${d.option}: can't use ${d.given}`,
   'serve.unreadable': (d) => `--${d.option}: can't read ${d.file}${d.nodeCode ? ` (${d.nodeCode})` : ''}`,
   'serve.badUsers': (d) => `--${d.option}: ${d.at ? `line ${d.at} ` : ''}isn't name:password, or a name is twice`,
