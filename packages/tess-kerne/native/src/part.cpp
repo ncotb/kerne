@@ -3291,12 +3291,6 @@ struct PartMesher::Impl {
       if (a == b || !spanOf(f, bp[a], bp[b], edge, span, forward)) return 0;
       return norm(bp[b].point - bp[a].point) <= floor || em->endSpanFrozen(edge, span);
     };
-    for (const auto& l : d.loops)
-      for (size_t k = 0; k < l.size(); k++) d.frozen.push_back(frozenSpan(l[k], l[(k + 1) % l.size()]));
-    for (size_t k = 0; k + 1 < d.segments.size(); k += 2)
-      d.frozen.push_back(frozenSpan(d.segments[k], d.segments[k + 1]));
-    // (A curl's two loops close across its two samples: that segment, no edge's, frozen in both.)
-    if (curled) d.frozen[restSize - 1] = d.frozen[d.frozen.size() - 1] = 1;
     // Each fan's ring as domain points (its chain's positions in its loop, through the loop's indices).
     std::vector<std::vector<int32_t>> ring(fans.size());
     for (size_t k = 0; k < fans.size(); k++)
@@ -3304,20 +3298,22 @@ struct PartMesher::Impl {
     // A ring's segments frozen too (PartOptions::freezeRings): they're never split (the ring is the fans' far side),
     // so the mesher inserts beside them, but no needle against them (kFrozenLens), instead of refusing a lens on them
     // and asking a split no one makes (the healed fuselage's noses: their triangles beside the ring left refused,
-    // ringBlocked).
-    if (o.freezeRings) {
-      std::vector<std::pair<int32_t, int32_t>> rs;
+    // ringBlocked). Whichever loop the ring is on.
+    std::vector<std::pair<int32_t, int32_t>> ringSides;
+    if (o.freezeRings)
       for (const auto& rg : ring)
-        for (size_t j = 0; j + 1 < rg.size(); j++) rs.push_back(std::minmax(rg[j], rg[j + 1]));
-      std::sort(rs.begin(), rs.end());
-      size_t base = 0;
-      for (const auto& l : d.loops) {
-        for (size_t k = 0; k < l.size(); k++)
-          if (std::binary_search(rs.begin(), rs.end(), std::minmax(l[k], l[(k + 1) % l.size()])))
-            d.frozen[base + k] = kFrozenLens;
-        base += l.size();
+        for (size_t j = 0; j + 1 < rg.size(); j++) ringSides.push_back(std::minmax(rg[j], rg[j + 1]));
+    std::sort(ringSides.begin(), ringSides.end());
+    for (const auto& l : d.loops)
+      for (size_t k = 0; k < l.size(); k++) {
+        const int32_t a = l[k], b = l[(k + 1) % l.size()];
+        d.frozen.push_back(std::binary_search(ringSides.begin(), ringSides.end(), std::minmax(a, b)) ? kFrozenLens
+          : frozenSpan(a, b));
       }
-    }
+    for (size_t k = 0; k + 1 < d.segments.size(); k += 2)
+      d.frozen.push_back(frozenSpan(d.segments[k], d.segments[k + 1]));
+    // (A curl's two loops close across its two samples: that segment, no edge's, frozen in both.)
+    if (curled) d.frozen[restSize - 1] = d.frozen[d.frozen.size() - 1] = 1;
     MeshOptions mo;
     // Its cap: max(floor, k x its expected triangles), at most the ceiling (PartOptions::capFloor; k
     // freeFormCapMultiple on a free-form face under freeFormStretchCap), in Steiner points

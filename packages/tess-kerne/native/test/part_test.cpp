@@ -2540,7 +2540,24 @@ TEST_CASE("bentApex's ring in pieces from end to end of its chain, not its run's
     CHECK_EQ(far, 0);
     CHECK_EQ(fm.ringBlocked, 0);
     CHECK(fm.rejected.empty());
-  }  // Its ring's segments not frozen, at 0.01 the ring stays as cut while refinement asks for it split: counted,
+  }
+  // So with a hole whose loop the model gives first (bentApexHoleFirst): frozen, nothing refused; not frozen, refused
+  // beside the ring as bentApex is.
+  for (bool frozen : {true, false}) {
+    cadgeom::Model m = load("bentApexHoleFirst");
+    REQUIRE(m.ok());
+    PartOptions o = options(0.01, 0.26);
+    o.minAngle = 0.35;
+    o.freezeRings = frozen;
+    PartMesher pm(m, o);
+    const FaceMesh& fm = pm.face(0);
+    REQUIRE(fm.status == cadgeom::Status::ok);
+    if (fm.rejected.empty() != frozen)
+      std::printf("  bentApexHoleFirst %s: %zu refused, %d rounds blocked\n", frozen ? "frozen" : "not frozen",
+        fm.rejected.size(), fm.ringBlocked);
+    CHECK(fm.rejected.empty() == frozen);
+  }
+  // Its ring's segments not frozen, at 0.01 the ring stays as cut while refinement asks for it split: counted,
   // meshing by meshing (FaceMesh::ringBlocked).
   cadgeom::Model m = load("bentApex");
   // (Deflections::byInversion off: with it no round is blocked.)
