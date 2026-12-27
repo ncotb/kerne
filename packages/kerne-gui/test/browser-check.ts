@@ -7729,14 +7729,26 @@ await check('overrides after mesh again', async () => {
     await cadViewer.idle();
     const after = { drawn: drawn(), state: slots(cadViewer.state()), triangles: viewer.stats().triangles };
     const at = (id) => ({ path: m.pathOf(id), faces: faces(id).map((f) => m.nodes[f].face.source) });
-    return { before, after, set: { p: at(p), q: at(q), s: at(s) } };
+    const set = { p: at(p), q: at(q), s: at(s) };
+    // The file read again (an import choice changed), so a new tree: the same overrides on it, and still undone
+    // one by one, down to the file's own.
+    const tree = viewer.nodes;
+    viewer.settings.octNormals = !viewer.settings.octNormals;
+    await ui.meshAgain();
+    await cadViewer.idle();
+    const fresh = { drawn: drawn(), state: slots(cadViewer.state()), triangles: viewer.stats().triangles };
+    const anew = viewer.nodes !== tree;
+    let undone = 0;
+    for (; undone < 100 && !button('Undo')._disabled; undone++) button('Undo').$button.click();
+    return { before, after, fresh, anew, undone, bare: slots(cadViewer.state()), set };
   })()`) as { after: Record<string, { drawn: Record<string, { visible: boolean; lines: Record<string, boolean>;
     faces: Record<string, [boolean, number, boolean]> }>; state: Record<string, unknown[]>; triangles: number }> &
-    { set: Record<'p' | 'q' | 's', { path: string; faces: number[] }> } };
-  const { before, after, set } = r.after;
+    { set: Record<'p' | 'q' | 's', { path: string; faces: number[] }>; anew: boolean; undone: number;
+      bare: Record<string, unknown[]> } };
+  const { before, after, fresh, set } = r.after;
   // Each as set, before and after: p at 0.4 but its first face (the file's 1) and its second (hidden); q's triangle
   // edges but its first face's; s's first face's alone.
-  for (const [when, d] of [['before', before!], ['after', after!]] as const) {
+  for (const [when, d] of [['before', before!], ['after', after!], ['read again', fresh!]] as const) {
     type K = 'p' | 'q' | 's';
     const face = (k: K, i: number) => d.drawn[set[k].path]!.faces[set[k].faces[i]!]!;
     const rest = (k: K, from: number) => set[k].faces.slice(from).map((f) => d.drawn[set[k].path]!.faces[f]!);
@@ -7756,6 +7768,10 @@ await check('overrides after mesh again', async () => {
   expect(before!.triangles !== after!.triangles, `meshed anew: ${before!.triangles} then ${after!.triangles}`);
   expect(JSON.stringify(before!.state) === JSON.stringify(after!.state), `the overrides kept: ${j} then ${
     JSON.stringify(after!.state)}`);
+  expect(r.after.anew && JSON.stringify(before!.state) === JSON.stringify(fresh!.state),
+    `the overrides kept on the tree of the file read again: ${j} then ${JSON.stringify(fresh!.state)}`);
+  expect(r.after.undone >= 10 && Object.values(r.after.bare).every((v) => !v.length),
+    `each undone after: ${r.after.undone}, ${JSON.stringify(r.after.bare)}`);
   const diffs = Object.keys({ ...before!.drawn, ...after!.drawn }).filter((k) =>
     JSON.stringify(before!.drawn[k]) !== JSON.stringify(after!.drawn[k]));
   expect(!diffs.length, `drawn alike after: ${diffs.slice(0, 3).map((k) => `${k}: ${JSON.stringify(

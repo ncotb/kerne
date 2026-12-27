@@ -92,6 +92,8 @@ It also serves the library packages' **API reference** at `/api/` (the C and C++
 | **r** | the page | reveal selected, or exit reveal while anything is revealed |
 | **c** | the view, under the mouse | turn about the nearest point drawn under the mouse from now on (the orbit centre), the view as it is: nothing selected, nothing zoomed |
 | **Space** | the page | select none |
+| **ctrl** or **cmd** + **z** | the page | undo the last change of the appearance overrides (Edit's Undo), with the selection it cleared |
+| **shift** + **ctrl** or **cmd** + **z**, **ctrl** or **cmd** + **y** | the page | redo (Edit's Redo) |
 | **up**, **down** | the tree | the focus (outlined row) to the previous or next row at the same level, or to the parent's |
 | **right**, **left** | the tree | the focus to the first child (unfolding the row), or to the parent |
 | **shift** + **up**, **down** | the tree | move the focus, selecting row by row |
