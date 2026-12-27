@@ -3462,9 +3462,11 @@ export function uFold(middle = 0.07, g = 0.1, vertexY?: number): BrepBuilder {
  * free), its u = 1 row an arc in x = 10 (bulging 8 in z). The face between two edges from the apex that have only
  * p-curves, bending (quadratics in (u, v)): they leave the apex at v 0.6 and 0.4 and turn to 0.95 and 0.05 by
  * u 0.15, then run out to the base, which closes the loop at u = 1. So the boundary's run on the pole row is v 0.6 to
- * 0.4, while the curves cross a ring round the apex far along the row from it (v about 0.95 and 0.05).
+ * 0.4, while the curves cross a ring round the apex far along the row from it (v about 0.95 and 0.05). `holeFirst`:
+ * with a square hole over u 0.5 to 0.7, v 0.45 to 0.55 (edges with only p-curves), its loop given before the outer
+ * one (the face's boundary puts the outer loop first all the same).
  */
-export function bentApex(): BrepBuilder {
+export function bentApex(holeFirst = false): BrepBuilder {
   const b = new BrepBuilder();
   const base = [[10, -6, 0], [10, 0, 8], [10, 6, 0]];
   const surface = b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 2, uKnots: [0, 1], vKnots: [0, 1],
@@ -3480,10 +3482,23 @@ export function bentApex(): BrepBuilder {
   const eBase = b.addEdge({ start: q0, end: q1, sameSense: true });
   const eUp = b.addEdge({ start: apex, end: q1, sameSense: true });
   const eDown = b.addEdge({ start: apex, end: q0, sameSense: true });
-  sheet(b, b.addFace({ surface, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [
+  const outer: Loop = { kind: 'edge', bound: 'outer', sense: true, coedges: [
     { edge: eBase, orientation: 'forward', pcurve: b.addCurve(line2([1, 0.05], [0, 1])), range: [0, 0.9] },
     { edge: eUp, orientation: 'reversed', pcurve: quad2([[0, 0.6], [0.15, 0.95], [1, 0.95]]), range: [0, 1] },
-    { edge: eDown, orientation: 'forward', pcurve: quad2([[0, 0.4], [0.15, 0.05], [1, 0.05]]), range: [0, 1] }] }] }));
+    { edge: eDown, orientation: 'forward', pcurve: quad2([[0, 0.4], [0.15, 0.05], [1, 0.05]]), range: [0, 1] }] };
+  const loops: Loop[] = [outer];
+  if (holeFirst) {
+    // (Clockwise in (u, v), as a hole runs.)
+    const corners = [[0.5, 0.45], [0.5, 0.55], [0.7, 0.55], [0.7, 0.45]];
+    const vs = corners.map(([u, v]) => b.addVertex({ point: at(u!, v!) }));
+    loops.unshift({ kind: 'edge', bound: 'inner', sense: true, coedges: corners.map((c, k) => {
+      const n = corners[(k + 1) % 4]!, du = n[0]! - c[0]!, dv = n[1]! - c[1]!, len = Math.hypot(du, dv);
+      return { edge: b.addEdge({ start: vs[k]!, end: vs[(k + 1) % 4]!, sameSense: true }),
+        orientation: 'forward' as const,
+        pcurve: b.addCurve(line2(c, [du / len, dv / len])), range: [0, len] as [number, number] };
+    }) });
+  }
+  sheet(b, b.addFace({ surface, sameSense: true, loops }));
   return b;
 }
 
@@ -4861,7 +4876,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   uFoldAway: () => uFold(-0.3), uFoldFar: () => uFold(-3), pcurveShifted, poleLunes, poleLens, curlBack, passBy,
   revolvedLineCone,
   arcChord,
-  bentApex, wrongEndPcurve: () => wrongEndPcurve(), wigglePcurve: () => wrongEndPcurve(true) };
+  bentApex: () => bentApex(), bentApexHoleFirst: () => bentApex(true), wrongEndPcurve: () => wrongEndPcurve(),
+  wigglePcurve: () => wrongEndPcurve(true) };
 
 /**
  * An analysis buffer (cad-brep's analysis-layout.ts) of a model's rows: every column of the vertex, edge and coedge
