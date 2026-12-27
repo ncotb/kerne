@@ -94,8 +94,8 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     }
   };
   const isText = (x: string | ServeRefusal): x is string => typeof x === 'string';
-  const megabytes = (option: 'upload-limit' | 'upload-total' | 'blob-budget', given: string | undefined): number | ServeRefusal |
-    undefined => {
+  const megabytes = (option: 'upload-limit' | 'upload-total' | 'blob-budget', given: string | undefined):
+    number | ServeRefusal | undefined => {
     if (given === undefined) return undefined;
     const n = Number(given);
     return Number.isFinite(n) && n > 0 ? Math.floor(n * 2 ** 20) : serveRefusal('serve.badOption', { option, given });
@@ -183,7 +183,8 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
   try {
     server = await startServer({ pipeline: opts.pipeline, host, port, ...(tls ? { tls } : {}), auth,
       roots: (o.root ?? []).map((r) => path.resolve(r)), ...(o.client !== undefined ? { client: o.client } : {}),
-      ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(uploadTotal !== undefined ? { uploadTotal } : {}), ...(blobBudget !== undefined ? { blobBudget } : {}),
+      ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(uploadTotal !== undefined ? { uploadTotal } : {}),
+      ...(blobBudget !== undefined ? { blobBudget } : {}),
       allowHosts: o['allow-host'] ?? [], origins, ...(o.out !== undefined ? { out: o.out } : {}),
       ...(logFile !== undefined ? { log: (line: string) => fs.writeSync(logFile, `${line}\n`) } : {}),
       info: { version: opts.version ?? '', backends: [] } });
