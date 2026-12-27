@@ -2,7 +2,7 @@
 // sessions, that a client joining at any point holds what one that saw every event holds, and what the server does.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { digest, isRefusal, parseCommand, REFUSAL_MESSAGES, refusal, Replica, Session, type Accepted,
+import { applyEvent, digest, isRefusal, parseCommand, REFUSAL_MESSAGES, refusal, Replica, Session, type Accepted,
   type Command, type Json, type SessionEvent, type Shared } from '../src/index.ts';
 
 /** A state as plain data, written without the package's own digest or canonical text. */
@@ -36,12 +36,12 @@ function one(options = {}) {
 test('appearance: set, changed, removed; what changes nothing sends nothing', () => {
   const { send, s, types } = one();
   send({ type: 'open', source: 'f.step' });
-  const r = send({ type: 'appearance', changes: [['a/b', { hidden: true }], ['a/c', { alpha: 0.5 }]] });
+  const r = send({ type: 'appearance', changes: [['a/b', { hidden: true }], ['a/c', { alpha: 0.5, reveal: true }]] });
   assert.deepEqual(types(r), ['appearance']);
-  assert.deepEqual([...s.overrides], [['a/b', { hidden: true }], ['a/c', { alpha: 0.5 }]]);
+  assert.deepEqual([...s.overrides], [['a/b', { hidden: true }], ['a/c', { alpha: 0.5, reveal: true }]]);
   assert.deepEqual(r.events[0]!.by, { client: 'a', user: 'ann' });
   // The same again (keys in another order): nothing.
-  assert.deepEqual(send({ type: 'appearance', changes: [['a/c', { alpha: 0.5 }]] }).events, []);
+  assert.deepEqual(send({ type: 'appearance', changes: [['a/c', { reveal: true, alpha: 0.5 }]] }).events, []);
   // Only the node that differs is sent.
   const r2 = send({ type: 'appearance', changes: [['a/b', { hidden: true }], ['a/c', null], ['a/d', null]] });
   assert.deepEqual(r2.events.map((e) => e.type === 'appearance' && e.changes), [[['a/c', null]]]);
@@ -180,6 +180,12 @@ test('work: what it says kept per part, the latest of each kind; ended', () => {
   assert.deepEqual(e.map((x) => x.type === 'ended' && [x.work, x.outcome, x.detail]), [[1, 'done', { ms: 5 }]]);
   assert.equal(s.work, undefined);
   assert.deepEqual(s.done, { type: 'done', diagnostics: ['d'] });
+  // An export leaves the end's words standing.
+  session.end(send({ type: 'export', request: 1 }).effects.flatMap((e) => ('start' in e ? [e.start] : []))[0]!, 'done');
+  assert.deepEqual(s.done, { type: 'done', diagnostics: ['d'] });
+  // What work of another number says isn't kept.
+  applyEvent(s, { type: 'work', work: 99, event: { type: 'mesh', part: 7, hash: 'stray' } });
+  assert.equal(s.parts.has(7), false);
   // Meshing again: the parts stay till their new meshes come, the end's words go.
   send({ type: 'mesh' });
   assert.equal(s.done, undefined);
@@ -243,6 +249,7 @@ test('malformed commands, by the field that is wrong', () => {
   assert.equal(at({ type: 'settings', changes: {}, mesh: 1 }), 'mesh');
   assert.equal(at({ type: 'appearance', changes: [['p']] }), 'changes');
   assert.equal(at({ type: 'appearance', changes: [[1, null]] }), 'changes');
+  assert.equal(at({ type: 'appearance', changes: [['p', null, 1]] }), 'changes');
   assert.equal(at({ type: 'appearance', changes: [['p', 'hidden']] }), 'changes');
   assert.equal(at({ type: 'appearance', changes: [], selection: [1] }), 'selection');
   assert.equal(at({ type: 'select', mode: 'toggle', paths: [] }), 'mode');
@@ -263,6 +270,26 @@ test('the refusals\' words', () => {
     'open: not while an export is under way');
   assert.equal(refusal('session.malformed', { at: 'paths' }).message, 'not a command: paths');
   assert.equal(REFUSAL_MESSAGES['session.nothingOpen']({ command: 'mesh' }), 'mesh: nothing is open');
+});
+
+test('meshing again before the scene has come opens the source again; detection\'s values', () => {
+  const { send, s, types } = one();
+  send({ type: 'open', source: 'f' });
+  const r = send({ type: 'mesh' });
+  assert.deepEqual(types(r), ['ended', 'began']);
+  assert.deepEqual(r.effects, [{ stop: 1 }, { start: 2, kind: 'open', source: 'f' }]);
+  assert.deepEqual(send({ type: 'settings', changes: { p: 1 }, mesh: true }).effects,
+    [{ stop: 2 }, { start: 3, kind: 'open', source: 'f' }]);
+  send({ type: 'detection', values: { angle: 30 } });
+  const undo = s.stacks.undo;
+  send({ type: 'undo' });
+  assert.equal(s.detection, null);
+  send({ type: 'redo' });
+  // The same values again: nothing, and no undo step.
+  assert.deepEqual(send({ type: 'detection', values: { angle: 30 } }).events, []);
+  assert.equal(s.stacks.undo, undo);
+  send({ type: 'undo' });
+  assert.equal(s.detection, null);
 });
 
 test('the undo stack keeps its newest', () => {
@@ -420,6 +447,9 @@ test('the digest tells states apart, whatever order their maps were filled in', 
     (s) => { s.parts.set(4, s.parts.get(3)!); s.parts.delete(3); }, (s) => { s.done = { type: 'done' }; },
     (s) => { s.stacks.redo = 'open'; }, (s) => { s.clients.set('b', 'u'); }, (s) => { s.clients.set('a', 'bob'); },
   ];
+  // (Pieces don't run together: two paths aren't one.)
+  edits.push((x) => { x.selection.clear(); x.selection.add('xy'); },
+    (x) => { x.selection.clear(); x.selection.add('x'); x.selection.add('y'); });
   const seen = new Set([base]);
   for (const [i, edit] of edits.entries()) {
     const d = state(edit);
