@@ -2,7 +2,7 @@
 // sessions, that a client joining at any point holds what one that saw every event holds, and what the server does.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyEvent, digest, isRefusal, parseCommand, REFUSAL_MESSAGES, refusal, Replica, Session, type Accepted,
+import { applyEvent, digest, isRefusal, isRefused, parseCommand, REFUSAL_MESSAGES, refusal, Replica, Session, type Accepted,
   type Command, type Json, type SessionEvent, type Shared } from '../src/index.ts';
 
 /** A state as plain data, written without the package's own digest or canonical text. */
@@ -19,6 +19,8 @@ function dump(s: Shared) {
   });
 }
 
+const ann = { client: 'a', user: 'ann' };
+
 /** A session with one client, `a` (user `ann`), and a way to send its commands, refusals thrown. */
 function one(options = {}) {
   const session = new Session(options);
@@ -26,7 +28,7 @@ function one(options = {}) {
   assert.ok(!isRefusal(joined));
   const send = (cmd: Command): Accepted => {
     const r = session.command('a', cmd);
-    if (isRefusal(r)) throw new Error(r.code);
+    if (isRefused(r)) throw new Error(r.code);
     return r;
   };
   const types = (r: Accepted) => r.events.map((e) => e.type);
@@ -91,18 +93,18 @@ test('settings: changes by key, removal, meshing again, undone', () => {
   assert.deepEqual([...s.settings], []);
   send({ type: 'settings', changes: { profile: 'medium', heal: true } });
   const o = send({ type: 'open', source: 'f.step' });
-  assert.deepEqual(o.effects, [{ start: 1, kind: 'open', source: 'f.step' }]);
+  assert.deepEqual(o.effects, [{ start: 1, kind: 'open', by: ann, source: 'f.step' }]);
   session.report(1, { type: 'scene', parts: 2 });
   session.end(1, 'done');
   const r = send({ type: 'settings', changes: { profile: 'fine', heal: true, timeout: 5 }, mesh: true });
   assert.deepEqual(types(r), ['settings', 'began']);
   assert.deepEqual(r.events[0]!.type === 'settings' && r.events[0]!.changes, { profile: 'fine', timeout: 5 });
-  assert.deepEqual(r.effects, [{ start: 2, kind: 'mesh' }]);
+  assert.deepEqual(r.effects, [{ start: 2, kind: 'mesh', by: ann }]);
   assert.deepEqual(s.work, { id: 2, kind: 'mesh' });
   // Undone while it meshes: that work stopped, the old values back (the new key gone), meshed again.
   const u = send({ type: 'undo' });
   assert.deepEqual(types(u), ['ended', 'settings', 'began']);
-  assert.deepEqual(u.effects, [{ stop: 2 }, { start: 3, kind: 'mesh' }]);
+  assert.deepEqual(u.effects, [{ stop: 2 }, { start: 3, kind: 'mesh', by: ann }]);
   assert.deepEqual(Object.fromEntries(s.settings), { profile: 'medium', heal: true });
   // A setting removed, and back.
   send({ type: 'settings', changes: { heal: null } });
@@ -134,7 +136,7 @@ test('open: the scene, overrides and selection replaced; undone, they come back;
   // Undone before it ended: stopped, the first source opening again with its overrides and selection as they were.
   const u = send({ type: 'undo' });
   assert.deepEqual(types(u), ['ended', 'opened', 'began']);
-  assert.deepEqual(u.effects, [{ stop: 2 }, { start: 3, kind: 'open', source: 'one.step' }]);
+  assert.deepEqual(u.effects, [{ stop: 2 }, { start: 3, kind: 'open', by: ann, source: 'one.step' }]);
   assert.deepEqual([...s.overrides], [['x', { alpha: 0.3 }]]);
   assert.deepEqual([...s.selection], ['x']);
   assert.equal(s.scene, undefined);
@@ -154,7 +156,7 @@ test('open: the scene, overrides and selection replaced; undone, they come back;
   assert.ok(isRefusal(session.command('a', { type: 'undo' }), 'session.nothingToUndo'));
   // Made again: the first source, fresh.
   const r = send({ type: 'redo' });
-  assert.deepEqual(r.effects, [{ start: 4, kind: 'open', source: 'one.step' }]);
+  assert.deepEqual(r.effects, [{ start: 4, kind: 'open', by: ann, source: 'one.step' }]);
   assert.deepEqual([...s.overrides], []);
 });
 
@@ -219,7 +221,7 @@ test('refusals, by code and data; a refused command changes nothing', () => {
   send({ type: 'settings', changes: { p: 1 }, mesh: true });
   session.end(2, 'done');
   const x = send({ type: 'export', request: { format: 'glb' } });
-  assert.deepEqual(x.effects, [{ start: 3, kind: 'export', request: { format: 'glb' } }]);
+  assert.deepEqual(x.effects, [{ start: 3, kind: 'export', by: ann, request: { format: 'glb' } }]);
   // During an export: nothing takes its place, not even an undo that would; what runs beside it does.
   assert.deepEqual(refused({ type: 'open', source: 'g' }), ['session.busy', { command: 'open', work: 'export' }]);
   assert.deepEqual(refused({ type: 'mesh' }), ['session.busy', { command: 'mesh', work: 'export' }]);
@@ -277,9 +279,9 @@ test('meshing again before the scene has come opens the source again; detection\
   send({ type: 'open', source: 'f' });
   const r = send({ type: 'mesh' });
   assert.deepEqual(types(r), ['ended', 'began']);
-  assert.deepEqual(r.effects, [{ stop: 1 }, { start: 2, kind: 'open', source: 'f' }]);
+  assert.deepEqual(r.effects, [{ stop: 1 }, { start: 2, kind: 'open', by: ann, source: 'f' }]);
   assert.deepEqual(send({ type: 'settings', changes: { p: 1 }, mesh: true }).effects,
-    [{ stop: 2 }, { start: 3, kind: 'open', source: 'f' }]);
+    [{ stop: 2 }, { start: 3, kind: 'open', by: ann, source: 'f' }]);
   send({ type: 'detection', values: { angle: 30 } });
   const undo = s.stacks.undo;
   send({ type: 'undo' });
@@ -290,6 +292,40 @@ test('meshing again before the scene has come opens the source again; detection\
   assert.equal(s.stacks.undo, undo);
   send({ type: 'undo' });
   assert.equal(s.detection, null);
+});
+
+test('a host that can\'t undo an open: both stacks emptied by one', () => {
+  const { send, s, session } = one({ undoOpen: false });
+  send({ type: 'settings', changes: { p: 1 } });
+  send({ type: 'open', source: 'f' });
+  assert.deepEqual({ ...s.stacks }, { undo: null, redo: null });
+  assert.ok(isRefusal(session.command('a', { type: 'undo' }), 'session.nothingToUndo'));
+  send({ type: 'appearance', changes: [['p', { hidden: true }]] });
+  send({ type: 'undo' });
+  assert.deepEqual({ ...s.stacks }, { undo: null, redo: 'appearance' });
+  send({ type: 'open', source: 'g' });
+  assert.deepEqual({ ...s.stacks }, { undo: null, redo: null });
+  assert.ok(isRefusal(session.command('a', { type: 'redo' }), 'session.nothingToRedo'));
+});
+
+test('the host\'s check of a source: its refusal, nothing changed; not asked again by an undo', () => {
+  const asked: unknown[] = [];
+  const { send, s, session } = one({ checkOpen: (source: unknown) => {
+    asked.push(source);
+    return source === 'bad' ? { code: 'host.badPath', data: { path: 'bad' }, message: 'no such file' } : undefined;
+  } });
+  send({ type: 'open', source: 'good' });
+  const before = [dump(s), session.seq];
+  const r = session.command('a', { type: 'open', source: 'bad' });
+  assert.ok(isRefused(r) && !isRefusal(r));
+  assert.deepEqual([r.code, r.data], ['host.badPath', { path: 'bad' }]);
+  // (The work under way goes on.)
+  assert.deepEqual([dump(s), session.seq], before);
+  assert.deepEqual(s.work, { id: 1, kind: 'open' });
+  send({ type: 'open', source: 'other' });
+  send({ type: 'undo' });
+  assert.deepEqual(asked, ['good', 'bad', 'other']);
+  assert.ok(!isRefused(send({ type: 'redo' })) && isRefused(session.command('a', { type: 'fly' })));
 });
 
 test('the undo stack keeps its newest', () => {
@@ -389,7 +425,7 @@ test('a client joining at any point holds what one that saw every event holds', 
       }
       if (cmd) {
         const r = session.command(client, cmd);
-        if (!isRefusal(r)) send(r.events);
+        if (!isRefused(r)) send(r.events);
       }
       const want = dump(session.shared), sum = digest(session.shared);
       for (const [name, r] of replicas) {

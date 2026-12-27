@@ -56,8 +56,10 @@ export type Command =
 /**
  * What the host's pipeline says of its work: a type, the part it's about where it's about one, and whatever else,
  * as JSON. The session keeps the latest that a joining client needs (shared.ts's fold) and reads nothing else.
+ * `blobs`: the hashes of every blob the event names, wherever in it, so a host knows which blobs the state still
+ * needs without reading the rest.
  */
-export type WorkEvent = { type: string; part?: number; [key: string]: Json | undefined };
+export type WorkEvent = { type: string; part?: number; blobs?: string[]; [key: string]: Json | undefined };
 
 /** What the next undo and redo would take back and make again: each entry's kind, null where there's none. */
 export interface Stacks {
@@ -119,8 +121,9 @@ export type SessionEvent = EventBody & {
 export type Effect =
   /**
    * Start work. `open`: the source to open. `mesh`: mesh the scene again. `detect` and `export`: their request.
-   * Whatever the work says goes to Session.report under `work`, its end to Session.end.
+   * `by`: who asked (an export's file is theirs). Whatever the work says goes to Session.report under `work`, its
+   * end to Session.end.
    */
-  | { start: number; kind: WorkKind; source?: Json; request?: Json }
+  | { start: number; kind: WorkKind; by: Who; source?: Json; request?: Json }
   /** Stop the work of that number: nothing it says after counts. */
   | { stop: number };

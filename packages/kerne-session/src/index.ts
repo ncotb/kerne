@@ -9,5 +9,5 @@ export * from './codes.ts';
 export { parseCommand } from './parse.ts';
 export { applyEvent, canonical, digest, emptyShared, joinEvents, Replica, sameJson, type Applied, type Shared }
   from './shared.ts';
-export type { BlobStore, ClientMessage, Pipeline, ServerMessage } from './wire.ts';
+export type { BlobStore, ClientMessage, Pipeline, ServerMessage, WorkHost } from './wire.ts';
 export { Session, type Accepted, type SessionOptions } from './session.ts';

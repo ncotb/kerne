@@ -1,6 +1,6 @@
 // Why a command was refused: a code and data, which logic reads, and the one place their words are made.
 
-import type { WorkKind } from './types.ts';
+import type { Json, WorkKind } from './types.ts';
 
 /** Each refusal's data, by its code. */
 export interface RefusalData {
@@ -43,13 +43,32 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (data: RefusalData[C]) => s
 const WORK_WORDS: Record<WorkKind, string> = { open: 'a file is opening', mesh: 'the scene is meshing',
   detect: 'mesh edges are being detected', export: 'an export is under way' };
 
+/**
+ * A host's own refusal of a command (a source it can't read: SessionOptions.checkOpen): a code of the host's, not
+ * one of the session's, with its data and words.
+ */
+export interface HostRefusal {
+  /** The host's code, outside the `session.` names. */
+  code: string;
+  /** Its data. */
+  data: Json;
+  /** Its words, for people. */
+  message: string;
+}
+
 /** A refusal of a code, its words made. */
 export function refusal<C extends RefusalCode>(code: C, data: RefusalData[C]): Refusal {
   return { code, data, message: REFUSAL_MESSAGES[code](data) } as Refusal;
 }
 
-/** Whether a result is a refusal of that code (its data then typed). */
+/** Whether a result is one of the session's refusals, of that code where one is given (its data then typed). */
 export function isRefusal<C extends RefusalCode>(r: unknown, code?: C): r is Extract<Refusal, { code: C }> {
   const c = (r as { code?: unknown } | null | undefined)?.code;
   return typeof c === 'string' && c in REFUSAL_MESSAGES && (code === undefined || c === code);
+}
+
+/** Whether a command's result is a refusal, the session's or the host's: not its events. */
+export function isRefused(r: unknown): r is Refusal | HostRefusal {
+  const x = r as { code?: unknown; message?: unknown; events?: unknown } | null | undefined;
+  return typeof x?.code === 'string' && typeof x.message === 'string' && x.events === undefined;
 }

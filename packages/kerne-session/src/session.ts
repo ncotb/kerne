@@ -2,7 +2,7 @@
 // what the host's work says, numbered among them; the undo and redo stacks; what a joining client is sent. No I/O:
 // the host sends the events returned to every client, in their order, and does the effects.
 
-import { isRefusal, refusal, type Refusal } from './codes.ts';
+import { isRefusal, refusal, type HostRefusal, type Refusal } from './codes.ts';
 import { parseCommand } from './parse.ts';
 import { applyEvent, digest, emptyShared, joinEvents, sameJson, type Shared } from './shared.ts';
 import type { Command, Effect, EventBody, Json, Outcome, Override, OverrideChange, SessionEvent, Stacks, UndoKind,
@@ -14,6 +14,16 @@ export interface SessionOptions {
   digestEvery?: number;
   /** The most changes undo keeps (default 1000): the oldest go. */
   undoDepth?: number;
+  /**
+   * Whether opening a source can be undone (default true). False for a host that can't open the last source again:
+   * an open then empties both stacks, so no undo reaches back past it.
+   */
+  undoOpen?: boolean;
+  /**
+   * The host's check of a source an `open` names (a path outside its roots, an upload it doesn't have): its refusal,
+   * or none. Not asked of a source an undo or redo opens again: it was checked when first opened.
+   */
+  checkOpen?: (source: Json) => HostRefusal | undefined;
 }
 
 /** What a command gave: the events to send every client, in order, and what the host is to do. */
@@ -45,10 +55,14 @@ export class Session {
   private lastWork = 0;
   private readonly digestEvery: number;
   private readonly undoDepth: number;
+  private readonly undoOpen: boolean;
+  private readonly checkOpen: ((source: Json) => HostRefusal | undefined) | undefined;
 
   constructor(options: SessionOptions = {}) {
     this.digestEvery = options.digestEvery ?? 64;
     this.undoDepth = options.undoDepth ?? 1000;
+    this.undoOpen = options.undoOpen ?? true;
+    this.checkOpen = options.checkOpen;
   }
 
   private emit(out: SessionEvent[], body: EventBody, more: { by?: Who; undone?: 'undo' | 'redo' } = {}): void {
@@ -98,7 +112,7 @@ export class Session {
   }
 
   /** A client's command, as it came: checked, applied, its events and effects; or why it's refused. */
-  command(client: string, sent: unknown): Accepted | Refusal {
+  command(client: string, sent: unknown): Accepted | Refusal | HostRefusal {
     const user = this.shared.clients.get(client);
     if (user === undefined) return refusal('session.unknownClient', { client });
     const cmd = parseCommand(sent);
@@ -130,7 +144,7 @@ export class Session {
   private begin(kind: WorkKind, by: Who, out: Accepted, request?: Json): void {
     const work = ++this.lastWork;
     this.emit(out.events, { type: 'began', work, kind, ...(request !== undefined ? { request } : {}) }, { by });
-    out.effects.push({ start: work, kind, ...(kind === 'open' ? { source: this.shared.source! } : {}),
+    out.effects.push({ start: work, kind, by, ...(kind === 'open' ? { source: this.shared.source! } : {}),
       ...(request !== undefined ? { request } : {}) });
   }
 
@@ -150,16 +164,25 @@ export class Session {
     return before;
   }
 
-  private run(cmd: Command, by: Who, out: Accepted, undone?: 'undo' | 'redo'): Refusal | undefined {
+  private run(cmd: Command, by: Who, out: Accepted, undone?: 'undo' | 'redo'): Refusal | HostRefusal | undefined {
     const s = this.shared, more = { by, ...(undone ? { undone } : {}) };
     const needsScene = (): Refusal | undefined => (s.source === undefined
       ? refusal('session.nothingOpen', { command: cmd.type }) : undefined);
     switch (cmd.type) {
       case 'open': {
+        // (Before anything stops: a source refused leaves the work under way.)
+        if (s.work?.kind === 'export') return refusal('session.busy', { command: cmd.type, work: 'export' });
+        const bad = this.checkOpen?.(cmd.source);
+        if (bad) return bad;
         const stop = this.preempt(cmd.type, by, out);
         if (stop) return stop;
-        this.push({ kind: 'open', after: cmd.source, before: s.source === undefined ? undefined
-          : { source: s.source, overrides: [...s.overrides], selection: [...s.selection] } });
+        if (this.undoOpen) {
+          this.push({ kind: 'open', after: cmd.source, before: s.source === undefined ? undefined
+            : { source: s.source, overrides: [...s.overrides], selection: [...s.selection] } });
+        } else {
+          this.undos.length = 0;
+          this.redos.length = 0;
+        }
         this.emit(out.events, { type: 'opened', source: cmd.source }, more);
         this.begin('open', by, out);
         return undefined;
