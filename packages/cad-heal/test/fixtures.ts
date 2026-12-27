@@ -1091,3 +1091,40 @@ export function grid(n: number): BrepData {
     sense: true }] }) });
   return b.finish();
 }
+
+// surface.test.ts's.
+type P3 = [number, number, number];
+
+/**
+ * A model of bare B-spline surfaces, each a surface item (`poles[i][j]` per surface, u index i; ids 10, 20, ...),
+ * clamped with knots 0 and 1 (`round`'s knots in u where given, or in v with `inV`, for a direction of more than two
+ * poles); `b` a builder to add them to (the part's other rows already in it).
+ */
+export function bareSurfaces(surfaces: P3[][][], round?: { knots: number[]; mults: number[] }, inV = false,
+  b = new BrepBuilder({ uncertainty: 1e-4 })): BrepData {
+  const knots = (n: number, use: boolean) => round && use && n > 2 ? round
+    : { knots: [0, 1], mults: [n, n] };
+  surfaces.forEach((poles, k) => {
+    const u = knots(poles.length, !inV), v = knots(poles[0]!.length, inV);
+    const p = u === round ? round.mults[0]! - 1 : poles.length - 1;
+    const q = v === round ? round.mults[0]! - 1 : poles[0]!.length - 1;
+    b.addItem({ kind: 'surface', ref: b.addSurface({ kind: 'bspline', uDegree: p, vDegree: q, uKnots: u.knots,
+      vKnots: v.knots, uMultiplicities: u.mults, vMultiplicities: v.mults, poles, uClosed: null, vClosed: null,
+      selfIntersect: false, form: 'unspecified', id: 10 * (k + 1) }) });
+  });
+  return b.finish();
+}
+
+/**
+ * A spindle: four patches round the z axis from a nose pole N (0, 0, 2) to a tail pole T (0, 0, -2) through the ring
+ * (+/-1, 0, 0), (0, +/-1, 0), each patch quadratic in u (N, a ring point pair, T) and linear in v (from one ring point
+ * to the next). With `inward`, the ring runs clockwise seen from +z, so each patch's normal (u down, v round) faces
+ * the axis; else counter-clockwise, outward. With `jitter`, each patch's nose poles moved that far apart along x
+ * (within the tolerance: still a pole).
+ */
+export function spindle(inward: boolean, jitter = 0): P3[][][] {
+  const N: P3 = [0, 0, 2], T: P3 = [0, 0, -2];
+  const ring: P3[] = [[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]];
+  if (inward) ring.reverse();
+  return ring.map((r, k) => [[N, [jitter, 0, 2]], [r, ring[(k + 1) % 4]!], [T, T]]);
+}

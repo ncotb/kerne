@@ -177,7 +177,7 @@ export interface NodePoolOptions extends KernePoolOptions {
    */
   isolation?: Isolation;
   /**
-   * Recycle a worker process once its backend reports more memory than this after a part, in place of
+   * Recycle a worker process once its backend reports more memory than this after a part or a job, in place of
    * `maxMemoryBytes`: a native backend there reports the process's resident memory (cad-scene's workerProcessRss).
    * 0: never. Default `PROCESS_MEMORY_LIMIT`.
    */

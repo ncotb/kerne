@@ -310,6 +310,16 @@ struct PartOptions {
    */
   bool keepSteiner = true;
   /**
+   * A chain of split rounds at an edge's end split in one: where a round asks a run of the edge's spans from its end
+   * (each next to the last, the end span first) at most 0.75 as wide in parameter as the run it asked at that end the
+   * round before, the run is split as the rounds after would ask if the halving went on (at each level the pieces
+   * nearer the end than its width over 2^level halved), down to the refinement floor. A refusal that halves with the
+   * spans, as round an apex where the normal's limit turns with the way to the point, otherwise takes a round, and a
+   * meshing of every face on the edge, for each halving down to the floor. Not on an edge with a pole's ring, nor a
+   * run with an exact or crossing request.
+   */
+  bool chainSplits = true;
+  /**
    * A triangle turned against its corners' normals as shipped (failTurnedOver's test) flipped with its neighbour
    * across an edge that isn't the boundary's, a constraint's or a ring's, where both new triangles keep their
    * orientation in (u, v), pass the criteria and face as shipped (FaceMesh::turnedFlips): a sliver within the
@@ -571,6 +581,11 @@ struct FaceMesh {
   /** Whether its triangles' deviation was sampled rather than bounded (SurfaceCriteria::bounded). */
   bool sampled = false;
   /**
+   * Its mesher's triangles, as the part leaves them, accepted only by the surface's distance by inversion
+   * (Deflections::byInversion: the deviation's sample or bound refusing them, away from a pole).
+   */
+  int byInversion = 0;
+  /**
    * A note for diagnostics where the face is meshed but not as asked (its boundary's status, refinement stopped at
    * its point cap), else empty: what seamUnsettled and capped say, in words.
    */
@@ -634,6 +649,8 @@ public:
    */
   int ringsShrunk() const;
   int ringFacesRemeshed() const;
+  /** In the rounds, the runs split as chains (PartOptions::chainSplits). */
+  int chainsSplit() const;
   /** The most bytes the kept verdicts took at once, as estimated (PartOptions::verdictBudget): for tests. */
   size_t verdictPeak() const;
   /**

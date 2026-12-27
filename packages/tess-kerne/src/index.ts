@@ -136,6 +136,7 @@ interface KerneExports {
   _tc_set_stretch_budgets: Fn;
   _tc_set_memory_budget: Fn;
   _tc_set_flip_shape: Fn;
+  _tc_set_by_inversion: Fn;
   _tc_set_edge_angle: Fn;
   _tc_part_size: Fn;
   _tc_expected_counts: Fn;
@@ -463,6 +464,12 @@ export interface KerneInitOptions {
   /** Fail a face with a triangle turned against its surface (failTurnedOver); default true. */
   failTurnedOver?: boolean;
   /**
+   * Accept a triangle the deviation's sample or bound refuses where its distance from the surface by inversion, at
+   * seven points, is within the deflection (criteria.h's Deflections::byInversion: a sample, not a bound; such faces
+   * are said sampled, and counted in `kerne.byInversion`); default true.
+   */
+  byInversion?: boolean;
+  /**
    * Mesh each face's first triangulation in the plane its domain develops to (part.h's PartOptions::develop: a
    * cone's exact development, another face's mean first fundamental form); default true. False meshes in (u, v), for
    * comparing the two, and tests.
@@ -624,6 +631,7 @@ export class KerneTessellator implements Tessellator {
   private listPoles = false;
   private reportExpected = false;
   private failCapped = true;
+  private byInversion = true;
   private develop = true;
   private areaBalance = -1;
   private thinTilt = -1;
@@ -674,6 +682,7 @@ export class KerneTessellator implements Tessellator {
     this.listPoles = opts.listPoles ?? false;
     this.reportExpected = opts.countExpected ?? false;
     this.failCapped = opts.failCapped ?? true;
+    this.byInversion = opts.byInversion ?? true;
     this.develop = opts.develop ?? true;
     this.areaBalance = opts.areaBalance ?? -1;
     this.thinTilt = opts.thinTilt ?? -1;
@@ -1013,6 +1022,15 @@ export class KerneTessellator implements Tessellator {
     }
     const sampled = list('sampled');
     if (sampled.length) diagnostics.push(coded('info', 'kerne.sampled', { faces: sampled }));
+    // (Faces with triangles accepted only by inversion, Deflections::byInversion, with how many; the runs split as
+    // chains, PartOptions::chainSplits, a count only.)
+    const inverted = list('byInversion'), invertedCount = list('byInversionCount');
+    stats.byInversion = inverted.map((entityId, i) => ({ entityId, triangles: invertedCount[i] ?? 0 }));
+    stats.chainsSplit = Number(diag.chainsSplit ?? 0);
+    if (inverted.length) {
+      diagnostics.push(coded('info', 'kerne.byInversion', { faces: inverted.map((face, i) => ({ face,
+        triangles: invertedCount[i] ?? 0 })) }));
+    }
     note('unsettled');
     const fanned = list('fanned');
     if (fanned.length) diagnostics.push(coded('warning', 'kerne.fanned', { faces: fanned }));
@@ -1079,6 +1097,7 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_give_projections(req.measures ? 1 : 0);
     m._tc_set_count_expected(this.reportExpected ? 1 : 0);
     m._tc_set_fail_capped(this.failCapped ? 1 : 0);
+    m._tc_set_by_inversion(this.byInversion ? 1 : 0);
     m._tc_set_develop(this.develop ? 1 : 0);
     m._tc_set_area_balance(this.areaBalance);
     m._tc_set_thin_tilt(req.thinTilt ?? this.thinTilt);

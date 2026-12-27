@@ -251,10 +251,10 @@ test('the targets as tess-kerne\'s README has them; describeTarget names each cr
     elementaryWidthSize: 1, freeFormStretchCap: 1, elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000,
     flipShape: true, thinTilt: 2 });
   assert.equal(TARGETS.rendering.ceiling, 10_000_000);
-  // Time per part: rendering's the host's; manufacturing's and analysis's raised at 0.3125 ms an expected triangle.
-  assert.deepEqual(TARGET_NAMES.map((t) => TARGETS[t].limits), [undefined, { msPerTriangle: 0.3125 },
-    { timeoutMs: 900_000, msPerTriangle: 0.3125 }]);
-  assert.match(describeTarget(TARGETS.manufacturing), /^ {2}time per part: raised to 0\.3125 ms per expected /m);
+  // Time per part: rendering's the host's; manufacturing's and analysis's raised at 0.461 ms an expected triangle.
+  assert.deepEqual(TARGET_NAMES.map((t) => TARGETS[t].limits), [undefined, { msPerTriangle: 0.461 },
+    { timeoutMs: 900_000, msPerTriangle: 0.461 }]);
+  assert.match(describeTarget(TARGETS.manufacturing), /^ {2}time per part: raised to 0\.461 ms per expected /m);
   assert.doesNotMatch(describeTarget(TARGETS.rendering), /time per part/);
   // Each criterion's levels under each target (rendering, manufacturing, analysis), as the README's table has them.
   const levels: [Criterion, Level, Level, Level][] = [

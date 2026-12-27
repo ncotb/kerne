@@ -54,7 +54,9 @@ test('convert: meshes thin by default, oct16 normals under every target and posi
     const out = path.join(tmp, `thin-${name}.glb`);
     const r = await run([cube, '-o', out, '-q', '--gltf-compression', 'none', '--extras', '--mesh-records', ...args]);
     assert.equal(r.code, 0, r.stderr);
-    const s = await importModel({ format: 'glb', bytes: new Uint8Array(fs.readFileSync(out)) });
+    // (Read back as written: the import's own oct16 would mark every record's normals so.)
+    const s = await importModel({ format: 'glb', bytes: new Uint8Array(fs.readFileSync(out)) },
+      { gltf: { octNormals: false } });
     const params = s.parts.map((p) => p.meshesFromFile![0]!.tessParams!);
     assert.ok(params.length > 0 && params.every((p) => p !== undefined), name);
     return { bytes: fs.readFileSync(out), said: params.map((p) => [p.octNormals, p.positionStep !== undefined]) };

@@ -1,6 +1,7 @@
 // The SMLib backend against our OCCT backend (its native route), part by part: every B-rep part of every corpus file
 // is meshed from its model by both (kerne-smlib and kerne-occt, each in a kerne-workers pool, so a hang costs only its
-// timeout) at the medium profile with measures, and compared face by face:
+// timeout) at the medium profile with measures, SMLib given tess-kerne's expected counts (its memory budget), and
+// compared face by face:
 //   - status: SMLib ok, failed (an error), timed out or crashed, empty, when OCCT meshes the part;
 //   - faces: OCCT's meshed faces SMLib leaves without triangles; faces SMLib meshes that OCCT doesn't;
 //   - areas: SMLib's mesh area against OCCT's; SMLib's exact area (its measure) against OCCT's measure;
@@ -25,7 +26,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { modelFaceArea, trusted } from './area_oracle.ts';
 import { thrownClass } from './kerne_causes.ts';
-import { corpusFiles, diagnosticKey, errorKey, shortName } from './corpus.ts';
+import { corpusFiles, diagnosticKey, errorKey, shortName, withExpected } from './corpus.ts';
 import { addInto, runFiles, type FileCheck } from './runner.ts';
 import { hostLine } from '../scripts/host.ts';
 import { FULL, logDefaults, type CheckLogs } from './log-args.ts';
@@ -43,6 +44,8 @@ const EXAMPLES = 4;
 const { linearDeflection: LIN_MM, angularDeflection: ANG } = MESH_PROFILES.medium;
 
 let maxBytes = 1000e6, smlib: PooledTessellator, occt: PooledTessellator;
+/** tess-kerne's pool, for each part's expected counts: SMLib's memory budget applies only with them. */
+let counter: PooledTessellator;
 
 type R = TessellationResult;
 
@@ -225,7 +228,7 @@ type Tallies = ReturnType<typeof fresh>;
 const workersEach = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
 
 export const check: FileCheck<undefined, Tallies> = {
-  pools: (meshWorkers) => (['kerne-smlib', 'kerne-occt'] as const).map((backend) => ({ backend,
+  pools: (meshWorkers) => (['kerne-smlib', 'kerne-occt', 'tess-kerne'] as const).map((backend) => ({ backend,
     workers: workersEach(meshWorkers) })),
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
@@ -235,10 +238,11 @@ export const check: FileCheck<undefined, Tallies> = {
         export: cls, options: { ...backendOptions(pkg).options, ...options } }, workers }));
     smlib = pool('kerne-smlib', 'SmlibTessellator', process.env.SMLIB_TIMES ? { times: true } : undefined);
     occt = pool('kerne-occt', 'OcctTessellator');
-    await Promise.all([smlib.init(), occt.init()]);
+    counter = pool('tess-kerne', 'KerneTessellator');
+    await Promise.all([smlib.init(), occt.init(), counter.init()]);
   },
   async teardown() {
-    await Promise.all([smlib.dispose(), occt.dispose()]);
+    await Promise.all([smlib.dispose(), occt.dispose(), counter.dispose()]);
   },
   async file(f) {
     const T = fresh();
@@ -265,7 +269,9 @@ export const check: FileCheck<undefined, Tallies> = {
       const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
         data: new Uint8Array(p.brep!.model.buffer),
         origin: p.origin, linearDeflection: LIN_MM, angularDeflection: ANG, measures: true, edges: true };
-      const [a, b] = await Promise.all([run(smlib, req), run(occt, req)]);
+      // (SMLib's request with tess-kerne's expected counts, as the fallback gives them, so its memory budget applies.)
+      const counted = await withExpected(counter, req);
+      const [a, b] = await Promise.all([run(smlib, counted), run(occt, req)]);
       return { p, req, a, b };
     }));
     for (const { p, req, a, b } of results) {

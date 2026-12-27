@@ -15,9 +15,9 @@
 //   our files with extras: the scene they were written from, as far as 3MF holds it (ours.ts).
 
 import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, giveMeshIds, giveSceneIds, leafParts,
-  multiply, propertiesFrom, rigidPlacements, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData,
-  type Mat4, type Material, type Occurrence, type Part, type Properties, type Scene, type SourceId }
-  from '@ncotb/cad-scene';
+  multiply, propertiesFrom, rigidPlacements, thinSourceMeshes, type Component, type Diagnostic, type DiagnosticCode,
+  type DiagnosticData, type Mat4, type Material, type Occurrence, type Part, type Properties, type Scene,
+  type SourceId } from '@ncotb/cad-scene';
 import { readModel, type ItemDef, type ModelFile, type ObjectDef } from './model.ts';
 import { oursFromTree } from './ours.ts';
 import { XmlTokenizer } from './xml.ts';
@@ -32,6 +32,11 @@ export interface ThreeMfImportOptions {
    * an info diagnostic per part. Default true; false keeps every triangle the file gives.
    */
   dropDegenerate?: boolean;
+  /**
+   * The file's meshes' normals as oct16 (cad-scene's thinSourceMeshes, which also narrows their indices to 16 bits
+   * where they fit, keeping their order and positions). Default true; false keeps the normals' floats.
+   */
+  octNormals?: boolean;
 }
 
 /** What `import3mf` read. */
@@ -59,6 +64,7 @@ export function import3mf(input: Uint8Array, opts: ThreeMfImportOptions = {}): T
   rigidPlacements(r.scene, { keepMeasures: true });
   dropEmptyAssemblies(r.scene);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(r.scene);
+  thinSourceMeshes(r.scene, { octNormals: opts.octNormals ?? true });
   boundScene(r.scene);
   giveSceneIds(r.scene);
   giveMeshIds(r.scene);

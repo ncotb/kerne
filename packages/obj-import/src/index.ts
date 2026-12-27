@@ -11,8 +11,8 @@
 //   units and axes: OBJ states neither; taken as metres and Y up (most modelers' OBJ), else as `unit` and `up` say.
 
 import { boundScene, buildMesh, coded, dropSourceDegenerate, giveMeshIds, giveSceneIds, identity, KeyIndex, numberText,
-  type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData, type Mat4, type Mesh, type Part,
-  type Scene, type Vec3 } from '@ncotb/cad-scene';
+  thinSourceMeshes, type Component, type Diagnostic, type DiagnosticCode, type DiagnosticData, type Mat4, type Mesh,
+  type Part, type Scene, type Vec3 } from '@ncotb/cad-scene';
 
 /** How `importObj` reads a file; every option has a default. */
 export interface ObjImportOptions {
@@ -34,6 +34,11 @@ export interface ObjImportOptions {
    * Default true; false keeps every triangle.
    */
   dropDegenerate?: boolean;
+  /**
+   * The file's meshes' normals as oct16 (cad-scene's thinSourceMeshes, which also narrows their indices to 16 bits
+   * where they fit, keeping their order and positions). Default true; false keeps the normals' floats.
+   */
+  octNormals?: boolean;
 }
 
 /** What `importObj` read. */
@@ -260,6 +265,7 @@ export function importObj(input: Uint8Array, opts: ObjImportOptions = {}): ObjIm
   if (up === 'y') scene.fileAxes = Float64Array.from(Y_UP);
   for (const p of problems.values()) say('warning', 'import.objText', p);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(scene);
+  thinSourceMeshes(scene, { octNormals: opts.octNormals ?? true });
   boundScene(scene);
   giveSceneIds(scene);
   giveMeshIds(scene);

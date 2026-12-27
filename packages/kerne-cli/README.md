@@ -200,8 +200,8 @@ Options:
       --edge-angular-deflection <deg>
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
-      --no-oct-normals     keep the meshes' normals as 32-bit floats (default: 16 bits a normal, oct16, at most
-                           about 0.64 degrees off; every target)
+      --no-oct-normals     keep the meshes' normals as 32-bit floats, those made and those the file gives
+                           (default: 16 bits a normal, oct16, at most about 0.64 degrees off; every target)
       --no-quantize-positions
                            keep the meshes' positions as 32-bit floats (default under the rendering target: each
                            part's on a 16-bit grid where its error is within an eighth of the deflection); no
@@ -276,10 +276,10 @@ Options:
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
                            sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
-                           curveFromFaces, edgeSew, cornerSplit, poleEdgeDrop (all on by default but cornerSplit,
-                           shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
-                           on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
-                           the last two;
+                           curveFromFaces, edgeSew, cornerSplit, poleEdgeDrop, surfaceFace (all on by default but
+                           cornerSplit, shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every
+                           bare use on planes, on cylinders, cones, spheres and tori, and on other surfaces;
+                           pcurveMissing: the last two;
                            orientShells turns a solid's shell facing into its material; pcurveTight fits p-curves
                            tightly where the loose projections collapse a face; coincidentEdges merges consecutive
                            edges within their tolerance of each other, removing a face left with no area;
@@ -304,7 +304,8 @@ Options:
                            or circle its two elementary faces meet in through them; edgeSew sews faces whose free
                            edges lie on each other, joining the bodies and loose faces that connects, a closed
                            shell a solid; cornerSplit splits a vertex standing for two corners, where two faces'
-                           edges cross at each, at the corners, the stretch between a new edge)
+                           edges cross at each, at the corners, the stretch between a new edge;
+                           surfaceFace makes a part's bare B-spline surfaces faces where edgeSew sews them)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default 0.0025: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default: cores - 1); 0:
@@ -394,7 +395,7 @@ What each format holds:
 
 **Appearance** (`--appearance`, `--hide`, `--only`): the viewer's hiding, opacity and reveal, as its Save Appearance... writes them (cad-scene's appearance files: versioned JSON, each override's node by its key), applied to the scene before it's written as the viewer's Export... applies its own (cad-scene's `appearanceEdits`), so the same file and settings make the same bytes on either side; the viewer's Copy CLI command (in Export...) gives the command. A key is a tree path (as `--subtree` takes, `%`, `/`, `:` and `#` in names escaped), or `#<id>`, the placements a scene id names (an occurrence's or part reference's, a component's or a part's, in every instance), followed below a part by its detail's path (`faces`, `faces/face#12`). A file is the whole of the appearance, the file's own hiding replaced; without one, `--hide` and `--only` start from the file's. A file that isn't one of this version is refused (`appearance`, exit 1); a key naming nothing is warned of (`appearance.noMatch`) and its override left out (`--strict`: exit 3); what the formats can't say (a face hidden in a placement still shown, triangle edges) is warned of (`appearance.unwritable`); a file made on another model (another SHA-256 than the input's, else another name) is warned of (`appearance.otherModel`).
 
-**Mesh input** (glTF, GLB, 3MF, STL, OBJ: [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md)) has no B-reps, so nothing is healed or meshed and no backend starts: each part is written with its file's mesh, judged under the target as a STEP file's meshes are, and the options that apply to B-reps alone (the backends, profiles and deflections, healing, `--with-edges`, `--timeout`, `--cache`, `--encoding`) are refused (`needsBrep`), and `--crease-angle` with input whose file gives its normals (STEP, glTF, GLB: `needsCreases`). The importers' choices (`--no-drop-degenerate`, `--no-repair-nested-edges`, `--crease-angle`) are @ncotb/importers' `ImportChoices`, which the viewer's Import settings take by the same names. STEP output from it writes its meshes as AP242 tessellated geometry without `--step-meshes`. A .gltf's buffers and an OBJ's MTL files are read from beside it (from standard input, none: a .gltf naming a buffer doesn't read, an OBJ is written uncoloured, warned of).
+**Mesh input** (glTF, GLB, 3MF, STL, OBJ: [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md)) has no B-reps, so nothing is healed or meshed and no backend starts: each part is written with its file's mesh, judged under the target as a STEP file's meshes are, and the options that apply to B-reps alone (the backends, profiles and deflections, healing, `--with-edges`, `--timeout`, `--cache`, `--encoding`) are refused (`needsBrep`), and `--crease-angle` with input whose file gives its normals (STEP, glTF, GLB: `needsCreases`). The importers' choices (`--no-drop-degenerate`, `--no-repair-nested-edges`, `--crease-angle`) are @ncotb/importers' `ImportChoices`, which the viewer's Import settings take by the same names; `--no-oct-normals` is its `octNormals` too, the file's meshes' normals kept as floats as the backends' are. STEP output from it writes its meshes as AP242 tessellated geometry without `--step-meshes`. A .gltf's buffers and an OBJ's MTL files are read from beside it (from standard input, none: a .gltf naming a buffer doesn't read, an OBJ is written uncoloured, warned of).
 
 **Empty assembly nodes**, those with nothing to draw beneath them (only parts that failed to tessellate, external references, hidden parts left out), are left out of glTF output unless `--keep-empty`; 3MF never writes them.
 

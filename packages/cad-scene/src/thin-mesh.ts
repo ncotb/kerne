@@ -4,7 +4,7 @@
 // copy is the caller's to drop: hold it only while the part is written or judged.
 
 import { PoolError } from './errors.ts';
-import type { Mesh, TessellationParameters } from './scene.ts';
+import type { Mesh, Scene, TessellationParameters } from './scene.ts';
 import { type SplitClasses, splitAfterCollapse, splitAfterRenumber, withSplit } from './split.ts';
 import type { WorkMeter } from './tessellator.ts';
 import { dequantizePositions, dropCollapsed, firstUseOrder, gridAdmits, gridError, narrowIndices, octDecode, octEncode,
@@ -57,13 +57,19 @@ export interface ThinOptions {
   quantizeWithin?: number;
   /** Keep the triangles the grid collapses rather than dropping them (tessellateScene's `dropDegenerate: false`). */
   keepCollapsed?: boolean;
+  /**
+   * Keep the triangles and vertices in the order given, neither reordered for the vertex cache nor renumbered (a
+   * file's mesh, whose order round-trips: thinSourceMeshes).
+   */
+  keepOrder?: boolean;
 }
 
 /**
  * A mesh made thin: positions quantized where `options.quantizeWithin` admits the grid (the triangles it collapses
  * dropped unless `options.keepCollapsed`, the classes by topology joined across them), normals as oct16 unless
  * `options.octNormals` is false, each face's triangles reordered for the vertex cache, vertices renumbered in order
- * of first use (normals and classes with them), indices narrowed where they fit. Its tessParams, where it has them,
+ * of first use (normals and classes with them) unless `options.keepOrder`, indices narrowed where they fit. Its
+ * tessParams, where it has them,
  * say what was done. Arrays already thin are kept as they are; the mesh given is left as it is.
  */
 export function thinMesh(mesh: Mesh, options: ThinOptions = {}): Mesh {
@@ -85,8 +91,10 @@ export function thinMesh(mesh: Mesh, options: ThinOptions = {}): Mesh {
       positions = undefined;
     }
   }
-  const order = firstUseOrder(indices = reorderForCache(indices, faces, nv), nv);
-  indices = renumberIndices(indices, order);
+  const order = options.keepOrder ? undefined : firstUseOrder(indices = reorderForCache(indices, faces, nv), nv);
+  if (order) indices = renumberIndices(indices, order);
+  const permute = <T extends Float32Array | Uint16Array | Int8Array>(a: T, n: number): T =>
+    order ? permuteVertices(a, order, n) : a;
   let normals = mesh.normals, oct = mesh.octNormals;
   if (normals && (options.octNormals ?? true)) {
     oct = octEncode(normals);
@@ -94,16 +102,43 @@ export function thinMesh(mesh: Mesh, options: ThinOptions = {}): Mesh {
   }
   const { positions: _p, quantizedPositions: _q, quantization: _g, normals: _n, octNormals: _o, ...rest } = mesh;
   const out: Mesh = { ...rest, faces, indices: narrowIndices(indices, nv) };
-  if (positions) out.positions = permuteVertices(positions, order, 3);
-  if (quantized) out.quantizedPositions = permuteVertices(quantized, order, 3);
+  if (positions) out.positions = permute(positions, 3);
+  if (quantized) out.quantizedPositions = permute(quantized, 3);
   if (quantization) out.quantization = quantization;
-  if (normals) out.normals = permuteVertices(normals, order, 3);
-  if (oct) out.octNormals = permuteVertices(oct, order, 2);
+  if (normals) out.normals = permute(normals, 3);
+  if (oct) out.octNormals = permute(oct, 2);
   if (mesh.tessParams) {
     out.tessParams = { ...mesh.tessParams, ...(oct ? { octNormals: true } : {}),
       ...(quantization ? { positionStep: quantization.step } : {}) };
   }
-  return withSplit(out, splitAfterRenumber(classes, new Int32Array(order), nv));
+  return order ? withSplit(out, splitAfterRenumber(classes, new Int32Array(order), nv)) : withSplit(out, classes);
+}
+
+/** What thinSourceMeshes does to a file's meshes. */
+export interface SourceThinOptions {
+  /** Normals as oct16 (Mesh.octNormals). Default true. */
+  octNormals?: boolean;
+}
+
+/**
+ * Makes every part's file meshes (meshesFromFile) thin as read: indices 16 bits where they fit and normals as oct16
+ * unless `options.octNormals` is false, their triangles, vertices and positions in the file's order (thinMesh's
+ * `keepOrder`), so they round-trip but for the normals' encoding. The importers' last step, after
+ * dropSourceDegenerate, on their own thread, as the parse and that repair are. A mesh held twice is made thin once,
+ * and stays one object; a mesh without normals keeps none.
+ */
+export function thinSourceMeshes(scene: Scene, options: SourceThinOptions = {}): void {
+  const done = new Map<Mesh, Mesh>();
+  const opts: ThinOptions = { keepOrder: true, octNormals: options.octNormals ?? true };
+  for (const part of scene.parts) {
+    const files = part.meshesFromFile;
+    if (!files) continue;
+    for (let k = 0; k < files.length; k++) {
+      let mesh = done.get(files[k]!);
+      if (!mesh) done.set(files[k]!, (mesh = thinMesh(files[k]!, opts)));
+      files[k] = mesh;
+    }
+  }
 }
 
 /**

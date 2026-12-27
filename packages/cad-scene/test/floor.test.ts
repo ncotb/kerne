@@ -194,11 +194,11 @@ test('timeLimited: under manufacturing and analysis a part\'s request carries a 
     asked.push(r);
     return { entityId: Float64Array.from(count, (_, i) => i + 1), count: Float64Array.from(count) };
   };
-  // Faces of 3 M, 20 M (the ceiling 10 M), NaN and 0: 13 M at 0.3125 ms, 4062.5 s.
+  // Faces of 3 M, 20 M (the ceiling 10 M), NaN and 0: 13 M at 0.461 ms, 5993 s.
   const four = counts([3e6, 20e6, NaN, 0]);
   for (const t of ['manufacturing', 'analysis'] as const) {
     assert.deepEqual((await timeLimited(req(t), TARGETS[t], four)).timeLimit,
-      { atLeastMs: 13e6 * 0.3125, expected: 13e6, msPerTriangle: 0.3125 }, t);
+      { atLeastMs: 13e6 * 0.461, expected: 13e6, msPerTriangle: 0.461 }, t);
   }
   // (Counted at the request's parameters, its model and deflections.)
   const one = asked[0] as TessellationRequest;
@@ -224,8 +224,8 @@ test('tessellateScene: its countExpected counted before each part is posted, the
       countExpected: async () => (counted++, { entityId: Float64Array.of(1, 2), count: Float64Array.of(4e6, 6e6) }) });
     return { timeLimit: t.seen[0]!.timeLimit, counted };
   };
-  assert.deepEqual(await posted('manufacturing'), { timeLimit: { atLeastMs: 3.125e6, expected: 1e7,
-    msPerTriangle: 0.3125 }, counted: 1 });
+  assert.deepEqual(await posted('manufacturing'), { timeLimit: { atLeastMs: 4.61e6, expected: 1e7,
+    msPerTriangle: 0.461 }, counted: 1 });
   assert.deepEqual(await posted('rendering'), { timeLimit: undefined, counted: 0 });
 });
 
@@ -241,7 +241,7 @@ test('tessellateScene counts by default with the tessellator\'s own countExpecte
   const run = async (t: Tessellator, extra: { countExpected?: false } = {}) =>
     tessellateScene(sceneOf(small), t, { target: 'manufacturing', linearDeflection: 0.1, angularDeflection: 0.5,
       ...extra });
-  const limit = { atLeastMs: 3.125e6, expected: 1e7, msPerTriangle: 0.3125 };
+  const limit = { atLeastMs: 4.61e6, expected: 1e7, msPerTriangle: 0.461 };
   const a = counting();
   await run(a);
   assert.deepEqual([a.counted(), a.seen[0]!.timeLimit], [1, limit]);

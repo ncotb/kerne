@@ -140,6 +140,8 @@ thread_local bool keepDefects = PartOptions{}.keepDefects;
 thread_local bool develop = PartOptions{}.develop;
 // PartOptions::areaBalance for the next calls (0: none).
 thread_local double areaBalance = PartOptions{}.areaBalance;
+// Deflections::byInversion for the next calls.
+thread_local bool byInversion = Deflections{}.byInversion;
 // Deflections::thinTilt for the next calls (0: thin facets exempt whatever their tilt).
 thread_local double thinTilt = Deflections{}.thinTilt;
 // PartOptions::thinTiltBudget for the next calls (0: no limit).
@@ -244,6 +246,7 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.keepDefects = keepDefects;
   opts.develop = develop;
   opts.areaBalance = areaBalance;
+  opts.d.byInversion = byInversion;
   opts.d.thinTilt = thinTilt;
   opts.thinTiltBudget = thinTiltBudget;
   opts.thinTiltBudgetFloor = thinTiltBudgetFloor;
@@ -389,6 +392,11 @@ void tc_set_area_balance(double limit) { areaBalance = limit >= 0 ? limit : Part
  */
 void tc_set_thin_tilt(double k) { thinTilt = k >= 0 ? k : Deflections{}.thinTilt; }
 /**
+ * Triangles the deviation's sample or bound refuses accepted by their distance from the surface by inversion, for the
+ * next calls (Deflections::byInversion; default on).
+ */
+void tc_set_by_inversion(int on) { byInversion = on != 0; }
+/**
  * The thin tilt bound's budget per face, a multiple of its triangles without the bound, for the next calls
  * (PartOptions::thinTiltBudget; default 2, 0 no limit); a negative value the default.
  */
@@ -530,6 +538,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   PartMesher pm(m, opts);
   std::vector<uint32_t> failed, failedRows, failedStatus, refused, unsplit, unsettled, fanned, curled, sampled,
     againstSense, holesOnly;
+  std::vector<uint32_t> byInversion, byInversionCount;
   std::vector<uint32_t> ringBlocked, ringBlockedRounds, capped, dropped, droppedCount, graded, overBudget, memoryCapped;
   std::vector<uint32_t> stripped;
   std::string strippedWidth = "[";
@@ -659,6 +668,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       }
       if (fm.splitsWanted) unsplit.push_back(faceId[f]);
       if (fm.ringBlocked) ringBlocked.push_back(faceId[f]), ringBlockedRounds.push_back(fm.ringBlocked);
+      if (fm.byInversion) byInversion.push_back(faceId[f]), byInversionCount.push_back(fm.byInversion);
       if (fm.splitsDropped) dropped.push_back(faceId[f]), droppedCount.push_back(fm.splitsDropped);
       if (fm.defectTurned || fm.defectDeviation > 0 || fm.defectCapped) {
         char row[160];
@@ -892,6 +902,8 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     ",\"curled\":" + ids(curled) + ",\"sampled\":" + ids(sampled) +
     ",\"againstSense\":" + ids(againstSense) + ",\"holesOnly\":" + ids(holesOnly) + ",\"folded\":" + ids(folded) +
     ",\"ringBlocked\":" + ids(ringBlocked) + ",\"ringBlockedRounds\":" + ids(ringBlockedRounds) +
+    ",\"byInversion\":" + ids(byInversion) + ",\"byInversionCount\":" + ids(byInversionCount) +
+    ",\"chainsSplit\":" + std::to_string(pm.chainsSplit()) +
     ",\"splitsDropped\":" + ids(dropped) + ",\"splitsDroppedCount\":" + ids(droppedCount) + ",\"capped\":" +
     ids(capped) + ",\"graded\":" + ids(graded) + ",\"gradedStretch\":" + gradedStretch + "]" +
     ",\"thinTiltDropped\":" + ids(thinDropped) + ",\"thinTiltDroppedCounts\":" + thinDroppedCounts + "]" +
@@ -1046,10 +1058,12 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * its kind's name: edges.h's fallbackName]), "rounds",
  * "refusedTriangles", "poleSlivers" (refused triangles with a corner at a pole or apex), "ringBlocked" and
  * "ringBlockedRounds" (the faces whose refinement asked for a pole ring's segment to be split, which a ring's never
- * is, and in how many rounds: FaceMesh::ringBlocked), "splitsDropped" and "splitsDroppedCount" (the faces whose
- * refinement asked for a split of a segment that is no edge's, crease's or ring's, and how many requests:
- * FaceMesh::splitsDropped; none expected), "capped" (the faces failed for refinement stopped at the
- * point cap: FaceMesh::capped), "graded" and "gradedStretch" (the faces whose stretch cap
+ * is, and in how many rounds: FaceMesh::ringBlocked), "byInversion" and "byInversionCount" (the faces with
+ * triangles accepted only by the surface's distance by inversion, and how many: FaceMesh::byInversion),
+ * "chainsSplit" (the runs of splits at edges' ends split as chains: PartMesher::chainsSplit), "splitsDropped" and
+ * "splitsDroppedCount" (the faces whose refinement asked for a split of a segment that is no edge's, crease's or
+ * ring's, and how many requests: FaceMesh::splitsDropped; none expected), "capped" (the faces failed for
+ * refinement stopped at the point cap: FaceMesh::capped), "graded" and "gradedStretch" (the faces whose stretch cap
  * PartOptions::elementaryStretchBudget raised, and the cap each took: FaceMesh::gradedStretch), "thinTiltDropped"
  * and "thinTiltDroppedCounts" (the faces PartOptions::thinTiltBudget left without the thin tilt bound, and for each
  * its count under the bound, its count without it, and 1 where the bound was given back after the rounds, else 0:

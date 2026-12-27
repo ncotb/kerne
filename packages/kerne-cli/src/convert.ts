@@ -202,7 +202,7 @@ type ConvertOption = 'with-edges' | 'with-curves' | 'unlit-lines' | 'double-side
 const BREP_OPTIONS = ['backend', 'fallback', 'min-angle', 'cap-ceiling', 'keep-failing', 'run-as', 'profile',
   ...MESH_PROFILE_NAMES, 'deflection', 'angular-deflection', 'edge-angular-deflection', 'with-edges', 'heal',
   'no-heal', 'heal-on', 'heal-off', 'heal-fit', 'timeout', 'cache', 'cache-size', 'encoding',
-  'no-repair-nested-edges', 'no-oct-normals', 'no-quantize-positions'] as const;
+  'no-repair-nested-edges', 'no-quantize-positions'] as const;
 
 function gltfOptions(o: FormatOptions): GltfOptions {
   return { name: o.name, doubleSided: o.doubleSided, hidden: o.keepHidden ? 'extension' : 'omit',
@@ -319,8 +319,8 @@ ${PROFILE_LINES}
       --edge-angular-deflection <deg>
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
-      --no-oct-normals     keep the meshes' normals as 32-bit floats (default: 16 bits a normal, oct16, at most
-                           about 0.64 degrees off; every target)
+      --no-oct-normals     keep the meshes' normals as 32-bit floats, those made and those the file gives
+                           (default: 16 bits a normal, oct16, at most about 0.64 degrees off; every target)
       --no-quantize-positions
                            keep the meshes' positions as 32-bit floats (default under the rendering target: each
                            part's on a 16-bit grid where its error is within an eighth of the deflection); no
@@ -395,10 +395,10 @@ ${PROFILE_LINES}
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
                            sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
-                           curveFromFaces, edgeSew, cornerSplit, poleEdgeDrop (all on by default but cornerSplit,
-                           shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every bare use
-                           on planes, on cylinders, cones, spheres and tori, and on other surfaces; pcurveMissing:
-                           the last two;
+                           curveFromFaces, edgeSew, cornerSplit, poleEdgeDrop, surfaceFace (all on by default but
+                           cornerSplit, shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every
+                           bare use on planes, on cylinders, cones, spheres and tori, and on other surfaces;
+                           pcurveMissing: the last two;
                            orientShells turns a solid's shell facing into its material; pcurveTight fits p-curves
                            tightly where the loose projections collapse a face; coincidentEdges merges consecutive
                            edges within their tolerance of each other, removing a face left with no area;
@@ -423,7 +423,8 @@ ${PROFILE_LINES}
                            or circle its two elementary faces meet in through them; edgeSew sews faces whose free
                            edges lie on each other, joining the bodies and loose faces that connects, a closed
                            shell a solid; cornerSplit splits a vertex standing for two corners, where two faces'
-                           edges cross at each, at the corners, the stretch between a new edge)
+                           edges cross at each, at the corners, the stretch between a new edge;
+                           surfaceFace makes a part's bare B-spline surfaces faces where edgeSew sews them)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:
@@ -812,6 +813,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
   if (creaseAngle > 180) bad ??= new ConvertRefusal('badNumber', { option: 'crease-angle', rule: 'atMost', max: 180 });
   // (The importers' choices given, the rest their defaults.)
   const choices: Partial<ImportChoices> = { ...(o['no-drop-degenerate'] ? { dropDegenerate: false } : {}),
+    ...(o['no-oct-normals'] ? { octNormals: false } : {}),
     ...(o['no-repair-nested-edges'] ? { repairNestedEdges: false } : {}),
     ...(o['crease-angle'] !== undefined ? { creaseAngle } : {}) };
   if (bad) return refuse(bad);

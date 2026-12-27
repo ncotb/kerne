@@ -58,8 +58,8 @@ test('the raised limit grows with the work a part is expected to take, not with 
     if (limit > pool.cpuTimeoutMs && !raisedFrom) raisedFrom = n;
     if (msEach * n * (n / 1e5) > limit && !quadraticStopped) quadraticStopped = n;
   }
-  // Raised only past 120 s / 0.3125 ms = 384,000 triangles; work quadratic in them stopped well before 10^7.
-  assert.ok(raisedFrom > 384_000 && raisedFrom <= 720_000, `${raisedFrom}`);
+  // Raised only past 120 s / 0.461 ms = 260,304 triangles; work quadratic in them stopped well before 10^7.
+  assert.ok(raisedFrom > 260_304 && raisedFrom <= 480_000, `${raisedFrom}`);
   assert.ok(quadraticStopped > 0 && quadraticStopped < 1e7, `${quadraticStopped}`);
 });
 
