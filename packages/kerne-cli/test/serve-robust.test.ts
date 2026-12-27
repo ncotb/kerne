@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { Effect, Json, Outcome, SessionEvent, WorkHost } from '@ncotb/kerne-session';
 import { Auth, LOGIN_WINDOW_MS } from '../src/serve/auth.ts';
 import { kerneCli } from '../src/cli.ts';
+import { MemoryBlobStore } from '../src/serve/blobs.ts';
 import { resolveInRoot } from '../src/serve/roots.ts';
 import { caughtUp, connect, dir, login, request, root, ScriptedPipeline, server, type Client }
   from './serve-helpers.ts';
@@ -271,6 +272,23 @@ test('serve robust: what the work puts stays until it says it, past a budget the
   }
 });
 
+test('serve robust: what an event of no part names is kept past the budget, as a part\'s is', async () => {
+  const { s, p } = await server({ blobBudget: 4 });
+  try {
+    const a = await connect(s);
+    a.send({ type: 'open', source: A_STP });
+    const w = await p.next();
+    w.host.say({ type: 'scene', tree: { name: 'x' } });
+    const d = await w.host.blobs.put(new Uint8Array(4).fill(3), 'diagnostics');
+    w.host.say({ type: 'done', blobs: [d] });
+    await w.host.blobs.put(new Uint8Array(4).fill(4), 'mesh');
+    await caughtUp(a, s);
+    assert.equal(s.blobs.has(d), true);
+  } finally {
+    await s.close();
+  }
+});
+
 test('serve robust: pins kept per part: the work of a scene of n parts past the budget grows as n', async () => {
   const pins = async (n: number) => {
     const { s, p } = await server({ blobBudget: 1 });
@@ -292,6 +310,35 @@ test('serve robust: pins kept per part: the work of a scene of n parts past the 
   };
   const small = await pins(100), large = await pins(400);
   assert.ok(large < 4.5 * small, `${small} then ${large}`);
+});
+
+test('serve robust: an export\'s progress, about once a part, costs no pins: n parts\' export grows as n', async () => {
+  const pins = async (n: number) => {
+    const { s, p } = await server({ blobBudget: 1 });
+    try {
+      const a = await connect(s);
+      a.send({ type: 'open', source: A_STP });
+      const w = await p.next();
+      w.host.say({ type: 'scene', tree: { name: 'x' } });
+      for (let i = 0; i < n; i++) {
+        const h = await w.host.blobs.put(new Uint8Array(Uint32Array.of(i, n).buffer), 'mesh');
+        w.host.say({ type: 'mesh', part: i, blobs: [h] });
+      }
+      w.end('done');
+      await a.until(() => ended(a).length === 1);
+      a.send({ type: 'export', request: { format: 'glb' } });
+      const ex = await p.next(2);
+      const before = s.blobs.pinCalls + s.blobs.visited;
+      for (let i = 0; i < n; i++) ex.host.say({ type: 'export-progress', done: i + 1, total: n });
+      await caughtUp(a, s);
+      return s.blobs.pinCalls + s.blobs.visited - before;
+    } finally {
+      await s.close();
+    }
+  };
+  // (Counted from the export's start: each progress event names no blob and isn't a scene, so it repins nothing.)
+  const small = await pins(100), large = await pins(400);
+  assert.ok(large < 4.5 * Math.max(1, small), `${small} then ${large}`);
 });
 
 test('serve robust: failed logins of addresses that never succeed pruned past the window', () => {
@@ -333,4 +380,17 @@ test('serve robust: a loopback --host stays http without a certificate; an empty
   }
   assert.deepEqual(refused, [['serve.badOption', 'password'], ['serve.badOption', 'password-file'],
     ['serve.badUsers', 'users-file'], ['serve.badUsers', 'user']]);
+});
+
+test('serve robust: a put given its hash keeps the bytes under it, unhashed and uncopied; putPinned pins', async () => {
+  const store = new MemoryBlobStore(100);
+  const bytes = new Uint8Array([1, 2, 3]), given = 'ab'.repeat(32);
+  assert.equal(await store.put(bytes, 'mesh', given), given);
+  assert.equal(store.get(given)!.bytes, bytes);
+  assert.equal(store.pinned(given), false);
+  // (Unhashed: the bytes' own SHA-256 names nothing.)
+  const own = await store.put(new Uint8Array([1, 2, 3]), 'mesh');
+  assert.notEqual(own, given);
+  assert.equal(await store.putPinned(new Uint8Array([4]), 'mesh', 'cd'.repeat(32)), 'cd'.repeat(32));
+  assert.equal(store.pinned('cd'.repeat(32)), true);
 });

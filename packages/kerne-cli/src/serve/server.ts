@@ -320,15 +320,17 @@ export async function startServer(o: ServeOptions): Promise<Server> {
           if (ended) return;
           const part = ev.type !== 'scene' && typeof ev.part === 'number' ? ev.part : undefined;
           const events = session.report(work, ev);
+          // (An event that names no blobs and isn't a scene can't have changed the hashes the state names: an export's
+          // progress, said about once a part, would else cost a rebuild of every list each time.)
           if (events.length) {
             if (part !== undefined) repinPart(part);
-            else repinAll();
+            else if (ev.type === 'scene' || ev.blobs?.length) repinAll();
           }
           broadcast(events);
           unpinFresh();
         },
-        blobs: { put: async (bytes, kind) => {
-          const h = await blobs.put(bytes, kind, true);
+        blobs: { put: async (bytes: Uint8Array, kind: string, hash?: string) => {
+          const h = await blobs.putPinned(bytes, kind, hash);
           if (ended) blobs.unpin(h);
           else fresh.push(h);
           return h;

@@ -60,11 +60,24 @@ export class MemoryBlobStore implements BlobStore {
   }
 
   /**
-   * Bytes kept under their hash (SHA-256, hex), which it returns; the same bytes kept once. `pin`: pinned once
-   * (as by `pin`) before anything is evicted, so the put can't evict it, nor a later one before it's unpinned.
+   * Bytes kept under their hash (SHA-256, hex), which it returns; the same bytes kept once. `hash`, where given, is
+   * the caller's for these bytes and taken on trust: nothing is hashed, and the bytes are the store's to keep (never
+   * copied, here or without it), so the caller mustn't change them.
    */
-  async put(bytes: Uint8Array, kind: string, pin = false): Promise<string> {
-    const hash = hex(await sha256(bytes as Uint8Array<ArrayBuffer>));
+  put(bytes: Uint8Array, kind: string, hash?: string): Promise<string> {
+    return this.store(bytes, kind, hash, false);
+  }
+
+  /**
+   * As `put`, the blob pinned once (as by `pin`) before anything is evicted, so the put can't evict it, nor a later
+   * one before it's unpinned.
+   */
+  putPinned(bytes: Uint8Array, kind: string, hash?: string): Promise<string> {
+    return this.store(bytes, kind, hash, true);
+  }
+
+  private async store(bytes: Uint8Array, kind: string, given: string | undefined, pin: boolean): Promise<string> {
+    const hash = given ?? hex(await sha256(bytes as Uint8Array<ArrayBuffer>));
     let b = this.blobs.get(hash);
     if (b) {
       this.touch(hash, b);
