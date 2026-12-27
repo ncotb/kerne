@@ -1,7 +1,7 @@
 // The importers' choices among the settings: what's copied, and what changing makes the file be read again.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultSettings, importChanged, importChoicesOf } from '../src/tessellation.ts';
+import { defaultSettings, importChanged, importChoicesOf } from '../src/settings.ts';
 
 test('importChoicesOf: the settings\' four choices; Compact normals absent (an older recording) is off', () => {
   const s = defaultSettings('medium');

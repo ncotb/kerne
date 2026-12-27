@@ -12,7 +12,7 @@ import { cacheRunOf, chooseExportMeshes, countingFaces, defectsInError, edgeJobs
   needModels, needsEdges, ownBuffers, postable, remeshModelIn, takeBack, type ModelEvent, type ModelInput }
   from '../src/model-load.ts';
 import { importModel } from '@ncotb/importers';
-import { OpenError } from '../src/outcomes.ts';
+import { OpenError } from '../src/open-error.ts';
 import { isLentMesh, lendMesh } from '../src/mesh-lending.ts';
 import type { PartModel } from '../src/part-model.ts';
 import { CHECK, exportView, type FaceRecords, healFix, leafParts, NO_MESH_JUDGE, pruneView, setMeshJudge,
@@ -22,7 +22,7 @@ import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
 import { MESH_PROFILES } from '@ncotb/cad-scene';
-import { defaultSettings, healingOf } from '../src/tessellation.ts';
+import { defaultSettings, healingOf } from '../src/settings.ts';
 import { analysisFor, BrepBuilder, openBrep, rowCount } from '@ncotb/cad-brep';
 import { faceOutlines } from '@ncotb/cad-scene';
 
