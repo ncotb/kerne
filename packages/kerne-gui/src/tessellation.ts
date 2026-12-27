@@ -196,20 +196,23 @@ export function defaultSettings(profile: MeshProfile): TessellationSettings {
     cache: true,
     timeout: defaultTimeout(TARGET),
     heal: HEAL_BY_DEFAULT, healFixes: defaultFixes(), healFit: PCURVE_FIT_TOLERANCE,
-    minAngle: DEFAULT_MIN_ANGLE_DEGREES, keepFailing: false, octNormals: true, quantizePositions: true,
+    minAngle: DEFAULT_MIN_ANGLE_DEGREES, keepFailing: false, quantizePositions: true,
     ...DEFAULT_IMPORT_CHOICES };
 }
 
-/** The importers' choices of settings (an older recording's without them: the importers' defaults). */
+/**
+ * The importers' choices of settings (an older recording's without them: the importers' defaults). `octNormals` is
+ * the meshing's own (Compact normals: file meshes and tessellated ones alike), so absent it's off, as thinOf has it.
+ */
 export const importChoicesOf = (s: Partial<ImportChoices>): ImportChoices => ({ ...DEFAULT_IMPORT_CHOICES,
   ...Object.fromEntries(Object.entries({ dropDegenerate: s.dropDegenerate, repairNestedEdges: s.repairNestedEdges,
-    creaseAngle: s.creaseAngle }).filter(([, v]) => v !== undefined)) });
+    creaseAngle: s.creaseAngle }).filter(([, v]) => v !== undefined)), octNormals: !!s.octNormals });
 
 /** Whether the file must be read again for these settings, its scene read under others. */
 export const importChanged = (was: Partial<ImportChoices>, now: Partial<ImportChoices>): boolean => {
   const a = importChoicesOf(was), b = importChoicesOf(now);
   return a.dropDegenerate !== b.dropDegenerate || a.repairNestedEdges !== b.repairNestedEdges
-    || a.creaseAngle !== b.creaseAngle;
+    || a.creaseAngle !== b.creaseAngle || a.octNormals !== b.octNormals;
 };
 
 /** Whether tess-kerne meshes with these settings: as the backend or the fallback. */

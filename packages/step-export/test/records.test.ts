@@ -359,7 +359,8 @@ test('importStep: each mesh read a file mesh, its stated accuracy the file\'s, i
       // Stated: 0.05 mm, 12 degrees, whatever the unit.
       assert.ok(Math.abs(m.statedAccuracy!.chordal! - 0.05) < 1e-12 && Math.abs(m.statedAccuracy!.angular! - 12)
         < 1e-12, `${name} ${unit}: ${JSON.stringify(m.statedAccuracy)}`);
-      assert.deepEqual(m.tessParams, params);
+      // (Its records saying its normals are oct16: the import made them so.)
+      assert.deepEqual(m.tessParams, { ...params, octNormals: true });
       const got = m.faceTriageRecords!, want = sent.faceTriageRecords!;
       // The B-rep's faces keep their ids; a mesh part's are the file's tessellated faces, in the mesh's order.
       const ids = name === 'a' ? [21, 22, 23] : m.faces.map((f) => f.source);

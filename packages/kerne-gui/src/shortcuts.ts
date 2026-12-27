@@ -1,8 +1,8 @@
-// The keyboard shortcuts (docs/dev-notes.md): single keys, no modifiers, each pressing the control it stands for
-// (ui.ts), so it does what a click does and is recorded as that control (c, which has none, as the camera). Not while
-// typing (a text field, a dialog) or with a modifier held (the browser's and the tree's own keys: headless-tree-view.ts
-// uses the arrows, Enter and modified keys), but shift with a view's digit: a shift-click on its button (the other way
-// round from Fit).
+// The keyboard shortcuts (docs/dev-notes.md): single keys, no modifiers (but Undo's and Redo's), each pressing the
+// control it stands for (ui.ts), so it does what a click does and is recorded as that control (c, which has none, as
+// the camera). Not while typing (a text field, a dialog) or with another modifier held (the browser's and the tree's
+// own keys: headless-tree-view.ts uses the arrows, Enter and modified keys), but shift with a view's digit: a
+// shift-click on its button (the other way round from Fit).
 
 import { AXIS_VIEWS, type ViewName } from './camera.ts';
 import type { TriangleEdgesMode } from './triangle-edges.ts';
@@ -21,6 +21,9 @@ export type Shortcut =
   | { type: 'triangleEdges' }
   /** Roll +45 or -45 degrees ([ and ]: counterclockwise or clockwise as seen). */
   | { type: 'roll'; degrees: 45 | -45 }
+  /** Undo and Redo (Control or Command with Z, shifted for Redo; Control+Y too): the only keys with a modifier. */
+  | { type: 'undo' }
+  | { type: 'redo' }
   /** Select none (Space). */
   | { type: 'selectNone' }
   /** The orbit centre onto what's under the mouse (c; Viewer.centreUnderMouse): no control, recorded as the camera. */
@@ -53,8 +56,13 @@ export const fromKeyboard = (e: Pick<KeyboardEvent, 'target'>): boolean => !with
 /** A key's shortcut, if it has one and nothing else should have it: undefined to leave the key alone. */
 export function shortcutOf(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' |
   'repeat' | 'defaultPrevented' | 'target'>): Shortcut | undefined {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.defaultPrevented) return undefined;
+  if (e.altKey || e.repeat || e.defaultPrevented) return undefined;
   if (within(e.target, `${TEXT}, dialog`)) return undefined;
+  if (e.ctrlKey || e.metaKey) {
+    const z = e.key.toLowerCase() === 'z';
+    if (z || e.key.toLowerCase() === 'y' && !e.shiftKey) return { type: z && !e.shiftKey ? 'undo' : 'redo' };
+    return undefined;
+  }
   // (Shifted, a digit is another character, layout by layout: its key's code says which.)
   // (A digit's view: AXIS_VIEWS' key, 1 to 9 then 0.)
   const byKey = (d: string | undefined) => AXIS_VIEWS.find((v) => v.key === d)?.view;

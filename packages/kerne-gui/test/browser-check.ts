@@ -7729,14 +7729,26 @@ await check('overrides after mesh again', async () => {
     await cadViewer.idle();
     const after = { drawn: drawn(), state: slots(cadViewer.state()), triangles: viewer.stats().triangles };
     const at = (id) => ({ path: m.pathOf(id), faces: faces(id).map((f) => m.nodes[f].face.source) });
-    return { before, after, set: { p: at(p), q: at(q), s: at(s) } };
+    const set = { p: at(p), q: at(q), s: at(s) };
+    // The file read again (an import choice changed), so a new tree: the same overrides on it, and still undone
+    // one by one, down to the file's own.
+    const tree = viewer.nodes;
+    viewer.settings.octNormals = !viewer.settings.octNormals;
+    await ui.meshAgain();
+    await cadViewer.idle();
+    const fresh = { drawn: drawn(), state: slots(cadViewer.state()), triangles: viewer.stats().triangles };
+    const anew = viewer.nodes !== tree;
+    let undone = 0;
+    for (; undone < 100 && !button('Undo')._disabled; undone++) button('Undo').$button.click();
+    return { before, after, fresh, anew, undone, bare: slots(cadViewer.state()), set };
   })()`) as { after: Record<string, { drawn: Record<string, { visible: boolean; lines: Record<string, boolean>;
     faces: Record<string, [boolean, number, boolean]> }>; state: Record<string, unknown[]>; triangles: number }> &
-    { set: Record<'p' | 'q' | 's', { path: string; faces: number[] }> } };
-  const { before, after, set } = r.after;
+    { set: Record<'p' | 'q' | 's', { path: string; faces: number[] }>; anew: boolean; undone: number;
+      bare: Record<string, unknown[]> } };
+  const { before, after, fresh, set } = r.after;
   // Each as set, before and after: p at 0.4 but its first face (the file's 1) and its second (hidden); q's triangle
   // edges but its first face's; s's first face's alone.
-  for (const [when, d] of [['before', before!], ['after', after!]] as const) {
+  for (const [when, d] of [['before', before!], ['after', after!], ['read again', fresh!]] as const) {
     type K = 'p' | 'q' | 's';
     const face = (k: K, i: number) => d.drawn[set[k].path]!.faces[set[k].faces[i]!]!;
     const rest = (k: K, from: number) => set[k].faces.slice(from).map((f) => d.drawn[set[k].path]!.faces[f]!);
@@ -7756,6 +7768,10 @@ await check('overrides after mesh again', async () => {
   expect(before!.triangles !== after!.triangles, `meshed anew: ${before!.triangles} then ${after!.triangles}`);
   expect(JSON.stringify(before!.state) === JSON.stringify(after!.state), `the overrides kept: ${j} then ${
     JSON.stringify(after!.state)}`);
+  expect(r.after.anew && JSON.stringify(before!.state) === JSON.stringify(fresh!.state),
+    `the overrides kept on the tree of the file read again: ${j} then ${JSON.stringify(fresh!.state)}`);
+  expect(r.after.undone >= 10 && Object.values(r.after.bare).every((v) => !v.length),
+    `each undone after: ${r.after.undone}, ${JSON.stringify(r.after.bare)}`);
   const diffs = Object.keys({ ...before!.drawn, ...after!.drawn }).filter((k) =>
     JSON.stringify(before!.drawn[k]) !== JSON.stringify(after!.drawn[k]));
   expect(!diffs.length, `drawn alike after: ${diffs.slice(0, 3).map((k) => `${k}: ${JSON.stringify(
@@ -8593,7 +8609,7 @@ await check('keyboard shortcuts', async () => {
     const control = (name) => ui.controls().find((c) => c.key === name);
     // (Their folders open, to be measured.)
     for (const f of ui.folders()) {
-      if (['View', 'Look Along an Axis', 'Tree', 'Selection'].includes(f.key)) f.open();
+      if (['Edit', 'View', 'Look Along an Axis', 'Tree', 'Selection'].includes(f.key)) f.open();
     }
     out.hints = ui.controls().flatMap((c) => {
       const k = c.$name.querySelector('.cv-key');
@@ -8616,7 +8632,15 @@ await check('keyboard shortcuts', async () => {
     out.shifted.push(key('@', { code: 'Digit2', shiftKey: true }), key('3'));
     control('Fit').setValue(true);
     out.shiftedCalls = take();
+    const greyed = () => ['Undo', 'Redo'].map((n) => control(n)._disabled).join();
+    out.steps = [greyed()];
     out.h = [key('h'), hidden(), ui.selected().length];
+    // Control or Command with z: h undone, the selection it cleared back; shifted (or Control+y), made again.
+    out.steps.push(greyed(), key('z', { ctrlKey: true }), hidden(), ui.selected().length, greyed(),
+      key('Z', { metaKey: true, shiftKey: true }), hidden(), ui.selected().length, greyed(),
+      key('z', { metaKey: true }), hidden(), key('y', { ctrlKey: true }), hidden(), ui.selected().length);
+    // (Nothing to make again: the key taken, nothing done.)
+    out.steps.push(key('y', { ctrlKey: true }), hidden());
     // (h cleared the selection: selected again for s.)
     ui.select([part.id]);
     out.s = [key('s'), hidden()];
@@ -8677,6 +8701,7 @@ await check('keyboard shortcuts', async () => {
   })()`, { first: `localStorage.removeItem('kerne-gui.keyboard');` }) as { after: { f: [boolean, string[]];
     fSelected: [boolean, string[]]; views: boolean[]; viewCalls: string[]; shifted: boolean[];
     shiftedCalls: string[]; e: string[];
+    steps: (string | boolean | number)[];
     h: [boolean, boolean, number]; s: [boolean, boolean]; escape: [boolean, number]; space: [boolean, number];
     tree: boolean[]; g: string[];
     control: string; ignored: boolean[];
@@ -8689,6 +8714,8 @@ await check('keyboard shortcuts', async () => {
     'fit isoLeftFront', `1 to 9 then 0: the views, in order, fitting: ${j}`);
   expect(a.shifted.join() === 'true,true,true,true,true' && a.shiftedCalls.join() ===
     'front,isoBackLeft,isoLeftFront,fit back,left', `shift: Fit the other way: ${j}`);
+  expect(a.steps.join(';') === 'true,true;false,true;true;false;1;true,false;true;true;0;false,true;true;false;true;'
+    + 'true;0;true;true', `Undo and Redo by their keys, greyed where there's nothing to: ${j}`);
   expect(a.h.join() === 'true,true,0' && a.s.join() === 'true,false',
     `h hides the selection and clears it, s shows it: ${j}`);
   expect(a.escape.join() === 'false,1' && a.space.join() === 'true,0',
@@ -8700,7 +8727,8 @@ await check('keyboard shortcuts', async () => {
     `e: the detail level, the tree's detail and Vertices, or back to parts: ${j}`);
   expect(a.ignored.every((x) => !x) && a.ignoredCalls.length === 0,
     `none in a text field, with a modifier, repeated, or unbound: ${j}`);
-  expect(a.hints.map((h) => h.slice(0, 2).join(' ')).join() === 'Show the tree t,Faces, edges, curves, vertices e,'
+  expect(a.hints.map((h) => h.slice(0, 2).join(' ')).join() === 'Undo Ctrl+Z,Redo Shift+Ctrl+Z,'
+    + 'Show the tree t,Faces, edges, curves, vertices e,'
     + 'Render vertices e,Triangle edges g,Zoom all f,Zoom selected f,Roll +45 [,Roll -45 ],Front 1,'
     + 'Back 2,Left 3,'
     + 'Right 4,Top 5,Bottom 6,Iso (top, front, right) 7,Iso (top, right, back) 8,Iso (top, back, left) 9,'
@@ -8830,6 +8858,71 @@ await check('meshing and healing defaults', async () => {
 });
 // Settings' Autos say what they are: Theme's the system's, Layout's, Touch behaviours' and Shortcut hints' by the
 // media (a desktop's window: wide, no touch, hints), each again as the media change (a dark system, a narrow window).
+// The meshing settings and edge detection's values are the session's: set by a control or by code, undone and made
+// again by Edit's buttons, the controls following; a model opened leaves nothing to undo.
+await check('undo: settings and detection', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const control = (name) => ui.controls().find((c) => c.key === name);
+    const set = (name, v) => { control(name).setValue(v); control(name)._callOnFinishChange(); };
+    const greyed = () => ['Undo', 'Redo'].map((n) => control(n)._disabled).join();
+    const undo = () => control('Undo').$button.click(), redo = () => control('Redo').$button.click();
+    const now = () => [viewer.settings.profile, viewer.settings.linearDeflection, viewer.settings.heal,
+      control('Deflection (mm)').getValue(), control('Heal B-reps').getValue(),
+      control('Deflection (mm)')._disabled, ui.edgeDetection().angle].join();
+    const out = { steps: [[greyed(), now()]] };
+    const step = (f) => { f(); out.steps.push([greyed(), now()]); };
+    step(() => set('Profile', 'custom'));
+    step(() => set('Deflection (mm)', 0.25));
+    const heal = viewer.settings.heal;
+    step(() => set('Heal B-reps', !heal));
+    step(() => ui.setEdgeDetection({ ...ui.edgeDetection(), angle: 41 }));
+    // (By code, several at once: one change.)
+    step(() => ui.setMeshing({ linearDeflection: 0.5, heal }));
+    for (let i = 0; i < 5; i++) step(undo);
+    for (let i = 0; i < 5; i++) step(redo);
+    step(undo);
+    // A change with one undone: nothing to make again.
+    step(() => set('Deflection (mm)', 0.3));
+    // A model opened: nothing to undo, the settings as they are.
+    await ui.meshAgain();
+    await cadViewer.idle();
+    out.steps.push([greyed(), now()]);
+    // Settings written by code are told as they're used (Mesh again): undone after.
+    const angle = viewer.settings.minAngle;
+    viewer.settings.minAngle = angle + 1;
+    await ui.meshAgain();
+    await cadViewer.idle();
+    undo();
+    out.byCode = [angle, viewer.settings.minAngle, viewer.settings.linearDeflection];
+    return out;
+  })()`) as { after: { steps: [string, string][]; byCode: number[] } };
+  const s = r.after.steps, j = JSON.stringify(s);
+  const [p0, d0, h0, , , , a0] = s[0]![1].split(',');
+  const h1 = String(h0 !== 'true');
+  const want = [
+    ['true,true', s[0]![1]],
+    ['false,true', `custom,${d0},${h0},${d0},${h0},false,${a0}`],
+    ['false,true', `custom,0.25,${h0},0.25,${h0},false,${a0}`],
+    ['false,true', `custom,0.25,${h1},0.25,${h1},false,${a0}`],
+    ['false,true', `custom,0.25,${h1},0.25,${h1},false,41`],
+    ['false,true', `custom,0.5,${h0},0.5,${h0},false,41`],
+  ];
+  const back = [4, 3, 2, 1].map((i) => ['false,false', want[i]![1]]);
+  const forth = [1, 2, 3, 4].map((i) => ['false,false', want[i]![1]]);
+  const all = [...want, ...back, ['true,false', s[0]![1]], ...forth, want[5]!, ['false,false', want[4]![1]],
+    ['false,true', `custom,0.3,${h1},0.3,${h1},false,41`]];
+  expect(p0 !== 'custom' && a0 !== '41' && s[0]![1].endsWith(`true,${a0}`) && d0 !== '0.25',
+    `the model's start: ${j}`);
+  expect(JSON.stringify(s.slice(0, all.length)) === JSON.stringify(all),
+    `each setting undone and made again, the controls following: ${j}\nwanted ${JSON.stringify(all)}`);
+  const c = r.after.byCode;
+  expect(c[0] === c[1] && c[2] === 0.3, `settings written by code, told when used, undone: ${JSON.stringify(c)}`);
+  expect(s.length === all.length + 1 && s.at(-1)![0] === 'false,true',
+    `Mesh again in place keeps the session's changes: ${j}`);
+  return undefined;
+});
 await check('settings autos', async () => {
   const labels = `['Theme', 'Layout', 'Interaction/Touch behaviours', 'Interaction/Shortcut hints']
     .map((k) => ui.control('Settings/' + k).$select.options[0].textContent)`;
@@ -15567,13 +15660,15 @@ await check('parity with kerne-cli: target and failing parts', async () => {
  * the model: the appearance file), on `file` opened with `query`: each `looks` set in turn (overrides by path, the
  * model's nodes as `pick` names them), each export (`format` and the dialog's choices: selects by key, `target` by
  * Meshing..., `meshingOff` the Meshing... checkboxes unticked by name, boxes by key)
- * for each. Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
+ * for each; `before`, statements run in the page once it has loaded.
+ * Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
  * (PARITY_PLANT as the other parity checks'.)
  */
 async function copiedParity(file: string, query: string, looks: string, exports: { format: string;
-  selects?: Record<string, string>; boxes?: Record<string, boolean>; meshingOff?: string[] }[]) {
+  selects?: Record<string, string>; boxes?: Record<string, boolean>; meshingOff?: string[] }[], before = '') {
   const r = await page(`?url=${encodeURIComponent(`/content/${file}`)}${query}&check`, `(async () => {
     await cadViewer.ready; await cadViewer.idle();
+    ${before}
     const exp = ui.controls().find((c) => c.key === 'Export...');
     const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
     const waitFor = async (f) => { for (let i = 0; i < 1200; i++) { const x = f(); if (x) return x; await frame(); } };
@@ -15733,6 +15828,30 @@ await check('parity with kerne-cli: the copied command', async () => {
   expect(results.length === 6 && results.every((x, k) => asked[k]!.test(x.command) && /--profile coarse/.test(x.command)
     && /--heal-off strayPole/.test(x.command)), `the choices in the commands: ${j}`);
   expect(results.every((x) => x.code === 0 && x.same), `the same bytes as kerne-cli's: ${j}`);
+  return undefined;
+});
+
+// A mesh file's normals as read: compact by default on both sides, and with Settings' Compact normals off (which
+// reads the file again) the command says so once, kerne-cli then reading it the same way.
+await check('parity with kerne-cli: a mesh file\'s normals as read', async () => {
+  const cases = [{ format: 'glb', selects: { compression: 'none' } }, { format: '3mf' }];
+  const on = await copiedParity('as1.glb', '', '[[]]', cases, `window.readAs = [...viewer.graph.meshes.values()]
+    .map((m) => !!m.octNormals);`);
+  const off = await copiedParity('as1.glb', '', '[[]]', cases, `{
+    const folder = ui.folders().find((f) => f.key === 'B-Rep Meshing');
+    folder.controllers.find((c) => c.key === 'Compact normals').setValue(false);
+    const model = viewer.nextLoad();
+    void ui.meshAgain();
+    for (let t = 0; t < 1200 && viewer.nextLoad() === model; t++) await new Promise((r) => setTimeout(r, 100));
+    await cadViewer.idle();
+    const meshes = [...viewer.graph.meshes.values()];
+    if (!meshes.length || meshes.some((m) => m.octNormals || !m.normals)) throw new Error('not read again plain');
+  }`);
+  const j = JSON.stringify([on, off]);
+  expect(on.length === 2 && on.every((x) => !/--no-oct-normals/.test(x.command)), `compact: no flag: ${j}`);
+  expect(off.length === 2 && off.every((x) => x.command.split('--no-oct-normals').length === 2),
+    `plain: the flag, once: ${j}`);
+  expect([...on, ...off].every((x) => x.code === 0 && x.same), `the same bytes as kerne-cli's: ${j}`);
   return undefined;
 });
 

@@ -2,7 +2,7 @@
 
 > **Alpha.** Part of [kerne](https://github.com/ncotb/kerne), early and changing: no stable API, no compatibility between versions, and not yet meant for others to depend on. Use it knowing that.
 
-The `kerne-cli` command, with two subcommands: `convert` (STEP, glTF, 3MF, STL or OBJ to glTF, 3MF, STL, OBJ or STEP) and `step2json` (STEP to JSON).
+The `kerne-cli` command, with three subcommands: `convert` (STEP, glTF, 3MF, STL or OBJ to glTF, 3MF, STL, OBJ or STEP), `serve` (one CAD session served to kerne viewers as its clients) and `step2json` (STEP to JSON).
 
 **API reference:** [@ncotb/kerne-cli](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-cli.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
 
@@ -15,6 +15,7 @@ Contents:
 * [Commands](#commands)
 * [kerne-cli step2json: STEP to JSON](#kerne-cli-step2json-step-to-json)
 * [kerne-cli convert: a model to glTF, 3MF, STL, OBJ or STEP](#kerne-cli-convert-a-model-to-gltf-3mf-stl-obj-or-step)
+* [kerne-cli serve: one session for kerne viewers](#kerne-cli-serve-one-session-for-kerne-viewers)
 * [As functions](#as-functions)
 * [More](#more)
 * [License](#license)
@@ -40,6 +41,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 - [`kerne-occt`](https://github.com/ncotb/kerne/blob/main/packages/kerne-occt/README.md), [`kerne-smlib`](https://github.com/ncotb/kerne/blob/main/packages/kerne-smlib/README.md): the other backends, loaded by name only when chosen (`--backend`, `--fallback`).
 - [`kerne-workers`](https://github.com/ncotb/kerne/blob/main/packages/kerne-workers/README.md): running the backends in a pool of workers.
 - [`tess-cache`](https://github.com/ncotb/kerne/blob/main/packages/tess-cache/README.md): the mesh cache in a directory (`--cache`).
+- [`kerne-session`](https://github.com/ncotb/kerne/blob/main/packages/kerne-session/README.md): `serve`'s session: its state, commands, events, undo and what a joining client is sent; the messages on its connection and the pipeline it drives. [`ws`](https://www.npmjs.com/package/ws): `serve`'s WebSocket.
 - [`gltf-export`](https://github.com/ncotb/kerne/blob/main/packages/gltf-export/README.md), [`3mf-export`](https://github.com/ncotb/kerne/blob/main/packages/3mf-export/README.md), [`stl-export`](https://github.com/ncotb/kerne/blob/main/packages/stl-export/README.md), [`obj-export`](https://github.com/ncotb/kerne/blob/main/packages/obj-export/README.md): `convert`'s mesh outputs.
 
 Its tests also use [`@3mfconsortium/lib3mf`](https://www.npmjs.com/package/@3mfconsortium/lib3mf), [`@types/three`](https://www.npmjs.com/package/@types/three), [`fflate`](https://www.npmjs.com/package/fflate) and [`three`](https://www.npmjs.com/package/three).
@@ -65,15 +67,17 @@ Usage: kerne-cli <subcommand> [options] ...
 
 Subcommands:
   convert    a model file (STEP, glTF, 3MF, STL, OBJ) to a tessellated format (glTF, 3MF, STL, OBJ) or STEP
+  serve      one CAD session served to kerne viewers as its clients, until interrupted
   step2json  STEP to JSON: every instance losslessly, or the product structure
 
 'kerne-cli <subcommand> --help' shows a subcommand's options.
 ```
 
 - `kerne-cli convert`: STEP, glTF/GLB, 3MF, STL or OBJ to glTF/GLB, 3MF, STL, OBJ or STEP (`kerne-cli convert model.step -o model.glb`; `kerne-cli convert --help`).
+- `kerne-cli serve`: one session served to kerne viewers (`kerne-cli serve --root models --client viewer-dist`; `kerne-cli serve --help`).
 - `kerne-cli step2json`: STEP to JSON, lossless or semantic (`kerne-cli step2json model.step`).
 
-Without a subcommand, or with one it doesn't know, `kerne-cli` prints the usage above on standard error and exits with 1. Both subcommands read a file or standard input (`-`), STEP plain or gzipped (`.stpZ`, detected by content; `convert` the other formats too, by the input's extension or `--input-format`), write a summary and the diagnostics to standard error (`convert` the counts, then the first 20 errors and warnings, errors first, or with `-v` every one and the notes; `-q` silences it), and exit with 0 on success, 1 for a usage error, 2 when the input can't be read or the output can't be written. Problems in the file are diagnostics, not failures.
+Without a subcommand, or with one it doesn't know, `kerne-cli` prints the usage above on standard error and exits with 1. `convert` and `step2json` read a file or standard input (`-`), STEP plain or gzipped (`.stpZ`, detected by content; `convert` the other formats too, by the input's extension or `--input-format`), write a summary and the diagnostics to standard error (`convert` the counts, then the first 20 errors and warnings, errors first, or with `-v` every one and the notes; `-q` silences it), and exit with 0 on success, 1 for a usage error, 2 when the input can't be read or the output can't be written. Problems in the file are diagnostics, not failures.
 
 ## `kerne-cli step2json`: STEP to JSON
 
@@ -200,8 +204,8 @@ Options:
       --edge-angular-deflection <deg>
                            maximum turn of an edge's tangent across a chord, in degrees (default the profile's, or
                            half --angular-deflection where that's given); SMLib's one angle
-      --no-oct-normals     keep the meshes' normals as 32-bit floats (default: 16 bits a normal, oct16, at most
-                           about 0.64 degrees off; every target)
+      --no-oct-normals     keep the meshes' normals as 32-bit floats, those made and those the file gives
+                           (default: 16 bits a normal, oct16, at most about 0.64 degrees off; every target)
       --no-quantize-positions
                            keep the meshes' positions as 32-bit floats (default under the rendering target: each
                            part's on a 16-bit grid where its error is within an eighth of the deflection); no
@@ -395,7 +399,7 @@ What each format holds:
 
 **Appearance** (`--appearance`, `--hide`, `--only`): the viewer's hiding, opacity and reveal, as its Save Appearance... writes them (cad-scene's appearance files: versioned JSON, each override's node by its key), applied to the scene before it's written as the viewer's Export... applies its own (cad-scene's `appearanceEdits`), so the same file and settings make the same bytes on either side; the viewer's Copy CLI command (in Export...) gives the command. A key is a tree path (as `--subtree` takes, `%`, `/`, `:` and `#` in names escaped), or `#<id>`, the placements a scene id names (an occurrence's or part reference's, a component's or a part's, in every instance), followed below a part by its detail's path (`faces`, `faces/face#12`). A file is the whole of the appearance, the file's own hiding replaced; without one, `--hide` and `--only` start from the file's. A file that isn't one of this version is refused (`appearance`, exit 1); a key naming nothing is warned of (`appearance.noMatch`) and its override left out (`--strict`: exit 3); what the formats can't say (a face hidden in a placement still shown, triangle edges) is warned of (`appearance.unwritable`); a file made on another model (another SHA-256 than the input's, else another name) is warned of (`appearance.otherModel`).
 
-**Mesh input** (glTF, GLB, 3MF, STL, OBJ: [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md)) has no B-reps, so nothing is healed or meshed and no backend starts: each part is written with its file's mesh, judged under the target as a STEP file's meshes are, and the options that apply to B-reps alone (the backends, profiles and deflections, healing, `--with-edges`, `--timeout`, `--cache`, `--encoding`) are refused (`needsBrep`), and `--crease-angle` with input whose file gives its normals (STEP, glTF, GLB: `needsCreases`). The importers' choices (`--no-drop-degenerate`, `--no-repair-nested-edges`, `--crease-angle`) are @ncotb/importers' `ImportChoices`, which the viewer's Import settings take by the same names. STEP output from it writes its meshes as AP242 tessellated geometry without `--step-meshes`. A .gltf's buffers and an OBJ's MTL files are read from beside it (from standard input, none: a .gltf naming a buffer doesn't read, an OBJ is written uncoloured, warned of).
+**Mesh input** (glTF, GLB, 3MF, STL, OBJ: [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md)) has no B-reps, so nothing is healed or meshed and no backend starts: each part is written with its file's mesh, judged under the target as a STEP file's meshes are, and the options that apply to B-reps alone (the backends, profiles and deflections, healing, `--with-edges`, `--timeout`, `--cache`, `--encoding`) are refused (`needsBrep`), and `--crease-angle` with input whose file gives its normals (STEP, glTF, GLB: `needsCreases`). The importers' choices (`--no-drop-degenerate`, `--no-repair-nested-edges`, `--crease-angle`) are @ncotb/importers' `ImportChoices`, which the viewer's Import settings take by the same names; `--no-oct-normals` is its `octNormals` too, the file's meshes' normals kept as floats as the backends' are. STEP output from it writes its meshes as AP242 tessellated geometry without `--step-meshes`. A .gltf's buffers and an OBJ's MTL files are read from beside it (from standard input, none: a .gltf naming a buffer doesn't read, an OBJ is written uncoloured, warned of).
 
 **Empty assembly nodes**, those with nothing to draw beneath them (only parts that failed to tessellate, external references, hidden parts left out), are left out of glTF output unless `--keep-empty`; 3MF never writes them.
 
@@ -403,9 +407,54 @@ What each format holds:
 
 Every mesh output has a target (`packages/cad-scene/README.md`, "Targets"): rendering for glTF, manufacturing for 3MF and for STEP with `--step-meshes` (`--target`, `--rendering`, `--manufacturing` or `--analysis` gives another; STEP without `--step-meshes` meshes nothing, so takes none). Best effort by default: a face in error under it is withheld, its part written with a hole; a part failing it (no mesh, or under manufacturing and analysis a face withheld or a mesh not a closed, oriented manifold) is written without meshes (glTF a node without a mesh, 3MF left out), a warning naming the parts; exit 0, or 3 with `--strict` where anything was withheld or left out. `--failing-parts write` writes such parts with their meshes all the same (a warning; `--strict` exits 3), and `--failing-parts refuse` (or `--all-or-nothing`) makes a part failing the target fail the run (exit 4, nothing written, the failing parts and faces in the summary), a part without a B-rep among them where the file mesh it keeps has a face in error under the target (best effort writes it as it is, with a warning); `--keep-failing-faces` keeps the faces in error in the mesh, each still said as an error. Faces withheld and warned of are counted in the summary per part (`--summary-json`: `parts.failing`, `parts.withheld`, `withheld`). OCCT's own messages are kept as warnings on their parts, not printed. Over the 517 corpus files, a run with the defaults takes about 200 s in all with 9 workers, nearly all of it tessellation; exporting is 6 s for glTF (with Draco) and 33 s for 3MF. The corpus's GLBs come to 34.5 MB with Draco, against 411 MB uncompressed; with edges and curves (which Draco leaves as they are), 90 MB with Draco and 109 MB with meshopt, against 461 MB.
 
+## `kerne-cli serve`: one session for kerne viewers
+
+```
+Usage: kerne-cli serve [options]
+
+Serves one CAD session to any number of kerne viewers as its clients: the server holds the scene and does the
+work, each client draws it and sends what its user does. Runs until interrupted.
+
+Options:
+  -h, --help               show this help
+      --host <address>     the address to listen on (default 127.0.0.1: this machine only, over http); one
+                           not loopback opens the network, always over https
+      --port <n>           the port (default 5181; 0: any free one)
+      --cert <file>        the certificate (PEM) for https; with --key
+      --key <file>         its private key (PEM); without both, a --host not loopback makes a self-signed certificate
+                           (localhost and the host's names, valid 30 days)
+      --password <p>       every client logs in with this password, all as one user
+      --password-file <f>  the same, the password the file's first line (a command line shows in ps)
+      --user <name:pass>   a user who may log in (repeatable); each event names its user
+      --users-file <f>     users from a file, a name:password a line
+      --root <dir>         a directory clients open files from (repeatable)
+      --client <dir>       the viewer's build, served at /
+      --upload-limit <MB>  the largest file a client may upload (default 1024)
+      --upload-total <MB>  the most the uploads kept may have together (default 4 times --upload-limit)
+      --blob-budget <MB>   the most memory meshes, models and exports are kept in (default a quarter of RAM)
+      --allow-host <name>  another host name clients reach the server by directly, on its port (repeatable)
+      --origin <url>       the address clients use through a proxy that ends TLS, such as tailscale serve
+                           (https://box.tailnet.ts.net): accepted as Origin and Host (repeatable)
+      --out <dir>          also write each export's file here, as well as sending it to the client that asked
+      --log <file>         write every event to this file, a line of JSON each
+```
+
+A server holds **one session** (`@ncotb/kerne-session`): one scene, its appearance overrides, the selection, the meshing and healing settings, mesh edge detection's values and one undo stack, shared by every client; what a user looks at (camera, sections, the tree's folds) stays each client's own. A client sends commands; the server checks each, gives the result the next number and sends it to every client, the sender too, as an event, so every client goes through the same states (a digest on some events checks it). A command refused goes to its sender alone, with a code and data. A client joining is sent the few events that make the state as it is, never the history.
+
+- **Where:** this machine only, over plain http, by default (a loopback `--host`, `localhost`, `127.0.0.1` or `::1`, too, unless `--cert` and `--key` are given); any other `--host` opens the network and is then always https (`--cert` and `--key`, else a self-signed certificate made at startup on every platform, with `node-forge`: valid from an hour before it's made, for a device whose clock is a little behind, for 30 days, for `localhost`, the `--host` address and, for `0.0.0.0` or `::`, this machine's name, its `.local` name and its addresses, and every `--allow-host`; kept in memory only, so browsers warn of a new one at each start).
+- **The connection:** a WebSocket at `/session`, JSON text (kerne-session's `ClientMessage` and `ServerMessage`); a `beat` after 40 ms of saying nothing; a client whose unsent messages pass 64 MiB is closed and joins again when it can.
+- **Large data by hash:** meshes, models and exports are blobs named by SHA-256, `GET /blob/<hash>` (immutable, cached by the browser), kept in memory under `--blob-budget`, the least recently used first, never one the session's current events name (their `blobs`). Blobs the work has put are kept until it next says something, so an event never names one already gone. An export's file is fetched only by the user whose client asked for it, `GET /export/<hash>`, kept until that user's next export ends or for 10 minutes, and also written under `--out` where given (a write that fails ends the export failed, `serve.writeFailed`). Blobs are `private` to caches, so a shared cache behind a proxy never hands one out.
+- **Files:** a client opens files from the roots (`GET /roots`, listed as a content root is; an `open` names a root's index and a path in it, checked segment by segment and refused with `serve.noRoot` or `serve.badPath`), or uploads one (`POST /upload`, streamed to a file, at most `--upload-limit`, `serve.tooLarge`, and the uploads kept at most `--upload-total` together, `serve.uploadsFull`) and names its id (`serve.noUpload`). An upload is deleted once no source names it: neither the one open nor one an undo or redo would open again.
+- **The work:** the session's work (opening, meshing, detecting edges, exporting) is a `Pipeline`'s (kerne-session's `wire.ts`), given to `serve` by its host; the command line has none yet, so it refuses to start (`serve.noPipeline`).
+- **Logins:** none; one password (`--password`, `--password-file`), every client the same user; or users (`--user name:pass`, `--users-file`), each event naming its user. `POST /login` sets a session cookie (HttpOnly, SameSite=Strict, Secure over https, 256 random bits, in memory only), which every other route checks (`serve.loginNeeded`); passwords are compared in constant time, and five failed logins a minute from one address are refused (`serve.rateLimited`). Opening the network without a login is allowed, and warned of.
+- **Origin and Host,** with or without a login: every request's Host must be one the server answers to (its addresses and names, `--allow-host`, or an `--origin`'s host and port; `serve.badHost`), and the WebSocket's upgrade and every request that isn't a GET must come from its own origin or exactly an `--origin` (scheme, host and port; `serve.badOrigin`), so no other page the user visits can drive it. `--allow-host` adds a name for the server itself, on its own port and scheme; `--origin` an address in front of it that isn't the server's own. Forwarded headers (`X-Forwarded-*`) are never read.
+- **Other ways to https,** beside the built-in certificate: a certificate the browsers already trust, given with `--cert` and `--key` (from [mkcert](https://github.com/FiloSottile/mkcert), a local certificate authority installed on each device, or `tailscale cert`, a real certificate for the machine's name on a tailnet); or `tailscale serve` (or another reverse proxy) ending TLS in front of the server left on loopback, its address given with `--origin` (`tailscale serve --bg 5181`, then `kerne-cli serve --origin https://<machine>.<tailnet>.ts.net`). A login's cookie is Secure where the server serves https or an `--origin` is https. Behind a proxy every client comes from the proxy's address, so the limit on failed logins (5 a minute per address) is shared by all of them.
+- **The client:** the viewer's build from `--client`, with `/session.json` (that this is a server, its version, the user logged in).
+- `--log` writes every event as a line of JSON, a recording of the session.
+
 ## As functions
 
-The command and its subcommands, also as functions: `kerneCli(argv, io, opts?)` takes the arguments as the command line has them (the subcommand first), `convert(argv, io, opts?)` and `step2json(argv, io)` those after it; each also takes the streams to use (`{stdin, stdout, stderr}`) and returns the exit code. `bin/kerne-cli.ts` calls `kerneCli` with the process's arguments and streams; tests and other programs can call them with their own.
+The command and its subcommands, also as functions: `kerneCli(argv, io, opts?)` takes the arguments as the command line has them (the subcommand first), `convert(argv, io, opts?)`, `serve(argv, io, opts?)` and `step2json(argv, io)` those after it (`serve`'s `opts` give it its `pipeline`; `startServer` runs a server without the command line); each also takes the streams to use (`{stdin, stdout, stderr}`) and returns the exit code. `bin/kerne-cli.ts` calls `kerneCli` with the process's arguments and streams; tests and other programs can call them with their own.
 
 ```ts
 import { convert, step2json } from '@ncotb/kerne-cli';

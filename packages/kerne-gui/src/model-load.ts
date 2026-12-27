@@ -780,11 +780,13 @@ export async function chooseExportMeshes(scene: Scene, settings: TessellationSet
   };
   // (No mesh thinner than the export asks: a rendering mesh's grid never serves another target.)
   const asked = thinOf({ ...settings, target: limits.target });
-  const fits = (m: Mesh) => (asked.octNormals || !m.octNormals) && (asked.quantizePositions || !m.quantizedPositions);
+  // (A part without a B-rep has only its file's meshes, thin as they were read: none other can be made.)
+  const fits = (p: Part, m: Mesh) => !p.brep
+    || (asked.octNormals || !m.octNormals) && (asked.quantizePositions || !m.quantizedPositions);
   const slotted = (p: Part) => [...new Set([p.meshForRendering, p.meshForManufacturing, p.meshForAnalysis]
-    .filter((m): m is Mesh => !!m && fits(m)))];
+    .filter((m): m is Mesh => !!m && fits(p, m)))];
   await pick(slotted);
-  await pick((p) => (p.meshesFromFile ?? []).filter((m) => fits(m) && !slotted(p).includes(m)));
+  await pick((p) => (p.meshesFromFile ?? []).filter((m) => fits(p, m) && !slotted(p).includes(m)));
   const rest = meshable(scene).filter((i) => !meshes.has(i));
   if (!rest.length) return { meshes, diagnostics: said };
   const slot = SLOT_OF[limits.target], bounds = scene.bounds;

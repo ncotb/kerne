@@ -54,6 +54,8 @@ import { cliCommand, shellLine } from './cli-command.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
+import { LocalSession } from './session-host.ts';
+import type { Json, OverrideChange } from '@ncotb/kerne-session';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
 import { edgeRunShown, edgeValuesShown, showEdgeDetection, type EdgeRun } from './edge-dialog.ts';
@@ -491,6 +493,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   let appearanceControls: { enable(on?: boolean): unknown; disable(): unknown }[] = [];
   let exportControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
   let screenshotControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
+  let undoControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
+  let redoControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
   /**
    * The model meshed again, the view kept (Mesh again): from the model worker's models in place (healed again there
    * where the healing changed), or by loading the file again where the worker hasn't them (or `fresh`: Load again);
@@ -780,6 +784,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         return { cancelled: true };
       }
       const t = performance.now();
+      syncSettings();
       let gen = viewer.nextLoad();
       last = src;
       if (!keep) {
@@ -1022,6 +1027,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (items.length) await notice('appearanceOpened', `${f.name}: not all applied`, 'What wasn\'t:', items);
   } }, 'openAppearance').name('Open Appearance...').disable()];
 
+  // Edit: a step back and forward in the session's changes (overrides; a selection a change cleared with them).
+  const edit = gui.addFolder('Edit');
+  undoControl = edit.add({ undo: () => stepBy('undo') }, 'undo').name('Undo').disable();
+  redoControl = edit.add({ redo: () => stepBy('redo') }, 'redo').name('Redo').disable();
+
   // View: the tree's checkboxes, what's drawn, the view's own buttons, the zooms, then Section and Look Along an
   // Axis (laid out at the end, layOut, once all are made).
   const view = gui.addFolder('View');
@@ -1203,6 +1213,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const setEdgeDetection = (d: EdgeDetection) => {
     viewer.edgeDetection = { ...d };
     edgeValuesShown(d);
+    sending = true;
+    try {
+      session.send({ type: 'detection', values: plain(d) });
+    } finally {
+      sending = false;
+    }
+    stepControls();
     hooks.onEvent?.({ type: 'detection', detection: { ...d } });
   };
   const runDetection = async (d: EdgeDetection, selectionOnly: boolean, on: DetectOn): Promise<EdgeRun> => {
@@ -1312,6 +1329,25 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const renderingOnly: { enable(on: boolean): unknown }[] = [];
   // (The backend before the Backend control's change: set at once, assign's, it's taken as chosen.)
   let backendWas = settings.backend, targetWas = settings.target;
+  // The page's session (session-host.ts): overrides, the selection, the meshing settings and edge detection's values
+  // change through it. `sending`: a command of this page's own is being sent, whose selection and settings it shows
+  // itself; `clearing`: the change of overrides under way clears the selection after (thenClear), so its command
+  // says so and an undo brings both back; `drafts`: the nodes (by path) a change shown without the session (a
+  // slider being dragged) has touched.
+  const plain = (x: unknown) => JSON.parse(JSON.stringify(x)) as Record<string, Json>;
+  const session = new LocalSession(plain(settings), plain(viewer.edgeDetection));
+  let sending = false, clearing = false;
+  const drafts = new Set<string>();
+  /** The settings as they stand told to the session: after a control is set, and before they're used. */
+  const syncSettings = () => {
+    sending = true;
+    try {
+      session.settings(plain(settings));
+    } finally {
+      sending = false;
+    }
+    stepControls();
+  };
   const shown = () => {
     backendWas = settings.backend;
     targetWas = settings.target;
@@ -1325,6 +1361,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     Object.assign(settings, rest);
     if (healFixes) Object.assign(settings.healFixes, healFixes);
     shown();
+    syncSettings();
   };
   // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile and its edge
   // lines (style.ts's renderFor).
@@ -1337,6 +1374,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     edgeWidth.show(look.edgeStyle === 'fat');
     restyle();
     shown();
+    syncSettings();
     // (Selected details' Auto follows the device.)
     relabelDetails();
     describe();
@@ -1455,6 +1493,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   new ResizeObserver(() => viewer.redraw()).observe(treeElement.parentElement!);
   // The selection: the tree's and the 3D view's, one; highlighted, described, zoomed to.
   let selected: readonly number[] = [];
+  type SelectSource = 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared';
   /**
    * The node of the tree's row under the mouse, or Pick...'s list's, if any (highlighted as the 3D view's hover is).
    */
@@ -1548,11 +1587,25 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     detailsText.textContent = '';
     describe();
   };
-  /** Sets the selection; from the 3D view (or code), the tree follows. */
-  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared' =
-    'api',
-    reveal = true) => {
-    selected = [...new Set(ids)];
+  /**
+   * Sets the selection; from the 3D view (or code), the tree follows. Told to the session (its paths), which tells
+   * it back only where it changes there (an undo's, another client's: `onSession`), so shown here itself.
+   */
+  const select = (ids: readonly number[], source: SelectSource = 'api', reveal = true) => {
+    const next = [...new Set(ids)], nodes = viewer.nodes;
+    if (nodes && panel) {
+      sending = true;
+      try {
+        session.send({ type: 'select', mode: 'set', paths: next.map((id) => nodes.pathOf(id)) });
+      } finally {
+        sending = false;
+      }
+    }
+    showSelection(next, source, reveal);
+  };
+  /** The selection as it now is, shown: the tree, the highlight, the details, the controls; recorded. */
+  const showSelection = (ids: readonly number[], source: SelectSource, reveal: boolean) => {
+    selected = [...ids];
     asked = undefined;
     // A selection made while meshing again replaces the one being restored.
     if (source !== 'api' && restore) restore.selected = [];
@@ -1622,13 +1675,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       targets.every((t) => selected.includes(t));
     const each = (o: (t: number) => AppearanceOverride) => {
       const list = targets.map((t) => [t, o(t)] as const);
-      appearance((m) => { for (const [t, v] of list) m.setOverride(t, v); });
-      for (const [t, v] of list) hooks.onEvent?.({ type: 'appearance', id: t, override: v });
-      if (onSelected) thenClear();
+      const act = () => {
+        appearance((m) => { for (const [t, v] of list) m.setOverride(t, v); });
+        for (const [t, v] of list) hooks.onEvent?.({ type: 'appearance', id: t, override: v });
+      };
+      if (onSelected) thenCleared(act);
+      else act();
     };
     const opacity = (alpha: number | undefined) => {
-      opacityRecorded(targets, alpha);
-      if (onSelected) thenClear();
+      if (onSelected) thenCleared(() => opacityRecorded(targets, alpha));
+      else opacityRecorded(targets, alpha);
     };
     // (On several: how many, `Hide 5`; Remove's those with an override, which it changes.)
     const many = (label: string, n: number) => (targets.length > 1 ? `${label} ${compact(n)}` : label);
@@ -1754,13 +1810,23 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     cursorNode = undefined;
     hoveredNode = undefined;
     if (tree.detail) panel.setDetail(true);
+    drafts.clear();
     if (restore) {
-      // Exactly the overrides before (the file's own hiding giving way to them).
-      restore.lost = ui.setOverrides(restore.overrides);
+      // Exactly the overrides before (the file's own hiding giving way to them): the session's, which it keeps
+      // through a Mesh again; its selection gone till the nodes it named are back (restoreNodes).
+      highlighter.clear();
+      nodes.setOverrides([]);
+      restore.lost = nodes.applyChanges([...session.shared.overrides] as [string, AppearanceOverride][]);
+      session.send({ type: 'select', mode: 'set', paths: [] });
+      appearanceShown();
       panel.setExpanded(restore.expanded.flatMap((p) => nodes.find(p) ?? []));
       restoreNodes();
       anchorTree();
-    } else resetPlanes();
+    } else {
+      session.opened(nodes.overrides().map(({ path, ...o }) => [path, o]));
+      resetPlanes();
+    }
+    stepControls();
     if (!isNarrow() && !tree.closedByHand && !tree.open) instant(() => openControl?.setValue(true));
     selectionControls();
     describe();
@@ -1939,7 +2005,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         fromPanel = true;
         try {
           if (final) ui.setOverride(id, o);
-          else appearance((m) => m.setOverride(id, o));
+          else appearance((m) => m.setOverride(id, o), true);
         } finally {
           fromPanel = false;
         }
@@ -1947,10 +2013,62 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     }, focus);
   };
   // A change of the appearance overrides: hiding (what's drawn) or opacity (materials).
-  const appearance = (change: (model: NodeModel) => void) => {
+  // Planned on the model (NodeModel.plan: what it would change), sent to the session, and made as the session's
+  // event says (onSession). `draft`: shown at once without the session (a slider being dragged): the next change
+  // sent starts from the session's overrides again.
+  const appearance = (change: (model: NodeModel) => void, draft = false) => {
     if (!panel) return;
+    const model = panel.model;
+    // (Before the model draws anything: the highlight's materials stand in for the parts' own.)
     highlighter.clear();
-    change(panel.model);
+    if (drafts.size && !draft) {
+      model.applyChanges([...drafts].map((path) => [path, (session.shared.overrides.get(path) ?? null) as
+        AppearanceOverride | null]));
+      drafts.clear();
+    }
+    const changes = model.plan(change);
+    if (draft) {
+      for (const [path] of changes) drafts.add(path);
+      model.applyChanges(changes);
+      appearanceShown();
+      return;
+    }
+    const clears = clearing && !ui.keepSelection && selected.length > 0;
+    sending = true;
+    try {
+      session.send({ type: 'appearance', changes: changes as OverrideChange[], ...(clears ? { selection: [] } : {}) });
+    } finally {
+      sending = false;
+    }
+    // (Nothing changed there: still shown again, as a change that changes nothing was.)
+    if (!changes.length) appearanceShown();
+  };
+  /** What the session says: overrides made on the model; a selection not this page's own doing shown. */
+  session.onEvent = (ev) => {
+    const model = panel?.model;
+    if (ev.type === 'appearance' && model) {
+      highlighter.clear();
+      model.applyChanges(ev.changes as [string, AppearanceOverride | null][]);
+      appearanceShown();
+    }
+    // (Settings and detection's values not this call's own setting: an undo's.)
+    if (ev.type === 'settings' && !sending) assign(ev.changes as Partial<TessellationSettings>);
+    if (ev.type === 'detection' && !sending && ev.values) {
+      viewer.edgeDetection = { ...ev.values as unknown as EdgeDetection };
+      edgeValuesShown(viewer.edgeDetection);
+    }
+    const paths = ev.type === 'appearance' ? ev.selection : ev.type === 'selection' && ev.mode === 'set' ? ev.paths
+      : undefined;
+    if (paths && !sending && model) showSelection(paths.flatMap((p) => model.find(p) ?? []), 'api', true);
+  };
+  /** A step back or forward in the session's changes (Edit's Undo and Redo); nothing where there's none. */
+  const stepBy = (way: 'undo' | 'redo') => {
+    if (!session.send({ type: way })) return;
+    stepControls();
+  };
+  // After a change of the appearance overrides: hiding (what's drawn) or opacity (materials).
+  const appearanceShown = () => {
+    if (!panel) return;
     viewer.appearanceChanged();
     selectionControls();
     panel.redraw();
@@ -1958,6 +2076,17 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     describe();
     // (The open Override Appearance... shows its node's override as it now is.)
     if (!fromPanel) refreshAppearance();
+    stepControls();
+  };
+  /** What acts on the selection and clears it after: its change of overrides says so to the session. */
+  const thenCleared = (act: () => void) => {
+    clearing = true;
+    try {
+      act();
+    } finally {
+      clearing = false;
+    }
+    thenClear();
   };
   // What acts on the selection (Hide selected, Show selected, Reveal selected, Make transparent, Restore opacity, and
   // the menus' items on it) clears it after: its effect is then seen as it is, not under the selection's highlight.
@@ -1965,6 +2094,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // as themselves); an older recording's replay keeps the selection (`keepSelection`), as it was made.
   const thenClear = () => {
     if (!ui.keepSelection && selected.length) select([], 'cleared');
+  };
+  /** Undo and Redo greyed where the session has nothing to take back or make again. */
+  const stepControls = () => {
+    undoControl?.enable(session.shared.stacks.undo !== null);
+    redoControl?.enable(session.shared.stacks.redo !== null);
   };
   const hide = (hidden: boolean, ids: readonly number[] = selected) => appearance((m) => m.setHidden(ids, hidden));
   // Hide others and Show others (Selection's, and the menu's): every reveal gone, then the others hidden or shown.
@@ -2010,21 +2144,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     selected: () => selected,
     select: (ids, source = 'api') => select(ids, source),
     selection,
-    hideSelected: () => {
-      hide(true);
-      thenClear();
-    },
-    showSelected: () => {
-      hide(false);
-      thenClear();
-    },
+    hideSelected: () => thenCleared(() => hide(true)),
+    showSelected: () => thenCleared(() => hide(false)),
     // (Exit reveal while anything is revealed: every reveal gone, the selection kept.)
     revealSelected: () => {
       if (viewer.nodes?.revealing) appearance((m) => m.clearReveal());
-      else if (selected.length) {
-        appearance((m) => m.setRevealed(selected));
-        thenClear();
-      }
+      else if (selected.length) thenCleared(() => appearance((m) => m.setRevealed(selected)));
     },
     hideOthers: () => {
       const nodes = viewer.nodes;
@@ -2037,8 +2162,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (Edges, curves and points aren't made transparent: a wireframe stays as it is.)
     setOpacity: (alpha) => {
       if (!selected.length) return;
-      appearance((m) => m.setOpacity(selected, alpha ?? 'default'));
-      thenClear();
+      thenCleared(() => appearance((m) => m.setOpacity(selected, alpha ?? 'default')));
     },
     // (Every reveal gone too, as with Hide others and Show others.)
     showAll: () => appearance((m) => {
@@ -2379,6 +2503,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const values = () => new Map(valued().map((c) => [pathIn(c), c.getValue()] as const));
   const defaults = values();
   let quiet = false;
+  // (Each folder's own handler: the settings' top one is the recorder's.)
+  for (const f of [step, healing, reading]) f.onFinishChange(() => syncSettings());
   sgui.onChange(({ controller }) => {
     if (quiet || !ui.remember) return;
     writeSettings(remembered(readSettings(), values(), defaults, pathIn(controller)));
@@ -2472,6 +2598,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   hint(noneControl, 'Space');
   for (const c of [pickControl, detailControl, verticesControl]) hint(c, 'e');
   hint(revealControl, 'r');
+  hint(undoControl, 'Ctrl+Z');
+  hint(redoControl, 'Shift+Ctrl+Z');
   // The hints show as Shortcut hints says (input-modes.ts): by default where there's a mouse or trackpad, and once a
   // physical keyboard has been seen (a class on the page, remembered in this browser: a tablet's keyboard alone isn't
   // told to the page any other way).
@@ -2503,6 +2631,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     else if (s.type === 'tree') set(openControl!, !tree.open);
     else if (s.type === 'selectNone') press(noneControl);
     else if (s.type === 'reveal') press(revealControl);
+    else if (s.type === 'undo' || s.type === 'redo') {
+      const c = s.type === 'undo' ? undoControl : redoControl;
+      if (c && !(c as unknown as { _disabled: boolean })._disabled) press(c);
+    }
     else if (s.type === 'centre') viewer.centreUnderMouse();
     else if (s.type === 'detail') {
       // Faces, edges, curves and vertices picked, shown in the tree and drawn; or parts, and neither.

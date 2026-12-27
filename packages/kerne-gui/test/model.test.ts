@@ -342,6 +342,71 @@ test('setOverrides: exactly these, of these slots; detail paths before the mesh 
     'asm/sub/plate/edges/edge#4', 'asm/sub/plate/faces/face#7', 'asm/sub/wire/edges', 'asm/sub/wire/vertices']);
 });
 
+test('plan: what a change would change, by path, nothing changed or drawn; applyChanges makes it', () => {
+  const { graph, model } = stepModel();
+  graph.addMesh(0, plate());
+  model.setDetail(true);
+  const [left, sub] = model.children(model.roots[0]!);
+  const [platePart, wirePart] = model.children(left!);
+  const face = nodeIn(model, model.children(sub!)[0]!, 'face #7');
+  model.setHidden([platePart!], true);
+  const state = () => JSON.stringify([model.overrides(), model.nodes.filter((n) => n.object).map((n) =>
+    n.object!.visible), model.revealing]);
+  const before = state();
+  // The assembly hidden: its own override; the part below then inherits hidden, so loses its own... not so: what's
+  // below is left as it is (setHidden's rule), so only the assembly changes.
+  let ran = 0;
+  const hide = model.plan((m) => { m.setHidden([left!], true); ran++; });
+  assert.deepEqual(hide, [['asm/left', { hidden: true }]]);
+  assert.equal(ran, 1);
+  assert.equal(state(), before);
+  // Several steps in one change see each other: revealed, then every reveal cleared, changes nothing.
+  assert.deepEqual(model.plan((m) => { m.setRevealed([wirePart!]); m.clearReveal(); }), []);
+  // (Show all, which draws every part: planned, nothing drawn.)
+  assert.deepEqual(model.plan((m) => m.showAll()).map(([path]) => path), ['asm/left/plate', 'asm/hidden/plate',
+    'asm/hidden/wire']);
+  assert.equal(state(), before);
+  // An override removed (the part shown where it inherits shown), one set on a detail node, a slot added to one.
+  const mixed = model.plan((m) => {
+    m.setHidden([platePart!], false);
+    m.setOpacity([face], 0.4);
+    m.setRevealed([wirePart!]);
+  });
+  assert.deepEqual(mixed, [['asm/left/plate', null], ['asm/left/wire', { reveal: true }],
+    ['asm/sub/plate/faces/face#7', { transparent: true, alpha: 0.4 }]]);
+  assert.equal(state(), before);
+  // Applied: as the change itself leaves a model.
+  const twin = stepModel();
+  twin.graph.addMesh(0, plate());
+  twin.model.setDetail(true);
+  const t = (id: number) => twin.model.find(model.pathOf(id))!;
+  twin.model.setHidden([t(platePart!)], true);
+  twin.model.setHidden([t(platePart!)], false);
+  twin.model.setOpacity([t(face)], 0.4);
+  twin.model.setRevealed([t(wirePart!)]);
+  assert.deepEqual(model.applyChanges(mixed), []);
+  assert.deepEqual(model.overrides(), twin.model.overrides());
+  assert.equal(model.revealing, true);
+  const shown = (m: NodeModel) => m.nodes.filter((n) => n.kind === 'part').map((n) => n.object!.visible);
+  assert.deepEqual(shown(model), shown(twin.model));
+  assert.ok(model.ghost(platePart!) && !model.ghost(wirePart!));
+  // A detail not made yet (its part's mesh to come) is kept by its path; a path naming nothing is said; null
+  // removes.
+  const fresh = stepModel();
+  assert.deepEqual(fresh.model.applyChanges([['asm/sub/plate/faces/face#7', { hidden: true }],
+    ['asm/nowhere', { hidden: true }], ['asm/hidden/wire', null], ['asm/sub/plate/bolts', { hidden: true }]]),
+  ['asm/nowhere', 'asm/sub/plate/bolts']);
+  assert.deepEqual(fresh.model.overrides().map((o) => o.path), ['asm/sub/plate/faces/face#7', 'asm/hidden/plate']);
+  assert.ok(fresh.model.nodes[fresh.model.find('asm/hidden/wire')!]!.object!.visible);
+  assert.deepEqual(fresh.model.applyChanges([['asm/sub/plate/faces/face#7', null]]), []);
+  assert.deepEqual(fresh.model.overrides().map((o) => o.path), ['asm/hidden/plate']);
+  // A change that throws leaves the model as it was, and able to change.
+  assert.throws(() => model.plan((m) => { m.showAll(); throw new Error('stop'); }), /stop/);
+  assert.deepEqual(model.overrides(), twin.model.overrides());
+  model.showAll();
+  assert.ok(shown(model).every((v) => v));
+});
+
 test('paths: occurrence names with an index among same-named siblings, detail below parts, found either way', () => {
   const { graph, model } = stepModel();
   graph.addMesh(0, plate());

@@ -1,0 +1,331 @@
+// The session as its server holds it: commands checked and applied, each result an event with the next number;
+// what the host's work says, numbered among them; the undo and redo stacks; what a joining client is sent. No I/O:
+// the host sends the events returned to every client, in their order, and does the effects.
+
+import { isRefusal, refusal, type HostRefusal, type Refusal } from './codes.ts';
+import { parseCommand } from './parse.ts';
+import { applyEvent, digest, emptyShared, joinEvents, sameJson, type Shared } from './shared.ts';
+import type { Command, Effect, EventBody, Json, Outcome, Override, OverrideChange, SessionEvent, Stacks, UndoKind,
+  Who, WorkEvent, WorkKind } from './types.ts';
+
+/** A session's options. */
+export interface SessionOptions {
+  /** A digest goes on every event whose number is a multiple of this (default 64; 0: none). */
+  digestEvery?: number;
+  /** The most changes undo keeps (default 1000): the oldest go. */
+  undoDepth?: number;
+  /**
+   * Whether opening a source can be undone (default true). False for a host that can't open the last source again:
+   * an open then empties both stacks, so no undo reaches back past it.
+   */
+  undoOpen?: boolean;
+  /** The settings the session starts with (a host's defaults): there before any command, so not undone. */
+  settings?: Record<string, Json>;
+  /** Edge detection's values the session starts with, as its settings. */
+  detection?: Json;
+  /**
+   * The host's check of a source an `open` names (a path outside its roots, an upload it doesn't have): its refusal,
+   * or none. Not asked of a source an undo or redo opens again: it was checked when first opened.
+   */
+  checkOpen?: (source: Json) => HostRefusal | undefined;
+}
+
+/** What a command gave: the events to send every client, in order, and what the host is to do. */
+export interface Accepted {
+  /** The events, numbered; none where the command changed nothing. */
+  events: SessionEvent[];
+  /** What the host is to do, in order. */
+  effects: Effect[];
+}
+
+/** A source with the overrides and selection it had: what undoing an open brings back. */
+interface RestorePoint { source: Json; overrides: OverrideChange[]; selection: string[] }
+
+/** An undoable change: what it replaced and what it set. */
+type Entry =
+  | { kind: 'settings'; before: Record<string, Json>; after: Record<string, Json>; mesh: boolean }
+  | { kind: 'appearance'; before: OverrideChange[]; after: OverrideChange[]; selection?: [string[], string[]] }
+  | { kind: 'detection'; before: Json; after: Json }
+  | { kind: 'open'; before: RestorePoint | undefined; after: Json };
+
+/** A shared session. */
+export class Session {
+  /** Its state, as every client's copy is: read it, never change it. */
+  readonly shared: Shared = emptyShared();
+  /** The last event's number. */
+  seq = 0;
+  private readonly undos: Entry[] = [];
+  private readonly redos: Entry[] = [];
+  private lastWork = 0;
+  private readonly digestEvery: number;
+  private readonly undoDepth: number;
+  private readonly undoOpen: boolean;
+  private readonly checkOpen: ((source: Json) => HostRefusal | undefined) | undefined;
+
+  constructor(options: SessionOptions = {}) {
+    this.digestEvery = options.digestEvery ?? 64;
+    this.undoDepth = options.undoDepth ?? 1000;
+    this.undoOpen = options.undoOpen ?? true;
+    this.checkOpen = options.checkOpen;
+    this.shared.detection = options.detection ?? null;
+    for (const [k, v] of Object.entries(options.settings ?? {})) if (v !== null) this.shared.settings.set(k, v);
+  }
+
+  private emit(out: SessionEvent[], body: EventBody, more: { by?: Who; undone?: 'undo' | 'redo' } = {}): void {
+    const top = (s: Entry[]): UndoKind | null => s[s.length - 1]?.kind ?? null;
+    const stacks: Stacks = { undo: top(this.undos), redo: top(this.redos) };
+    const changed = stacks.undo !== this.shared.stacks.undo || stacks.redo !== this.shared.stacks.redo;
+    const ev: SessionEvent = { ...body, seq: ++this.seq, ...more, ...(changed ? { stacks } : {}) };
+    applyEvent(this.shared, ev);
+    if (this.digestEvery && ev.seq % this.digestEvery === 0) ev.digest = digest(this.shared);
+    out.push(ev);
+  }
+
+  /**
+   * A client connected: `joined` to send every other client, and what to send this one (the events that make the
+   * state, and the number of the last event they stand for: it then gets every event after). Refused where a
+   * client of that id is connected.
+   */
+  join(who: Who): { events: SessionEvent[]; joiner: { seq: number; events: ReturnType<typeof joinEvents> } }
+    | Refusal {
+    if (this.shared.clients.has(who.client)) return refusal('session.clientTaken', { client: who.client });
+    const events: SessionEvent[] = [];
+    this.emit(events, { type: 'joined', client: who.client, user: who.user }, { by: who });
+    return { events, joiner: { seq: this.seq, events: joinEvents(this.shared) } };
+  }
+
+  /** A client gone: the event to send the others (none where it wasn't connected). */
+  leave(client: string): SessionEvent[] {
+    const events: SessionEvent[] = [];
+    if (this.shared.clients.has(client)) this.emit(events, { type: 'left', client });
+    return events;
+  }
+
+  /**
+   * Every source the session can still open: the one open, and each an undo or a redo would open again. In no
+   * order, a source once for each place that names it. A host keeps what these name (a file uploaded to it).
+   */
+  sources(): Json[] {
+    const out: Json[] = [];
+    if (this.shared.source !== undefined) out.push(this.shared.source);
+    for (const stack of [this.undos, this.redos]) {
+      for (const e of stack) {
+        if (e.kind !== 'open') continue;
+        out.push(e.after);
+        if (e.before) out.push(e.before.source);
+      }
+    }
+    return out;
+  }
+
+  /** What the work of that number says: its event, or none where that work isn't the one under way (stopped). */
+  report(work: number, event: WorkEvent): SessionEvent[] {
+    const events: SessionEvent[] = [];
+    if (this.shared.work?.id === work) this.emit(events, { type: 'work', work, event });
+    return events;
+  }
+
+  /** The work of that number over: its event, or none where it isn't the one under way. */
+  end(work: number, outcome: Outcome, detail?: Json): SessionEvent[] {
+    const events: SessionEvent[] = [];
+    if (this.shared.work?.id === work) {
+      this.emit(events, { type: 'ended', work, outcome, ...(detail !== undefined ? { detail } : {}) });
+    }
+    return events;
+  }
+
+  /** A client's command, as it came: checked, applied, its events and effects; or why it's refused. */
+  command(client: string, sent: unknown): Accepted | Refusal | HostRefusal {
+    const user = this.shared.clients.get(client);
+    if (user === undefined) return refusal('session.unknownClient', { client });
+    const cmd = parseCommand(sent);
+    if (isRefusal(cmd)) return cmd;
+    const out: Accepted = { events: [], effects: [] };
+    const refused = this.run(cmd, { client, user }, out);
+    return refused ?? out;
+  }
+
+  private push(entry: Entry): void {
+    this.undos.push(entry);
+    if (this.undos.length > this.undoDepth) this.undos.shift();
+    this.redos.length = 0;
+  }
+
+  /**
+   * The work under way stopped for other work to take its place; refused during an export, which nothing takes
+   * the place of.
+   */
+  private preempt(command: string, by: Who, out: Accepted): Refusal | undefined {
+    const w = this.shared.work;
+    if (!w) return undefined;
+    if (w.kind === 'export') return refusal('session.busy', { command, work: w.kind });
+    out.effects.push({ stop: w.id });
+    this.emit(out.events, { type: 'ended', work: w.id, outcome: 'cancelled' }, { by });
+    return undefined;
+  }
+
+  private begin(kind: WorkKind, by: Who, out: Accepted, request?: Json): void {
+    const work = ++this.lastWork;
+    this.emit(out.events, { type: 'began', work, kind, ...(request !== undefined ? { request } : {}) }, { by });
+    out.effects.push({ start: work, kind, by, ...(kind === 'open' ? { source: this.shared.source! } : {}),
+      ...(request !== undefined ? { request } : {}) });
+  }
+
+  /** The scene meshed again, or, where it hasn't come yet, its source opened again (with the settings as they are). */
+  private remesh(by: Who, out: Accepted): void {
+    this.begin(this.shared.scene ? 'mesh' : 'open', by, out);
+  }
+
+  /** Each change's node as it is: what undoing the changes sets. */
+  private overridesNow(changes: OverrideChange[]): OverrideChange[] {
+    const seen = new Set<string>(), before: OverrideChange[] = [];
+    for (const [path] of changes) {
+      if (seen.has(path)) continue;
+      seen.add(path);
+      before.push([path, this.shared.overrides.get(path) ?? null]);
+    }
+    return before;
+  }
+
+  private run(cmd: Command, by: Who, out: Accepted, undone?: 'undo' | 'redo'): Refusal | HostRefusal | undefined {
+    const s = this.shared, more = { by, ...(undone ? { undone } : {}) };
+    const needsScene = (): Refusal | undefined => (s.source === undefined
+      ? refusal('session.nothingOpen', { command: cmd.type }) : undefined);
+    switch (cmd.type) {
+      case 'open': {
+        // (Before anything stops: a source refused leaves the work under way.)
+        if (s.work?.kind === 'export') return refusal('session.busy', { command: cmd.type, work: 'export' });
+        const bad = this.checkOpen?.(cmd.source);
+        if (bad) return bad;
+        const stop = this.preempt(cmd.type, by, out);
+        if (stop) return stop;
+        if (this.undoOpen) {
+          this.push({ kind: 'open', after: cmd.source, before: s.source === undefined ? undefined
+            : { source: s.source, overrides: [...s.overrides], selection: [...s.selection] } });
+        } else {
+          this.undos.length = 0;
+          this.redos.length = 0;
+        }
+        this.emit(out.events, { type: 'opened', source: cmd.source }, more);
+        this.begin('open', by, out);
+        return undefined;
+      }
+      case 'settings': {
+        const before: Record<string, Json> = {}, after: Record<string, Json> = {};
+        for (const k of Object.keys(cmd.changes)) {
+          const now = s.settings.get(k) ?? null;
+          if (sameJson(now, cmd.changes[k])) continue;
+          before[k] = now;
+          after[k] = cmd.changes[k]!;
+        }
+        const changed = Object.keys(after).length > 0;
+        if (cmd.mesh) {
+          const none = needsScene() ?? this.preempt(cmd.type, by, out);
+          if (none) return none;
+        }
+        if (changed) {
+          this.push({ kind: 'settings', before, after, mesh: !!cmd.mesh });
+          this.emit(out.events, { type: 'settings', changes: after }, more);
+        }
+        if (cmd.mesh) this.remesh(by, out);
+        return undefined;
+      }
+      case 'mesh': {
+        const none = needsScene() ?? this.preempt(cmd.type, by, out);
+        if (none) return none;
+        this.remesh(by, out);
+        return undefined;
+      }
+      case 'cancel': {
+        const w = s.work;
+        if (!w) return refusal('session.noWork', {});
+        out.effects.push({ stop: w.id });
+        this.emit(out.events, { type: 'ended', work: w.id, outcome: 'cancelled' }, more);
+        return undefined;
+      }
+      case 'appearance': {
+        // (Paths are a scene's: with nothing open they name nothing.)
+        const none = needsScene();
+        if (none) return none;
+        // (The last change to a node is the one that counts; those that change nothing left out.)
+        const last = new Map<string, Override | null>();
+        for (const [path, o] of cmd.changes) last.set(path, o);
+        const after: OverrideChange[] = [];
+        for (const [path, o] of last) if (!sameJson(s.overrides.get(path) ?? null, o)) after.push([path, o]);
+        const was = [...s.selection];
+        const selects = cmd.selection !== undefined && !sameJson(was, cmd.selection);
+        if (!after.length && !selects) return undefined;
+        if (after.length) {
+          this.push({ kind: 'appearance', before: this.overridesNow(after), after,
+            ...(selects ? { selection: [was, cmd.selection!] as [string[], string[]] } : {}) });
+        }
+        this.emit(out.events, after.length ? { type: 'appearance', changes: after,
+          ...(selects ? { selection: cmd.selection! } : {}) }
+          : { type: 'selection', mode: 'set', paths: cmd.selection! }, more);
+        return undefined;
+      }
+      case 'select': {
+        const none = needsScene();
+        if (none) return none;
+        const changes = cmd.mode === 'set' ? !sameJson([...s.selection], [...new Set(cmd.paths)])
+          : cmd.paths.some((p) => s.selection.has(p) === (cmd.mode === 'remove'));
+        if (changes) this.emit(out.events, { type: 'selection', mode: cmd.mode, paths: cmd.paths }, more);
+        return undefined;
+      }
+      case 'detection': {
+        if (sameJson(s.detection, cmd.values)) return undefined;
+        this.push({ kind: 'detection', before: s.detection, after: cmd.values });
+        this.emit(out.events, { type: 'detection', values: cmd.values }, more);
+        return undefined;
+      }
+      case 'detect': case 'export': {
+        const none = needsScene();
+        if (none) return none;
+        if (s.work) return refusal('session.busy', { command: cmd.type, work: s.work.kind });
+        this.begin(cmd.type, by, out, cmd.request);
+        return undefined;
+      }
+      case 'undo': case 'redo':
+        return this.step(cmd.type, by, out);
+    }
+  }
+
+  /** An undo or a redo: the top entry's change made the other way, as events of its own kind. */
+  private step(way: 'undo' | 'redo', by: Who, out: Accepted): Refusal | undefined {
+    const from = way === 'undo' ? this.undos : this.redos, to = way === 'undo' ? this.redos : this.undos;
+    const entry = from[from.length - 1];
+    if (!entry) return refusal(way === 'undo' ? 'session.nothingToUndo' : 'session.nothingToRedo', {});
+    const s = this.shared, more = { by, undone: way }, back = way === 'undo';
+    // (What stops the work under way, checked before anything moves: refused, the stacks are as they were.)
+    const stops = entry.kind === 'open' || (entry.kind === 'settings' && entry.mesh);
+    if (stops && s.work?.kind === 'export') return refusal('session.busy', { command: way, work: 'export' });
+    from.pop();
+    to.push(entry);
+    switch (entry.kind) {
+      case 'settings':
+        if (entry.mesh) this.preempt(way, by, out);
+        this.emit(out.events, { type: 'settings', changes: back ? entry.before : entry.after }, more);
+        if (entry.mesh && s.source !== undefined) this.remesh(by, out);
+        break;
+      case 'appearance':
+        this.emit(out.events, { type: 'appearance', changes: back ? entry.before : entry.after,
+          ...(entry.selection ? { selection: entry.selection[back ? 0 : 1] } : {}) }, more);
+        break;
+      case 'detection':
+        this.emit(out.events, { type: 'detection', values: back ? entry.before : entry.after }, more);
+        break;
+      case 'open':
+        this.preempt(way, by, out);
+        if (back && !entry.before) {
+          this.emit(out.events, { type: 'closed' }, more);
+        } else {
+          this.emit(out.events, back ? { type: 'opened', source: entry.before!.source,
+            restore: { overrides: entry.before!.overrides, selection: entry.before!.selection } }
+            : { type: 'opened', source: entry.after }, more);
+          this.begin('open', by, out);
+        }
+        break;
+    }
+    return undefined;
+  }
+}

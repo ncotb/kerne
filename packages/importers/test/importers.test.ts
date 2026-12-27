@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exportView, fatMesh, type Scene, thinMesh } from '@ncotb/cad-scene';
+import { exportView, fatMesh, floatNormals, floatPositions, type Scene, thinMesh } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { obj } from '@ncotb/obj-export';
@@ -124,6 +124,53 @@ test('importModel: a thin part (positions on the grid, oct16 normals, 16-bit ind
   assert.deepEqual(prims.map((p) => json.accessors[p.indices]!.componentType), [5123, 5123]);
 });
 
+test('importModel: every importer\'s file meshes thin as read: 16-bit indices, oct16 normals unless the octNormals '
+  + 'choice is false (within 0.65 degrees of the floats), positions and triangles as read either way', async () => {
+  const s = scene(), plain = s.parts[0]!.meshForExport!;
+  // (Each vertex a unit normal away from the centroid, so the formats that carry normals have them to write.)
+  const normals = new Float32Array(12);
+  for (let v = 0; v < 4; v++) {
+    const d = [0, 1, 2].map((i) => plain.positions![3 * v + i]! - 0.25), l = Math.hypot(d[0]!, d[1]!, d[2]!);
+    for (let i = 0; i < 3; i++) normals[3 * v + i] = d[i]! / l;
+  }
+  const n = { ...s, parts: [{ ...s.parts[0]!, meshForExport: { ...plain, normals } }] }, view = exportView(n);
+  const gltf = await gltfJson(n, view, 'm.bin', { compression: 'none' });
+  const files: Record<InputFormat, { bytes: Uint8Array; resources?: Record<string, Uint8Array> }> = {
+    step: { bytes: join(exportStep(n, { meshes: true }).chunks) },
+    glb: { bytes: (await glb(n, view, { compression: 'none' })).bytes },
+    gltf: { bytes: text(gltf.json), resources: { 'm.bin': gltf.bin! } },
+    '3mf': { bytes: join(threemf(n, view).chunks) },
+    stl: { bytes: join(stl(n, view).chunks) },
+    obj: (() => {
+      const r = obj(n, view, { mtl: 'm.mtl' });
+      return { bytes: join(r.chunks), resources: { 'm.mtl': r.mtl! } };
+    })(),
+  };
+  const meshes = (sc: Scene) => sc.parts.flatMap((p) => p.meshesFromFile ?? []);
+  for (const format of INPUT_FORMAT_NAMES) {
+    const input = { format, ...files[format], name: 'model' };
+    // The default (no options), and the choice made false.
+    const thin = meshes(await importModel(input)), fat = meshes(await importModel(input,
+      withImportChoices({ octNormals: false })));
+    assert.ok(thin.length > 0 && thin.length === fat.length, format);
+    for (let k = 0; k < thin.length; k++) {
+      const a = thin[k]!, b = fat[k]!;
+      assert.ok(a.indices instanceof Uint16Array && b.indices instanceof Uint16Array, format);
+      assert.deepEqual(a.indices, b.indices, format);
+      assert.deepEqual(floatPositions(a), floatPositions(b), format);
+      assert.ok(a.octNormals && !a.normals, format);
+      assert.ok(b.normals instanceof Float32Array && !b.octNormals, format);
+      const na = floatNormals(a)!, nb = b.normals;
+      assert.equal(na.length, nb.length, format);
+      for (let i = 0; i < nb.length; i += 3) {
+        const dot = na[i]! * nb[i]! + na[i + 1]! * nb[i + 1]! + na[i + 2]! * nb[i + 2]!;
+        const la = Math.hypot(na[i]!, na[i + 1]!, na[i + 2]!), lb = Math.hypot(nb[i]!, nb[i + 1]!, nb[i + 2]!);
+        assert.ok(Math.acos(Math.min(1, dot / (la * lb))) <= 0.65 * Math.PI / 180, format);
+      }
+    }
+  }
+});
+
 test('importModel: the name given names STL\'s part and OBJ\'s root; each importer\'s options reach it', async () => {
   const s = scene(), view = exportView(s);
   const st = join(stl(s, view).chunks), ob = join(obj(s, view).chunks);
@@ -147,14 +194,19 @@ test('importModel: the name given names STL\'s part and OBJ\'s root; each import
 test('withImportChoices: each choice in the options of the formats it applies to, the rest kept; none given, none set',
   () => {
   const base = { step: { encoding: 'utf-8' as const }, stl: { unit: 2 } };
-  assert.deepEqual(withImportChoices({ dropDegenerate: false, repairNestedEdges: false, creaseAngle: 90 }, base), {
-    step: { encoding: 'utf-8', dropDegenerate: false, repairNestedEdges: false },
-    gltf: { dropDegenerate: false },
-    '3mf': { dropDegenerate: false, creaseAngle: Math.PI / 2 },
-    stl: { unit: 2, dropDegenerate: false, creaseAngle: Math.PI / 2 },
-    obj: { dropDegenerate: false, creaseAngle: Math.PI / 2 } });
+  assert.deepEqual(withImportChoices({ dropDegenerate: false, octNormals: false, repairNestedEdges: false,
+    creaseAngle: 90 }, base), {
+    step: { encoding: 'utf-8', dropDegenerate: false, octNormals: false, repairNestedEdges: false },
+    gltf: { dropDegenerate: false, octNormals: false },
+    '3mf': { dropDegenerate: false, octNormals: false, creaseAngle: Math.PI / 2 },
+    stl: { unit: 2, dropDegenerate: false, octNormals: false, creaseAngle: Math.PI / 2 },
+    obj: { dropDegenerate: false, octNormals: false, creaseAngle: Math.PI / 2 } });
+  // One choice alone: in every format's options, nothing else set.
+  assert.deepEqual(withImportChoices({ octNormals: true }), { step: { octNormals: true }, gltf: { octNormals: true },
+    '3mf': { octNormals: true }, stl: { octNormals: true }, obj: { octNormals: true } });
   assert.deepEqual(withImportChoices({}, base), { ...base, gltf: {}, '3mf': {}, obj: {} });
-  assert.deepEqual(DEFAULT_IMPORT_CHOICES, { dropDegenerate: true, repairNestedEdges: true, creaseAngle: 30 });
+  assert.deepEqual(DEFAULT_IMPORT_CHOICES, { dropDegenerate: true, octNormals: true, repairNestedEdges: true,
+    creaseAngle: 30 });
   for (const a of [-1, 181, NaN]) assert.throws(() => withImportChoices({ creaseAngle: a }), RangeError);
   for (const a of [0, 180]) withImportChoices({ creaseAngle: a });
 });

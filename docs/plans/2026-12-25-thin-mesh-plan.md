@@ -47,7 +47,7 @@ What exists already: `gltf-export` writes 16-bit indices, quantized positions in
 
 **Options, in every place the user named:** `TessellateOptions` (cad-scene); `kerne-cli convert` `--no-oct-normals`, `--no-quantize-positions` (`packages/kerne-cli/src/convert.ts`: `parseArgs`, `BREP_OPTIONS`, the usage text, the README); the viewer's `TessellationSettings` and Settings' B-Rep Meshing folder (two checkboxes beside `keepFailing`, the positions one disabled unless the target is rendering); `EXPORT_MESHING` and `askExportMeshing` (`export-formats.ts`, `export-dialog.ts`); `cli-command.ts`; `control-keys.txt`. None enters the cache key: thinning comes after the cache.
 
-**File meshes** (glTF, 3MF, STL, OBJ, AP242 tessellated) get b only at first: no target says what loss they tolerate, and their triangle order round-trips.
+**File meshes** (glTF, 3MF, STL, OBJ, AP242 tessellated) get b and c: their normals as oct16, as every target's are, under the same opt-out (`octNormals: false`, `--no-oct-normals`, Compact normals); their triangle order and positions as read, so those round-trip. **Decided (the user, 2026-12-26):** c for file meshes too, compact normals being acceptable for any target; their normals no longer round-trip exactly. Alternative: file meshes' normals kept as read.
 
 ## Steps
 
@@ -60,13 +60,11 @@ Each ends with its tests passing, planted bugs caught, and its notes updated. La
 5. **The viewer draws thin meshes** (design above), still off by default. Browser check: a thin part against the same part plain, by picking, section caps, measures and a pixel comparison within a stated bound; the rendering benchmark before and after a.
 6. **The pool job, the options everywhere, defaults on.** CLI flags, Settings, the export modal, the copied command, parity checks. Slot reuse refuses quantized meshes for the other targets.
 7. **Corpus checks regenerated where logs change; the docs** (cad-scene's README and dev notes, kerne-gui's dev notes, kerne-cli's README).
-8. **A gate, by step 1's numbers: 16-bit indices for large parts.** Parts of 65536 vertices or more keep 12 B a triangle of indices, most of what's left of them. Chunks of faces with their own 16-bit index runs would halve that, at the cost of a draw call per chunk and of every viewer feature built on index subsets (groups per colouring, overlays, hidden items); WebGL2 has no base-vertex draw. Decided with the user once measured.
+8. **A gate, by step 1's numbers: 16-bit indices for large parts.** Parts of 65536 vertices or more keep 12 B a triangle of indices, most of what's left of them. Chunks of faces with their own 16-bit index runs would halve that, at the cost of a draw call per chunk and of every viewer feature built on index subsets (groups per colouring, overlays, hidden items); WebGL2 has no base-vertex draw. **Decided (the user, 2026-12-26): not built.** Parts of 65536 vertices or more keep 32-bit indices (48% of today's bytes against 42% with chunks, on the demo models). Alternative: chunks of faces with their own 16-bit index runs, as above.
 
 ## Decisions for the user, one at a time, as their steps come
 
 - Whether a stays if the benchmark shows no gain (step 5).
-- Step 8.
-- Whether file meshes ever get c (their normals would no longer round-trip exactly).
 
 ## Not in this plan
 

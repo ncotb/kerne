@@ -3,8 +3,11 @@ import { test } from 'node:test';
 import { exportView, fatMesh, hasCode, partInstances, topologyProblems, validate, type Mesh, type Scene }
   from '@ncotb/cad-scene';
 import { parseStep } from '@ncotb/step-parser';
-import { importStep } from '../src/index.ts';
+import { type ImportOptions, importStep as importAsRead } from '../src/index.ts';
 
+// (The normals as given or computed, floats: the default reads them as oct16, within 0.65 degrees.)
+const importStep = (model: Parameters<typeof importAsRead>[0], opts: ImportOptions = {}) =>
+  importAsRead(model, { octNormals: false, ...opts });
 const enc = new TextEncoder();
 const AP242 = 'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }';
 const file = (data: string) => parseStep(enc.encode(

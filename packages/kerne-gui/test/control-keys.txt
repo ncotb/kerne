@@ -1,4 +1,5 @@
 File
+Edit
 View
 Selection
 Recording
@@ -22,6 +23,8 @@ File/Save Appearance...
 File/Open Appearance...
 File/About...
 File/Settings...
+Edit/Undo
+Edit/Redo
 View/Show the tree
 View/Faces, edges, curves, vertices
 View/Render edges
