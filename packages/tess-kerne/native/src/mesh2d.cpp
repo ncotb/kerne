@@ -187,12 +187,14 @@ Mesh2 mesh2Detailed(const Domain2& domain, const SizeField& field, const MeshOpt
   for (size_t k = 0; k + 1 < domain.segments.size(); k += 2)
     constrain(domain.segments[k], domain.segments[k + 1], kInterior);
   if (!ok) return out;
-  // Segments the caller can't split (Domain2::frozen): their encroachment doesn't refuse a point.
-  std::set<uint64_t> frozen;
+  // Segments the caller can't split (Domain2::frozen): their encroachment doesn't refuse a point, but a needle against
+  // one whose lens is kept (kFrozenLens).
+  std::set<uint64_t> frozen, lensKept;
   {
     size_t k = 0;
     auto add = [&](int32_t a, int32_t b) {
       if (k < domain.frozen.size() && domain.frozen[k] && a != b) frozen.insert(pairKey(a, b));
+      if (k < domain.frozen.size() && domain.frozen[k] == kFrozenLens && a != b) lensKept.insert(pairKey(a, b));
       k++;
     };
     for (const auto& loop : domain.loops)
@@ -414,6 +416,7 @@ Mesh2 mesh2Detailed(const Domain2& domain, const SizeField& field, const MeshOpt
       for (auto [u, v] : hits) {
         if (!clear && !record) break;  // (refused, nothing recorded: the rest can't change the verdict)
         const bool fixed = !frozen.empty() && frozen.count(pairKey(u, v));
+        const bool noLens = fixed && !lensKept.count(pairKey(u, v));
         Vec2 U = T.points()[u], V = T.points()[v];
         Metric2 Ms = average(metricAt(u), metricAt(v), M);
         // (A point crowding the segment in 3D, SizeField::crowds, refuses where the segment is frozen too: the
@@ -421,7 +424,17 @@ Mesh2 mesh2Detailed(const Domain2& domain, const SizeField& field, const MeshOpt
         // (Inside the lens: the angle at q in the metric between U and V at least the lens's, its cosine at most.)
         const Vec2 qu = sub(q, U), qv = sub(q, V);
         const double lens = lensCos == 0 ? 0 : lensCos * mlen(Ms, qu) * mlen(Ms, qv);
-        if ((!fixed && mdot(Ms, qu, qv) <= lens) || (nearSegment(U, V, q) && field.crowds(U, V, q, fixed))) {
+        // (A segment frozen with its lens kept, kFrozenLens: a point in its lens refused only where the triangle it
+        // makes with the segment falls under minAngle at an end of it, in the metric. Refusing every point in it
+        // leaves triangles beside a long segment refused; refusing none walks points onto it, each candidate's
+        // triangle against it thinner than the last.)
+        bool inLens = !noLens && mdot(Ms, qu, qv) <= lens;
+        if (inLens && fixed) {
+          const Vec2 e = sub(V, U);
+          const double le = mlen(Ms, e), minCos = detCos(minAngle);
+          inLens = mdot(Ms, e, qu) > minCos * le * mlen(Ms, qu) || -mdot(Ms, e, qv) > minCos * le * mlen(Ms, qv);
+        }
+        if (inLens || (nearSegment(U, V, q) && field.crowds(U, V, q, fixed))) {
           clear = false;
           if (record) encroached.push_back(pairKey(u, v));
         }

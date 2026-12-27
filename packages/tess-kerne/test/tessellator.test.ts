@@ -842,8 +842,8 @@ test('elementaryStretchCap with the developed plane: the cap holds there as in (
   assert.notEqual(uv.key, dev.key);
 });
 
-test('refinement blocked by a pole ring\'s fixed segment, said with the face and its rounds: bentApex at 0.01; ' +
-  'not at 0.05', { skip }, async () => {
+test('refinement not blocked by a pole ring\'s segments, frozen in the mesher: bentApex at 0.01 and 0.05, none ' +
+  'said, none refused', { skip }, async () => {
   // (At 0.35 rad: at the 10-degree default bentApex at 0.05 asks a ring segment split once too.)
   const t = new KerneTessellator();
   await t.init({ checkDeviation: false, minAngle: 0.35 });
@@ -851,11 +851,10 @@ test('refinement blocked by a pole ring\'s fixed segment, said with the face and
     // (Edges at the faces' angle: the ring's segments as the fixture was made for.)
     const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(bentApex().finish().buffer),
       linearDeflection: d, edgeAngularDeflection: 0.26 });
+    assert.equal(r.kerne!.refused.triangles, 0);
     return r.kerne!.ringBlocked;
   };
-  const at = await blocked(0.01);
-  assert.equal(at?.length, 1, JSON.stringify(at));
-  assert.ok(at![0]!.rounds >= 2);
+  assert.deepEqual(await blocked(0.01), []);
   assert.deepEqual(await blocked(0.05), []);
 });
 

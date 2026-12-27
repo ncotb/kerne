@@ -2512,10 +2512,10 @@ TEST_CASE("sectorWall: a split inside another face's pole ring shrinks the ring,
 TEST_CASE("bentApex's ring in pieces from end to end of its chain, not its run's: within d, its refinement unblocked") {
   // The boundary meets the apex's row over v 0.6 to 0.4, its curves crossing the ring near v 0.95 and 0.05: pieces
   // over the run alone would leave the ring a chord across most of v, which refinement asks to split and can't.
-  // At d 0.05: every triangle within the deflection at its centroid and sides' middles (by inversion), nothing
-  // refused, no round blocked by a ring's segment. (Finer, the triangles across from the ring want it split finer than
-  // its own chords do, and it isn't: at 0.01, 6 rounds blocked.)
-  for (double d : {0.05}) {
+  // At d 0.05 and 0.01: every triangle within the deflection at its centroid and sides' middles (by inversion),
+  // nothing refused, no round blocked by a ring's segment. (At 0.01 the triangles across from the ring want it split
+  // finer than its own chords do: its segments frozen, PartOptions::freezeRings, the mesher inserts beside them.)
+  for (double d : {0.05, 0.01}) {
     cadgeom::Model m = load("bentApex");
     REQUIRE(m.ok());
     // (At 0.35 rad: at the 10-degree default one round's refinement asks a ring segment split, the mesh as good.)
@@ -2540,16 +2540,56 @@ TEST_CASE("bentApex's ring in pieces from end to end of its chain, not its run's
     CHECK_EQ(far, 0);
     CHECK_EQ(fm.ringBlocked, 0);
     CHECK(fm.rejected.empty());
-  }  // At 0.01 the ring stays as cut while refinement asks for it split: counted, meshing by meshing
-  // (FaceMesh::ringBlocked).
+  }  // Its ring's segments not frozen, at 0.01 the ring stays as cut while refinement asks for it split: counted,
+  // meshing by meshing (FaceMesh::ringBlocked).
   cadgeom::Model m = load("bentApex");
   // (Deflections::byInversion off: with it no round is blocked.)
   PartOptions po = options(0.01, 0.26);
   po.checkDeviation = false;
   po.d.byInversion = false;
+  po.freezeRings = false;
   PartMesher pm(m, po);
   CHECK(pm.face(0).ringBlocked >= 2);
   CHECK(pm.face(0).ringBlocked <= pm.rounds() + 1);
+}
+
+TEST_CASE("a pole ring's segments frozen (PartOptions::freezeRings): noseRing at 0.1 mm and 15 degrees meshed with "
+  "none refused, no round blocked, within the deflection and the angle; unfrozen, its triangles beside the ring "
+  "refused, rounds blocked") {
+  cadgeom::Model m = load("noseRing");
+  REQUIRE(m.ok());
+  REQUIRE(m.faces() == 1);
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  // (The output's origin as the importer sets it, the centre of the vertices' box.)
+  Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+  for (int i = 0; i < m.vertices(); i++) {
+    const Vec3 p = m.vertexPoint(i);
+    lo = {std::fmin(lo.x, p.x), std::fmin(lo.y, p.y), std::fmin(lo.z, p.z)};
+    hi = {std::fmax(hi.x, p.x), std::fmax(hi.y, p.y), std::fmax(hi.z, p.z)};
+  }
+  o.outputOrigin[0] = 0.5 * (lo.x + hi.x), o.outputOrigin[1] = 0.5 * (lo.y + hi.y);
+  o.outputOrigin[2] = 0.5 * (lo.z + hi.z);
+  REQUIRE(o.freezeRings);
+  {
+    PartMesher pm(m, o);
+    const FaceMesh& fm = pm.face(0);
+    REQUIRE(fm.status == cadgeom::Status::ok);
+    if (!fm.rejected.empty() || fm.ringBlocked || !(fm.deviationValue <= 0.1) || !(fm.angleValue <= 15 * M_PI / 180))
+      std::printf("  noseRing frozen: %zu refused, %d rounds blocked, deviation %g, angle %g deg\n",
+        fm.rejected.size(), fm.ringBlocked, fm.deviationValue, fm.angleValue * 180 / M_PI);
+    CHECK(fm.rejected.empty());
+    CHECK_EQ(fm.ringBlocked, 0);
+    CHECK_EQ(fm.defectTurned, 0);
+    CHECK(fm.deviationValue <= 0.1);
+    CHECK(fm.angleValue <= 15 * M_PI / 180);
+  }
+  o.freezeRings = false;
+  PartMesher pm(m, o);
+  const FaceMesh& fm = pm.face(0);
+  REQUIRE(fm.status == cadgeom::Status::ok);
+  CHECK(!fm.rejected.empty());
+  CHECK(fm.ringBlocked > 0);
 }
 
 TEST_CASE("a pole inside the fixed coordinate's range: revolvedLineCone's ring on the face's side, up to the apex") {
@@ -3656,6 +3696,126 @@ TEST_CASE("an apex-like corner left by the flip and collapse passes: apexTailCut
   if (!(at > 0 && at <= 12)) std::printf("  apexTailCut: %d triangles at its apex-like corner\n", at);
   CHECK(at > 0);
   CHECK(at <= 12);
+}
+
+TEST_CASE("an apex's pinch zone: apexTailCut at 0.1 mm as float32 about zero and about its middle, its slivers "
+  "turned only as shipped not counted by the facing check (FaceMesh::turnedInPinch), none kept turned; each facing "
+  "with its normals in double, thinner than float32 shows, near the apex; none so without the origin; each triangle "
+  "visited once, the zone found again") {
+  cadgeom::Model m = load("apexTailCut");
+  REQUIRE(m.ok());
+  cadgeom::Status st;
+  const auto s = cadgeom::makeSurface(m, m.faceSurface(0), st);
+  REQUIRE(s);
+  const cadgeom::SurfaceDomain D = s->domain();
+  const double angle = 15 * M_PI / 180;
+  std::vector<Vec3> apexes;
+  for (const VanishingCorner& c : vanishingCorners(*s, cadgeom::Box2{{D.u.lo, D.u.hi}, {D.v.lo, D.v.hi}}, 1e-5))
+    if (c.spread > angle) apexes.push_back(c.point);
+  REQUIRE(apexes.size() == 1);
+  std::vector<cadgeom::Singularity> sing;
+  s->singularities(sing);
+  const double near = cadgeom::Tolerances(m).face(0);
+  for (double d : {0.1, 0.2}) {
+    PartOptions o = options(d, angle);
+    o.edgeAngle = angle / 2;
+    Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+    {
+      PartMesher first(m, o);
+      REQUIRE(first.face(0).status == cadgeom::Status::ok);
+      CHECK_EQ(first.face(0).turnedInPinch, 0);  // (no origin given)
+      CHECK_EQ(first.pinchVisits(), 0u);
+      for (const Vec3& x : first.face(0).points)
+        lo = {std::fmin(lo.x, x.x), std::fmin(lo.y, x.y), std::fmin(lo.z, x.z)},
+        hi = {std::fmax(hi.x, x.x), std::fmax(hi.y, x.y), std::fmax(hi.z, x.z)};
+    }
+    for (Vec3 origin : {Vec3{0, 0, 0}, 0.5 * (lo + hi)}) {
+      o.outputOrigin[0] = origin.x, o.outputOrigin[1] = origin.y, o.outputOrigin[2] = origin.z;
+      PartMesher pm(m, o);
+      const FaceMesh& fm = pm.face(0);
+      REQUIRE(fm.status == cadgeom::Status::ok);
+      // The triangles turned as shipped (float32 corners minus the origin, float32 normals), a pole's corner aside:
+      // each faces with its normals in double, is thinner across than 4 float32 steps at its largest coordinate from
+      // the origin, and lies within 2 mm of the apex (measured: 1.5 at most on the fuselage's three tails).
+      auto f32 = [](Vec3 p) {
+        return Vec3{static_cast<double>(static_cast<float>(p.x)), static_cast<double>(static_cast<float>(p.y)),
+          static_cast<double>(static_cast<float>(p.z))};
+      };
+      int shipped = 0, fineInDouble = 0, thin = 0, nearApex = 0, poles = 0;
+      for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+        Vec3 p[3], q[3], n{0, 0, 0}, nd{0, 0, 0};
+        bool pole = false;
+        for (int k = 0; k < 3; k++) {
+          p[k] = fm.points[fm.triangles[t + k]], q[k] = f32(p[k] - origin);
+          n = n + f32(fm.normals[fm.triangles[t + k]]), nd = nd + fm.normals[fm.triangles[t + k]];
+          for (const cadgeom::Singularity& g : sing)
+            pole = pole || (g.kind != cadgeom::Singularity::normalVanishes && cadgeom::norm(p[k] - g.point) <= near);
+        }
+        poles += pole;
+        if (pole || !(cadgeom::dot(cadgeom::cross(q[1] - q[0], q[2] - q[0]), n) < 0)) continue;
+        shipped++;
+        const Vec3 g = cadgeom::cross(p[1] - p[0], p[2] - p[0]);
+        fineInDouble += cadgeom::dot(g, nd) >= 0;
+        double longest = 0, reach = 0, apexD = INFINITY;
+        for (int k = 0; k < 3; k++) {
+          longest = std::fmax(longest, cadgeom::norm(p[(k + 1) % 3] - p[k]));
+          reach = std::fmax(reach, std::fmax(std::fabs(p[k].x - origin.x),
+            std::fmax(std::fabs(p[k].y - origin.y), std::fabs(p[k].z - origin.z))));
+          apexD = std::fmin(apexD, cadgeom::norm(p[k] - apexes[0]));
+        }
+        thin += cadgeom::norm(g) / longest <= 4 * reach * std::ldexp(1.0, -23);
+        nearApex += apexD <= 2;
+      }
+      if (fm.defectTurned || fm.turnedInPinch != shipped || fineInDouble != shipped || thin != shipped ||
+        nearApex != shipped)
+        std::printf("  apexTailCut at %g, origin %g %g %g: %d kept turned, %d in the pinch, %d turned as shipped "
+          "(%d fine in double, %d thin, %d near the apex)\n", d, origin.x, origin.y, origin.z, fm.defectTurned,
+          fm.turnedInPinch, shipped, fineInDouble, thin, nearApex);
+      REQUIRE(poles == 0);  // (no fan: every triangle the mesher's, as the facing check takes them)
+      CHECK_EQ(fm.defectTurned, 0);
+      CHECK(fm.turnedInPinch > 0);
+      CHECK_EQ(fm.turnedInPinch, shipped);
+      CHECK_EQ(fineInDouble, shipped);
+      CHECK_EQ(thin, shipped);
+      CHECK_EQ(nearApex, shipped);
+      // The zone found again here: the triangles reached across shared sides, through ones thinner than 4 float32
+      // steps (as above), from those with a corner within the face's tolerance of the apex; each visited once.
+      const size_t nt = fm.triangles.size() / 3;
+      std::map<std::pair<int32_t, int32_t>, std::vector<size_t>> bySide;
+      std::vector<bool> thinT(nt), zone(nt, false);
+      std::vector<size_t> todo;
+      for (size_t t = 0; t < nt; t++) {
+        Vec3 p[3];
+        double longest = 0, reach = 0;
+        bool seed = false;
+        for (int k = 0; k < 3; k++) {
+          const int32_t a = fm.triangles[3 * t + k], b = fm.triangles[3 * t + (k + 1) % 3];
+          bySide[{std::min(a, b), std::max(a, b)}].push_back(t);
+          p[k] = fm.points[a];
+          seed = seed || cadgeom::norm(p[k] - apexes[0]) <= near;
+        }
+        for (int k = 0; k < 3; k++) {
+          longest = std::fmax(longest, cadgeom::norm(p[(k + 1) % 3] - p[k]));
+          reach = std::fmax(reach, std::fmax(std::fabs(p[k].x - origin.x),
+            std::fmax(std::fabs(p[k].y - origin.y), std::fabs(p[k].z - origin.z))));
+        }
+        thinT[t] =
+          cadgeom::norm(cadgeom::cross(p[1] - p[0], p[2] - p[0])) / longest <= 4 * reach * std::ldexp(1.0, -23);
+        if (seed) zone[t] = true, todo.push_back(t);
+      }
+      for (size_t i = 0; i < todo.size(); i++)
+        for (int k = 0; k < 3; k++) {
+          const int32_t a = fm.triangles[3 * todo[i] + k], b = fm.triangles[3 * todo[i] + (k + 1) % 3];
+          for (size_t u : bySide[{std::min(a, b), std::max(a, b)}])
+            if (!zone[u] && thinT[u]) zone[u] = true, todo.push_back(u);
+        }
+      if (pm.pinchVisits() != todo.size())
+        std::printf("  apexTailCut at %g: %llu visited, the zone %zu of %zu\n", d,
+          static_cast<unsigned long long>(pm.pinchVisits()), todo.size(), nt);
+      CHECK(todo.size() > static_cast<size_t>(shipped));
+      CHECK_EQ(pm.pinchVisits(), static_cast<uint64_t>(todo.size()));
+    }
+  }
 }
 
 TEST_CASE("a face no wider than the part's tolerance is fanned from its boundary's own samples, its edges' spans its "

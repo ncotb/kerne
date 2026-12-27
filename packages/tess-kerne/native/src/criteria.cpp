@@ -60,9 +60,6 @@ constexpr int kSplit = 2;
 constexpr size_t kMaxPieces = 64;
 /** How near a fixed segment a mesher point crowds it (SizeField::crowds), as a share of the refinement floor. */
 constexpr double kCrowdFloor = 0.1;
-/** How thin a triangle is for its output's facet not to show which way it faces (unresolved), in float32 steps at
- * its corners' distance from the output's origin. */
-constexpr double kUnresolvedSteps = 4;
 
 Metric2 scaled(Metric2 m, double s) { return {m.a * s, m.b * s, m.c * s}; }
 double length2(Metric2 m, double x, double y) { return m.a * x * x + 2 * m.b * x * y + m.c * y * y; }
@@ -1388,23 +1385,17 @@ private:
     return false;
   }
   /**
-   * Too thin for the output to show which way it faces: at most kUnresolvedSteps float32 steps high (twice its area
-   * over its longest side) at its corners' largest coordinate from the output's origin, with a corner the mesher
-   * placed (not the boundary's, setBoundaryPoints). Such a facet faces as its corners round, and splitting it makes
-   * thinner needles that round no better, without end where the surface's normal vanishes along a curve inside the
-   * face (wgehaeuse #59513's fold, OCC8228 #64818's collapsed row). A triangle with every corner on the boundary is
-   * still refined: splitting adds a mesher point, which mends it (on small cones a sliver along the boundary, left
-   * turned, loses the face area). The needle gate (crowds) still judges such a needle: a point that would make one
-   * splits the segment instead.
+   * Too thin for the output to show which way it faces (criteria.h's thinnerThanShipped, from the output's origin,
+   * else from zero), with a corner the mesher placed (not the boundary's, setBoundaryPoints). Such a facet faces as
+   * its corners round, and splitting it makes thinner needles that round no better, without end where the surface's
+   * normal vanishes along a curve inside the face (wgehaeuse #59513's fold, OCC8228 #64818's collapsed row). A
+   * triangle with every corner on the boundary is still refined: splitting adds a mesher point, which mends it (on
+   * small cones a sliver along the boundary, left turned, loses the face area). The needle gate (crowds) still judges
+   * such a needle: a point that would make one splits the segment instead.
    */
   bool unresolved(const Vec2 t[3], const Vec3 p[3]) const {
-    const double longest = std::max({norm(p[1] - p[0]), norm(p[2] - p[1]), norm(p[0] - p[2])});
-    if (!(longest > 0)) return false;
     const double o[3] = {shipped_ ? origin_[0] : 0, shipped_ ? origin_[1] : 0, shipped_ ? origin_[2] : 0};
-    double reach = 0;
-    for (int i = 0; i < 3; i++)
-      reach = std::max({reach, std::fabs(p[i].x - o[0]), std::fabs(p[i].y - o[1]), std::fabs(p[i].z - o[2])});
-    if (norm(cross(p[1] - p[0], p[2] - p[0])) / longest > kUnresolvedSteps * reach * 0x1p-23) return false;
+    if (!thinnerThanShipped(p, o)) return false;
     for (int i = 0; i < 3; i++)
       if (!boundaryAt(t[i])) return true;
     return false;

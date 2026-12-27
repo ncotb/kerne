@@ -393,6 +393,8 @@ struct PartMesher::Impl {
   int rounds = 0;
   /** In the rounds: the poles whose rings were shrunk for a split asked inside them, the faces meshed again for it. */
   int ringsShrunk = 0, ringFacesRemeshed = 0;
+  /** The triangles pinchZone visited, over every face: for tests of its growth. */
+  uint64_t pinchVisits = 0;
   /** In the rounds: the runs split as chains (chainSplit), and each edge end's run's width the round before. */
   int chainsSplit = 0;
   std::map<std::pair<int, int>, double> lastRuns;
@@ -2486,6 +2488,64 @@ struct PartMesher::Impl {
     }
   }
 
+  /**
+   * Face f's mesher triangles in an apex's pinch zone, by index: those connected through shared sides, by triangles
+   * too thin for float32 to show their side (thinnerThanShipped, from the output's origin), to a triangle with a
+   * corner within `near` of one of `apexes`. There the surface pinches finer than float32 about the origin resolves,
+   * and such a triangle faces as its corners round (the fuselage's tails, apexTailCut). Linear: the sides sorted
+   * once, each triangle visited once (pinchVisits). The output's origin must be known.
+   */
+  std::vector<bool> pinchZone(int f, const std::vector<Vec3>& apexes, double near) {
+    const FaceMesh& fm = faces[f];
+    const size_t nt = std::min(fm.triangles.size() / 3, mesherTriangles[f]);
+    const double* O = o.outputOrigin;
+    // (Each side's key, its corners' indices, smaller first, with its triangle; sorted, a shared side's are adjacent.)
+    std::vector<std::pair<uint64_t, uint32_t>> sides(3 * nt);
+    for (size_t t = 0; t < nt; t++)
+      for (int k = 0; k < 3; k++) {
+        const auto [a, b] = std::minmax(fm.triangles[3 * t + k], fm.triangles[3 * t + (k + 1) % 3]);
+        sides[3 * t + k] = {static_cast<uint64_t>(static_cast<uint32_t>(a)) << 32 | static_cast<uint32_t>(b),
+          static_cast<uint32_t>(t)};
+      }
+    std::sort(sides.begin(), sides.end());
+    // (Each triangle's neighbours across its sides, both ways, as a CSR: a side of more than two triangles joins
+    // each to the next.)
+    std::vector<uint32_t> count(nt + 1, 0);
+    std::vector<std::pair<uint32_t, uint32_t>> links;
+    for (size_t i = 0; i + 1 < sides.size(); i++)
+      if (sides[i].first == sides[i + 1].first)
+        links.push_back({sides[i].second, sides[i + 1].second}),
+          links.push_back({sides[i + 1].second, sides[i].second});
+    std::sort(links.begin(), links.end());
+    for (const auto& l : links) count[l.first + 1]++;
+    for (size_t t = 0; t < nt; t++) count[t + 1] += count[t];
+    std::vector<bool> zone(fm.triangles.size() / 3, false);
+    std::vector<uint32_t> queue;
+    auto corners = [&](size_t t, Vec3 p[3]) {
+      for (int k = 0; k < 3; k++) p[k] = fm.points[fm.triangles[3 * t + k]];
+    };
+    for (size_t t = 0; t < nt; t++) {
+      Vec3 p[3];
+      corners(t, p);
+      bool seed = false;
+      for (int k = 0; k < 3 && !seed; k++)
+        for (const Vec3& q : apexes) seed = seed || norm(p[k] - q) <= near;
+      if (seed) zone[t] = true, queue.push_back(static_cast<uint32_t>(t));
+    }
+    for (size_t i = 0; i < queue.size(); i++) {
+      pinchVisits++;
+      const uint32_t t = queue[i];
+      for (uint32_t j = count[t]; j < count[t + 1]; j++) {
+        const uint32_t u = links[j].second;
+        if (zone[u]) continue;
+        Vec3 p[3];
+        corners(u, p);
+        if (thinnerThanShipped(p, O)) zone[u] = true, queue.push_back(u);
+      }
+    }
+    return zone;
+  }
+
   void checkFacing() {
     if (!o.failTurnedOver) return;
     // (As shipped, where the output's origin is known: float32 positions minus it, float32 normals.)
@@ -2510,24 +2570,38 @@ struct PartMesher::Impl {
         return false;
       };
       int against = 0;
+      fm.turnedInPinch = 0;
       // (The turned triangles' area and the face's, for keepTurnedShare.)
       double turnedArea = 0, area = 0;
+      // (The triangles turned only as shipped and too thin for float32 to show their side, by index: for the pinch.)
+      std::vector<size_t> roundedOnly;
       for (size_t t = 0; t + 2 < fm.triangles.size() && t / 3 < mesherTriangles[f]; t += 3) {
         const int32_t* v = &fm.triangles[t];
-        const double a = 0.5 * norm(cross(fm.points[v[1]] - fm.points[v[0]], fm.points[v[2]] - fm.points[v[0]]));
+        const Vec3 g = cross(fm.points[v[1]] - fm.points[v[0]], fm.points[v[2]] - fm.points[v[0]]);
+        const double a = 0.5 * norm(g);
         area += a;
         if (atSingular(fm.points[v[0]]) || atSingular(fm.points[v[1]]) || atSingular(fm.points[v[2]])) continue;
-        bool turned;
+        const bool inDouble = facetAgainst(g, fm.normals[v[0]] + fm.normals[v[1]] + fm.normals[v[2]]);
+        bool turned = inDouble;
         if (shipped) {
           Vec3 q[3], n{0, 0, 0};
           for (int k = 0; k < 3; k++) q[k] = asShipped(fm.points[v[k]]), n = n + asFloat(fm.normals[v[k]]);
           turned = facetAgainst(cross(q[1] - q[0], q[2] - q[0]), n);
-        } else {
-          const Vec3 g = cross(fm.points[v[1]] - fm.points[v[0]], fm.points[v[2]] - fm.points[v[0]]);
-          turned = facetAgainst(g, fm.normals[v[0]] + fm.normals[v[1]] + fm.normals[v[2]]);
+          const Vec3 p[3] = {fm.points[v[0]], fm.points[v[1]], fm.points[v[2]]};
+          if (turned && !inDouble && thinnerThanShipped(p, O)) roundedOnly.push_back(t / 3);
         }
         against += turned;
         if (turned) turnedArea += a;
+      }
+      if (!against) continue;
+      if (!roundedOnly.empty() && criteria[f] && !criteria[f]->apexes().empty()) {
+        const std::vector<bool> zone = pinchZone(static_cast<int>(f), criteria[f]->apexes(), near);
+        for (size_t t : roundedOnly)
+          if (zone[t]) {
+            const int32_t* v = &fm.triangles[3 * t];
+            against--, fm.turnedInPinch++;
+            turnedArea -= 0.5 * norm(cross(fm.points[v[1]] - fm.points[v[0]], fm.points[v[2]] - fm.points[v[0]]));
+          }
       }
       if (!against) continue;
       if (o.keepDefects) {
@@ -3227,6 +3301,23 @@ struct PartMesher::Impl {
     std::vector<std::vector<int32_t>> ring(fans.size());
     for (size_t k = 0; k < fans.size(); k++)
       for (int j : fans[k].chain) ring[k].push_back(boundaryLoops[fans[k].loop][j]);
+    // A ring's segments frozen too (PartOptions::freezeRings): they're never split (the ring is the fans' far side),
+    // so the mesher inserts beside them, but no needle against them (kFrozenLens), instead of refusing a lens on them
+    // and asking a split no one makes (the healed fuselage's noses: their triangles beside the ring left refused,
+    // ringBlocked).
+    if (o.freezeRings) {
+      std::vector<std::pair<int32_t, int32_t>> rs;
+      for (const auto& rg : ring)
+        for (size_t j = 0; j + 1 < rg.size(); j++) rs.push_back(std::minmax(rg[j], rg[j + 1]));
+      std::sort(rs.begin(), rs.end());
+      size_t base = 0;
+      for (const auto& l : d.loops) {
+        for (size_t k = 0; k < l.size(); k++)
+          if (std::binary_search(rs.begin(), rs.end(), std::minmax(l[k], l[(k + 1) % l.size()])))
+            d.frozen[base + k] = kFrozenLens;
+        base += l.size();
+      }
+    }
     MeshOptions mo;
     // Its cap: max(floor, k x its expected triangles), at most the ceiling (PartOptions::capFloor; k
     // freeFormCapMultiple on a free-form face under freeFormStretchCap), in Steiner points
@@ -4215,6 +4306,7 @@ const FaceMesh& PartMesher::face(int f) const { return impl_->faces[f]; }
 const EdgeMesh& PartMesher::edges() const { return *impl_->em; }
 int PartMesher::rounds() const { return impl_->rounds; }
 int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
+uint64_t PartMesher::pinchVisits() const { return impl_->pinchVisits; }
 int PartMesher::chainsSplit() const { return impl_->chainsSplit; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
 void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {

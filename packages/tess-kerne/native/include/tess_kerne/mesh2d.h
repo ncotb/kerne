@@ -84,6 +84,9 @@ public:
   }
 };
 
+/** Domain2::frozen's value for a segment never split whose lens still refuses a needle against it (a pole ring's). */
+constexpr uint8_t kFrozenLens = 2;
+
 /**
  * The domain: points, then boundary loops as closed sequences of point indices (outer counterclockwise, holes
  * clockwise: a face's loops in (u, v)). Boundary points and segments are fixed: never moved, never split. Optional
@@ -100,7 +103,10 @@ struct Domain2 {
   /**
    * Per segment, numbered as SplitWanted::segment (each loop's, then the interior ones), whether the caller can never
    * split it (an edge's span whose chord is within criteria.h's refinement floor): a point encroaching
-   * only such segments is inserted, and none is wanted split. Empty, or shorter than the segments: the rest not.
+   * only such segments is inserted, and none is wanted split. kFrozenLens: never split either, but a point inside
+   * its lens that would make a triangle with it under MeshOptions::minAngle at one of its ends (in the metric) is
+   * refused, the triangle taking its other candidates (halvings towards its centroid, the centroid, the worst point,
+   * bisectLong). Empty, or shorter than the segments: the rest not.
    */
   std::vector<uint8_t> frozen;
   /**

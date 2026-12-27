@@ -4437,6 +4437,13 @@ export const retryBoundaryCut = (): BrepBuilder => cut('bug24383-retry-boundary.
  */
 export const lmp1FewerTurned = (): BrepBuilder => cut('lmp1-fewer-turned.cbr');
 /**
+ * bug28366_fuselage's nose face #370 alone, healed, with its loops: a B-spline whose pole's ring (16 mm at d 0.1)
+ * meets triangles across from it that want it split finer than its chords; a ring's segments never split, the mesher
+ * refines beside it only where they're frozen (PartOptions::freezeRings), else refusing those triangles round after
+ * round (FaceMesh::ringBlocked).
+ */
+export const noseRing = (): BrepBuilder => cut('nose-ring.cbr');
+/**
  * LMP1 #172427's B-spline #1039663 with every face sharing an edge with it, healed (#1039657 among them, its boundary
  * crossing itself, failing): #1039663 meshed after EdgeMesh::loosen, at the profiles' edge angle 5 triangles turned
  * after collapseTurned's first sweep, 3 after the sweeps taking fewer.
@@ -4716,7 +4723,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder, apexTailCut,
   sitStandStretched,
   wgehaeuseConeRounds, wgehaeuseTorusKept, raceCarRestored,
-  lmp1FewerTurned, lmp1FewerLeft,
+  lmp1FewerTurned, lmp1FewerLeft, noseRing,
   longBand, bands64: () => bands(64), bandZ, longSweep,
   torusOuterBand, longPlate, luneAcrossSeam: () => luneAcrossSeam(),
   luneHoleAcrossSeam: () => luneAcrossSeam(true), halfDisc, quarterDisc, capPcurve: () => cap(true),
