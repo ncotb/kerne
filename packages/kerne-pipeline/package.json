@@ -20,7 +20,8 @@
     "./settings": "./src/settings.ts",
     "./shown": "./src/shown.ts",
     "./subtree": "./src/subtree.ts",
-    "./tessellation": "./src/tessellation.ts"
+    "./tessellation": "./src/tessellation.ts",
+    "./worker-pipeline": "./src/worker-pipeline.ts"
   },
   "dependencies": {
     "@ncotb/3mf-export": "0.5.0",
