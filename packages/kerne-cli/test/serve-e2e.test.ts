@@ -119,6 +119,14 @@ test('serve e2e: a corpus file opened, a user joining mid-load, every blob fetch
     }
     assert.equal((await request(s, `/export/${ended.event.detail.blob}`, { headers: { Cookie: ann } })).body?.code,
       'serve.noExport');
+    // A glb again: the .gltf and its .bin both hers no longer, neither pinned.
+    a.send({ type: 'export', request: { format: 'glb' } });
+    await a.until(() => ends(a).length === 4, 240_000);
+    assert.equal((ends(a)[3] as { outcome: string }).outcome, 'done');
+    for (const h of [gltf.detail.blob, bin]) {
+      assert.equal((await request(s, `/export/${h}`, { headers: { Cookie: ann } })).body?.code, 'serve.noExport');
+      assert.equal(s.blobs.pinned(h), false);
+    }
     await Promise.all([a.close(), b.close()]);
   } finally {
     await s.close();
