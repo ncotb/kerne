@@ -98,10 +98,9 @@ export function originAllowed(origin: string | undefined, hosts: Hosts): boolean
   } catch {
     return false;
   }
-  if (u.protocol !== (hosts.secure ? 'https:' : 'http:') || u.pathname !== '/' || u.username || u.search) {
-    return false;
-  }
+  if (u.pathname !== '/' || u.username || u.search) return false;
   if (hosts.origins.has(u.origin)) return true;
+  if (u.protocol !== (hosts.secure ? 'https:' : 'http:')) return false;
   const name = hostName(u.host, hosts);
   return name !== undefined && hosts.names.has(name);
 }

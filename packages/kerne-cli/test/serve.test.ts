@@ -34,8 +34,9 @@ test('serve: events in one order to every client, the sender too; each client\'s
     const hash = await w.host.blobs.put(new Uint8Array([9, 8, 7]), 'mesh');
     w.host.say({ type: 'scene', tree: { name: 'a' } });
     w.host.say({ type: 'mesh', part: 0, blobs: [hash] });
+    const said = s.session.seq;
     b.send({ type: 'select', mode: 'set', paths: ['/a'] });
-    await caughtUp(b, s);
+    await b.until(() => b.replica.seq > said);
     w.end('done');
     await caughtUp(a, s);
     await caughtUp(b, s);
@@ -67,17 +68,19 @@ test('serve: refusals to their sender alone, by code: the session\'s, a path out
       a.send({ type: 'open', source: { files: [{ root: 1, path: 'a.stp' }] } }),
       a.send({ type: 'open', source: { files: [{ upload: 'f'.repeat(32) }] } }),
       a.send({ type: 'open', source: { files: [] } }),
-      a.send({ type: 'nonsense' })];
+      a.send({ type: 'nonsense' }),
+      a.send({ type: 'open', source: { files: [{ root: 0, path: '.hidden.stp' }] } })];
     await a.until(() => refusals(a).length === ids.length);
     assert.deepEqual(refusals(a), [[ids[0], 'session.nothingOpen'], [ids[1], 'serve.badPath'],
       [ids[2], 'serve.badPath'], [ids[3], 'serve.badPath'], [ids[4], 'serve.noRoot'], [ids[5], 'serve.noUpload'],
-      [ids[6], 'serve.badRequest'], [ids[7], 'session.malformed']]);
+      [ids[6], 'serve.badRequest'], [ids[7], 'session.malformed'], [ids[8], 'serve.badPath']]);
     const r = a.messages.find((m) => m.type === 'refused' && m.id === ids[1]) as Extract<ServerMessage,
       { type: 'refused' }>;
     assert.deepEqual(r.refusal.data, { root: 0, path: '../secret.stp' });
-    // Not a word of it to B, and nothing changed.
-    await caughtUp(b, s);
-    assert.deepEqual(refusals(b), []);
+    // Not a word of it to B (its own refusal comes after anything sent to it before), and nothing changed.
+    const own = b.send({ type: 'nonsense' });
+    await b.until(() => refusals(b).length > 0);
+    assert.deepEqual(refusals(b), [[own, 'session.malformed']]);
     assert.equal(s.session.shared.source, undefined);
     // Not JSON at all: refused as malformed, id -1.
     a.ws.send('not json');
@@ -159,9 +162,9 @@ test('serve: work replaced says nothing more; a stop reaches the pipeline; an ex
     assert.match(mine.headers.get('content-disposition') ?? '', /filename="model\.glb"/);
     assert.equal((await request(s, `/export/${hash}`, { headers: { Cookie: bob } })).body?.code, 'serve.noExport');
     assert.equal((await request(s, `/blob/${hash}`, { headers: { Cookie: ann } })).body?.code, 'serve.notFound');
-    // Every event names its user.
+    // Every event names its user: ann's open, then bob's that replaced it.
     const opened = events(b).filter((e) => e.type === 'opened').map((e) => e.by?.user);
-    assert.deepEqual(opened, ['bob']);
+    assert.deepEqual(opened, ['ann', 'bob']);
   } finally {
     await s.close();
   }
@@ -204,6 +207,9 @@ test('serve: Host and Origin checked with or without a login; no cookie, a stale
       resolve(res.statusCode!);
     }));
     assert.equal(plain, 421);
+    // The server's own host and port under the other scheme: not its origin.
+    assert.equal((await upgrade(s, { Origin: s.url.replace(/^http:/, 'https:'), Host: host })).body.code,
+      'serve.badOrigin');
     const other = await upgrade(s, { Origin: 'http://evil.example', Host: host });
     assert.deepEqual([other.status, other.body.code], [403, 'serve.badOrigin']);
     assert.equal((await upgrade(s, { Host: host })).body.code, 'serve.badOrigin');
@@ -336,6 +342,18 @@ test('serve: roots listed; uploads kept under their limit and opened; the viewer
     const streamed = await request(s, '/upload', { method: 'POST', headers: { Origin: s.url }, body: chunks,
       duplex: 'half' } as RequestInit);
     assert.deepEqual([streamed.status, streamed.body?.code], [413, 'serve.tooLarge']);
+    // A length declared over the limit: refused before any of the body is sent.
+    const early = await new Promise<number | string>((resolve) => {
+      const req = http.request({ host: '127.0.0.1', port: new URL(s.url).port, path: '/upload', method: 'POST',
+        headers: { Origin: s.url, Host: new URL(s.url).host, 'Content-Length': String(2 ** 30) } }, (res) => {
+        res.resume();
+        resolve(res.statusCode!);
+      });
+      req.on('error', () => resolve('error'));
+      setTimeout(() => { resolve('no answer'); req.destroy(); }, 2000);
+      req.flushHeaders();
+    });
+    assert.equal(early, 413);
     const up = await request(s, '/upload', { method: 'POST', headers: { Origin: s.url },
       body: new Uint8Array([1, 2]) });
     assert.equal(up.status, 200);
@@ -359,7 +377,8 @@ test('serve: --log writes every event as a line of JSON', async () => {
   try {
     const a = await connect(s);
     a.send({ type: 'detection', values: { angle: 30 } });
-    await caughtUp(a, s);
+    // (Caught up already before the command arrives: wait for its event.)
+    await a.until(() => a.replica.seq === 2);
     assert.deepEqual(lines.map((l) => (JSON.parse(l) as SessionEvent).type), ['joined', 'detection']);
     assert.deepEqual(lines.map((l) => (JSON.parse(l) as SessionEvent).seq), [1, 2]);
   } finally {

@@ -25,7 +25,7 @@ export function resolveInRoot(root: string, p: string): string | undefined {
   let top: string, real: string;
   try {
     top = fs.realpathSync(root);
-    real = fs.realpathSync(path.join(top, ...p.split('/')));
+    real = fs.realpathSync(path.join(top, p.split('/').join(path.sep)));
   } catch {
     return undefined;
   }

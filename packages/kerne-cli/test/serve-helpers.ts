@@ -18,6 +18,8 @@ fs.mkdirSync(path.join(root, 'sub'), { recursive: true });
 fs.writeFileSync(path.join(root, 'a.stp'), 'ISO-10303-21;');
 fs.writeFileSync(path.join(root, 'sub', 'b.glb'), new Uint8Array([1, 2, 3]));
 fs.writeFileSync(path.join(root, 'notes.txt'), 'x');
+// (A dotfile, never opened or served.)
+fs.writeFileSync(path.join(root, '.hidden.stp'), 'ISO-10303-21;');
 /** A file outside the root, and a link to it from inside. */
 export const outside = path.join(dir, 'secret.stp');
 fs.writeFileSync(outside, 'secret');

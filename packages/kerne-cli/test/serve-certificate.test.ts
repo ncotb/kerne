@@ -30,3 +30,10 @@ test('serve certificate: no names given still covers localhost; two makings diff
   assert.notEqual(xa.serialNumber, xb.serialNumber);
   assert.notEqual(a.key, b.key);
 });
+
+test('serve certificate: the serial is positive (DER: its first byte below 0x80) every time', () => {
+  // (X509Certificate shows a negative serial with a leading '-'.)
+  for (let i = 0; i < 24; i++) {
+    assert.match(new X509Certificate(selfSignedCertificate([]).cert).serialNumber, /^[0-9A-F]+$/);
+  }
+});
