@@ -30,11 +30,14 @@ export type LoginResult =
   | { ok: true; user: string; cookie: string }
   | { ok: false; code: 'serve.badLogin' | 'serve.rateLimited' };
 
+const PRUNE_EACH = 4;
+
 /** The server's logins and the cookies they gave. */
 export class Auth {
   /** How the server authenticates. */
   readonly mode: AuthMode;
   private readonly cookies = new Map<string, string>();
+  // (Failed logins' times by address, the address of the latest failure last: pruned from the front.)
   private readonly failures = new Map<string, number[]>();
   private readonly now: () => number;
 
@@ -51,7 +54,9 @@ export class Auth {
 
   /** A login from `address`: a cookie for the user, or why not. */
   login(address: string, user: string | undefined, password: string): LoginResult {
-    const t = this.now(), recent = (this.failures.get(address) ?? []).filter((x) => t - x < LOGIN_WINDOW_MS);
+    const t = this.now();
+    this.prune(t);
+    const recent = (this.failures.get(address) ?? []).filter((x) => t - x < LOGIN_WINDOW_MS);
     if (recent.length >= LOGIN_FAILURES) {
       this.failures.set(address, recent);
       return { ok: false, code: 'serve.rateLimited' };
@@ -67,6 +72,7 @@ export class Auth {
     }
     if (who === undefined) {
       recent.push(t);
+      this.failures.delete(address);
       this.failures.set(address, recent);
       return { ok: false, code: 'serve.badLogin' };
     }
@@ -74,6 +80,23 @@ export class Auth {
     const cookie = randomBytes(32).toString('hex');
     this.cookies.set(cookie, who);
     return { ok: true, user: who, cookie };
+  }
+
+  /** How many addresses have failed logins kept (for tests). */
+  get failing(): number {
+    return this.failures.size;
+  }
+
+  /**
+   * Addresses whose last failure is past the window, dropped from the front: at most PRUNE_EACH a login, and each
+   * failed login adds at most one, so the map holds little more than the window's failures.
+   */
+  private prune(t: number): void {
+    let n = 0;
+    for (const [address, times] of this.failures) {
+      if (n++ >= PRUNE_EACH || t - times[times.length - 1]! < LOGIN_WINDOW_MS) break;
+      this.failures.delete(address);
+    }
   }
 
   /** The user a request's Cookie header logs in as; undefined where it has no cookie this server gave. */
@@ -123,8 +146,8 @@ export function parseUsers(text: string): Map<string, string> | { at: number } {
   return users;
 }
 
-/** `name:password` split at its first colon; undefined where there's none or the name is empty. */
+/** `name:password` split at its first colon; undefined where there's none, or the name or the password is empty. */
 export function parseUser(s: string): [string, string] | undefined {
   const c = s.indexOf(':');
-  return c > 0 ? [s.slice(0, c), s.slice(c + 1)] : undefined;
+  return c > 0 && c < s.length - 1 ? [s.slice(0, c), s.slice(c + 1)] : undefined;
 }

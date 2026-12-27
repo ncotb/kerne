@@ -9,4 +9,4 @@ export { startServer, type Server, type ServeOptions } from './serve/server.ts';
 export { SERVE_REFUSAL_MESSAGES, serveRefusal, type ServeRefusal, type ServeRefusalCode, type ServeRefusalData }
   from './serve/refusals.ts';
 export { MemoryBlobStore } from './serve/blobs.ts';
-export { CONTENT_LISTING, contentListing, writeContentListing } from './content-listing.ts';
+export { CONTENT_LISTING, contentListing, contentListingAsync, writeContentListing } from './content-listing.ts';

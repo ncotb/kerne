@@ -8,10 +8,13 @@ import forge from 'node-forge';
 /** How long the certificate is valid, in days from its making. */
 export const CERTIFICATE_DAYS = 30;
 
+/** How long before its making the certificate is valid from: a device whose clock is a little behind accepts it. */
+export const CERTIFICATE_EARLY_MS = 3_600_000;
+
 /**
  * A self-signed certificate and its key (PEM) for localhost and these names (host names, or IPv4 and IPv6
  * addresses, IPv6 with or without brackets; an address with a zone, such as `fe80::1%en0`, is left out), valid
- * {@link CERTIFICATE_DAYS} days from `now`.
+ * {@link CERTIFICATE_DAYS} days from `now` (and an hour before it, {@link CERTIFICATE_EARLY_MS}).
  */
 export function selfSignedCertificate(names: Iterable<string>, now = new Date()): { cert: string; key: string } {
   const dns = new Set<string>(['localhost']), ips = new Set<string>();
@@ -28,7 +31,7 @@ export function selfSignedCertificate(names: Iterable<string>, now = new Date())
   const serial = randomBytes(16);
   serial[0] = serial[0]! & 0x7f;
   cert.serialNumber = serial.toString('hex');
-  cert.validity.notBefore = new Date(now.getTime());
+  cert.validity.notBefore = new Date(now.getTime() - CERTIFICATE_EARLY_MS);
   cert.validity.notAfter = new Date(now.getTime() + CERTIFICATE_DAYS * 86_400_000);
   const subject = [{ name: 'commonName', value: 'kerne-cli serve' }];
   cert.setSubject(subject);

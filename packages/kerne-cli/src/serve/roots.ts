@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { inside } from '../content-listing.ts';
 
 /**
  * Whether a path a client names is a content path: segments between '/', none empty, '.' or '..', none starting
@@ -29,7 +30,7 @@ export function resolveInRoot(root: string, p: string): string | undefined {
   } catch {
     return undefined;
   }
-  if (!real.startsWith(top + path.sep)) return undefined;
+  if (!inside(top, real)) return undefined;
   try {
     return fs.statSync(real).isFile() ? real : undefined;
   } catch {

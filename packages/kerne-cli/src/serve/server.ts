@@ -18,7 +18,7 @@ import { Auth, LOGIN_WINDOW_MS, setCookie, type AuthMode } from './auth.ts';
 import { isBlobName, MemoryBlobStore } from './blobs.ts';
 import { anySecure, hostAllowed, originAllowed, type Hosts } from './origin.ts';
 import { serveRefusal, type ServeRefusal } from './refusals.ts';
-import { contentListing } from '../content-listing.ts';
+import { contentListingAsync } from '../content-listing.ts';
 import { resolveInRoot } from './roots.ts';
 
 /** How a server runs. */
@@ -39,6 +39,11 @@ export interface ServeOptions {
   client?: string;
   /** The most bytes an upload may have (default 1 GiB). */
   uploadLimit?: number;
+  /** The most bytes the uploads kept may have together (default 4 times uploadLimit). */
+  uploadTotal?: number;
+  /** How long an export's file is kept at most, in milliseconds (default 10 minutes): its user's next export ends
+   * it sooner. */
+  exportKeepMs?: number;
   /** The most bytes of blobs kept (default a quarter of RAM). */
   blobBudget?: number;
   /** More host names the server answers to. */
@@ -74,6 +79,10 @@ export interface Server {
   blobs: MemoryBlobStore;
   /** How many clients are connected. */
   readonly clients: number;
+  /** The uploads kept: how many, and their bytes. */
+  readonly uploads: { count: number; bytes: number };
+  /** The exports' files kept, by blob hash. */
+  readonly exports: number;
   /** Stops it: the clients closed, the work stopped, uploads deleted. */
   close(): Promise<void>;
 }
@@ -84,8 +93,11 @@ interface Client {
   beat: ReturnType<typeof setTimeout> | undefined;
 }
 
-/** An export's file, for the user whose client asked for it. */
-interface ExportFile { user: string; name: string }
+/** An export's file, for the user whose client asked for it, kept until `timer` or the user's next export. */
+interface ExportFile { user: string; name: string; timer: ReturnType<typeof setTimeout> }
+
+/** An upload kept: its file on disk and its size. */
+interface Upload { file: string; size: number }
 
 const DEFAULT_PORT = 5181;
 const LOGIN_BODY_LIMIT = 16 * 1024;
@@ -101,7 +113,9 @@ const LOGIN_PAGE = `<!doctype html><meta charset="utf-8"><title>kerne: log in</t
 <p><label>Password <input name="password" type="password" autocomplete="current-password"></label></p>
 <p><button>Log in</button></p></form>`;
 
-const isLoopback = (h: string) => h === '127.0.0.1' || h === '::1' || h === 'localhost';
+/** Whether an address to listen on is this machine's alone: localhost, 127.0.0.0/8 or ::1. */
+export const isLoopback = (h: string): boolean => h === 'localhost' || h === '::1' || h === '[::1]'
+  || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
 
 /**
  * The names a server listening on `host` answers to (lowercase, IPv6 in brackets): loopback's, every interface's
@@ -127,29 +141,69 @@ export function namesFor(host: string, allow: string[]): Set<string> {
 }
 
 /** The hashes a work event names: its `blobs`. */
-function blobsOf(ev: WorkEvent | undefined, into: Set<string>): void {
+function blobsOf(ev: WorkEvent | undefined, into: string[]): void {
   const list = ev?.blobs;
-  if (Array.isArray(list)) for (const h of list) if (typeof h === 'string') into.add(h);
+  if (Array.isArray(list)) for (const h of list) if (typeof h === 'string') into.push(h);
 }
+
+/** The upload ids a source names (its files' `upload`). */
+function uploadsOf(source: Json | undefined, into: Set<string>): void {
+  const files = (source as { files?: unknown } | null | undefined)?.files;
+  if (!Array.isArray(files)) return;
+  for (const f of files) {
+    const u = (f as { upload?: unknown } | null)?.upload;
+    if (typeof u === 'string') into.add(u);
+  }
+}
+
+/** An error's code where it has one as a string (a file system error's, ENOSPC). */
+const nodeCode = (e: unknown): string | undefined => {
+  const c = (e as { code?: unknown } | null)?.code;
+  return typeof c === 'string' ? c : undefined;
+};
 
 /** Starts a server; rejects with a ServeRefusal's error (`refusal`) where it can't listen. */
 export async function startServer(o: ServeOptions): Promise<Server> {
   const host = o.host ?? '127.0.0.1', secure = !!o.tls, auth = new Auth(o.auth ?? { kind: 'none' });
   const roots = o.roots ?? [], beatMs = o.beatMs ?? 40, dropBytes = o.dropBytes ?? 64 * 2 ** 20;
-  const uploadLimit = o.uploadLimit ?? 2 ** 30;
+  const uploadLimit = o.uploadLimit ?? 2 ** 30, uploadTotal = o.uploadTotal ?? 4 * uploadLimit;
+  const exportKeepMs = o.exportKeepMs ?? 10 * 60_000;
   const clients = new Map<string, Client>();
-  // (Exports' files by their blobs' hashes: fetched only through /export/, by the user who asked.)
+  // (Exports' files by their blobs' hashes, each pinned while kept: fetched only through /export/, by the user who
+  // asked.)
   const exports = new Map<string, ExportFile>();
-  const uploads = new Map<string, string>();
-  let uploadDir: string | undefined;
-  const blobs = new MemoryBlobStore(o.blobBudget ?? Math.floor(os.totalmem() / 4), () => {
-    const s = session.shared, pinned = new Set<string>();
-    blobsOf(s.scene, pinned);
-    blobsOf(s.done, pinned);
-    for (const kept of s.parts.values()) for (const ev of kept.values()) blobsOf(ev, pinned);
-    for (const hash of exports.keys()) pinned.add(hash);
-    return pinned;
-  });
+  const uploads = new Map<string, Upload>();
+  let uploadDir: string | undefined, uploadBytes = 0, uploading = 0;
+  const blobs = new MemoryBlobStore(o.blobBudget ?? Math.floor(os.totalmem() / 4));
+
+  // --- Pins: the blobs the session's state names, by where it names them ('scene', 'done', 'part <n>'), each list
+  // pinned once a hash it holds. A work event for a part changes that part's list alone; other changes rebuild all
+  // (an open, a scene, a command: a few per user action, not one per part). New pins are made before old ones go,
+  // so a hash in both is never unpinned on the way.
+  let pinnedBy = new Map<string, string[]>();
+  const listOf = (ev: WorkEvent | undefined) => { const l: string[] = []; blobsOf(ev, l); return l; };
+  const partList = (part: number) => {
+    const l: string[] = [];
+    for (const ev of session.shared.parts.get(part)?.values() ?? []) blobsOf(ev, l);
+    return l;
+  };
+  const replace = (next: Map<string, string[]>, keys: Iterable<string>) => {
+    for (const k of keys) for (const h of next.get(k) ?? []) blobs.pin(h);
+    for (const k of keys) for (const h of pinnedBy.get(k) ?? []) blobs.unpin(h);
+  };
+  const repinAll = () => {
+    const s = session.shared, next = new Map<string, string[]>();
+    next.set('scene', listOf(s.scene));
+    next.set('done', listOf(s.done));
+    for (const part of s.parts.keys()) next.set(`part ${part}`, partList(part));
+    replace(next, new Set([...next.keys(), ...pinnedBy.keys()]));
+    pinnedBy = next;
+  };
+  const repinPart = (part: number) => {
+    const k = `part ${part}`, next = new Map([[k, partList(part)]]);
+    replace(next, [k]);
+    pinnedBy.set(k, next.get(k)!);
+  };
   const origins = new Set(o.origins ?? []), cookieSecure = secure || anySecure(origins);
   let hosts: Hosts = { names: namesFor(host, o.allowHosts ?? []), port: o.port ?? DEFAULT_PORT, secure, origins };
 
@@ -158,8 +212,9 @@ export async function startServer(o: ServeOptions): Promise<Server> {
   const send = (c: Client, m: ServerMessage) => {
     if (c.ws.readyState !== c.ws.OPEN) return;
     if (c.ws.bufferedAmount > dropBytes) {
-      // (Fallen behind: closed, and it joins again when it can.)
-      c.ws.close(1013, 'behind');
+      // (Fallen behind: dropped at once, its unsent bytes with it, and it joins again when it can. A close would wait
+      // for the client's own close frame with the buffer still held.)
+      c.ws.terminate();
       return;
     }
     c.ws.send(JSON.stringify(m));
@@ -167,17 +222,36 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     c.beat = setTimeout(() => { c.beat = undefined; send(c, { type: 'beat' }); }, beatMs);
   };
 
-  const broadcast = (events: SessionEvent[], except?: string) => {
+  const broadcast = (events: SessionEvent[]) => {
     for (const event of events) {
       o.log?.(JSON.stringify(event));
-      for (const [id, c] of clients) if (id !== except) send(c, { type: 'event', event });
+      for (const c of clients.values()) send(c, { type: 'event', event });
+    }
+  };
+
+  /** What follows a change of the session's state that isn't one part's: the pins, and the uploads it still names. */
+  const settled = () => {
+    repinAll();
+    releaseUploads();
+  };
+
+  /** Uploads no source of the session's (open, or one an undo or redo would open) names: deleted. */
+  const releaseUploads = () => {
+    if (!uploads.size) return;
+    const named = new Set<string>();
+    for (const s of session.sources()) uploadsOf(s, named);
+    for (const [id, u] of uploads) {
+      if (named.has(id)) continue;
+      uploads.delete(id);
+      uploadBytes -= u.size;
+      fs.promises.rm(u.file, { force: true }).catch(() => undefined);
     }
   };
 
   /** A file an open's source names, read: a path in a root (checked again: the tree may have changed), an upload. */
   const read = async (file: Json): Promise<{ name: string; bytes: Uint8Array }> => {
     const x = file as { root?: unknown; path?: unknown; upload?: unknown } | null;
-    const at = typeof x?.upload === 'string' ? uploads.get(x.upload)
+    const at = typeof x?.upload === 'string' ? uploads.get(x.upload)?.file
       : typeof x?.root === 'number' && roots[x.root] !== undefined && typeof x.path === 'string'
         ? resolveInRoot(roots[x.root]!, x.path) : undefined;
     if (at === undefined) throw Object.assign(new Error('no such file'), { code: 'serve.badPath' });
@@ -186,36 +260,100 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     return { name, bytes: new Uint8Array(await fs.promises.readFile(at)) };
   };
 
+  /** A failure's detail: what was said, and a code and data where there are. */
+  const failure = (err: unknown): Json => ({ said: err instanceof Error ? err.message : String(err),
+    ...(nodeCode(err) ? { code: nodeCode(err)! } : {}) });
+
   const run = (effects: Effect[]) => {
     for (const e of effects) {
       if ('stop' in e) {
-        o.pipeline.stop(e.stop);
+        try { o.pipeline.stop(e.stop); } catch { /* (the work's own fault: its end says what it says) */ }
         continue;
       }
       const work = e.start;
       let ended = false;
+      // (What the work has put and not yet said: pinned until its next event is said or it ends, so a put can't
+      // evict an earlier one the coming event names.)
+      let fresh: string[] = [];
+      const unpinFresh = () => { for (const h of fresh) blobs.unpin(h); fresh = []; };
+      const end = (outcome: 'done' | 'cancelled' | 'failed', detail?: Json) => {
+        broadcast(session.end(work, outcome, detail));
+        settled();
+        unpinFresh();
+      };
       const finish = (outcome: 'done' | 'cancelled' | 'failed', detail?: Json) => {
         if (ended) return;
         ended = true;
-        if (e.kind === 'export' && outcome === 'done') keepExport(e.by.user, detail);
-        broadcast(session.end(work, outcome, detail));
+        if (e.kind !== 'export' || outcome !== 'done') { end(outcome, detail); return; }
+        // (An export's file kept, and written under --out, before its end is said: a failed write ends it failed.)
+        keepExport(e.by.user, detail).then((r) => (r ? end('failed', { said: r.message, code: r.code,
+          data: r.data as unknown as Json }) : end(outcome, detail)), (err: unknown) => end('failed', failure(err)));
       };
-      const host: WorkHost = { say: (ev) => { if (!ended) broadcast(session.report(work, ev)); }, blobs, read,
-        shared: session.shared };
-      o.pipeline.start(e, host).then((r) => finish(r.outcome, r.detail), (err: unknown) => finish('failed', {
-        said: err instanceof Error ? err.message : String(err),
-        ...(typeof (err as { code?: unknown })?.code === 'string' ? { code: (err as { code: string }).code } : {}) }));
+      const host: WorkHost = {
+        say: (ev) => {
+          if (ended) return;
+          const part = ev.type !== 'scene' && typeof ev.part === 'number' ? ev.part : undefined;
+          const events = session.report(work, ev);
+          if (events.length) {
+            if (part !== undefined) repinPart(part);
+            else repinAll();
+          }
+          broadcast(events);
+          unpinFresh();
+        },
+        blobs: { put: async (bytes, kind) => {
+          const h = await blobs.put(bytes, kind, true);
+          if (ended) blobs.unpin(h);
+          else fresh.push(h);
+          return h;
+        } },
+        read,
+        shared: session.shared,
+      };
+      let started: Promise<{ outcome: 'done' | 'cancelled' | 'failed'; detail?: Json }>;
+      try {
+        started = Promise.resolve(o.pipeline.start(e, host));
+      } catch (err) {
+        started = Promise.reject(err);
+      }
+      started.then((r) => finish(r.outcome, r.detail), (err: unknown) => finish('failed', failure(err)))
+        .catch(() => undefined);
     }
   };
 
-  /** An export's file kept for its asker's user (and written under --out): the end's detail names its blob. */
-  const keepExport = (user: string, detail: Json | undefined) => {
+  /** An export's file let go: unpinned (the budget may take it) and no longer fetched. */
+  const dropExport = (hash: string) => {
+    const e = exports.get(hash);
+    if (!e) return;
+    clearTimeout(e.timer);
+    exports.delete(hash);
+    blobs.unpin(hash);
+  };
+
+  /**
+   * An export's file kept for its asker's user (the end's detail names its blob) until its user's next export ends
+   * or exportKeepMs pass, and written under --out; a refusal (serve.writeFailed) where the write fails.
+   */
+  const keepExport = async (user: string, detail: Json | undefined): Promise<ServeRefusal | undefined> => {
     const d = detail as { blob?: unknown; name?: unknown } | undefined;
-    if (typeof d?.blob !== 'string') return;
-    const name = typeof d.name === 'string' ? path.basename(d.name) : 'export';
-    exports.set(d.blob, { user, name });
-    const b = o.out && name && !name.startsWith('.') ? blobs.get(d.blob) : undefined;
-    if (b) fs.writeFileSync(path.join(o.out!, name), b.bytes);
+    if (typeof d?.blob !== 'string') return undefined;
+    const hash = d.blob, name = typeof d.name === 'string' ? path.basename(d.name) : 'export';
+    for (const [h, e] of exports) if (e.user === user && h !== hash) dropExport(h);
+    if (!exports.has(hash)) {
+      blobs.pin(hash);
+      const timer = setTimeout(() => dropExport(hash), exportKeepMs);
+      timer.unref();
+      exports.set(hash, { user, name, timer });
+    }
+    const b = o.out && name && !name.startsWith('.') ? blobs.get(hash) : undefined;
+    if (!b) return undefined;
+    const file = path.join(o.out!, name);
+    try {
+      await fs.promises.writeFile(file, b.bytes);
+    } catch (err) {
+      return serveRefusal('serve.writeFailed', { file, ...(nodeCode(err) ? { nodeCode: nodeCode(err)! } : {}) });
+    }
+    return undefined;
   };
 
   /** Why an open's source can't be opened here (the session's checkOpen); undefined where it can. */
@@ -250,9 +388,16 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       msg = {};
     }
     const id = typeof msg?.id === 'number' ? msg.id : -1;
-    const r = session.command(c.who.client, id < 0 ? undefined : msg.command);
+    let r: ReturnType<Session['command']>;
+    try {
+      r = session.command(c.who.client, id < 0 ? undefined : msg.command);
+    } catch {
+      send(c, { type: 'refused', id, refusal: serveRefusal('serve.internal', {}) as unknown as HostRefusal });
+      return;
+    }
     if (isRefused(r)) { send(c, { type: 'refused', id, refusal: r }); return; }
     broadcast(r.events);
+    if (r.events.length) settled();
     run(r.effects);
   };
 
@@ -273,6 +418,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       if (clients.get(client) !== c) return;
       clients.delete(client);
       broadcast(session.leave(client));
+      settled();
     });
     ws.on('error', () => ws.terminate());
   };
@@ -336,20 +482,52 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     res.end();
   };
 
+  /**
+   * An upload, streamed to its file as it comes (never held whole in memory, never written in one blocking call):
+   * refused past its limit or where the uploads kept would pass their total, the partial file deleted. Bytes still
+   * arriving count against the total too (`uploading`), so uploads at once can't pass it together.
+   */
   const upload = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const declared = Number(req.headers['content-length']);
-    if (Number.isFinite(declared) && declared > uploadLimit) {
-      refuse(res, 413, serveRefusal('serve.tooLarge', { limit: uploadLimit }), { Connection: 'close' });
+    const tooLarge = () => serveRefusal('serve.tooLarge', { limit: uploadLimit });
+    const full = () => serveRefusal('serve.uploadsFull', { limit: uploadTotal });
+    if (Number.isFinite(declared) && (declared > uploadLimit || uploadBytes + uploading + declared > uploadTotal)) {
+      refuse(res, 413, declared > uploadLimit ? tooLarge() : full(), { Connection: 'close' });
       req.destroy();
       return;
     }
-    const raw = await body(req, res, uploadLimit);
-    if (!raw) return;
-    uploadDir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'kerne-serve-'));
+    uploadDir ??= await fs.promises.mkdtemp(path.join(os.tmpdir(), 'kerne-serve-'));
     const id = randomBytes(16).toString('hex'), file = path.join(uploadDir, id);
-    fs.writeFileSync(file, raw);
-    uploads.set(id, file);
-    json(res, 200, { upload: id, size: raw.length });
+    const out = fs.createWriteStream(file);
+    let n = 0, refused: ServeRefusal | undefined;
+    const ok = await new Promise<boolean>((resolve) => {
+      const fail = () => { req.unpipe(out); out.destroy(); resolve(false); };
+      req.on('data', (b: Buffer) => {
+        if (refused) return;
+        n += b.length;
+        uploading += b.length;
+        if (n > uploadLimit || uploadBytes + uploading > uploadTotal) {
+          refused = n > uploadLimit ? tooLarge() : full();
+          fail();
+        }
+      });
+      req.on('error', fail);
+      out.on('error', fail);
+      out.on('finish', () => resolve(!refused));
+      req.pipe(out);
+    });
+    uploading -= n;
+    if (!ok) {
+      await fs.promises.rm(file, { force: true }).catch(() => undefined);
+      if (!res.headersSent) {
+        refuse(res, refused ? 413 : 500, refused ?? serveRefusal('serve.internal', {}), { Connection: 'close' });
+      }
+      req.destroy();
+      return;
+    }
+    uploads.set(id, { file, size: n });
+    uploadBytes += n;
+    json(res, 200, { upload: id, size: n });
   };
 
   const staticFile = (req: http.IncomingMessage, res: http.ServerResponse, pathname: string) => {
@@ -357,10 +535,16 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     const rel = pathname === '/' ? 'index.html' : pathname.slice(1);
     const file = resolveInRoot(o.client, rel);
     if (!file) { refuse(res, 404, serveRefusal('serve.notFound', { path: pathname })); return; }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'Cache-Control': rel === 'index.html' ? 'no-cache' : 'public, max-age=0' });
-    if (req.method === 'HEAD') { res.end(); return; }
-    fs.createReadStream(file).pipe(res);
+    const head = { 'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'Cache-Control': rel === 'index.html' ? 'no-cache' : 'public, max-age=0' };
+    if (req.method === 'HEAD') { res.writeHead(200, head); res.end(); return; }
+    // (The file may be gone between the check and the read: before any byte, a 404; after, the response cut.)
+    const stream = fs.createReadStream(file);
+    stream.on('error', () => {
+      if (!res.headersSent) refuse(res, 404, serveRefusal('serve.notFound', { path: pathname }));
+      else res.destroy();
+    });
+    stream.on('open', () => { res.writeHead(200, head); stream.pipe(res); });
   };
 
   const handle = async (req: http.IncomingMessage, res: http.ServerResponse) => {
@@ -402,8 +586,11 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       return;
     }
     if (p === '/roots') {
-      json(res, 200, { roots: roots.map((r, index) => ({ index, name: path.basename(r),
-        files: contentListing(r).files })) });
+      const listed = [];
+      for (const [index, r] of roots.entries()) {
+        listed.push({ index, name: path.basename(r), files: (await contentListingAsync(r)).files });
+      }
+      json(res, 200, { roots: listed });
       return;
     }
     if (p.startsWith('/blob/')) {
@@ -411,7 +598,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       const hash = p.slice(6), b = isBlobName(hash) && !exports.has(hash) ? blobs.get(hash) : undefined;
       if (!b) { refuse(res, 404, serveRefusal('serve.notFound', { path: p })); return; }
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(b.bytes.length),
-        'Cache-Control': 'public, max-age=31536000, immutable', ETag: `"${hash}"` });
+        'Cache-Control': 'private, max-age=31536000, immutable', ETag: `"${hash}"` });
       res.end(method === 'HEAD' ? undefined : b.bytes);
       return;
     }
@@ -477,6 +664,8 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     session,
     blobs,
     get clients() { return clients.size; },
+    get uploads() { return { count: uploads.size, bytes: uploadBytes }; },
+    get exports() { return exports.size; },
     async close() {
       const w = session.shared.work;
       if (w) o.pipeline.stop(w.id);
@@ -485,6 +674,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
         c.ws.terminate();
       }
       clients.clear();
+      for (const e of exports.values()) clearTimeout(e.timer);
       wss.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       server.closeAllConnections?.();

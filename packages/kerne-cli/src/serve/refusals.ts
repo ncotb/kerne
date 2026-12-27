@@ -39,6 +39,12 @@ export interface ServeRefusalData {
   'serve.badUsers': { option: string; at: number };
   /** Listening refused (`nodeCode`, such as EADDRINUSE). */
   'serve.listen': { host: string; port: number; nodeCode?: string };
+  /** The uploads kept would pass their total (`limit`, bytes; --upload-total). */
+  'serve.uploadsFull': { limit: number };
+  /** An export's file not written under --out (`file`; `nodeCode`, the file system's error code): it failed. */
+  'serve.writeFailed': { file: string; nodeCode?: string };
+  /** The work threw as it was started, or a command couldn't be taken: a fault of the server's, not the request's. */
+  'serve.internal': Record<string, never>;
 }
 
 /** A refusal's code. */
@@ -68,6 +74,9 @@ export const SERVE_REFUSAL_MESSAGES: { [C in ServeRefusalCode]: (d: ServeRefusal
   'serve.unreadable': (d) => `--${d.option}: can't read ${d.file}${d.nodeCode ? ` (${d.nodeCode})` : ''}`,
   'serve.badUsers': (d) => `--${d.option}: ${d.at ? `line ${d.at} ` : ''}isn't name:password, or a name is twice`,
   'serve.listen': (d) => `can't listen on ${d.host}:${d.port}${d.nodeCode ? ` (${d.nodeCode})` : ''}`,
+  'serve.uploadsFull': (d) => `the uploads kept would pass ${d.limit} bytes`,
+  'serve.writeFailed': (d) => `can't write ${d.file}${d.nodeCode ? ` (${d.nodeCode})` : ''}`,
+  'serve.internal': () => 'the server failed to take this',
 };
 
 /** A refusal of a code, its words made. */

@@ -13,7 +13,7 @@ test('serve certificate: localhost and the names given, addresses as IP entries,
   assert.deepEqual(alt, ['DNS:box.local', 'DNS:localhost', 'IP Address:192.168.1.20', 'IP Address:FD00:0:0:0:0:0:0:5']
     .sort());
   assert.equal(CERTIFICATE_DAYS, 30);
-  assert.equal(new Date(x.validFrom).getTime(), now.getTime());
+  assert.equal(new Date(x.validFrom).getTime(), now.getTime() - 3_600_000);
   assert.equal(new Date(x.validTo).getTime(), now.getTime() + 30 * 86_400_000);
   assert.equal(x.ca, false);
   assert.ok(x.checkPrivateKey(createPrivateKey(key)));

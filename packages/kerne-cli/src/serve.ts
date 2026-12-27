@@ -11,7 +11,7 @@ import { parseUser, parseUsers, type AuthMode } from './serve/auth.ts';
 import { selfSignedCertificate } from './serve/certificate.ts';
 import { serveRefusal, type ServeRefusal } from './serve/refusals.ts';
 import { originOf } from './serve/origin.ts';
-import { namesFor, startServer, type Server, type ServeOptions } from './serve/server.ts';
+import { isLoopback, namesFor, startServer, type Server, type ServeOptions } from './serve/server.ts';
 import type { Io } from './step2json.ts';
 
 /** What a host running `serve` in its own process gives it. */
@@ -39,11 +39,11 @@ work, each client draws it and sends what its user does. Runs until interrupted.
 
 Options:
   -h, --help               show this help
-      --host <address>     the address to listen on (default 127.0.0.1: this machine only, over http); another
-                           opens the network, always over https
+      --host <address>     the address to listen on (default 127.0.0.1: this machine only, over http); one
+                           not loopback opens the network, always over https
       --port <n>           the port (default ${DEFAULT_SERVE_PORT}; 0: any free one)
       --cert <file>        the certificate (PEM) for https; with --key
-      --key <file>         its private key (PEM); without both, --host makes a self-signed certificate
+      --key <file>         its private key (PEM); without both, a --host not loopback makes a self-signed certificate
                            (localhost and the host's names, valid 30 days)
       --password <p>       every client logs in with this password, all as one user
       --password-file <f>  the same, the password the file's first line (a command line shows in ps)
@@ -128,11 +128,16 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     o['users-file'] !== undefined].filter(Boolean).length;
   if (modes > 1) return no(serveRefusal('serve.badOption', { option: 'password', given: 'with another login option' }));
   let auth: AuthMode = { kind: 'none' };
-  if (o.password !== undefined) auth = { kind: 'password', password: o.password };
+  if (o.password !== undefined) {
+    if (!o.password) return no(serveRefusal('serve.badOption', { option: 'password', given: '' }));
+    auth = { kind: 'password', password: o.password };
+  }
   if (o['password-file'] !== undefined) {
     const text = read('password-file', o['password-file']);
     if (!isText(text)) return no(text);
-    auth = { kind: 'password', password: text.split(/\r?\n/)[0]! };
+    const password = text.split(/\r?\n/)[0]!;
+    if (!password) return no(serveRefusal('serve.badOption', { option: 'password-file', given: o['password-file'] }));
+    auth = { kind: 'password', password };
   }
   if (o.user?.length) {
     const users = new Map<string, string>();
@@ -162,11 +167,11 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     if (!isText(cert)) return no(cert);
     if (!isText(key)) return no(key);
     tls = { cert, key };
-  } else if (o.host !== undefined) {
+  } else if (!isLoopback(host)) {
     tls = selfSignedCertificate(namesFor(host, o['allow-host'] ?? []));
   }
   if (!opts.pipeline) return no(serveRefusal('serve.noPipeline', {}));
-  if (o.host !== undefined && auth.kind === 'none') {
+  if (!isLoopback(host) && auth.kind === 'none') {
     io.stderr.write(`kerne-cli serve: warning: ${host} is open to the network with no login (--password or --user)\n`);
   }
 
