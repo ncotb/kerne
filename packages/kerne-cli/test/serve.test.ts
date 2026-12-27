@@ -1,0 +1,341 @@
+// kerne-cli serve: the session over a WebSocket to several clients, blobs, roots, uploads, exports, logins, and the
+// checks that refuse, against a scripted pipeline (serve-helpers.ts).
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import type { ServerMessage, SessionEvent } from '@ncotb/kerne-session';
+import { kerneCli } from '../src/cli.ts';
+import { SERVE_USAGE } from '../src/serve.ts';
+import type { ServeRefusal } from '../src/serve/refusals.ts';
+import { caughtUp, connect, dir, login, request, root, same, server, upgrade, type Client } from './serve-helpers.ts';
+
+const events = (c: Client): SessionEvent[] => c.messages.flatMap((m) => (m.type === 'event' ? [m.event] : []));
+const refusals = (c: Client) => c.messages.flatMap((m) => (m.type === 'refused' ? [[m.id, m.refusal.code]] : []));
+const A_STP = { files: [{ root: 0, path: 'a.stp' }] };
+
+test('serve: events in one order to every client, the sender too; each client\'s state the server\'s', async () => {
+  const { s, p } = await server();
+  try {
+    const a = await connect(s), b = await connect(s);
+    assert.notEqual(a.id, b.id);
+    // B joined after A: A is told of it.
+    await a.until((m) => m.type === 'event' && m.event.type === 'joined' && m.event.client === b.id);
+    a.send({ type: 'open', source: A_STP });
+    const w = await p.next();
+    assert.equal(w.effect.kind, 'open');
+    assert.deepEqual(w.effect.by, { client: a.id, user: 'local' });
+    // The file the source names, read through the host.
+    assert.deepEqual(await w.host.read(A_STP.files[0]!), { name: 'a.stp',
+      bytes: new Uint8Array(fs.readFileSync(path.join(root, 'a.stp'))) });
+    const hash = await w.host.blobs.put(new Uint8Array([9, 8, 7]), 'mesh');
+    w.host.say({ type: 'scene', tree: { name: 'a' } });
+    w.host.say({ type: 'mesh', part: 0, blobs: [hash] });
+    b.send({ type: 'select', mode: 'set', paths: ['/a'] });
+    await caughtUp(b, s);
+    w.end('done');
+    await caughtUp(a, s);
+    await caughtUp(b, s);
+    // The same events, in the same order, to both: A's after B's welcome are B's, and number on without gaps.
+    const welcome = b.messages[0] as Extract<ServerMessage, { type: 'welcome' }>;
+    assert.deepEqual(events(a).filter((e) => e.seq > welcome.seq), events(b));
+    assert.deepEqual(events(b).map((e) => e.seq), events(b).map((_, i) => welcome.seq + 1 + i));
+    assert.ok(events(b).length >= 6);
+    assert.ok(same(a, s) && same(b, s));
+    // The blob the mesh event names, by hash; immutable.
+    const got = await request(s, `/blob/${hash}`);
+    assert.deepEqual([got.status, [...got.bytes]], [200, [9, 8, 7]]);
+    assert.match(got.headers.get('cache-control') ?? '', /immutable/);
+    assert.equal((await request(s, `/blob/${'0'.repeat(64)}`)).body?.code, 'serve.notFound');
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve: refusals to their sender alone, by code: the session\'s, a path outside the root, an unknown upload',
+  async () => {
+  const { s } = await server();
+  try {
+    const a = await connect(s), b = await connect(s);
+    const ids = [a.send({ type: 'select', mode: 'set', paths: ['/x'] }),
+      a.send({ type: 'open', source: { files: [{ root: 0, path: '../secret.stp' }] } }),
+      a.send({ type: 'open', source: { files: [{ root: 0, path: 'link.stp' }] } }),
+      a.send({ type: 'open', source: { files: [{ root: 0, path: 'notthere.stp' }] } }),
+      a.send({ type: 'open', source: { files: [{ root: 1, path: 'a.stp' }] } }),
+      a.send({ type: 'open', source: { files: [{ upload: 'f'.repeat(32) }] } }),
+      a.send({ type: 'open', source: { files: [] } }),
+      a.send({ type: 'nonsense' })];
+    await a.until(() => refusals(a).length === ids.length);
+    assert.deepEqual(refusals(a), [[ids[0], 'session.nothingOpen'], [ids[1], 'serve.badPath'],
+      [ids[2], 'serve.badPath'], [ids[3], 'serve.badPath'], [ids[4], 'serve.noRoot'], [ids[5], 'serve.noUpload'],
+      [ids[6], 'serve.badRequest'], [ids[7], 'session.malformed']]);
+    const r = a.messages.find((m) => m.type === 'refused' && m.id === ids[1]) as Extract<ServerMessage,
+      { type: 'refused' }>;
+    assert.deepEqual(r.refusal.data, { root: 0, path: '../secret.stp' });
+    // Not a word of it to B, and nothing changed.
+    await caughtUp(b, s);
+    assert.deepEqual(refusals(b), []);
+    assert.equal(s.session.shared.source, undefined);
+    // Not JSON at all: refused as malformed, id -1.
+    a.ws.send('not json');
+    await a.until((m) => m.type === 'refused' && m.id === -1);
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve: a client joining at each point of a scripted load holds the session\'s state', async () => {
+  const { s, p } = await server();
+  try {
+    const a = await connect(s);
+    a.send({ type: 'settings', changes: { profile: 'fine' } });
+    a.send({ type: 'open', source: A_STP });
+    const w = await p.next();
+    const steps: (() => unknown)[] = [
+      () => w.host.say({ type: 'importing' }),
+      () => w.host.say({ type: 'scene', tree: { name: 'asm' }, overrides: [['/asm/b', { hidden: true }]] }),
+      () => w.host.say({ type: 'healing', parts: [0, 1] }),
+      () => a.send({ type: 'appearance', changes: [['/asm/a', { opacity: 0.5 }]] }),
+      () => w.host.say({ type: 'healed', part: 0 }),
+      () => w.host.say({ type: 'mesh', part: 0, blobs: [] }),
+      () => a.send({ type: 'select', mode: 'set', paths: ['/asm/a'] }),
+      () => w.host.say({ type: 'mesh', part: 1, blobs: [] }),
+      () => w.end('done', { diagnostics: 0 }),
+      () => a.send({ type: 'undo' }),
+    ];
+    const joined: Client[] = [];
+    for (const step of steps) {
+      step();
+      await caughtUp(a, s);
+      const c = await connect(s);
+      joined.push(c);
+      await caughtUp(c, s);
+      assert.ok(same(c, s), `joined after step ${joined.length}`);
+    }
+    // And each, kept connected, still is after the rest of the load.
+    for (const c of joined) {
+      await caughtUp(c, s);
+      assert.ok(same(c, s));
+    }
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve: work replaced says nothing more; a stop reaches the pipeline; an export goes to its user alone',
+  async () => {
+  const { s, p } = await server({ auth: { kind: 'users', users: new Map([['ann', 'a1'], ['bob', 'b2']]) } });
+  try {
+    const ann = await login(s, 'ann', 'a1'), bob = await login(s, 'bob', 'b2');
+    assert.ok(typeof ann === 'string' && typeof bob === 'string');
+    const a = await connect(s, { Cookie: ann }), b = await connect(s, { Cookie: bob });
+    assert.deepEqual([a.user, b.user], ['ann', 'bob']);
+    a.send({ type: 'open', source: A_STP });
+    const first = await p.next();
+    b.send({ type: 'open', source: { files: [{ root: 0, path: 'sub/b.glb' }] } });
+    const second = await p.next(2);
+    assert.deepEqual(p.stopped, [first.effect.start]);
+    // The first work's words after its stop: no event.
+    const before = s.session.seq;
+    first.host.say({ type: 'scene', tree: { name: 'stale' } });
+    first.end('done');
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(s.session.seq, before);
+    second.host.say({ type: 'scene', tree: { name: 'b' } });
+    second.end('done');
+    await caughtUp(a, s);
+    // Ann exports: the file hers alone, not a blob anyone fetches.
+    a.send({ type: 'export', request: { format: 'glb' } });
+    const ex = await p.next(3);
+    assert.deepEqual(ex.effect.by.user, 'ann');
+    const hash = await ex.host.blobs.put(new Uint8Array([4, 5, 6]), 'export');
+    ex.end('done', { blob: hash, name: '../model.glb' });
+    await caughtUp(a, s);
+    const mine = await request(s, `/export/${hash}`, { headers: { Cookie: ann } });
+    assert.deepEqual([mine.status, [...mine.bytes]], [200, [4, 5, 6]]);
+    assert.match(mine.headers.get('content-disposition') ?? '', /filename="model\.glb"/);
+    assert.equal((await request(s, `/export/${hash}`, { headers: { Cookie: bob } })).body?.code, 'serve.noExport');
+    assert.equal((await request(s, `/blob/${hash}`, { headers: { Cookie: ann } })).body?.code, 'serve.notFound');
+    // Every event names its user.
+    const opened = events(b).filter((e) => e.type === 'opened').map((e) => e.by?.user);
+    assert.deepEqual(opened, ['bob']);
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve: beats when nothing else is said; a client fallen behind closed, the others kept', async () => {
+  const { s } = await server({ beatMs: 20 });
+  try {
+    const a = await connect(s);
+    await a.until((m) => m.type === 'beat', 500);
+  } finally {
+    await s.close();
+  }
+  // (Every send finds it behind: closed on its first, the welcome's, so it never joins; the server stays up.)
+  const slow = await server({ dropBytes: -1 });
+  try {
+    await assert.rejects(connect(slow.s));
+    const status = await upgrade(slow.s, { Origin: slow.s.url, Host: new URL(slow.s.url).host });
+    assert.equal(status.status, 101);
+  } finally {
+    await slow.s.close();
+  }
+});
+
+test('serve: Host and Origin checked with or without a login; no cookie, a stale cookie, a wrong password refused',
+  async () => {
+  const { s } = await server({ auth: { kind: 'password', password: 'pw' } });
+  try {
+    const host = new URL(s.url).host;
+    const rebound = await upgrade(s, { Origin: s.url, Host: 'evil.example:' + new URL(s.url).port });
+    assert.deepEqual([rebound.status, rebound.body.code], [421, 'serve.badHost']);
+    // A plain request's Host too (fetch won't set one: node:http does).
+    const plain = await new Promise<number>((resolve) => http.get({ host: '127.0.0.1', port: new URL(s.url).port,
+      path: '/session.json', headers: { Host: 'evil.example' } }, (res) => {
+      res.resume();
+      resolve(res.statusCode!);
+    }));
+    assert.equal(plain, 421);
+    const other = await upgrade(s, { Origin: 'http://evil.example', Host: host });
+    assert.deepEqual([other.status, other.body.code], [403, 'serve.badOrigin']);
+    assert.equal((await upgrade(s, { Host: host })).body.code, 'serve.badOrigin');
+    assert.equal((await upgrade(s, { Origin: s.url, Host: host })).body.code, 'serve.loginNeeded');
+    assert.equal((await upgrade(s, { Origin: s.url, Host: host, Cookie: 'kerne-session=' + 'ab'.repeat(32) })).body
+      .code, 'serve.loginNeeded');
+    assert.equal((await upgrade(s, { Origin: s.url, Host: host }, '/other')).body.code, 'serve.notFound');
+    assert.equal((await request(s, '/session.json')).body?.code, 'serve.loginNeeded');
+    assert.equal((await request(s, '/')).status, 303);
+    assert.deepEqual(await login(s, undefined, 'wrong'), { status: 401, code: 'serve.badLogin' });
+    // A POST from another site: refused before the password is looked at.
+    const cross = await request(s, '/login', { method: 'POST', headers: { Origin: 'http://evil.example',
+      'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'pw' }) });
+    assert.equal(cross.body?.code, 'serve.badOrigin');
+    const cookie = await login(s, undefined, 'pw');
+    assert.equal(typeof cookie, 'string');
+    const info = await request(s, '/session.json', { headers: { Cookie: cookie as string } });
+    assert.deepEqual([info.body?.server, info.body?.user], [true, 'local']);
+    // Logged out: the cookie no longer counts.
+    await request(s, '/logout', { method: 'POST', headers: { Cookie: cookie as string, Origin: s.url } });
+    assert.equal((await request(s, '/session.json', { headers: { Cookie: cookie as string } })).body?.code,
+      'serve.loginNeeded');
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve: failed logins limited per address', async () => {
+  const { s } = await server({ auth: { kind: 'password', password: 'pw' } });
+  try {
+    for (let i = 0; i < 5; i++) {
+      assert.equal((await login(s, undefined, 'no') as { code: string }).code, 'serve.badLogin');
+    }
+    assert.deepEqual(await login(s, undefined, 'pw'), { status: 429, code: 'serve.rateLimited' });
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve: roots listed; uploads kept under their limit and opened; the viewer\'s build served from --client',
+  async () => {
+  const client = path.join(dir, 'client');
+  fs.mkdirSync(client, { recursive: true });
+  fs.writeFileSync(path.join(client, 'index.html'), '<!doctype html>');
+  const { s, p } = await server({ uploadLimit: 8, client });
+  try {
+    const roots = await request(s, '/roots');
+    assert.deepEqual(roots.body, { roots: [{ index: 0, name: 'root', files: [{ path: 'a.stp', size: 13 },
+      { path: 'sub/b.glb', size: 3 }] }] });
+    const big = await request(s, '/upload', { method: 'POST', headers: { Origin: s.url }, body: new Uint8Array(9) });
+    assert.deepEqual([big.status, big.body?.code], [413, 'serve.tooLarge']);
+    const up = await request(s, '/upload', { method: 'POST', headers: { Origin: s.url },
+      body: new Uint8Array([1, 2]) });
+    assert.equal(up.status, 200);
+    const a = await connect(s);
+    a.send({ type: 'open', source: { files: [{ upload: up.body!.upload, name: 'mine.stl' }] } });
+    const w = await p.next();
+    assert.deepEqual(await w.host.read((w.effect.source as { files: unknown[] }).files[0] as never),
+      { name: 'mine.stl', bytes: new Uint8Array([1, 2]) });
+    const page = await request(s, '/');
+    assert.deepEqual([page.status, page.headers.get('content-type')], [200, 'text/html; charset=utf-8']);
+    assert.equal((await request(s, '/../serve-helpers.ts')).status, 404);
+    assert.equal((await request(s, '/nothing.js')).body?.code, 'serve.notFound');
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve: --log writes every event as a line of JSON', async () => {
+  const lines: string[] = [];
+  const { s } = await server({ log: (l) => lines.push(l) });
+  try {
+    const a = await connect(s);
+    a.send({ type: 'detection', values: { angle: 30 } });
+    await caughtUp(a, s);
+    assert.deepEqual(lines.map((l) => (JSON.parse(l) as SessionEvent).type), ['joined', 'detection']);
+    assert.deepEqual(lines.map((l) => (JSON.parse(l) as SessionEvent).seq), [1, 2]);
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve: the command line: refused without a pipeline, a port out of range, a certificate without its key',
+  async () => {
+  const io = () => {
+    const out = { stdout: '', stderr: '' };
+    return { out, io: { stdout: { write: (t: string) => { out.stdout += t; return true; } },
+      stderr: { write: (t: string) => { out.stderr += t; return true; } }, stdin: process.stdin } as never };
+  };
+  const refused: string[] = [];
+  const run = (argv: string[]) => kerneCli(['serve', ...argv], io().io, {}, { onRefused: (r: ServeRefusal) => {
+    refused.push(r.code);
+  } });
+  assert.equal(await run(['--port', '0']), 1);
+  assert.equal(await run(['--port', '70000']), 1);
+  assert.equal(await run(['--cert', 'c.pem']), 1);
+  assert.equal(await run(['--root', path.join(dir, 'none')]), 1);
+  assert.equal(await run(['--password', 'a', '--user', 'b:c']), 1);
+  assert.equal(await run(['--user', 'nocolon']), 1);
+  assert.deepEqual(refused, ['serve.noPipeline', 'serve.badOption', 'serve.badOption', 'serve.badOption',
+    'serve.badOption', 'serve.badUsers']);
+  const h = io();
+  assert.equal(await kerneCli(['serve', '--help'], h.io), 0);
+  assert.equal(h.out.stdout, SERVE_USAGE);
+});
+
+test('serve: blobs past the budget go least recently used first, never one the session\'s state names', async () => {
+  const { s, p } = await server({ blobBudget: 12 });
+  try {
+    const a = await connect(s);
+    a.send({ type: 'open', source: A_STP });
+    const w = await p.next();
+    const put = (n: number) => w.host.blobs.put(new Uint8Array(4).fill(n), 'mesh');
+    const kept = () => [1, 2, 3, 4, 5, 6].filter((n) => s.blobs.has(hashes[n]!));
+    const hashes: Record<number, string> = {};
+    hashes[1] = await put(1);
+    w.host.say({ type: 'mesh', part: 0, blobs: [hashes[1]] });
+    await caughtUp(a, s);
+    hashes[2] = await put(2);
+    hashes[3] = await put(3);
+    assert.deepEqual(kept(), [1, 2, 3]);
+    // 16 bytes past 12: the oldest unnamed goes; the named one, older, stays.
+    hashes[4] = await put(4);
+    assert.deepEqual(kept(), [1, 3, 4]);
+    // A fetch counts as a use: 3 fetched, 4 is now the least recently used.
+    assert.equal((await request(s, `/blob/${hashes[3]}`)).status, 200);
+    hashes[5] = await put(5);
+    assert.deepEqual([kept(), s.blobs.bytes], [[1, 3, 5], 12]);
+    // The same bytes again: kept once.
+    assert.equal(await put(5), hashes[5]);
+    assert.equal(s.blobs.size, 3);
+    // No longer named (the part's mesh replaced): it goes first.
+    w.host.say({ type: 'mesh', part: 0, blobs: [] });
+    await caughtUp(a, s);
+    hashes[6] = await put(6);
+    assert.deepEqual(kept(), [3, 5, 6]);
+  } finally {
+    await s.close();
+  }
+});

@@ -1,0 +1,80 @@
+// serve's refusals of requests and startup: a code and data (each request's JSON body, or what standard error says),
+// and each code's one message builder.
+
+/** Each refusal's data. */
+export interface ServeRefusalData {
+  /** Not logged in: no cookie this server gave. */
+  'serve.loginNeeded': Record<string, never>;
+  /** A login's name or password wrong. */
+  'serve.badLogin': Record<string, never>;
+  /** Too many failed logins from this address lately: `retryMs`, when another may be tried at the latest. */
+  'serve.rateLimited': { retryMs: number };
+  /** The request's Host isn't one the server answers to (`host`, as sent). */
+  'serve.badHost': { host: string };
+  /** The request's Origin isn't the server's own (`origin`, as sent; '' none). */
+  'serve.badOrigin': { origin: string };
+  /** Nothing at this path (`path`). */
+  'serve.notFound': { path: string };
+  /** The method isn't one this path takes. */
+  'serve.badMethod': { method: string; path: string };
+  /** A request's body past its limit (`limit`, bytes). */
+  'serve.tooLarge': { limit: number };
+  /** A request's body not what the route reads (`at`, the field). */
+  'serve.badRequest': { at: string };
+  /** An `open` naming a root this server hasn't (`root`, as named). */
+  'serve.noRoot': { root: number };
+  /** An `open` naming a path that isn't a file inside its root (`path`, as named). */
+  'serve.badPath': { root: number; path: string };
+  /** An `open` naming an upload this server hasn't (`upload`). */
+  'serve.noUpload': { upload: string };
+  /** An export's file asked for by another user than the one who exported it, or one no longer kept. */
+  'serve.noExport': { id: string };
+  /** No pipeline: the server has nothing to do work with. */
+  'serve.noPipeline': Record<string, never>;
+  /** Opening the network (--host) without a certificate and key (--cert, --key). */
+  'serve.needsCert': { host: string };
+  /** An option's value the server can't use (`option` without its dashes). */
+  'serve.badOption': { option: string; given: string };
+  /** A file an option names unreadable (`option`, `file`; `nodeCode`, the file system's error code). */
+  'serve.unreadable': { option: string; file: string; nodeCode?: string };
+  /** A users file's line not `name:password` or a name twice (`at`, the line from 1; 0 for --user). */
+  'serve.badUsers': { option: string; at: number };
+  /** Listening refused (`nodeCode`, such as EADDRINUSE). */
+  'serve.listen': { host: string; port: number; nodeCode?: string };
+}
+
+/** A refusal's code. */
+export type ServeRefusalCode = keyof ServeRefusalData;
+
+/** A refusal: its code, data and words (made from the data, never read back). */
+export type ServeRefusal = { [C in ServeRefusalCode]: { code: C; data: ServeRefusalData[C]; message: string } }[
+  ServeRefusalCode];
+
+/** Each code's words. */
+export const SERVE_REFUSAL_MESSAGES: { [C in ServeRefusalCode]: (d: ServeRefusalData[C]) => string } = {
+  'serve.loginNeeded': () => 'not logged in',
+  'serve.badLogin': () => 'wrong name or password',
+  'serve.rateLimited': (d) => `too many failed logins: try again in ${Math.ceil(d.retryMs / 1000)} s`,
+  'serve.badHost': (d) => `not a host this server answers to: ${d.host || '(none)'}`,
+  'serve.badOrigin': (d) => `not this server's origin: ${d.origin || '(none)'}`,
+  'serve.notFound': (d) => `nothing at ${d.path}`,
+  'serve.badMethod': (d) => `${d.path} doesn't take ${d.method}`,
+  'serve.tooLarge': (d) => `more than ${d.limit} bytes`,
+  'serve.badRequest': (d) => `not a request this takes: ${d.at}`,
+  'serve.noRoot': (d) => `no root ${d.root}`,
+  'serve.badPath': (d) => `not a file in root ${d.root}: ${d.path}`,
+  'serve.noUpload': (d) => `no upload ${d.upload}`,
+  'serve.noExport': (d) => `no export ${d.id} for you`,
+  'serve.noPipeline': () => 'no pipeline to do the work with',
+  'serve.needsCert': (d) => `--host ${d.host} serves https: give --cert and --key`,
+  'serve.badOption': (d) => `--${d.option}: can't use ${d.given}`,
+  'serve.unreadable': (d) => `--${d.option}: can't read ${d.file}${d.nodeCode ? ` (${d.nodeCode})` : ''}`,
+  'serve.badUsers': (d) => `--${d.option}: ${d.at ? `line ${d.at} ` : ''}isn't name:password, or a name is twice`,
+  'serve.listen': (d) => `can't listen on ${d.host}:${d.port}${d.nodeCode ? ` (${d.nodeCode})` : ''}`,
+};
+
+/** A refusal of a code, its words made. */
+export function serveRefusal<C extends ServeRefusalCode>(code: C, data: ServeRefusalData[C]): ServeRefusal {
+  return { code, data, message: (SERVE_REFUSAL_MESSAGES[code] as (d: ServeRefusalData[C]) => string)(data) } as
+    ServeRefusal;
+}

@@ -1,0 +1,194 @@
+// kerne-cli serve: one CAD session served to any number of kerne viewers as its clients (serve/server.ts), until
+// interrupted. Its options read here; refusals said on standard error by code (serve/refusals.ts), exit 1. See the
+// package's README.md.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import type { Pipeline } from '@ncotb/kerne-session';
+import { parseUser, parseUsers, type AuthMode } from './serve/auth.ts';
+import { selfSignedCertificate } from './serve/certificate.ts';
+import { serveRefusal, type ServeRefusal } from './serve/refusals.ts';
+import { namesFor, startServer, type Server, type ServeOptions } from './serve/server.ts';
+import type { Io } from './step2json.ts';
+
+/** What a host running `serve` in its own process gives it. */
+export interface ServeRunOptions {
+  /** What does the session's work; without one, serve refuses to start (`serve.noPipeline`). */
+  pipeline?: Pipeline;
+  /** Told the server once it listens. */
+  onServing?: (server: Server) => void;
+  /** Told why serve didn't start, where it didn't. */
+  onRefused?: (r: ServeRefusal) => void;
+  /** Stops the server when aborted (else SIGINT and SIGTERM do). */
+  signal?: AbortSignal;
+  /** The version /session.json says. */
+  version?: string;
+}
+
+/** The port by default. */
+export const DEFAULT_SERVE_PORT = 5181;
+
+/** serve's usage, what --help says. */
+export const SERVE_USAGE = `Usage: kerne-cli serve [options]
+
+Serves one CAD session to any number of kerne viewers as its clients: the server holds the scene and does the
+work, each client draws it and sends what its user does. Runs until interrupted.
+
+Options:
+  -h, --help               show this help
+      --host <address>     the address to listen on (default 127.0.0.1: this machine only, over http); another
+                           opens the network, always over https
+      --port <n>           the port (default ${DEFAULT_SERVE_PORT}; 0: any free one)
+      --cert <file>        the certificate (PEM) for https; with --key
+      --key <file>         its private key (PEM); without both, --host makes a self-signed certificate with the
+                           openssl command
+      --password <p>       every client logs in with this password, all as one user
+      --password-file <f>  the same, the password the file's first line (a command line shows in ps)
+      --user <name:pass>   a user who may log in (repeatable); each event names its user
+      --users-file <f>     users from a file, a name:password a line
+      --root <dir>         a directory clients open files from (repeatable)
+      --client <dir>       the viewer's build, served at /
+      --upload-limit <MB>  the largest file a client may upload (default 1024)
+      --blob-budget <MB>   the most memory meshes, models and exports are kept in (default a quarter of RAM)
+      --allow-host <name>  another host name clients reach the server by (repeatable)
+      --out <dir>          also write each export's file here, as well as sending it to the client that asked
+      --log <file>         write every event to this file, a line of JSON each
+`;
+
+const say = (io: Io, r: ServeRefusal, opts: ServeRunOptions) => {
+  opts.onRefused?.(r);
+  io.stderr.write(`kerne-cli serve: ${r.message}\n`);
+  return 1;
+};
+
+/** Runs `kerne-cli serve` with these arguments; resolves with the exit code once the server stops. */
+export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}): Promise<number> {
+  let o;
+  try {
+    o = parseArgs({ args: argv, allowPositionals: false, strict: true, options: {
+      help: { type: 'boolean', short: 'h' }, host: { type: 'string' }, port: { type: 'string' },
+      cert: { type: 'string' }, key: { type: 'string' }, password: { type: 'string' },
+      'password-file': { type: 'string' }, user: { type: 'string', multiple: true },
+      'users-file': { type: 'string' }, root: { type: 'string', multiple: true }, client: { type: 'string' },
+      'upload-limit': { type: 'string' }, 'blob-budget': { type: 'string' },
+      'allow-host': { type: 'string', multiple: true }, out: { type: 'string' }, log: { type: 'string' } } }).values;
+  } catch (e) {
+    io.stderr.write(`kerne-cli serve: ${(e as Error).message}\n\n${SERVE_USAGE}`);
+    return 1;
+  }
+  if (o.help) { io.stdout.write(SERVE_USAGE); return 0; }
+  const no = (r: ServeRefusal) => say(io, r, opts);
+  const read = (option: string, file: string): string | ServeRefusal => {
+    try {
+      return fs.readFileSync(file, 'utf8');
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      return serveRefusal('serve.unreadable', { option, file, ...(code ? { nodeCode: code } : {}) });
+    }
+  };
+  const isText = (x: string | ServeRefusal): x is string => typeof x === 'string';
+  const megabytes = (option: 'upload-limit' | 'blob-budget', given: string | undefined): number | ServeRefusal |
+    undefined => {
+    if (given === undefined) return undefined;
+    const n = Number(given);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n * 2 ** 20) : serveRefusal('serve.badOption', { option, given });
+  };
+
+  // The port, the limits, the directories.
+  const port = o.port === undefined ? DEFAULT_SERVE_PORT : Number(o.port);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    return no(serveRefusal('serve.badOption', { option: 'port', given: o.port! }));
+  }
+  const uploadLimit = megabytes('upload-limit', o['upload-limit']), blobBudget = megabytes('blob-budget',
+    o['blob-budget']);
+  if (typeof uploadLimit === 'object') return no(uploadLimit);
+  if (typeof blobBudget === 'object') return no(blobBudget);
+  for (const [option, dir] of [...(o.root ?? []).map((d) => ['root', d] as const),
+    ...(o.client !== undefined ? [['client', o.client] as const] : []),
+    ...(o.out !== undefined ? [['out', o.out] as const] : [])]) {
+    let ok = false;
+    try { ok = fs.statSync(dir).isDirectory(); } catch { /* (refused below) */ }
+    if (!ok) return no(serveRefusal('serve.badOption', { option, given: dir }));
+  }
+
+  // Who may log in: one mode.
+  const modes = [o.password !== undefined, o['password-file'] !== undefined, !!o.user?.length,
+    o['users-file'] !== undefined].filter(Boolean).length;
+  if (modes > 1) return no(serveRefusal('serve.badOption', { option: 'password', given: 'with another login option' }));
+  let auth: AuthMode = { kind: 'none' };
+  if (o.password !== undefined) auth = { kind: 'password', password: o.password };
+  if (o['password-file'] !== undefined) {
+    const text = read('password-file', o['password-file']);
+    if (!isText(text)) return no(text);
+    auth = { kind: 'password', password: text.split(/\r?\n/)[0]! };
+  }
+  if (o.user?.length) {
+    const users = new Map<string, string>();
+    for (const u of o.user) {
+      const one = parseUser(u);
+      if (!one || users.has(one[0])) return no(serveRefusal('serve.badUsers', { option: 'user', at: 0 }));
+      users.set(one[0], one[1]);
+    }
+    auth = { kind: 'users', users };
+  }
+  if (o['users-file'] !== undefined) {
+    const text = read('users-file', o['users-file']);
+    if (!isText(text)) return no(text);
+    const users = parseUsers(text);
+    if (!(users instanceof Map)) return no(serveRefusal('serve.badUsers', { option: 'users-file', at: users.at }));
+    auth = { kind: 'users', users };
+  }
+
+  // https: the network's, or asked for.
+  const host = o.host ?? '127.0.0.1';
+  if ((o.cert === undefined) !== (o.key === undefined)) {
+    return no(serveRefusal('serve.badOption', { option: o.cert === undefined ? 'key' : 'cert', given: 'alone' }));
+  }
+  let tls: ServeOptions['tls'];
+  if (o.cert !== undefined) {
+    const cert = read('cert', o.cert), key = read('key', o.key!);
+    if (!isText(cert)) return no(cert);
+    if (!isText(key)) return no(key);
+    tls = { cert, key };
+  } else if (o.host !== undefined) {
+    tls = selfSignedCertificate(namesFor(host, o['allow-host'] ?? []));
+    if (!tls) return no(serveRefusal('serve.needsCert', { host }));
+  }
+  if (!opts.pipeline) return no(serveRefusal('serve.noPipeline', {}));
+  if (o.host !== undefined && auth.kind === 'none') {
+    io.stderr.write(`kerne-cli serve: warning: ${host} is open to the network with no login (--password or --user)\n`);
+  }
+
+  const logFile = o.log !== undefined ? fs.openSync(o.log, 'a') : undefined;
+  let server: Server;
+  try {
+    server = await startServer({ pipeline: opts.pipeline, host, port, ...(tls ? { tls } : {}), auth,
+      roots: (o.root ?? []).map((r) => path.resolve(r)), ...(o.client !== undefined ? { client: o.client } : {}),
+      ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(blobBudget !== undefined ? { blobBudget } : {}),
+      allowHosts: o['allow-host'] ?? [], ...(o.out !== undefined ? { out: o.out } : {}),
+      ...(logFile !== undefined ? { log: (line: string) => fs.writeSync(logFile, `${line}\n`) } : {}),
+      info: { version: opts.version ?? '', backends: [] } });
+  } catch (e) {
+    if (logFile !== undefined) fs.closeSync(logFile);
+    const r = (e as { refusal?: ServeRefusal }).refusal;
+    if (r) return no(r);
+    throw e;
+  }
+  io.stderr.write(`kerne-cli serve: ${server.url} (${os.hostname()})\n`);
+  opts.onServing?.(server);
+  await new Promise<void>((resolve) => {
+    if (opts.signal) {
+      if (opts.signal.aborted) resolve();
+      else opts.signal.addEventListener('abort', () => resolve(), { once: true });
+      return;
+    }
+    const stop = () => { process.off('SIGINT', stop); process.off('SIGTERM', stop); resolve(); };
+    process.on('SIGINT', stop);
+    process.on('SIGTERM', stop);
+  });
+  await server.close();
+  if (logFile !== undefined) fs.closeSync(logFile);
+  return 0;
+}
