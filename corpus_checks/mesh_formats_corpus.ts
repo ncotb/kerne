@@ -106,7 +106,7 @@ export function readParts(scene: Scene): { triangles: number; area: number }[] {
   return scene.parts.map((part) => {
     const m = part.meshesFromFile?.[0];
     if (!m) return { triangles: 0, area: 0 };
-    const p = m.positions!;
+    const p = floatPositions(m);
     const at = (v: number) => [p[3 * v]!, p[3 * v + 1]!, p[3 * v + 2]!];
     let area = 0;
     for (let t = 0; t < m.indices.length; t += 3) area += triangleArea(at(m.indices[t]!), at(m.indices[t + 1]!),
