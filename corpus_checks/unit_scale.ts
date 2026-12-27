@@ -21,7 +21,7 @@
 import fs from 'node:fs';
 import { type BrepData, CURVE_KIND, LOOP_KIND, openBrep, rowCount, SURFACE_KIND }
   from '../packages/cad-brep/src/index.ts';
-import { partInstances, type Scene } from '../packages/cad-scene/src/index.ts';
+import { floatPositions, partInstances, type Scene } from '../packages/cad-scene/src/index.ts';
 import { compareScaled } from '../packages/step-import/test/unit-oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
@@ -96,10 +96,11 @@ if (import.meta.main) {
       // (Its meshes from the file, in the order read.)
       for (const [l, m] of (p.meshesFromFile ?? []).entries()) {
         const n = q.meshesFromFile?.[l];
-        if (!n || n.positions!.length !== m.positions!.length) { fault('a file mesh differs', where); continue; }
+        const mp = floatPositions(m), np = n && floatPositions(n);
+        if (!np || np.length !== mp.length) { fault('a file mesh differs', where); continue; }
         // Positions are float32 of (point - origin): to float32's precision of the larger.
         const tol = 2 ** -22;
-        if (!m.positions!.every((x, j) => Math.abs(x * k - n.positions![j]!) <= tol * Math.max(Math.abs(x * k),
+        if (!mp.every((x, j) => Math.abs(x * k - np[j]!) <= tol * Math.max(Math.abs(x * k),
           1e-3 * k, Math.hypot(...m.origin) * k * 1e-7))) fault('a source mesh\'s positions not times k', where);
       }
       const ma = p.brep?.model, mb = q.brep?.model;

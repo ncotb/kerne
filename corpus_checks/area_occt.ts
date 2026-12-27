@@ -21,8 +21,8 @@
 //                  area to match, so faceFailures with OCCT's measures sees nothing: each must be listed as undetected
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
-import { meshDeflections, BOUNDARY_SLACK, faceFailures, hasCode, MISSING_FRACTION, tessellateScene, type FaceFailure,
-  type Mesh, type Scene } from '../packages/cad-scene/src/index.ts';
+import { floatPositions, meshDeflections, BOUNDARY_SLACK, faceFailures, hasCode, MISSING_FRACTION, tessellateScene,
+  type FaceFailure, type Mesh, type Scene } from '../packages/cad-scene/src/index.ts';
 import { parseStep, type Instance, type Semantics, type StepModel } from '../packages/step-parser/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -67,7 +67,7 @@ const rel = (a: number, b: number) => Math.abs(a - b) / b;
 function faceMesh(mesh: Mesh | undefined): Map<number, { area: number; ranges: { start: number; count: number }[] }> {
   const out = new Map<number, { area: number; ranges: { start: number; count: number }[] }>();
   if (!mesh) return out;
-  const p = mesh.positions!, ix = mesh.indices;
+  const p = floatPositions(mesh), ix = mesh.indices;
   for (const f of mesh.faces) {
     if (f.source === null) continue;
     const e = out.get(f.source) ?? { area: 0, ranges: [] };
@@ -85,7 +85,7 @@ function faceMesh(mesh: Mesh | undefined): Map<number, { area: number; ranges: {
 
 /** The mesh without each listed face's triangles, last first, until at least half its area is gone (PLANT=mesh). */
 function dropHalf(mesh: Mesh, faces: Set<number>): Mesh {
-  const p = mesh.positions!, ix = mesh.indices;
+  const p = floatPositions(mesh), ix = mesh.indices;
   const tri = (k: number) => {
     const A = 3 * ix[k]!, B = 3 * ix[k + 1]!, C = 3 * ix[k + 2]!;
     const u0 = p[B]! - p[A]!, u1 = p[B + 1]! - p[A + 1]!, u2 = p[B + 2]! - p[A + 2]!;
