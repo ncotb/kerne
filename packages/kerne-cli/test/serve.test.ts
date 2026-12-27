@@ -10,6 +10,7 @@ import type { ServerMessage, SessionEvent } from '@ncotb/kerne-session';
 import { kerneCli } from '../src/cli.ts';
 import { SERVE_USAGE } from '../src/serve.ts';
 import type { ServeRefusal } from '../src/serve/refusals.ts';
+import type { Server } from '../src/serve/server.ts';
 import { caughtUp, connect, dir, login, request, root, same, server, upgrade, type Client } from './serve-helpers.ts';
 
 const events = (c: Client): SessionEvent[] => c.messages.flatMap((m) => (m.type === 'event' ? [m.event] : []));
@@ -230,6 +231,78 @@ test('serve: Host and Origin checked with or without a login; no cookie, a stale
   }
 });
 
+/** A POST of a login through node:http, which (unlike fetch) sets Host: its status, code and cookie's attributes. */
+function rawLogin(s: Server, headers: Record<string, string>): Promise<{ status: number; code?: string;
+  attributes?: string[] }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: new URL(s.url).port, path: '/login', method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers } }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c: string) => { text += c; });
+      res.on('end', () => {
+        const set = res.headers['set-cookie']?.[0];
+        const code = res.statusCode === 200 ? undefined : (JSON.parse(text) as { code?: string }).code;
+        resolve({ status: res.statusCode!, ...(code ? { code } : {}),
+          ...(set ? { attributes: set.split(';').slice(1).map((x) => x.trim()) } : {}) });
+      });
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify({ password: 'pw' }));
+  });
+}
+
+test('serve: --origin, a proxy that ends TLS: its Host and Origin accepted exactly, its https cookie Secure',
+  async () => {
+  const proxied = { Host: 'box.tailnet.ts.net', Origin: 'https://box.tailnet.ts.net' };
+  const plain = await server({ auth: { kind: 'password', password: 'pw' } });
+  const behind = await server({ auth: { kind: 'password', password: 'pw' }, origins: ['https://box.tailnet.ts.net'] });
+  const insecure = await server({ auth: { kind: 'password', password: 'pw' }, origins: ['http://box.lan:8080'] });
+  try {
+    // Without the option: refused, the Host first.
+    assert.deepEqual([(await upgrade(plain.s, proxied)).status, (await upgrade(plain.s, proxied)).body.code],
+      [421, 'serve.badHost']);
+    assert.equal((await rawLogin(plain.s, proxied)).code, 'serve.badHost');
+    // With it: the upgrade reaches the login check, a login succeeds with a Secure cookie.
+    assert.equal((await upgrade(behind.s, proxied)).body.code, 'serve.loginNeeded');
+    const ok = await rawLogin(behind.s, proxied);
+    assert.equal(ok.status, 200);
+    assert.ok(ok.attributes?.includes('Secure'));
+    assert.ok(ok.attributes?.includes('HttpOnly'));
+    // The same host with an explicit default port is the same Host.
+    assert.equal((await upgrade(behind.s, { ...proxied, Host: 'box.tailnet.ts.net:443' })).body.code,
+      'serve.loginNeeded');
+    // Only exactly: another scheme or port, as Origin or as Host, is refused.
+    assert.equal((await upgrade(behind.s, { ...proxied, Origin: 'http://box.tailnet.ts.net' })).body.code,
+      'serve.badOrigin');
+    assert.equal((await upgrade(behind.s, { ...proxied, Origin: 'https://box.tailnet.ts.net:8443' })).body.code,
+      'serve.badOrigin');
+    assert.equal((await upgrade(behind.s, { ...proxied, Host: 'box.tailnet.ts.net:8443' })).body.code,
+      'serve.badHost');
+    assert.equal((await upgrade(behind.s, { ...proxied, Host: 'other.tailnet.ts.net' })).body.code, 'serve.badHost');
+    assert.equal((await rawLogin(behind.s, { ...proxied, Origin: 'https://evil.example' })).code, 'serve.badOrigin');
+    // The server's own address still works beside it, its cookie Secure as the proxied origin is https.
+    const own = await rawLogin(behind.s, { Host: new URL(behind.s.url).host, Origin: behind.s.url });
+    assert.ok(own.attributes?.includes('Secure'));
+    // Forwarded headers are not read.
+    assert.equal((await upgrade(plain.s, { ...proxied, 'X-Forwarded-Host': new URL(plain.s.url).host,
+      'X-Forwarded-Proto': 'http' })).body.code, 'serve.badHost');
+    // An http --origin with a port: accepted on that port, and its cookie not Secure.
+    const lan = await rawLogin(insecure.s, { Host: 'box.lan:8080', Origin: 'http://box.lan:8080' });
+    assert.equal(lan.status, 200);
+    assert.ok(!lan.attributes?.includes('Secure'));
+    assert.equal((await rawLogin(insecure.s, { Host: 'box.lan', Origin: 'http://box.lan:8080' })).code,
+      'serve.badHost');
+    // Without the option the server's own cookie is not Secure either (plain http on loopback).
+    const mine = await rawLogin(plain.s, { Host: new URL(plain.s.url).host, Origin: plain.s.url });
+    assert.ok(!mine.attributes?.includes('Secure'));
+  } finally {
+    await plain.s.close();
+    await behind.s.close();
+    await insecure.s.close();
+  }
+});
+
 test('serve: failed logins limited per address', async () => {
   const { s } = await server({ auth: { kind: 'password', password: 'pw' } });
   try {
@@ -301,9 +374,10 @@ test('serve: the command line: refused without a pipeline, a port out of range, 
     return { out, io: { stdout: { write: (t: string) => { out.stdout += t; return true; } },
       stderr: { write: (t: string) => { out.stderr += t; return true; } }, stdin: process.stdin } as never };
   };
-  const refused: string[] = [];
+  const refused: string[] = [], options: unknown[] = [];
   const run = (argv: string[]) => kerneCli(['serve', ...argv], io().io, {}, { onRefused: (r: ServeRefusal) => {
     refused.push(r.code);
+    if (r.code === 'serve.badOption') options.push([r.data.option, r.data.given]);
   } });
   assert.equal(await run(['--port', '0']), 1);
   assert.equal(await run(['--port', '70000']), 1);
@@ -311,8 +385,16 @@ test('serve: the command line: refused without a pipeline, a port out of range, 
   assert.equal(await run(['--root', path.join(dir, 'none')]), 1);
   assert.equal(await run(['--password', 'a', '--user', 'b:c']), 1);
   assert.equal(await run(['--user', 'nocolon']), 1);
+  for (const bad of ['https://box.ts.net/viewer', 'ftp://box', 'box.ts.net', 'https://u@box.ts.net']) {
+    assert.equal(await run(['--origin', 'https://fine.ts.net', '--origin', bad]), 1);
+  }
+  // A good one passes, to the refusal that comes after it.
+  assert.equal(await run(['--origin', 'https://box.ts.net/']), 1);
   assert.deepEqual(refused, ['serve.noPipeline', 'serve.badOption', 'serve.badOption', 'serve.badOption',
-    'serve.badOption', 'serve.badUsers']);
+    'serve.badOption', 'serve.badUsers', 'serve.badOption', 'serve.badOption', 'serve.badOption', 'serve.badOption',
+    'serve.noPipeline']);
+  assert.deepEqual(options.slice(4), [['origin', 'https://box.ts.net/viewer'], ['origin', 'ftp://box'],
+    ['origin', 'box.ts.net'], ['origin', 'https://u@box.ts.net']]);
   const h = io();
   assert.equal(await kerneCli(['serve', '--help'], h.io), 0);
   assert.equal(h.out.stdout, SERVE_USAGE);

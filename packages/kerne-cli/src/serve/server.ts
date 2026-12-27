@@ -16,7 +16,7 @@ import { type HostRefusal, isRefused, Session, type Effect, type Json, type Pipe
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Auth, LOGIN_WINDOW_MS, setCookie, type AuthMode } from './auth.ts';
 import { isBlobName, MemoryBlobStore } from './blobs.ts';
-import { hostAllowed, originAllowed, type Hosts } from './origin.ts';
+import { anySecure, hostAllowed, originAllowed, type Hosts } from './origin.ts';
 import { serveRefusal, type ServeRefusal } from './refusals.ts';
 import { contentListing } from '../content-listing.ts';
 import { resolveInRoot } from './roots.ts';
@@ -43,6 +43,11 @@ export interface ServeOptions {
   blobBudget?: number;
   /** More host names the server answers to. */
   allowHosts?: string[];
+  /**
+   * The addresses clients use through a proxy that ends TLS, as URL origins (origin.ts's `originOf`): accepted as
+   * Origin and Host; any https one makes a login's cookie Secure.
+   */
+  origins?: string[];
   /** Where exports are written on the server too, as well as downloaded; none, only downloaded. */
   out?: string;
   /** Each event, as a line of JSON, as it's sent. */
@@ -145,7 +150,8 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     for (const hash of exports.keys()) pinned.add(hash);
     return pinned;
   });
-  let hosts: Hosts = { names: namesFor(host, o.allowHosts ?? []), port: o.port ?? DEFAULT_PORT, secure };
+  const origins = new Set(o.origins ?? []), cookieSecure = secure || anySecure(origins);
+  let hosts: Hosts = { names: namesFor(host, o.allowHosts ?? []), port: o.port ?? DEFAULT_PORT, secure, origins };
 
   // --- The event stream.
 
@@ -324,7 +330,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
         ? serveRefusal('serve.rateLimited', { retryMs: LOGIN_WINDOW_MS }) : serveRefusal('serve.badLogin', {}));
       return;
     }
-    const cookie = { 'Set-Cookie': setCookie(r.cookie, secure) };
+    const cookie = { 'Set-Cookie': setCookie(r.cookie, cookieSecure) };
     if (!form) { json(res, 200, { user: r.user }, cookie); return; }
     res.writeHead(303, { Location: '/', ...cookie });
     res.end();

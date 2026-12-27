@@ -10,6 +10,7 @@ import type { Pipeline } from '@ncotb/kerne-session';
 import { parseUser, parseUsers, type AuthMode } from './serve/auth.ts';
 import { selfSignedCertificate } from './serve/certificate.ts';
 import { serveRefusal, type ServeRefusal } from './serve/refusals.ts';
+import { originOf } from './serve/origin.ts';
 import { namesFor, startServer, type Server, type ServeOptions } from './serve/server.ts';
 import type { Io } from './step2json.ts';
 
@@ -52,7 +53,9 @@ Options:
       --client <dir>       the viewer's build, served at /
       --upload-limit <MB>  the largest file a client may upload (default 1024)
       --blob-budget <MB>   the most memory meshes, models and exports are kept in (default a quarter of RAM)
-      --allow-host <name>  another host name clients reach the server by (repeatable)
+      --allow-host <name>  another host name clients reach the server by directly, on its port (repeatable)
+      --origin <url>       the address clients use through a proxy that ends TLS, such as tailscale serve
+                           (https://box.tailnet.ts.net): accepted as Origin and Host (repeatable)
       --out <dir>          also write each export's file here, as well as sending it to the client that asked
       --log <file>         write every event to this file, a line of JSON each
 `;
@@ -73,7 +76,8 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
       'password-file': { type: 'string' }, user: { type: 'string', multiple: true },
       'users-file': { type: 'string' }, root: { type: 'string', multiple: true }, client: { type: 'string' },
       'upload-limit': { type: 'string' }, 'blob-budget': { type: 'string' },
-      'allow-host': { type: 'string', multiple: true }, out: { type: 'string' }, log: { type: 'string' } } }).values;
+      'allow-host': { type: 'string', multiple: true }, origin: { type: 'string', multiple: true },
+      out: { type: 'string' }, log: { type: 'string' } } }).values;
   } catch (e) {
     io.stderr.write(`kerne-cli serve: ${(e as Error).message}\n\n${SERVE_USAGE}`);
     return 1;
@@ -104,6 +108,12 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
   const uploadLimit = megabytes('upload-limit', o['upload-limit']), blobBudget = megabytes('blob-budget',
     o['blob-budget']);
   if (typeof uploadLimit === 'object') return no(uploadLimit);
+  const origins: string[] = [];
+  for (const given of o.origin ?? []) {
+    const one = originOf(given);
+    if (one === undefined) return no(serveRefusal('serve.badOption', { option: 'origin', given }));
+    origins.push(one);
+  }
   if (typeof blobBudget === 'object') return no(blobBudget);
   for (const [option, dir] of [...(o.root ?? []).map((d) => ['root', d] as const),
     ...(o.client !== undefined ? [['client', o.client] as const] : []),
@@ -166,7 +176,7 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     server = await startServer({ pipeline: opts.pipeline, host, port, ...(tls ? { tls } : {}), auth,
       roots: (o.root ?? []).map((r) => path.resolve(r)), ...(o.client !== undefined ? { client: o.client } : {}),
       ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(blobBudget !== undefined ? { blobBudget } : {}),
-      allowHosts: o['allow-host'] ?? [], ...(o.out !== undefined ? { out: o.out } : {}),
+      allowHosts: o['allow-host'] ?? [], origins, ...(o.out !== undefined ? { out: o.out } : {}),
       ...(logFile !== undefined ? { log: (line: string) => fs.writeSync(logFile, `${line}\n`) } : {}),
       info: { version: opts.version ?? '', backends: [] } });
   } catch (e) {
