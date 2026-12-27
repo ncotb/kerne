@@ -8,6 +8,7 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { kerneCli } from '../src/cli.ts';
 import { convert } from '../src/convert.ts';
+import { serve } from '../src/serve.ts';
 import { step2json } from '../src/step2json.ts';
 
 const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
@@ -20,7 +21,7 @@ function block(heading: string): string {
   return readme.slice(open + 5, readme.indexOf('\n```\n', open + 5) + 1);
 }
 
-async function help(tool: typeof kerneCli | typeof convert | typeof step2json): Promise<string> {
+async function help(tool: typeof kerneCli | typeof convert | typeof step2json | typeof serve): Promise<string> {
   const out = new PassThrough();
   let text = '';
   out.on('data', (d: Buffer) => { text += d.toString(); });
@@ -31,6 +32,10 @@ async function help(tool: typeof kerneCli | typeof convert | typeof step2json): 
 
 test('the README\'s kerne-cli usage is its --help', async () => {
   assert.equal(block('Commands'), await help(kerneCli));
+});
+
+test('the README\'s kerne-cli serve usage is its --help', async () => {
+  assert.equal(block('`kerne-cli serve`'), await help(serve));
 });
 
 test('the README\'s kerne-cli step2json usage is its --help', async () => {

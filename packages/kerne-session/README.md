@@ -73,6 +73,7 @@ if (isRefusal(result)) {
 
 - **Commands that change nothing give no event:** an override set to what it is, a path selected that is selected.
 - **Nothing open:** overrides, selections, meshing, detection runs and exports are refused (`session.nothingOpen`): paths are a scene's. Settings and detection's values can be set.
+- **What a host must keep:** `sources()` gives every source the session can still open, the one open and each an undo or a redo would open again; a host that holds a source's files itself (an upload) may drop those none of them names.
 - **A host's own refusals:** `checkOpen` in the options lets the host refuse a source (a path outside its roots) with a code of its own; `isRefused` tells any refusal from a command's events.
 - **Work:** one at a time. Opening a source, or meshing again, takes the place of an open, a meshing or a detection under way (which ends `cancelled`). Nothing takes the place of an export: commands that would are refused (`session.busy`) until it ends or is cancelled. A detection run and an export are refused while other work is under way.
 - **What stopped work says afterwards counts for nothing:** `report` and `end` for work that isn't the one under way give no event.
