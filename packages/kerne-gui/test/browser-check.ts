@@ -15567,7 +15567,8 @@ await check('parity with kerne-cli: target and failing parts', async () => {
  * the model: the appearance file), on `file` opened with `query`: each `looks` set in turn (overrides by path, the
  * model's nodes as `pick` names them), each export (`format` and the dialog's choices: selects by key, `target` by
  * Meshing..., `meshingOff` the Meshing... checkboxes unticked by name, boxes by key)
- * for each; `before`, statements run in the page once it has loaded. Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
+ * for each; `before`, statements run in the page once it has loaded.
+ * Their results: the command, the files it saved, kerne-cli's exit code, and whether the bytes are the same.
  * (PARITY_PLANT as the other parity checks'.)
  */
 async function copiedParity(file: string, query: string, looks: string, exports: { format: string;
