@@ -52,6 +52,7 @@ Options:
       --root <dir>         a directory clients open files from (repeatable)
       --client <dir>       the viewer's build, served at /
       --upload-limit <MB>  the largest file a client may upload (default 1024)
+      --upload-total <MB>  the most the uploads kept may have together (default 4 times --upload-limit)
       --blob-budget <MB>   the most memory meshes, models and exports are kept in (default a quarter of RAM)
       --allow-host <name>  another host name clients reach the server by directly, on its port (repeatable)
       --origin <url>       the address clients use through a proxy that ends TLS, such as tailscale serve
@@ -75,7 +76,7 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
       cert: { type: 'string' }, key: { type: 'string' }, password: { type: 'string' },
       'password-file': { type: 'string' }, user: { type: 'string', multiple: true },
       'users-file': { type: 'string' }, root: { type: 'string', multiple: true }, client: { type: 'string' },
-      'upload-limit': { type: 'string' }, 'blob-budget': { type: 'string' },
+      'upload-limit': { type: 'string' }, 'upload-total': { type: 'string' }, 'blob-budget': { type: 'string' },
       'allow-host': { type: 'string', multiple: true }, origin: { type: 'string', multiple: true },
       out: { type: 'string' }, log: { type: 'string' } } }).values;
   } catch (e) {
@@ -93,7 +94,7 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     }
   };
   const isText = (x: string | ServeRefusal): x is string => typeof x === 'string';
-  const megabytes = (option: 'upload-limit' | 'blob-budget', given: string | undefined): number | ServeRefusal |
+  const megabytes = (option: 'upload-limit' | 'upload-total' | 'blob-budget', given: string | undefined): number | ServeRefusal |
     undefined => {
     if (given === undefined) return undefined;
     const n = Number(given);
@@ -108,6 +109,8 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
   const uploadLimit = megabytes('upload-limit', o['upload-limit']), blobBudget = megabytes('blob-budget',
     o['blob-budget']);
   if (typeof uploadLimit === 'object') return no(uploadLimit);
+  const uploadTotal = megabytes('upload-total', o['upload-total']);
+  if (typeof uploadTotal === 'object') return no(uploadTotal);
   const origins: string[] = [];
   for (const given of o.origin ?? []) {
     const one = originOf(given);
@@ -180,7 +183,7 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
   try {
     server = await startServer({ pipeline: opts.pipeline, host, port, ...(tls ? { tls } : {}), auth,
       roots: (o.root ?? []).map((r) => path.resolve(r)), ...(o.client !== undefined ? { client: o.client } : {}),
-      ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(blobBudget !== undefined ? { blobBudget } : {}),
+      ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(uploadTotal !== undefined ? { uploadTotal } : {}), ...(blobBudget !== undefined ? { blobBudget } : {}),
       allowHosts: o['allow-host'] ?? [], origins, ...(o.out !== undefined ? { out: o.out } : {}),
       ...(logFile !== undefined ? { log: (line: string) => fs.writeSync(logFile, `${line}\n`) } : {}),
       info: { version: opts.version ?? '', backends: [] } });
