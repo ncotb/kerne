@@ -1,6 +1,7 @@
 // kerne-cli serve from end to end: a real server on serve's own pipeline (serve/pipeline.ts) and real backends, its
 // clients scripted on Node's WebSocket and fetch: a corpus file opened from a root, a second user joining while it
-// loads, every blob either client's state names fetched, an export fetched by the user who asked and no other.
+// loads, every blob either client's state names fetched, exports (a glb; a glTF and its .bin) fetched by the user
+// who asked and no other.
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -96,6 +97,28 @@ test('serve e2e: a corpus file opened, a user joining mid-load, every blob fetch
       'serve.noExport');
     const diag = await request(s, `/blob/${ended.event.detail.diagnostics}`, { headers: { Cookie: bob } });
     assert.ok(Array.isArray(decodeBlob(diag.bytes)));
+    // Her glTF export next, its buffer beside it: the .gltf and its .bin hers, the glb hers no longer; neither
+    // file bob's, by /export/ or as a blob.
+    a.send({ type: 'export', request: { format: 'gltf', embed: false } });
+    await a.until(() => ends(a).length === 3, 240_000);
+    const gltf = ends(a)[2] as unknown as { outcome: string;
+      detail: { blob: string; name: string; second?: { blob: string; name: string } } };
+    assert.equal(gltf.outcome, 'done');
+    const bin = gltf.detail.second?.blob;
+    assert.ok(bin && bin !== gltf.detail.blob);
+    const json = await request(s, `/export/${gltf.detail.blob}`, { headers: { Cookie: ann } });
+    const buffer = await request(s, `/export/${bin}`, { headers: { Cookie: ann } });
+    assert.deepEqual([json.status, buffer.status], [200, 200]);
+    assert.match(buffer.headers.get('content-disposition') ?? '', /\.bin"/);
+    const declared = (JSON.parse(new TextDecoder().decode(json.bytes)) as { buffers: { byteLength: number }[] })
+      .buffers[0]!.byteLength;
+    assert.equal(buffer.bytes.length >= declared && buffer.bytes.length < declared + 4, true);
+    for (const h of [gltf.detail.blob, bin]) {
+      assert.equal((await request(s, `/export/${h}`, { headers: { Cookie: bob } })).body?.code, 'serve.noExport');
+      assert.equal((await request(s, `/blob/${h}`, { headers: { Cookie: bob } })).body?.code, 'serve.notFound');
+    }
+    assert.equal((await request(s, `/export/${ended.event.detail.blob}`, { headers: { Cookie: ann } })).body?.code,
+      'serve.noExport');
     await Promise.all([a.close(), b.close()]);
   } finally {
     await s.close();

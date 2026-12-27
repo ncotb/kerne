@@ -61,8 +61,9 @@ export class MemoryBlobStore implements BlobStore {
 
   /**
    * Bytes kept under their hash (SHA-256, hex), which it returns; the same bytes kept once. `hash`, where given, is
-   * the caller's for these bytes and taken on trust: nothing is hashed, and the bytes are the store's to keep (never
-   * copied, here or without it), so the caller mustn't change them.
+   * trusted, never checked: only our own worker's put may give one, never anything a client sent (a wrong hash
+   * serves other bytes under it). Nothing is hashed then, and the bytes are the store's to keep (never copied, here
+   * or without it), so the caller mustn't change them.
    */
   put(bytes: Uint8Array, kind: string, hash?: string): Promise<string> {
     return this.store(bytes, kind, hash, false);
