@@ -101,6 +101,23 @@ export class Session {
     return events;
   }
 
+  /**
+   * Every source the session can still open: the one open, and each an undo or a redo would open again. In no
+   * order, a source once for each place that names it. A host keeps what these name (a file uploaded to it).
+   */
+  sources(): Json[] {
+    const out: Json[] = [];
+    if (this.shared.source !== undefined) out.push(this.shared.source);
+    for (const stack of [this.undos, this.redos]) {
+      for (const e of stack) {
+        if (e.kind !== 'open') continue;
+        out.push(e.after);
+        if (e.before) out.push(e.before.source);
+      }
+    }
+    return out;
+  }
+
   /** What the work of that number says: its event, or none where that work isn't the one under way (stopped). */
   report(work: number, event: WorkEvent): SessionEvent[] {
     const events: SessionEvent[] = [];

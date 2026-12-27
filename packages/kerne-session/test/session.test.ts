@@ -516,3 +516,34 @@ test('the digest tells states apart, whatever order their maps were filled in', 
     seen.add(d);
   }
 });
+
+test('sources: the one open and each an undo or redo would open, gone once nothing can open them', () => {
+  const { session, send } = one();
+  const names = () => session.sources().map((x) => (x as { f: string }).f).sort();
+  assert.deepEqual(names(), []);
+  send({ type: 'open', source: { f: 'p' } });
+  assert.deepEqual([...new Set(names())], ['p']);
+  send({ type: 'open', source: { f: 'q' } });
+  assert.deepEqual([...new Set(names())], ['p', 'q']);
+  // Undone: q is what a redo would open, p is open.
+  send({ type: 'undo' });
+  assert.deepEqual([...new Set(names())], ['p', 'q']);
+  // A new open drops the redo: nothing opens q again.
+  send({ type: 'open', source: { f: 'r' } });
+  assert.deepEqual([...new Set(names())], ['p', 'r']);
+  // Undone to nothing open: both still to be had, by a redo.
+  send({ type: 'undo' });
+  send({ type: 'undo' });
+  assert.equal(session.shared.source, undefined);
+  assert.deepEqual([...new Set(names())], ['p', 'r']);
+  // The stack keeping one entry: p is named only as what undoing q's open brings back.
+  const short = one({ undoDepth: 1 });
+  short.send({ type: 'open', source: { f: 'p' } });
+  short.send({ type: 'open', source: { f: 'q' } });
+  assert.deepEqual(short.session.sources().map((x) => (x as { f: string }).f).sort(), ['p', 'q', 'q']);
+  // A host that can't undo an open keeps only the one open.
+  const flat = one({ undoOpen: false });
+  flat.send({ type: 'open', source: { f: 'p' } });
+  flat.send({ type: 'open', source: { f: 'q' } });
+  assert.deepEqual(flat.session.sources(), [{ f: 'q' }]);
+});
