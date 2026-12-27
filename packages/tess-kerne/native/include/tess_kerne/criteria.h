@@ -84,6 +84,26 @@ inline double refinementFloor(double partTolerance, double deflection) {
  */
 inline bool facetAgainst(cadgeom::Vec3 facet, cadgeom::Vec3 normal) { return cadgeom::dot(facet, normal) < 0; }
 
+/** How thin a triangle is for its output's facet not to show which way it faces (thinnerThanShipped), in float32
+ * steps at its corners' distance from the output's origin. */
+constexpr double kUnresolvedSteps = 4;
+
+/**
+ * Whether triangle p is too thin for its float32 output to show which way it faces: at most kUnresolvedSteps float32
+ * steps high (twice its area over its longest side) at its corners' largest coordinate from `origin`. Such a facet
+ * faces as its corners round. False for a triangle with no extent.
+ */
+inline bool thinnerThanShipped(const cadgeom::Vec3 p[3], const double origin[3]) {
+  using cadgeom::norm;
+  const double longest = std::max({norm(p[1] - p[0]), norm(p[2] - p[1]), norm(p[0] - p[2])});
+  if (!(longest > 0)) return false;
+  double reach = 0;
+  for (int i = 0; i < 3; i++)
+    reach = std::max({reach, std::fabs(p[i].x - origin[0]), std::fabs(p[i].y - origin[1]),
+      std::fabs(p[i].z - origin[2])});
+  return norm(cadgeom::cross(p[1] - p[0], p[2] - p[0])) / longest <= kUnresolvedSteps * reach * 0x1p-23;
+}
+
 /** The points along a face's boundary its width is measured at (SurfaceCriteria::setBoundaryLoops). */
 constexpr int kWidthSamples = 128;
 
@@ -237,8 +257,9 @@ public:
    * The face's apex-like points other than its poles' (vanishingCorners with a spread past the angle): a triangle
    * with a corner within the face's tolerance of one isn't taken as turned as shipped by the part's flip and collapse
    * passes (part.cpp's turnedAsShipped; no normal there to judge a facet by), which would otherwise move the points
-   * there. The criteria and the part's facing check judge it as anywhere: the normals do turn past the angle across a
-   * triangle that spans enough of the way round it, at any size.
+   * there. The criteria judge it as anywhere: the normals do turn past the angle across a triangle that spans enough
+   * of the way round it, at any size. The part's facing check doesn't count a triangle turned only as shipped in the
+   * pinch zone round one (FaceMesh::turnedInPinch).
    */
   virtual const std::vector<cadgeom::Vec3>& apexes() const {
     static const std::vector<cadgeom::Vec3> none;

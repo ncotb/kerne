@@ -97,8 +97,9 @@ struct PartOptions {
   bool checkDeviation = true;
   /**
    * A face whose mesher's triangles include one turned against its surface (its facet against the mean of its
-   * corners' normals; a corner at a pole or apex aside, where the normal is a limit) fails with Status::noConvergence
-   * and a cause saying so, as one past its deflection does: wrong output however rare.
+   * corners' normals; a corner at a pole or apex aside, where the normal is a limit, and one turned only as shipped
+   * in an apex's pinch zone, FaceMesh::turnedInPinch) fails with Status::noConvergence and a cause saying so, as one
+   * past its deflection does: wrong output however rare.
    */
   bool failTurnedOver = true;
   /**
@@ -246,6 +247,13 @@ struct PartOptions {
    * no requests taken, so it meets them.
    */
   bool freezeCapped = true;
+  /**
+   * A pole ring's segments frozen in the mesher (mesh2d.h's Domain2::frozen, kFrozenLens): refinement inserts beside
+   * the ring rather than refusing a triangle on it and asking a split, which a ring never takes (FaceMesh::
+   * ringBlocked), but no point that would make a needle against it under minAngle. On by default; off for tests and
+   * measuring.
+   */
+  bool freezeRings = true;
   /**
    * Two rules against such folds, each on by default (off for tests and measuring): `consistentFans`, a fan whose
    * triangles' directions by their normals disagree has every one against the mesher's use of its ring segment;
@@ -511,6 +519,14 @@ struct FaceMesh {
   double defectDeviation = 0;
   int defectTurned = 0;
   bool defectCapped = false;
+  /**
+   * Its triangles turned only as shipped that the facing check (PartOptions::failTurnedOver) doesn't count, as they're
+   * in an apex's pinch zone: facing with their corners' normals in double, too thin for float32 to show their side
+   * (criteria.h's thinnerThanShipped, from PartOptions::outputOrigin), and connected through such triangles to one with
+   * a corner within the face's tolerance of an apex-like point (SurfaceCriteria::apexes). None where the origin isn't
+   * given.
+   */
+  int turnedInPinch = 0;
   /** Whether a defect is past PartOptions::keepDeviation, keepTurned or keepTurnedShare (its deviation then a lower
    * bound: measured until past the limit). */
   bool defectPastLimits = false;
@@ -570,7 +586,8 @@ struct FaceMesh {
   int needlesCollapsed = 0;
   /**
    * The meshings (the first and each split round's) in which refinement asked for a pole ring's segment to be split,
-   * which a ring's never is (it stays as the ring was cut): its triangles there refused for good.
+   * which a ring's never is (it stays as the ring was cut): its triangles there refused for good. None where the
+   * ring's segments are frozen (PartOptions::freezeRings, the default).
    */
   int ringBlocked = 0;
   /**
@@ -649,6 +666,8 @@ public:
    */
   int ringsShrunk() const;
   int ringFacesRemeshed() const;
+  /** The triangles the facing check's pinch zones visited (FaceMesh::turnedInPinch), over every face: for tests. */
+  uint64_t pinchVisits() const;
   /** In the rounds, the runs split as chains (PartOptions::chainSplits). */
   int chainsSplit() const;
   /** The most bytes the kept verdicts took at once, as estimated (PartOptions::verdictBudget): for tests. */

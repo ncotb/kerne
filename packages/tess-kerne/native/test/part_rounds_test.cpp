@@ -1134,6 +1134,9 @@ TEST_CASE("collapseTurned's sweeps taking fewer turned: lmp1FewerTurned's #10823
   o.edgeAngle = 7.5 * M_PI / 180;
   // (Thin facets' tilt unbounded, Deflections::thinTilt 0: bounded, refinement leaves fewer turned there to mend.)
   o.d.thinTilt = 0;
+  // (Its pole rings' segments not frozen, PartOptions::freezeRings: frozen, refinement beside its ring leaves the face
+  // too few turned to show the sweeps.)
+  o.freezeRings = false;
   REQUIRE(o.collapseTurned);
   // (The output's origin as the importer sets it, the centre of the vertices' box: they turn as shipped.)
   Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};

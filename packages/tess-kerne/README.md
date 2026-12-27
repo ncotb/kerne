@@ -184,7 +184,7 @@ Each `{ severity, message, code, data }`, the code and its data cad-scene's (`co
 | info | `<n> faces with triangles under the minimum angle: ...` (`kerne.thinTriangles`) | with `countAngles` |
 | warning | `<n> wireframe curves left out, ...` (`kerne.curvesLeftOut`) / `... sampled past the deflection ...` (`kerne.curvesUnconverged`) | loose curves unbounded, not made, or whose sampling ran out |
 | warning | `<n> faces still wanting their edges split when the rounds ran out` (`kerne.unsplit`) | |
-| warning | `<n> faces with refinement blocked by a fixed ring segment: ...` (`kerne.ringBlocked`) | a face asked a pole ring's segment split (rings never are) |
+| warning | `<n> faces with refinement blocked by a fixed ring segment: ...` (`kerne.ringBlocked`) | a face asked a pole ring's segment split (rings never are; none expected, the ring's segments frozen in the mesher: `PartOptions::freezeRings`) |
 | warning | `<n> faces with split requests dropped ...` (`kerne.splitsDropped`) | a request no edge, crease or ring segment takes: a bug, said |
 | warning | `face #id: meshed with long, thin triangles, as an even mesh of it would take about <n> triangles, past the free-form budget ...` (`kerne.overBudget`) | a free-form face `freeFormStretchBudget` left its own stretch, one warning each |
 | warning | `tess-kerne meshed with its WebAssembly module, not its native build: ...` (`kerne.nativeUnavailable`) | the binding asked for (`runAs: 'native'`, or a `native` file) and not loaded, or by default there and failing to load or of another API version: `kind` (`missing`, `loadFailed`, `apiVersion`, `notNode`), `file`, the loader's `reason` |
