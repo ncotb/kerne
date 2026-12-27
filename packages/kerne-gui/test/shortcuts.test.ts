@@ -61,6 +61,23 @@ test('shortcutOf: none with a modifier, repeated, already handled, or in a text 
   assert.deepEqual(press('f', { target: {} as EventTarget }), { type: 'zoom' });
 });
 
+test('shortcutOf: Undo and Redo, Control or Command with z (shifted: Redo) and with y; not typing, repeated or with '
+  + 'Alt', () => {
+  for (const m of ['ctrlKey', 'metaKey'] as const) {
+    assert.deepEqual(press('z', { [m]: true }), { type: 'undo' });
+    assert.deepEqual(press('Z', { [m]: true, shiftKey: true }), { type: 'redo' });
+    assert.deepEqual(press('y', { [m]: true }), { type: 'redo' });
+    assert.equal(press('Y', { [m]: true, shiftKey: true }), undefined);
+    assert.equal(press('z', { [m]: true, altKey: true }), undefined);
+    assert.equal(press('z', { [m]: true, repeat: true }), undefined);
+    assert.equal(press('z', { [m]: true, defaultPrevented: true }), undefined);
+    assert.equal(press('z', { [m]: true, target: inside('input') as unknown as EventTarget }), undefined);
+    assert.equal(press('h', { [m]: true }), undefined);
+  }
+  assert.equal(press('z'), undefined);
+  assert.equal(press('y'), undefined);
+});
+
 test('nextTriangleEdges: selected or all to off; off to selected with a selection, else all', () => {
   for (const any of [false, true]) {
     assert.equal(nextTriangleEdges('selected', any), 'off');

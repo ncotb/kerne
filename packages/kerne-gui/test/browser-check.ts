@@ -8593,7 +8593,7 @@ await check('keyboard shortcuts', async () => {
     const control = (name) => ui.controls().find((c) => c.key === name);
     // (Their folders open, to be measured.)
     for (const f of ui.folders()) {
-      if (['View', 'Look Along an Axis', 'Tree', 'Selection'].includes(f.key)) f.open();
+      if (['Edit', 'View', 'Look Along an Axis', 'Tree', 'Selection'].includes(f.key)) f.open();
     }
     out.hints = ui.controls().flatMap((c) => {
       const k = c.$name.querySelector('.cv-key');
@@ -8616,7 +8616,15 @@ await check('keyboard shortcuts', async () => {
     out.shifted.push(key('@', { code: 'Digit2', shiftKey: true }), key('3'));
     control('Fit').setValue(true);
     out.shiftedCalls = take();
+    const greyed = () => ['Undo', 'Redo'].map((n) => control(n)._disabled).join();
+    out.steps = [greyed()];
     out.h = [key('h'), hidden(), ui.selected().length];
+    // Control or Command with z: h undone, the selection it cleared back; shifted (or Control+y), made again.
+    out.steps.push(greyed(), key('z', { ctrlKey: true }), hidden(), ui.selected().length, greyed(),
+      key('Z', { metaKey: true, shiftKey: true }), hidden(), ui.selected().length, greyed(),
+      key('z', { metaKey: true }), hidden(), key('y', { ctrlKey: true }), hidden(), ui.selected().length);
+    // (Nothing to make again: the key taken, nothing done.)
+    out.steps.push(key('y', { ctrlKey: true }), hidden());
     // (h cleared the selection: selected again for s.)
     ui.select([part.id]);
     out.s = [key('s'), hidden()];
@@ -8677,6 +8685,7 @@ await check('keyboard shortcuts', async () => {
   })()`, { first: `localStorage.removeItem('kerne-gui.keyboard');` }) as { after: { f: [boolean, string[]];
     fSelected: [boolean, string[]]; views: boolean[]; viewCalls: string[]; shifted: boolean[];
     shiftedCalls: string[]; e: string[];
+    steps: (string | boolean | number)[];
     h: [boolean, boolean, number]; s: [boolean, boolean]; escape: [boolean, number]; space: [boolean, number];
     tree: boolean[]; g: string[];
     control: string; ignored: boolean[];
@@ -8689,6 +8698,8 @@ await check('keyboard shortcuts', async () => {
     'fit isoLeftFront', `1 to 9 then 0: the views, in order, fitting: ${j}`);
   expect(a.shifted.join() === 'true,true,true,true,true' && a.shiftedCalls.join() ===
     'front,isoBackLeft,isoLeftFront,fit back,left', `shift: Fit the other way: ${j}`);
+  expect(a.steps.join(';') === 'true,true;false,true;true;false;1;true,false;true;true;0;false,true;true;false;true;'
+    + 'true;0;true;true', `Undo and Redo by their keys, greyed where there's nothing to: ${j}`);
   expect(a.h.join() === 'true,true,0' && a.s.join() === 'true,false',
     `h hides the selection and clears it, s shows it: ${j}`);
   expect(a.escape.join() === 'false,1' && a.space.join() === 'true,0',
@@ -8700,7 +8711,8 @@ await check('keyboard shortcuts', async () => {
     `e: the detail level, the tree's detail and Vertices, or back to parts: ${j}`);
   expect(a.ignored.every((x) => !x) && a.ignoredCalls.length === 0,
     `none in a text field, with a modifier, repeated, or unbound: ${j}`);
-  expect(a.hints.map((h) => h.slice(0, 2).join(' ')).join() === 'Show the tree t,Faces, edges, curves, vertices e,'
+  expect(a.hints.map((h) => h.slice(0, 2).join(' ')).join() === 'Undo Ctrl+Z,Redo Shift+Ctrl+Z,'
+    + 'Show the tree t,Faces, edges, curves, vertices e,'
     + 'Render vertices e,Triangle edges g,Zoom all f,Zoom selected f,Roll +45 [,Roll -45 ],Front 1,'
     + 'Back 2,Left 3,'
     + 'Right 4,Top 5,Bottom 6,Iso (top, front, right) 7,Iso (top, right, back) 8,Iso (top, back, left) 9,'
