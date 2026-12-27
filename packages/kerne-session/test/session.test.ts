@@ -329,6 +329,28 @@ test('the host\'s check of a source: its refusal, nothing changed; not asked aga
   assert.ok(!isRefused(send({ type: 'redo' })) && isRefused(session.command('a', { type: 'fly' })));
 });
 
+test('the settings a session starts with: there for who joins, not undone', () => {
+  const session = new Session({ settings: { linear: 0.1, heal: true, none: null }, detection: { angle: 30 } });
+  const first = session.join({ client: 'a', user: 'ann' });
+  if (isRefused(first)) throw new Error(first.code);
+  assert.deepEqual(first.joiner.events.filter((e) => e.type === 'settings').map((e) =>
+    e.type === 'settings' && e.changes),
+    [{ heal: true, linear: 0.1 }]);
+  assert.ok(isRefusal(session.command('a', { type: 'undo' }), 'session.nothingToUndo'));
+  const r = session.command('a', { type: 'settings', changes: { linear: 0.1, heal: false } });
+  assert.ok(!isRefused(r));
+  assert.deepEqual(r.events.map((e) => e.type === 'settings' && e.changes), [{ heal: false }]);
+  session.command('a', { type: 'undo' });
+  assert.deepEqual([...session.shared.settings].sort(), [['heal', true], ['linear', 0.1]]);
+  assert.deepEqual(first.joiner.events.filter((e) => e.type === 'detection'),
+    [{ type: 'detection', values: { angle: 30 } }]);
+  const same = session.command('a', { type: 'detection', values: { angle: 30 } });
+  assert.ok(!isRefused(same) && same.events.length === 0);
+  session.command('a', { type: 'detection', values: { angle: 40 } });
+  session.command('a', { type: 'undo' });
+  assert.deepEqual(session.shared.detection, { angle: 30 });
+});
+
 test('the undo stack keeps its newest', () => {
   const { send, s, session } = one({ undoDepth: 2 });
   for (const v of [1, 2, 3]) send({ type: 'detection', values: v });

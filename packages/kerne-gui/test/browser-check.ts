@@ -8858,6 +8858,62 @@ await check('meshing and healing defaults', async () => {
 });
 // Settings' Autos say what they are: Theme's the system's, Layout's, Touch behaviours' and Shortcut hints' by the
 // media (a desktop's window: wide, no touch, hints), each again as the media change (a dark system, a narrow window).
+// The meshing settings and edge detection's values are the session's: set by a control or by code, undone and made
+// again by Edit's buttons, the controls following; a model opened leaves nothing to undo.
+await check('undo: settings and detection', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const control = (name) => ui.controls().find((c) => c.key === name);
+    const set = (name, v) => { control(name).setValue(v); control(name)._callOnFinishChange(); };
+    const greyed = () => ['Undo', 'Redo'].map((n) => control(n)._disabled).join();
+    const undo = () => control('Undo').$button.click(), redo = () => control('Redo').$button.click();
+    const now = () => [viewer.settings.profile, viewer.settings.linearDeflection, viewer.settings.heal,
+      control('Deflection (mm)').getValue(), control('Heal B-reps').getValue(),
+      control('Deflection (mm)')._disabled, ui.edgeDetection().angle].join();
+    const out = { steps: [[greyed(), now()]] };
+    const step = (f) => { f(); out.steps.push([greyed(), now()]); };
+    step(() => set('Profile', 'custom'));
+    step(() => set('Deflection (mm)', 0.25));
+    const heal = viewer.settings.heal;
+    step(() => set('Heal B-reps', !heal));
+    step(() => ui.setEdgeDetection({ ...ui.edgeDetection(), angle: 41 }));
+    // (By code, several at once: one change.)
+    step(() => ui.setMeshing({ linearDeflection: 0.5, heal }));
+    for (let i = 0; i < 5; i++) step(undo);
+    for (let i = 0; i < 5; i++) step(redo);
+    step(undo);
+    // A change with one undone: nothing to make again.
+    step(() => set('Deflection (mm)', 0.3));
+    // A model opened: nothing to undo, the settings as they are.
+    await ui.meshAgain();
+    await cadViewer.idle();
+    out.steps.push([greyed(), now()]);
+    return out;
+  })()`) as { after: { steps: [string, string][] } };
+  const s = r.after.steps, j = JSON.stringify(s);
+  const [p0, d0, h0, , , , a0] = s[0]![1].split(',');
+  const h1 = String(h0 !== 'true');
+  const want = [
+    ['true,true', s[0]![1]],
+    ['false,true', `custom,${d0},${h0},${d0},${h0},false,${a0}`],
+    ['false,true', `custom,0.25,${h0},0.25,${h0},false,${a0}`],
+    ['false,true', `custom,0.25,${h1},0.25,${h1},false,${a0}`],
+    ['false,true', `custom,0.25,${h1},0.25,${h1},false,41`],
+    ['false,true', `custom,0.5,${h0},0.5,${h0},false,41`],
+  ];
+  const back = [4, 3, 2, 1].map((i) => ['false,false', want[i]![1]]);
+  const forth = [1, 2, 3, 4].map((i) => ['false,false', want[i]![1]]);
+  const all = [...want, ...back, ['true,false', s[0]![1]], ...forth, want[5]!, ['false,false', want[4]![1]],
+    ['false,true', `custom,0.3,${h1},0.3,${h1},false,41`]];
+  expect(p0 !== 'custom' && a0 !== '41' && s[0]![1].endsWith(`true,${a0}`) && d0 !== '0.25',
+    `the model's start: ${j}`);
+  expect(JSON.stringify(s.slice(0, all.length)) === JSON.stringify(all),
+    `each setting undone and made again, the controls following: ${j}\nwanted ${JSON.stringify(all)}`);
+  expect(s.length === all.length + 1 && s.at(-1)![0] === 'false,true',
+    `Mesh again in place keeps the session's changes: ${j}`);
+  return undefined;
+});
 await check('settings autos', async () => {
   const labels = `['Theme', 'Layout', 'Interaction/Touch behaviours', 'Interaction/Shortcut hints']
     .map((k) => ui.control('Settings/' + k).$select.options[0].textContent)`;
