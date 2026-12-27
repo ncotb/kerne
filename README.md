@@ -332,7 +332,7 @@ What several views of one model share, without I/O: the overrides, the selection
 
 ### `kerne-cli`
 
-The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `serve(argv, io, opts)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`importers`](#importers), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`stl-export`](#stl-export), [`obj-export`](#obj-export) and [`kerne-session`](#kerne-session); `serve` on `ws` (pinned).
+The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `serve(argv, io, opts)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`importers`](#importers), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`stl-export`](#stl-export), [`obj-export`](#obj-export) and [`kerne-session`](#kerne-session); `serve` on `ws` and `node-forge` (pinned).
 
 ### `kerne-gui`
 

@@ -25,12 +25,16 @@ test('serve robust: an export whose --out write fails ends failed (serve.writeFa
   try {
     const a = await connect(s);
     fs.rmSync(out, { recursive: true });
+    // (Something open first: an export of nothing is refused.)
+    a.send({ type: 'open', source: A_STP });
+    (await p.next()).end('done');
+    await a.until(() => ended(a).length === 1);
     a.send({ type: 'export', request: { format: 'glb' } });
-    const ex = await p.next();
+    const ex = await p.next(2);
     const hash = await ex.host.blobs.put(new Uint8Array([1, 2]), 'export');
     ex.end('done', { blob: hash, name: 'model.glb' });
-    await a.until(() => ended(a).length === 1);
-    const e = ended(a)[0]!;
+    await a.until(() => ended(a).length === 2);
+    const e = ended(a)[1]!;
     assert.equal(e.outcome, 'failed');
     const d = e.detail as { code: string; data: { file: string; nodeCode?: string } };
     assert.deepEqual([d.code, d.data.file, d.data.nodeCode], ['serve.writeFailed', path.join(out, 'model.glb'),
@@ -38,7 +42,7 @@ test('serve robust: an export whose --out write fails ends failed (serve.writeFa
     assert.equal(s.session.shared.work, undefined);
     // Still serving: the next command is taken.
     a.send({ type: 'export', request: { format: 'glb' } });
-    await p.next(2);
+    await p.next(3);
   } finally {
     await s.close();
   }
@@ -55,12 +59,16 @@ class ThrowingPipeline extends ScriptedPipeline {
 
 test('serve robust: a start that throws ends its work failed; a session that throws refuses (serve.internal)',
   async () => {
-  const { s } = await server({ pipeline: new ThrowingPipeline() });
+  const p = new ThrowingPipeline();
+  const { s } = await server({ pipeline: p });
   try {
     const a = await connect(s);
-    a.send({ type: 'export', request: { format: 'glb' } });
+    a.send({ type: 'open', source: A_STP });
+    (await p.next()).end('done');
     await a.until(() => ended(a).length === 1);
-    assert.deepEqual([ended(a)[0]!.outcome, (ended(a)[0]!.detail as { code?: string }).code], ['failed',
+    a.send({ type: 'export', request: { format: 'glb' } });
+    await a.until(() => ended(a).length === 2);
+    assert.deepEqual([ended(a)[1]!.outcome, (ended(a)[1]!.detail as { code?: string }).code], ['failed',
       'ENOEXPORT']);
     assert.equal(s.session.shared.work, undefined);
     const command = s.session.command.bind(s.session);
@@ -72,7 +80,7 @@ test('serve robust: a start that throws ends its work failed; a session that thr
     s.session.command = command;
     // Still serving.
     a.send({ type: 'export', request: { format: 'glb' } });
-    await a.until(() => ended(a).length === 2);
+    await a.until(() => ended(a).length === 3);
   } finally {
     await s.close();
   }
@@ -106,12 +114,15 @@ test('serve robust: an export\'s file let go after exportKeepMs, or when its use
   const { s, p } = await server({ exportKeepMs: 150 });
   try {
     const a = await connect(s);
+    a.send({ type: 'open', source: A_STP });
+    (await p.next()).end('done');
+    await a.until(() => ended(a).length === 1);
     const exportOnce = async (n: number, bytes: number[]) => {
       a.send({ type: 'export', request: { format: 'glb' } });
-      const ex = await p.next(n);
+      const ex = await p.next(n + 1);
       const hash = await ex.host.blobs.put(new Uint8Array(bytes), 'export');
       ex.end('done', { blob: hash, name: 'm.glb' });
-      await a.until(() => ended(a).length === n);
+      await a.until(() => ended(a).length === n + 1);
       return hash;
     };
     const first = await exportOnce(1, [1]);
@@ -192,6 +203,10 @@ test('serve robust: what the work puts stays until it says it, past a budget the
     w.host.say({ type: 'mesh', part: 1, blobs: [x, y] });
     await caughtUp(a, s);
     for (const h of [big, x, y]) assert.equal((await request(s, `/blob/${h}`)).status, 200, h);
+    // Said again, the same blobs: kept throughout (pinned anew before the old pins go), though past the budget.
+    w.host.say({ type: 'mesh', part: 1, blobs: [x, y] });
+    await caughtUp(a, s);
+    assert.deepEqual([s.blobs.has(x), s.blobs.has(y)], [true, true]);
     // Said, and then no longer named: they may go.
     w.host.say({ type: 'mesh', part: 1, blobs: [] });
     await w.host.blobs.put(new Uint8Array(1), 'mesh');
@@ -211,7 +226,7 @@ test('serve robust: pins kept per part: the work of a scene of n parts past the 
       const w = await p.next();
       w.host.say({ type: 'scene', tree: { name: 'x' } });
       for (let i = 0; i < n; i++) {
-        const h = await w.host.blobs.put(Uint32Array.of(i, n), 'mesh');
+        const h = await w.host.blobs.put(new Uint8Array(Uint32Array.of(i, n).buffer), 'mesh');
         w.host.say({ type: 'mesh', part: i, blobs: [h] });
       }
       await caughtUp(a, s);
@@ -256,7 +271,10 @@ test('serve robust: a loopback --host stays http without a certificate; an empty
   fs.writeFileSync(users, 'ann:a1\nbob:\n');
   fs.writeFileSync(first, '\nsecond line\n');
   for (const argv of [['--password', ''], ['--password-file', first], ['--users-file', users], ['--user', 'cy:']]) {
-    assert.equal(await kerneCli(['serve', ...argv], quiet, {}, { pipeline: new ScriptedPipeline(),
+    // (Served after all, it stops at once: a refusal missed fails here, not by hanging.)
+    const stop = new AbortController();
+    stop.abort();
+    assert.equal(await kerneCli(['serve', ...argv], quiet, {}, { pipeline: new ScriptedPipeline(), signal: stop.signal,
       onRefused: (r) => { refused.push([r.code, (r.data as { option?: string }).option]); } }), 1, argv.join(' '));
   }
   assert.deepEqual(refused, [['serve.badOption', 'password'], ['serve.badOption', 'password-file'],
