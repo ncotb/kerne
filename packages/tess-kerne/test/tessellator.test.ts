@@ -843,7 +843,7 @@ test('elementaryStretchCap with the developed plane: the cap holds there as in (
 });
 
 test('refinement not blocked by a pole ring\'s segments, frozen in the mesher: bentApex at 0.01 and 0.05, none ' +
-  'said, none refused', { skip }, async () => {
+  'said, none refused; with freezeRings false, said and refused', { skip }, async () => {
   // (At 0.35 rad: at the 10-degree default bentApex at 0.05 asks a ring segment split once too.)
   const t = new KerneTessellator();
   await t.init({ checkDeviation: false, minAngle: 0.35 });
@@ -856,6 +856,14 @@ test('refinement not blocked by a pole ring\'s segments, frozen in the mesher: b
   };
   assert.deepEqual(await blocked(0.01), []);
   assert.deepEqual(await blocked(0.05), []);
+  // (Not frozen, init({freezeRings: false}): at 0.01 its ring's segments asked split, the face said, refused.)
+  const off = new KerneTessellator();
+  await off.init({ checkDeviation: false, minAngle: 0.35, freezeRings: false });
+  const r = await off.tessellate({ ...req('cube'), data: new Uint8Array(bentApex().finish().buffer),
+    linearDeflection: 0.01, edgeAngularDeflection: 0.26 });
+  assert.equal(r.kerne!.ringBlocked?.length, 1);
+  assert.ok(r.kerne!.refused.triangles > 0);
+  assert.ok(r.diagnostics.some((x) => x.code === 'kerne.ringBlocked'));
 });
 
 test('triangles accepted by inversion, said (kerne.byInversion) with their count: noseSpan\'s cylinder at 1 mm, its '

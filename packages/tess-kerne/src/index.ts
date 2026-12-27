@@ -121,6 +121,7 @@ interface KerneExports {
   _tc_set_step_over_tangles: Fn;
   _tc_set_fan_under_tolerance: Fn;
   _tc_set_mesh_curls: Fn;
+  _tc_set_freeze_rings: Fn;
   _tc_set_fail_turned_over: Fn;
   _tc_set_keep_defects: Fn;
   _tc_set_fail_folded_fans: Fn;
@@ -525,6 +526,12 @@ export interface KerneInitOptions {
    */
   meshCurls?: boolean;
   /**
+   * Freeze pole rings' segments in the mesher (part.h's PartOptions::freezeRings), so refinement inserts beside them;
+   * default true. False lets refinement ask them split, which no one does: triangles beside a ring refused, said as
+   * `kerne.ringBlocked`. For measuring.
+   */
+  freezeRings?: boolean;
+  /**
    * Keep a face whose defect is small rather than fail it (part.h's PartOptions::keepDefects: a few triangles turned,
    * a little past its deflection, at its point cap), the defect said in a warning (KEPT_HEAD); default true.
    */
@@ -642,6 +649,7 @@ export class KerneTessellator implements Tessellator {
   private stepOverTangles = true;
   private fanUnderTolerance = true;
   private meshCurls = true;
+  private freezeRings = true;
   private failTurnedOver = true;
   private keepDefects = true;
   private failFoldedFans = true;
@@ -693,6 +701,7 @@ export class KerneTessellator implements Tessellator {
     this.stepOverTangles = opts.stepOverTangles ?? true;
     this.fanUnderTolerance = opts.fanUnderTolerance ?? true;
     this.meshCurls = opts.meshCurls ?? true;
+    this.freezeRings = opts.freezeRings ?? true;
     this.failTurnedOver = opts.failTurnedOver ?? true;
     this.keepDefects = opts.keepDefects ?? true;
     this.failFoldedFans = opts.failFoldedFans ?? true;
@@ -1108,6 +1117,7 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_step_over_tangles(this.stepOverTangles ? 1 : 0);
     m._tc_set_fan_under_tolerance(this.fanUnderTolerance ? 1 : 0);
     m._tc_set_mesh_curls(this.meshCurls ? 1 : 0);
+    m._tc_set_freeze_rings(this.freezeRings ? 1 : 0);
     m._tc_set_fail_turned_over(this.failTurnedOver ? 1 : 0);
     m._tc_set_keep_defects(this.keepDefects ? 1 : 0);
     m._tc_set_fail_folded_fans(this.failFoldedFans ? 1 : 0);

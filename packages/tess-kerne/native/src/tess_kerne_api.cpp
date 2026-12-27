@@ -158,6 +158,8 @@ thread_local bool stepOverTangles = PartOptions{}.stepOverTangles;
 thread_local bool fanUnderTolerance = PartOptions{}.fanUnderTolerance;
 // PartOptions::meshCurls for the next calls.
 thread_local bool meshCurls = PartOptions{}.meshCurls;
+// PartOptions::freezeRings for the next calls.
+thread_local bool freezeRings = PartOptions{}.freezeRings;
 // PartOptions::failFoldedFans for the next calls.
 thread_local bool failFoldedFans = PartOptions{}.failFoldedFans;
 // PartOptions::consistentFans and apexCorners for the next calls.
@@ -255,6 +257,7 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.stepOverTangles = stepOverTangles;
   opts.fanUnderTolerance = fanUnderTolerance;
   opts.meshCurls = meshCurls;
+  opts.freezeRings = freezeRings;
   opts.failFoldedFans = failFoldedFans;
   opts.consistentFans = consistentFans, opts.apexCorners = apexCorners;
   opts.analysis = analysis, opts.analysisSize = analysisSize;
@@ -424,6 +427,11 @@ void tc_set_fan_under_tolerance(int on) { fanUnderTolerance = on != 0; }
  * meshCurls); default 1.
  */
 void tc_set_mesh_curls(int on) { meshCurls = on != 0; }
+/**
+ * Whether the next calls freeze pole rings' segments in the mesher (PartOptions::freezeRings); default 1. 0 lets
+ * refinement ask them split, which no one does (refused triangles beside the ring, "ringBlocked"): for measuring.
+ */
+void tc_set_freeze_rings(int on) { freezeRings = on != 0; }
 /**
  * Whether the next calls keep a face whose defect is small rather than failing it (PartOptions::keepDefects: a few
  * turned triangles, a little past its deflection, at its point cap; its defect in the diagnostics' "kept"); default 1.
