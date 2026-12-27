@@ -42,8 +42,8 @@ Options:
                            opens the network, always over https
       --port <n>           the port (default ${DEFAULT_SERVE_PORT}; 0: any free one)
       --cert <file>        the certificate (PEM) for https; with --key
-      --key <file>         its private key (PEM); without both, --host makes a self-signed certificate with the
-                           openssl command
+      --key <file>         its private key (PEM); without both, --host makes a self-signed certificate
+                           (localhost and the host's names, valid 30 days)
       --password <p>       every client logs in with this password, all as one user
       --password-file <f>  the same, the password the file's first line (a command line shows in ps)
       --user <name:pass>   a user who may log in (repeatable); each event names its user
@@ -154,7 +154,6 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     tls = { cert, key };
   } else if (o.host !== undefined) {
     tls = selfSignedCertificate(namesFor(host, o['allow-host'] ?? []));
-    if (!tls) return no(serveRefusal('serve.needsCert', { host }));
   }
   if (!opts.pipeline) return no(serveRefusal('serve.noPipeline', {}));
   if (o.host !== undefined && auth.kind === 'none') {

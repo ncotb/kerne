@@ -1,35 +1,47 @@
-// serve's self-signed certificate, for --host without --cert and --key: made by the openssl command at startup, for
-// the names and addresses the server answers to, valid 30 days, kept in memory only. Browsers warn of it once.
+// serve's self-signed certificate, for --host without --cert and --key: made at startup with node-forge (pure
+// JavaScript, so on every platform), the key by node:crypto, kept in memory only. Browsers warn of it once.
 
-import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
+import forge from 'node-forge';
+
+/** How long the certificate is valid, in days from its making. */
+export const CERTIFICATE_DAYS = 30;
 
 /**
- * A self-signed certificate and its key (PEM) for these names (host names, or IPv4 and IPv6 addresses, IPv6 with
- * or without brackets); undefined where the openssl command isn't there or fails.
+ * A self-signed certificate and its key (PEM) for localhost and these names (host names, or IPv4 and IPv6
+ * addresses, IPv6 with or without brackets; an address with a zone, such as `fe80::1%en0`, is left out), valid
+ * {@link CERTIFICATE_DAYS} days from `now`.
  */
-export function selfSignedCertificate(names: Iterable<string>): { cert: string; key: string } | undefined {
-  const alt: string[] = [];
+export function selfSignedCertificate(names: Iterable<string>, now = new Date()): { cert: string; key: string } {
+  const dns = new Set<string>(['localhost']), ips = new Set<string>();
   for (const raw of names) {
     const n = raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw;
-    if (!n || /[,\s]/.test(n)) continue;
-    alt.push(isIP(n) ? `IP:${n}` : `DNS:${n}`);
+    if (!n || /[%,\s]/.test(n)) continue;
+    (isIP(n) ? ips : dns).add(n.toLowerCase());
   }
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerne-cert-'));
-  try {
-    const key = path.join(dir, 'key.pem'), cert = path.join(dir, 'cert.pem');
-    const r = spawnSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
-      '-nodes', '-keyout', key, '-out', cert, '-days', '30', '-subj', '/CN=kerne-cli serve',
-      ...(alt.length ? ['-addext', `subjectAltName=${alt.join(',')}`] : [])],
-    { stdio: ['ignore', 'ignore', 'ignore'], timeout: 30_000 });
-    if (r.status !== 0) return undefined;
-    return { cert: fs.readFileSync(cert, 'utf8'), key: fs.readFileSync(key, 'utf8') };
-  } catch {
-    return undefined;
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const key = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = forge.pki.publicKeyFromPem(pair.publicKey.export({ type: 'spki', format: 'pem' }) as string);
+  // A positive serial: the first byte's top bit clear.
+  const serial = randomBytes(16);
+  serial[0] = serial[0]! & 0x7f;
+  cert.serialNumber = serial.toString('hex');
+  cert.validity.notBefore = new Date(now.getTime());
+  cert.validity.notAfter = new Date(now.getTime() + CERTIFICATE_DAYS * 86_400_000);
+  const subject = [{ name: 'commonName', value: 'kerne-cli serve' }];
+  cert.setSubject(subject);
+  cert.setIssuer(subject);
+  const alt: { type: number; value?: string; ip?: string }[] = [];
+  for (const d of dns) alt.push({ type: 2, value: d });
+  for (const ip of ips) alt.push({ type: 7, ip });
+  cert.setExtensions([
+    { name: 'basicConstraints', cA: false },
+    { name: 'keyUsage', digitalSignature: true, keyEncipherment: true },
+    { name: 'extKeyUsage', serverAuth: true },
+    { name: 'subjectAltName', altNames: alt },
+  ]);
+  cert.sign(forge.pki.privateKeyFromPem(key), forge.md.sha256.create());
+  return { cert: forge.pki.certificateToPem(cert), key };
 }

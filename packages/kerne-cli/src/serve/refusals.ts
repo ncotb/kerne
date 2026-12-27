@@ -31,8 +31,6 @@ export interface ServeRefusalData {
   'serve.noExport': { id: string };
   /** No pipeline: the server has nothing to do work with. */
   'serve.noPipeline': Record<string, never>;
-  /** Opening the network (--host) without a certificate and key (--cert, --key). */
-  'serve.needsCert': { host: string };
   /** An option's value the server can't use (`option` without its dashes). */
   'serve.badOption': { option: string; given: string };
   /** A file an option names unreadable (`option`, `file`; `nodeCode`, the file system's error code). */
@@ -66,7 +64,6 @@ export const SERVE_REFUSAL_MESSAGES: { [C in ServeRefusalCode]: (d: ServeRefusal
   'serve.noUpload': (d) => `no upload ${d.upload}`,
   'serve.noExport': (d) => `no export ${d.id} for you`,
   'serve.noPipeline': () => 'no pipeline to do the work with',
-  'serve.needsCert': (d) => `--host ${d.host} serves https: give --cert and --key`,
   'serve.badOption': (d) => `--${d.option}: can't use ${d.given}`,
   'serve.unreadable': (d) => `--${d.option}: can't read ${d.file}${d.nodeCode ? ` (${d.nodeCode})` : ''}`,
   'serve.badUsers': (d) => `--${d.option}: ${d.at ? `line ${d.at} ` : ''}isn't name:password, or a name is twice`,
