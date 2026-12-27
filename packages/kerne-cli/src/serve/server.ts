@@ -327,8 +327,8 @@ export async function startServer(o: ServeOptions): Promise<Server> {
           broadcast(events);
           unpinFresh();
         },
-        blobs: { put: async (bytes, kind) => {
-          const h = await blobs.put(bytes, kind, true);
+        blobs: { put: async (bytes, kind, hash) => {
+          const h = await blobs.putPinned(bytes, kind, hash);
           if (ended) blobs.unpin(h);
           else fresh.push(h);
           return h;
