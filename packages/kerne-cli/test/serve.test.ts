@@ -192,6 +192,10 @@ test('serve: Host and Origin checked with or without a login; no cookie, a stale
     const host = new URL(s.url).host;
     const rebound = await upgrade(s, { Origin: s.url, Host: 'evil.example:' + new URL(s.url).port });
     assert.deepEqual([rebound.status, rebound.body.code], [421, 'serve.badHost']);
+    // The server's own name on another port: not its host either.
+    assert.equal((await upgrade(s, { Origin: s.url, Host: '127.0.0.1:1' })).body.code, 'serve.badHost');
+    assert.equal((await upgrade(s, { Origin: s.url.replace(/:\d+$/, ':1'), Host: host })).body.code,
+      'serve.badOrigin');
     // A plain request's Host too (fetch won't set one: node:http does).
     const plain = await new Promise<number>((resolve) => http.get({ host: '127.0.0.1', port: new URL(s.url).port,
       path: '/session.json', headers: { Host: 'evil.example' } }, (res) => {
@@ -250,6 +254,15 @@ test('serve: roots listed; uploads kept under their limit and opened; the viewer
       { path: 'sub/b.glb', size: 3 }] }] });
     const big = await request(s, '/upload', { method: 'POST', headers: { Origin: s.url }, body: new Uint8Array(9) });
     assert.deepEqual([big.status, big.body?.code], [413, 'serve.tooLarge']);
+    // Sent in chunks, with no length to refuse it by: refused as it passes the limit.
+    const chunks = new ReadableStream<Uint8Array>({ start(c) {
+      c.enqueue(new Uint8Array(5));
+      c.enqueue(new Uint8Array(5));
+      c.close();
+    } });
+    const streamed = await request(s, '/upload', { method: 'POST', headers: { Origin: s.url }, body: chunks,
+      duplex: 'half' } as RequestInit);
+    assert.deepEqual([streamed.status, streamed.body?.code], [413, 'serve.tooLarge']);
     const up = await request(s, '/upload', { method: 'POST', headers: { Origin: s.url },
       body: new Uint8Array([1, 2]) });
     assert.equal(up.status, 200);
