@@ -9,9 +9,10 @@ import { test } from 'node:test';
 import type { ServerMessage, SessionEvent } from '@ncotb/kerne-session';
 import { kerneCli } from '../src/cli.ts';
 import { SERVE_USAGE } from '../src/serve.ts';
-import type { ServeRefusal } from '../src/serve/refusals.ts';
+import { SERVE_REFUSAL_MESSAGES, type ServeRefusal } from '../src/serve/refusals.ts';
 import type { Server } from '../src/serve/server.ts';
-import { caughtUp, connect, dir, login, request, root, same, server, upgrade, type Client } from './serve-helpers.ts';
+import { caughtUp, connect, dir, login, request, root, same, ScriptedPipeline, server, upgrade, type Client }
+  from './serve-helpers.ts';
 
 const events = (c: Client): SessionEvent[] => c.messages.flatMap((m) => (m.type === 'event' ? [m.event] : []));
 const refusals = (c: Client) => c.messages.flatMap((m) => (m.type === 'refused' ? [[m.id, m.refusal.code]] : []));
@@ -386,7 +387,7 @@ test('serve: --log writes every event as a line of JSON', async () => {
   }
 });
 
-test('serve: the command line: refused without a pipeline, a port out of range, a certificate without its key',
+test('serve: the command line: a port out of range, a certificate without its key, workers and the cache\'s size',
   async () => {
   const io = () => {
     const out = { stdout: '', stderr: '' };
@@ -394,11 +395,13 @@ test('serve: the command line: refused without a pipeline, a port out of range, 
       stderr: { write: (t: string) => { out.stderr += t; return true; } }, stdin: process.stdin } as never };
   };
   const refused: string[] = [], options: unknown[] = [];
+  // (A pipeline given and the server stopped as it starts: a command line it takes exits 0.)
+  const stopped = AbortSignal.abort();
   const run = (argv: string[]) => kerneCli(['serve', ...argv], io().io, {}, { onRefused: (r: ServeRefusal) => {
     refused.push(r.code);
     if (r.code === 'serve.badOption') options.push([r.data.option, r.data.given]);
-  } });
-  assert.equal(await run(['--port', '0']), 1);
+  }, pipeline: new ScriptedPipeline(), signal: stopped });
+  assert.equal(await run(['--port', '0']), 0);
   assert.equal(await run(['--port', '70000']), 1);
   assert.equal(await run(['--cert', 'c.pem']), 1);
   assert.equal(await run(['--root', path.join(dir, 'none')]), 1);
@@ -407,16 +410,53 @@ test('serve: the command line: refused without a pipeline, a port out of range, 
   for (const bad of ['https://box.ts.net/viewer', 'ftp://box', 'box.ts.net', 'https://u@box.ts.net']) {
     assert.equal(await run(['--origin', 'https://fine.ts.net', '--origin', bad]), 1);
   }
-  // A good one passes, to the refusal that comes after it.
-  assert.equal(await run(['--origin', 'https://box.ts.net/']), 1);
-  assert.deepEqual(refused, ['serve.noPipeline', 'serve.badOption', 'serve.badOption', 'serve.badOption',
-    'serve.badOption', 'serve.badUsers', 'serve.badOption', 'serve.badOption', 'serve.badOption', 'serve.badOption',
-    'serve.noPipeline']);
+  for (const bad of [['-j', '0'], ['--workers', '1.5'], ['--workers', 'x'], ['--cache-size', '0']]) {
+    assert.equal(await run(['--port', '0', ...bad]), 1);
+  }
+  // Good ones pass.
+  assert.equal(await run(['--port', '0', '--origin', 'https://box.ts.net/', '-j', '3', '--cache-size', '64']), 0);
+  assert.deepEqual(refused, ['serve.badOption', 'serve.badOption', 'serve.badOption', 'serve.badOption',
+    'serve.badUsers', 'serve.badOption', 'serve.badOption', 'serve.badOption', 'serve.badOption', 'serve.badOption',
+    'serve.badOption', 'serve.badOption', 'serve.badOption']);
   assert.deepEqual(options.slice(4), [['origin', 'https://box.ts.net/viewer'], ['origin', 'ftp://box'],
-    ['origin', 'box.ts.net'], ['origin', 'https://u@box.ts.net']]);
+    ['origin', 'box.ts.net'], ['origin', 'https://u@box.ts.net'], ['workers', '0'], ['workers', '1.5'],
+    ['workers', 'x'], ['cache-size', '0']]);
   const h = io();
   assert.equal(await kerneCli(['serve', '--help'], h.io), 0);
   assert.equal(h.out.stdout, SERVE_USAGE);
+});
+
+test('serve: a work failing for the pipeline\'s worker said on standard error by its code, a model\'s failure not',
+  async () => {
+  const p = new ScriptedPipeline(), stop = new AbortController();
+  let stderr = '';
+  const io = { stdout: { write: () => true }, stderr: { write: (t: string) => { stderr += t; return true; } },
+    stdin: process.stdin } as never;
+  let serving!: (s: Server) => void;
+  const up = new Promise<Server>((r) => { serving = r; });
+  const ran = kerneCli(['serve', '--port', '0', '--root', root], io, {}, { pipeline: p, signal: stop.signal,
+    onServing: serving });
+  const s = await up;
+  try {
+    const a = await connect(s);
+    const lines: string[] = [];
+    for (const [i, detail] of [{ code: 'workerLost', error: 'gone' }, { code: 'setupFailed', error: 'no pools' },
+      { code: 'open.unreadable', error: 'x' }].entries()) {
+      a.send({ type: 'open', source: A_STP });
+      (await p.next(i + 1)).end('failed', detail);
+      await a.until(() => events(a).filter((e) => e.type === 'ended').length === i + 1);
+      lines.push(stderr.split('\n').filter((l) => l && !l.includes(s.url)).join('\n'));
+    }
+    const said = (code: 'serve.workerLost' | 'serve.setupFailed', error: string) =>
+      `kerne-cli serve: ${SERVE_REFUSAL_MESSAGES[code]({ error })}`;
+    assert.deepEqual(lines, [said('serve.workerLost', 'gone'),
+      `${said('serve.workerLost', 'gone')}\n${said('serve.setupFailed', 'no pools')}`,
+      `${said('serve.workerLost', 'gone')}\n${said('serve.setupFailed', 'no pools')}`]);
+    await a.close();
+  } finally {
+    stop.abort();
+    assert.equal(await ran, 0);
+  }
 });
 
 test('serve: blobs past the budget go least recently used first, never one the session\'s state names', async () => {

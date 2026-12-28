@@ -151,9 +151,15 @@ async (t) => {
   assert.notEqual(exported[0], exported[1]);
 });
 
-/** Events without their meshing's wall time (meshMs), which no two runs share. */
+/**
+ * Events as two runs share them: without their meshing's wall time (meshMs), and the parts' meshes by part, as they
+ * come in the order their parts finish meshing, and those run side by side.
+ */
 function untimed(evs: WorkEvent[] | undefined): unknown {
-  return JSON.parse(JSON.stringify(evs ?? null, (k, v: unknown) => (k === 'meshMs' ? undefined : v)));
+  if (!evs) return null;
+  const meshes = evs.filter((e) => e.type === 'mesh').sort((a, b) => (a.part as number) - (b.part as number));
+  const plain = (x: unknown) => JSON.parse(JSON.stringify(x, (k, v: unknown) => (k === 'meshMs' ? undefined : v)));
+  return { events: plain(evs.filter((e) => e.type !== 'mesh')), meshes: plain(meshes) };
 }
 
 /** The component a placement's path ends in. */
@@ -325,9 +331,10 @@ test('worker pipeline: the worker dying ends the work failed (workerLost) and th
   assert.equal((c!.detail as { code: string }).code, 'workerLost');
 });
 
-// The host's thread's longest stall while a corpus model loads with the real backends: a timer's lateness. The bound
-// is a frame and a half at 60 Hz doubled for a loaded host; the same load in this thread stalls far longer, which
-// the control checks, so the bound can tell the two apart.
+// The host's thread's longest stall while a corpus model loads: a timer's lateness. The bound is a frame and a half
+// at 60 Hz doubled for a loaded host; the same load in this thread stalls far longer, which the control checks, so
+// the bound can tell the two apart. Both mesh with the stand-in and don't heal: what stalls a thread is the import,
+// judging and encoding, done on the pipeline's thread, never the meshing, which the pool's workers do.
 const STALL_BOUND_MS = 50;
 const big = path.join(corpus, 'bug26451_Test_STEP.stp');
 
@@ -349,41 +356,47 @@ async function longestStall(work: () => Promise<unknown>): Promise<number> {
   return Math.max(worst, performance.now() - last - 5);
 }
 
-test(`worker pipeline: a corpus model loaded with the real backends stalls this thread under ${STALL_BOUND_MS} ms; `
-  + 'loaded in this thread, longer', { skip: fs.existsSync(big) ? false : 'corpus not fetched', timeout: 600_000 },
-async (t) => {
-  const settings = defaultSettings('coarse');
+test(`worker pipeline: a corpus model loaded stalls this thread under ${STALL_BOUND_MS} ms; loaded in this thread, `
+  + 'longer', { skip: fs.existsSync(big) ? false : 'corpus not fetched' }, async (t) => {
+  const settings = { ...defaultSettings('coarse'), heal: false };
   // (Each read a copy of its own, as a host gives: the worker's is transferred, so detached here.)
   const file = new Uint8Array(fs.readFileSync(big));
   const read = async (name: string) => ({ name, bytes: file.slice() });
   const open = { type: 'open', source: { files: [{ name: 'big.stp' }] } } as Command;
-  const p = workerPipeline({ defaults: settings, workers: 2 });
-  t.after(() => p.close());
-  const there = server(p, settings, {}, read);
-  let outcome = '';
-  const w0 = performance.now();
-  const worker = await longestStall(async () => { outcome = (await there.send(open))[0]!.outcome; });
-  assert.equal(outcome, 'done');
-  const { KernePool, oracleHere } = await import('@ncotb/kerne-workers');
-  const { Tessellation } = await import('../src/tessellation.ts');
-  const tessellation = new Tessellation({ pool: (o) => new KernePool(o) });
-  t.after(() => tessellation.dispose());
-  const here = server(createPipeline({ tessellation, workers: 2, defaults: settings, oracle: oracleHere() }),
-    settings, {}, read);
-  const w1 = performance.now();
-  let localOutcome = '';
-  const local = await longestStall(async () => {
-    const [end] = await here.send(open);
-    localOutcome = `${end!.outcome} ${JSON.stringify(end!.detail ?? null)}`;
-  });
-  assert.equal(localOutcome, 'done null');
+  const there = server(inWorker(t, settings), settings, {}, read);
+  const here = server(createPipeline({ tessellation: fakeTessellation(), workers: 2, defaults: settings }), settings,
+    {}, read);
+  const stall = async (sv: typeof here) => {
+    let outcome = '';
+    const t0 = performance.now();
+    const worst = await longestStall(async () => {
+      const [end] = await sv.send(open);
+      outcome = `${end!.outcome} ${JSON.stringify(end!.detail ?? null)}`;
+    });
+    assert.equal(outcome, 'done null');
+    return { worst, ms: performance.now() - t0 };
+  };
+  const worker = await stall(there);
+  const local = await stall(here);
   const meshes = (sv: typeof here) => [...sv.said.values()].flat().filter((e) => e.type === 'mesh').length;
   assert.ok(meshes(there) > 0);
   assert.equal(meshes(here), meshes(there));
-  t.diagnostic(`longest stall: ${worker.toFixed(1)} ms in a worker (${(w1 - w0).toFixed(0)} ms), `
-    + `${local.toFixed(1)} ms in this thread (${(performance.now() - w1).toFixed(0)} ms)`);
-  assert.ok(worker < STALL_BOUND_MS, `${worker} ms`);
-  assert.ok(local > STALL_BOUND_MS * 2, `the control: ${local} ms`);
+  t.diagnostic(`longest stall: ${worker.worst.toFixed(1)} ms in a worker (${worker.ms.toFixed(0)} ms), `
+    + `${local.worst.toFixed(1)} ms in this thread (${local.ms.toFixed(0)} ms)`);
+  assert.ok(worker.worst < STALL_BOUND_MS, `${worker.worst} ms`);
+  assert.ok(local.worst > STALL_BOUND_MS * 2, `the control: ${local.worst} ms`);
+});
+
+test('worker pipeline: its own setup (kerne-workers\' pool, the real backends, the oracle on its thread) meshes a '
+  + 'model', { skip, timeout: 300_000 }, async (t) => {
+  const settings = defaultSettings('coarse');
+  const p = workerPipeline({ defaults: settings, workers: 2 });
+  t.after(() => p.close());
+  const sv = server(p, settings, { 'as1.stp': new Uint8Array(fs.readFileSync(step)) });
+  const [end] = await sv.send({ type: 'open', source: { files: [{ name: 'as1.stp' }] } });
+  assert.equal(end!.outcome, 'done', JSON.stringify(end!.detail));
+  const meshes = sv.said.get(end!.work)!.filter((e) => e.type === 'mesh');
+  assert.ok(meshes.length > 0 && meshes.every((e) => typeof e.mesh === 'string'));
 });
 
 test('worker pipeline: Node\'s alone, so no other module of the package imports it or names a node: module', () => {

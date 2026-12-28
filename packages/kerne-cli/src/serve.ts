@@ -1,12 +1,15 @@
 // kerne-cli serve: one CAD session served to any number of kerne viewers as its clients (serve/server.ts), until
-// interrupted. Its options read here; refusals said on standard error by code (serve/refusals.ts), exit 1. See the
-// package's README.md.
+// interrupted, its work done by the host's pipeline or else serve's own in a worker thread (serve/pipeline.ts). Its
+// options read here; refusals said on standard error by code (serve/refusals.ts), exit 1. See the package's
+// README.md.
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import type { Pipeline } from '@ncotb/kerne-session';
+import type { Json, Pipeline } from '@ncotb/kerne-session';
+import { DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
+import { servePipeline } from './serve/pipeline.ts';
 import { parseUser, parseUsers, type AuthMode } from './serve/auth.ts';
 import { selfSignedCertificate } from './serve/certificate.ts';
 import { serveRefusal, type ServeRefusal } from './serve/refusals.ts';
@@ -16,8 +19,13 @@ import type { Io } from './step2json.ts';
 
 /** What a host running `serve` in its own process gives it. */
 export interface ServeRunOptions {
-  /** What does the session's work; without one, serve refuses to start (`serve.noPipeline`). */
+  /**
+   * What does the session's work, with the settings the session starts with (SessionOptions.settings); without one,
+   * serve's own (serve/pipeline.ts), made with --workers and --cache.
+   */
   pipeline?: Pipeline;
+  /** The session's starting settings, with `pipeline`. */
+  settings?: Record<string, Json>;
   /** Told the server once it listens. */
   onServing?: (server: Server) => void;
   /** Told why serve didn't start, where it didn't. */
@@ -54,6 +62,9 @@ Options:
       --upload-limit <MB>  the largest file a client may upload (default 1024)
       --upload-total <MB>  the most the uploads kept may have together (default 4 times --upload-limit)
       --blob-budget <MB>   the most memory meshes, models and exports are kept in (default a quarter of RAM)
+  -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()})
+      --cache <dir>        cache tessellations in this directory
+      --cache-size <MB>    the cache's maximum size (default ${DEFAULT_FILE_BYTES / 2 ** 20})
       --allow-host <name>  another host name clients reach the server by directly, on its port (repeatable)
       --origin <url>       the address clients use through a proxy that ends TLS, such as tailscale serve
                            (https://box.tailnet.ts.net): accepted as Origin and Host (repeatable)
@@ -78,7 +89,8 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
       'users-file': { type: 'string' }, root: { type: 'string', multiple: true }, client: { type: 'string' },
       'upload-limit': { type: 'string' }, 'upload-total': { type: 'string' }, 'blob-budget': { type: 'string' },
       'allow-host': { type: 'string', multiple: true }, origin: { type: 'string', multiple: true },
-      out: { type: 'string' }, log: { type: 'string' } } }).values;
+      out: { type: 'string' }, log: { type: 'string' }, workers: { type: 'string', short: 'j' },
+      cache: { type: 'string' }, 'cache-size': { type: 'string' } } }).values;
   } catch (e) {
     io.stderr.write(`kerne-cli serve: ${(e as Error).message}\n\n${SERVE_USAGE}`);
     return 1;
@@ -94,7 +106,7 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     }
   };
   const isText = (x: string | ServeRefusal): x is string => typeof x === 'string';
-  const megabytes = (option: 'upload-limit' | 'upload-total' | 'blob-budget', given: string | undefined):
+  const megabytes = (option: 'upload-limit' | 'upload-total' | 'blob-budget' | 'cache-size', given: string | undefined):
     number | ServeRefusal | undefined => {
     if (given === undefined) return undefined;
     const n = Number(given);
@@ -118,6 +130,12 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     origins.push(one);
   }
   if (typeof blobBudget === 'object') return no(blobBudget);
+  const cacheBytes = megabytes('cache-size', o['cache-size']);
+  if (typeof cacheBytes === 'object') return no(cacheBytes);
+  const workers = o.workers === undefined ? defaultWorkers() : Number(o.workers);
+  if (!Number.isInteger(workers) || workers < 1) {
+    return no(serveRefusal('serve.badOption', { option: 'workers', given: o.workers! }));
+  }
   for (const [option, dir] of [...(o.root ?? []).map((d) => ['root', d] as const),
     ...(o.client !== undefined ? [['client', o.client] as const] : []),
     ...(o.out !== undefined ? [['out', o.out] as const] : [])]) {
@@ -173,23 +191,28 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
   } else if (!isLoopback(host)) {
     tls = selfSignedCertificate(namesFor(host, o['allow-host'] ?? []));
   }
-  if (!opts.pipeline) return no(serveRefusal('serve.noPipeline', {}));
   if (!isLoopback(host) && auth.kind === 'none') {
     io.stderr.write(`kerne-cli serve: warning: ${host} is open to the network with no login (--password or --user)\n`);
   }
 
+  const own = opts.pipeline ? undefined : servePipeline({ workers,
+    ...(o.cache !== undefined ? { cache: o.cache } : {}), ...(cacheBytes !== undefined ? { cacheBytes } : {}) });
+  const pipeline = surfaced(opts.pipeline ?? own!.pipeline, io);
+  const settings = own ? own.defaults as unknown as Record<string, Json> : opts.settings;
   const logFile = o.log !== undefined ? fs.openSync(o.log, 'a') : undefined;
   let server: Server;
   try {
-    server = await startServer({ pipeline: opts.pipeline, host, port, ...(tls ? { tls } : {}), auth,
+    server = await startServer({ pipeline, host, port, ...(settings ? { session: { settings } } : {}),
+      ...(tls ? { tls } : {}), auth,
       roots: (o.root ?? []).map((r) => path.resolve(r)), ...(o.client !== undefined ? { client: o.client } : {}),
       ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(uploadTotal !== undefined ? { uploadTotal } : {}),
       ...(blobBudget !== undefined ? { blobBudget } : {}),
       allowHosts: o['allow-host'] ?? [], origins, ...(o.out !== undefined ? { out: o.out } : {}),
       ...(logFile !== undefined ? { log: (line: string) => fs.writeSync(logFile, `${line}\n`) } : {}),
-      info: { version: opts.version ?? '', backends: [] } });
+      info: { version: opts.version ?? '', backends: own?.backends ?? [] } });
   } catch (e) {
     if (logFile !== undefined) fs.closeSync(logFile);
+    await own?.close();
     const r = (e as { refusal?: ServeRefusal }).refusal;
     if (r) return no(r);
     throw e;
@@ -207,6 +230,32 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     process.on('SIGTERM', stop);
   });
   await server.close();
+  await own?.close();
   if (logFile !== undefined) fs.closeSync(logFile);
   return 0;
+}
+
+/** Parts tessellated at once by default, as `kerne-cli convert`'s. */
+function defaultWorkers(): number {
+  return Math.max(1, os.availableParallelism() - 1);
+}
+
+/**
+ * A pipeline whose works failing for its worker (workerPipeline's `workerLost`, `setupFailed`: the end's detail's
+ * `code`) are said on standard error too, not only to the clients: they're the server's fault, not the model's.
+ */
+function surfaced(p: Pipeline, io: Io): Pipeline {
+  return {
+    start: async (effect, host) => {
+      const r = await Promise.resolve(p.start(effect, host));
+      const d = r.detail as { code?: unknown; error?: unknown } | undefined;
+      if (r.outcome === 'failed' && (d?.code === 'workerLost' || d?.code === 'setupFailed')) {
+        const error = typeof d.error === 'string' ? d.error : '';
+        io.stderr.write(`kerne-cli serve: ${serveRefusal(d.code === 'workerLost' ? 'serve.workerLost'
+          : 'serve.setupFailed', { error }).message}\n`);
+      }
+      return r;
+    },
+    stop: (work) => p.stop(work),
+  };
 }

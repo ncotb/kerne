@@ -1,6 +1,6 @@
 // The README's usage blocks are the command's and each subcommand's --help, word for word, so they can't drift
-// apart. The one value that depends on the host (convert's default workers, the cores less one) is written in the
-// README as its rule.
+// apart. The one value that depends on the host (convert's and serve's default workers, the cores less one) is
+// written in the README as its rule.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -34,8 +34,11 @@ test('the README\'s kerne-cli usage is its --help', async () => {
   assert.equal(block('Commands'), await help(kerneCli));
 });
 
-test('the README\'s kerne-cli serve usage is its --help', async () => {
-  assert.equal(block('`kerne-cli serve`'), await help(serve));
+test('the README\'s kerne-cli serve usage is its --help, the default workers as their rule', async () => {
+  const workers = `(default ${Math.max(1, os.availableParallelism() - 1)})`;
+  const text = await help(serve);
+  assert.ok(text.includes(workers));
+  assert.equal(block('`kerne-cli serve`'), text.replace(workers, '(default: cores - 1)'));
 });
 
 test('the README\'s kerne-cli step2json usage is its --help', async () => {

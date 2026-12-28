@@ -60,19 +60,24 @@ export class MemoryBlobStore implements BlobStore {
   }
 
   /**
-   * Bytes kept under their hash (SHA-256, hex), which it returns; the same bytes kept once. With `hash` (BlobStore's:
-   * computed by the host's own code, never a client's), it isn't computed again and the bytes are kept as given.
+   * Bytes kept under their hash (SHA-256, hex), which it returns; the same bytes kept once. `hash`, where given, is
+   * trusted, never checked: only our own worker's put may give one, never anything a client sent (a wrong hash
+   * serves other bytes under it). Nothing is hashed then, and the bytes are the store's to keep (never copied, here
+   * or without it), so the caller mustn't change them.
    */
   put(bytes: Uint8Array, kind: string, hash?: string): Promise<string> {
-    return this.keep(bytes, kind, hash, false);
+    return this.store(bytes, kind, hash, false);
   }
 
-  /** As `put`, and pinned once (as by `pin`) before anything is evicted, so the put can't evict it. */
+  /**
+   * As `put`, the blob pinned once (as by `pin`) before anything is evicted, so the put can't evict it, nor a later
+   * one before it's unpinned.
+   */
   putPinned(bytes: Uint8Array, kind: string, hash?: string): Promise<string> {
-    return this.keep(bytes, kind, hash, true);
+    return this.store(bytes, kind, hash, true);
   }
 
-  private async keep(bytes: Uint8Array, kind: string, given: string | undefined, pin: boolean): Promise<string> {
+  private async store(bytes: Uint8Array, kind: string, given: string | undefined, pin: boolean): Promise<string> {
     const hash = given ?? hex(await sha256(bytes as Uint8Array<ArrayBuffer>));
     let b = this.blobs.get(hash);
     if (b) {

@@ -320,14 +320,18 @@ export async function startServer(o: ServeOptions): Promise<Server> {
           if (ended) return;
           const part = ev.type !== 'scene' && typeof ev.part === 'number' ? ev.part : undefined;
           const events = session.report(work, ev);
+          // (An event that names no blobs and isn't a scene can't have changed the hashes the state names: an export's
+          // progress, said about once a part, would else cost a rebuild of every list each time.)
           if (events.length) {
             if (part !== undefined) repinPart(part);
-            else repinAll();
+            else if (ev.type === 'scene' || ev.blobs?.length) repinAll();
           }
           broadcast(events);
           unpinFresh();
         },
-        blobs: { put: async (bytes, kind, hash) => {
+        // (Only the pipeline's puts come here, so a hash given is our own worker's: a client's bytes (an upload) are
+        // files on disk, never put, and nothing a client sends names a hash to keep bytes under.)
+        blobs: { put: async (bytes: Uint8Array, kind: string, hash?: string) => {
           const h = await blobs.putPinned(bytes, kind, hash);
           if (ended) blobs.unpin(h);
           else fresh.push(h);
@@ -357,28 +361,39 @@ export async function startServer(o: ServeOptions): Promise<Server> {
   };
 
   /**
-   * An export's file kept for its asker's user (the end's detail names its blob) until its user's next export ends
-   * or exportKeepMs pass, and written under --out; a refusal (serve.writeFailed) where the write fails.
+   * An export's files (the end's detail names its blob, and its second's, a glTF's .bin) kept for its asker's user
+   * until its user's next export ends or exportKeepMs pass, and written under --out; a refusal (serve.writeFailed)
+   * where a write fails.
    */
   const keepExport = async (user: string, detail: Json | undefined): Promise<ServeRefusal | undefined> => {
-    const d = detail as { blob?: unknown; name?: unknown } | undefined;
-    if (typeof d?.blob !== 'string') return undefined;
-    const hash = d.blob, name = typeof d.name === 'string' ? path.basename(d.name) : 'export';
-    const key = exportKey(user, hash);
-    for (const [k, e] of exports) if (e.user === user && k !== key) dropExport(k);
-    if (!exports.has(key)) {
+    const files: { hash: string; name: string }[] = [];
+    const add = (x: unknown, fallback: string) => {
+      const d = x as { blob?: unknown; name?: unknown } | null | undefined;
+      if (typeof d?.blob === 'string') files.push({ hash: d.blob,
+        name: typeof d.name === 'string' ? path.basename(d.name) : fallback });
+    };
+    add(detail, 'export');
+    add((detail as { second?: unknown } | null | undefined)?.second, 'export.bin');
+    if (!files.length) return undefined;
+    const keys = new Set(files.map((f) => exportKey(user, f.hash)));
+    for (const [k, e] of exports) if (e.user === user && !keys.has(k)) dropExport(k);
+    for (const { hash, name } of files) {
+      const key = exportKey(user, hash);
+      if (exports.has(key)) continue;
       blobs.pin(hash);
       const timer = setTimeout(() => dropExport(key), exportKeepMs);
       timer.unref();
       exports.set(key, { user, hash, name, timer });
     }
-    const b = o.out && name && !name.startsWith('.') ? blobs.get(hash) : undefined;
-    if (!b) return undefined;
-    const file = path.join(o.out!, name);
-    try {
-      await fs.promises.writeFile(file, b.bytes);
-    } catch (err) {
-      return serveRefusal('serve.writeFailed', { file, ...(nodeCode(err) ? { nodeCode: nodeCode(err)! } : {}) });
+    for (const { hash, name } of files) {
+      const b = o.out && name && !name.startsWith('.') ? blobs.get(hash) : undefined;
+      if (!b) continue;
+      const file = path.join(o.out!, name);
+      try {
+        await fs.promises.writeFile(file, b.bytes);
+      } catch (err) {
+        return serveRefusal('serve.writeFailed', { file, ...(nodeCode(err) ? { nodeCode: nodeCode(err)! } : {}) });
+      }
     }
     return undefined;
   };
