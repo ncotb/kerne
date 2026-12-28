@@ -6,10 +6,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import type { ServerMessage, SessionEvent } from '@ncotb/kerne-session';
 import { kerneCli } from '../src/cli.ts';
-import { SERVE_USAGE } from '../src/serve.ts';
-import { SERVE_REFUSAL_MESSAGES, type ServeRefusal } from '../src/serve/refusals.ts';
+import { checkoutViewer, SERVE_USAGE } from '../src/serve.ts';
+import { SERVE_REFUSAL_MESSAGES, serveRefusal, type ServeRefusal } from '../src/serve/refusals.ts';
 import type { Server } from '../src/serve/server.ts';
 import { caughtUp, connect, dir, login, request, root, same, ScriptedPipeline, server, upgrade, type Client }
   from './serve-helpers.ts';
@@ -434,8 +435,9 @@ test('serve: a work failing for the pipeline\'s worker said on standard error by
     stdin: process.stdin } as never;
   let serving!: (s: Server) => void;
   const up = new Promise<Server>((r) => { serving = r; });
-  const ran = kerneCli(['serve', '--port', '0', '--root', root], io, {}, { pipeline: p, signal: stop.signal,
-    onServing: serving });
+  // (--client given, so no notice of a viewer missing joins the lines.)
+  const ran = kerneCli(['serve', '--port', '0', '--root', root, '--client', dir], io, {}, { pipeline: p,
+    signal: stop.signal, onServing: serving });
   const s = await up;
   try {
     const a = await connect(s);
@@ -492,5 +494,69 @@ test('serve: blobs past the budget go least recently used first, never one the s
     assert.deepEqual(kept(), [3, 5, 6]);
   } finally {
     await s.close();
+  }
+});
+
+test('serve: the checkout\'s viewer found from the module\'s own place: a checkout\'s, none installed or alone',
+  () => {
+  assert.equal(checkoutViewer(), path.resolve(import.meta.dirname, '../../kerne-gui/dist'));
+  const t = fs.mkdtempSync(path.join(dir, 'tree-'));
+  const at = (...p: string[]) => {
+    fs.mkdirSync(path.join(t, ...p.slice(0, -1)), { recursive: true });
+    fs.writeFileSync(path.join(t, ...p), '{}');
+    return pathToFileURL(path.join(t, ...p)).href;
+  };
+  const checkout = at('a', 'packages', 'kerne-cli', 'src', 'serve.ts');
+  assert.equal(checkoutViewer(checkout), null, 'no kerne-gui beside it');
+  at('a', 'packages', 'kerne-gui', 'package.json');
+  assert.equal(checkoutViewer(checkout), path.join(t, 'a', 'packages', 'kerne-gui', 'dist'));
+  assert.equal(checkoutViewer(at('a', 'packages', 'kerne-cli', 'lib', 'serve.js')),
+    path.join(t, 'a', 'packages', 'kerne-gui', 'dist'));
+  at('b', 'node_modules', '@ncotb', 'kerne-gui', 'package.json');
+  assert.equal(checkoutViewer(at('b', 'node_modules', '@ncotb', 'kerne-cli', 'src', 'serve.ts')), null);
+  at('c', 'packages', 'kerne-gui', 'package.json');
+  assert.equal(checkoutViewer(at('c', 'packages', 'other', 'src', 'serve.ts')), null, 'not kerne-cli');
+});
+
+test('serve: without --client the viewer\'s build where it\'s built, else none and a notice; --client wins',
+  async () => {
+  const build = (name: string, page?: string) => {
+    const d = fs.mkdtempSync(path.join(dir, `${name}-`));
+    if (page !== undefined) fs.writeFileSync(path.join(d, 'index.html'), page);
+    return d;
+  };
+  const built = build('built', 'the default'), given = build('given', 'the given'), empty = build('empty');
+  const run = async (argv: string[], viewerDir: string | null) => {
+    let stderr = '';
+    const notices: ServeRefusal[] = [], stop = new AbortController();
+    const io = { stdout: { write: () => true }, stderr: { write: (t: string) => { stderr += t; return true; } },
+      stdin: process.stdin } as never;
+    let serving!: (s: Server) => void;
+    const up = new Promise<Server>((r) => { serving = r; });
+    const ran = kerneCli(['serve', '--port', '0', ...argv], io, {}, { pipeline: new ScriptedPipeline(),
+      signal: stop.signal, onServing: serving, onNotice: (n: ServeRefusal) => notices.push(n), viewerDir });
+    const s = await up;
+    try {
+      const r = await request(s, '/');
+      return { status: r.status, page: r.status === 200 ? new TextDecoder().decode(r.bytes) : r.body?.code, notices,
+        stderr: stderr.split('\n').filter((l) => l && !l.includes(s.url)) };
+    } finally {
+      stop.abort();
+      assert.equal(await ran, 0);
+    }
+  };
+  const said = (d: string | null) => `kerne-cli serve: ${serveRefusal('serve.noClient', { dir: d }).message}`;
+  // The default where built: served, nothing said.
+  assert.deepEqual(await run([], built), { status: 200, page: 'the default', notices: [], stderr: [] });
+  // No build there, or no checkout: serve starts with no viewer, and says so by its code.
+  for (const d of [empty, path.join(dir, 'never-made'), null]) {
+    const r = await run([], d);
+    assert.deepEqual([r.status, r.page], [404, 'serve.notFound']);
+    assert.deepEqual(r.notices.map((n) => [n.code, n.data]), [['serve.noClient', { dir: d }]]);
+    assert.deepEqual(r.stderr, [said(d)]);
+  }
+  // --client over the default, built or not.
+  for (const d of [built, empty, null]) {
+    assert.deepEqual(await run(['--client', given], d), { status: 200, page: 'the given', notices: [], stderr: [] });
   }
 });

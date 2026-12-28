@@ -428,7 +428,8 @@ Options:
       --user <name:pass>   a user who may log in (repeatable); each event names its user
       --users-file <f>     users from a file, a name:password a line
       --root <dir>         a directory clients open files from (repeatable)
-      --client <dir>       the viewer's build, served at /
+      --client <dir>       the viewer's build, served at / (default, from a checkout, its packages/kerne-gui/dist
+                           once built; else serve serves no viewer and says how to build one)
       --upload-limit <MB>  the largest file a client may upload (default 1024)
       --upload-total <MB>  the most the uploads kept may have together (default 4 times --upload-limit)
       --blob-budget <MB>   the most memory meshes, models and exports are kept in (default a quarter of RAM)
@@ -452,7 +453,7 @@ A server holds **one session** (`@ncotb/kerne-session`): one scene, its appearan
 - **Logins:** none; one password (`--password`, `--password-file`), every client the same user; or users (`--user name:pass`, `--users-file`), each event naming its user. `POST /login` sets a session cookie (HttpOnly, SameSite=Strict, Secure over https, 256 random bits, in memory only), which every other route checks (`serve.loginNeeded`); passwords are compared in constant time, and five failed logins a minute from one address are refused (`serve.rateLimited`). Opening the network without a login is allowed, and warned of.
 - **Origin and Host,** with or without a login: every request's Host must be one the server answers to (its addresses and names, `--allow-host`, or an `--origin`'s host and port; `serve.badHost`), and the WebSocket's upgrade and every request that isn't a GET must come from its own origin or exactly an `--origin` (scheme, host and port; `serve.badOrigin`), so no other page the user visits can drive it. `--allow-host` adds a name for the server itself, on its own port and scheme; `--origin` an address in front of it that isn't the server's own. Forwarded headers (`X-Forwarded-*`) are never read.
 - **Other ways to https,** beside the built-in certificate: a certificate the browsers already trust, given with `--cert` and `--key` (from [mkcert](https://github.com/FiloSottile/mkcert), a local certificate authority installed on each device, or `tailscale cert`, a real certificate for the machine's name on a tailnet); or `tailscale serve` (or another reverse proxy) ending TLS in front of the server left on loopback, its address given with `--origin` (`tailscale serve --bg 5181`, then `kerne-cli serve --origin https://<machine>.<tailnet>.ts.net`). A login's cookie is Secure where the server serves https or an `--origin` is https. Behind a proxy every client comes from the proxy's address, so the limit on failed logins (5 a minute per address) is shared by all of them.
-- **The client:** the viewer's build from `--client`, with `/session.json` (that this is a server, its version, the user logged in).
+- **The client:** the viewer's build, served at `/`, with `/session.json` (that this is a server, its version, the user logged in). `--client <dir>` names the build. Without it, `serve` run from this repository's checkout serves the checkout's `packages/kerne-gui/dist` where it holds a build (an `index.html`), found from kerne-cli's own place, not the working directory; where it holds none, or `kerne-cli` isn't run from a checkout, `serve` starts serving no viewer (`/` answers `serve.notFound`) and says so on standard error (the notice `serve.noClient`, with how to get one: `npm run build -w @ncotb/kerne-gui` and start again, or `--client`). `--client` always wins.
 - `--log` writes every event as a line of JSON, a recording of the session.
 
 ## As functions
