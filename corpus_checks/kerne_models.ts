@@ -24,7 +24,8 @@
 //   - record only, ours's faces over their patch (KerneStats.overPatch): those 1, 2 and 5 % or more over counted, each
 //     2 % or more listed.
 // Usage: node --max-old-space-size=12000 corpus_checks/kerne_models.ts [list, default test_corpus/demos.txt]
-//   WORKERS=<n> workers per backend (default 6); CPU_MS=<ms> ours's limit per part in CPU time (default 600000)
+//   each file in a child of the runner's (runner.ts: CHILDREN, MESH_WORKERS, the memory budget), whose pools have its
+//   meshing workers each; CPU_MS=<ms> ours's limit per part in CPU time (default 600000)
 //   HEAL_ON=<fixes> healing's fixes on beyond the defaults (cad-heal's names or FIX_ALIASES')
 //   PLANT=hole  each file's first part's first face ours meshes emptied in ours's result and in the chain's mesh: it
 //               must be counted failed by ours ("not in our diagnostics") and as a hole after the fallback
@@ -55,201 +56,242 @@ import { beyondRepair, defectsOf, failedCauses, failedKinds } from './kerne_caus
 import { checkHeader, corpusFiles, shortName, judgeHere, triageIn } from './corpus.ts';
 import { backendOptions, poolBuilds } from './run_as.ts';
 import { logDefaults, type CheckLogs } from './log-args.ts';
+import { addInto, type FileCheck, runFiles } from './runner.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  kerne_models: { args: ['test_corpus/demos.txt'], env: { WORKERS: '6' } },
+  kerne_models: { args: ['test_corpus/demos.txt'], env: { IDLE_MS: '0' } },
 };
 
-if (import.meta.main) {
-  const argv = logDefaults(import.meta.filename, logs);
-  const WORKERS = Number(process.env.WORKERS ?? 6);
-  /** HEAL_ON=<fixes>: fixes turned on beyond the defaults. */
-  const healOn = Object.fromEntries((process.env.HEAL_ON ?? '').split(',').filter(Boolean).flatMap((f) => {
-    if (!fixesNamed(f).length) throw new Error(`HEAL_ON: no fix named ${f}`);
-    return fixesNamed(f).map((x) => [x, true]);
-  }));
-  const CPU_MS = Number(process.env.CPU_MS ?? 600000);
-  const PLANT = process.env.PLANT ?? '';
-  const PROFILE = MESH_PROFILES.medium;
+const PLANT = process.env.PLANT ?? '';
+/** HEAL_ON=<fixes>: fixes turned on beyond the defaults. */
+const healOn = Object.fromEntries((process.env.HEAL_ON ?? '').split(',').filter(Boolean).flatMap((f) => {
+  if (!fixesNamed(f).length) throw new Error(`HEAL_ON: no fix named ${f}`);
+  return fixesNamed(f).map((x) => [x, true]);
+}));
+const CPU_MS = Number(process.env.CPU_MS ?? 600000);
+const PROFILE = MESH_PROFILES.medium;
 
-  /** A tessellator in front of another keeping each result (or error) it gave, by the request's payload's buffer. */
-  class Recorder implements Tessellator {
-    readonly results = new Map<ArrayBufferLike, TessellationResult | Error>();
-    readonly inner: Tessellator;
-    readonly countExpected?: Tessellator['countExpected'];
-    constructor(inner: Tessellator) {
-      this.inner = inner;
-      if (inner.countExpected) this.countExpected = (req) => inner.countExpected!(req);
-    }
-    get info() { return this.inner.info; }
-    get timeoutMs() { return this.inner.timeoutMs; }
-    init(opts?: Record<string, unknown>) { return this.inner.init(opts); }
-    async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void) {
-      try {
-        let r = await this.inner.tessellate(req, onProgress);
-        if (['hole', 'kept', 'turned'].includes(PLANT) && this.results.size === 0) r = emptied(r);
-        this.results.set(req.data.buffer, r);
-        return r;
-      } catch (e) {
-        this.results.set(req.data.buffer, e as Error);
-        throw e;
-      }
-    }
-    dispose() { this.inner.dispose(); }
+/** A tessellator in front of another keeping each result (or error) it gave, by the request's payload's buffer. */
+class Recorder implements Tessellator {
+  readonly results = new Map<ArrayBufferLike, TessellationResult | Error>();
+  readonly inner: Tessellator;
+  readonly countExpected?: Tessellator['countExpected'];
+  constructor(inner: Tessellator) {
+    this.inner = inner;
+    if (inner.countExpected) this.countExpected = (req) => inner.countExpected!(req);
   }
-
-  /**
-   * PLANT: the result with its first meshed face's triangles dropped (hole), said kept, turned (kept), or failed with 3
-   * triangles turned, by its cause's kind and figures (turned); a copy.
-   */
-  const planted = new Set<number>();
-  /** Faces planted over the run (a run that plants none proves nothing). */
-  let plantedFaces = 0;
-  function emptied(r: TessellationResult): TessellationResult {
-    const f = r.faces.find((x) => x.count > 0 && x.entityId !== null);
-    if (!f) return r;
-    if (!planted.has(f.entityId!)) plantedFaces++;
-    planted.add(f.entityId!);
-    if (PLANT === 'kept') {
-      return { ...r, defects: [{ entityId: f.entityId!, pastLimits: false, what: '3 triangles turned', turned: 3 }],
-        diagnostics: r.diagnostics.filter((x) => !hasCode(x, 'mesh.keptDefects')) };
-    }
-    const faces = r.faces.map((x) => (x.entityId === f.entityId ? { ...x, count: 0 } : x));
-    if (PLANT === 'turned' && r.kerne) {
-      const failed = { entityId: f.entityId!, status: 'planted', kind: 'turnedTriangles', cause: 'planted', turned: 3 };
-      return { ...r, faces, kerne: { ...r.kerne, failedFaces: [...r.kerne.failedFaces, failed] },
-        diagnostics: [...r.diagnostics, coded('warning', 'mesh.causes',
-          { causes: [{ face: f.entityId!, status: 'planted', cause: 'planted', kind: 'turnedTriangles' }] })] };
-    }
-    return { ...r, faces };
-  }
-
-  /** The scene's first part with faces (PLANT=part's). */
-  function firstWithFaces(scene: { parts: { brep?: { model: { face: { surface: ArrayLike<number> } } } }[] }): number {
-    return scene.parts.findIndex((p) => (p.brep?.model.face.surface.length ?? 0) > 0);
-  }
-
-  /**
-   * A failed face's class (a9's) by its cause's kind (tess-kerne's FaceCause by name; undefined: none given): beyond
-   * repair, boundary crossing, turned, past deflection, capped, topology or sampling.
-   */
-  function classOf(kind: string | undefined): string {
-    if (beyondRepair(kind)) return 'beyond repair';
-    switch (kind) {
-      case 'boundaryCrossing': case 'boundaryThroughPoint': return 'boundary crossing';
-      case 'turnedTriangles': return 'turned';
-      case 'pastDeflection': return 'past deflection';
-      case 'capped': return 'capped';
-      default: return 'topology or sampling';
+  get info() { return this.inner.info; }
+  get timeoutMs() { return this.inner.timeoutMs; }
+  init(opts?: Record<string, unknown>) { return this.inner.init(opts); }
+  async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void) {
+    try {
+      let r = await this.inner.tessellate(req, onProgress);
+      if (['hole', 'kept', 'turned'].includes(PLANT) && this.results.size === 0) r = emptied(r);
+      this.results.set(req.data.buffer, r);
+      return r;
+    } catch (e) {
+      this.results.set(req.data.buffer, e as Error);
+      throw e;
     }
   }
+  dispose() { this.inner.dispose(); }
+}
 
-  /** A kept face's defects classed by their numbers: turned, past deflection, capped, joined by " + "; else other. */
-  function keptClass(x: FaceDefect): string {
-    return [(x.turned ?? 0) > 0 ? 'turned' : '', (x.deviation ?? 0) > 0 ? 'past deflection' : '',
-      x.capped ? 'capped' : ''].filter(Boolean).join(' + ') || 'other';
+/**
+ * PLANT: the result with its first meshed face's triangles dropped (hole), said kept, turned (kept), or failed with 3
+ * triangles turned, by its cause's kind and figures (turned); a copy.
+ */
+const planted = new Set<number>();
+/** Faces planted in the file being run (a run that plants none proves nothing). */
+let plantedFaces = 0;
+function emptied(r: TessellationResult): TessellationResult {
+  const f = r.faces.find((x) => x.count > 0 && x.entityId !== null);
+  if (!f) return r;
+  if (!planted.has(f.entityId!)) plantedFaces++;
+  planted.add(f.entityId!);
+  if (PLANT === 'kept') {
+    return { ...r, defects: [{ entityId: f.entityId!, pastLimits: false, what: '3 triangles turned', turned: 3 }],
+      diagnostics: r.diagnostics.filter((x) => !hasCode(x, 'mesh.keptDefects')) };
   }
-
-  /** The figures a failed face's cause states (result.kerne.failedFaces), as the list's detail. */
-  function detailOf(x: KerneCauseFigures | undefined): string {
-    if (!x) return '';
-    const g = (v: number) => String(Number(v.toPrecision(3)));
-    const n = (v: number, what: string) => `${v} ${what}${v === 1 ? '' : 's'}`;
-    return [
-      x.turned !== undefined ? `${n(x.turned, 'triangle')} turned` : '',
-      x.deviation ? `${g(x.deviation.timesD)} x d` : '',
-      x.offSurface ? `${x.offSurface.kind} #${x.offSurface.id} ${g(x.offSurface.ratio)} x max(d, tol) off` : '',
-      x.foldedEdges !== undefined ? n(x.foldedEdges, 'folded edge') : '',
-      x.windingFaults !== undefined ? n(x.windingFaults, 'winding fault') : '',
-      x.capped ? `${n(x.capped.triangles, 'triangle')} at a cap of ${x.capped.cap}` : '',
-      x.thrown ? `cap ${x.thrown.cap}${x.thrown.memoryGiB !== undefined ? `, ${g(x.thrown.memoryGiB)} GiB` : ''}` : '',
-    ].filter(Boolean).join('; ');
+  const faces = r.faces.map((x) => (x.entityId === f.entityId ? { ...x, count: 0 } : x));
+  if (PLANT === 'turned' && r.kerne) {
+    const failed = { entityId: f.entityId!, status: 'planted', kind: 'turnedTriangles', cause: 'planted', turned: 3 };
+    return { ...r, faces, kerne: { ...r.kerne, failedFaces: [...r.kerne.failedFaces, failed] },
+      diagnostics: [...r.diagnostics, coded('warning', 'mesh.causes',
+        { causes: [{ face: f.entityId!, status: 'planted', cause: 'planted', kind: 'turnedTriangles' }] })] };
   }
+  return { ...r, faces };
+}
 
-  const CLASSES = ['beyond repair', 'boundary crossing', 'turned', 'past deflection', 'capped', 'topology or sampling'];
-  const PRIMITIVES = new Set(['plane', 'cylinder', 'cone', 'sphere', 'torus']);
-  /** A file's or the run's counts; `withheld` the faces withheld by the target, `held` by criterion in error. */
-  type Counts = { faces: number; ours: Map<string, number>; after: Map<string, number>; kept: Map<string, number>;
-    withheld: number; held: Map<string, number> };
-  const counts = (): Counts => ({ faces: 0, ours: new Map(), after: new Map(), kept: new Map(), withheld: 0,
-    held: new Map() });
-  /** Per surface kind: faces, failed by ours alone, holes after the fallback, kept with defects, withheld. */
-  type KindCounts = { faces: number; failed: number; holes: number; kept: number; withheld: number };
-  const byKind = new Map<string, KindCounts>();
-  const TARGET = TARGETS.manufacturing;
-  /** No criterion in error for a withheld face (a planted one; a real one would be a bug in the level's records). */
-  const NONE_IN_ERROR = 'no criterion in error';
-  const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+/** The scene's first part with faces (PLANT=part's). */
+function firstWithFaces(scene: { parts: { brep?: { model: { face: { surface: ArrayLike<number> } } } }[] }): number {
+  return scene.parts.findIndex((p) => (p.brep?.model.face.surface.length ?? 0) > 0);
+}
 
-  console.log(await checkHeader(undefined, { runner: false, backends: ['tess-kerne', 'kerne-smlib', 'kerne-occt'] }));
-  console.log(`profile medium (linear ${PROFILE.linearDeflection} mm, angular ${PROFILE.angularDeflection}), healed, `
-    + `chain ours -> SMLib -> OCCT; WORKERS=${WORKERS} CPU_MS=${CPU_MS}${PLANT ? ` PLANT=${PLANT}` : ''}`
-    + `${Object.keys(healOn).length ? ` HEAL_ON=${Object.keys(healOn).join(',')}` : ''}`);
-  const pool = (pkg: string, cls: string, cpu?: number) => new PooledTessellator(new KernePool({ ...poolBuilds(),
-    backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, ...backendOptions(pkg) },
-    workers: WORKERS, timeoutMs: 4 * 3600e3, ...(cpu ? { cpuTimeoutMs: cpu } : {}) }));
-  const kernePool = pool('tess-kerne', 'KerneTessellator', CPU_MS);
-  const ours = new Recorder(kernePool);
-  const triage = triageIn(kernePool);
-  const chain = new FallbackTessellator(ours, new FallbackTessellator(pool('kerne-smlib', 'SmlibTessellator'),
-    pool('kerne-occt', 'OcctTessellator'), { triage }), { triage });
-  await judgeHere();
-  await chain.init();
-
-  const total = counts(), perFile = new Map<string, Counts>();
-  const listed: string[] = [], keptListed: string[] = [], withheldListed: string[] = [];
-  // (Record only: tess-kerne's overPatch, the faces whose mesh is over its patch by 1 % or more, so the area excess
-  // its thin facets' tilt bound leaves shows.)
-  const over: { what: string; ratio: number; triangles: number }[] = [];
-  /** Parts the chain gives no triangles: with no faces (wireframe-only, empty) by representation, and with faces. */
-  const noFaces = new Map<string, number>(), noTriangles: string[] = [];
-  /**
-   * Parts with loose items (curve items and wire bodies' edges, point items): how many, and those whose curves or
-   * points the chain's mesh doesn't have (no backend delivered them), listed with what ours gave.
-   */
-  let looseParts = 0, curvesPlanted = 0;
-  const curvesPlantedIn = new Set<string>();
-  const looseMissing: string[] = [];
-  /** A part's loose curves (curve items, wire bodies' edges) and point items, as its model has them. */
-  function looseItems(d: BrepData): { curves: number; points: number } {
-    let curves = 0, points = 0;
-    for (let i = 0; i < d.item.kind.length; i++) {
-      const k = d.item.kind[i]!, r = d.item.ref[i]!;
-      if (k === ITEM_KIND.curve) curves++;
-      else if (k === ITEM_KIND.point) points++;
-      else if (k === ITEM_KIND.body && d.body.kind[r] === BODY_KIND.wire) curves += d.body.count[r]!;
-    }
-    return { curves, points };
+/**
+ * A failed face's class (a9's) by its cause's kind (tess-kerne's FaceCause by name; undefined: none given): beyond
+ * repair, boundary crossing, turned, past deflection, capped, topology or sampling.
+ */
+function classOf(kind: string | undefined): string {
+  if (beyondRepair(kind)) return 'beyond repair';
+  switch (kind) {
+    case 'boundaryCrossing': case 'boundaryThroughPoint': return 'boundary crossing';
+    case 'turnedTriangles': return 'turned';
+    case 'pastDeflection': return 'past deflection';
+    case 'capped': return 'capped';
+    default: return 'topology or sampling';
   }
-  /** Ours's time per part (the worker thread's CPU where the host gives it, and wall), the slowest kept for the
-   * list. */
-  const slow: { cpu: number; wall: number; what: string }[] = [];
-  let ourCpu = 0;
-  let plantMissed = 0;
-  /** Withheld faces not planted whose records, classed again, have no criterion in error: the check misreads them. */
-  let unexplained = 0;
-  for (const f of corpusFiles(argv[0] ?? 'test_corpus/demos.txt')) {
+}
+
+/** A kept face's defects classed by their numbers: turned, past deflection, capped, joined by " + "; else other. */
+function keptClass(x: FaceDefect): string {
+  return [(x.turned ?? 0) > 0 ? 'turned' : '', (x.deviation ?? 0) > 0 ? 'past deflection' : '',
+    x.capped ? 'capped' : ''].filter(Boolean).join(' + ') || 'other';
+}
+
+/** The figures a failed face's cause states (result.kerne.failedFaces), as the list's detail. */
+function detailOf(x: KerneCauseFigures | undefined): string {
+  if (!x) return '';
+  const g = (v: number) => String(Number(v.toPrecision(3)));
+  const n = (v: number, what: string) => `${v} ${what}${v === 1 ? '' : 's'}`;
+  return [
+    x.turned !== undefined ? `${n(x.turned, 'triangle')} turned` : '',
+    x.deviation ? `${g(x.deviation.timesD)} x d` : '',
+    x.offSurface ? `${x.offSurface.kind} #${x.offSurface.id} ${g(x.offSurface.ratio)} x max(d, tol) off` : '',
+    x.foldedEdges !== undefined ? n(x.foldedEdges, 'folded edge') : '',
+    x.windingFaults !== undefined ? n(x.windingFaults, 'winding fault') : '',
+    x.capped ? `${n(x.capped.triangles, 'triangle')} at a cap of ${x.capped.cap}` : '',
+    x.thrown ? `cap ${x.thrown.cap}${x.thrown.memoryGiB !== undefined ? `, ${g(x.thrown.memoryGiB)} GiB` : ''}` : '',
+  ].filter(Boolean).join('; ');
+}
+
+const CLASSES = ['beyond repair', 'boundary crossing', 'turned', 'past deflection', 'capped', 'topology or sampling'];
+const PRIMITIVES = new Set(['plane', 'cylinder', 'cone', 'sphere', 'torus']);
+/** A file's or the run's counts; `withheld` the faces withheld by the target, `held` by criterion in error. */
+type Counts = { faces: number; ours: Map<string, number>; after: Map<string, number>; kept: Map<string, number>;
+  withheld: number; held: Map<string, number> };
+const counts = (): Counts => ({ faces: 0, ours: new Map(), after: new Map(), kept: new Map(), withheld: 0,
+  held: new Map() });
+/** Per surface kind: faces, failed by ours alone, holes after the fallback, kept with defects, withheld. */
+type KindCounts = { faces: number; failed: number; holes: number; kept: number; withheld: number };
+const TARGET = TARGETS.manufacturing;
+/** No criterion in error for a withheld face (a planted one; a real one would be a bug in the level's records). */
+const NONE_IN_ERROR = 'no criterion in error';
+const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+
+/** A file's results: its counts, its lists, and what it adds to the run's tallies (merged by addInto). */
+export interface ModelsResult {
+  name: string;
+  counts: Counts;
+  /** The run's tallies (runner.ts's addInto adds them file by file). */
+  add: {
+    byKind: Map<string, KindCounts>;
+    listed: string[];
+    keptListed: string[];
+    withheldListed: string[];
+    over: { what: string; ratio: number; triangles: number }[];
+    noFaces: Map<string, number>;
+    noTriangles: string[];
+    looseParts: number;
+    curvesPlanted: number;
+    looseMissing: string[];
+    ourCpu: number;
+    plantMissed: number;
+    unexplained: number;
+    plantedFaces: number;
+  };
+  /** Ours's slowest parts in the file (the run keeps the slowest over all files: slowest). */
+  slow: { cpu: number; wall: number; what: string }[];
+}
+
+/** A part's time in ours, for the slowest list. */
+type Slow = { cpu: number; wall: number; what: string };
+/** The slowest 15 of parts in order (CPU, else wall; ties to the earlier), as the run lists them. */
+export function slowest(xs: Slow[]): Slow[] {
+  return [...xs].sort((a, b) => (b.cpu || b.wall) - (a.cpu || a.wall)).slice(0, 15);
+}
+
+/** A part's loose curves (curve items, wire bodies' edges) and point items, as its model has them. */
+function looseItems(d: BrepData): { curves: number; points: number } {
+  let curves = 0, points = 0;
+  for (let i = 0; i < d.item.kind.length; i++) {
+    const k = d.item.kind[i]!, r = d.item.ref[i]!;
+    if (k === ITEM_KIND.curve) curves++;
+    else if (k === ITEM_KIND.point) points++;
+    else if (k === ITEM_KIND.body && d.body.kind[r] === BODY_KIND.wire) curves += d.body.count[r]!;
+  }
+  return { curves, points };
+}
+
+// A child's own: its workers, ours (recorded) and the chain. Set by setup.
+let workers = 1;
+let kernePool: PooledTessellator, ours: Recorder, chain: FallbackTessellator;
+let triage: ReturnType<typeof triageIn>;
+
+/**
+ * The per-file part, in the runner's children: ours, SMLib and OCCT pools (healing's jobs in ours's), meshWorkers
+ * each.
+ */
+export const check: FileCheck<undefined, ModelsResult> = {
+  pools: (meshWorkers) => (['tess-kerne', 'kerne-smlib', 'kerne-occt'] as const)
+    .map((backend) => ({ backend, workers: meshWorkers })),
+  async setup({ meshWorkers }) {
+    workers = meshWorkers;
+    const pool = (pkg: string, cls: string, cpu?: number) => new PooledTessellator(new KernePool({ ...poolBuilds(),
+      backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, ...backendOptions(pkg) },
+      workers, timeoutMs: 4 * 3600e3, ...(cpu ? { cpuTimeoutMs: cpu } : {}) }));
+    kernePool = pool('tess-kerne', 'KerneTessellator', CPU_MS);
+    ours = new Recorder(kernePool);
+    triage = triageIn(kernePool);
+    chain = new FallbackTessellator(ours, new FallbackTessellator(pool('kerne-smlib', 'SmlibTessellator'),
+      pool('kerne-occt', 'OcctTessellator'), { triage }), { triage });
+    await judgeHere();
+    await chain.init();
+  },
+  teardown() {
+    chain.dispose();
+  },
+  async file(f, _job, ctx) {
+    const C = counts(), byKind = new Map<string, KindCounts>();
+    const listed: string[] = [], keptListed: string[] = [], withheldListed: string[] = [];
+    // (Record only: tess-kerne's overPatch, the faces whose mesh is over its patch by 1 % or more, so the area excess
+    // its thin facets' tilt bound leaves shows.)
+    const over: { what: string; ratio: number; triangles: number }[] = [];
+    /** Parts the chain gives no triangles: with no faces (wireframe-only, empty) by representation, and with faces. */
+    const noFaces = new Map<string, number>(), noTriangles: string[] = [];
+    /**
+     * Parts with loose items (curve items and wire bodies' edges, point items): how many, and those whose curves or
+     * points the chain's mesh doesn't have (no backend delivered them), listed with what ours gave.
+     */
+    let looseParts = 0, curvesPlanted = 0;
+    const curvesPlantedIn = new Set<string>();
+    const looseMissing: string[] = [];
+    /** Ours's time per part (the worker thread's CPU where the host gives it, and wall). */
+    let slow: { cpu: number; wall: number; what: string }[] = [];
+    let ourCpu = 0;
+    let plantMissed = 0;
+    /** Withheld faces not planted whose records, classed again, have no criterion in error: the check misreads them. */
+    let unexplained = 0;
+    plantedFaces = 0;
     const name = shortName(f);
     const t0 = performance.now();
-    process.stderr.write(`${name}: importing\n`);
+    ctx.progress(`${name}: importing`);
     let bytes = new Uint8Array(fs.readFileSync(f));
     if (/\.stpZ$/i.test(f)) bytes = new Uint8Array(zlib.gunzipSync(bytes));
     const { scene } = await importStep(bytes, { heal: { heal: false } });
-    await healImported(scene, { heal: { heal: true, concurrency: WORKERS, fixes: healOn,
-      healer: poolHealer(kernePool.pool, import.meta.resolve('../packages/cad-heal/src/index.ts')) } });
-    process.stderr.write(`${name}: healed, meshing ${scene.parts.filter((p) => p.brep).length} parts\n`);
+    await healImported(scene, { heal: { heal: true, concurrency: workers, fixes: healOn,
+      healer: poolHealer(kernePool.pool, import.meta.resolve('../packages/cad-heal/src/index.ts')) },
+      onProgress: (x) => ctx.progress(`${name}: healing ${x.done}/${x.total}`) });
     ours.results.clear();
     planted.clear();
-    const res = await tessellateScene(scene, chain, { target: TARGET.name, profile: 'medium', concurrency: WORKERS,
+    const res = await tessellateScene(scene, chain, { target: TARGET.name, profile: 'medium', concurrency: workers,
       triage,
       onPart: (_i, _m, done, n) => {
-        if (done % 50 === 0 || done === n) process.stderr.write(`  ${name}: ${done}/${n}\n`);
+        ctx.progress(`${name}: ${done}/${n}`);
       } });
     // (The deflections asked, as the target's records are classed again at them.)
     const asked = meshDeflections({ profile: 'medium' });
-    const C = counts();
-    perFile.set(name, C);
     for (let i = 0; i < scene.parts.length; i++) {
       const p = scene.parts[i]!;
       if (!p.brep) continue;
@@ -380,18 +422,42 @@ if (import.meta.main) {
           + `${cause.slice(0, 200)}\t${hole ? 'HOLE' : held ? 'fallback meshes it, withheld' : 'fallback meshes it'}`);
       }
     }
-    for (const [k, v] of C.ours) total.ours.set(k, (total.ours.get(k) ?? 0) + v);
-    for (const [k, v] of C.after) total.after.set(k, (total.after.get(k) ?? 0) + v);
-    for (const [k, v] of C.kept) total.kept.set(k, (total.kept.get(k) ?? 0) + v);
-    for (const [k, v] of C.held) total.held.set(k, (total.held.get(k) ?? 0) + v);
-    total.faces += C.faces, total.withheld += C.withheld;
+    slow = slowest(slow);
     const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
     process.stderr.write(`${name}: ${C.faces} faces, ours failed ${sum(C.ours)}, holes ${sum(C.after)}, `
       + `withheld ${C.withheld}, kept with defects ${sum(C.kept)}, `
       + `${((performance.now() - t0) / 1000).toFixed(0)} s\n`);
-  }
-  chain.dispose();
+    return { name, counts: C, slow, add: { byKind, listed, keptListed, withheldListed, over, noFaces, noTriangles,
+      looseParts, curvesPlanted, looseMissing, ourCpu, plantMissed, unexplained, plantedFaces } };
+  },
+};
 
+if (import.meta.main) {
+  const argv = logDefaults(import.meta.filename, logs);
+  console.log(await checkHeader(undefined, { backends: ['tess-kerne', 'kerne-smlib', 'kerne-occt'] }));
+  console.log(`profile medium (linear ${PROFILE.linearDeflection} mm, angular ${PROFILE.angularDeflection}), healed, `
+    + `chain ours -> SMLib -> OCCT; CPU_MS=${CPU_MS}${PLANT ? ` PLANT=${PLANT}` : ''}`
+    + `${Object.keys(healOn).length ? ` HEAL_ON=${Object.keys(healOn).join(',')}` : ''}`);
+  const total = counts(), perFile = new Map<string, Counts>(), failed: string[] = [];
+  const run: ModelsResult['add'] = { byKind: new Map(), listed: [], keptListed: [], withheldListed: [], over: [],
+    noFaces: new Map(), noTriangles: [], looseParts: 0, curvesPlanted: 0, looseMissing: [], ourCpu: 0, plantMissed: 0,
+    unexplained: 0, plantedFaces: 0 };
+  let slow: ModelsResult['slow'] = [];
+  const files = corpusFiles(argv[0] ?? 'test_corpus/demos.txt').map((p) => ({ path: p, job: undefined }));
+  const { children, meshWorkers } = await runFiles(import.meta.url, check, files, argv, (f, out) => {
+    if ('error' in out) {
+      failed.push(`${shortName(f)}: ${out.error.split('\n')[0]}`);
+      return;
+    }
+    const r = out.result;
+    perFile.set(r.name, r.counts);
+    addInto(total, r.counts);
+    addInto(run, r.add);
+    slow = slowest([...slow, ...r.slow]);
+  });
+  for (const l of failed) console.log(`failed: ${l}`);
+  const { byKind, listed, keptListed, withheldListed, over, noFaces, noTriangles, looseParts, curvesPlanted,
+    looseMissing, ourCpu, plantMissed, unexplained, plantedFaces } = run;
   const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
   const byClass = (m: Map<string, number>) => [...CLASSES, 'meshed by ours, missing after'].filter((k) => m.get(k))
     .map((k) => `${k} ${m.get(k)}`).join(', ') || 'none';
@@ -419,8 +485,9 @@ if (import.meta.main) {
   console.log(`\nparts with loose curves or points (curve items, wire bodies, point items): ${looseParts}; `
     + `whose curves or points no backend delivers: ${looseMissing.length}`);
   for (const l of looseMissing) console.log(`  ${l}`);
-  console.log(`\nours's time, CPU (the worker thread's) summed over parts: ${(ourCpu / 1000).toFixed(1)} s; `
-    + 'the slowest parts: CPU s, wall s, file, part, faces');
+  console.log(`\nours's time, CPU (the worker thread's) summed over parts: ${(ourCpu / 1000).toFixed(1)} s `
+    + `(${children || 1} processes x ${meshWorkers} meshing workers per backend); the slowest parts: CPU s, wall s, `
+    + 'file, part, faces');
   for (const x of slow) console.log(`  ${(x.cpu / 1000).toFixed(1)}\t${(x.wall / 1000).toFixed(1)}\t${x.what}`);
   console.log('\nper surface kind: faces, failed by ours alone, holes after the fallback, kept with defects, '
     + 'withheld');
