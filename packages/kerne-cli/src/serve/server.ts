@@ -9,7 +9,7 @@ import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { type HostRefusal, isRefused, Session, type Effect, type Json, type Pipeline, type ServerMessage,
   type SessionEvent, type SessionOptions, type WorkEvent, type WorkHost } from '@ncotb/kerne-session';
@@ -174,6 +174,29 @@ const sessionPage = (page: Buffer): Buffer => {
   return at < 0 ? page : Buffer.concat([page.subarray(0, at), Buffer.from(SESSION_META), page.subarray(at)]);
 };
 
+/** A file a source names, as a key (its upload's id, or its root and path): undefined where it names neither. */
+const fileKey = (file: Json | undefined): string | undefined => {
+  const x = file as { root?: unknown; path?: unknown; upload?: unknown } | null | undefined;
+  if (typeof x?.upload === 'string') return `upload\n${x.upload}`;
+  return typeof x?.root === 'number' && typeof x.path === 'string' ? `root\n${x.root}\n${x.path}` : undefined;
+};
+
+/** A source's files (its `files`, each a JSON value the host resolves); none where it has no list. */
+const filesOf = (source: Json | undefined): Json[] => {
+  const files = (source as { files?: unknown } | null | undefined)?.files;
+  return Array.isArray(files) ? files as Json[] : [];
+};
+
+/** Bytes' SHA-256 (hex), a slice at a time, so a large file's hash doesn't hold up the server's other work. */
+const sha256 = async (bytes: Uint8Array): Promise<string> => {
+  const h = createHash('sha256'), step = 4 * 2 ** 20;
+  for (let at = 0; at < bytes.length; at += step) {
+    h.update(bytes.subarray(at, at + step));
+    if (at + step < bytes.length) await new Promise((resolve) => setImmediate(resolve));
+  }
+  return h.digest('hex');
+};
+
 /** Whether an upload's `?name=` is a file's name: not empty, '.' or '..', with no '/', backslash or NUL. */
 const fileName = (n: string): boolean => n !== '' && n !== '.' && n !== '..' && !/[/\\\u0000]/.test(n);
 
@@ -259,6 +282,17 @@ export async function startServer(o: ServeOptions): Promise<Server> {
   const settled = () => {
     repinAll();
     releaseUploads();
+    forgetReads();
+  };
+
+  // (What each file an open read was, by fileKey: its size and SHA-256, so /source/ can say a root's file has changed
+  // on disk since. Kept while a source of the session's names the file, as uploads are.)
+  const opened = new Map<string, { size: number; sha256: string }>();
+  const forgetReads = () => {
+    if (!opened.size) return;
+    const named = new Set<string>();
+    for (const s of session.sources()) for (const f of filesOf(s)) { const k = fileKey(f); if (k) named.add(k); }
+    for (const k of opened.keys()) if (!named.has(k)) opened.delete(k);
   };
 
   /**
@@ -287,16 +321,28 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     fs.promises.rm(u.file, { force: true }).catch(() => undefined);
   };
 
-  /** A file an open's source names, read: a path in a root (checked again: the tree may have changed), an upload. */
-  const read = async (file: Json): Promise<{ name: string; bytes: Uint8Array }> => {
-    const x = file as { root?: unknown; path?: unknown; upload?: unknown } | null;
+  /**
+   * Where a file a source names is on disk, and its name: a path in a root (checked again: the tree may have changed),
+   * an upload; undefined where it's neither.
+   */
+  const locate = (file: Json): { at: string; name: string } | undefined => {
+    const x = file as { root?: unknown; path?: unknown; upload?: unknown; name?: unknown } | null;
     const at = typeof x?.upload === 'string' ? uploads.get(x.upload)?.file
       : typeof x?.root === 'number' && roots[x.root] !== undefined && typeof x.path === 'string'
         ? resolveInRoot(roots[x.root]!, x.path) : undefined;
-    if (at === undefined) throw Object.assign(new Error('no such file'), { code: 'serve.badPath' });
-    const name = typeof x?.path === 'string' ? path.posix.basename(x.path) : typeof (x as { name?: unknown }).name
-      === 'string' ? (x as { name: string }).name : 'upload';
-    return { name, bytes: new Uint8Array(await fs.promises.readFile(at)) };
+    if (at === undefined) return undefined;
+    const name = typeof x?.path === 'string' ? path.posix.basename(x.path) : typeof x?.name === 'string' ? x.name
+      : 'upload';
+    return { at, name };
+  };
+
+  /** A file a source names, read; for an open (`open`), what it read recorded for /source/. */
+  const read = async (file: Json, open = false): Promise<{ name: string; bytes: Uint8Array }> => {
+    const found = locate(file);
+    if (!found) throw Object.assign(new Error('no such file'), { code: 'serve.badPath' });
+    const bytes = new Uint8Array(await fs.promises.readFile(found.at)), key = fileKey(file);
+    if (open && key) opened.set(key, { size: bytes.length, sha256: await sha256(bytes) });
+    return { name: found.name, bytes };
   };
 
   /** A failure's detail: what was said, and a code and data where there are. */
@@ -350,7 +396,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
           else fresh.push(h);
           return h;
         } },
-        read,
+        read: (file) => read(file, e.kind === 'open'),
         shared: session.shared,
       };
       let started: Promise<{ outcome: 'done' | 'cancelled' | 'failed'; detail?: Json }>;
@@ -596,6 +642,25 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     json(res, 200, { upload: id, size: n, source: { files: [{ upload: id, ...(name !== null ? { name } : {}) }] } });
   };
 
+  /**
+   * The n-th file of the open source as it is on disk now (GET /source/<n>), as a download; `X-Kerne-Changed: 1`
+   * where its size or SHA-256 differs from what the open read. Read whole, as the open read it.
+   */
+  const source = async (res: http.ServerResponse, method: string, p: string) => {
+    const n = p.slice(8), files = filesOf(session.shared.source);
+    const file = /^(0|[1-9]\d{0,8})$/.test(n) ? files[Number(n)] : undefined;
+    const found = file === undefined ? undefined : locate(file);
+    let bytes: Buffer | undefined;
+    if (found) bytes = await fs.promises.readFile(found.at).catch(() => undefined);
+    if (!found || !bytes) { refuse(res, 404, serveRefusal('serve.notFound', { path: p })); return; }
+    const key = fileKey(file), was = key === undefined ? undefined : opened.get(key);
+    const changed = was !== undefined && (was.size !== bytes.length || was.sha256 !== await sha256(bytes));
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
+      'Content-Disposition': `attachment; filename="${found.name.replace(/[^\w.-]/g, '_')}"`,
+      'Cache-Control': 'no-store', ...(changed ? { 'X-Kerne-Changed': '1' } : {}) });
+    res.end(method === 'HEAD' ? undefined : bytes);
+  };
+
   const staticFile = (req: http.IncomingMessage, res: http.ServerResponse, pathname: string) => {
     if (!o.client) { refuse(res, 404, serveRefusal('serve.notFound', { path: pathname })); return; }
     const rel = pathname === '/' ? 'index.html' : pathname.slice(1);
@@ -687,6 +752,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       res.end(method === 'HEAD' ? undefined : b.bytes);
       return;
     }
+    if (p.startsWith('/source/')) { await source(res, method, p); return; }
     // (No service worker under a server: the viewer's build registers one whose precache would hand out its page
     // without the session tag, so registerSW.js is answered empty and the worker's own scripts not at all.)
     if (p === '/registerSW.js') {
