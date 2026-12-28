@@ -373,6 +373,73 @@ test('serve: roots listed; uploads kept under their limit and opened; the viewer
   }
 });
 
+test('serve: the viewer\'s page marked a server\'s client before its first </head>, GET and HEAD alike; other '
+  + 'files and a page without one as they are; no service worker', async () => {
+  const client = path.join(dir, 'client-meta');
+  fs.mkdirSync(client, { recursive: true });
+  const page = '<!doctype html><html><head><title>v</title></head><body><p>&lt;/head&gt;</p></head></body></html>';
+  const marked = '<!doctype html><html><head><title>v</title><meta name="kerne-session" content="1"></head>'
+    + '<body><p>&lt;/head&gt;</p></head></body></html>';
+  fs.writeFileSync(path.join(client, 'index.html'), page);
+  fs.writeFileSync(path.join(client, 'app.js'), 'const s = "</head>";');
+  const { s } = await server({ client });
+  try {
+    const text = (r: { bytes: Uint8Array }) => new TextDecoder().decode(r.bytes);
+    for (const at of ['/', '/index.html']) {
+      const got = await request(s, at), head = await request(s, at, { method: 'HEAD' });
+      assert.deepEqual([got.status, text(got), got.headers.get('cache-control')], [200, marked, 'no-cache']);
+      assert.equal(got.headers.get('content-length'), String(Buffer.byteLength(marked)));
+      assert.deepEqual([head.status, head.headers.get('content-length'), head.headers.get('cache-control'),
+        head.bytes.length], [200, String(Buffer.byteLength(marked)), 'no-cache', 0]);
+    }
+    const js = await request(s, '/app.js');
+    assert.deepEqual([js.status, text(js)], [200, 'const s = "</head>";']);
+    // No service worker, whatever the build holds: registerSW.js an empty script, the worker's scripts not found.
+    for (const f of ['registerSW.js', 'sw.js', 'workbox-1a2b.js']) fs.writeFileSync(path.join(client, f), 'x = 1;');
+    const reg = await request(s, '/registerSW.js'), regHead = await request(s, '/registerSW.js', { method: 'HEAD' });
+    assert.deepEqual([reg.status, reg.headers.get('content-type'), regHead.status], [200, 'text/javascript', 200]);
+    assert.ok(text(reg).split('\n').every((l) => l === '' || l.startsWith('//')), 'registers nothing');
+    assert.equal(regHead.headers.get('content-length'), String(reg.bytes.length));
+    for (const at of ['/sw.js', '/workbox-1a2b.js']) {
+      const r = await request(s, at);
+      assert.deepEqual([r.status, r.body?.code, r.body?.data], [404, 'serve.notFound', { path: at }]);
+    }
+    assert.equal(text(await request(s, '/')), marked);
+    fs.writeFileSync(path.join(client, 'index.html'), '<!doctype html><p>no head</p>');
+    const bare = await request(s, '/');
+    assert.deepEqual([bare.status, text(bare), bare.headers.get('content-length')],
+      [200, '<!doctype html><p>no head</p>', '29']);
+  } finally {
+    await s.close();
+  }
+});
+
+test('serve: the first open isn\'t undone; a second open\'s undo opens the first again', async () => {
+  const { s, p } = await server();
+  try {
+    const a = await connect(s);
+    const B_GLB = { files: [{ root: 0, path: 'sub/b.glb' }] };
+    a.send({ type: 'open', source: A_STP });
+    await p.next();
+    await caughtUp(a, s);
+    const none = a.send({ type: 'undo' });
+    await a.until((m) => m.type === 'refused' && m.id === none);
+    assert.deepEqual(refusals(a), [[none, 'session.nothingToUndo']]);
+    a.send({ type: 'open', source: B_GLB });
+    await p.next(2);
+    await caughtUp(a, s);
+    const back = a.send({ type: 'undo' });
+    await a.until((m) => (m.type === 'refused' && m.id === back) || events(a).filter((e) => e.type === 'opened')
+      .length === 3);
+    assert.deepEqual(refusals(a), [[none, 'session.nothingToUndo']]);
+    await p.next(3);
+    await caughtUp(a, s);
+    assert.deepEqual(events(a).flatMap((e) => (e.type === 'opened' ? [e.source] : [])), [A_STP, B_GLB, A_STP]);
+  } finally {
+    await s.close();
+  }
+});
+
 test('serve: --log writes every event as a line of JSON', async () => {
   const lines: string[] = [];
   const { s } = await server({ log: (l) => lines.push(l) });
