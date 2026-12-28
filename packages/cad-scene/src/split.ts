@@ -416,10 +416,11 @@ export function vertexFaces(r: { positions: Float32Array; indices: Uint32Array;
 }
 
 /**
- * The classes after a repair moved or added the vertices `touched` (the first `n` vertices numbered as before, every
- * vertex of a class moved with it). By topology: each touched vertex made one with the vertices at its exact position
- * in its face or one sharing a model edge with it (`neighbours`, faceNeighbours'), as the repair made them one along
- * that edge; two shells touching elsewhere stay apart. By position: made again by position.
+ * The classes after a repair touched the vertices `touched`: moved them, added them, or joined an edge at their
+ * position (the first `n` vertices numbered as before, every vertex of a class moved with it). By topology: each
+ * touched vertex made one with the vertices at its exact position in its face or one sharing a model edge with it
+ * (`neighbours`, faceNeighbours'), as the repair made them one along that edge; two shells touching elsewhere stay
+ * apart. By position: made again by position.
  */
 export function splitAfterTouch(m: SplitClasses, n: number,
   r: { positions: Float32Array; indices: Uint32Array; faces: readonly { entityId: number | null; start: number;
