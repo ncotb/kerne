@@ -560,3 +560,32 @@ test('serve: without --client the viewer\'s build where it\'s built, else none a
     assert.deepEqual(await run(['--client', given], d), { status: 200, page: 'the given', notices: [], stderr: [] });
   }
 });
+
+test('serve: an upload\'s answer is the source an open of it gives, its ?name= the name read; a bad name refused',
+  async () => {
+  const { s, p } = await server({});
+  try {
+    const send = (q: string) => request(s, `/upload${q}`, { method: 'POST', headers: { Origin: s.url },
+      body: new Uint8Array([7, 8, 9]) });
+    const named = await send(`?name=${encodeURIComponent('my part \u00e9.step')}`);
+    assert.equal(named.status, 200);
+    const id = named.body!.upload as string;
+    assert.deepEqual(named.body,
+      { upload: id, size: 3, source: { files: [{ upload: id, name: 'my part \u00e9.step' }] } });
+    // (The answer's source sent as it is: the work reads the file under the name given.)
+    const a = await connect(s);
+    a.send({ type: 'open', source: named.body!.source as never });
+    const w = await p.next();
+    assert.deepEqual(await w.host.read((w.effect.source as { files: unknown[] }).files[0] as never),
+      { name: 'my part \u00e9.step', bytes: new Uint8Array([7, 8, 9]) });
+    await a.close();
+    const bare = await send('');
+    assert.deepEqual(bare.body?.source, { files: [{ upload: bare.body!.upload }] });
+    for (const bad of ['', '.', '..', 'a/b', 'a\\b', 'a\u0000b']) {
+      const r = await send(`?name=${encodeURIComponent(bad)}`);
+      assert.deepEqual([r.status, r.body?.code, r.body?.data], [400, 'serve.badRequest', { at: 'name' }], bad);
+    }
+  } finally {
+    await s.close();
+  }
+});
