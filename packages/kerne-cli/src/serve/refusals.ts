@@ -1,5 +1,5 @@
-// serve's refusals of requests and startup: a code and data (each request's JSON body, or what standard error says),
-// and each code's one message builder.
+// serve's refusals of requests and startup, and its notices at startup: a code and data (each request's JSON body,
+// or what standard error says), and each code's one message builder.
 
 /** Each refusal's data. */
 export interface ServeRefusalData {
@@ -47,6 +47,11 @@ export interface ServeRefusalData {
   'serve.writeFailed': { file: string; nodeCode?: string };
   /** The work threw as it was started, or a command couldn't be taken: a fault of the server's, not the request's. */
   'serve.internal': Record<string, never>;
+  /**
+   * A notice, not a refusal: no --client, and no viewer's build where serve looks for one (`dir`, the checkout's
+   * packages/kerne-gui/dist; null, kerne-cli not run from a checkout), so serve starts serving no viewer.
+   */
+  'serve.noClient': { dir: string | null };
 }
 
 /** A refusal's code. */
@@ -80,6 +85,9 @@ export const SERVE_REFUSAL_MESSAGES: { [C in ServeRefusalCode]: (d: ServeRefusal
   'serve.uploadsFull': (d) => `the uploads kept would pass ${d.limit} bytes`,
   'serve.writeFailed': (d) => `can't write ${d.file}${d.nodeCode ? ` (${d.nodeCode})` : ''}`,
   'serve.internal': () => 'the server failed to take this',
+  'serve.noClient': (d) => d.dir === null ? 'no viewer served: pass --client <dir>, a build of the viewer'
+    : `no viewer served: ${d.dir} holds no build; run npm run build -w @ncotb/kerne-gui and start again, or pass `
+    + '--client <dir>',
 };
 
 /** A refusal of a code, its words made. */

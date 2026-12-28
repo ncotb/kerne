@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { Json, Pipeline } from '@ncotb/kerne-session';
 import { DEFAULT_FILE_BYTES } from '@ncotb/tess-cache';
@@ -34,6 +35,10 @@ export interface ServeRunOptions {
   signal?: AbortSignal;
   /** The version /session.json says. */
   version?: string;
+  /** Told each notice serve gives on standard error as it starts (`serve.noClient`), its code and data. */
+  onNotice?: (n: ServeRefusal) => void;
+  /** Where the viewer's build is looked for without --client (default checkoutViewer's; null, nowhere). */
+  viewerDir?: string | null;
 }
 
 /** The port by default. */
@@ -58,7 +63,8 @@ Options:
       --user <name:pass>   a user who may log in (repeatable); each event names its user
       --users-file <f>     users from a file, a name:password a line
       --root <dir>         a directory clients open files from (repeatable)
-      --client <dir>       the viewer's build, served at /
+      --client <dir>       the viewer's build, served at / (default, from a checkout, its packages/kerne-gui/dist
+                           once built; else serve serves no viewer and says how to build one)
       --upload-limit <MB>  the largest file a client may upload (default 1024)
       --upload-total <MB>  the most the uploads kept may have together (default 4 times --upload-limit)
       --blob-budget <MB>   the most memory meshes, models and exports are kept in (default a quarter of RAM)
@@ -195,6 +201,17 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     io.stderr.write(`kerne-cli serve: warning: ${host} is open to the network with no login (--password or --user)\n`);
   }
 
+  // (Without --client, the checkout's viewer where it's built; else none, said with how to get one.)
+  let client = o.client;
+  if (client === undefined) {
+    const dir = opts.viewerDir === undefined ? checkoutViewer() : opts.viewerDir;
+    if (dir !== null && fs.existsSync(path.join(dir, 'index.html'))) client = dir;
+    else {
+      const n = serveRefusal('serve.noClient', { dir });
+      opts.onNotice?.(n);
+      io.stderr.write(`kerne-cli serve: ${n.message}\n`);
+    }
+  }
   const own = opts.pipeline ? undefined : servePipeline({ workers,
     ...(o.cache !== undefined ? { cache: o.cache } : {}), ...(cacheBytes !== undefined ? { cacheBytes } : {}) });
   const pipeline = surfaced(opts.pipeline ?? own!.pipeline, io);
@@ -204,7 +221,7 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
   try {
     server = await startServer({ pipeline, host, port, ...(settings ? { session: { settings } } : {}),
       ...(tls ? { tls } : {}), auth,
-      roots: (o.root ?? []).map((r) => path.resolve(r)), ...(o.client !== undefined ? { client: o.client } : {}),
+      roots: (o.root ?? []).map((r) => path.resolve(r)), ...(client !== undefined ? { client } : {}),
       ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(uploadTotal !== undefined ? { uploadTotal } : {}),
       ...(blobBudget !== undefined ? { blobBudget } : {}),
       allowHosts: o['allow-host'] ?? [], origins, ...(o.out !== undefined ? { out: o.out } : {}),
@@ -233,6 +250,19 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
   await own?.close();
   if (logFile !== undefined) fs.closeSync(logFile);
   return 0;
+}
+
+/**
+ * The viewer's build directory in the checkout kerne-cli runs from (packages/kerne-gui/dist beside this package),
+ * whether built or not; null where this module isn't in a checkout's packages/kerne-cli (installed from npm, it's
+ * under node_modules/@ncotb). Found from `moduleUrl`, this module's, never the working directory.
+ */
+export function checkoutViewer(moduleUrl: string = import.meta.url): string | null {
+  const pkg = path.dirname(path.dirname(fileURLToPath(moduleUrl)));
+  const packages = path.dirname(pkg);
+  const gui = path.join(packages, 'kerne-gui');
+  return path.basename(pkg) === 'kerne-cli' && path.basename(packages) === 'packages'
+    && fs.existsSync(path.join(gui, 'package.json')) ? path.join(gui, 'dist') : null;
 }
 
 /** Parts tessellated at once by default, as `kerne-cli convert`'s. */
