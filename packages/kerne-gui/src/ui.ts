@@ -1009,7 +1009,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       // Read again (no copy is kept), and saved as it is now only if it's what was loaded, or once confirmed.
       let again;
       try {
-        again = await readAgain(src);
+        again = src.remote !== undefined ? await readFromServer(src) : await readAgain(src);
       } catch (e) {
         record({ op: 'save', name: src.name, how: 'unreadable' });
         say(`saving ${src.name}: ${(e as Error).message}`, true);
@@ -1021,7 +1021,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (!again.same) {
         const r = await showDialog({ key: 'sourceChanged', title: `${src.name} has changed`, error: true,
           body: [`${src.name} isn't what ` +
-          `was loaded: ${src.file ? 'the file has changed on disk' : 'the server now gives another file'} since ` +
+          `was loaded: ${src.file ? 'the file has changed on disk' : src.remote !== undefined
+            ? 'the file has changed on the server\'s disk' : 'the server now gives another file'} since ` +
           '(another size or SHA-256). The model shown is the one loaded; saving writes the file as it is now.'],
           buttons: [{ label: 'Save anyway', value: 'save' }, { label: 'Cancel', value: 'cancel', primary: true }] });
         if (r.button !== 'save') {
@@ -1414,6 +1415,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ? f.path.split('/').pop()! : typeof f?.name === 'string' ? f.name : '')).filter(Boolean);
     return { name: names.find((n) => formatOf(n)) ?? names[0] ?? 'model', size: 0, sha256: '', remote: source,
       ...(typeof s.subtree === 'string' ? { subtree: s.subtree } : {}) };
+  };
+  // A client's Save original...: the open source's file of the model's name as its server has it now
+  // (`GET source/<n>`), which says by a header whether it's still what the open read.
+  const readFromServer = async (src: Source): Promise<{ bytes: ArrayBuffer; same: boolean }> => {
+    const files = (src.remote as { files?: { path?: unknown; name?: unknown }[] } | null)?.files;
+    const named = (Array.isArray(files) ? files : []).findIndex((f) => (typeof f?.path === 'string'
+      ? f.path.split('/').pop() : f?.name) === src.name);
+    const r = await fetch(new URL(`source/${Math.max(0, named)}`, document.baseURI));
+    if (!r.ok) throw new OpenError('unreadable', `the server no longer has ${src.name} (${r.status})`);
+    return { bytes: await r.arrayBuffer(), same: r.headers.get('X-Kerne-Changed') !== '1' };
   };
   // A client's export: asked of the server (an `export` command), its progress and end told by the session's
   // events of that work, its file then fetched (`GET export/<hash>`: this user's alone) with what it said.
@@ -1897,7 +1908,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // Save... saves the file of the model shown (a load that fails before showing its model leaves the last one).
     saving = last;
     // (A server's file isn't the page's to save.)
-    saveControl?.enable(!!saving && !remote);
+    saveControl?.enable(!!saving);
     exportControl?.enable(!!saving);
     for (const c of appearanceControls) c.enable(!!saving);
     screenshotControl?.enable(!!saving);

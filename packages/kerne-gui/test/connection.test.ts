@@ -254,6 +254,9 @@ test('ModelWants: a part\'s model is asked for once per load, by the blob its ev
   assert.equal(w.want(1, 1), undefined);
   assert.equal(w.want(2, 0), 'cc');
   assert.equal(w.want(3, 0), undefined);
+  // (The same part and blob under another load: that load's own asking.)
+  w.named(3, 0, 'aa');
+  assert.equal(w.want(3, 0), 'aa');
   // (Its model made again, another blob: asked again.)
   w.named(1, 0, 'dd');
   assert.equal(w.want(1, 0), 'dd');

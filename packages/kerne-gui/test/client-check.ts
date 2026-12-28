@@ -190,6 +190,39 @@ try {
   await until(b, '(and hidden, the page\'s own)', OVERRIDES, [{ path: NUT, hidden: true }]);
   const shown = await b.evaluate(exportIt(true)) as { nodes: number };
   expect('exported as shown, the page\'s own hidden part is left out', shown.nodes, whole.nodes - 1);
+  // Save original...: the open source's file, from the server; one changed on its disk since is said and asked.
+  const saveIt = (answer: string) => `(async () => {
+    let written;
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({
+      write: async (d) => { written = new Uint8Array(await d.arrayBuffer()); }, close: async () => {} }) });
+    const open = () => document.querySelector('dialog.cv-dialog[open]');
+    const before = open() ? open().dataset.key : null;
+    const save = ui.controls().find((c) => c.key === 'Save original...');
+    const done = save.getValue().call(save.object);
+    let title = null;
+    const asked = () => document.querySelector('dialog.cv-dialog[open][data-key=sourceChanged]');
+    for (let t = 0; t < ${answer === 'ok' ? 20 : 200} && !asked(); t++) {
+      await new Promise((res) => setTimeout(res, 50));
+    }
+    if (asked()) {
+      title = asked().dataset.key;
+      asked().querySelector('button[value=${answer}]').click();
+    } else if (${answer !== 'ok'}) return { before, open: open() ? open().dataset.key : null };
+    await done;
+    return { title, written: written ? written.length : null, how: ui.outcomes().at(-1).how };
+  })()`;
+  const file = path.join(dir, 'models', 'as1.stp'), size = fs.statSync(file).size;
+  expect('Save original is offered', await a.evaluate(
+    `ui.controls().find((c) => c.key === 'Save original...')._disabled`), false);
+  expect('Save original saves the server\'s file', await a.evaluate(saveIt('ok')),
+    { title: null, written: size, how: 'saved' });
+  fs.appendFileSync(file, '\n');
+  await front(a);
+  expect('one changed on the server\'s disk is said: not saved', await a.evaluate(saveIt('cancel')),
+    { title: 'sourceChanged', written: null, how: 'notSaved' });
+  await front(b);
+  expect('or saved as it is now', await b.evaluate(saveIt('save')),
+    { title: 'sourceChanged', written: size + 1, how: 'saved' });
   expect('no error in either page\'s console', consoles, []);
   // The server gone: both pages say so.
   server.kill();
