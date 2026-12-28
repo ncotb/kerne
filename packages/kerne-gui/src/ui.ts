@@ -958,8 +958,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     } catch (e) {
       return failed('a file', e);
     }
-    return openFiles(files);
-  } }, 'open').name('Open file...').enable(!client);
+    return remote ? uploadFiles(files) : openFiles(files);
+  } }, 'open').name('Open file...');
   // One node of a file's tree alone (Source.subtree): its tree path asked first (the last one offered again), then the
   // file picked.
   let lastFileSubtree = '';
@@ -977,8 +977,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     } catch (e) {
       return failed('a file', e);
     }
-    return openFiles(files, undefined, path);
-  } }, 'openSubtree').name('Open File Subtree...').enable(!client);
+    return remote ? uploadFiles(files, path) : openFiles(files, undefined, path);
+  } }, 'openSubtree').name('Open File Subtree...');
   // What was typed is shown again next time; what's loaded (and recorded) is the URL it names.
   let lastTyped = '', lastSubtree = '';
   file.add({ load: async () => {
@@ -2254,6 +2254,30 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (!r.ok) throw new Error(`the server's files can't be listed (${r.status})`);
     return ((await r.json()) as { roots: ServerRoot[] }).roots;
   };
+  // A client's own files: each sent to the server (`POST upload`, named), then opened there for everyone, the first
+  // with a format the model and the rest what it refers to, as the server's answers name them.
+  const uploadFiles = async (files: File[], subtree?: string) => {
+    if (!files.length) return;
+    const what = files.map((f) => f.name).join(', ');
+    say(`uploading ${what}...`);
+    try {
+      const entries: Json[] = [];
+      for (const f of files) {
+        const r = await fetch(new URL(`upload?name=${encodeURIComponent(f.name)}`, document.baseURI),
+          { method: 'POST', body: f });
+        const body = await r.json().catch(() => undefined) as { source?: { files?: Json[] }; message?: string }
+          | undefined;
+        const entry = r.ok ? body?.source?.files?.[0] : undefined;
+        if (entry === undefined) throw new Error(body?.message ?? `the server refused the upload (${r.status})`);
+        entries.push(entry);
+      }
+      if (!session.send({ type: 'open', source: { files: entries, ...(subtree ? { subtree } : {}) } })) {
+        throw new Error('the server can\'t be reached');
+      }
+    } catch (e) {
+      failed(what, e);
+    }
+  };
   // Load, for a server's client: one of the server's files, named as its root and path, opened for everyone.
   let lastServerFile = '';
   const loadFromServer = async () => {
@@ -2881,8 +2905,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
-    // (A server's client opens the server's files.)
-    if (client) return;
     const dropped = [...e.dataTransfer?.files ?? []];
     const items = [...e.dataTransfer?.items ?? []].filter((i) => i.kind === 'file') as (DataTransferItem &
       { getAsFileSystemHandle?(): Promise<FileSystemHandle | null> })[];
@@ -2896,7 +2918,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       } catch {
         // (As dropped.)
       }
-      await openFiles(files);
+      await (remote ? uploadFiles(files) : openFiles(files));
     })();
   });
 
