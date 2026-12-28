@@ -416,6 +416,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hooks.onEvent?.({ type: 'status', text, error });
   };
   let last: Source | undefined;
+  // The source an undo or a redo of an open is opening again, until its model shows (or it fails); and the source of
+  // the model shown.
+  let reopening: Source | undefined;
+  let shownSource: Source | undefined;
   viewer.onStatus = (text) => say(text);
 
   // With ?check in the address, what happened goes into the body's data-report for the browser check
@@ -872,6 +876,18 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       return r;
     } catch (e) {
       failed(what, e);
+      if (reopening && reopening === last) {
+        // An undo's or a redo's open that gave no model: the model still shown told to the session as opened, so it
+        // and the view agree again (the step can be tried again: it's the undo of this open).
+        reopening = undefined;
+        session.failed();
+        const nodes = viewer.nodes;
+        if (shownSource && nodes) {
+          last = shownSource;
+          session.opened(shownSource, nodes.overrides().map(({ path, ...o }): OverrideChange => [path, o]));
+          stepControls();
+        }
+      }
       report({ error: (e as Error).message, errorCode: openErrorCode(e) });
       hooks.onEvent?.({ type: 'loaded', report: { error: (e as Error).message } });
       return { error: (e as Error).message };
@@ -1335,7 +1351,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // says so and an undo brings both back; `drafts`: the nodes (by path) a change shown without the session (a
   // slider being dragged) has touched.
   const plain = (x: unknown) => JSON.parse(JSON.stringify(x)) as Record<string, Json>;
-  const session = new LocalSession(plain(settings), plain(viewer.edgeDetection));
+  const session = new LocalSession<Source>(plain(settings), plain(viewer.edgeDetection));
   let sending = false, clearing = false;
   const drafts = new Set<string>();
   /** The settings as they stand told to the session: after a control is set, and before they're used. */
@@ -1823,7 +1839,24 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       restoreNodes();
       anchorTree();
     } else {
-      session.opened(nodes.overrides().map(({ path, ...o }) => [path, o]));
+      const own = nodes.overrides().map(({ path, ...o }): OverrideChange => [path, o]);
+      if (reopening && reopening === last) {
+        // Opened again by an undo or a redo: the session's overrides and selection are what the open began with
+        // (those restored, else the file's own, as it first opened).
+        reopening = undefined;
+        const restored = session.shared.restored;
+        session.reopened(own);
+        if (restored) {
+          nodes.setOverrides([]);
+          nodes.applyChanges([...session.shared.overrides] as [string, AppearanceOverride][]);
+          appearanceShown();
+          showSelection([...session.shared.selection].flatMap((p) => nodes.find(p) ?? []), 'api', true);
+        }
+      } else if (last) {
+        reopening = undefined;
+        session.opened(last, own);
+      }
+      shownSource = last;
       resetPlanes();
     }
     stepControls();
@@ -2046,6 +2079,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   /** What the session says: overrides made on the model; a selection not this page's own doing shown. */
   session.onEvent = (ev) => {
     const model = panel?.model;
+    // An open undone or redone: its source opened again (its model's coming told in viewer.onModel).
+    if (ev.type === 'opened' && ev.undone) {
+      const src = session.sourceOf(ev.source);
+      if (src) {
+        reopening = src;
+        void open(async () => src, src.name);
+      }
+    }
     if (ev.type === 'appearance' && model) {
       highlighter.clear();
       model.applyChanges(ev.changes as [string, AppearanceOverride | null][]);

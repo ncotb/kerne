@@ -19,6 +19,11 @@ export interface SessionOptions {
    * an open then empties both stacks, so no undo reaches back past it.
    */
   undoOpen?: boolean;
+  /**
+   * False: the first open (with nothing open before it) isn't undone, and empties the stacks as an open not undone
+   * does: for a host with no empty state to go back to. Default true.
+   */
+  undoFirstOpen?: boolean;
   /** The settings the session starts with (a host's defaults): there before any command, so not undone. */
   settings?: Record<string, Json>;
   /** Edge detection's values the session starts with, as its settings. */
@@ -60,12 +65,14 @@ export class Session {
   private readonly digestEvery: number;
   private readonly undoDepth: number;
   private readonly undoOpen: boolean;
+  private readonly undoFirstOpen: boolean;
   private readonly checkOpen: ((source: Json) => HostRefusal | undefined) | undefined;
 
   constructor(options: SessionOptions = {}) {
     this.digestEvery = options.digestEvery ?? 64;
     this.undoDepth = options.undoDepth ?? 1000;
     this.undoOpen = options.undoOpen ?? true;
+    this.undoFirstOpen = options.undoFirstOpen ?? true;
     this.checkOpen = options.checkOpen;
     this.shared.detection = options.detection ?? null;
     for (const [k, v] of Object.entries(options.settings ?? {})) if (v !== null) this.shared.settings.set(k, v);
@@ -199,7 +206,7 @@ export class Session {
         if (bad) return bad;
         const stop = this.preempt(cmd.type, by, out);
         if (stop) return stop;
-        if (this.undoOpen) {
+        if (this.undoOpen && (s.source !== undefined || this.undoFirstOpen)) {
           this.push({ kind: 'open', after: cmd.source, before: s.source === undefined ? undefined
             : { source: s.source, overrides: [...s.overrides], selection: [...s.selection] } });
         } else {

@@ -309,6 +309,30 @@ test('a host that can\'t undo an open: both stacks emptied by one', () => {
   assert.ok(isRefusal(session.command('a', { type: 'redo' }), 'session.nothingToRedo'));
 });
 
+test('a host with no empty state: the first open isn\'t undone and empties the stacks, later opens are', () => {
+  const { send, s, session } = one({ undoFirstOpen: false });
+  send({ type: 'settings', changes: { p: 1 } });
+  send({ type: 'open', source: 'f' });
+  assert.deepEqual({ ...s.stacks }, { undo: null, redo: null });
+  assert.ok(isRefusal(session.command('a', { type: 'undo' }), 'session.nothingToUndo'));
+  send({ type: 'appearance', changes: [['p', { hidden: true }]] });
+  send({ type: 'open', source: 'g' });
+  assert.deepEqual({ ...s.stacks }, { undo: 'open', redo: null });
+  const back = send({ type: 'undo' }).events.find((e) => e.type === 'opened');
+  assert.ok(back && back.type === 'opened');
+  assert.equal(back.source, 'f');
+  assert.deepEqual(back.restore, { overrides: [['p', { hidden: true }]], selection: [] });
+  assert.equal(s.source, 'f');
+  // (Past the appearance change, nothing: the first open stays.)
+  send({ type: 'undo' });
+  assert.deepEqual({ ...s.stacks }, { undo: null, redo: 'appearance' });
+  assert.equal(s.source, 'f');
+  // (With the default, the first open is undone: its work still under way stopped, the session closed.)
+  const all = one();
+  all.send({ type: 'open', source: 'f' });
+  assert.deepEqual(all.types(all.send({ type: 'undo' })), ['ended', 'closed']);
+});
+
 test('the host\'s check of a source: its refusal, nothing changed; not asked again by an undo', () => {
   const asked: unknown[] = [];
   const { send, s, session } = one({ checkOpen: (source: unknown) => {
