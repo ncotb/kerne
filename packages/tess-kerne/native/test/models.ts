@@ -4547,6 +4547,22 @@ export const poleSeamB = (): BrepBuilder => cut('trj4-pole-seam-b.cbr');
  */
 export const poleVertex = (): BrepBuilder => cut('firetherm-pole-vertex.cbr');
 /**
+ * ftc-23511-decode's #154195 faces #843866, #843873, #843909 and #843971 (B-splines whose row collapses to a point,
+ * edges 6 to 16 um long running into it) with their neighbours, healed: each pole's run of loop points at several
+ * points in 3D.
+ */
+export const poleRunFtc = (): BrepBuilder => cut('ftc-pole-run.cbr');
+/**
+ * race-car's #173136 torus #1078955 (its apex row a pole) with its neighbours, healed: two edges' samples at one
+ * (u, v) on the row, 5e-5 mm apart in 3D.
+ */
+export const poleRunTori = (): BrepBuilder => cut('race-car-pole-run-torus.cbr');
+/**
+ * race-car's #172878 sphere #1063635 with its neighbours, healed: a meridian without a p-curve through its south
+ * pole, its sample 0.12 mm past the pole after one at it.
+ */
+export const poleRunSphere = (): BrepBuilder => cut('race-car-pole-run-sphere.cbr');
+/**
  * bug24594 #13's cylinder #49 (radius 5), healed, alone: a thread's band between a circle and a loop of V notches
  * (each one edge down one flank's helix and up the next's, 4.8 radians round), no line along the axis crossing it
  * once; a line leaning with the helices crosses the band 13.5 radians round. Its area r times its loop's in (u, v),
@@ -4797,7 +4813,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   curlCut, pinchCut, ribbonCut, retryBoundaryCut, looseEdgesCut, oneLooseEdgeCut, seamEdgePairCut, junctionCuspCut,
   junctionCuspReversed,
   junctionCuspFaceTolerance, looseFaceCut, crossingMendedLmp1, crossingMendedVw, lmp1Slivers, slitCut, poleLoopsCut,
-  spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, widthStrip, widthCylinder,
+  spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, poleRunFtc,
+  poleRunTori, poleRunSphere, widthStrip, widthCylinder,
   seamTurnOver,
   seamTurnUnder, seamTurnClosingOver, seamTurnClosingUnder,
   spikePlane: () => spikePlane(), spikePlaneFar: () => spikePlane(0.02),

@@ -480,7 +480,7 @@ struct FaceMesh {
   std::vector<cadgeom::Vec2> uv;
   /**
    * Of `points`, the boundary's (edge samples, first) and those lifted from the mesher's (u, v) (after them, each
-   * exactly the surface's point there); past liftedPoints the copies and fans' poles.
+   * exactly the surface's point there); past liftedPoints the copies, fans' poles and the points fans close over.
    */
   size_t boundaryPoints = 0, liftedPoints = 0;
   /**
