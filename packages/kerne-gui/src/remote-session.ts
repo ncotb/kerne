@@ -144,3 +144,16 @@ export class RemoteSession {
   /** As LocalSession's (opened). */
   failed(): void {}
 }
+
+/**
+ * Who is connected to a session, for the status line: how many clients, and where they aren't all one user, each
+ * user's name (with its count where it has several), names in order.
+ */
+export function connectedText(clients: ReadonlyMap<string, string>): string {
+  const users = new Map<string, number>();
+  for (const user of clients.values()) users.set(user, (users.get(user) ?? 0) + 1);
+  const names = [...users.keys()].sort();
+  const who = names.length > 1 ? `: ${names.map((u) => (users.get(u)! > 1 ? `${u} (${users.get(u)})` : u)).join(', ')}`
+    : '';
+  return `${clients.size} connected${who}`;
+}

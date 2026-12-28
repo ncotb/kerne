@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { digest, Session, type Command, type Json, type ServerMessage, type SessionEvent }
   from '@ncotb/kerne-session';
-import { RemoteSession } from '../src/remote-session.ts';
+import { connectedText, RemoteSession } from '../src/remote-session.ts';
 
 /** A real session as the server, one page joined to it through a link whose messages the test passes by hand. */
 function served(settings: Record<string, Json> = {}) {
@@ -151,4 +151,10 @@ test('a session\'s client: a join starts from nothing, so what the session no lo
   t.welcome('a');
   assert.equal(t.page.shared.source, undefined);
   assert.equal(digest(t.page.shared), digest(t.session.shared));
+});
+
+test('connectedText: how many are connected, and who where they are several users', () => {
+  assert.equal(connectedText(new Map([['a', 'u']])), '1 connected');
+  assert.equal(connectedText(new Map([['a', 'u'], ['b', 'u'], ['c', 'u']])), '3 connected');
+  assert.equal(connectedText(new Map([['a', 'zoe'], ['b', 'amy'], ['c', 'zoe']])), '3 connected: amy, zoe (2)');
 });

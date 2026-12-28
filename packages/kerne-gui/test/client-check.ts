@@ -85,6 +85,8 @@ try {
   await chrome.send('Runtime.enable', {}, b.sessionId);
   await until(b, 'a page joining is shown the scene', shows('as1.stp'), true);
   expect('the same triangles', await b.evaluate('viewer.stats().triangles'), triangles);
+  expect('both pages are connected', await b.evaluate('ui.remote.connected().length'), 2);
+  await until(a, 'the first page is told so', `document.getElementById('status').textContent`, '2 connected');
   // The selection is everyone's, shown when the server says so.
   // A part's B-rep model: not held until something reads it, then fetched, for that page alone.
   const HELD = 'viewer.graph.scene.parts.flatMap((p, i) => viewer.graph.modelOf(i) ? [i] : [])';

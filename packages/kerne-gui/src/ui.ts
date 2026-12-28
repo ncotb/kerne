@@ -55,7 +55,7 @@ import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
 import { LocalSession } from './session-host.ts';
-import { RemoteSession, type LinkState } from './remote-session.ts';
+import { connectedText, RemoteSession, type LinkState } from './remote-session.ts';
 import { OwnLayer, type LayerChange } from './override-layers.ts';
 import type { FromConnection, ToConnection } from './connection.ts';
 import { sameJson, type Json, type OverrideChange } from '@ncotb/kerne-session';
@@ -225,10 +225,11 @@ export interface Ui {
   onSource?: (src: Source) => void;
   /**
    * A server's session, where the page is its client (kerne-cli serve): how the connection stands, the number of the
-   * session's last event here, the files the server offers (its roots'), and a source of the server's opened for
-   * everyone (an `open` command: false where it couldn't be sent).
+   * session's last event here, the users of the clients connected (one each), the files the server offers (its roots'),
+   * and a source of the server's opened for everyone (an `open` command: false where it couldn't be sent).
    */
-  remote?: { state(): LinkState; seq(): number; roots(): Promise<ServerRoot[]>; open(source: Json): boolean };
+  remote?: { state(): LinkState; seq(): number; connected(): string[]; roots(): Promise<ServerRoot[]>;
+    open(source: Json): boolean };
   /** About's Reload (set by the automation layer; else a plain reload). */
   reload?: () => void;
   /** The controls (for the recorder, recorder.ts, and replay). */
@@ -2216,6 +2217,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   /** What the session says: overrides made on the model; a selection not this page's own doing shown. */
   session.onEvent = (ev) => {
     const model = panel?.model;
+    // (Another client come or gone: who is connected, said.)
+    if (remote && (ev.type === 'joined' || ev.type === 'left') && ev.client !== remote.client) {
+      say(connectedText(session.shared.clients));
+    }
     // An open undone or redone: its source opened again (its model's coming told in viewer.onModel).
     // (A server's client opens whatever the session does, whoever asked.)
     if (ev.type === 'opened' && (remote || ev.undone)) {
@@ -2453,7 +2458,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (r.button === 'select' && r.input) ui.selectByIds(r.input);
   };
   const ui: Ui = {
-    ...(remote ? { remote: { state: () => remote.state, seq: () => remote.seq, roots: serverRoots,
+    ...(remote ? { remote: { state: () => remote.state, seq: () => remote.seq,
+      connected: () => [...session.shared.clients.values()].sort(), roots: serverRoots,
       open: (source: Json) => session.send({ type: 'open', source }) } } : {}),
     updates,
     panel: () => panel,
