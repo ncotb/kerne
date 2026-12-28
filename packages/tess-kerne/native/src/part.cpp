@@ -3165,6 +3165,7 @@ struct PartMesher::Impl {
     out.againstSense = fb.againstSense;
     out.loosened = f < static_cast<int>(loosened.size()) && loosened[f];
     out.holesOnly = fb.holesOnly;
+    out.segmentCut = fb.segmentCut, out.cutDisagreements = fb.cutDisagreements;
     out.foldsRepaired = fb.foldsRepaired;
     out.offSurface = fb.offSurface, out.offSurfaceWithin = fb.offSurfaceWithin;
     out.offSurfaceEdge = fb.offSurfaceEdge, out.offSurfaceVertex = fb.offSurfaceVertex;

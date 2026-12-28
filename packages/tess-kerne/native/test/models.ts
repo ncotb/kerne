@@ -981,6 +981,88 @@ export function threadBand(): BrepBuilder {
   return b;
 }
 
+/**
+ * A band of a cylinder (radius 5) between two loops that wind round it once, each given by its corners in (u, z),
+ * straight between them in (u, z) (polyline edges on the cylinder, samples 0.02 apart), the last a period from the
+ * first: the lower running +u (the face above it, the outer loop), the upper -u (the face below), or the lower the
+ * circle z = 0. Each straight run in `pieces` edges, so no use spans half the band's height. For the segment cut:
+ * loops that every iso-line crosses more than once and no leaning line once each. `transposed`: the surface a rational
+ * B-spline tube (z -1 to 21) closed in v instead, u along the axis, its sense false (Su x Sv points into the axis), so
+ * the period and the cut are v's.
+ */
+function windingBand(lower: number[][] | 'circle', upper: number[][], pieces: number, transposed = false):
+  BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 0.001 });
+  const r = 5, at = (u: number, z: number) => [r * Math.cos(u), r * Math.sin(u), z];
+  const loop = (corners: number[][]) => {
+    const first = b.addVertex({ point: at(corners[0]![0]!, corners[0]![1]!) });
+    let start = first;
+    const coedges: { edge: number; orientation: 'forward' }[] = [];
+    for (let i = 0; i + 1 < corners.length; i++) {
+      const [u0, z0] = corners[i]!, [u1, z1] = corners[i + 1]!;
+      for (let k = 0; k < pieces; k++) {
+        const t0 = k / pieces, t1 = (k + 1) / pieces, last = i + 2 === corners.length && k + 1 === pieces;
+        const ua = u0! + (u1! - u0!) * t0, za = z0! + (z1! - z0!) * t0;
+        const ub = u0! + (u1! - u0!) * t1, zb = z0! + (z1! - z0!) * t1;
+        const n = Math.max(1, Math.ceil(Math.max(Math.abs(ub - ua), Math.abs(zb - za)) / 0.02));
+        const points: number[][] = [];
+        for (let j = 0; j <= n; j++) points.push(at(ua + ((ub - ua) * j) / n, za + ((zb - za) * j) / n));
+        const end = last ? first : b.addVertex({ point: points[n]! });
+        coedges.push({ edge: b.addEdge({ curve: b.addCurve({ kind: 'polyline', points }), start, end, sameSense: true,
+          range: [0, n] }), orientation: 'forward' });
+        start = end;
+      }
+    }
+    return coedges;
+  };
+  let bottom;
+  if (lower === 'circle') {
+    const v0 = b.addVertex({ point: [r, 0, 0] });
+    bottom = [{ edge: b.addEdge({ curve: b.addCurve({ kind: 'circle', position: AXIS, radius: r }), start: v0,
+      end: v0, sameSense: true }), orientation: 'forward' as const }];
+  } else bottom = loop(lower);
+  const surface = transposed ? b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 2, uKnots: [0, 1],
+    vKnots: [0, 1, 2, 3, 4], uMultiplicities: [2, 2], vMultiplicities: [3, 2, 2, 2, 3],
+    poles: [-1, 21].map((z) => CIRCLE9.xy.map(([x, y]) => [r * x!, r * y!, z])),
+    weights: [0, 1].map(() => CIRCLE9.w), uClosed: false, vClosed: true, selfIntersect: false, form: 'unspecified' })
+    : b.addSurface({ kind: 'cylinder', position: AXIS, radius: r });
+  sheet(b, b.addFace({ surface, sameSense: !transposed,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: bottom },
+      { kind: 'edge', bound: 'inner', sense: true, coedges: loop(upper) }] }));
+  return b;
+}
+
+/**
+ * A thread's helix (the ftc's class): the circle z = 0, and above it a loop down a helix of 6 turns from z = 20 to
+ * z = 2 and up one of 7 back, 4 edges each: an iso-line crosses it 13 times, a leaning line once only at slopes
+ * du / dz between -14 pi / 18 and -12 pi / 18, past the leaning grid's 4 periods over the height. Its area
+ * r (2 pi) (the upper loop's mean height 11) = 110 pi.
+ */
+export const segmentHelix = (): BrepBuilder => windingBand('circle', [[0, 20], [12 * Math.PI, 2],
+  [-2 * Math.PI, 20]], 4);
+/**
+ * Helices of opposite hands in bands apart (ftc #849041's shape): below, up 6 turns from z = 0 to 2 and down 7, a
+ * line crossing it once at du / dz between -7 pi and -6 pi; above, down 6 from z = 14 to 2.5 and up 7, between
+ * -14 pi / 11.5 and -12 pi / 11.5: no slope for both. Its area r (2 pi) (8.25 - 1) = 72.5 pi.
+ */
+export const segmentHands = (): BrepBuilder => windingBand([[0, 0], [-12 * Math.PI, 2], [2 * Math.PI, 0]],
+  [[0, 14], [12 * Math.PI, 2.5], [-2 * Math.PI, 14]], 2);
+/**
+ * Both loops turning back in u (a thread's run-out, ftc's 17-use loops' class): below, 6 steps each forward 3 +
+ * pi / 3 rising z 0 to 1 and back 3 falling to 0 (forward runs one another's parallels, back runs too, meeting only at
+ * their ends: they cross nowhere); above, the same mirrored in z about 2.5 and run the other way, z 4 to 5. Every
+ * iso-line crosses each 3 times or more; a leaning line crosses the lower once at du / dz between 3 and 3 + pi / 3,
+ * the upper between their negatives. `drop` lowers the upper loop by it: 3.5 puts it across the lower (z 0.5 to 1.5),
+ * the two loops crossing each other in (u, v). Its area r (2 pi) (4.5 - 0.5) = 40 pi.
+ */
+export function segmentWavy(drop = 0, transposed = false): BrepBuilder {
+  const d = Math.PI / 3, lower: number[][] = [];
+  for (let i = 0; i < 6; i++) lower.push([i * d, 0], [i * d + d + 3, 1]);
+  lower.push([2 * Math.PI, 0]);
+  const upper = lower.map(([u, z]) => [u!, 5 - drop - z!]).reverse();
+  return windingBand(lower, upper, 1, transposed);
+}
+
 /** A face on the plane z = 0 bounded by lines through the points c, with a hole through the points h (if any). */
 export function planePolygon(c: number[][], h: number[][] = []): BrepBuilder {
   const b = new BrepBuilder({ uncertainty: 0.01 });
@@ -4733,6 +4815,8 @@ export function apexCones(oneShell: boolean): BrepBuilder {
 }
 
 export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => sphereGrid(),
+  segmentHelix, segmentHands, segmentWavy: () => segmentWavy(), segmentCrossing: () => segmentWavy(3.5),
+  segmentWavyV: () => segmentWavy(0, true),
   cornerCubes: () => cornerCubes(false), cornerCubesOneShell: () => cornerCubes(true),
   apexCones: () => apexCones(false), apexConesOneShell: () => apexCones(true),
   curvedNarrow, curvedNarrowFlat, distortedNarrow, smallTorusPatch, lmp1NeedleOrder, apexTailCut,

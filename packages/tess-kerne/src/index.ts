@@ -1083,6 +1083,9 @@ export class KerneTessellator implements Tessellator {
     const holes = list('holesOnly');
     stats.holesOnly = holes;
     if (holes.length) diagnostics.push(coded('info', 'kerne.holesOnly', { faces: holes }));
+    const segment = list('segmentCut'), disagreements = list('cutDisagreements');
+    stats.segmentCut = segment, stats.cutDisagreements = disagreements;
+    if (segment.length) diagnostics.push(coded('info', 'kerne.segmentCut', { faces: segment, disagreements }));
     const against = list('againstSense');
     stats.againstSense = against;
     if (against.length) diagnostics.push(coded('warning', 'kerne.againstSense', { faces: against }));

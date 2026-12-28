@@ -121,6 +121,13 @@ const WORDS: { [C in keyof KerneDiagnosticData]: [KerneDiagnosticData[C], string
     [{ faces: eleven }, '11 faces bounded by holes only, meshed as their surface\'s natural extent less them: faces '
       + '1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...'],
   ],
+  'kerne.segmentCut': [
+    [{ faces: [4, 8], disagreements: [0, 0] }, '2 faces whose winding loops no line crosses once each, cut along an '
+      + 'iso-line\'s span between two adjacent crossings: faces 4, 8'],
+    [{ faces: [4, 8], disagreements: [0, 3] }, '2 faces whose winding loops no line crosses once each, cut along an '
+      + 'iso-line\'s span between two adjacent crossings: faces 4, 8; the tests of the face between them disagreed in '
+      + 'faces 8'],
+  ],
   'kerne.againstSense': [[{ faces: [0, 3] }, '2 faces with a loop against the face\'s sense (a seam use\'s side, or '
     + 'a jump along a pole line, by the face\'s sense contradicts its loop: cad-geom\'s loopSense), meshed as the '
     + 'face\'s sense has it: faces 0, 3']],

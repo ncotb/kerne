@@ -644,6 +644,9 @@ struct FaceMesh {
   bool loosened = false;
   /** Its boundary's FaceBoundary::holesOnly: its edge loops all holes, its surface's natural extent their outer. */
   bool holesOnly = false;
+  /** Its boundary's FaceBoundary::segmentCut and cutDisagreements. */
+  bool segmentCut = false;
+  int cutDisagreements = 0;
   /** Its boundary's FaceBoundary::foldsRepaired. */
   int foldsRepaired = 0;
 };

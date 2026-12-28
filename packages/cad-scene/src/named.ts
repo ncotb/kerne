@@ -153,6 +153,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'kerne.tangles': (x) => x.tangles.flatMap((t) => [...named('edge', t.edge), ...many('face', t.faces)]),
   'kerne.folded': (x) => many('face', x.faces),
   'kerne.holesOnly': (x) => many('face', x.faces),
+  'kerne.segmentCut': (x) => many('face', x.faces),
   'kerne.againstSense': (x) => many('face', x.faces),
   'heal.facesTurned': (x) => rows('shell', x.shells),
   'heal.edgeTwiceLeft': (x) => rows('shell', [x.shell]),

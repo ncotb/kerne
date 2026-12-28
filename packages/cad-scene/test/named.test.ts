@@ -47,6 +47,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'kerne.tangles': [[{ tangles: [{ edge: 7, lo: 0, hi: 1, reach: 0, faces: [1, 2] }] }, [...edge(7), ...face(1, 2)]]],
   'kerne.folded': [[{ folds: 2, faces: [1] }, face(1)]],
   'kerne.holesOnly': [[{ faces: [6] }, face(6)]],
+  'kerne.segmentCut': [[{ faces: [4, 8], disagreements: [0, 2] }, face(4, 8)]],
   'kerne.againstSense': [[{ faces: [0, 3] }, face(3)]],
   'mesh.openEdges': [[{ count: 2, edges: [4, 5] }, edge(4, 5)], [{ count: 2 }, []]],
   'mesh.notManifold': [[{ open: 0, misoriented: 1, nonManifold: 1, vertices: 0, faces: [2, 3],

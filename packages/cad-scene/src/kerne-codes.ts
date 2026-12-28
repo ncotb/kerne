@@ -105,6 +105,12 @@ export interface KerneDiagnosticData {
   'kerne.folded': { folds: number; faces: number[] };
   /** Faces bounded by holes only, meshed as their surface's natural extent less them. */
   'kerne.holesOnly': { faces: number[] };
+  /**
+   * Faces whose two winding loops no line crosses once each, cut along an iso-line's span between two adjacent
+   * crossings, one of each loop; per face (as `faces`) the pairs looked at where the two tests of the face between them
+   * disagreed (none expected).
+   */
+  'kerne.segmentCut': { faces: number[]; disagreements: number[] };
   /** Faces with a loop against the face's sense (cad-geom's loopSense), meshed as the face's sense has it. */
   'kerne.againstSense': { faces: number[] };
 }
@@ -200,6 +206,12 @@ export const KERNE_MESSAGES: { readonly [C in keyof KerneDiagnosticData]: (data:
     + '(u, v) turning the other way in 3D, its (u, v) moved onto its neighbours\' chord within the face\'s tolerance)',
   'kerne.holesOnly': ({ faces }) => `${faces.length} faces bounded by holes only, meshed as their surface's natural `
     + `extent less them: faces ${first10(faces)}`,
+  'kerne.segmentCut': ({ faces, disagreements }) => {
+    const odd = faces.filter((_, i) => (disagreements[i] ?? 0) > 0);
+    return `${faces.length} faces whose winding loops no line crosses once each, cut along an iso-line's span between `
+      + `two adjacent crossings: faces ${first10(faces)}`
+      + (odd.length ? `; the tests of the face between them disagreed in faces ${first10(odd)}` : '');
+  },
   'kerne.againstSense': ({ faces }) => `${faces.length} faces with a loop against the face's sense (a seam use's `
     + 'side, or a jump along a pole line, by the face\'s sense contradicts its loop: cad-geom\'s loopSense), meshed '
     + `as the face's sense has it: faces ${first10(faces)}`,

@@ -306,6 +306,14 @@ struct FaceBoundary {
    */
   bool holesOnly = false;
   /**
+   * Its two winding loops joined by a segment cut: no line crosses each once, so the cut is an iso-line's span
+   * between two adjacent crossings, one of each loop, the face between them by both the crossings' sides and the
+   * parity of the crossings beyond. `cutDisagreements`: the adjacent pairs looked at, in this face's search, where
+   * those two tests disagreed (none on loops that are closed and don't cross each other).
+   */
+  bool segmentCut = false;
+  int cutDisagreements = 0;
+  /**
    * A loop's uses wholly at one pole (every sample within the tolerance of it: an edge up to the tolerance long into a
    * collapsed row, a loose model's): kept where another face has the edge off its own poles, so ships its samples
    * (`keptPoleUses`); else left out, the jump between their neighbours filled along the pole line (`droppedPoleUses`),
