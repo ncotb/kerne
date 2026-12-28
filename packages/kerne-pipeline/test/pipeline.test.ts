@@ -5,17 +5,16 @@ import { test } from 'node:test';
 import '../../cad-scene/test/host-modules.ts';
 import { openBrep } from '@ncotb/cad-brep';
 import { exportView, floatPositions, hasCode, type Diagnostic, type Mesh, NO_MESH_JUDGE, partInstances,
-  type Scene, setMeshJudge, sha256, type TessellationResult, type Tessellator, TreePaths } from '@ncotb/cad-scene';
+  type Scene, setMeshJudge, TreePaths } from '@ncotb/cad-scene';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { importModel, withImportChoices, type ModelInput } from '@ncotb/importers';
-import { isRefused, Session, type Command, type Json, type SessionEvent, type WorkEvent, type WorkHost }
-  from '@ncotb/kerne-session';
+import { isRefused, type Command, type Json, type WorkEvent, type WorkHost } from '@ncotb/kerne-session';
 import { decodeBlob, decodeMesh } from '../src/blobs.ts';
 import { findEdges } from '../src/edges.ts';
 import { loadModelIn, type ModelEvent } from '../src/model-load.ts';
-import { createPipeline } from '../src/pipeline.ts';
-import { defaultSettings, importChoicesOf, type TessellationSettings } from '../src/settings.ts';
+import { defaultSettings, importChoicesOf } from '../src/settings.ts';
 import { plate, scene as fixture, wire } from './fixtures.ts';
+import { fake, server } from './session-server.ts';
 
 // (The fake pools' results come without records, so this thread records them, as the model worker does: no test here
 // reads a face's verdict, so no judge.)
@@ -24,92 +23,6 @@ setMeshJudge(NO_MESH_JUDGE);
 const step = path.resolve(import.meta.dirname,
   '../../../test_corpus/third_party/gkv311-opencascade-dataset/step/as1-oc-214-mat.stp');
 const skip = fs.existsSync(step) ? false : 'corpus not fetched';
-
-/**
- * A stand-in tessellation: a triangle per request, after `delay` ms, with an edge along it where `edges`; its pool's
- * jobs run here; disposals counted.
- */
-function fake(delay = 0, edges = false) {
-  const disposed = { count: 0 };
-  const pool = { run: async <T>(job: { module: string; export: string }, input: unknown,
-    o: { onProgress?: (m: string) => void } = {}): Promise<T> => {
-    const mod = await import(job.module);
-    return (mod as Record<string, (i: unknown, p: (m: string) => void) => Promise<T>>)[job.export]!(
-      input, o.onProgress ?? (() => {}));
-  } };
-  const tess: Tessellator = {
-    info: { name: 'fake', version: '1', license: 'MIT', formats: ['cad-brep'], supportsFaceIds: true,
-      supportsEdges: true, supportsCurves: false },
-    init: async () => {},
-    dispose: () => {},
-    tessellate: async (req): Promise<TessellationResult> => {
-      await new Promise((r) => setTimeout(r, delay));
-      const d = openBrep(req.data);
-      return { origin: req.origin ?? [0, 0, 0], positions: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0),
-        indices: Uint32Array.of(0, 1, 2), faces: [{ entityId: d.face.id.length ? d.face.id[0]! : null, start: 0,
-          count: 3 }], splitOfBy: 'position', diagnostics: [],
-        ...edges ? { edgePositions: Float32Array.of(0, 0, 0, 1, 0, 0),
-          edges: [{ entityId: null, start: 0, count: 2, kind: 'free' as const }] } : {} };
-    },
-  };
-  return { disposed, tessellation: { get: async () => ({ tess, workers: 2, pool }),
-    describe: () => ({ backend: 'fake 1', pools: 1 }), dispose: () => { disposed.count++; } } };
-}
-
-/** A BlobStore in memory, by SHA-256. */
-function memoryBlobs() {
-  const kept = new Map<string, { bytes: Uint8Array; kind: string }>();
-  return { kept, put: async (bytes: Uint8Array, kind: string) => {
-    const hash = Buffer.from(await sha256(new Uint8Array(bytes))).toString('hex');
-    if (!kept.has(hash)) kept.set(hash, { bytes: bytes.slice(), kind });
-    return hash;
-  } };
-}
-
-/** A session and its pipeline, as a server joins them: each command's events kept, its work run to its end. */
-function server(settings: TessellationSettings, files: Record<string, Uint8Array>, delay = 0,
-  oracle?: Promise<string | undefined>, edges = false) {
-  const json = settings as unknown as Record<string, Json>;
-  const session = new Session({ settings: json, digestEvery: 1 });
-  session.join({ client: 'c', user: 'u' });
-  const blobs = memoryBlobs();
-  const { tessellation, disposed } = fake(delay, edges);
-  const pipeline = createPipeline({ tessellation, workers: 2, defaults: settings, ...(oracle ? { oracle } : {}) });
-  const events: SessionEvent[] = [];
-  const said = new Map<number, WorkEvent[]>();
-  const host = (work: number): WorkHost => ({
-    say: (ev) => {
-      said.get(work)!.push(ev);
-      for (const e of session.report(work, ev)) events.push(e);
-    },
-    blobs,
-    read: async (f) => {
-      const name = (f as { name: string }).name;
-      if (!(name in files)) throw new Error(`no file ${name}`);
-      return { name, bytes: files[name]! };
-    },
-    shared: session.shared,
-  });
-  /** A command sent; its work's ends, in order: [work, outcome, detail]. */
-  const send = async (cmd: Command) => {
-    const r = session.command('c', cmd);
-    assert.ok(!isRefused(r), `${cmd.type} refused`);
-    const ends: { work: number; outcome: string; detail?: Json }[] = [];
-    for (const e of r.events) events.push(e);
-    for (const fx of r.effects) {
-      if (!('start' in fx)) {
-        pipeline.stop(fx.stop);
-        continue;
-      }
-      said.set(fx.start, []);
-      const end = await pipeline.start(fx, host(fx.start));
-      for (const e of session.end(fx.start, end.outcome, end.detail)) events.push(e);
-      ends.push({ work: fx.start, ...end });
-    }
-    return ends;
-  };
-  return { session, blobs, pipeline, events, said, send, host, disposed };
-}
 
 /** Every hash an event names, wherever (its fields' string values the store holds). */
 function named(ev: WorkEvent, kept: Map<string, unknown>): string[] {
