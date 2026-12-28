@@ -1832,6 +1832,15 @@ export class Viewer {
         if ((c.type === 'mesh' || c.type === 'held') && c.modelBlob) {
           this.modelWants.named(c.load, c.part, c.modelBlob);
         }
+        // (A detection run's edges, the server's work, after the load they're told under has ended.)
+        if (c.type === 'edges' && !this.loadListeners.has(c.load)) {
+          const graph = this.modelsTo.get(c.load);
+          if (graph && graph === this.graph && graph.setFoundEdges(c.part, c.positions).length) {
+            this.partChanged(graph, c.part);
+            this.redraw();
+          }
+          return;
+        }
         if (c.type === 'model') {
           const graph = this.modelsTo.get(c.load);
           if (c.model && graph?.holdModel(c.part, { model: c.model }).length) this.modelChanged(graph, c.part);

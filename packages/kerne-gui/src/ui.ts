@@ -1269,11 +1269,29 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     stepControls();
     hooks.onEvent?.({ type: 'detection', detection: { ...d } });
   };
+  // A client's run: the server's work (a `detect` command, with the session's values as `d` first), its edges shown
+  // on every client as the scene's events bring them; followed here by the session's events of that work.
+  let detecting: { id: number; work?: number; parts: number; resolve(r: EdgeRun): void } | undefined;
+  const detectionEnded = (r: EdgeRun) => {
+    const x = detecting;
+    detecting = undefined;
+    if (!r.error) say(r.text.toLowerCase().replace(/\.$/, ''));
+    x?.resolve(r);
+  };
+  const remoteDetection = (d: EdgeDetection, parts: number[] | undefined, on: DetectOn) =>
+    new Promise<EdgeRun>((resolve) => {
+      if (detecting) detectionEnded({ text: 'Stopped (another run).', outcome: 'stopped', parts: detecting.parts });
+      if (!sameJson(session.shared.detection ?? null, plain(d))) session.send({ type: 'detection', values: plain(d) });
+      const id = remote!.post({ type: 'detect', request: { on, ...(parts ? { parts } : {}) } });
+      if (!id) return resolve({ text: 'The server can\'t be reached.', error: true, outcome: 'stopped' });
+      detecting = { id, parts: 0, resolve };
+    });
   const runDetection = async (d: EdgeDetection, selectionOnly: boolean, on: DetectOn): Promise<EdgeRun> => {
     if (!viewer.model) return { text: 'No model open.', error: true, outcome: 'noModel' };
     if (viewer.loading) return { text: 'Still loading: detect once it\'s meshed.', error: true, outcome: 'loading' };
     const parts = selectionOnly ? partsOf(selected) : undefined;
     if (parts && !parts.length) return { text: 'Nothing selected.', error: true, outcome: 'nothingSelected' };
+    if (remote) return remoteDetection(d, parts, on);
     const r = await viewer.detectEdges(parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`), on);
     if (r.stopped) {
       return { text: `Stopped after ${r.parts} parts (another run, or another model).`, outcome: 'stopped',
@@ -2234,6 +2252,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       }
     }
     if (remote && ev.stacks) stepControls();
+    if (remote && detecting) {
+      const x = detecting;
+      if (ev.type === 'began' && ev.kind === 'detect' && ev.by?.client === remote.client) x.work ??= ev.work;
+      else if (ev.type === 'work' && ev.work === x.work && ev.event.type === 'edges') {
+        say(`detecting edges: ${++x.parts} parts`);
+      } else if (ev.type === 'ended' && ev.work === x.work) {
+        const n = x.parts.toLocaleString();
+        detectionEnded(ev.outcome === 'done'
+          ? { text: `Detected edges on ${n} ${x.parts === 1 ? 'part' : 'parts'}.`, outcome: 'detected', parts: x.parts }
+          : { text: `Stopped after ${n} parts.`, outcome: 'stopped', parts: x.parts,
+            ...(ev.outcome === 'failed' ? { error: true } : {}) });
+      }
+    }
     if (remote && exporting) {
       const x = exporting;
       if (ev.type === 'began' && ev.kind === 'export' && ev.by?.client === remote.client) x.work ??= ev.work;
@@ -2282,6 +2313,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       // (An export asked before the connection was lost: its end won't be told.)
       exporting?.reject(new Error('the connection was lost'));
       exporting = undefined;
+      if (detecting) detectionEnded({ text: 'Stopped (the connection was lost).', outcome: 'stopped' });
       // (Joined again to the same source: the page's own overrides are still its.)
       if (!sameJson(ownSource ?? null, shared.source ?? null)) own?.clear();
       ownSource = shared.source;
@@ -2311,6 +2343,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (exporting?.id === id) {
         exporting.reject(new Error(refusal.message));
         exporting = undefined;
+      } else if (detecting?.id === id) {
+        detectionEnded({ text: `The server refused it: ${refusal.message}`, error: true, outcome: 'stopped' });
       } else say(`the server refused it: ${refusal.message}`, true);
     };
     client.postMessage({ type: 'connect', base: document.baseURI } satisfies ToConnection);

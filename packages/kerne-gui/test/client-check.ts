@@ -192,6 +192,15 @@ try {
   await until(b, '(and hidden, the page\'s own)', OVERRIDES, [{ path: NUT, hidden: true }]);
   const shown = await b.evaluate(exportIt(true)) as { nodes: number };
   expect('exported as shown, the page\'s own hidden part is left out', shown.nodes, whole.nodes - 1);
+  // Mesh edge detection is the server's work: asked by one page, its edges shown on both.
+  const FOUND = 'viewer.graph.scene.parts.flatMap((p, i) => viewer.graph.hasFoundEdges(i) ? [i] : [])';
+  expect('no edges detected at first', [await a.evaluate(FOUND), await b.evaluate(FOUND)], [[], []]);
+  const run = await a.evaluate(`ui.detectEdges({ ...viewer.edgeDetection }, false, 'all')
+    .then((r) => ({ outcome: r.outcome, parts: r.parts, error: !!r.error }))`);
+  expect('a detection run is made by the server', run, { outcome: 'detected', parts: 5, error: false });
+  await until(a, 'its edges are shown where it was asked', FOUND, [0, 1, 2, 3, 4]);
+  await front(b);
+  await until(b, 'and on the other page', FOUND, [0, 1, 2, 3, 4]);
   // Save original...: the open source's file, from the server; one changed on its disk since is said and asked.
   const saveIt = (answer: string) => `(async () => {
     let written;
