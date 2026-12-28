@@ -5,7 +5,7 @@ import { LOST_MS, RemoteSession } from '../src/remote-session.ts';
 
 /** A real session as the server, one page joined to it through a link whose messages the test passes by hand. */
 function served() {
-  const session = new Session({ digestEvery: 2 });
+  const session = new Session({ digestEvery: 1 });
   const written: string[] = [];
   let again = 0, clock = 1000;
   const page = new RemoteSession({ write: (t) => written.push(t), again: () => { again++; } }, () => clock);
@@ -125,4 +125,21 @@ test('a session\'s client: silent past the limit, the connection is lost; heard 
   fresh.pass(10 * LOST_MS);
   fresh.page.tick();
   assert.equal(fresh.page.state, 'joining');
+});
+
+test('a session\'s client: a join starts from nothing, so what the session no longer has is gone', () => {
+  const t = served();
+  t.welcome('a');
+  t.page.post({ type: 'open', source: 'f' });
+  t.serve('a');
+  assert.equal(t.page.shared.source, 'f');
+  // While it's away, another client undoes the open: nothing is open, which no event of the join says.
+  t.page.closed();
+  t.session.leave('a');
+  t.session.join({ client: 'b', user: 'bob' });
+  t.session.command('b', { type: 'undo' });
+  assert.equal(t.session.shared.source, undefined);
+  t.welcome('a');
+  assert.equal(t.page.shared.source, undefined);
+  assert.equal(digest(t.page.shared), digest(t.session.shared));
 });
