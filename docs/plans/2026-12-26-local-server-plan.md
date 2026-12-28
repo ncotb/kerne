@@ -200,6 +200,22 @@ Steps 2, 4 and the server's skeleton in 5 can go in parallel once step 1 is done
 
 For the lanes that take a step. Each on a branch of its own from a base that holds `packages/kerne-session` (viewer-refinement, or own-tessellator once it has merged it). kerne-session is the viewer lane's: ask for what it lacks, don't change it. Choices marked provisional were made while the user was away and are theirs to change.
 
+### Step 6: the client mode
+
+The viewer's build served by `kerne-cli serve` finds `/session.json` and runs as a client. The viewer's own code changes in two places only: where its model worker is made, and where its session is. Parts, by lane, each ending with tests and planted bugs:
+
+- **6a, kerne-pipeline (its lane): work events back into the page's events.** The page's viewer takes the model worker's `ModelEvent`s (`model-load.ts`); a session's work events are those with their arrays put as blobs. Add the inverse, usable in a browser worker: given a work event and a way to fetch a blob by hash (async, bytes), the `ModelEvent` the viewer takes, the blobs fetched together and decoded as views on their bytes, the events' order kept though fetches end in any order. B-rep models aren't fetched with their part's event (decision 6): the part's model stays a hash, with a function that fetches and opens one part's model when asked. A join's events (kerne-session's `joinEvents`: the scene, the parts kept, the end) decode the same way. Test: `createPipeline` in-process over a corpus STEP file and a glTF, its work events decoded against a store, equal to `loadModelIn`'s events said directly (meshes, measures, edges, facts, diagnostics; models once asked for), for a load, a Mesh again and a join mid-load. And for decision 8: an `export` request takes `overrides` (a client's own layer, tree path and override pairs), laid over the session's for that export alone when `applyShown` is set; tested with a part hidden only in the request.
+- **6b, kerne-session (the plan's owner): what the two-layer undo needs.** `Stacks` gains the event number of the change each of undo and redo would take back, so a client can tell which of its own last change and the session's is newer. `parseCommand` passes an export's `overrides`.
+- **6c, kerne-cli serve (its lane): gaps found by 6d,** asked for as they come. Known now: `/roots` lists each root's models as the viewer's content listing does (name, size, path), for the Load dialog; an upload's answer names what an `open` then gives as its source.
+- **6d, kerne-gui (the plan's owner): the client.**
+  - *The connection* (`connection-worker.ts`): a worker in the model worker's place, speaking its messages to the viewer (`FromModelWorker`), over the WebSocket: commands out, events in, 6a's decoding, blobs fetched from `/blob/`. The viewer isn't told the difference, apart from what it never sends (lent meshes and models: the server holds its own).
+  - *The session* (`RemoteSession`, with `LocalSession`'s interface): a kerne-session `Replica` fed by the connection; `send` puts a command on the wire and its event comes back (decision 3), so what the UI does after `send` today moves to the event's handler, for both sessions.
+  - *A client's own override layer* and its history, over either session (in the standalone viewer everything is the one layer, as it is); Override Appearance...'s Shared box, shown to clients only.
+  - *What's switched off or changed:* no backends, mesh cache or importers loaded; Load listing the server's roots, with upload; Export and Save original answered by a download; B-Rep Meshing's Cache and Workers shown, not set; who is connected and the connection's state in the status line; the spinner after 100 ms without the server.
+  - *The browser check as a client* (`MODE=client`): the checks that hold for a client run against a `kerne-cli serve` started by the check, the same model, the same drawn result; those that can't (the model worker's own, the mesh cache's) are named and skipped by a list in the check.
+
+Order: 6a and 6b first (6d's connection needs both); 6d's session and layer work doesn't wait for them.
+
 ### Step 5: `kerne-cli serve` (kerne-cli's lane)
 
 A new subcommand in `packages/kerne-cli/src/` (`serve.ts` and files beside it), with its usage, README section and tests. Nothing in kerne-gui.
