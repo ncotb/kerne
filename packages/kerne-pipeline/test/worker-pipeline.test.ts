@@ -151,9 +151,15 @@ async (t) => {
   assert.notEqual(exported[0], exported[1]);
 });
 
-/** Events without their meshing's wall time (meshMs), which no two runs share. */
+/**
+ * Events as two runs share them: without their meshing's wall time (meshMs), and the parts' meshes by part, as they
+ * come in the order their parts finish meshing, and those run side by side.
+ */
 function untimed(evs: WorkEvent[] | undefined): unknown {
-  return JSON.parse(JSON.stringify(evs ?? null, (k, v: unknown) => (k === 'meshMs' ? undefined : v)));
+  if (!evs) return null;
+  const meshes = evs.filter((e) => e.type === 'mesh').sort((a, b) => (a.part as number) - (b.part as number));
+  const plain = (x: unknown) => JSON.parse(JSON.stringify(x, (k, v: unknown) => (k === 'meshMs' ? undefined : v)));
+  return { events: plain(evs.filter((e) => e.type !== 'mesh')), meshes: plain(meshes) };
 }
 
 /** The component a placement's path ends in. */
