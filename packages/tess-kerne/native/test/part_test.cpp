@@ -670,11 +670,11 @@ TEST_CASE("an edge ending just past a sphere's pole where the loop's next edge s
 }
 
 /**
- * sharedEdges at shipped float32 positions: two points closer than two units in the last place of single precision at
- * their larger coordinate (relative to no origin: the coordinates here are the part's) are one point, as a mesh shipped
- * in float32 can't tell them apart. Each edge's samples in each face that meshed, the consecutive ones that aren't one
- * point joined by a triangle's side; the faces with an edge failing, counted. A scan of each face's points per
- * sample: for small fixtures only.
+ * sharedEdges at float32 positions of the part's own coordinates: two points closer than two units in the last place of
+ * single precision at their larger coordinate are one point (tess-kerne's oneInFloat). Coarser than what ships (float32
+ * relative to the part's origin), which can keep such points apart. Each edge's samples in each face that meshed, the
+ * consecutive ones that aren't one point joined by a triangle's side; the faces with an edge failing, counted. A scan
+ * of each face's points per sample: for small fixtures only.
  */
 static int sharedEdgesShipped(const cadgeom::Model& m, const PartMesher& pm, const char* what) {
   auto one = [](const Vec3& a, const Vec3& b) {
@@ -722,8 +722,8 @@ static int sharedEdgesShipped(const cadgeom::Model& m, const PartMesher& pm, con
 
 TEST_CASE("a pole's run of loop points at several points in 3D (poleRunFtc: B-spline rows collapsed to a point, "
   "micro-edges into it; poleRunTori: apex rows, two edges' samples 5e-5 mm apart at one (u, v); poleRunSphere): "
-  "each face meshed, every point its neighbours have there its own as shipped (points under two float32 units in the "
-  "last place one), watertight so, no triangle of zero area") {
+  "each face meshed, every point its neighbours have there its own (points under two float32 units in the last place "
+  "of the part's coordinates one), watertight so, no triangle of zero area") {
   // (exact: no two of a run's samples within that bound but apart, so watertight by exact position too, each pole an
   // edge sample's own numbers; the tori's apexes have two 8.5e-6 mm apart at 255 mm, under it.)
   struct Case {

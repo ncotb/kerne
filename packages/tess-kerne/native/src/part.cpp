@@ -464,8 +464,9 @@ struct PartMesher::Impl {
   static double fixedOf(Vec2 p, bool isoU) { return isoU ? p.x : p.y; }
 
   /**
-   * Whether two points are one as float32 keeps them: within two units in the last place of single precision at the
-   * larger coordinate (a mesh's positions are float32, made relative to the part's origin, so finer than this).
+   * Whether two points are one in float32 at the part's own coordinates: within two units in the last place of single
+   * precision at the larger coordinate. Not what ships: a mesh's positions are float32 relative to the part's origin,
+   * much finer near it, so two points this close can still ship as two.
    */
   static bool oneInFloat(const Vec3& a, const Vec3& b) {
     const double scale = std::max({std::fabs(a.x), std::fabs(a.y), std::fabs(a.z), std::fabs(b.x), std::fabs(b.y),
