@@ -67,6 +67,13 @@ export interface Stacks {
   undo: UndoKind | null;
   /** The kind of change the next redo makes again. */
   redo: UndoKind | null;
+  /**
+   * The number of the event that last made the change the next undo takes back (its own, or the redo that made it
+   * again); 0, none. A client with changes of its own compares it with theirs to find the newest.
+   */
+  undoAt: number;
+  /** The number of the event that undid the change the next redo makes again; 0, none. */
+  redoAt: number;
 }
 
 /** The kinds of change undo takes back. */

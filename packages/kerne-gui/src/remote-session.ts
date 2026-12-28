@@ -1,0 +1,129 @@
+// A session's client's side (kerne-session's wire.ts): the page's copy of the session a server holds, kept in step
+// by its events, and the page's commands sent to it. It has LocalSession's shape (shared, send, onEvent), so the UI
+// works with either; here a command's event comes back later, with everyone's. The connection itself is the host's
+// (a WebSocket, in the connection worker): it gives each message's text to `message`, and takes what `send` writes.
+// The server says something at least every beat, so a silence of LOST_MS means the connection is lost: the page is
+// to disable itself until it's heard again or joins anew.
+
+import { Replica, type ClientMessage, type Command, type HostRefusal, type Refusal, type ServerMessage,
+  type SessionEvent, type Shared } from '@ncotb/kerne-session';
+
+/** A silence this long (ms) and the connection is taken for lost. */
+export const LOST_MS = 100;
+
+/** The connection, as the session uses it. */
+export interface Link {
+  /** A message's text written to the server. */
+  write(text: string): void;
+  /** The connection dropped, to be made again (the server's welcome then joins anew). */
+  again(): void;
+}
+
+/** How the connection stands: not yet welcomed, in step, or silent too long. */
+export type LinkState = 'joining' | 'live' | 'lost';
+
+/** The page's side of a server's session. */
+export class RemoteSession {
+  private replica = new Replica();
+  private readonly link: Link;
+  private readonly now: () => number;
+  private heard = 0;
+  private sent = 0;
+  private current: LinkState = 'joining';
+  /** Who the server says this client is, once welcomed. */
+  client: string | undefined;
+  /** Its user. */
+  user: string | undefined;
+  /** Each event, as it's applied, in order. */
+  onEvent?: (ev: SessionEvent) => void;
+  /** Joined (or joined again): the state is whole and new, to be shown from scratch. */
+  onJoined?: (shared: Shared) => void;
+  /** A command of this page's refused: its number (send's) and why. */
+  onRefused?: (id: number, refusal: Refusal | HostRefusal) => void;
+  /** The connection's state changed. */
+  onState?: (state: LinkState) => void;
+
+  /** `now`: a clock in milliseconds (performance.now). */
+  constructor(link: Link, now: () => number) {
+    this.link = link;
+    this.now = now;
+    this.heard = now();
+  }
+
+  /** The session's state: read only. */
+  get shared(): Shared {
+    return this.replica.shared;
+  }
+
+  /** The last event's number. */
+  get seq(): number {
+    return this.replica.seq;
+  }
+
+  /** How the connection stands. */
+  get state(): LinkState {
+    return this.current;
+  }
+
+  private to(state: LinkState): void {
+    if (state === this.current) return;
+    this.current = state;
+    this.onState?.(state);
+  }
+
+  /** The connection asked for again: nothing is in step until the next welcome. */
+  private rejoin(): void {
+    this.to('joining');
+    this.link.again();
+  }
+
+  /** A message from the server, as text. */
+  message(text: string): void {
+    const m = JSON.parse(text) as ServerMessage;
+    this.heard = this.now();
+    if (m.type === 'welcome') {
+      this.replica = new Replica();
+      this.replica.join(m);
+      this.client = m.client;
+      this.user = m.user;
+      this.to('live');
+      this.onJoined?.(this.replica.shared);
+      return;
+    }
+    // (Before the welcome, or after asking to join again: what's on its way is of a state this page hasn't.)
+    if (this.current === 'joining') return;
+    this.to('live');
+    if (m.type === 'event') {
+      const how = this.replica.apply(m.event);
+      // (A gap's event isn't applied, so isn't told; one that diverged was, and the join after puts it right.)
+      if (how !== 'gap') this.onEvent?.(m.event);
+      if (how !== 'ok') this.rejoin();
+    } else if (m.type === 'refused') this.onRefused?.(m.id, m.refusal);
+  }
+
+  /** The connection closed under the page: lost until it's made again and welcomed. */
+  closed(): void {
+    this.to('lost');
+  }
+
+  /** Called often (a timer of the host's): says the connection lost after LOST_MS of silence. */
+  tick(): void {
+    if (this.current === 'live' && this.now() - this.heard > LOST_MS) this.to('lost');
+  }
+
+  /**
+   * A command sent: its number, by which a refusal names it; 0 where the connection isn't live (nothing sent). Its
+   * event, where it's accepted, comes with everyone's.
+   */
+  post(command: Command): number {
+    if (this.current !== 'live') return 0;
+    const id = ++this.sent;
+    this.link.write(JSON.stringify({ id, command } satisfies ClientMessage));
+    return id;
+  }
+
+  /** As LocalSession's: a command sent; false where it couldn't be (its refusal, if any, comes later). */
+  send(command: Command): boolean {
+    return this.post(command) !== 0;
+  }
+}

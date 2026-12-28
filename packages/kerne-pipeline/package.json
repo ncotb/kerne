@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./arrays": "./src/arrays.ts",
     "./blobs": "./src/blobs.ts",
+    "./client-events": "./src/client-events.ts",
     "./edges": "./src/edges.ts",
     "./export-formats": "./src/export-formats.ts",
     "./export-model": "./src/export-model.ts",

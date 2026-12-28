@@ -19,6 +19,11 @@ export interface SessionOptions {
    * an open then empties both stacks, so no undo reaches back past it.
    */
   undoOpen?: boolean;
+  /**
+   * False: the first open (with nothing open before it) isn't undone, and empties the stacks as an open not undone
+   * does: for a host with no empty state to go back to. Default true.
+   */
+  undoFirstOpen?: boolean;
   /** The settings the session starts with (a host's defaults): there before any command, so not undone. */
   settings?: Record<string, Json>;
   /** Edge detection's values the session starts with, as its settings. */
@@ -42,11 +47,14 @@ export interface Accepted {
 interface RestorePoint { source: Json; overrides: OverrideChange[]; selection: string[] }
 
 /** An undoable change: what it replaced and what it set. */
-type Entry =
+type Change =
   | { kind: 'settings'; before: Record<string, Json>; after: Record<string, Json>; mesh: boolean }
   | { kind: 'appearance'; before: OverrideChange[]; after: OverrideChange[]; selection?: [string[], string[]] }
   | { kind: 'detection'; before: Json; after: Json }
   | { kind: 'open'; before: RestorePoint | undefined; after: Json };
+
+/** A change on a stack, with the number of the event that last made or undid it (Stacks' undoAt and redoAt). */
+type Entry = Change & { at: number };
 
 /** A shared session. */
 export class Session {
@@ -60,21 +68,25 @@ export class Session {
   private readonly digestEvery: number;
   private readonly undoDepth: number;
   private readonly undoOpen: boolean;
+  private readonly undoFirstOpen: boolean;
   private readonly checkOpen: ((source: Json) => HostRefusal | undefined) | undefined;
 
   constructor(options: SessionOptions = {}) {
     this.digestEvery = options.digestEvery ?? 64;
     this.undoDepth = options.undoDepth ?? 1000;
     this.undoOpen = options.undoOpen ?? true;
+    this.undoFirstOpen = options.undoFirstOpen ?? true;
     this.checkOpen = options.checkOpen;
     this.shared.detection = options.detection ?? null;
     for (const [k, v] of Object.entries(options.settings ?? {})) if (v !== null) this.shared.settings.set(k, v);
   }
 
   private emit(out: SessionEvent[], body: EventBody, more: { by?: Who; undone?: 'undo' | 'redo' } = {}): void {
-    const top = (s: Entry[]): UndoKind | null => s[s.length - 1]?.kind ?? null;
-    const stacks: Stacks = { undo: top(this.undos), redo: top(this.redos) };
-    const changed = stacks.undo !== this.shared.stacks.undo || stacks.redo !== this.shared.stacks.redo;
+    const u = this.undos[this.undos.length - 1], r = this.redos[this.redos.length - 1];
+    const stacks: Stacks = { undo: u?.kind ?? null, redo: r?.kind ?? null, undoAt: u?.at ?? 0, redoAt: r?.at ?? 0 };
+    const was = this.shared.stacks;
+    const changed = stacks.undo !== was.undo || stacks.redo !== was.redo || stacks.undoAt !== was.undoAt
+      || stacks.redoAt !== was.redoAt;
     const ev: SessionEvent = { ...body, seq: ++this.seq, ...more, ...(changed ? { stacks } : {}) };
     applyEvent(this.shared, ev);
     if (this.digestEvery && ev.seq % this.digestEvery === 0) ev.digest = digest(this.shared);
@@ -145,8 +157,9 @@ export class Session {
     return refused ?? out;
   }
 
-  private push(entry: Entry): void {
-    this.undos.push(entry);
+  /** A change made, to undo: the event that makes it must be the next emitted. */
+  private push(change: Change): void {
+    this.undos.push({ ...change, at: this.seq + 1 });
     if (this.undos.length > this.undoDepth) this.undos.shift();
     this.redos.length = 0;
   }
@@ -199,7 +212,7 @@ export class Session {
         if (bad) return bad;
         const stop = this.preempt(cmd.type, by, out);
         if (stop) return stop;
-        if (this.undoOpen) {
+        if (this.undoOpen && (s.source !== undefined || this.undoFirstOpen)) {
           this.push({ kind: 'open', after: cmd.source, before: s.source === undefined ? undefined
             : { source: s.source, overrides: [...s.overrides], selection: [...s.selection] } });
         } else {
@@ -301,9 +314,11 @@ export class Session {
     if (stops && s.work?.kind === 'export') return refusal('session.busy', { command: way, work: 'export' });
     from.pop();
     to.push(entry);
+    if (stops) this.preempt(way, by, out);
+    // (The change's own event is the next.)
+    entry.at = this.seq + 1;
     switch (entry.kind) {
       case 'settings':
-        if (entry.mesh) this.preempt(way, by, out);
         this.emit(out.events, { type: 'settings', changes: back ? entry.before : entry.after }, more);
         if (entry.mesh && s.source !== undefined) this.remesh(by, out);
         break;
@@ -315,7 +330,6 @@ export class Session {
         this.emit(out.events, { type: 'detection', values: back ? entry.before : entry.after }, more);
         break;
       case 'open':
-        this.preempt(way, by, out);
         if (back && !entry.before) {
           this.emit(out.events, { type: 'closed' }, more);
         } else {

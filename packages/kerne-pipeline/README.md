@@ -14,6 +14,7 @@ Contents:
 * [What it is](#what-it-is)
 * [A session's pipeline](#a-sessions-pipeline)
 * [Blobs](#blobs)
+* [On a client](#on-a-client)
 * [Usage](#usage)
 * [License](#license)
 <!--typst-end-exclude-->
@@ -48,7 +49,7 @@ What the viewer's model worker does, apart from the viewer, so a server runs the
 - **open:** the source's `files` (each read by the host: a path in a root, an upload), the model the first whose name has a format, the others its resources; `subtree`, a node of its tree alone; `encoding`, a STEP file's.
 - **mesh:** the scene meshed again with the session's settings, the B-rep models and file meshes lent back from the pipeline's holder.
 - **detect:** mesh edges found on the parts a request names (`parts`, or `on`: `detected`, `bare`, `all`), with the session's detection values.
-- **export:** the viewer's export request without `shown`; `applyShown`, the session's overrides applied. Its end's detail names the file's blob (and a second file's, a .gltf's buffer or an OBJ's materials) and its diagnostics' blob.
+- **export:** the viewer's export request without `shown`; `applyShown`, the session's overrides applied, with `overrides` (a client's own layer: pairs of a tree path and an override) laid over them for that export alone, a slot the client sets winning over the session's (ignored without `applyShown`; anything but such pairs fails the export with the code `overrides`). Its end's detail names the file's blob (and a second file's, a .gltf's buffer or an OBJ's materials) and its diagnostics' blob.
 
 Its settings are the session's laid over `defaults`, which must be the settings the host starts its session with, so a setting nobody set is the same on every side. One work runs at a time: each start waits for the last to end; a stopped work stops its tessellation's workers and says nothing more.
 
@@ -78,6 +79,10 @@ The scene is one blob, which a client joining a session fetches whole before it 
 ## Blobs
 
 A model's blob is its B-rep buffer as it is (cad-brep's format). Every other blob is one format, `encodeBlob` and `decodeBlob` (`encodeMesh` and `decodeMesh` for meshes), usable in a browser: `KMB1`, the header's length (32 bits, little-endian), the header as JSON, then each typed array the value holds, each at a multiple of 8 bytes. The header names each array (its path in the value, its type, its length) and holds the rest of the value as JSON, with Maps, Sets and the numbers JSON lacks (NaN, the infinities, -0) marked. Keys are sorted and padding is zero, so the same value gives the same bytes and so the same hash. Decoded arrays are views on the blob's bytes where they're aligned. A big-endian host is refused.
+
+## On a client
+
+`client-events.ts` (`@ncotb/kerne-pipeline/client-events`, usable in a browser worker) is the way back: `decodeWorkEvent` turns a work event into the event the viewer's model worker says (`ModelEvent`), its blobs fetched together through the host's `fetch` (bytes by hash, a server's `GET /blob/<hash>`) and decoded as views on their bytes; an `EventDecoder` takes them as they come and hands them on in the order pushed, however the fetches end, saying nothing more after one fails (`DecodeError`, by code: `unknownEvent`, `field`, `fetch`). A join's events decode the same way. A part's B-rep model isn't fetched with its event: `mesh` and `held` carry its blob's hash as `modelBlob`, and `fetchPartModel` fetches and opens it when the page needs it (no analysis: the server keeps those). A `files` event has no `back` (a client lends the server nothing), and an export's progress decodes as `export-progress`.
 
 ## Usage
 

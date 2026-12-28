@@ -154,6 +154,33 @@ test('serve e2e: the command line makes serve\'s own pipeline: its backends and 
   }
 });
 
+test('serve e2e: the command line\'s own pipeline\'s worker gone once the command has stopped', { skip,
+  timeout: 300_000 }, async () => {
+  // (The diagnostic report lists the main thread's running workers; getActiveResourcesInfo names none on Node 26.
+  // The count while serving shows the report names this one, so the count after can't pass for a blind listing.)
+  const workers = () => (process.report.getReport() as { workers: unknown[] }).workers.length;
+  const before = workers();
+  const stop = new AbortController();
+  let serving!: (s: Server) => void;
+  const up = new Promise<Server>((r) => { serving = r; });
+  const io = { stdout: { write: () => true }, stderr: { write: () => true }, stdin: process.stdin } as never;
+  const ran = kerneCli(['serve', '--port', '0', '-j', '1', '--root', dir], io, {},
+    { signal: stop.signal, onServing: serving });
+  const s = await up;
+  try {
+    const a = await connect(s);
+    a.send({ type: 'open', source: { files: [{ root: 0, path: file }] } });
+    await a.until(() => ends(a).length === 1, 240_000);
+    assert.equal((ends(a)[0] as { outcome: string }).outcome, 'done');
+    assert.equal(workers(), before + 1);
+    await a.close();
+  } finally {
+    stop.abort();
+    assert.equal(await ran, 0);
+  }
+  assert.equal(workers(), before);
+});
+
 test('serve e2e: --cache reaches the pipeline\'s worker: a second load of the same file meshed from the cache', { skip,
   timeout: 300_000 }, async () => {
   const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-cache-'));

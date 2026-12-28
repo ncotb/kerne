@@ -8923,6 +8923,60 @@ await check('undo: settings and detection', async () => {
     `Mesh again in place keeps the session's changes: ${j}`);
   return undefined;
 });
+// An open is a step of the session's: undone, the model before it is opened again with its overrides and selection as
+// they were; made again, the later model as it first opened, its own changes made again after. The first open isn't
+// undone. An undo whose file can't be read leaves the model shown, the step there to try again.
+await check('undo: an open', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const control = (name) => ui.controls().find((c) => c.key === name);
+    const greyed = () => ['Undo', 'Redo'].map((n) => control(n)._disabled).join();
+    const snap = () => { const st = cadViewer.state(); return [st.model.name, st.hidden.join('|'),
+      st.selected.join('|'), greyed()].join(';'); };
+    const step = async (name) => { control(name).$button.click(); await cadViewer.idle(); return snap(); };
+    const out = { steps: [] };
+    const parts = cadViewer.nodes().filter((n) => n.kind === 'part').map((n) => n.path);
+    out.a = [parts[0], parts[1]];
+    cadViewer.hide([parts[0]]);
+    cadViewer.select([parts[1]]);
+    out.steps.push(snap());
+    await cadViewer.load('/content/as1.glb');
+    await cadViewer.idle();
+    out.own = cadViewer.state().hidden.join('|');
+    out.steps.push(snap());
+    out.b = cadViewer.nodes().filter((n) => n.path.includes('/') && !n.hidden)[0].path;
+    cadViewer.hide([out.b]);
+    out.steps.push(snap());
+    // The hiding undone, then the open: the first model again.
+    out.steps.push(await step('Undo'));
+    out.steps.push(await step('Undo'));
+    out.triangles = cadViewer.state().model.triangles;
+    // Made again: the second model as it opened, then its hiding.
+    out.steps.push(await step('Redo'));
+    out.steps.push(await step('Redo'));
+    // The first model's file gone: the undo's open fails, the second model stays, the undo there to try again.
+    out.steps.push(await step('Undo'));
+    const fetched = window.fetch;
+    window.fetch = (u, ...more) => String(u.url ?? u).includes('as1.stp') ? Promise.reject(new TypeError('gone'))
+      : fetched(u, ...more);
+    out.steps.push(await step('Undo'));
+    window.fetch = fetched;
+    out.steps.push(await step('Undo'));
+    // Back past the first model's hiding; its open isn't undone.
+    out.steps.push(await step('Undo'));
+    return out;
+  })()`) as { after: { steps: string[]; a: string[]; b: string; own: string; triangles: number } };
+  const { steps, a, b, own, triangles } = r.after, j = JSON.stringify(r.after);
+  const A = `as1.stp;${a[0]};${a[1]}`, B = `as1.glb;${own};`, Bh = `as1.glb;${[own, b].filter(Boolean).join('|')};`;
+  const want = [`${A};false,true`, `${B};false,true`, `${Bh};false,true`, `${B};false,false`, `${A};false,false`,
+    `${B};false,false`, `${Bh};false,true`, `${B};false,false`, `${B};false,true`, `${A};false,false`,
+    `as1.stp;;${a[1]};true,false`];
+  expect(!!a[0] && !!a[1] && a[0] !== a[1] && !!b && triangles > 0, `the models' nodes: ${j}`);
+  expect(JSON.stringify(steps) === JSON.stringify(want), `an open undone and made again: ${j}\nwanted `
+    + JSON.stringify(want));
+  return undefined;
+});
 await check('settings autos', async () => {
   const labels = `['Theme', 'Layout', 'Interaction/Touch behaviours', 'Interaction/Shortcut hints']
     .map((k) => ui.control('Settings/' + k).$select.options[0].textContent)`;

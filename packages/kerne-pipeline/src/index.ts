@@ -2,6 +2,7 @@
 
 export * from './arrays.ts';
 export * from './blobs.ts';
+export * from './client-events.ts';
 export * from './edges.ts';
 export * from './export-formats.ts';
 export * from './export-model.ts';

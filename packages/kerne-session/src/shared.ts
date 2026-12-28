@@ -44,7 +44,7 @@ export interface Shared {
 export function emptyShared(): Shared {
   return { source: undefined, restored: false, settings: new Map(), detection: null, overrides: new Map(),
     selection: new Set(), work: undefined, scene: undefined, healing: new Set(), parts: new Map(), done: undefined,
-    stacks: { undo: null, redo: null }, clients: new Map() };
+    stacks: { undo: null, redo: null, undoAt: 0, redoAt: 0 }, clients: new Map() };
 }
 
 function setOverrides(s: Shared, changes: OverrideChange[]): void {

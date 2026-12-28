@@ -36,6 +36,9 @@ function one(options = {}) {
   return { session, send, types, s: session.shared };
 }
 
+/** The stacks' kinds alone. */
+const kinds = (k: { undo: unknown; redo: unknown }) => ({ undo: k.undo, redo: k.redo });
+
 test('appearance: set, changed, removed; what changes nothing sends nothing', () => {
   const { send, s, types } = one();
   send({ type: 'open', source: 'f.step' });
@@ -62,13 +65,13 @@ test('undo and redo: appearance, with the selection a command cleared', () => {
   // Hide selected: both hidden, the selection cleared.
   send({ type: 'appearance', changes: [['p', { alpha: 0.5, hidden: true }], ['q', { hidden: true }]], selection: [] });
   assert.deepEqual([...s.selection], []);
-  assert.deepEqual({ ...s.stacks }, { undo: 'appearance', redo: null });
+  assert.deepEqual(kinds(s.stacks), { undo: 'appearance', redo: null });
   const u = send({ type: 'undo' });
   assert.equal(u.events.length, 1);
   assert.equal(u.events[0]!.undone, 'undo');
   assert.deepEqual([...s.overrides], [['p', { alpha: 0.5 }]]);
   assert.deepEqual([...s.selection], ['p', 'q']);
-  assert.deepEqual({ ...s.stacks }, { undo: 'appearance', redo: 'appearance' });
+  assert.deepEqual(kinds(s.stacks), { undo: 'appearance', redo: 'appearance' });
   // A selection change is no undo step: the next undo takes back the first override.
   send({ type: 'select', mode: 'add', paths: ['r'] });
   send({ type: 'undo' });
@@ -78,7 +81,7 @@ test('undo and redo: appearance, with the selection a command cleared', () => {
   send({ type: 'redo' });
   assert.deepEqual([...s.overrides], [['p', { alpha: 0.5, hidden: true }], ['q', { hidden: true }]]);
   assert.deepEqual([...s.selection], []);
-  assert.deepEqual({ ...s.stacks }, { undo: 'appearance', redo: null });
+  assert.deepEqual(kinds(s.stacks), { undo: 'appearance', redo: null });
   assert.ok(isRefusal(session.command('a', { type: 'redo' }), 'session.nothingToRedo'));
   // A new change drops what could be made again.
   send({ type: 'undo' });
@@ -295,18 +298,73 @@ test('meshing again before the scene has come opens the source again; detection\
   assert.equal(s.detection, null);
 });
 
+test('the stacks say the event that last made or undid their top change, the change\'s own event', () => {
+  const { send, s } = one();
+  const at = () => [s.stacks.undoAt, s.stacks.redoAt];
+  // (The join is event 1.)
+  assert.deepEqual(at(), [0, 0]);
+  // opened 2, began 3.
+  send({ type: 'open', source: 'f' });
+  assert.deepEqual(at(), [2, 0]);
+  send({ type: 'appearance', changes: [['p', { hidden: true }]] });
+  assert.deepEqual(at(), [4, 0]);
+  // A second change of the same kind: the kinds as they were, the number its own.
+  send({ type: 'appearance', changes: [['q', { hidden: true }]] });
+  assert.deepEqual([s.stacks.undo, ...at()], ['appearance', 5, 0]);
+  send({ type: 'settings', changes: { p: 1 } });
+  assert.deepEqual(at(), [6, 0]);
+  send({ type: 'undo' });
+  assert.deepEqual(at(), [5, 7]);
+  send({ type: 'undo' });
+  assert.deepEqual(at(), [4, 8]);
+  // Made again: the redo's event, not the change's first.
+  send({ type: 'redo' });
+  assert.deepEqual(at(), [9, 7]);
+  send({ type: 'undo' });
+  send({ type: 'undo' });
+  assert.deepEqual(at(), [2, 11]);
+  // The open undone, its work still under way: stopped (12), then closed (13), which is the change's.
+  const r = send({ type: 'undo' });
+  assert.deepEqual(r.events.map((e) => [e.type, e.seq]), [['ended', 12], ['closed', 13]]);
+  assert.deepEqual(at(), [0, 13]);
+});
+
 test('a host that can\'t undo an open: both stacks emptied by one', () => {
   const { send, s, session } = one({ undoOpen: false });
   send({ type: 'settings', changes: { p: 1 } });
   send({ type: 'open', source: 'f' });
-  assert.deepEqual({ ...s.stacks }, { undo: null, redo: null });
+  assert.deepEqual(kinds(s.stacks), { undo: null, redo: null });
   assert.ok(isRefusal(session.command('a', { type: 'undo' }), 'session.nothingToUndo'));
   send({ type: 'appearance', changes: [['p', { hidden: true }]] });
   send({ type: 'undo' });
-  assert.deepEqual({ ...s.stacks }, { undo: null, redo: 'appearance' });
+  assert.deepEqual(kinds(s.stacks), { undo: null, redo: 'appearance' });
   send({ type: 'open', source: 'g' });
-  assert.deepEqual({ ...s.stacks }, { undo: null, redo: null });
+  assert.deepEqual(kinds(s.stacks), { undo: null, redo: null });
   assert.ok(isRefusal(session.command('a', { type: 'redo' }), 'session.nothingToRedo'));
+});
+
+test('a host with no empty state: the first open isn\'t undone and empties the stacks, later opens are', () => {
+  const { send, s, session } = one({ undoFirstOpen: false });
+  send({ type: 'settings', changes: { p: 1 } });
+  send({ type: 'open', source: 'f' });
+  assert.deepEqual(kinds(s.stacks), { undo: null, redo: null });
+  assert.ok(isRefusal(session.command('a', { type: 'undo' }), 'session.nothingToUndo'));
+  send({ type: 'appearance', changes: [['p', { hidden: true }]] });
+  send({ type: 'open', source: 'g' });
+  assert.deepEqual(kinds(s.stacks), { undo: 'open', redo: null });
+  const back = send({ type: 'undo' }).events.find((e) => e.type === 'opened');
+  assert.ok(back && back.type === 'opened');
+  assert.equal(back.source, 'f');
+  assert.deepEqual(back.restore, { overrides: [['p', { hidden: true }]], selection: [] });
+  assert.equal(s.source, 'f');
+  // (Past the appearance change, nothing: the first open stays.)
+  send({ type: 'undo' });
+  assert.deepEqual(kinds(s.stacks), { undo: null, redo: 'appearance' });
+  assert.equal(s.source, 'f');
+  // (With the default, the first open is undone: its work still under way stopped, the session closed.)
+  const all = one();
+  all.send({ type: 'open', source: 'f' });
+  assert.deepEqual(all.types(all.send({ type: 'undo' })), ['ended', 'closed']);
 });
 
 test('the host\'s check of a source: its refusal, nothing changed; not asked again by an undo', () => {

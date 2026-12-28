@@ -21,7 +21,7 @@
 // host's thread, as it runs on the model worker's in the viewer: a server keeps its connections on another.
 
 import { type AppearanceEntry, applyFailing, coded, type Diagnostic, type Mesh, type Scene } from '@ncotb/cad-scene';
-import type { Effect, Json, Outcome, Pipeline, WorkEvent, WorkHost } from '@ncotb/kerne-session';
+import type { Effect, Json, Outcome, Override, Pipeline, WorkEvent, WorkHost } from '@ncotb/kerne-session';
 import { formatOf, type ModelInput } from '@ncotb/importers';
 import type { GltfImportOptions } from '@ncotb/gltf-import';
 import type { TextEncoding } from '@ncotb/step-import';
@@ -61,10 +61,35 @@ export interface DetectRequest {
 
 /**
  * What an export's request says: the viewer's ExportRequest without `shown`; `applyShown`, the session's overrides
- * applied (shownEditsOf). Fields absent are DEFAULT_EXPORT's; no meshing, the session's settings' for the format
- * where it writes meshes (exportMeshingOf).
+ * applied (shownEditsOf), with `overrides` (a client's own layer: tree paths and their overrides) laid over them for
+ * this export alone, a node's slot the client sets its over the session's. Fields absent are DEFAULT_EXPORT's; no
+ * meshing, the session's settings' for the format where it writes meshes (exportMeshingOf). Without `applyShown`,
+ * `overrides` is ignored.
  */
-export type ExportCommand = Partial<Omit<ExportRequest, 'shown'>> & { applyShown?: boolean };
+export type ExportCommand = Partial<Omit<ExportRequest, 'shown'>> & { applyShown?: boolean;
+  overrides?: [path: string, override: Override][] };
+
+/** A request refused for what it holds: `overrides`, an export's that aren't tree paths with their overrides. */
+export class RequestError extends Error {
+  /** What was wrong. */
+  readonly code: 'overrides';
+  constructor(code: 'overrides', message: string) {
+    super(message);
+    this.name = 'RequestError';
+    this.code = code;
+  }
+}
+
+/** An export's own overrides, checked: pairs of a path and an override object. */
+function ownOverrides(v: unknown): [string, Override][] {
+  if (v === undefined) return [];
+  const pair = (x: unknown) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string'
+    && x[1] !== null && typeof x[1] === 'object' && !Array.isArray(x[1]);
+  if (!Array.isArray(v) || !v.every(pair)) {
+    throw new RequestError('overrides', 'an export\'s overrides are pairs of a tree path and an override');
+  }
+  return v as [string, Override][];
+}
 
 /** What the host gives createPipeline. */
 export interface PipelineOptions {
@@ -373,14 +398,16 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     await oracle;
     if (!last || !holder) throw new Error('no model to export');
     const settings = settingsOf(host);
-    const { applyShown, ...given } = command;
+    const { applyShown, overrides: own, ...given } = command;
+    const mine = applyShown ? ownOverrides(own) : [];
     let r: ExportRequest = { name: 'model', ...DEFAULT_EXPORT, ...given };
     r = stepMeshesOf(r, last.scene.parts.some((p) => !!p.brep));
     if (!r.meshing && writesMeshes(r)) r = { ...r, meshing: exportMeshingOf(settings, r.format) };
     const scene = last.scene, h = holder, slot = slotOf(settings);
     const said: Diagnostic[] = [];
     if (applyShown) {
-      const entries = [...host.shared.overrides].map(([node, o]) => ({ node, ...o }));
+      // (The client's after the session's: appearanceEdits takes a later entry's slots over an earlier one's.)
+      const entries = [...host.shared.overrides, ...mine].map(([node, o]) => ({ node, ...o }));
       const e = shownEditsOf(scene, entries as unknown as AppearanceEntry[], (p) => h.scene.parts[p]?.[slot],
         opts.revealAlpha);
       r = { ...r, shown: { materials: e.materials, overrides: e.overrides } };
@@ -444,7 +471,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
         } catch (e) {
           if (run.stopped) return { outcome: 'cancelled' };
           return { outcome: 'failed', detail: { error: (e as Error).message ?? String(e),
-            ...(e instanceof OpenError ? { code: e.code } : {}) } };
+            ...(e instanceof OpenError || e instanceof RequestError ? { code: e.code } : {}) } };
         }
       })();
       run.done = done.finally(() => runs.delete(run.work));
