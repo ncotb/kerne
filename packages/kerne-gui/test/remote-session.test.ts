@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { digest, Session, type Command, type ServerMessage, type SessionEvent } from '@ncotb/kerne-session';
-import { LOST_MS, RemoteSession } from '../src/remote-session.ts';
+import { digest, Session, type Command, type Json, type ServerMessage, type SessionEvent }
+  from '@ncotb/kerne-session';
+import { RemoteSession } from '../src/remote-session.ts';
 
 /** A real session as the server, one page joined to it through a link whose messages the test passes by hand. */
-function served() {
-  const session = new Session({ digestEvery: 1 });
+function served(settings: Record<string, Json> = {}) {
+  const session = new Session({ digestEvery: 1, settings });
   const written: string[] = [];
-  let again = 0, clock = 1000;
-  const page = new RemoteSession({ write: (t) => written.push(t), again: () => { again++; } }, () => clock);
+  let again = 0;
+  const page = new RemoteSession({ write: (t) => written.push(t), again: () => { again++; } });
   const told: SessionEvent[] = [], states: string[] = [], refused: [number, string][] = [];
   let joins = 0;
   page.onEvent = (ev) => told.push(ev);
@@ -33,7 +34,7 @@ function served() {
     return out;
   };
   return { session, page, written, told, states, refused, give, welcome, serve, joins: () => joins,
-    again: () => again, pass: (ms: number) => { clock += ms; } };
+    again: () => again };
 }
 
 test('a session\'s client: nothing sent before the welcome; then in step with the server, event by event', () => {
@@ -97,34 +98,42 @@ test('a session\'s client: an event out of place or a state that differs joins a
     [2, 'joining', true]);
 });
 
-test('a session\'s client: silent past the limit, the connection is lost; heard again, live', () => {
+test('a session\'s client: told of silence, the connection is lost; heard again, live', () => {
   const t = served();
   t.welcome('a');
-  t.pass(LOST_MS);
-  t.page.tick();
-  assert.equal(t.page.state, 'live');
-  t.pass(1);
-  t.page.tick();
+  t.page.silent();
   assert.equal(t.page.state, 'lost');
   assert.equal(t.page.send({ type: 'open', source: 'f' }), false);
-  // A beat: live again, and the silence counted from it.
+  // A beat: live again.
   t.give({ type: 'beat' });
   assert.equal(t.page.state, 'live');
-  t.pass(LOST_MS);
-  t.page.tick();
-  assert.equal(t.page.state, 'live');
-  // The connection closed: lost at once; not live again by a tick, only by a welcome.
+  assert.equal(t.page.send({ type: 'open', source: 'f' }), true);
+  // The connection closed: lost, till a welcome.
   t.page.closed();
-  t.page.tick();
   assert.deepEqual(t.states, ['live', 'lost', 'live', 'lost']);
   t.session.leave('a');
   t.welcome('a');
   assert.equal(t.page.state, 'live');
   // Joining isn't lost by silence: there's nothing to be in step with yet.
   const fresh = served();
-  fresh.pass(10 * LOST_MS);
-  fresh.page.tick();
+  fresh.page.silent();
   assert.equal(fresh.page.state, 'joining');
+});
+
+test('a session\'s client: the settings as they stand, what differs sent as one change', () => {
+  const t = served({ profile: 'medium', heal: false });
+  t.welcome('a');
+  // (`cache` isn't a setting of the session's: the page's own, never sent.)
+  t.page.settings({ profile: 'fine', heal: true, cache: true });
+  t.serve('a');
+  assert.deepEqual(Object.fromEntries(t.page.shared.settings), { profile: 'fine', heal: true });
+  // Only what differs is sent; nothing where nothing does.
+  t.page.settings({ profile: 'fine', heal: false });
+  assert.deepEqual(t.written.map((w) => (JSON.parse(w) as { command: unknown }).command),
+    [{ type: 'settings', changes: { heal: false } }]);
+  t.serve('a');
+  t.page.settings({ profile: 'fine', heal: false });
+  assert.equal(t.written.length, 0);
 });
 
 test('a session\'s client: a join starts from nothing, so what the session no longer has is gone', () => {

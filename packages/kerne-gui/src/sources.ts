@@ -38,6 +38,11 @@ export interface Source {
    * Open File Subtree..., `subtree=`); absent: the whole file. Read again (Mesh again, a reload), the same.
    */
   subtree?: string;
+  /**
+   * A server's source (a session's client's): the page has none of its bytes, and never reads it; the session's own
+   * name for it (an `opened` event's `source`).
+   */
+  remote?: unknown;
 }
 
 /** A SHA-256 in hex. */

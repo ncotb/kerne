@@ -3,10 +3,13 @@
 // works with either; here a command's event comes back later, with everyone's. The connection itself is the host's
 // (a WebSocket, in the connection worker): it gives each message's text to `message`, and takes what `send` writes.
 // The server says something at least every beat, so a silence of LOST_MS means the connection is lost: the page is
-// to disable itself until it's heard again or joins anew.
+// to disable itself until it's heard again or joins anew. The silence is timed where the socket is (connection.ts's
+// Silence, in the worker), never here: a page busy for longer than that would take its own delay for the server's.
+// It also has LocalSession's other methods, for the UI to call without asking which it has: a server's session knows
+// of its own opens, so those do nothing here.
 
-import { Replica, type ClientMessage, type Command, type HostRefusal, type Refusal, type ServerMessage,
-  type SessionEvent, type Shared } from '@ncotb/kerne-session';
+import { Replica, sameJson, type ClientMessage, type Command, type HostRefusal, type Json, type OverrideChange,
+  type Refusal, type ServerMessage, type SessionEvent, type Shared } from '@ncotb/kerne-session';
 
 /** A silence this long (ms) and the connection is taken for lost. */
 export const LOST_MS = 100;
@@ -26,8 +29,6 @@ export type LinkState = 'joining' | 'live' | 'lost';
 export class RemoteSession {
   private replica = new Replica();
   private readonly link: Link;
-  private readonly now: () => number;
-  private heard = 0;
   private sent = 0;
   private current: LinkState = 'joining';
   /** Who the server says this client is, once welcomed. */
@@ -43,11 +44,9 @@ export class RemoteSession {
   /** The connection's state changed. */
   onState?: (state: LinkState) => void;
 
-  /** `now`: a clock in milliseconds (performance.now). */
-  constructor(link: Link, now: () => number) {
+  /** A session over `link`. */
+  constructor(link: Link) {
     this.link = link;
-    this.now = now;
-    this.heard = now();
   }
 
   /** The session's state: read only. */
@@ -80,7 +79,6 @@ export class RemoteSession {
   /** A message from the server, as text. */
   message(text: string): void {
     const m = JSON.parse(text) as ServerMessage;
-    this.heard = this.now();
     if (m.type === 'welcome') {
       this.replica = new Replica();
       this.replica.join(m);
@@ -106,9 +104,9 @@ export class RemoteSession {
     this.to('lost');
   }
 
-  /** Called often (a timer of the host's): says the connection lost after LOST_MS of silence. */
-  tick(): void {
-    if (this.current === 'live' && this.now() - this.heard > LOST_MS) this.to('lost');
+  /** Nothing heard for LOST_MS (the connection's host says): lost until something is heard. */
+  silent(): void {
+    if (this.current === 'live') this.to('lost');
   }
 
   /**
@@ -126,4 +124,23 @@ export class RemoteSession {
   send(command: Command): boolean {
     return this.post(command) !== 0;
   }
+
+  /**
+   * As LocalSession's: the settings as they now stand, what differs from the session's sent as one change. Only the
+   * settings the session has: the rest of a page's are its own (its cache, its workers), not everyone's.
+   */
+  settings(now: Record<string, Json>): void {
+    const changes: Record<string, Json> = {}, has = this.replica.shared.settings;
+    for (const [k, v] of Object.entries(now)) if (has.has(k) && !sameJson(has.get(k) ?? null, v)) changes[k] = v;
+    if (Object.keys(changes).length) this.send({ type: 'settings', changes });
+  }
+
+  /** As LocalSession's, where the page tells its own opens: the server's session knows of its own. */
+  opened(_source: unknown, _overrides: OverrideChange[]): void {}
+
+  /** As LocalSession's (opened). */
+  reopened(_overrides: OverrideChange[]): void {}
+
+  /** As LocalSession's (opened). */
+  failed(): void {}
 }
