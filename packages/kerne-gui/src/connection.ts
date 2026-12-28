@@ -1,0 +1,262 @@
+// A session's client's connection, without its socket (connection-worker.ts has that): the server's messages sorted
+// into what the viewer takes in its model worker's place. The work a session's events say (a scene, its parts'
+// meshes, the end) is kept here as it came, hashes and all, from the last open on, so the viewer can ask for the
+// scene at any time (`load`) and be told it from its start: each event decoded (kerne-pipeline's client-events.ts),
+// its blobs fetched, and posted under the load's number in the order the server said them, however the fetches end.
+//
+// A load is told the scene whole: everything said since the open, to the end (`done`) of the last work that makes
+// its meshes. An end with more meshing begun after it isn't the scene's, so it's left out, and the last one is told
+// after everything else. Meshing begun once a load has been told its end is new work on a scene the page shows: the
+// page is asked to load again (`reload`), and is then told the scene with its meshes as they come.
+//
+// The events are kept as the server said them, never decoded: decoded arrays are handed to the page (transferred),
+// and a blob asked for again comes from the browser's cache.
+
+import { decodeWorkEvent, DecodeError, type ClientEvent, type FetchBlob } from '@ncotb/kerne-pipeline/client-events';
+import type { EventBody, ServerMessage, WorkEvent, WorkKind } from '@ncotb/kerne-session';
+import { SLOTS } from './mesh-lending.ts';
+
+/** What the page says to the connection (the worker's messages in). */
+export type ToConnection =
+  /** The server's address (the page's base), once: the socket is made, and made again whenever it closes. */
+  | { type: 'connect'; base: string }
+  /** The scene asked for, from its start, its events to come under `load`. */
+  | { type: 'load'; load: number }
+  /** As the model worker's: answered `cancelled` at once (the work is the server's: a command stops it). */
+  | { type: 'cancel'; id: number }
+  /** A part's B-rep model asked for by its blob (a mesh or held event's `modelBlob`), answered `model`. */
+  | { type: 'model'; load: number; part: number; hash: string }
+  /** A message's text for the server. */
+  | { type: 'send'; text: string }
+  /** The socket dropped and made again (the session's client asks, to join anew). */
+  | { type: 'again' };
+
+/** What the connection says to the page. */
+export type FromConnection =
+  /** The scene's events, as the model worker's a load's, and what ended it without one. */
+  | ((ClientEvent | { type: 'error'; message: string; code?: string }) & { load: number })
+  | { type: 'cancelled'; id: number }
+  /** A part's model asked for (`model`): its buffer, the page's to hold, or none where it couldn't be fetched. */
+  | { type: 'model'; load: number; part: number; model?: ArrayBuffer }
+  /** A message of the server's, as text, for the session's client (remote-session.ts). */
+  | { type: 'wire'; text: string }
+  /** The socket closed, or nothing was heard on it for too long. */
+  | { type: 'link'; state: 'closed' | 'silent' }
+  /** The scene shown is being meshed again: to be loaded again. */
+  | { type: 'reload' };
+
+/**
+ * The parts' B-rep models a client's page asks its server for: each part's model is fetched only once something
+ * reads it (Details, the tree's rows of its faces and edges), and once per load, however often it's read meanwhile.
+ */
+export class ModelWants {
+  private readonly blobs = new Map<number, Map<number, string>>();
+  private readonly asked = new Set<string>();
+
+  /** A load's part's model's blob, as its mesh or held event names it (a later one replaces it, to be asked again). */
+  named(load: number, part: number, hash: string): void {
+    let of = this.blobs.get(load);
+    if (!of) this.blobs.set(load, (of = new Map()));
+    of.set(part, hash);
+  }
+
+  /** The blob to ask for a load's part's model, the first time it's wanted; none where it's asked or unknown. */
+  want(load: number, part: number): string | undefined {
+    const hash = this.blobs.get(load)?.get(part);
+    if (hash === undefined) return undefined;
+    const key = `${load} ${part} ${hash}`;
+    if (this.asked.has(key)) return undefined;
+    this.asked.add(key);
+    return hash;
+  }
+
+  /** Every load forgotten (another scene). */
+  clear(): void {
+    this.blobs.clear();
+    this.asked.clear();
+  }
+}
+
+type Entry = { began: WorkKind } | { said: WorkEvent } | { failed: { message: string; code?: string } };
+
+interface Run {
+  load: number;
+  /** Nothing more of it is posted (another load, another scene, a failure). */
+  dead: boolean;
+  /** It has been told its end: what follows isn't its. */
+  ended: boolean;
+}
+
+/**
+ * The server's silence, timed where the socket is: it says something at least every beat, so nothing heard for
+ * `limit` ms means the connection is lost.
+ */
+export class Silence {
+  private readonly limit: number;
+  private last: number;
+  private quiet = false;
+
+  /** `now`: the time, in ms. */
+  constructor(limit: number, now: number) {
+    this.limit = limit;
+    this.last = now;
+  }
+
+  /** Something heard; true where it ends a silence. */
+  heard(now: number): boolean {
+    this.last = now;
+    const was = this.quiet;
+    this.quiet = false;
+    return was;
+  }
+
+  /** Called often; true once as a silence passes the limit. */
+  tick(now: number): boolean {
+    if (this.quiet || now - this.last <= this.limit) return false;
+    return this.quiet = true;
+  }
+}
+
+/** Whether work of this kind makes a scene's meshes (its `done` ends a load). */
+const meshes = (kind: WorkKind | undefined) => kind === 'open' || kind === 'mesh';
+
+/** The distinct buffers of the typed arrays in a value (objects and arrays, a few deep), to transfer. */
+function buffersOf(value: unknown, into: Set<ArrayBuffer>, depth = 4): void {
+  if (value === null || typeof value !== 'object') return;
+  if (ArrayBuffer.isView(value)) {
+    if (value.buffer instanceof ArrayBuffer && value.buffer.byteLength) into.add(value.buffer);
+    return;
+  }
+  if (depth === 0) return;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) buffersOf(value[i], into, depth - 1);
+    return;
+  }
+  for (const v of Object.values(value)) buffersOf(v, into, depth - 1);
+}
+
+/** An event's buffers: a scene's are its parts' meshes' (its tree holds none, and is large). */
+export function transferOf(ev: ClientEvent): ArrayBuffer[] {
+  const out = new Set<ArrayBuffer>();
+  if (ev.type === 'scene') {
+    for (const p of ev.scene.parts) {
+      for (const m of p.meshesFromFile ?? []) buffersOf(m, out);
+      for (const k of SLOTS) buffersOf(p[k], out);
+    }
+  } else buffersOf(ev, out);
+  return [...out];
+}
+
+/** The server's messages sorted for the viewer (the file's comment). */
+export class SceneStream {
+  private readonly fetch: FetchBlob;
+  private readonly post: (m: FromConnection, transfer: ArrayBuffer[]) => void;
+  private log: Entry[] = [];
+  private readonly kinds = new Map<number, WorkKind>();
+  private run: Run | undefined;
+  private queue: Promise<void> = Promise.resolve();
+
+  /** `fetch`: a blob's bytes by its hash; `post`: a message for the page, with the buffers to transfer. */
+  constructor(fetch: FetchBlob, post: (m: FromConnection, transfer: ArrayBuffer[]) => void) {
+    this.fetch = fetch;
+    this.post = post;
+  }
+
+  /** A message of the server's. */
+  message(m: ServerMessage): void {
+    if (m.type === 'welcome') {
+      this.forget();
+      for (const ev of m.events) this.take(ev, false);
+    } else if (m.type === 'event') this.take(m.event, true);
+  }
+
+  /** Another scene, or none: the last one's events and its load are done with. */
+  private forget(): void {
+    this.log = [];
+    this.kinds.clear();
+    if (this.run) this.run.dead = true;
+    this.run = undefined;
+  }
+
+  private take(ev: EventBody, live: boolean): void {
+    if (ev.type === 'opened' || ev.type === 'closed') this.forget();
+    else if (ev.type === 'began') {
+      this.kinds.set(ev.work, ev.kind);
+      if (!meshes(ev.kind)) return;
+      // (Meshing again on a scene whose load has been told its end; a load still going is told it as it comes. An
+      // open's own work begins with no scene yet.)
+      const again = live && (!this.run || this.run.ended)
+        && this.log.some((e) => 'said' in e && e.said.type === 'scene');
+      this.add({ began: ev.kind });
+      if (again) this.say(undefined, Promise.resolve({ type: 'reload' }));
+    } else if (ev.type === 'work') {
+      // (An export's progress is its asker's, not the scene's.)
+      if (this.kinds.get(ev.work) !== 'export') this.add({ said: ev.event });
+    } else if (ev.type === 'ended' && ev.outcome === 'failed' && meshes(this.kinds.get(ev.work))) {
+      const d = (ev.detail ?? {}) as { error?: unknown; code?: unknown };
+      this.add({ failed: { message: typeof d.error === 'string' ? d.error : 'the server\'s work failed',
+        ...(typeof d.code === 'string' ? { code: d.code } : {}) } });
+    }
+  }
+
+  private add(e: Entry): void {
+    this.log.push(e);
+    if (this.run && !this.run.ended) this.tell(this.run, e);
+  }
+
+  /** The scene from its start, under `load`: what has been said of it, then the rest as it comes. */
+  load(load: number): void {
+    if (this.run) this.run.dead = true;
+    const run = this.run = { load, dead: false, ended: false };
+    // An end (or a failure) is the scene's only with no meshing begun after it; told last, after the edges a
+    // detection run found since.
+    let last: Entry | undefined;
+    for (const e of this.log) {
+      if ('began' in e) last = undefined;
+      else if ('failed' in e || e.said.type === 'done') last = e;
+    }
+    for (const e of this.log) if ('said' in e && e.said.type !== 'done') this.tell(run, e);
+    if (last) this.tell(run, last);
+  }
+
+  private tell(run: Run, e: Entry): void {
+    if ('began' in e) return;
+    if ('failed' in e) {
+      run.ended = true;
+      this.say(run, Promise.resolve({ type: 'error', ...e.failed, load: run.load }), true);
+      return;
+    }
+    if (e.said.type === 'done') run.ended = true;
+    this.say(run, decodeWorkEvent(e.said, this.fetch).then((ev) => ({ ...ev, load: run.load })));
+  }
+
+  /**
+   * A message posted after every one before it, whenever it's ready; a run's own, only while the run lives. One that
+   * can't be made (a blob not fetched) ends its run with an error; `last`: the run's last, whatever follows.
+   */
+  private say(run: Run | undefined, made: Promise<FromConnection>, last = false): void {
+    // (Its failure is taken in turn below: seen now, so it isn't reported as unhandled while earlier ones wait.)
+    made.catch(() => {});
+    this.queue = this.queue.then(async () => {
+      if (run?.dead) return;
+      let m: FromConnection;
+      try {
+        m = await made;
+      } catch (e) {
+        if (!run || run.dead) return;
+        run.dead = true;
+        this.post({ type: 'error', load: run.load, message: (e as Error).message ?? String(e),
+          ...(e instanceof DecodeError ? { code: e.code } : {}) }, []);
+        return;
+      }
+      if (run?.dead) return;
+      if (last && run) run.dead = true;
+      this.post(m, 'load' in m && m.type !== 'error' ? transferOf(m as ClientEvent) : []);
+    });
+  }
+
+  /** Resolves once everything said so far is posted. */
+  idle(): Promise<void> {
+    return this.queue;
+  }
+}

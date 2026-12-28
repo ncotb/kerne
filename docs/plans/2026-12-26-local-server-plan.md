@@ -216,6 +216,8 @@ The viewer's build served by `kerne-cli serve` finds `/session.json` and runs as
 
 Order: 6a and 6b first (6d's connection needs both); 6d's session and layer work doesn't wait for them.
 
+**As built so far** (viewer-refinement, 2026-12-28): 6a, 6b and 6c are merged. Of 6d: the connection (`connection.ts`, `connection-worker.ts`), the session's client (`remote-session.ts`) and the two override layers (`override-layers.ts`) with their Node tests; the viewer and the UI running as a client: joining, the server's scene shown and followed (opens by anyone, Mesh again as a load again), the shared selection, settings and Undo, the two override layers with Override Appearance...'s Shared box and each client's own Undo, the box while the connection is lost, Load listing the server's roots by name, a client's own files uploaded and opened (Open file, a drop), exports made by the server and downloaded (as shown: with the client's own overrides). Tried by hand with two pages against `kerne-cli serve`; kerne-gui's dev notes say how it works. Since then: serve marks its page, serves no service worker and makes its first open not undoable; the client check (`packages/kerne-gui/test/client-check.ts`); Save original as a download (serve's `GET /source/<n>`); B-rep models on demand; who is connected, said as a client comes or goes. Still to do: edge detection as the session's work; Mesh again in place; Cache and Workers shown and not set; a proper picker for the server's files; `cadViewer.idle` waiting for a command's event; a login where the server asks for one.
+
 ### Step 5: `kerne-cli serve` (kerne-cli's lane)
 
 A new subcommand in `packages/kerne-cli/src/` (`serve.ts` and files beside it), with its usage, README section and tests. Nothing in kerne-gui.

@@ -171,6 +171,19 @@ export class SceneGraph implements Looks {
     return this.models.get(part)?.model;
   }
 
+  /**
+   * Told of a B-rep part whose model something a person looks at would read (Details, a tree row's geometry) while
+   * the page doesn't hold it: a session's client fetches it then (Viewer.remote), and holdModel brings it.
+   */
+  onModelWanted?: (part: number) => void;
+
+  /** modelOf for what a person looks at: a model not held is asked for (onModelWanted). */
+  private modelToShow(part: number): BrepData | undefined {
+    const model = this.modelOf(part);
+    if (!model && this.scene.parts[part]?.brep) this.onModelWanted?.(part);
+    return model;
+  }
+
   /** A part's B-rep model's analysis, where the page holds the model and it has one (see `models`). */
   analysisOf(part: number): BrepAnalysis | undefined {
     return this.models.get(part)?.analysis;
@@ -223,7 +236,7 @@ export class SceneGraph implements Looks {
     const key = `${kind}#${id}`;
     const kinds = this.kinds.get(part);
     if (kinds?.has(key)) return kinds.get(key) ?? undefined;
-    const model = this.modelOf(part);
+    const model = this.modelToShow(part);
     if (!model) return undefined;
     const g = geometryOf(model, kind, id);
     (kinds ?? this.kinds.set(part, new Map()).get(part)!).set(key, g ?? null);
@@ -243,7 +256,7 @@ export class SceneGraph implements Looks {
 
   /** What Details reads of a part (details.ts): its model and analysis where held, its mesh, its measures. */
   readonly sources: DetailSources = {
-    modelOf: (part) => this.modelOf(part),
+    modelOf: (part) => this.modelToShow(part),
     analysisOf: (part) => this.analysisOf(part),
     meshOf: (part) => this.meshes.get(part),
     fileMeshesOf: (part) => this.scene.parts[part]?.meshesFromFile ?? [],

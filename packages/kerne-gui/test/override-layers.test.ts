@@ -82,3 +82,15 @@ test('override layers: an undo is the page\'s own where its last change is no ol
   own.step('undo', 9);
   assert.deepEqual([own.takes('redo', 8), own.takes('redo', 10), own.takes('undo', 0)], [true, false, false]);
 });
+
+test('override layers: the page\'s own override of a node let go shows the shared one, outside its history', () => {
+  const shared = new Map<string, AppearanceOverride>([['a', { hidden: true }]]);
+  const own = new OwnLayer((p) => shared.get(p));
+  own.change([['a', { hidden: false }], ['b', { hidden: true }]], 1);
+  assert.deepEqual(own.drop(['a']), [['a', { hidden: true }]]);
+  assert.deepEqual(own.entries(), [['b', { hidden: true }]]);
+  // (Still one step to undo, which puts back what the page had before it: nothing of its own.)
+  assert.equal(own.top('undo'), 1);
+  assert.deepEqual(own.step('undo', 2)?.shown, [['a', { hidden: true }], ['b', null]]);
+  assert.equal(own.top('undo'), -1);
+});

@@ -61,6 +61,7 @@ import { axisView, Gnomon, type GnomonTarget } from './gnomon.ts';
 import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 import { pushAll } from './arrays.ts';
 import { OpenError } from './outcomes.ts';
+import { ModelWants, type FromConnection, type ToConnection } from './connection.ts';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -1468,7 +1469,8 @@ export class Viewer {
    * same model again (meshed again), so the camera stays where it is.
    */
   async load(src: Source, opts: { keep?: boolean } = {}): Promise<void> {
-    const format = formatOf(src.name);
+    // (A server's source is read there, whatever its name: here the format only labels the model.)
+    const format = formatOf(src.name) ?? (src.remote ? 'step' : undefined);
     if (!format) throw new OpenError('unknownFormat', `unknown format: ${src.name}`);
     const gen = ++this.generation;
     if (this.meshing) {
@@ -1556,6 +1558,13 @@ export class Viewer {
    * lost, and the next Mesh again would find it missing.
    */
   private readonly modelsTo = new Map<number, SceneGraph>();
+  /** A session's client's parts' models, asked of its server when first read (connection.ts). */
+  private readonly modelWants = new ModelWants();
+
+  private wantModel(load: number, part: number): void {
+    const hash = this.modelWants.want(load, part);
+    if (hash !== undefined) this.remote?.postMessage({ type: 'model', load, part, hash } satisfies ToConnection);
+  }
   private readonly modelsEarly = new Map<number, [number, PartModel][]>();
 
   /** Cancels sent to the model worker and not yet taken, by number. */
@@ -1583,6 +1592,7 @@ export class Viewer {
   /** A load's (or Mesh again's) models go to `graph`: those already come, and those to come. */
   private modelsFor(gen: number, graph: SceneGraph): void {
     this.modelsTo.set(gen, graph);
+    if (this.remote) graph.onModelWanted = (part) => this.wantModel(gen, part);
     for (const [part, b] of this.modelsEarly.get(gen) ?? []) graph.holdModel(part, b);
     this.modelsEarly.delete(gen);
   }
@@ -1790,10 +1800,17 @@ export class Viewer {
     return { parts: done, segments };
   }
 
+  /**
+   * A session's client's connection (connection-worker.ts), set before anything is loaded: it stands in the model
+   * worker's place, the scenes its server's (their sources `remote`), told as a load's events are. Nothing is lent to
+   * it and it hands over no models; what else it says (connection.ts) is its page's to hear.
+   */
+  remote?: Worker;
+
   /** The model worker, started when first needed and kept for later files. */
   private modelWorker(): Worker {
     if (!this.worker) {
-      const w = new Worker(new URL('./model-worker.ts', import.meta.url), { type: 'module' });
+      const w = this.remote ?? new Worker(new URL('./model-worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e: MessageEvent<FromModelWorker>) => {
         const m = e.data;
         if (m.type === 'beat') return this.beat(m.id);
@@ -1810,7 +1827,17 @@ export class Viewer {
           this.takeBack(graph, m.type === 'files' ? m.back! : m.meshes);
           if (m.type === 'meshes-back') return;
         }
-        if (m.type === 'mesh' || m.type === 'held') {
+        // (A connection's parts come without their models, each fetched once something reads it: wantModel.)
+        const c = e.data as unknown as FromConnection;
+        if ((c.type === 'mesh' || c.type === 'held') && c.modelBlob) {
+          this.modelWants.named(c.load, c.part, c.modelBlob);
+        }
+        if (c.type === 'model') {
+          const graph = this.modelsTo.get(c.load);
+          if (c.model && graph?.holdModel(c.part, { model: c.model }).length) this.modelChanged(graph, c.part);
+          return;
+        }
+        if ((m.type === 'mesh' || m.type === 'held') && m.model) {
           const graph = this.modelsTo.get(m.load);
           const held: PartModel = { model: m.model, ...(m.analysis ? { analysis: m.analysis } : {}) };
           if (graph?.holdModel(m.part, held).length) this.modelChanged(graph, m.part);
@@ -1835,6 +1862,7 @@ export class Viewer {
     // (Another scene: the last's models, and any still coming, are dropped with it.)
     this.modelsTo.clear();
     this.modelsEarly.clear();
+    this.modelWants.clear();
     const mb = src.size / 1e6;
     const importing = `${src.name}: importing${mb >= 1 ? ` ${Math.round(mb)} MB` : ''}`;
     // (Healing first, where the settings heal: its parts known once the scene comes.)
@@ -1847,10 +1875,10 @@ export class Viewer {
     if (gen !== this.generation) return;
     // The bytes go (transferred) to the worker, a .gltf's buffers with it; the source keeps none (read again when
     // needed: sources.ts's readAgain).
-    const input = await modelInput(src, format);
+    const input = src.remote ? undefined : await modelInput(src, format);
     delete src.bytes;
     // (Read before the bytes go to the worker.)
-    const published = format === 'step' ? publishedRows(await fileHead(input.bytes)) : undefined;
+    const published = input && format === 'step' ? publishedRows(await fileHead(input.bytes)) : undefined;
     if (gen !== this.generation) return;
     // What it's meshed with: the settings now, which the model worker is given.
     const meshedWith = meshedWithOf(this.settings);
@@ -1883,13 +1911,13 @@ export class Viewer {
     let ended: Extract<ModelEvent, { type: 'done' }> | undefined;
     this.meshing = true;
     try {
-      const msg: ToModelWorker = { type: 'load', load: gen, input, settings: { ...this.settings,
+      const msg: ToModelWorker = { type: 'load', load: gen, ...(input ? { input } : {}), settings: { ...this.settings,
         capCeiling: this.capCeiling ?? capCeilingOf(this.device), handheld: this.device !== 'desktop' },
         workers: this.workerCount(),
         edges: { ...this.edgeDetection }, ...(encoding !== 'auto' ? { encoding } : {}),
         ...(src.subtree !== undefined ? { subtree: src.subtree } : {}) };
-      for await (const ev of this.events(gen, msg, [input.bytes.buffer as ArrayBuffer,
-        ...Object.values(input.resources ?? {}).map((r) => r.buffer as ArrayBuffer)])) {
+      for await (const ev of this.events(gen, msg, input ? [input.bytes.buffer as ArrayBuffer,
+        ...Object.values(input.resources ?? {}).map((r) => r.buffer as ArrayBuffer)] : [])) {
         if (gen !== this.generation) return;
         if (ev.type === 'healing' || ev.type === 'healed') {
           // (Healing comes after the scene, its parts meshed as they're healed.)
@@ -2067,7 +2095,9 @@ export class Viewer {
   async meshAgain(): Promise<boolean> {
     const graph = this.graph, model = this.model;
     // (Another text encoding asked for: the file read again.)
-    if (!graph || !model || !this.worker || this.shown !== this.generation || model.encoding !== this.encoding) {
+    // (A server's scene is meshed there, and told as a load: connection.ts.)
+    if (!graph || !model || !this.worker || this.remote || this.shown !== this.generation
+      || model.encoding !== this.encoding) {
       return false;
     }
     const gen = ++this.generation;

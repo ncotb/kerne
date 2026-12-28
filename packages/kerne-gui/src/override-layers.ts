@@ -170,6 +170,19 @@ export class OwnLayer {
     return { shown, ...(way === 'undo' && s.selection ? { selection: s.selection } : {}) };
   }
 
+  /**
+   * The page's own overrides of these nodes let go, outside its history (the page set the shared ones itself, to
+   * what it shows): what each now shows. An undo of an older change of its own still puts back what it had.
+   */
+  drop(paths: Iterable<string>): LayerChange {
+    const out: LayerChange = [];
+    for (const p of paths) {
+      this.own.delete(p);
+      out.push([p, this.shown(p)]);
+    }
+    return out;
+  }
+
   /** A new model: nothing of the page's own, nothing to undo. */
   clear(): void {
     this.own.clear();

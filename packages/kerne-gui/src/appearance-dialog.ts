@@ -46,6 +46,11 @@ const round = (x: number) => Math.round(x * 100) / 100;
 export interface AppearanceBinding {
   describe(): AppearanceChoice;
   set(o: AppearanceOverride, final: boolean): void;
+  /**
+   * Where the page is a session's client: whether the panel's changes are everyone's (the session's) or this
+   * page's alone, shown as its Shared box. Absent, there's no box.
+   */
+  shared?: { get(): boolean; set(on: boolean): void };
 }
 
 let panel: { bind(b: AppearanceBinding, focus: boolean): void; refresh(): void; close(): void } | undefined;
@@ -118,6 +123,13 @@ function makePanel(): NonNullable<typeof panel> {
   box.append(row);
   const edges = select('Triangle edges');
   const reveal = select('Reveal');
+  // (Shared: for a session's client alone. It says where the next change goes, and changes nothing itself.)
+  const sharedLabel = document.createElement('label');
+  sharedLabel.className = 'check shared';
+  const shared = Object.assign(document.createElement('input'), { type: 'checkbox' });
+  sharedLabel.append(shared, ' Shared with everyone connected');
+  shared.addEventListener('change', () => binding?.shared?.set(shared.checked));
+  box.append(sharedLabel);
   const note = document.createElement('p');
   note.className = 'note';
   box.append(note);
@@ -156,6 +168,8 @@ function makePanel(): NonNullable<typeof panel> {
     edges.value = o?.triangleEdges === undefined ? 'inherit' : o.triangleEdges ? 'on' : 'off';
     reveal.value = o?.reveal === undefined ? 'inherit' : o.reveal ? 'reveal' : 'none';
     opacity.disabled = edges.disabled = !!c.lines;
+    sharedLabel.hidden = !binding!.shared;
+    shared.checked = !!binding!.shared?.get();
     if (o?.transparent) alpha = o.alpha ?? 1;
     note.textContent = c.lines ? 'Edges, curves and points keep their own opacity and have no triangles.'
       : c.file.varies ? "The file's opacity varies below this node: the first part's is shown." : '';
