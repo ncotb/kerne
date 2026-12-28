@@ -236,7 +236,8 @@ export interface FaceRecords {
   holeEdges: Int32Array;
   /**
    * crit-manifold (within the face), by the result's vertex classes (`splitOf`; split by position and fan where it has
-   * none): the face's vertices whose triangles in the face form more than one fan (split.ts' fansOf).
+   * none): the face's vertices whose triangles in the face form more than one fan (split.ts' fansOf) and at which the
+   * part's whole mesh does too (not a face wrapping round a vertex whose neighbours fill the gaps between its fans).
    */
   nonManifoldVertices: Uint32Array;
   /**

@@ -346,7 +346,7 @@ Each face's triage record ([Target criteria](#target-criteria): each column says
 | `misorientedEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges, welded by position, used twice the same way |
 | `openEdges` | `Uint32Array` | `crit-manifold` (within the face): its mesh edges used once (its boundary, or holes) |
 | `holeEdges` | `Int32Array` | `crit-manifold` (within the face): of those, the ones on no B-rep edge's polyline (a hole); -1 where the result has no edges |
-| `nonManifoldVertices` | `Uint32Array` | `crit-manifold` (within the face, where it's an error): its vertices, by the mesh's vertex classes (`splitOf`; by position and fan where it has none), whose triangles in the face form more than one fan (`fansOf`: corners at a vertex are one fan where their triangles share an edge there) |
+| `nonManifoldVertices` | `Uint32Array` | `crit-manifold` (within the face, where it's an error): its vertices, by the mesh's vertex classes (`splitOf`; by position and fan where it has none), whose triangles in the face form more than one fan (`fansOf`: corners at a vertex are one fan where their triangles share an edge there) and at which the part's whole mesh does too (a face wrapping round a vertex, the gaps between its fans filled by its neighbours, is manifold there and not counted) |
 | `area` | `Float64Array` | `crit-area`: its mesh's area |
 | `oracleArea` | `Float64Array` | `crit-area`: the area oracle's area, times its shells' uses; NaN where it trusts none |
 | `areaClass` | `Uint8Array` | `crit-area`: an [`AREA`](#area) class |
