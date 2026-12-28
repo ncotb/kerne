@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import type { SessionEvent, Shared } from '@ncotb/kerne-session';
 import { LocalSession } from '../src/session-host.ts';
 
+/** The stacks' kinds alone. */
+const kinds = (k: { undo: unknown; redo: unknown }) => ({ undo: k.undo, redo: k.redo });
+
 test('the page\'s session: a model opened with its file\'s overrides, nothing to undo; changes told, undone', () => {
   const s = new LocalSession<{ name: string }>();
   const fileA = { name: 'a' }, fileB = { name: 'b' };
@@ -15,7 +18,7 @@ test('the page\'s session: a model opened with its file\'s overrides, nothing to
   assert.equal(told.length, 0);
   s.opened(fileA, [['a/hidden', { hidden: true }]]);
   assert.deepEqual([...s.shared.overrides], [['a/hidden', { hidden: true }]]);
-  assert.deepEqual({ ...s.shared.stacks }, { undo: null, redo: null });
+  assert.deepEqual(kinds(s.shared.stacks), { undo: null, redo: null });
   assert.equal(s.shared.work, undefined);
   told.length = 0;
   // A change and the selection it clears: one event, told before send returns; undone, both back.
@@ -28,12 +31,12 @@ test('the page\'s session: a model opened with its file\'s overrides, nothing to
   const back = last() as Extract<SessionEvent, { type: 'appearance' }>;
   assert.equal(back.type, 'appearance');
   assert.deepEqual([back.changes, back.selection], [[['a/hidden', { hidden: true }], ['a/b', null]], ['a/b']]);
-  assert.deepEqual({ ...s.shared.stacks }, { undo: null, redo: 'appearance' });
+  assert.deepEqual(kinds(s.shared.stacks), { undo: null, redo: 'appearance' });
   assert.equal(s.send({ type: 'redo' }), true);
   assert.equal(s.send({ type: 'select', mode: 'set', paths: ['a/c'] }), true);
   // The next model: its own overrides alone; the open is a step to undo, and nothing is left to make again.
   s.opened(fileB, [['b/own', { hidden: true }]]);
-  assert.deepEqual([[...s.shared.overrides], [...s.shared.selection], { ...s.shared.stacks }],
+  assert.deepEqual([[...s.shared.overrides], [...s.shared.selection], kinds(s.shared.stacks)],
     [[['b/own', { hidden: true }]], [], { undo: 'open', redo: null }]);
   assert.equal(s.send({ type: 'redo' }), false);
   assert.equal(s.shared.work, undefined);
@@ -47,7 +50,7 @@ test('the page\'s session: a model opened with its file\'s overrides, nothing to
   assert.equal((s.shared as Shared).work?.kind, 'open');
   s.reopened([['a/hidden', { hidden: true }]]);
   assert.equal(s.shared.work, undefined);
-  assert.deepEqual([[...s.shared.overrides], [...s.shared.selection], { ...s.shared.stacks }],
+  assert.deepEqual([[...s.shared.overrides], [...s.shared.selection], kinds(s.shared.stacks)],
     [[['a/b', { hidden: true }]], ['a/c'], { undo: 'appearance', redo: 'open' }]);
   // Made again: the second source, with its own overrides as it first opened.
   told.length = 0;
@@ -64,7 +67,7 @@ test('the page\'s session: a model opened with its file\'s overrides, nothing to
   assert.equal(s.shared.work, undefined);
   s.opened(fileB, [['b/own', { hidden: true }]]);
   assert.deepEqual(s.shared.source, forth.source);
-  assert.deepEqual({ ...s.shared.stacks }, { undo: 'open', redo: null });
+  assert.deepEqual(kinds(s.shared.stacks), { undo: 'open', redo: null });
   // The first open is never undone: back at the first model, past its changes, nothing more.
   s.send({ type: 'undo' });
   s.reopened([]);
