@@ -59,6 +59,8 @@ import { RemoteSession, type LinkState } from './remote-session.ts';
 import { OwnLayer, type LayerChange } from './override-layers.ts';
 import type { FromConnection, ToConnection } from './connection.ts';
 import { sameJson, type Json, type OverrideChange } from '@ncotb/kerne-session';
+import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
+import type { Exported } from './export-model.ts';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
 import { edgeRunShown, edgeValuesShown, showEdgeDetection, type EdgeRun } from './edge-dialog.ts';
@@ -725,19 +727,24 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const target = await saveTarget(name, { description: f.label, mime: f.mime, ext: f.ext });
       if (!target) return;
       say(`exporting ${name}...`);
-      const edits = shown ? shownEdits(graph.scene, nodes, graph, viewer.render.revealAlpha) : undefined;
+      // (A client's export is the server's work: what the page shows goes as its own overrides, laid there over the
+      // session's.)
+      const edits = shown && !remote ? shownEdits(graph.scene, nodes, graph, viewer.render.revealAlpha) : undefined;
       // (The page blocked meanwhile: its meshes are lent to the model worker, Viewer.exportModel.)
-      const done = showBusy('exporting', `Exporting ${name}`, 'The view is paused until the file is made.');
+      const done = showBusy('exporting', `Exporting ${name}`, remote ? 'The server is making the file.'
+        : 'The view is paused until the file is made.');
       let r;
       try {
         // (Its meshes meet the meshing chosen for it, else the viewer's, under the target chosen, else the format's;
         // parts with none that do are meshed for it, told as they are.)
-        r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`, mtl: `${base}.mtl`,
-          ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}),
+        const request = { ...options, name: base, bin: `${base}.bin`, mtl: `${base}.mtl`,
           ...(writesMeshes(options) ? { meshing: meshingOf(choice, (x) => exportMeshingOf(viewer.settings, x)) }
-            : {}) },
-        (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
-          + 'is made.'));
+            : {}) };
+        r = remote ? await remoteExport({ ...request, ...(shown ? { applyShown: true, overrides: own!.entries() }
+          : {}) }, (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export.`))
+          : await viewer.exportModel({ ...request, ...(edits ? { shown: { materials: edits.materials,
+            overrides: edits.overrides } } : {}) }, (n, total) => done.tell(`Meshing ${n} of ${total} parts for the `
+            + 'export; the view is paused until the file is made.'));
       } finally {
         done();
       }
@@ -1408,6 +1415,32 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     return { name: names.find((n) => formatOf(n)) ?? names[0] ?? 'model', size: 0, sha256: '', remote: source,
       ...(typeof s.subtree === 'string' ? { subtree: s.subtree } : {}) };
   };
+  // A client's export: asked of the server (an `export` command), its progress and end told by the session's
+  // events of that work, its file then fetched (`GET export/<hash>`: this user's alone) with what it said.
+  type ExportEnd = { blob?: string; second?: { blob: string }; diagnostics?: string; refused?: boolean;
+    error?: string };
+  let exporting: { id: number; work?: number; tell(done: number, total: number): void;
+    resolve(x: Exported): void; reject(e: Error): void } | undefined;
+  const remoteExport = (request: object, tell: (done: number, total: number) => void) =>
+    new Promise<Exported>((resolve, reject) => {
+      if (exporting) return reject(new Error('another export is being made'));
+      const id = remote!.post({ type: 'export', request: request as Json });
+      if (!id) return reject(new Error('the server can\'t be reached'));
+      exporting = { id, tell, resolve, reject };
+    });
+  const exported = async (outcome: string, d: ExportEnd): Promise<Exported> => {
+    const bytes = async (path: string) => {
+      const r = await fetch(new URL(path, document.baseURI));
+      if (!r.ok) throw new Error(`the server didn't give the export (${r.status})`);
+      return new Uint8Array(await r.arrayBuffer());
+    };
+    if (outcome === 'cancelled') throw new Error('the export was stopped');
+    const diagnostics = d.diagnostics ? decodeBlob(await bytes(`blob/${d.diagnostics}`)) as Diagnostic[] : [];
+    if (d.refused) return { chunks: [], diagnostics, refused: true };
+    if (outcome !== 'done' || !d.blob) throw new Error(d.error ?? 'the export failed');
+    return { chunks: [await bytes(`export/${d.blob}`)], diagnostics,
+      ...(d.second ? { bin: await bytes(`export/${d.second.blob}`) } : {}) };
+  };
   /** The session's selection as the model's nodes (those it has). */
   const sharedSelection = (nodes: NodeModel) => [...session.shared.selection].flatMap((p) => nodes.find(p) ?? []);
   let sending = false, clearing = false;
@@ -1863,9 +1896,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   viewer.onModel = (nodes) => {
     // Save... saves the file of the model shown (a load that fails before showing its model leaves the last one).
     saving = last;
-    // (A server's file isn't the page's to save, and its exports are the server's work.)
+    // (A server's file isn't the page's to save.)
     saveControl?.enable(!!saving && !remote);
-    exportControl?.enable(!!saving && !remote);
+    exportControl?.enable(!!saving);
     for (const c of appearanceControls) c.enable(!!saving);
     screenshotControl?.enable(!!saving);
     panel?.dispose();
@@ -2185,6 +2218,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       }
     }
     if (remote && ev.stacks) stepControls();
+    if (remote && exporting) {
+      const x = exporting;
+      if (ev.type === 'began' && ev.kind === 'export' && ev.by?.client === remote.client) x.work ??= ev.work;
+      else if (ev.type === 'work' && ev.work === x.work && ev.event.type === 'export-progress') {
+        x.tell(Number(ev.event.done), Number(ev.event.total));
+      } else if (ev.type === 'ended' && ev.work === x.work) {
+        exporting = undefined;
+        exported(ev.outcome, (ev.detail ?? {}) as ExportEnd).then(x.resolve, x.reject);
+      }
+    }
     if (awaiting) return;
     if (ev.type === 'appearance' && model) {
       highlighter.clear();
@@ -2220,6 +2263,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // Joined, or joined again: the session's settings and values are the page's, its scene opened.
     remote.onJoined = (shared) => {
       selectAsked.clear();
+      // (An export asked before the connection was lost: its end won't be told.)
+      exporting?.reject(new Error('the connection was lost'));
+      exporting = undefined;
       // (Joined again to the same source: the page's own overrides are still its.)
       if (!sameJson(ownSource ?? null, shared.source ?? null)) own?.clear();
       ownSource = shared.source;
@@ -2245,7 +2291,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         lost = undefined;
       }
     };
-    remote.onRefused = (_id, refusal) => say(`the server refused it: ${refusal.message}`, true);
+    remote.onRefused = (id, refusal) => {
+      if (exporting?.id === id) {
+        exporting.reject(new Error(refusal.message));
+        exporting = undefined;
+      } else say(`the server refused it: ${refusal.message}`, true);
+    };
     client.postMessage({ type: 'connect', base: document.baseURI } satisfies ToConnection);
   }
   /** The server's roots (a session's client's): what `GET roots` lists. */
