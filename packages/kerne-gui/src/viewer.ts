@@ -61,6 +61,7 @@ import { axisView, Gnomon, type GnomonTarget } from './gnomon.ts';
 import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 import { pushAll } from './arrays.ts';
 import { OpenError } from './outcomes.ts';
+import { ModelWants, type FromConnection, type ToConnection } from './connection.ts';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -1557,6 +1558,13 @@ export class Viewer {
    * lost, and the next Mesh again would find it missing.
    */
   private readonly modelsTo = new Map<number, SceneGraph>();
+  /** A session's client's parts' models, asked of its server when first read (connection.ts). */
+  private readonly modelWants = new ModelWants();
+
+  private wantModel(load: number, part: number): void {
+    const hash = this.modelWants.want(load, part);
+    if (hash !== undefined) this.remote?.postMessage({ type: 'model', load, part, hash } satisfies ToConnection);
+  }
   private readonly modelsEarly = new Map<number, [number, PartModel][]>();
 
   /** Cancels sent to the model worker and not yet taken, by number. */
@@ -1584,6 +1592,7 @@ export class Viewer {
   /** A load's (or Mesh again's) models go to `graph`: those already come, and those to come. */
   private modelsFor(gen: number, graph: SceneGraph): void {
     this.modelsTo.set(gen, graph);
+    if (this.remote) graph.onModelWanted = (part) => this.wantModel(gen, part);
     for (const [part, b] of this.modelsEarly.get(gen) ?? []) graph.holdModel(part, b);
     this.modelsEarly.delete(gen);
   }
@@ -1818,7 +1827,16 @@ export class Viewer {
           this.takeBack(graph, m.type === 'files' ? m.back! : m.meshes);
           if (m.type === 'meshes-back') return;
         }
-        // (A connection's parts come without their models.)
+        // (A connection's parts come without their models, each fetched once something reads it: wantModel.)
+        const c = e.data as unknown as FromConnection;
+        if ((c.type === 'mesh' || c.type === 'held') && c.modelBlob) {
+          this.modelWants.named(c.load, c.part, c.modelBlob);
+        }
+        if (c.type === 'model') {
+          const graph = this.modelsTo.get(c.load);
+          if (c.model && graph?.holdModel(c.part, { model: c.model }).length) this.modelChanged(graph, c.part);
+          return;
+        }
         if ((m.type === 'mesh' || m.type === 'held') && m.model) {
           const graph = this.modelsTo.get(m.load);
           const held: PartModel = { model: m.model, ...(m.analysis ? { analysis: m.analysis } : {}) };
@@ -1844,6 +1862,7 @@ export class Viewer {
     // (Another scene: the last's models, and any still coming, are dropped with it.)
     this.modelsTo.clear();
     this.modelsEarly.clear();
+    this.modelWants.clear();
     const mb = src.size / 1e6;
     const importing = `${src.name}: importing${mb >= 1 ? ` ${Math.round(mb)} MB` : ''}`;
     // (Healing first, where the settings heal: its parts known once the scene comes.)

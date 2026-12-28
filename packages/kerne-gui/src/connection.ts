@@ -24,6 +24,8 @@ export type ToConnection =
   | { type: 'load'; load: number }
   /** As the model worker's: answered `cancelled` at once (the work is the server's: a command stops it). */
   | { type: 'cancel'; id: number }
+  /** A part's B-rep model asked for by its blob (a mesh or held event's `modelBlob`), answered `model`. */
+  | { type: 'model'; load: number; part: number; hash: string }
   /** A message's text for the server. */
   | { type: 'send'; text: string }
   /** The socket dropped and made again (the session's client asks, to join anew). */
@@ -34,12 +36,46 @@ export type FromConnection =
   /** The scene's events, as the model worker's a load's, and what ended it without one. */
   | ((ClientEvent | { type: 'error'; message: string; code?: string }) & { load: number })
   | { type: 'cancelled'; id: number }
+  /** A part's model asked for (`model`): its buffer, the page's to hold, or none where it couldn't be fetched. */
+  | { type: 'model'; load: number; part: number; model?: ArrayBuffer }
   /** A message of the server's, as text, for the session's client (remote-session.ts). */
   | { type: 'wire'; text: string }
   /** The socket closed, or nothing was heard on it for too long. */
   | { type: 'link'; state: 'closed' | 'silent' }
   /** The scene shown is being meshed again: to be loaded again. */
   | { type: 'reload' };
+
+/**
+ * The parts' B-rep models a client's page asks its server for: each part's model is fetched only once something
+ * reads it (Details, the tree's rows of its faces and edges), and once per load, however often it's read meanwhile.
+ */
+export class ModelWants {
+  private readonly blobs = new Map<number, Map<number, string>>();
+  private readonly asked = new Set<string>();
+
+  /** A load's part's model's blob, as its mesh or held event names it (a later one replaces it, to be asked again). */
+  named(load: number, part: number, hash: string): void {
+    let of = this.blobs.get(load);
+    if (!of) this.blobs.set(load, (of = new Map()));
+    of.set(part, hash);
+  }
+
+  /** The blob to ask for a load's part's model, the first time it's wanted; none where it's asked or unknown. */
+  want(load: number, part: number): string | undefined {
+    const hash = this.blobs.get(load)?.get(part);
+    if (hash === undefined) return undefined;
+    const key = `${load} ${part} ${hash}`;
+    if (this.asked.has(key)) return undefined;
+    this.asked.add(key);
+    return hash;
+  }
+
+  /** Every load forgotten (another scene). */
+  clear(): void {
+    this.blobs.clear();
+    this.asked.clear();
+  }
+}
 
 type Entry = { began: WorkKind } | { said: WorkEvent } | { failed: { message: string; code?: string } };
 

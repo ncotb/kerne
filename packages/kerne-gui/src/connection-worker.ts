@@ -6,6 +6,7 @@
 // that closes is made again, waiting longer each time up to RETRY_MAX_MS; the server's welcome then joins anew.
 
 import { SceneStream, Silence, type FromConnection, type ToConnection } from './connection.ts';
+import { fetchPartModel } from '@ncotb/kerne-pipeline/client-events';
 import { LOST_MS } from './remote-session.ts';
 import type { ServerMessage } from '@ncotb/kerne-session';
 
@@ -21,11 +22,12 @@ let socket: WebSocket | undefined;
 let retry = RETRY_MS;
 let silence = new Silence(LOST_MS, performance.now());
 
-const stream = new SceneStream(async (hash) => {
+const fetchBlob = async (hash: string): Promise<Uint8Array> => {
   const r = await fetch(new URL(`blob/${hash}`, base));
   if (!r.ok) throw new Error(`blob ${hash}: ${r.status}`);
   return new Uint8Array(await r.arrayBuffer());
-}, (m, transfer) => scope.postMessage(m, transfer));
+};
+const stream = new SceneStream(fetchBlob, (m, transfer) => scope.postMessage(m, transfer));
 
 function connect(): void {
   const url = new URL('session', base);
@@ -65,7 +67,12 @@ scope.onmessage = (e) => {
     base = m.base;
     connect();
   } else if (m.type === 'load') stream.load(m.load);
-  else if (m.type === 'cancel') scope.postMessage({ type: 'cancelled', id: m.id });
+  else if (m.type === 'model') {
+    const { load, part } = m;
+    fetchPartModel(m.hash, fetchBlob).then(
+      ({ model }) => scope.postMessage({ type: 'model', load, part, model }, [model]),
+      () => scope.postMessage({ type: 'model', load, part }));
+  } else if (m.type === 'cancel') scope.postMessage({ type: 'cancelled', id: m.id });
   else if (m.type === 'send') {
     if (socket?.readyState === WebSocket.OPEN) socket.send(m.text);
   } else if (m.type === 'again') {

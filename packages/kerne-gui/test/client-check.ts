@@ -86,6 +86,18 @@ try {
   await until(b, 'a page joining is shown the scene', shows('as1.stp'), true);
   expect('the same triangles', await b.evaluate('viewer.stats().triangles'), triangles);
   // The selection is everyone's, shown when the server says so.
+  // A part's B-rep model: not held until something reads it, then fetched, for that page alone.
+  const HELD = 'viewer.graph.scene.parts.flatMap((p, i) => viewer.graph.modelOf(i) ? [i] : [])';
+  const NUT_PART = `viewer.nodes.nodes[${nutId}].object.userData.part`;
+  const face = `(() => { viewer.nodes.setDetail(true); const faces = viewer.nodes.children(${nutId})
+    .map((g) => viewer.nodes.children(g)).flat().filter((k) => viewer.nodes.nodes[k].kind === 'face');
+    return faces[0]; })()`;
+  expect('no part\'s B-rep model is held at first', await a.evaluate(HELD), []);
+  expect('a face\'s geometry is unknown without it', await a.evaluate(`viewer.nodes.geometryKind(${face}) ?? null`),
+    null);
+  await until(a, 'reading it fetches the part\'s model', `typeof viewer.nodes.geometryKind(${face})`, 'string');
+  expect('that part\'s alone', await a.evaluate(`JSON.stringify(${HELD}) === JSON.stringify([${NUT_PART}])`), true);
+  expect('and not on the other page', await b.evaluate(HELD), []);
   await a.evaluate(`ui.select([${nutId}])`);
   await until(a, 'a selection is shown where it was made', SELECTED, [NUT]);
   await until(b, 'and on the other page', SELECTED, [NUT]);

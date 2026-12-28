@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { encodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import type { EventBody, WorkEvent } from '@ncotb/kerne-session';
-import { SceneStream, Silence, type FromConnection } from '../src/connection.ts';
+import { ModelWants, SceneStream, Silence, type FromConnection } from '../src/connection.ts';
 
 /**
  * A stream over blobs the test makes, its posts kept as short words: `7:scene`, `7:edges[3]` (a part's edges and
@@ -240,4 +240,26 @@ test('the connection: silent once past the limit, till something is heard', () =
   // The silence counted from the last thing heard.
   assert.equal(s.tick(1750), false);
   assert.equal(s.tick(1751), true);
+});
+
+test('ModelWants: a part\'s model is asked for once per load, by the blob its event named', () => {
+  const w = new ModelWants();
+  assert.equal(w.want(1, 0), undefined);
+  w.named(1, 0, 'aa');
+  w.named(1, 2, 'bb');
+  w.named(2, 0, 'cc');
+  assert.equal(w.want(1, 0), 'aa');
+  assert.equal(w.want(1, 0), undefined);
+  assert.equal(w.want(1, 2), 'bb');
+  assert.equal(w.want(1, 1), undefined);
+  assert.equal(w.want(2, 0), 'cc');
+  assert.equal(w.want(3, 0), undefined);
+  // (Its model made again, another blob: asked again.)
+  w.named(1, 0, 'dd');
+  assert.equal(w.want(1, 0), 'dd');
+  assert.equal(w.want(1, 0), undefined);
+  w.clear();
+  assert.equal(w.want(1, 2), undefined);
+  w.named(1, 2, 'bb');
+  assert.equal(w.want(1, 2), 'bb');
 });
