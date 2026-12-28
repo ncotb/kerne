@@ -603,9 +603,9 @@ export interface KerneInitOptions {
   /**
    * The part's memory budget in bytes, against which each face's point cap is lowered to fit what the part holds
    * and its meshing takes, with a warning naming the faces (part.h's PartOptions::memoryBudget); 0: none; absent: the
-   * WebAssembly module's, its 4 GB less half a GB, and the native build's, half the machine's memory (a pool of
-   * several workers divides it by the part memory budget it gives each request). Lower on phones. A request's
-   * memoryBudget takes its place for that request.
+   * WebAssembly module's, its 4 GB less half a GB, and the native build's, half the machine's memory per part, in
+   * each native worker (a pool doesn't divide it among its workers). Lower on phones. A request's memoryBudget takes
+   * its place for that request.
    */
   memoryBudget?: number;
 }
