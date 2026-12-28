@@ -164,10 +164,10 @@ function uploadsOf(source: Json | undefined, into: Set<string>): void {
   }
 }
 
-/** An error's code where it has one as a string (a file system error's, ENOSPC). */
 /** Whether an upload's `?name=` is a file's name: not empty, '.' or '..', with no '/', backslash or NUL. */
 const fileName = (n: string): boolean => n !== '' && n !== '.' && n !== '..' && !/[/\\\u0000]/.test(n);
 
+/** An error's code where it has one as a string (a file system error's, ENOSPC). */
 const nodeCode = (e: unknown): string | undefined => {
   const c = (e as { code?: unknown } | null)?.code;
   return typeof c === 'string' ? c : undefined;
