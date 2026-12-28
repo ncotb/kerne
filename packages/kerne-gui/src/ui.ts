@@ -56,8 +56,9 @@ import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts'
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
 import { LocalSession } from './session-host.ts';
 import { RemoteSession, type LinkState } from './remote-session.ts';
+import { OwnLayer, type LayerChange } from './override-layers.ts';
 import type { FromConnection, ToConnection } from './connection.ts';
-import type { Json, OverrideChange } from '@ncotb/kerne-session';
+import { sameJson, type Json, type OverrideChange } from '@ncotb/kerne-session';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
 import { edgeRunShown, edgeValuesShown, showEdgeDetection, type EdgeRun } from './edge-dialog.ts';
@@ -1381,6 +1382,22 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     ToConnection), again: () => client.postMessage({ type: 'again' } satisfies ToConnection) }) : undefined;
   const local = remote ? undefined : new LocalSession<Source>(plain(settings), plain(viewer.edgeDetection));
   const session = remote ?? local!;
+  // A client's appearance overrides are in two layers (override-layers.ts): the session's, everyone's, and the
+  // page's own over them, which the node model shows merged. A change is the page's own unless it's made by
+  // Override Appearance... with its Shared box on (`shareBox`; `sharing` while such a change is made): then it's
+  // the session's, set to what the page shows of the node, and the page's own override of it is let go.
+  const own = remote ? new OwnLayer((path) => session.shared.overrides.get(path) as AppearanceOverride | undefined)
+    : undefined;
+  const shareBox = { on: false };
+  let sharing = false;
+  /** What nodes show, by path: the session's override, with the page's own over it where it's a client. */
+  const shownOf = (paths: Iterable<string>): LayerChange => (own ? own.sharedChanged(paths)
+    : [...paths].map((p) => [p, (session.shared.overrides.get(p) ?? null) as AppearanceOverride | null]));
+  /** Every override there is to show (a new tree's). */
+  const shownAll = (): LayerChange => shownOf(new Set([...session.shared.overrides.keys(),
+    ...(own?.entries() ?? []).map(([p]) => p)])).filter(([, o]) => o);
+  /** The source the page's own overrides are of (a client's): another's opening lets them go. */
+  let ownSource: Json | undefined;
   let awaiting = false;
   const selectAsked = new Map<string, { source: SelectSource; reveal: boolean }>();
   /** The source an `opened` event of a server's names, as the page holds one: nothing of it but its name. */
@@ -1882,7 +1899,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       // through a Mesh again; its selection gone till the nodes it named are back (restoreNodes).
       highlighter.clear();
       nodes.setOverrides([]);
-      restore.lost = nodes.applyChanges([...session.shared.overrides] as [string, AppearanceOverride][]);
+      restore.lost = nodes.applyChanges(shownAll());
       if (remote) {
         // (The selection is the session's, everyone's: shown as it is, not asked for again.)
         awaiting = false;
@@ -1900,7 +1917,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         reopening = undefined;
         awaiting = false;
         nodes.setOverrides([]);
-        nodes.applyChanges([...session.shared.overrides] as [string, AppearanceOverride][]);
+        nodes.applyChanges(shownAll());
         appearanceShown();
         showSelection(sharedSelection(nodes), 'api', true);
       } else if (reopening && reopening === last) {
@@ -2099,13 +2116,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       set: (o, final) => {
         if (viewer.nodes !== nodes) return;
         fromPanel = true;
+        sharing = shareBox.on;
         try {
           if (final) ui.setOverride(id, o);
           else appearance((m) => m.setOverride(id, o), true);
         } finally {
           fromPanel = false;
+          sharing = false;
         }
       },
+      ...(own ? { shared: { get: () => shareBox.on, set: (on: boolean) => { shareBox.on = on; } } } : {}),
     }, focus);
   };
   // A change of the appearance overrides: hiding (what's drawn) or opacity (materials).
@@ -2118,8 +2138,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (Before the model draws anything: the highlight's materials stand in for the parts' own.)
     highlighter.clear();
     if (drafts.size && !draft) {
-      model.applyChanges([...drafts].map((path) => [path, (session.shared.overrides.get(path) ?? null) as
-        AppearanceOverride | null]));
+      model.applyChanges(shownOf(drafts));
       drafts.clear();
     }
     const changes = model.plan(change);
@@ -2130,6 +2149,17 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       return;
     }
     const clears = clearing && !ui.keepSelection && selected.length > 0;
+    if (own && remote) {
+      if (!sharing) {
+        // The page's own: made here, at once, the selection it clears kept for its undo (the clearing itself is the
+        // session's, asked after: thenClear).
+        model.applyChanges(own.change(changes as LayerChange, remote.seq, clears ? selected.map((id) =>
+          model.pathOf(id)) : undefined));
+        appearanceShown();
+        return;
+      }
+      model.applyChanges(own.drop(changes.map(([path]) => path)));
+    }
     sending = true;
     try {
       session.send({ type: 'appearance', changes: changes as OverrideChange[], ...(clears ? { selection: [] } : {}) });
@@ -2146,6 +2176,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (A server's client opens whatever the session does, whoever asked.)
     if (ev.type === 'opened' && (remote || ev.undone)) {
       const src = remote ? remoteSource(ev.source) : local!.sourceOf(ev.source);
+      own?.clear();
+      ownSource = ev.source;
       if (src) {
         reopening = src;
         awaiting = !!remote;
@@ -2156,7 +2188,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (awaiting) return;
     if (ev.type === 'appearance' && model) {
       highlighter.clear();
-      model.applyChanges(ev.changes as [string, AppearanceOverride | null][]);
+      model.applyChanges(own ? own.sharedChanged(ev.changes.map(([path]) => path))
+        : ev.changes as [string, AppearanceOverride | null][]);
       appearanceShown();
     }
     // (Settings and detection's values not this call's own setting: an undo's.)
@@ -2187,6 +2220,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // Joined, or joined again: the session's settings and values are the page's, its scene opened.
     remote.onJoined = (shared) => {
       selectAsked.clear();
+      // (Joined again to the same source: the page's own overrides are still its.)
+      if (!sameJson(ownSource ?? null, shared.source ?? null)) own?.clear();
+      ownSource = shared.source;
       assign(Object.fromEntries(shared.settings) as Partial<TessellationSettings>);
       if (shared.detection) {
         viewer.edgeDetection = { ...shared.detection as unknown as EdgeDetection };
@@ -2242,6 +2278,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   /** A step back or forward in the session's changes (Edit's Undo and Redo); nothing where there's none. */
   const stepBy = (way: 'undo' | 'redo') => {
+    // A client's own last change, where it's no older than the session's: taken back (or made again) here.
+    const stacks = session.shared.stacks, model = panel?.model;
+    if (own && remote && model && own.takes(way, way === 'undo' ? stacks.undoAt : stacks.redoAt)) {
+      const r = own.step(way, remote.seq);
+      if (r) {
+        highlighter.clear();
+        model.applyChanges(r.shown);
+        appearanceShown();
+        if (r.selection) select(r.selection.flatMap((p) => model.find(p) ?? []), 'api');
+      }
+      stepControls();
+      return;
+    }
     if (!session.send({ type: way })) return;
     stepControls();
   };
@@ -2276,8 +2325,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   /** Undo and Redo greyed where the session has nothing to take back or make again. */
   const stepControls = () => {
-    undoControl?.enable(session.shared.stacks.undo !== null);
-    redoControl?.enable(session.shared.stacks.redo !== null);
+    undoControl?.enable(session.shared.stacks.undo !== null || (own?.top('undo') ?? -1) >= 0);
+    redoControl?.enable(session.shared.stacks.redo !== null || (own?.top('redo') ?? -1) >= 0);
   };
   const hide = (hidden: boolean, ids: readonly number[] = selected) => appearance((m) => m.setHidden(ids, hidden));
   // Hide others and Show others (Selection's, and the menu's): every reveal gone, then the others hidden or shown.
