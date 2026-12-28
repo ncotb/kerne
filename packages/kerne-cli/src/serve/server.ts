@@ -66,7 +66,7 @@ export interface ServeOptions {
   beatMs?: number;
   /** A client whose unsent bytes pass this is closed (default 64 MiB). */
   dropBytes?: number;
-  /** The session's options (its checkOpen is the server's own). */
+  /** The session's options (its checkOpen is the server's own; undoFirstOpen false unless given). */
   session?: Omit<SessionOptions, 'checkOpen'>;
   /** What /session.json says: the server's version and the backends its pipeline has. */
   info?: { version: string; backends: string[] };
@@ -163,6 +163,16 @@ function uploadsOf(source: Json | undefined, into: Set<string>): void {
     if (typeof u === 'string') into.add(u);
   }
 }
+
+// (The viewer's page is told it's a server's client by this tag before its first `</head>` (lower case, as Vite
+// writes it), with no request that would fail in a standalone viewer; a page without one is served as it is.)
+const SESSION_META = '<meta name="kerne-session" content="1">';
+const NO_SERVICE_WORKER = Buffer.from('// kerne-cli serve registers no service worker: its precache would hand out the '
+  + 'viewer\'s page without the session tag.\n');
+const sessionPage = (page: Buffer): Buffer => {
+  const at = page.indexOf('</head>');
+  return at < 0 ? page : Buffer.concat([page.subarray(0, at), Buffer.from(SESSION_META), page.subarray(at)]);
+};
 
 /** Whether an upload's `?name=` is a file's name: not empty, '.' or '..', with no '/', backslash or NUL. */
 const fileName = (n: string): boolean => n !== '' && n !== '.' && n !== '..' && !/[/\\\u0000]/.test(n);
@@ -423,7 +433,9 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     }
     return undefined;
   };
-  const session = new Session({ ...o.session, checkOpen: (s) => checkSource(s) as unknown as HostRefusal | undefined });
+  // (The first open isn't undone, as in the standalone viewer: its clients have no empty scene to go back to.)
+  const session = new Session({ undoFirstOpen: false, ...o.session,
+    checkOpen: (s) => checkSource(s) as unknown as HostRefusal | undefined });
 
   const onMessage = (c: Client, data: unknown) => {
     let msg: { id?: unknown; command?: unknown };
@@ -591,6 +603,15 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     if (!file) { refuse(res, 404, serveRefusal('serve.notFound', { path: pathname })); return; }
     const head = { 'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
       'Cache-Control': rel === 'index.html' ? 'no-cache' : 'public, max-age=0' };
+    if (rel === 'index.html') {
+      // (The viewer's page read whole, being small, so the tag goes in and GET and HEAD give the same length.)
+      fs.promises.readFile(file).then((page) => {
+        const body = sessionPage(page);
+        res.writeHead(200, { ...head, 'Content-Length': String(body.length) });
+        res.end(req.method === 'HEAD' ? undefined : body);
+      }, () => refuse(res, 404, serveRefusal('serve.notFound', { path: pathname })));
+      return;
+    }
     if (req.method === 'HEAD') { res.writeHead(200, head); res.end(); return; }
     // (The file may be gone between the check and the read: before any byte, a 404; after, the response cut.)
     const stream = fs.createReadStream(file);
@@ -664,6 +685,18 @@ export async function startServer(o: ServeOptions): Promise<Server> {
         'Content-Disposition': `attachment; filename="${e.name.replace(/[^\w.-]/g, '_')}"`,
         'Cache-Control': 'no-store' });
       res.end(method === 'HEAD' ? undefined : b.bytes);
+      return;
+    }
+    // (No service worker under a server: the viewer's build registers one whose precache would hand out its page
+    // without the session tag, so registerSW.js is answered empty and the worker's own scripts not at all.)
+    if (p === '/registerSW.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript', 'Content-Length': String(NO_SERVICE_WORKER.length),
+        'Cache-Control': 'no-cache' });
+      res.end(method === 'HEAD' ? undefined : NO_SERVICE_WORKER);
+      return;
+    }
+    if (p === '/sw.js' || /^\/workbox-[^/]*\.js$/.test(p)) {
+      refuse(res, 404, serveRefusal('serve.notFound', { path: p }));
       return;
     }
     staticFile(req, res, p);
