@@ -165,6 +165,9 @@ function uploadsOf(source: Json | undefined, into: Set<string>): void {
 }
 
 /** An error's code where it has one as a string (a file system error's, ENOSPC). */
+/** Whether an upload's `?name=` is a file's name: not empty, '.' or '..', with no '/', backslash or NUL. */
+const fileName = (n: string): boolean => n !== '' && n !== '.' && n !== '..' && !/[/\\\u0000]/.test(n);
+
 const nodeCode = (e: unknown): string | undefined => {
   const c = (e as { code?: unknown } | null)?.code;
   return typeof c === 'string' ? c : undefined;
@@ -527,9 +530,16 @@ export async function startServer(o: ServeOptions): Promise<Server> {
   /**
    * An upload, streamed to its file as it comes (never held whole in memory, never written in one blocking call):
    * refused past its limit or where the uploads kept would pass their total, the partial file deleted. Bytes still
-   * arriving count against the total too (`uploading`), so uploads at once can't pass it together.
+   * arriving count against the total too (`uploading`), so uploads at once can't pass it together. Its answer
+   * names the source an `open` of it gives (the file's `name` as `?name=` gave it, for its importer to go by), so
+   * a client needn't put that together itself.
    */
-  const upload = async (req: http.IncomingMessage, res: http.ServerResponse) => {
+  const upload = async (req: http.IncomingMessage, res: http.ServerResponse, name: string | null) => {
+    if (name !== null && !fileName(name)) {
+      refuse(res, 400, serveRefusal('serve.badRequest', { at: 'name' }), { Connection: 'close' });
+      req.destroy();
+      return;
+    }
     const declared = Number(req.headers['content-length']);
     const tooLarge = () => serveRefusal('serve.tooLarge', { limit: uploadLimit });
     const full = () => serveRefusal('serve.uploadsFull', { limit: uploadTotal });
@@ -571,7 +581,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     timer.unref();
     uploads.set(id, { file, size: n, named: false, timer });
     uploadBytes += n;
-    json(res, 200, { upload: id, size: n });
+    json(res, 200, { upload: id, size: n, source: { files: [{ upload: id, ...(name !== null ? { name } : {}) }] } });
   };
 
   const staticFile = (req: http.IncomingMessage, res: http.ServerResponse, pathname: string) => {
@@ -620,7 +630,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     }
     if (p === '/logout' && method === 'POST') { auth.forget(req.headers.cookie); json(res, 200, {}); return; }
     if (p === '/upload') {
-      if (method === 'POST') { await upload(req, res); return; }
+      if (method === 'POST') { await upload(req, res, url.searchParams.get('name')); return; }
       refuse(res, 405, serveRefusal('serve.badMethod', { method, path: p }));
       return;
     }
