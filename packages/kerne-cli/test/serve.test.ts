@@ -656,3 +656,95 @@ test('serve: an upload\'s answer is the source an open of it gives, its ?name= t
     await s.close();
   }
 });
+
+test('serve: /source/<n> the open source\'s n-th file as it is on disk, flagged where it differs from what the open '
+  + 'read', async () => {
+  const top = path.join(dir, 'source-root');
+  fs.mkdirSync(top, { recursive: true });
+  const x = path.join(top, 'x.stp'), y = path.join(top, 'y b.stp');
+  fs.writeFileSync(x, 'one');
+  fs.writeFileSync(y, 'two!');
+  // (Opens not undone, so an open's source is the only one the session names.)
+  const { s, p } = await server({ roots: [top], session: { undoOpen: false } });
+  try {
+    const get = (n: string, init?: RequestInit) => request(s, `/source/${n}`, init);
+    const what = async (n: string, init?: RequestInit) => {
+      const r = await get(n, init);
+      return [r.status, new TextDecoder().decode(r.bytes), r.headers.get('content-disposition'),
+        r.headers.get('x-kerne-changed')];
+    };
+    const notFound = async (n: string) => {
+      const r = await get(n);
+      assert.deepEqual([r.status, r.body?.code, r.body?.data], [404, 'serve.notFound', { path: `/source/${n}` }], n);
+    };
+    // Nothing open.
+    await notFound('0');
+    const up = await request(s, `/upload?name=${encodeURIComponent('my part.glb')}`, { method: 'POST',
+      headers: { Origin: s.url }, body: new Uint8Array([65, 66]) });
+    const id = up.body!.upload as string;
+    const source = { files: [{ root: 0, path: 'x.stp' }, { root: 0, path: 'y b.stp' }, { upload: id,
+      name: 'my part.glb' }] };
+    const a = await connect(s);
+    a.send({ type: 'open', source });
+    const w = await p.next();
+    await caughtUp(a, s);
+    // Before the open has read a file there's nothing to compare it with: served, not flagged.
+    fs.writeFileSync(x, 'uno');
+    assert.deepEqual(await what('0'), [200, 'uno', 'attachment; filename="x.stp"', null]);
+    for (const f of source.files) await w.host.read(f as never);
+    w.host.say({ type: 'scene', tree: { name: 'x' } });
+    w.end('done');
+    await caughtUp(a, s);
+    assert.deepEqual(await what('0'), [200, 'uno', 'attachment; filename="x.stp"', null]);
+    assert.deepEqual(await what('1'), [200, 'two!', 'attachment; filename="y_b.stp"', null]);
+    assert.deepEqual(await what('2'), [200, 'AB', 'attachment; filename="my_part.glb"', null]);
+    const head = await get('1', { method: 'HEAD' });
+    assert.deepEqual([head.status, head.bytes.length, head.headers.get('content-length'),
+      head.headers.get('content-disposition')], [200, 0, '4', 'attachment; filename="y_b.stp"']);
+    for (const n of ['3', '-1', '01', '1.0', 'x', '', '0/']) await notFound(n);
+    // Changed since the open read it: the same size (its first byte alone) by its hash, another size; the bytes as
+    // they are now. Back as it was read, not flagged.
+    fs.writeFileSync(x, 'ano');
+    fs.writeFileSync(y, 'two!!');
+    assert.deepEqual(await what('0'), [200, 'ano', 'attachment; filename="x.stp"', '1']);
+    assert.deepEqual(await what('1'), [200, 'two!!', 'attachment; filename="y_b.stp"', '1']);
+    assert.equal((await get('0', { method: 'HEAD' })).headers.get('x-kerne-changed'), '1');
+    // Read again by work that isn't an open (an export): still compared with what the open read.
+    a.send({ type: 'export', request: { format: 'glb' } });
+    const ex = await p.next(2);
+    await ex.host.read(source.files[0]! as never);
+    ex.end('cancelled');
+    await caughtUp(a, s);
+    assert.deepEqual(await what('0'), [200, 'ano', 'attachment; filename="x.stp"', '1']);
+    fs.writeFileSync(x, 'uno');
+    assert.deepEqual(await what('0'), [200, 'uno', 'attachment; filename="x.stp"', null]);
+    // Gone from disk: not found.
+    fs.rmSync(y);
+    await notFound('1');
+    fs.writeFileSync(y, 'two!');
+    // Another open: its files are what /source/ serves. The first open's reads are forgotten once no source names
+    // them: opened again, before its read, x isn't flagged.
+    a.send({ type: 'open', source: { files: [{ root: 0, path: 'y b.stp' }] } });
+    const w2 = await p.next(3);
+    await caughtUp(a, s);
+    assert.deepEqual(await what('0'), [200, 'two!', 'attachment; filename="y_b.stp"', null]);
+    await notFound('1');
+    w2.end('done');
+    await caughtUp(a, s);
+    a.send({ type: 'open', source: { files: [{ root: 0, path: 'x.stp' }] } });
+    await p.next(4);
+    await caughtUp(a, s);
+    fs.writeFileSync(x, 'one');
+    assert.deepEqual(await what('0'), [200, 'one', 'attachment; filename="x.stp"', null]);
+  } finally {
+    await s.close();
+  }
+  // Login-checked as every route.
+  const { s: locked } = await server({ roots: [top], auth: { kind: 'password', password: 'pw' } });
+  try {
+    const r = await request(locked, '/source/0');
+    assert.deepEqual([r.status, r.body?.code], [401, 'serve.loginNeeded']);
+  } finally {
+    await locked.close();
+  }
+});
