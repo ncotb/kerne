@@ -7,6 +7,7 @@
 // part_rounds_test.cpp (three binaries, each well within the test runner's time limit under the sanitizers).
 
 #include <cad_geom/predicates.h>
+#include <algorithm>
 #include "part_common.h"
 
 TEST_CASE("the cube: six squares, closed and outward, each edge's samples in both its faces") {
@@ -666,6 +667,166 @@ TEST_CASE("an edge ending just past a sphere's pole where the loop's next edge s
     CHECK(fm.status == cadgeom::Status::ok);
   }
   CHECK(sharedEdges(m, pm, "poleVertex") == 0);
+}
+
+/**
+ * sharedEdges at shipped float32 positions: two points closer than two units in the last place of single precision at
+ * their larger coordinate (relative to no origin: the coordinates here are the part's) are one point, as a mesh shipped
+ * in float32 can't tell them apart. Each edge's samples in each face that meshed, the consecutive ones that aren't one
+ * point joined by a triangle's side; the faces with an edge failing, counted. A scan of each face's points per
+ * sample: for small fixtures only.
+ */
+static int sharedEdgesShipped(const cadgeom::Model& m, const PartMesher& pm, const char* what) {
+  auto one = [](const Vec3& a, const Vec3& b) {
+    const double scale = std::max({std::fabs(a.x), std::fabs(a.y), std::fabs(a.z), std::fabs(b.x), std::fabs(b.y),
+      std::fabs(b.z), 1.0});
+    return norm(a - b) <= 2 * std::ldexp(scale, -24);
+  };
+  int bad = 0;
+  for (auto& [e, fs] : edgeFaces(m)) {
+    const EdgeSamples& s = pm.edges().edge(e);
+    for (int f : fs) {
+      const FaceMesh& fm = pm.face(f);
+      if (fm.status != cadgeom::Status::ok) continue;
+      std::set<std::pair<int, int>> sides;
+      for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3)
+        for (int k = 0; k < 3; k++) {
+          const int a = fm.triangles[t + k], b = fm.triangles[t + (k + 1) % 3];
+          sides.insert({std::min(a, b), std::max(a, b)});
+        }
+      std::vector<std::vector<int>> at(s.points.size());
+      for (size_t i = 0; i < s.points.size(); i++)
+        for (size_t j = 0; j < fm.points.size(); j++)
+          if (one(s.points[i], fm.points[j])) at[i].push_back(static_cast<int>(j));
+      int missing = 0, unjoined = 0;
+      for (size_t i = 0; i < s.points.size(); i++) {
+        if (at[i].empty()) {
+          missing++;
+          continue;
+        }
+        if (i + 1 >= s.points.size() || one(s.points[i], s.points[i + 1]) || at[i + 1].empty()) continue;
+        bool joined = false;
+        for (int a : at[i])
+          for (int b : at[i + 1]) joined = joined || sides.count({std::min(a, b), std::max(a, b)});
+        if (!joined) unjoined++;
+      }
+      if (missing || unjoined) {
+        std::printf("  %s: edge %d in face %d: %d samples missing, %d spans no triangle's side (shipped)\n", what, e,
+          f, missing, unjoined);
+        bad++;
+      }
+    }
+  }
+  return bad;
+}
+
+TEST_CASE("a pole's run of loop points at several points in 3D (poleRunFtc: B-spline rows collapsed to a point, "
+  "micro-edges into it; poleRunTori: apex rows, two edges' samples 5e-5 mm apart at one (u, v); poleRunSphere): "
+  "each face meshed, every point its neighbours have there its own as shipped (points under two float32 units in the "
+  "last place one), watertight so, no triangle of zero area") {
+  // (exact: no two of a run's samples within that bound but apart, so watertight by exact position too, each pole an
+  // edge sample's own numbers; the tori's apexes have two 8.5e-6 mm apart at 255 mm, under it.)
+  struct Case {
+    const char* name;
+    std::vector<uint32_t> faces;
+    bool exact, rows;
+  };
+  const Case cases[] = {{"poleRunFtc", {843866, 843873, 843909, 843971}, true, true},
+    {"poleRunTori", {1078955}, false, false}, {"poleRunSphere", {1063635}, true, false}};
+  for (const auto& [name, faces, exact, rows] : cases) {
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    PartOptions o = options(0.1, 15 * M_PI / 180);
+    o.edgeAngle = 7.5 * M_PI / 180;
+    PartMesher pm(m, o);
+    const uint32_t* id = m.u32(CBR_FACE_ID);
+    int found = 0;
+    for (int f = 0; f < m.faces(); f++) {
+      if (std::find(faces.begin(), faces.end(), id[f]) == faces.end()) continue;
+      found++;
+      const FaceMesh& fm = pm.face(f);
+      if (fm.status != cadgeom::Status::ok)
+        std::printf("  %s: #%u status %d (%s)\n", name, id[f], static_cast<int>(fm.status), fm.cause.c_str());
+      CHECK(fm.status == cadgeom::Status::ok);
+      // (Zero area as shipped: two corners one point in float32, or the three on one line in double.)
+      int flat = 0;
+      for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+        const Vec3 &a = fm.points[fm.triangles[t]], &b = fm.points[fm.triangles[t + 1]],
+          &c = fm.points[fm.triangles[t + 2]];
+        auto same = [](const Vec3& p, const Vec3& q) {
+          return float(p.x) == float(q.x) && float(p.y) == float(q.y) && float(p.z) == float(q.z);
+        };
+        if (same(a, b) || same(b, c) || same(c, a) || !(norm(cadgeom::cross(b - a, c - a)) > 0)) flat++;
+      }
+      if (flat) std::printf("  %s: #%u %d triangles of zero area\n", name, id[f], flat);
+      CHECK_EQ(flat, 0);
+      // (Consistently wound: no directed side used twice, so the fan's closing triangles turn as their fan does.)
+      std::set<std::pair<int32_t, int32_t>> directed;
+      int twice = 0;
+      for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3)
+        for (int k = 0; k < 3; k++)
+          if (!directed.insert({fm.triangles[t + k], fm.triangles[t + (k + 1) % 3]}).second) twice++;
+      if (twice) std::printf("  %s: #%u %d directed sides used twice\n", name, id[f], twice);
+      CHECK_EQ(twice, 0);
+      // A side of the surface's domain collapsed to one point (a B-spline's row, found by evaluating the surface
+      // along each side; the ftc faces', each reaching its row): that point a point of the face, the fan's pole the
+      // surface's own, not a sample beside it.
+      if (!rows) continue;
+      cadgeom::Status st;
+      auto sf = cadgeom::makeSurface(m, m.faceSurface(f), st);
+      REQUIRE(sf);
+      const cadgeom::SurfaceDomain D = sf->domain();
+      for (int side = 0; side < 4; side++) {
+        Vec3 q[5];
+        bool ok = true;
+        for (int k = 0; k < 5; k++) {
+          const double w = k / 4.0;
+          const double u = side < 2 ? (side ? D.u.hi : D.u.lo) : D.u.lo + w * (D.u.hi - D.u.lo);
+          const double v = side < 2 ? D.v.lo + w * (D.v.hi - D.v.lo) : (side == 3 ? D.v.hi : D.v.lo);
+          cadgeom::SurfacePoint sp;
+          ok = ok && sf->eval(u, v, 0, sp) == cadgeom::Status::ok;
+          q[k] = sp.p;
+        }
+        double spread = 0;
+        for (int k = 1; k < 5; k++) spread = std::max(spread, norm(q[k] - q[0]));
+        if (!ok || spread > 1e-9) continue;
+        double nearest = INFINITY;
+        for (const Vec3& p : fm.points) nearest = std::min(nearest, norm(p - q[0]));
+        if (!(nearest <= 1e-9)) std::printf("  %s: #%u collapsed side %d's point %.3g from the mesh\n", name, id[f],
+          side, nearest);
+        CHECK(nearest <= 1e-9);
+      }
+    }
+    CHECK_EQ(found, static_cast<int>(faces.size()));
+    CHECK(sharedEdgesShipped(m, pm, name) == 0);
+    if (exact) CHECK(sharedEdges(m, pm, name) == 0);
+  }
+}
+
+TEST_CASE("a sphere's pole run with an edge sample 0.12 mm from the pole, within the part's uncertainty (0.2) of it "
+  "(poleRunSphere #1063635): the fan's pole the sphere's own, that sample a point of the face too") {
+  cadgeom::Model m = load("poleRunSphere");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  PartMesher pm(m, o);
+  const uint32_t* id = m.u32(CBR_FACE_ID);
+  int f = -1;
+  for (int k = 0; k < m.faces(); k++) if (id[k] == 1063635) f = k;
+  REQUIRE(f >= 0);
+  const FaceMesh& fm = pm.face(f);
+  REQUIRE(fm.status == cadgeom::Status::ok);
+  // The sphere's south pole: its centre less its radius (10) along its axis (z), as the file gives them; the sample
+  // beside it, edge #563685's, 0.1228 mm off along y.
+  const Vec3 pole{58.3908365114008, 480.351963503235, 186.504525381638 - 10};
+  double nearest = INFINITY;
+  int beside = 0;
+  for (const Vec3& p : fm.points) {
+    nearest = std::min(nearest, norm(p - pole));
+    if (norm(p - pole) > 0.1 && norm(p - pole) < 0.13) beside++;
+  }
+  CHECK(nearest <= 1e-9);
+  CHECK(beside > 0);
 }
 
 TEST_CASE("a loop turning straight back along one line in (u, v) (spikeCut): its point on its next-but-one segment "

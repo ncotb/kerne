@@ -452,11 +452,42 @@ struct PartMesher::Impl {
     double at;
     /** The run's first and last points (on the row). */
     BoundaryPoint first, last;
+    /**
+     * The run's points in the loop's order: those at another point in 3D than the pole (an edge ending a hair from
+     * it, a sample beside it at an apex) are the faces beside it's too, so the fan closes over them (closeRun).
+     */
+    std::vector<BoundaryPoint> run;
     /** Whether the pole is smooth (its fan's normals judged) or apex-like (its deviation alone), PoleRing::smooth. */
     bool smooth = true;
   };
 
   static double fixedOf(Vec2 p, bool isoU) { return isoU ? p.x : p.y; }
+
+  /**
+   * Whether two points are one as float32 keeps them: within two units in the last place of single precision at the
+   * larger coordinate (a mesh's positions are float32, made relative to the part's origin, so finer than this).
+   */
+  static bool oneInFloat(const Vec3& a, const Vec3& b) {
+    const double scale = std::max({std::fabs(a.x), std::fabs(a.y), std::fabs(a.z), std::fabs(b.x), std::fabs(b.y),
+      std::fabs(b.z), 1.0});
+    return norm(a - b) <= 2 * std::ldexp(scale, -24);
+  }
+
+  /**
+   * A fan's pole: the run's point nearest the surface's (`pole`), which is the surface's itself where the run has a
+   * pole line's point (its points are the pole); an edge's sample at that point (oneInFloat) taken for it, its own
+   * numbers, as the faces beside the run have them.
+   */
+  static Vec3 runPole(const std::vector<BoundaryPoint>& run, const Vec3& pole) {
+    Vec3 at = pole;
+    double best = INFINITY;
+    for (const BoundaryPoint& q : run)
+      if (norm(q.point - pole) < best) best = norm(q.point - pole), at = q.point;
+    for (const BoundaryPoint& q : run)
+      if ((q.kind == BoundaryPoint::edgeSample || q.kind == BoundaryPoint::pseudoSample) && oneInFloat(q.point, at))
+        return q.point;
+    return at;
+  }
 
   /**
    * The triangles the criteria's size metric expects over the domain: the integral of its graded grid's sqrt(det M)
@@ -640,11 +671,8 @@ struct PartMesher::Impl {
         fan.loop = static_cast<int>(li);
         fan.isoU = S.isoU;
         fan.at = S.at;
-        fan.pole = S.point;
-        for (int j = 0; j < len; j++) {
-          const BoundaryPoint& q = L[(start + k + j) % n];
-          if (q.kind == BoundaryPoint::edgeSample || q.kind == BoundaryPoint::pseudoSample) fan.pole = q.point;
-        }
+        for (int j = 0; j < len; j++) fan.run.push_back(L[(start + k + j) % n]);
+        fan.pole = runPole(fan.run, S.point);
         fan.first = first, fan.last = last;
         double side = da > 0 ? 1 : -1, q0 = freeOf(first.uv, S.isoU), q1 = freeOf(last.uv, S.isoU);
         // The ring: its pole's (poles.h: the radius by the pole-ring rule, one reach for every face at the pole, cut
@@ -2078,6 +2106,57 @@ struct PartMesher::Impl {
     for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3)
       if (fm.triangles[t] == v || fm.triangles[t + 1] == v || fm.triangles[t + 2] == v) out.push_back(t / 3);
     return out;
+  }
+
+  /**
+   * A fan closed over its run's points (Fan::run) at other points than its pole in 3D, each once (oneInFloat): new
+   * points of the face (their (u, v) the run's, their normals the surface's where it has one), and triangles from
+   * the chain's first end (`chain` front) to the run's points before the pole, from its last end to those after it,
+   * each turned against its fan triangle's use of the edge from that end to the pole, so the face meets the faces
+   * beside it at every point they have there. None where the run's points are all the pole.
+   */
+  static void closeRun(FaceMesh& out, std::vector<char>& regular, const Surface& s, double sense, const Fan& fan,
+    const std::vector<int32_t>& chain, int32_t pole) {
+    if (chain.size() < 2) return;
+    // The run's points, each once, the pole's place among them.
+    std::vector<int32_t> pts;
+    int at = -1;
+    for (const BoundaryPoint& q : fan.run) {
+      if (oneInFloat(q.point, fan.pole)) {
+        if (at < 0) at = static_cast<int>(pts.size()), pts.push_back(pole);
+        continue;
+      }
+      if (!pts.empty() && pts.back() != pole && oneInFloat(out.points[pts.back()], q.point)) continue;
+      pts.push_back(static_cast<int32_t>(out.points.size()));
+      out.points.push_back(q.point);
+      out.uv.push_back(q.uv);
+      Vec3 nn{0, 0, 0};
+      const Status ns = s.normal(q.uv.x, q.uv.y, nn);
+      const bool reg = ns == Status::ok && std::isfinite(norm(nn)) && std::fabs(norm(nn) - 1) < 1e-9;
+      out.normals.push_back(reg ? sense * nn : Vec3{0, 0, 0});
+      regular.push_back(reg);
+    }
+    if (at < 0 || pts.size() < 2) return;
+    // Each end's use of the edge to the pole in its fan triangle: (end, pole) in that order or (pole, end).
+    auto usesForward = [&](int32_t end) {
+      for (size_t t = 0; t + 2 < out.triangles.size(); t += 3)
+        for (int i = 0; i < 3; i++)
+          if (out.triangles[t + i] == end && out.triangles[t + (i + 1) % 3] == pole) return true;
+      return false;
+    };
+    const int32_t a = chain.front(), b = chain.back();
+    // Before the pole: (a, pts[i], pts[i + 1]) has (pts[at], a) last, against a fan triangle's (a, pole).
+    const bool aForward = usesForward(a);
+    for (int i = 0; i < at; i++) {
+      if (aForward) out.triangles.insert(out.triangles.end(), {a, pts[i], pts[i + 1]});
+      else out.triangles.insert(out.triangles.end(), {a, pts[i + 1], pts[i]});
+    }
+    // After it: (pts[i], pts[i + 1], b) has (b, pts[at]) first, against a fan triangle's (pole, b).
+    const bool bForward = !usesForward(b);
+    for (size_t i = static_cast<size_t>(at); i + 1 < pts.size(); i++) {
+      if (bForward) out.triangles.insert(out.triangles.end(), {pts[i], pts[i + 1], b});
+      else out.triangles.insert(out.triangles.end(), {pts[i + 1], pts[i], b});
+    }
   }
 
   /** The (u, v) of output point v of face f where collapseInfo has it (a fan's pole doesn't: false). */
@@ -4015,6 +4094,7 @@ struct PartMesher::Impl {
         if (forward) out.triangles.insert(out.triangles.end(), {a, b, pole});
         else out.triangles.insert(out.triangles.end(), {b, a, pole});
       }
+      closeRun(out, regular, s, sense, fan, ring[k], pole);
     }
     n = out.points.size();
     // At a singular point (a pole, an apex) with no limit given: the mean of its triangles' other corners' normals,
