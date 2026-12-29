@@ -23,12 +23,19 @@ export type ToConnection =
   | { type: 'connect'; base: string }
   /** The scene asked for, from its start, its events to come under `load`. */
   | { type: 'load'; load: number }
+  /**
+   * The meshing again under way (or just ended) asked for, its events alone to come under `load`, for a page that
+   * shows the scene and keeps it; an error (`noMeshing`) where the scene's last work isn't meshing again.
+   */
+  | { type: 'remesh'; load: number }
   /** As the model worker's: answered `cancelled` at once (the work is the server's: a command stops it). */
   | { type: 'cancel'; id: number }
   /** A part's B-rep model asked for by its blob (a mesh or held event's `modelBlob`), answered `model`. */
   | { type: 'model'; load: number; part: number; hash: string }
   /** A message's text for the server. */
   | { type: 'send'; text: string }
+  /** Answered `synced` once everything the server's messages so far have to say to the page is posted. */
+  | { type: 'sync'; n: number }
   /** The socket dropped and made again (the session's client asks, to join anew). */
   | { type: 'again' };
 
@@ -44,7 +51,24 @@ export type FromConnection =
   /** The socket closed, or nothing was heard on it for too long. */
   | { type: 'link'; state: 'closed' | 'silent' }
   /** The scene shown is being meshed again: to be loaded again. */
-  | { type: 'reload' };
+  | { type: 'reload' }
+  /** A `sync`'s answer. */
+  | { type: 'synced'; n: number }
+  /** A load (or a meshing again followed) told to its end: what it took here, for people measuring a network. */
+  | { type: 'measured'; measure: LoadMeasure };
+
+/** What telling a scene took in the connection: the time from its asking to its end, and the blobs fetched for it. */
+export interface LoadMeasure { ms: number; blobs: number; bytes: number }
+
+/** A command's round trips to the server, in ms: of `n` tries (roundTrips). */
+export interface RoundTrips { n: number; min: number; median: number; max: number }
+
+/** Times in ms summed up as RoundTrips (the median of an even count the lower middle one); none of none. */
+export function roundTrips(ms: readonly number[]): RoundTrips | undefined {
+  if (!ms.length) return undefined;
+  const s = [...ms].sort((a, b) => a - b);
+  return { n: s.length, min: s[0]!, median: s[(s.length - 1) >> 1]!, max: s[s.length - 1]! };
+}
 
 /**
  * The parts' B-rep models a client's page asks its server for: each part's model is fetched only once something
@@ -53,12 +77,20 @@ export type FromConnection =
 export class ModelWants {
   private readonly blobs = new Map<number, Map<number, string>>();
   private readonly asked = new Set<string>();
+  /** The blob each part's model was last asked by, under any load. */
+  private readonly had = new Map<number, string>();
 
-  /** A load's part's model's blob, as its mesh or held event names it (a later one replaces it, to be asked again). */
-  named(load: number, part: number, hash: string): void {
+  /**
+   * A load's part's model's blob, as its mesh or held event names it (a later one replaces it, to be asked again).
+   * Returns true where the part's model was asked by another blob: the one the page has (or is getting) is stale,
+   * its model made again (healed otherwise, meshing again), so it's to be asked now (`want`).
+   */
+  named(load: number, part: number, hash: string): boolean {
     let of = this.blobs.get(load);
     if (!of) this.blobs.set(load, (of = new Map()));
     of.set(part, hash);
+    const had = this.had.get(part);
+    return had !== undefined && had !== hash;
   }
 
   /** The blob to ask for a load's part's model, the first time it's wanted; none where it's asked or unknown. */
@@ -68,6 +100,7 @@ export class ModelWants {
     const key = `${load} ${part} ${hash}`;
     if (this.asked.has(key)) return undefined;
     this.asked.add(key);
+    this.had.set(part, hash);
     return hash;
   }
 
@@ -75,6 +108,7 @@ export class ModelWants {
   clear(): void {
     this.blobs.clear();
     this.asked.clear();
+    this.had.clear();
   }
 }
 
@@ -221,6 +255,24 @@ export class SceneStream {
     }
     for (const e of this.log) if ('said' in e && e.said.type !== 'done') this.tell(run, e);
     if (last) this.tell(run, last);
+  }
+
+  /**
+   * The last meshing again alone, under `load`: what it has said, then the rest as it comes, to its end. For a page
+   * that shows the scene as it was before it (asked `reload`) and keeps what it draws meanwhile.
+   */
+  remesh(load: number): void {
+    if (this.run) this.run.dead = true;
+    const run: Run = this.run = { load, dead: false, ended: false };
+    // (The log's works are the scene's open, first, and meshings again after it.)
+    const from = this.log.findLastIndex((e) => 'began' in e && e.began === 'mesh');
+    if (from < 0) {
+      run.ended = true;
+      this.say(run, Promise.resolve({ type: 'error', load, message: 'no meshing again to follow',
+        code: 'noMeshing' }), true);
+      return;
+    }
+    for (let i = from + 1; i < this.log.length; i++) this.tell(run, this.log[i]!);
   }
 
   private tell(run: Run, e: Entry): void {

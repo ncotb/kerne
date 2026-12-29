@@ -29,7 +29,10 @@ function served(settings: Record<string, Json> = {}) {
       const m = JSON.parse(t) as { id: number; command: Command };
       const r = session.command(client, m.command);
       if ('code' in r) give({ type: 'refused', id: m.id, refusal: r });
-      else for (const event of r.events) { out.push(event); give({ type: 'event', event }); }
+      else {
+        for (const event of r.events) { out.push(event); give({ type: 'event', event }); }
+        give({ type: 'taken', id: m.id });
+      }
     }
     return out;
   };
@@ -157,4 +160,96 @@ test('connectedText: how many are connected, and who where they are several user
   assert.equal(connectedText(new Map([['a', 'u']])), '1 connected');
   assert.equal(connectedText(new Map([['a', 'u'], ['b', 'u'], ['c', 'u']])), '3 connected');
   assert.equal(connectedText(new Map([['a', 'zoe'], ['b', 'amy'], ['c', 'zoe']])), '3 connected: amy, zoe (2)');
+});
+
+/** A source opened by the page and its work ended, so commands on a scene are taken. */
+function withScene(t: ReturnType<typeof served>, client: string, source: string): void {
+  t.page.post({ type: 'open', source });
+  const began = t.serve(client).find((e) => e.type === 'began');
+  assert.ok(began && began.type === 'began');
+  for (const event of t.session.end(began.work, 'done')) t.give({ type: 'event', event });
+}
+
+/** Whether a promise has settled by now (microtasks run). */
+async function isDone(p: Promise<void>): Promise<boolean> {
+  let done = false;
+  void p.then(() => { done = true; });
+  await new Promise((resolve) => setImmediate(resolve));
+  return done;
+}
+
+test('a session\'s client is quiet once its commands are answered and no work is under way', async () => {
+  const t = served();
+  assert.equal(t.page.quiet, false);
+  const joined = t.page.settled();
+  assert.equal(await isDone(joined), false);
+  t.welcome('a');
+  assert.equal(await isDone(joined), true);
+  assert.equal(t.page.quiet, true);
+  withScene(t, 'a', 'e');
+  assert.equal(t.page.quiet, true);
+  // A command that changes something: not quiet on its event alone, only once the server says it took it.
+  const id = t.page.post({ type: 'appearance', changes: [['p', { hidden: true }]] });
+  const m = JSON.parse(t.written.splice(0)[0]!) as { command: Command };
+  const r = t.session.command('a', m.command);
+  assert.ok(!('code' in r));
+  const changed = t.page.settled();
+  for (const event of r.events) t.give({ type: 'event', event });
+  assert.equal(r.events.length, 1);
+  assert.equal(await isDone(changed), false);
+  // (Another command's answer isn't this one's.)
+  t.give({ type: 'taken', id: id + 7 });
+  assert.equal(await isDone(changed), false);
+  t.give({ type: 'taken', id });
+  assert.equal(await isDone(changed), true);
+  // A command refused is answered too.
+  t.page.post({ type: 'redo' });
+  const refusedOne = t.page.settled();
+  assert.equal(await isDone(refusedOne), false);
+  t.serve('a');
+  assert.equal(t.refused.length, 1);
+  assert.equal(await isDone(refusedOne), true);
+  // Work a command started: answered, but not quiet until the work ends.
+  t.page.post({ type: 'open', source: 'f' });
+  const opened = t.serve('a');
+  const work = opened.find((e) => e.type === 'began');
+  assert.ok(work && work.type === 'began');
+  const worked = t.page.settled();
+  assert.equal(t.page.quiet, false);
+  assert.equal(await isDone(worked), false);
+  for (const event of t.session.end(work.work, 'done')) t.give({ type: 'event', event });
+  assert.equal(await isDone(worked), true);
+  // Silent: not quiet, though nothing is owed; quiet again when the server is heard.
+  t.page.silent();
+  const heard = t.page.settled();
+  assert.equal(await isDone(heard), false);
+  t.give({ type: 'beat' });
+  assert.equal(await isDone(heard), true);
+});
+
+test('a session\'s client: a command unanswered when the connection closes is owed no longer', async () => {
+  const t = served();
+  t.welcome('a');
+  withScene(t, 'a', 'e');
+  t.page.post({ type: 'appearance', changes: [['p', { hidden: true }]] });
+  t.written.splice(0);
+  assert.equal(t.page.quiet, false);
+  t.page.closed();
+  const again = t.page.settled();
+  assert.equal(await isDone(again), false);
+  t.session.leave('a');
+  t.welcome('a2');
+  assert.equal(await isDone(again), true);
+  // The same where the page itself asks to join again (an event missed).
+  t.page.post({ type: 'appearance', changes: [['q', { hidden: true }]] });
+  t.written.splice(0);
+  const other = t.session.join({ client: 'b', user: 'bob' });
+  assert.ok(!('code' in other));
+  const r = t.session.command('b', { type: 'appearance', changes: [['r', { hidden: true }]] });
+  assert.ok(!('code' in r));
+  t.give({ type: 'event', event: r.events[0]! });
+  assert.equal(t.again(), 1);
+  t.session.leave('a2');
+  t.welcome('a3');
+  assert.equal(t.page.quiet, true);
 });

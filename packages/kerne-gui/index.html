@@ -153,6 +153,13 @@
     :root.cv-coarse .cv-settings-box .lil-gui.lil-gui { --widget-height: 24px; --input-font-size: 16px; }
     /* Describe the target...: kerne-cli's text, its indents kept, its long lines wrapped on a phone. */
     .cv-dialog pre.cv-target { white-space: pre-wrap; font-size: 0.85em; margin: 0; }
+    .cv-dialog ul.cv-files { list-style: none; margin: 0 0 8px; padding: 0; max-height: 40vh; overflow-y: auto; }
+    .cv-dialog ul.cv-files li { display: flex; gap: 1em; align-items: baseline; }
+    .cv-dialog ul.cv-files li[hidden] { display: none; }
+    .cv-dialog ul.cv-files button { flex: 1; min-width: 0; text-align: left; background: none; border: none;
+      color: inherit; font: inherit; padding: 2px 4px; cursor: pointer; overflow-wrap: anywhere; }
+    .cv-dialog ul.cv-files button:hover, .cv-dialog ul.cv-files button:focus-visible { text-decoration: underline; }
+    .cv-dialog ul.cv-files span { flex: none; opacity: 0.7; font-variant-numeric: tabular-nums; }
     .cv-dialog p.update { display: flex; align-items: baseline; gap: 0.5em; }
     .cv-dialog p.update button { flex: none; }
     .cv-dialog p.update span { min-width: 0; }

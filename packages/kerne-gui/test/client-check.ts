@@ -17,13 +17,21 @@ const step = path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerne-client-check-'));
 fs.mkdirSync(path.join(dir, 'models'));
 fs.copyFileSync(step, path.join(dir, 'models', 'as1.stp'));
+// (Not a model, which the server doesn't list, and a name in capitals, which Load's narrowing must find.)
+fs.writeFileSync(path.join(dir, 'models', 'Notes.TXT'), 'notes');
+fs.writeFileSync(path.join(dir, 'models', 'Zeta.STP'), 'not read');
 const port = 5197, url = `http://127.0.0.1:${port}/`;
-const server = spawn(process.execPath, [path.join(repo, 'packages/kerne-cli/bin/kerne-cli.ts'), 'serve', '--port',
-  String(port), '--root', path.join(dir, 'models'), ...(process.env.CLIENT_DIR ? ['--client', process.env.CLIENT_DIR]
-    : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
-server.stdout.on('data', (c) => { serverLog += c; });
-server.stderr.on('data', (c) => { serverLog += c; });
+const serve = (...more: string[]) => {
+  const s = spawn(process.execPath, [path.join(repo, 'packages/kerne-cli/bin/kerne-cli.ts'), 'serve', '--port',
+    String(port), '--root', path.join(dir, 'models'), ...(process.env.CLIENT_DIR ? ['--client',
+      process.env.CLIENT_DIR] : []), ...more], { stdio: ['ignore', 'pipe', 'pipe'] });
+  s.stdout.on('data', (c) => { serverLog += c; });
+  s.stderr.on('data', (c) => { serverLog += c; });
+  return s;
+};
+const server = serve();
+let second: ReturnType<typeof serve> | undefined;
 
 let failed = 0;
 const expect = (name: string, got: unknown, want: unknown) => {
@@ -74,9 +82,38 @@ try {
     'live');
   expect('nothing is open at first', await a.evaluate('!!viewer.model'), false);
   expect('the server\'s roots listed', await a.evaluate('ui.remote.roots()'),
-    [{ index: 0, name: 'models', files: [{ path: 'as1.stp', size: fs.statSync(step).size }] }]);
+    [{ index: 0, name: 'models', files: [{ path: 'Zeta.STP', size: 8 },
+      { path: 'as1.stp', size: fs.statSync(step).size }] }]);
   // One of the server's files opened: shown, its five parts meshed.
-  await a.evaluate(`ui.remote.open({ files: [{ root: 0, path: 'as1.stp' }] })`);
+  // Load from the server...: its models listed; a click names one in the field, a second loads it.
+  const picked = await a.evaluate(`(async () => {
+    const load = ui.controls().find((c) => c.key === 'Load Demo or URL...' || c.key === 'Load from the server...');
+    void load.getValue().call(load.object);
+    let d;
+    for (let t = 0; t < 100 && !(d = document.querySelector('dialog[data-key=loadFromServer]')); t++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const rows = [...d.querySelectorAll('ul.cv-files li')];
+    const listed = rows.map((r) => r.firstElementChild.dataset.file);
+    const input = d.querySelector('input');
+    input.value = 'nothing like it';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const narrowed = rows.filter((r) => !r.hidden).length;
+    const shown = (typed) => {
+      input.value = typed;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return rows.filter((r) => !r.hidden).map((r) => r.firstElementChild.dataset.file);
+    };
+    const matched = [shown('AS1'), shown('zeta')];
+    const row = rows.find((r) => r.firstElementChild.dataset.file === 'models/as1.stp');
+    row.firstElementChild.click();
+    const named = input.value;
+    row.firstElementChild.click();
+    return { listed, narrowed, matched, named };
+  })()`);
+  expect('Load lists the server\'s models; one is picked by clicks', picked,
+    { listed: ['models/Zeta.STP', 'models/as1.stp'], narrowed: 0, matched: [['models/as1.stp'], ['models/Zeta.STP']],
+      named: 'models/as1.stp' });
   await until(a, 'a file of the server\'s opened and shown', shows('as1.stp'), true);
   const triangles = await a.evaluate('viewer.stats().triangles') as number;
   expect('it has triangles', triangles > 1000, true);
@@ -201,6 +238,53 @@ try {
   await until(a, 'its edges are shown where it was asked', FOUND, [0, 1, 2, 3, 4]);
   await front(b);
   await until(b, 'and on the other page', FOUND, [0, 1, 2, 3, 4]);
+  // Mesh again is the server's work, followed in place: both pages keep their scene's objects and the model held.
+  const TRIANGLES = 'viewer.stats().triangles';
+  const idle = `!document.getElementById('status').classList.contains('busy')`;
+  await front(a);
+  await a.evaluate('viewer.graph.kept = 1');
+  await b.evaluate('viewer.graph.kept = 1');
+  const heldBefore = await a.evaluate(HELD), fine = await a.evaluate(TRIANGLES) as number;
+  const first = await a.evaluate('viewer.settings.profile') as string;
+  await a.evaluate(`(ui.setMeshing({ profile: viewer.settings.profile === 'coarse' ? 'fine' : 'coarse' }),
+    void ui.meshAgain(), 1)`);
+  await a.waitFor(`${TRIANGLES} !== ${fine} && ${idle}`, 60000);
+  const again = await a.evaluate(TRIANGLES) as number;
+  expect('Mesh again meshes with the other profile', again !== fine, true);
+  expect('in place where it was asked', await a.evaluate('viewer.graph.kept'), 1);
+  expect('told that meshing alone: each part once', await a.evaluate('viewer.model.parts'),
+    { total: 5, done: 5, failed: 0 });
+  expect('the model it held kept', await a.evaluate(HELD), heldBefore);
+  await front(b);
+  await until(b, 'the other page has the same meshes', TRIANGLES, again);
+  await b.waitFor(idle, 30000);
+  expect('in place too', await b.evaluate('viewer.graph.kept'), 1);
+  await front(a);
+  // cadViewer.idle waits for the server: a command's answer, the work it started, and what the page does about it.
+  const SHOWN = `({ triangles: ${TRIANGLES}, idle: ${idle}, quiet: ui.remote.quiet() })`;
+  expect('idle after Mesh again: the first profile\'s meshes shown, with no other wait', await a.evaluate(
+    `(ui.setMeshing({ profile: '${first}' }), void ui.meshAgain(), cadViewer.idle().then(() => ${SHOWN}))`),
+  { triangles: fine, idle: true, quiet: true });
+  await front(b);
+  expect('idle on the other page, which asked nothing: the same', await b.evaluate(
+    `cadViewer.idle().then(() => ${SHOWN})`), { triangles: fine, idle: true, quiet: true });
+  await front(a);
+  expect('idle after a command that changes nothing', await a.evaluate(
+    `(ui.select(ui.selected()), cadViewer.idle().then(() => ${SHOWN}))`),
+  { triangles: fine, idle: true, quiet: true });
+  expect('the cache, the cap and the workers are the server\'s: not set here', await a.evaluate(
+    `['Cache (IndexedDB)', 'Triangle cap', 'Workers'].map((k) => {
+      const c = ui.controls().find((c) => c.key === k);
+      return c && [c._name, c._disabled]; })`),
+  [['Cache (the server\'s)', true], ['Triangle cap', true], ['Workers', true]]);
+  // What the network took, for About: the server's round trips and the last scene's telling.
+  const net = await a.evaluate('ui.remote.network()') as { roundTrips?: { n: number; min: number; median: number;
+    max: number }; scene?: { ms: number; blobs: number; bytes: number } };
+  expect('the server\'s round trips are measured', !!net.roundTrips && net.roundTrips.n === 9
+    && net.roundTrips.min <= net.roundTrips.median && net.roundTrips.median <= net.roundTrips.max, true);
+  // (The meshing again followed: a mesh and its measures for each of the 5 parts at least.)
+  expect('and the last scene\'s telling', !!net.scene && net.scene.blobs >= 5 && net.scene.bytes > 10000
+    && net.scene.ms > 0, true);
   // Save original...: the open source's file, from the server; one changed on its disk since is said and asked.
   const saveIt = (answer: string) => `(async () => {
     let written;
@@ -234,12 +318,31 @@ try {
   await front(b);
   expect('or saved as it is now', await b.evaluate(saveIt('save')),
     { title: 'sourceChanged', written: size + 1, how: 'saved' });
+  // The server stalled a while (stopped, then let go on): both pages wait behind the box, then join again to the
+  // same scene, the page's own overrides kept.
+  const ownBefore = await b.evaluate(OVERRIDES), shownBefore = await b.evaluate(TRIANGLES);
+  server.kill('SIGSTOP');
+  await until(a, 'a server that says nothing: the connection is lost', 'ui.remote.state()', 'lost');
+  await until(b, '(on both pages)', 'ui.remote.state()', 'lost');
+  server.kill('SIGCONT');
+  await until(b, 'heard again: joined again', 'ui.remote.state()', 'live');
+  await b.waitFor(idle, 30000);
+  expect('the box gone', await b.evaluate(`!!document.querySelector('dialog[data-key=connectionLost]')`), false);
+  expect('the same scene', await b.evaluate(TRIANGLES), shownBefore);
+  expect('the page\'s own overrides kept', await b.evaluate(OVERRIDES), ownBefore);
+  await front(a);
+  await until(a, 'the other page too', 'ui.remote.state()', 'live');
+  await a.waitFor(idle, 30000);
   expect('no error in either page\'s console', consoles, []);
   // The server gone: both pages say so.
   server.kill();
   await until(a, 'the server stopped: the connection is lost', 'ui.remote.state()', 'lost');
   await until(b, 'on both pages', 'ui.remote.state()', 'lost');
   expect('behind a box', await b.evaluate(`!!document.querySelector('dialog[data-key=connectionLost]')`), true);
+  // A server started again that asks for a login: the lost page goes to it.
+  if (server.exitCode === null && server.signalCode === null) await new Promise((r) => server.once('exit', r));
+  second = serve('--password', 'check');
+  await until(b, 'a server back that wants a login: the page goes to its login', 'location.pathname', '/login');
 } catch (e) {
   failed++;
   console.log(`FAIL ${(e as Error).stack ?? e}`);
@@ -247,6 +350,7 @@ try {
 } finally {
   await chrome.close();
   server.kill();
+  second?.kill();
   fs.rmSync(dir, { recursive: true, force: true });
 }
 console.log(failed ? `${failed} failed` : 'all ok');

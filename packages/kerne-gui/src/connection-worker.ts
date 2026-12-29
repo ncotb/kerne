@@ -22,12 +22,27 @@ let socket: WebSocket | undefined;
 let retry = RETRY_MS;
 let silence = new Silence(LOST_MS, performance.now());
 
+// The load being told: when it was asked and what was fetched since, said once its end is posted.
+let meter: { load: number; from: number; blobs: number; bytes: number } | undefined;
 const fetchBlob = async (hash: string): Promise<Uint8Array> => {
   const r = await fetch(new URL(`blob/${hash}`, base));
   if (!r.ok) throw new Error(`blob ${hash}: ${r.status}`);
-  return new Uint8Array(await r.arrayBuffer());
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (meter) {
+    meter.blobs++;
+    meter.bytes += bytes.length;
+  }
+  return bytes;
 };
-const stream = new SceneStream(fetchBlob, (m, transfer) => scope.postMessage(m, transfer));
+const stream = new SceneStream(fetchBlob, (m, transfer) => {
+  scope.postMessage(m, transfer);
+  if (meter && m.type === 'done' && m.load === meter.load) {
+    scope.postMessage({ type: 'measured', measure: { ms: Math.round(performance.now() - meter.from),
+      blobs: meter.blobs, bytes: meter.bytes } });
+    meter = undefined;
+  }
+});
+const metered = (load: number) => { meter = { load, from: performance.now(), blobs: 0, bytes: 0 }; };
 
 function connect(): void {
   const url = new URL('session', base);
@@ -66,13 +81,23 @@ scope.onmessage = (e) => {
   if (m.type === 'connect') {
     base = m.base;
     connect();
-  } else if (m.type === 'load') stream.load(m.load);
+  } else if (m.type === 'load') {
+    metered(m.load);
+    stream.load(m.load);
+  } else if (m.type === 'remesh') {
+    metered(m.load);
+    stream.remesh(m.load);
+  }
   else if (m.type === 'model') {
     const { load, part } = m;
     fetchPartModel(m.hash, fetchBlob).then(
       ({ model }) => scope.postMessage({ type: 'model', load, part, model }, [model]),
       () => scope.postMessage({ type: 'model', load, part }));
   } else if (m.type === 'cancel') scope.postMessage({ type: 'cancelled', id: m.id });
+  else if (m.type === 'sync') {
+    const { n } = m;
+    void stream.idle().then(() => scope.postMessage({ type: 'synced', n }));
+  }
   else if (m.type === 'send') {
     if (socket?.readyState === WebSocket.OPEN) socket.send(m.text);
   } else if (m.type === 'again') {

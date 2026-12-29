@@ -55,9 +55,10 @@ import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
 import { LocalSession } from './session-host.ts';
-import { connectedText, RemoteSession, type LinkState } from './remote-session.ts';
+import { connectedText, LOGIN_ASK_MS, RemoteSession, type LinkState } from './remote-session.ts';
 import { OwnLayer, type LayerChange } from './override-layers.ts';
-import type { FromConnection, ToConnection } from './connection.ts';
+import { roundTrips, type FromConnection, type LoadMeasure, type RoundTrips, type ToConnection }
+  from './connection.ts';
 import { sameJson, type Json, type OverrideChange } from '@ncotb/kerne-session';
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import type { Exported } from './export-model.ts';
@@ -225,11 +226,13 @@ export interface Ui {
   onSource?: (src: Source) => void;
   /**
    * A server's session, where the page is its client (kerne-cli serve): how the connection stands, the number of the
-   * session's last event here, the users of the clients connected (one each), the files the server offers (its roots'),
+   * session's last event here, the users of the clients connected (one each), what the network took (the
+   * server's round trips measured now, the last scene's telling), the files the server offers (its roots'),
    * and a source of the server's opened for everyone (an `open` command: false where it couldn't be sent).
    */
-  remote?: { state(): LinkState; seq(): number; connected(): string[]; roots(): Promise<ServerRoot[]>;
-    open(source: Json): boolean };
+  remote?: { state(): LinkState; seq(): number; connected(): string[];
+    network(): Promise<{ roundTrips?: RoundTrips; scene?: LoadMeasure }>; roots(): Promise<ServerRoot[]>;
+    open(source: Json): boolean; settled(): Promise<void>; quiet(): boolean };
   /** About's Reload (set by the automation layer; else a plain reload). */
   reload?: () => void;
   /** The controls (for the recorder, recorder.ts, and replay). */
@@ -640,13 +643,33 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     say('benchmark done');
     await showBenchResults(r);
   };
-  const about = () => {
+  // A client's network, for About: the last scene's telling (the connection's), and the server's round trips now.
+  let measured: LoadMeasure | undefined;
+  const serverRoundTrips = async (n = 9): Promise<RoundTrips | undefined> => {
+    const ms: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const from = performance.now();
+      const r = await fetch(new URL('session.json', document.baseURI), { cache: 'no-store' }).catch(() => undefined);
+      if (!r?.ok) break;
+      await r.arrayBuffer();
+      ms.push(Math.round((performance.now() - from) * 10) / 10);
+    }
+    return roundTrips(ms);
+  };
+  const networkRows = async (): Promise<[string, string][]> => {
+    const t = await serverRoundTrips(), l = measured;
+    return [...t ? [['Server round trip', `${t.median} ms (${t.min} to ${t.max}, of ${t.n})`] as [string, string]]
+      : [], ...l ? [['Scene received', `${(l.ms / 1000).toFixed(2)} s, ${l.blobs.toLocaleString()} blobs, `
+      + `${(l.bytes / 1e6).toFixed(2)} MB`] as [string, string]] : []];
+  };
+  const about = async () => {
+    const network = remote ? await networkRows() : [];
     const m = viewer.model, s = m && viewer.stats();
     const author = typeof m?.properties.author === 'string' ? ` (${m.properties.author})` : '';
     return showAbout(m && s ? { rows: [['File', m.name + author], ...m.subtree !== undefined
       ? [['Sub-tree', m.subtree] as [string, string]] : [],
       ['Objects', `${s.objects.toLocaleString()} (${s.meshes.toLocaleString()} meshes)`],
-      ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
+      ['Triangles', s.triangles.toLocaleString()], ...network], properties: m.properties, stretched: m.stretched,
     file: { name: m.name, ...(m.subtree !== undefined ? { subtree: m.subtree } : {}),
       ...(m.published ? { published: m.published } : {}) },
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary),
@@ -1558,20 +1581,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // the rendering target alone (taken only there, so disabled under the others).
   step.add(settings, 'octNormals').name('Compact normals');
   renderingOnly.push(step.add(settings, 'quantizePositions').name('Compact positions'));
-  step.add(settings, 'cache').name('Cache (IndexedDB)');
+  // (A server's client meshes nothing: the cache, the cap and the workers are its server's, shown and not set.)
+  const serverOwn: { name(n: string): unknown; disable(): unknown }[] = [];
+  serverOwn.push(step.add(settings, 'cache').name('Cache (IndexedDB)'));
   // tess-kerne's most triangles a face: Auto (the device's, capCeilingOf: its own 10M, 2M on phones and tablets) or one
   // chosen; read only where kerne meshes.
-  step.add({ capCeiling: 0 }, 'capCeiling', { Auto: 0, ...Object.fromEntries([1e6, 2e6, 5e6, 1e7, 2e7].map((n) =>
-    [`${n / 1e6}M triangles a face`, n])) }).name('Triangle cap').onChange((n: number) => {
+  serverOwn.push(step.add({ capCeiling: 0 }, 'capCeiling', { Auto: 0,
+    ...Object.fromEntries([1e6, 2e6, 5e6, 1e7, 2e7].map((n) => [`${n / 1e6}M triangles a face`, n])) })
+    .name('Triangle cap').onChange((n: number) => {
     viewer.capCeiling = n || undefined;
-  });
+  }));
   // Parts meshed at once, each in a worker: Auto (the device's, workerCount) or a count up to the cores; the viewer's
   // own, not the meshing's (not in links or replayed: a machine's).
   const cores = Math.max(1, navigator.hardwareConcurrency || 2);
-  step.add({ workers: 0 }, 'workers', { Auto: 0, ...Object.fromEntries(Array.from({ length: cores },
+  serverOwn.push(step.add({ workers: 0 }, 'workers', { Auto: 0, ...Object.fromEntries(Array.from({ length: cores },
     (_, i) => [String(i + 1), i + 1])) }).name('Workers').onChange((n: number) => {
     viewer.workers = n || undefined;
-  });
+  }));
+  if (client) {
+    for (const c of serverOwn) c.disable();
+    serverOwn[0]!.name('Cache (the server\'s)');
+  }
   // The target's levels, criteria, meshing limits and fallback, as kerne-cli convert's --describe-target prints them
   // (keyed as it was first named).
   keyed(step.add({ describe: () => {
@@ -2299,13 +2329,35 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       showSelection(paths.flatMap((p) => model.find(p) ?? []), mine?.source ?? 'api', mine?.reveal ?? true);
     }
   };
+  // A session's client's: resolves once its commands are answered, no work of the session's is under way, and the
+  // connection has posted all it had to say of that (a meshing again's `reload`, a load's end), so what the page
+  // does about it has begun.
+  const synced = new Map<number, () => void>();
+  let syncs = 0;
+  const remoteSettled = async () => {
+    if (!remote || !client) return;
+    for (;;) {
+      await remote.settled();
+      const n = ++syncs;
+      await new Promise<void>((resolve) => {
+        synced.set(n, resolve);
+        client.postMessage({ type: 'sync', n } satisfies ToConnection);
+      });
+      if (remote.quiet) return;
+    }
+  };
   if (remote && client) {
     // What the connection says beside the scene's events, which are the viewer's (connection.ts).
     client.addEventListener('message', (e: MessageEvent<FromConnection>) => {
       const m = e.data;
       if (m.type === 'wire') remote.message(m.text);
       else if (m.type === 'link') (m.state === 'closed' ? remote.closed() : remote.silent());
-      else if (m.type === 'reload') void meshAgain(undefined, true, true);
+      else if (m.type === 'reload') void meshAgain(undefined, false, true);
+      else if (m.type === 'measured') measured = m.measure;
+      else if (m.type === 'synced') {
+        synced.get(m.n)?.();
+        synced.delete(m.n);
+      }
     });
     // Joined, or joined again: the session's settings and values are the page's, its scene opened.
     remote.onJoined = (shared) => {
@@ -2331,12 +2383,23 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       }
     };
     // Lost (the socket closed, or the server silent): the page waits behind a box until it's heard again.
+    // A server that answers but asks for a login (started again: its logins are kept in memory) never takes the
+    // socket back: asked while lost (`session.json`: 401), and the page loaded again, which the server sends to its
+    // login.
     let lost: (() => void) | undefined;
+    let asking: ReturnType<typeof setInterval> | undefined;
+    const askLogin = () => void fetch(new URL('session.json', document.baseURI), { cache: 'no-store' }).then((r) => {
+      if (r.status === 401 && lost) location.reload();
+    }, () => undefined);
     remote.onState = (state) => {
-      if (state === 'lost') lost ??= showBusy('connectionLost', 'Connection lost', 'Waiting for the server...');
-      else if (lost) {
+      if (state === 'lost') {
+        lost ??= showBusy('connectionLost', 'Connection lost', 'Waiting for the server...');
+        asking ??= setInterval(askLogin, LOGIN_ASK_MS);
+      } else if (lost) {
         lost();
         lost = undefined;
+        clearInterval(asking);
+        asking = undefined;
       }
     };
     remote.onRefused = (id, refusal) => {
@@ -2389,9 +2452,41 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       return failed('the server\'s files', e);
     }
     const names = roots.flatMap((r) => r.files.map((f) => `${r.name}/${f.path}`));
-    const r = await showDialog({ key: 'loadFromServer', title: 'Load from the server', body: [names.length
-      ? 'A file of the server\'s, opened for everyone connected:' : 'The server offers no files (its --root).',
-    names.map((n) => [n])], input: { label: 'File', value: lastServerFile, placeholder: names[0] ?? '' },
+    // The files that are models (a .gltf's .bin goes with it), each a row: a click names it in the field, a second
+    // loads it; what's typed in the field narrows the rows.
+    const list = document.createElement('ul');
+    list.className = 'cv-files';
+    const field = () => list.closest('dialog')?.querySelector<HTMLInputElement>('input[type=text], input:not([type])');
+    for (const root of roots) {
+      for (const f of root.files) {
+        if (!formatOf(f.path)) continue;
+        const name = `${root.name}/${f.path}`, row = document.createElement('li');
+        const pick = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
+        pick.dataset.file = name;
+        const size = Object.assign(document.createElement('span'), { textContent: f.size < 1e6
+          ? `${Math.max(1, Math.round(f.size / 1e3))} KB` : `${(f.size / 1e6).toFixed(1)} MB` });
+        pick.onclick = () => {
+          const input = field();
+          if (!input) return;
+          if (input.value === name) return list.closest('dialog')?.querySelector<HTMLButtonElement>('button.primary')
+            ?.click();
+          input.value = name;
+        };
+        row.append(pick, size);
+        list.append(row);
+      }
+    }
+    const narrow = (e: Event) => {
+      const typed = (e.target as HTMLInputElement).value.trim().toLowerCase();
+      for (const row of list.children) {
+        (row as HTMLElement).hidden = !!typed && !row.firstElementChild!.textContent!.toLowerCase().includes(typed);
+      }
+    };
+    // (The field is the dialog's, there once it's shown.)
+    setTimeout(() => field()?.addEventListener('input', narrow));
+    const r = await showDialog({ key: 'loadFromServer', title: 'Load from the server', body: [list.children.length
+      ? 'A file of the server\'s, opened for everyone connected:' : 'The server offers no models (its --root).',
+    list], input: { label: 'File', value: lastServerFile, placeholder: names[0] ?? '' },
     buttons: [{ label: 'Load', value: 'load', primary: true }, { label: 'Cancel', value: 'cancel' }] });
     const typed = r.button === 'load' ? r.input?.trim() : undefined;
     if (!typed) return;
@@ -2493,8 +2588,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   const ui: Ui = {
     ...(remote ? { remote: { state: () => remote.state, seq: () => remote.seq,
-      connected: () => [...session.shared.clients.values()].sort(), roots: serverRoots,
-      open: (source: Json) => session.send({ type: 'open', source }) } } : {}),
+      connected: () => [...session.shared.clients.values()].sort(),
+      network: async () => ({ roundTrips: await serverRoundTrips(), scene: measured }), roots: serverRoots,
+      open: (source: Json) => session.send({ type: 'open', source }), settled: remoteSettled,
+      quiet: () => remote.quiet } } : {}),
     updates,
     panel: () => panel,
     selected: () => selected,

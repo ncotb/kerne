@@ -412,9 +412,11 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
       return r;
     },
     idle: async () => {
+      // (A session's client: its commands answered and the session's work over first, which may open or mesh here.)
       for (let b = busy, o = ui.opened(); ; b = busy, o = ui.opened()) {
+        await ui.remote?.settled();
         await Promise.all([b.catch(() => {}), o]);
-        if (b === busy && o === ui.opened()) break;
+        if (b === busy && o === ui.opened() && (ui.remote?.quiet() ?? true)) break;
       }
       await ui.refreshed();
       await ui.treeSettled();

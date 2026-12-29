@@ -502,6 +502,9 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     broadcast(r.events);
     if (r.events.length) settled();
     run(r.effects);
+    // (To its sender alone, after the command's events, the beginning of any work it started among them: every command
+    // is answered, taken or refused, which a client's wait for its commands reads.)
+    send(c, { type: 'taken', id });
   };
 
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: COMMAND_LIMIT });

@@ -92,6 +92,43 @@ test('serve: refusals to their sender alone, by code: the session\'s, a path out
   }
 });
 
+test('serve: each command taken is answered to its sender alone, after its events; a refused one gets no taken',
+  { timeout: 20_000 }, async () => {
+  const { s, p } = await server();
+  try {
+    const a = await connect(s), b = await connect(s);
+    // One that changes something and starts work: its events, the work's beginning among them, then taken.
+    const open = a.send({ type: 'open', source: A_STP });
+    await a.until((m) => m.type === 'taken' && m.id === open);
+    const at = a.messages.findIndex((m) => m.type === 'taken' && m.id === open);
+    const before = a.messages.slice(0, at);
+    assert.ok(before.some((m) => m.type === 'event' && m.event.type === 'began'), 'its work began before taken');
+    // One that changes nothing (a selection adding no path, with a scene to select in): taken alone, no event.
+    // (Its work started already, before its taken: the first.)
+    const w = await p.next(1);
+    w.host.say({ type: 'scene', tree: { name: 'asm' } });
+    await caughtUp(a, s);
+    const n = a.messages.length, seq = s.session.seq;
+    const none = a.send({ type: 'select', mode: 'add', paths: [] });
+    await a.until((m) => m.type === 'taken' && m.id === none);
+    assert.equal(s.session.seq, seq, 'nothing changed');
+    assert.deepEqual(a.messages.slice(n).filter((m) => m.type !== 'beat'), [{ type: 'taken', id: none }]);
+    // A refused one: refused alone, no taken.
+    const bad = a.send({ type: 'nonsense' });
+    await a.until((m) => m.type === 'refused' && m.id === bad);
+    // (B's own command answered after anything for A would have reached it; A's own next too.)
+    const own = b.send({ type: 'nonsense' }), after = a.send({ type: 'select', mode: 'add', paths: [] });
+    await b.until((m) => m.type === 'refused' && m.id === own);
+    await a.until((m) => m.type === 'taken' && m.id === after);
+    assert.ok(!a.messages.some((m) => m.type === 'taken' && m.id === bad));
+    assert.ok(!b.messages.some((m) => m.type === 'taken'), 'B is told of no command of A\'s taken');
+    w.end('done', { diagnostics: 0 });
+    await caughtUp(a, s);
+  } finally {
+    await s.close();
+  }
+});
+
 test('serve: a client joining at each point of a scripted load holds the session\'s state', async () => {
   const { s, p } = await server();
   try {

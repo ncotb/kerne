@@ -21,6 +21,11 @@ export type ServerMessage =
   | { type: 'event'; event: SessionEvent }
   /** The client's command of that number refused. */
   | { type: 'refused'; id: number; refusal: Refusal | HostRefusal }
+  /**
+   * The client's command of that number taken: said to it alone, after the events the command made (none, where it
+   * changed nothing; the beginning of the work it started among them). Every command gets this or a refusal.
+   */
+  | { type: 'taken'; id: number }
   /** Nothing else was said for a while: the connection lives. */
   | { type: 'beat' };
 
