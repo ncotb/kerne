@@ -1,7 +1,8 @@
 // kerne-cli serve from end to end: a real server on serve's own pipeline (serve/pipeline.ts: a worker thread) and
 // real backends, its clients scripted on Node's WebSocket and fetch: a corpus file opened from a root, a second user
 // joining while it loads, every blob either client's state names fetched, exports (a glb; a glTF and its .bin)
-// fetched by the user who asked and no other; and serve's command line making that pipeline itself.
+// fetched by the user who asked and no other; a user whose socket drops mid-load joining again with the state of one
+// who saw every event; and serve's command line making that pipeline itself.
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -10,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
-import type { Json, Pipeline, ServerMessage, WorkHost } from '@ncotb/kerne-session';
+import { digest, type Json, type Pipeline, type ServerMessage, type WorkHost } from '@ncotb/kerne-session';
 import { servePipeline } from '../src/serve/pipeline.ts';
 import { kerneCli } from '../src/cli.ts';
 import { startServer, type Server } from '../src/serve/server.ts';
@@ -131,6 +132,57 @@ test('serve e2e: a corpus file opened, a user joining mid-load, every blob fetch
       assert.equal(s.blobs.pinned(h), false);
     }
     await Promise.all([a.close(), b.close()]);
+  } finally {
+    await s.close();
+    await made.close();
+  }
+});
+
+test('serve e2e: a user whose socket drops while the file loads joins again, holding what a user who saw every '
+  + 'event holds', { skip, timeout: 300_000 }, async () => {
+  const made = servePipeline({ workers: 2 });
+  // (The work held after its first blob's put until ann has joined again, so her welcome comes with the load under
+  // way whatever the host's speed.)
+  let open!: () => void;
+  const rejoined = new Promise<void>((r) => { open = r; });
+  let puts = 0;
+  const pipeline: Pipeline = {
+    start: (e, host) => made.pipeline.start(e, { ...host, blobs: {
+      put: async (b: Uint8Array, kind: string, hash?: string) => {
+        const h = await host.blobs.put(b, kind, hash);
+        if (puts++ === 0) await rejoined;
+        return h;
+      } } } as WorkHost),
+    stop: (n) => made.pipeline.stop(n),
+  };
+  const s = await startServer({ roots: [dir], port: 0, pipeline,
+    auth: { kind: 'users', users: new Map([['ann', 'a'], ['bob', 'b']]) },
+    session: { settings: made.defaults as unknown as Record<string, Json> },
+    info: { version: 'test', backends: made.backends } });
+  try {
+    const ann = await login(s, 'ann', 'a'), bob = await login(s, 'bob', 'b');
+    assert.ok(typeof ann === 'string' && typeof bob === 'string');
+    // Bob connected throughout: every event as it came.
+    const b = await connect(s, { Cookie: bob });
+    const a = await connect(s, { Cookie: ann });
+    a.send({ type: 'open', source: { files: [{ root: 0, path: file }] } });
+    await a.until((m) => m.type === 'event' && m.event.type === 'work');
+    // (Her socket gone mid-load: the server sees it close, and she leaves the session.)
+    await a.close();
+    const again = await connect(s, { Cookie: ann });
+    // Her welcome with the load under way: its work begun and not ended.
+    const welcome = again.messages.find((m) => m.type === 'welcome') as Extract<ServerMessage, { type: 'welcome' }>;
+    assert.ok(welcome.events.some((e) => e.type === 'began'));
+    assert.ok(!welcome.events.some((e) => e.type === 'ended'));
+    assert.equal(ends(b).length, 0, 'joined again before the load ended');
+    open();
+    const loaded = await again.until((m) => m.type === 'event' && m.event.type === 'ended', 240_000);
+    assert.equal((loaded as { event: { outcome: string } }).event.outcome, 'done');
+    await b.until(() => b.replica.seq === s.session.seq, 10_000);
+    await again.until(() => again.replica.seq === s.session.seq, 10_000);
+    assert.equal(digest(again.replica.shared), digest(b.replica.shared));
+    assert.ok(same(again, s) && same(b, s));
+    await Promise.all([again.close(), b.close()]);
   } finally {
     await s.close();
     await made.close();
