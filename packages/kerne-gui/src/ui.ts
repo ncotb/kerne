@@ -2431,9 +2431,41 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       return failed('the server\'s files', e);
     }
     const names = roots.flatMap((r) => r.files.map((f) => `${r.name}/${f.path}`));
-    const r = await showDialog({ key: 'loadFromServer', title: 'Load from the server', body: [names.length
-      ? 'A file of the server\'s, opened for everyone connected:' : 'The server offers no files (its --root).',
-    names.map((n) => [n])], input: { label: 'File', value: lastServerFile, placeholder: names[0] ?? '' },
+    // The files that are models (a .gltf's .bin goes with it), each a row: a click names it in the field, a second
+    // loads it; what's typed in the field narrows the rows.
+    const list = document.createElement('ul');
+    list.className = 'cv-files';
+    const field = () => list.closest('dialog')?.querySelector<HTMLInputElement>('input[type=text], input:not([type])');
+    for (const root of roots) {
+      for (const f of root.files) {
+        if (!formatOf(f.path)) continue;
+        const name = `${root.name}/${f.path}`, row = document.createElement('li');
+        const pick = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
+        pick.dataset.file = name;
+        const size = Object.assign(document.createElement('span'), { textContent: f.size < 1e6
+          ? `${Math.max(1, Math.round(f.size / 1e3))} KB` : `${(f.size / 1e6).toFixed(1)} MB` });
+        pick.onclick = () => {
+          const input = field();
+          if (!input) return;
+          if (input.value === name) return list.closest('dialog')?.querySelector<HTMLButtonElement>('button.primary')
+            ?.click();
+          input.value = name;
+        };
+        row.append(pick, size);
+        list.append(row);
+      }
+    }
+    const narrow = (e: Event) => {
+      const typed = (e.target as HTMLInputElement).value.trim().toLowerCase();
+      for (const row of list.children) {
+        (row as HTMLElement).hidden = !!typed && !row.firstElementChild!.textContent!.toLowerCase().includes(typed);
+      }
+    };
+    // (The field is the dialog's, there once it's shown.)
+    setTimeout(() => field()?.addEventListener('input', narrow));
+    const r = await showDialog({ key: 'loadFromServer', title: 'Load from the server', body: [list.children.length
+      ? 'A file of the server\'s, opened for everyone connected:' : 'The server offers no models (its --root).',
+    list], input: { label: 'File', value: lastServerFile, placeholder: names[0] ?? '' },
     buttons: [{ label: 'Load', value: 'load', primary: true }, { label: 'Cancel', value: 'cancel' }] });
     const typed = r.button === 'load' ? r.input?.trim() : undefined;
     if (!typed) return;

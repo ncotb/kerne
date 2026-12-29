@@ -17,6 +17,9 @@ const step = path.join(repo, 'test_corpus/third_party/gkv311-opencascade-dataset
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerne-client-check-'));
 fs.mkdirSync(path.join(dir, 'models'));
 fs.copyFileSync(step, path.join(dir, 'models', 'as1.stp'));
+// (Not a model, which the server doesn't list, and a name in capitals, which Load's narrowing must find.)
+fs.writeFileSync(path.join(dir, 'models', 'Notes.TXT'), 'notes');
+fs.writeFileSync(path.join(dir, 'models', 'Zeta.STP'), 'not read');
 const port = 5197, url = `http://127.0.0.1:${port}/`;
 let serverLog = '';
 const serve = (...more: string[]) => {
@@ -79,9 +82,38 @@ try {
     'live');
   expect('nothing is open at first', await a.evaluate('!!viewer.model'), false);
   expect('the server\'s roots listed', await a.evaluate('ui.remote.roots()'),
-    [{ index: 0, name: 'models', files: [{ path: 'as1.stp', size: fs.statSync(step).size }] }]);
+    [{ index: 0, name: 'models', files: [{ path: 'Zeta.STP', size: 8 },
+      { path: 'as1.stp', size: fs.statSync(step).size }] }]);
   // One of the server's files opened: shown, its five parts meshed.
-  await a.evaluate(`ui.remote.open({ files: [{ root: 0, path: 'as1.stp' }] })`);
+  // Load from the server...: its models listed; a click names one in the field, a second loads it.
+  const picked = await a.evaluate(`(async () => {
+    const load = ui.controls().find((c) => c.key === 'Load Demo or URL...' || c.key === 'Load from the server...');
+    void load.getValue().call(load.object);
+    let d;
+    for (let t = 0; t < 100 && !(d = document.querySelector('dialog[data-key=loadFromServer]')); t++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const rows = [...d.querySelectorAll('ul.cv-files li')];
+    const listed = rows.map((r) => r.firstElementChild.dataset.file);
+    const input = d.querySelector('input');
+    input.value = 'nothing like it';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    const narrowed = rows.filter((r) => !r.hidden).length;
+    const shown = (typed) => {
+      input.value = typed;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return rows.filter((r) => !r.hidden).map((r) => r.firstElementChild.dataset.file);
+    };
+    const matched = [shown('AS1'), shown('zeta')];
+    const row = rows.find((r) => r.firstElementChild.dataset.file === 'models/as1.stp');
+    row.firstElementChild.click();
+    const named = input.value;
+    row.firstElementChild.click();
+    return { listed, narrowed, matched, named };
+  })()`);
+  expect('Load lists the server\'s models; one is picked by clicks', picked,
+    { listed: ['models/Zeta.STP', 'models/as1.stp'], narrowed: 0, matched: [['models/as1.stp'], ['models/Zeta.STP']],
+      named: 'models/as1.stp' });
   await until(a, 'a file of the server\'s opened and shown', shows('as1.stp'), true);
   const triangles = await a.evaluate('viewer.stats().triangles') as number;
   expect('it has triangles', triangles > 1000, true);
