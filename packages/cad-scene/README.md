@@ -740,6 +740,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `kerne.tangles` | `{ tangles: { edge: number; lo: number; hi: number; reach: number; faces: number[] }[] }` | Tangles stepped over: edges whose curve crosses itself beyond its tolerance, the span, how far the mesh reaches from the curve (mm), the faces using it. |
 | `kerne.folded` | `{ folds: number; faces: number[] }` | Boundary folds repaired: how many, in which faces. |
 | `kerne.holesOnly` | `{ faces: number[] }` | Faces bounded by holes only, meshed as their surface's natural extent less them. |
+| `kerne.segmentCut` | `{ faces: number[]; disagreements: number[] }` | Faces whose two winding loops no line crosses once each, cut along an iso-line's span between two adjacent crossings, one of each loop; per face (as `faces`) the pairs looked at where the two tests of the face between them disagreed (none expected). |
 | `kerne.againstSense` | `{ faces: number[] }` | Faces with a loop against the face's sense (cad-geom's loopSense), meshed as the face's sense has it. |
 
 <!-- end of diagnostic codes -->

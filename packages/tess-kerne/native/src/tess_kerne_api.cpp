@@ -545,7 +545,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
   };
   PartMesher pm(m, opts);
   std::vector<uint32_t> failed, failedRows, failedStatus, refused, unsplit, unsettled, fanned, curled, sampled,
-    againstSense, holesOnly;
+    againstSense, holesOnly, segmentCut, cutDisagreements;
   std::vector<uint32_t> byInversion, byInversionCount;
   std::vector<uint32_t> ringBlocked, ringBlockedRounds, capped, dropped, droppedCount, graded, overBudget, memoryCapped;
   std::vector<uint32_t> stripped;
@@ -625,6 +625,9 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       memoryCappedFrom += sep + num(fm.capBeforeMemory), memoryCappedTo += sep + num(fm.cap);
       memoryCapped.push_back(faceId[f]);
     }
+    // (Meshed or failed alike: a segment cut whose tests disagreed is wanted either way.)
+    if (fm.segmentCut)
+      segmentCut.push_back(faceId[f]), cutDisagreements.push_back(static_cast<uint32_t>(fm.cutDisagreements));
     uint32_t base = static_cast<uint32_t>(result.positions.size() / 3), start = static_cast<uint32_t>(
       result.indices.size());
     if (fm.status == Status::ok && !fm.triangles.empty()) {
@@ -909,6 +912,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     ",\"stripped\":" + ids(stripped) + ",\"strippedWidth\":" + strippedWidth + "]" +
     ",\"curled\":" + ids(curled) + ",\"sampled\":" + ids(sampled) +
     ",\"againstSense\":" + ids(againstSense) + ",\"holesOnly\":" + ids(holesOnly) + ",\"folded\":" + ids(folded) +
+    ",\"segmentCut\":" + ids(segmentCut) + ",\"cutDisagreements\":" + ids(cutDisagreements) +
     ",\"ringBlocked\":" + ids(ringBlocked) + ",\"ringBlockedRounds\":" + ids(ringBlockedRounds) +
     ",\"byInversion\":" + ids(byInversion) + ",\"byInversionCount\":" + ids(byInversionCount) +
     ",\"chainsSplit\":" + std::to_string(pm.chainsSplit()) +
@@ -1057,7 +1061,10 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * within the floor, refused beside a segment within the size, exempt (the domain's own angle, not in the count)] and
  * its area of them in mm^2: FaceMesh::thin and the rest),
  * "againstSense" (faces with a loop against their sense, meshed: FaceBoundary::againstSense), "holesOnly" (faces whose
- * edge loops are all holes, meshed as their surface's natural extent less them: FaceBoundary::holesOnly), "folded"
+ * edge loops are all holes, meshed as their surface's natural extent less them: FaceBoundary::holesOnly),
+ * "segmentCut" and "cutDisagreements" (the faces, meshed or failed, whose winding loops were joined by an iso-line's
+ * span between two adjacent crossings, and per face the pairs where the two tests of the face between them disagreed:
+ * FaceBoundary::segmentCut), "folded"
  * and "folds" (the faces with boundary folds repaired, and how many: FaceBoundary::foldsRepaired), "projections" (the
  * uses without p-curves, by how they were sampled: EdgeMesh::projections, [withinMesh, pastTight, byInversion]),
  * "loosened" (the faces whose uses were fitted again at their edges' tolerance: FaceMesh::loosened), "traces" (the

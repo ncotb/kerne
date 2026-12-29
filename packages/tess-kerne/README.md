@@ -207,6 +207,7 @@ Each `{ severity, message, code, data }`, the code and its data cad-scene's (`co
 | warning | `<n> tangles of edges whose curve crosses itself beyond its tolerance stepped over ...` (`kerne.tangles`) | `stepOverTangles` (the default) |
 | info | `<n> boundary folds repaired in <m> faces ...` (`kerne.folded`) | a boundary point convex in (u, v) but turning the other way in 3D, moved onto its neighbours' chord within the tolerance |
 | info | `<n> faces bounded by holes only, meshed as their surface's natural extent less them ...` (`kerne.holesOnly`) | |
+| info | `<n> faces whose winding loops no line crosses once each, cut along an iso-line's span between two adjacent crossings ...` (`kerne.segmentCut`) | a thread's run-out, or helices of opposite hands; the faces where the two tests of the face between the crossings disagreed named |
 | warning | `<n> faces with a loop against the face's sense ...` (`kerne.againstSense`) | meshed as the face's sense has it |
 | error | cad-scene's open-edges message | faces' meshes that don't meet along an edge they share |
 

@@ -481,6 +481,11 @@ struct EdgeMesh::Impl {
     // at the other coordinate y is cut + shear (y - shearAt) (0: an iso-line).
     int cutDir = -1, pseudo = -1, loopA = -1, loopB = -1, pole = -1;
     double cut = 0, shear = 0, shearAt = 0;
+    // A segment cut (makeCut): the line crosses the winding loops more than once each, the cut the span between two
+    // adjacent crossings, one of each, with the face between; the pairs looked at where the two tests of that
+    // disagreed.
+    bool segmentCut = false;
+    int cutDisagreements = 0;
     Crossing cross[2];
     bool againstSense = false;  // a loop of it runs against its sense (Chain::againstSense)
     Status status = Status::ok;
@@ -3021,7 +3026,7 @@ struct EdgeMesh::Impl {
 
   void makeCut(int f) {
     Face& F = faces[f];
-    F.againstSense = false;
+    F.againstSense = false, F.segmentCut = false, F.cutDisagreements = 0;
     // (A face's failure is only ever this function's: made again, a cut found clears the last one's.)
     F.status = Status::ok, F.why = nullptr, F.whyCode = FaceCause::none;
     bool edgeLoops = false;
@@ -3169,6 +3174,9 @@ struct EdgeMesh::Impl {
     // (A point's value along the cut's direction: its d coordinate for an iso-line cut; for one leaning with slope
     // shear, x - shear (y - y0), y the other coordinate: a sheared frame where the cut is an iso-line.)
     double shear = 0, y0 = 0;
+    // (A segment cut's search: each winding loop's span the cut crosses, by its first point's index in its chain.)
+    bool segment = false;
+    size_t pick[2] = {0, 0};
     auto X = [&](Vec2 q) { return (d ? q.y : q.x) - shear * ((d ? q.x : q.y) - y0); };
     auto search = [&]() -> double {
       bool near = false;
@@ -3280,6 +3288,49 @@ struct EdgeMesh::Impl {
         }
         return true;
       };
+      // Where no line crosses each winding loop once: the line's crossings of both, sorted along it, and the first
+      // two adjacent ones of different loops with the face between them, the cut the span from one to the other
+      // (the domain is made from the two crossings alone; the line's others don't enter it). The face between them
+      // by two tests, both required: the lower crossing's side (the face to the left of its loop's direction in
+      // (u, v) where the face's sense holds; the upper's then follows, the two adjacent), and the crossings beyond
+      // the pair along the line odd in number (beyond the band's far loop is outside: the other direction doesn't
+      // wrap). A pair where the two disagree is counted (cutDisagreements): on loops that are closed and don't cross
+      // each other they can't.
+      auto adjacent = [&](double c0) {
+        if (!missesHoles(c0)) return false;
+        struct Hit {
+          double y;
+          size_t w, i;
+          int s;
+        };
+        std::vector<Hit> hits;
+        for (size_t w = 0; w < W.size(); w++) {
+          const Chain& ch = chains[W[w]];
+          for (size_t i : crossing(w, c0)) {
+            const double xa = X(ch.pts[i].uv), xb = X(ch.pts[i + 1].uv);
+            const double c = nearest(c0, 0.5 * (xa + xb), P);
+            if (!((xa - c) * (xb - c) < 0 || xa == c)) continue;
+            if (atPole(ch.pts[i]) || atPole(ch.pts[i + 1]) || inRing(ch.pts[i], ch.pts[i + 1]) || xb == xa)
+              return false;
+            const double ya = wound[w][i].uv.y, yb = wound[w][i + 1].uv.y;
+            hits.push_back({ya + (yb - ya) * (c - xa) / (xb - xa), w, i, xb > xa ? 1 : -1});
+          }
+        }
+        std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.y < b.y; });
+        // (+1: the face lies on +y of a crossing whose loop runs +X; the frame (X, y) is (u, v) mirrored for d = 1.)
+        const int above = (m.faceSameSense(f) ? 1 : -1) * (d == 0 ? 1 : -1);
+        for (size_t j = 0; j + 1 < hits.size(); j++) {
+          const Hit &p = hits[j], &q = hits[j + 1];
+          if (p.w == q.w) continue;
+          if (!(q.y > p.y)) return false;
+          const bool side = p.s * above > 0, odd = (hits.size() - 1 - j) % 2 == 1;
+          if (side != odd) F.cutDisagreements++;
+          if (!side || !odd) continue;
+          pick[p.w] = p.i, pick[q.w] = q.i;
+          return true;
+        }
+        return false;
+      };
       std::vector<double> candidates;
       if (!near) candidates.push_back(lo);
       {
@@ -3300,7 +3351,7 @@ struct EdgeMesh::Impl {
         for (auto& g : gaps) candidates.push_back(g.second);
       }
       for (double c : candidates)
-        if (once(c)) return c;
+        if (segment ? adjacent(c) : once(c)) return c;
       return NAN;
     };
     double cut = search();
@@ -3353,6 +3404,14 @@ struct EdgeMesh::Impl {
       }
       if (std::isnan(cut)) shear = 0, y0 = 0;
     }
+    // Then an iso-line's segment between adjacent crossings (adjacent, above): loops that turn back on themselves
+    // (a thread's run-out), or helices of opposite hands in bands apart, which no straight line crosses once each.
+    if (std::isnan(cut) && W.size() == 2 && pole < 0 && !(F.period[oth] > 0)) {
+      segment = true;
+      cut = search();
+      F.segmentCut = !std::isnan(cut);
+      if (!F.segmentCut) segment = false;
+    }
     if (std::isnan(cut)) {
       F.status = Status::unsupported;
       F.why = "no cut crossing each winding loop once away from a pole", F.whyCode = FaceCause::noCut;
@@ -3366,6 +3425,7 @@ struct EdgeMesh::Impl {
       const Chain& ch = chains[W[j]];
       int found = 0;
       for (size_t i = 0; i + 1 < ch.pts.size(); i++) {
+        if (segment && i != pick[j]) continue;
         double xa = X(ch.pts[i].uv), xb = X(ch.pts[i + 1].uv);
         double c = nearest(cut, 0.5 * (xa + xb), P);
         if (!((xa - c) * (xb - c) < 0 || xa == c)) continue;
@@ -3604,6 +3664,7 @@ struct EdgeMesh::Impl {
     out.status = F.status;
     out.againstSense = F.againstSense;
     out.holesOnly = F.holesOnly && F.natural != Face::Natural::none;
+    out.segmentCut = F.segmentCut, out.cutDisagreements = F.cutDisagreements;
     because(F.whyCode, F.why);
     if (F.status != Status::ok && F.cutDir < 0 && F.status != Status::singular) return out;
     std::vector<std::vector<BoundaryPoint>> loops;

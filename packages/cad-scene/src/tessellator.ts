@@ -527,6 +527,10 @@ export interface KerneStats {
   folds?: number;
   /** Faces bounded by holes only, meshed as their surface's natural extent less them. */
   holesOnly?: number[];
+  /** Faces cut along an iso-line's span between two adjacent crossings of their winding loops. */
+  segmentCut?: number[];
+  /** Per face of `segmentCut`, the pairs where the two tests of the face between the crossings disagreed. */
+  cutDisagreements?: number[];
   /** Faces with a loop against the face's sense, meshed as the face's sense has it. */
   againstSense?: number[];
   /** Faces overlapping themselves, meshed as their two loops (meshCurls). */

@@ -1166,6 +1166,64 @@ TEST_CASE("a band between two loops winding round a cylinder that no line along 
   }
 }
 
+TEST_CASE("two loops winding round a cylinder that no line crosses once each (segmentHelix, segmentHands, "
+  "segmentWavy; segmentWavyV, its period v's, its sense false): cut along an iso-line's span between two adjacent "
+  "crossings, one of each loop, the face between by "
+  "both tests, none disagreeing; meshed, its area as its loops say, every triangle facing out and on the surface. "
+  "Loops crossing each other in (u, v) (segmentCrossing): cut, the tests disagreeing where they cross, refused as a "
+  "boundary crossing itself") {
+  struct Case {
+    const char* model;
+    double area;
+  };
+  const double d = 0.01;
+  for (const Case& c : {Case{"segmentHelix", 110 * M_PI}, Case{"segmentHands", 72.5 * M_PI},
+         Case{"segmentWavy", 40 * M_PI}, Case{"segmentWavyV", 40 * M_PI}}) {
+    cadgeom::Model m = load(c.model);
+    REQUIRE(m.ok());
+    PartOptions o = options(d, 7.5 * M_PI / 180);
+    o.minAngle = 10 * M_PI / 180;
+    PartMesher pm(m, o);
+    const FaceMesh& fm = pm.face(0);
+    const FaceBoundary& fb = pm.edges().face(0);
+    if (fm.status != cadgeom::Status::ok) std::printf("  %s: %s\n", c.model, fm.cause.c_str());
+    CHECK(fm.status == cadgeom::Status::ok);
+    CHECK(fb.segmentCut);
+    CHECK(fm.segmentCut);
+    CHECK_EQ(fb.cutDisagreements, 0);
+    // (The two loops joined into one by the cut, an iso-line: every sample of it inside its ends (a straight line on
+    // the cylinder may have none) at one u, a period apart at most.)
+    CHECK_EQ(fb.loops.size(), 1u);
+    double u0 = NAN, off = 0;
+    int on = 0;
+    for (const auto& L : fb.loops)
+      for (const BoundaryPoint& q : L) {
+        if (q.kind != BoundaryPoint::pseudoSample) continue;
+        if (std::isnan(u0)) u0 = q.uv.x;
+        const double du = q.uv.x - u0;
+        off = std::max(off, std::fabs(du - 2 * M_PI * std::round(du / (2 * M_PI))));
+        on++;
+      }
+    if (off > 1e-12) std::printf("  %s: cut samples %d, off its u %g\n", c.model, on, off);
+    CHECK(off <= 1e-12);
+    const Stats st = stats(fm, [&](Vec3 p) { return std::fabs(std::hypot(p.x, p.y) - 5); });
+    if (std::fabs(st.area / c.area - 1) > 2e-3 || st.facing || st.worst > d)
+      std::printf("  %s: area %.9g against %.9g; turned %d; worst %g\n", c.model, st.area, c.area, st.facing,
+        st.worst);
+    CHECK(std::fabs(st.area / c.area - 1) <= 2e-3);
+    CHECK_EQ(st.facing, 0);
+    CHECK(st.worst <= d);
+  }
+  cadgeom::Model m = load("segmentCrossing");
+  REQUIRE(m.ok());
+  PartMesher pm(m, options(d, 7.5 * M_PI / 180));
+  const FaceMesh& fm = pm.face(0);
+  CHECK(fm.status != cadgeom::Status::ok);
+  CHECK(fm.code == FaceCause::boundaryCrossing);
+  CHECK(pm.edges().face(0).segmentCut);
+  CHECK(pm.edges().face(0).cutDisagreements > 0);
+}
+
 TEST_CASE("two edges one curve by the tolerance whose p-curves cross inside it (oneCurveCut, LMP1 #1058227 unhealed): "
   "uncrossed as a touch, every moved point's surface within its own edge's tolerance, the face meshed") {
   cadgeom::Model m = load("oneCurveCut");

@@ -97,6 +97,7 @@ function kerneSaid(r: TessellationResult): [string, string, unknown][] {
   if (k.tangles?.length) w('warning', 'kerne.tangles', { tangles: k.tangles });
   if (k.folded?.length) w('info', 'kerne.folded', { folds: k.folds, faces: k.folded });
   if (k.holesOnly?.length) w('info', 'kerne.holesOnly', { faces: k.holesOnly });
+  if (k.segmentCut?.length) w('info', 'kerne.segmentCut', { faces: k.segmentCut, disagreements: k.cutDisagreements });
   if (k.againstSense?.length) w('warning', 'kerne.againstSense', { faces: k.againstSense });
   return want;
 }
@@ -1471,6 +1472,22 @@ test('a face bounded by holes only (sphereBelt\'s belt between two circles) said
   const belt = await said(new Uint8Array(TESS_MODELS.sphereBelt().finish().buffer));
   assert.equal(belt?.length, 1);
   assert.deepEqual(await said(new Uint8Array(MODELS.cube().finish().buffer)), []);
+});
+
+test('two winding loops no line crosses once each (segmentWavy) cut along an iso-line\'s span, said in an info '
+  + 'diagnostic with no disagreement; none on a cube', { skip }, async () => {
+  const t = new KerneTessellator();
+  await t.init();
+  const model = TESS_MODELS.segmentWavy().finish(), id = model.face.id[0]!;
+  const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(model.buffer), linearDeflection: 0.05 });
+  assert.equal(failedCauses(r).size, 0);
+  assert.deepEqual(r.kerne!.segmentCut, [id]);
+  assert.deepEqual(r.kerne!.cutDisagreements, [0]);
+  const said = r.diagnostics.find((d) => hasCode(d, 'kerne.segmentCut'));
+  assert.ok(said && hasCode(said, 'kerne.segmentCut'));
+  assert.deepEqual(said.data, { faces: [id], disagreements: [0] });
+  const cube = await t.tessellate({ ...req('cube'), data: new Uint8Array(MODELS.cube().finish().buffer) });
+  assert.deepEqual(cube.kerne!.segmentCut, []);
 });
 
 test('an apex\'s fan consistent along its chain: bsplineApexHole meshed by default (failFoldedFans on), '
