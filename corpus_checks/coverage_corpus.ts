@@ -111,7 +111,7 @@ import { logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 export const logs: CheckLogs = {
   coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
     env: { IDLE_MS: '0' } },
-  coverage_heal: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
+  coverage_corpus_heal: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
     env: { HEAL: '1', FAILURES: 'corpus_checks/coverage_heal_failures.tsv', IDLE_MS: '0' } },
 };
 /** The run's environment with the chosen log's: read here at the top, before main's logDefaults sets it. */

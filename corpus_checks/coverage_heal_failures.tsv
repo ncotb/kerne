@@ -1,0 +1,104 @@
+file	part	face	surface	source	status	kind	occt	smlib	class
+../demos/cr10-printer.stpZ	15093	46835	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+../demos/cr10-printer.stpZ	15093	69304	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	15093	162424	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	15093	286593	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	17812	212579	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	59460	199486	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+../demos/cr10-printer.stpZ	59460	222413	bspline	face	invalidModel	boundaryCoincident	meshes	meshes	failure
+../demos/cr10-printer.stpZ	59460	224338	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+../demos/cr10-printer.stpZ	95319	117498	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	95319	343719	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	125163	411865	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	134478	130027	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	139956	117468	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	139956	368147	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	164215	3654	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+../demos/cr10-printer.stpZ	164215	74088	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	164215	185875	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	164215	210185	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	172874	190505	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	172874	389622	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	241132	22009	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	274197	267669	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	348552	305320	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	348552	398657	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	392909	102041	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	392909	128063	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	423211	380773	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	458998	278902	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	458998	421378	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	458998	432711	bspline	face	invalidModel	boundaryCrossing	fails	meshes	failure
+../demos/cr10-printer.stpZ	458998	482062	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+../demos/ftc-23511-decode.stpZ	154181	840180	bspline	face	invalidModel	loopsAtPole	meshes	fails	failure
+../demos/ftc-23511-decode.stpZ	154181	840181	bspline	face	invalidModel	loopsAtPole	fails	fails	failure
+../demos/ftc-23511-decode.stpZ	154195	843593	bspline	face	invalidModel	loopsAtPole	meshes	fails	failure
+gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP	5594	8462	plane	face	invalidModel	boundaryCrossing	meshes	fails	failure
+gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp	2775	15243	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp	2775	16023	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp	2775	20063	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp	2775	21663	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp	2775	24735	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	12	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	88	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	147	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	201	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	210	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	418	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	499	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	553	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	607	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	661	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	693	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	752	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	795	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	966	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1025	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1101	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1155	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1209	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1263	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1295	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1308	torus	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1396	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1449	torus	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1505	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1563	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1623	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1708	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1788	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1870	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1877	torus	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1906	torus	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1935	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	1944	bspline	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	2491	bspline	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	2765	bspline	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	3228	bspline	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	3502	bspline	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	3629	bspline	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	3903	bspline	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4061	bspline	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4188	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4199	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4212	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4288	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4347	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4401	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4410	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4486	torus	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4575	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4660	torus	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4712	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4799	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4854	torus	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4884	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4937	plane	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4944	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	4970	torus	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp	9	5022	cylinder	part	over 120 s CPU		meshes	meshes	failure
+gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp	12775	19169	bspline	face	invalidModel	boundaryThroughPoint	meshes	meshes	failure
+gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp	15955	20441	bspline	face	invalidModel	boundaryThroughPoint	meshes	meshes	failure
+gkv311-opencascade-dataset/step/bug31292.stp	62	65	plane	face	invalidModel	edgeNotSampled	fails	fails	failure
+gkv311-opencascade-dataset/step/bug31292.stp	62	423	plane	face	invalidModel	edgeNotSampled	fails	fails	failure
+gkv311-opencascade-dataset/step/bug33665.step	10	17	plane	face	unsupported	noLoopsNoExtent	fails	fails	failure
