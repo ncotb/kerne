@@ -49,7 +49,22 @@ export type FromConnection =
   /** The socket closed, or nothing was heard on it for too long. */
   | { type: 'link'; state: 'closed' | 'silent' }
   /** The scene shown is being meshed again: to be loaded again. */
-  | { type: 'reload' };
+  | { type: 'reload' }
+  /** A load (or a meshing again followed) told to its end: what it took here, for people measuring a network. */
+  | { type: 'measured'; measure: LoadMeasure };
+
+/** What telling a scene took in the connection: the time from its asking to its end, and the blobs fetched for it. */
+export interface LoadMeasure { ms: number; blobs: number; bytes: number }
+
+/** A command's round trips to the server, in ms: of `n` tries (roundTrips). */
+export interface RoundTrips { n: number; min: number; median: number; max: number }
+
+/** Times in ms summed up as RoundTrips (the median of an even count the lower middle one); none of none. */
+export function roundTrips(ms: readonly number[]): RoundTrips | undefined {
+  if (!ms.length) return undefined;
+  const s = [...ms].sort((a, b) => a - b);
+  return { n: s.length, min: s[0]!, median: s[(s.length - 1) >> 1]!, max: s[s.length - 1]! };
+}
 
 /**
  * The parts' B-rep models a client's page asks its server for: each part's model is fetched only once something

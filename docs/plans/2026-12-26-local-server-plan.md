@@ -304,7 +304,7 @@ Three demo models at the medium profile, the rendering target, thin meshes on; M
 
 ### Not measured yet
 
-- A join end to end, and a command's round trip, over a wired LAN and Wi-Fi, and from a phone: they need the server's skeleton (step 5) and a second device. Decision 3 is decided again then.
+- A join end to end, and a command's round trip, over a wired LAN and Wi-Fi, and from a phone: they need a second device. A client's About... shows both for the device it runs on (the server's round trip, and the last scene's time, blobs and bytes). Decision 3 is decided again then.
 - Decoding in a browser (its `Content-Encoding`, meshoptimizer's decoder in a worker), and what a phone holds of each model.
 
 ## Decisions for the user

@@ -227,6 +227,14 @@ try {
   await b.waitFor(idle, 30000);
   expect('in place too', await b.evaluate('viewer.graph.kept'), 1);
   await front(a);
+  // What the network took, for About: the server's round trips and the last scene's telling.
+  const net = await a.evaluate('ui.remote.network()') as { roundTrips?: { n: number; min: number; median: number;
+    max: number }; scene?: { ms: number; blobs: number; bytes: number } };
+  expect('the server\'s round trips are measured', !!net.roundTrips && net.roundTrips.n === 9
+    && net.roundTrips.min <= net.roundTrips.median && net.roundTrips.median <= net.roundTrips.max, true);
+  // (The meshing again followed: a mesh and its measures for each of the 5 parts at least.)
+  expect('and the last scene\'s telling', !!net.scene && net.scene.blobs >= 5 && net.scene.bytes > 10000
+    && net.scene.ms > 0, true);
   // Save original...: the open source's file, from the server; one changed on its disk since is said and asked.
   const saveIt = (answer: string) => `(async () => {
     let written;

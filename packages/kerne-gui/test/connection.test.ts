@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { encodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import type { EventBody, WorkEvent } from '@ncotb/kerne-session';
-import { ModelWants, SceneStream, Silence, type FromConnection } from '../src/connection.ts';
+import { ModelWants, roundTrips, SceneStream, Silence, type FromConnection } from '../src/connection.ts';
 
 /**
  * A stream over blobs the test makes, its posts kept as short words: `7:scene`, `7:edges[3]` (a part's edges and
@@ -369,4 +369,13 @@ test('ModelWants: a model named by another blob than it was asked by is stale', 
   assert.equal(w.named(3, 0, 'dd'), false);
   w.clear();
   assert.equal(w.named(4, 0, 'ee'), false);
+});
+
+test('roundTrips: the least, the middle and the most of the times, in any order', () => {
+  assert.equal(roundTrips([]), undefined);
+  assert.deepEqual(roundTrips([7]), { n: 1, min: 7, median: 7, max: 7 });
+  assert.deepEqual(roundTrips([30, 2, 11]), { n: 3, min: 2, median: 11, max: 30 });
+  assert.deepEqual(roundTrips([30, 2, 11, 100]), { n: 4, min: 2, median: 11, max: 100 });
+  // (Numbers, not text: 100 is more than 30.)
+  assert.deepEqual(roundTrips([100, 30, 9, 4, 5]), { n: 5, min: 4, median: 9, max: 100 });
 });

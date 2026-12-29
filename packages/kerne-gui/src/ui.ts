@@ -57,7 +57,8 @@ import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride,
 import { LocalSession } from './session-host.ts';
 import { connectedText, LOGIN_ASK_MS, RemoteSession, type LinkState } from './remote-session.ts';
 import { OwnLayer, type LayerChange } from './override-layers.ts';
-import type { FromConnection, ToConnection } from './connection.ts';
+import { roundTrips, type FromConnection, type LoadMeasure, type RoundTrips, type ToConnection }
+  from './connection.ts';
 import { sameJson, type Json, type OverrideChange } from '@ncotb/kerne-session';
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import type { Exported } from './export-model.ts';
@@ -225,10 +226,12 @@ export interface Ui {
   onSource?: (src: Source) => void;
   /**
    * A server's session, where the page is its client (kerne-cli serve): how the connection stands, the number of the
-   * session's last event here, the users of the clients connected (one each), the files the server offers (its roots'),
+   * session's last event here, the users of the clients connected (one each), what the network took (the
+   * server's round trips measured now, the last scene's telling), the files the server offers (its roots'),
    * and a source of the server's opened for everyone (an `open` command: false where it couldn't be sent).
    */
-  remote?: { state(): LinkState; seq(): number; connected(): string[]; roots(): Promise<ServerRoot[]>;
+  remote?: { state(): LinkState; seq(): number; connected(): string[];
+    network(): Promise<{ roundTrips?: RoundTrips; scene?: LoadMeasure }>; roots(): Promise<ServerRoot[]>;
     open(source: Json): boolean };
   /** About's Reload (set by the automation layer; else a plain reload). */
   reload?: () => void;
@@ -640,13 +643,33 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     say('benchmark done');
     await showBenchResults(r);
   };
-  const about = () => {
+  // A client's network, for About: the last scene's telling (the connection's), and the server's round trips now.
+  let measured: LoadMeasure | undefined;
+  const serverRoundTrips = async (n = 9): Promise<RoundTrips | undefined> => {
+    const ms: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const from = performance.now();
+      const r = await fetch(new URL('session.json', document.baseURI), { cache: 'no-store' }).catch(() => undefined);
+      if (!r?.ok) break;
+      await r.arrayBuffer();
+      ms.push(Math.round((performance.now() - from) * 10) / 10);
+    }
+    return roundTrips(ms);
+  };
+  const networkRows = async (): Promise<[string, string][]> => {
+    const t = await serverRoundTrips(), l = measured;
+    return [...t ? [['Server round trip', `${t.median} ms (${t.min} to ${t.max}, of ${t.n})`] as [string, string]]
+      : [], ...l ? [['Scene received', `${(l.ms / 1000).toFixed(2)} s, ${l.blobs.toLocaleString()} blobs, `
+      + `${(l.bytes / 1e6).toFixed(2)} MB`] as [string, string]] : []];
+  };
+  const about = async () => {
+    const network = remote ? await networkRows() : [];
     const m = viewer.model, s = m && viewer.stats();
     const author = typeof m?.properties.author === 'string' ? ` (${m.properties.author})` : '';
     return showAbout(m && s ? { rows: [['File', m.name + author], ...m.subtree !== undefined
       ? [['Sub-tree', m.subtree] as [string, string]] : [],
       ['Objects', `${s.objects.toLocaleString()} (${s.meshes.toLocaleString()} meshes)`],
-      ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
+      ['Triangles', s.triangles.toLocaleString()], ...network], properties: m.properties, stretched: m.stretched,
     file: { name: m.name, ...(m.subtree !== undefined ? { subtree: m.subtree } : {}),
       ...(m.published ? { published: m.published } : {}) },
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary),
@@ -2306,6 +2329,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (m.type === 'wire') remote.message(m.text);
       else if (m.type === 'link') (m.state === 'closed' ? remote.closed() : remote.silent());
       else if (m.type === 'reload') void meshAgain(undefined, false, true);
+      else if (m.type === 'measured') measured = m.measure;
     });
     // Joined, or joined again: the session's settings and values are the page's, its scene opened.
     remote.onJoined = (shared) => {
@@ -2504,7 +2528,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   const ui: Ui = {
     ...(remote ? { remote: { state: () => remote.state, seq: () => remote.seq,
-      connected: () => [...session.shared.clients.values()].sort(), roots: serverRoots,
+      connected: () => [...session.shared.clients.values()].sort(),
+      network: async () => ({ roundTrips: await serverRoundTrips(), scene: measured }), roots: serverRoots,
       open: (source: Json) => session.send({ type: 'open', source }) } } : {}),
     updates,
     panel: () => panel,
