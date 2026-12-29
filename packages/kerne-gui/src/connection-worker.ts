@@ -94,6 +94,10 @@ scope.onmessage = (e) => {
       ({ model }) => scope.postMessage({ type: 'model', load, part, model }, [model]),
       () => scope.postMessage({ type: 'model', load, part }));
   } else if (m.type === 'cancel') scope.postMessage({ type: 'cancelled', id: m.id });
+  else if (m.type === 'sync') {
+    const { n } = m;
+    void stream.idle().then(() => scope.postMessage({ type: 'synced', n }));
+  }
   else if (m.type === 'send') {
     if (socket?.readyState === WebSocket.OPEN) socket.send(m.text);
   } else if (m.type === 'again') {

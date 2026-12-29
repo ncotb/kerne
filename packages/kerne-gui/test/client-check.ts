@@ -245,6 +245,7 @@ try {
   await a.evaluate('viewer.graph.kept = 1');
   await b.evaluate('viewer.graph.kept = 1');
   const heldBefore = await a.evaluate(HELD), fine = await a.evaluate(TRIANGLES) as number;
+  const first = await a.evaluate('viewer.settings.profile') as string;
   await a.evaluate(`(ui.setMeshing({ profile: viewer.settings.profile === 'coarse' ? 'fine' : 'coarse' }),
     void ui.meshAgain(), 1)`);
   await a.waitFor(`${TRIANGLES} !== ${fine} && ${idle}`, 60000);
@@ -259,6 +260,17 @@ try {
   await b.waitFor(idle, 30000);
   expect('in place too', await b.evaluate('viewer.graph.kept'), 1);
   await front(a);
+  // cadViewer.idle waits for the server: a command's answer, the work it started, and what the page does about it.
+  const SHOWN = `({ triangles: ${TRIANGLES}, idle: ${idle}, quiet: ui.remote.quiet() })`;
+  expect('idle after Mesh again: the first profile\'s meshes shown, with no other wait', await a.evaluate(
+    `(ui.setMeshing({ profile: '${first}' }), void ui.meshAgain(), cadViewer.idle().then(() => ${SHOWN}))`), { triangles: fine, idle: true, quiet: true });
+  await front(b);
+  expect('idle on the other page, which asked nothing: the same', await b.evaluate(
+    `cadViewer.idle().then(() => ${SHOWN})`), { triangles: fine, idle: true, quiet: true });
+  await front(a);
+  expect('idle after a command that changes nothing', await a.evaluate(
+    `(ui.select(ui.selected()), cadViewer.idle().then(() => ${SHOWN}))`),
+  { triangles: fine, idle: true, quiet: true });
   expect('the cache, the cap and the workers are the server\'s: not set here', await a.evaluate(
     `['Cache (IndexedDB)', 'Triangle cap', 'Workers'].map((k) => {
       const c = ui.controls().find((c) => c.key === k);

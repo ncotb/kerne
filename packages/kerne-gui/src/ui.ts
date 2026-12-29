@@ -232,7 +232,7 @@ export interface Ui {
    */
   remote?: { state(): LinkState; seq(): number; connected(): string[];
     network(): Promise<{ roundTrips?: RoundTrips; scene?: LoadMeasure }>; roots(): Promise<ServerRoot[]>;
-    open(source: Json): boolean };
+    open(source: Json): boolean; settled(): Promise<void>; quiet(): boolean };
   /** About's Reload (set by the automation layer; else a plain reload). */
   reload?: () => void;
   /** The controls (for the recorder, recorder.ts, and replay). */
@@ -2329,6 +2329,23 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       showSelection(paths.flatMap((p) => model.find(p) ?? []), mine?.source ?? 'api', mine?.reveal ?? true);
     }
   };
+  // A session's client's: resolves once its commands are answered, no work of the session's is under way, and the
+  // connection has posted all it had to say of that (a meshing again's `reload`, a load's end), so what the page
+  // does about it has begun.
+  const synced = new Map<number, () => void>();
+  let syncs = 0;
+  const remoteSettled = async () => {
+    if (!remote || !client) return;
+    for (;;) {
+      await remote.settled();
+      const n = ++syncs;
+      await new Promise<void>((resolve) => {
+        synced.set(n, resolve);
+        client.postMessage({ type: 'sync', n } satisfies ToConnection);
+      });
+      if (remote.quiet) return;
+    }
+  };
   if (remote && client) {
     // What the connection says beside the scene's events, which are the viewer's (connection.ts).
     client.addEventListener('message', (e: MessageEvent<FromConnection>) => {
@@ -2337,6 +2354,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       else if (m.type === 'link') (m.state === 'closed' ? remote.closed() : remote.silent());
       else if (m.type === 'reload') void meshAgain(undefined, false, true);
       else if (m.type === 'measured') measured = m.measure;
+      else if (m.type === 'synced') {
+        synced.get(m.n)?.();
+        synced.delete(m.n);
+      }
     });
     // Joined, or joined again: the session's settings and values are the page's, its scene opened.
     remote.onJoined = (shared) => {
@@ -2569,7 +2590,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     ...(remote ? { remote: { state: () => remote.state, seq: () => remote.seq,
       connected: () => [...session.shared.clients.values()].sort(),
       network: async () => ({ roundTrips: await serverRoundTrips(), scene: measured }), roots: serverRoots,
-      open: (source: Json) => session.send({ type: 'open', source }) } } : {}),
+      open: (source: Json) => session.send({ type: 'open', source }), settled: remoteSettled,
+      quiet: () => remote.quiet } } : {}),
     updates,
     panel: () => panel,
     selected: () => selected,

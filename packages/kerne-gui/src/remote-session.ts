@@ -33,6 +33,9 @@ export class RemoteSession {
   private readonly link: Link;
   private sent = 0;
   private current: LinkState = 'joining';
+  // The commands sent and not yet answered (taken or refused), by number.
+  private readonly unanswered = new Set<number>();
+  private waiting: (() => void)[] = [];
   /** Who the server says this client is, once welcomed. */
   client: string | undefined;
   /** Its user. */
@@ -72,6 +75,23 @@ export class RemoteSession {
     this.onState?.(state);
   }
 
+  /** In step with the server, every command answered, no work under way. */
+  get quiet(): boolean {
+    return this.current === 'live' && !this.unanswered.size && !this.replica.shared.work;
+  }
+
+  /**
+   * Resolves once the session is quiet: at once where it is. While the connection is lost it waits, as the page
+   * does.
+   */
+  settled(): Promise<void> {
+    return this.quiet ? Promise.resolve() : new Promise((resolve) => this.waiting.push(resolve));
+  }
+
+  private settle(): void {
+    if (this.quiet) for (const f of this.waiting.splice(0)) f();
+  }
+
   /** The connection asked for again: nothing is in step until the next welcome. */
   private rejoin(): void {
     this.to('joining');
@@ -80,8 +100,14 @@ export class RemoteSession {
 
   /** A message from the server, as text. */
   message(text: string): void {
-    const m = JSON.parse(text) as ServerMessage;
+    this.take(JSON.parse(text) as ServerMessage);
+    this.settle();
+  }
+
+  private take(m: ServerMessage): void {
     if (m.type === 'welcome') {
+      // (What was sent on the last connection and not answered never will be.)
+      this.unanswered.clear();
       this.replica = new Replica();
       this.replica.join(m);
       this.client = m.client;
@@ -98,7 +124,10 @@ export class RemoteSession {
       // (A gap's event isn't applied, so isn't told; one that diverged was, and the join after puts it right.)
       if (how !== 'gap') this.onEvent?.(m.event);
       if (how !== 'ok') this.rejoin();
-    } else if (m.type === 'refused') this.onRefused?.(m.id, m.refusal);
+    } else if (m.type === 'refused') {
+      this.unanswered.delete(m.id);
+      this.onRefused?.(m.id, m.refusal);
+    } else if (m.type === 'taken') this.unanswered.delete(m.id);
   }
 
   /** The connection closed under the page: lost until it's made again and welcomed. */
@@ -118,6 +147,7 @@ export class RemoteSession {
   post(command: Command): number {
     if (this.current !== 'live') return 0;
     const id = ++this.sent;
+    this.unanswered.add(id);
     this.link.write(JSON.stringify({ id, command } satisfies ClientMessage));
     return id;
   }

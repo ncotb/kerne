@@ -34,6 +34,8 @@ export type ToConnection =
   | { type: 'model'; load: number; part: number; hash: string }
   /** A message's text for the server. */
   | { type: 'send'; text: string }
+  /** Answered `synced` once everything the server's messages so far have to say to the page is posted. */
+  | { type: 'sync'; n: number }
   /** The socket dropped and made again (the session's client asks, to join anew). */
   | { type: 'again' };
 
@@ -50,6 +52,8 @@ export type FromConnection =
   | { type: 'link'; state: 'closed' | 'silent' }
   /** The scene shown is being meshed again: to be loaded again. */
   | { type: 'reload' }
+  /** A `sync`'s answer. */
+  | { type: 'synced'; n: number }
   /** A load (or a meshing again followed) told to its end: what it took here, for people measuring a network. */
   | { type: 'measured'; measure: LoadMeasure };
 
