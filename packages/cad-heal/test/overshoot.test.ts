@@ -6,7 +6,7 @@ import { healPart } from '../src/index.ts';
 import { trimOvershoots } from '../src/fix/overshoot.ts';
 import { healFix } from '@ncotb/cad-scene';
 import { dataOf, fixErrors, healedAgain, rounded } from './util.ts';
-import { overshoot } from './fixtures.ts';
+import { overshoot, TAPER, tapered } from './fixtures.ts';
 
 const module = await init();
 
@@ -127,6 +127,68 @@ test('trimOvershoot: the vertex\'s tolerance over every end there: another edge\
     assert.deepEqual(shifted.dropped, []);
     const L = Math.hypot(s, 10 + o), end = [s - s * o / L, -o + (10 + o) * o / L];
     near(shifted.trimmed[0]!.tolAfter, 1.1 * Math.hypot(end[0]!, end[1]!), 1e-12, 'B\'s use\'s end');
+  });
+
+test('trimOvershoot: curves crossing within the edges\' tolerance, past the uncertainty, trimmed; just past the '
+  + 'smaller edge tolerance, none', () => {
+  // A and B's tolerance 1e-3, the uncertainty 1e-6: B 0.9e-3 above A where they'd cross, then 1.1e-3.
+  const r = trimOvershoots(module, overshoot(0.2, { lift: 9e-4 }))!;
+  assert.equal(r?.trimmed.length, 1, 'within');
+  near(r.trimmed[0]!.distance, 9e-4, 1e-9, 'distance');
+  assert.equal(trimOvershoots(module, overshoot(0.2, { lift: 1.1e-3 })), undefined, 'past');
+  // The tolerances as healing reads them: B's with no tolerance stated is the uncertainty.
+  assert.equal(trimOvershoots(module, overshoot(0.2, { lift: 9e-4, tolE: NaN })), undefined, 'unstated');
+});
+
+test('trimOvershoot: a face narrowing to a hundredth of its width, its top past both sides by a fifth of the width '
+  + 'in (u, v), crossing them within their tolerance: both corners trimmed, the loop uncrossed', () => {
+  const { vt, vs, du } = TAPER, W = (v: number) => 10 - 9.9 * v, lift = 2e-3, d = tapered({ lift });
+  assert.deepEqual(errors(d), []);
+  // The face API's count of where the loop crosses, touches or overlaps itself.
+  const crossings = (m: BrepData) => {
+    const g = new Geometry(module, new Uint8Array(m.buffer));
+    try {
+      const x = g.selfIntersectFace(row(m.face.id, 1), 0);
+      assert.equal(x.status, 'ok');
+      return x.crossings + x.touches + x.overlaps;
+    } finally {
+      g.dispose();
+    }
+  };
+  assert.ok(crossings(d) > 0, 'the given loop in trouble');
+  const r = trimOvershoots(module, d)!;
+  assert.deepEqual(r?.trimmed.map((t) => [t.vertex, t.face]).sort(), [[22, 1], [23, 1]]);
+  // Each crossing at the side's (x, y) at the top's v, half the lift up; the side's end a hundredth of the length on.
+  const X = [0.5 * W(vt), 10 * vt, lift / 2], V = [(0.5 + du) * W(vt), 10 * vt, lift], S = [0.5 * W(vs), 10 * vs, 0];
+  const moved = Math.hypot(V[0]! - X[0]!, V[2]! - X[2]!), side = Math.hypot(S[0]! - X[0]!, S[1]! - X[1]!, lift / 2);
+  for (const t of r.trimmed) {
+    near(t.distance, lift, 1e-9, `${t.vertex} distance`);
+    near(t.moved, moved, 1e-9, `${t.vertex} moved`);
+    near(Math.min(t.tails[0], t.tails[1]), side, 1e-9, `${t.vertex} the side's tail`);
+    near(Math.max(t.tails[0], t.tails[1]), moved, 1e-9, `${t.vertex} the top's tail`);
+    near(t.tolAfter, 1.1 * lift / 2, 1e-9, `${t.vertex} tolerance after`);
+  }
+  const m = r.model;
+  for (const [id, sx] of [[22, 1], [23, -1]] as const) {
+    const v = row(m.vertex.id, id);
+    near(m.vertex.point[3 * v]!, sx * X[0]!, 1e-9, `${id} x`), near(m.vertex.point[3 * v + 1]!, X[1]!, 1e-9, `${id} y`);
+    near(m.vertex.point[3 * v + 2]!, X[2]!, 1e-9, `${id} z`);
+  }
+  // The top's p-curve from u 1 to 0 at its v.
+  const c = row(m.coedge.edge, row(m.edge.id, 13));
+  near(m.coedge.range[2 * c]!, du / (1 + 2 * du), 1e-7, 'the top\'s use\'s start');
+  near(m.coedge.range[2 * c + 1]!, (1 + du) / (1 + 2 * du), 1e-7, 'the top\'s use\'s end');
+  assert.equal(crossings(m), 0, 'the trimmed loop');
+  assert.deepEqual(errors(m), []);
+});
+
+test('trimOvershoot: the tapered face\'s curves just past the smaller of the two edges\' tolerances apart left',
+  () => {
+    // The sides' tolerance 5e-3, the top's 0.04: 4.5e-3 then 5.5e-3 apart; 5.5e-3 with the sides' 0.0275.
+    assert.equal(trimOvershoots(module, tapered({ lift: 4.5e-3 }))?.trimmed.length, 2, 'within');
+    assert.equal(trimOvershoots(module, tapered({ lift: 5.5e-3 })), undefined, 'past the sides\'');
+    assert.equal(trimOvershoots(module, tapered({ lift: 5.5e-3, tolSide: 0.0275 }))?.trimmed.length, 2,
+      'within the sides\' wider');
   });
 
 test('healPart\'s trimOvershoot: said, off by its switch, healed again as it is',

@@ -201,6 +201,59 @@ export function overshoot(o: number,
   return b.finish();
 }
 
+// overshoot.test.ts's tapered face.
+export interface TaperedOpts {
+  lift?: number;
+  tolSide?: number;
+}
+
+/** The tapered face's numbers: the top's v, the sides' end v, the top's overshoot in u past each side. */
+export const TAPER = { vt: 0.995, vs: 0.996, du: 0.2 };
+
+/**
+ * One face (id 1) narrowing to a hundredth of its width, as a demo model's thin B-spline ends do: a planar B-spline
+ * patch over u in [-1, 2], v in [0, 1], at (x, y) = ((u - 0.5) W(v), 10 v), W(v) = 10 - 9.9 v. Its loop: the bottom
+ * (id 11) along v = 0 from u 0 to 1; the right side (id 12) along u = 1 up to TAPER.vs; the top (id 13) along
+ * v = TAPER.vt, `lift` above the plane, from u = 1 + du to -du (its own p-curve, a segment over [0, 1]); the left side
+ * (id 14) along u = 0 from TAPER.vs down. So each side crosses the top within `lift` of it, at the top's (u, v) a
+ * fifth of the width past the side, and runs on a hundredth of the length past it. The top vertices (ids 22 at
+ * u = 1 + du, 23) are the top's ends, their tolerance 0.04; the top's tolerance 0.04, the sides' `tolSide`; the
+ * bottom's and its vertices' 1e-3, uncertainty 1e-5. Only the top has a p-curve.
+ */
+export function tapered({ lift = 2e-3, tolSide = 5e-3 }: TaperedOpts = {}): BrepData {
+  const { vt, vs, du } = TAPER, W = (v: number) => 10 - 9.9 * v, b = new BrepBuilder({ uncertainty: 1e-5 });
+  const surface = b.addSurface({ kind: 'bspline', uDegree: 1, vDegree: 1, uKnots: [-1, 2], vKnots: [0, 1],
+    uMultiplicities: [2, 2], vMultiplicities: [2, 2], poles: [[[-15, 0, 0], [-0.15, 10, 0]], [[15, 0, 0],
+      [0.15, 10, 0]]], uClosed: false, vClosed: false, selfIntersect: false, form: 'unspecified' });
+  const xt = (0.5 + du) * W(vt), yt = 10 * vt, S = [0.5 * W(vs), 10 * vs];
+  const P00 = b.addVertex({ point: [-5, 0, 0], tolerance: 1e-3 }), P10 = b.addVertex({ point: [5, 0, 0],
+    tolerance: 1e-3 });
+  const TR = b.addVertex({ point: [xt, yt, lift], tolerance: 0.04, id: 22 });
+  const TL = b.addVertex({ point: [-xt, yt, lift], tolerance: 0.04, id: 23 });
+  const line = (p: number[], q: number[]) => {
+    const l = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!, q[2]! - p[2]!);
+    return { curve: b.addCurve({ kind: 'line', point: p, direction: [0, 1, 2].map((i) => (q[i]! - p[i]!) / l),
+      magnitude: 1 }), range: [0, l] as [number, number] };
+  };
+  const bottom = b.addEdge({ ...line([-5, 0, 0], [5, 0, 0]), start: P00, end: P10, sameSense: true, tolerance: 1e-3,
+    id: 11 });
+  const right = b.addEdge({ ...line([5, 0, 0], [S[0]!, S[1]!, 0]), start: P10, end: TR, sameSense: true,
+    tolerance: tolSide, id: 12 });
+  const top = b.addEdge({ ...line([xt, yt, lift], [-xt, yt, lift]), start: TR, end: TL, sameSense: true,
+    tolerance: 0.04, id: 13 });
+  const left = b.addEdge({ ...line([-S[0]!, S[1]!, 0], [-5, 0, 0]), start: TL, end: P00, sameSense: true,
+    tolerance: tolSide, id: 14 });
+  const pcTop = b.addCurve({ kind: 'bspline', degree: 1, knots: [0, 1], multiplicities: [2, 2],
+    poles: [[1 + du, vt], [-du, vt]], closed: false, selfIntersect: false, form: 'unspecified' });
+  const use = (edge: number, pcurve = -1) => ({ edge, orientation: 'forward' as const,
+    ...(pcurve >= 0 ? { pcurve } : {}) });
+  const face = b.addFace({ surface, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer',
+    coedges: [use(bottom), use(right), use(top, pcTop), use(left)] }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: [{ face, sense: true }] }), sense: true }] }) });
+  return b.finish();
+}
+
 // touch.test.ts's.
 export interface TouchOpts {
   at?: 'edge' | 'vertex';

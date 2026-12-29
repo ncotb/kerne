@@ -1,6 +1,7 @@
 // trimOvershoot: two consecutive edges of a loop whose curves cross each other near their shared vertex, within the
-// part's uncertainty and within the vertex's tolerance of it, and run on past the crossing to ends of their own apart
-// (one of them, where the other ends on it).
+// smaller of the two edges' tolerances of each other and within the vertex's tolerance of it, and run on past the
+// crossing to ends more than the part's uncertainty apart (one of them, where the other ends on it). The edges'
+// tolerance, not the uncertainty: at a face's narrow end a gap within it is half the face's (u, v) width.
 // A mesher snapping both ends to the vertex leaves a small loop past the crossing, which it refuses once a
 // neighbour's refinement samples the edges finely. Both are trimmed at the crossing: the vertex moves there, both
 // edges end there (their ranges), their uses' p-curves with them, and the vertex's tolerance is measured again over
@@ -54,16 +55,17 @@ const PHI = (Math.sqrt(5) - 1) / 2;
 
 /**
  * Where curves ca over A and cb over B (each from vertex V's end) cross nearest V's end of B, within eps of each other
- * and within tolV of V's point (a local least of B's samples' distance from A's curve, refined): each one's parameter
- * there and their distance; undefined where they don't.
+ * and within tolV of V's point (a local least of B's samples' distance from A's curve, refined, the inversions to
+ * fine / 100): each one's parameter there and their distance; undefined where they don't.
  */
 export function crossing(g: Geometry, ca: number, A: [number, number], cb: number, B: [number, number],
-  V: ArrayLike<number>, tolV: number, eps: number): { tA: number; tB: number; distance: number } | undefined {
+  V: ArrayLike<number>, tolV: number, eps: number, fine = eps):
+  { tA: number; tB: number; distance: number } | undefined {
   const [alo, ahi] = [Math.min(A[0], A[1]), Math.max(A[0], A[1])];
   const off = (ts: number[]) => {
     const q = g.evalCurve(cb, ts, 0);
     if (q.status !== 'ok' || q.statuses.some((s) => s !== 0)) return undefined;
-    const x = g.invertCurve(ca, q.values, alo, ahi, eps / 100);
+    const x = g.invertCurve(ca, q.values, alo, ahi, fine / 100);
     if (x.status !== 'ok') return undefined;
     return { d: Array.from(x.distance, (v) => Number.isFinite(v) ? v : Infinity), foot: x.params, at: q.values };
   };
@@ -153,7 +155,7 @@ function trimOne(module: GeomModule, d: BrepData, params: (g: Geometry) => Param
           if (ends.some((q) => q.status !== 'ok' || q.statuses[0])
             || !(sub(ends[0]!.values, 0, ends[1]!.values, 0) > tol.part)) continue;
           const V = d.vertex.point.subarray(3 * v, 3 * v + 3), tolV = tol.vertex(v);
-          const x = crossing(g, ca, A, cb, B, V, tolV, tol.part);
+          const x = crossing(g, ca, A, cb, B, V, tolV, Math.min(tol.edge(ea), tol.edge(eb)), tol.part);
           if (!x) continue;
           // (Each crossing within its curve's range, its vertex's end included: one curve's end on the other, a T,
           // trims the other alone.)
