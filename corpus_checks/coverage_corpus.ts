@@ -49,7 +49,8 @@
 //                face_density.ts): the part, face id, surface kind, the deflection, its smallest radius of curvature
 //                at ours's vertices' feet (shape_survey.ts's minRadius; Infinity if flat), and per backend (ours, OCCT,
 //                SMLib) its triangles, mesh area, mesh extent (box diagonal) and worst sampled deviation
-//   FAILURES=<file> a row per face ours doesn't mesh written to <file> (failure_rows.ts: its file, part, face id,
+//   FAILURES=<file> a row per face ours doesn't mesh written to <file> (relative to the repository's root, as the
+//                log says it; failure_rows.ts: its file, part, face id,
 //                surface kind, its cause's status and kind as data, whether OCCT and SMLib mesh it, its class), the
 //                input of a runner meshing only those parts; read back and checked against the tallies (every face
 //                ours doesn't mesh a row, by cause and class, and by cause and references as the matrix has them), a
@@ -104,13 +105,17 @@ import {
   addAngles, aspectEdge, deviationBin, faceAngles, faceDeviation, faceTriangles, freshAngles, freshShapes, meshExtent,
   minRadius, quantile, ratioBin, triangleShape, type Angles, type FaceAngles,
 } from './shape_survey.ts';
-import { logDefaults, type CheckLogs } from './log-args.ts';
+import { logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
   coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
     env: { IDLE_MS: '0' } },
+  coverage_heal: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
+    env: { HEAL: '1', FAILURES: 'corpus_checks/coverage_heal_failures.tsv', IDLE_MS: '0' } },
 };
+/** The run's environment with the chosen log's: read here at the top, before main's logDefaults sets it. */
+const ENV = logEnv(import.meta.filename, logs);
 
 const EXAMPLES = 4;
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -126,11 +131,13 @@ const PLANTS = ['fail', 'part', 'occt', 'smlib', 'cause', 'beyond', 'survey', 'i
   'swapped'];
 /** The plants in FAILURES's rows as written, seen by their check against the tallies. */
 const ROW_PLANTS = ['dropped', 'swapped'];
-const FAILURES = process.env.FAILURES ?? '';
+/** FAILURES as given (a log's relative to the repository's root, so the log doesn't name the checkout). */
+const FAILURES = ENV('FAILURES') ?? '';
+const FAILURES_PATH = FAILURES && path.resolve(repoDir, FAILURES);
 if (ROW_PLANTS.includes(process.env.PLANT ?? '') && !FAILURES) throw new Error('PLANT=dropped or swapped: FAILURES=');
 const SURVEY = process.env.SURVEY === '1';
-const HEAL = process.env.HEAL === '1';
-const HEAL_OFF = (process.env.HEAL_OFF ?? '').split(',').filter((x) => x);
+const HEAL = ENV('HEAL') === '1';
+const HEAL_OFF = (ENV('HEAL_OFF') ?? '').split(',').filter((x) => x);
 for (const f of HEAL_OFF) {
   if (!(HEAL_FIXES as readonly string[]).includes(f)) throw new Error(`HEAL_OFF: no fix named ${f}`);
 }
@@ -591,8 +598,8 @@ function writeFailures(T: Tallies): void {
   const rows = sortRows([...T.failureRows]);
   if (PLANT === 'dropped') rows.shift();
   if (PLANT === 'swapped' && rows[0]) rows[0] = { ...rows[0], source: 'face', status: 'planted' };
-  fs.writeFileSync(FAILURES, failuresText(rows));
-  const back = readFailures(FAILURES);
+  fs.writeFileSync(FAILURES_PATH, failuresText(rows));
+  const back = readFailures(FAILURES_PATH);
   // (The matrix's entries for the faces ours meshes left out by their keys, made here, never read apart.)
   const meshedKeys = new Set(COLUMNS.map((c) => `ours meshes\t${c}`));
   const failedMatrix = new Map([...T.matrix].filter(([k]) => !meshedKeys.has(k)));
