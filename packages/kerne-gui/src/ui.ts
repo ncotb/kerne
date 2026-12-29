@@ -55,7 +55,7 @@ import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
 import { LocalSession } from './session-host.ts';
-import { connectedText, RemoteSession, type LinkState } from './remote-session.ts';
+import { connectedText, LOGIN_ASK_MS, RemoteSession, type LinkState } from './remote-session.ts';
 import { OwnLayer, type LayerChange } from './override-layers.ts';
 import type { FromConnection, ToConnection } from './connection.ts';
 import { sameJson, type Json, type OverrideChange } from '@ncotb/kerne-session';
@@ -2331,12 +2331,23 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       }
     };
     // Lost (the socket closed, or the server silent): the page waits behind a box until it's heard again.
+    // A server that answers but asks for a login (started again: its logins are kept in memory) never takes the
+    // socket back: asked while lost (`session.json`: 401), and the page loaded again, which the server sends to its
+    // login.
     let lost: (() => void) | undefined;
+    let asking: ReturnType<typeof setInterval> | undefined;
+    const askLogin = () => void fetch(new URL('session.json', document.baseURI), { cache: 'no-store' }).then((r) => {
+      if (r.status === 401 && lost) location.reload();
+    }, () => undefined);
     remote.onState = (state) => {
-      if (state === 'lost') lost ??= showBusy('connectionLost', 'Connection lost', 'Waiting for the server...');
-      else if (lost) {
+      if (state === 'lost') {
+        lost ??= showBusy('connectionLost', 'Connection lost', 'Waiting for the server...');
+        asking ??= setInterval(askLogin, LOGIN_ASK_MS);
+      } else if (lost) {
         lost();
         lost = undefined;
+        clearInterval(asking);
+        asking = undefined;
       }
     };
     remote.onRefused = (id, refusal) => {

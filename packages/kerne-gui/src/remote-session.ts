@@ -13,6 +13,8 @@ import { Replica, sameJson, type ClientMessage, type Command, type HostRefusal, 
 
 /** A silence this long (ms) and the connection is taken for lost. */
 export const LOST_MS = 100;
+/** How often a page that has lost its server asks whether it wants a login, in ms. */
+export const LOGIN_ASK_MS = 1000;
 
 /** The connection, as the session uses it. */
 export interface Link {

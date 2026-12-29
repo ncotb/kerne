@@ -18,12 +18,17 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerne-client-check-'));
 fs.mkdirSync(path.join(dir, 'models'));
 fs.copyFileSync(step, path.join(dir, 'models', 'as1.stp'));
 const port = 5197, url = `http://127.0.0.1:${port}/`;
-const server = spawn(process.execPath, [path.join(repo, 'packages/kerne-cli/bin/kerne-cli.ts'), 'serve', '--port',
-  String(port), '--root', path.join(dir, 'models'), ...(process.env.CLIENT_DIR ? ['--client', process.env.CLIENT_DIR]
-    : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
-server.stdout.on('data', (c) => { serverLog += c; });
-server.stderr.on('data', (c) => { serverLog += c; });
+const serve = (...more: string[]) => {
+  const s = spawn(process.execPath, [path.join(repo, 'packages/kerne-cli/bin/kerne-cli.ts'), 'serve', '--port',
+    String(port), '--root', path.join(dir, 'models'), ...(process.env.CLIENT_DIR ? ['--client',
+      process.env.CLIENT_DIR] : []), ...more], { stdio: ['ignore', 'pipe', 'pipe'] });
+  s.stdout.on('data', (c) => { serverLog += c; });
+  s.stderr.on('data', (c) => { serverLog += c; });
+  return s;
+};
+const server = serve();
+let second: ReturnType<typeof serve> | undefined;
 
 let failed = 0;
 const expect = (name: string, got: unknown, want: unknown) => {
@@ -261,6 +266,10 @@ try {
   await until(a, 'the server stopped: the connection is lost', 'ui.remote.state()', 'lost');
   await until(b, 'on both pages', 'ui.remote.state()', 'lost');
   expect('behind a box', await b.evaluate(`!!document.querySelector('dialog[data-key=connectionLost]')`), true);
+  // A server started again that asks for a login: the lost page goes to it.
+  if (server.exitCode === null && server.signalCode === null) await new Promise((r) => server.once('exit', r));
+  second = serve('--password', 'check');
+  await until(b, 'a server back that wants a login: the page goes to its login', 'location.pathname', '/login');
 } catch (e) {
   failed++;
   console.log(`FAIL ${(e as Error).stack ?? e}`);
@@ -268,6 +277,7 @@ try {
 } finally {
   await chrome.close();
   server.kill();
+  second?.kill();
   fs.rmSync(dir, { recursive: true, force: true });
 }
 console.log(failed ? `${failed} failed` : 'all ok');
