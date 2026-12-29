@@ -2305,7 +2305,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const m = e.data;
       if (m.type === 'wire') remote.message(m.text);
       else if (m.type === 'link') (m.state === 'closed' ? remote.closed() : remote.silent());
-      else if (m.type === 'reload') void meshAgain(undefined, true, true);
+      else if (m.type === 'reload') void meshAgain(undefined, false, true);
     });
     // Joined, or joined again: the session's settings and values are the page's, its scene opened.
     remote.onJoined = (shared) => {

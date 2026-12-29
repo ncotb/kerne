@@ -1830,7 +1830,8 @@ export class Viewer {
         // (A connection's parts come without their models, each fetched once something reads it: wantModel.)
         const c = e.data as unknown as FromConnection;
         if ((c.type === 'mesh' || c.type === 'held') && c.modelBlob) {
-          this.modelWants.named(c.load, c.part, c.modelBlob);
+          // (Its model made again while the page holds the last: fetched now, in its place.)
+          if (this.modelWants.named(c.load, c.part, c.modelBlob)) this.wantModel(c.load, c.part);
         }
         // (A detection run's edges, the server's work, after the load they're told under has ended.)
         if (this.remote && c.type === 'edges' && !this.loadListeners.has(c.load)) {
@@ -2104,8 +2105,7 @@ export class Viewer {
   async meshAgain(): Promise<boolean> {
     const graph = this.graph, model = this.model;
     // (Another text encoding asked for: the file read again.)
-    // (A server's scene is meshed there, and told as a load: connection.ts.)
-    if (!graph || !model || !this.worker || this.remote || this.shown !== this.generation
+    if (!graph || !model || !this.worker || this.shown !== this.generation
       || model.encoding !== this.encoding) {
       return false;
     }
@@ -2144,10 +2144,12 @@ export class Viewer {
     try {
       // (The models the page holds lent back, each returned with its part's mesh.)
       this.modelsFor(gen, graph);
-      const models = graph.lendModels();
+      // (A server's client lends nothing: its scene is meshed there, and that meshing's events asked for.)
+      const models = this.remote ? [] : graph.lendModels();
       // (The B-rep parts' file meshes' arrays lent too, to judge them again: each part's back with its files event.)
-      const meshes: LentMeshes = graph.scene.parts.flatMap((p, part) => (p.brep ? meshKeys(p) : [])
+      const meshes: LentMeshes = this.remote ? [] : graph.scene.parts.flatMap((p, part) => (p.brep ? meshKeys(p) : [])
         .filter(([key]) => key.startsWith('f')).map(([key, m]) => [part, key, arraysOf(m)] as LentMeshes[number]));
+      // (A connection reads its type and load alone: connection.ts's ToConnection.)
       const msg: ToModelWorker = { type: 'remesh', load: gen, settings: { ...this.settings,
         capCeiling: this.capCeiling ?? capCeilingOf(this.device), handheld: this.device !== 'desktop' },
         workers: this.workerCount(),

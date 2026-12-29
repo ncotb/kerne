@@ -309,3 +309,64 @@ test('the connection: a detection run\'s edges after a load\'s end are told unde
   await w.s.idle();
   assert.deepEqual(w.posts, ['reload']);
 });
+
+test('the connection: meshing again followed in place is told that work alone, from its start to its end; with '
+  + 'none to follow, an error', async () => {
+  const t = stream();
+  t.opened(() => t.s.load(1));
+  await t.s.idle();
+  // (No meshing again yet: the scene's last work is its open.)
+  t.s.remesh(2);
+  await t.s.idle();
+  assert.deepEqual(t.posts.slice(4), ['2:error(noMeshing)']);
+  t.posts.length = 0;
+  t.event({ type: 'began', work: 2, kind: 'mesh' });
+  t.said(2, { type: 'slots', slots: [] });
+  await t.s.idle();
+  t.posts.length = 0;
+  t.s.remesh(3);
+  t.said(2, t.edges(6));
+  await t.s.idle();
+  // (Nothing of the open: not its scene, its edges or its end.)
+  assert.deepEqual(t.posts, ['3:slots', '3:edges[6]']);
+  t.said(2, t.done());
+  t.event({ type: 'ended', work: 2, outcome: 'done' });
+  await t.s.idle();
+  assert.deepEqual(t.posts, ['3:slots', '3:edges[6]', '3:done']);
+  // (Asked once it has ended: the whole of it still.)
+  t.posts.length = 0;
+  t.s.remesh(4);
+  await t.s.idle();
+  assert.deepEqual(t.posts, ['4:slots', '4:edges[6]', '4:done']);
+  // (A second meshing again: only the later one; a detection run between isn't meshing, its edges not told.)
+  t.event({ type: 'began', work: 3, kind: 'detect' });
+  t.said(3, t.edges(8));
+  t.event({ type: 'began', work: 4, kind: 'mesh' });
+  t.said(4, { type: 'slots', slots: [] });
+  await t.s.idle();
+  // (The page, shown the scene to the last one's end, is asked again.)
+  assert.deepEqual(t.posts, ['4:slots', '4:edges[6]', '4:done', '4:edges[8]', 'reload']);
+  t.posts.length = 0;
+  t.s.remesh(5);
+  await t.s.idle();
+  assert.deepEqual(t.posts, ['5:slots']);
+  // (One that fails ends the run with its error.)
+  t.event({ type: 'ended', work: 4, outcome: 'failed', detail: { error: 'no', code: 'x' } });
+  await t.s.idle();
+  assert.deepEqual(t.posts, ['5:slots', '5:error(x)']);
+});
+
+test('ModelWants: a model named by another blob than it was asked by is stale', () => {
+  const w = new ModelWants();
+  // (Never asked: nothing held, nothing stale.)
+  assert.equal(w.named(1, 0, 'aa'), false);
+  assert.equal(w.named(1, 0, 'bb'), false);
+  assert.equal(w.want(1, 0), 'bb');
+  assert.equal(w.named(2, 0, 'bb'), false);
+  assert.equal(w.named(2, 1, 'cc'), false);
+  assert.equal(w.named(2, 0, 'dd'), true);
+  assert.equal(w.want(2, 0), 'dd');
+  assert.equal(w.named(3, 0, 'dd'), false);
+  w.clear();
+  assert.equal(w.named(4, 0, 'ee'), false);
+});

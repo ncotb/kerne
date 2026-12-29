@@ -67,6 +67,7 @@ scope.onmessage = (e) => {
     base = m.base;
     connect();
   } else if (m.type === 'load') stream.load(m.load);
+  else if (m.type === 'remesh') stream.remesh(m.load);
   else if (m.type === 'model') {
     const { load, part } = m;
     fetchPartModel(m.hash, fetchBlob).then(

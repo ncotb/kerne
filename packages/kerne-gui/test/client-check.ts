@@ -201,6 +201,27 @@ try {
   await until(a, 'its edges are shown where it was asked', FOUND, [0, 1, 2, 3, 4]);
   await front(b);
   await until(b, 'and on the other page', FOUND, [0, 1, 2, 3, 4]);
+  // Mesh again is the server's work, followed in place: both pages keep their scene's objects and the model held.
+  const TRIANGLES = 'viewer.stats().triangles';
+  const idle = `!document.getElementById('status').classList.contains('busy')`;
+  await front(a);
+  await a.evaluate('viewer.graph.kept = 1');
+  await b.evaluate('viewer.graph.kept = 1');
+  const heldBefore = await a.evaluate(HELD), fine = await a.evaluate(TRIANGLES) as number;
+  await a.evaluate(`(ui.setMeshing({ profile: viewer.settings.profile === 'coarse' ? 'fine' : 'coarse' }),
+    void ui.meshAgain(), 1)`);
+  await a.waitFor(`${TRIANGLES} !== ${fine} && ${idle}`, 60000);
+  const again = await a.evaluate(TRIANGLES) as number;
+  expect('Mesh again meshes with the other profile', again !== fine, true);
+  expect('in place where it was asked', await a.evaluate('viewer.graph.kept'), 1);
+  expect('told that meshing alone: each part once', await a.evaluate('viewer.model.parts'),
+    { total: 5, done: 5, failed: 0 });
+  expect('the model it held kept', await a.evaluate(HELD), heldBefore);
+  await front(b);
+  await until(b, 'the other page has the same meshes', TRIANGLES, again);
+  await b.waitFor(idle, 30000);
+  expect('in place too', await b.evaluate('viewer.graph.kept'), 1);
+  await front(a);
   // Save original...: the open source's file, from the server; one changed on its disk since is said and asked.
   const saveIt = (answer: string) => `(async () => {
     let written;
