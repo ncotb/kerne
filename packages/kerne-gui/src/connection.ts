@@ -7,7 +7,8 @@
 // A load is told the scene whole: everything said since the open, to the end (`done`) of the last work that makes
 // its meshes. An end with more meshing begun after it isn't the scene's, so it's left out, and the last one is told
 // after everything else. Meshing begun once a load has been told its end is new work on a scene the page shows: the
-// page is asked to load again (`reload`), and is then told the scene with its meshes as they come.
+// page is asked to load again (`reload`), and is then told the scene with its meshes as they come. Edges found by
+// a detection run after a load's end are told under that load as they come (`edges`), the one thing said after it.
 //
 // The events are kept as the server said them, never decoded: decoded arrays are handed to the page (transferred),
 // and a blob asked for again comes from the browser's cache.
@@ -191,7 +192,9 @@ export class SceneStream {
       if (again) this.say(undefined, Promise.resolve({ type: 'reload' }));
     } else if (ev.type === 'work') {
       // (An export's progress is its asker's, not the scene's.)
-      if (this.kinds.get(ev.work) !== 'export') this.add({ said: ev.event });
+      // (Edges a detection run finds on a scene whose load has been told its end are told it still, as they come.)
+      const kind = this.kinds.get(ev.work);
+      if (kind !== 'export') this.add({ said: ev.event }, kind === 'detect' && ev.event.type === 'edges');
     } else if (ev.type === 'ended' && ev.outcome === 'failed' && meshes(this.kinds.get(ev.work))) {
       const d = (ev.detail ?? {}) as { error?: unknown; code?: unknown };
       this.add({ failed: { message: typeof d.error === 'string' ? d.error : 'the server\'s work failed',
@@ -199,9 +202,10 @@ export class SceneStream {
     }
   }
 
-  private add(e: Entry): void {
+  /** `after`: told to a load that has been told its end, too. */
+  private add(e: Entry, after = false): void {
     this.log.push(e);
-    if (this.run && !this.run.ended) this.tell(this.run, e);
+    if (this.run && (!this.run.ended || after)) this.tell(this.run, e);
   }
 
   /** The scene from its start, under `load`: what has been said of it, then the rest as it comes. */

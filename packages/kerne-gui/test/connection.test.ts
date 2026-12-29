@@ -102,12 +102,13 @@ test('the connection: meshing again after a load\'s end asks the page to load ag
   t.opened(() => t.s.load(1));
   await t.s.idle();
   t.posts.length = 0;
-  // Edges a detection run found, after the end: nothing for the load that ended, kept for the next.
+  // Edges a detection run found, after the end: told the load that ended, and kept for the next.
   t.event({ type: 'began', work: 2, kind: 'detect' });
   t.said(2, t.edges(5));
   t.event({ type: 'ended', work: 2, outcome: 'done' });
   await t.s.idle();
-  assert.deepEqual(t.posts, []);
+  assert.deepEqual(t.posts, ['1:edges[5]']);
+  t.posts.length = 0;
   t.event({ type: 'began', work: 3, kind: 'mesh' });
   t.said(3, { type: 'slots', slots: [] });
   await t.s.idle();
@@ -119,11 +120,11 @@ test('the connection: meshing again after a load\'s end asks the page to load ag
   assert.deepEqual(t.posts, ['2:importing', '2:scene', '2:edges[3]', '2:edges[5]', '2:slots']);
   t.said(3, t.edges(6));
   t.said(3, t.done());
-  // After its end, nothing more is its.
+  // After its end, only a detection run's edges are its.
   t.event({ type: 'began', work: 4, kind: 'detect' });
   t.said(4, t.edges(9));
   await t.s.idle();
-  assert.deepEqual(t.posts.slice(5), ['2:edges[6]', '2:done']);
+  assert.deepEqual(t.posts.slice(5), ['2:edges[6]', '2:done', '2:edges[9]']);
   // A load asked now: the edges found since, before the one end.
   t.posts.length = 0;
   t.s.load(3);
@@ -265,4 +266,46 @@ test('ModelWants: a part\'s model is asked for once per load, by the blob its ev
   assert.equal(w.want(1, 2), undefined);
   w.named(1, 2, 'bb');
   assert.equal(w.want(1, 2), 'bb');
+});
+
+test('the connection: a detection run\'s edges after a load\'s end are told under that load, no reload asked; a '
+  + 'later load is told them before its end', async () => {
+  const t = stream();
+  t.opened(() => t.s.load(7));
+  await t.s.idle();
+  t.posts.length = 0;
+  t.event({ type: 'began', work: 2, kind: 'detect' });
+  t.said(2, t.edges(5));
+  t.said(2, t.edges(6));
+  t.event({ type: 'ended', work: 2, outcome: 'done' });
+  await t.s.idle();
+  assert.deepEqual(t.posts, ['7:edges[5]', '7:edges[6]']);
+  // (Nothing else said after an end is told: an end said again isn't the load's.)
+  t.said(2, t.done());
+  await t.s.idle();
+  assert.deepEqual(t.posts, ['7:edges[5]', '7:edges[6]']);
+  t.posts.length = 0;
+  t.s.load(8);
+  await t.s.idle();
+  assert.deepEqual(t.posts, ['8:importing', '8:scene', '8:edges[3]', '8:edges[5]', '8:edges[6]', '8:done']);
+  // (A run that failed, its load ended by an error: told nothing more.)
+  const u = stream();
+  u.event({ type: 'opened', source: 'f' });
+  u.s.load(1);
+  u.event({ type: 'began', work: 1, kind: 'open' });
+  u.event({ type: 'ended', work: 1, outcome: 'failed', detail: { error: 'no', code: 'x' } });
+  await u.s.idle();
+  u.event({ type: 'began', work: 2, kind: 'detect' });
+  u.said(2, u.edges(9));
+  await u.s.idle();
+  assert.deepEqual(u.posts, ['1:error(x)']);
+  // (Edges of meshing again aren't the ended load's: they're the next one's, which the page is asked for.)
+  const w = stream();
+  w.opened(() => w.s.load(1));
+  await w.s.idle();
+  w.posts.length = 0;
+  w.event({ type: 'began', work: 2, kind: 'mesh' });
+  w.said(2, w.edges(4));
+  await w.s.idle();
+  assert.deepEqual(w.posts, ['reload']);
 });
