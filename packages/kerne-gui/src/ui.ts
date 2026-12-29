@@ -1581,20 +1581,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // the rendering target alone (taken only there, so disabled under the others).
   step.add(settings, 'octNormals').name('Compact normals');
   renderingOnly.push(step.add(settings, 'quantizePositions').name('Compact positions'));
-  step.add(settings, 'cache').name('Cache (IndexedDB)');
+  // (A server's client meshes nothing: the cache, the cap and the workers are its server's, shown and not set.)
+  const serverOwn: { name(n: string): unknown; disable(): unknown }[] = [];
+  serverOwn.push(step.add(settings, 'cache').name('Cache (IndexedDB)'));
   // tess-kerne's most triangles a face: Auto (the device's, capCeilingOf: its own 10M, 2M on phones and tablets) or one
   // chosen; read only where kerne meshes.
-  step.add({ capCeiling: 0 }, 'capCeiling', { Auto: 0, ...Object.fromEntries([1e6, 2e6, 5e6, 1e7, 2e7].map((n) =>
-    [`${n / 1e6}M triangles a face`, n])) }).name('Triangle cap').onChange((n: number) => {
+  serverOwn.push(step.add({ capCeiling: 0 }, 'capCeiling', { Auto: 0,
+    ...Object.fromEntries([1e6, 2e6, 5e6, 1e7, 2e7].map((n) => [`${n / 1e6}M triangles a face`, n])) })
+    .name('Triangle cap').onChange((n: number) => {
     viewer.capCeiling = n || undefined;
-  });
+  }));
   // Parts meshed at once, each in a worker: Auto (the device's, workerCount) or a count up to the cores; the viewer's
   // own, not the meshing's (not in links or replayed: a machine's).
   const cores = Math.max(1, navigator.hardwareConcurrency || 2);
-  step.add({ workers: 0 }, 'workers', { Auto: 0, ...Object.fromEntries(Array.from({ length: cores },
+  serverOwn.push(step.add({ workers: 0 }, 'workers', { Auto: 0, ...Object.fromEntries(Array.from({ length: cores },
     (_, i) => [String(i + 1), i + 1])) }).name('Workers').onChange((n: number) => {
     viewer.workers = n || undefined;
-  });
+  }));
+  if (client) {
+    for (const c of serverOwn) c.disable();
+    serverOwn[0]!.name('Cache (the server\'s)');
+  }
   // The target's levels, criteria, meshing limits and fallback, as kerne-cli convert's --describe-target prints them
   // (keyed as it was first named).
   keyed(step.add({ describe: () => {

@@ -227,6 +227,11 @@ try {
   await b.waitFor(idle, 30000);
   expect('in place too', await b.evaluate('viewer.graph.kept'), 1);
   await front(a);
+  expect('the cache, the cap and the workers are the server\'s: not set here', await a.evaluate(
+    `['Cache (IndexedDB)', 'Triangle cap', 'Workers'].map((k) => {
+      const c = ui.controls().find((c) => c.key === k);
+      return c && [c._name, c._disabled]; })`),
+  [['Cache (the server\'s)', true], ['Triangle cap', true], ['Workers', true]]);
   // What the network took, for About: the server's round trips and the last scene's telling.
   const net = await a.evaluate('ui.remote.network()') as { roundTrips?: { n: number; min: number; median: number;
     max: number }; scene?: { ms: number; blobs: number; bytes: number } };
