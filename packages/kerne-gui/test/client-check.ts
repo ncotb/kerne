@@ -260,6 +260,21 @@ try {
   await front(b);
   expect('or saved as it is now', await b.evaluate(saveIt('save')),
     { title: 'sourceChanged', written: size + 1, how: 'saved' });
+  // The server stalled a while (stopped, then let go on): both pages wait behind the box, then join again to the
+  // same scene, the page's own overrides kept.
+  const ownBefore = await b.evaluate(OVERRIDES), shownBefore = await b.evaluate(TRIANGLES);
+  server.kill('SIGSTOP');
+  await until(a, 'a server that says nothing: the connection is lost', 'ui.remote.state()', 'lost');
+  await until(b, '(on both pages)', 'ui.remote.state()', 'lost');
+  server.kill('SIGCONT');
+  await until(b, 'heard again: joined again', 'ui.remote.state()', 'live');
+  await b.waitFor(idle, 30000);
+  expect('the box gone', await b.evaluate(`!!document.querySelector('dialog[data-key=connectionLost]')`), false);
+  expect('the same scene', await b.evaluate(TRIANGLES), shownBefore);
+  expect('the page\'s own overrides kept', await b.evaluate(OVERRIDES), ownBefore);
+  await front(a);
+  await until(a, 'the other page too', 'ui.remote.state()', 'live');
+  await a.waitFor(idle, 30000);
   expect('no error in either page\'s console', consoles, []);
   // The server gone: both pages say so.
   server.kill();
