@@ -3441,6 +3441,45 @@ TEST_CASE("an edge ending just past a pole on the far meridian (poleDipFar, pole
   }
 }
 
+TEST_CASE("an edge's end a hair past a sphere's pole, apart from it as shipped (poleDipFar 1e-7, poleDipNear 2e-5): "
+          "every fan apex at the south pole the sphere's own pole, exactly, none the vertex beside it; the pole and "
+          "the vertex each a point of the face's triangles") {
+  // (The face is the unit sphere but for poleDip's lune; its vertex at u = 5 pi / 4, delta past the south pole. A fan
+  // apex: a point past FaceMesh::liftedPoints, where fans' poles are, that two or more triangles use.)
+  const Vec3 pole{0, 0, -1};
+  for (const auto& [name, delta] : {std::pair{"poleDipFar", 1e-7}, std::pair{"poleDipNear", 2e-5}}) {
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    PartMesher pm(m, options(0.1, 0.26));
+    const FaceMesh& fm = pm.face(0);
+    if (fm.status != cadgeom::Status::ok) std::printf("    %s: %s\n", name, fm.cause.c_str());
+    REQUIRE(fm.status == cadgeom::Status::ok);
+    const double v = -M_PI / 2 + delta, u = 5 * M_PI / 4;
+    const Vec3 vertex{std::cos(v) * std::cos(u), std::cos(v) * std::sin(u), std::sin(v)};
+    std::vector<int> uses(fm.points.size(), 0);
+    for (int32_t k : fm.triangles) uses[k]++;
+    int atPole = 0, atVertex = 0, apexes = 0, apexesOff = 0;
+    for (size_t k = 0; k < fm.points.size(); k++) {
+      const double off = norm(fm.points[k] - pole);
+      if (off <= 1e-12) atPole += uses[k];
+      if (norm(fm.points[k] - vertex) <= 1e-12) atVertex += uses[k];
+      if (k < fm.liftedPoints || off > 1e-3 || uses[k] < 2) continue;
+      apexes++;
+      if (off > 1e-12) {
+        apexesOff++;
+        std::printf("  %s: point %zu (lifted points %zu), %d triangles, %.3g from the pole, %.3g from the vertex\n",
+          name, k, fm.liftedPoints, uses[k], off, norm(fm.points[k] - vertex));
+      }
+    }
+    if (!(atPole > 0 && atVertex > 0 && apexes > 0))
+      std::printf("  %s: %d triangles at the pole, %d at the vertex, %d apexes\n", name, atPole, atVertex, apexes);
+    CHECK(apexes > 0);
+    CHECK(apexesOff == 0);
+    CHECK(atPole > 0);
+    CHECK(atVertex > 0);
+  }
+}
+
 TEST_CASE("a face whose edge loops are all holes (none winding) is its surface's natural extent less them: "
   "sphereBelt's belt between two circles meshed, not its caps; facing as its sense says; the even one too") {
   struct Case {
