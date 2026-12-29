@@ -52,9 +52,9 @@
 //   FAILURES=<file> a row per face ours doesn't mesh written to <file> (failure_rows.ts: its file, part, face id,
 //                surface kind, its cause's status and kind as data, whether OCCT and SMLib mesh it, its class), the
 //                input of a runner meshing only those parts; read back and checked against the tallies (every face
-//                ours doesn't mesh a row, by cause and class), a line saying whether they agree, a nonzero exit
-//                where they don't; with PLANT=dropped the first row left out, with PLANT=swapped its cause's status
-//                replaced, either of which the check must see
+//                ours doesn't mesh a row, by cause and class, and by cause and references as the matrix has them), a
+//                line saying whether they agree, a nonzero exit where they don't; with PLANT=dropped the first row
+//                left out, with PLANT=swapped its cause's status replaced, either of which the check must see
 //   PROFILE=<name> the meshing profile (default medium; the angle check's limit is its angle)
 //   INSERTIONS=1 ours counts its mesher's insertions by what queued them (tess-kerne's countInsertions), tallied over
 //                the parts it meshes: the same meshes, but up to 2 x its CPU time, so its times and the parts over
@@ -92,7 +92,8 @@ import { type RequestTimes, KernePool, PooledTessellator } from '../packages/ker
 import { BEYOND_REPAIR, beyondRepair, type CauseData, defectsOf, failedCauseData, failedCauseKeys, failedCauses,
   failedKinds, thrownClass } from './kerne_causes.ts';
 import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
-import { causeKey, failuresText, type FailureRow, readFailures, sortRows } from './failure_rows.ts';
+import { BEYOND_CLASS, FAILURE_CLASS, failuresText, type FailureRow, readFailures, REFERENCE_COLUMNS as COLUMNS,
+  references, rowOf, rowsAgree, sortRows } from './failure_rows.ts';
 import { checkHeader, corpusDir, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName,
   withExpected } from './corpus.ts';
 import { backendOptions, kerneOptions, poolBuilds } from './run_as.ts';
@@ -170,7 +171,7 @@ if (PLANT === 'insertions' && !INSERTIONS) throw new Error('PLANT=insertions nee
 if (PLANT === 'alone' && !ALONE) throw new Error('PLANT=alone needs ALONE (not 0)');
 const DEFAULT_LISTS = ['test_corpus/third_party.txt', 'test_corpus/demos.txt'];
 /** Faces whose input is beyond repair (by their cause's kind: beyondRepair), counted apart from our failures. */
-const BEYOND = 'beyond repair', FAILURE = 'failure';
+const BEYOND = BEYOND_CLASS, FAILURE = FAILURE_CLASS;
 
 const BACKENDS = ['kerne', 'occt', 'smlib'] as const;
 type Backend = typeof BACKENDS[number];
@@ -235,10 +236,6 @@ function outcome(r: TessellationResult | Error, faceIds: readonly number[]): Out
 }
 
 /** Whether OCCT and SMLib give a face triangles: the matrix's columns. */
-function references(occt: boolean, smlib: boolean): string {
-  return occt && smlib ? 'both mesh' : occt ? 'SMLib fails' : smlib ? 'OCCT fails' : 'both fail';
-}
-const COLUMNS = ['both mesh', 'OCCT fails', 'SMLib fails', 'both fail'];
 
 /** Whether a planted reference failure (`expect` "OCCT fails" or "SMLib fails") shows on its face. */
 const refFailed = (expect: string, occtOk: boolean, smlibOk: boolean) =>
@@ -586,8 +583,9 @@ export const check: FileCheck<string, Tallies> = {
 
 /**
  * FAILURES's rows written (PLANT=dropped or swapped planted in them), read back and checked against the tallies: as
- * many rows as faces ours doesn't mesh, and by class the same count per cause and surface as the report's. A line
- * says whether they agree; where they don't, a nonzero exit (or, planted, the plant seen).
+ * many rows as faces ours doesn't mesh, by class the same count per cause and surface as the report's, and by cause
+ * and the references' column the same as its matrix. A line says whether they agree; where they don't, a nonzero
+ * exit (or, planted, the plant seen).
  */
 function writeFailures(T: Tallies): void {
   const rows = sortRows([...T.failureRows]);
@@ -595,20 +593,14 @@ function writeFailures(T: Tallies): void {
   if (PLANT === 'swapped' && rows[0]) rows[0] = { ...rows[0], source: 'face', status: 'planted' };
   fs.writeFileSync(FAILURES, failuresText(rows));
   const back = readFailures(FAILURES);
-  const by: Record<string, Map<string, number>> = { [FAILURE]: new Map(), [BEYOND]: new Map() };
-  let unclassed = 0;
-  for (const r of back) {
-    const m = by[r.cls];
-    if (!m) { unclassed++; continue; }
-    const k = `${causeKey(r)} (${r.surface})`;
-    m.set(k, (m.get(k) ?? 0) + 1);
-  }
-  const same = (a: Map<string, number>, b: Map<string, number>) => a.size === b.size
-    && [...a].every(([k, n]) => b.get(k) === n);
-  const agree = back.length === T.facesFailed.kerne + T.beyondRepair && !unclassed && same(by[FAILURE]!, T.causes)
-    && same(by[BEYOND]!, T.beyondCauses);
+  // (The matrix's entries for the faces ours meshes left out by their keys, made here, never read apart.)
+  const meshedKeys = new Set(COLUMNS.map((c) => `ours meshes\t${c}`));
+  const failedMatrix = new Map([...T.matrix].filter(([k]) => !meshedKeys.has(k)));
+  const agree = rowsAgree(back, { failed: T.facesFailed.kerne, beyond: T.beyondRepair, causes: T.causes,
+    beyondCauses: T.beyondCauses, failedMatrix });
   console.log(`failures: ${back.length} rows in ${FAILURES}, of ${T.facesFailed.kerne} faces failed and `
-    + `${T.beyondRepair} beyond repair; by cause and class they agree with the tallies: ${agree ? 'yes' : 'NO'}`);
+    + `${T.beyondRepair} beyond repair; by cause, class and references they agree with the tallies: `
+    + `${agree ? 'yes' : 'NO'}`);
   // (A run with no row has nothing to plant in: no case, so the planted run fails.)
   if (ROW_PLANTS.includes(PLANT)) plantVerdict(T.failureRows.length ? 1 : 0, agree ? 0 : 1);
   else if (!agree) process.exitCode = 1;
@@ -743,9 +735,9 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
         `${where} face #${id} (${kind})`);
       if (FAILURES) {
         const c = said.get(id);
-        T.failureRows.push({ file: path.relative(corpusDir, f), part: p.sources[0]!.id, face: id, surface: kind,
-          source: c ? 'face' : partFailed ? 'part' : 'none', status: c ? c.status : partFailed ? ours.status : '',
-          kind: c?.kind ?? '', occt: occtOk, smlib: smlibOk, cls });
+        T.failureRows.push(rowOf({ file: path.relative(corpusDir, f), part: p.sources[0]!.id, face: id,
+          surface: kind, ...(c ? { cause: c } : {}), ...(partFailed ? { partStatus: ours.status } : {}),
+          occt: occtOk, smlib: smlibOk, cls }));
       }
       T.unmeshed.push(`${where} face #${id} (${kind}): ${why}${causes.has(id) ? ` (${causes.get(id)})` : ''}; ${col}; `
         + cls);

@@ -117,3 +117,78 @@ export function causeKey(r: FailureRow): string {
   return r.source === 'face' ? `${r.status}: ${r.kind || '(no kind)'}` : r.source === 'part' ? `part ${r.status}`
     : 'not in our diagnostics';
 }
+
+/** The classes of a face ours doesn't mesh: our failure, or input beyond repair (kerne_causes.ts's beyondRepair). */
+export const FAILURE_CLASS = 'failure', BEYOND_CLASS = 'beyond repair';
+
+/** The references' columns of the coverage's matrix, by whether OCCT and SMLib mesh a face. */
+export const REFERENCE_COLUMNS = ['both mesh', 'OCCT fails', 'SMLib fails', 'both fail'] as const;
+
+/** A face's column in the matrix by whether OCCT (`occt`) and SMLib (`smlib`) mesh it. */
+export function references(occt: boolean, smlib: boolean): string {
+  return occt && smlib ? 'both mesh' : occt ? 'SMLib fails' : smlib ? 'OCCT fails' : 'both fail';
+}
+
+/** What a face ours doesn't mesh is known by, for its row. */
+export interface FailedFace {
+  /** The file as a corpus list names it. */
+  file: string;
+  /** The part's first source's id. */
+  part: number;
+  /** The face's id. */
+  face: number;
+  /** Its surface kind. */
+  surface: string;
+  /** Its own cause in mesh.causes, where there is one. */
+  cause?: { status: string; kind?: string };
+  /** Its part's status, where the part failed whole. */
+  partStatus?: string;
+  /** Whether OCCT meshes it. */
+  occt: boolean;
+  /** Whether SMLib meshes it. */
+  smlib: boolean;
+  /** Its class. */
+  cls: string;
+}
+
+/** A face's row: its own cause first, else its part's status, else none. */
+export function rowOf(x: FailedFace): FailureRow {
+  const c = x.cause;
+  return { file: x.file, part: x.part, face: x.face, surface: x.surface,
+    source: c ? 'face' : x.partStatus !== undefined ? 'part' : 'none', status: c ? c.status : x.partStatus ?? '',
+    kind: c?.kind ?? '', occt: x.occt, smlib: x.smlib, cls: x.cls };
+}
+
+/** The coverage's tallies a rows file is checked against. */
+export interface RowTallies {
+  /** Faces ours failed (class "failure"). */
+  failed: number;
+  /** Faces beyond repair (class "beyond repair"). */
+  beyond: number;
+  /** The failures by "<cause key> (<surface>)". */
+  causes: ReadonlyMap<string, number>;
+  /** The faces beyond repair by "<cause key> (<surface>)". */
+  beyondCauses: ReadonlyMap<string, number>;
+  /** The matrix's entries for the faces ours doesn't mesh, by "<cause key>\t<references column>". */
+  failedMatrix: ReadonlyMap<string, number>;
+}
+
+const same = (a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>) => a.size === b.size
+  && [...a].every(([k, n]) => b.get(k) === n);
+const count = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+
+/**
+ * Whether rows agree with the tallies: one per face ours doesn't mesh, by class the same count per cause and
+ * surface, and by cause and the references' column the same as the matrix.
+ */
+export function rowsAgree(rows: readonly FailureRow[], t: RowTallies): boolean {
+  const failure = new Map<string, number>(), beyond = new Map<string, number>(), matrix = new Map<string, number>();
+  for (const r of rows) {
+    const by = r.cls === FAILURE_CLASS ? failure : r.cls === BEYOND_CLASS ? beyond : undefined;
+    if (!by) return false;
+    count(by, `${causeKey(r)} (${r.surface})`);
+    count(matrix, `${causeKey(r)}\t${references(r.occt, r.smlib)}`);
+  }
+  return rows.length === t.failed + t.beyond && same(failure, t.causes) && same(beyond, t.beyondCauses)
+    && same(matrix, t.failedMatrix);
+}

@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { healTestScene, stepOf } from '../packages/cad-heal/test/scene.ts';
 import { beyondRepair } from '../corpus_checks/kerne_causes.ts';
 import { causeKey, COLUMNS, failuresText, type FailureRow, FailuresFormatError, parseFailures, readFailures,
-  sortRows } from '../corpus_checks/failure_rows.ts';
+  rowOf, rowsAgree, sortRows } from '../corpus_checks/failure_rows.ts';
 
 const SCRIPT = new URL('../corpus_checks/coverage_corpus.ts', import.meta.url).pathname;
 
@@ -104,6 +104,34 @@ test('coverage_corpus: FAILURES= writes a row per face ours fails, checked again
   }
 });
 
+const PE_T4 = 'gkv311-opencascade-dataset/step/bm2_pe_t4-B.stp';
+test('coverage_corpus: FAILURES= rows say which references mesh each face, checked against the matrix', {
+  timeout: 300_000, skip: MODULES.length ? `modules not built: ${MODULES.join(', ')}`
+    : !fs.existsSync(path.join(THIRD_PARTY, PE_T4)) ? 'corpus not pulled' : false }, () => {
+  // bm2_pe_t4-B #877, as imported: faces ours fails that OCCT meshes and SMLib doesn't (a plane meshed to no
+  // triangles, cylinders and a B-spline crossing themselves in (u, v), a cylinder winding with no pole to cut to), so
+  // the references' columns differ on a failed face.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coverage-refs-'));
+  try {
+    const list = path.join(dir, 'list.txt');
+    fs.writeFileSync(list, `${PE_T4}\n`);
+    const out = path.join(dir, 'failures.tsv');
+    const r = spawnSync(process.execPath, [SCRIPT, list], { encoding: 'utf8',
+      env: { ...process.env, CHILDREN: '1', HEAL: '0', FAILURES: out } });
+    const said = `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`;
+    assert.equal(r.status, 0, said);
+    assert.match(r.stdout, /they agree with the tallies: yes$/m, said);
+    const rows = readFailures(out);
+    assert.ok(rows.every((x) => x.file === PE_T4), said);
+    const split = rows.filter((x) => x.part === 877 && x.occt && !x.smlib);
+    assert.ok(split.length >= 1, said);
+    // Each such face is one the report lists ours failing.
+    for (const x of split) assert.ok(r.stdout.includes(`bm2_pe_t4-B.stp #877 face #${x.face} (${x.surface}): `), said);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('failure_rows: rows written and read back as they were, sorted by file, part and face; a file that isn\'t one '
   + 'refused by its code and line', () => {
   const row = (file: string, part: number, face: number, o: Partial<FailureRow> = {}): FailureRow => ({ file, part,
@@ -137,6 +165,44 @@ test('failure_rows: rows written and read back as they were, sorted by file, par
   refused(at(1, 4, 'faces'), 'value', 2);
   refused(at(4, 7, 'mesh'), 'value', 5);
   refused(at(4, 8, ''), 'value', 5);
+});
+
+test('failure_rows: a face\'s row from its own cause, else its part\'s status, else none, each reference kept apart; '
+  + 'rows agree with the tallies only by count, cause and class, and cause and references alike', () => {
+  const at = { file: 'f.stp', part: 3, face: 10, surface: 'cylinder', cls: 'failure' };
+  assert.deepEqual(rowOf({ ...at, cause: { status: 'invalidModel', kind: 'boundaryCrossing' }, partStatus: 'partial',
+    occt: true, smlib: false }), { ...at, source: 'face', status: 'invalidModel', kind: 'boundaryCrossing',
+    occt: true, smlib: false });
+  assert.deepEqual(rowOf({ ...at, cause: { status: 'unsupported' }, occt: false, smlib: true }), { ...at,
+    source: 'face', status: 'unsupported', kind: '', occt: false, smlib: true });
+  assert.deepEqual(rowOf({ ...at, partStatus: 'crash', occt: false, smlib: true }), { ...at, source: 'part',
+    status: 'crash', kind: '', occt: false, smlib: true });
+  assert.deepEqual(rowOf({ ...at, occt: true, smlib: true }), { ...at, source: 'none', status: '', kind: '',
+    occt: true, smlib: true });
+  // Two failures and one beyond repair, the references differing on each failure; the tallies written out by hand.
+  const rows = [rowOf({ ...at, cause: { status: 'invalidModel', kind: 'boundaryCrossing' }, occt: true, smlib: false }),
+    rowOf({ ...at, face: 11, surface: 'plane', partStatus: 'crash', occt: false, smlib: true }),
+    rowOf({ ...at, face: 12, cause: { status: 'invalidModel', kind: 'edgeOffSurface' }, occt: false, smlib: false,
+      cls: 'beyond repair' })];
+  const t = { failed: 2, beyond: 1,
+    causes: new Map([['invalidModel: boundaryCrossing (cylinder)', 1], ['part crash (plane)', 1]]),
+    beyondCauses: new Map([['invalidModel: edgeOffSurface (cylinder)', 1]]),
+    failedMatrix: new Map([['invalidModel: boundaryCrossing\tSMLib fails', 1], ['part crash\tOCCT fails', 1],
+      ['invalidModel: edgeOffSurface\tboth fail', 1]]) };
+  assert.ok(rowsAgree(rows, t));
+  const off = (i: number, o: Partial<FailureRow>) => rows.map((r, k) => (k === i ? { ...r, ...o } : r));
+  assert.ok(!rowsAgree(rows.slice(1), t), 'a row missing');
+  assert.ok(!rowsAgree([...rows, rows[0]!], t), 'a row twice');
+  assert.ok(!rowsAgree(off(0, { smlib: true }), t), 'a reference swapped');
+  assert.ok(!rowsAgree(off(1, { occt: true, smlib: false }), t), 'both references swapped');
+  assert.ok(!rowsAgree(off(0, { kind: 'boundaryThroughPoint' }), t), 'a cause swapped');
+  assert.ok(!rowsAgree(off(0, { surface: 'plane' }), t), 'a surface swapped');
+  assert.ok(!rowsAgree(off(2, { cls: 'failure' }), t), 'a class swapped');
+  assert.ok(!rowsAgree(off(2, { cls: 'other' }), t), 'no class');
+  // (A row of no class among rows that otherwise add up: counted in, not skipped.)
+  assert.ok(!rowsAgree([...rows, { ...rows[0]!, face: 13, cls: 'other' }], { ...t, failed: 3 }),
+    'an extra of no class');
+  assert.ok(!rowsAgree(rows, { ...t, failed: 3 }), 'a count off');
 });
 
 test('beyondRepair: the far-off cause\'s kind (a use with no feet on its surface); no other kind, not the face kept '
