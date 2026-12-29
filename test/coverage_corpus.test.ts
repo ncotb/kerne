@@ -9,6 +9,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { healTestScene, stepOf } from '../packages/cad-heal/test/scene.ts';
 import { beyondRepair } from '../corpus_checks/kerne_causes.ts';
+import { causeKey, COLUMNS, failuresText, type FailureRow, FailuresFormatError, parseFailures, readFailures,
+  sortRows } from '../corpus_checks/failure_rows.ts';
 
 const SCRIPT = new URL('../corpus_checks/coverage_corpus.ts', import.meta.url).pathname;
 
@@ -59,6 +61,82 @@ test('coverage_corpus: HEAL=1 heals the parts before meshing; without it they ar
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('coverage_corpus: FAILURES= writes a row per face ours fails, checked against the tallies; a row dropped or '
+  + 'its cause swapped is seen', { timeout: 300_000,
+  skip: MODULES.length ? `modules not built: ${MODULES.join(', ')}` : false }, () => {
+  // cad-heal's test scene as imported: ours fails one face, a plane of the part "stray", by its boundary passing
+  // through a point of itself (invalidModel, boundaryThroughPoint), and meshes the rest.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coverage-failures-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'heal.step'), stepOf(healTestScene()));
+    const list = path.join(dir, 'list.txt');
+    const entry = path.relative(THIRD_PARTY, path.join(dir, 'heal.step'));
+    fs.writeFileSync(list, `${entry}\n`);
+    const out = path.join(dir, 'failures.tsv');
+    const run = (plant: string) => spawnSync(process.execPath, [SCRIPT, list], { encoding: 'utf8',
+      env: { ...process.env, CHILDREN: '1', HEAL: '0', FAILURES: out, PLANT: plant } });
+    const said = (x: ReturnType<typeof run>) => `stdout:\n${x.stdout}\nstderr:\n${x.stderr}`;
+    const r = run('');
+    assert.equal(r.status, 0, said(r));
+    assert.match(r.stdout, /they agree with the tallies: yes$/m, said(r));
+    const rows = readFailures(out);
+    assert.equal(rows.length, 1, said(r));
+    const [row] = rows;
+    assert.equal(row!.file, entry);
+    assert.ok(row!.part > 0 && row!.face > 0);
+    assert.deepEqual([row!.surface, row!.source, row!.status, row!.kind, row!.cls],
+      ['plane', 'face', 'invalidModel', 'boundaryThroughPoint', 'failure']);
+    // Its part and face as the report names them.
+    assert.ok(r.stdout.includes(`heal.step #${row!.part} face #${row!.face} (plane): `), said(r));
+    // Planted: the row left out, or its status replaced, must disagree with the tallies (the planted run passing).
+    for (const plant of ['dropped', 'swapped']) {
+      const p = run(plant);
+      assert.equal(p.status, 0, `${plant}: ${said(p)}`);
+      assert.match(p.stdout, /they agree with the tallies: NO$/m, `${plant}: ${said(p)}`);
+      const back = readFailures(out);
+      if (plant === 'dropped') assert.equal(back.length, 0);
+      else assert.deepEqual([back.length, back[0]!.status], [1, 'planted']);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('failure_rows: rows written and read back as they were, sorted by file, part and face; a file that isn\'t one '
+  + 'refused by its code and line', () => {
+  const row = (file: string, part: number, face: number, o: Partial<FailureRow> = {}): FailureRow => ({ file, part,
+    face, surface: 'bSplineSurface', source: 'face', status: 'invalidModel', kind: 'boundaryCrossing', occt: true,
+    smlib: false, cls: 'failure', ...o });
+  const rows = [row('b.stp', 7, 3), row('a.stp', 12, 1), row('a.stp', 9, 40, { source: 'part', status: 'crash',
+    kind: '', occt: false, smlib: true }), row('a.stp', 9, 5, { source: 'none', status: '', kind: '',
+    cls: 'beyond repair' })];
+  const sorted = sortRows([...rows]);
+  assert.deepEqual(sorted.map((r) => [r.file, r.part, r.face]), [['a.stp', 9, 5], ['a.stp', 9, 40],
+    ['a.stp', 12, 1], ['b.stp', 7, 3]]);
+  const text = failuresText(sorted);
+  assert.equal(text.split('\n')[0], 'file\tpart\tface\tsurface\tsource\tstatus\tkind\tocct\tsmlib\tclass');
+  assert.equal(text.split('\n')[2], 'a.stp\t9\t40\tbSplineSurface\tpart\tcrash\t\tfails\tmeshes\tfailure');
+  assert.deepEqual(parseFailures(text), sorted);
+  assert.deepEqual(parseFailures(failuresText([])), []);
+  // The cause each tallies by, as coverage_corpus keys its causes.
+  assert.deepEqual(sorted.map(causeKey), ['not in our diagnostics', 'part crash', 'invalidModel: boundaryCrossing',
+    'invalidModel: boundaryCrossing']);
+  assert.equal(causeKey(row('a', 1, 1, { kind: '' })), 'invalidModel: (no kind)');
+  const refused = (t: string, code: string, line: number) => assert.throws(() => parseFailures(t),
+    (e: unknown) => e instanceof FailuresFormatError && e.code === code && e.line === line, `${code} ${line}`);
+  const lines = text.split('\n');
+  refused(lines.slice(1).join('\n'), 'header', 1);
+  refused([COLUMNS.slice(1).join('\t'), ...lines.slice(1)].join('\n'), 'header', 1);
+  const at = (k: number, field: number, v: string) => lines.map((l, i) => (i === k ? l.split('\t')
+    .map((f, j) => (j === field ? v : f)).join('\t') : l)).join('\n');
+  refused(lines.map((l, i) => (i === 3 ? `${l}\tx` : l)).join('\n'), 'fields', 4);
+  refused(at(2, 1, '9a'), 'value', 3);
+  refused(at(2, 2, '-1'), 'value', 3);
+  refused(at(1, 4, 'faces'), 'value', 2);
+  refused(at(4, 7, 'mesh'), 'value', 5);
+  refused(at(4, 8, ''), 'value', 5);
 });
 
 test('beyondRepair: the far-off cause\'s kind (a use with no feet on its surface); no other kind, not the face kept '
