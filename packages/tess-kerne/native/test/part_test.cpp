@@ -669,19 +669,19 @@ TEST_CASE("an edge ending just past a sphere's pole where the loop's next edge s
   CHECK(sharedEdges(m, pm, "poleVertex") == 0);
 }
 
+/** Whether two points ship as one: float32 of each less `origin` equal in all three coordinates. */
+static bool shipsAsOne(const Vec3& a, const Vec3& b, const Vec3& origin) {
+  return float(a.x - origin.x) == float(b.x - origin.x) && float(a.y - origin.y) == float(b.y - origin.y)
+    && float(a.z - origin.z) == float(b.z - origin.z);
+}
+
 /**
- * sharedEdges at float32 positions of the part's own coordinates: two points closer than two units in the last place of
- * single precision at their larger coordinate are one point (tess-kerne's oneInFloat). Coarser than what ships (float32
- * relative to the part's origin), which can keep such points apart. Each edge's samples in each face that meshed, the
- * consecutive ones that aren't one point joined by a triangle's side; the faces with an edge failing, counted. A scan
- * of each face's points per sample: for small fixtures only.
+ * sharedEdges at shipped positions (float32 less `origin`: two points that ship as one are one). Each edge's samples
+ * in each face that meshed, the consecutive ones that aren't one point joined by a triangle's side; the faces with an
+ * edge failing, counted. A scan of each face's points per sample: for small fixtures only.
  */
-static int sharedEdgesShipped(const cadgeom::Model& m, const PartMesher& pm, const char* what) {
-  auto one = [](const Vec3& a, const Vec3& b) {
-    const double scale = std::max({std::fabs(a.x), std::fabs(a.y), std::fabs(a.z), std::fabs(b.x), std::fabs(b.y),
-      std::fabs(b.z), 1.0});
-    return norm(a - b) <= 2 * std::ldexp(scale, -24);
-  };
+static int sharedEdgesShipped(const cadgeom::Model& m, const PartMesher& pm, const char* what, const Vec3& origin) {
+  auto one = [&](const Vec3& a, const Vec3& b) { return shipsAsOne(a, b, origin); };
   int bad = 0;
   for (auto& [e, fs] : edgeFaces(m)) {
     const EdgeSamples& s = pm.edges().edge(e);
@@ -721,23 +721,39 @@ static int sharedEdgesShipped(const cadgeom::Model& m, const PartMesher& pm, con
 }
 
 TEST_CASE("a pole's run of loop points at several points in 3D (poleRunFtc: B-spline rows collapsed to a point, "
-  "micro-edges into it; poleRunTori: apex rows, two edges' samples 5e-5 mm apart at one (u, v); poleRunSphere): "
-  "each face meshed, every point its neighbours have there its own (points under two float32 units in the last place "
-  "of the part's coordinates one), watertight so, no triangle of zero area") {
-  // (exact: no two of a run's samples within that bound but apart, so watertight by exact position too, each pole an
-  // edge sample's own numbers; the tori's apexes have two 8.5e-6 mm apart at 255 mm, under it.)
+  "micro-edges into it; poleRunTori: apex rows, two edges' samples 5e-5 mm apart at one (u, v), Far 5.4e4 mm off, "
+  "Turned so two differ in z alone, Half at half size; poleRunSphere): "
+  "each face meshed, with an output origin (the model's box centre) and without (0), every point its neighbours have "
+  "there its own as shipped (float32 less the origin), watertight so, no triangle of zero area as shipped") {
+  // (exact: no two of a run's samples ship as one, so watertight by exact position too, each pole an edge sample's
+  // own numbers. The tori's apexes have two samples of different edges 8.5e-6 mm apart at 255 mm: apart as shipped
+  // about the box centre, so each a point of the face.)
   struct Case {
     const char* name;
     std::vector<uint32_t> faces;
     bool exact, rows;
   };
   const Case cases[] = {{"poleRunFtc", {843866, 843873, 843909, 843971}, true, true},
-    {"poleRunTori", {1078955}, false, false}, {"poleRunSphere", {1063635}, true, false}};
-  for (const auto& [name, faces, exact, rows] : cases) {
+    {"poleRunTori", {1078955}, false, false}, {"poleRunToriFar", {1078955}, false, false},
+    {"poleRunToriTurned", {1078955}, false, false}, {"poleRunToriHalf", {1078955}, false, false},
+    {"poleRunSphere", {1063635}, true, false}};
+  for (const auto& [name, faces, exact, rows] : cases)
+  for (const bool centred : {true, false}) {
     cadgeom::Model m = load(name);
     REQUIRE(m.ok());
     PartOptions o = options(0.1, 15 * M_PI / 180);
     o.edgeAngle = 7.5 * M_PI / 180;
+    // (The output's origin as a part's is, near its middle: the box centre of the model's vertices.)
+    Vec3 origin{0, 0, 0};
+    if (centred) {
+      Vec3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+      const double* vp = m.f64(CBR_VERTEX_POINT);
+      for (int v = 0; v < m.vertices(); v++)
+        lo = {std::fmin(lo.x, vp[3 * v]), std::fmin(lo.y, vp[3 * v + 1]), std::fmin(lo.z, vp[3 * v + 2])},
+        hi = {std::fmax(hi.x, vp[3 * v]), std::fmax(hi.y, vp[3 * v + 1]), std::fmax(hi.z, vp[3 * v + 2])};
+      origin = {0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y), 0.5 * (lo.z + hi.z)};
+      o.outputOrigin[0] = origin.x, o.outputOrigin[1] = origin.y, o.outputOrigin[2] = origin.z;
+    }
     PartMesher pm(m, o);
     const uint32_t* id = m.u32(CBR_FACE_ID);
     int found = 0;
@@ -748,14 +764,12 @@ TEST_CASE("a pole's run of loop points at several points in 3D (poleRunFtc: B-sp
       if (fm.status != cadgeom::Status::ok)
         std::printf("  %s: #%u status %d (%s)\n", name, id[f], static_cast<int>(fm.status), fm.cause.c_str());
       CHECK(fm.status == cadgeom::Status::ok);
-      // (Zero area as shipped: two corners one point in float32, or the three on one line in double.)
+      // (Zero area as shipped: two corners one point as shipped, or the three on one line in double.)
       int flat = 0;
       for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
         const Vec3 &a = fm.points[fm.triangles[t]], &b = fm.points[fm.triangles[t + 1]],
           &c = fm.points[fm.triangles[t + 2]];
-        auto same = [](const Vec3& p, const Vec3& q) {
-          return float(p.x) == float(q.x) && float(p.y) == float(q.y) && float(p.z) == float(q.z);
-        };
+        auto same = [&](const Vec3& p, const Vec3& q) { return shipsAsOne(p, q, origin); };
         if (same(a, b) || same(b, c) || same(c, a) || !(norm(cadgeom::cross(b - a, c - a)) > 0)) flat++;
       }
       if (flat) std::printf("  %s: #%u %d triangles of zero area\n", name, id[f], flat);
@@ -798,7 +812,7 @@ TEST_CASE("a pole's run of loop points at several points in 3D (poleRunFtc: B-sp
       }
     }
     CHECK_EQ(found, static_cast<int>(faces.size()));
-    CHECK(sharedEdgesShipped(m, pm, name) == 0);
+    CHECK(sharedEdgesShipped(m, pm, name, origin) == 0);
     if (exact) CHECK(sharedEdges(m, pm, name) == 0);
   }
 }

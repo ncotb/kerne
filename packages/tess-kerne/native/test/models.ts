@@ -8,7 +8,7 @@ import { type AnalysisRows, writeAnalysis } from '../../../cad-brep/src/analysis
 import { Copier } from '../../../cad-brep/src/copy.ts';
 import { openBrep } from '../../../cad-brep/src/data.ts';
 import { part, surface as decodedSurface } from '../../../cad-brep/src/decode.ts';
-import { IDENTITY } from '../../../cad-brep/src/transform.ts';
+import { IDENTITY, type Similarity } from '../../../cad-brep/src/transform.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -4383,10 +4383,10 @@ function distortedStrip(w: number): BrepBuilder {
   return b;
 }
 /** A model cut out of a corpus part (data/<file>: a sheet of some of its faces, as a part's rows) into a builder. */
-function cut(file: string): BrepBuilder {
+function cut(file: string, T: Similarity = IDENTITY): BrepBuilder {
   const d = openBrep(new Uint8Array(fs.readFileSync(path.join(import.meta.dirname, 'data', file))));
   const b = new BrepBuilder(part(d));
-  new Copier(d, b, IDENTITY, (_t, _r, id) => id, []).item({ kind: 'body', ref: 0, T: IDENTITY });
+  new Copier(d, b, T, (_t, _r, id) => id, []).item({ kind: 'body', ref: 0, T: IDENTITY });
   return b;
 }
 /**
@@ -4557,6 +4557,36 @@ export const poleRunFtc = (): BrepBuilder => cut('ftc-pole-run.cbr');
  * (u, v) on the row, 5e-5 mm apart in 3D.
  */
 export const poleRunTori = (): BrepBuilder => cut('race-car-pole-run-torus.cbr');
+/**
+ * poleRunTori moved 5.4e4 mm off, where float32 steps by 2e-3 to 4e-3 mm, so the apex's two samples and its vertex
+ * (5e-5 apart) are one point in float32 at the part's coordinates and three about its middle.
+ */
+export const poleRunToriFar = (): BrepBuilder =>
+  cut('race-car-pole-run-torus.cbr', { m: [1, 0, 0, 0, 1, 0, 0, 0, 1], t: [2e4, -3e4, 4e4], s: 1, det: 1 });
+/**
+ * poleRunTori turned so the apex run's pole and the sample beside it (the direction from one to the other as
+ * tess-kerne samples them, about (1e-6, 8.4e-6, 1.3e-9) mm) differ in z alone, to rounding.
+ */
+export const poleRunToriTurned = (): BrepBuilder => {
+  const d = [9.776514567e-7, 8.404635185e-6, 1.26399e-9], n = Math.hypot(d[0]!, d[1]!, d[2]!);
+  const u = d.map((x) => x / n);
+  // (The rotation taking u to z about u x z, Rodrigues', column-major.)
+  const k0 = u[1]!, k1 = -u[0]!, sin = Math.hypot(k0, k1), cos = u[2]!, kx = k0 / sin, ky = k1 / sin;
+  const R = (i: number, j: number) => {
+    const K = [[0, 0, ky], [0, 0, -kx], [-ky, kx, 0]];
+    const K2 = [0, 1, 2].map((r) => [0, 1, 2].map((c) => [0, 1, 2].reduce((a, q) => a + K[r]![q]! * K[q]![c]!, 0)));
+    return (i === j ? 1 : 0) + sin * K[i]![j]! + (1 - cos) * K2[i]![j]!;
+  };
+  return cut('race-car-pole-run-torus.cbr',
+    { m: [R(0, 0), R(1, 0), R(2, 0), R(0, 1), R(1, 1), R(2, 1), R(0, 2), R(1, 2), R(2, 2)], t: [0, 0, 0], s: 1,
+      det: 1 });
+};
+/**
+ * poleRunTori at half its size: the apex run's two points after its pole (a sample and the vertex) 2.6e-5 mm apart,
+ * under two float32 units in the last place at the part's coordinates, apart as shipped about its middle.
+ */
+export const poleRunToriHalf = (): BrepBuilder =>
+  cut('race-car-pole-run-torus.cbr', { m: [0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5], t: [0, 0, 0], s: 0.5, det: 1 });
 /**
  * race-car's #172878 sphere #1063635 with its neighbours, healed: a meridian without a p-curve through its south
  * pole, its sample 0.12 mm past the pole after one at it.
@@ -4814,7 +4844,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   junctionCuspReversed,
   junctionCuspFaceTolerance, looseFaceCut, crossingMendedLmp1, crossingMendedVw, lmp1Slivers, slitCut, poleLoopsCut,
   spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, poleRunFtc,
-  poleRunTori, poleRunSphere, widthStrip, widthCylinder,
+  poleRunTori, poleRunToriFar, poleRunToriTurned, poleRunToriHalf, poleRunSphere, widthStrip, widthCylinder,
   seamTurnOver,
   seamTurnUnder, seamTurnClosingOver, seamTurnClosingUnder,
   spikePlane: () => spikePlane(), spikePlaneFar: () => spikePlane(0.02),
