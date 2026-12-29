@@ -333,6 +333,21 @@ try {
   await front(a);
   await until(a, 'the other page too', 'ui.remote.state()', 'live');
   await a.waitFor(idle, 30000);
+  // A socket made again (the connection's own `again`, as after a missed event): joined again to the scene shown,
+  // which stays as it is, its load still told what a detection run finds.
+  await front(b);
+  const joinsBefore = await b.evaluate('ui.remote.joins()') as number;
+  await b.evaluate(`(viewer.graph.kept = 3, viewer.worker.postMessage({ type: 'again' }), 1)`);
+  await until(b, 'a socket made again: joined again', 'ui.remote.joins()', joinsBefore + 1);
+  await b.evaluate('cadViewer.idle()');
+  expect('the scene shown stays: its objects, its meshes, the page\'s own overrides', [await b.evaluate(
+    'viewer.graph.kept'), await b.evaluate(TRIANGLES), await b.evaluate(OVERRIDES)], [3, shownBefore, ownBefore]);
+  expect('(no edges detected on it since it was meshed again)', await b.evaluate(FOUND), []);
+  await front(a);
+  await a.evaluate(`ui.detectEdges({ ...viewer.edgeDetection }, false, 'all').then(() => 1)`);
+  await front(b);
+  await until(b, 'a detection run\'s edges still reach it', FOUND, [0, 1, 2, 3, 4]);
+  expect('with its objects kept', await b.evaluate('viewer.graph.kept'), 3);
   expect('no error in either page\'s console', consoles, []);
   // The server gone: both pages say so.
   server.kill();

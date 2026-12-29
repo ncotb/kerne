@@ -379,3 +379,77 @@ test('roundTrips: the least, the middle and the most of the times, in any order'
   // (Numbers, not text: 100 is more than 30.)
   assert.deepEqual(roundTrips([100, 30, 9, 4, 5]), { n: 5, min: 4, median: 9, max: 100 });
 });
+
+test('the connection: a load told to its end is kept through a welcome where the page says so: a detection run\'s '
+  + 'edges, those found before the page said too, are told under it; else it\'s over', async () => {
+  const t = stream();
+  const scene = t.scene(), a = t.edges(3), end = t.done();
+  const joined: EventBody[] = [{ type: 'opened', source: 'f' }, { type: 'began', work: 0, kind: 'detect' },
+    { type: 'work', work: 0, event: scene }, { type: 'work', work: 0, event: a },
+    { type: 'work', work: 0, event: end }, { type: 'ended', work: 0, outcome: 'done' }];
+  const welcome = (events = joined) => t.s.message({ type: 'welcome', client: 'c', user: 'u', seq: 9, events });
+  t.opened(() => t.s.load(7));
+  await t.s.idle();
+  t.posts.length = 0;
+  // Welcomed again; edges found before the page has said it keeps its scene, and after: all told under its load.
+  welcome();
+  t.event({ type: 'began', work: 2, kind: 'detect' });
+  t.said(2, t.edges(5));
+  // (An end said again meanwhile isn't the kept load's, as it isn't a load's that was never away.)
+  t.said(2, t.done());
+  await t.s.idle();
+  assert.deepEqual(t.posts, []);
+  assert.equal(t.s.keep(), true);
+  t.said(2, t.edges(6));
+  await t.s.idle();
+  assert.deepEqual(t.posts, ['7:edges[5]', '7:edges[6]']);
+  // (Kept once: there's nothing more to keep until another welcome.)
+  assert.equal(t.s.keep(), false);
+  // Welcomed twice before the page says: still kept.
+  welcome();
+  welcome();
+  assert.equal(t.s.keep(), true);
+  t.posts.length = 0;
+  // A page that loads instead: the kept load is over, and what was found meanwhile is the new load's alone.
+  welcome();
+  t.event({ type: 'began', work: 3, kind: 'detect' });
+  t.said(3, t.edges(8));
+  t.s.load(9);
+  assert.equal(t.s.keep(), false);
+  await t.s.idle();
+  assert.deepEqual(t.posts, ['9:scene', '9:edges[3]', '9:edges[8]', '9:done']);
+  // Another scene opened after the welcome: nothing to keep.
+  welcome();
+  t.event({ type: 'opened', source: 'g' });
+  assert.equal(t.s.keep(), false);
+  // A welcome with no scene (nothing open): nothing to keep.
+  const u = stream();
+  u.opened(() => u.s.load(1));
+  await u.s.idle();
+  u.s.message({ type: 'welcome', client: 'c', user: 'u', seq: 2, events: [] });
+  assert.equal(u.s.keep(), false);
+  // A load not yet told its end when the welcome came: not kept, and told nothing more.
+  const w = stream();
+  w.event({ type: 'opened', source: 'f' });
+  w.s.load(1);
+  w.event({ type: 'began', work: 1, kind: 'open' });
+  w.said(1, w.scene());
+  await w.s.idle();
+  assert.deepEqual(w.posts, ['1:scene']);
+  w.s.message({ type: 'welcome', client: 'c', user: 'u', seq: 3, events: joined });
+  assert.equal(w.s.keep(), false);
+  w.posts.length = 0;
+  w.event({ type: 'began', work: 2, kind: 'detect' });
+  w.said(2, w.edges(4));
+  await w.s.idle();
+  assert.deepEqual(w.posts, []);
+  // A load that failed: not kept.
+  const x = stream();
+  x.event({ type: 'opened', source: 'f' });
+  x.s.load(1);
+  x.event({ type: 'began', work: 1, kind: 'open' });
+  x.event({ type: 'ended', work: 1, outcome: 'failed', detail: { error: 'no', code: 'x' } });
+  await x.s.idle();
+  x.s.message({ type: 'welcome', client: 'c', user: 'u', seq: 3, events: joined });
+  assert.equal(x.s.keep(), false);
+});

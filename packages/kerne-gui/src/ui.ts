@@ -225,12 +225,13 @@ export interface Ui {
   /** Called with each model's source as an open (not Mesh again) reads it (set by the automation layer). */
   onSource?: (src: Source) => void;
   /**
-   * A server's session, where the page is its client (kerne-cli serve): how the connection stands, the number of the
-   * session's last event here, the users of the clients connected (one each), what the network took (the
-   * server's round trips measured now, the last scene's telling), the files the server offers (its roots'),
+   * A server's session, where the page is its client (kerne-cli serve): how the connection stands, how many times it
+   * has joined, the number of the session's last event here, the users of the clients connected (one each), what the
+   * network took (the server's round trips measured now, the last scene's telling), the files the server offers (its
+   * roots'),
    * and a source of the server's opened for everyone (an `open` command: false where it couldn't be sent).
    */
-  remote?: { state(): LinkState; seq(): number; connected(): string[];
+  remote?: { state(): LinkState; joins(): number; seq(): number; connected(): string[];
     network(): Promise<{ roundTrips?: RoundTrips; scene?: LoadMeasure }>; roots(): Promise<ServerRoot[]>;
     open(source: Json): boolean; settled(): Promise<void>; quiet(): boolean };
   /** About's Reload (set by the automation layer; else a plain reload). */
@@ -2332,6 +2333,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // A session's client's: resolves once its commands are answered, no work of the session's is under way, and the
   // connection has posted all it had to say of that (a meshing again's `reload`, a load's end), so what the page
   // does about it has begun.
+  let joins = 0;
   const synced = new Map<number, () => void>();
   let syncs = 0;
   const remoteSettled = async () => {
@@ -2354,20 +2356,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       else if (m.type === 'link') (m.state === 'closed' ? remote.closed() : remote.silent());
       else if (m.type === 'reload') void meshAgain(undefined, false, true);
       else if (m.type === 'measured') measured = m.measure;
-      else if (m.type === 'synced') {
+      else if (m.type === 'kept') {
+        if (m.n === keeps) keeping?.(m.ok);
+        keeping = undefined;
+      } else if (m.type === 'synced') {
         synced.get(m.n)?.();
         synced.delete(m.n);
       }
     });
     // Joined, or joined again: the session's settings and values are the page's, its scene opened.
-    remote.onJoined = (shared) => {
+    // (A scene kept through a join: asked of the connection, whose load of it must have been told to its end.)
+    let keeps = 0, keeping: ((ok: boolean) => void) | undefined;
+    remote.onJoined = (shared, sameScene) => {
+      joins++;
       selectAsked.clear();
       // (An export asked before the connection was lost: its end won't be told.)
       exporting?.reject(new Error('the connection was lost'));
       exporting = undefined;
       if (detecting) detectionEnded({ text: 'Stopped (the connection was lost).', outcome: 'stopped' });
       // (Joined again to the same source: the page's own overrides are still its.)
-      if (!sameJson(ownSource ?? null, shared.source ?? null)) own?.clear();
+      const sameSource = sameJson(ownSource ?? null, shared.source ?? null);
+      if (!sameSource) own?.clear();
       ownSource = shared.source;
       assign(Object.fromEntries(shared.settings) as Partial<TessellationSettings>);
       if (shared.detection) {
@@ -2377,9 +2386,25 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       stepControls();
       if (shared.source !== undefined) {
         const src = remoteSource(shared.source);
-        reopening = src;
-        awaiting = true;
-        void open(async () => src, src.name);
+        const reopen = () => {
+          reopening = src;
+          awaiting = true;
+          void open(async () => src, src.name);
+        };
+        // Joined again to the scene shown whole: it stays, the session's overrides and selection put on it as they
+        // now are (changed, maybe, while the page was away).
+        if (sameScene && sameSource && panel?.model && !awaiting && !viewer.loading) {
+          keeping = (ok) => {
+            const nodes = panel?.model;
+            if (!ok || !nodes) return reopen();
+            highlighter.clear();
+            nodes.setOverrides([]);
+            nodes.applyChanges(shownAll());
+            appearanceShown();
+            showSelection(sharedSelection(nodes), 'api', false);
+          };
+          client.postMessage({ type: 'keep', n: ++keeps } satisfies ToConnection);
+        } else reopen();
       }
     };
     // Lost (the socket closed, or the server silent): the page waits behind a box until it's heard again.
@@ -2587,7 +2612,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (r.button === 'select' && r.input) ui.selectByIds(r.input);
   };
   const ui: Ui = {
-    ...(remote ? { remote: { state: () => remote.state, seq: () => remote.seq,
+    ...(remote ? { remote: { state: () => remote.state, joins: () => joins, seq: () => remote.seq,
       connected: () => [...session.shared.clients.values()].sort(),
       network: async () => ({ roundTrips: await serverRoundTrips(), scene: measured }), roots: serverRoots,
       open: (source: Json) => session.send({ type: 'open', source }), settled: remoteSettled,

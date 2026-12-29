@@ -176,18 +176,7 @@ export const sameJson = (a: Json | undefined, b: Json | undefined): boolean => c
  * grows with the state (overrides, selection, parts), so it's made on some events, not all.
  */
 export function digest(s: Shared): string {
-  // Two 32-bit FNV-1a sums with different primes and starts, fed piece by piece: no string of the whole state.
-  let a = 0x811c9dc5, b = 0x9747b28c;
-  const feed = (text: string) => {
-    for (let i = 0; i < text.length; i++) {
-      const c = text.charCodeAt(i);
-      a = Math.imul(a ^ c, 0x01000193);
-      b = Math.imul(b ^ c, 0x01000197) + 0x7f4a7c15 | 0;
-    }
-    // (A piece's end, so pieces don't run together.)
-    a = Math.imul(a ^ 0x1f, 0x01000193);
-    b = Math.imul(b ^ 0x1f, 0x01000197);
-  };
+  const h = hasher(), feed = h.feed;
   const sorted = <V>(m: Map<string, V>, each: (k: string, v: V) => void) => {
     for (const k of [...m.keys()].sort()) each(k, m.get(k)!);
   };
@@ -199,6 +188,45 @@ export function digest(s: Shared): string {
   feed('selection');
   for (const p of s.selection) feed(p);
   feed(canonical(s.work ? { id: s.work.id, kind: s.work.kind, request: s.work.request ?? null } : null));
+  feedScene(s, feed);
+  feed(canonical(s.stacks as unknown as Json));
+  sorted(s.clients, (k, v) => { feed(k); feed(v); });
+  return h.hex();
+}
+
+/**
+ * The digest of a state's scene alone: its source and what the work said of it (the scene, the parts still to heal,
+ * each part's kept events, the end). Two states with the same one show the same scene, whatever else differs (the
+ * settings, overrides, selection, clients); undefined while work is under way, when the scene is still being said.
+ */
+export function sceneDigest(s: Shared): string | undefined {
+  if (s.work) return undefined;
+  const h = hasher();
+  h.feed(canonical(s.source));
+  feedScene(s, h.feed);
+  return h.hex();
+}
+
+// Two 32-bit FNV-1a sums with different primes and starts, fed piece by piece: no string of the whole state.
+function hasher(): { feed(text: string): void; hex(): string } {
+  let a = 0x811c9dc5, b = 0x9747b28c;
+  const hex = (x: number) => (x >>> 0).toString(16).padStart(8, '0');
+  return {
+    feed: (text) => {
+      for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        a = Math.imul(a ^ c, 0x01000193);
+        b = Math.imul(b ^ c, 0x01000197) + 0x7f4a7c15 | 0;
+      }
+      // (A piece's end, so pieces don't run together.)
+      a = Math.imul(a ^ 0x1f, 0x01000193);
+      b = Math.imul(b ^ 0x1f, 0x01000197);
+    },
+    hex: () => hex(a) + hex(b),
+  };
+}
+
+function feedScene(s: Shared, feed: (text: string) => void): void {
   feed(canonical(s.scene as Json | undefined));
   feed(canonical([...s.healing].sort((x, y) => x - y)));
   for (const part of [...s.parts.keys()].sort((x, y) => x - y)) {
@@ -206,10 +234,6 @@ export function digest(s: Shared): string {
     for (const [kind, ev] of s.parts.get(part)!) { feed(kind); feed(canonical(ev as Json)); }
   }
   feed(canonical(s.done as Json | undefined));
-  feed(canonical(s.stacks as unknown as Json));
-  sorted(s.clients, (k, v) => { feed(k); feed(v); });
-  const hex = (x: number) => (x >>> 0).toString(16).padStart(8, '0');
-  return hex(a) + hex(b);
 }
 
 /**

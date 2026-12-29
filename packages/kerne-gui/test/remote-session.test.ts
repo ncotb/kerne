@@ -12,9 +12,10 @@ function served(settings: Record<string, Json> = {}) {
   const page = new RemoteSession({ write: (t) => written.push(t), again: () => { again++; } });
   const told: SessionEvent[] = [], states: string[] = [], refused: [number, string][] = [];
   let joins = 0;
+  const same: boolean[] = [];
   page.onEvent = (ev) => told.push(ev);
   page.onState = (s) => states.push(s);
-  page.onJoined = () => { joins++; };
+  page.onJoined = (_shared, sameScene) => { joins++; same.push(sameScene); };
   page.onRefused = (id, r) => refused.push([id, r.code]);
   const give = (m: ServerMessage) => page.message(JSON.stringify(m));
   const welcome = (client: string) => {
@@ -36,7 +37,7 @@ function served(settings: Record<string, Json> = {}) {
     }
     return out;
   };
-  return { session, page, written, told, states, refused, give, welcome, serve, joins: () => joins,
+  return { session, page, written, told, states, refused, give, welcome, serve, same, joins: () => joins,
     again: () => again };
 }
 
@@ -252,4 +253,65 @@ test('a session\'s client: a command unanswered when the connection closes is ow
   t.session.leave('a2');
   t.welcome('a3');
   assert.equal(t.page.quiet, true);
+});
+
+test('a session\'s client: a join says whether the scene is the one the state before had', () => {
+  const t = served();
+  const rejoin = (client: string, last: string) => {
+    t.session.leave(last);
+    t.welcome(client);
+    return t.same.at(-1);
+  };
+  t.welcome('a');
+  // (The first join has no state before.)
+  assert.deepEqual(t.same, [false]);
+  withScene(t, 'a', 'e');
+  assert.equal(rejoin('a2', 'a'), true);
+  // Another source, nothing said of either: not the same scene.
+  withScene(t, 'a2', 'h');
+  assert.equal(rejoin('a2', 'a2'), true);
+  t.session.leave('a2');
+  const moved = t.session.join({ client: 'm', user: 'bob' });
+  assert.ok(!('code' in moved));
+  const to = t.session.command('m', { type: 'open', source: 'e' });
+  assert.ok(!('code' in to));
+  const toWork = to.events.find((e) => e.type === 'began');
+  assert.ok(toWork && toWork.type === 'began');
+  t.session.end(toWork.work, 'done');
+  t.session.leave('m');
+  t.welcome('a2');
+  assert.equal(t.same.at(-1), false);
+  // Overrides, the selection and who is connected aren't the scene.
+  const b = t.session.join({ client: 'b', user: 'bob' });
+  assert.ok(!('code' in b));
+  const r = t.session.command('b', { type: 'appearance', changes: [['p', { hidden: true }]] });
+  assert.ok(!('code' in r) && r.events.length === 1);
+  assert.equal(rejoin('a3', 'a2'), true);
+  assert.deepEqual([...t.page.shared.overrides], [['p', { hidden: true }]]);
+  // Work under way at the join, or before it: not the same, whatever comes of it.
+  const m = t.session.command('b', { type: 'mesh' });
+  assert.ok(!('code' in m));
+  const began = m.events.find((e) => e.type === 'began');
+  assert.ok(began && began.type === 'began');
+  assert.equal(rejoin('a4', 'a3'), false);
+  // (Under way before and after: still not the same.)
+  assert.equal(rejoin('a4', 'a4'), false);
+  for (const event of t.session.end(began.work, 'done')) t.give({ type: 'event', event });
+  assert.equal(rejoin('a5', 'a4'), true);
+  // What the work said while the page was away: another scene.
+  const again = t.session.command('b', { type: 'mesh' });
+  assert.ok(!('code' in again));
+  const work = again.events.find((e) => e.type === 'began');
+  assert.ok(work && work.type === 'began');
+  t.session.report(work.work, { type: 'scene', tree: { name: 'other' } });
+  t.session.end(work.work, 'done');
+  assert.equal(rejoin('a6', 'a5'), false);
+  // Another source with nothing said of it yet.
+  const other = t.session.command('b', { type: 'open', source: 'g' });
+  assert.ok(!('code' in other));
+  const opened = other.events.find((e) => e.type === 'began');
+  assert.ok(opened && opened.type === 'began');
+  t.session.end(opened.work, 'done');
+  assert.equal(rejoin('a7', 'a6'), false);
+  assert.equal(rejoin('a8', 'a7'), true);
 });

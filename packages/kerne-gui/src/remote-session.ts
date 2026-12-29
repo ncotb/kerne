@@ -8,8 +8,8 @@
 // It also has LocalSession's other methods, for the UI to call without asking which it has: a server's session knows
 // of its own opens, so those do nothing here.
 
-import { Replica, sameJson, type ClientMessage, type Command, type HostRefusal, type Json, type OverrideChange,
-  type Refusal, type ServerMessage, type SessionEvent, type Shared } from '@ncotb/kerne-session';
+import { Replica, sameJson, sceneDigest, type ClientMessage, type Command, type HostRefusal, type Json,
+  type OverrideChange, type Refusal, type ServerMessage, type SessionEvent, type Shared } from '@ncotb/kerne-session';
 
 /** A silence this long (ms) and the connection is taken for lost. */
 export const LOST_MS = 100;
@@ -42,8 +42,11 @@ export class RemoteSession {
   user: string | undefined;
   /** Each event, as it's applied, in order. */
   onEvent?: (ev: SessionEvent) => void;
-  /** Joined (or joined again): the state is whole and new, to be shown from scratch. */
-  onJoined?: (shared: Shared) => void;
+  /**
+   * Joined (or joined again): the state is whole and new, to be shown from scratch; `sameScene`, joined again to the
+   * scene the state before had (sceneDigest: no work under way in either), so one shown whole can stay.
+   */
+  onJoined?: (shared: Shared, sameScene: boolean) => void;
   /** A command of this page's refused: its number (send's) and why. */
   onRefused?: (id: number, refusal: Refusal | HostRefusal) => void;
   /** The connection's state changed. */
@@ -108,12 +111,13 @@ export class RemoteSession {
     if (m.type === 'welcome') {
       // (What was sent on the last connection and not answered never will be.)
       this.unanswered.clear();
+      const before = this.client === undefined ? undefined : sceneDigest(this.replica.shared);
       this.replica = new Replica();
       this.replica.join(m);
       this.client = m.client;
       this.user = m.user;
       this.to('live');
-      this.onJoined?.(this.replica.shared);
+      this.onJoined?.(this.replica.shared, before !== undefined && before === sceneDigest(this.replica.shared));
       return;
     }
     // (Before the welcome, or after asking to join again: what's on its way is of a state this page hasn't.)
