@@ -261,7 +261,7 @@ try {
   expect('in place too', await b.evaluate('viewer.graph.kept'), 1);
   await front(a);
   // cadViewer.idle waits for the server: a command's answer, the work it started, and what the page does about it.
-  const SHOWN = `({ triangles: ${TRIANGLES}, idle: ${idle}, quiet: ui.remote.quiet() })`;
+  const SHOWN = `({ triangles: ${TRIANGLES}, idle: ${idle}, ` + 'quiet: ui.remote.quiet() })';
   expect('idle after Mesh again: the first profile\'s meshes shown, with no other wait', await a.evaluate(
     `(ui.setMeshing({ profile: '${first}' }), void ui.meshAgain(), cadViewer.idle().then(() => ${SHOWN}))`), { triangles: fine, idle: true, quiet: true });
   await front(b);
