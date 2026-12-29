@@ -19,6 +19,25 @@ export function failedCauseKeys(r: { readonly diagnostics: readonly Diagnostic[]
   return out;
 }
 
+/** A failed face's cause as mesh.causes gives it in data: its status, and its kind where one is given. */
+export interface CauseData {
+  /** The face's status. */
+  status: string;
+  /** The cause's kind (tess-kerne's FaceCause by name), absent where none is given. */
+  kind?: string;
+}
+
+/** Each failed face's id to its cause's status and kind, from mesh.causes' data (the last entry where several). */
+export function failedCauseData(r: { readonly diagnostics: readonly Diagnostic[] }): Map<number, CauseData> {
+  const out = new Map<number, CauseData>();
+  for (const x of r.diagnostics) {
+    if (!hasCode(x, 'mesh.causes')) continue;
+    for (const c of x.data.causes) out.set(c.face, c.kind === undefined ? { status: c.status }
+      : { status: c.status, kind: c.kind });
+  }
+  return out;
+}
+
 /** The faces kept with defects, as data: the result's `defects`, else its mesh.keptDefects diagnostics'. */
 export const defectsOf = (r: { readonly diagnostics: readonly Diagnostic[]; readonly defects?: readonly FaceDefect[] }):
   readonly FaceDefect[] => r.defects
