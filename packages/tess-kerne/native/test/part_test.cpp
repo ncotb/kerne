@@ -1823,7 +1823,8 @@ TEST_CASE("a face whose edge loops all lie within the tolerance of a pole: fanne
 
 TEST_CASE("cr10Corners: two uses crossing just before their junction (a vertex off its surface's corner) cut at the "
   "crossing; a given p-curve's feet past a corner kept only in the use's order; every face meshed, the part "
-  "watertight but for the gap face #3654's own crack, under 0.01 mm wide; corners cut only where uses cross") {
+  "watertight but for the gap face #3654's own crack and the cut faces' dropped samples, under 0.01 mm wide; corners "
+  "cut only where uses cross") {
   cadgeom::Model m = load("cr10Corners");
   REQUIRE(m.ok());
   PartOptions o = options(0.1, 15 * M_PI / 180);
@@ -1841,16 +1842,18 @@ TEST_CASE("cr10Corners: two uses crossing just before their junction (a vertex o
     CHECK(fm.status == cadgeom::Status::ok);
     CHECK_EQ(fb.cornersCut > 0, corners.count(id[f]) > 0);
   }
-  // Watertight but along the gap face #3654's own edges, where its crack stays: every sample of those edges, in each
-  // of their faces, within kCrack of that face's triangles' sides (the crack measured 4.65 um wide; twice that, about).
+  // Watertight but along the gap face #3654's own edges, where its crack stays, and the edges of the faces cut, whose
+  // dropped samples their triangles span: every sample of those edges, in each of their faces, within kCrack of that
+  // face's triangles' sides (the crack measured 4.65 um wide, the dropped samples 7.5 to 8.4 um off the new chords).
   constexpr double kCrack = 0.01;
-  int gap = -1;
+  std::set<int> open;
   for (int f = 0; f < m.faces(); f++)
-    if (id[f] == 3654) gap = f;
-  REQUIRE(gap >= 0);
+    if (id[f] == 3654 || pm.edges().face(f).cornersCut > 0) open.insert(f);
+  REQUIRE(open.size() == 4);
   std::set<int> crack;
   for (auto& [e, fs] : edgeFaces(m))
-    if (std::find(fs.begin(), fs.end(), gap) != fs.end()) crack.insert(e);
+    for (int f : fs)
+      if (open.count(f)) crack.insert(e);
   CHECK_EQ(sharedEdges(m, pm, "cr10Corners", crack), 0);
   auto toSegment = [](const Vec3& p, const Vec3& a, const Vec3& b) {
     const Vec3 ab = b - a;
@@ -1873,7 +1876,7 @@ TEST_CASE("cr10Corners: two uses crossing just before their junction (a vertex o
         widest = std::max(widest, near);
       }
     }
-    if (widest > kCrack) std::printf("  cr10Corners: edge %d of #3654 %g mm from its faces' triangles\n", e, widest);
+    if (widest > kCrack) std::printf("  cr10Corners: edge %d %g mm from its faces' triangles\n", e, widest);
     CHECK(widest <= kCrack);
   }
   // No change where no uses cross: none cut on a cube, a sphere's cap and its rest, a band.

@@ -1038,7 +1038,7 @@ struct EdgeMesh::Impl {
    * dropped, the junction kept with the crossing's (u, v) and its own 3D point, so the loop runs along the two
    * segments into the crossing and out. Again at the same junction until none crosses. The points dropped stay on
    * their edges: the face's triangles there span them, as a split's sliver would. Not where the face is narrower than
-   * that reach at the crossing (wider: another edge's boundary within it), as repairTouches' moves.
+   * the uses' touch tolerance at the crossing (wider: another edge's boundary within it), as repairTouches' moves.
    */
   int cutCorners(int f, std::vector<std::vector<BoundaryPoint>>& loops) const {
     const double reach = std::fmax(o.deflection, tols.face(f));
@@ -1079,12 +1079,13 @@ struct EdgeMesh::Impl {
           const double den = r.x * w.y - r.y * w.x;
           // (Parallel and overlapping, the segments touching along a stretch: the middle of the first.)
           const double t = den != 0 ? std::clamp(((q.x - p.x) * w.y - (q.y - p.y) * w.x) / den, 0.0, 1.0) : 0.5;
-          // (Only where the face is wider than the reach at the crossing, as repairTouches' moves: where another
-          // edge's boundary lies within it, a cut that far turns the face's triangles; the uses' crossing then stays.)
+          // (Only where the face is wider than the two uses' touch tolerance at the crossing, as repairTouches' moves:
+          // another edge's boundary within it there, the cut can turn the face's triangles; the crossing then stays.
+          // Not the reach, which the deflection sets: on small patches other edges lie within that of the corner.)
           const Vec2 X{p.x + r.x * t, p.y + r.y * t};
           SurfacePoint sx;
-          if (faces[f].s->eval(X.x, X.y, 1, sx) != Status::ok ||
-            !wider(sx, X, J.point, reach, LoopIndex(loops), loops, J.edgeIndex, N.edgeIndex))
+          if (faces[f].s->eval(X.x, X.y, 1, sx) != Status::ok || !wider(sx, X, sx.p,
+            touchTolerance(f, J.edgeIndex, N.edgeIndex), LoopIndex(loops), loops, J.edgeIndex, N.edgeIndex))
             break;
           std::vector<char> gone(k, 0);
           for (size_t a = 0; a < bestA; a++) gone[A[a]] = 1;
