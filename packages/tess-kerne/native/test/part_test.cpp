@@ -1821,6 +1821,36 @@ TEST_CASE("a face whose edge loops all lie within the tolerance of a pole: fanne
   CHECK(pl.face(0).cause.find("no edge loops") != std::string::npos);
 }
 
+TEST_CASE("cr10Corners: two uses crossing just before their junction (a vertex off its surface's corner) cut at the "
+  "crossing; a given p-curve's feet past a corner kept only in the use's order; every face meshed, the part "
+  "watertight; corners cut only where uses cross") {
+  cadgeom::Model m = load("cr10Corners");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  PartMesher pm(m, o);
+  const uint32_t* id = m.u32(CBR_FACE_ID);
+  // (The three faces whose uses cross at a corner; #3654's edge overruns its corner, folding without the order rule.)
+  const std::set<uint32_t> corners = {185875, 210185, 74088};
+  for (int f = 0; f < m.faces(); f++) {
+    const FaceMesh& fm = pm.face(f);
+    const FaceBoundary fb = pm.edges().face(f);
+    if (fm.status != cadgeom::Status::ok || (fb.cornersCut > 0) != (corners.count(id[f]) > 0))
+      std::printf("  cr10Corners #%u: status %d (%s), corners cut %d\n", id[f], static_cast<int>(fm.status),
+        fm.cause.c_str(), fb.cornersCut);
+    CHECK(fm.status == cadgeom::Status::ok);
+    CHECK_EQ(fb.cornersCut > 0, corners.count(id[f]) > 0);
+  }
+  CHECK_EQ(sharedEdges(m, pm, "cr10Corners"), 0);
+  // No change where no uses cross: none cut on a cube, a sphere's cap and its rest, a band.
+  for (const char* name : {"cube", "cap", "capRest", "sphereBelt"}) {
+    cadgeom::Model c = load(name);
+    REQUIRE(c.ok());
+    PartMesher pc(c, o);
+    for (int f = 0; f < c.faces(); f++) CHECK_EQ(pc.edges().face(f).cornersCut, 0);
+  }
+}
+
 TEST_CASE("B-spline faces with no loops meshed over their knot rectangles: open, closed in u, with a pole side") {
   // looplessBsplines: a plane patch (area 2), a tube closed in fact (20 pi), a quarter cone with an apex row and its
   // u reversed (pi sqrt 2 / 4 each): every one meshed, its area under its own by at most about the deflection over

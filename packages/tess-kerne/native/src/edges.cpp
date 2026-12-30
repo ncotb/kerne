@@ -78,6 +78,8 @@ constexpr double kNarrowSpan = 1e-9;
 constexpr double kCrossingFloor = 1e-2;
 /** Pole lines: at least this many points per period. */
 constexpr int kMinPolePoints = 16;
+/** cutCorners: at most this many of each use's samples searched back from a junction. */
+constexpr size_t kCutNear = 32;
 /** Passes of repairTouches over a face's loops: each a move per crossing it finds, the moves' extents seen next. */
 constexpr int kTouchPasses = 4;
 /**
@@ -1027,6 +1029,75 @@ struct EdgeMesh::Impl {
   }
 
   /**
+   * Face f's corners cut, counted: where the two uses meeting at a junction of two model edges cross each other just
+   * before it in (u, v) (cr10-printer's healed parts: a vertex 0.0185 mm off a B-spline's corner, its foot along the
+   * side past the corner, both uses coming into the corner and crossing on their way to it; nothing splitting the edges
+   * does mends it). Each use's samples within max(the deflection, the face's tolerance) of the junction's point in 3D,
+   * at most kCutNear of each, are searched for a segment of one crossing a segment of the other in (u, v) (not the two
+   * at the junction); the crossing that drops the fewest points is taken: the points between the two segments
+   * dropped, the junction kept with the crossing's (u, v) and its own 3D point, so the loop runs along the two
+   * segments into the crossing and out. Again at the same junction until none crosses. The points dropped stay on
+   * their edges: the face's triangles there span them, as a split's sliver would.
+   */
+  int cutCorners(int f, std::vector<std::vector<BoundaryPoint>>& loops) const {
+    const double reach = std::fmax(o.deflection, tols.face(f));
+    int cuts = 0;
+    auto sample = [&](const BoundaryPoint& q) {
+      return q.kind == BoundaryPoint::edgeSample && q.edgeIndex >= 0 && q.edgeIndex < nModel;
+    };
+    for (std::vector<BoundaryPoint>& L : loops)
+      for (size_t i = 0; i < L.size(); i++)
+        for (;;) {
+          const size_t k = L.size();
+          if (k < 5) break;
+          const BoundaryPoint &J = L[i], &N = L[(i + 1) % k];
+          if (!sample(J) || !sample(N) || J.edgeIndex == N.edgeIndex) break;
+          // (A: J's use back from J, nearest first; B: N's use forward from N, N first. A segment of A is (A[a], the
+          // point after it), of B (the point before B[b], B[b]); A's first and B's first are the two at J.)
+          std::vector<size_t> A, B;
+          for (size_t d = 1; d < k / 2 && A.size() < kCutNear; d++) {
+            const size_t j = (i + k - d) % k;
+            if (!sample(L[j]) || L[j].edgeIndex != J.edgeIndex || norm(L[j].point - J.point) > reach) break;
+            A.push_back(j);
+          }
+          for (size_t d = 1; d < k / 2 && B.size() < kCutNear; d++) {
+            const size_t j = (i + d) % k;
+            if (!sample(L[j]) || L[j].edgeIndex != N.edgeIndex || norm(L[j].point - J.point) > reach) break;
+            B.push_back(j);
+          }
+          size_t bestA = 0, bestB = 0, fewest = k;
+          for (size_t a = 0; a < A.size(); a++)
+            for (size_t b = 0; b < B.size(); b++) {
+              if ((a == 0 && b == 0) || a + b >= fewest) continue;
+              const size_t a0 = A[a], a1 = (a0 + 1) % k, b1 = B[b], b0 = (b1 + k - 1) % k;
+              if (segmentsMeet(L[a0].uv, L[a1].uv, L[b0].uv, L[b1].uv)) fewest = a + b, bestA = a, bestB = b;
+            }
+          if (fewest == k) break;
+          const size_t a0 = A[bestA], a1 = (a0 + 1) % k, b1 = B[bestB], b0 = (b1 + k - 1) % k;
+          const Vec2 p = L[a0].uv, r = L[a1].uv - p, q = L[b0].uv, w = L[b1].uv - q;
+          const double den = r.x * w.y - r.y * w.x;
+          // (Parallel and overlapping, the segments touching along a stretch: the middle of the first.)
+          const double t = den != 0 ? std::clamp(((q.x - p.x) * w.y - (q.y - p.y) * w.x) / den, 0.0, 1.0) : 0.5;
+          std::vector<char> gone(k, 0);
+          for (size_t a = 0; a < bestA; a++) gone[A[a]] = 1;
+          for (size_t b = 0; b < bestB; b++) gone[B[b]] = 1;
+          std::vector<BoundaryPoint> out;
+          out.reserve(k - bestA - bestB);
+          size_t at = 0;
+          for (size_t j = 0; j < k; j++) {
+            if (gone[j]) continue;
+            if (j == i) at = out.size();
+            out.push_back(L[j]);
+          }
+          out[at].uv = {p.x + r.x * t, p.y + r.y * t};
+          L = std::move(out);
+          i = at;
+          cuts++;
+        }
+    return cuts;
+  }
+
+  /**
    * Face f's loops' touches uncrossed, counted: where two segments of two model edges' uses cross in (u, v) while the
    * curves there stay within the tolerance of each other in 3D (the larger of the face's and the two edges': a moved
    * point is its edge's; their chords' points at the crossing X within it, apart, and each on the face's side of the
@@ -1696,14 +1767,20 @@ struct EdgeMesh::Impl {
               s.uv[i] = localFoot(C.face, E.s.points[s.index[i]], s.uv[i], C.projectedTol);
         // A given p-curve the same where it lands farther than the tolerance from a sample's point (accepted within
         // 100 x it): its (u, v) there skewed against the 3D point by up to that, along the surface, which turns thin
-        // triangles beside the boundary over (tr9_r1001-ec #11's planes, 0.3-0.4 mm at a tolerance of 0.005).
+        // triangles beside the boundary over (tr9_r1001-ec #11's planes, 0.3-0.4 mm at a tolerance of 0.005). The
+        // foot only where it keeps the use's order: strictly between the sample before (as placed) and the p-curve's
+        // next, along the way between them; else the p-curve's (u, v) stays. Points past a surface's corner (a 3D
+        // curve overrunning it within the edge's tolerance) have feet clamped onto one side or the other of the corner,
+        // which taken in turn fold the use back over itself (cr10-printer #3654's edge #385572).
         C.givenMiss = 0;
         if (!C.projected)
           for (int i = 1; i + 1 < n; i++) {
             const Vec3 P = E.s.points[s.index[i]];
             const double off = norm(surfaceAt(C.face, s.uv[i]) - P);
             C.givenMiss = std::fmax(C.givenMiss, off);
-            if (off > tol && poleAt(C.face, P) < 0) s.uv[i] = localFoot(C.face, P, s.uv[i], miss);
+            if (!(off > tol) || poleAt(C.face, P) >= 0) continue;
+            const Vec2 foot = localFoot(C.face, P, s.uv[i], miss), way = s.uv[i + 1] - s.uv[i - 1];
+            if (dot(foot - s.uv[i - 1], way) > 0 && dot(s.uv[i + 1] - foot, way) > 0) s.uv[i] = foot;
           }
         // A given p-curve's ends at a vertex where the face's boundary touches itself (pinches) at the vertex's foot,
         // where that's within the tolerance of them in 3D: the uses meeting there, projected ones at the foot, then
@@ -3906,6 +3983,7 @@ struct EdgeMesh::Impl {
         if (move[i]) l[i].uv = moved[i];
     }
     out.foldsRepaired = repairFolds(f, loops) + repairSpikes(f, loops) + repairTouches(f, loops);
+    out.cornersCut = cutCorners(f, loops);
     out.loops = std::move(loops);
     return out;
   }
