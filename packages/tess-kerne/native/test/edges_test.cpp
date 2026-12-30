@@ -1586,6 +1586,43 @@ TEST_CASE("respace judges a span by its length, as sampling does: arcChord's arc
   CHECK_EQ(fb.loops[0].size(), 3u);
 }
 
+TEST_CASE("an edge more than 10 x d off its face's surface frozen whatever its tolerance: neither split nor respaced; "
+  "one within 10 x d split and respaced") {
+  // edgeRise: a square on the plane whose top side is an arc rising 2 above it (tolerance 1e-5, 0.05 and 0.5: 100 x
+  // the last two past 2) or 0.5 (tolerance 0.05), meshed at medium's d = 0.1: past 10 x d, 1, the arc is frozen
+  // (asked to split its first span, or respaced to a tenth of its spacing, its samples stay); within it, it isn't.
+  struct Case {
+    const char* model;
+    bool frozen;
+  };
+  for (Case c : {Case{"edgeRise2Tight", true}, Case{"edgeRise2Loose", true}, Case{"edgeRise2Grown", true},
+         Case{"edgeRiseHalf", false}}) {
+    cadgeom::Model m = load(c.model);
+    REQUIRE(m.ok());
+    EdgeOptions o;
+    o.deflection = 0.1;
+    o.angle = 7.5 * M_PI / 180;
+    EdgeMesh em(m, o);
+    // (The arc: the edge with a point off the plane, by its samples.)
+    int arc = -1;
+    for (int e = 0; e < m.edges(); e++)
+      for (const Vec3& p : em.edge(e).points)
+        if (p.z > 0.1) arc = e;
+    REQUIRE(arc >= 0);
+    const size_t n = em.edge(arc).t.size();
+    REQUIRE(n >= 3u);
+    REQUIRE(em.split({{arc, 0, 0.5}}) == cadgeom::Status::ok);
+    CHECK_EQ(em.edge(arc).t.size(), c.frozen ? n : n + 1);
+    EdgeMesh spaced(m, o);
+    REQUIRE(spaced.respace({0.1}) == cadgeom::Status::ok);
+    if (c.frozen) CHECK_EQ(spaced.edge(arc).t.size(), n);
+    else CHECK(spaced.edge(arc).t.size() > n);
+    if ((em.edge(arc).t.size() == n) != c.frozen)
+      std::printf("  %s: %zu samples, %zu after the split, %zu respaced\n", c.model, n, em.edge(arc).t.size(),
+        spaced.edge(arc).t.size());
+  }
+}
+
 TEST_CASE("respace: every span split to the faces' spacing, the samples there kept, the uses redone") {
   // band: its circles sampled at the deflection alone (spans of about 1.2), then the face's spacing 0.1 asked, more
   // than one pass's 9 pieces: every span's chord within it, each sample before still there, each use's (u, v) count

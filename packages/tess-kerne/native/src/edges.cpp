@@ -599,14 +599,19 @@ struct EdgeMesh::Impl {
    * `radius` of S(start) in 3D.
    */
   /**
-   * Whether edge e has a use whose curve lies far off its face's surface (past offSurfaceLimit), or healing grew its
-   * tolerance past repair (judged by its grown tolerance, it would never be): its samples kept as they are, neither
-   * respaced nor split (each new one inverted globally, a quarter second each on bug29979 #174483's 200 mm line, for
-   * a mesh no finer where it matters: it follows the curve that far off anyway).
+   * Whether edge e has a use whose curve lies more than 10 x the deflection off its face's surface (offSurfaceLimit
+   * where there's none), or healing grew its tolerance past repair (judged by its grown tolerance, it would never
+   * be): its samples kept as they are, neither respaced nor split (each new one inverted globally, a quarter second
+   * each on bug29979 #174483's 200 mm line, for a mesh no finer where it matters: it follows the curve that far off
+   * anyway). The edge's tolerance doesn't enter: however far a tolerance lets the curve lie from the surface, the
+   * triangles beside it span the gap all the same, and splitting the curve can't bring them nearer either. Past 10 x
+   * d the criteria refuse those triangles in every round, so with the tolerance in the limit (100 x it: bm2_ec_exhaust
+   * #9's edges, 3.8 mm off at a tolerance of 4) their faces asked splits of those edges until the part timed out.
    */
   bool farOff(int e) const {
     if (e < static_cast<int>(edgePast.size()) && !edgePast[e].empty()) return true;
-    const double limit = offSurfaceLimit(tols.edge(e), o.deflection);
+    const double limit = o.deflection > 0 ? kOffSurfaceDeflections * o.deflection
+      : offSurfaceLimit(tols.edge(e), o.deflection);
     for (int c : edges[e].coedges)
       if (coedges[c].offSurface > limit) return true;
     return false;
