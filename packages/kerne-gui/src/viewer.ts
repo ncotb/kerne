@@ -1800,6 +1800,11 @@ export class Viewer {
     return { parts: done, segments };
   }
 
+  /** The detection run under way, if any, stopped: it says so (`stopped`) once the part it's on is done. */
+  stopDetection(): void {
+    this.edgeRun++;
+  }
+
   /**
    * A session's client's connection (connection-worker.ts), set before anything is loaded: it stands in the model
    * worker's place, the scenes its server's (their sources `remote`), told as a load's events are. Nothing is lent to

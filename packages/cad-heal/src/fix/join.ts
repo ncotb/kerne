@@ -16,6 +16,7 @@
 
 import { BOUND, type BrepData, decode, LOOP_KIND, ORIENTATION, rowCount } from '@ncotb/cad-brep';
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
+import { tolerances } from '../measure.ts';
 import { type CoincidentResult, Topo } from './coincident.ts';
 
 /** One face joined, as said in the diagnostic (ids). */
@@ -70,8 +71,9 @@ export function startIndex<S extends { i: number; rank: number; p: Vec }>(starts
 /** segmentJoin on a model: every curve-bounded face whose segments meet in another order or sense joined, or
  * undefined where none is. */
 export function joinSegments(module: GeomModule, d: BrepData): JoinResult | undefined {
-  // (Rule 10's tolerance: the part's uncertainty, 1e-6 mm where it has none.)
-  const u = d.part.uncertainty[0]!, tol = Number.isFinite(u) && u > 0 ? u : 1e-6;
+  // (The part's tolerance, as every fix takes it: rule 10's is the part's uncertainty too, but 1e-6 in the file's
+  // unit where it has none, so a face rule 10 left can join here within that tolerance's 1e-5 floor.)
+  const tol = tolerances(d).part;
   const uses = new Int32Array(rowCount(d, 'edge'));
   for (let c = 0; c < rowCount(d, 'coedge'); c++) uses[d.coedge.edge[c]!]!++;
   const bare = (e: number) => d.edge.start[e]! < 0 && d.edge.end[e]! < 0;

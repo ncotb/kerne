@@ -4,8 +4,8 @@ import { analysisFor, BrepBuilder, type BrepData, brepFromJson, brepSourceOf, br
   writeBrep } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { AT_VERTEX, FOLD_ANGLE, LENGTH, measure, MIN_LENGTH, mergeCoincident, PART, RETRACE, Topo }
-  from '../src/fix/coincident.ts';
+import { AT_VERTEX, FOLD_ANGLE, isLens, LENGTH, LENS_WIDTH, measure, MIN_LENGTH, mergeCoincident, PART, RETRACE,
+  Topo } from '../src/fix/coincident.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
@@ -890,4 +890,168 @@ test('coincidentEdges: a neighbour whose loops\' winding can\'t be told read eit
   }
   // (On the plane, its winding told: the continuation merged.)
   assert.ok(mergeCoincident(module, graze(50, 0.01, false, Math.PI)));
+});
+
+/**
+ * One face (id 1) on the plane z = 0: a square from (-1, -3) to (L + 1, 3) (edges 21 to 24) with a slit in it, A (id
+ * 11) the x axis from V0 = (0, 0) to V1 = (L, 0) and B (id 12) the cubic back from V1 to V0 with poles (L, 0),
+ * (2L / 3, s), (L / 3, -s), (0, 0): y = 3 s t (1 - t) (1 - 2 t) at x = L (1 - t), crossing A at L / 2 and up to
+ * 0.2887 s from it. `bounds`: the slit's loop's and the square's (Checking_Fixture #8462's marking by default).
+ * `squares`: a second square beside the first, its size, marked inner. The edges'
+ * tolerance and the uncertainty `tol`.
+ */
+type Bound = 'outer' | 'inner';
+function slitFace(L: number, s: number, tol: number, bounds: [Bound, Bound] = ['outer', 'inner'], squares = 0):
+  BrepData {
+  const b = new BrepBuilder({ uncertainty: tol });
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const pts: number[][] = [];
+  const P = (x: number, y: number) => (pts.push([x, y, 0]), b.addVertex({ point: [x, y, 0] }));
+  const fwd = (edge: number) => ({ edge, orientation: 'forward' as const });
+  const E = (c: ReturnType<typeof line> | ReturnType<typeof quad>, st: number, en: number, id: number) =>
+    b.addEdge({ curve: b.addCurve(c), start: st, end: en, sameSense: true, tolerance: tol, id });
+  const square = (x0: number, x1: number, id: number) => {
+    const q = [P(x0, -3), P(x1, -3), P(x1, 3), P(x0, 3)];
+    return q.map((v, k) => fwd(E(line(pts[v]!, pts[q[(k + 1) % 4]!]!), v, q[(k + 1) % 4]!, id + k)));
+  };
+  const V0 = P(0, 0), V1 = P(L, 0);
+  const A = E(line([0, 0, 0], [L, 0, 0]), V0, V1, 11);
+  const B = E({ kind: 'bspline', degree: 3, knots: [0, 1], multiplicities: [4, 4],
+    poles: [[L, 0, 0], [2 * L / 3, s, 0], [L / 3, -s, 0], [0, 0, 0]], closed: false, selfIntersect: false,
+    form: 'unspecified' }, V1, V0, 12);
+  const loops: { kind: 'edge'; bound: Bound; coedges: ReturnType<typeof fwd>[] }[] = [
+    { kind: 'edge', bound: bounds[0], coedges: [fwd(A), fwd(B)] },
+    { kind: 'edge', bound: bounds[1], coedges: square(-1, L + 1, 21) }];
+  if (squares) loops.push({ kind: 'edge', bound: 'inner', coedges: square(L + 2, L + 2 + squares, 31) });
+  const face = b.addFace({ surface: plane, sameSense: true, id: 1, loops });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: [{ face, sense: true }] }), sense: true }] }) });
+  return b.finish();
+}
+
+/** The face of id 1's loops: each one's bound and its coedges' edges' ids, sorted. */
+const loopsOf = (d: BrepData) => {
+  const f = [...d.face.id].indexOf(1), out: [number, number[]][] = [];
+  for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
+    const ids = Array.from({ length: d.loop.count[l]! }, (_, k) => d.edge.id[d.coedge.edge[d.loop.first[l]! + k]!]!);
+    out.push([d.loop.bound[l]!, ids.sort((x, y) => x - y)]);
+  }
+  return out;
+};
+
+test('coincidentEdges: a lens within LENS_WIDTH, past its tolerance, merged and its loop removed; the square, marked '
+  + 'inner, the face\'s outer', () => {
+  // The slit 8 mm long, its sides up to 2.9e-4 apart and crossing at 4: past 1e-5, within LENS_WIDTH.
+  assert.ok(0.2887 * 1e-3 > 1e-5 && 0.2887 * 1e-3 < LENS_WIDTH && 8 > LENGTH * LENS_WIDTH);
+  const d = slitFace(8, 1e-3, 1e-5);
+  assert.deepEqual(errors(d), []);
+  assert.ok(isLens(d, d.face.firstLoop[0]!) && !isLens(d, d.face.firstLoop[0]! + 1));
+  const r = mergeCoincident(module, d)!;
+  assert.ok(r, 'merged');
+  assert.deepEqual(r.removed, []);
+  assert.deepEqual(r.merged.map((m) => [...m.edges].sort()), [[11, 12]]);
+  const x = r.model;
+  assert.deepEqual(errors(x), []);
+  // (BOUND: 1 outer.)
+  assert.deepEqual(loopsOf(x), [[1, [21, 22, 23, 24]]]);
+  assert.ok(![...x.edge.id].includes(11) && ![...x.edge.id].includes(12));
+  assert.equal(x.vertex.id.length, d.vertex.id.length - 2);
+  // Marked the usual way, the same, the square still the outer.
+  const y = mergeCoincident(module, slitFace(8, 1e-3, 1e-5, ['inner', 'outer']))!;
+  assert.ok(y);
+  assert.deepEqual(loopsOf(y.model), [[1, [21, 22, 23, 24]]]);
+  // With no loop marked outer (bug26451's one-loop faces' marking), none made so: no outer was lost.
+  const z = mergeCoincident(module, slitFace(8, 1e-3, 1e-5, ['inner', 'inner']))!;
+  assert.ok(z);
+  assert.deepEqual(loopsOf(z.model), [[2, [21, 22, 23, 24]]]);
+});
+
+test('coincidentEdges: a lens not merged: wider than LENS_WIDTH, shorter than LENGTH x it, or its face\'s outer '
+  + 'not clearly the largest loop', () => {
+  // Up to 1.44e-3 apart.
+  assert.ok(0.2887 * 5e-3 > LENS_WIDTH);
+  assert.equal(mergeCoincident(module, slitFace(8, 5e-3, 1e-5)), undefined);
+  // 0.008 mm long, up to 2.9e-5 apart (past 1e-5; within it near its vertices for 2.7e-4, under MIN_LENGTH): under
+  // LENGTH x LENS_WIDTH; at 0.012 merged.
+  assert.ok(0.008 < LENGTH * LENS_WIDTH && 0.008 > MIN_LENGTH && 0.012 > LENGTH * LENS_WIDTH);
+  assert.equal(mergeCoincident(module, slitFace(0.008, 1e-4, 1e-5)), undefined);
+  assert.ok(mergeCoincident(module, slitFace(0.012, 1e-4, 1e-5)));
+  // A second square as large as the first (L + 2 = 10): no loop clearly the outer, left; a smaller one, merged.
+  assert.equal(mergeCoincident(module, slitFace(8, 1e-3, 1e-5, ['outer', 'inner'], 10)), undefined);
+  const r = mergeCoincident(module, slitFace(8, 1e-3, 1e-5, ['outer', 'inner'], 5))!;
+  assert.ok(r);
+  assert.deepEqual(loopsOf(r.model), [[1, [21, 22, 23, 24]], [2, [31, 32, 33, 34]]]);
+});
+
+test('coincidentEdges: a lens within LENS_WIDTH whose loop isn\'t in trouble left (cr10 #38898\'s, its edges apart by '
+  + 'under their tolerance and each a neighbour\'s too)', () => {
+  // A sliver bulging 5e-4, never crossing its straight side: within LENS_WIDTH, but the face API sees nothing.
+  const d = sliver(5e-4, 1e-5);
+  assert.ok(isLens(d, d.face.firstLoop[[...d.face.id].indexOf(1)]!));
+  assert.equal(mergeCoincident(module, d), undefined);
+});
+
+test('coincidentEdges: a hole of two arcs is a lens, and its arcs, leaving their vertices opposite ways, no pair at '
+  + 'any width', () => {
+  const b = new BrepBuilder({ uncertainty: 1e-5 });
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const pts: number[][] = [];
+  const P = (x: number, y: number) => (pts.push([x, y, 0]), b.addVertex({ point: [x, y, 0] }));
+  const fwd = (edge: number) => ({ edge, orientation: 'forward' as const });
+  const q = [P(-1, -3), P(9, -3), P(9, 3), P(-1, 3)];
+  const sq = q.map((v, k) => fwd(b.addEdge({ curve: b.addCurve(line(pts[v]!, pts[q[(k + 1) % 4]!]!)), start: v,
+    end: q[(k + 1) % 4]!, sameSense: true, tolerance: 1e-5 })));
+  const at = { origin: [4, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };
+  const V0 = P(6, 0), V1 = P(2, 0), circle = b.addCurve({ kind: 'circle', position: at, radius: 2 });
+  const arc1 = b.addEdge({ curve: circle, start: V0, end: V1, sameSense: true, range: [0, Math.PI], tolerance: 1e-5 });
+  const arc2 = b.addEdge({ curve: circle, start: V1, end: V0, sameSense: true, range: [Math.PI, 2 * Math.PI],
+    tolerance: 1e-5 });
+  const face = b.addFace({ surface: plane, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer',
+    coedges: sq }, { kind: 'edge', bound: 'inner', coedges: [fwd(arc1), fwd(arc2)] }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: [{ face, sense: true }] }), sense: true }] }) });
+  const d = b.finish(), l = d.face.firstLoop[0]! + 1, c = d.loop.first[l]!;
+  assert.ok(isLens(d, l));
+  using g = new Geometry(module, new Uint8Array(d.buffer));
+  const params = (e: number) => {
+    const r = g.edgeParams(e);
+    return r.status === 'ok' ? [r.t0, r.t1] as [number, number] : undefined;
+  };
+  // (Each pair: one arc ending at its vertex, the other starting there; measured within 1 mm, half the radius.)
+  for (const [a, b] of [[c, c + 1], [c + 1, c]] as const) {
+    const v = d.edge.end[d.coedge.edge[a]!]!;
+    assert.equal(measure(g, params, d, { f: 0, l, a, b, v }, () => 1), undefined, `at ${v}`);
+  }
+  assert.equal(mergeCoincident(module, d), undefined);
+});
+
+test('isLens: two coedges of two edges, not closed, joining the same two vertices', () => {
+  // The slit's loop is; the square's and a triangle's aren't.
+  const d = slitFace(8, 1e-3, 1e-5), first = d.face.firstLoop[0]!;
+  assert.deepEqual([isLens(d, first), isLens(d, first + 1)], [true, false]);
+  const t = triangle(0.0005);
+  assert.equal(isLens(t, t.face.firstLoop[0]!), false);
+  // The rows isLens reads, by hand: loop 0 of edge coedges given by `edges`, each edge's start and end given.
+  const rows = (edges: number[], ends: [number, number][], kind = 1) => ({
+    loop: { kind: [kind], count: [edges.length], first: [0] }, coedge: { edge: edges },
+    edge: { start: ends.map((x) => x[0]), end: ends.map((x) => x[1]) } }) as unknown as BrepData;
+  const lens: [number, number][] = [[0, 1], [1, 0]];
+  assert.equal(isLens(rows([0, 1], lens), 0), true);
+  // A third coedge; one edge twice; a vertex loop; a closed edge; edges sharing one vertex; no vertices.
+  assert.equal(isLens(rows([0, 1, 1], lens), 0), false);
+  assert.equal(isLens(rows([0, 0], lens), 0), false);
+  assert.equal(isLens(rows([0, 1], lens, 2), 0), false);
+  assert.equal(isLens(rows([0, 1], [[0, 0], [0, 1]]), 0), false);
+  assert.equal(isLens(rows([0, 1], [[0, 1], [0, 2]]), 0), false);
+  assert.equal(isLens(rows([0, 1], [[0, 2], [2, 1]]), 0), false);
+  assert.equal(isLens(rows([0, 1], [[-1, -1], [-1, -1]]), 0), false);
+});
+
+test('coincidentEdges: a lens wider than its tolerance, itself past LENS_WIDTH, still merged by the ordinary rule at '
+  + 'its ends', () => {
+  // Sides up to 0.029 apart at 0.01, within it near each vertex for about 0.27 mm (past 10 x it), crossing at 4: at
+  // LENS_WIDTH's width (its own) not within it end to end, so merged as any pair, up to where they part.
+  const r = mergeCoincident(module, slitFace(8, 0.1, 0.01))!;
+  assert.ok(r && r.merged.length > 0);
+  for (const m of r.merged) assert.ok(m.length < 1, `${m.length}`);
 });

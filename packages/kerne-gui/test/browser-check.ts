@@ -8926,6 +8926,59 @@ await check('undo: settings and detection', async () => {
 // An open is a step of the session's: undone, the model before it is opened again with its overrides and selection as
 // they were; made again, the later model as it first opened, its own changes made again after. The first open isn't
 // undone. An undo whose file can't be read leaves the model shown, the step there to try again.
+await check('work is the session\'s', async () => {
+  const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
+    await cadViewer.ready;
+    await cadViewer.idle();
+    const frame = () => new Promise((res) => requestAnimationFrame(() => setTimeout(res, 0)));
+    const out = { idle: ui.working() ?? null };
+    const exp = ui.controls().find((c) => c.key === 'Export...');
+    const d = { ...viewer.edgeDetection };
+    const detected = () => viewer.graph.scene.parts.filter((p, i) => viewer.graph.hasFoundEdges(i)).length;
+    // A detection run: the session's work while it runs; Export waits for it (no dialog), and it goes on.
+    const run = ui.detectEdges(d, false, 'all');
+    out.detecting = ui.working() ?? null;
+    exp.getValue().call(exp.object);
+    for (let i = 0; i < 3; i++) await frame();
+    out.exportAsked = { dialog: !!document.querySelector('dialog.cv-dialog') };
+    out.run = (await run).outcome;
+    out.after = [ui.working() ?? null, detected()];
+    // A later run takes an earlier one's place.
+    const first = ui.detectEdges(d, false, 'all'), second = ui.detectEdges(d, false, 'all');
+    out.two = [(await first).outcome, (await second).outcome, ui.working() ?? null];
+    // Mesh again: the session's work until it has meshed; it takes a detection run's place.
+    const again = ui.meshAgain();
+    out.meshing = ui.working() ?? null;
+    await again;
+    await cadViewer.idle();
+    out.meshed = [ui.working() ?? null, cadViewer.state().model.triangles > 0];
+    const stopped = ui.detectEdges(d, false, 'all'), over = ui.meshAgain();
+    out.replaced = ui.working() ?? null;
+    out.stopped = (await stopped).outcome;
+    await over;
+    await cadViewer.idle();
+    out.end = ui.working() ?? null;
+    // An export: the session's work while the model worker makes the file.
+    window.showSaveFilePicker = async () => ({ createWritable: async () => ({ write: async () => {},
+      close: async () => {} }) });
+    const made = viewer.exportModel.bind(viewer);
+    viewer.exportModel = (...a) => { out.exporting = ui.working() ?? null; return made(...a); };
+    const done = exp.getValue().call(exp.object);
+    let dialog;
+    for (let i = 0; i < 600 && !(dialog = document.querySelector('dialog.cv-dialog')); i++) await frame();
+    dialog.querySelector('button.primary').click();
+    await done;
+    out.exported = [ui.outcomes().at(-1).op, ui.outcomes().at(-1).ok, ui.working() ?? null];
+    return out;
+  })()`);
+  const want = { idle: null, detecting: 'detect', exportAsked: { dialog: false }, run: 'detected',
+    after: [null, 5], two: ['stopped', 'detected', null], meshing: 'mesh', meshed: [null, true], replaced: 'mesh',
+    stopped: 'stopped', end: null, exporting: 'export', exported: ['export', true, null] };
+  const after = r.after as Record<string, unknown>;
+  const got = Object.fromEntries(Object.keys(want).map((k) => [k, after[k]]));
+  return JSON.stringify(got) === JSON.stringify(want) ? undefined : JSON.stringify(got);
+});
+
 await check('undo: an open', async () => {
   const r = await page(`?url=${encodeURIComponent('/content/as1.stp')}&check`, `(async () => {
     await cadViewer.ready;

@@ -22,7 +22,7 @@ export interface EdgeDetectionBinding {
 
 /** What a run did, in words, or why it didn't (`error`). */
 /** How a run of Mesh edge detection ended. */
-export type EdgeOutcome = 'detected' | 'stopped' | 'noModel' | 'loading' | 'nothingSelected';
+export type EdgeOutcome = 'detected' | 'stopped' | 'noModel' | 'loading' | 'busy' | 'nothingSelected';
 
 /** A run of Mesh edge detection: how it ended and its counts (what's compared), and the panel's words for it. */
 export interface EdgeRun { text: string; error?: boolean; outcome: EdgeOutcome; parts?: number; segments?: number }

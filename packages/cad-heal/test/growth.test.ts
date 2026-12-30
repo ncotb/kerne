@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { ERROR_RATIO, Growth, isError, SIZE_SHARE, SMALL_FLOOR } from '../src/fix/growth.ts';
+import { ERROR_RATIO, Growth, isError, SIZE_SHARE, SMALL_FLOOR, startFrom } from '../src/fix/growth.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
+import { settleEnds } from '../src/fix/settle.ts';
 import type { Diagnostic, HealGrowth } from '@ncotb/cad-scene';
 import { cylinderSide, planeArc, rationalArc } from './models.ts';
 import { hasCode } from '@ncotb/cad-scene';
@@ -85,11 +86,11 @@ test('nothing grown: no diagnostic', async () => {
 test('the worst named is the error with the largest ratio, not a warning\'s larger one; the largest growth apart',
   () => {
   const g = new Growth(900, 1e-5);
-  g.add('edge', 1, 1e-9, 1.0001e-3, ['edgeTolerance']);
-  g.add('edge', 2, 20, 200, ['edgeTolerance']);
-  g.add('vertex', 3, 1, 30, ['vertexTolerance', 'pcurveEnds']);
-  g.add('edge', 4, 100, 300, ['pcurveEnds']);
-  g.add('edge', 5, 290, 310, ['edgeTolerance']);
+  g.add('edge', 1, 1e-9, 1.0001e-3, ['edgeTolerance'], 'own');
+  g.add('edge', 2, 20, 200, ['edgeTolerance'], 'own');
+  g.add('vertex', 3, 1, 30, ['vertexTolerance', 'pcurveEnds'], 'own');
+  g.add('edge', 4, 100, 300, ['pcurveEnds'], 'own');
+  g.add('edge', 5, 290, 310, ['edgeTolerance'], 'own');
   const [x, ...more] = g.diagnostics();
   assert.equal(more.length, 0);
   assert.equal(x!.severity, 'error');
@@ -104,8 +105,8 @@ test('the worst named is the error with the largest ratio, not a warning\'s larg
 
 test('warnings alone: the worst is the largest ratio', () => {
   const g = new Growth(1e6, 1e-5);
-  g.add('edge', 7, 1, 3, ['edgeTolerance']);
-  g.add('edge', 8, 1e-3, 1, ['edgeTolerance']);
+  g.add('edge', 7, 1, 3, ['edgeTolerance'], 'own');
+  g.add('edge', 8, 1e-3, 1, ['edgeTolerance'], 'own');
   const [x] = g.diagnostics() as [Diagnostic];
   assert.equal(x.severity, 'warning');
   const gs = data(x).growths;
@@ -120,6 +121,39 @@ test('the ratio is to the row\'s own starting tolerance where the source gives o
   assert.equal(x.severity, 'warning');
   const w = worst(data(x).growths);
   assert.ok(w.start === 0.01 && near(w.grown, 0.022), JSON.stringify(w));
+});
+
+test('each growth says where its start came from: the row\'s own, the part\'s over a smaller own, or none stated',
+  async () => {
+  // The bottom vertex given 5e-6 (past the part's 1e-6), the bottom edge 1e-7 (below it), the seam none: all three
+  // grown by the bottom circle's 0.05 mm gap (the bottom vertex's id the builder's, 33).
+  const x = await grown(cylinderSide({}, 1e-6, 0, 5e-6, 2.05, 1e-7).finish());
+  const gs = data(x).growths.map((y) => [y.kind, y.id, y.start, y.startFrom]).sort();
+  assert.deepEqual(gs, [['edge', 11, 1e-6, 'part'], ['edge', 13, 1e-6, 'none'], ['vertex', 33, 5e-6, 'own']]);
+  // The vertex stating none: the part's, said so.
+  const y = await grown(cylinderSide({}, 1e-6, 0, undefined, 2.05).finish());
+  assert.ok(data(y).growths.some((g) => g.kind === 'vertex' && g.id === 33 && g.startFrom === 'none'));
+});
+
+test('settleEnds\' growths say where their starts came from too', () => {
+  // The same part measured by settleEnds directly: the seam's end 0.05 mm off the bottom vertex.
+  const s = settleEnds(module, cylinderSide({}, 1e-6, 0, 5e-6, 2.05, 1e-7).finish(),
+    new Set(['vertexTolerance', 'pcurveEnds']));
+  const [x] = s!.growth.diagnostics(true);
+  const want: Record<string, string> = { 'edge 11': 'part', 'edge 13': 'none', 'vertex 33': 'own' };
+  const gs = data(x!).growths.map((y) => [`${y.kind} ${y.id}`, y.startFrom]);
+  assert.ok(gs.some(([k]) => k === 'vertex 33') && gs.some(([k]) => k === 'edge 13'), JSON.stringify(gs));
+  assert.deepEqual(gs, gs.map(([k]) => [k, want[k!]]));
+  // The vertex stating none.
+  const t = settleEnds(module, cylinderSide({}, 1e-6, 0, undefined, 2.05).finish(),
+    new Set(['vertexTolerance', 'pcurveEnds']));
+  assert.ok(data(t!.growth.diagnostics(true)[0]!).growths.some((g) => g.kind === 'vertex' && g.id === 33
+    && g.startFrom === 'none'));
+});
+
+test('startFrom: none for NaN or infinite, own only strictly past the part\'s', () => {
+  assert.deepEqual([NaN, Infinity, 1e-5, 1.0001e-5, 0].map((t) => startFrom(t, 1e-5)),
+    ['none', 'none', 'part', 'own', 'part']);
 });
 
 test('an edge grown by one fix takes only that fix\'s need, not a larger one of a fix turned off', async () => {
@@ -172,9 +206,9 @@ test('growths to at most max(SMALL_FLOOR, the part\'s tolerance): an info of the
   () => {
   assert.equal(SMALL_FLOOR, 1e-3);
   const g = new Growth(100, 1e-5);
-  g.add('edge', 1, 1e-6, 1e-3, ['edgeTolerance']);
-  g.add('vertex', 2, 1e-6, 4e-4, ['vertexTolerance']);
-  g.add('edge', 3, 1e-6, 1.0001e-3, ['pcurveEnds']);
+  g.add('edge', 1, 1e-6, 1e-3, ['edgeTolerance'], 'own');
+  g.add('vertex', 2, 1e-6, 4e-4, ['vertexTolerance'], 'own');
+  g.add('edge', 3, 1e-6, 1.0001e-3, ['pcurveEnds'], 'own');
   const ds = g.diagnostics();
   assert.deepEqual(ds.map((d) => [d.severity, d.code]), [['info', 'heal.tolerancesGrownSmall'],
     ['warning', 'heal.tolerancesGrown']]);
@@ -185,20 +219,20 @@ test('growths to at most max(SMALL_FLOOR, the part\'s tolerance): an info of the
   assert.deepEqual(data(ds[1]!).growths.map((y) => [y.kind, y.id, y.fixes]), [['edge', 3, ['pcurveEnds']]]);
   // Small only: the info alone.
   const h = new Growth(100, 1e-5);
-  h.add('vertex', 4, 1e-5, 2e-4, ['vertexTolerance']);
+  h.add('vertex', 4, 1e-5, 2e-4, ['vertexTolerance'], 'own');
   assert.deepEqual(h.diagnostics().map((d) => d.severity), ['info']);
 });
 
 test('the info\'s limit is the part\'s tolerance where larger than SMALL_FLOOR; an error is never an info', () => {
   const g = new Growth(100, 0.04);
-  g.add('edge', 1, 0.04, 0.04, ['edgeTolerance']);
-  g.add('edge', 2, 0.04, 0.0401, ['edgeTolerance']);
+  g.add('edge', 1, 0.04, 0.04, ['edgeTolerance'], 'own');
+  g.add('edge', 2, 0.04, 0.0401, ['edgeTolerance'], 'own');
   const [a, b] = g.diagnostics();
   assert.ok(a && hasCode(a, 'heal.tolerancesGrownSmall') && a.severity === 'info' && a.data.within === 0.04);
   assert.deepEqual([b!.severity, data(b!).growths.map((y) => y.id)], ['warning', [2]]);
   // A part 0.05 mm across: 8e-4 is past 5 x 1e-5 and past 0.01 x its size, so an error, though within 1e-3.
   const t = new Growth(0.05, 1e-5);
-  t.add('edge', 3, 1e-5, 8e-4, ['edgeTolerance']);
+  t.add('edge', 3, 1e-5, 8e-4, ['edgeTolerance'], 'own');
   assert.deepEqual(t.diagnostics().map((d) => d.severity), ['error']);
 });
 
