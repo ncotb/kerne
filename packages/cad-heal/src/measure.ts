@@ -20,13 +20,22 @@ export function spaced(t0: number, t1: number, n: number): number[] {
 }
 
 /** tolerance.h's rule: the largest of the part's uncertainty (1e-5 mm where it gives none), the row's own and 1e-9 x
- * the part's size (its vertices' box diagonal). */
+ * the part's size (its vertices' box diagonal, those with a non-finite coordinate left out). */
 export function tolerances(d: Pick<BrepData, 'part'> & { vertex: Pick<BrepData['vertex'], 'point' | 'tolerance'>;
   edge: Pick<BrepData['edge'], 'tolerance'> }) {
   const p = d.vertex.point, nv = p.length / 3;
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < 3 * nv; i++) lo[i % 3] = Math.min(lo[i % 3]!, p[i]!), hi[i % 3] = Math.max(hi[i % 3]!, p[i]!);
-  const size = nv ? Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) : 0;
+  // (A vertex with a non-finite coordinate is left out of the box, as tolerance.cpp does: one would make the size, and
+  // so `part`, NaN, and every comparison against them false.)
+  let any = false;
+  for (let v = 0; v < nv; v++) {
+    const x = p[3 * v]!, y = p[3 * v + 1]!, z = p[3 * v + 2]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    lo[0] = Math.min(lo[0]!, x), lo[1] = Math.min(lo[1]!, y), lo[2] = Math.min(lo[2]!, z);
+    hi[0] = Math.max(hi[0]!, x), hi[1] = Math.max(hi[1]!, y), hi[2] = Math.max(hi[2]!, z);
+    any = true;
+  }
+  const size = any ? Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) : 0;
   const unc = d.part.uncertainty[0]!, part = Math.max(Number.isFinite(unc) ? unc : 1e-5, 1e-9 * size);
   const widen = (t: number) => Number.isFinite(t) && t > part ? t : part;
   return { part, size, lo, hi, edge: (e: number) => widen(d.edge.tolerance[e]!),
