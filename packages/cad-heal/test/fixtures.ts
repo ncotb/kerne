@@ -129,6 +129,8 @@ export interface OvershootOpts {
   shift?: number;
   tolE?: number;
   b?: 'line' | 'lens' | 'throughEnd';
+  reverse?: boolean;
+  qy?: number;
 }
 
 /**
@@ -146,17 +148,19 @@ export interface OvershootOpts {
  * 5 o and used by face 2 (id 2) with G1 (id 15) from W to U = (-5, -3 o) and G2 (id 16) from U back along y = -3 o to
  * (-3 o, -3 o) at V, tolerance 5 o, D's use's p-curve a segment over [0, 1] from (-4 o, -4 o) to W. `b`: 'lens', B
  * a parabola from A's end (-o, 0) crossing A at the origin, so the two end together; 'throughEnd', B the line x = -o
- * from (-o, -o) to Q = (-o, 10), through A's end.
+ * from (-o, -o) to Q = (-o, 10), through A's end. `reverse`: the loop C, B, A, each use reversed, so B comes before
+ * A at V (with `pcurve` 'none' only). `qy`: Q's y, B's far end (10; not with `b` 'lens').
  */
 export function overshoot(o: number,
-  { pcurve = 'none', extra = 'none', tolV = o, lift = 0, shift = 0, tolE = 1e-3, b: bKind = 'line' }:
+  { pcurve = 'none', extra = 'none', tolV = o, lift = 0, shift = 0, tolE = 1e-3, b: bKind = 'line', reverse = false,
+    qy = 10 }:
     OvershootOpts = {}):
   BrepData {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const V = b.addVertex({ point: [-o / 2, -o / 2, 0], tolerance: tolV, id: 21 });
   const qx = bKind === 'throughEnd' ? -o : 0;
-  const P0 = b.addVertex({ point: [10, 0, 0] }), Q = b.addVertex({ point: [qx, 10, 0] });
+  const P0 = b.addVertex({ point: [10, 0, 0] }), Q = b.addVertex({ point: [qx, qy, 0] });
   const line = (p: number[], d: number[]) => ({ kind: 'line' as const, point: p, direction: d, magnitude: 1 });
   const seg = (p: number[], q: number[], t = 1) => b.addCurve({ kind: 'bspline', degree: 1, knots: [0, t],
     multiplicities: [2, 2], poles: [p, q], closed: false, selfIntersect: false, form: 'unspecified' });
@@ -168,12 +172,12 @@ export function overshoot(o: number,
     selfIntersect: false, form: 'unspecified' }), start: V, end: Q, sameSense: true, range: [0, 1], tolerance: tolE,
     id: 12 })
     : b.addEdge({ curve: b.addCurve(line([qx, -o, lift], [0, 1, 0])), start: V, end: Q, sameSense: true,
-      range: [0, 10 + o], tolerance: tolE, id: 12 });
-  const lc = Math.hypot(10 - qx, 10);
-  const C = b.addEdge({ curve: b.addCurve(line([qx, 10, 0], [(10 - qx) / lc, -10 / lc, 0])), start: Q, end: P0,
+      range: [0, qy + o], tolerance: tolE, id: 12 });
+  const lc = Math.hypot(10 - qx, qy);
+  const C = b.addEdge({ curve: b.addCurve(line([qx, qy, 0], [(10 - qx) / lc, -qy / lc, 0])), start: Q, end: P0,
     sameSense: true, range: [0, lc], tolerance: 1e-3, id: 13 });
-  const use = (edge: number, pc: number) => ({ edge, orientation: 'forward' as const, ...(pc >= 0 ? { pcurve: pc }
-    : {}) });
+  const use = (edge: number, pc: number, rev = false) => ({ edge, orientation: rev ? 'reversed' as const
+    : 'forward' as const, ...(pc >= 0 ? { pcurve: pc } : {}) });
   const faces: { face: number; sense: boolean }[] = [];
   if (extra !== 'none') {
     const W = b.addVertex({ point: [-5, -5, 0] }), t = extra === 'tight' ? 0.3 * o : 5 * o;
@@ -195,7 +199,8 @@ export function overshoot(o: number,
     (10 + o) / Math.hypot(shift, 10 + o)])) : pcurve === 'own' ? seg([0, -o], [0, 10])
     : pcurve === 'snapped' ? seg([-o / 2, -o / 2], [0, 10], 10 + o) : -1;
   faces.unshift({ face: b.addFace({ surface: plane, sameSense: true, id: 1,
-    loops: [{ kind: 'edge', bound: 'outer', coedges: [use(A, pcA), use(B, pcB), use(C, -1)] }] }), sense: true });
+    loops: [{ kind: 'edge', bound: 'outer', coedges: reverse ? [use(C, -1, true), use(B, pcB, true), use(A, pcA, true)]
+      : [use(A, pcA), use(B, pcB), use(C, -1)] }] }), sense: true });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
     sense: true }] }) });
   return b.finish();

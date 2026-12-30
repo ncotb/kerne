@@ -153,7 +153,11 @@ function trimOne(module: GeomModule, d: BrepData, params: (g: Geometry) => Param
           if (ends.some((q) => q.status !== 'ok' || q.statuses[0])
             || !(sub(ends[0]!.values, 0, ends[1]!.values, 0) > tol.part)) continue;
           const V = d.vertex.point.subarray(3 * v, 3 * v + 3), tolV = tol.vertex(v);
-          const x = crossing(g, ca, A, cb, B, V, tolV, tol.part);
+          // (crossing() looks among B's samples past V's end, so where B ends on A, a T whose crossing is B's own end,
+          // only the swapped search finds it: both are tried, so the pair's order in the loop doesn't matter.)
+          const swapped = (y: ReturnType<typeof crossing>) => y && { tA: y.tB, tB: y.tA, distance: y.distance };
+          const x = crossing(g, ca, A, cb, B, V, tolV, tol.part)
+            ?? swapped(crossing(g, cb, B, ca, A, V, tolV, tol.part));
           if (!x) continue;
           // (Each crossing within its curve's range, its vertex's end included: one curve's end on the other, a T,
           // trims the other alone.)
