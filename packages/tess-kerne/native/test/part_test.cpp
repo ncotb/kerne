@@ -698,6 +698,37 @@ TEST_CASE("a face whose edge loops all lie within the tolerance of a pole: fanne
   CHECK(pl.face(0).status == cadgeom::Status::unsupported);
   CHECK(pl.face(0).cause.find("no edge loops") != std::string::npos);
 }
+
+TEST_CASE("a lens at a pole (lensWithinPole: two one-chord arcs between two vertices, all within the tolerance of "
+  "the pole): each arc a middle sample as the edges are made, before the faces' criteria read their boundaries, so "
+  "the loop is kept at the pole and fanned; without the fan, failed as one loop at a pole, not as loops dropped") {
+  cadgeom::Model m = load("lensWithinPole");
+  REQUIRE(m.ok());
+  EdgeOptions eo;
+  eo.deflection = 0.1, eo.angle = 7.5 * M_PI / 180;
+  EdgeMesh em(m, eo);
+  for (int e = 0; e < m.edges(); e++) CHECK_EQ(em.edge(e).points.size(), 3u);
+  const FaceBoundary fb = em.face(0);
+  CHECK(fb.status == cadgeom::Status::ok);
+  CHECK(fb.loopAtPole);
+  {
+    PartMesher pm(m, options(0.1, 15 * M_PI / 180));
+    const FaceMesh& fm = pm.face(0);
+    if (fm.status != cadgeom::Status::ok) std::printf("  lensWithinPole: %s\n", fm.cause.c_str());
+    CHECK(fm.status == cadgeom::Status::ok);
+    CHECK(fm.fannedUnderTolerance);
+    // (Four points: the two vertices and the two middles; a fan of two triangles.)
+    CHECK_EQ(pm.edges().face(0).loops[0].size(), 4u);
+    CHECK_EQ(fm.triangles.size() / 3, 2u);
+  }
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.fanUnderTolerance = false;
+  PartMesher pm(m, o);
+  const FaceMesh& fm = pm.face(0);
+  CHECK(fm.status == cadgeom::Status::invalidModel);
+  if (fm.code != FaceCause::loopAtPole) std::printf("  lensWithinPole unfanned: %s\n", causeName(fm.code));
+  CHECK(fm.code == FaceCause::loopAtPole);
+}
 TEST_CASE("B-spline faces with no loops meshed over their knot rectangles: open, closed in u, with a pole side") {
   // looplessBsplines: a plane patch (area 2), a tube closed in fact (20 pi), a quarter cone with an apex row and its
   // u reversed (pi sqrt 2 / 4 each): every one meshed, its area under its own by at most about the deflection over
