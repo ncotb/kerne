@@ -435,6 +435,26 @@ export function capWithinPole(): BrepBuilder {
 }
 
 /**
+ * A lens about the north pole of a sphere of radius 10 under an uncertainty of 0.02 (ftc-23511 #840180's shape): two
+ * arcs of radius 1 between vertices 0.02 apart on the sphere, one bowing each way, each one chord within the
+ * deflection, the loop two points until each gets a middle sample, and all of it within the tolerance of the pole.
+ */
+export function lensWithinPole(): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 0.02 });
+  const h = 0.01, R = 1, c = Math.sqrt(R * R - h * h), z = Math.sqrt(100 - h * h);
+  const arc = (y: number) => b.addCurve({ kind: 'circle', position: { ...AXIS, origin: [0, y, z] }, radius: R });
+  const v0 = b.addVertex({ point: [h, 0, z] }), v1 = b.addVertex({ point: [-h, 0, z] });
+  // (Each arc's centre on the far side, so it runs counterclockwise seen from +z: over +y from v0, under -y back.)
+  const e0 = b.addEdge({ curve: arc(-c), start: v0, end: v1, sameSense: true });
+  const e1 = b.addEdge({ curve: arc(c), start: v1, end: v0, sameSense: true });
+  const face = b.addFace({ surface: b.addSurface({ kind: 'sphere', position: AXIS, radius: 10 }), sameSense: true,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true,
+      coedges: [{ edge: e0, orientation: 'forward' }, { edge: e1, orientation: 'forward' }] }] });
+  sheet(b, face);
+  return b;
+}
+
+/**
  * A band 0.003 wide on a sphere of radius 4.5, between its equator and the parallel 0.003 above (bug27894's strips'
  * shape, about their own axis): at 0.1 mm its circles' chords bow further than the band is wide, so the triangles
  * across it, every corner on the boundary, are turned off the surface until the circles are sampled finer. Area
@@ -5002,7 +5022,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   planeStrip: () => planeStrip(0.005, 0.01), planeStripWide: () => planeStrip(0.05, 0.02),
   planeStripZig: () => planeStrip(0.015, 0.02, true), stripTaco: () => stripTaco(),
   planeStripFine: () => planeStrip(0.005, 0.01, false, 30),
-  tinyCap: () => capWithin(0.01), capWithinPole, narrowStrip: () => narrowStrip(),
+  tinyCap: () => capWithin(0.01), capWithinPole, lensWithinPole, narrowStrip: () => narrowStrip(),
   narrowStripSmall: () => narrowStrip(0.05, 1e-3), uFold: () => uFold(), uFoldFlat: () => uFold(0),
   uFoldVertex: () => uFold(0, 0.25, 0.13),
   uFoldAway: () => uFold(-0.3), uFoldFar: () => uFold(-3), pcurveShifted, poleLunes, poleLens, curlBack, passBy,

@@ -416,7 +416,9 @@ public:
   /**
    * `faceSpacing[f]` the largest 3D span on an edge of face f (the surfaces' lane's say: how narrow a curved face's
    * triangles must be next to its boundary), infinity for none; an edge's spacing the least over its faces and
-   * `options.maxSpacing`. Empty: no limits from the faces.
+   * `options.maxSpacing`. Empty: no limits from the faces. A loop left with fewer than three points (a lens, as
+   * respace's) gets a sample at each of its one-span edges' middles here already, so the faces' first boundaries
+   * bound polygons.
    */
   EdgeMesh(const cadgeom::Model& model, const EdgeOptions& options, const std::vector<double>& faceSpacing = {});
   ~EdgeMesh();

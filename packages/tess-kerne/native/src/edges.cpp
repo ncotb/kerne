@@ -2120,6 +2120,35 @@ struct EdgeMesh::Impl {
    * t inserted into edge e's samples in order (an existing one within a millionth of its span used instead, or within
    * `near` of its point in 3D): the sample's parameter, which callers must keep (a reused one isn't t).
    */
+  /**
+   * A loop of fewer than three points (two edges between the same two vertices, each one chord within the deflection:
+   * a lens whose chords coincide, VW #2408's plane #294593): each of its one-span edges a sample at its middle, so it
+   * bounds a polygon. On the edges, so every face using them gets the samples. Run as the edges are first sampled,
+   * before anything reads the faces' boundaries (PartMesher's criteria take each face's (u, v) box from them: a lens at
+   * a pole, its loop dropped there with fewer than three points, would give none, ftc-23511 #840180's), and again at
+   * respace's end.
+   */
+  void splitLenses() {
+    for (int f = 0; f < m.faces(); f++)
+      for (int i = 0; i < m.faceLoopCount(f); i++) {
+        const int l = m.faceFirstLoop(f) + i;
+        if (m.loopKind(l) != CBR_LOOP_EDGE) continue;
+        size_t points = 0;
+        for (int k = 0; k < m.loopCount(l); k++) {
+          const size_t n = edges[m.coedgeEdge(m.loopFirst(l) + k)].s.t.size();
+          points += n > 0 ? n - 1 : 0;
+        }
+        if (points >= 3) continue;
+        for (int k = 0; k < m.loopCount(l); k++) {
+          const int e = m.coedgeEdge(m.loopFirst(l) + k);
+          Edge& E = edges[e];
+          if (E.s.t.size() != 2 || !E.geom) continue;
+          insertSample(e, 0.5 * (E.s.t[0] + E.s.t[1]));
+          for (int c : E.coedges) computeCoedge(c);
+        }
+      }
+  }
+
   double insertSample(int e, double t, double near = 0) {
     Edge& E = edges[e];
     std::vector<double>& ts = E.s.t;
@@ -4001,6 +4030,7 @@ EdgeMesh::EdgeMesh(const Model& model, const EdgeOptions& options, const std::ve
   if (options.stepOverTangles) I.stepOverTangles();
   for (int e = 0; e < I.nModel; e++) I.dropReversals(e);
   for (int f = 0; f < m.faces(); f++) I.dropCusps(f);
+  I.splitLenses();
   I.samplePoleCrossings();
   // Pole lines' density: the face's coedges' samples per period along it, at least kMinPolePoints.
   for (int f = 0; f < m.faces(); f++) {
@@ -4329,27 +4359,7 @@ Status EdgeMesh::respace(const std::vector<double>& faceSpacing) {
     if (split(requests) != Status::ok) st = Status::invalidModel;
     if (I.sampleCount() == before) break;  // (none could be made: within a ring or the floor)
   }
-  // A loop of fewer than three points (two edges between the same two vertices, each one chord within the
-  // deflection: a lens whose chords coincide, VW #2408's plane #294593): each of its one-span edges a sample at its
-  // middle, so it bounds a polygon. On the edges, so every face using them gets the samples.
-  for (int f = 0; f < I.m.faces(); f++)
-    for (int i = 0; i < I.m.faceLoopCount(f); i++) {
-      const int l = I.m.faceFirstLoop(f) + i;
-      if (I.m.loopKind(l) != CBR_LOOP_EDGE) continue;
-      size_t points = 0;
-      for (int k = 0; k < I.m.loopCount(l); k++) {
-        const size_t n = I.edges[I.m.coedgeEdge(I.m.loopFirst(l) + k)].s.t.size();
-        points += n > 0 ? n - 1 : 0;
-      }
-      if (points >= 3) continue;
-      for (int k = 0; k < I.m.loopCount(l); k++) {
-        const int e = I.m.coedgeEdge(I.m.loopFirst(l) + k);
-        Impl::Edge& E = I.edges[e];
-        if (E.s.t.size() != 2 || !E.geom) continue;
-        I.insertSample(e, 0.5 * (E.s.t[0] + E.s.t[1]));
-        for (int c : E.coedges) I.computeCoedge(c);
-      }
-    }
+  I.splitLenses();
   return st;
 }
 
