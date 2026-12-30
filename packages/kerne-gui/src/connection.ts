@@ -34,6 +34,11 @@ export type ToConnection =
   | { type: 'model'; load: number; part: number; hash: string }
   /** A message's text for the server. */
   | { type: 'send'; text: string }
+  /**
+   * Joined again to the scene the page shows whole: the load that told it goes on (the edges a detection run finds
+   * are still its). Answered `kept`: false where it can't (that load wasn't told to its end), so the page loads.
+   */
+  | { type: 'keep'; n: number }
   /** Answered `synced` once everything the server's messages so far have to say to the page is posted. */
   | { type: 'sync'; n: number }
   /** The socket dropped and made again (the session's client asks, to join anew). */
@@ -52,6 +57,8 @@ export type FromConnection =
   | { type: 'link'; state: 'closed' | 'silent' }
   /** The scene shown is being meshed again: to be loaded again. */
   | { type: 'reload' }
+  /** A `keep`'s answer. */
+  | { type: 'kept'; n: number; ok: boolean }
   /** A `sync`'s answer. */
   | { type: 'synced'; n: number }
   /** A load (or a meshing again followed) told to its end: what it took here, for people measuring a network. */
@@ -189,6 +196,10 @@ export class SceneStream {
   private log: Entry[] = [];
   private readonly kinds = new Map<number, WorkKind>();
   private run: Run | undefined;
+  // The run a welcome found told to its end, the page's to keep (`keep`) or replace (a load), and what was said
+  // since that it's to be told if kept.
+  private held: Run | undefined;
+  private late: Entry[] = [];
   private queue: Promise<void> = Promise.resolve();
 
   /** `fetch`: a blob's bytes by its hash; `post`: a message for the page, with the buffers to transfer. */
@@ -200,8 +211,14 @@ export class SceneStream {
   /** A message of the server's. */
   message(m: ServerMessage): void {
     if (m.type === 'welcome') {
+      const run = this.run ?? this.held, told = run && run.ended && !run.dead;
       this.forget();
       for (const ev of m.events) this.take(ev, false);
+      // (The state may be the one that run told: the page knows, and says.)
+      if (run && told && this.log.some((e) => 'said' in e && e.said.type === 'scene')) {
+        run.dead = false;
+        this.held = run;
+      }
     } else if (m.type === 'event') this.take(m.event, true);
   }
 
@@ -211,6 +228,25 @@ export class SceneStream {
     this.kinds.clear();
     if (this.run) this.run.dead = true;
     this.run = undefined;
+    this.unhold();
+  }
+
+  private unhold(): void {
+    if (this.held) this.held.dead = true;
+    this.held = undefined;
+    this.late = [];
+  }
+
+  /** The run a welcome found told to its end is the page's load still: false where there's none. */
+  keep(): boolean {
+    const run = this.held;
+    if (!run) return false;
+    const late = this.late;
+    this.held = undefined;
+    this.late = [];
+    this.run = run;
+    for (const e of late) this.tell(run, e);
+    return true;
   }
 
   private take(ev: EventBody, live: boolean): void {
@@ -240,10 +276,12 @@ export class SceneStream {
   private add(e: Entry, after = false): void {
     this.log.push(e);
     if (this.run && (!this.run.ended || after)) this.tell(this.run, e);
+    else if (!this.run && this.held && after) this.late.push(e);
   }
 
   /** The scene from its start, under `load`: what has been said of it, then the rest as it comes. */
   load(load: number): void {
+    this.unhold();
     if (this.run) this.run.dead = true;
     const run = this.run = { load, dead: false, ended: false };
     // An end (or a failure) is the scene's only with no meshing begun after it; told last, after the edges a
@@ -262,6 +300,7 @@ export class SceneStream {
    * that shows the scene as it was before it (asked `reload`) and keeps what it draws meanwhile.
    */
   remesh(load: number): void {
+    this.unhold();
     if (this.run) this.run.dead = true;
     const run: Run = this.run = { load, dead: false, ended: false };
     // (The log's works are the scene's open, first, and meshings again after it.)

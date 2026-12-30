@@ -129,6 +129,36 @@ test('serve: each command taken is answered to its sender alone, after its event
   }
 });
 
+test('serve: a client whose unsent bytes pass dropBytes is dropped, and joins again holding the session\'s state',
+  { timeout: 20_000 }, async () => {
+  // (No beats: one sent while the 8 MB welcome is still going out would find it past the limit too.)
+  const { s, p } = await server({ dropBytes: 1024, beatMs: 60_000 });
+  try {
+    const a = await connect(s);
+    a.send({ type: 'open', source: A_STP });
+    const w = await p.next(1);
+    await caughtUp(a, s);
+    // (Two events in one turn, the first of 8 MB: the socket can't take its frame at once, so the second finds the
+    // client's unsent bytes past the limit and drops it.)
+    w.host.say({ type: 'scene', tree: { name: 'x'.repeat(8 * 2 ** 20) } });
+    w.host.say({ type: 'importing' });
+    await a.closed;
+    assert.equal(a.ws.readyState, a.ws.CLOSED);
+    // Joined again: its welcome the state, the scene's 8 MB with it; the load's later events and end reach it.
+    const again = await connect(s);
+    await caughtUp(again, s);
+    assert.ok(same(again, s));
+    w.host.say({ type: 'healing', parts: [0] });
+    w.end('done', { diagnostics: 0 });
+    await again.until((m) => m.type === 'event' && m.event.type === 'ended');
+    await caughtUp(again, s);
+    assert.ok(same(again, s));
+    assert.equal(again.ws.readyState, again.ws.OPEN);
+  } finally {
+    await s.close();
+  }
+});
+
 test('serve: a client joining at each point of a scripted load holds the session\'s state', async () => {
   const { s, p } = await server();
   try {
