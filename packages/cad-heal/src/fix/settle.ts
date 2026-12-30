@@ -11,7 +11,7 @@ import { ModelEdit } from '../edit.ts';
 import type { HealFix } from '../options.ts';
 import { edgeRange, givenEndGaps, measureGiven, pcurveImage, tolerances } from '../measure.ts';
 import { curveEndGaps, gapTo } from './ends.ts';
-import { Growth } from './growth.ts';
+import { Growth, startFrom } from './growth.ts';
 import { GROWTH } from './tolerance.ts';
 
 /** The model with its tolerances grown where its ends' gaps are past them, and the growth said; none where none. */
@@ -96,12 +96,14 @@ export function settleEnds(geom: GeomModule, d: BrepData, fixes: ReadonlySet<Hea
   for (let v = 0; v < nv; v++) {
     if (!(needV[v]! > tol.vertex(v))) continue;
     edit.set('vertex', 'tolerance', v, GROWTH * needV[v]!);
-    growth.add('vertex', d.vertex.id[v]!, tol.vertex(v), GROWTH * needV[v]!, fixesOf(whyV[v]!)), grew = true;
+    growth.add('vertex', d.vertex.id[v]!, tol.vertex(v), GROWTH * needV[v]!, fixesOf(whyV[v]!),
+      startFrom(d.vertex.tolerance[v]!, tol.part)), grew = true;
   }
   for (let e = 0; e < ne; e++) {
     if (!(needE[e]! > tol.edge(e))) continue;
     edit.set('edge', 'tolerance', e, GROWTH * needE[e]!);
-    growth.add('edge', d.edge.id[e]!, tol.edge(e), GROWTH * needE[e]!, fixesOf(whyE[e]!)), grew = true;
+    growth.add('edge', d.edge.id[e]!, tol.edge(e), GROWTH * needE[e]!, fixesOf(whyE[e]!),
+      startFrom(d.edge.tolerance[e]!, tol.part)), grew = true;
   }
   return grew ? { model: edit.finish(), growth } : undefined;
 }

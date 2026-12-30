@@ -22,6 +22,11 @@ export interface HealGrowth {
   id: number;
   /** Its tolerance before healing grew it, in millimetres. */
   start: number;
+  /**
+   * Where `start` came from: `own`, the row's stated tolerance; `part`, the part's (cad-heal's measure.ts,
+   * tolerances), the row's stated one being below it; `none`, the part's, the row stating none.
+   */
+  startFrom: 'own' | 'part' | 'none';
   /** Its tolerance as grown, in millimetres. */
   grown: number;
   /** The names of the fixes that grew it (`edgeTolerance`, `vertexTolerance`, `pcurveEnds`). */
