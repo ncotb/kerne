@@ -1,6 +1,6 @@
-// What part.h's tests share (part_test.cpp, part_criteria_test.cpp, part_rounds_test.cpp): the test models by name,
-// and checks of a part's mesh against its model (edges' samples shared, closed and oriented shells, poles' fans,
-// deviation statistics).
+// What part.h's tests share (part_test.cpp, part_criteria_test.cpp, part_rounds_test.cpp, part_data_test.cpp): the
+// test models by name, and checks of a part's mesh against its model (edges' samples shared, closed and oriented
+// shells, poles' fans, deviation statistics, sides used too often, points that ship as one).
 #pragma once
 #include <tess_kerne/criteria.h>
 #include <tess_kerne/edges.h>
@@ -191,6 +191,30 @@ inline PartOptions options(double linear, double angular) {
   o.d.linear = linear;
   o.d.angular = angular;
   return o;
+}
+
+
+/** Sides by 3D point over every face: undirected ones used more than twice, and directed ones used more than once. */
+inline int overUsedSides(const PartMesher& pm, int nf) {
+  std::map<std::pair<Key, Key>, int> directed, undirected;
+  for (int f = 0; f < nf; f++) {
+    const FaceMesh& fm = pm.face(f);
+    for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3)
+      for (int k = 0; k < 3; k++) {
+        const Key a = key(fm.points[fm.triangles[t + k]]), b = key(fm.points[fm.triangles[t + (k + 1) % 3]]);
+        directed[{a, b}]++;
+        undirected[{std::min(a, b), std::max(a, b)}]++;
+      }
+  }
+  int bad = 0;
+  for (auto& [s, n] : directed) bad += n > 1;
+  for (auto& [s, n] : undirected) bad += n > 2;
+  return bad;
+}
+/** Whether two points ship as one: float32 of each less `origin` equal in all three coordinates. */
+inline bool shipsAsOne(const Vec3& a, const Vec3& b, const Vec3& origin) {
+  return float(a.x - origin.x) == float(b.x - origin.x) && float(a.y - origin.y) == float(b.y - origin.y)
+    && float(a.z - origin.z) == float(b.z - origin.z);
 }
 
 }  // namespace parttest

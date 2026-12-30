@@ -203,3 +203,14 @@ test('on a periodic surface the chain turning fewest uses kept as chained (no im
     assert.deepEqual(counts(r), [1, 1, 0]);
     assert.ok(loops(r.model)[0]!.closed);
   });
+
+test('a part stating no uncertainty, or 0: joined within the part tolerance\'s 1e-5 mm, as every fix takes it',
+  async () => {
+  for (const uncertainty of [NaN, 0]) {
+    // 5e-6 short: past rule 10's 1e-6, within 1e-5.
+    const r = await healPart(face({ turn: [1], gap: 5e-6, uncertainty }), {}, module);
+    assert.deepEqual([said(r)[0]?.gap, said(r)[0]?.tolerance], [5e-6, 1e-5], `${uncertainty}`);
+    // 2e-5 short: left.
+    assert.equal(joinSegments(module, face({ turn: [1], gap: 2e-5, uncertainty })), undefined, `${uncertainty}`);
+  }
+});

@@ -454,14 +454,15 @@ export type Pt = [number, number];
  * listed in reverse (so it chains as given, running the way the outer loop does); `bound`: the hole's bound; `gap`:
  * segment 12 ending `gap` short of (10, 10); `trimmedAgainst`: segment 11 a trim of a line from (10, 0) to (0, 0)
  * with sense .F. (trims 10 to 0), which runs (0, 0) to (10, 0) by Part 42; `outerInner`: the outer loop said inner
- * too.
+ * too. `uncertainty`: the part's (NaN: none stated).
  */
 export interface FaceOptions { turn?: number[]; order?: number[]; hole?: boolean; holeAll?: boolean;
-  bound?: 'inner' | 'unknown'; gap?: number; trimmedAgainst?: boolean; sense?: boolean; outerInner?: boolean }
+  bound?: 'inner' | 'unknown'; gap?: number; trimmedAgainst?: boolean; sense?: boolean; outerInner?: boolean;
+  uncertainty?: number }
 
 export function joinFace({ turn = [], order = [0, 1, 2, 3], hole = false, holeAll = false, bound = 'inner', gap = 0,
-  trimmedAgainst = false, sense = true, outerInner = false }: FaceOptions = {}): BrepData {
-  const b = new BrepBuilder({ uncertainty: 0.01 });
+  trimmedAgainst = false, sense = true, outerInner = false, uncertainty = 0.01 }: FaceOptions = {}): BrepData {
+  const b = new BrepBuilder(Number.isNaN(uncertainty) ? {} : { uncertainty });
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const seg = (p: Pt, q: Pt, id: number, against = false) => {
     const d = [q[0] - p[0], q[1] - p[1]], l = Math.hypot(d[0]!, d[1]!);

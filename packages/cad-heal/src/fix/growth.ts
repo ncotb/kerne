@@ -5,7 +5,7 @@
 // against the part's size. An error forces a modal in the viewer and stops other consumers, so the rule is in one
 // place, here.
 
-import { coded, type Diagnostic } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, type HealGrowth } from '@ncotb/cad-scene';
 import type { HealFix } from '../index.ts';
 import { GROWTH } from './tolerance.ts';
 
@@ -26,7 +26,15 @@ export const smallLimit = (part: number) => Math.max(SMALL_FLOOR, part);
 const GROWERS = ['edgeTolerance', 'vertexTolerance', 'pcurveEnds'] as const satisfies readonly HealFix[];
 type Grower = (typeof GROWERS)[number];
 
-interface Grown { kind: 'edge' | 'vertex'; id: number; start: number; grown: number; fixes: readonly Grower[] }
+interface Grown { kind: 'edge' | 'vertex'; id: number; start: number; grown: number; fixes: readonly Grower[];
+  startFrom: HealGrowth['startFrom'] }
+
+/**
+ * Where a growth's start came from, by the row's tolerance as healing read it (`stated`, NaN where the source states
+ * none) against the part's (measure.ts's tolerances' `part`, which a start is never below).
+ */
+export const startFrom = (stated: number, part: number): HealGrowth['startFrom'] =>
+  !Number.isFinite(stated) ? 'none' : stated > part ? 'own' : 'part';
 
 /** A growth's severity under the rule: an error past ERROR_RATIO times its start and past SIZE_SHARE of `size`. */
 export const isError = (start: number, grown: number, size: number) =>
@@ -42,9 +50,11 @@ export class Growth {
     this.small = smallLimit(part);
   }
 
-  /** An edge's or vertex's tolerance grown from `start` (the shared function's) to `grown`, by `fixes`. */
-  add(kind: 'edge' | 'vertex', id: number, start: number, grown: number, fixes: readonly Grower[]) {
-    this.all.push({ kind, id, start, grown, fixes });
+  /** An edge's or vertex's tolerance grown from `start` (the shared function's) to `grown`, by `fixes`; `from`: where
+   * the start came from (startFrom). */
+  add(kind: 'edge' | 'vertex', id: number, start: number, grown: number, fixes: readonly Grower[],
+    from: HealGrowth['startFrom']) {
+    this.all.push({ kind, id, start, grown, fixes, startFrom: from });
   }
 
   /**
@@ -56,7 +66,7 @@ export class Growth {
     const isSmall = (x: Grown) => x.grown <= this.small && !isError(x.start, x.grown, this.size);
     const small = this.all.filter(isSmall), rest = this.all.filter((x) => !isSmall(x));
     const data = (xs: Grown[]) => xs.map((x) => ({ kind: x.kind, id: x.id, start: x.start, grown: x.grown,
-      fixes: [...x.fixes], error: isError(x.start, x.grown, this.size) }));
+      fixes: [...x.fixes], startFrom: x.startFrom, error: isError(x.start, x.grown, this.size) }));
     if (small.length) {
       out.push(coded('info', 'heal.tolerancesGrownSmall', { growths: data(small), within: this.small, factor: GROWTH,
         growers: [...GROWERS], ...(afterTopology ? { afterTopology } : {}) }));

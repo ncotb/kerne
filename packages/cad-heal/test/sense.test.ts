@@ -19,27 +19,31 @@ const on = { fixes: { loopSense: true } };
  * to B (-5, 0, 0) on the circle at z = 0 (edge 11), the line up to C (-5, 0, 10) (12), the top arc to D (5, 0, 10)
  * (13), the line down to A (14). `wrong`: the bottom arc's sense turned, so it runs through y < 0 (Checking_Fixture
  * #8400's). `topFree`: the top arc this face's alone too; else face 2, the half disk at z = 10 (its diameter 15),
- * shares it. `pcurve`: the bottom arc's use given the p-curve u = t, v = 0 (exact on the whole circle).
+ * shares it. `pcurve`: the bottom arc's use given the p-curve u = t, v = 0 (exact on the whole circle). `off`: the
+ * top arc's radius 5 + off, its use given the p-curve u = t, v = 10 (on the surface, so `off` from its curve, and not
+ * placed by the face API: no placed error). `uncertainty`: the part's (NaN: none stated).
  */
-function halfCylinder({ wrong = false, topFree = false, pcurve = false } = {}): BrepData {
-  const b = new BrepBuilder({ uncertainty: 0.01 });
+function halfCylinder({ wrong = false, topFree = false, pcurve = false, off = 0, uncertainty = 0.01 } = {}):
+  BrepData {
+  const b = new BrepBuilder(Number.isNaN(uncertainty) ? {} : { uncertainty });
   const cyl = b.addSurface({ kind: 'cylinder', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 5 });
   const v = (p: number[], id: number) => b.addVertex({ point: p, id });
   const A = v([5, 0, 0], 101), B = v([-5, 0, 0], 102), C = v([-5, 0, 10], 103), D = v([5, 0, 10], 104);
-  const circle = (z: number) => b.addCurve({ kind: 'circle', position: { origin: [0, 0, z], axis: [0, 0, 1],
-    xDir: [1, 0, 0] }, radius: 5 });
+  const circle = (z: number, r = 5) => b.addCurve({ kind: 'circle', position: { origin: [0, 0, z], axis: [0, 0, 1],
+    xDir: [1, 0, 0] }, radius: r });
   const line = (p: number[], d: number[]) => b.addCurve({ kind: 'line', point: p, direction: d, magnitude: 1 });
   const e11 = b.addEdge({ curve: circle(0), start: A, end: B, sameSense: !wrong, id: 11 });
   const e12 = b.addEdge({ curve: line([-5, 0, 0], [0, 0, 1]), start: B, end: C, sameSense: true, range: [0, 10],
     id: 12 });
-  const e13 = b.addEdge({ curve: circle(10), start: C, end: D, sameSense: false, id: 13 });
+  const e13 = b.addEdge({ curve: circle(10, 5 + off), start: C, end: D, sameSense: false, id: 13 });
   const e14 = b.addEdge({ curve: line([5, 0, 10], [0, 0, -1]), start: D, end: A, sameSense: true, range: [0, 10],
     id: 14 });
   const use = (edge: number, orientation: 'forward' | 'reversed' = 'forward') => ({ edge, orientation });
   const faces = [{ face: b.addFace({ surface: cyl, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer',
     coedges: [{ ...use(e11), ...pcurve && { pcurve: b.addCurve({ kind: 'line', point: [0, 0], direction: [1, 0],
-      magnitude: 1 }) } }, use(e12), use(e13), use(e14)] }] }), sense: true }];
+      magnitude: 1 }) } }, use(e12), { ...use(e13), ...off && { pcurve: b.addCurve({ kind: 'line', point: [0, 10],
+      direction: [1, 0], magnitude: 1 }) } }, use(e14)] }] }), sense: true }];
   if (!topFree) {
     const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 10], axis: [0, 0, 1], xDir: [1, 0, 0] } });
     const e15 = b.addEdge({ curve: line([5, 0, 10], [-1, 0, 0]), start: D, end: C, sameSense: true, range: [0, 10],
@@ -409,4 +413,27 @@ test('the late face bounds count the faces orientShells\' faces step flipped by 
     [{ turned: [row(1), row(4)], reversed: [], alone: [] }]);
   const again = await healPart(r.model, opts, module);
   assert.ok(Buffer.from(again.model.buffer).equals(Buffer.from(r.model.buffer)), 'healed again: the same');
+});
+
+test('faceWinding: a use\'s image off its curve told within OFF x the part tolerance, 1e-5 mm where the part states '
+  + 'no uncertainty or 0; loopSense mends by it', () => {
+  // The top arc's use 5e-5 off its curve: within 10 x 1e-5, past 10 x 1e-6; given its p-curve, no placed error.
+  for (const uncertainty of [NaN, 0]) {
+    // (The top arc shared with the half disk, so only the bottom arc can be taken the other way.)
+    const d = halfCylinder({ wrong: true, off: 5e-5, uncertainty });
+    using g = new Geometry(module, new Uint8Array(d.buffer));
+    assert.equal(g.faceInfo(0).placedError < 1e-6, true, `placed error ${g.faceInfo(0).placedError}`);
+    assert.ok(Math.abs(Math.abs(faceWinding(g, d, 0)!.w) - 1) < 1e-9, `${uncertainty}`);
+    // (The part's tolerance as a caller gives it.)
+    assert.equal(faceWinding(g, d, 0, 1e-6), undefined, `${uncertainty}`);
+    // senseLoops takes the same: the bottom arc taken the other way, the turned face told within it too.
+    const r = senseLoops(module, d)!;
+    assert.ok(r, `${uncertainty}`);
+    assert.deepEqual(r.sensed.map((x) => [x.face, x.edge]), [[1, 11]]);
+    assert.deepEqual(r.refused, []);
+  }
+  // 2e-4 off: past 10 x 1e-5, not told.
+  const d = halfCylinder({ wrong: true, off: 2e-4, uncertainty: NaN });
+  using g = new Geometry(module, new Uint8Array(d.buffer));
+  assert.equal(faceWinding(g, d, 0), undefined);
 });

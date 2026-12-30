@@ -59,7 +59,8 @@ import { connectedText, LOGIN_ASK_MS, RemoteSession, type LinkState } from './re
 import { OwnLayer, type LayerChange } from './override-layers.ts';
 import { roundTrips, type FromConnection, type LoadMeasure, type RoundTrips, type ToConnection }
   from './connection.ts';
-import { sameJson, type Json, type OverrideChange } from '@ncotb/kerne-session';
+import { isRefused, sameJson, type Command, type Json, type Outcome as WorkOutcome,
+  type OverrideChange } from '@ncotb/kerne-session';
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import type { Exported } from './export-model.ts';
 import type { Pick } from './pick.ts';
@@ -149,6 +150,8 @@ export interface Ui {
   treeSettled(): Promise<void>;
   /** Settles once the last model opened, by any means, has loaded or failed. */
   opened(): Promise<unknown>;
+  /** The session's work under way, by its kind: an open's, meshing again, a detection run, an export. */
+  working(): string | undefined;
   /** The current model's source: its name, size, SHA-256, and its File or URL. */
   source(): Source | undefined;
   /**
@@ -525,6 +528,17 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
    * was: the controls back after). Healing or a fix turned off undoes nothing healed: once meshed in place, a dialog
    * says so and offers Load again.
    */
+  /**
+   * Work of the page's own (meshing again, a detection run, an export) as its session's (session-host.ts): done by
+   * `run` once the session has begun it; undefined where the session refuses it for other work under way. Where the
+   * session has no scene yet (the model still on its way), it's the page's doing alone.
+   */
+  const ownWork = <T>(cmd: Extract<Command, { type: 'mesh' | 'detect' | 'export' }>, run: () => Promise<T>,
+    outcome?: (result: T) => WorkOutcome, stop?: () => void): Promise<T> | undefined => {
+    const r = local!.work(cmd, run, outcome, stop);
+    if (!isRefused(r)) return r;
+    return r.code === 'session.nothingOpen' ? run() : undefined;
+  };
   const meshAgain = async (as?: Partial<TessellationSettings>, fresh = false, told = false) => {
     if (!last) return;
     // (A server's scene is meshed there, for everyone: asked of it, and loaded again here once it says so, `told`.)
@@ -533,6 +547,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       session.send({ type: 'mesh' });
       return;
     }
+    if (remote) return meshHere(as, fresh);
+    const name = last.name;
+    const done = ownWork({ type: 'mesh' }, () => meshHere(as, fresh));
+    if (!done) say(`${name}: being exported; mesh again once the file is made`, true);
+    return done;
+  };
+  const meshHere = async (as: Partial<TessellationSettings> | undefined, fresh: boolean) => {
+    if (!last) return;
     const nodes = viewer.nodes;
     const top = panel?.topRow();
     restore = { overrides: nodes?.overrides() ?? [], lost: [], selected: nodes ? selected.map((id) =>
@@ -710,6 +732,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!src || !nodes || !graph) return;
     if (viewer.loading) return say(`${src.name}: still loading; export once it's meshed`, true);
+    // (The session's rule, a server's too: an export waits for other work, as other work waits for it.)
+    if (local && session.shared.work) return say(`${src.name}: busy; export once that's done`, true);
     const was = rememberedExport().meshing;
     const brep = graph.scene.parts.some((p) => p.brep);
     const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f),
@@ -767,9 +791,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
             : {}) };
         r = remote ? await remoteExport({ ...request, ...(shown ? { applyShown: true, overrides: own!.entries() }
           : {}) }, (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export.`))
-          : await viewer.exportModel({ ...request, ...(edits ? { shown: { materials: edits.materials,
-            overrides: edits.overrides } } : {}) }, (n, total) => done.tell(`Meshing ${n} of ${total} parts for the `
-            + 'export; the view is paused until the file is made.'));
+          : await (ownWork({ type: 'export', request: { format: choice.format, name } }, () => viewer.exportModel({
+            ...request, ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}) },
+          (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
+            + 'is made.'))) ?? Promise.reject(new Error('other work is under way')));
       } finally {
         done();
       }
@@ -1316,7 +1341,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const parts = selectionOnly ? partsOf(selected) : undefined;
     if (parts && !parts.length) return { text: 'Nothing selected.', error: true, outcome: 'nothingSelected' };
     if (remote) return remoteDetection(d, parts, on);
-    const r = await viewer.detectEdges(parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`), on);
+    // (A later run takes an earlier one's place.)
+    if (session.shared.work?.kind === 'detect') session.send({ type: 'cancel' });
+    const asked = ownWork({ type: 'detect', request: { on, ...(parts ? { parts } : {}) } }, () => viewer.detectEdges(
+      parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`), on), (x) => (x.stopped ? 'cancelled' : 'done'),
+    () => viewer.stopDetection());
+    if (!asked) return { text: 'Other work is under way: detect once it\'s done.', error: true, outcome: 'busy' };
+    const r = await asked;
     if (r.stopped) {
       return { text: `Stopped after ${r.parts} parts (another run, or another model).`, outcome: 'stopped',
         parts: r.parts };
@@ -2710,6 +2741,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     refreshed: () => refreshed,
     treeSettled: () => sidePanel.settled(),
     opened: () => opening,
+    working: () => session.shared.work?.kind,
     source: () => last,
     linkDeviceDefaults: () => linkDefaults.on,
     setSections: (s) => {

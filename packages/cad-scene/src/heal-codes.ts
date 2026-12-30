@@ -22,6 +22,11 @@ export interface HealGrowth {
   id: number;
   /** Its tolerance before healing grew it, in millimetres. */
   start: number;
+  /**
+   * Where `start` came from: `own`, the row's stated tolerance; `part`, the part's (cad-heal's measure.ts,
+   * tolerances), the row's stated one being below it; `none`, the part's, the row stating none.
+   */
+  startFrom: 'own' | 'part' | 'none';
   /** Its tolerance as grown, in millimetres. */
   grown: number;
   /** The names of the fixes that grew it (`edgeTolerance`, `vertexTolerance`, `pcurveEnds`). */
@@ -241,8 +246,9 @@ export interface HealDiagnosticData {
   /** pcurveReplace: p-curves off their edges' curves by at most `small` mm kept. */
   'heal.pcurvesKeptSmall': Counted & { small: number; why: PcurveWhy };
   /**
-   * Tolerances grown within `within` mm (none an error), each to `factor` times what's measured; `afterTopology`,
-   * where the ends were measured again after the topology fixes.
+   * Tolerances grown within `within` mm (none an error), each to `factor` times what's measured (each growth's
+   * `startFrom`: `own`, its stated tolerance; `part`, the part's, its stated one below it; `none`, the part's, none
+   * stated); `afterTopology`, where the ends were measured again after the topology fixes.
    */
   'heal.tolerancesGrownSmall': { growths: HealGrowth[]; within: number; factor: number; growers: string[];
     afterTopology?: boolean };

@@ -90,3 +90,97 @@ test('the page\'s session: a source is kept only while an undo or a redo can sti
   s.opened(c, []);
   assert.deepEqual([s.sourceOf(first), s.sourceOf(second), s.sourceOf(s.shared.source!)], [a, undefined, c]);
 });
+
+/** A promise and its two ends. */
+function held<T>() {
+  let resolve!: (v: T) => void, reject!: (e: Error) => void;
+  const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
+  return { promise, resolve, reject };
+}
+
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+test('the page\'s session: meshing again, a detection run and an export are its work, under its rules', async () => {
+  const s = new LocalSession<{ name: string }>();
+  const told: SessionEvent[] = [];
+  s.onEvent = (ev) => told.push(ev);
+  const ends = () => told.flatMap((e) => (e.type === 'ended' ? [[e.work, e.outcome]] : []));
+  const code = (r: unknown) => (r as { code?: string }).code;
+  // Nothing open: refused, the work not run.
+  let ran = 0;
+  assert.equal(code(s.work({ type: 'mesh' }, async () => { ran++; })), 'session.nothingOpen');
+  assert.equal(ran, 0);
+  s.opened({ name: 'a' }, []);
+  told.length = 0;
+  // Meshing again: begun before the page's doing starts, under way until it settles, then done.
+  const mesh = held<string>();
+  let begun: unknown;
+  const meshed = s.work({ type: 'mesh' }, () => { begun = s.shared.work?.kind; return mesh.promise; });
+  assert.ok(meshed instanceof Promise);
+  assert.equal(begun, 'mesh');
+  assert.deepEqual(told.map((e) => e.type), ['began']);
+  const work = s.shared.work!.id;
+  // (A detection run and an export wait for it: refused, by the session's rule.)
+  assert.equal(code(s.work({ type: 'detect', request: { on: 'all' } }, async () => { ran++; })), 'session.busy');
+  assert.equal(code(s.work({ type: 'export', request: {} }, async () => { ran++; })), 'session.busy');
+  assert.equal(ran, 0);
+  mesh.resolve('m');
+  assert.equal(await meshed, 'm');
+  assert.deepEqual([s.shared.work, ends()], [undefined, [[work, 'done']]]);
+  // A detection run that meshing again takes the place of: cancelled then, and nothing more said of it when the
+  // page's run settles.
+  told.length = 0;
+  const first = held<number>(), again = held<void>();
+  let stops = 0, other = 0;
+  void s.work({ type: 'detect', request: { on: 'all' } }, () => first.promise, (n) => (n ? 'done' : 'cancelled'),
+    () => { stops++; });
+  const detect = s.shared.work!.id;
+  assert.equal(stops, 0);
+  // (The page is told to stop its doing before the next work's begins.)
+  let stopsAtRun = -1;
+  const second = s.work({ type: 'mesh' }, () => { stopsAtRun = stops; return again.promise; }, undefined,
+    () => { other++; });
+  assert.ok(second instanceof Promise);
+  assert.deepEqual([stops, stopsAtRun, other], [1, 1, 0]);
+  assert.deepEqual(ends(), [[detect, 'cancelled']]);
+  first.resolve(3);
+  await turn();
+  assert.deepEqual(ends(), [[detect, 'cancelled']]);
+  assert.equal(s.shared.work?.kind, 'mesh');
+  // The page's doing failed: the work failed, the page's own caller told too.
+  again.reject(new Error('no'));
+  await assert.rejects(second as Promise<void>, { message: 'no' });
+  assert.deepEqual(ends().at(-1), [detect + 1, 'failed']);
+  // How a run ended is the page's to say: one stopped is cancelled.
+  const run = s.work({ type: 'detect', request: { on: 'all' } }, async () => 0, (n) => (n ? 'done' : 'cancelled'),
+    () => { stops++; });
+  await run;
+  await turn();
+  assert.deepEqual(ends().at(-1), [detect + 2, 'cancelled']);
+  // A run a `cancel` stops; one that ended by itself isn't stopped by what comes after.
+  const long = held<number>();
+  void s.work({ type: 'detect', request: { on: 'all' } }, () => long.promise, undefined, () => { stops++; });
+  assert.equal(s.send({ type: 'cancel' }), true);
+  assert.equal(stops, 2);
+  long.resolve(1);
+  await turn();
+  const quick = s.work({ type: 'detect', request: { on: 'all' } }, async () => 1, undefined, () => { stops++; });
+  await quick;
+  await turn();
+  void s.work({ type: 'mesh' }, async () => {});
+  await turn();
+  assert.deepEqual([stops, other], [2, 0]);
+  // An export: nothing takes its place (meshing again refused); a model the page opens all the same ends it.
+  const file = held<void>();
+  void s.work({ type: 'export', request: {} }, () => file.promise);
+  const exporting = s.shared.work!.id;
+  assert.equal(code(s.work({ type: 'mesh' }, async () => { ran++; })), 'session.busy');
+  assert.equal(ran, 0);
+  s.opened({ name: 'b' }, []);
+  assert.deepEqual(ends().filter(([w]) => w === exporting), [[exporting, 'cancelled']]);
+  assert.equal(s.shared.work, undefined);
+  assert.deepEqual(s.shared.source, { load: 2 });
+  file.resolve();
+  await turn();
+  assert.equal(ends().filter(([w]) => w === exporting).length, 1);
+});
