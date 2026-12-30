@@ -1281,3 +1281,24 @@ TEST_CASE("cr10Corners: two uses crossing just before their junction (a vertex o
     for (int f = 0; f < c.faces(); f++) CHECK_EQ(pc.edges().face(f).cornersCut, 0);
   }
 }
+
+TEST_CASE("a lens at a pole in real data (ftcPoleLens: ftc-23511 #154181's #840180, its loop of two one-chord edges "
+  "within the tolerance of its pole): split as the edges are made, so the faces' criteria read a loop of four points; "
+  "every face meshed, #840180 fanned under the tolerance") {
+  cadgeom::Model m = load("ftcPoleLens");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  PartMesher pm(m, o);
+  const uint32_t* id = m.u32(CBR_FACE_ID);
+  int lens = -1;
+  for (int f = 0; f < m.faces(); f++) {
+    const FaceMesh& fm = pm.face(f);
+    if (fm.status != cadgeom::Status::ok)
+      std::printf("  ftcPoleLens #%u: %s (%s)\n", id[f], fm.cause.c_str(), causeName(fm.code));
+    CHECK(fm.status == cadgeom::Status::ok);
+    if (id[f] == 840180) lens = f;
+  }
+  REQUIRE(lens >= 0);
+  CHECK(pm.face(lens).fannedUnderTolerance);
+}
