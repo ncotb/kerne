@@ -4655,6 +4655,11 @@ export const poleVertex = (): BrepBuilder => cut('firetherm-pole-vertex.cbr');
  */
 export const poleRunFtc = (): BrepBuilder => cut('ftc-pole-run.cbr');
 /**
+ * ftc-23511-decode's #154181 B-spline #840180 with every face sharing an edge with it, healed: a loop of two edges,
+ * each one chord, all of it within the part's tolerance of the surface's collapsed row (its pole).
+ */
+export const ftcPoleLens = (): BrepBuilder => cut('ftc-pole-lens.cbr');
+/**
  * race-car's #173136 torus #1078955 (its apex row a pole) with its neighbours, healed: two edges' samples at one
  * (u, v) on the row, 5e-5 mm apart in 3D.
  */
@@ -4947,7 +4952,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   curlCut, pinchCut, ribbonCut, retryBoundaryCut, looseEdgesCut, oneLooseEdgeCut, seamEdgePairCut, junctionCuspCut,
   junctionCuspReversed,
   junctionCuspFaceTolerance, looseFaceCut, crossingMendedLmp1, crossingMendedVw, lmp1Slivers, slitCut, poleLoopsCut,
-  spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, poleRunFtc,
+  spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, poleRunFtc, ftcPoleLens,
   poleRunTori, poleRunToriFar, poleRunToriTurned, poleRunToriHalf, poleRunSphere, widthStrip, widthCylinder,
   seamTurnOver,
   seamTurnUnder, seamTurnClosingOver, seamTurnClosingUnder,
