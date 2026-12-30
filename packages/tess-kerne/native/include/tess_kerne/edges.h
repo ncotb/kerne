@@ -335,6 +335,8 @@ struct FaceBoundary {
    * segment moved just off the line to the face's side, within the tolerance, crossing nothing.
    */
   int foldsRepaired = 0;
+  /** Corners cut where the two uses at a junction cross just before it (EdgeMesh's cutCorners, edges.cpp). */
+  int cornersCut = 0;
   /**
    * How far its edges lie off its surface, the worst by its multiple of `offSurfaceWithin`: a use's curve from the
    * surface where it is placed (a given p-curve's points, a projection's feet), or the tolerance healing grew an edge

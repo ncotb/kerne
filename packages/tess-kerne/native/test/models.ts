@@ -4635,6 +4635,13 @@ export const poleVertex = (): BrepBuilder => cut('firetherm-pole-vertex.cbr');
  */
 export const poleRunFtc = (): BrepBuilder => cut('ftc-pole-run.cbr');
 /**
+ * cr10-printer's #164215, healed (24 faces): B-spline patches whose vertices lie up to 0.0185 mm off their corners,
+ * #185875, #210185 and #74088 with two uses crossing just before their junction in (u, v); and #3654, whose edge
+ * #385572's 3D curve overruns its surface's corner (1, 1) by 0.009 mm within its tolerance, its given p-curve along
+ * u = 1 into the corner, its points past the corner with feet on one side of it or the other.
+ */
+export const cr10Corners = (): BrepBuilder => cut('cr10-corners.cbr');
+/**
  * race-car's #173136 torus #1078955 (its apex row a pole) with its neighbours, healed: two edges' samples at one
  * (u, v) on the row, 5e-5 mm apart in 3D.
  */
@@ -4927,7 +4934,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   curlCut, pinchCut, ribbonCut, retryBoundaryCut, looseEdgesCut, oneLooseEdgeCut, seamEdgePairCut, junctionCuspCut,
   junctionCuspReversed,
   junctionCuspFaceTolerance, looseFaceCut, crossingMendedLmp1, crossingMendedVw, lmp1Slivers, slitCut, poleLoopsCut,
-  spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, poleRunFtc,
+  spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, poleRunFtc, cr10Corners,
   poleRunTori, poleRunToriFar, poleRunToriTurned, poleRunToriHalf, poleRunSphere, widthStrip, widthCylinder,
   seamTurnOver,
   seamTurnUnder, seamTurnClosingOver, seamTurnClosingUnder,

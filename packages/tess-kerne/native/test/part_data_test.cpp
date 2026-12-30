@@ -1214,3 +1214,70 @@ TEST_CASE("a face narrower than the part's tolerance zipped between two sides of
     CHECK(ok);
   }
 }
+
+TEST_CASE("cr10Corners: two uses crossing just before their junction (a vertex off its surface's corner) cut at the "
+  "crossing; a given p-curve's feet past a corner kept only in the use's order; every face meshed, the part "
+  "watertight but for the gap face #3654's own crack and the cut faces' dropped samples, under 0.01 mm wide; corners "
+  "cut only where uses cross") {
+  cadgeom::Model m = load("cr10Corners");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  PartMesher pm(m, o);
+  const uint32_t* id = m.u32(CBR_FACE_ID);
+  // (The three faces whose uses cross at a corner; #3654's edge overruns its corner, folding without the order rule.)
+  const std::set<uint32_t> corners = {185875, 210185, 74088};
+  for (int f = 0; f < m.faces(); f++) {
+    const FaceMesh& fm = pm.face(f);
+    const FaceBoundary fb = pm.edges().face(f);
+    if (fm.status != cadgeom::Status::ok || (fb.cornersCut > 0) != (corners.count(id[f]) > 0))
+      std::printf("  cr10Corners #%u: status %d (%s), corners cut %d\n", id[f], static_cast<int>(fm.status),
+        fm.cause.c_str(), fb.cornersCut);
+    CHECK(fm.status == cadgeom::Status::ok);
+    CHECK_EQ(fb.cornersCut > 0, corners.count(id[f]) > 0);
+  }
+  // Watertight but along the gap face #3654's own edges, where its crack stays, and the edges of the faces cut, whose
+  // dropped samples their triangles span: every sample of those edges, in each of their faces, within kCrack of that
+  // face's triangles' sides (the crack measured 4.65 um wide, the dropped samples 7.5 to 8.4 um off the new chords).
+  constexpr double kCrack = 0.01;
+  std::set<int> open;
+  for (int f = 0; f < m.faces(); f++)
+    if (id[f] == 3654 || pm.edges().face(f).cornersCut > 0) open.insert(f);
+  REQUIRE(open.size() == 4);
+  std::set<int> crack;
+  for (auto& [e, fs] : edgeFaces(m))
+    for (int f : fs)
+      if (open.count(f)) crack.insert(e);
+  CHECK_EQ(sharedEdges(m, pm, "cr10Corners", crack), 0);
+  auto toSegment = [](const Vec3& p, const Vec3& a, const Vec3& b) {
+    const Vec3 ab = b - a;
+    const double l = cadgeom::dot(ab, ab);
+    const double t = l > 0 ? std::clamp(cadgeom::dot(p - a, ab) / l, 0.0, 1.0) : 0.0;
+    return cadgeom::norm(p - (a + ab * t));
+  };
+  const std::map<int, std::vector<int>> byEdge = edgeFaces(m);
+  for (int e : crack) {
+    double widest = 0;
+    for (int f : byEdge.at(e)) {
+      const FaceMesh& fm = pm.face(f);
+      for (const Vec3& q : pm.edges().edge(e).points) {
+        double near = 1e300;
+        for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3)
+          for (int k = 0; k < 3; k++) {
+            const Vec3& a = fm.points[fm.triangles[t + k]];
+            near = std::min(near, toSegment(q, a, fm.points[fm.triangles[t + (k + 1) % 3]]));
+          }
+        widest = std::max(widest, near);
+      }
+    }
+    if (widest > kCrack) std::printf("  cr10Corners: edge %d %g mm from its faces' triangles\n", e, widest);
+    CHECK(widest <= kCrack);
+  }
+  // No change where no uses cross: none cut on a cube, a sphere's cap and its rest, a band.
+  for (const char* name : {"cube", "cap", "capRest", "sphereBelt"}) {
+    cadgeom::Model c = load(name);
+    REQUIRE(c.ok());
+    PartMesher pc(c, o);
+    for (int f = 0; f < c.faces(); f++) CHECK_EQ(pc.edges().face(f).cornersCut, 0);
+  }
+}
