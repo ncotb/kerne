@@ -26,3 +26,8 @@ test('no finite vertex: size 0 and the part tolerance the uncertainty or its def
   assert.equal(none.part, 1e-5);
   assert.equal(tolerances(rows([NaN, NaN, NaN], 0.01)).part, 0.01);
 });
+
+test('an uncertainty of 0 or below is none: the part tolerance its default, as tolerance.cpp has it', () => {
+  for (const u of [0, -1, -0, NaN, Infinity]) assert.equal(tolerances(rows([0, 0, 0, 1, 0, 0], u)).part, 1e-5, `${u}`);
+  assert.equal(tolerances(rows([0, 0, 0, 1, 0, 0], 2e-5)).part, 2e-5);
+});
