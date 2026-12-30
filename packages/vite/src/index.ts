@@ -15,6 +15,18 @@ export const KERNE_PACKAGES = ['3mf-export', '3mf-import', 'cad-brep', 'cad-geom
   'tess-cache', 'tess-kerne', 'kerne-pipeline', 'kerne-session', 'kerne-workers']
   .map((p) => `@ncotb/${p}`);
 
+/**
+ * Leaves the packages' Node-API bindings (`dist/<name>-<platform>-<arch>.node`) out of a build: Vite takes every file
+ * a package's `new URL(`../dist/<name>-${platform}-${arch}.node`, import.meta.url)` could name as an asset, megabytes
+ * per platform built on the host, and only Node loads one.
+ */
+export const noBindings = (): Plugin => ({
+  name: 'kerne-no-bindings',
+  generateBundle(_, bundle) {
+    for (const file of Object.keys(bundle)) if (file.endsWith('.node')) delete bundle[file];
+  },
+});
+
 const NO_NODE = path.join(import.meta.dirname, `no-node.${import.meta.filename.endsWith('.ts') ? 'ts' : 'js'}`);
 
 /**
@@ -37,10 +49,10 @@ export const jsonImports = (): Plugin => ({
  * modules with them only from file: URLs, which a page never has); module workers (the pools' and the apps' workers
  * import modules); kerne's packages kept out of the dev server's dependency pre-bundling (it moves their code, and the
  * `new URL(..., import.meta.url)` that finds each worker and WebAssembly module beside it breaks); JSON imports
- * (`jsonImports`); an ES2023 build.
+ * (`jsonImports`); an ES2023 build; the packages' Node-API bindings left out of a build (`noBindings`).
  */
 export function kerne(): Plugin[] {
-  return [jsonImports(), {
+  return [jsonImports(), noBindings(), {
     name: 'kerne-config',
     config: () => ({
       resolve: { alias: [{ find: /^node:(fs|fs\/promises|path)$/, replacement: NO_NODE }] },

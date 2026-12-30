@@ -42,7 +42,7 @@ export default defineConfig({
 });
 ```
 
-`kerne()` stubs `node:fs` and `node:path` for the browser, makes workers modules, keeps kerne's packages out of the dev server's pre-bundling (which breaks how they find their workers and WebAssembly modules) and handles their JSON imports; `kerneWorkbox` precaches the WebAssembly modules for offline use; `licenses()` writes a build's `licenses.md`.
+`kerne()` stubs `node:fs` and `node:path` for the browser, makes workers modules, keeps kerne's packages out of the dev server's pre-bundling (which breaks how they find their workers and WebAssembly modules) handles their JSON imports and leaves their Node-API bindings, which only Node loads, out of a build; `kerneWorkbox` precaches the WebAssembly modules for offline use; `licenses()` writes a build's `licenses.md`.
 
 ### The API
 
