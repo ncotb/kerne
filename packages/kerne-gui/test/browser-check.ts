@@ -16162,6 +16162,10 @@ if (staticServer) {
     const draco = assets.filter((f) => f.startsWith('draco_'));
     expect(draco.length === 2 && draco.some((f) => /^draco_decoder_gltf-.*\.wasm$/.test(f)) &&
       draco.some((f) => /^draco_encoder-.*\.wasm$/.test(f)), `Draco's files: ${draco}`);
+    // (Only Node loads a package's binding: a build holds none, while it does hold the modules beside them.)
+    const all = fs.readdirSync(dist, { recursive: true }) as string[];
+    expect(!all.some((f) => f.endsWith('.node')) && assets.some((f) => /^tess_kerne-.*\.wasm$/.test(f)),
+      `no Node bindings in a build: ${all.filter((f) => f.endsWith('.node'))}`);
     const licenses = fs.readFileSync(path.join(dist, 'licenses.md'), 'utf8');
     expect(['### three - 0.186.1 (MIT)', '### @headless-tree/core', '`@gltf-transform/core`', 'draco3dgltf',
       'meshoptimizer', 'Open CASCADE exception (version 1.0)', 'NVIDIA CORPORATION', 'Apache License',
