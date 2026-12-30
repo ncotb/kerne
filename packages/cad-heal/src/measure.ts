@@ -19,8 +19,8 @@ export function spaced(t0: number, t1: number, n: number): number[] {
   return Array.from({ length: n }, (_, i) => i === n - 1 ? t1 : t0 + (t1 - t0) * i / (n - 1));
 }
 
-/** tolerance.h's rule: the largest of the part's uncertainty (1e-5 mm where it gives none), the row's own and 1e-9 x
- * the part's size (its vertices' box diagonal, those with a non-finite coordinate left out). */
+/** tolerance.h's rule: the largest of the part's uncertainty (1e-5 mm where it gives none, or none above 0), the row's
+ * own and 1e-9 x the part's size (its vertices' box diagonal, those with a non-finite coordinate left out). */
 export function tolerances(d: Pick<BrepData, 'part'> & { vertex: Pick<BrepData['vertex'], 'point' | 'tolerance'>;
   edge: Pick<BrepData['edge'], 'tolerance'> }) {
   const p = d.vertex.point, nv = p.length / 3;
@@ -36,7 +36,8 @@ export function tolerances(d: Pick<BrepData, 'part'> & { vertex: Pick<BrepData['
     any = true;
   }
   const size = any ? Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) : 0;
-  const unc = d.part.uncertainty[0]!, part = Math.max(Number.isFinite(unc) ? unc : 1e-5, 1e-9 * size);
+  const unc = d.part.uncertainty[0]!, part = Math.max(Number.isFinite(unc) && unc > 0 ? unc : 1e-5,
+    1e-9 * size);
   const widen = (t: number) => Number.isFinite(t) && t > part ? t : part;
   return { part, size, lo, hi, edge: (e: number) => widen(d.edge.tolerance[e]!),
     vertex: (v: number) => widen(d.vertex.tolerance[v]!) };

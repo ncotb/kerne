@@ -26,7 +26,7 @@ import { type BrepData, decode, LOOP_KIND, ORIENTATION, rowCount } from '@ncotb/
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
 import { type FaceMeasure, JUDGE_PROJECT, JUDGE_REL_TOL, Oracle, type OracleModule } from '@ncotb/cad-oracle';
 import type { FaceLeftWhy } from '@ncotb/cad-scene';
-import { spaced } from '../measure.ts';
+import { spaced, tolerances } from '../measure.ts';
 import { Topo } from './coincident.ts';
 import { flipSenses, turnFaces } from './shells.ts';
 import type { RowsFrom } from './touch.ts';
@@ -53,12 +53,13 @@ const OFF = 10;
 /**
  * The winding of face f's loops round the surface's period P (in periods), or undefined where it can't be told (not
  * closed exactly one way, a use not evaluated, or its (u, v) off its edge: a p-curve in another parameter than its
- * edge's, which pcurveReparam mends later).
+ * edge's, which pcurveReparam mends later). `part`: the part's tolerance (tolerances'), given by a caller asking of
+ * many faces, as it visits every vertex.
  */
-export function faceWinding(g: Geometry, d: BrepData, f: number): { w: number; period: number; poles: number }
-  | undefined {
-  const s = d.face.surface[f]!, si = g.surfaceInfo(s), u0 = d.part.uncertainty[0]!;
-  const fi = g.faceInfo(f), tol = Math.max(Number.isFinite(u0) && u0 > 0 ? u0 : 1e-6,
+export function faceWinding(g: Geometry, d: BrepData, f: number, part = tolerances(d).part):
+  { w: number; period: number; poles: number } | undefined {
+  const s = d.face.surface[f]!, si = g.surfaceInfo(s);
+  const fi = g.faceInfo(f), tol = Math.max(part,
     fi.status === 'ok' && Number.isFinite(fi.placedError) ? fi.placedError : 0);
   if (si.status !== 'ok' || (si.uPeriod > 0) === (si.vPeriod > 0)) return undefined;
   // (c: the periodic coordinate; o: the other.)
@@ -131,10 +132,12 @@ export function senseLoops(module: GeomModule, d: BrepData): SenseResult | undef
     uses.set(e, [...uses.get(e) ?? [], k]);
   }
   let failing: { f: number; w: number }[] = [];
+  // (The part's tolerance once: tolerances visits every vertex.)
+  const part = tolerances(d).part;
   {
     using g = new Geometry(module, new Uint8Array(d.buffer));
     for (let f = 0; f < faces; f++) {
-      const x = faceWinding(g, d, f);
+      const x = faceWinding(g, d, f, part);
       if (x && !bounds(x)) {
         failing.push({ f, w: x.w });
       }
@@ -158,7 +161,7 @@ export function senseLoops(module: GeomModule, d: BrepData): SenseResult | undef
     const pass = cands.filter((e) => {
       const m = turned(new Topo(d), e).write().model;
       using g = new Geometry(module, new Uint8Array(m.buffer));
-      const x = faceWinding(g, m, f);
+      const x = faceWinding(g, m, f, part);
       return !!x && bounds(x);
     });
     const id = d.face.id[f]!;
