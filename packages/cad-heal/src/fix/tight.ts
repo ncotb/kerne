@@ -39,7 +39,7 @@ export interface Tight {
  * terms' magnitudes (what its rounding scales with); the area NaN where, unwrapped, it doesn't close (a loop winding a
  * period, whose area means nothing here).
  */
-function uvArea(uv: Float64Array | number[], pu: number, pv: number): { area: number; magnitude: number } {
+export function uvArea(uv: Float64Array | number[], pu: number, pv: number): { area: number; magnitude: number } {
   const n = uv.length / 2;
   let a = 0, mag = 0, pu0 = uv[0]!, pv0 = uv[1]!;
   const unwrap = (x: number, prev: number, p: number) => p > 0 ? x - p * Math.round((x - prev) / p) : x;
