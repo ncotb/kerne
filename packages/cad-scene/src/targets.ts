@@ -350,7 +350,14 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
     return { class: byRatio(L[which], value / limit), value, limit, ratio: value / limit,
       ...(code === CHECK.sampled ? { sampled: true } : {}), ...(code === CHECK.bounded ? { bounded: true } : {}) };
   };
-  const tol = r('tolerance');
+  let tol = r('tolerance');
+  // (SCRATCH O4, under env KERNE_O4: the face's limit raised to its edges' records' tolerances, as healed, the whole
+  // face so scoped.)
+  if ((globalThis as any).process?.env?.KERNE_O4 && records.edges)
+    for (const e of byFace.get(records.entityId[k]!) ?? []) {
+      const t = records.edges.tolerance[e]!;
+      if (Number.isFinite(t) && !(t <= tol)) tol = t;
+    }
   c['crit-distance'] = check('crit-distance', r('deflectionCheck'), r('maxSurfaceDeflectionMillimeters'),
     Math.max(ctx.linearDeflection, Number.isFinite(tol) ? tol : 0));
   // crit-edge-distance: the face's edges' polylines against their 3D curves.

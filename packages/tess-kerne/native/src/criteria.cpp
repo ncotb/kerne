@@ -33,6 +33,7 @@
 #include "cad_geom/tolerance.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -692,8 +693,11 @@ private:
 
   /** A corner on a boundary point (setBoundaryPoints) more than the deflection off the surface's point there. */
   bool offBoundary(const Vec2 t[3], const Vec3 p[3]) const {
+    // (SCRATCH O4: past the larger of the deflection and the point's tolerance.)
+    static const bool o4 = std::getenv("KERNE_O4") != nullptr;
     for (int i = 0; i < 3; i++)
-      if (const Vec3* b = boundaryAt(t[i]); b && norm(*b - p[i]) > d_.linear) return true;
+      if (const KeyedPoint* b = ownAt(t[i]); b && norm(b->p - p[i]) > (o4 ? std::fmax(d_.linear, b->tolerance)
+        : d_.linear)) return true;
     return false;
   }
 
@@ -718,11 +722,18 @@ private:
    */
   double deviationLimit(const Vec2 t[3], const Vec3 p[3]) const {
     if (boundary_.empty()) return d_.linear;
-    double g = 0;
+    double g = 0, w = within_;
+    // (SCRATCH O4, under env KERNE_O4: a triangle with a corner on the boundary may have its output facet within
+    // the largest of those corners' tolerances (the edge's, at an end its vertex's, as healed) less their gap.)
+    static const bool o4 = std::getenv("KERNE_O4") != nullptr;
     for (int i = 0; i < 3; i++) {
-      if (const Vec3* b = boundaryAt(t[i])) g = std::fmax(g, norm(*b - p[i]));
+      if (const KeyedPoint* b = ownAt(t[i])) {
+        g = std::fmax(g, norm(b->p - p[i]));
+        if (o4) w = std::fmax(w, b->tolerance);
+      }
     }
-    return g < within_ ? std::fmin(d_.linear, within_ - g) : d_.linear;
+    const double today = g < within_ ? std::fmin(d_.linear, within_ - g) : d_.linear;
+    return o4 && g < w ? std::fmax(today, w - g) : today;
   }
 
   /** The deviation within its limit (Refusal::none), in closed form, bounded or sampled, as the surface allows. */

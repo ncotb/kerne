@@ -12,6 +12,7 @@
 #include "cad_analysis.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <functional>
 #include <cmath>
 #include <map>
@@ -3645,7 +3646,9 @@ struct EdgeMesh::Impl {
       }
       for (int j = 0; j < m.loopCount(l); j++) {
         const int c = m.loopFirst(l) + j, e = m.coedgeEdge(c);
-        if (coedges[c].offSurface > 0) off(coedges[c].offSurface, 0, e, -1);
+        // (SCRATCH O4, under env KERNE_O4: a use's curve off the surface judged by its edge's tolerance, as healed.)
+        if (coedges[c].offSurface > 0)
+          off(coedges[c].offSurface, std::getenv("KERNE_O4") ? tols.edge(e) : 0, e, -1);
         if (e < static_cast<int>(edgePast.size()) && !edgePast[e].empty()) off(edgePastTo[e], edgePastFrom[e], e, -1);
         for (int vx : {m.edgeStart(e), m.edgeEnd(e)})
           if (vx >= 0 && vx < static_cast<int>(vertexPast.size()) && !vertexPast[vx].empty())
