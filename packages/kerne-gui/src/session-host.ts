@@ -4,10 +4,12 @@
 // undone too. Loading is the viewer's own doing: each model it shows is told to the session as an open whose scene
 // has come, and an undo or a redo of an open asks the page (an `opened` event marked `undone`) to open that source
 // again, its scene told with `reopened`. Sources are kept here by number for as long as the session can still open
-// them. The first open isn't undone: the page has no empty state to go back to.
+// them. The first open isn't undone: the page has no empty state to go back to. Meshing again, a detection run and an
+// export are the session's work as a server's are (`work`): asked by a command, which the session refuses or lets
+// take other work's place by its own rules, done by the page, and ended in the session as the page's doing ends.
 
-import { type Accepted, isRefused, sameJson, Session, type Command, type Json, type OverrideChange, type SessionEvent,
-  type Shared } from '@ncotb/kerne-session';
+import { type Accepted, isRefused, sameJson, Session, type Command, type HostRefusal, type Json, type Outcome,
+  type OverrideChange, type Refusal, type SessionEvent, type Shared } from '@ncotb/kerne-session';
 
 const LOCAL = 'page';
 
@@ -19,7 +21,9 @@ export class LocalSession<S extends object> {
   private readonly kept = new Map<number, S>();
   private readonly numbers = new WeakMap<S, number>();
   /** The work under way: an open's, until its scene is told. */
-  private work: number | undefined;
+  private openWork: number | undefined;
+  /** How the page stops each work of its own that's under way (work's `stop`). */
+  private readonly stops = new Map<number, () => void>();
   /** Each event, as the session applies it: in order, within the `send` or `opened` that caused it. */
   onEvent?: (ev: SessionEvent) => void;
 
@@ -39,12 +43,47 @@ export class LocalSession<S extends object> {
   }
 
   /** What a command gave: the work it started kept, its events told, the sources no longer reachable let go. */
+  private stopped(r: Accepted): void {
+    for (const e of r.effects) {
+      if (!('stop' in e)) continue;
+      const stop = this.stops.get(e.stop);
+      this.stops.delete(e.stop);
+      stop?.();
+    }
+  }
+
   private took(r: Accepted): void {
+    this.stopped(r);
     // (A work stopped needs no forgetting: the session takes nothing more of it.)
-    for (const e of r.effects) if ('start' in e) this.work = e.start;
+    for (const e of r.effects) if ('start' in e) this.openWork = e.start;
     this.tell(r.events);
     const still = new Set(this.session.sources().map((x) => (x as { load: number }).load));
     for (const n of [...this.kept.keys()]) if (!still.has(n)) this.kept.delete(n);
+  }
+
+  /**
+   * Work of the page's own asked of the session (a `mesh`, `detect` or `export` command) and done here by `run`,
+   * which starts once the session has begun it: the work ends in the session as `run` settles (failed where it
+   * rejects; else done, or what `outcome` makes of its result), unless other work took its place meanwhile, when
+   * `stop` is called for the page to stop its doing. The refusal, where the session refuses it (other work under
+   * way that nothing takes the place of): `run` isn't called.
+   */
+  work<T>(cmd: Extract<Command, { type: 'mesh' | 'detect' | 'export' }>, run: () => Promise<T>,
+    outcome: (result: T) => Outcome = () => 'done', stop?: () => void): Promise<T> | Refusal | HostRefusal {
+    const r = this.session.command(LOCAL, cmd);
+    if (isRefused(r)) return r;
+    const started = r.effects.find((e) => 'start' in e);
+    this.stopped(r);
+    this.tell(r.events);
+    const done = run();
+    if (started && 'start' in started) {
+      const work = started.start;
+      if (stop) this.stops.set(work, stop);
+      void done.catch(() => {}).then(() => this.stops.delete(work));
+      done.then((result) => this.tell(this.session.end(work, outcome(result))),
+        () => this.tell(this.session.end(work, 'failed')));
+    }
+    return done;
   }
 
   /** A command sent: its events told before this returns; false where it's refused. */
@@ -62,9 +101,9 @@ export class LocalSession<S extends object> {
 
   /** The scene of the open under way has come, with the overrides it starts with: its work done. */
   private scene(overrides: OverrideChange[]): void {
-    const work = this.work;
+    const work = this.openWork;
     if (work === undefined) return;
-    this.work = undefined;
+    this.openWork = undefined;
     this.tell(this.session.report(work, { type: 'scene', overrides }));
     this.tell(this.session.end(work, 'done'));
   }
@@ -86,6 +125,9 @@ export class LocalSession<S extends object> {
     let n = this.numbers.get(source);
     if (n === undefined) this.numbers.set(source, n = ++this.loads);
     this.kept.set(n, source);
+    // (The page has opened it, whatever the session would say of an export under way: that work is over.)
+    const w = this.session.shared.work;
+    if (w?.kind === 'export') this.tell(this.session.end(w.id, 'cancelled'));
     if (this.send({ type: 'open', source: { load: n } })) this.scene(overrides);
   }
 
@@ -99,9 +141,9 @@ export class LocalSession<S extends object> {
 
   /** The open under way gave no model. */
   failed(): void {
-    const work = this.work;
+    const work = this.openWork;
     if (work === undefined) return;
-    this.work = undefined;
+    this.openWork = undefined;
     this.tell(this.session.end(work, 'failed'));
   }
 }
