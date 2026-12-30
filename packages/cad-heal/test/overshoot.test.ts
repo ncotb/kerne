@@ -93,6 +93,37 @@ test('trimOvershoot: one edge through the other\'s end (a T) trimmed alone, to t
   near(m.edge.range[2 * b]!, 0.2, 1e-9, 'B\'s start');
 });
 
+test('trimOvershoot: a T trimmed alike whichever of its two edges comes first at the vertex', () => {
+  // B (x = -o) runs on past A's end (-o, 0): B trimmed to start there, at its parameter o, A as it is, the vertex
+  // moved there. Forward A comes first at V and runs into B; reversed B comes first, and A's end is the crossing.
+  // (B as long as A, and a B of 5, shorter than A's parameter at the crossing.)
+  const o = 0.2;
+  for (const [reverse, qy] of [[false, 10], [true, 10], [false, 5], [true, 5]] as const) {
+    const what = `${reverse ? 'reversed' : 'forward'}, B to y = ${qy}`;
+    const r = trimOvershoots(module, overshoot(o, { b: 'throughEnd', reverse, qy }));
+    assert.equal(r?.trimmed.length, 1, what);
+    const t = r!.trimmed[0]!, m = r!.model, v = row(m.vertex.id, 21), a = row(m.edge.id, 11), b = row(m.edge.id, 12);
+    assert.deepEqual([...t.edges].sort(), [11, 12], `${what}: the pair`);
+    near(Math.max(t.tails[0], t.tails[1]), o, 1e-9, `${what}: the trimmed tail`);
+    assert.ok(Math.min(t.tails[0], t.tails[1]) < 1e-9, `${what}: the other tail ${t.tails}`);
+    near(m.vertex.point[3 * v]!, -o, 1e-9, `${what}: x`), near(m.vertex.point[3 * v + 1]!, 0, 1e-9, `${what}: y`);
+    near(m.edge.range[2 * a]!, 0, 1e-9, `${what}: A's start`);
+    near(m.edge.range[2 * a + 1]!, 10 + o, 1e-9, `${what}: A's end`);
+    near(m.edge.range[2 * b]!, o, 1e-9, `${what}: B's start`);
+    near(m.edge.range[2 * b + 1]!, qy + o, 1e-9, `${what}: B's end`);
+  }
+});
+
+test('trimOvershoot: a T whose edge passes the other\'s end off it by more than the uncertainty left, in either order',
+  () => {
+    // B 2e-6 above A's end (the uncertainty 1e-6); a control at 5e-7.
+    for (const reverse of [false, true]) {
+      const d = (lift: number) => overshoot(0.2, { b: 'throughEnd', lift, reverse });
+      assert.equal(trimOvershoots(module, d(2e-6)), undefined, `${reverse}`);
+      assert.equal(trimOvershoots(module, d(5e-7))?.trimmed.length, 1, `control ${reverse}`);
+    }
+  });
+
 test('trimOvershoot: none where the tails are within the uncertainty, the curves end together, the crossing is '
   + 'past the vertex\'s tolerance, or another edge at the vertex ends past its own of it', () => {
   assert.equal(trimOvershoots(module, overshoot(5e-7)), undefined, 'tails within');
