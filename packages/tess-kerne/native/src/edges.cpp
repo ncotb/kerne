@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <thread>
 // edges.h: every model edge sampled by refining its smooth spans (the curve's breaks) until each span's bounds meet
 // the criteria (a span s long in parameter strays at most s^2 max |C''| / 8 from its chord and is at most s max |C'|
 // long); its uses' (u, v) through their p-curves at the same parameters, else by inverting each point onto the
@@ -605,7 +607,9 @@ struct EdgeMesh::Impl {
    */
   bool farOff(int e) const {
     if (e < static_cast<int>(edgePast.size()) && !edgePast[e].empty()) return true;
-    const double limit = offSurfaceLimit(tols.edge(e), o.deflection);
+    // (SCRATCH O5, under env KERNE_O5: frozen past 10 x the deflection off, whatever its tolerance.)
+    static const bool o5 = std::getenv("KERNE_O5") != nullptr;
+    const double limit = o5 && o.deflection > 0 ? 10 * o.deflection : offSurfaceLimit(tols.edge(e), o.deflection);
     for (int c : edges[e].coedges)
       if (coedges[c].offSurface > limit) return true;
     return false;
@@ -4026,6 +4030,33 @@ EdgeMesh::EdgeMesh(const Model& model, const EdgeOptions& options, const std::ve
   }
   for (int f = 0; f < m.faces(); f++)
     if (I.faces[f].s) I.makeCut(f);
+  // (SCRATCH O5 reach, under env KERNE_O5DUMP: one write per part, its first face id and counts, then each model
+  // edge whose freeze differs between today's limit and 10 x the deflection, with its largest use's offSurface.)
+  if (std::getenv("KERNE_O5DUMP") && options.deflection > 0) {
+    const uint32_t* fid = m.u32(CBR_FACE_ID);
+    const uint32_t* eid = m.u32(CBR_EDGE_ID);
+    const size_t th = std::hash<std::thread::id>()(std::this_thread::get_id()) % 1000000007;
+    std::string out;
+    char buf[512];
+    std::snprintf(buf, sizeof buf, "O5P %zu %d %d %u\n", th, m.faces(), I.nModel, m.faces() ? fid[0] : 0u);
+    out += buf;
+    for (int e = 0; e < I.nModel; e++) {
+      double off = 0;
+      for (int c : I.edges[e].coedges) off = std::max(off, I.coedges[c].offSurface);
+      const bool past = e < static_cast<int>(I.edgePast.size()) && !I.edgePast[e].empty();
+      const bool now = past || off > offSurfaceLimit(I.tols.edge(e), options.deflection);
+      const bool o5 = past || off > 10 * options.deflection;
+      if (now == o5) continue;
+      std::snprintf(buf, sizeof buf, "O5E %zu %u %.9g %.9g %d", th, eid[e], off, I.tols.edge(e), o5 ? 1 : 0);
+      out += buf;
+      for (int c : I.edges[e].coedges) {
+        std::snprintf(buf, sizeof buf, " %u", fid[I.coedges[c].face]);
+        out += buf;
+      }
+      out += "\n";
+    }
+    std::fwrite(out.data(), 1, out.size(), stderr);
+  }
 }
 
 EdgeMesh::~EdgeMesh() { delete impl_; }

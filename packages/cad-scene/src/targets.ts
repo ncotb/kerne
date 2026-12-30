@@ -353,7 +353,7 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
   let tol = r('tolerance');
   // (SCRATCH O4, under env KERNE_O4: the face's limit raised to its edges' records' tolerances, as healed, the whole
   // face so scoped.)
-  if ((globalThis as any).process?.env?.KERNE_O4 && records.edges)
+  if (((globalThis as any).process?.env?.KERNE_O4 || (globalThis as any).process?.env?.KERNE_O5) && records.edges)
     for (const e of byFace.get(records.entityId[k]!) ?? []) {
       const t = records.edges.tolerance[e]!;
       if (Number.isFinite(t) && !(t <= tol)) tol = t;
