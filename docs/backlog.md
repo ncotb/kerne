@@ -8,6 +8,7 @@ Contents:
 * [Each package's](#each-packages)
 * [Formats](#formats)
 * [Geometry and tessellation](#geometry-and-tessellation)
+* [The server and its clients](#the-server-and-its-clients)
 * [Tests and checks](#tests-and-checks)
 * [Dependencies](#dependencies)
 * [Documentation](#documentation)
@@ -36,6 +37,18 @@ The research behind these is in [`file_format_research.md`](file_format_research
 - An on-demand check for geometric self-intersection, of meshes and of B-reps (faces crossing each other or themselves), apart from meshing; meshing checks topology only (oriented manifold per closed shell).
 - Native backends for Node (the CLI and other Node consumers), beside the WebAssembly modules every host runs today: a Node-API binding over each backend's C API (the functions the WebAssembly glue calls), lifting WebAssembly's 4 GB limit on a part and and running at native speed (tess-kerne keeps about 160-190 bytes per triangle, so a part past roughly 15-20M triangles fits only natively). What it takes: prebuilt binaries per platform for npm, the WebAssembly modules the fallback where none is prebuilt; the backends in child processes rather than worker threads, since a native crash ends the process where a WebAssembly trap is caught (kerne-workers); a native OCCT build beside the WebAssembly one; the mesh cache's key naming the build, as native and WebAssembly results may differ in their last bits; the corpus checks run on both.
 - A strict mode for bit-identical results across platforms, at a cost in speed and complexity ([tess-kerne's dev notes](../packages/tess-kerne/docs/dev-notes.md): what differs and the fixes measured; [cad-geom's](../packages/cad-geom/docs/dev-notes.md)).
+
+## The server and its clients
+
+`kerne-cli serve` and the viewer as its client ([kerne-cli's README](../packages/kerne-cli/README.md), [kerne-gui's dev notes](../packages/kerne-gui/docs/dev-notes.md)).
+
+- **A client's own choice of what it looks at:** which of a part's meshes a client draws when the shared target isn't rendering, fetched on demand; and, considered with it, meshes made for one client at another profile than the shared one (coarse for a phone), the server keeping a rendering mesh per profile in use.
+- **A follow mode:** a client following another's camera, and its section, the cameras relayed by the server at a bounded rate.
+- **The server fetching a model from an address a client names:** off unless the operator turns it on with an option naming the address prefixes allowed (redirects kept inside them, the size and time bounded), as one more kind of source, the protocol otherwise unchanged. Any address at all is not wanted: a client could then have the server ask its own network.
+- **Recordings on the session's commands:** the viewer's recorder records what its user did, not the session's commands, so a server's log (`--log`) can't be replayed as a recording, nor a recording made as a client replayed against a server. With the recorder on commands, one stream would serve both.
+- **Roles and more than one session:** read-only clients, each user's selection in its own colour, other users' pointers and cameras; several sessions in one server process (today: run two servers), and sessions that outlast the process.
+- **Slow or intermittent clients,** beyond the box a lost connection puts up and the join that follows.
+- **A client's rough edges:** a page in a background tab shows a scene opened meanwhile only once it's in front; a client asking for a second edge detection run during its own first is refused (the standalone viewer replaces the first), since a cancel could stop another user's work.
 
 ## Tests and checks
 

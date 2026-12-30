@@ -17,6 +17,7 @@ Contents:
 * [What it does with files](#what-it-does-with-files)
 * [Building and deploying](#building-and-deploying)
 * [Phones, tablets and https](#phones-tablets-and-https)
+* [As a client of a server](#as-a-client-of-a-server)
 * [More](#more)
 * [License](#license)
 <!--typst-end-exclude-->
@@ -190,6 +191,27 @@ npm run build -w @ncotb/kerne-gui   # writes packages/kerne-gui/dist/ (about 17 
   ```
 
   Then on each phone or tablet, install the authority's certificate, `rootCA.pem` in the directory `mkcert -CAROOT` prints (send it by mail, AirDrop or a USB cable). **Android**: Settings, Security, Encryption and credentials, Install a certificate, CA certificate (the menu names vary by maker). **iOS and iPadOS**: open the file to download the profile, install it in Settings, General, VPN and Device Management, then turn on full trust for it in Settings, General, About, Certificate Trust Settings. If the computer's LAN address changes, make the certificate again with the new one. The `.cert` directory is ignored by git.
+
+## As a client of a server
+
+[`kerne-cli serve`](https://github.com/ncotb/kerne/blob/main/packages/kerne-cli/README.md#kerne-cli-serve-one-session-for-kerne-viewers) serves one model to any number of viewers at once: the server reads, heals, meshes and exports it, and each viewer it serves draws it and sends what its user does. Nothing is installed or chosen on the page: a viewer opened at the server's address is its client (after the server's login, where it asks one), and the same build served any other way works alone, as everywhere else in this document.
+
+```sh
+kerne-cli serve --root models                              # on this computer: http://localhost:5181/
+kerne-cli serve --root models --host 0.0.0.0 --password s  # on the network, over https, behind a password
+```
+
+What everyone connected shares, each change shown to all in the one order the server took them:
+
+- **The model:** opening one (from the server's `--root` directories, listed by **Load Demo or URL...**, or a file of this device's, uploaded to the server) opens it for everyone.
+- **The selection.**
+- **The B-rep healing and meshing settings,** and meshing again; the cache, the triangle cap and the workers are the server's own, set where it's started.
+- **Mesh edge detection:** its values and its runs.
+- **Appearance overrides made by Override Appearance... with its Shared box on** (off at first).
+
+What stays each viewer's own: the camera, sections, every other setting, and every other change of appearance (hiding, revealing, opacity, and Override Appearance... with the box off), laid over the shared ones. **Undo** takes back the newer of this viewer's own last change and the last shared one, whoever made it. **Export** is made by the server and saved by the viewer that asked, **Save Appearance** and an export of what's shown writing what this viewer shows.
+
+The work is the server's, one piece at a time: opening or meshing again replaces an opening, a meshing or a detection run under way, whoever began it, and nothing starts while an export is being made. A viewer that hears nothing from the server for a moment waits behind a **Connection lost** box, and goes on, with what the others did meanwhile, when the server is back. A viewer joining late gets the model as it stands. **About...** shows what the network took: the server's round trip and the time, files and bytes of the last model's telling.
 
 ## More
 
