@@ -1625,6 +1625,27 @@ TEST_CASE("an edge more than 10 x max(d, the part's tolerance) off its face's su
       std::printf("  %s: %zu samples, %zu after the split, %zu respaced\n", c.model, n, em.edge(arc).t.size(),
         spaced.edge(arc).t.size());
   }
+  // An edge healing grew past repair frozen whatever its distance: edgeBulgeGrown's arc, 0.5 off (within 10 x d at
+  // 0.1), split without bulgeEdgePast's analysis, not with it.
+  const tessfixtures::Analysis* a = tessfixtures::analysis("bulgeEdgePast");
+  REQUIRE(a);
+  cadgeom::Model m = load(a->model);
+  REQUIRE(m.ok());
+  for (bool past : {false, true}) {
+    EdgeOptions o;
+    o.deflection = 0.1;
+    o.angle = 7.5 * M_PI / 180;
+    if (past) o.analysis = a->data, o.analysisSize = a->size;
+    EdgeMesh em(m, o);
+    int arc = -1;
+    for (int e = 0; e < m.edges(); e++)
+      for (const Vec3& p : em.edge(e).points)
+        if (p.z > 0.1) arc = e;
+    REQUIRE(arc >= 0);
+    const size_t n = em.edge(arc).t.size();
+    REQUIRE(em.split({{arc, 0, 0.5}}) == cadgeom::Status::ok);
+    CHECK_EQ(em.edge(arc).t.size(), past ? n : n + 1);
+  }
 }
 
 TEST_CASE("respace: every span split to the faces' spacing, the samples there kept, the uses redone") {
