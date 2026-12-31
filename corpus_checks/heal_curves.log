@@ -1,8 +1,8 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 5.9; speed 6057 on 1 thread, 75564 on 18
-runner: IDLE_MS=0, the watchdog off
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.3; speed 6007 on 1 thread, 76065 on 18
+runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
 builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 517 files, 3258 B-rep parts, 86142 faces, 411866 coedges, 219234 edges with 3D curves; 78 s wall, 329 s in files; SAMPLES=17
-Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step; 13.7 s gkv311-opencascade-dataset/step/bug30790.step; 13.0 s gkv311-opencascade-dataset/step/bug25166_piston.stp; 11.2 s gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp; 11.0 s gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp; 10.9 s gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp; 9.9 s gkv311-opencascade-dataset/step/bug31711.stp; 9.7 s gkv311-opencascade-dataset/step/OCC5157.stp
+Slowest files: 78.0 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step; 13.8 s gkv311-opencascade-dataset/step/bug30790.step; 13.0 s gkv311-opencascade-dataset/step/bug25166_piston.stp; 11.2 s gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp; 11.0 s gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp; 10.8 s gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp; 9.9 s gkv311-opencascade-dataset/step/bug31711.stp; 9.7 s gkv311-opencascade-dataset/step/OCC5157.stp
 
 ## Faces by the face API's status and surface
   28166  ok (plane)
