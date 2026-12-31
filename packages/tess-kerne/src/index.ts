@@ -12,7 +12,7 @@ import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasu
   from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 40;
+const API_VERSION = 41;
 
 /** Numbers per face in the module's `reported` (tess_kerne_api.cpp's kReportedWidth). */
 const REPORTED = 7;
@@ -33,6 +33,12 @@ const check = (code: number): number => code === MEASURE.exact ? CHECK.measured 
 export const INSERTED_KINDS = ['size', 'thinness', 'refused (no kind)', 'deviation in closed form', 'deviation sampled',
   'deviation bounded', 'deviation near a pole', 'a normal against the facet', 'normals apart', 'refused (other kind)',
   'kept from the last mesh'];
+/**
+ * With countStages, the stages of the result's `kerne.stages`, in their order (part.h's Stage: each inclusive, holding
+ * the stages inside it).
+ */
+export const STAGES = ['surfaces', 'firstEdges', 'criteria', 'respace', 'poles', 'creases', 'firstMeshing', 'retries',
+  'rounds', 'split', 'remesh', 'after', 'checks', 'meshOnce', 'boundary', 'mesh2'] as const;
 /** The workspace's version (package.json's; a test checks they agree). */
 export const VERSION = '0.6.0';
 /** PartOptions::elementaryStretchBudget's and freeFormStretchBudget's default, expected triangles. */
@@ -110,6 +116,7 @@ interface KerneExports {
   _tc_set_list_poles: Fn;
   _tc_set_give_projections: Fn;
   _tc_set_count_expected: Fn;
+  _tc_set_count_stages: Fn;
   _tc_set_fail_capped: Fn;
   _tc_set_develop: Fn;
   _tc_set_area_balance: Fn;
@@ -375,7 +382,7 @@ export type KerneFactory = (moduleArg: {
  * meshes.
  */
 const NOT_MESH_OPTIONS = new Set(['glue', 'wasm', 'version', 'runAs', 'native', 'countInsertions', 'countAngles',
-  'countRounds', 'listPoles', 'countExpected', 'memoryBudget', 'capCeiling']);
+  'countRounds', 'listPoles', 'countExpected', 'countStages', 'memoryBudget', 'capCeiling']);
 
 /** The point cap's ceiling where none is given (part.h's PartOptions::capCeiling), triangles. */
 const CAP_CEILING = 10_000_000;
@@ -457,6 +464,13 @@ export interface KerneInitOptions {
    * or not; the same mesh; default false.
    */
   countExpected?: boolean;
+  /**
+   * Time and count the part's meshing by stage (part.h's PartOptions::countStages) in the result's `kerne.stages`, one
+   * entry per STAGES name, in its order: its calls, milliseconds of wall time and triangles (meshOnce's and mesh2's:
+   * every mesh they made, summed). The counts are the same every run, the times the host's; the same mesh; default
+   * false.
+   */
+  countStages?: boolean;
   /**
    * Fail a face whose refinement reached its point cap (part.h's PartOptions::failCapped), and one with a triangle
    * turned against its surface (failTurnedOver); default true each. False keeps them as meshed, for measuring.
@@ -637,6 +651,7 @@ export class KerneTessellator implements Tessellator {
   private countRounds = false;
   private listPoles = false;
   private reportExpected = false;
+  private countStages = false;
   private failCapped = true;
   private byInversion = true;
   private develop = true;
@@ -689,6 +704,7 @@ export class KerneTessellator implements Tessellator {
     this.countRounds = opts.countRounds ?? false;
     this.listPoles = opts.listPoles ?? false;
     this.reportExpected = opts.countExpected ?? false;
+    this.countStages = opts.countStages ?? false;
     this.failCapped = opts.failCapped ?? true;
     this.byInversion = opts.byInversion ?? true;
     this.develop = opts.develop ?? true;
@@ -928,6 +944,11 @@ export class KerneTessellator implements Tessellator {
     if (this.countRounds && typeof diag.rounds === 'number') stats.rounds = diag.rounds;
     if (this.listPoles && Array.isArray(diag.poles)) stats.poles = diag.poles as number[];
     if (this.reportExpected && Array.isArray(diag.expected)) stats.expected = diag.expected as number[];
+    const stages = this.countStages && Array.isArray(diag.stages) ? diag.stages as number[] : [];
+    if (stages.length === 3 * STAGES.length) {
+      stats.stages = STAGES.map((stage, k) => ({ stage, calls: stages[3 * k]!, ms: stages[3 * k + 1]!,
+        triangles: stages[3 * k + 2]! }));
+    }
     result.kerne = stats;
     if (failedIds.length) {
       // (Faces without an id, 0, counted but not named.)
@@ -1108,6 +1129,7 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_list_poles(this.listPoles ? 1 : 0);
     m._tc_set_give_projections(req.measures ? 1 : 0);
     m._tc_set_count_expected(this.reportExpected ? 1 : 0);
+    m._tc_set_count_stages(this.countStages ? 1 : 0);
     m._tc_set_fail_capped(this.failCapped ? 1 : 0);
     m._tc_set_by_inversion(this.byInversion ? 1 : 0);
     m._tc_set_develop(this.develop ? 1 : 0);
