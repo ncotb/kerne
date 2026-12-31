@@ -99,7 +99,7 @@ kerne 1
 import a1 "bracket.step" size=182734 sha256=9f2c... edges=30,0.001 keep
 group g1 "Left arm"
   instantiate a2 a1.12 in root t=(0 0 50) name="arm"
-  move a3 a2.1 t=(0 10 50) r=(0 0 1 90)
+  move a3 a2.1 t=(0 10 50) r=(0 0 1 90)  # arm/clamp
   -rename a4 a1.57 "Clamp"
 end
 rollback
@@ -107,7 +107,7 @@ remove a5 a1.60
 appearance a1.57 hidden
 ```
 
-A leading `-` marks a suppressed node; the `rollback` line is the bar. Appearance overrides follow the optree as their own lines, keyed by stable names, so they too are diffed.
+A leading `-` marks a suppressed node; the `rollback` line is the bar; a `#` comment ends a line that names scene nodes, giving their tree paths for readers (written on save, never read). Appearance overrides follow the optree as their own lines, keyed by stable names, so they too are diffed.
 
 ### The file (decisions 4 and 6)
 
@@ -136,7 +136,7 @@ Each goes to the user in turn with its alternatives.
 
 1. **How the optree is evaluated. Decided: replay** over the structure with kept import fragments and checkpoints. Not taken: forward and reverse differences per operation (every type needing an inverse, and an edit in the middle running what follows again anyway); running everything again.
 2. **Unplaced definitions. Decided: legal** in the scene and shown under a Definitions section of the scene tree. Not taken: every imported part and component given a placement at the root.
-3. **References in the text:** stable names (`a1.57`, this draft), or tree paths as of that point in the optree (readable and editable by hand, broken by an earlier rename).
+3. **References in the text. Decided: stable names** (`a1.57`), each line ending in a comment giving the tree paths of the nodes it names, as of that point in the optree. The comment is written on save and ignored on reading; a rename therefore changes the comments of the lines that refer through the renamed node. Not taken: stable names alone; tree paths as the reference (broken or retargeted by an earlier rename).
 4. **The container on disk:** a text file beside a binary file; one packed file holding both; or both forms with conversion between them.
 5. **Healing and the importer's options:** parameters of `import` (this draft); a `heal` operation of its own; or left as viewer settings with the file holding unhealed models.
 6. **What "save original" means as an import option:** the source's bytes kept in the file (this draft's reading), and whether that is on by default.
