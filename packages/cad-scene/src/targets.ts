@@ -301,6 +301,21 @@ function edgeClass(records: FaceRecords, rows: readonly number[] | undefined, tr
 }
 
 /**
+ * crit-distance's limit for face row `k` of `records` at deflection `d`: max(d, the face's tolerance, the largest of
+ * its edges' tolerances, each its end vertices' too). Where healing grew an edge's or vertex's tolerance to cover a
+ * gap, the face's mesh is to close the gap within it, so the face is held to it as well. `byFace`,
+ * edgesByFace(records), where the caller asks of many faces (else made here, a pass over the edges).
+ */
+export function distanceLimit(records: FaceRecords, k: number, d: number,
+  byFace = edgesByFace(records)): number {
+  const rows = byFace?.get(records.entityId[k]!), et = records.edges?.tolerance;
+  let tol = records.tolerance[k]!;
+  if (!Number.isFinite(tol)) tol = 0;
+  if (et) for (const e of rows ?? []) if (et[e]! > tol) tol = et[e]!;
+  return Math.max(d, tol);
+}
+
+/**
  * Face row `k` of `records` classed under `target`: each criterion as the package's README.md defines it. `byFace`,
  * edgesByFace(records), where the caller classes many faces (else made here, a pass over the edges).
  */
@@ -350,15 +365,10 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
     return { class: byRatio(L[which], value / limit), value, limit, ratio: value / limit,
       ...(code === CHECK.sampled ? { sampled: true } : {}), ...(code === CHECK.bounded ? { bounded: true } : {}) };
   };
-  // crit-distance's limit: max(d, the face's tolerance, the largest of its edges' tolerances, each its end vertices'
-  // too): where healing grew an edge's or vertex's tolerance to cover a gap, the face's mesh is to close the gap
-  // within it, so the face is held to it as well.
-  const rows = byFace?.get(records.entityId[k]!), et = records.edges?.tolerance;
-  let tol = r('tolerance');
-  if (!Number.isFinite(tol)) tol = 0;
-  if (et) for (const e of rows ?? []) if (et[e]! > tol) tol = et[e]!;
+  // crit-distance's limit: distanceLimit's.
+  const rows = byFace?.get(records.entityId[k]!);
   c['crit-distance'] = check('crit-distance', r('deflectionCheck'), r('maxSurfaceDeflectionMillimeters'),
-    Math.max(ctx.linearDeflection, tol));
+    distanceLimit(records, k, ctx.linearDeflection, byFace));
   // crit-edge-distance: the face's edges' polylines against their 3D curves.
   c['crit-edge-distance'] = edgeClass(records, rows, triangles, L['crit-edge-distance'], ctx.linearDeflection);
   // (In degrees, the records' unit; the context's deflection in radians.)
