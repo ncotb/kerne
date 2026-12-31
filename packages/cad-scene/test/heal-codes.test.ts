@@ -44,15 +44,27 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.tolerancesGrown', { growths: [grow('edge', 1, 1e-9, 1.0001e-3, ['edgeTolerance']),
     grow('edge', 2, 20, 200, ['edgeTolerance'], true), grow('vertex', 3, 1, 30, ['vertexTolerance', 'pcurveEnds'],
       true), grow('edge', 4, 100, 300, ['pcurveEnds']), grow('edge', 5, 290, 310, ['edgeTolerance'])], factor: 1.1,
-  errorRatio: 5, sizeShare: 0.01, size: 900, growers }), 'tolerances grown: 4 edges and 1 vertex (edgeTolerance 3 '
-    + 'edges, vertexTolerance 1 vertex, pcurveEnds 1 edge and 1 vertex), each to 1.1 times what\'s measured; 2 errors '
-    + '(past 5 x its starting tolerance and 0.01 x the part\'s size of 900 mm), the worst 30.0 x its starting '
-    + 'tolerance (vertex #3: 1.00 mm to 30.0 mm); the largest growth 200 mm (edge #4)');
+  errorRatio: 5, sizeShare: 0.01, size: 900, gapFloor: 1, growers }), 'tolerances grown: 4 edges and 1 vertex '
+    + '(edgeTolerance 3 edges, vertexTolerance 1 vertex, pcurveEnds 1 edge and 1 vertex), each to 1.1 times what\'s '
+    + 'measured; 2 errors (past 5 x its starting tolerance and 0.01 x the part\'s size of 900 mm), the worst 30.0 x '
+    + 'its starting tolerance (vertex #3: 1.00 mm to 30.0 mm); the largest growth 200 mm (edge #4)');
   // No errors: the largest ratio, then the most grown.
   assert.equal(m('heal.tolerancesGrown', { growths: [grow('edge', 7, 1, 3, ['edgeTolerance']), grow('edge', 8, 1e-3, 1,
-    ['edgeTolerance'])], factor: 1.1, errorRatio: 5, sizeShare: 0.01, size: 1e6, growers }), 'tolerances grown: 2 '
-    + 'edges (edgeTolerance 2 edges), each to 1.1 times what\'s measured; the largest 1.00e+3 x its starting tolerance '
-    + '(edge #8: 0.00100 mm to 1.00 mm); the largest growth 2.00 mm (edge #7)');
+    ['edgeTolerance'])], factor: 1.1, errorRatio: 5, sizeShare: 0.01, size: 1e6, gapFloor: 1, growers }),
+  'tolerances grown: 2 edges (edgeTolerance 2 edges), each to 1.1 times what\'s measured; the largest 1.00e+3 x its '
+    + 'starting tolerance (edge #8: 0.00100 mm to 1.00 mm); the largest growth 2.00 mm (edge #7)');
+  // Growths covering a gap (no error by the size): counted, the largest named; one gap said in the singular.
+  const gapped = (g: ReturnType<typeof grow>) => ({ ...g, gap: true as const });
+  assert.equal(m('heal.tolerancesGrown', { growths: [gapped(grow('vertex', 9, 0.015, 1.5, ['vertexTolerance'])),
+    gapped(grow('edge', 7, 0.02, 4.02, ['edgeTolerance'])), grow('edge', 8, 0.015, 0.9, ['edgeTolerance'])],
+  factor: 1.1, errorRatio: 5, sizeShare: 0.01, size: 2610, gapFloor: 1, growers }), 'tolerances grown: 2 edges and 1 '
+    + 'vertex (edgeTolerance 2 edges, vertexTolerance 1 vertex), each to 1.1 times what\'s measured; the largest 201 x '
+    + 'its starting tolerance (edge #7: 0.0200 mm to 4.02 mm); the largest growth 4.00 mm (edge #7); 2 cover a gap '
+    + '(past 1.00 mm and 5 x its starting tolerance), the largest 4.02 mm (edge #7)');
+  assert.equal(m('heal.tolerancesGrown', { growths: [grow('edge', 8, 0.015, 0.9, ['edgeTolerance']),
+    gapped(grow('vertex', 9, 0.015, 1.5, ['vertexTolerance']))], factor: 1.1, errorRatio: 5, sizeShare: 0.01,
+  size: 2610, gapFloor: 1, growers }).endsWith('; 1 covers a gap (past 1.00 mm and 5 x its starting tolerance), the '
+    + 'largest 1.50 mm (vertex #9)'), true);
   assert.equal(m('heal.tolerancesGrownSmall', { growths: [grow('edge', 1, 1e-6, 1e-3, ['edgeTolerance']),
     grow('vertex', 2, 1e-6, 4e-4, ['vertexTolerance'])], within: 1e-3, factor: 1.1, growers }), 'tolerances grown '
     + 'within 0.00100 mm: 1 edge and 1 vertex (edgeTolerance 1 edge, vertexTolerance 1 vertex), each to 1.1 times '
@@ -84,7 +96,7 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.tolerancesGrown', { growths: [{ kind: 'edge', id: 7, start: 0.001, grown: 1,
     fixes: ['edgeTolerance', 'pcurveEnds'], startFrom: 'own', error: true }, { kind: 'vertex', id: 2, start: 0.01,
     grown: 0.02, fixes: ['vertexTolerance'], startFrom: 'own', error: false }], factor: 1.1, errorRatio: 5,
-    sizeShare: 0.01, size: 10, growers }),
+    sizeShare: 0.01, size: 10, gapFloor: 1, growers }),
   'tolerances grown: 1 edge and 1 vertex (edgeTolerance 1 edge, vertexTolerance 1 vertex, pcurveEnds 1 edge), each to '
     + '1.1 times what\'s measured; 1 error (past 5 x its starting tolerance and 0.01 x the part\'s size of 10.0 mm), '
     + 'the worst 1.00e+3 x its starting tolerance (edge #7: 0.00100 mm to 1.00 mm); the largest growth 0.999 mm '

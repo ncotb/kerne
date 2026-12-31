@@ -14,7 +14,10 @@ export interface Row {
   row: number;
 }
 
-/** A tolerance grown by healing, an edge's or a vertex's, from `start` to `grown` by `fixes`; `error` by the rule. */
+/**
+ * A tolerance grown by healing, an edge's or a vertex's, from `start` to `grown` by `fixes`; `error` and `gap` by the
+ * rules.
+ */
 export interface HealGrowth {
   /** Whether it's an edge's tolerance or a vertex's. */
   kind: 'edge' | 'vertex';
@@ -31,8 +34,16 @@ export interface HealGrowth {
   grown: number;
   /** The names of the fixes that grew it (`edgeTolerance`, `vertexTolerance`, `pcurveEnds`). */
   fixes: string[];
-  /** Whether the growth is an error by the rule (heal.tolerancesGrown's `errorRatio` and `sizeShare`). */
+  /**
+   * Whether the growth is past the rule that stops the row being trusted (heal.tolerancesGrown's `errorRatio` and
+   * `sizeShare`; the analysis's toleranceError): an error.
+   */
   error: boolean;
+  /**
+   * Present where the growth covers a real gap (past heal.tolerancesGrown's `gapFloor` mm and `errorRatio` x its
+   * start): an error in severity, though the row is still trusted where `error` is false.
+   */
+  gap?: true;
 }
 
 /** An edge given a new curve through its vertices (lineOnVertices, curveFromFaces): its kind, how far the old curve
@@ -252,9 +263,12 @@ export interface HealDiagnosticData {
    */
   'heal.tolerancesGrownSmall': { growths: HealGrowth[]; within: number; factor: number; growers: string[];
     afterTopology?: boolean };
-  /** Tolerances grown past that (`errorRatio`, `sizeShare`, `size`: the rule an error is past). */
+  /**
+   * Tolerances grown past that (`errorRatio`, `sizeShare`, `size`: the rule an error is past; `gapFloor` and
+   * `errorRatio`: the rule a growth covering a real gap is past, an error too).
+   */
   'heal.tolerancesGrown': { growths: HealGrowth[]; factor: number; errorRatio: number; sizeShare: number;
-    size: number; growers: string[]; afterTopology?: boolean };
+    size: number; gapFloor: number; growers: string[]; afterTopology?: boolean };
   /**
    * Healing a part threw (`error` its words; `pool` a worker pool's code for it, `job` the pool's job), or its job ran
    * out of time (`timeoutMs`; `cpu`: of CPU time; `last`: where it was said to be): the model as imported.
@@ -582,8 +596,9 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     return `${afterTopology ? AFTER : ''}tolerances grown within ${gmm(within)}: ${grownCounted(growths, growers)}, `
       + `each to ${factor} times what's measured; the largest ${gmm(top.grown)} (${what(top)}, from ${gmm(top.start)})`;
   },
-  'heal.tolerancesGrown': ({ growths, factor, errorRatio, sizeShare, size, growers, afterTopology }) => {
-    const errors = growths.filter((x) => x.error);
+  'heal.tolerancesGrown': ({ growths, factor, errorRatio, sizeShare, size, gapFloor, growers, afterTopology }) => {
+    const errors = growths.filter((x) => x.error), gaps = growths.filter((x) => x.gap);
+    const gap = gaps.length ? gaps.reduce((a, b) => (b.grown > a.grown ? b : a)) : undefined;
     // The worst: the error with the largest ratio where there's one, else the largest ratio.
     const worst = (errors.length ? errors : growths).reduce((a, b) => (ratio(b) > ratio(a) ? b : a));
     const most = growths.reduce((a, b) => (b.grown - b.start > a.grown - a.start ? b : a));
@@ -592,7 +607,9 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
       + `${errors.length ? `${counted(errors.length, 'error', 'errors')} (past ${errorRatio} x its starting tolerance `
         + `and ${sizeShare} x the part's size of ${gmm(size)}), the worst` : 'the largest'} `
       + `${ratio(worst).toPrecision(3)} x its starting tolerance (${what(worst)}: ${gmm(worst.start)} to `
-      + `${gmm(worst.grown)}); the largest growth ${gmm(most.grown - most.start)} (${what(most)})`;
+      + `${gmm(worst.grown)}); the largest growth ${gmm(most.grown - most.start)} (${what(most)})`
+      + (gap ? `; ${counted(gaps.length, 'covers', 'cover')} a gap (past ${gmm(gapFloor)} and ${errorRatio} x its `
+        + `starting tolerance), the largest ${gmm(gap.grown)} (${what(gap)})` : '');
   },
   'heal.failed': (x) => `${'error' in x ? `healing failed (${x.error})` : `healing timed out after ${x.timeoutMs} ms`
     + `${x.cpu ? ' of CPU time' : ''}${x.last !== undefined ? ` (last: ${x.last})` : ''}`}: the model as imported`,

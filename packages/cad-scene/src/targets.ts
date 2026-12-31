@@ -350,12 +350,17 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
     return { class: byRatio(L[which], value / limit), value, limit, ratio: value / limit,
       ...(code === CHECK.sampled ? { sampled: true } : {}), ...(code === CHECK.bounded ? { bounded: true } : {}) };
   };
-  const tol = r('tolerance');
+  // crit-distance's limit: max(d, the face's tolerance, the largest of its edges' tolerances, each its end vertices'
+  // too): where healing grew an edge's or vertex's tolerance to cover a gap, the face's mesh is to close the gap
+  // within it, so the face is held to it as well.
+  const rows = byFace?.get(records.entityId[k]!), et = records.edges?.tolerance;
+  let tol = r('tolerance');
+  if (!Number.isFinite(tol)) tol = 0;
+  if (et) for (const e of rows ?? []) if (et[e]! > tol) tol = et[e]!;
   c['crit-distance'] = check('crit-distance', r('deflectionCheck'), r('maxSurfaceDeflectionMillimeters'),
-    Math.max(ctx.linearDeflection, Number.isFinite(tol) ? tol : 0));
+    Math.max(ctx.linearDeflection, tol));
   // crit-edge-distance: the face's edges' polylines against their 3D curves.
-  c['crit-edge-distance'] = edgeClass(records, byFace?.get(records.entityId[k]!), triangles, L['crit-edge-distance'],
-    ctx.linearDeflection);
+  c['crit-edge-distance'] = edgeClass(records, rows, triangles, L['crit-edge-distance'], ctx.linearDeflection);
   // (In degrees, the records' unit; the context's deflection in radians.)
   c['crit-angle'] = check('crit-angle', r('surfaceAngleCheck'), r('maxSurfaceAngleDeviationDegrees'),
     ctx.angularDeflection * 180 / Math.PI);
@@ -429,7 +434,8 @@ const FORMULAS: Readonly<Record<Criterion, string>> = {
   'crit-area': 'area: short by more than max(3 % of A, d x P), over by more than max(10 % of A, d x P) (within '
     + 'd x P, 1.5 x its boundary chords\' bulge where measured), A the oracle\'s; an error in every target where '
     + 'the backend finds the face unsound and the oracle has no area',
-  'crit-distance': 'distance from the surface: max(d, the face\'s tolerance) (unchecked for foreign backends)',
+  'crit-distance': 'distance from the surface: max(d, the face\'s tolerance, its edges\' and their vertices\' '
+    + 'tolerances) (unchecked for foreign backends)',
   'crit-edge-distance': 'distance of its edges\' polylines from their curves: max(d, the edge\'s tolerance), the '
     + 'worst of its edges (unchecked where no judge measures them)',
   'crit-angle': 'angle between normals: the angular deflection (unchecked for foreign backends)',

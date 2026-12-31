@@ -475,13 +475,14 @@ function countTraces(diagnostics: Diagnostic[], where: string, R: Result) {
  * HEAL: the part classed by how far healing grew its tolerances (the rule in packages/cad-heal/docs/dev-notes.md,
  * written here apart from cad-heal's growth.ts, from the source's and the healed model's rows alone): each edge or
  * vertex whose tolerance grew, its ratio to the source's starting tolerance; an error past 5 x and past 0.01 x the
- * part's size, else a warning. Tallied by whether the part states a tolerance, with the parts the size rule moves from
- * error to warning apart, and any part whose diagnostic's severity differs.
+ * part's size, or past 5 x and past 1 mm (a real gap covered), else a warning. Tallied by whether the part states a
+ * tolerance, with the parts the size rule moves from error to warning apart, and any part whose diagnostic's severity
+ * differs.
  */
 function classifyGrowth(source: BrepData, healed: BrepData, diagnostics: Diagnostic[],
   where: string, R: Result) {
   const t = measureTolerances(source);
-  let worst = 0, most = 0, strict = false, byRatio = false, n = 0, worstWhat = '';
+  let worst = 0, most = 0, strict = false, gap = false, byRatio = false, n = 0, worstWhat = '';
   const see = (what: string, start: number, grown: number) => {
     if (!(grown > start)) return;
     n++;
@@ -490,6 +491,7 @@ function classifyGrowth(source: BrepData, healed: BrepData, diagnostics: Diagnos
     most = Math.max(most, grown - start);
     if (k > 5) byRatio = true;
     if (k > 5 && grown > 0.01 * t.size) strict = true;
+    if (k > 5 && grown > 1) gap = true;
   };
   for (let e = 0; e < rowCount(source, 'edge'); e++) {
     see(`edge #${source.edge.id[e]}`, t.edgeTol(e), healed.edge.tolerance[e]!);
@@ -497,14 +499,14 @@ function classifyGrowth(source: BrepData, healed: BrepData, diagnostics: Diagnos
   for (let v = 0; v < rowCount(source, 'vertex'); v++) {
     see(`vertex #${source.vertex.id[v]}`, t.vertexTol(v), healed.vertex.tolerance[v]!);
   }
-  const cls = !n ? 'nothing grown' : strict ? 'error' : byRatio ? 'warning, an error but for the 0.01 x size rule'
-    : 'warning';
+  const cls = !n ? 'nothing grown' : strict ? 'error' : gap ? 'error, a gap past 1 mm only'
+    : byRatio ? 'warning, an error but for the 0.01 x size rule' : 'warning';
   tally(R.growth, `${t.stated ? 'states a tolerance' : 'states none'}: ${cls}`, n ? `${where}: ${n} grown, the `
     + `largest ${worst.toPrecision(3)} x (${worstWhat}), the largest growth ${most.toPrecision(3)} mm, size `
     + `${t.size.toPrecision(3)} mm` : undefined);
   const said = diagnostics.find((x) => hasCode(x, 'heal.tolerancesGrown') && !x.data.afterTopology)?.severity
     ?? 'none';
-  const want = !n ? 'none' : strict ? 'error' : 'warning';
+  const want = !n ? 'none' : strict || gap ? 'error' : 'warning';
   if (said !== want) tally(R.growth, `MISMATCH: the diagnostic ${said}, the rule ${want}`, where);
 }
 
