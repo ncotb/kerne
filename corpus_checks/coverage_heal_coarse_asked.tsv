@@ -1,0 +1,54 @@
+file	part	face	surface	criteria	kept
+../demos/automotive-engine.stpZ	2404	294052	bspline	crit-folds:error:5:	
+../demos/automotive-engine.stpZ	2404	294061	bspline	crit-folds:error:5:	
+../demos/automotive-engine.stpZ	2473	301485	sphere	crit-area:error:197030.49720507252:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301495	sphere	crit-area:error:197031.30352068317:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301505	sphere	crit-area:error:197029.35239786297:13.987439442775212	
+../demos/automotive-engine.stpZ	2473	301515	sphere	crit-area:error:197031.6620973843:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301525	sphere	crit-area:error:197030.75923383562:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301535	sphere	crit-area:error:197030.00117965546:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301545	sphere	crit-area:error:197030.81147934252:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301555	sphere	crit-area:error:197031.84568697918:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301565	sphere	crit-area:error:197029.94478599142:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301575	sphere	crit-area:error:197029.94269966448:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301585	sphere	crit-area:error:197031.5807755506:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301595	sphere	crit-area:error:197029.99324443075:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301605	sphere	crit-area:error:197031.6342688181:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301615	sphere	crit-area:error:197030.55478430892:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301625	sphere	crit-area:error:197030.35032889055:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301635	sphere	crit-area:error:197029.9907354572:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301645	sphere	crit-area:error:197031.64930992428:13.987439442746108	
+../demos/automotive-engine.stpZ	2473	301655	sphere	crit-area:error:197030.11004794584:13.987439442775212	
+../demos/automotive-engine.stpZ	2473	301665	sphere	crit-area:error:197029.87454945137:13.987439442746108	
+../demos/cr10-printer.stpZ	286272	101384	bspline	crit-folds:error:58:	
+../demos/cr10-printer.stpZ	286272	139720	bspline	crit-folds:error:58:	
+../demos/cr10-printer.stpZ	286272	397990	bspline	crit-folds:error:58:	
+../demos/cr10-printer.stpZ	286272	71925	bspline	crit-folds:error:58:	
+../demos/ftc-23511-decode.stpZ	153955	818590	bspline	crit-folds:error:157:	
+../demos/ftc-23511-decode.stpZ	153955	818594	bspline	crit-folds:error:143:	
+../demos/ftc-23511-decode.stpZ	154181	840634	torus	crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154181	840709	torus	crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154181	840946	bspline	crit-folds:error:1:	
+../demos/ftc-23511-decode.stpZ	154182	842500	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154182	842501	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154182	842513	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154182	842524	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154182	842525	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154182	842536	sphere	crit-turned:warn:1: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154195	843593	bspline	crit-turned:warn:1: crit-folds:error:1:	
+../demos/ftc-23511-decode.stpZ	154195	843790	torus	crit-folds:error:12:	
+../demos/ftc-23511-decode.stpZ	154253	850888	torus	crit-folds:error:387:	
+../demos/ftc-23511-decode.stpZ	154268	852811	sphere	crit-turned:warn:1: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154268	852822	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154268	852823	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154268	852836	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154268	852849	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/ftc-23511-decode.stpZ	154268	852850	sphere	crit-turned:warn:2: crit-folds:error:2:	
+../demos/neutron.stpZ	1623	77390	bspline	crit-folds:error:2:	
+../demos/race-car.stpZ	172374	1037112	bspline	crit-folds:error:8:	
+../demos/race-car.stpZ	173254	1083355	torus	crit-folds:error:7:	
+../demos/race-car.stpZ	173462	1091215	torus	crit-folds:error:10:	
+../demos/so101-arm.stpZ	1734	156589	sphere	crit-folds:error:3:	
+../demos/so101-arm.stpZ	1734	156594	sphere	crit-folds:error:3:	
+gkv311-opencascade-dataset/step/ec_exhaust-A.stp	3049	3141	plane	crit-area:error:15280.82458079699:20976.735140461533	
+gkv311-opencascade-dataset/step/ec_exhaust-A.stp	3049	3504	plane	crit-area:error:15280.82458079699:20976.735140461682	

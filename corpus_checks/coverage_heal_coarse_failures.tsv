@@ -1,0 +1,7 @@
+file	part	face	surface	source	status	kind	occt	smlib	class
+../demos/race-car.stpZ	172878	1063482	sphere	face	invalidModel	boundaryThroughPoint	meshes	meshes	failure
+../demos/race-car.stpZ	172878	1063486	sphere	face	invalidModel	boundaryThroughPoint	meshes	meshes	failure
+../demos/so101-arm.stpZ	1734	156593	sphere	face	noConvergence	poleFanFolded	meshes	meshes	failure
+gkv311-opencascade-dataset/step/bug31292.stp	62	65	plane	face	invalidModel	edgeNotSampled	fails	fails	failure
+gkv311-opencascade-dataset/step/bug31292.stp	62	423	plane	face	invalidModel	edgeNotSampled	fails	fails	failure
+gkv311-opencascade-dataset/step/bug33665.step	10	17	plane	face	unsupported	noLoopsNoExtent	fails	fails	failure
