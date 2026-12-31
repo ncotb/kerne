@@ -55,6 +55,11 @@ export interface ProblemData {
   'optree.unresolved': { operation: string; name: string };
   /** A stretch is to switch something (`name`) that isn't a part's placement. */
   'optree.notPartRef': { operation: string; name: string };
+  /**
+   * An operation whose work must be done before a run isn't ready: not done yet (`notImported`), its source not to
+   * be had (`noSource`), or done and failed (`failed`, what it said in the outcome's diagnostics).
+   */
+  'optree.notReady': { operation: string; type: string; why: 'notImported' | 'noSource' | 'failed' };
   /** The scene's editor refused an operation's edit: its problem, as it gave it. */
   'optree.refused': { operation: string; type: string; edit: { code: string; data: unknown; message: string } };
 }
@@ -99,6 +104,8 @@ export const PROBLEM_MESSAGES: { [C in ProblemCode]: (data: ProblemData[C]) => s
   'optree.unknownType': (d) => `${d.operation}: ${d.type} is not an operation this build runs`,
   'optree.unresolved': (d) => `${d.operation}: nothing made is named ${d.name}`,
   'optree.notPartRef': (d) => `${d.operation}: ${d.name} is not a part's placement`,
+  'optree.notReady': (d) => `${d.type} ${d.operation}: ${d.why === 'notImported' ? 'not imported yet'
+    : d.why === 'noSource' ? 'its source is not at hand' : 'the import failed'}`,
   'optree.refused': (d) => `${d.type} ${d.operation}: ${d.edit.message}`,
 };
 

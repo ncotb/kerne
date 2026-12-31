@@ -2,7 +2,7 @@
 
 > **Alpha.** Part of [kerne](https://github.com/ncotb/kerne), early and changing: no stable API, no compatibility between versions, and not yet meant for others to depend on. Use it knowing that.
 
-The operation tree (optree): the ordered, grouped operations a scene is made by, its line-oriented text, the rules of what may go where, and its edits. It knows no operation type and no scene: it holds what a tree's text says, and what running it means belongs to what runs it.
+The operation tree (optree): the ordered, grouped operations a scene is made by, its line-oriented text, the rules of what may go where, and its edits. The tree, its text and its edits know no operation type and no scene; the executor runs a tree into a scene, with the structural operation types built in and the others (import) given by its caller.
 
 **API reference:** [@ncotb/kerne-optree](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-optree.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
 
@@ -126,6 +126,7 @@ An `Executor` runs a tree into a scene: `run(optree)` gives the scene, the names
 | `optree.unknownType` | no runner for its type |
 | `optree.unresolved` | it names something no operation run before it made |
 | `optree.notPartRef` | a stretch is to switch something that is not a part's placement |
+| `optree.notReady` | a runner's own: the work it needs done before a run is not done (`why`: `notImported`, `noSource`, `failed`) |
 | `optree.refused` | the scene's editor refused the edit: `edit` holds the editor's problem (its code and data) |
 
 **Runners.** The structural types run as the table above says. Other types run by the runners the executor is given (`runners`, by type): a `Runner` takes the operation and a `RunContext` (the editor, `sceneId` and `under` to resolve names, `made` and `graft` to record what it makes) and returns a problem or nothing. `graftRunner(of)` is the runner of an import whose result is at hand: `of(operation)` gives the fragment (a scene of its own, left as it is), the component it goes under and its placement.

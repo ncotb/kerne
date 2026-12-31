@@ -1,0 +1,13 @@
+{
+  "name": "@ncotb/kerne-file",
+  "version": "0.6.0",
+  "description": "kerne's own file: the container of an operation tree's text and the blobs it is run with, as one packed file or a text file with its binary beside it",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "fflate": "0.8.3"
+  }
+}
