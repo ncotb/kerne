@@ -1,5 +1,4 @@
 file	part	face	surface	source	status	kind	occt	smlib	class
-gkv311-opencascade-dataset/step/bug29979_firetherm_12.step	206858	357005	bspline	face	invalidModel	boundaryCrossing	meshes	meshes	failure
 gkv311-opencascade-dataset/step/bug31292.stp	62	65	plane	face	invalidModel	edgeNotSampled	fails	fails	failure
 gkv311-opencascade-dataset/step/bug31292.stp	62	423	plane	face	invalidModel	edgeNotSampled	fails	fails	failure
 gkv311-opencascade-dataset/step/bug33665.step	10	17	plane	face	unsupported	noLoopsNoExtent	fails	fails	failure
