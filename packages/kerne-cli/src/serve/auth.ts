@@ -52,6 +52,11 @@ export class Auth {
     return this.mode.kind !== 'none';
   }
 
+  /** Whether users log in by name (else, where logins are required, by one password). */
+  get named(): boolean {
+    return this.mode.kind === 'users';
+  }
+
   /** A login from `address`: a cookie for the user, or why not. */
   login(address: string, user: string | undefined, password: string): LoginResult {
     const t = this.now();

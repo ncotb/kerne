@@ -73,6 +73,8 @@ Options:
       --upload-limit <MB>  the largest file a client may upload (default 1024)
       --upload-total <MB>  the most the uploads kept may have together (default 4 times --upload-limit)
       --blob-budget <MB>   the most memory meshes, models and exports are kept in (default a quarter of RAM)
+      --no-compress        keep and send meshes, models and exports as they are (default: each compressed once,
+                           brotli, kept so and sent so to the browsers that take it, about a third of the size)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()})
       --cache <dir>        cache tessellations in this directory
       --cache-size <MB>    the cache's maximum size (default ${DEFAULT_FILE_BYTES / 2 ** 20})
@@ -101,7 +103,7 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
       'upload-limit': { type: 'string' }, 'upload-total': { type: 'string' }, 'blob-budget': { type: 'string' },
       'allow-host': { type: 'string', multiple: true }, origin: { type: 'string', multiple: true },
       out: { type: 'string' }, log: { type: 'string' }, workers: { type: 'string', short: 'j' },
-      cache: { type: 'string' }, 'cache-size': { type: 'string' } } }).values;
+      cache: { type: 'string' }, 'cache-size': { type: 'string' }, 'no-compress': { type: 'boolean' } } }).values;
   } catch (e) {
     io.stderr.write(`kerne-cli serve: ${(e as Error).message}\n\n${SERVE_USAGE}`);
     return 1;
@@ -232,7 +234,7 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
       ...(tls ? { tls } : {}), auth,
       roots: (o.root ?? []).map((r) => path.resolve(r)), ...(client !== undefined ? { client } : {}),
       ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(uploadTotal !== undefined ? { uploadTotal } : {}),
-      ...(blobBudget !== undefined ? { blobBudget } : {}),
+      ...(blobBudget !== undefined ? { blobBudget } : {}), ...(o['no-compress'] ? { compress: false } : {}),
       allowHosts: o['allow-host'] ?? [], origins, ...(o.out !== undefined ? { out: o.out } : {}),
       ...(logFile !== undefined ? { log: (line: string) => fs.writeSync(logFile, `${line}\n`) } : {}),
       info: { version: opts.version ?? '', backends: own?.backends ?? [] } });
