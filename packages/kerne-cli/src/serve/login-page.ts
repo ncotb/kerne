@@ -1,6 +1,7 @@
 // serve's login page: one form, posted to /login, with a button that shows the password typed. It stands alone (no
-// file of the viewer's build, which a client not logged in isn't served), in the viewer's colours, light or dark as
-// the device asks.
+// file of the viewer's build, which a client not logged in isn't served), so it holds the viewer's colours
+// (kerne-gui's index.html: the view behind, a dialog's panel, inputs and buttons) for light and dark, as the device
+// asks, and the viewer's icon (kerne-gui's public/icon.svg, the tree's part cube).
 
 /** What the login page shows. */
 export interface LoginPageOptions {
@@ -9,6 +10,16 @@ export interface LoginPageOptions {
   /** Why the login just posted was refused, in words (a refusal's message), where one was. */
   problem?: string;
 }
+
+/** The viewer's icon's paths (viewBox 0 0 64 64), stroked by the page's own colours. */
+const CUBE = '<g fill="none" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">'
+  + '<path d="M32 5.44L55 18.72V45.28L32 58.56L9 45.28V18.72Z"/><path d="M9 18.72L32 32L55 18.72M32 32V58.56"/></g>';
+
+/** The icon as a file of its own, for the tab: its lines darker on light schemes, lighter on dark ones. */
+const FAVICON = 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+  + '<style>g { stroke: #4f6a84 } @media (prefers-color-scheme: dark) { g { stroke: #a9c1d8 } }</style>' + CUBE
+  + '</svg>');
 
 const escaped = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -27,37 +38,41 @@ export function loginPage(o: LoginPageOptions): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>kerne: log in</title>
+<link rel="icon" href="${FAVICON}">
 <style>
-:root { --bg: #f2f2f2; --card: #fff; --fg: #1c1c1c; --dim: #666; --line: #c8c8c8; --accent: #ff9a2e;
-  --problem: #b3261e; }
+:root { --view-bg: #ffffff; --panel-bg: #f4f4f4; --panel-fg: #222; --panel-border: #c4c4c4; --dim: #666;
+  --input-fg: #111; --input-bg: #fff; --border: #bbb; --button-bg: #e8e8e8; --button-hover: #dcdcdc;
+  --link: #1a5fb4; --problem: #c62828; --icon: #4f6a84; }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #1b1b1b; --card: #262626; --fg: #e6e6e6; --dim: #a0a0a0; --line: #4a4a4a; --problem: #ff8a80; }
+  :root { --view-bg: #404040; --panel-bg: #1f1f1f; --panel-fg: #ddd; --panel-border: #111; --dim: #aaa;
+    --input-fg: #eee; --input-bg: #2a2a2a; --border: #555; --button-bg: #333; --button-hover: #3c3c3c;
+    --link: #8ab4f8; --problem: #ff6b6b; --icon: #a9c1d8; }
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--bg);
-  color: var(--fg); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-main { width: 100%; max-width: 340px; padding: 24px; background: var(--card); border: 1px solid var(--line);
-  border-radius: 10px; }
-h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
-h1 span { color: var(--accent); }
+body { display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--view-bg);
+  color: var(--panel-fg); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { width: 100%; max-width: 340px; padding: 20px 24px 24px; background: var(--panel-bg);
+  border: 1px solid var(--panel-border); border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); }
+h1 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+h1 svg { width: 30px; height: 30px; stroke: var(--icon); }
 main > p { margin: 0 0 18px; color: var(--dim); font-size: 14px; }
 label { display: block; margin: 14px 0 4px; font-size: 14px; color: var(--dim); }
-input { width: 100%; min-width: 0; padding: 9px 10px; font: inherit; color: inherit; background: var(--bg);
-  border: 1px solid var(--line); border-radius: 6px; }
-input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+input { width: 100%; min-width: 0; padding: 8px 9px; font: inherit; color: var(--input-fg);
+  background: var(--input-bg); border: 1px solid var(--border); border-radius: 3px; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
 .row { display: flex; gap: 6px; }
-button { padding: 9px 12px; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line);
-  border-radius: 6px; cursor: pointer; }
+button { padding: 8px 14px; font: inherit; color: var(--panel-fg); background: var(--button-bg);
+  border: 1px solid var(--border); border-radius: 3px; cursor: pointer; }
+button:hover { background: var(--button-hover); }
 #show { flex: none; min-width: 4.2em; font-size: 14px; }
-#go { width: 100%; margin-top: 20px; color: #1c1c1c; background: var(--accent); border-color: var(--accent);
-  font-weight: 600; }
+#go { width: 100%; margin-top: 20px; font-weight: 600; }
 #problem { margin: 14px 0 0; color: var(--problem); font-size: 14px; }
 </style>
 </head>
 <body>
 <main>
-<h1><span>k</span>erne</h1>
+<h1><svg viewBox="0 0 64 64" aria-hidden="true">${CUBE}</svg>kerne</h1>
 <p>Log in to this server's session.</p>
 <form method="post" action="/login">
 ${name}<label for="password">Password</label>
