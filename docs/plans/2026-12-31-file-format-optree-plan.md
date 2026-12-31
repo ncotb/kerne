@@ -141,7 +141,7 @@ Each goes to the user in turn with its alternatives.
 5. **Healing and the importer's options. Decided: parameters of `import`,** out of Settings; the import dialog can keep the values given as the defaults for new imports. Not taken: a `heal` operation of its own; viewer settings with the file holding unhealed models.
 6. **"Save original" as an import option. Decided: the source's bytes kept in the file,** off by default; a kept original is saved out from its import's menu. An import whose source is neither kept nor reachable still loads from its kept fragment and cannot be run again under other options, which its row says. Not taken: on by default; on for local files only; a copy written to disk at import.
 7. **The text's syntax. Decided: command lines** as sketched (the operation, its id, what it acts on, `key=value` parameters, one bracket form for lists). Not taken: one JSON object per line.
-8. **Whether the rollback bar and the appearance overrides are in the text** (this draft) or in the binary.
+8. **The rollback bar and the appearance overrides. Decided: both in the text,** the bar a `rollback` line, the overrides lines after the optree. Not taken: either in the binary (the text alone would not say which scene it holds, and overrides would be lost with a binary rebuilt from sources); the overrides in a text file of their own.
 9. **The additions:** a `component` operation; `stretch` switching part references to its copy.
 10. **Who builds what, and when it starts** relative to the release being cut.
 
