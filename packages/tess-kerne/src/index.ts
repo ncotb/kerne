@@ -12,7 +12,7 @@ import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasu
   from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 39;
+const API_VERSION = 40;
 
 /** Numbers per face in the module's `reported` (tess_kerne_api.cpp's kReportedWidth). */
 const REPORTED = 7;
