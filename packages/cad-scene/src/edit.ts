@@ -276,17 +276,31 @@ export class SceneEditor {
       sceneId: (id: number) => (isNodeId(id) && id < fragmentNext ? id + offset : undefined) });
   }
 
+  /** Adds an empty component placed nowhere (placements of it, and in it, added after). Returns its id. */
+  addComponent(name: string): EditResult<number> {
+    const id = this.fresh();
+    this.scene.components.push({ id, name, sources: [], properties: {}, parts: [], children: [] });
+    this.set(id, COMPONENT, -1, this.scene.components.length - 1);
+    return done(id);
+  }
+
   /**
    * Makes a stretched copy of a part (stretch.ts's stretchPart: `stretch` a linear map, no translation), placed
    * nowhere, with its own id: retarget points placements at it. Returns its id and what stretching said (the B-rep
-   * kept only under a similarity), for the caller to keep.
+   * kept only under a similarity), for the caller to keep. `ready`: what an earlier stretchPart(part, stretch) made
+   * of this part under this stretch (a replay's), added as it is without stretching again (the caller's to match);
+   * its `stretched.of` set to the part here, its id given here.
    */
-  stretchPart(id: number, stretch: Mat4): EditResult<{ id: number; diagnostics: Diagnostic[] }> {
+  stretchPart(id: number, stretch: Mat4, ready?: { part: Part; diagnostics: Diagnostic[] }):
+    EditResult<{ id: number; diagnostics: Diagnostic[] }> {
     const r = this.get(id, ['part']);
     if (isProblem(r)) return r;
     if (!isLinearStretch(stretch)) return fail('edit.notStretch', { stretch: Array.from(stretch) });
     const original = this.scene.parts[r.index]!;
-    const { part, diagnostics } = stretchPart(original, stretch, { of: r.index });
+    const { part, diagnostics } = ready
+      ? { part: { ...ready.part, stretched: { stretch: Float64Array.from(stretch), of: r.index } },
+        diagnostics: ready.diagnostics }
+      : stretchPart(original, stretch, { of: r.index });
     const copy = this.fresh();
     part.id = copy;
     this.scene.parts.push(part);
@@ -566,8 +580,9 @@ export const sceneEditor = (scene: Scene): SceneEditor => new SceneEditor(scene)
 /**
  * A copy of a scene's structure, for a checkpoint: components, placements, overrides, layers and materials copied
  * (each node a new object, its transform copied), so editing the copy (names, transforms, lists) leaves the scene as
- * it is; each part a shallow copy, its B-rep, meshes and measures shared (never edited in place). Sources and
- * properties are shared, diagnostics copied as a list.
+ * it is; each part a shallow copy (its face materials copied), its B-rep, meshes and measures shared (never edited in
+ * place). Sources and properties are shared, diagnostics copied as a list. A copy grafted (SceneEditor.graft) leaves
+ * the scene it was copied from as it was.
  */
 export function copyStructure(scene: Scene): Scene {
   const occurrence = (o: Occurrence): Occurrence => ({ ...o, transform: Float64Array.from(o.transform) });
@@ -576,7 +591,9 @@ export function copyStructure(scene: Scene): Scene {
     ...scene,
     components: scene.components.map((c) => ({ ...c, parts: c.parts.map(ref), children: c.children.map(occurrence) })),
     roots: scene.roots.map(occurrence),
-    parts: scene.parts.map((p) => ({ ...p })),
+    // (Face materials copied: appendScene, so graft, offsets them in place.)
+    parts: scene.parts.map((p) => ({ ...p, ...(p.faceMaterials ? { faceMaterials: p.faceMaterials.map((f) => ({ ...f }))
+      } : {}) })),
     materials: scene.materials.map((m) => ({ ...m })),
     layers: scene.layers.map((l) => ({ ...l, parts: l.parts.slice(), faces: l.faces.map((f) => ({ ...f })) })),
     overrides: scene.overrides.map((o) => ({ ...o, path: o.path.slice(),
