@@ -2,7 +2,16 @@
 
 Plan, 2026-12-26. A new mode in which `kerne-cli` serves one CAD session to any number of kerne viewers running as its clients. The server holds the scene and does the work; the clients draw it and send what their users do. The CLI's other subcommands and the viewer on its own (in a page, with its own workers) stay as they are: this is a third way to run them, chosen by the user.
 
-No code is written until the first decisions below are made.
+**Finished, 2026-12-31:** every step is built and every decision made (each recorded where it's listed below, with its alternatives). What differs from the text below, which is kept as it was planned:
+
+- Step 1's measurements were taken as they were needed, not all first: the round trip and a scene's telling on the user's Wi-Fi (decisions 3 and 10), blob sizes under gzip, brotli and zstd on one model; meshoptimizer's codecs on thin meshes and a wired LAN weren't measured.
+- Step 3: the recorder still records what the user did, not the session's commands (decided 2026-12-30).
+- Step 6's check as a client is its own script, `packages/kerne-gui/test/client-check.ts`, not a mode of the browser check.
+- Step 8: brotli by `Content-Encoding` alone, `--no-compress` (decision 10).
+- Step 9: the undo stack is bounded by its depth (`undoDepth`, 1000); a restore point is a source and its overrides, a few bytes, so it has no memory budget, and the last scene isn't kept in memory to make undoing an open instant.
+- Step 9's packaging: `@ncotb/kerne-gui-build`, an optional peer (decision 9).
+
+What isn't built and may be: `docs/backlog.md`, "The server and its clients".
 
 <!--typst-begin-exclude-->
 Contents:

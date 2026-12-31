@@ -48,6 +48,8 @@ The research behind these is in [`file_format_research.md`](file_format_research
 - **Recordings on the session's commands:** the viewer's recorder records what its user did, not the session's commands, so a server's log (`--log`) can't be replayed as a recording, nor a recording made as a client replayed against a server. With the recorder on commands, one stream would serve both.
 - **Roles and more than one session:** read-only clients, each user's selection in its own colour, other users' pointers and cameras; several sessions in one server process (today: run two servers), and sessions that outlast the process.
 - **Slow or intermittent clients,** beyond the box a lost connection puts up and the join that follows.
+- **More compression:** blobs are sent as brotli (`Content-Encoding`), about a third of their size. meshoptimizer's lossless vertex and index codecs under it would make meshes smaller still, by an amount not measured on thin meshes, for an encode step on the server and a decode step in each client; zstd compresses several times faster for a little more size, where browsers take it; the events' JSON isn't compressed. About... shows a scene's size decoded, not what crossed the network (`PerformanceResourceTiming.encodedBodySize` has it).
+- **Undoing an open, at once:** it opens the source before again, read and meshed afresh but for the mesh cache; the server could keep the last scene's events and blobs under a budget.
 - **A client's rough edges:** a page in a background tab shows a scene opened meanwhile only once it's in front; a client asking for a second edge detection run during its own first is refused (the standalone viewer replaces the first), since a cancel could stop another user's work.
 
 ## Tests and checks
