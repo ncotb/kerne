@@ -1,8 +1,9 @@
 // Coverage: every face of every B-rep part through our own tessellator (tess-kerne), with OCCT (its native route) and
-// SMLib run beside it as references, each in a kerne-workers pool at the medium profile (PROFILE), every request the
+// SMLib run beside it as references, each in a kerne-workers pool at the medium profile (PROFILE), ours's request the
 // one tessellateScene sends under the rendering target (cad-scene's partRequest: its smallest angle, meshing limits,
-// deflection floor, measures and records), so what's counted is what users get. Nothing is skipped
-// for a reference failing: the parts and faces where OCCT or SMLib fail are where ours must succeed without one.
+// deflection floor, measures and records), so what's counted is what users get; the references' the same without
+// measures and records, which only cost (referenceRequest). Nothing is skipped for a reference failing: the parts and
+// faces where OCCT or SMLib fail are where ours must succeed without one.
 //   - each backend's status per part: ok, partial (some faces without triangles), no triangles, error (thrown),
 //     timeout, crash;
 //   - every face of every model accounted for once: meshed by ours, or failed by ours with its cause (our part's
@@ -171,9 +172,16 @@ const IMPORT = { heal: { heal: HEAL, ...HEAL_OFF.length
   ? { fixes: Object.fromEntries(HEAL_OFF.map((f) => [f, false])) as Partial<Record<HealFix, boolean>> } : {} } };
 /** A file imported as the run asks (both the run's and the alone reruns' imports). */
 const imported = (f: string) => importStep(readStep(f), IMPORT);
-/** A part's request, every backend's: tessellateScene's under the rendering target at PROFILE (partRequest). */
+/** A part's request, ours's: tessellateScene's under the rendering target at PROFILE (partRequest), as users get. */
 const requestOf = (p: Part): TessellationRequest =>
   partRequest({ origin: p.origin, brep: p.brep! }, { target: TARGETS.rendering, profile: PROFILE });
+/**
+ * The references' request: ours's without measures and records, which the check never reads from them (it counts them
+ * raw) and which cost the mesh judge's sampling of every face of their results; the users' deflections, smallest angle,
+ * meshing limits and edges kept.
+ */
+export const referenceRequest = (req: TessellationRequest): TessellationRequest =>
+  ({ ...req, measures: false, records: false });
 const INSERTIONS = process.env.INSERTIONS === '1';
 const ROUNDS = process.env.ROUNDS ?? '';
 /** Ours's build, and its init options in the run's pool (the counts only there, not in the alone reruns). */
@@ -623,9 +631,9 @@ export const check: FileCheck<string, Tallies> = {
       const req = requestOf(p);
       // (Ours timed by the pool, from its start in a worker: its wall and its thread's CPU time. SMLib's request with
       // ours's expected counts, so its memory budget applies.)
-      const counted = await withExpected(pools.kerne, req);
+      const ref = referenceRequest(req), counted = await withExpected(pools.kerne, ref);
       const rs = await Promise.all(BACKENDS.map((b) => pools[b].tessellate(b === 'smlib' ? counted
-        : req).catch((e: Error) => e)));
+        : b === 'kerne' ? req : ref).catch((e: Error) => e)));
       const ours = rs[0]!;
       const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
       return { p, times, r: Object.fromEntries(BACKENDS.map((b, i) => [b, rs[i]!])) as
@@ -1134,8 +1142,8 @@ if (import.meta.main) {
         if (!p) { aloneLines.push(`  ${where}: not found again`); continue; }
         const req = requestOf(p);
         const ours = await pools.kerne.tessellate(req).catch((e: Error) => e);
-        const counted = await withExpected(pools.kerne, req);
-        const [occt, smlib] = await Promise.all([pools.occt.tessellate(req).catch((e: Error) => e),
+        const ref = referenceRequest(req), counted = await withExpected(pools.kerne, ref);
+        const [occt, smlib] = await Promise.all([pools.occt.tessellate(ref).catch((e: Error) => e),
           pools.smlib.tessellate(counted).catch((e: Error) => e)]);
         const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
         const facesBefore = per.get(l!)!.faces;

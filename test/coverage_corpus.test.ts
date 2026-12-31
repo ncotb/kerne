@@ -11,6 +11,9 @@ import { healTestScene, stepOf } from '../packages/cad-heal/test/scene.ts';
 import { beyondRepair } from '../corpus_checks/kerne_causes.ts';
 import { plantedPart } from '../corpus_checks/corpus.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
+import { referenceRequest } from '../corpus_checks/coverage_corpus.ts';
+import { BrepBuilder } from '../packages/cad-brep/src/index.ts';
+import { partRequest, TARGETS } from '../packages/cad-scene/src/index.ts';
 import { causeKey, COLUMNS, failuresText, type FailureRow, FailuresFormatError, parseFailures, readFailures,
   rowOf, rowsAgree, sortRows } from '../corpus_checks/failure_rows.ts';
 
@@ -346,4 +349,15 @@ test('coverage_corpus: HEAL=1 counts the faces ours meshes that the fallback is 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('coverage_corpus: the references\' request is ours\'s, the users\', less measures and records', () => {
+  const b = new BrepBuilder();
+  b.addItem({ kind: 'point', point: [0, 0, 0] });
+  const ours = partRequest({ origin: [1, 2, 3], brep: { model: b.finish() } }, { target: TARGETS.rendering });
+  const ref = referenceRequest(ours);
+  assert.deepEqual([ours.measures, ours.records, ref.measures, ref.records], [true, true, false, false]);
+  const { measures: _m, records: _r, ...rest } = ref, { measures: _m2, records: _r2, ...same } = ours;
+  assert.deepEqual(rest, same);
+  assert.deepEqual([ref.minAngle, ref.thinTilt, ref.edges], [Math.PI / 18, 0, true]);
 });
