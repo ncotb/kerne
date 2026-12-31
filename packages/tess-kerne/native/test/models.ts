@@ -1619,6 +1619,34 @@ export function edgeFarOff(pcurve = false, bulge = false, grown = 0): BrepBuilde
 }
 
 /**
+ * A 10 mm square on z = 0, no p-curves, its top side an arc through its corners rising `height` above the plane at
+ * its middle (a circle in y = 10), the arc's tolerance `tolerance` (the face's the part's), under the part's
+ * `uncertainty` where given: an edge that far off its face's surface, its feet the side under it.
+ */
+export function edgeRise(height: number, tolerance: number, uncertainty?: number): BrepBuilder {
+  const b = new BrepBuilder(uncertainty === undefined ? {} : { uncertainty });
+  const c = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]];
+  const vs = c.map((point) => b.addVertex({ point }));
+  const line = (j: number) => {
+    const p = c[j]!, q = c[(j + 1) % 4]!;
+    return b.addEdge({ curve: b.addCurve({ kind: 'line', point: p, direction: [q[0]! - p[0]!, q[1]! - p[1]!, 0],
+      magnitude: 1 }), start: vs[j]!, end: vs[(j + 1) % 4]!, sameSense: true, range: [0, 1] });
+  };
+  // (The circle through (10, 10, 0), (0, 10, 0) and (5, 10, height): radius (25 + h^2) / 2h, its centre that less
+  // than h below the top; from the first corner to the second, x towards -x, about -y.)
+  const radius = (25 + height * height) / (2 * height), below = radius - height;
+  const a0 = Math.atan2(below, 5), a1 = Math.PI - a0;
+  const arc = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [5, 10, -below],
+    axis: [0, -1, 0], xDir: [1, 0, 0] }, radius }), start: vs[2]!, end: vs[3]!, sameSense: true, range: [a0, a1],
+    tolerance });
+  const edges = [line(0), line(1), arc, line(3)];
+  sheet(b, b.addFace({ surface: b.addSurface({ kind: 'plane', position: AXIS }), sameSense: true,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true,
+      coedges: edges.map((edge) => ({ edge, orientation: 'forward' as const })) }] }));
+  return b;
+}
+
+/**
  * A quarter of an annulus on z = 0 between radii 1 and 1 + `width` (0.001), under an uncertainty of 0.2: a strip
  * narrower than its tolerance, its outer side two arcs meeting at 0.3 rad so the sides' samples don't match. Their
  * chords at the deflection (0.1) sag past its width and cross until split far under the refinement floor (0.2).
@@ -5003,6 +5031,9 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   edgeFarOff: () => edgeFarOff(), edgeFarOffPcurve: () => edgeFarOff(true),
   edgeBulge: () => edgeFarOff(false, true), edgeBulgePcurve: () => edgeFarOff(true, true),
   edgeBulgeGrown: () => edgeFarOff(false, true, 0.6),
+  edgeRise2Tight: () => edgeRise(2, 1e-5), edgeRise2Loose: () => edgeRise(2, 0.05),
+  edgeRise2Grown: () => edgeRise(2, 0.5), edgeRiseHalf: () => edgeRise(0.5, 0.05),
+  edgeRiseHalfLoosePart: () => edgeRise(0.5, 0.05, 0.1),
   roofBent: () => roof(0, 1, false, 2, 0, 0.004), roofNotch, thinRing, pcurveNear,
   doubledStrip: () => doubledStrip(),
   clampedCorner: () => clampedCorner(),
