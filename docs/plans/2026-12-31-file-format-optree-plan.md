@@ -27,8 +27,8 @@ A draft. Its open decisions are listed in "Decisions"; until each is made, the t
 1. **Operations need references that survive re-running.** Neither the scene's numeric ids (they depend on what ran before) nor tree paths (they depend on siblings and names) do. Resolution: ids scoped by the operation that made the node ("Identity").
 2. **Three of the import choices (only parts; parts and components; named parts and components) and stretch all produce definitions that are placed nowhere.** The scene's tables can hold them, but nothing shows them and exporters skip them. Resolution: unplaced definitions are legal and the scene tree gets a Definitions section.
 3. **An import "parented at an occurrence" can only mean its component.** An occurrence is a placement of a component; children belong to the component, so what is added there appears under every placement of it. The import's target is therefore a component, or the root.
-4. **No operation makes an empty component,** so a user cannot make a new sub-assembly to reparent things into. Resolution: an eighth operation type, `component` (decision 9).
-5. **Stretch as stated makes a copy nothing uses.** Resolution: `stretch` may also name the part references to switch to the copy (decision 9). Its B-rep limit above stays: a shear or uneven scale leaves a part of meshes only.
+4. **No operation makes an empty component,** so a user cannot make a new sub-assembly to reparent things into. Resolution: an operation type of its own, `component`.
+5. **Stretch as stated makes a copy nothing uses.** Resolution: `stretch` may also name the part references to switch to the copy, and `retarget` does that switch for any placement and definition. Its B-rep limit above stays: a shear or uneven scale leaves a part of meshes only.
 6. **Reparent keeping the world position is ambiguous** when the parent is placed several times. Resolution: the viewer computes the new local transform for the placement the user acted on, and the operation stores that transform; the operation itself is "move this node under that component with this local transform".
 7. **Remove of a part or component** must say what happens to its placements. Resolution: it removes them too; a definition is never removed just because its last placement went.
 8. **The stored scene and the optree can disagree** (text edited by hand, a git checkout of the text beside an older binary, a source file that changed). Resolution: the text is what the scene is made from; everything in the binary is found by a key computed from the text, so stale entries are simply not found ("The file").
@@ -87,6 +87,7 @@ Each type registers: its parameters (parsed and printed), what it reads, makes a
 | `reparent` | an occurrence or part reference; the component it goes under, or the root; its placement there | |
 | `move` | an occurrence or part reference; its placement (whole, not a difference, so running it twice changes nothing) | |
 | `stretch` | a part; the stretch (mirror, scale, or a 3 by 3 matrix); the part references to switch to the copy | a part |
+| `retarget` | a part reference and the part it is to place, or an occurrence and the component it is to place (refused where the component would come to contain itself); the placement keeps its id, name, transform and overrides | |
 
 An operation added from the viewer goes in at the rollback bar.
 
@@ -142,7 +143,7 @@ Each goes to the user in turn with its alternatives.
 6. **"Save original" as an import option. Decided: the source's bytes kept in the file,** off by default; a kept original is saved out from its import's menu. An import whose source is neither kept nor reachable still loads from its kept fragment and cannot be run again under other options, which its row says. Not taken: on by default; on for local files only; a copy written to disk at import.
 7. **The text's syntax. Decided: command lines** as sketched (the operation, its id, what it acts on, `key=value` parameters, one bracket form for lists). Not taken: one JSON object per line.
 8. **The rollback bar and the appearance overrides. Decided: both in the text,** the bar a `rollback` line, the overrides lines after the optree. Not taken: either in the binary (the text alone would not say which scene it holds, and overrides would be lost with a binary rebuilt from sources); the overrides in a text file of their own.
-9. **The additions:** a `component` operation; `stretch` switching part references to its copy.
+9. **The additions. Decided:** a `component` operation making an empty, unplaced component (the viewer's "new sub-assembly here" adds it and its `instantiate` in a group); `stretch` may name part references to switch to its copy; and a `retarget` operation pointing an existing placement at another definition. Not taken: `instantiate` making the component; stretched copies placed only by hand.
 10. **Who builds what, and when it starts** relative to the release being cut.
 
 ## Steps
@@ -151,7 +152,7 @@ Each ends with its tests passing, planted bugs caught and its notes updated.
 
 0. **Measure:** the structure's copy and graft times on the largest demo assemblies; that the same bytes import to the same scene twice (a test, since nothing states it today); fragment and part-store sizes against today's memory.
 1. **cad-scene:** unplaced definitions through `validate`, the walkers and the exporters; the edits by id; `graft`; `stretchPart` on its own.
-2. **kerne-optree:** the tree, the registry, the seven or eight types over scenes built by hand (import given a ready fragment), the text language with its round trip, dependencies, the executor with checkpoints, failures.
+2. **kerne-optree:** the tree, the registry, the nine types over scenes built by hand (import given a ready fragment), the text language with its round trip, dependencies, the executor with checkpoints, failures.
 3. **kerne-pipeline:** import to a fragment with the new options and the choices of what to take; detected edges in the meshes; the part store; meshing only what lacks a mesh.
 4. **kerne-file:** the container, load and save with every fallback of "Loading", the save options.
 5. **kerne-session:** the optree in `Shared`, the commands, undo, stable names for overrides and selection; the server and the client check.
