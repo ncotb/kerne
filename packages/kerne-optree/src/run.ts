@@ -254,8 +254,8 @@ interface Checkpoint {
   outcomes: Outcome[];
 }
 
-/** An operation as what its run depends on: its id and its line, less whether it is suppressed. */
-const lineOf = (op: Operation): string => `${op.id} ${printStatement({ ...op, suppressed: false })}`;
+/** A running operation as what its run depends on: its id and its line. */
+const lineOf = (op: Operation): string => `${op.id} ${printStatement(op)}`;
 
 /** Runs optrees, keeping checkpoints between runs. */
 export class Executor {
@@ -318,7 +318,6 @@ export class Executor {
           since = 0;
         }
       }
-      if (!running.length) editor.finish();
     }
 
     const ran = new Map<string, Outcome>();

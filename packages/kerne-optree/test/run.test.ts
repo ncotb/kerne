@@ -253,6 +253,7 @@ test('checkpoints: a run replays only from the last one whose operations are sti
   r = e.run(renames(5));
   assert.equal(r.replayed, 0);
   assert.deepEqual(r.scene, fresh(renames(5)));
+  assert.deepEqual(statuses(r.outcomes).slice(4, 7), ['a5 ran', 'a6 rolledBack', 'a7 rolledBack']);
   assert.deepEqual(r.names.refOf(4), { operation: 'a1', number: 4 });
 
   // An operation changed: everything from it replayed, nothing before it.
@@ -289,6 +290,9 @@ test('drop: the checkpoints at and after an operation forgotten, so its runner i
   assert.equal(e.run(renames()).replayed, 0);
   e.drop('a7');
   assert.equal(e.run(renames()).replayed, 6);
+  // (The checkpoint just before the operation named stays: a6 follows five.)
+  e.drop('a6');
+  assert.equal(e.run(renames()).replayed, 6);
   e.drop('a1');
   const r = e.run(renames());
   assert.equal(r.replayed, 11);
@@ -297,6 +301,53 @@ test('drop: the checkpoints at and after an operation forgotten, so its runner i
   e.drop();
   assert.equal(e.run(renames()).replayed, 11);
   assert.equal(count.imports, 3);
+});
+
+test('drop names an operation by its whole id', () => {
+  const { executor: e } = executor(fragment(), { checkpointEvery: 1 });
+  const t = tree(['import a5 "f.step"', 'rename a10 a5.4 "x"', 'rename a1 a5.4 "y"']);
+  e.run(t);
+  e.drop('a1');
+  assert.equal(e.run(t).replayed, 1);
+});
+
+test('an instantiated part takes its name; a stretch by a matrix is that matrix, and what it says is kept', () => {
+  const source = fragment();
+  // (Any B-rep at all: a stretch that isn't a similarity drops it unread, and says so.)
+  source.parts[1]!.brep = {} as never;
+  const r = executor(source).executor.run(tree([
+    'import a1 "f.step"',
+    'instantiate a2 a1.2 name="P2"',
+    'stretch a3 a1.2 m=(1 2 3 4 5 6 7 8 10)',
+    'stretch a4 a1.3 scale=(1 2 3)',
+  ]));
+  assert.deepEqual(statuses(r.outcomes), ['a1 ran', 'a2 ran', 'a3 ran', 'a4 ran']);
+  assert.equal(r.scene.rootParts![1]!.name, 'P2');
+  assert.deepEqual(Array.from(r.scene.parts[2]!.stretched!.stretch), [1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 10, 0, 0, 0, 0, 1]);
+  assert.deepEqual(r.outcomes[2]!.diagnostics, []);
+  assert.deepEqual(r.outcomes[3]!.diagnostics.map((d) => d.code), ['import.brepNotStretched']);
+  assert.equal(r.scene.parts[3]!.brep, undefined);
+});
+
+test('a graft goes where its runner says, and fails where that is nowhere a fragment can go', () => {
+  const source = fragment();
+  const where: { [id: string]: 'root' | { operation: string; number: number } } = {
+    a2: { operation: 'a1', number: 4 }, a3: { operation: 'a1', number: 2 }, a4: { operation: 'a9', number: 1 } };
+  const e = new Executor({ runners: { import: graftRunner((op) => ({ fragment: source,
+    under: where[op.id] ?? 'root', placement: { t: [0, 0, 1] } })) } });
+  const r = e.run(tree(['import a1 "f"', 'import a2 "f"', 'import a3 "f"', 'import a4 "f"']));
+  assert.deepEqual(statuses(r.outcomes), ['a1 ran', 'a2 ran', 'a3 failed', 'a4 failed']);
+  const s = r.scene;
+  assert.deepEqual(s.roots.map((o) => o.id), [6]);
+  assert.deepEqual(s.components[0]!.children.map((o) => [o.id, o.component, Array.from(o.transform.slice(12, 15))]),
+    [[13, 1, [0, 5, 1]]]);
+  assert.deepEqual(s.components[0]!.parts.map((p) => [p.id, p.part]), [[5, 0], [14, 3]]);
+  const a3 = failure(r.outcomes, 'a3');
+  assert.ok(isProblem(a3, 'optree.refused'));
+  assert.equal(a3.data.edit.code, 'edit.wrongKind');
+  assert.deepEqual(failure(r.outcomes, 'a4'), problem('optree.unresolved', { operation: 'a4', name: 'a9.1' }));
+  assert.equal(s.parts.length, 4);
+  assert.deepEqual(sceneProblems(s), []);
 });
 
 test('no more checkpoints than asked: the one closest to its neighbours goes, never the last', () => {

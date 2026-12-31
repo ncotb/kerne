@@ -16,6 +16,7 @@ Contents:
 * [Names and order](#names-and-order)
 * [Edits](#edits)
 * [The structural operations](#the-structural-operations)
+* [Running a tree](#running-a-tree)
 * [License](#license)
 <!--typst-end-exclude-->
 
@@ -29,7 +30,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 
 ## Dependencies
 
-None.
+[`@ncotb/cad-scene`](https://www.npmjs.com/package/@ncotb/cad-scene), whose scenes the executor makes and whose editor it edits them with. The tree, its text, its rules of order and its edits use nothing of it.
 
 ## What it is
 
@@ -110,6 +111,28 @@ The operation types that change a scene's structure, as typed parameters (`Opera
 | `retarget a8 <placement> <definition>` | a placement pointed at another definition |
 
 `under` left out is the scene's root. A placement (`Placement`) is a translation `t` in millimetres and a rotation `r` about an axis through the origin, by the right hand, in degrees; either left out is none. `matrixOf` gives its 4 by 4 matrix (column-major; exact at multiples of 90 degrees) and `placementOf` a rigid matrix's placement, the angle from 0 to 180 and the numbers rounded to 12 digits where that writes the same matrix. `stretchMatrix` gives a stretch's 3 by 3.
+
+## Running a tree
+
+An `Executor` runs a tree into a scene: `run(optree)` gives the scene, the names of what was made, and every operation's outcome. Operations replay over the scene's structure through cad-scene's editor, in the tree's order, those that run only (above the bar, not suppressed); geometry is shared, never copied.
+
+**Names.** Each scene node an operation made has a stable name, `<operation id>.<number>`: the one node a `component`, `instantiate` or `stretch` makes is number 1, and a grafted fragment's nodes have the ids they had in the fragment. `Names` is the table between names and the scene's node ids (`sceneId(ref)`, `refOf(sceneId)`), a range per operation.
+
+**Outcomes.** An `Outcome` says whether an operation `ran`, `failed`, or was left out (`suppressed`, `rolledBack`), with its problem where it failed and what it said while running. A failed operation changes nothing, and the operations after it run on; one of them that names what the failed one would have made fails in its turn.
+
+| Problem | When |
+|---|---|
+| `optree.badOperation` | its values are not its type's |
+| `optree.unknownType` | no runner for its type |
+| `optree.unresolved` | it names something no operation run before it made |
+| `optree.notPartRef` | a stretch is to switch something that is not a part's placement |
+| `optree.refused` | the scene's editor refused the edit: `edit` holds the editor's problem (its code and data) |
+
+**Runners.** The structural types run as the table above says. Other types run by the runners the executor is given (`runners`, by type): a `Runner` takes the operation and a `RunContext` (the editor, `sceneId` and `under` to resolve names, `made` and `graft` to record what it makes) and returns a problem or nothing. `graftRunner(of)` is the runner of an import whose result is at hand: `of(operation)` gives the fragment (a scene of its own, left as it is), the component it goes under and its placement.
+
+**Checkpoints.** The executor keeps copies of the scene's structure (cad-scene's `copyStructure`) as it runs: after each operation of a costly type (`heavy`: `import` and `stretch` unless given), after every `checkpointEvery` operations (32), and at the end; at most `maxCheckpoints` (16), the one closest to its neighbours dropped beyond that. The next run starts from the last checkpoint whose operations, by id and line, are still the first ones that run: so moving the bar, or changing or suppressing a late operation, replays only what follows that checkpoint (`replayed` counts it). `drop(operation)` forgets the checkpoints at and after an operation, for when what its runner gives has changed behind the same line.
+
+The scene a run returns is the executor's until its next run: read it, and copy it before changing it.
 
 ## License
 
