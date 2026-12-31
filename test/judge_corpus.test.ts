@@ -40,13 +40,16 @@ function boxModel(size: [number, number, number]) {
 
 test('judge_corpus: a part past 10 m asked for at rendering\'s floored deflection, a small one at 0.1', () => {
   // Diagonals by hand: 20000 x (2, 3, 6) mm is 140000 mm, so the floor 1e-5 x that, 1.4 mm; 10 x (2, 3, 6) is 70 mm.
-  const big = requestFor(boxModel([40_000, 60_000, 120_000]), [0, 0, 0]);
+  const big = requestFor({ brep: { model: boxModel([40_000, 60_000, 120_000]) }, origin: [0, 0, 0] });
   assert.ok(Math.abs(big.lin - 1.4) <= 1e-9 * 1.4, `${big.lin}`);
   assert.equal(big.req.linearDeflection, big.lin);
   assert.equal(big.req.target?.name, 'rendering');
   assert.equal(big.req.records, true);
-  const small = requestFor(boxModel([20, 30, 60]), [1, 2, 3]);
+  const small = requestFor({ brep: { model: boxModel([20, 30, 60]) }, origin: [1, 2, 3] });
   assert.equal(small.lin, 0.1);
   assert.equal(small.req.linearDeflection, 0.1);
   assert.deepEqual(small.req.origin, [1, 2, 3]);
+  // (As users' requests: rendering's 10 degree smallest angle and thin tilt 0, measures and edges.)
+  assert.deepEqual([small.req.minAngle, small.req.thinTilt, small.req.measures, small.req.edges],
+    [Math.PI / 18, 0, true, true]);
 });

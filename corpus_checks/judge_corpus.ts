@@ -25,9 +25,9 @@
 //     test's (decision 4: each vertex's next and previous corners summed and XORed over its triangles) timed alone
 //     by the same loop in JavaScript on the same faces, a stand-in no faster than the module's, per part and summed,
 //     the largest parts listed.
-//   Each part is asked for at the medium profile's deflection as the rendering target floors it (deflectionFor: past
-//     10 m across, 1e-5 x the part's size; requestFor), and judged at that deflection, so its mesh is the one
-//     tessellateScene asks for under the target; the parts floored are counted.
+//   Each part is asked for as tessellateScene asks under the rendering target (cad-scene's partRequest, at the medium
+//     profile: its deflection floored by the target, past 10 m across 1e-5 x the part's size; requestFor), and judged
+//     at that deflection, so its mesh is the one users get; the parts floored are counted.
 //   MODE=foreign: SMLib and OCCT (its native route) with records, the judge filling crit-distance and crit-angle in
 //     their workers; each face classed by each target (cad-scene's classify, at the medium profile's deflections:
 //     the one mesh judged by each target's limits, not each target's own meshing) with and without those two values,
@@ -45,8 +45,8 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { FaceRecords, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { CHECK, classify, deflectionFor, distanceLimit, edgesByFace, failedPart, hasValue, MESH_PROFILES, modelSize,
-  TARGET_NAMES, TARGETS, TessellationError } from '../packages/cad-scene/src/index.ts';
+import { CHECK, classify, distanceLimit, edgesByFace, failedPart, hasValue, MESH_PROFILES, partRequest,
+  type RequestPart, TARGET_NAMES, TARGETS, TessellationError } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PoolError, PooledTessellator, type RequestTimes } from '../packages/kerne-workers/src/node.ts';
@@ -117,15 +117,13 @@ export const whyNotMeshed = (r: unknown): string =>
   r instanceof PoolError || r instanceof TessellationError ? r.code : r instanceof Error ? 'error' : 'failed';
 
 /**
- * A part's request as judge_corpus sends it: the rendering target at the medium profile, its linear deflection as the
- * target floors it for the part's size (deflectionFor, modelSize), with records; and that deflection, which its mesh
- * is judged at.
+ * A part's request as judge_corpus sends it: tessellateScene's under the rendering target at the medium profile
+ * (cad-scene's partRequest: its linear deflection floored for the part's size, records among the rest); and that
+ * deflection, which its mesh is judged at.
  */
-export function requestFor(model: BrepData, origin: TessellationRequest['origin']):
-  { req: TessellationRequest; lin: number } {
-  const lin = deflectionFor(TARGETS.rendering, D, modelSize(model));
-  return { lin, req: { format: 'cad-brep', target: TARGETS.rendering, data: new Uint8Array(model.buffer),
-    origin, linearDeflection: lin, angularDeflection: ANG, records: true } };
+export function requestFor(part: RequestPart): { req: TessellationRequest; lin: number } {
+  const req = partRequest(part, { target: TARGETS.rendering, profile: 'medium' });
+  return { lin: req.linearDeflection!, req };
 }
 
 /**
@@ -205,7 +203,7 @@ export const check: FileCheck<undefined, Tallies> = {
     await Promise.all(parts.map(async (p) => {
       const where = `${name} #${p.sources[0]!.id}`;
       const model = p.brep!.model;
-      const { req, lin } = requestFor(model, p.origin);
+      const { req, lin } = requestFor({ origin: p.origin, brep: p.brep! });
       if (lin > D) T.floored++;
       for (const { name: who, t } of pools) {
         const t0 = performance.now();

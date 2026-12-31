@@ -192,9 +192,9 @@ test('logs: a log whose entry sets IDLE_MS gets it from logDefaults, so its head
       if (idleMs(env) === 0) off++;
     }
   }
-  // (The logs made with the watchdog off: heal_again, named, heal_effect's two, oracle, classify, coverage's two,
+  // (The logs made with the watchdog off: heal_again, named, heal_effect's two, oracle, classify, coverage's three,
   // manufacturing, smlib_occt, thin_survey, join_flips, kerne_models.)
-  assert.equal(off, 13);
+  assert.equal(off, 14);
 });
 
 test('logs: a variable a check\'s log sets is read through logEnv, never process.env (a read at the module\'s top '

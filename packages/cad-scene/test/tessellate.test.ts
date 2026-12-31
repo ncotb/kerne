@@ -6,7 +6,7 @@ import { init } from '@ncotb/cad-geom';
 import { tagged, tagOf } from './models.ts';
 import { coded, dispatchOrder, failedPart, faceRecords, hasCode, tessellateScene, type Scene, type TessellationRequest,
   type Mesh, type TessellationResult, type Tessellator } from '../src/index.ts';
-import { MeshJudgeError, NO_MESH_JUDGE, setMeshJudge } from '../src/index.ts';
+import { MeshJudgeError, NO_MESH_JUDGE, partRequest, setMeshJudge } from '../src/index.ts';
 
 // (Outlines ask cad-geom for edges' parameters.)
 await init();
@@ -474,4 +474,50 @@ test('tessellateScene names each mesh\'s model: a result\'s own sourceBrepHash (
   assert.equal(r.meshes.get(0)!.sourceBrepHash, 'given');
   const m = new Uint8Array(model.buffer);
   assert.equal(r.meshes.get(1)!.sourceBrepHash, sha(sha(m), sha(analysis)).toString('hex'));
+});
+
+test('partRequest: tessellateScene\'s request for each part, under each target and option set', async () => {
+  const deg = (d: number) => (d * Math.PI) / 180;
+  // (A part whose vertices span 10 km in x, so rendering's floor raises its deflection; a part with an analysis.)
+  const s = scene();
+  s.parts[0]!.brep = { model: tagged(0, [1, 5_000_000]) };
+  s.parts[1]!.brep!.analysis = { buffer: new Uint8Array([7, 8, 9]).buffer } as never;
+  const sets = [
+    { target: 'rendering' as const },
+    { target: 'rendering' as const, profile: 'coarse' as const, join: false, fill: false },
+    { target: 'manufacturing' as const, linearDeflection: 0.03, minAngle: deg(5), memoryBudget: 1e8, join: false,
+      fill: false, edges: true },
+    { target: 'analysis' as const, profile: 'fine' as const, angularDeflection: 0.2 },
+  ];
+  for (const o of sets) {
+    const seen: TessellationRequest[] = [];
+    const t: Tessellator = { info: { name: 'rec', version: '1', license: 'x', formats: ['cad-brep'],
+      supportsFaceIds: true, supportsEdges: false, supportsCurves: false }, async init() {}, dispose() {},
+    async tessellate(req) {
+      seen.push(req);
+      return { origin: req.origin!, positions: new Float32Array(0), indices: new Uint32Array(0), faces: [],
+        splitOfBy: 'position', diagnostics: [] };
+    } };
+    await tessellateScene(s, t, { ...o, countExpected: false });
+    assert.equal(seen.length, 5);
+    for (const q of seen) {
+      const part = s.parts.find((p) => p.brep && p.brep.model.buffer.byteLength === q.data.byteLength
+        && Buffer.from(p.brep.model.buffer as ArrayBuffer).equals(Buffer.from(q.data)))!;
+      // (Less the work meter tessellateScene adds to what it sends: work.ts's, not part of the request it makes.)
+      const { meter: _, ...sent } = q;
+      assert.deepEqual(partRequest(part as never, o), sent, `${JSON.stringify(o)}: part ${part.name}`);
+    }
+  }
+  // What it holds, written out: the floored part at 1e-5 of its 10 km diagonal, the others at the profile's.
+  const far = partRequest(s.parts[0] as never, { target: 'rendering' });
+  assert.ok(Math.abs(far.linearDeflection! - 1e-5 * Math.hypot(1e7 - 1, 1)) < 1e-9, `${far.linearDeflection}`);
+  const r = partRequest(s.parts[1] as never, { target: 'rendering', profile: 'coarse' });
+  assert.deepEqual({ ...r, data: undefined, analysis: [...r.analysis!], target: r.target!.name },
+    { format: 'cad-brep', data: undefined, origin: [1, 0, 0], linearDeflection: 0.2, angularDeflection: deg(30),
+      edgeAngularDeflection: deg(15), minAngle: deg(10), thinTilt: 0, target: 'rendering', analysis: [7, 8, 9],
+      edges: true, measures: true, records: true });
+  const m = partRequest(s.parts[2] as never, { target: 'manufacturing', minAngle: deg(5), memoryBudget: 1e8,
+    join: false, fill: false });
+  assert.deepEqual([m.minAngle, m.elementaryStretchCap, m.thinTilt, m.memoryBudget, m.edges, 'analysis' in m],
+    [deg(5), 16, 2, 1e8, undefined, false]);
 });

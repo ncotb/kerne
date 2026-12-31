@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`partRequest`** (cad-scene): a B-rep part's tessellation request as `tessellateScene` makes it under a target and options (`PartRequestOptions`): the profile's deflections, the linear one floored for the part's size, the target's smallest angle and meshing limits, the analysis, edges, measures and records. `tessellateScene` makes its requests with it, and `coverage_corpus` does too, so the check meshes parts as users get them.
+
 ## 0.6.0 (2026-12-31)
 
 Tagged `V0.6.0` and published to npm (`@ncotb`, 0.6.0). Breaking changes for a caller written against 0.5.0 are marked **B**.

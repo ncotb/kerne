@@ -293,7 +293,8 @@ test('coverage_corpus: ROUNDS= tallies our split rounds per part and lists those
 });
 
 test('coverage_corpus: HEAL=1 counts the faces ours meshes that the fallback is asked for, ASKED= a row each; '
-  + 'PLANT=asked\'s face counted by crit-distance', { timeout: 300_000,
+  + 'PLANT=asked\'s face counted by crit-distance; PLANT=holes\'s face counted bounded by holes only', {
+  timeout: 300_000,
   skip: MODULES.length ? `modules not built: ${MODULES.join(', ')}` : false }, async () => {
   // cad-heal's test scene, healed: ours meshes every face, none asked of the fallback (its faces are planes and
   // cylinders within the deflection). Its file named so the plant's hash picks one of its parts.
@@ -328,6 +329,13 @@ test('coverage_corpus: HEAL=1 counts the faces ours meshes that the fallback is 
     assert.match(p.stdout, new RegExp(`fallback is asked for \\(rendering, [^)]*\\): ${n} of 9 \\([0-9.]+%\\), in ${n} `
       + 'parts; '));
     assert.match(p.stdout, new RegExp(`by criterion past the target: crit-distance error ${n}[;,]`));
+    // (None of its faces is bounded by holes only; with PLANT=holes, one meshed face in each planted part said to be.)
+    assert.match(clean.stdout, /bounded by holes only \(kerne\.holesOnly\): 0 in 0 parts, 0 of them meshed/);
+    const h = run('holes');
+    assert.match(h.stdout, new RegExp(`planted: ${n} cases, ${n} seen as expected, 0 missed`));
+    assert.match(h.stdout, new RegExp(`bounded by holes only \\(kerne\\.holesOnly\\): ${n} in ${n} parts, ${n} of `
+      + 'them meshed'));
+    assert.match(h.stdout, /### Faces ours says are bounded by holes only \(/);
     assert.equal(p.rows.length, 1 + n);
     for (const row of p.rows.slice(1)) {
       const [file, part, , , criteria] = row.split('\t');

@@ -1,7 +1,8 @@
 // What healing on at import would cost and change, for the decision to flip cad-heal's HEAL_BY_DEFAULT: every file
 // imported as it is and imported again then healed (step-import's healImported, cad-heal's poolHealer in a pool, each
 // part within HEAL_CPU_TIMEOUT_MS of CPU time), and every B-rep part's model, as imported and healed, meshed by OCCT
-// (its native route) and SMLib (each in a kerne-workers pool) at the medium profile with measures:
+// (its native route) and SMLib (each in a kerne-workers pool) by tessellateScene's request under the rendering target
+// at the medium profile (cad-scene's partRequest, measures among the rest):
 //   - cost: healing's CPU time (the process's, its pool's threads included) and wall time per file, the slowest parts'
 //     files, parts whose healing failed (kept as imported: heal.failed) by why, the CPU cap, the wall timeout, or the
 //     pool's error code;
@@ -30,7 +31,8 @@
 //   (its logs' IDLE_MS=0, runner.ts's watchdog off: a part's healing tells the runner nothing for minutes)
 import fs from 'node:fs';
 import { TARGETS,
-  hasCode, joinResult, MESH_PROFILES, type TessellationRequest, type TessellationResult, failedPart, wrongShells,
+  hasCode, joinResult, MESH_PROFILES, partRequest, type TessellationRequest, type TessellationResult, failedPart,
+  wrongShells,
 } from '../packages/cad-scene/src/index.ts';
 import { analysisRowCount, openBrep, rowCount } from '../packages/cad-brep/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
@@ -50,7 +52,7 @@ export const logs: CheckLogs = {
 };
 
 const EXAMPLES = 4;
-const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
+const { linearDeflection: LIN } = MESH_PROFILES.medium;
 type Tally = Record<string, { n: number; ex: string[] }>;
 const hybrid = process.env.HYBRID === '1';
 const PLANT = process.env.PLANT;
@@ -197,12 +199,12 @@ export const check: FileCheck<undefined, Result> = {
           + `volume ${an.shell.volume[2 * s]!.toPrecision(6)})`);
       }
       ctx.progress(where);
-      // The healed model with its analysis, as tessellateScene sends it to a backend that reads one (tess-kerne: its
-      // healed p-curves placed as projected, edges and vertices grown past repair judged at their starting tolerances).
-      const req = (d: typeof db): TessellationRequest => ({ target: TARGETS.rendering, format: 'cad-brep',
-        data: new Uint8Array(d.buffer),
-        origin: pb.origin, linearDeflection: LIN, angularDeflection: ANG, measures: true, edges: true,
-        ...d === da && pa.brep?.analysis ? { analysis: new Uint8Array(pa.brep.analysis.buffer) } : {} });
+      // Each model's request as tessellateScene sends it (partRequest, rendering, medium); the healed one with its
+      // analysis, for a backend that reads one (tess-kerne: its healed p-curves placed as projected, edges and
+      // vertices grown past repair judged at their starting tolerances).
+      const req = (d: typeof db): TessellationRequest => partRequest({ origin: pb.origin, brep: { model: d,
+        ...d === da && pa.brep?.analysis ? { analysis: pa.brep.analysis } : {} } },
+      { target: TARGETS.rendering, profile: 'medium' });
       // The hybrid: the healed model with the p-curves healing added taken out again.
       const lessAdded = () => {
         const copy = new Uint8Array(da.buffer.byteLength);

@@ -1,12 +1,12 @@
 // tess-kerne's cases from the corpus that a unit fixture doesn't reach: each a part of a file and its faces, meshed
-// (the medium profile, init's defaults) and checked to have none of them failed or kept with a defect (but as a case's
-// `kept` allows), nor any split its refinement asked for dropped (result.kerne's splitsDropped: a segment no edge,
-// crease or ring has). A file missing from the corpus is skipped, said so. Usage: node --max-old-space-size=12000
-// corpus_checks/kerne_cases.ts
+// (tessellateScene's request under the rendering target at the medium profile: cad-scene's partRequest) and checked to
+// have none of them failed or kept with a defect (but as a case's `kept` allows), nor any split its refinement asked
+// for dropped (result.kerne's splitsDropped: a segment no edge, crease or ring has). A file missing from the corpus is
+// skipped, said so. Usage: node --max-old-space-size=12000 corpus_checks/kerne_cases.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { TARGETS, MESH_PROFILES, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { partRequest, TARGETS, type TessellationResult } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KerneTessellator } from '../packages/tess-kerne/src/index.ts';
 import { defectsOf, failedCauses } from './kerne_causes.ts';
@@ -210,9 +210,8 @@ if (import.meta.main) {
         continue;
       }
       const t = await tessellator(c.develop ?? true);
-      const r = await t.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
-        data: new Uint8Array(part.brep!.model.buffer),
-        origin: part.origin, ...MESH_PROFILES.medium });
+      const r = await t.tessellate(partRequest({ origin: part.origin, brep: part.brep! },
+        { target: TARGETS.rendering, profile: 'medium' }));
       const failed = failedCauses(r), still = c.faces.filter((f) => failed.has(f)).map((f) => `#${f} ${failed.get(f)}`);
       // (A face kept with a defect, tess-kerne's keepDefects, is no case met: the case is for meshing it clean.)
       const kept = new Map(defectsOf(r).map((x) => [x.entityId, x] as const));
