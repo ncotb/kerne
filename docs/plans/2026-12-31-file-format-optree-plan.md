@@ -62,7 +62,7 @@ A draft. Its open decisions are listed in "Decisions"; until each is made, the t
 - The scene in memory keeps its numeric ids and indices; the executor holds the table between them and stable names. Operations, appearance overrides and the session's selection refer to stable names.
 - **When an import runs again** (its options edited, its source replaced by a newer file) and its earlier fragment is at hand, the new fragment's nodes take the earlier numbers where they match, by source ids first (a STEP instance, a glTF node) and then by path; the rest get fresh numbers. Later operations whose references no longer resolve fail visibly.
 
-### Evaluating the optree (decision 1: this draft builds on option A)
+### Evaluating the optree
 
 The scene splits into a light part and a heavy part. The structure (components, occurrences, part references, names, transforms) is small even for a large assembly. The geometry (B-rep models, analyses, meshes) is large, and of the first operations only import and stretch make any. So:
 
@@ -134,7 +134,7 @@ A leading `-` marks a suppressed node; the `rollback` line is the bar. Appearanc
 
 Each goes to the user in turn with its alternatives.
 
-1. **How the optree is evaluated:** replay over the structure with kept import fragments and checkpoints (A, this draft); forward and reverse differences per operation (B); run everything again (C).
+1. **How the optree is evaluated. Decided: replay** over the structure with kept import fragments and checkpoints. Not taken: forward and reverse differences per operation (every type needing an inverse, and an edit in the middle running what follows again anyway); running everything again.
 2. **Unplaced definitions:** legal in the scene and shown under Definitions, or every imported part and component given a placement at the root.
 3. **References in the text:** stable names (`a1.57`, this draft), or tree paths as of that point in the optree (readable and editable by hand, broken by an earlier rename).
 4. **The container on disk:** a text file beside a binary file; one packed file holding both; or both forms with conversion between them.
