@@ -22,7 +22,7 @@ Every decision in "Decisions" is made; each says what was not taken.
 - **Mesh edge detection** is a View panel; its results are lines in the viewer, never part of the scene. **Save original** keeps no bytes: it reads the file again and compares its hash.
 - **Import options** (drop degenerate triangles, repair nested edges, crease angle, STEP text encoding) and healing's are in Settings today, beside the meshing settings.
 
-## Weak points and omissions in the ideas, and how this draft resolves them
+## Weak points and omissions in the ideas, and how the plan resolves them
 
 1. **Operations need references that survive re-running.** Neither the scene's numeric ids (they depend on what ran before) nor tree paths (they depend on siblings and names) do. Resolution: ids scoped by the operation that made the node ("Identity").
 2. **Three of the import choices (only parts; parts and components; named parts and components) and stretch all produce definitions that are placed nowhere.** The scene's tables can hold them, but nothing shows them and exporters skip them. Resolution: unplaced definitions are legal and the scene tree gets a Definitions section.
@@ -57,7 +57,7 @@ Every decision in "Decisions" is made; each says what was not taken.
 
 ### Identity
 
-- Every optree node has an **operation id**: a short token unique in the file, given when the node is made and never reused (`a1`, `a2`, ...). Moving or editing a node keeps its id; a pasted copy gets a new one.
+- Every optree node has an **operation id**: a short token unique in the file, given when the node is made from a counter the text holds, so never reused (`a1`, `a2`, ...; groups `g<n>`). Moving or editing a node keeps its id; a pasted copy gets a new one.
 - Every scene node has a **stable name**: the id of the operation that made it and a number within that operation, written `a1.57`. An import numbers its fragment's nodes in the fixed order `giveSceneIds` uses; `instantiate` makes `a7.1`; `stretch` makes its part `a9.1`.
 - The scene in memory keeps its numeric ids and indices; the executor holds the table between them and stable names. Operations, appearance overrides and the session's selection refer to stable names.
 - **When an import runs again** (its options edited, its source replaced by a newer file) and its earlier fragment is at hand, the new fragment's nodes take the earlier numbers where they match, by source ids first (a STEP instance, a glTF node) and then by path; the rest get fresh numbers. Later operations whose references no longer resolve fail visibly.
@@ -96,19 +96,18 @@ An operation added from the viewer goes in at the rollback bar.
 One node per line; groups by `group` and `end` lines with 2-space indentation; one canonical printing (fixed parameter order, shortest numbers that read back the same, strings quoted with escapes for anything outside printable ASCII), so a saved optree changes only in the lines edited. A sketch:
 
 ```
-kerne 1
-import a1 "bracket.step" size=182734 sha256=9f2c... edges=30,0.001 keep
-group g1 "Left arm"
-  instantiate a2 a1.12 in root t=(0 0 50) name="arm"
-  move a3 a2.1 t=(0 10 50) r=(0 0 1 90)  # arm/clamp
-  -rename a4 a1.57 "Clamp"
+kerne 1 next=6
+import a1 "bracket.step" size=182734 sha256=9f2c... edges=(30 0.001) keep=yes
+group g2 "Left arm"
+  instantiate a3 a1.12 t=(0 0 50) name="arm"  # bracket/arm
+  -move a4 a3.1 t=(0 10 50) r=(0 0 1 90)  # arm
 end
 rollback
-remove a5 a1.60
+remove a5 a1.60  # bracket/clamp
 appearance a1.57 hidden
 ```
 
-A leading `-` marks a suppressed node; the `rollback` line is the bar; a `#` comment ends a line that names scene nodes, giving their tree paths for readers (written on save, never read). Appearance overrides follow the optree as their own lines, keyed by stable names, so they too are diffed.
+The language and the structural operations' lines are specified in `packages/kerne-optree/README.md`. A leading `-` marks a suppressed node; the `rollback` line is the bar; a `#` comment ends a line that names scene nodes, giving their tree paths for readers (written on save, never read). Appearance overrides follow the optree as their own lines, keyed by stable names, so they too are diffed.
 
 ### The file
 

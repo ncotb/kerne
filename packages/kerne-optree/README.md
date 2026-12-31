@@ -15,6 +15,7 @@ Contents:
 * [The text](#the-text)
 * [Names and order](#names-and-order)
 * [Edits](#edits)
+* [The structural operations](#the-structural-operations)
 * [License](#license)
 <!--typst-end-exclude-->
 
@@ -92,6 +93,23 @@ Each edit makes another tree, sharing what it doesn't change, or gives a problem
 | `copies(optree, nodes)` | copies under fresh ids for a paste: a name of something another copy makes follows the copy, a name of anything else is kept |
 
 The bar is never carried by a move, a removal or a copy: where it stood inside a group that leaves, it stays at the place the group left.
+
+## The structural operations
+
+The operation types that change a scene's structure, as typed parameters (`OperationParams`): `decode(operation)` reads an operation's values as its type's parameters, or gives `optree.badOperation` with the value that is wrong and how; `encode(id, type, params)` writes them back, defaults left out; `keyOrder` is their key order for `printOptree`. A type that is not one of these (`import`, or one a build lacks) decodes as `undefined`. What each does to a scene is the executor's.
+
+| Line | What |
+|---|---|
+| `component a1 "name"` | an empty component placed nowhere, `a1.1` |
+| `instantiate a2 <definition> [under=<component>] [t=(x y z)] [r=(ax ay az degrees)] [name="..."]` | a component or part placed: the occurrence or part reference is `a2.1` |
+| `rename a3 <node> "name"` | |
+| `remove a4 <node>` | a placement alone; a definition with every placement of it |
+| `reparent a5 <placement> [under=<component>] [t=...] [r=...]` | a placement moved under another component, with its placement there |
+| `move a6 <placement> [t=...] [r=...]` | a placement's whole transform, not a difference |
+| `stretch a7 <part> mirror=x\|y\|z \| scale=<s> \| scale=(sx sy sz) \| m=(9 numbers) [to=(<part reference> ...)]` | a copy of a part with the stretch baked in, `a7.1`; the part references named place the copy from then on |
+| `retarget a8 <placement> <definition>` | a placement pointed at another definition |
+
+`under` left out is the scene's root. A placement (`Placement`) is a translation `t` in millimetres and a rotation `r` about an axis through the origin, by the right hand, in degrees; either left out is none. `matrixOf` gives its 4 by 4 matrix (column-major; exact at multiples of 90 degrees) and `placementOf` a rigid matrix's placement, the angle from 0 to 180 and the numbers rounded to 12 digits where that writes the same matrix. `stretchMatrix` gives a stretch's 3 by 3.
 
 ## License
 

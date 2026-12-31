@@ -5,6 +5,9 @@
 export type SyntaxFault = 'unterminatedString' | 'badEscape' | 'unexpectedCharacter' | 'unclosedList' | 'strayClose'
   | 'missingValue' | 'noType' | 'repeatedKey' | 'tooDeep';
 
+/** What an operation's value got wrong for its type. */
+export type ValueFault = 'missing' | 'notName' | 'notNumber' | 'notString' | 'unknown' | 'conflict' | 'zeroAxis';
+
 /** Each problem's data, by its code. Lines and columns count from 1. */
 export interface ProblemData {
   /** A line that isn't in the language. */
@@ -29,6 +32,11 @@ export interface ProblemData {
   'optree.notAtTop': { line: number; type: string };
   /** Groups nested deeper than the language allows. */
   'optree.tooDeep': { line: number; limit: number };
+  /**
+   * An operation whose values are not its type's: `at`, the key (or `values`, the ones with no key; or the
+   * parameter's name) that is wrong.
+   */
+  'optree.badOperation': { operation: string; type: string; at: string; fault: ValueFault };
   /** No node of that id. */
   'optree.unknownNode': { id: string };
   /** A place that isn't one: no such group, or an index outside its children. */
@@ -48,6 +56,10 @@ export type ProblemCode = keyof ProblemData;
 
 /** A problem: its code, its data, and the words for people (made from the data, never read back). */
 export type Problem = { [C in ProblemCode]: { code: C; data: ProblemData[C]; message: string } }[ProblemCode];
+
+const VALUE_WORDS: Record<ValueFault, string> = { missing: 'is missing', notName: 'does not name something made',
+  notNumber: 'is not the numbers it takes', notString: 'is not a string', unknown: 'is not one it takes',
+  conflict: 'is given more than one way', zeroAxis: 'has an axis of no length' };
 
 const FAULT_WORDS: Record<SyntaxFault, string> = {
   unterminatedString: 'a string with no closing quote', badEscape: 'an escape that is not one',
@@ -69,6 +81,7 @@ export const PROBLEM_MESSAGES: { [C in ProblemCode]: (data: ProblemData[C]) => s
   'optree.repeatedBar': (d) => `line ${d.line}: a second rollback bar`,
   'optree.notAtTop': (d) => `line ${d.line}: ${d.type} cannot stand inside a group`,
   'optree.tooDeep': (d) => `line ${d.line}: groups nested deeper than ${d.limit}`,
+  'optree.badOperation': (d) => `${d.type} ${d.operation}: ${d.at} ${VALUE_WORDS[d.fault]}`,
   'optree.unknownNode': (d) => `no node ${d.id}`,
   'optree.badPlace': (d) => `no place ${d.index} in ${d.parent ?? 'the tree'}`,
   'optree.intoItself': (d) => `the group ${d.id} cannot go into itself`,
