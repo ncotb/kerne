@@ -1,0 +1,10 @@
+{
+  "name": "@ncotb/kerne-optree",
+  "version": "0.6.0",
+  "description": "The operation tree: the ordered, grouped operations a scene is made by, its line-oriented text, the rules of what may go where, and its edits",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

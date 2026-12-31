@@ -1,0 +1,99 @@
+# @ncotb/kerne-optree
+
+> **Alpha.** Part of [kerne](https://github.com/ncotb/kerne), early and changing: no stable API, no compatibility between versions, and not yet meant for others to depend on. Use it knowing that.
+
+The operation tree (optree): the ordered, grouped operations a scene is made by, its line-oriented text, the rules of what may go where, and its edits. It knows no operation type and no scene: it holds what a tree's text says, and what running it means belongs to what runs it.
+
+**API reference:** [@ncotb/kerne-optree](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-optree.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [What it is](#what-it-is)
+* [The text](#the-text)
+* [Names and order](#names-and-order)
+* [Edits](#edits)
+* [License](#license)
+<!--typst-end-exclude-->
+
+## Install
+
+```sh
+npm install @ncotb/kerne-optree
+```
+
+ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
+
+## Dependencies
+
+None.
+
+## What it is
+
+An optree is a tree whose leaves are **operations** and whose inner nodes are **groups**, which only gather them under a name. The operations run in the tree's order: depth first, children in their order. One **rollback bar** may stand anywhere among the nodes; the operations after it, in that order, are not run. A node may be **suppressed**: kept, and not run, a group with everything in it.
+
+Every node has an **id**, a lower-case letter followed by lower-case letters and digits, unique in the tree. Ids made here are `a<n>` for operations and `g<n>` for groups, from one counter the tree holds (`nextId`), so a tree never gives an id twice.
+
+An operation is its type's name, values and `key=value` pairs. This package reads, keeps and writes them without knowing what any type means, so a tree with an operation type a build lacks is still read, edited and written whole.
+
+Beside the tree, the text holds **records**: lines that are not operations and have no id (`appearance`, the appearance overrides), kept after the tree as they were read.
+
+## The text
+
+Plain ASCII, one node a line, for reading, for editing by hand and for differences between versions:
+
+```
+kerne 1 next=8
+import a1 "bracket.step" size=182734 edges=(30 0.001)
+group g2 "Left arm"
+  instantiate a3 a1.12 t=(0 0 50) name="arm"  # bracket/arm
+  -move a4 a3.1 t=(0 10 50) r=(0 0 1 90)
+end
+rollback
+remove a5 a1.60
+appearance a1.57 hidden
+```
+
+- **The first line** is `kerne`, the format's version (`OPTREE_VERSION`) and `next=`, the number the next id made takes. A version this build doesn't read is a problem and nothing after it is read. Whatever `next` says, the tree read has its `nextId` above every number an id in it ends in.
+- **An operation's line** is its type, its id, then its values and pairs. A leading `-` suppresses it.
+- **A group** is a `group` line with its id and its name (a string) and an `end` line, the group's nodes between them. Groups nest to `GROUP_DEPTH`.
+- **`rollback`** is the bar, at most once.
+- **A record** is a line of one of `RECORD_TYPES`, outside every group.
+- **A value** is a word, a string or a list. A word is made of letters, digits and `_ . : / + -`: an id, a name of something made (`a1.57`), a number, a keyword. A string is in double quotes, with `\"`, `\\`, `\n`, `\t` and `\uXXXX` (a UTF-16 unit) escaped; anything outside printable ASCII is written escaped. A list is values in brackets, separated by spaces, nesting to 16.
+- **A pair** is a key (a letter, then letters, digits and hyphens), `=` and a value, with no space around the `=`. A key is given once a line.
+- **A comment** is `#` where a value could start, to the line's end. Blank lines, indentation and comments mean nothing and are not kept.
+
+`parseOptree(text)` gives the tree and the text's problems, each a code and data (`ProblemData`); the tree is the text's only where there are none. `printOptree(optree, options)` writes the one canonical text: two spaces a level, numbers as the shortest digits that read back the same (`num`), each operation's pairs in the order `options.order` gives for its type with the others after as they stand, and, where `options.comment` gives one, a comment ending an operation's line (the tree paths of what it names, for readers). Reading a canonical text and printing it gives the same bytes.
+
+## Names and order
+
+What an operation makes is named `<id>.<number>`, the operation's id and a number from 1 (`refOf`, `printRef`). A word of that form anywhere in an operation's values names something of that operation's making; a string never does. So what an operation **needs** (`needs`) is read from its line alone, whatever its type.
+
+- `leaves(nodes)` lists the operations in the order they run, each with whether it runs (above the bar, and neither it nor a group around it suppressed).
+- `unmet(optree)` lists the operations that run and name something of an operation that is missing, not run, or after them. Such an operation fails when run; the tree is still a tree.
+- `orderProblem(optree, placed)` judges operations just put somewhere: each must stand after every operation that makes what it names and before every one that names what it makes.
+
+## Edits
+
+Each edit makes another tree, sharing what it doesn't change, or gives a problem saying why not; the tree given is never changed. A place (`Place`) is a group's id, or none for the top level, and an index among its children.
+
+| Edit | What |
+|---|---|
+| `insert(optree, nodes, at)` | nodes put at a place; refused (`optree.needs`, `optree.neededBy`) where an operation among them would stand on the wrong side of one it needs or that needs it |
+| `move(optree, id, at)` | a node moved, a group with what it holds, the place counted with the node taken out; refused as `insert` is, and where a group would go into itself |
+| `remove(optree, id)` | a node taken out, with the records naming what its operations made; never refused for what needs it (those operations fail when run) |
+| `change(optree, operation)` | an operation replaced by another of its id |
+| `suppress(optree, id, suppressed)`, `renameGroup(optree, id, name)` | |
+| `moveBar(optree, at?)` | the bar moved, or taken away (everything runs) |
+| `group(optree, ids, name)`, `ungroup(optree, id)` | neighbours under one parent gathered into a new group; a group replaced by what it held (suppressed where it was) |
+| `fresh(optree, kind)` | an id the tree hasn't had |
+| `copies(optree, nodes)` | copies under fresh ids for a paste: a name of something another copy makes follows the copy, a name of anything else is kept |
+
+The bar is never carried by a move, a removal or a copy: where it stood inside a group that leaves, it stays at the place the group left.
+
+## License
+
+
+AGPL-3.0-only. See [LICENSE](https://github.com/ncotb/kerne/blob/main/LICENSE).

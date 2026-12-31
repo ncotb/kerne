@@ -1,0 +1,89 @@
+// What is wrong with an optree's text, and why an edit was refused: a code and data, which logic reads, and the one
+// place their words are made.
+
+/** What a line's syntax got wrong. */
+export type SyntaxFault = 'unterminatedString' | 'badEscape' | 'unexpectedCharacter' | 'unclosedList' | 'strayClose'
+  | 'missingValue' | 'noType' | 'repeatedKey' | 'tooDeep';
+
+/** Each problem's data, by its code. Lines and columns count from 1. */
+export interface ProblemData {
+  /** A line that isn't in the language. */
+  'optree.syntax': { line: number; column: number; fault: SyntaxFault };
+  /** The first line isn't the header (`kerne <version>`). */
+  'optree.noHeader': { line: number };
+  /** A version this build doesn't read. */
+  'optree.version': { line: number; version: string; reads: number };
+  /** An operation or group with no id, or one that isn't an id. */
+  'optree.badId': { line: number; type: string };
+  /** An id a node above has. */
+  'optree.repeatedId': { line: number; id: string };
+  /** A group with no name, or more than a name. */
+  'optree.badGroup': { line: number; id: string };
+  /** An `end` with no group open. */
+  'optree.strayEnd': { line: number };
+  /** Groups still open at the end of the text. */
+  'optree.unclosedGroup': { id: string };
+  /** A second rollback bar. */
+  'optree.repeatedBar': { line: number };
+  /** A line that may only stand outside every group (a record). */
+  'optree.notAtTop': { line: number; type: string };
+  /** Groups nested deeper than the language allows. */
+  'optree.tooDeep': { line: number; limit: number };
+  /** No node of that id. */
+  'optree.unknownNode': { id: string };
+  /** A place that isn't one: no such group, or an index outside its children. */
+  'optree.badPlace': { parent: string | undefined; index: number };
+  /** A group moved into itself. */
+  'optree.intoItself': { id: string };
+  /** Nodes to group that aren't neighbours under one parent. */
+  'optree.notNeighbours': { ids: string[] };
+  /** `operation` would come before `needs`, which makes something it names. */
+  'optree.needs': { operation: string; needs: string };
+  /** `operation` would come after `neededBy`, which names something it makes. */
+  'optree.neededBy': { operation: string; neededBy: string };
+}
+
+/** A problem's code. */
+export type ProblemCode = keyof ProblemData;
+
+/** A problem: its code, its data, and the words for people (made from the data, never read back). */
+export type Problem = { [C in ProblemCode]: { code: C; data: ProblemData[C]; message: string } }[ProblemCode];
+
+const FAULT_WORDS: Record<SyntaxFault, string> = {
+  unterminatedString: 'a string with no closing quote', badEscape: 'an escape that is not one',
+  unexpectedCharacter: 'a character that cannot stand here', unclosedList: 'a list with no closing bracket',
+  strayClose: 'a closing bracket with no list open', missingValue: 'a key with no value', noType: 'no operation named',
+  repeatedKey: 'a key given twice', tooDeep: 'lists nested too deep',
+};
+
+/** Each code's words. */
+export const PROBLEM_MESSAGES: { [C in ProblemCode]: (data: ProblemData[C]) => string } = {
+  'optree.syntax': (d) => `line ${d.line}, column ${d.column}: ${FAULT_WORDS[d.fault]}`,
+  'optree.noHeader': (d) => `line ${d.line}: the text does not start with "kerne" and its version`,
+  'optree.version': (d) => `line ${d.line}: version ${d.version} is not one this build reads (${d.reads})`,
+  'optree.badId': (d) => `line ${d.line}: ${d.type} has no id`,
+  'optree.repeatedId': (d) => `line ${d.line}: the id ${d.id} is taken`,
+  'optree.badGroup': (d) => `line ${d.line}: the group ${d.id} takes a name and nothing else`,
+  'optree.strayEnd': (d) => `line ${d.line}: an end with no group open`,
+  'optree.unclosedGroup': (d) => `the group ${d.id} is not ended`,
+  'optree.repeatedBar': (d) => `line ${d.line}: a second rollback bar`,
+  'optree.notAtTop': (d) => `line ${d.line}: ${d.type} cannot stand inside a group`,
+  'optree.tooDeep': (d) => `line ${d.line}: groups nested deeper than ${d.limit}`,
+  'optree.unknownNode': (d) => `no node ${d.id}`,
+  'optree.badPlace': (d) => `no place ${d.index} in ${d.parent ?? 'the tree'}`,
+  'optree.intoItself': (d) => `the group ${d.id} cannot go into itself`,
+  'optree.notNeighbours': (d) => `not neighbours in one group: ${d.ids.join(', ')}`,
+  'optree.needs': (d) => `${d.operation} must come after ${d.needs}, which makes what it names`,
+  'optree.neededBy': (d) => `${d.operation} must come before ${d.neededBy}, which names what it makes`,
+};
+
+/** A problem of a code, its words made. */
+export function problem<C extends ProblemCode>(code: C, data: ProblemData[C]): Problem {
+  return { code, data, message: PROBLEM_MESSAGES[code](data) } as Problem;
+}
+
+/** Whether a result is a problem, of that code where one is given (its data then typed). */
+export function isProblem<C extends ProblemCode>(r: unknown, code?: C): r is Extract<Problem, { code: C }> {
+  const c = (r as { code?: unknown } | null | undefined)?.code;
+  return typeof c === 'string' && c in PROBLEM_MESSAGES && (code === undefined || c === code);
+}
