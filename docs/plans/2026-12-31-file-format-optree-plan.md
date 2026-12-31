@@ -1,0 +1,171 @@
+# kerne's own file format and the operation tree: architecture and work plan
+
+A draft. Its open decisions are listed in "Decisions"; until each is made, the text states the option this draft is built on and says so.
+
+## What is asked
+
+- **Importing and loading told apart.** Reading STEP, 3MF, glTF, STL, OBJ (and PLY when it has an importer) is an import. Loading opens a file in kerne's own format; saving writes the scene in memory and its operation tree to one.
+- **The format:** an extensible container holding the scene exactly (its structure, each part's B-rep model and analysis buffers), meshes only for parts with no B-rep model unless the user asks for all of them, the appearance overrides, and the operation tree.
+- **The operation tree (optree):** an ordered tree whose leaves are operations that build the scene and whose inner nodes only group them, run in depth-first order. First operation types: import, rename, remove, instantiate, reparent, move, stretch.
+- **The viewer:** the tree panel split in two, the optree above the scene tree; a rollback bar; edit, suppress, delete, rename, cut, copy, paste, group and ungroup on every optree node; dragging to reorder; one Import... action in place of Open file..., Open File Subtree... and Load Demo or URL...; mesh edge detection and Save original as import options.
+- **Outside the optree and the file:** viewer settings, the View menu, selection, section planes, the camera, and the export, load and save actions themselves. Appearance overrides are in the file and not in the optree.
+- **The optree as text:** plain ASCII, one line per node, so that git shows readable differences.
+
+## What the code gives today
+
+- **Nothing edits a scene's structure.** The session's only scene-changing command is `open`, which replaces everything; undoing it imports and meshes the earlier source from the start. cad-scene has builders (`SceneBuilder`, `appendScene`, `subScene`, `rigidPlacements`) and no rename, remove, reparent or set-transform.
+- **Identity.** Every node (component, occurrence, part reference, part, material, layer) has a numeric id from one counter per scene, never reused. Cross-references inside the scene are array indices. `appendScene` offsets the appended scene's ids, so an id depends on what was in the scene before. The session's overrides and selection are keyed by tree paths (names, with `name:k` for the k-th sibling of a name), which change meaning when a sibling is added, removed or renamed.
+- **Binary forms exist.** A B-rep model and its analysis are each one flat, versioned buffer (cad-brep). kerne-pipeline encodes any value with typed arrays as a blob with the same bytes for the same value (`encodeBlob`), and already sends a scene to a server's clients as a small scene blob naming mesh and model blobs by SHA-256.
+- **Meshing is all or nothing** for a scene: there is no job that meshes only the parts that lack a mesh.
+- **Healing** runs in the viewer and the server during meshing, replacing a part's model with the healed one and keeping in the analysis what it replaced, so a healed model can be healed again under other options without its source file.
+- **Stretch** exists only as a side effect of import (`rigidPlacements`): a part copied per distinct mirror, scale or shear. The copy keeps its B-rep model only under a similarity (a mirror or an even scale); under any other stretch the model is dropped with an error diagnostic and only the meshes are mapped.
+- **Mesh edge detection** is a View panel; its results are lines in the viewer, never part of the scene. **Save original** keeps no bytes: it reads the file again and compares its hash.
+- **Import options** (drop degenerate triangles, repair nested edges, crease angle, STEP text encoding) and healing's are in Settings today, beside the meshing settings.
+
+## Weak points and omissions in the ideas, and how this draft resolves them
+
+1. **Operations need references that survive re-running.** Neither the scene's numeric ids (they depend on what ran before) nor tree paths (they depend on siblings and names) do. Resolution: ids scoped by the operation that made the node ("Identity").
+2. **Three of the import choices (only parts; parts and components; named parts and components) and stretch all produce definitions that are placed nowhere.** The scene's tables can hold them, but nothing shows them and exporters skip them. Resolution: unplaced definitions are legal and the scene tree gets a Definitions section (decision 2).
+3. **An import "parented at an occurrence" can only mean its component.** An occurrence is a placement of a component; children belong to the component, so what is added there appears under every placement of it. The import's target is therefore a component, or the root.
+4. **No operation makes an empty component,** so a user cannot make a new sub-assembly to reparent things into. Resolution: an eighth operation type, `component` (decision 9).
+5. **Stretch as stated makes a copy nothing uses.** Resolution: `stretch` may also name the part references to switch to the copy (decision 9). Its B-rep limit above stays: a shear or uneven scale leaves a part of meshes only.
+6. **Reparent keeping the world position is ambiguous** when the parent is placed several times. Resolution: the viewer computes the new local transform for the placement the user acted on, and the operation stores that transform; the operation itself is "move this node under that component with this local transform".
+7. **Remove of a part or component** must say what happens to its placements. Resolution: it removes them too; a definition is never removed just because its last placement went.
+8. **The stored scene and the optree can disagree** (text edited by hand, a git checkout of the text beside an older binary, a source file that changed). Resolution: the text is what the scene is made from; everything in the binary is found by a key computed from the text, so stale entries are simply not found ("The file").
+9. **An import's source can be missing or changed when it is run again.** Resolution: an import's result is kept in the binary and reused while the operation's line and the source's hash are unchanged; the source's bytes are kept there too when the import says so (this is what "save original" becomes: decision 6).
+10. **Healing changes scene data but is a viewer setting.** If the file holds healed models, the options that made them are part of how the scene was made. Resolution: healing's and the importer's options move from Settings into the import operation (decision 5). Meshing settings stay the viewer's.
+11. **Detected edges must enter the scene** to be saved and to be an import's result. Resolution: they are written into the imported file meshes, marked as detected; the View panel and its on-demand Detect go.
+12. **Operations can fail** (a reference to a node an earlier edit no longer makes). The optree needs a state per node (done, failed with a diagnostic, suppressed, below the rollback bar) and a rule: a failed operation does nothing and the ones after it still run.
+13. **Moving an operation down is limited too,** not only up: it may not pass an operation that needs what it makes. Deleting or suppressing an operation others need is allowed and leaves them failed, as a feature tree does.
+14. **Missing actions:** New (an empty scene: imports now add), Save As, a mark for unsaved changes and a question before leaving them.
+15. **Undo.** The session's undo stack takes optree edits (cheap: the optree is small) in place of `open`. Loading a file empties both stacks.
+16. **A browser saves one file at a time,** which matters to the text-beside-binary idea (decision 4).
+17. **Other entry points must follow:** links (`?model=`), dropped files, the server and its clients, recordings, and the CLI, which is to have about the viewer's features.
+
+## Architecture
+
+### Layers
+
+| Layer | Package | What |
+|---|---|---|
+| Scene edits | `cad-scene` | unplaced definitions; node lookup by id; `rename`, `remove`, `addOccurrence`/`addPartRef` by id, `reparent`, `setTransform`, `stretchPart` (out of `rigid.ts`), `graft` (a fragment into a scene under a component, returning the id map) |
+| The optree | new, `kerne-optree`, no runtime dependencies beyond cad-scene | the tree, operation types and their registry, the text language (parser and canonical printer), references and dependency analysis, the executor |
+| Importing as an operation | `kerne-pipeline` | a source into an import fragment (options, what to take, edges detected, healed); the part store; meshing only the parts that lack a mesh |
+| The file | new, `kerne-file` | the container (reading, writing, packing), blob kinds, what a save includes |
+| The session | `kerne-session` | the optree and rollback position in `Shared`; commands that edit it; undo; the server and clients |
+| Entry points | `kerne-cli`, `kerne-gui` | convert to and from the format, run, pack; the optree pane, Import..., New, Load, Save |
+
+### Identity
+
+- Every optree node has an **operation id**: a short token unique in the file, given when the node is made and never reused (`a1`, `a2`, ...). Moving or editing a node keeps its id; a pasted copy gets a new one.
+- Every scene node has a **stable name**: the id of the operation that made it and a number within that operation, written `a1.57`. An import numbers its fragment's nodes in the fixed order `giveSceneIds` uses; `instantiate` makes `a7.1`; `stretch` makes its part `a9.1`.
+- The scene in memory keeps its numeric ids and indices; the executor holds the table between them and stable names. Operations, appearance overrides and the session's selection refer to stable names.
+- **When an import runs again** (its options edited, its source replaced by a newer file) and its earlier fragment is at hand, the new fragment's nodes take the earlier numbers where they match, by source ids first (a STEP instance, a glTF node) and then by path; the rest get fresh numbers. Later operations whose references no longer resolve fail visibly.
+
+### Evaluating the optree (decision 1: this draft builds on option A)
+
+The scene splits into a light part and a heavy part. The structure (components, occurrences, part references, names, transforms) is small even for a large assembly. The geometry (B-rep models, analyses, meshes) is large, and of the first operations only import and stretch make any. So:
+
+- **The part store** holds every part's geometry, keyed by content. The scene's parts point into it. Geometry is never copied or undone; a part no enabled operation places is merely not in the scene.
+- **An import's result is a fragment**: a small scene of its own, kept (and saved) under a key made from the operation's canonical line and its source's hash. Running an import whose key is known is a graft of the fragment: no parsing, healing or meshing.
+- **The executor replays** operations over the structure only. It keeps checkpoints (copies of the structure, sharing parts) after each import and every so many cheap operations. Dragging the rollback bar takes the nearest checkpoint above and replays to the bar; editing an operation drops the checkpoints below it and replays from there.
+- **The viewer is given the difference** between the scene before and after, by stable names: nodes added, removed, moved, renamed. It builds or drops only those, and asks for meshes only for parts that have none (kept by content, so rolling back and forward meshes nothing twice).
+
+Step 0 measures the costs this rests on (copying and grafting the structure of the largest demo assemblies) and sets the checkpoint spacing.
+
+### Operation types
+
+Each type registers: its parameters (parsed and printed), what it reads, makes and removes (for the dependency rules), and its run on a scene. A type this build does not know is kept as its text and shown as failed.
+
+| Operation | Parameters | Makes |
+|---|---|---|
+| `import` | the source (name or URL, size, SHA-256); the importer's and healing's options; edge detection's angle and weld tolerance (applied to parts whose source gives no edges); what to take (everything, a subtree by the source's own path, parts only, parts and components, named parts and components with what they need); the component it goes under, or the root, and a placement; whether the source's bytes are kept | the fragment's nodes |
+| `component` | a name | an empty component |
+| `instantiate` | a component or part; the component it goes under, or the root; a placement; a name | an occurrence or part reference |
+| `rename` | a node; the name | |
+| `remove` | a node (a definition takes its placements with it) | |
+| `reparent` | an occurrence or part reference; the component it goes under, or the root; its placement there | |
+| `move` | an occurrence or part reference; its placement (whole, not a difference, so running it twice changes nothing) | |
+| `stretch` | a part; the stretch (mirror, scale, or a 3 by 3 matrix); the part references to switch to the copy | a part |
+
+An operation added from the viewer goes in at the rollback bar.
+
+### The text language
+
+One node per line; groups by `group` and `end` lines with 2-space indentation; one canonical printing (fixed parameter order, shortest numbers that read back the same, strings quoted with escapes for anything outside printable ASCII), so a saved optree changes only in the lines edited. A sketch, its syntax decision 7:
+
+```
+kerne 1
+import a1 "bracket.step" size=182734 sha256=9f2c... edges=30,0.001 keep
+group g1 "Left arm"
+  instantiate a2 a1.12 in root t=(0 0 50) name="arm"
+  move a3 a2.1 t=(0 10 50) r=(0 0 1 90)
+  -rename a4 a1.57 "Clamp"
+end
+rollback
+remove a5 a1.60
+appearance a1.57 hidden
+```
+
+A leading `-` marks a suppressed node; the `rollback` line is the bar. Appearance overrides follow the optree as their own lines, keyed by stable names, so they too are diffed.
+
+### The file (decisions 4 and 6)
+
+- **The text** holds everything authored and small: the optree, the rollback bar, the appearance overrides. It names nothing derived, so it changes only when the user changes something.
+- **The binary** is a store of blobs with an index, in kerne-pipeline's blob encoding, each blob with a kind and a key: import fragments (by the key above), parts' models and analyses and file meshes (by content hash), kept sources (by their hash), the scene at the rollback bar (so a reader with no executor can take the scene as it is), and, when the save asks, the slot meshes with the meshing parameters they were made under. Blob kinds are a registry; a kind this build does not know is carried through a save untouched. This is the same content-addressed store the server already serves its clients from.
+- **Loading** parses the text, then runs the optree; each import finds its fragment in the binary by key, or else runs from its kept source, or else from the file or URL it names if that still has the recorded hash, or else fails with a diagnostic. With every source kept or reachable the binary can be rebuilt from the text alone; otherwise the binary holds the only copy of what was imported, and the save dialog says so.
+- **Meshes on load:** parts with a B-rep model are meshed under the viewer's current settings; saved slot meshes are used where their parameters match.
+
+### The session, the server and the CLI
+
+- `Shared` holds the optree and the bar in place of `source`; commands edit the optree (insert, delete, move, change, suppress, group, set the bar) and `load`, `new`, `save`. The host runs the executor and emits scenes as now; clients already fetch only the blobs they lack, so an edit costs a client the new structure and the new parts.
+- Undo holds optree edits. Selection and overrides are keyed by stable names.
+- `kerne-cli convert` reads and writes the format; `kerne-cli` gains running an optree text to a scene or an export, and packing and unpacking if decision 4 has two forms; `serve` serves a file and saves it.
+
+### The viewer
+
+- **File:** New, Load..., Save, Save As..., Import..., Export..., About..., Settings... Import's dialog holds the file or URL and the demo picker, what to take, where it goes, the importer's and healing's options, edge detection's two values, and Keep the original. Open file..., Open File Subtree..., Load Demo or URL..., Save original..., and View's Mesh edge detection... go. A kept original is saved out from its import's menu.
+- **Links and dropped files:** a file in kerne's format is loaded; any other is imported, a link's into a new scene, a dropped one into the scene open.
+- **The tree panel:** two panes with a divider that drags. Above, the optree: a row per node with its state, the rollback bar between rows, dragged; the menu (Edit..., Suppress, Delete, Rename, Cut, Copy, Paste, Group, Ungroup); dragging nodes, limited by the dependency rules with a message saying which operation is in the way. Copying a group remaps the references inside it to the copies.
+- **The scene tree** below gains Definitions, and the actions that make operations: Rename, Remove, Instantiate..., Move... (numbers first; a manipulator in the view is backlog), Reparent (a dialog first, dragging later), Stretch...
+- **Recordings** record optree edits and loads; the browser and client checks' own recordings are remade.
+
+## Decisions
+
+Each goes to the user in turn with its alternatives.
+
+1. **How the optree is evaluated:** replay over the structure with kept import fragments and checkpoints (A, this draft); forward and reverse differences per operation (B); run everything again (C).
+2. **Unplaced definitions:** legal in the scene and shown under Definitions, or every imported part and component given a placement at the root.
+3. **References in the text:** stable names (`a1.57`, this draft), or tree paths as of that point in the optree (readable and editable by hand, broken by an earlier rename).
+4. **The container on disk:** a text file beside a binary file; one packed file holding both; or both forms with conversion between them.
+5. **Healing and the importer's options:** parameters of `import` (this draft); a `heal` operation of its own; or left as viewer settings with the file holding unhealed models.
+6. **What "save original" means as an import option:** the source's bytes kept in the file (this draft's reading), and whether that is on by default.
+7. **The text's syntax:** command lines as sketched, or one JSON object per line.
+8. **Whether the rollback bar and the appearance overrides are in the text** (this draft) or in the binary.
+9. **The additions:** a `component` operation; `stretch` switching part references to its copy.
+10. **Who builds what, and when it starts** relative to the release being cut.
+
+## Steps
+
+Each ends with its tests passing, planted bugs caught and its notes updated.
+
+0. **Measure:** the structure's copy and graft times on the largest demo assemblies; that the same bytes import to the same scene twice (a test, since nothing states it today); fragment and part-store sizes against today's memory.
+1. **cad-scene:** unplaced definitions through `validate`, the walkers and the exporters; the edits by id; `graft`; `stretchPart` on its own.
+2. **kerne-optree:** the tree, the registry, the seven or eight types over scenes built by hand (import given a ready fragment), the text language with its round trip, dependencies, the executor with checkpoints, failures.
+3. **kerne-pipeline:** import to a fragment with the new options and the choices of what to take; detected edges in the meshes; the part store; meshing only what lacks a mesh.
+4. **kerne-file:** the container, load and save with every fallback of "Loading", the save options.
+5. **kerne-session:** the optree in `Shared`, the commands, undo, stable names for overrides and selection; the server and the client check.
+6. **kerne-cli:** convert, run, pack; serve.
+7. **The viewer, files:** New, Load, Save, Import and its dialog; the old actions removed; links and drops.
+8. **The viewer, the optree pane:** the split, rows and states, the bar, the menu and its dialogs, drag, cut, copy and paste, groups.
+9. **The viewer, the scene tree:** Definitions; the actions that make operations.
+10. **Recordings, the browser check, the documents and the backlog.**
+
+Steps 1 and 2 need nothing from the others and can start together; 3 and 4 follow 2; 5 follows 3; the viewer's steps follow 5.
+
+## Not in this plan
+
+- A manipulator in the view for moving parts; dragging in the scene tree to reparent.
+- A B-rep model kept under a shear or uneven scale.
+- Operations on geometry (booleans, blends), parameters and expressions, references to faces and edges.
+- Merging two people's optree texts beyond what git does with lines.
