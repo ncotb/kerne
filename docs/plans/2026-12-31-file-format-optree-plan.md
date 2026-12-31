@@ -1,6 +1,6 @@
 # kerne's own file format and the operation tree: architecture and work plan
 
-A draft. Its open decisions are listed in "Decisions"; until each is made, the text states the option this draft is built on and says so.
+Every decision in "Decisions" is made; each says what was not taken.
 
 ## What is asked
 
@@ -144,7 +144,7 @@ Each goes to the user in turn with its alternatives.
 7. **The text's syntax. Decided: command lines** as sketched (the operation, its id, what it acts on, `key=value` parameters, one bracket form for lists). Not taken: one JSON object per line.
 8. **The rollback bar and the appearance overrides. Decided: both in the text,** the bar a `rollback` line, the overrides lines after the optree. Not taken: either in the binary (the text alone would not say which scene it holds, and overrides would be lost with a binary rebuilt from sources); the overrides in a text file of their own.
 9. **The additions. Decided:** a `component` operation making an empty, unplaced component (the viewer's "new sub-assembly here" adds it and its `instantiate` in a group); `stretch` may name part references to switch to its copy; and a `retarget` operation pointing an existing placement at another definition. Not taken: `instantiate` making the component; stretched copies placed only by hand.
-10. **Who builds what, and when it starts** relative to the release being cut.
+10. **Who builds what. Decided:** the viewer's lane runs the plan, briefing the library lanes for steps 1 to 6 and building the viewer's steps; the work is on the branch `optree`, off main at 0.6.0.
 
 ## Steps
 
