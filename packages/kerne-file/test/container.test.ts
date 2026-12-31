@@ -247,3 +247,165 @@ test('entries that name no blob are carried by pack and unpack, and not listed a
   twice[twice.indexOf(0x42)] = 0x62;
   assert.deepEqual(readContainer(twice), fileProblem('file.archive', { fault: 'repeatedName' }));
 });
+
+// The archive's fields read straight from its bytes, by the zip format's own layout.
+const le16 = (b: Uint8Array, at: number) => new DataView(b.buffer, b.byteOffset).getUint16(at, true);
+const le32 = (b: Uint8Array, at: number) => new DataView(b.buffer, b.byteOffset).getUint32(at, true);
+const le64 = (b: Uint8Array, at: number) => le32(b, at) + le32(b, at + 4) * 2 ** 32;
+/** Where the header of signature `PK a b` whose name (at `nameAt` from its start) is `name` starts. */
+function headerAt(bytes: Uint8Array, a: number, b: number, nameAt: number, name: string): number {
+  const wanted = utf8(name);
+  for (let at = 0; at + nameAt + wanted.length <= bytes.length; at++) {
+    if (bytes[at] !== 0x50 || bytes[at + 1] !== 0x4b || bytes[at + 2] !== a || bytes[at + 3] !== b) continue;
+    if (le16(bytes, at + (a === 3 ? 26 : 28)) !== wanted.length) continue;
+    if (wanted.every((x, i) => bytes[at + nameAt + i] === x)) return at;
+  }
+  throw new Error(`no header of ${name}`);
+}
+const localAt = (bytes: Uint8Array, name: string) => headerAt(bytes, 3, 4, 30, name);
+const centralAt = (bytes: Uint8Array, name: string) => headerAt(bytes, 1, 2, 46, name);
+
+test('the plain form\'s fields: sizes, the fixed date, UTF-8 names, version 2.0', () => {
+  const bytes = write(TEXT, BLOBS);
+  const deflated = unzipSync(bytes)['part/ffee']!.length;
+  assert.equal(deflated, 5000);
+  for (const [at, base] of [[localAt(bytes, 'part/ffee'), 4], [centralAt(bytes, 'part/ffee'), 6]] as const) {
+    assert.equal(le16(bytes, at + base), 20, 'version needed');
+    assert.equal(le16(bytes, at + base + 2), 0x800, 'flags');
+    assert.equal(le16(bytes, at + base + 4), 8, 'method');
+    assert.equal(le16(bytes, at + base + 6), 0, 'time');
+    assert.equal(le16(bytes, at + base + 8), 0x21, 'date');
+    assert.equal(le32(bytes, at + base + 10), crc32(BLOBS[0]!.bytes), 'crc');
+    assert.ok(le32(bytes, at + base + 14) < 100, 'compressed size');
+    assert.equal(le32(bytes, at + base + 18), 5000, 'size');
+  }
+  const local = localAt(bytes, 'part/ffee'), central = centralAt(bytes, 'part/ffee');
+  assert.equal(le16(bytes, local + 28), 0);
+  assert.equal(le16(bytes, central + 30), 0);
+  assert.equal(le32(bytes, central + 42), local);
+  assert.equal(le32(bytes, central + 20), le32(bytes, local + 18));
+});
+
+test('zip64\'s fields: a size or an offset at the limit is written in its extra field, the plain one all ones', () => {
+  // At 5000: only part/ffee's size is at the limit, and only the entry after it starts past it.
+  const bytes = write(TEXT, BLOBS, { zip64At: 5000 });
+  const compressed = le32(write(TEXT, BLOBS), localAt(write(TEXT, BLOBS), 'part/ffee') + 18);
+  const local = localAt(bytes, 'part/ffee'), central = centralAt(bytes, 'part/ffee');
+  assert.equal(le16(bytes, local + 4), 45);
+  assert.equal(le16(bytes, central + 6), 45);
+  assert.deepEqual([le32(bytes, local + 18), le32(bytes, local + 22), le16(bytes, local + 28)],
+    [0xffffffff, 0xffffffff, 20]);
+  const extra = local + 30 + 9;
+  assert.deepEqual([le16(bytes, extra), le16(bytes, extra + 2), le64(bytes, extra + 4), le64(bytes, extra + 12)],
+    [1, 16, 5000, compressed]);
+  assert.deepEqual([le32(bytes, central + 20), le32(bytes, central + 24), le16(bytes, central + 30),
+    le32(bytes, central + 42)], [0xffffffff, 0xffffffff, 20, local]);
+  const centralExtra = central + 46 + 9;
+  assert.deepEqual([le16(bytes, centralExtra), le16(bytes, centralExtra + 2), le64(bytes, centralExtra + 4),
+    le64(bytes, centralExtra + 12)], [1, 16, 5000, compressed]);
+  // An entry before it: plain.
+  const small = localAt(bytes, 'fragment/00ab');
+  assert.deepEqual([le16(bytes, small + 4), le32(bytes, small + 22), le16(bytes, small + 28)], [20, 58, 0]);
+  // With the limit at 3000 and nothing deflated, the last entry starts past it and is itself at it.
+  const stored = write(TEXT, BLOBS, { zip64At: 3000, level: 0 });
+  const last = localAt(stored, 'source/Bracket-1_v2.step');
+  const lastCentral = centralAt(stored, 'source/Bracket-1_v2.step');
+  assert.ok(last > 5000);
+  assert.deepEqual([le32(stored, lastCentral + 24), le32(stored, lastCentral + 42), le16(stored, lastCentral + 30)],
+    [0xffffffff, 0xffffffff, 28]);
+  const e = lastCentral + 46 + 24;
+  assert.deepEqual([le16(stored, e), le16(stored, e + 2), le64(stored, e + 4), le64(stored, e + 12),
+    le64(stored, e + 20)], [1, 24, 3000, 3000, last]);
+  // An offset alone at the limit: the extra field holds only it.
+  const offsetOnly = write(TEXT, BLOBS, { zip64At: 5001, level: 0 });
+  const c = centralAt(offsetOnly, 'source/Bracket-1_v2.step');
+  assert.deepEqual([le32(offsetOnly, c + 24), le32(offsetOnly, c + 42), le16(offsetOnly, c + 30),
+    le16(offsetOnly, c + 46 + 24 + 2), le64(offsetOnly, c + 46 + 24 + 4)],
+  [3000, 0xffffffff, 12, 8, localAt(offsetOnly, 'source/Bracket-1_v2.step')]);
+  assert.equal(le16(offsetOnly, localAt(offsetOnly, 'source/Bracket-1_v2.step') + 4), 45);
+});
+
+test('65535 entries: the count goes to a zip64 end record; one fewer, the plain form', () => {
+  const blobs = (n: number): Blob[] => Array.from({ length: n }, (_, i) => ({ kind: 'k', key: String(i),
+    bytes: new Uint8Array(0) }));
+  const many = write(undefined, blobs(65535));
+  assert.equal(le16(many, many.length - 22 + 10), 0xffff);
+  assert.equal(le32(many, many.length - 42), 0x07064b50);
+  assert.equal(le64(many, le64(many, many.length - 42 + 8) + 32), 65535);
+  assert.equal(container(many).blobs.length, 65535);
+  assert.equal(Object.keys(unzipSync(many)).length, 65535);
+  const fewer = write(undefined, blobs(65534));
+  assert.equal(le16(fewer, fewer.length - 22 + 10), 65534);
+  assert.notEqual(le32(fewer, fewer.length - 42), 0x07064b50);
+  assert.equal(container(fewer).blobs.length, 65534);
+});
+
+test('a zip64 end record is read where either the count or the offset says so', () => {
+  const big = write(TEXT, BLOBS, { zip64At: 3 });
+  const end = big.length - 22;
+  assert.deepEqual([le16(big, end + 10), le32(big, end + 16)], [0xffff, 0xffffffff]);
+  const record = le64(big, end - 20 + 8);
+  const count = big.slice(), offset = big.slice();
+  new DataView(count.buffer).setUint16(end + 10, 5, true);
+  new DataView(offset.buffer).setUint32(end + 16, le64(big, record + 48), true);
+  for (const bytes of [count, offset]) {
+    const c = container(bytes);
+    assert.equal(c.blobs.length, 4);
+    assert.deepEqual(c.blob('part', 'ffee'), BLOBS[0]!.bytes);
+  }
+});
+
+test('the level asked is deflate\'s', () => {
+  // Words drawn at random from a small set: a longer search finds longer matches.
+  const words = Array.from({ length: 64 }, (_, i) => noise(24, i + 1)), pick = noise(20000, 99);
+  const bytes = new Uint8Array(20000 * 24);
+  for (let i = 0; i < pick.length; i++) bytes.set(words[pick[i]! & 63]!, i * 24);
+  const sizes = ([1, 6, 9] as const).map((level) => write(undefined, [{ kind: 'p', key: 'w', bytes }], { level })
+    .length);
+  assert.ok(sizes[0]! > sizes[1]! && sizes[1]! >= sizes[2]!, sizes.join(' '));
+});
+
+test('another writer\'s archive: extra fields and comments stepped over, a broken directory entry refused', () => {
+  const at1980 = new Date(1980, 0, 1);
+  const foreign = zipSync({
+    'part/ab': [utf8('a part'), { extra: { 0x7075: utf8('abc'), 0x5455: Uint8Array.of(1, 2, 3, 4, 5) },
+      comment: 'the first', mtime: at1980 }],
+    'part/cd': [new Uint8Array(4000).fill(3), { extra: { 0x000a: new Uint8Array(7) }, comment: 'second',
+      mtime: at1980 }],
+    'a/b/c': [utf8('deep'), { mtime: at1980 }],
+  });
+  const c = container(foreign);
+  assert.deepEqual(c.blobs, [{ kind: 'part', key: 'ab', size: 6 }, { kind: 'part', key: 'cd', size: 4000 }]);
+  assert.deepEqual(c.blob('part', 'ab'), utf8('a part'));
+  assert.deepEqual(c.blob('part', 'cd'), new Uint8Array(4000).fill(3));
+  assert.equal(c.blob('a/b', 'c'), undefined);
+  assert.equal(c.blob('a', 'b/c'), undefined);
+  const broken = foreign.slice();
+  broken[centralAt(foreign, 'part/cd') + 3] = 0;
+  assert.deepEqual(readContainer(broken), fileProblem('file.archive', { fault: 'directory' }));
+  // Two entries of one name are not packed either.
+  const twice = zipSync({ 'part/ab': utf8('x'), 'part/aB': utf8('y') });
+  twice[twice.lastIndexOf(0x42)] = 0x62;
+  twice[twice.indexOf(0x42)] = 0x62;
+  assert.deepEqual(pack(TEXT, twice), fileProblem('file.archive', { fault: 'repeatedName' }));
+});
+
+test('a zip64 field after another extra field is found', () => {
+  // Our own archive with a field of three bytes put before an entry's zip64 field, and every count after it moved:
+  // the entry's extra length, the directory's size in the zip64 end record, that record's place in its locator.
+  const big = write(TEXT, BLOBS, { zip64At: 5000, level: 0 });
+  const central = centralAt(big, 'part/ffee'), at = central + 46 + 9;
+  const out = new Uint8Array(big.length + 7);
+  out.set(big.subarray(0, at));
+  out.set(Uint8Array.of(0x99, 0x99, 3, 0, 1, 2, 3), at);
+  out.set(big.subarray(at), at + 7);
+  const view = new DataView(out.buffer), end = out.length - 22;
+  view.setUint16(central + 30, le16(big, central + 30) + 7, true);
+  const record = le64(big, big.length - 42 + 8);
+  view.setUint32(end - 20 + 8, record + 7, true);
+  view.setUint32(record + 7 + 40, le64(big, record + 40) + 7, true);
+  const c = container(out);
+  assert.deepEqual(c.blobs.map((b) => b.size), [58, 0, 5000, 3000]);
+  for (const b of BLOBS) assert.deepEqual(c.blob(b.kind, b.key), b.bytes);
+  assert.deepEqual(Object.keys(unzipSync(out)), NAMES);
+});
