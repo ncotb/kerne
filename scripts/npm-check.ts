@@ -3,7 +3,8 @@
 // every export imported in Node; every Node-API binding there for REQUIRED_PLATFORMS (npm-stage.ts; the rest of
 // PLATFORMS warned of when missing), and this host's the one each package loads; a consumer's TypeScript typechecked
 // against the published declarations; the installed kerne-cli convert and kerne-cli step2json run on a STEP file
-// (tess-kerne with kerne-smlib its fallback, healed, OCCT, each exporter); and a page built with Vite and @ncotb/vite
+// (tess-kerne with kerne-smlib its fallback, healed, OCCT, each exporter); the installed kerne-cli serve serving the
+// installed viewer's build (kerne-gui-build), and none without that package; and a page built with Vite and @ncotb/vite
 // that imports a STEP file and meshes it with tess-kerne and kerne-smlib in a worker pool, run in headless Chrome. It
 // catches a file left out, a `.ts` path left in compiled code, an export or a declaration missing.
 //   node scripts/npm-check.ts [--keep]   (needs the modules built, the corpus and network access for the external
@@ -152,6 +153,32 @@ for (const [args, out] of [[['model.stp', '-o', 'out.glb'], 'out.glb'], [['--hea
 const json = run(bin('kerne-cli'), ['step2json', 'model.stp'], app);
 check(json.status === 0 && /"format": ?"kerne/.test(json.stdout), `kerne-cli step2json${json.status === 0 ? ''
   : `: ${json.stderr.slice(-1500)}`}`);
+
+// The installed kerne-cli serve: the viewer of @ncotb/kerne-gui-build served with no option, as a server's client;
+// with the package gone (an optional peer, which a dependent may not install), no viewer, and the notice.
+fs.writeFileSync(path.join(app, 'serve.mjs'), `import { serve } from '@ncotb/kerne-cli';
+const quiet = { write: () => true }, stop = new AbortController(), notices = [];
+let page;
+const code = await serve(['--port', '0'], { stdin: process.stdin, stdout: quiet, stderr: quiet }, {
+  signal: stop.signal, onNotice: (n) => notices.push({ code: n.code, data: n.data }),
+  onServing: async (s) => {
+    const r = await fetch(s.url);
+    page = { status: r.status, client: (await r.text()).includes('name="kerne-session"') };
+    stop.abort();
+  } });
+console.log(JSON.stringify({ code, page, notices }));`);
+const viewerPkg = path.join(app, 'node_modules/@ncotb/kerne-gui-build'), aside = path.join(app, 'viewer-aside');
+const served = run(process.execPath, ['serve.mjs'], app);
+const withViewer = JSON.stringify({ code: 0, page: { status: 200, client: true }, notices: [] });
+check(served.status === 0 && served.stdout.trim() === withViewer, `kerne-cli serve serves the installed viewer${
+  served.status === 0 && served.stdout.trim() === withViewer ? '' : `: ${served.stdout}${served.stderr.slice(-1500)}`}`);
+fs.renameSync(viewerPkg, aside);
+const bare = run(process.execPath, ['serve.mjs'], app);
+fs.renameSync(aside, viewerPkg);
+const without = JSON.stringify({ code: 0, page: { status: 404, client: false },
+  notices: [{ code: 'serve.noClient', data: { dir: null } }] });
+check(bare.status === 0 && bare.stdout.trim() === without, `kerne-cli serve without the viewer's package: none served${
+  bare.status === 0 && bare.stdout.trim() === without ? '' : `: ${bare.stdout}${bare.stderr.slice(-1500)}`}`);
 
 // A page built with Vite and the preset: a STEP file imported and meshed in a worker pool, in headless Chrome.
 const page = path.join(app, 'page');

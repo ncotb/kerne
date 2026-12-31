@@ -37,8 +37,12 @@ export interface ServeRunOptions {
   version?: string;
   /** Told each notice serve gives on standard error as it starts (`serve.noClient`), its code and data. */
   onNotice?: (n: ServeRefusal) => void;
-  /** Where the viewer's build is looked for without --client (default checkoutViewer's; null, nowhere). */
+  /**
+   * Where the viewer's build is looked for first without --client (default checkoutViewer's; null, nowhere).
+   */
   viewerDir?: string | null;
+  /** Where it's looked for next (default installedViewer's; null, nowhere). */
+  installedDir?: string | null;
 }
 
 /** The port by default. */
@@ -63,8 +67,9 @@ Options:
       --user <name:pass>   a user who may log in (repeatable); each event names its user
       --users-file <f>     users from a file, a name:password a line
       --root <dir>         a directory clients open files from (repeatable)
-      --client <dir>       the viewer's build, served at / (default, from a checkout, its packages/kerne-gui/dist
-                           once built; else serve serves no viewer and says how to build one)
+      --client <dir>       the viewer's build, served at / (default: from a checkout, its packages/kerne-gui/dist
+                           once built; installed from npm, the @ncotb/kerne-gui-build package where it's installed
+                           too; else serve serves no viewer and says how to get one)
       --upload-limit <MB>  the largest file a client may upload (default 1024)
       --upload-total <MB>  the most the uploads kept may have together (default 4 times --upload-limit)
       --blob-budget <MB>   the most memory meshes, models and exports are kept in (default a quarter of RAM)
@@ -201,11 +206,15 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
     io.stderr.write(`kerne-cli serve: warning: ${host} is open to the network with no login (--password or --user)\n`);
   }
 
-  // (Without --client, the checkout's viewer where it's built; else none, said with how to get one.)
+  // (Without --client, the checkout's viewer where it's built, else the build installed beside kerne-cli; else
+  // none, said with how to get one.)
   let client = o.client;
   if (client === undefined) {
     const dir = opts.viewerDir === undefined ? checkoutViewer() : opts.viewerDir;
-    if (dir !== null && fs.existsSync(path.join(dir, 'index.html'))) client = dir;
+    const installed = holdsBuild(dir) ? null
+      : opts.installedDir !== undefined ? opts.installedDir : await installedViewer();
+    if (holdsBuild(dir)) client = dir;
+    else if (holdsBuild(installed)) client = installed;
     else {
       const n = serveRefusal('serve.noClient', { dir });
       opts.onNotice?.(n);
@@ -263,6 +272,28 @@ export function checkoutViewer(moduleUrl: string = import.meta.url): string | nu
   const gui = path.join(packages, 'kerne-gui');
   return path.basename(pkg) === 'kerne-cli' && path.basename(packages) === 'packages'
     && fs.existsSync(path.join(gui, 'package.json')) ? path.join(gui, 'dist') : null;
+}
+
+/** Whether a directory holds a build of the viewer: its index.html. */
+function holdsBuild(dir: string | null): dir is string {
+  return dir !== null && fs.existsSync(path.join(dir, 'index.html'));
+}
+
+/**
+ * The viewer's build of the @ncotb/kerne-gui-build package installed beside kerne-cli (its optional peer), or null:
+ * the package not installed, or holding no build (the repository's own, which is built only as it's staged for npm).
+ * `load` imports the package.
+ */
+export async function installedViewer(load: () => Promise<{ buildDir: string }> =
+  () => import('@ncotb/kerne-gui-build')): Promise<string | null> {
+  let dir: string;
+  try {
+    dir = (await load()).buildDir;
+  } catch (e) {
+    if ((e as { code?: string }).code === 'ERR_MODULE_NOT_FOUND') return null;
+    throw e;
+  }
+  return holdsBuild(dir) ? dir : null;
 }
 
 /** Parts tessellated at once by default, as `kerne-cli convert`'s. */

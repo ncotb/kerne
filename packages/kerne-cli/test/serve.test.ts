@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import type { ServerMessage, SessionEvent } from '@ncotb/kerne-session';
 import { kerneCli } from '../src/cli.ts';
-import { checkoutViewer, SERVE_USAGE } from '../src/serve.ts';
+import { checkoutViewer, installedViewer, SERVE_USAGE } from '../src/serve.ts';
 import { SERVE_REFUSAL_MESSAGES, serveRefusal, type ServeRefusal } from '../src/serve/refusals.ts';
 import type { Server } from '../src/serve/server.ts';
 import { caughtUp, connect, dir, login, request, root, same, ScriptedPipeline, server, upgrade, type Client }
@@ -660,7 +660,7 @@ test('serve: without --client the viewer\'s build where it\'s built, else none a
     return d;
   };
   const built = build('built', 'the default'), given = build('given', 'the given'), empty = build('empty');
-  const run = async (argv: string[], viewerDir: string | null) => {
+  const run = async (argv: string[], viewerDir: string | null, installedDir: string | null = null) => {
     let stderr = '';
     const notices: ServeRefusal[] = [], stop = new AbortController();
     const io = { stdout: { write: () => true }, stderr: { write: (t: string) => { stderr += t; return true; } },
@@ -668,7 +668,8 @@ test('serve: without --client the viewer\'s build where it\'s built, else none a
     let serving!: (s: Server) => void;
     const up = new Promise<Server>((r) => { serving = r; });
     const ran = kerneCli(['serve', '--port', '0', ...argv], io, {}, { pipeline: new ScriptedPipeline(),
-      signal: stop.signal, onServing: serving, onNotice: (n: ServeRefusal) => notices.push(n), viewerDir });
+      signal: stop.signal, onServing: serving, onNotice: (n: ServeRefusal) => notices.push(n), viewerDir,
+      installedDir });
     const s = await up;
     try {
       const r = await request(s, '/');
@@ -689,10 +690,33 @@ test('serve: without --client the viewer\'s build where it\'s built, else none a
     assert.deepEqual(r.notices.map((n) => [n.code, n.data]), [['serve.noClient', { dir: d }]]);
     assert.deepEqual(r.stderr, [said(d)]);
   }
-  // --client over the default, built or not.
-  for (const d of [built, empty, null]) {
-    assert.deepEqual(await run(['--client', given], d), { status: 200, page: 'the given', notices: [], stderr: [] });
+  // The installed package's build: served where the first place holds none, never over one that does; one that
+  // holds no build is as none.
+  const installed = build('installed', 'the installed');
+  for (const d of [empty, null]) {
+    assert.deepEqual(await run([], d, installed), { status: 200, page: 'the installed', notices: [], stderr: [] });
+    const r = await run([], d, empty);
+    assert.deepEqual([r.status, r.notices.map((n) => [n.code, n.data])], [404, [['serve.noClient', { dir: d }]]]);
   }
+  assert.deepEqual(await run([], built, installed), { status: 200, page: 'the default', notices: [], stderr: [] });
+  // --client over the default and the installed, built or not.
+  for (const d of [built, empty, null]) {
+    assert.deepEqual(await run(['--client', given], d, installed),
+      { status: 200, page: 'the given', notices: [], stderr: [] });
+  }
+});
+
+test('serve: the installed viewer is the package\'s build directory where it holds one; none where the package ' +
+  'isn\'t installed or holds no build; another failure of its import thrown', async () => {
+  const d = fs.mkdtempSync(path.join(dir, 'pkg-'));
+  assert.equal(await installedViewer(async () => ({ buildDir: d })), null, 'no index.html');
+  fs.writeFileSync(path.join(d, 'index.html'), '');
+  assert.equal(await installedViewer(async () => ({ buildDir: d })), d);
+  const missing = Object.assign(new Error('x'), { code: 'ERR_MODULE_NOT_FOUND' });
+  assert.equal(await installedViewer(() => Promise.reject(missing)), null);
+  await assert.rejects(installedViewer(() => Promise.reject(new SyntaxError('broken'))), SyntaxError);
+  // (The repository's own package: there, with no build.)
+  assert.equal(await installedViewer(), null);
 });
 
 test('serve: an upload\'s answer is the source an open of it gives, its ?name= the name read; a bad name refused',

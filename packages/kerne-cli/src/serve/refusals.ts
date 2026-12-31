@@ -49,7 +49,8 @@ export interface ServeRefusalData {
   'serve.internal': Record<string, never>;
   /**
    * A notice, not a refusal: no --client, and no viewer's build where serve looks for one (`dir`, the checkout's
-   * packages/kerne-gui/dist; null, kerne-cli not run from a checkout), so serve starts serving no viewer.
+   * packages/kerne-gui/dist; null, kerne-cli not run from a checkout and no @ncotb/kerne-gui-build installed beside
+   * it), so serve starts serving no viewer.
    */
   'serve.noClient': { dir: string | null };
 }
@@ -85,7 +86,8 @@ export const SERVE_REFUSAL_MESSAGES: { [C in ServeRefusalCode]: (d: ServeRefusal
   'serve.uploadsFull': (d) => `the uploads kept would pass ${d.limit} bytes`,
   'serve.writeFailed': (d) => `can't write ${d.file}${d.nodeCode ? ` (${d.nodeCode})` : ''}`,
   'serve.internal': () => 'the server failed to take this',
-  'serve.noClient': (d) => d.dir === null ? 'no viewer served: pass --client <dir>, a build of the viewer'
+  'serve.noClient': (d) => d.dir === null ? 'no viewer served: install @ncotb/kerne-gui-build beside kerne-cli '
+    + '(npm install @ncotb/kerne-gui-build) and start again, or pass --client <dir>, a build of the viewer'
     : `no viewer served: ${d.dir} holds no build; run npm run build -w @ncotb/kerne-gui and start again, or pass `
     + '--client <dir>',
 };

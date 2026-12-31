@@ -155,6 +155,7 @@ The packages are on npm under the `@ncotb` scope (`@ncotb/step-import`, `@ncotb/
 
 ```sh
 npm install @ncotb/kerne-cli     # the kerne-cli command
+npm install @ncotb/kerne-gui-build   # with it, the viewer kerne-cli serve serves (optional)
 npx kerne-cli convert model.step -o model.glb
 ```
 
@@ -186,7 +187,7 @@ Running, the keyboard shortcuts, driving it from links and scripts, recording an
 
 ### Package Dependencies
 
-An npm workspace of 30 packages, in seven groups and three on their own. Arrows point from a group to the groups it uses; the two diagrams after it open the larger groups, package by package.
+An npm workspace of 31 packages, in seven groups and three on their own. Arrows point from a group to the groups it uses; the two diagrams after it open the larger groups, package by package.
 
 ![The packages in seven groups](docs/diagrams/packages.svg)
 
@@ -201,7 +202,7 @@ An npm workspace of 30 packages, in seven groups and three on their own. Arrows 
 - **`step-parser`:** Layers 1 to 3 of STEP reading, the Part 21 writer and raw JSON. **`step-schemas`:** the EXPRESS dictionaries, generated from stepcode's EXPRESS schemas. **`lexical-json`:** JSON that keeps integers and reals apart.
 - **`cad-brep`:** a part's B-rep (curves, surfaces, topology) as one typed buffer, with its builder, views, validation, geometry and JSON, and a C header for backends and kernels ([its README](packages/cad-brep/README.md)); `step-import` builds it. **`step-export`:** a part's B-rep model written as STEP, what OCCT is to mesh from the model.
 - **`cad-scene`:** the scene model, the tessellator interface, `tessellateScene`, `exportView`, the mesh helpers, and `sceneFromTree`, the core of the importer of glTF (and of 3MF files with our extras). **`gltf-import`:** glTF and GLB to a scene. **`3mf-import`:** 3MF to a scene. **`stl-import`:** STL, binary or ASCII, to a scene. **`obj-import`:** Wavefront OBJ, with its MTL materials, to a scene. **`importers`:** every importer behind one format table, for the applications: a file's format by its extension, the files it names beside it, its scene.
-- **`kerne-cli`:** the command, with `convert`, `serve` and `step2json` (see [Command-Line Tools](#command-line-tools)). **`kerne-gui`:** the interactive viewer (see [Viewer](#viewer)), on the importers, the tessellation packages and three.js. **`vite`** (`@ncotb/vite`): the Vite preset browser apps build with. **`kerne-session`:** what several views of one model share (its overrides, selection and settings), changed by commands, told as numbered events, with undo and redo; the viewer holds one for itself. **`kerne-pipeline`:** what the viewer's model worker does (a model imported, healed and meshed, meshed again, its edges found, exported) for any host, the viewer's or a server's, and a session's pipeline over it. **`cad-kinematics`:** rigid motions (the exponential and logarithm maps of SO(3) and SE(3), screw interpolation), which the viewer's camera moves along.
+- **`kerne-cli`:** the command, with `convert`, `serve` and `step2json` (see [Command-Line Tools](#command-line-tools)). **`kerne-gui`:** the interactive viewer (see [Viewer](#viewer)), on the importers, the tessellation packages and three.js. **`kerne-gui-build`:** the viewer's build as a package, which `kerne-cli serve` serves where it's installed. **`vite`** (`@ncotb/vite`): the Vite preset browser apps build with. **`kerne-session`:** what several views of one model share (its overrides, selection and settings), changed by commands, told as numbered events, with undo and redo; the viewer holds one for itself. **`kerne-pipeline`:** what the viewer's model worker does (a model imported, healed and meshed, meshed again, its edges found, exported) for any host, the viewer's or a server's, and a session's pipeline over it. **`cad-kinematics`:** rigid motions (the exponential and logarithm maps of SO(3) and SE(3), screw interpolation), which the viewer's camera moves along.
 - **The tessellation packages:** `kerne-workers` runs any backend in a pool of workers with a time limit, `tess-cache` keeps a backend's results (memory, a directory or IndexedDB), and cad-scene's `FallbackTessellator` combines two backends.
 - **The backends:** `tess-kerne` is our own tessellator, in C++ as WebAssembly; `kerne-occt` is our build of OCCT 8.1 (`third_party/OCCT`) as WebAssembly; `kerne-smlib` is our C++ wrapper over SMLib (NVIDIA's usd-brep, `third_party/usd-brep`), likewise, building each part's model into SMLib's B-rep.
 - **`cad-geom`, `cad-oracle`, `cad-heal`:** shape interrogation in C++ (compiled into `tess-kerne`'s and `cad-oracle`'s modules too, and a module of its own), exact measures, and healing of B-rep models, which `step-import` runs at the end of an import.
@@ -336,11 +337,15 @@ A model's work for any host: imported, healed and meshed as a stream of events, 
 
 ### `kerne-cli`
 
-The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `serve(argv, io, opts)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`importers`](#importers), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`stl-export`](#stl-export), [`obj-export`](#obj-export) and [`kerne-session`](#kerne-session); `serve` on `ws` and `node-forge` (pinned).
+The command and its subcommands (see [Command-Line Tools](#command-line-tools)), also as functions (`kerneCli(argv, io)`, `convert(argv, io)`, `serve(argv, io, opts)`, `step2json(argv, io)`). [README](packages/kerne-cli/README.md). Depends on [`step-parser`](#step-parser), [`step-import`](#step-import), [`step-export`](#step-export), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`importers`](#importers), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`stl-export`](#stl-export), [`obj-export`](#obj-export) and [`kerne-session`](#kerne-session); `serve` on `ws` and `node-forge` (pinned), and on [`kerne-gui-build`](#kerne-gui-build) for the viewer it serves, an optional peer.
 
 ### `kerne-gui`
 
 The viewer, kerne's GUI (see [Viewer](#viewer)): a single-page progressive web app on three.js. [README](packages/kerne-gui/README.md), [dev notes](packages/kerne-gui/docs/dev-notes.md). Depends on [`step-import`](#step-import), [`step-export`](#step-export), [`gltf-import`](#gltf-import), [`3mf-import`](#3mf-import), [`gltf-export`](#gltf-export), [`3mf-export`](#3mf-export), [`cad-brep`](#cad-brep), [`cad-scene`](#cad-scene), [`cad-heal`](#cad-heal), [`cad-kinematics`](#cad-kinematics), [`kerne-session`](#kerne-session), [`kerne-pipeline`](#kerne-pipeline), [`tess-kerne`](#tess-kerne), [`kerne-occt`](#kerne-occt), [`kerne-smlib`](#kerne-smlib), [`kerne-workers`](#kerne-workers), [`tess-cache`](#tess-cache), [`@ncotb/vite`](#vite), [`three`](https://www.npmjs.com/package/three), [`n8ao`](https://www.npmjs.com/package/n8ao), [`postprocessing`](https://www.npmjs.com/package/postprocessing), [`@headless-tree/core`](https://www.npmjs.com/package/@headless-tree/core), [`modern-screenshot`](https://www.npmjs.com/package/modern-screenshot), [`draco3dgltf`](https://www.npmjs.com/package/draco3dgltf), [`vite`](https://www.npmjs.com/package/vite), [`vite-plugin-pwa`](https://www.npmjs.com/package/vite-plugin-pwa) and [`@vitejs/plugin-basic-ssl`](https://www.npmjs.com/package/@vitejs/plugin-basic-ssl).
+
+### `kerne-gui-build`
+
+The viewer's build as a package (`@ncotb/kerne-gui-build`), for `kerne-cli serve` installed from npm to serve: installed beside `kerne-cli`, by choice, it's found with no option. The repository holds no build in it: staging for npm builds the viewer into it. [README](packages/kerne-gui-build/README.md). No dependencies.
 
 ### `vite`
 
