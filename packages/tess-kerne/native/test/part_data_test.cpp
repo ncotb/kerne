@@ -1283,17 +1283,25 @@ TEST_CASE("cr10Corners: two uses crossing just before their junction (a vertex o
 }
 
 TEST_CASE("no corner cut at a pole (poleCorner: bug29979_firetherm_12 #357005, its two uses crossing on the pole's row "
-  "at their junction): the run at the pole left to the pole's ring and fans; every face meshed") {
+  "at their junction): none on the edges' first samples, so the run at the pole is left to the pole's ring and fans; "
+  "every face meshed") {
   cadgeom::Model m = load("poleCorner");
   REQUIRE(m.ok());
   PartOptions o = options(0.1, 15 * M_PI / 180);
   o.edgeAngle = 7.5 * M_PI / 180;
   PartMesher pm(m, o);
+  // (Read on the edges' first samples, as the part's criteria and poles read them: there #2814's sample before the
+  // pole is within the reach of the corner. Once the rings are cut into the edges it isn't, and no cut is tried.)
+  EdgeOptions eo;
+  eo.deflection = o.d.linear;
+  eo.angle = o.edgeAngle;
+  if (o.d.maxEdge > 0) eo.maxSpacing = o.d.maxEdge;
+  EdgeMesh first(m, eo);
   const uint32_t* id = m.u32(CBR_FACE_ID);
   int seen = 0;
   for (int f = 0; f < m.faces(); f++) {
     const FaceMesh& fm = pm.face(f);
-    const int cut = pm.edges().face(f).cornersCut;
+    const int cut = first.face(f).cornersCut;
     if (fm.status != cadgeom::Status::ok || cut)
       std::printf("  poleCorner #%u: status %d (%s), corners cut %d\n", id[f], static_cast<int>(fm.status),
         causeName(fm.code), cut);
