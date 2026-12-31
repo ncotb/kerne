@@ -1,0 +1,327 @@
+// The executor. Expectations by hand from `fragment`, whose ids (giveSceneIds' order) are: material 1; parts p 2,
+// q 3; component asm 4 with its placement of p 5; the root occurrence of asm 6; the root part q 7. Grafted first
+// into an empty scene its nodes keep those ids, and the next ids given are 8, 9, ...
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { giveSceneIds, identity, type Mat4, type Mesh, type Scene, sceneProblems } from '@ncotb/cad-scene';
+import { Executor, graftRunner, isProblem, Names, parseOptree, problem } from '../src/index.ts';
+import type { Optree, Outcome, Runner } from '../src/index.ts';
+
+const at = (x: number, y = 0, z = 0): Mat4 => {
+  const m = identity();
+  m[12] = x; m[13] = y; m[14] = z;
+  return m;
+};
+const triangle = (): Mesh => ({ origin: [0, 0, 0], positions: Float32Array.of(1, 0, 0, 2, 0, 0, 1, 1, 0),
+  normals: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), indices: Uint32Array.of(0, 1, 2),
+  faces: [{ source: 1, start: 0, count: 3 }], provenance: 'file' });
+
+function fragment(): Scene {
+  const part = (name: string) => {
+    const mesh = triangle();
+    return { name, sources: [], properties: {}, origin: [0, 0, 0] as [number, number, number],
+      meshesFromFile: [mesh], meshForExport: mesh };
+  };
+  const s: Scene = {
+    unit: 'millimetre',
+    materials: [{ name: 'red', color: [1, 0, 0], opacity: 1, sources: [] }],
+    parts: [{ ...part('p'), material: 0 }, part('q')],
+    components: [{ name: 'asm', sources: [], properties: {}, children: [], parts: [{ part: 0, transform: at(10) }] }],
+    roots: [{ component: 0, transform: at(0, 5), sources: [], properties: {} }],
+    rootParts: [{ part: 1, transform: at(30) }],
+    layers: [], overrides: [], properties: {}, diagnostics: [],
+  };
+  giveSceneIds(s);
+  return s;
+}
+
+function tree(lines: string[]): Optree {
+  const r = parseOptree(['kerne 1 next=100', ...lines].join('\n') + '\n');
+  assert.deepEqual(r.problems, []);
+  return r.optree;
+}
+
+/** An executor whose imports graft `source` at the root, and how many times they did. */
+function executor(source: Scene, options: { checkpointEvery?: number; maxCheckpoints?: number } = {}) {
+  const count = { imports: 0 };
+  const imports: Runner = graftRunner(() => {
+    count.imports++;
+    return { fragment: source, under: 'root', placement: { t: [0, 0, 0] } };
+  });
+  return { count, executor: new Executor({ runners: { import: imports }, ...options }) };
+}
+const statuses = (outcomes: Outcome[]) => outcomes.map((o) => `${o.operation} ${o.status}`);
+const failure = (outcomes: Outcome[], id: string) => {
+  const o = outcomes.find((x) => x.operation === id)!;
+  assert.equal(o.status, 'failed', id);
+  return o.problem!;
+};
+
+test('an empty tree: an empty scene', () => {
+  const r = new Executor().run(tree([]));
+  assert.deepEqual(r.scene.components, []);
+  assert.deepEqual(r.scene.roots, []);
+  assert.deepEqual(r.scene.parts, []);
+  assert.deepEqual(r.outcomes, []);
+  assert.equal(r.replayed, 0);
+});
+
+test('an import: its fragment grafted, its nodes named by their ids in it; the fragment left as it was', () => {
+  const source = fragment();
+  const r = executor(source).executor.run(tree(['import a1 "f.step"']));
+  assert.deepEqual(statuses(r.outcomes), ['a1 ran']);
+  const want = fragment();
+  assert.deepEqual(r.scene.components, want.components);
+  assert.deepEqual(r.scene.roots, want.roots);
+  assert.deepEqual(r.scene.rootParts, want.rootParts);
+  assert.deepEqual(r.scene.parts, want.parts);
+  assert.deepEqual(sceneProblems(r.scene), []);
+  assert.deepEqual(source, want);
+  for (let n = 1; n <= 7; n++) {
+    assert.equal(r.names.sceneId({ operation: 'a1', number: n }), n);
+    assert.deepEqual(r.names.refOf(n), { operation: 'a1', number: n });
+  }
+  for (const n of [0, 8]) assert.equal(r.names.sceneId({ operation: 'a1', number: n }), undefined);
+  assert.equal(r.names.sceneId({ operation: 'a2', number: 1 }), undefined);
+  assert.equal(r.names.refOf(8), undefined);
+  assert.equal(r.names.refOf(0), undefined);
+});
+
+test('the same fragment imported twice: each with its own ids, the geometry shared and not copied', () => {
+  const source = fragment();
+  const r = executor(source).executor.run(tree(['import a1 "f.step"', 'import a2 "f.step"']));
+  assert.deepEqual(statuses(r.outcomes), ['a1 ran', 'a2 ran']);
+  assert.deepEqual(r.scene.parts.map((p) => p.id), [2, 3, 9, 10]);
+  assert.deepEqual(r.scene.roots.map((o) => [o.id, o.component]), [[6, 0], [13, 1]]);
+  assert.deepEqual(r.scene.components[1]!.parts.map((p) => [p.id, p.part]), [[12, 2]]);
+  assert.equal(r.scene.parts[2]!.meshForExport, source.parts[0]!.meshForExport);
+  assert.equal(r.scene.parts[0]!.meshForExport, source.parts[0]!.meshForExport);
+  assert.equal(r.names.sceneId({ operation: 'a2', number: 2 }), 9);
+  assert.deepEqual(r.names.refOf(14), { operation: 'a2', number: 7 });
+  assert.deepEqual(r.names.refOf(7), { operation: 'a1', number: 7 });
+  assert.equal(r.names.refOf(15), undefined);
+  assert.deepEqual(Array.from(r.names.entries()), [['a1', { offset: 0, limit: 8 }], ['a2', { offset: 7, limit: 8 }]]);
+  assert.deepEqual(sceneProblems(r.scene), []);
+  assert.deepEqual(source, fragment());
+});
+
+test('each structural type, over an import', () => {
+  const r = executor(fragment()).executor.run(tree([
+    'import a1 "f.step"',
+    'component a2 "box"',
+    'instantiate a3 a2.1 t=(1 2 3) name="B"',
+    'instantiate a4 a1.2 under=a2.1 t=(5 0 0)',
+    'rename a5 a1.4 "ASM1"',
+    'move a6 a1.7 t=(0 0 9)',
+    'reparent a7 a1.7 under=a2.1 t=(0 1 0)',
+    'stretch a8 a1.2 mirror=x to=(a1.5)',
+    'retarget a9 a4.1 a1.3',
+    'remove a10 a1.6',
+  ]));
+  assert.deepEqual(r.outcomes.map((o) => [o.operation, o.status, o.problem]),
+    ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10'].map((id) => [id, 'ran', undefined]));
+  const s = r.scene;
+  assert.deepEqual(sceneProblems(s), []);
+  assert.deepEqual(s.components.map((c) => [c.id, c.name]), [[4, 'ASM1'], [8, 'box']]);
+  assert.deepEqual(s.roots, [{ id: 9, component: 1, transform: at(1, 2, 3), sources: [], properties: {},
+    name: 'B' }]);
+  assert.deepEqual(s.rootParts ?? [], []);
+  assert.deepEqual(s.components[1]!.children, []);
+  assert.deepEqual(s.components[1]!.parts.map((p) => [p.id, p.part, Array.from(p.transform.slice(12, 15))]),
+    [[10, 1, [5, 0, 0]], [7, 1, [0, 1, 0]]]);
+  assert.deepEqual(s.parts.map((p) => p.id), [2, 3, 11]);
+  assert.deepEqual(s.components[0]!.parts.map((p) => [p.id, p.part]), [[5, 2]]);
+  assert.deepEqual(Array.from(s.parts[2]!.stretched!.stretch), [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  assert.equal(s.parts[2]!.stretched!.of, 0);
+  for (const [id, sceneId] of [['a2', 8], ['a3', 9], ['a4', 10], ['a8', 11]] as const) {
+    assert.equal(r.names.sceneId({ operation: id, number: 1 }), sceneId);
+    assert.equal(r.names.sceneId({ operation: id, number: 2 }), undefined);
+    assert.deepEqual(r.names.refOf(sceneId), { operation: id, number: 1 });
+  }
+  assert.equal(r.names.sceneId({ operation: 'a5', number: 1 }), undefined);
+});
+
+test('a move is the whole transform: its rotation too', () => {
+  const r = executor(fragment()).executor.run(tree(['import a1 "f.step"', 'move a2 a1.6 t=(1 0 0) r=(0 0 1 90)']));
+  assert.deepEqual(Array.from(r.scene.roots[0]!.transform), [0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1]);
+});
+
+test('an operation that cannot run fails with its problem, and the ones after it run', () => {
+  const r = executor(fragment()).executor.run(tree([
+    'import a1 "f.step"',
+    'frobnicate a2 1',
+    'rename a3 a9.1 "x"',
+    'rename a4 a1.8 "x"',
+    'instantiate a5 a1.4 under=a1.2',
+    'move a6 a1.6 r=(0 0 0 90)',
+    'stretch a7 a1.2 mirror=x to=(a1.5 a1.6)',
+    'remove a8 a1.6',
+    'rename a9 a1.6 "x"',
+    '-component a10 "c"',
+    'instantiate a11 a10.1',
+    'instantiate a12 a1.4 under=a1.4',
+    'rename a13 a1.2 "P"',
+    'rollback',
+    'rename a14 a1.2 "Q"',
+    '-rename a15 a1.2 "R"',
+  ]));
+  assert.deepEqual(statuses(r.outcomes), ['a1 ran', 'a2 failed', 'a3 failed', 'a4 failed', 'a5 failed', 'a6 failed',
+    'a7 failed', 'a8 ran', 'a9 failed', 'a10 suppressed', 'a11 failed', 'a12 failed', 'a13 ran', 'a14 rolledBack',
+    'a15 rolledBack']);
+  assert.deepEqual(failure(r.outcomes, 'a2'), problem('optree.unknownType', { operation: 'a2', type: 'frobnicate' }));
+  assert.deepEqual(failure(r.outcomes, 'a3'), problem('optree.unresolved', { operation: 'a3', name: 'a9.1' }));
+  assert.deepEqual(failure(r.outcomes, 'a4'), problem('optree.unresolved', { operation: 'a4', name: 'a1.8' }));
+  const a5 = failure(r.outcomes, 'a5');
+  assert.ok(isProblem(a5, 'optree.refused'));
+  assert.equal(a5.data.edit.code, 'edit.wrongKind');
+  assert.deepEqual(a5.data.edit.data, { id: 2, kind: 'part', wanted: ['component'] });
+  assert.equal(a5.data.type, 'instantiate');
+  assert.ok(isProblem(failure(r.outcomes, 'a6'), 'optree.badOperation'));
+  assert.deepEqual(failure(r.outcomes, 'a7'), problem('optree.notPartRef', { operation: 'a7', name: 'a1.6' }));
+  const a9 = failure(r.outcomes, 'a9');
+  assert.ok(isProblem(a9, 'optree.refused'));
+  assert.deepEqual([a9.data.edit.code, a9.data.edit.data], ['edit.notFound', { id: 6 }]);
+  assert.deepEqual(failure(r.outcomes, 'a11'), problem('optree.unresolved', { operation: 'a11', name: 'a10.1' }));
+  const a12 = failure(r.outcomes, 'a12');
+  assert.ok(isProblem(a12, 'optree.refused'));
+  assert.equal(a12.data.edit.code, 'edit.cycle');
+  // Nothing of the failed ones is in the scene: no stretched copy, no placement, the names as they were but p's.
+  const s = r.scene;
+  assert.deepEqual(s.parts.map((p) => [p.id, p.name]), [[2, 'P'], [3, 'q']]);
+  assert.deepEqual(s.components.map((c) => [c.name, c.children.length, c.parts.map((p) => p.part)]),
+    [['asm', 0, [0]]]);
+  assert.deepEqual(s.roots, []);
+  assert.deepEqual(sceneProblems(s), []);
+});
+
+test('a runner given for a type replaces the structural one; its problem is the outcome\'s', () => {
+  const seen: string[] = [];
+  const e = new Executor({ runners: {
+    component: (op, c) => { seen.push(`${op.id} ${c.operation === op}`); return undefined; },
+    import: graftRunner((op) => problem('optree.unknownNode', { id: op.id })),
+  } });
+  const r = e.run(tree(['component a1 "c"', 'import a2 "f.step"']));
+  assert.deepEqual(seen, ['a1 true']);
+  assert.deepEqual(r.scene.components, []);
+  assert.deepEqual(statuses(r.outcomes), ['a1 ran', 'a2 failed']);
+  assert.deepEqual(failure(r.outcomes, 'a2'), problem('optree.unknownNode', { id: 'a2' }));
+});
+
+/** An import and ten renames of its component, to n2 ... n11; the bar after `bar` operations where given. */
+function renames(bar?: number, change: { [id: string]: string } = {}): Optree {
+  const lines = ['import a1 "f.step"'];
+  for (let i = 2; i <= 11; i++) lines.push(`rename a${i} a1.4 "${change['a' + i] ?? 'n' + i}"`);
+  if (bar !== undefined) lines.splice(bar, 0, 'rollback');
+  return tree(lines);
+}
+/** The same tree run by an executor that has run nothing. */
+const fresh = (t: Optree): Scene => executor(fragment()).executor.run(t).scene;
+
+test('checkpoints: a run replays only from the last one whose operations are still the tree\'s first', () => {
+  const { executor: e, count } = executor(fragment(), { checkpointEvery: 4 });
+  // (Checkpoints follow the import, then every fourth operation, then the last: after 1, 5, 9, 11.)
+  let r = e.run(renames());
+  assert.equal(r.replayed, 11);
+  assert.equal(r.scene.components[0]!.name, 'n11');
+  assert.equal(count.imports, 1);
+  const first = r.scene;
+  r = e.run(renames());
+  assert.equal(r.replayed, 0);
+  assert.equal(r.scene, first);
+  assert.equal(r.outcomes.length, 11);
+
+  r = e.run(renames(7));
+  assert.equal(r.replayed, 2);
+  assert.equal(r.scene.components[0]!.name, 'n7');
+  assert.deepEqual(r.scene, fresh(renames(7)));
+  assert.deepEqual(statuses(r.outcomes).slice(6, 8), ['a7 ran', 'a8 rolledBack']);
+  assert.equal(first.components[0]!.name, 'n11');
+
+  // (Checkpoints now after 1, 5, 7.)
+  r = e.run(renames());
+  assert.equal(r.replayed, 4);
+  assert.deepEqual(r.scene, fresh(renames()));
+  assert.deepEqual(statuses(r.outcomes), statuses(executor(fragment()).executor.run(renames()).outcomes));
+
+  // (After 1, 5, 7, 11.) Exactly at a checkpoint: nothing replayed, and the checkpoint is not what later runs edit.
+  r = e.run(renames(5));
+  assert.equal(r.replayed, 0);
+  assert.equal(r.scene.components[0]!.name, 'n5');
+  r = e.run(renames());
+  assert.equal(r.replayed, 6);
+  assert.equal(r.scene.components[0]!.name, 'n11');
+  r = e.run(renames(5));
+  assert.equal(r.replayed, 0);
+  assert.deepEqual(r.scene, fresh(renames(5)));
+  assert.deepEqual(r.names.refOf(4), { operation: 'a1', number: 4 });
+
+  // An operation changed: everything from it replayed, nothing before it.
+  e.run(renames());
+  r = e.run(renames(undefined, { a7: 'other' }));
+  assert.equal(r.replayed, 6);
+  assert.deepEqual(r.scene, fresh(renames()));
+  r = e.run(renames(8, { a7: 'other' }));
+  assert.equal(r.scene.components[0]!.name, 'n8');
+  r = e.run(renames(7, { a7: 'other' }));
+  assert.equal(r.scene.components[0]!.name, 'other');
+  assert.equal(count.imports, 1);
+});
+
+test('suppressing an operation replays from it; the one suppressed leaves the others\' lines as they were', () => {
+  const { executor: e } = executor(fragment(), { checkpointEvery: 1 });
+  e.run(renames());
+  const t = renames();
+  const lines = ['import a1 "f.step"'];
+  for (let i = 2; i <= 11; i++) lines.push(`${i === 11 ? '-' : ''}rename a${i} a1.4 "n${i}"`);
+  let r = e.run(tree(lines));
+  assert.equal(r.replayed, 0);
+  assert.equal(r.scene.components[0]!.name, 'n10');
+  assert.equal(r.outcomes[10]!.status, 'suppressed');
+  r = e.run(t);
+  assert.equal(r.replayed, 1);
+  assert.equal(r.scene.components[0]!.name, 'n11');
+});
+
+test('drop: the checkpoints at and after an operation forgotten, so its runner is asked again', () => {
+  const { executor: e, count } = executor(fragment(), { checkpointEvery: 4 });
+  e.run(renames());
+  e.drop('zz');
+  assert.equal(e.run(renames()).replayed, 0);
+  e.drop('a7');
+  assert.equal(e.run(renames()).replayed, 6);
+  e.drop('a1');
+  const r = e.run(renames());
+  assert.equal(r.replayed, 11);
+  assert.equal(count.imports, 2);
+  assert.deepEqual(r.scene, fresh(renames()));
+  e.drop();
+  assert.equal(e.run(renames()).replayed, 11);
+  assert.equal(count.imports, 3);
+});
+
+test('no more checkpoints than asked: the one closest to its neighbours goes, never the last', () => {
+  const { executor: e } = executor(fragment(), { checkpointEvery: 1, maxCheckpoints: 2 });
+  // (Kept after each operation in turn, two at most: 1 2, then 2 3, 2 4, 2 5, ... 2 11.)
+  assert.equal(e.run(renames()).replayed, 11);
+  assert.equal(e.run(renames()).replayed, 0);
+  let r = e.run(renames(6));
+  assert.equal(r.replayed, 4);
+  assert.deepEqual(r.scene, fresh(renames(6)));
+  r = e.run(renames(1));
+  assert.equal(r.replayed, 1);
+  assert.deepEqual(r.scene, fresh(renames(1)));
+});
+
+test('names: a name outside what its operation made is none', () => {
+  const n = new Names([['a1', { offset: 10, limit: 4 }], ['a3', { offset: 2, limit: 2 }]]);
+  assert.equal(n.sceneId({ operation: 'a1', number: 3 }), 13);
+  assert.equal(n.sceneId({ operation: 'a1', number: 4 }), undefined);
+  assert.equal(n.sceneId({ operation: 'a1', number: 0 }), undefined);
+  assert.deepEqual(n.refOf(3), { operation: 'a3', number: 1 });
+  assert.equal(n.refOf(4), undefined);
+  assert.equal(n.refOf(10), undefined);
+  assert.deepEqual(n.refOf(11), { operation: 'a1', number: 1 });
+  assert.deepEqual(n.refOf(13), { operation: 'a1', number: 3 });
+  assert.equal(n.refOf(14), undefined);
+  assert.equal(n.refOf(2), undefined);
+});

@@ -16,3 +16,5 @@ export { IDENTITY, matrixOf, placementOf, stretchMatrix } from './placement.ts';
 export type { Placement, Stretch } from './placement.ts';
 export { decode, encode, isOperationType, keyOrder, KEY_ORDER } from './operations.ts';
 export type { OperationParams, OperationType, Under } from './operations.ts';
+export { Executor, graftRunner, Names, structuralRunner } from './run.ts';
+export type { ExecutorOptions, Graft, Made, Outcome, Result, RunContext, Runner, Status } from './run.ts';

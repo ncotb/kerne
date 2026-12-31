@@ -49,6 +49,14 @@ export interface ProblemData {
   'optree.needs': { operation: string; needs: string };
   /** `operation` would come after `neededBy`, which names something it makes. */
   'optree.neededBy': { operation: string; neededBy: string };
+  /** An operation of a type this build can't run. */
+  'optree.unknownType': { operation: string; type: string };
+  /** An operation names something (`name`, as written) no operation run before it made. */
+  'optree.unresolved': { operation: string; name: string };
+  /** A stretch is to switch something (`name`) that isn't a part's placement. */
+  'optree.notPartRef': { operation: string; name: string };
+  /** The scene's editor refused an operation's edit: its problem, as it gave it. */
+  'optree.refused': { operation: string; type: string; edit: { code: string; data: unknown; message: string } };
 }
 
 /** A problem's code. */
@@ -88,6 +96,10 @@ export const PROBLEM_MESSAGES: { [C in ProblemCode]: (data: ProblemData[C]) => s
   'optree.notNeighbours': (d) => `not neighbours in one group: ${d.ids.join(', ')}`,
   'optree.needs': (d) => `${d.operation} must come after ${d.needs}, which makes what it names`,
   'optree.neededBy': (d) => `${d.operation} must come before ${d.neededBy}, which names what it makes`,
+  'optree.unknownType': (d) => `${d.operation}: ${d.type} is not an operation this build runs`,
+  'optree.unresolved': (d) => `${d.operation}: nothing made is named ${d.name}`,
+  'optree.notPartRef': (d) => `${d.operation}: ${d.name} is not a part's placement`,
+  'optree.refused': (d) => `${d.type} ${d.operation}: ${d.edit.message}`,
 };
 
 /** A problem of a code, its words made. */
