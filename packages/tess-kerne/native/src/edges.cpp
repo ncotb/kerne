@@ -4431,6 +4431,8 @@ Status EdgeMesh::respace(const std::vector<double>& faceSpacing) {
     E.spacing = std::min(E.spacing, want[e]);
   }
   // Passes of splits, each span longer than that into equal pieces (at most 9 a pass: split's tenth), until none is.
+  // A frozen edge (farOff) is skipped here though split drops its requests too: asked for, its spans would stay long
+  // and every pass would ask again, running all 16.
   Status st = Status::ok;
   for (int pass = 0; pass < 16; pass++) {
     std::vector<SplitRequest> requests;
