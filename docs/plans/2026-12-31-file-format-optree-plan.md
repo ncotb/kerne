@@ -89,6 +89,22 @@ Each type registers: its parameters (parsed and printed), what it reads, makes a
 | `stretch` | a part; the stretch (mirror, scale, or a 3 by 3 matrix); the part references to switch to the copy | a part |
 | `retarget` | a part reference and the part it is to place, or an occurrence and the component it is to place (refused where the component would come to contain itself); the placement keeps its id, name, transform and overrides | |
 
+The structural operations' lines are in `packages/kerne-optree/README.md`. The import's line, defined in kerne-pipeline beside the settings it takes over:
+
+```
+import a1 "bracket.step" [url="https://..."] size=<bytes> sha256=<hex>
+  [subtree="<path in the source>" | take=parts | take=definitions | only=("<name>" ...)]
+  [under=<component>] [t=(x y z)] [r=(ax ay az degrees)]
+  [heal=off] [heal-off=(<fix> ...)] [heal-fit=<mm>]
+  [drop-degenerate=no] [repair-nested-edges=no] [crease=<degrees>] [encoding=<name>]
+  [edges=(<angle> <weld>) | edges=off]
+  [keep=yes]
+```
+
+(One line in the text; folded here.) What is left out is the default, and the defaults are the format version's, fixed in a table in the code: a later change of a default is a new format version, never a silent change in what a saved text means.
+
+**An import's fragment key** is the SHA-256 of the source's hash, the options that shape the fragment (what is taken, healing's, the importer's, edge detection's) in canonical form, and the importer's and healing's versions. It leaves out the operation's id, where the fragment goes (`under`, `t`, `r`), `keep`, the name and the URL: so a copy of an import, or the same import moved or placed elsewhere, grafts the same fragment without importing again.
+
 An operation added from the viewer goes in at the rollback bar.
 
 ### The text language
