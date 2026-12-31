@@ -13,7 +13,8 @@ test('api-docs: every library package\'s entry points, named as imported; not th
   const names = e.map((x) => x.name);
   for (const n of ['@ncotb/cad-scene', '@ncotb/cad-heal/options', '@ncotb/kerne-workers/web-worker',
     '@ncotb/tess-cache/browser', '@ncotb/step-schemas']) assert.ok(names.includes(n), n);
-  assert.ok(!names.some((n) => n.startsWith('@ncotb/kerne-gui') || n.includes('*')));
+  assert.ok(!names.some((n) => n === '@ncotb/kerne-gui' || n.startsWith('@ncotb/kerne-gui/') ||
+    n.includes('*')));
   // (A condition map's Node entry.)
   assert.equal(e.find((x) => x.name === '@ncotb/kerne-workers')!.file, path.join(repo,
     'packages/kerne-workers/src/node.ts'));
