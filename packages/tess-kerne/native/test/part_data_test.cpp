@@ -1282,6 +1282,28 @@ TEST_CASE("cr10Corners: two uses crossing just before their junction (a vertex o
   }
 }
 
+TEST_CASE("no corner cut at a pole (poleCorner: bug29979_firetherm_12 #357005, its two uses crossing on the pole's row "
+  "at their junction): the run at the pole left to the pole's ring and fans; every face meshed") {
+  cadgeom::Model m = load("poleCorner");
+  REQUIRE(m.ok());
+  PartOptions o = options(0.1, 15 * M_PI / 180);
+  o.edgeAngle = 7.5 * M_PI / 180;
+  PartMesher pm(m, o);
+  const uint32_t* id = m.u32(CBR_FACE_ID);
+  int seen = 0;
+  for (int f = 0; f < m.faces(); f++) {
+    const FaceMesh& fm = pm.face(f);
+    const int cut = pm.edges().face(f).cornersCut;
+    if (fm.status != cadgeom::Status::ok || cut)
+      std::printf("  poleCorner #%u: status %d (%s), corners cut %d\n", id[f], static_cast<int>(fm.status),
+        causeName(fm.code), cut);
+    CHECK(fm.status == cadgeom::Status::ok);
+    CHECK_EQ(cut, 0);
+    seen += id[f] == 357005;
+  }
+  CHECK_EQ(seen, 1);
+}
+
 TEST_CASE("a lens at a pole in real data (ftcPoleLens: ftc-23511 #154181's #840180, its loop of two one-chord edges "
   "within the tolerance of its pole): split as the edges are made, so the faces' criteria read a loop of four points; "
   "every face meshed, #840180 fanned under the tolerance") {

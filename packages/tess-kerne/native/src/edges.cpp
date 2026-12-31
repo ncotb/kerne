@@ -1047,7 +1047,11 @@ struct EdgeMesh::Impl {
    * dropped, the junction kept with the crossing's (u, v) and its own 3D point, so the loop runs along the two
    * segments into the crossing and out. Again at the same junction until none crosses. The points dropped stay on
    * their edges: the face's triangles there span them, as a split's sliver would. Not where the face is narrower than
-   * the uses' touch tolerance at the crossing (wider: another edge's boundary within it), as repairTouches' moves.
+   * the uses' touch tolerance at the crossing (wider: another edge's boundary within it), as repairTouches' moves. Not
+   * at a junction at a pole (poleAt): on the pole's row the (u, v) carries no geometry, every point of it being the
+   * pole, and the run of loop points there is makeFans' to replace with the pole's ring and fans; a cut there drops
+   * one use's sample at the pole, so the ring isn't cut into that use and no fan is made (bug29979_firetherm_12
+   * #357005: its two junction samples at the pole 4.4e-12 apart along the row, the uses crossing there).
    */
   int cutCorners(int f, std::vector<std::vector<BoundaryPoint>>& loops) const {
     const double reach = std::fmax(o.deflection, tols.face(f));
@@ -1061,7 +1065,7 @@ struct EdgeMesh::Impl {
           const size_t k = L.size();
           if (k < 5) break;
           const BoundaryPoint &J = L[i], &N = L[(i + 1) % k];
-          if (!sample(J) || !sample(N) || J.edgeIndex == N.edgeIndex) break;
+          if (!sample(J) || !sample(N) || J.edgeIndex == N.edgeIndex || poleAt(f, J.point) >= 0) break;
           // (A: J's use back from J, nearest first; B: N's use forward from N, N first. A segment of A is (A[a], the
           // point after it), of B (the point before B[b], B[b]); A's first and B's first are the two at J.)
           std::vector<size_t> A, B;

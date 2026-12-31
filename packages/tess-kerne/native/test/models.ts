@@ -4690,6 +4690,12 @@ export const poleRunFtc = (): BrepBuilder => cut('ftc-pole-run.cbr');
  */
 export const cr10Corners = (): BrepBuilder => cut('cr10-corners.cbr');
 /**
+ * bug29979_firetherm_12's #206858, healed, its B-spline #357005 with every face sharing a vertex with it: #357005's
+ * side u = 0 is a pole, where its edges #2814 and #2815 meet, their junction samples on the pole's row 4.4e-12 apart in
+ * v, so the two uses cross there in (u, v).
+ */
+export const poleCorner = (): BrepBuilder => cut('firetherm-pole-corner.cbr');
+/**
  * ftc-23511-decode's #154181 B-spline #840180 with every face sharing an edge with it, healed: a loop of two edges,
  * each one chord, all of it within the part's tolerance of the surface's collapsed row (its pole).
  */
@@ -4988,7 +4994,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   junctionCuspReversed,
   junctionCuspFaceTolerance, looseFaceCut, crossingMendedLmp1, crossingMendedVw, lmp1Slivers, slitCut, poleLoopsCut,
   spikeCut, ringCut, ringCutB, threadSteep, junctionCut, poleSeam, poleSeamB, poleVertex, poleRunFtc, cr10Corners,
-  ftcPoleLens, poleRunTori, poleRunToriFar, poleRunToriTurned, poleRunToriHalf, poleRunSphere, widthStrip,
+  poleCorner, ftcPoleLens, poleRunTori, poleRunToriFar, poleRunToriTurned, poleRunToriHalf, poleRunSphere, widthStrip,
   widthCylinder,
   seamTurnOver,
   seamTurnUnder, seamTurnClosingOver, seamTurnClosingUnder,
