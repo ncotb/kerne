@@ -11,12 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import type { Duplex } from 'node:stream';
+import zlib from 'node:zlib';
 import { type HostRefusal, isRefused, Session, type Effect, type Json, type Pipeline, type ServerMessage,
   type SessionEvent, type SessionOptions, type WorkEvent, type WorkHost } from '@ncotb/kerne-session';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Auth, LOGIN_WINDOW_MS, setCookie, type AuthMode } from './auth.ts';
-import { isBlobName, MemoryBlobStore } from './blobs.ts';
+import { isBlobName, MemoryBlobStore, type Blob, type BlobEncoder } from './blobs.ts';
 import { anySecure, hostAllowed, originAllowed, type Hosts } from './origin.ts';
+import { loginPage } from './login-page.ts';
 import { serveRefusal, type ServeRefusal } from './refusals.ts';
 import { contentListingAsync } from '../content-listing.ts';
 import { resolveInRoot } from './roots.ts';
@@ -51,6 +53,11 @@ export interface ServeOptions {
   uploadKeepMs?: number;
   /** The most bytes of blobs kept (default a quarter of RAM). */
   blobBudget?: number;
+  /**
+   * Whether blobs are kept and sent compressed (brotli, as `Content-Encoding`; default true): each once, after it's
+   * put, off the server's thread. A client that doesn't accept brotli is sent the bytes decoded.
+   */
+  compress?: boolean;
   /** More host names the server answers to. */
   allowHosts?: string[];
   /**
@@ -109,17 +116,46 @@ interface Upload { file: string; size: number; named: boolean; timer?: ReturnTyp
 
 const DEFAULT_PORT = 5181;
 const LOGIN_BODY_LIMIT = 16 * 1024;
+/** Blobs under this many bytes aren't compressed: nothing to gain. */
+const COMPRESS_FROM = 1024;
+
+/**
+ * Brotli at quality 5, on zlib's threads (never the server's own, which keeps its beats): on meshes and B-rep
+ * buffers about a third of their size at some 90 MB a second, where the higher qualities take several times as long
+ * for a few percent.
+ */
+export const brotliBlobs: BlobEncoder = {
+  encoding: 'br',
+  encode: (bytes) => bytes.length < COMPRESS_FROM ? Promise.resolve(undefined) : new Promise((resolve) => {
+    zlib.brotliCompress(bytes, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5,
+      [zlib.constants.BROTLI_PARAM_SIZE_HINT]: bytes.length } }, (e, out) => resolve(e ? undefined : out));
+  }),
+};
+
+/** Whether a request's Accept-Encoding takes an encoding (named, not by `*`, and not with a quality of 0). */
+export function acceptsEncoding(header: string | string[] | undefined, encoding: string): boolean {
+  for (const item of String(header ?? '').split(',')) {
+    const [name, ...params] = item.split(';').map((x) => x.trim().toLowerCase());
+    if (name !== encoding) continue;
+    const q = params.find((x) => x.startsWith('q='));
+    return q === undefined || Number(q.slice(2)) > 0;
+  }
+  return false;
+}
+
+/** A blob's bytes as they were put. */
+function plainBytes(b: { bytes: Uint8Array; encoding?: string }): Promise<Uint8Array> {
+  const { bytes, encoding } = b;
+  return encoding === undefined ? Promise.resolve(bytes) : new Promise((resolve, reject) => {
+    zlib.brotliDecompress(bytes, (e, out) => e ? reject(e) : resolve(out));
+  });
+}
 const COMMAND_LIMIT = 1 << 20;
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript',
   '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8',
   '.map': 'application/json' };
-
-const LOGIN_PAGE = `<!doctype html><meta charset="utf-8"><title>kerne: log in</title>
-<form method="post" action="/login"><p><label>Name <input name="user" autocomplete="username"></label></p>
-<p><label>Password <input name="password" type="password" autocomplete="current-password"></label></p>
-<p><button>Log in</button></p></form>`;
 
 /** Whether an address to listen on is this machine's alone: localhost, 127.0.0.0/8 or ::1. */
 export const isLoopback = (h: string): boolean => h === 'localhost' || h === '::1' || h === '[::1]'
@@ -223,7 +259,20 @@ export async function startServer(o: ServeOptions): Promise<Server> {
   };
   const uploads = new Map<string, Upload>();
   let uploadDir: string | undefined, uploadBytes = 0, uploading = 0;
-  const blobs = new MemoryBlobStore(o.blobBudget ?? Math.floor(os.totalmem() / 4));
+  const blobs = new MemoryBlobStore(o.blobBudget ?? Math.floor(os.totalmem() / 4),
+    o.compress === false ? undefined : brotliBlobs);
+  // A blob answered: encoded as it's kept to a client that takes it, else decoded.
+  const sendBlob = async (req: http.IncomingMessage, res: http.ServerResponse, b: Blob,
+    headers: Record<string, string>) => {
+    let { bytes, encoding } = b;
+    if (encoding !== undefined && !acceptsEncoding(req.headers['accept-encoding'], encoding)) {
+      bytes = await plainBytes({ bytes, encoding });
+      encoding = undefined;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
+      ...(encoding !== undefined ? { 'Content-Encoding': encoding } : {}), Vary: 'Accept-Encoding', ...headers });
+    res.end(req.method === 'HEAD' ? undefined : bytes);
+  };
 
   // --- Pins: the blobs the session's state names, by where it names them ('scene', 'done', 'part <n>'), each list
   // pinned once a hash it holds. A work event for a part changes that part's list alone; other changes rebuild all
@@ -449,7 +498,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       if (!b) continue;
       const file = path.join(o.out!, name);
       try {
-        await fs.promises.writeFile(file, b.bytes);
+        await fs.promises.writeFile(file, await plainBytes(b));
       } catch (err) {
         return serveRefusal('serve.writeFailed', { file, ...(nodeCode(err) ? { nodeCode: nodeCode(err)! } : {}) });
       }
@@ -559,6 +608,10 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       req.on('error', () => resolve(undefined));
     });
 
+  const html = (res: http.ServerResponse, status: number, page: string) => {
+    res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(page);
+  };
   const login = async (req: http.IncomingMessage, res: http.ServerResponse) => {
     const raw = await body(req, res, LOGIN_BODY_LIMIT);
     if (!raw) return;
@@ -578,8 +631,11 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     if (password === undefined) { refuse(res, 400, serveRefusal('serve.badRequest', { at: 'password' })); return; }
     const r = auth.login(req.socket.remoteAddress ?? '', user, password);
     if (!r.ok) {
-      refuse(res, r.code === 'serve.rateLimited' ? 429 : 401, r.code === 'serve.rateLimited'
-        ? serveRefusal('serve.rateLimited', { retryMs: LOGIN_WINDOW_MS }) : serveRefusal('serve.badLogin', {}));
+      const status = r.code === 'serve.rateLimited' ? 429 : 401, refusal = r.code === 'serve.rateLimited'
+        ? serveRefusal('serve.rateLimited', { retryMs: LOGIN_WINDOW_MS }) : serveRefusal('serve.badLogin', {});
+      // (The page's own form is answered with the page again, saying why; a script's login with the refusal.)
+      if (form) html(res, status, loginPage({ names: auth.named, problem: refusal.message }));
+      else refuse(res, status, refusal);
       return;
     }
     const cookie = { 'Set-Cookie': setCookie(r.cookie, cookieSecure) };
@@ -703,7 +759,7 @@ export async function startServer(o: ServeOptions): Promise<Server> {
     const url = new URL(req.url ?? '/', 'http://x'), p = url.pathname;
     if (p === '/login') {
       if (method === 'POST') { await login(req, res); return; }
-      if (reads) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(LOGIN_PAGE); return; }
+      if (reads) { html(res, 200, loginPage({ names: auth.named })); return; }
       refuse(res, 405, serveRefusal('serve.badMethod', { method, path: p }));
       return;
     }
@@ -740,19 +796,15 @@ export async function startServer(o: ServeOptions): Promise<Server> {
       // (An export's file isn't a blob anyone fetches: only its asker's user, by /export/.)
       const hash = p.slice(6), b = isBlobName(hash) && !exported(hash) ? blobs.get(hash) : undefined;
       if (!b) { refuse(res, 404, serveRefusal('serve.notFound', { path: p })); return; }
-      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(b.bytes.length),
-        'Cache-Control': 'private, max-age=31536000, immutable', ETag: `"${hash}"` });
-      res.end(method === 'HEAD' ? undefined : b.bytes);
+      await sendBlob(req, res, b, { 'Cache-Control': 'private, max-age=31536000, immutable', ETag: `"${hash}"` });
       return;
     }
     if (p.startsWith('/export/')) {
       const id = p.slice(8), e = exports.get(exportKey(user, id));
       const b = e ? blobs.get(id) : undefined;
       if (!e || !b) { refuse(res, 404, serveRefusal('serve.noExport', { id })); return; }
-      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(b.bytes.length),
-        'Content-Disposition': `attachment; filename="${e.name.replace(/[^\w.-]/g, '_')}"`,
-        'Cache-Control': 'no-store' });
-      res.end(method === 'HEAD' ? undefined : b.bytes);
+      await sendBlob(req, res, b, { 'Cache-Control': 'no-store',
+        'Content-Disposition': `attachment; filename="${e.name.replace(/[^\w.-]/g, '_')}"` });
       return;
     }
     if (p.startsWith('/source/')) { await source(res, method, p); return; }
