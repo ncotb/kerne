@@ -570,6 +570,75 @@ TEST_CASE("withinTolOnly: a trace whose feet pass 2 tol stops before its fit; ot
 
 namespace {
 
+// bug26451 #15955 face #20441 (the corpus): a B-spline of 18 x 3 poles and two of its boundary curves, cubics of 16
+// poles (edges #77404 and #77406, the part's uncertainty 1e-6). Traced from their ends' feet, the feet drift
+// tangentially from the curve near an end: a foot nearer the curve there was not where the trace arrived.
+const double kB26451SurfR[] = {
+    0, 0.499999999999999, 0.749999999999999, 0.875000000000001, 0.937500000000001, 0.968749999999999,
+    0.976562499999998, 0.984374999999999, 1, 0, 1, -150.063820225701, 85.7831212831845, -0.674388123413094,
+    -149.953084241606, 85.7509238327697, -0.6102, -149.826350631997, 85.7140749336098, -0.6102, -150.519525194168,
+    84.1367517507047, -0.662100059903727, -150.413468085837, 84.1195478516449, -0.610199999999633, -150.30196053363,
+    84.078320243566, -0.6102, -150.925109995896, 82.477532178772, -0.650501731395427, -150.829317598979,
+    82.4635094939056, -0.610200000000372, -150.729956615563, 82.4291640218185, -0.6102, -151.463871045913,
+    79.9754507436155, -0.634171779457563, -151.389467297862, 79.9610813745856, -0.610199999999816, -151.312520993137,
+    79.9413444796912, -0.6102, -151.631653649701, 79.1392209331561, -0.628906583312096, -151.564810035571,
+    79.1268522372842, -0.610199999999768, -151.496403039601, 79.1097164312195, -0.6102, -151.8705506117,
+    77.883478177937, -0.621283329591172, -151.819109955893, 77.8729444427619, -0.610200000000115, -151.766767532463,
+    77.8611147176657, -0.6102, -151.947877683173, 77.4645956647672, -0.618787749724601, -151.902020162028,
+    77.4551988590127, -0.610200000000187, -151.855621710709, 77.4446283961233, -0.6102, -152.064520140466,
+    76.8372109702895, -0.615117507527623, -152.030061135601, 76.8294422601935, -0.61019999999991, -151.995326989688,
+    76.8213460141488, -0.6102, -152.10329641036, 76.6281044957961, -0.613905689125078, -152.072987088143,
+    76.6210304959869, -0.610199999998864, -152.042525426735, 76.6136615700571, -0.6102, -152.165296899761,
+    76.3161290735673, -0.612111634978279, -152.143880282284, 76.3103168833849, -0.610200000000561, -152.122400338655,
+    76.3044221727106, -0.6102, -152.186055732206, 76.2120191337636, -0.611515759541608, -152.167739975873,
+    76.2066681191137, -0.610200000000655, -152.149400578796, 76.201246064464, -0.6102, -152.217374509241,
+    76.0848169412254, -0.610786775528477, -152.20591469133, 76.0803980642366, -0.61019999999986, -152.194443124627,
+    76.0759705136899, -0.6102, -152.223889458848, 76.0594795054244, -0.610641534781619, -152.213936153813,
+    76.0552698217306, -0.610199999998319, -152.203976148923, 76.0510532232241, -0.6102, -152.239210308455,
+    76.0106840261412, -0.610360121914373, -152.233533719861, 76.0070599687069, -0.610200000001761, -152.227857292142,
+    76.0034315146229, -0.6102, -152.25547130947, 75.9783911882446, -0.610169680818187, -152.255644461346,
+    75.9755558394945, -0.610200000006001, -152.255815648072, 75.9727179245173, -0.6102, -152.270645400161,
+    76.0444242206806, -0.610523011500947, -152.282641054449, 76.043187065595, -0.610199999987458, -152.294636504727,
+    76.041938178811, -0.6102, -152.264797936506, 76.1030775252765, -0.610852085346604, -152.277818545278,
+    76.1016750586198, -0.610199999998459, -152.290819298194, 76.1001359273929, -0.6102, -152.262761216753,
+    76.1518691461091, -0.611124244384703, -152.278049979683, 76.1510930105673, -0.610200000000006, -152.293366581912,
+    76.1503154617606, -0.6102, 1, 0.967928114274026, 1, 1, 0.974169417002518, 1, 1, 0.980000737830621, 1, 1,
+    0.988147916027156, 1, 1, 0.990763564372449, 1, 1, 0.994536836660392, 1, 1, 0.995769680854363, 1, 1,
+    0.997579599230395, 1, 1, 0.998176637882066, 1, 1, 0.999059761287948, 1, 1, 0.999352946968552, 1, 1,
+    0.999711477920162, 1, 1, 0.999782898764878, 1, 1, 0.999921279605305, 1, 1, 1.00001493978129, 1, 1,
+    0.999841123987912, 1, 1, 0.999678718709422, 1, 1, 0.999545499278607, 1,
+};
+const int32_t kB26451SurfI[] = {
+    3, 2, 18, 3, 9, 2, 1, 0, 0, 0, 0, 4, 2, 2, 2, 2, 2, 2, 2, 4, 3, 3,
+};
+const double kB26451E77404R[] = {
+    0, 0.500000000000069, 0.750000000000001, 0.875, 0.937500000000001, 0.96875, 0.984375, 1.00000000000018,
+    -149.826350631999, 85.7140749336025, -0.6102, -150.299090252404, 84.0881919393889, -0.6102, -150.724849348213,
+    82.4489175801445, -0.6102, -151.304601994231, 79.9761630723484, -0.6102, -151.487678440782, 79.1495770938496,
+    -0.6102, -151.756554040044, 77.9084818186173, -0.6102, -151.84492549433, 77.4945011276865, -0.6102,
+    -151.98314695414, 76.8748055374007, -0.6102, -152.029861857607, 76.6683437739515, -0.6102, -152.107458518822,
+    76.3604853177204, -0.6102, -152.134109300741, 76.2579755360829, -0.6102, -152.182594550485, 76.1068215751155,
+    -0.6102, -152.19788910899, 76.0553292641765, -0.6102, -152.252768058005, 75.9647498360899, -0.6102,
+    -152.283963154362, 76.0383793425662, -0.610200000000005, -152.289067345151, 76.09044846223, -0.610200000000005,
+};
+const int32_t kB26451E77404I[] = {
+    3, 16, 8, 0, 0, 0, 0, 4, 2, 2, 2, 2, 2, 2, 4,
+};
+const double kB26451E77406R[] = {
+    0, 0.0156250000000004, 0.0312500000000009, 0.0625, 0.124999999999998, 0.25, 0.500000000000798, 1,
+    -152.26350219758, 76.0234284046802, -0.610412493653005, -152.259742555474, 75.971192984924, -0.61012654602798,
+    -152.226092341306, 76.0503524755797, -0.610589178226758, -152.200588918461, 76.1521989286767, -0.611173006558552,
+    -152.189363225107, 76.2034903219729, -0.611466536936408, -152.156633286849, 76.3575415697687, -0.612349516727388,
+    -152.136446307809, 76.4605722291387, -0.612941596715956, -152.07680666304, 76.7698438896022, -0.614726509791251,
+    -152.038606124298, 76.9763163605827, -0.61592805436361, -151.923707308492, 77.5956780303312, -0.619565814292291,
+    -151.847077461388, 78.0085864807706, -0.622035301953066, -151.610521666384, 79.2459894068144, -0.629573595934688,
+    -151.444384404442, 80.0692816299261, -0.634772561531408, -150.911808918628, 82.5321231476471, -0.650883042447099,
+    -150.51194076591, 84.1641527506125, -0.662304573728571, -150.063820225701, 85.7831212831844, -0.6743881234131,
+};
+const int32_t kB26451E77406I[] = {
+    3, 16, 8, 0, 0, 0, 0, 4, 2, 2, 2, 2, 2, 2, 4,
+};
+
 // LMP1 #172428 face #1039682 coedge #227897 (the user's models): a cubic of 229 poles along the v = 1 side of a
 // B-spline of 46 x 2 poles, within 0.022 mm of it (tol 0.1136, the part's uncertainty). Near u = 0 the surface's
 // u runs very unevenly (|S_u| 13 at u = 0.00044, 916 at 0.0011), so beside the corner a foot along the side is a
@@ -1397,6 +1466,130 @@ TEST_CASE("a corpus curve whose end seeds a spurious branch of feet: traced agai
   CHECK(p.endCheck[0] == EndCheck::same && p.endCheck[1] == EndCheck::same);
   if (!(p.status == Status::ok && p.error <= tol))
     std::printf("    status %d error %g from (%g, %g) to (%g, %g)\n", int(p.status), p.error, lo.x, lo.y, hi.x, hi.y);
+}
+
+TEST_CASE("a splice of a curve's end traced again: at the least worst distance, the jump and the old nodes beyond "
+  "counted, ties to the least jump, kept only where better than the nodes it replaces") {
+  using project::chooseSplice;
+  const double tol = 1e-6;
+  // Each case's nodes from the end inward (depths 0, 1, ...), distances by hand; jump(k, j) from a table by k.
+  auto depths = [](size_t n) {
+    std::vector<double> d(n);
+    for (size_t i = 0; i < n; i++) d[i] = double(i);
+    return d;
+  };
+  auto byK = [](std::vector<double> j) { return [j](size_t k, size_t) { return j[k]; }; };
+  // The jump counted: at k 0 the new nodes are on the curve but the jump is 5 off; k 1 costs its 0.4 and jump 0.5.
+  {
+    const project::Splice s = chooseSplice(depths(3), {0, 0.4, 0.4}, depths(4), {9, 0, 0, 0}, byK({5, 0.5, 0.6}), tol);
+    CHECK(s.at == 1);
+    CHECK(s.from == 2);
+    CHECK(s.keep);
+  }
+  // Ties (every k's worst 0.5, its own nodes'): the least jump's, not the first.
+  {
+    const project::Splice s = chooseSplice(depths(3), {0.5, 0.5, 0.5}, depths(4), {9, 0, 0, 0}, byK({0.3, 0.1, 0.4}),
+      tol);
+    CHECK(s.at == 1);
+  }
+  // The old nodes beyond counted: one 7 off at depth 2 rules out joining before it, whatever the jumps.
+  {
+    const project::Splice s = chooseSplice(depths(4), {0, 0, 0, 0}, depths(5), {9, 0, 7, 0, 0},
+      byK({0.001, 0.002, 0.01, 0.02}), tol);
+    CHECK(s.at == 2);
+    CHECK(s.from == 3);
+    CHECK(s.keep);
+  }
+  // Not better than the old nodes it replaces (0.001 off, against a jump 4 off): not kept.
+  {
+    const project::Splice s = chooseSplice(depths(3), {0, 5, 5}, depths(3), {0.001, 0, 0}, byK({4, 4, 4}), tol);
+    CHECK(s.at == 0);
+    CHECK(!s.keep);
+  }
+  // The new nodes past every old one: no jump, nothing of the old trace left.
+  {
+    const project::Splice s = chooseSplice(depths(4), {0, 0, 0, 0}, depths(3), {3, 3, 3}, byK({1, 1, 1, 1}), tol);
+    CHECK(s.at == 2);
+    CHECK(s.from == 3);
+    CHECK(s.keep);
+  }
+}
+
+TEST_CASE("bug26451's boundary curves, off their surface: each p-curve's ends at its vertices' nearest feet, its "
+  "status, error and offSurface honest, by a dense search of the surface") {
+  Status st;
+  const double tol = 1e-6;
+  std::unique_ptr<Surface> s = closeInFact(surfaces::makeBSpline(kB26451SurfR, kB26451SurfI, st), tol);
+  REQUIRE(s);
+  const SurfaceDomain dom = s->domain();
+  // The nearest point of the surface to p: the best of a 240 x 60 grid, then a compass search shrinking its step.
+  auto nearest = [&](Vec3 p, Vec2& uv) {
+    const int nu = 240, nv = 60;
+    double best = INFINITY;
+    SurfacePoint q;
+    for (int i = 0; i <= nu; i++)
+      for (int j = 0; j <= nv; j++) {
+        const Vec2 w{dom.u.lo + (dom.u.hi - dom.u.lo) * i / nu, dom.v.lo + (dom.v.hi - dom.v.lo) * j / nv};
+        s->eval(w.x, w.y, 0, q);
+        const double d = norm(q.p - p);
+        if (d < best) best = d, uv = w;
+      }
+    double hu = (dom.u.hi - dom.u.lo) / nu, hv = (dom.v.hi - dom.v.lo) / nv;
+    while (hu > 1e-15 * (dom.u.hi - dom.u.lo) || hv > 1e-15 * (dom.v.hi - dom.v.lo)) {
+      bool moved = false;
+      for (const Vec2 step : {Vec2{hu, 0}, Vec2{-hu, 0}, Vec2{0, hv}, Vec2{0, -hv}}) {
+        const Vec2 w{std::clamp(uv.x + step.x, dom.u.lo, dom.u.hi), std::clamp(uv.y + step.y, dom.v.lo, dom.v.hi)};
+        s->eval(w.x, w.y, 0, q);
+        const double d = norm(q.p - p);
+        if (d < best) best = d, uv = w, moved = true;
+      }
+      if (!moved) hu /= 2, hv /= 2;
+    }
+    return best;
+  };
+  const std::pair<const double*, const int32_t*> edges[] = {{kB26451E77404R, kB26451E77404I},
+    {kB26451E77406R, kB26451E77406I}};
+  for (const auto& [cr, ci] : edges) {
+    std::unique_ptr<Curve> c = curves::makeBSpline(cr, ci, 3, st);
+    REQUIRE(c);
+    const Range range = c->domain().range;
+    EndSearchCache cache;
+    PcurveEnds ends;
+    CurvePoint a, b;
+    c->eval(range.lo, 0, a), c->eval(range.hi, 0, b);
+    ends.cache = &cache, ends.checkStart = ends.checkEnd = true, ends.startKey = 1, ends.endKey = 2;
+    ends.startPoint = a.p, ends.endPoint = b.p;
+    const Pcurve p = projectCurve(*c, range, *s, tol, &ends);
+    REQUIRE(!p.pieces.empty());
+    double farthest = 0, largest = 0;
+    for (int i = 0; i <= 128; i++) {
+      const double t = range.lo + (range.hi - range.lo) * i / 128;
+      const PcurvePiece* q = pieceAt(p.pieces, t);
+      REQUIRE(q);
+      CurvePoint cp;
+      c->eval(t, 0, cp);
+      Vec2 foot;
+      const double near = nearest(cp.p, foot);
+      farthest = std::max(farthest, near);
+      SurfacePoint on;
+      const Vec2 uv = uvAt(*q, t);
+      s->eval(uv.x, uv.y, 0, on);
+      largest = std::max(largest, norm(on.p - cp.p));
+      // At the ends, the vertex's own nearest foot.
+      if (i == 0 || i == 128) {
+        SurfacePoint f;
+        s->eval(foot.x, foot.y, 0, f);
+        CHECK(norm(on.p - f.p) <= tol);
+        if (norm(on.p - f.p) > tol) std::printf("    end t %g: %g from the nearest foot\n", t, norm(on.p - f.p));
+      }
+    }
+    // The curve leaves the surface by more than tol where the search's nearest point is farther: invalidModel, its
+    // offSurface at least that far, less tol for the search's own error.
+    CHECK(p.status == (farthest > tol ? Status::invalidModel : Status::ok));
+    CHECK(p.offSurface >= farthest - tol);
+    CHECK(p.error >= largest - tol);
+    if (!(p.error >= largest - tol)) std::printf("    error %g, but %g at a sample\n", p.error, largest);
+  }
 }
 
 TEST_CASE("a curve past a skewed surface's side: its feet the side's nearest points, the error the gap") {
