@@ -1,6 +1,6 @@
 // corpus_checks/coverage_corpus.ts: a run in which no file was checked fails, saying so, rather than printing an
 // empty report and exiting 0 (a backend that won't start fails it too: runner.ts, test/runner.test.ts); HEAL=1 heals
-// the parts before the backends mesh them.
+// the parts before the backends mesh them, and counts ours's faces the fallback is asked for (ASKED= their rows).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -9,6 +9,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { healTestScene, stepOf } from '../packages/cad-heal/test/scene.ts';
 import { beyondRepair } from '../corpus_checks/kerne_causes.ts';
+import { plantedPart } from '../corpus_checks/corpus.ts';
+import { importStep } from '../packages/step-import/src/index.ts';
 import { causeKey, COLUMNS, failuresText, type FailureRow, FailuresFormatError, parseFailures, readFailures,
   rowOf, rowsAgree, sortRows } from '../corpus_checks/failure_rows.ts';
 
@@ -285,6 +287,54 @@ test('coverage_corpus: ROUNDS= tallies our split rounds per part and lists those
     // (Its 14 faces failed: none meshed. As imported 8 meshed and 6 failed.)
     const line = fs.readFileSync(path.join(dir, over[0]!), 'utf8').trim().split('\t');
     assert.deepEqual([line[1], line[3]], ['>=0', '14'], said(o));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('coverage_corpus: HEAL=1 counts the faces ours meshes that the fallback is asked for, ASKED= a row each; '
+  + 'PLANT=asked\'s face counted by crit-distance', { timeout: 300_000,
+  skip: MODULES.length ? `modules not built: ${MODULES.join(', ')}` : false }, async () => {
+  // cad-heal's test scene, healed: ours meshes every face, none asked of the fallback (its faces are planes and
+  // cylinders within the deflection). Its file named so the plant's hash picks one of its parts.
+  const bytes = stepOf(healTestScene());
+  const { scene } = await importStep(bytes, { heal: { heal: true } });
+  const ids = scene.parts.filter((p) => p.brep && p.brep.model.face.surface.length).map((p) => p.sources[0]!.id);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coverage-asked-'));
+  try {
+    // (The names as the check gives them: relative to the corpus's directory.)
+    const name = Array.from({ length: 1000 }, (_, n) => path.relative(THIRD_PARTY, path.join(dir, `heal-${n}.step`)))
+      .find((x) => ids.some((id) => plantedPart(`${x} #${id}`)))!;
+    const planted = ids.filter((id) => plantedPart(`${name} #${id}`));
+    fs.writeFileSync(path.join(THIRD_PARTY, name), bytes);
+    const list = path.join(dir, 'list.txt');
+    fs.writeFileSync(list, `${name}\n`);
+    const out = path.join(dir, 'asked.tsv');
+    const run = (plant: string) => {
+      const r = spawnSync(process.execPath, [SCRIPT, list], { encoding: 'utf8',
+        env: { ...process.env, CHILDREN: '1', HEAL: '1', ASKED: out, PLANT: plant } });
+      assert.equal(r.status, 0, `stdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+      return { stdout: r.stdout, rows: fs.readFileSync(out, 'utf8').trim().split('\n') };
+    };
+    const clean = run('');
+    assert.match(clean.stdout, /ours: faces it meshes that the fallback is asked for \(rendering, triaged as /);
+    assert.match(clean.stdout, /triages it\): 0 of 9 \(0\.00%\), in 0 parts; by criterion past the target: none; /);
+    assert.match(clean.stdout, /parts ours meshed without records to triage 0/);
+    assert.deepEqual(clean.rows, ['file\tpart\tface\tsurface\tcriteria\tkept']);
+    const p = run('asked');
+    const n = planted.length;
+    assert.match(p.stdout, new RegExp(`planted: ${n} cases, ${n} seen as expected, 0 missed`));
+    // (One face planted in each planted part.)
+    assert.match(p.stdout, new RegExp(`fallback is asked for \\(rendering, [^)]*\\): ${n} of 9 \\([0-9.]+%\\), in ${n} `
+      + 'parts; '));
+    assert.match(p.stdout, new RegExp(`by criterion past the target: crit-distance error ${n}[;,]`));
+    assert.equal(p.rows.length, 1 + n);
+    for (const row of p.rows.slice(1)) {
+      const [file, part, , , criteria] = row.split('\t');
+      assert.equal(file, name);
+      assert.ok(planted.includes(Number(part)), row);
+      assert.match(criteria!, /^crit-distance:error:1000000:/);
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
