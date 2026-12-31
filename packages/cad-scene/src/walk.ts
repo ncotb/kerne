@@ -86,6 +86,81 @@ export function* instances(scene: Scene): Generator<ComponentInstance> {
   }
 }
 
+/** Each definition's number among the placed ones (`placedNumbers`): -1 where placed nowhere. */
+export interface PlacedNumbers {
+  /** By index into `Scene.components`: its rank among the components the roots reach, in index order. */
+  components: Int32Array;
+  /** By index into `Scene.parts`: its rank among the parts placed by a reached component or a root part. */
+  parts: Int32Array;
+}
+
+/**
+ * The definitions the scene places, numbered in their tables' order with those placed nowhere skipped: what an
+ * exporter writes where it names a part or component by number, so a definition placed nowhere changes no number of
+ * the others (the output as for the scene without it). A component is placed when a root reaches it through
+ * occurrences, a part when such a component or a root part reference places it.
+ */
+export function placedNumbers(scene: Scene): PlacedNumbers {
+  const nc = scene.components.length, np = scene.parts.length;
+  const reached = new Uint8Array(nc), used = new Uint8Array(np);
+  const stack: number[] = [];
+  const reach = (c: number) => {
+    if (c >= 0 && c < nc && !reached[c]) reached[c] = 1, stack.push(c);
+  };
+  for (const o of scene.roots) reach(o.component);
+  while (stack.length) {
+    const c = scene.components[stack.pop()!]!;
+    for (const o of c.children) reach(o.component);
+    for (const r of c.parts) if (r.part >= 0 && r.part < np) used[r.part] = 1;
+  }
+  for (const r of scene.rootParts ?? []) if (r.part >= 0 && r.part < np) used[r.part] = 1;
+  const rank = (flags: Uint8Array) => {
+    const out = new Int32Array(flags.length).fill(-1);
+    let n = 0;
+    for (let i = 0; i < flags.length; i++) if (flags[i]) out[i] = n++;
+    return out;
+  };
+  return { components: rank(reached), parts: rank(used) };
+}
+
+/**
+ * Drops the definitions the scene places nowhere (placedNumbers), every index into the tables moved to its new place
+ * (placements', layers', overrides' face materials', copies' `stretched.of`; an `of` whose part is dropped goes).
+ * Overrides' paths run through placed components only, so they stay. For a caller with no use for definitions placed
+ * nowhere (an export: exporters skip them), so none is healed, meshed or judged. Returns how many of each it dropped.
+ */
+export function dropUnplaced(scene: Scene): { components: number; parts: number } {
+  const n = placedNumbers(scene), np = scene.parts.length, nc = scene.components.length;
+  const comps = scene.components.filter((_, i) => n.components[i]! >= 0);
+  const parts = scene.parts.filter((_, i) => n.parts[i]! >= 0);
+  const dropped = { components: nc - comps.length, parts: np - parts.length };
+  if (!dropped.components && !dropped.parts) return dropped;
+  const part = (i: number) => (i >= 0 && i < np ? n.parts[i]! : i), keep = (i: number) => part(i) !== -1;
+  const component = (i: number) => (i >= 0 && i < nc ? n.components[i]! : i);
+  for (const c of comps) {
+    for (const o of c.children) o.component = component(o.component);
+    for (const r of c.parts) r.part = part(r.part);
+  }
+  for (const o of scene.roots) o.component = component(o.component);
+  for (const r of scene.rootParts ?? []) r.part = part(r.part);
+  for (const l of scene.layers) {
+    l.parts = l.parts.filter(keep).map(part);
+    l.faces = l.faces.filter((f) => keep(f.part)).map((f) => ({ ...f, part: part(f.part) }));
+  }
+  for (const o of scene.overrides) {
+    if (o.faceMaterials) o.faceMaterials = o.faceMaterials.filter((f) => keep(f.part)).map((f) => ({ ...f,
+      part: part(f.part) }));
+  }
+  for (const p of parts) {
+    if (p.stretched?.of === undefined) continue;
+    p.stretched = keep(p.stretched.of) ? { ...p.stretched, of: part(p.stretched.of) }
+      : { stretch: p.stretched.stretch };
+  }
+  scene.components = comps;
+  scene.parts = parts;
+  return dropped;
+}
+
 /** One placed part, with its appearance resolved. */
 export interface PartInstance {
   /** The component instance's path; empty for a root part (`Scene.rootParts`). */

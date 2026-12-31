@@ -10,9 +10,12 @@ export { inWorkerProcess, WORKER_PROCESS_MARK, workerProcessRss } from './worker
 export { giveSceneIds, isNodeId, sceneNodes, type NodeAt } from './scene-ids.ts';
 export { giveMeshIds, isMeshId } from './mesh-ids.ts';
 export { appendScene, type Appended } from './append.ts';
+export { copyStructure, type EditCode, type EditProblem, type EditResult, type Grafted, SceneEditor, sceneEditor,
+  type SceneNodeRef } from './edit.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
-  partInstances, sceneProblems, type SceneProblem, type SceneProblemKind, validate, type ComponentInstance,
+  partInstances, placedNumbers, type PlacedNumbers, dropUnplaced, sceneProblems, type SceneProblem,
+  type SceneProblemKind, validate, type ComponentInstance,
   type PartInstance } from './walk.ts';
 export { badFaces, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';
 export { type EdgeJudgement, MESH_JUDGE_ERROR_WORDS, type MeshJudge, meshJudge, type MeshJudgement, MeshJudgeError,
@@ -34,6 +37,7 @@ export { brepProblemWords, brepWords, type BrepProblem, IMPORT_MESSAGES, type Im
   type ThreeMfNamespace, type XmlProblem } from './import-codes.ts';
 export { EXPORT_MESSAGES, type ExportDiagnosticData, type ManifoldProblem, manifoldWords, type PartNotWrittenWhy,
   type StepWriteProblem, WRITE_IDS_NAMED } from './export-codes.ts';
+export { EDIT_MESSAGES, type EditDiagnosticData, type SceneNodeKind } from './edit-codes.ts';
 export { KERNE_MESSAGES, KERNE_REFUSAL_WORDS, type KerneDiagnosticData, type KerneRefusal } from './kerne-codes.ts';
 export { notManifoldCount, notManifoldData, notManifoldDiagnostic, notManifoldMessage, reported, shellDefects,
   shellsManifold, type ShellDefects } from './manifold.ts';
@@ -108,7 +112,8 @@ export { boundsFrom, boundsJson, sceneJson, measuresFrom, measuresJson, partExtr
 export { countTransform, describeTransforms, noTransformCounts, TRANSFORM_KINDS, TRANSFORM_TOLERANCE, transformKinds,
   transformUse, describeStretched, stretchWords, type TransformCounts, type TransformKind, type TransformUse } from
   './transforms.ts';
-export { rigidPart, rigidPlacements, stretchMesh } from './rigid.ts';
+export { rigidPart, rigidPlacements } from './rigid.ts';
+export { isLinearStretch, stretchMesh, stretchPart } from './stretch.ts';
 export { dropEmptyAssemblies, dropEmptyComponents } from './empty.ts';
 export { assertRigid, isRigid, SceneBuilder } from './scene-builder.ts';
 export { AUTHOR_PLACEHOLDERS, authorOf, GENERATORS, standardMetadata, type StandardMetadata } from './file-metadata.ts';

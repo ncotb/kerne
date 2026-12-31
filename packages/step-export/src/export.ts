@@ -260,7 +260,8 @@ export function exportStep(scene: Scene, opts: StepExportOptions = {}): StepExpo
     const see = (sources: readonly { format: string; id: number }[] | undefined) => {
       for (const s of sources ?? []) if (s.format === 'step' && s.id > largest) largest = s.id;
     };
-    for (const c of scene.components) {
+    // (Placed components only: one placed nowhere is written nowhere, so its ids mustn't move the fresh ones.)
+    for (const c of [...placedComponents].sort((x, y) => x - y).map((k) => scene.components[k]!)) {
       see(c.sources);
       for (const o of c.children) see(o.sources);
       for (const r of c.parts) { see(r.sources); see(r.product?.sources); }

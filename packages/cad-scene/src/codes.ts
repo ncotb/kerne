@@ -7,6 +7,7 @@ import { HEAL_MESSAGES, type HealDiagnosticData } from './heal-codes.ts';
 import { IMPORT_MESSAGES, type ImportDiagnosticData } from './import-codes.ts';
 import { EXPORT_MESSAGES, type ExportDiagnosticData } from './export-codes.ts';
 import { KERNE_MESSAGES, type KerneDiagnosticData } from './kerne-codes.ts';
+import { EDIT_MESSAGES, type EditDiagnosticData } from './edit-codes.ts';
 import { IDS_NAMED, namedIds } from './named-ids.ts';
 
 export { IDS_NAMED, namedIds };
@@ -148,7 +149,7 @@ export type MeshProblem =
 
 /** Each code's data. Lists are whole (a message may name only the first few). */
 export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData, ExportDiagnosticData,
-  KerneDiagnosticData {
+  KerneDiagnosticData, EditDiagnosticData {
   /**
    * Faces that failed to mesh: `count` of them, `faces` the ids known (every one, or fewer where a backend only
    * counts, none where it gives no ids).
@@ -339,7 +340,8 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
 
 /**
  * A diagnostic's code: what it says, namespaced (`mesh.`, the meshes' defects; `smlib.`, kerne-smlib's own; `occt.`,
- * kerne-occt's; `pool.`, kerne-workers'; `import.`, an importer's; `cache.`, a mesh cache's).
+ * kerne-occt's; `pool.`, kerne-workers'; `import.`, an importer's; `cache.`, a mesh cache's;
+ * `edit.`, the scene editor's).
  */
 export type DiagnosticCode = keyof DiagnosticData;
 
@@ -471,6 +473,7 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   ...IMPORT_MESSAGES,
   ...EXPORT_MESSAGES,
   ...KERNE_MESSAGES,
+  ...EDIT_MESSAGES,
   'mesh.facesFailed': ({ count, faces }) => `${count} faces failed to mesh`
     + (faces.length ? `: ${namedIds(faces)}` : ''),
   'mesh.openEdges': ({ count }) => `${count} edges along which the meshes of the faces they join don't meet: the mesh `

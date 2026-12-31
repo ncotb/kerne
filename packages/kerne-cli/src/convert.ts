@@ -28,8 +28,8 @@ import { DEFAULT_MESH_PROFILE, describeTarget, edgeAngle, exportView, FallbackTe
   type Diagnostic, type ExpectedFrom, type Mesh, applyFailing, type FailingParts, appearanceEdits, type AppearanceEntry,
   type AppearanceFile, otherModel, readAppearance, type TreeNodeRef,
   type ExportView, hasCode, type LengthUnitName,
-  type MeshProfile, type Scene, subScene, type TargetName, type Tessellator, type Tidier, TreePaths, workTimes,
-    type Thinner, type WorkTimes } from '@ncotb/cad-scene';
+  type MeshProfile, type Scene, subScene, dropUnplaced, type TargetName, type Tessellator, type Tidier, TreePaths,
+    workTimes, type Thinner, type WorkTimes } from '@ncotb/cad-scene';
 import { threemf } from '@ncotb/3mf-export';
 import { DEFAULT_IMPORT_CHOICES, formatOf, type ImportChoices, importModel, INPUT_FORMAT_NAMES, INPUT_FORMATS,
   type InputFormat, type ModelInput, resourcesNamed, withImportChoices } from '@ncotb/importers';
@@ -902,6 +902,8 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     if (!sub) return no('subtree', { given: o.subtree });
     scene = sub;
   }
+  // (Definitions placed nowhere dropped: exporters skip them, so none is healed, meshed or judged for nothing.)
+  const unplaced = dropUnplaced(scene);
 
   // The output is opened before the long part, so a bad path fails at once.
   let out: Writable;
@@ -1099,6 +1101,7 @@ export async function convert(argv: string[], io: Io, opts: ConvertOptions = {})
     workerBuilds ??= pool?.workerBuilds;
     const data = summaryOf(scene, { exit, meshed, meshes, view, written, times, healed: healing, work, cached,
       deflections, diagnostics, failing, withheldParts, notManifold, ...(withheldFaces ? { withheldFaces } : {}),
+      ...(unplaced.components || unplaced.parts ? { unplaced } : {}),
       ...(expectedFrom ? { expectedFrom } : {}),
       ...(target ? { target: target.name } : {}),
       ...(asked !== undefined ? { minAngle: asked } : {}), keptFailing: o['keep-failing'],
@@ -1242,6 +1245,11 @@ export interface ConvertSummary {
      * a target that makes that an error (manufacturing, analysis), with or without a face withheld; empty without one.
      */
     notManifold: PartRef[] };
+  /**
+   * The input's definitions placed nowhere (no root reaches them), dropped before healing and meshing: not written,
+   * and not among `parts`. Absent where there were none.
+   */
+  unplaced?: { components: number; parts: number };
   /** The triangles in the output, each placement of a part counted. */
   triangles: number;
   /** The bytes written: the output and any files beside it (a .gltf's buffers). */
@@ -1432,6 +1440,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
   cached: ReadonlyMap<string, CachedTessellator>; deflections: Deflections; diagnostics: readonly Diagnostic[];
   failing: readonly number[]; withheldParts: readonly number[]; notManifold: readonly number[];
   withheldFaces?: ConvertSummary['withheld']; expectedFrom?: ConvertSummary['expectedFrom']; target?: string;
+  unplaced?: ConvertSummary['unplaced'];
   minAngle?: number;
   keptFailing: boolean; timeoutMs?: number; fallback?: boolean; builds?: ConvertSummary['builds'] }): ConvertSummary {
   const brep = scene.parts.filter((p) => p.brep).length;
@@ -1456,6 +1465,7 @@ export function summaryOf(scene: Scene, r: { exit: number; meshed: number | unde
       failed: meshed ? failedParts(scene, r.meshes, r.diagnostics).map(([i, errors]) => ({ ...ref(i), errors })) : [],
       failing: r.failing.map(ref), withheld: r.withheldParts.map(ref),
       notManifold: r.notManifold.map(ref) },
+    ...(r.unplaced ? { unplaced: r.unplaced } : {}),
     triangles,
     bytesWritten: r.written,
     profile: meshProfileOf(r.deflections) ?? 'custom',
@@ -1533,6 +1543,9 @@ export function summaryText(d: ConvertSummary, diagnostics: readonly Diagnostic[
       text += `by part: healing ${s(t.work.healMs)} (${pc(t.work.healShare)}), tessellation ${s(t.work.meshMs)} `
         + `(${pc(1 - t.work.healShare)})\n`;
     }
+  }
+  if (d.unplaced) {
+    text += `placed nowhere, skipped: ${d.unplaced.components} components, ${d.unplaced.parts} parts\n`;
   }
   if (d.exportMeshes) {
     const n = { tessellated: 0, file: 0, none: 0 };
