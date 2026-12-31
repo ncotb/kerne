@@ -1,6 +1,6 @@
 {
   "name": "@ncotb/kerne-gui-build",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "kerne's viewer, built: the static files kerne-cli serve serves to its clients",
   "license": "AGPL-3.0-only",
   "type": "module",

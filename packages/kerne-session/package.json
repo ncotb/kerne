@@ -1,6 +1,6 @@
 {
   "name": "@ncotb/kerne-session",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A shared CAD session without I/O: its state, the commands that change it, the events every client applies in one order, undo and redo, and what a joining client is sent",
   "license": "AGPL-3.0-only",
   "type": "module",

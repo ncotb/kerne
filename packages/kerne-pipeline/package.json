@@ -1,6 +1,6 @@
 {
   "name": "@ncotb/kerne-pipeline",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A model's work for any host: imported, healed and meshed as a stream of events, meshed again, its mesh edges found, exported; and a session's pipeline over it, saying what grows with a part as blobs by hash",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -25,21 +25,21 @@
     "./worker-pipeline": "./src/worker-pipeline.ts"
   },
   "dependencies": {
-    "@ncotb/3mf-export": "0.5.0",
-    "@ncotb/cad-brep": "0.5.0",
-    "@ncotb/cad-heal": "0.5.0",
-    "@ncotb/cad-scene": "0.5.0",
-    "@ncotb/gltf-export": "0.5.0",
-    "@ncotb/gltf-import": "0.5.0",
-    "@ncotb/importers": "0.5.0",
-    "@ncotb/kerne-session": "0.5.0",
-    "@ncotb/kerne-workers": "0.5.0",
-    "@ncotb/obj-export": "0.5.0",
-    "@ncotb/step-export": "0.5.0",
-    "@ncotb/step-import": "0.5.0",
-    "@ncotb/stl-export": "0.5.0",
-    "@ncotb/tess-cache": "0.5.0",
-    "@ncotb/tess-kerne": "0.5.0"
+    "@ncotb/3mf-export": "0.6.0",
+    "@ncotb/cad-brep": "0.6.0",
+    "@ncotb/cad-heal": "0.6.0",
+    "@ncotb/cad-scene": "0.6.0",
+    "@ncotb/gltf-export": "0.6.0",
+    "@ncotb/gltf-import": "0.6.0",
+    "@ncotb/importers": "0.6.0",
+    "@ncotb/kerne-session": "0.6.0",
+    "@ncotb/kerne-workers": "0.6.0",
+    "@ncotb/obj-export": "0.6.0",
+    "@ncotb/step-export": "0.6.0",
+    "@ncotb/step-import": "0.6.0",
+    "@ncotb/stl-export": "0.6.0",
+    "@ncotb/tess-cache": "0.6.0",
+    "@ncotb/tess-kerne": "0.6.0"
   },
   "devDependencies": {
     "three": "0.186.1"

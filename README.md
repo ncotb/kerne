@@ -58,7 +58,7 @@ In more detail:
 - **a command-line tool**, `kerne-cli`, with the subcommands `convert` (STEP to glTF, GLB, 3MF or STEP), `serve` (one CAD session served to kerne viewers as its clients) and `step2json` (STEP to JSON, lossless or semantic);
 - **a full-featured visualizer** (`kerne-gui`) with interactive 3D and tree views: an orthographic camera with trackball controls, a view cube and axes, the assembly tree with hiding, revealing, picking and selection with details (exact areas and volumes beside the mesh's), appearance overrides, section planes with caps, healing and meshing settings, export to every format kerne writes, screenshots, links that reproduce a view, and recording and replay; on desktops, phones and tablets, as an offline-first progressive web app (nothing is uploaded).
 
-Version 0.5.0, alpha (the packages on npm under `@ncotb` are at 0.4.1: see [Installing](#installing)), for Node 24.6 or later; a checkout runs the TypeScript sources directly (see [Building From Source](#building-from-source)). More input formats are in the [backlog](#backlog).
+Version 0.6.0, alpha (the packages on npm under `@ncotb` are at 0.4.1: see [Installing](#installing)), for Node 24.6 or later; a checkout runs the TypeScript sources directly (see [Building From Source](#building-from-source)). More input formats are in the [backlog](#backlog).
 
 ```sh
 kerne-cli convert bracket.step -o bracket.glb # STEP to GLB: tess-kerne, SMLib for what it fails, 0.1 mm, all cores
