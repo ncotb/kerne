@@ -1,5 +1,5 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.5; speed 6017 on 1 thread, 74282 on 18
-runner: IDLE_MS unset, the default 300000, a child silent 300 s on a file killed
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.6; speed 6072 on 1 thread, 74817 on 18
+runner: IDLE_MS=0, the watchdog off
 builds: kerne-smlib native, kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 judge foreign, medium profile (0.1 mm, 0.2617993877991494 rad), healing on: 517 files (0 skipped), 37 parts at rendering's floored deflection, 6516 part meshings (6 not meshed: failed 6), 0 faces with triangles
   kerne-smlib: 85844 faces, 85844 judged
@@ -10,7 +10,7 @@ judge foreign, medium profile (0.1 mm, 0.2617993877991494 rad), healing on: 517 
     rendering: crit-angle pass 76208, crit-angle unchecked 1786, crit-angle warn 7766, crit-distance error 158, crit-distance pass 84513, crit-distance unchecked 6, crit-distance warn 1083, overall pass -> error 3, overall pass -> warn 6720, overall warn -> error 3
     manufacturing: crit-angle error 2054, crit-angle pass 76208, crit-angle unchecked 1786, crit-angle warn 5712, crit-distance error 284, crit-distance pass 84513, crit-distance unchecked 6, crit-distance warn 957, overall pass -> error 128, overall pass -> warn 626, overall warn -> error 1809
     analysis: crit-angle error 2054, crit-angle pass 76208, crit-angle unchecked 1786, crit-angle warn 5712, crit-distance error 284, crit-distance pass 84513, crit-distance unchecked 6, crit-distance warn 957, overall pass -> error 103, overall pass -> warn 622, overall warn -> error 77
-  1289 s, 2 processes
+  1290 s, 2 processes
 
     5908 kerne-occt rendering: pass -> warn by crit-angle  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #327: 1.02 x; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1459: 1.07 x; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1476: 1.10 x; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1884: 1.02 x; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1901: 1.11 x; gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #14450: 1.04 x
     4697 kerne-smlib rendering: pass -> warn by crit-angle  e.g. gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #596: 1.32 x; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #954: 1.58 x; gkv311-opencascade-dataset/step/trj7_k1-ct-214.stp #1926 face #1884: 1.02 x; gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #31440 face #31130: 1.58 x; gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #31440 face #31200: 1.32 x; gkv311-opencascade-dataset/step/trj7_k1-sd-214.stp #30730 face #13260: 1.79 x
