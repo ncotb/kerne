@@ -6,7 +6,9 @@
 // whose two edges lie within 0.003 mm of each other end to end). Each such pair is merged up to where they truly part:
 // the first point from the vertex where one is farther than PART x the tolerance from the other, or their last crossing
 // in the face's (u, v) within the tolerance if that's farther (merging all of a slowly diverging wedge within the
-// tolerance moves its sides by up to the tolerance over its length, which broke faces that meshed). Both edges split
+// tolerance moves its sides by up to the tolerance over its length, which broke faces that meshed); where none lies
+// within the tolerance, the last within CROSS_PART x it, away from the vertex (a crossing just past the stretch: the
+// bicycle's). Both edges split
 // there at one new vertex (midway between the two split points; the far vertex itself where one edge lies within the
 // tolerance whole), the two stretches made one edge on the first one's curve, used by the faces that used either, its
 // tolerance grown to 1.1 x its measured distance from their surfaces, and the loop's spike removed (a loop running
@@ -68,6 +70,13 @@ export const MIN_LENGTH = 0.005;
  * its sides by up to the tolerance over its length (LMP1 #172490's, 99 mm at 0.13 mm, which tess-kerne then failed).
  */
 export const PART = 0.1;
+/**
+ * Where no crossing lies within the stretch within the tolerance, a crossing in (u, v) away from the vertex past it,
+ * the two within this many times the tolerance up to it, bounds the stretch merged too: the sides strayed just past
+ * the tolerance before crossing (Median_cx-fs01_bicycle #2775's u = 1 corners, 1.08 x it, crossing 0.34 mm on), so
+ * the crossing is the defect. Only in a loop already in trouble: such a crossing doesn't put one there.
+ */
+export const CROSS_PART = 1.5;
 /**
  * A lens's pair is measured within this (mm) where its tolerance is less: under SMALL_FLOOR, so the merged edge's
  * grown tolerance stays an info (growth.ts), and the lens must still be longer than LENGTH x it.
@@ -527,21 +536,27 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
     }
     return { t: lo, whole: false, max };
   };
-  // The stretch within the tolerance (B's, then A's up to its foot): what the gates measure.
-  const pb = parting(cb, B, ca, A);
-  if (!pb) return undefined;
-  const fb = off(cb, [pb.t], ca, A);
-  if (!fb) return undefined;
-  let tA = fb.foot[0]!;
-  const pa = parting(ca, [A[0], tA], cb, B);
-  if (!pa) return undefined;
-  let tB = pb.t;
-  if (!pa.whole) {
-    tA = pa.t;
-    const fa = off(ca, [tA], cb, B);
-    if (!fa) return undefined;
-    tB = fa.foot[0]!;
-  }
+  // The stretch within `limit` (B's, then A's up to its foot): within the tolerance, what the gates measure.
+  const within = (limit: number) => {
+    const pb = parting(cb, B, ca, A, limit);
+    if (!pb) return undefined;
+    const fb = off(cb, [pb.t], ca, A);
+    if (!fb) return undefined;
+    let tA = fb.foot[0]!;
+    const pa = parting(ca, [A[0], tA], cb, B, limit);
+    if (!pa) return undefined;
+    let tB = pb.t;
+    if (!pa.whole) {
+      tA = pa.t;
+      const fa = off(ca, [tA], cb, B);
+      if (!fa) return undefined;
+      tB = fa.foot[0]!;
+    }
+    return { tA, tB, whole: pb.whole && pa.whole };
+  };
+  const w = within(tol);
+  if (!w) return undefined;
+  let { tA, tB } = w;
   const lenOf = (t: number) => {
     const len = g.arcLength(cb, [Math.min(B[0], t), Math.max(B[0], t)], 1e-6);
     return len.status === 'ok' ? len.value[0]! : NaN;
@@ -550,15 +565,24 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   // Where they truly part, the stretch merged: past PART x the tolerance apart, or their last crossing in the face's
   // (u, v) within the stretch, whichever is farther from v (a wedge within the tolerance whose sides diverge slowly
   // keeps the rest of its width).
-  const whole = pb.whole && pa.whole;
+  const whole = w.whole;
   // (A lens within LENS_WIDTH end to end is one edge whole: merging up to where it parts by PART x it would cut a
   // slit whose sides cross at its middle crossing, and leave the rest a lens again.)
   if (lens && !whole) return undefined;
   const pf = lens ? { t: tB, whole: true } : parting(cb, [B[0], tB], ca, A, PART * tol);
   if (!pf) return undefined;
   const crossing = lastCrossing(g, params, d, p, A, B, tA, tB);
+  // (None within it: the last crossing away from v within CROSS_PART x it, as CROSS_PART says; past the stretch
+  // within the tolerance, so farther than where they part. A pair within the tolerance whole, a lens here among
+  // them, has no farther stretch to measure.)
+  let wide: number | undefined;
+  if (!whole && crossing === undefined) {
+    const x = within(CROSS_PART * tol);
+    const c = x && lastCrossing(g, params, d, p, A, B, x.tA, x.tB);
+    if (c !== undefined && lenOf(c) > AT_VERTEX * tol) wide = c;
+  }
   const farther = (x: number, y: number) => Math.abs(x - B[0]) >= Math.abs(y - B[0]) ? x : y;
-  const tBc = pf.whole ? tB : crossing === undefined ? pf.t : farther(pf.t, crossing);
+  const tBc = wide ?? (pf.whole ? tB : crossing === undefined ? pf.t : farther(pf.t, crossing));
   if (tBc !== tB) {
     const f = off(cb, [tBc], ca, A);
     if (!f) return undefined;
@@ -591,9 +615,10 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   const db2 = off(cb, ss(B[0], tB), ca, A), da2 = off(ca, ss(A[0], tA), cb, B);
   if (!db2 || !da2) return undefined;
   const distance = da2.d.reduce((m, x) => Math.max(m, x), db2.d.reduce((m, x) => Math.max(m, x), -Infinity));
-  if (!(distance <= tol)) return undefined;
+  if (!(distance <= (wide === undefined ? 1 : CROSS_PART) * tol)) return undefined;
   const crossedAway = crossing !== undefined && lenOf(crossing) > AT_VERTEX * tol;
-  return { tA, tB, wholeA, wholeB, length, distance, tol, crossed: crossing !== undefined, crossedAway,
+  return { tA, tB, wholeA, wholeB, length, distance, tol, crossed: crossing !== undefined || wide !== undefined,
+    crossedAway,
     onImages: false };
 }
 

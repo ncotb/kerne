@@ -4,8 +4,8 @@ import { analysisFor, BrepBuilder, type BrepData, brepFromJson, brepSourceOf, br
   writeBrep } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { AT_VERTEX, FOLD_ANGLE, isLens, LENGTH, LENS_WIDTH, measure, MIN_LENGTH, mergeCoincident, PART, RETRACE,
-  Topo } from '../src/fix/coincident.ts';
+import { AT_VERTEX, CROSS_PART, FOLD_ANGLE, isLens, LENGTH, LENS_WIDTH, measure, MIN_LENGTH, mergeCoincident, PART,
+  RETRACE, Topo } from '../src/fix/coincident.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
@@ -586,6 +586,95 @@ test('coincidentEdges: a crossing within AT_VERTEX x the tolerance of the vertex
     if (c < AT_VERTEX * 0.1) assert.equal(r, undefined, JSON.stringify(r?.merged));
     else assert.ok(r?.merged.length === 1 && r.merged[0]!.crossed, JSON.stringify(r?.merged));
   }
+});
+
+/**
+ * One face on the plane z = 0, its loop A (the x axis from (L, 0) to V = (0, 0)), B, C (back down to (L, 0)): B the
+ * parabola y = k x (x - c) from V, below A up to x = c, crossing it there, and above past it. Edges 11, 12, 13 of
+ * tolerance `tol`; uncertainty 1e-6. With L under c, B ends short of the crossing.
+ */
+function strayCross(k: number, c: number, tol: number, L = 10): BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
+  const yL = k * L * (L - c);
+  const V = b.addVertex({ point: [0, 0, 0] }), P0 = b.addVertex({ point: [L, 0, 0] });
+  const Q = b.addVertex({ point: [L, yL, 0] });
+  const E = (curve: ReturnType<typeof line> | ReturnType<typeof quad>, s: number, e: number, id: number) =>
+    b.addEdge({ curve: b.addCurve(curve), start: s, end: e, sameSense: true, tolerance: tol, id });
+  const A = E(line([L, 0, 0], [0, 0, 0]), P0, V, 11);
+  const B = E(quad([[0, 0, 0], [L / 2, -k * c * L / 2, 0], [L, yL, 0]]), V, Q, 12);
+  const C = E(line([L, yL, 0], [L, 0, 0]), Q, P0, 13);
+  const face = b.addFace({ surface: plane, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer',
+    coedges: [A, B, C].map((edge) => ({ edge, orientation: 'forward' as const })) }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: [{ face, sense: true }] }), sense: true }] }) });
+  return b.finish();
+}
+
+const near = (a: number, b: number, eps: number, what: string) => assert.ok(Math.abs(a - b) <= eps, `${what}: ${a}`);
+
+/** The arc length of y = k x (x - c) from 0 to x (Simpson's rule on its speed). */
+function strayLength(k: number, c: number, x: number): number {
+  const n = 2000, h = x / n, f = (t: number) => Math.hypot(1, k * (2 * t - c));
+  let sum = f(0) + f(x);
+  for (let i = 1; i < n; i++) sum += (i % 2 ? 4 : 2) * f(i * h);
+  return sum * h / 3;
+}
+
+/** The pair at V of strayCross's face (A then B), measured each way. */
+function strayMeasure(d: BrepData) {
+  using g = new Geometry(module, new Uint8Array(d.buffer));
+  const l = d.face.firstLoop[0]!, c = d.loop.first[l]!;
+  const params = (e: number) => {
+    const r = g.edgeParams(e);
+    return r.status === 'ok' ? [r.t0, r.t1] as [number, number] : undefined;
+  };
+  return measure(g, params, d, { f: 0, l, a: c, b: c + 1, v: 0 }, tolerances(d).edge);
+}
+
+test('coincidentEdges: sides straying past the tolerance, within CROSS_PART x it, before they cross: merged up to '
+  + 'the crossing', () => {
+  // B 1.2 x the tolerance below A at its deepest (x = c / 2, k c^2 / 4), crossing at c = 1: within the tolerance only
+  // up to x = 0.30, so no crossing there; merged up to the crossing, the stretch within 1.2 x it.
+  const tol = 0.01, c = 1, m = 1.2, k = 4 * m * tol / (c * c);
+  assert.ok(m < CROSS_PART);
+  const r = mergeCoincident(module, strayCross(k, c, tol));
+  const first = r?.merged[0];
+  assert.ok(first, JSON.stringify(r?.merged));
+  assert.deepEqual(first.edges, [11, 12]);
+  assert.ok(first.crossed);
+  // (The crossing is found between samples, by their chords: to a hundredth of the tolerance.)
+  near(first.length, strayLength(k, c, c), tol / 100, 'up to the crossing');
+  near(first.distance, m * tol, 1e-6, 'its sides 1.2 x the tolerance apart');
+  // (The control at half the tolerance, crossing within it, merged up to the crossing as before.)
+  const half = mergeCoincident(module, strayCross(2 * tol, c, tol))?.merged[0];
+  assert.ok(half?.crossed);
+  near(half.length, strayLength(2 * tol, c, c), tol / 100, 'the control');
+  // The crossing past the tolerance's stretch doesn't itself put the loop in trouble, where one within it does:
+  // measured, it's crossed but not crossed away.
+  const s = strayMeasure(strayCross(k, c, tol)), h = strayMeasure(strayCross(2 * tol, c, tol));
+  assert.ok(s?.crossed && !s.crossedAway, JSON.stringify(s));
+  assert.ok(h?.crossed && h.crossedAway, JSON.stringify(h));
+});
+
+test('coincidentEdges: sides straying past CROSS_PART x the tolerance before they cross, or not crossing, merged '
+  + 'only to where they part by PART x it', () => {
+  const tol = 0.01, c = 1;
+  // Where B is PART x the tolerance below A: k x (c - x) = PART tol.
+  const parting = (k: number) => (c - Math.sqrt(c * c - 4 * PART * tol / k)) / 2;
+  // 1.7 x the tolerance below A before crossing: past CROSS_PART.
+  const k = 4 * 1.7 * tol / (c * c);
+  assert.ok(1.7 > CROSS_PART);
+  const r = mergeCoincident(module, strayCross(k, c, tol));
+  assert.equal(r?.merged.length, 1, JSON.stringify(r?.merged));
+  assert.ok(!r!.merged[0]!.crossed);
+  near(r!.merged[0]!.length, strayLength(k, c, parting(k)), 1e-6, '1.7 x');
+  // B 1.2 x below A, ending at x = 0.9, short of the crossing: measured to the PART point, not crossed.
+  const k2 = 4 * 1.2 * tol / (c * c), s = strayMeasure(strayCross(k2, c, tol, 0.9));
+  assert.ok(s && !s.crossed, JSON.stringify(s));
+  near(s.length, strayLength(k2, c, parting(k2)), 1e-6, 'no crossing');
+  // (Just past the tolerance, within 1.5 x it, B crossing at c: the stretch goes on to the crossing.)
+  near(strayMeasure(strayCross(k2, c, tol))!.length, strayLength(k2, c, c), tol / 100, 'the control');
 });
 
 /**
