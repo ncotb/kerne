@@ -1,0 +1,55 @@
+host: Apple M4, 10 cores (4 performance, 6 efficiency), 10 threads, 24 GiB; Darwin 24.6.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 3.5; speed 4922 on 1 thread, 25138 on 10
+runner: IDLE_MS=0, the watchdog off
+builds: tess-kerne native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+files 29 (0 over 1000 MB skipped); profile medium, target rendering, ours alone
+part meshes 3302 (13 B-rep parts without one), triangles 34886766, vertices 25687873 (0.736 a triangle), faces 220723
+held: 1085.2 MiB, 32.6 bytes a triangle (positions 294.0 MiB, normals 294.0 MiB, pick attribute 98.0 MiB, indices 399.2 MiB); line positions beside them 96.3 MiB
+parts of at most 65535 vertices: 3253 of 3302 (98.5%), with 65.6% of the triangles
+each alone, of the bytes held:
+  16-bit indices in those parts: 131.0 MiB (12.1%)
+  16-bit indices in every part (chunks): 199.6 MiB (18.4%)
+  octahedral normals, 2 bytes: 245.0 MiB (22.6%)
+  16-bit pick attribute (parts under 65535 faces): 49.0 MiB (4.5%)
+  16-bit positions, by the share of the deflection the grid's worst error may take:
+    1: 3302 parts (100.0%), 100.0% of the vertices, 147.0 MiB (13.5%); triangles collapsed 13139 (0.0% of theirs)
+    1/2: 3302 parts (100.0%), 100.0% of the vertices, 147.0 MiB (13.5%); triangles collapsed 13139 (0.0% of theirs)
+    1/4: 3288 parts (99.6%), 97.4% of the vertices, 143.2 MiB (13.2%); triangles collapsed 12655 (0.0% of theirs)
+    1/8: 3248 parts (98.4%), 95.2% of the vertices, 140.0 MiB (12.9%); triangles collapsed 12475 (0.0% of theirs)
+    1/16: 3103 parts (94.0%), 87.2% of the vertices, 128.2 MiB (11.8%); triangles collapsed 10151 (0.0% of theirs)
+all together, by that share: bytes, a triangle, of the bytes held; and with 16-bit indices in every part:
+  1: 513.3 MiB, 15.4, 47.3%; 444.6 MiB, 13.4, 41.0%
+  1/2: 513.3 MiB, 15.4, 47.3%; 444.6 MiB, 13.4, 41.0%
+  1/4: 517.1 MiB, 15.5, 47.6%; 448.4 MiB, 13.5, 41.3%
+  1/8: 520.3 MiB, 15.6, 47.9%; 451.6 MiB, 13.6, 41.6%
+  1/16: 532.0 MiB, 16.0, 49.0%; 463.4 MiB, 13.9, 42.7%
+triangle order as meshed: 2.102 cache misses a triangle (FIFO of 32, each face alone); the least possible 0.736
+by file: triangles, vertices a triangle, bytes a triangle held, thin (share 1/4), thin with chunks, triangles in small parts, vertices on the grid, misses a triangle
+  6dof-arm-concept.stpZ: 32690, 0.712, 31.9, 13.1, 13.1, 100.0%, 100.0%, 2.158
+  AXIOM-Beta.stpZ: 287490, 0.877, 36.6, 14.8, 14.8, 100.0%, 100.0%, 2.083
+  FireSpokeViralSphere.stpZ: 59332, 0.987, 39.6, 15.9, 15.9, 100.0%, 100.0%, 1.757
+  aquarium.stpZ: 1377679, 0.833, 35.3, 15.2, 14.3, 85.9%, 100.0%, 2.075
+  automotive-engine.stpZ: 2275796, 0.721, 32.2, 15.9, 13.2, 55.7%, 100.0%, 2.097
+  cnc-box.stpZ: 124664, 0.869, 36.3, 14.7, 14.7, 100.0%, 100.0%, 1.916
+  cr10-printer.stpZ: 973557, 0.742, 32.8, 14.4, 13.4, 83.9%, 100.0%, 1.997
+  ender3-printer.stpZ: 1026872, 0.754, 33.1, 15.9, 13.5, 60.9%, 100.0%, 2.042
+  espresso-machine.stpZ: 549164, 0.698, 31.5, 13.0, 13.0, 100.0%, 100.0%, 2.159
+  ftc-23511-decode.stpZ: 7082843, 0.784, 34.0, 16.5, 13.8, 56.5%, 100.0%, 2.147
+  lightarm.stpZ: 323210, 0.862, 36.1, 14.6, 14.6, 100.0%, 100.0%, 1.823
+  neutron.stpZ: 798546, 0.712, 31.9, 13.1, 13.1, 100.0%, 100.0%, 2.151
+  nist-taskboard5.stpZ: 9968, 0.796, 34.3, 14.0, 14.0, 100.0%, 100.0%, 2.131
+  odri-biped.stpZ: 605252, 0.767, 33.5, 14.7, 13.7, 82.9%, 100.0%, 1.790
+  ohmm.stpZ: 250432, 0.829, 35.2, 14.3, 14.3, 100.0%, 100.0%, 2.169
+  petc-controller.stpZ: 43898, 0.807, 34.6, 14.1, 14.1, 100.0%, 100.0%, 1.980
+  petc-fan.stpZ: 84474, 0.783, 33.9, 13.8, 13.8, 100.0%, 100.0%, 1.956
+  petc-heater.stpZ: 88566, 0.790, 34.1, 13.9, 13.9, 100.0%, 100.0%, 1.964
+  petc-psu.stpZ: 34204, 0.863, 36.2, 14.6, 14.6, 100.0%, 100.0%, 1.867
+  projector-lift.stpZ: 125352, 0.803, 34.5, 14.0, 14.0, 100.0%, 100.0%, 2.150
+  race-car.stpZ: 13156121, 0.707, 31.8, 14.8, 13.4, 76.3%, 93.1%, 2.092
+  rpbp.stpZ: 257292, 0.862, 36.1, 14.6, 14.6, 100.0%, 100.0%, 2.121
+  shady-v3.stpZ: 218128, 0.880, 36.6, 14.8, 14.8, 100.0%, 100.0%, 1.977
+  sit-stand-ap203.stpZ: 1383186, 0.664, 30.6, 18.4, 12.7, 5.2%, 99.1%, 2.216
+  sit-stand-ap214.stpZ: 1383186, 0.664, 30.6, 18.4, 12.7, 5.2%, 99.1%, 2.216
+  sit-stand-ap242.stpZ: 1383186, 0.664, 30.6, 18.4, 12.7, 5.2%, 99.1%, 2.216
+  so100-arm-follower.stpZ: 193516, 0.813, 34.8, 14.1, 14.1, 100.0%, 100.0%, 1.889
+  so100-arm-leader.stpZ: 175842, 0.810, 34.7, 14.1, 14.1, 100.0%, 100.0%, 1.859
+  so101-arm.stpZ: 582320, 0.740, 32.7, 13.4, 13.4, 100.0%, 100.0%, 2.009

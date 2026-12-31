@@ -72,6 +72,11 @@ export interface KerneDiagnosticData {
   'kerne.splitsDropped': { faces: { face: number; count: number }[] };
   /** Faces meshed with their deviation from the surface sampled, not bounded. */
   'kerne.sampled': { faces: number[] };
+  /**
+   * Faces with triangles accepted only by the surface's distance by inversion, the deviation's sample or bound
+   * refusing them (tess-kerne's Deflections::byInversion): each one's count.
+   */
+  'kerne.byInversion': { faces: { face: number; triangles: number }[] };
   /** Faces smaller than the part's tolerance fanned from their boundary's samples (fanUnderTolerance). */
   'kerne.fanned': { faces: number[] };
   /** Faces narrower than the part's tolerance zipped between two sides (fanUnderTolerance): each one's width (mm). */
@@ -100,6 +105,12 @@ export interface KerneDiagnosticData {
   'kerne.folded': { folds: number; faces: number[] };
   /** Faces bounded by holes only, meshed as their surface's natural extent less them. */
   'kerne.holesOnly': { faces: number[] };
+  /**
+   * Faces whose two winding loops no line crosses once each, cut along an iso-line's span between two adjacent
+   * crossings, one of each loop; per face (as `faces`) the pairs looked at where the two tests of the face between them
+   * disagreed (none expected).
+   */
+  'kerne.segmentCut': { faces: number[]; disagreements: number[] };
   /** Faces with a loop against the face's sense (cad-geom's loopSense), meshed as the face's sense has it. */
   'kerne.againstSense': { faces: number[] };
 }
@@ -163,6 +174,9 @@ export const KERNE_MESSAGES: { readonly [C in keyof KerneDiagnosticData]: (data:
     + `ring's segment): ${faces.map((f) => `#${f.face} (${f.count})`).join(', ')}`,
   'kerne.sampled': ({ faces }) => `${faces.length} faces meshed with their deviation from the surface sampled, not `
     + 'bounded (their surfaces\' derivative bounds not yet tight)',
+  'kerne.byInversion': ({ faces }) => `${faces.length} ${faces.length === 1 ? 'face' : 'faces'} with triangles `
+    + 'accepted by their distance from the surface by inversion, their deviation\'s sample or bound past the '
+    + `deflection: ${faces.map((f) => `#${f.face} (${count(f.triangles)})`).join(', ')}`,
   'kerne.fanned': ({ faces }) => `${faces.length} faces smaller than the part's tolerance fanned from their `
     + 'boundary\'s samples, not meshed, their triangles not judged (fanUnderTolerance): '
     + faces.map((i) => `#${i}`).join(', '),
@@ -192,6 +206,12 @@ export const KERNE_MESSAGES: { readonly [C in keyof KerneDiagnosticData]: (data:
     + '(u, v) turning the other way in 3D, its (u, v) moved onto its neighbours\' chord within the face\'s tolerance)',
   'kerne.holesOnly': ({ faces }) => `${faces.length} faces bounded by holes only, meshed as their surface's natural `
     + `extent less them: faces ${first10(faces)}`,
+  'kerne.segmentCut': ({ faces, disagreements }) => {
+    const odd = faces.filter((_, i) => (disagreements[i] ?? 0) > 0);
+    return `${faces.length} faces whose winding loops no line crosses once each, cut along an iso-line's span between `
+      + `two adjacent crossings: faces ${first10(faces)}`
+      + (odd.length ? `; the tests of the face between them disagreed in faces ${first10(odd)}` : '');
+  },
   'kerne.againstSense': ({ faces }) => `${faces.length} faces with a loop against the face's sense (a seam use's `
     + 'side, or a jump along a pole line, by the face\'s sense contradicts its loop: cad-geom\'s loopSense), meshed '
     + `as the face's sense has it: faces ${first10(faces)}`,

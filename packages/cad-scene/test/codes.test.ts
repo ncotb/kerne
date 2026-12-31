@@ -130,7 +130,8 @@ test('codes: coded gives the code, its data and the builder\'s message; hasCode 
     'mesh.causes', 'mesh.degenerate', 'mesh.facesFailed', 'mesh.filled', 'mesh.joined', 'mesh.keptDefects',
     'mesh.manyFaces', 'mesh.measuresReplaced', 'mesh.notManifold', 'mesh.openEdges', 'mesh.outlineFailed',
     'mesh.partFailed',
-    'mesh.shellsTurned', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped', 'occt.curvesNoPolygon',
+    'mesh.shellsTurned', 'mesh.timeLimitRaised', 'mesh.turned', 'mesh.wiresMissing', 'mesh.zipped',
+    'occt.curvesNoPolygon',
     'occt.curvesUnmapped', 'occt.facesUnmapped', 'occt.nativeUnavailable', 'occt.printed', 'occt.printedLeftOut',
     'pool.judgeFailed',
     'pool.measureFailed',
@@ -212,6 +213,11 @@ test('codes: the mesh notes\' and the tessellation\'s messages from their data',
     'tessellation failed: e');
   assert.equal(m('mesh.outlineFailed', { error: 'e' }), 'outlining the faces that failed: e');
   assert.equal(m('build.warning', { builder: 'SMLib builder', kind: 'k', ids: [], reason: 'r' }), 'SMLib builder: r');
+  assert.equal(m('mesh.timeLimitRaised', { backend: 'b', fromMs: 120_000, toMs: 1_237_500, cpu: true,
+    expected: 9_900_000, msPerTriangle: 0.125 }), 'b: the part\'s time limit raised from 120 s to 1237.5 s of CPU time '
+    + 'for its 9,900,000 expected triangles');
+  assert.equal(m('mesh.timeLimitRaised', { backend: 'b', fromMs: 1000, toMs: 2000, cpu: false, expected: 8,
+    msPerTriangle: 250 }), 'b: the part\'s time limit raised from 1 s to 2 s for its 8 expected triangles');
   assert.equal(m('mesh.partFailed', { backend: 'tess-kerne', kind: 'notModel', reason: 'no faces' }),
     'tess-kerne: no faces');
 });

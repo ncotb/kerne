@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import { FallbackTessellator, hasCode, PoolError, type PoolErrorCode, TARGETS, TessellationError,
   type TessellationProgress, type TessellationRequest } from '@ncotb/cad-scene';
 import { NATIVE_BINDING } from './native-fault-backend.ts';
-import { cpuReader, KernePool, type KernePoolOptions, type NodePoolOptions, spawnNodeWorker, spawnProcessWorker }
-  from '../src/node.ts';
+import { cpuReader, KernePool, type KernePoolOptions, type NodePoolOptions, PROCESS_MEMORY_LIMIT, spawnNodeWorker,
+  spawnProcessWorker } from '../src/node.ts';
 
 // The pool over child processes: what a crash in a worker does to the pool, which worker threads can't test (a
 // worker thread's abort or segfault ends the test run).
@@ -228,3 +228,81 @@ test("isolation: 'auto' asks the backend's module, 'thread' and 'process' are as
       for (const t of made) t.dispose();
     }
   });
+
+test('a worker process past its memory limit is recycled after a job too, and after a failed part whatever its '
+  + 'memory; under the limit a job keeps it', async () => {
+  const job = { module: backend.module, export: 'fakeJob' };
+  const rss = { ...backend, options: { rss: true } };
+  // (Each job's output names its worker's instance of the job module, each result its backend's: new, a new worker.)
+  const jobs = async (limit: number) => {
+    const t = new KernePool({ workers: 1, backend: rss, isolation: 'process', maxProcessMemoryBytes: limit });
+    try {
+      await t.init();
+      const out: string[] = [];
+      for (let k = 0; k < 3; k++) out.push((await t.run(job, { mode: 'echo' }) as { instance: string }).instance);
+      return new Set(out).size;
+    } finally {
+      t.dispose();
+    }
+  };
+  // A process's resident memory is past 1 byte after every job: a new worker each time; under 1 TiB, one throughout.
+  assert.equal(await jobs(1), 3);
+  assert.equal(await jobs(2 ** 40), 1);
+  // A part that fails (its own time limit, mode 7) replaces the worker though its memory is far under the limit.
+  const t = new KernePool({ workers: 1, backend: rss, isolation: 'process', maxProcessMemoryBytes: 2 ** 40 });
+  try {
+    await t.init();
+    const a = (await t.tessellate(req(0))).backend;
+    await assert.rejects(t.tessellate(req(7)), parts('timeout'));
+    const b = (await t.tessellate(req(0))).backend, c = (await t.tessellate(req(0))).backend;
+    assert.notEqual(a, b);
+    assert.equal(b, c);
+  } finally {
+    t.dispose();
+  }
+});
+
+test('a worker process is recycled once its backend reports more than maxProcessMemoryBytes (its resident memory, '
+  + 'natively), not by maxMemoryBytes; on a thread the same backend reports none', async () => {
+  const rss = { ...backend, options: { rss: true } };
+  // (Each result names its backend instance: a new one, a new worker.)
+  const instances = async (o: NodePoolOptions) => {
+    const t = new KernePool({ workers: 1, ...o });
+    try {
+      await t.init();
+      const out: string[] = [];
+      for (let k = 0; k < 3; k++) out.push((await t.tessellate(req(0))).backend!);
+      return new Set(out).size;
+    } finally {
+      t.dispose();
+    }
+  };
+  // A process's memory is past 1 byte after every part: a new worker each time.
+  assert.equal(await instances({ backend: rss, isolation: 'process', maxProcessMemoryBytes: 1 }), 3);
+  // Past maxMemoryBytes but under the process limit: kept.
+  assert.equal(await instances({ backend: rss, isolation: 'process', maxMemoryBytes: 1,
+    maxProcessMemoryBytes: 2 ** 40 }), 1);
+  // The default, 1 GiB: a worker process said to hold 255 MiB more after each part (its resident memory well under
+  // 250 MiB) is kept after three, replaced after the fourth.
+  assert.equal(PROCESS_MEMORY_LIMIT, 2 ** 30);
+  const t4 = new KernePool({ workers: 1, backend: rss, isolation: 'process', maxMemoryBytes: 1 });
+  try {
+    await t4.init();
+    const seen: string[] = [];
+    for (let k = 0; k < 5; k++) seen.push((await t4.tessellate(req(3, 255))).backend!);
+    assert.deepEqual(seen.map((s) => seen.indexOf(s)), [0, 0, 0, 0, 4]);
+  } finally {
+    t4.dispose();
+  }
+  // On a thread, workerProcessRss is 0, so even maxMemoryBytes 1 keeps it; the process limit isn't a thread's.
+  assert.equal(await instances({ backend: rss, isolation: 'thread', maxMemoryBytes: 1, maxProcessMemoryBytes: 1 }), 1);
+  // The fake's own memory on a thread still recycles by maxMemoryBytes.
+  const t = new KernePool({ workers: 1, backend, isolation: 'thread', maxMemoryBytes: 2 ** 20 });
+  try {
+    await t.init();
+    const a = (await t.tessellate(req(3, 2))).backend, b = (await t.tessellate(req(0))).backend;
+    assert.notEqual(a, b);
+  } finally {
+    t.dispose();
+  }
+});

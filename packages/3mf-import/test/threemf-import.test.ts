@@ -15,8 +15,11 @@ import { OcctTessellator } from '@ncotb/kerne-occt';
 import { import3mf as importAsRead } from '../src/index.ts';
 import { XmlTokenizer } from '../src/xml.ts';
 import { init as initOracle, meshJudge as oracleJudge } from '@ncotb/cad-oracle';
-import { float32Text, setMeshJudge } from '@ncotb/cad-scene';
+import { fatMesh, float32Text, setMeshJudge } from '@ncotb/cad-scene';
 import '../../cad-scene/test/host-modules.ts';
+
+/** The normals as made, floats (the default reads them as oct16, within 0.65 degrees). */
+const FLOATS = { octNormals: false };
 
 // (cad-oracle as this thread's mesh judge, as each worker has it: results are recorded or tidied here too.)
 setMeshJudge(oracleJudge(await initOracle()));
@@ -100,7 +103,7 @@ function drawn(scene: Scene, { opaque = false, faceOut = false } = {}): Drawn[] 
     if (!pi.visible) continue;
     const part = scene.parts[pi.part]!, mesh = part.meshForExport ?? part.meshesFromFile?.[0];
     if (!mesh) continue;
-    const m = pi.transform, o = mesh.origin, p = mesh.positions;
+    const m = pi.transform, o = mesh.origin, p = mesh.positions!;
     const turn = faceOut && m[0]! * (m[5]! * m[10]! - m[6]! * m[9]!) - m[4]! * (m[1]! * m[10]! - m[2]! * m[9]!)
       + m[8]! * (m[1]! * m[6]! - m[2]! * m[5]!) < 0;
     for (const f of mesh.faces) {
@@ -164,9 +167,9 @@ const mesh = (id: number, attrs: string, vertices: number[][], triangles: (numbe
 function extent(m: Mesh): number[] {
   return [0, 1, 2].map((k) => {
     let lo = Infinity, hi = -Infinity;
-    for (let i = k; i < m.positions.length; i += 3) {
-      lo = Math.min(lo, m.positions[i]!);
-      hi = Math.max(hi, m.positions[i]!);
+    for (let i = k; i < m.positions!.length; i += 3) {
+      lo = Math.min(lo, m.positions![i]!);
+      hi = Math.max(hi, m.positions![i]!);
     }
     return Math.round((hi - lo) * 1e6) / 1e6;
   });
@@ -253,11 +256,11 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
   }).flat();
   const r = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, 'name="cube"', ...SHARED_CUBE)}`
     + `${mesh(2, 'name="tube" type="surface"', ring, wall)}</resources><build><item objectid="1"/>`
-    + '<item objectid="2"/></build>') }));
+    + '<item objectid="2"/></build>') }), FLOATS);
   assert.deepEqual(said(r), []);
   const [box, tube] = r.scene.parts.map((p) => p.meshesFromFile![0]!);
   // The cube: 24 vertices, each normal along an axis, the triangle's own.
-  assert.equal(box!.positions.length / 3, 24);
+  assert.equal(box!.positions!.length / 3, 24);
   for (let t = 0; t < 12; t++) {
     const n = [0, 1, 2].map((k) => Array.from(box!.normals!.subarray(3 * box!.indices[3 * t + k]!,
       3 * box!.indices[3 * t + k]! + 3)));
@@ -265,31 +268,32 @@ test('normals: sharp at a cube\'s edges, smooth around a 24-sided prism, by the 
     assert.equal(n[0]!.map(Math.abs).sort().join(), '0,0,1');
   }
   // The tube: its 48 vertices shared, each normal radial (15 degrees between sides, under 30).
-  assert.equal(tube!.positions.length / 3, 48);
+  assert.equal(tube!.positions!.length / 3, 48);
   for (let v = 0; v < 48; v++) {
-    const [x, y] = [tube!.positions[3 * v]! + tube!.origin[0], tube!.positions[3 * v + 1]! + tube!.origin[1]];
+    const [x, y] = [tube!.positions![3 * v]! + tube!.origin[0], tube!.positions![3 * v + 1]! + tube!.origin[1]];
     const n = tube!.normals!;
     assert.ok(Math.abs(n[3 * v]! - x) < 1e-6 && Math.abs(n[3 * v + 1]! - y) < 1e-6 && n[3 * v + 2] === 0, `${v}`);
   }
   // A crease angle under 15 degrees makes the tube's sides flat.
   const flat = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(2, '', ring, wall)}</resources><build>`
     + '<item objectid="2"/></build>') }), { creaseAngle: (10 * Math.PI) / 180 });
-  assert.equal(flat.scene.parts[0]!.meshesFromFile![0]!.positions.length / 3, 4 * sides);
+  assert.equal(flat.scene.parts[0]!.meshesFromFile![0]!.positions!.length / 3, 4 * sides);
 
   // A writer giving each triangle vertices of its own: smooth all the same (vertices at one position are one).
   const own = wall.flatMap((x) => x.map((k) => ring[k]!));
   const apart = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(2, '', own, own.map((_, k) => k)
-    .filter((k) => k % 3 === 0).map((k) => [k, k + 1, k + 2]))}</resources><build><item objectid="2"/></build>`) }));
+    .filter((k) => k % 3 === 0).map((k) => [k, k + 1, k + 2]))}</resources><build><item objectid="2"/></build>`) }),
+    FLOATS);
   const am = apart.scene.parts[0]!.meshesFromFile![0]!;
-  for (let k = 0; k < am.positions.length / 3; k++) {
-    const [x, y] = [am.positions[3 * k]! + am.origin[0], am.positions[3 * k + 1]! + am.origin[1]];
+  for (let k = 0; k < am.positions!.length / 3; k++) {
+    const [x, y] = [am.positions![3 * k]! + am.origin[0], am.positions![3 * k + 1]! + am.origin[1]];
     assert.ok(Math.abs(am.normals![3 * k]! - x) < 1e-6 && Math.abs(am.normals![3 * k + 1]! - y) < 1e-6, `${k}`);
   }
 
   // A degenerate triangle (three distinct corners in a line) takes each vertex's whole smooth normal.
   const mid = ring.length;
   const thin = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(2, '', [...ring, [1, 0, 0.5]],
-    [...wall, [0, mid, 1]])}</resources><build><item objectid="2"/></build>`) }));
+    [...wall, [0, mid, 1]])}</resources><build><item objectid="2"/></build>`) }), FLOATS);
   const tm = thin.scene.parts[0]!.meshesFromFile![0]!;
   const last = tm.indices.length - 3;
   assert.deepEqual([0, 2].map((k) => Array.from(tm.normals!.subarray(3 * tm.indices[last + k]!,
@@ -303,23 +307,23 @@ test('which vertices are one point: the file\'s own vertices, by topology, whate
     + '<build><item objectid="1"/></build>') }));
   const box = r.scene.parts[0]!.meshesFromFile![0]!;
   assert.equal(box.splitOfBy, 'topology');
-  const at = (m: Mesh, v: number) => Array.from(m.positions.subarray(3 * v, 3 * v + 3)).join();
+  const at = (m: Mesh, v: number) => Array.from(m.positions!.subarray(3 * v, 3 * v + 3)).join();
   // (The cube's corners are 8 distinct points: a class is the vertices at one of them, its least index first.)
   const least = new Map<string, number>();
   for (let v = 0; v < 24; v++) if (!least.has(at(box, v))) least.set(at(box, v), v);
   assert.equal(least.size, 8);
   assert.deepEqual(Array.from(box.splitOf!), Array.from({ length: 24 }, (_, v) => least.get(at(box, v))));
-  assert.deepEqual(topologyProblems(box), { by: 'topology', problems: [] });
+  assert.deepEqual(topologyProblems(fatMesh(box)), { by: 'topology', problems: [] });
   // Each triangle's own three vertices, smooth so none split: every vertex its own class, the array not kept, and
   // open by its classes (the file says no triangle shares a point), though closed by position.
   const [v, t] = SHARED_CUBE, own = t.flatMap((x) => x.map((k) => v[k]!));
   const apart = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, '', own, t.map((_, k) =>
     [3 * k, 3 * k + 1, 3 * k + 2]))}</resources><build><item objectid="1"/></build>`) }), { creaseAngle: Math.PI });
   const am = apart.scene.parts[0]!.meshesFromFile![0]!;
-  assert.deepEqual([am.positions.length / 3, am.splitOf, am.splitOfBy], [36, undefined, 'topology']);
-  assert.deepEqual(topologyProblems(am).problems.map((x) => [x.kind, 'edges' in x ? x.edges : 0]),
+  assert.deepEqual([am.positions!.length / 3, am.splitOf, am.splitOfBy], [36, undefined, 'topology']);
+  assert.deepEqual(topologyProblems(fatMesh(am)).problems.map((x) => [x.kind, 'edges' in x ? x.edges : 0]),
     [['boundary', 36]]);
-  assert.deepEqual(topologyProblems({ ...am, splitOfBy: undefined }).problems, []);
+  assert.deepEqual(topologyProblems(fatMesh({ ...am, splitOfBy: undefined })).problems, []);
 });
 
 test('colours: faces by colour wherever their triangles are, per-triangle properties, alpha, closed by type', () => {
@@ -473,7 +477,7 @@ test('problems are diagnostics: indices, references, cycles, groups, extensions,
   const a = r.scene.parts.find((p) => p.name === 'A & B')!;
   assert.equal(a.meshesFromFile![0]!.indices.length / 3, 15);
   // The vertex without three numbers is at 0 where it isn't a number.
-  assert.ok(a.meshesFromFile![0]!.positions.every(Number.isFinite));
+  assert.ok(a.meshesFromFile![0]!.positions!.every(Number.isFinite));
   assert.equal(a.material, undefined);
   assert.equal(a.faceMaterials, undefined);
 });
@@ -962,8 +966,10 @@ test('our 3MF read back: each part\'s mesh a file mesh (no level), with the reco
   assert.deepEqual(validate(back.scene), []);
   const c = back.scene.parts.find((p) => p.name === 'cube')!, sheet = back.scene.parts.find((p) => p.name === 'sheet')!;
   const m = c.meshesFromFile![0]!;
+  // (Its records saying its normals are oct16: the import made them so.)
   assert.deepEqual([c.meshesFromFile!.length, 'lods' in c, c.meshForExport, m.provenance, m.tessParams,
-    m.faceTriageRecords, m.withheldFaces], [1, false, undefined, 'file', slot.tessParams, r, [14]]);
+    m.faceTriageRecords, m.withheldFaces], [1, false, undefined, 'file', { ...slot.tessParams, octNormals: true }, r,
+    [14]]);
   const w = sheet.meshesFromFile![0]!;
   assert.deepEqual(['lods' in sheet, w.provenance, w.faceTriageRecords], [false, 'file', undefined]);
   // With extras but no records: read as ours (the tree's names and sources), file meshes without records, nothing said.

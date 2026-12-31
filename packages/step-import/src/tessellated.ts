@@ -11,9 +11,8 @@
 // (StepToTopoDS_TranslateFace), so its meshes of these files face inward.
 
 import { listItems, math, placement, type Mat4, type Reader, type Value } from '@ncotb/step-parser';
-import {
-  type EdgeKind, IdMap, KeyIndex, type Mesh, pointKey, type TessellatedProblem, type Vec3,
-} from '@ncotb/cad-scene';
+import { type EdgeKind, fatMesh, IdMap, KeyIndex, type Mesh, pointKey, type TessellatedProblem, type Vec3 }
+  from '@ncotb/cad-scene';
 
 /** Tessellated items this reader takes as they come (others make a representation go to a backend, as before). */
 const READABLE = ['TESSELLATED_SOLID', 'TESSELLATED_SHELL', 'TRIANGULATED_FACE', 'COMPLEX_TRIANGULATED_FACE',
@@ -414,9 +413,10 @@ function numbers(v: Value | undefined): number[] {
 /**
  * A mesh moved by an affine transform (a tessellation into its B-rep's coordinates): positions, edges, curves and
  * points transformed (in double precision, from the mesh's origin), normals turned and renormalized, the origin the
- * centre of the result's box.
+ * centre of the result's box. Plain arrays (fatMesh).
  */
-export function moveMesh(mesh: Mesh, m: Mat4): Mesh {
+export function moveMesh(given: Mesh, m: Mat4): Mesh {
+  const mesh = fatMesh(given);
   const arrays = [mesh.positions, mesh.edgePositions, mesh.curvePositions, mesh.points];
   const moved = arrays.map((a) => {
     if (!a) return undefined;

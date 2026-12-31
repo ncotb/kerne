@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
-import { hasCode, MESH_PROFILES, TARGETS, type TessellationResult } from '@ncotb/cad-scene';
+import { hasCode, MESH_PROFILES, TARGETS, type TessellationResult, WORKER_PROCESS_MARK } from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bindingOf, KerneTessellator, VERSION, workerIsolation } from '../src/index.ts';
 import { ANALYSES, MODELS as TESS_MODELS } from '../native/test/models.ts';
@@ -42,6 +42,20 @@ async function withoutBinding(extra?: string): Promise<typeof import('../src/ind
   if (extra) fs.copyFileSync(extra, path.join(dir, 'dist', path.basename(binding)));
   fs.symlinkSync(path.join(pkg, '../../node_modules'), path.join(dir, 'node_modules'));
   return await import(pathToFileURL(path.join(dir, 'src', 'index.ts')).href) as typeof import('../src/index.ts');
+}
+
+/**
+ * `memoryBytes()` of `t` with this thread marked as a kerne-workers worker process's (its mark set: worker.process.ts),
+ * and this process's resident memory just after.
+ */
+function asWorkerProcess(t: { memoryBytes(): number }): [number, number] {
+  const g = globalThis as Record<symbol, unknown>;
+  g[WORKER_PROCESS_MARK] = true;
+  try {
+    return [t.memoryBytes(), process.memoryUsage.rss()];
+  } finally {
+    delete g[WORKER_PROCESS_MARK];
+  }
 }
 
 test('runAs unset: the native binding where its file is there, nothing said; the WebAssembly module where it isn\'t, '
@@ -154,6 +168,13 @@ test('runAs native: the binding meshes each model as the WebAssembly module does
   }
   // (Most the same triangles: those that aren't are those with spheres.)
   assert.ok(differ.length <= 2, differ.join(', '));
+  // The binding's memory: 0, but in a worker process the process's resident memory (within 64 MiB of it read just
+  // after); the module's its linear memory either way.
+  assert.equal(n.memoryBytes(), 0);
+  const [inProcess, rss] = asWorkerProcess(n);
+  assert.ok(inProcess > 0 && Math.abs(inProcess - rss) < 2 ** 26, `${inProcess} against ${rss}`);
+  assert.ok(w.memoryBytes() > 0);
+  assert.equal(asWorkerProcess(w)[0], w.memoryBytes());
 });
 
 test('the model and the analysis at any byte offset (a view deserialized from a worker\'s message) meshed as at '

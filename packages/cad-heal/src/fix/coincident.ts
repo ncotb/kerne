@@ -6,7 +6,9 @@
 // whose two edges lie within 0.003 mm of each other end to end). Each such pair is merged up to where they truly part:
 // the first point from the vertex where one is farther than PART x the tolerance from the other, or their last crossing
 // in the face's (u, v) within the tolerance if that's farther (merging all of a slowly diverging wedge within the
-// tolerance moves its sides by up to the tolerance over its length, which broke faces that meshed). Both edges split
+// tolerance moves its sides by up to the tolerance over its length, which broke faces that meshed); where none lies
+// within the tolerance, the last within CROSS_PART x it, away from the vertex (a crossing just past the stretch: the
+// bicycle's). Both edges split
 // there at one new vertex (midway between the two split points; the far vertex itself where one edge lies within the
 // tolerance whole), the two stretches made one edge on the first one's curve, used by the faces that used either, its
 // tolerance grown to 1.1 x its measured distance from their surfaces, and the loop's spike removed (a loop running
@@ -29,6 +31,13 @@
 // 0.017 mm) is merged the same way, up to where the images are PART x the tolerance apart, and that overlap puts its
 // loop in trouble. Not within the part's uncertainty: images leaving a corner at an angle stay within any distance for
 // about it over the angle, so at a part's 0.008 mm every corner under about 90 degrees would pass MIN_LENGTH.
+// A lens (a loop of just two edges joining the same two vertices) is measured within LENS_WIDTH too, where its
+// tolerance is less, on the curves, and merged whole where they're within it end to end: a slit whose sides wander
+// across each other by more than a tight tolerance has no area, while two arcs making a hole leave their vertices in
+// opposite directions and fail MAX_ANGLE (Checking_Fixture #8462's slit, 8 mm long, its sides up to 4.9e-4 apart at a
+// tolerance of 1e-5). The trouble gate still applies. Where the merge removes the loop marked outer and the face keeps
+// others (#8462's slit was the marked one), the remaining loop of largest (u, v) area becomes the outer, where it
+// clearly is the largest; else the merge is left.
 //
 // A fix that changes topology (as vertexSplit, vertexOnEdge and poleClose do): rows are added, removed and
 // renumbered. The split uses keep their p-curves, cut at the split (at the edge's parameter where the p-curve runs at
@@ -40,6 +49,7 @@ import { BODY_KIND, BOUND, type BrepData, ITEM_KIND, LOOP_KIND, ORIENTATION, row
 import { Geometry, type GeomModule } from '@ncotb/cad-geom';
 import { spaced, tolerances } from '../measure.ts';
 import { onOpposites } from './flat.ts';
+import { uvArea } from './tight.ts';
 import { loopWinding } from './shells.ts';
 import { GROWTH } from './tolerance.ts';
 
@@ -60,6 +70,18 @@ export const MIN_LENGTH = 0.005;
  * its sides by up to the tolerance over its length (LMP1 #172490's, 99 mm at 0.13 mm, which tess-kerne then failed).
  */
 export const PART = 0.1;
+/**
+ * Where no crossing lies within the stretch within the tolerance, a crossing in (u, v) away from the vertex past it,
+ * the two within this many times the tolerance up to it, bounds the stretch merged too: the sides strayed just past
+ * the tolerance before crossing (Median_cx-fs01_bicycle #2775's u = 1 corners, 1.08 x it, crossing 0.34 mm on), so
+ * the crossing is the defect. Only in a loop already in trouble: such a crossing doesn't put one there.
+ */
+export const CROSS_PART = 1.5;
+/**
+ * A lens's pair is measured within this (mm) where its tolerance is less: under SMALL_FLOOR, so the merged edge's
+ * grown tolerance stays an info (growth.ts), and the lens must still be longer than LENGTH x it.
+ */
+export const LENS_WIDTH = 1e-3;
 /**
  * Images on the face retrace each other where they're within this fraction of the tolerance: rounding (Albatros
  * #832's run exactly along u = 1), not geometry.
@@ -458,19 +480,22 @@ export function fromVertex(params: Params, d: BrepData, e: number, v: number): [
  * Each way, the pair as the loop has it and swapped: the stretch is measured along the second edge, so a mirror copy
  * (its loop's order reversed) would measure along the other one and could pass where this one doesn't (LMP1
  * #172719's #550137 and #550156: 1.387 mm one way, 1.321 the other, against 10 x the tolerance 1.371). Both must
- * pass; the stretch merged is the pair's as the loop has it, crossed where either way's crossed.
+ * pass; the stretch merged is the pair's as the loop has it, crossed where either way's crossed. `lens`: a lens's pair
+ * measured within LENS_WIDTH, on the curves only, and only where they're within it end to end, merged whole.
  */
-export function measure(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf: (e: number) => number):
-  Stretch | undefined {
-  const one = (q: Pair) => measureCurves(g, params, d, q, tolOf) ?? measureImages(g, params, d, q, tolOf);
+export function measure(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf: (e: number) => number,
+  lens = false): Stretch | undefined {
+  const one = (q: Pair) => measureCurves(g, params, d, q, tolOf, lens)
+    ?? (lens ? undefined : measureImages(g, params, d, q, tolOf));
   const s = one(p), r = s && one({ ...p, a: p.b, b: p.a });
   // (Crossed either way: each way samples its own stretch, so the mirror copy's crossing is the other way's.)
   return s && r ? { ...s, crossed: s.crossed || r.crossed, crossedAway: s.crossedAway || r.crossedAway } : undefined;
 }
 
-/** measure on the curves: the pair leaving v together and within the tolerance for LENGTH x it. */
-function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf: (e: number) => number):
-  Stretch | undefined {
+/** measure on the curves: the pair leaving v together and within the tolerance for LENGTH x it (`lens`: end to end,
+ * merged whole). */
+function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf: (e: number) => number,
+  lens = false): Stretch | undefined {
   const ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!, ca = d.edge.curve[ea]!, cb = d.edge.curve[eb]!;
   if (ca < 0 || cb < 0) return undefined;
   const A = fromVertex(params, d, ea, p.v), B = fromVertex(params, d, eb, p.v);
@@ -511,21 +536,27 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
     }
     return { t: lo, whole: false, max };
   };
-  // The stretch within the tolerance (B's, then A's up to its foot): what the gates measure.
-  const pb = parting(cb, B, ca, A);
-  if (!pb) return undefined;
-  const fb = off(cb, [pb.t], ca, A);
-  if (!fb) return undefined;
-  let tA = fb.foot[0]!;
-  const pa = parting(ca, [A[0], tA], cb, B);
-  if (!pa) return undefined;
-  let tB = pb.t;
-  if (!pa.whole) {
-    tA = pa.t;
-    const fa = off(ca, [tA], cb, B);
-    if (!fa) return undefined;
-    tB = fa.foot[0]!;
-  }
+  // The stretch within `limit` (B's, then A's up to its foot): within the tolerance, what the gates measure.
+  const within = (limit: number) => {
+    const pb = parting(cb, B, ca, A, limit);
+    if (!pb) return undefined;
+    const fb = off(cb, [pb.t], ca, A);
+    if (!fb) return undefined;
+    let tA = fb.foot[0]!;
+    const pa = parting(ca, [A[0], tA], cb, B, limit);
+    if (!pa) return undefined;
+    let tB = pb.t;
+    if (!pa.whole) {
+      tA = pa.t;
+      const fa = off(ca, [tA], cb, B);
+      if (!fa) return undefined;
+      tB = fa.foot[0]!;
+    }
+    return { tA, tB, whole: pb.whole && pa.whole };
+  };
+  const w = within(tol);
+  if (!w) return undefined;
+  let { tA, tB } = w;
   const lenOf = (t: number) => {
     const len = g.arcLength(cb, [Math.min(B[0], t), Math.max(B[0], t)], 1e-6);
     return len.status === 'ok' ? len.value[0]! : NaN;
@@ -534,12 +565,24 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   // Where they truly part, the stretch merged: past PART x the tolerance apart, or their last crossing in the face's
   // (u, v) within the stretch, whichever is farther from v (a wedge within the tolerance whose sides diverge slowly
   // keeps the rest of its width).
-  const whole = pb.whole && pa.whole;
-  const pf = parting(cb, [B[0], tB], ca, A, PART * tol);
+  const whole = w.whole;
+  // (A lens within LENS_WIDTH end to end is one edge whole: merging up to where it parts by PART x it would cut a
+  // slit whose sides cross at its middle crossing, and leave the rest a lens again.)
+  if (lens && !whole) return undefined;
+  const pf = lens ? { t: tB, whole: true } : parting(cb, [B[0], tB], ca, A, PART * tol);
   if (!pf) return undefined;
   const crossing = lastCrossing(g, params, d, p, A, B, tA, tB);
+  // (None within it: the last crossing away from v within CROSS_PART x it, as CROSS_PART says; past the stretch
+  // within the tolerance, so farther than where they part. A pair within the tolerance whole, a lens here among
+  // them, has no farther stretch to measure.)
+  let wide: number | undefined;
+  if (!whole && crossing === undefined) {
+    const x = within(CROSS_PART * tol);
+    const c = x && lastCrossing(g, params, d, p, A, B, x.tA, x.tB);
+    if (c !== undefined && lenOf(c) > AT_VERTEX * tol) wide = c;
+  }
   const farther = (x: number, y: number) => Math.abs(x - B[0]) >= Math.abs(y - B[0]) ? x : y;
-  const tBc = pf.whole ? tB : crossing === undefined ? pf.t : farther(pf.t, crossing);
+  const tBc = wide ?? (pf.whole ? tB : crossing === undefined ? pf.t : farther(pf.t, crossing));
   if (tBc !== tB) {
     const f = off(cb, [tBc], ca, A);
     if (!f) return undefined;
@@ -572,9 +615,10 @@ function measureCurves(g: Geometry, params: Params, d: BrepData, p: Pair, tolOf:
   const db2 = off(cb, ss(B[0], tB), ca, A), da2 = off(ca, ss(A[0], tA), cb, B);
   if (!db2 || !da2) return undefined;
   const distance = da2.d.reduce((m, x) => Math.max(m, x), db2.d.reduce((m, x) => Math.max(m, x), -Infinity));
-  if (!(distance <= tol)) return undefined;
+  if (!(distance <= (wide === undefined ? 1 : CROSS_PART) * tol)) return undefined;
   const crossedAway = crossing !== undefined && lenOf(crossing) > AT_VERTEX * tol;
-  return { tA, tB, wholeA, wholeB, length, distance, tol, crossed: crossing !== undefined, crossedAway,
+  return { tA, tB, wholeA, wholeB, length, distance, tol, crossed: crossing !== undefined || wide !== undefined,
+    crossedAway,
     onImages: false };
 }
 
@@ -853,6 +897,48 @@ function pairs(d: BrepData): Pair[] {
   return out;
 }
 
+/** Whether loop l of d is a lens: just two coedges, of two different edges that aren't closed, joining the same two
+ * vertices. */
+export function isLens(d: BrepData, l: number): boolean {
+  if (d.loop.kind[l] !== LOOP_KIND.edge || d.loop.count[l] !== 2) return false;
+  const e1 = d.coedge.edge[d.loop.first[l]!]!, e2 = d.coedge.edge[d.loop.first[l]! + 1]!;
+  if (e1 === e2 || d.edge.start[e1] === d.edge.end[e1] || d.edge.start[e2] === d.edge.end[e2]) return false;
+  const a = [d.edge.start[e1]!, d.edge.end[e1]!].sort(), b = [d.edge.start[e2]!, d.edge.end[e2]!].sort();
+  return a[0] === b[0] && a[1] === b[1] && a[0]! >= 0;
+}
+
+/**
+ * Face f's edge loops' (u, v) areas' magnitudes by loop row (d's rows, those the face API reads in g), each from its
+ * pieces' p-curves sampled over their travel; undefined where the face can't be read or a loop's area means nothing
+ * (it winds a period).
+ */
+function loopAreas(g: Geometry, d: BrepData, f: number): Map<number, number> | undefined {
+  const info = g.faceInfo(f), p = g.facePieces(f);
+  if (info.status !== 'ok' || p.status !== 'ok') return undefined;
+  const first = d.face.firstLoop[f]!, uv = new Map<number, number[]>();
+  const loopOf = (c: number) => {
+    for (let l = first; l < first + d.face.loopCount[f]!; l++) {
+      if (c >= d.loop.first[l]! && c < d.loop.first[l]! + d.loop.count[l]!) return l;
+    }
+    return -1;
+  };
+  for (let k = 0; k < p.coedge.length; k++) {
+    const l = loopOf(p.coedge[k]!);
+    if (l < 0) return undefined;
+    const e = g.evalCoedge(p.coedge[k]!, spaced(p.travel[2 * k]!, p.travel[2 * k + 1]!, SAMPLES + 1), 0);
+    if (e.status !== 'ok') return undefined;
+    const pts = uv.get(l) ?? uv.set(l, []).get(l)!;
+    for (let i = 0; i <= SAMPLES; i++) if (e.statuses[i] === 0) pts.push(e.values[3 * i]!, e.values[3 * i + 1]!);
+  }
+  const out = new Map<number, number>();
+  for (const [l, pts] of uv) {
+    const a = uvArea(pts, info.uPeriod, info.vPeriod).area;
+    if (!Number.isFinite(a)) return undefined;
+    out.set(l, Math.abs(a));
+  }
+  return out;
+}
+
 /** One merge applied to d (rows of d): the edited topology, or undefined where it can't be (said nowhere: left). */
 function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, part: number, fresh: number):
   { t: Topo; merged: Merged; dropped: number; near: Vec[] } | undefined {
@@ -922,7 +1008,21 @@ function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
     const [c1, c2] = t.l[F.loops[0]!]!.coedges.map((c) => t.c[c]!), [e1, e2] = [c1!.edge, c2!.edge];
     if (e1 !== e2 && within(g, params, d, t, e1, e2, PART * s.tol)) t.replace(e2, e1), t.despike(e1);
   }
-  // A face that lost its outer loop but kept others: not this fix's to make.
+  // The pair's face that lost its outer loop but kept others: the remaining loop of largest (u, v) area its outer,
+  // where it's the largest by more than the areas' rounding (its loops untouched by the merge: rows of d, as g reads
+  // them). Any other face that lost its outer loop but kept others: not this fix's to make.
+  if (outer[p.f] && !t.removedFaces.has(p.f) && !F.loops.some((l) => t.l[l]!.bound === BOUND.outer)) {
+    const areas = loopAreas(g, d, p.f);
+    let best = -1;
+    for (const l of F.loops) {
+      const a = l < rowCount(d, 'loop') && t.l[l]!.kind === LOOP_KIND.edge ? areas?.get(l) : undefined;
+      if (a === undefined) return undefined;
+      if (best < 0 || a > areas!.get(best)!) best = l;
+    }
+    const top = areas!.get(best)!, noise = 1e-9 * top;
+    if (!(top > 0) || F.loops.some((l) => l !== best && !(areas!.get(l)! < top - noise))) return undefined;
+    t.l[best]!.bound = BOUND.outer;
+  }
   for (let f = 0; f < t.f.length; f++) {
     if (outer[f] && !t.removedFaces.has(f) && !t.f[f]!.loops.some((l) => t.l[l]!.bound === BOUND.outer)) {
       return undefined;
@@ -1261,12 +1361,14 @@ export function mergeCoincident(module: GeomModule, given: BrepData, ranges?: Fl
     try {
       const candidates: { p: Pair; s: Stretch; key: string }[] = [];
       for (const p of pairs(d)) {
-        // (A pair measured and left before is left again: keyed by its edges' ids and the vertex's point.)
-        const ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!;
+        // (A pair measured and left before is left again: keyed by its edges' ids, the vertex's point and whether
+        // its loop is a lens, measured within LENS_WIDTH, as a merge can make a loop one.)
+        const ea = d.coedge.edge[p.a]!, eb = d.coedge.edge[p.b]!, lens = isLens(d, p.l);
         const key = `${d.edge.id[ea]}:${d.edge.id[eb]}:${d.edge.curve[ea]}:${d.edge.curve[eb]}:`
-          + `${d.vertex.point[3 * p.v]},${d.vertex.point[3 * p.v + 1]},${d.vertex.point[3 * p.v + 2]}`;
+          + `${d.vertex.point[3 * p.v]},${d.vertex.point[3 * p.v + 1]},${d.vertex.point[3 * p.v + 2]}:${lens}`;
         if (tried.has(key)) continue;
-        const st = measure(g, params, d, p, tol.edge);
+        const st = (lens ? measure(g, params, d, p, (e) => Math.max(tol.edge(e), LENS_WIDTH), true) : undefined)
+          ?? measure(g, params, d, p, tol.edge);
         if (!st) {
           tried.add(key);
           continue;

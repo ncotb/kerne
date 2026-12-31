@@ -14,7 +14,10 @@ export interface Row {
   row: number;
 }
 
-/** A tolerance grown by healing, an edge's or a vertex's, from `start` to `grown` by `fixes`; `error` by the rule. */
+/**
+ * A tolerance grown by healing, an edge's or a vertex's, from `start` to `grown` by `fixes`; `error` and `gap` by the
+ * rules.
+ */
 export interface HealGrowth {
   /** Whether it's an edge's tolerance or a vertex's. */
   kind: 'edge' | 'vertex';
@@ -22,12 +25,25 @@ export interface HealGrowth {
   id: number;
   /** Its tolerance before healing grew it, in millimetres. */
   start: number;
+  /**
+   * Where `start` came from: `own`, the row's stated tolerance; `part`, the part's (cad-heal's measure.ts,
+   * tolerances), the row's stated one being below it; `none`, the part's, the row stating none.
+   */
+  startFrom: 'own' | 'part' | 'none';
   /** Its tolerance as grown, in millimetres. */
   grown: number;
   /** The names of the fixes that grew it (`edgeTolerance`, `vertexTolerance`, `pcurveEnds`). */
   fixes: string[];
-  /** Whether the growth is an error by the rule (heal.tolerancesGrown's `errorRatio` and `sizeShare`). */
+  /**
+   * Whether the growth is past the rule that stops the row being trusted (heal.tolerancesGrown's `errorRatio` and
+   * `sizeShare`; the analysis's toleranceError): an error.
+   */
   error: boolean;
+  /**
+   * Present where the growth covers a real gap (past heal.tolerancesGrown's `gapFloor` mm and `errorRatio` x its
+   * start): an error in severity, though the row is still trusted where `error` is false.
+   */
+  gap?: true;
 }
 
 /** An edge given a new curve through its vertices (lineOnVertices, curveFromFaces): its kind, how far the old curve
@@ -162,6 +178,9 @@ export interface HealDiagnosticData {
   'heal.edgeSew': { sewn: { edge: number; other: number; gap: number; tolerance: number }[]; unsewn: number[];
     apart: [number, number][]; joined: { body: number; bodies: number[] }[]; made: number[][]; shells: number;
     closed: number; solids: number };
+  /** surfaceFace: bare surfaces made faces over their natural bounds for edgeSew to sew (`surfaces` their ids, `faces`
+   * the faces' ids, paired by index). */
+  'heal.surfaceFace': { surfaces: number[]; faces: number[] };
   /** poleEdgeDrop: edges on a curve that is one point at a pole of their faces dropped, `vertices` merged, faces
    * `removed`. */
   'heal.poleEdgeDrop': { dropped: { edge: number; length: number }[]; vertices: number; removed: number[] };
@@ -238,14 +257,18 @@ export interface HealDiagnosticData {
   /** pcurveReplace: p-curves off their edges' curves by at most `small` mm kept. */
   'heal.pcurvesKeptSmall': Counted & { small: number; why: PcurveWhy };
   /**
-   * Tolerances grown within `within` mm (none an error), each to `factor` times what's measured; `afterTopology`,
-   * where the ends were measured again after the topology fixes.
+   * Tolerances grown within `within` mm (none an error), each to `factor` times what's measured (each growth's
+   * `startFrom`: `own`, its stated tolerance; `part`, the part's, its stated one below it; `none`, the part's, none
+   * stated); `afterTopology`, where the ends were measured again after the topology fixes.
    */
   'heal.tolerancesGrownSmall': { growths: HealGrowth[]; within: number; factor: number; growers: string[];
     afterTopology?: boolean };
-  /** Tolerances grown past that (`errorRatio`, `sizeShare`, `size`: the rule an error is past). */
+  /**
+   * Tolerances grown past that (`errorRatio`, `sizeShare`, `size`: the rule an error is past; `gapFloor` and
+   * `errorRatio`: the rule a growth covering a real gap is past, an error too).
+   */
   'heal.tolerancesGrown': { growths: HealGrowth[]; factor: number; errorRatio: number; sizeShare: number;
-    size: number; growers: string[]; afterTopology?: boolean };
+    size: number; gapFloor: number; growers: string[]; afterTopology?: boolean };
   /**
    * Healing a part threw (`error` its words; `pool` a worker pool's code for it, `job` the pool's job), or its job ran
    * out of time (`timeoutMs`; `cpu`: of CPU time; `last`: where it was said to be): the model as imported.
@@ -459,6 +482,9 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
       + (apart.length ? `; ${counted(apart.length, 'pair', 'pairs')} left whose vertices would spread past their `
         + `tolerances: ${ids(apart.map((x) => x[0]))}` : '');
   },
+  'heal.surfaceFace': ({ surfaces, faces }) => `surfaceFace: ${counted(surfaces.length, 'bare surface',
+    'bare surfaces')} made faces over their natural bounds, to be sewn: ${surfaces.slice(0, 10).map((s, k) => `${idOr(s)} as `
+    + `${idOr(faces[k]!)}`).join(', ')}${surfaces.length > 10 ? ', ...' : ''}`,
   'heal.poleEdgeDrop': ({ dropped, vertices, removed }) => {
     const n = dropped.length, list = dropped.slice(0, 10).map((c) => `${idOr(c.edge)} (${p2(c.length)} mm)`).join(', ');
     const faces = removed.length ? `; ${counted(removed.length, 'face', 'faces')} left with no area removed: `
@@ -570,8 +596,9 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
     return `${afterTopology ? AFTER : ''}tolerances grown within ${gmm(within)}: ${grownCounted(growths, growers)}, `
       + `each to ${factor} times what's measured; the largest ${gmm(top.grown)} (${what(top)}, from ${gmm(top.start)})`;
   },
-  'heal.tolerancesGrown': ({ growths, factor, errorRatio, sizeShare, size, growers, afterTopology }) => {
-    const errors = growths.filter((x) => x.error);
+  'heal.tolerancesGrown': ({ growths, factor, errorRatio, sizeShare, size, gapFloor, growers, afterTopology }) => {
+    const errors = growths.filter((x) => x.error), gaps = growths.filter((x) => x.gap);
+    const gap = gaps.length ? gaps.reduce((a, b) => (b.grown > a.grown ? b : a)) : undefined;
     // The worst: the error with the largest ratio where there's one, else the largest ratio.
     const worst = (errors.length ? errors : growths).reduce((a, b) => (ratio(b) > ratio(a) ? b : a));
     const most = growths.reduce((a, b) => (b.grown - b.start > a.grown - a.start ? b : a));
@@ -580,7 +607,9 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
       + `${errors.length ? `${counted(errors.length, 'error', 'errors')} (past ${errorRatio} x its starting tolerance `
         + `and ${sizeShare} x the part's size of ${gmm(size)}), the worst` : 'the largest'} `
       + `${ratio(worst).toPrecision(3)} x its starting tolerance (${what(worst)}: ${gmm(worst.start)} to `
-      + `${gmm(worst.grown)}); the largest growth ${gmm(most.grown - most.start)} (${what(most)})`;
+      + `${gmm(worst.grown)}); the largest growth ${gmm(most.grown - most.start)} (${what(most)})`
+      + (gap ? `; ${counted(gaps.length, 'covers', 'cover')} a gap (past ${gmm(gapFloor)} and ${errorRatio} x its `
+        + `starting tolerance), the largest ${gmm(gap.grown)} (${what(gap)})` : '');
   },
   'heal.failed': (x) => `${'error' in x ? `healing failed (${x.error})` : `healing timed out after ${x.timeoutMs} ms`
     + `${x.cpu ? ' of CPU time' : ''}${x.last !== undefined ? ` (last: ${x.last})` : ''}`}: the model as imported`,
@@ -595,7 +624,7 @@ const HEAL_FIX: Partial<Record<HealCode, string>> = {
   'heal.trimOvershoot': 'trimOvershoot', 'heal.cornerSplit': 'cornerSplit', 'heal.looseSide': 'looseSide',
   'heal.vertexSplit': 'vertexSplit',
   'heal.vertexOnEdge': 'vertexOnEdge', 'heal.poleClose': 'poleClose', 'heal.shortEdgeCollapse': 'shortEdgeCollapse',
-  'heal.poleEdgeDrop': 'poleEdgeDrop', 'heal.edgeSew': 'edgeSew',
+  'heal.poleEdgeDrop': 'poleEdgeDrop', 'heal.edgeSew': 'edgeSew', 'heal.surfaceFace': 'surfaceFace',
   'heal.lineOnVertices': 'lineOnVertices', 'heal.curveFromFaces': 'curveFromFaces',
   'heal.loopsSettled': 'loopSense', 'heal.loopsLeft': 'loopSense', 'heal.loopWound': 'loopSense',
   'heal.boundsCapped': 'loopSense',

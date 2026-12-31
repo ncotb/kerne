@@ -1,8 +1,8 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 5.9; speed 6057 on 1 thread, 75564 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.6; speed 6101 on 1 thread, 74392 on 18
 runner: IDLE_MS=0, the watchdog off
 builds: cad-geom native, cad-oracle native (RUN_AS unset, each its default)
 517 files, 3258 B-rep parts, 86142 faces, 411866 coedges, 219234 edges with 3D curves; 78 s wall, 329 s in files; SAMPLES=17
-Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step; 13.7 s gkv311-opencascade-dataset/step/bug30790.step; 13.0 s gkv311-opencascade-dataset/step/bug25166_piston.stp; 11.2 s gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp; 11.0 s gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp; 10.9 s gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp; 9.9 s gkv311-opencascade-dataset/step/bug31711.stp; 9.7 s gkv311-opencascade-dataset/step/OCC5157.stp
+Slowest files: 77.5 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step; 13.6 s gkv311-opencascade-dataset/step/bug30790.step; 13.0 s gkv311-opencascade-dataset/step/bug25166_piston.stp; 11.2 s gkv311-opencascade-dataset/step/trj6_pm4-ec-203.stp; 11.0 s gkv311-opencascade-dataset/step/trj4_pm2-ec-214.stp; 10.8 s gkv311-opencascade-dataset/step/trj4_s1-tu-214.stp; 9.9 s gkv311-opencascade-dataset/step/bug31711.stp; 9.7 s gkv311-opencascade-dataset/step/OCC5157.stp
 
 ## Faces by the face API's status and surface
   28166  ok (plane)
@@ -252,7 +252,7 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
   12756  ok isoLine (missing, cone)
   11452  ok isoLine (missing, torus)
   10849  ok planeAffine (given, plane)
-  9468  invalidModel traced (missing, bspline)
+  9471  invalidModel traced (missing, bspline)
       gkv311-opencascade-dataset/step/trj6_k1-id-203.stp #127 face #2276 coedge 217: off 1.48e-2, error 1.48e-2, tol 1.0e-2
       gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489 face #1485 coedge 190: off 1.13e-6, error 1.13e-6, tol 1.0e-6
       gkv311-opencascade-dataset/step/trj5_k1-sh-203.stp #1489 face #1485 coedge 196: off 1.13e-6, error 1.13e-6, tol 1.0e-6
@@ -595,7 +595,7 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
   3605  ok affineFeet (given, bspline)
   2974  ok affineFeet (missing, cone)
   1948  ok traced (missing, sphere)
-  1540  invalidModel affineFeet (missing, bspline)
+  1537  invalidModel affineFeet (missing, bspline)
       gkv311-opencascade-dataset/step/bug30014.stp #61091 face #24027 coedge 221: off 1.34e-5, error 1.34e-5, tol 1.0e-5
       gkv311-opencascade-dataset/step/bug30014.stp #61091 face #96369 coedge 243: off 1.34e-5, error 1.34e-5, tol 1.0e-5
       gkv311-opencascade-dataset/step/bug30014.stp #61091 face #102021 coedge 252: off 1.34e-5, error 1.34e-5, tol 1.0e-5
@@ -2263,7 +2263,7 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
 
 ## Edges: tolerance needed keeping the source's p-curves (grow)
   207047  <= 1 x tol
-  5648  10-100 x tol
+  5645  10-100 x tol
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 1: 3.02e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 48: 2.30e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 51: 2.30e-2 at tol 1.0e-3
@@ -2409,7 +2409,7 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_04_asme1_ap242-e1.stp #18027 edge 846: 5.06e-2 at tol 5.0e-3
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp #593 edge 6: 8.01e-2 at tol 5.0e-3
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp #593 edge 7: 7.94e-2 at tol 5.0e-3
-  4485  1-10 x tol
+  4488  1-10 x tol
       gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 edge 4: 2.59e-5 at tol 1.0e-5
       gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 edge 5: 2.59e-5 at tol 1.0e-5
       gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 edge 6: 2.59e-5 at tol 1.0e-5
@@ -2832,7 +2832,7 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
 
 ## Edges: tolerance needed replacing given p-curves where the projection is nearer
   207172  <= 1 x tol
-  5651  10-100 x tol
+  5648  10-100 x tol
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 1: 3.02e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 48: 2.30e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 51: 2.30e-2 at tol 1.0e-3
@@ -2980,7 +2980,7 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
       nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ctc_04_asme1_ap242-e1.stp #18027 edge 846: 5.06e-2 at tol 5.0e-3
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp #593 edge 6: 8.01e-2 at tol 5.0e-3
       gkv311-opencascade-dataset/step/cax_stepLib/s1-c5-214/HEAD_BACK.stp #593 edge 7: 7.94e-2 at tol 5.0e-3
-  4494  1-10 x tol
+  4497  1-10 x tol
       gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 edge 4: 2.59e-5 at tol 1.0e-5
       gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 edge 5: 2.59e-5 at tol 1.0e-5
       gkv311-opencascade-dataset/step/bug21802_as1-oc-214.stp #3812 edge 6: 2.59e-5 at tol 1.0e-5
@@ -3396,8 +3396,8 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
 
 ## Edges needing growth (keep), by the tolerance they need
   9988  <= 0.001 mm
-  1828  0.001-0.01 mm
-  210  0.01-0.1 mm
+  1829  0.001-0.01 mm
+  209  0.01-0.1 mm
   28  > 1 mm
   9  0.1-1 mm
 
@@ -3599,7 +3599,7 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
       occt-import-js/test/testfiles/cax-if/as1-oc-214.stp #3812 edge 6: 2.59e-5 at tol 1.0e-5
       occt-import-js/test/testfiles/cax-if/as1-oc-214.stp #3812 edge 7: 2.59e-5 at tol 1.0e-5
       occt-import-js/test/testfiles/cax-if/as1-oc-214.stp #3812 edge 8: 2.59e-5 at tol 1.0e-5
-  1677  curve off its surface: 0.001-0.01 mm
+  1678  curve off its surface: 0.001-0.01 mm
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #4119 edge 7: 1.85e-3 at tol 2.5e-5
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #4119 edge 11: 1.85e-3 at tol 2.5e-5
       gkv311-opencascade-dataset/step/trj4_s1-ac-214.stp #4119 edge 20: 1.47e-3 at tol 2.5e-5
@@ -3768,7 +3768,7 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
       gkv311-opencascade-dataset/step/bug32596_abc_0_13.step #113 edge 58: 2.44e-6 at tol 5.9e-8
       gkv311-opencascade-dataset/step/bug32596_abc_0_13.step #113 edge 86: 2.74e-6 at tol 5.9e-8
       gkv311-opencascade-dataset/step/trj7_k1-ac-203.stp #2710 edge 188: 6.22e-4 at tol 2.5e-5
-  141  curve off its surface: 0.01-0.1 mm
+  140  curve off its surface: 0.01-0.1 mm
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 1: 3.02e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 48: 2.30e-2 at tol 1.0e-3
       gkv311-opencascade-dataset/step/ec_exhaust-A.stp #11 edge 51: 2.30e-2 at tol 1.0e-3
@@ -3999,7 +3999,7 @@ Slowest files: 77.7 s gkv311-opencascade-dataset/step/bug29979_firetherm_12.step
 
 ## Edges needing growth (replace), by the tolerance they need
   10003  <= 0.001 mm
-  1805  0.001-0.01 mm
-  211  0.01-0.1 mm
+  1806  0.001-0.01 mm
+  210  0.01-0.1 mm
   28  > 1 mm
   8  0.1-1 mm

@@ -4,10 +4,12 @@
 //   MODE=kerne (default): tess-kerne's results judged here, in the check's own process, against tess-kerne's own
 //     reported crit-distance and crit-angle (its records): where tess-kerne bounded or measured a face's distance the
 //     judge's must be within tess-kerne's value, up to float32's rounding (every such face past it listed); where it
-//     sampled, the two side by side (the judge over the limit, max(d, the face's tolerance), where tess-kerne's samples
-//     were within it: a tess-kerne finding). Each face the judge puts past either is judged again by the search over
-//     the surface's domain alone (judgeMesh's exact: the judge's local feet, taken within the deflection, can land on
-//     a farther part of the surface and overstate): confirmed, a tess-kerne finding, or the judge overstating, listed
+//     sampled, the two side by side (the judge over tess-kerne's own limit, max(d, the face's tolerance), where its
+//     samples were within it: a tess-kerne finding). The judge's distances binned by triage's limit (cad-scene's
+//     distanceLimit, the face's edges' and vertices' tolerances too), where the verdict falls. Each face the judge
+//     puts past either is judged again by the search over the surface's domain alone (judgeMesh's exact: the
+//     judge's local feet, taken within the deflection, can land on a farther part of the surface and overstate):
+//     confirmed, a tess-kerne finding, or the judge overstating, listed
 //     with both values and not counted against tess-kerne. PLANT=overstate raises the judge's distance on the first
 //     bounded face of about one part in 10 (corpus.ts's plantedPart) past tess-kerne's bound (each must be found the
 //     judge overstating), PLANT=bound halves tess-kerne's bound on its first bounded face the judge puts past
@@ -16,13 +18,16 @@
 //     face (a real turn, else to look at); faces the judge can't judge counted, the angle's by why (the judge's skips
 //     on the face alone: no area, a pole or apex, thin, the normal refused, the side of 90 deg uncertain), and the
 //     faces with thin triangles' samples whose side of 90 deg their rounding leaves uncertain. Every part meshed
-//     under the rendering target (its deflection floor coarsens only parts past 10 m across). The judge's time
+//     under the rendering target (its deflection floor below). The judge's time
 //     against tess-kerne's meshing (the pool's times per request, timesOf: wall from posting to a worker, so no
 //     queueing, which with every part submitted at once would dwarf it, and the worker's CPU; their sum per file
 //     checked against its workers x the file's time, which a queue's wait can't stay within), and the boundary
 //     test's (decision 4: each vertex's next and previous corners summed and XORed over its triangles) timed alone
 //     by the same loop in JavaScript on the same faces, a stand-in no faster than the module's, per part and summed,
 //     the largest parts listed.
+//   Each part is asked for at the medium profile's deflection as the rendering target floors it (deflectionFor: past
+//     10 m across, 1e-5 x the part's size; requestFor), and judged at that deflection, so its mesh is the one
+//     tessellateScene asks for under the target; the parts floored are counted.
 //   MODE=foreign: SMLib and OCCT (its native route) with records, the judge filling crit-distance and crit-angle in
 //     their workers; each face classed by each target (cad-scene's classify, at the medium profile's deflections:
 //     the one mesh judged by each target's limits, not each target's own meshing) with and without those two values,
@@ -40,15 +45,15 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { FaceRecords, TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { CHECK, classify, failedPart, hasValue, MESH_PROFILES, TARGET_NAMES, TARGETS, TessellationError }
-  from '../packages/cad-scene/src/index.ts';
+import { CHECK, classify, deflectionFor, distanceLimit, edgesByFace, failedPart, hasValue, MESH_PROFILES, modelSize,
+  TARGET_NAMES, TARGETS, TessellationError } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PoolError, PooledTessellator, type RequestTimes } from '../packages/kerne-workers/src/node.ts';
 import { init as initOracle, Oracle, type OracleModule } from '../packages/cad-oracle/src/index.ts';
 import { checkHeader, corpusFiles, plantedPart, plantVerdict, shortName } from './corpus.ts';
 import { backendOptions, poolBuilds } from './run_as.ts';
-import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
@@ -79,12 +84,12 @@ const ratioBin = (x: number) => (x <= 1 ? '<=1' : x <= 1.1 ? '<=1.1' : x <= 2 ? 
 const bump = (b: Bins, k: string) => { b[k] = (b[k] ?? 0) + 1; };
 
 const fresh = () => ({
-  files: 0, skippedBig: 0, parts: 0, failedParts: 0, notMeshed: {} as Bins, faces: 0,
+  files: 0, skippedBig: 0, parts: 0, floored: 0, failedParts: 0, notMeshed: {} as Bins, faces: 0,
   unjudged: { distance: 0, angle: 0 },
-  // MODE=kerne: by tess-kerne's check, the judge's distance over the limit, binned; the judge against tess-kerne's
+  // MODE=kerne: by tess-kerne's check, the judge's distance over triage's limit, binned; the judge against tess-kerne's
   // value where it has one; angles the same against the angular deflection.
   distanceBy: {} as Record<string, Bins>, angleBy: {} as Record<string, Bins>, ratioToKerne: {} as Bins,
-  // Faces the judge puts past tess-kerne's bound or measure, or past the limit where tess-kerne's samples passed:
+  // Faces the judge puts past tess-kerne's bound or measure, or past its own limit where its samples passed:
   // confirmed by the search over the domain, or the judge overstating; the re-checks' time; the planted bugs.
   pastBound: 0, pastSampledPass: 0, overstatedBound: 0, overstatedSampled: 0, recheckMs: 0,
   planted: 0, plantedCaught: 0,
@@ -104,11 +109,6 @@ const fresh = () => ({
 type Tallies = ReturnType<typeof fresh>;
 
 /**
- * Whether requests' summed wall time (each from its start in a worker to its result) can have run on `workers`
- * workers within `elapsedMs`: a worker meshes one request at a time, so it can't pass workers x elapsed. Time spent
- * queued, counted as meshing, passes it wherever more requests than workers wait.
- */
-/**
  * Why a request left its part not meshed, as tallied: an error's code where it has one (a job's limits reject with
  * PoolError, a request's own with TessellationError: `cpuTimeout`, `timeout`, `trap`), `error` for another error,
  * `failed` for a result failing its part.
@@ -116,6 +116,23 @@ type Tallies = ReturnType<typeof fresh>;
 export const whyNotMeshed = (r: unknown): string =>
   r instanceof PoolError || r instanceof TessellationError ? r.code : r instanceof Error ? 'error' : 'failed';
 
+/**
+ * A part's request as judge_corpus sends it: the rendering target at the medium profile, its linear deflection as the
+ * target floors it for the part's size (deflectionFor, modelSize), with records; and that deflection, which its mesh
+ * is judged at.
+ */
+export function requestFor(model: BrepData, origin: TessellationRequest['origin']):
+  { req: TessellationRequest; lin: number } {
+  const lin = deflectionFor(TARGETS.rendering, D, modelSize(model));
+  return { lin, req: { format: 'cad-brep', target: TARGETS.rendering, data: new Uint8Array(model.buffer),
+    origin, linearDeflection: lin, angularDeflection: ANG, records: true } };
+}
+
+/**
+ * Whether requests' summed wall time (each from its start in a worker to its result) can have run on `workers`
+ * workers within `elapsedMs`: a worker meshes one request at a time, so it can't pass workers x elapsed. Time spent
+ * queued, counted as meshing, passes it wherever more requests than workers wait.
+ */
 export function withinCapacity(wallMs: number, workers: number, elapsedMs: number): boolean {
   return wallMs <= workers * elapsedMs;
 }
@@ -144,12 +161,19 @@ function boundaryMs(r: TessellationResult): number {
   return sink >= 0 ? performance.now() - t0 : NaN;
 }
 
+/** The backends meshed, by MODE: each one's package and class. */
+const NAMES = MODE === 'kerne' ? [['tess-kerne', 'KerneTessellator'] as const]
+  : [['kerne-smlib', 'SmlibTessellator'] as const, ['kerne-occt', 'OcctTessellator'] as const];
+/** Each backend's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersOf = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1,
+  Math.floor(meshWorkers / NAMES.length)));
+
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => NAMES.map(([backend]) => ({ backend, workers: workersOf(meshWorkers) })),
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    const names = MODE === 'kerne' ? [['tess-kerne', 'KerneTessellator']]
-      : [['kerne-smlib', 'SmlibTessellator'], ['kerne-occt', 'OcctTessellator']];
-    const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / names.length)));
+    const names = NAMES;
+    const workers = workersOf(meshWorkers);
     workersEach = workers;
     pools = names.map(([pkg, cls]) => ({ name: pkg!, t: new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls!,
@@ -181,9 +205,8 @@ export const check: FileCheck<undefined, Tallies> = {
     await Promise.all(parts.map(async (p) => {
       const where = `${name} #${p.sources[0]!.id}`;
       const model = p.brep!.model;
-      const req: TessellationRequest = { format: 'cad-brep', target: TARGETS.rendering,
-        data: new Uint8Array(model.buffer), origin: p.origin, linearDeflection: D, angularDeflection: ANG,
-        records: true };
+      const { req, lin } = requestFor(model, p.origin);
+      if (lin > D) T.floored++;
       for (const { name: who, t } of pools) {
         const t0 = performance.now();
         const r = await t.tessellate(req).catch((e: Error) => e);
@@ -198,8 +221,8 @@ export const check: FileCheck<undefined, Tallies> = {
           continue;
         }
         if (MODE === 'kerne') {
-          kerne(T, note, where, model, r, PLANT === 'queued' ? { wallMs: queued } : t.pool.timesOf(r));
-        } else foreign(T, note, where, who, r.records);
+          kerne(T, note, where, model, lin, r, PLANT === 'queued' ? { wallMs: queued } : t.pool.timesOf(r));
+        } else foreign(T, note, where, who, lin, r.records);
       }
     }));
     if (MODE === 'kerne' && !withinCapacity(T.meshWallMs - wall0, workersEach, performance.now() - t0File)) {
@@ -220,14 +243,14 @@ function kindOf(model: BrepData, rows: Map<number, number>, id: number): string 
   return s.basis === undefined ? s.kind : `${s.kind}(${(decode.surface(model, s.basis) as { kind: string }).kind})`;
 }
 
-function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: TessellationResult,
+function kerne(T: Tallies, note: Note, where: string, model: BrepData, lin: number, r: TessellationResult,
   times: RequestTimes | undefined) {
   const rec = r.records!, sampled = new Set(r.kerne?.sampled ?? []);
   const rows = new Map<number, number>();
   for (let k = 0; k < model.face.id.length; k++) rows.set(model.face.id[k]!, k);
   const t0 = performance.now();
   using o = new Oracle(oracleModule, model.buffer);
-  const j = o.judgeMesh(r, D);
+  const j = o.judgeMesh(r, lin);
   const judgeMs = performance.now() - t0, bMs = boundaryMs(r);
   const triangles = r.indices.length / 3;
   // (A pooled result always has times: none would be the pool's bug, its meshing then missing from the sums.)
@@ -254,18 +277,23 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
   // The face's distance by the search over the domain alone, its pieces' worst.
   const exactly = (id: number) => {
     const t1 = performance.now();
-    const e = o.judgeMesh({ ...r, faces: r.faces.filter((f) => f.entityId === id) }, D, undefined, { exact: true });
+    const e = o.judgeMesh({ ...r, faces: r.faces.filter((f) => f.entityId === id) }, lin, undefined,
+      { exact: true });
     T.recheckMs += performance.now() - t1;
     let worst = NaN;
     for (const x of e.deviation) if (!Number.isNaN(x)) worst = Number.isNaN(worst) ? x : Math.max(worst, x);
     return worst;
   };
   let plant = RECHECK_PLANT && plantedPart(where);
+  const byFace = edgesByFace(rec);
   for (let k = 0; k < rec.entityId.length; k++) {
     if (!rec.triangles[k]) continue;
     const id = rec.entityId[k]!;
     T.faces++;
-    const limit = Math.max(D, Number.isFinite(rec.tolerance[k]!) ? rec.tolerance[k]! : 0);
+    // Two limits: tess-kerne's own, max(d, the face's tolerance), which its sampled pass is audited against; and
+    // triage's (distanceLimit, the face's edges' and vertices' tolerances too), which the bins are by.
+    const limit = Math.max(lin, Number.isFinite(rec.tolerance[k]!) ? rec.tolerance[k]! : 0);
+    const verdictLimit = distanceLimit(rec, k, lin, byFace);
     const dc = rec.deflectionCheck[k]!, nc = rec.surfaceAngleCheck[k]!;
     let v = rec.maxSurfaceDeflectionMillimeters[k]!;
     const va = rec.maxSurfaceAngleDeviationDegrees[k]! * Math.PI / 180;
@@ -275,7 +303,7 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
     // (Planted on a face the judge puts within the bound: what the re-check finds is the plant's alone.)
     let planted = false;
     if (plant && bounded && d !== undefined && d <= v + slack) {
-      if (PLANT === 'overstate') d = v + Math.max(D / 2, 10 * slack), planted = true;
+      if (PLANT === 'overstate') d = v + Math.max(lin / 2, 10 * slack), planted = true;
       else if (d > 4 * slack) v = d / 2, planted = true;
       if (planted) plant = false, T.planted++;
     }
@@ -286,7 +314,7 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
       note('distance not judged', `${where} face #${id}`);
     } else {
       const kk = key(dc, sampled.has(id));
-      bump(T.distanceBy[kk] ??= {}, ratioBin(d / limit));
+      bump(T.distanceBy[kk] ??= {}, ratioBin(d / verdictLimit));
       if (bounded && d > v + slack) {
         const e = exactly(id), confirmed = e > v + slack;
         if (confirmed) T.pastBound++;
@@ -310,7 +338,7 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
     }
     if (a === undefined) {
       T.unjudged.angle++;
-      const alone = o.judgeMesh({ ...r, faces: r.faces.filter((f) => f.entityId === id) }, D).skips;
+      const alone = o.judgeMesh({ ...r, faces: r.faces.filter((f) => f.entityId === id) }, lin).skips;
       const why = [alone.degenerate && 'no area', alone.singular && 'at a pole or apex', alone.thin && 'thin',
         alone.noNormal && 'normal refused', alone.uncertain && 'side of 90 deg uncertain'].filter(Boolean).join(' + ')
         || 'no foot resolved';
@@ -329,9 +357,9 @@ function kerne(T: Tallies, note: Note, where: string, model: BrepData, r: Tessel
   }
 }
 
-function foreign(T: Tallies, note: Note, where: string, who: string, rec: FaceRecords) {
+function foreign(T: Tallies, note: Note, where: string, who: string, lin: number, rec: FaceRecords) {
   const F = T.foreign[who] ??= { faces: 0, judged: 0, byTarget: {} };
-  const ctx = { linearDeflection: D, angularDeflection: ANG };
+  const ctx = { linearDeflection: lin, angularDeflection: ANG };
   const without = { ...rec, deflectionCheck: new Uint8Array(rec.entityId.length),
     surfaceAngleCheck: new Uint8Array(rec.entityId.length) };
   for (let k = 0; k < rec.entityId.length; k++) {
@@ -358,11 +386,11 @@ if (import.meta.main) {
     : ['kerne-smlib', 'kerne-occt'] }));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
-  const { children } = division();
   const t0 = performance.now();
   const rows: string[] = [];
   const list = argv[0] ?? 'test_corpus/third_party.txt';
-  await runFiles(import.meta.url, check, corpusFiles(list).map((f) => ({ path: f, job: undefined })), argv,
+  const { children } = await runFiles(import.meta.url, check,
+    corpusFiles(list).map((f) => ({ path: f, job: undefined })), argv,
     (f, out) => {
       if ('error' in out) { rows.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`); return; }
       for (const [k, t] of out.result.tally) {
@@ -381,15 +409,18 @@ if (import.meta.main) {
   const bins = (b: Bins) => ['<=1', '<=1.1', '<=2', '>2'].map((k) => `${k} ${b[k] ?? 0}`).join(', ');
   const healing = process.env.HEAL === '0' ? 'off' : 'on';
   console.log(`judge ${MODE}, medium profile (${D} mm, ${ANG} rad), healing ${healing}: ${T.files} files `
-    + `(${T.skippedBig} skipped), ${T.parts} part meshings (${T.failedParts} not meshed${T.failedParts ? `: ${
+    + `(${T.skippedBig} skipped), ${T.floored} parts at rendering's floored deflection, ${T.parts} part meshings `
+    + `(${T.failedParts} not meshed${T.failedParts ? `: ${
       Object.entries(T.notMeshed).sort().map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}), ${T.faces} faces with `
     + 'triangles');
   if (MODE === 'kerne') {
     console.log(`  not judged: distance ${T.unjudged.distance}, angle ${T.unjudged.angle}`);
-    console.log('  the judge\'s distance over the limit max(d, tol), by tess-kerne\'s check:');
+    console.log('  the judge\'s distance over triage\'s limit (max(d, the face\'s and its edges\' and vertices\' '
+      + 'tolerances)), by tess-kerne\'s check:');
     for (const [k, b] of Object.entries(T.distanceBy).sort()) console.log(`    ${k}: ${bins(b)}`);
     console.log(`  past tess-kerne's bound or measure, confirmed by the search over the domain: ${T.pastBound}; `
-      + `past the limit where it passed by samples, confirmed: ${T.pastSampledPass}; the judge overstating `
+      + 'past tess-kerne\'s own limit (max(d, the face\'s tolerance)) where it passed by samples, confirmed: '
+      + `${T.pastSampledPass}; the judge overstating `
       + `(within them by that search): ${T.overstatedBound} and ${T.overstatedSampled}; re-checked in `
       + `${s(T.recheckMs)}`);
     if (RECHECK_PLANT) console.log(`  PLANT=${PLANT}: ${T.planted} faces planted, ${T.plantedCaught} found `

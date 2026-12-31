@@ -203,5 +203,10 @@ test('KNOWN: none for tess-kerne; each entry once by file, part and kind, with a
     assert.equal(new Set(keys).size, keys.length);
     assert.ok(list.every((x) => x.why.length > 0));
   }
-  assert.deepEqual([KNOWN.smlib.length, KNOWN.occt.length], [17, 15]);
+  assert.deepEqual([KNOWN.smlib.length, KNOWN.occt.length], [5, 15]);
+  // SMLib's: the k1 UG translations' one face each, in error natively only (both builds mesh it).
+  assert.deepEqual(KNOWN.smlib.map((x) => [x.file.replace(/.*\//, ''), x.part, x.kind]), [
+    ['trj4_k1_top-ug-214.stp', 11, 'errorNativeOnly'], ['trj5_k1-ug-214.stp', 11, 'errorNativeOnly'],
+    ['trj6_k1-ug-214.stp', 11, 'errorNativeOnly'], ['trj7_k1-ug-214.stp', 11, 'errorNativeOnly'],
+    ['trj8_k1-ug-214.stp', 11, 'errorNativeOnly']]);
 });

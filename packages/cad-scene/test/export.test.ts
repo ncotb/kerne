@@ -101,6 +101,19 @@ test('exportView: the tree, shared looks, groups by material, origins', () => {
   assert.equal(node.parts[0]!.visible, true);
 });
 
+test('exportView: a look\'s indices as wide as its mesh\'s: a 16-bit mesh\'s regrouped in 16 bits, its one group '
+  + 'its own array; a 32-bit mesh\'s in 32', () => {
+  const narrow = (m: Mesh): Mesh => ({ ...m, indices: Uint16Array.from(m.indices) });
+  const v = viewOf(scene(), new Map([[0, narrow(plate())], [1, narrow(bolt())]]));
+  const [p, b] = v.looks;
+  assert.ok(p!.indices instanceof Uint16Array);
+  assert.deepEqual([...p!.indices], [0, 1, 2, 6, 7, 8, 3, 4, 5]);
+  assert.ok(b!.indices instanceof Uint16Array);
+  assert.equal(b!.indices, b!.mesh.indices);
+  const wide = viewOf(scene(), meshes());
+  assert.ok(wide.looks[0]!.indices instanceof Uint32Array);
+});
+
 test('exportView: overrides make new looks; hidden instances; a face material equal to the default', () => {
   const s = scene();
   s.overrides.push({ path: [0, 1], material: 3, sources: [] }, { path: [0, 1, 0], visible: false, sources: [] });

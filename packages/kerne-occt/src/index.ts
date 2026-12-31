@@ -4,8 +4,8 @@
 
 import type { Diagnostic, EdgeKind, TessellationRequest, TessellationResult, Tessellator,
   TessellatorInfo } from '@ncotb/cad-scene';
-import { BackendError, coded, openEdgesDiagnostic, oracleMeasures, sha256,
-  splitByPosition } from '@ncotb/cad-scene';
+import { BackendError, coded, inWorkerProcess, openEdgesDiagnostic, oracleMeasures, sha256,
+  splitByPosition, workerProcessRss } from '@ncotb/cad-scene';
 import { builderWarnings, partAborted, partFailed } from './builder.ts';
 
 export { builderWarnings, FAILURE_KINDS, partAborted, partFailed } from './builder.ts';
@@ -97,7 +97,11 @@ export interface OcctCore {
   diag(): string;
   /** Frees the last result. */
   free(): void;
-  /** The memory the build holds, in bytes: the module's linear memory; 0 for the native binding, which holds none. */
+  /**
+   * The memory the build holds, in bytes: the module's linear memory; for the native binding the process's resident
+   * memory in a kerne-workers worker process (cad-scene's workerProcessRss: its allocator keeps a large part's memory),
+   * else 0.
+   */
   memoryBytes(): number;
 }
 
@@ -174,10 +178,7 @@ type NativeExports = Omit<OcctCore, 'memoryBytes'> & { messages(): string; setCa
  * thread) another thread could print during the call, so nothing is captured and OCCT prints as it would.
  */
 function ownsOutput(): boolean {
-  const node = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process;
-  const threads = node?.getBuiltinModule?.('node:worker_threads') as { isMainThread: boolean } | undefined;
-  return threads?.isMainThread === true
-    && (globalThis as Record<symbol, unknown>)[Symbol.for('@ncotb/kerne-workers process')] === true;
+  return inWorkerProcess();
 }
 
 /** The native binding's file for this platform and architecture, in dist (build.sh native). */
@@ -410,7 +411,7 @@ export class OcctTessellator implements Tessellator {
         this.nativeUnavailable = coded('warning', 'occt.nativeUnavailable', { kind: 'apiVersion', file: name,
           reason: '' });
       } else {
-        this.m = { ...b, memoryBytes: () => 0 };
+        this.m = { ...b, memoryBytes: workerProcessRss };
         // (What a call printed only where captured: elsewhere natively OCCT's messages go to the process's output,
         // not on the part.)
         const capture = ownsOutput();

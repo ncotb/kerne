@@ -37,8 +37,8 @@ export function placedTriangles(s: Scene): string[] {
       for (let k = 0; k < m.indices.length; k += 3) {
         const c = [0, 1, 2].map((j) => {
           const v = 3 * m.indices[k + j]!;
-          const x = m.positions[v]! + m.origin[0], y = m.positions[v + 1]! + m.origin[1];
-          const z = m.positions[v + 2]! + m.origin[2];
+          const x = m.positions![v]! + m.origin[0], y = m.positions![v + 1]! + m.origin[1];
+          const z = m.positions![v + 2]! + m.origin[2];
           return [0, 1, 2].map((i) => (Math.round(1e4 * (w[i]! * x + w[4 + i]! * y + w[8 + i]! * z + w[12 + i]!))
             / 1e4) + 0).join(',');
         }).sort();

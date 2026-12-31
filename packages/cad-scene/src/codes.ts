@@ -123,6 +123,8 @@ export interface Thrown {
   exitCode?: number;
   /** A tidy's (cad-scene's poolTidier) error: the steps it was taking. */
   tidySteps?: TidyStep[];
+  /** Set where the part's mesh failed in being made thin (tessellateScene's thinner, or thinMesh on its thread). */
+  thinning?: true;
 }
 
 /** What was wrong with a backend's mesh of a part (fallback.ts's judgeResult and the target's choice), by kind. */
@@ -195,6 +197,13 @@ export interface DiagnosticData extends HealDiagnosticData, ImportDiagnosticData
   'mesh.wiresMissing': { curves: number[]; points: number[]; backend: string };
   /** A part a backend failed whole: `kind` the backend's own class of failure, `reason` in words. */
   'mesh.partFailed': { backend: string; kind: string; reason: string };
+  /**
+   * A part's time limit in a backend's worker raised for its expected triangles (`expected`, at `msPerTriangle` each,
+   * the target's): from `fromMs` to `toMs` (`cpu`: of the worker thread's CPU time, the wall limit raised in step;
+   * else of wall time).
+   */
+  'mesh.timeLimitRaised': { backend: string; fromMs: number; toMs: number; cpu: boolean; expected: number;
+    msPerTriangle: number };
   /**
    * A backend's builder's warning (kerne-smlib's, kerne-occt's): `kind` the builder's own, `left` what it left out
    * (SMLib's), `entity` what it's of (OCCT's), `ids` those entities' ids, `fields` the kind's own (a curve's or
@@ -531,6 +540,9 @@ export const DIAGNOSTIC_MESSAGES: { readonly [C in DiagnosticCode]: (data: Diagn
   'mesh.wiresMissing': ({ curves, points, backend }) => `${describeWires({ curves, points })} not meshed by `
     + `${backend} (left out of its result)`,
   'mesh.partFailed': ({ backend, reason }) => `${backend}: ${reason}`,
+  'mesh.timeLimitRaised': ({ backend, fromMs, toMs, cpu, expected }) => `${backend}: the part's time limit raised `
+    + `from ${fromMs / 1000} s to ${toMs / 1000} s${cpu ? ' of CPU time' : ''} for its `
+    + `${expected.toLocaleString('en')} expected triangles`,
   'build.warning': ({ builder, reason }) => `${builder}: ${reason}`,
   'mesh.outlineFailed': ({ error }) => `outlining the faces that failed: ${error}`,
   'tessellation.failed': ({ error }) => `tessellation failed: ${error}`,

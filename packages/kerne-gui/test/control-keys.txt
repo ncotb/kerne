@@ -1,4 +1,5 @@
 File
+Edit
 View
 Selection
 Recording
@@ -22,6 +23,8 @@ File/Save Appearance...
 File/Open Appearance...
 File/About...
 File/Settings...
+Edit/Undo
+Edit/Redo
 View/Show the tree
 View/Faces, edges, curves, vertices
 View/Render edges
@@ -155,11 +158,11 @@ Settings/B-Rep Healing/Healing fixes/curveFromFaces
 Settings/B-Rep Healing/Healing fixes/edgeSew
 Settings/B-Rep Healing/Healing fixes/cornerSplit
 Settings/B-Rep Healing/Healing fixes/poleEdgeDrop
+Settings/B-Rep Healing/Healing fixes/surfaceFace
 Settings/B-Rep Healing/Healing fixes/Fit (mm)
 Settings/B-Rep Meshing/Backend
 Settings/B-Rep Meshing/Fallback
 Settings/B-Rep Meshing/Target
-Settings/B-Rep Meshing/Describe the target...
 Settings/B-Rep Meshing/Profile
 Settings/B-Rep Meshing/Deflection (mm)
 Settings/B-Rep Meshing/Surface angle (degrees)
@@ -167,7 +170,10 @@ Settings/B-Rep Meshing/Edge angle (degrees)
 Settings/B-Rep Meshing/Min triangle corner (degrees)
 Settings/B-Rep Meshing/Timeout (s, 0: none)
 Settings/B-Rep Meshing/Keep faces that would fail
+Settings/B-Rep Meshing/Compact normals
+Settings/B-Rep Meshing/Compact positions
 Settings/B-Rep Meshing/Cache (IndexedDB)
 Settings/B-Rep Meshing/Triangle cap
 Settings/B-Rep Meshing/Workers
+Settings/B-Rep Meshing/Describe the target...
 Settings/B-Rep Meshing/Defaults

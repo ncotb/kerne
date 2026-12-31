@@ -9,7 +9,7 @@
 // coordinates lists (face1's its own), the rest a TESSELLATED_EDGE (STEP has no kind for a seam or a degenerate edge:
 // they read back as shared and free).
 
-import { IdMap, KeyIndex, type Mesh, type Part, pointKey } from '@ncotb/cad-scene';
+import { fatMesh, IdMap, KeyIndex, type Mesh, type Part, pointKey } from '@ncotb/cad-scene';
 import { type Instance, makeList, type Value } from '@ncotb/step-parser';
 import type { MeshAccuracy } from './accuracy.ts';
 import { stepContext, type StepIds } from './geometry.ts';
@@ -63,8 +63,9 @@ export interface StepMeshOptions {
 }
 
 /** A mesh of a part as a tessellated shape representation. */
-export function stepMesh(part: Part, mesh: Mesh, opts: StepMeshOptions): StepMesh {
+export function stepMesh(part: Part, given: Mesh, opts: StepMeshOptions): StepMesh {
   const { ids } = opts;
+  const mesh = fatMesh(given);
   const out: Instance[] = [];
   const emit = (id: number, type: string, attrs: Value[]) => { out.push({ id, type, attrs }); return id; };
   const fresh = () => ids.fresh();

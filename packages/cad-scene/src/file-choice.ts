@@ -3,10 +3,11 @@
 // the coarsest that qualifies (fewest triangles; the file's order on a tie) fills the target's slot. A B-rep part's
 // mesh must also have a record of every face of the model, its distance and angle measured (a mesh nobody judged
 // proves nothing), and, where it says what it was made with (tessParams), limits no looser than those in
-// effect, since crit-area's verdict was judged at its own. A part without a B-rep keeps the best of its file meshes
-// even where it fails, with a summary of its faces in error: there's nothing else to draw or write. judgeFileMeshes
-// gives the file meshes without records theirs first (cad-scene's judge-mesh.ts, in a pool's workers where there is
-// one).
+// effect, since crit-area's verdict was judged at its own; a mesh whose tessParams give a position grid's step
+// (thinMesh's quantized positions) serves only the rendering target. A part without a B-rep keeps the best of its
+// file meshes even where it fails, with a summary of its faces in error: there's nothing else to draw or write.
+// judgeFileMeshes gives the file meshes without records theirs first (cad-scene's judge-mesh.ts, in a pool's
+// workers where there is one).
 
 import { IdMap } from './coincident.ts';
 import { CHECK } from './records.ts';
@@ -15,6 +16,7 @@ import type { Diagnostic, Mesh, Part, Scene, TessellationParameters } from './sc
 import { CRITERIA, deflectionFor, type FaceClasses, modelSize, resolveTarget, type Target,
   type TargetName, wantsFallback } from './targets.ts';
 import { meshingLimits, TARGET_SLOTS } from './tessellate.ts';
+import { fatMesh } from './thin-mesh.ts';
 import type { FaceRecords } from './tessellator.ts';
 import { type Triage, triagePart } from './triage.ts';
 import type { MeshJudger } from './judge-mesh.ts';
@@ -155,7 +157,7 @@ export async function judgeFileMeshes(scene: Scene, opts: FileJudgeOptions): Pro
     const made = mesh.tessParams?.surfaceAngleLimitDegrees;
     const angularDeflection = made !== undefined ? made * Math.PI / 180 : opts.angularDeflection;
     try {
-      const out = await opts.judge({ mesh, deflection,
+      const out = await opts.judge({ mesh: fatMesh(mesh), deflection,
         ...(angularDeflection !== undefined ? { angularDeflection } : {}),
         ...(model ? { model: new Uint8Array(model.buffer) } : {}),
         ...(model && part.brep!.analysis ? { analysis: new Uint8Array(part.brep!.analysis.buffer) } : {}) });
@@ -174,8 +176,11 @@ export async function judgeFileMeshes(scene: Scene, opts: FileJudgeOptions): Pro
 }
 
 /** A part's choice among its file meshes: the mesh and its faces failing (none where it qualifies); or none. */
-async function choose(part: Part, files: readonly Mesh[], target: Target, opts: FileChoiceOptions):
+async function choose(part: Part, all: readonly Mesh[], target: Target, opts: FileChoiceOptions):
   Promise<{ mesh: Mesh; failing: FaceClasses[] } | undefined> {
+  // (Positions moved to a grid, by their tessParams, serve rendering alone.)
+  const files = target.name === 'rendering' ? all : all.filter((m) => m.tessParams?.positionStep === undefined);
+  if (!files.length) return undefined;
   const model = part.brep?.model;
   const linear = model ? deflectionFor(target, opts.linearDeflection, modelSize(model)) : opts.linearDeflection;
   const context = { linearDeflection: linear, angularDeflection: opts.angularDeflection };

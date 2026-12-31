@@ -1,0 +1,107 @@
+# @ncotb/kerne-pipeline
+
+> **Alpha.** Part of [kerne](https://github.com/ncotb/kerne), early and changing: no stable API, no compatibility between versions, and not yet meant for others to depend on. Use it knowing that.
+
+A model's work for any host: imported, healed and meshed as a stream of events, meshed again under other settings, its mesh edges found, and exported; and a session's pipeline over it, for a server.
+
+**API reference:** [@ncotb/kerne-pipeline](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-pipeline.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
+
+<!--typst-begin-exclude-->
+Contents:
+
+* [Install](#install)
+* [Dependencies](#dependencies)
+* [What it is](#what-it-is)
+* [A session's pipeline](#a-sessions-pipeline)
+* [Blobs](#blobs)
+* [On a client](#on-a-client)
+* [Usage](#usage)
+* [License](#license)
+<!--typst-end-exclude-->
+
+## Install
+
+```sh
+npm install @ncotb/kerne-pipeline
+```
+
+ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [`@ncotb/vite`](https://www.npmjs.com/package/@ncotb/vite)). The package holds its TypeScript sources beside the JavaScript and declarations it publishes.
+
+## Dependencies
+
+[`@ncotb/cad-scene`](https://www.npmjs.com/package/@ncotb/cad-scene), [`@ncotb/cad-brep`](https://www.npmjs.com/package/@ncotb/cad-brep), [`@ncotb/cad-heal`](https://www.npmjs.com/package/@ncotb/cad-heal), [`@ncotb/importers`](https://www.npmjs.com/package/@ncotb/importers) (and through it every importer), the exporters ([`@ncotb/step-export`](https://www.npmjs.com/package/@ncotb/step-export), [`@ncotb/gltf-export`](https://www.npmjs.com/package/@ncotb/gltf-export), [`@ncotb/3mf-export`](https://www.npmjs.com/package/@ncotb/3mf-export), [`@ncotb/stl-export`](https://www.npmjs.com/package/@ncotb/stl-export), [`@ncotb/obj-export`](https://www.npmjs.com/package/@ncotb/obj-export)), [`@ncotb/kerne-session`](https://www.npmjs.com/package/@ncotb/kerne-session), [`@ncotb/kerne-workers`](https://www.npmjs.com/package/@ncotb/kerne-workers), [`@ncotb/tess-cache`](https://www.npmjs.com/package/@ncotb/tess-cache) and [`@ncotb/tess-kerne`](https://www.npmjs.com/package/@ncotb/tess-kerne). It imports kerne-workers and tess-cache by their roots, whose export conditions choose their Node or browser builds, so nothing in it names a Node or browser API, except `@ncotb/kerne-pipeline/worker-pipeline`, which is Node's alone (`node:worker_threads`) and which nothing else in the package imports.
+
+## What it is
+
+What the viewer's model worker does, apart from the viewer, so a server runs the same:
+
+- **Loading** (`loadModelIn`): a model imported through `@ncotb/importers`, its scene told first, the parts without a B-rep drawn from the file's meshes, those judged and chosen, the B-rep parts healed (cad-heal) and meshed in the pool, each part's mesh told as it comes, then the end with the diagnostics and what meshed it. `remeshModelIn` meshes the scene again under other settings, keeping what still meets them; `chooseExportMeshes` finds or makes each part's mesh for an export; `exportModel` writes it, as `kerne-cli convert` does.
+- **Who holds what** (`handOver`, `takeBack`, `lendMesh`, `restoreMesh`): the B-rep models and the meshes' arrays move to whoever shows them and are lent back for what needs them, one copy, never two; a stand-in is left that throws on any use, so nothing reads what it doesn't hold.
+- **Settings** (`TessellationSettings`, `defaultSettings`, and the readers `slotOf`, `thinOf`, `healingOf`, `importChoicesOf`, ...): the meshing, healing and import settings and what the library takes for them.
+- **Tessellation**: the pools and the mesh cache the settings ask for, the host giving the pool (its workers and where their modules are found) and the cache's store.
+- **Edges** (`findEdges`, `edgesOf`): mesh edges found from triangles, for meshes without their own.
+- **The viewer's hiding for an export** (`shownEditsOf`) and **a scene's own hidden placements** as overrides (`hiddenPlacements`).
+
+## A session's pipeline
+
+`createPipeline` is a [kerne-session](https://www.npmjs.com/package/@ncotb/kerne-session) `Pipeline`: the host starts and stops the work a session's effects name, and the pipeline says what the work says.
+
+- **open:** the source's `files` (each read by the host: a path in a root, an upload), the model the first whose name has a format, the others its resources; `subtree`, a node of its tree alone; `encoding`, a STEP file's.
+- **mesh:** the scene meshed again with the session's settings, the B-rep models and file meshes lent back from the pipeline's holder.
+- **detect:** mesh edges found on the parts a request names (`parts`, or `on`: `detected`, `bare`, `all`), with the session's detection values.
+- **export:** the viewer's export request without `shown`; `applyShown`, the session's overrides applied, with `overrides` (a client's own layer: pairs of a tree path and an override) laid over them for that export alone, a slot the client sets winning over the session's (ignored without `applyShown`; anything but such pairs fails the export with the code `overrides`). Its end's detail names the file's blob (and a second file's, a .gltf's buffer or an OBJ's materials) and its diagnostics' blob.
+
+Its settings are the session's laid over `defaults`, which must be the settings the host starts its session with, so a setting nobody set is the same on every side. One work runs at a time: each start waits for the last to end; a stopped work stops its tessellation's workers and says nothing more.
+
+What the work says goes to the host as work events, in order, with everything that grows with a part put in the host's `BlobStore` and named by its hash, each event listing its hashes in `blobs`:
+
+| Event | Fields | Blobs |
+|---|---|---|
+| `importing` | `progress` | |
+| `healing`, `healed` | `parts`, `part` | |
+| `scene` | `scene`, `edgeParts`, `overrides` (the file's hidden placements) | `scene`, and each mesh it names |
+| `slots` | `slots` (the slots each placed part keeps) | |
+| `mesh` | `part`, `mesh` (or null), `model`, `measures`, `foundEdges` | `mesh`, `model`, `measures`, `edges` |
+| `held` | `part`, `model`, `measures` | `model`, `measures` |
+| `files` | `part`, `meshes` (what judging gave each file mesh), `drawn` | `facts`, `edges` |
+| `edges` | `part`, `positions` | `edges` |
+| `done` | `diagnostics`, `meshing`, `bounds` | `diagnostics` |
+| `export-progress` | `done`, `total` | |
+
+A B-rep model's analysis is never sent: the shell volumes go with the measures.
+
+The scene is one blob, which a client joining a session fetches whole before it can show the model's tree: its parts, tree, names and materials, each mesh by its blob's hash and no B-rep model (those come by hash too, when asked for). On three demo models (measured 2026-12-27): `lightarm.stpZ` (2.8 MB file) 0.04 MB, `cr10-printer.stpZ` (9.1 MB) 0.38 MB, `automotive-engine.stpZ` (11.7 MB) 0.18 MB.
+
+## In a worker thread (Node)
+
+`workerPipeline` (`@ncotb/kerne-pipeline/worker-pipeline`, Node only) is the same Pipeline with `createPipeline` in one worker thread, so a server's thread only passes messages: a model's import, healing, judging, encoding and export never stall it. The work's WorkHost is bridged by messages: what it says goes in order; each blob is hashed in the worker and its bytes transferred, then put with that hash (`BlobStore.put`'s third argument), so the host's thread neither hashes nor copies them; a read is answered with its bytes transferred where they own their buffer (so they're detached on the host's side: a host gives bytes it doesn't keep), else copied; the session's settings, detection values and overrides go to the worker at each start, as they are then. A stop reaches the worker, and nothing the work says after it is passed on; but the work's end can come late, as the worker's heavy steps (a file's import, judging, an export's encoding) run synchronously and see the stop only between them. By default the worker meshes with kerne-workers' `KernePool` and no mesh cache; `setup` names a module that makes `createPipeline`'s options there instead. Should the worker die, the work under way ends failed with the code `workerLost` (`setupFailed` where its setup threw), and the next work starts a new worker, which holds no model until one is opened. `close()` ends it.
+
+## Blobs
+
+A model's blob is its B-rep buffer as it is (cad-brep's format). Every other blob is one format, `encodeBlob` and `decodeBlob` (`encodeMesh` and `decodeMesh` for meshes), usable in a browser: `KMB1`, the header's length (32 bits, little-endian), the header as JSON, then each typed array the value holds, each at a multiple of 8 bytes. The header names each array (its path in the value, its type, its length) and holds the rest of the value as JSON, with Maps, Sets and the numbers JSON lacks (NaN, the infinities, -0) marked. Keys are sorted and padding is zero, so the same value gives the same bytes and so the same hash. Decoded arrays are views on the blob's bytes where they're aligned. A big-endian host is refused.
+
+## On a client
+
+`client-events.ts` (`@ncotb/kerne-pipeline/client-events`, usable in a browser worker) is the way back: `decodeWorkEvent` turns a work event into the event the viewer's model worker says (`ModelEvent`), its blobs fetched together through the host's `fetch` (bytes by hash, a server's `GET /blob/<hash>`) and decoded as views on their bytes; an `EventDecoder` takes them as they come and hands them on in the order pushed, however the fetches end, saying nothing more after one fails (`DecodeError`, by code: `unknownEvent`, `field`, `fetch`). A join's events decode the same way. A part's B-rep model isn't fetched with its event: `mesh` and `held` carry its blob's hash as `modelBlob`, and `fetchPartModel` fetches and opens it when the page needs it (no analysis: the server keeps those). A `files` event has no `back` (a client lends the server nothing), and an export's progress decodes as `export-progress`.
+
+## Usage
+
+```ts
+import { KernePool } from '@ncotb/kerne-workers';
+import { FileStore } from '@ncotb/tess-cache';
+import { createPipeline, defaultSettings, Tessellation } from '@ncotb/kerne-pipeline';
+import { Session } from '@ncotb/kerne-session';
+
+const defaults = defaultSettings('medium');
+const session = new Session({ settings: { ...defaults } });
+const pipeline = createPipeline({
+  tessellation: new Tessellation({ pool: (opts) => new KernePool(opts), store: async () => new FileStore({ dir }) }),
+  workers: 7, defaults,
+});
+// For each effect a command gives: pipeline.start(effect, host) for a start, pipeline.stop(work) for a stop; the
+// host's say reports to the session, and the end goes to session.end.
+```
+
+## License
+
+AGPL-3.0-only. See [LICENSE](https://github.com/ncotb/kerne/blob/main/LICENSE).

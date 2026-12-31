@@ -67,7 +67,9 @@ export function tessParamsFrom(j: unknown): TessellationParameters | undefined {
     || !pos('deflectionLimitMillimeters') || !pos('surfaceAngleLimitDegrees') || !pos('edgeAngleLimitDegrees')
     || !pos('minTriCornerLimitDegrees') || typeof o.keepFailingFaces !== 'boolean'
     || (o.fallbackBackend !== undefined && !str('fallbackBackend'))
-    || (o.fallbackBackendVersion !== undefined && !str('fallbackBackendVersion'))) return undefined;
+    || (o.fallbackBackendVersion !== undefined && !str('fallbackBackendVersion'))
+    || (o.octNormals !== undefined && typeof o.octNormals !== 'boolean')
+    || (o.positionStep !== undefined && !(pos('positionStep') && (o.positionStep as number) > 0))) return undefined;
   return { primaryBackend: o.primaryBackend as string,
     ...(o.fallbackBackend !== undefined ? { fallbackBackend: o.fallbackBackend as string } : {}),
     primaryBackendVersion: o.primaryBackendVersion as string,
@@ -76,7 +78,9 @@ export function tessParamsFrom(j: unknown): TessellationParameters | undefined {
     deflectionLimitMillimeters: o.deflectionLimitMillimeters as number,
     surfaceAngleLimitDegrees: o.surfaceAngleLimitDegrees as number,
     edgeAngleLimitDegrees: o.edgeAngleLimitDegrees as number,
-    minTriCornerLimitDegrees: o.minTriCornerLimitDegrees as number, keepFailingFaces: o.keepFailingFaces as boolean };
+    minTriCornerLimitDegrees: o.minTriCornerLimitDegrees as number, keepFailingFaces: o.keepFailingFaces as boolean,
+    ...(o.octNormals !== undefined ? { octNormals: o.octNormals as boolean } : {}),
+    ...(o.positionStep !== undefined ? { positionStep: o.positionStep as number } : {}) };
 }
 
 /** A stated accuracy from JSON: its fields that are positive numbers; undefined where none is. */

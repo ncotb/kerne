@@ -27,9 +27,11 @@ export const PICK_INDEX = 'pickIndex';
  * after the `vertexCount` (`copies[i]`: the vertex copied as vertex vertexCount + i).
  */
 export function faceIndexAttribute(indices: ArrayLike<number>, faces: readonly { start: number; count: number }[],
-  vertexCount: number): { pickIndex: Float32Array; split?: { index: Uint32Array; copies: Uint32Array } } {
+  vertexCount: number): { pickIndex: Float32Array | Uint16Array; split?: { index: Uint32Array; copies: Uint32Array } } {
   const owner = new Int32Array(vertexCount).fill(-1);
   const runs = faces.length ? faces : [{ start: 0, count: indices.length }];
+  // (16 bits where every face's number fits: the shader reads either as a float.)
+  const values = (n: number) => runs.length <= 0xffff ? new Uint16Array(n) : new Float32Array(n);
   let shared = false;
   for (let f = 0; f < runs.length && !shared; f++) {
     const r = runs[f]!;
@@ -40,14 +42,14 @@ export function faceIndexAttribute(indices: ArrayLike<number>, faces: readonly {
     }
   }
   if (!shared) {
-    const pickIndex = new Float32Array(vertexCount);
+    const pickIndex = values(vertexCount);
     for (let v = 0; v < vertexCount; v++) pickIndex[v] = owner[v]! + 1;
     return { pickIndex };
   }
   owner.fill(-1);
   const index = Uint32Array.from(indices);
   const copies: number[] = [];
-  const values: number[] = [];
+  const copied: number[] = [];
   for (let f = 0; f < runs.length; f++) {
     const r = runs[f]!;
     // This face's copy of each vertex an earlier face owns.
@@ -62,15 +64,15 @@ export function faceIndexAttribute(indices: ArrayLike<number>, faces: readonly {
       if (c === undefined) {
         c = vertexCount + copies.length;
         copies.push(v);
-        values.push(f + 1);
+        copied.push(f + 1);
         mine.set(v, c);
       }
       index[i] = c;
     }
   }
-  const pickIndex = new Float32Array(vertexCount + copies.length);
+  const pickIndex = values(vertexCount + copies.length);
   for (let v = 0; v < vertexCount; v++) pickIndex[v] = owner[v]! + 1;
-  pickIndex.set(values, vertexCount);
+  pickIndex.set(copied, vertexCount);
   return { pickIndex, split: { index, copies: Uint32Array.from(copies) } };
 }
 

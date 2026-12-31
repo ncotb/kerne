@@ -101,9 +101,11 @@ export interface Target {
   /**
    * The resources a part may take under it where they differ from the host's defaults: `timeoutMs` a part's meshing
    * in a worker (absent: the pool's, kerne-workers' DEFAULT_TIMEOUT_MS). A host with a lower limit of its own keeps
-   * it (targetTimeoutMs).
+   * it (targetTimeoutMs). `msPerTriangle`: a part's time limits in a pool's workers raised to this many ms per
+   * expected triangle where that's more (tessellateScene's `countExpected` counts them before the part is posted;
+   * TessellationRequest's `timeLimit`), so a huge part meshes at the deflection asked; absent, never raised.
    */
-  limits?: { timeoutMs?: number };
+  limits?: { timeoutMs?: number; msPerTriangle?: number };
 }
 
 const deg = (d: number) => (d * Math.PI) / 180;
@@ -112,6 +114,13 @@ const DESKTOP_CEILING = 10_000_000;
 export const H_FLOOR = 200_000;
 /** crit-triangles' multiple of the face's expected count (H_FLOOR's formula). */
 export const H_MULTIPLE = 64;
+/**
+ * Manufacturing's and analysis's `limits.msPerTriangle`: the time a part may take a triangle it's expected to have,
+ * twice the slowest seen per expected triangle among parts of 100,000 expected triangles or more (bug29979_firetherm_12
+ * #206858: 166,347 expected in 38.3 s of CPU, 0.2305 ms each, healed, meshed under rendering, one worker), for a
+ * slower core and a loaded host.
+ */
+export const MS_PER_EXPECTED_TRIANGLE = 0.461;
 
 // (Rendering: crit-smallest-angle neither warned of nor an error, as thin triangles draw as well as any; its minAngle
 // still asked. Its thinTilt 0: no bound on thin facets' tilt, whose refinement can take many times a face's time
@@ -127,13 +136,15 @@ export const TARGETS: Readonly<Record<TargetName, Target>> = {
       'crit-folds': { warn: 1, warnFraction: 0.001, errorFraction: 0.05 }, 'crit-smallest-angle': {},
       'crit-longest-edge': { warn: 1 } } },
   manufacturing: { name: 'manufacturing', ceiling: DESKTOP_CEILING, fallbackOn: 'error',
+    limits: { msPerTriangle: MS_PER_EXPECTED_TRIANGLE },
     meshing: { minAngle: deg(10), elementaryStretchCap: 16, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { warn: 1, errorFraction: 0.15 },
       'crit-distance': { warn: 1, error: 2 }, 'crit-edge-distance': { warn: 1, error: 2 },
       'crit-angle': { warn: 1, error: 2 },
       'crit-folds': { warn: 1, errorFraction: 0.01 }, 'crit-smallest-angle': { warn: 1 },
       'crit-longest-edge': { warn: 1 } } },
-  analysis: { name: 'analysis', ceiling: DESKTOP_CEILING, fallbackOn: 'warn', limits: { timeoutMs: 900_000 },
+  analysis: { name: 'analysis', ceiling: DESKTOP_CEILING, fallbackOn: 'warn',
+    limits: { timeoutMs: 900_000, msPerTriangle: MS_PER_EXPECTED_TRIANGLE },
     meshing: { minAngle: deg(10), maxEdge: 0.05, elementaryStretchCap: 1, elementaryWidthSize: 1, freeFormStretchCap: 1,
       elementaryStretchBudget: 200_000, freeFormStretchBudget: 200_000, flipShape: true, thinTilt: 2 },
     levels: { ...common, 'crit-manifold': { error: 1 }, 'crit-area': { error: 1 },
@@ -290,6 +301,21 @@ function edgeClass(records: FaceRecords, rows: readonly number[] | undefined, tr
 }
 
 /**
+ * crit-distance's limit for face row `k` of `records` at deflection `d`: max(d, the face's tolerance, the largest of
+ * its edges' tolerances, each its end vertices' too). Where healing grew an edge's or vertex's tolerance to cover a
+ * gap, the face's mesh is to close the gap within it, so the face is held to it as well. `byFace`,
+ * edgesByFace(records), where the caller asks of many faces (else made here, a pass over the edges).
+ */
+export function distanceLimit(records: FaceRecords, k: number, d: number,
+  byFace = edgesByFace(records)): number {
+  const rows = byFace?.get(records.entityId[k]!), et = records.edges?.tolerance;
+  let tol = records.tolerance[k]!;
+  if (!Number.isFinite(tol)) tol = 0;
+  if (et) for (const e of rows ?? []) if (et[e]! > tol) tol = et[e]!;
+  return Math.max(d, tol);
+}
+
+/**
  * Face row `k` of `records` classed under `target`: each criterion as the package's README.md defines it. `byFace`,
  * edgesByFace(records), where the caller classes many faces (else made here, a pass over the edges).
  */
@@ -339,12 +365,12 @@ export function classify(records: FaceRecords, k: number, target: Target, ctx: C
     return { class: byRatio(L[which], value / limit), value, limit, ratio: value / limit,
       ...(code === CHECK.sampled ? { sampled: true } : {}), ...(code === CHECK.bounded ? { bounded: true } : {}) };
   };
-  const tol = r('tolerance');
+  // crit-distance's limit: distanceLimit's.
+  const rows = byFace?.get(records.entityId[k]!);
   c['crit-distance'] = check('crit-distance', r('deflectionCheck'), r('maxSurfaceDeflectionMillimeters'),
-    Math.max(ctx.linearDeflection, Number.isFinite(tol) ? tol : 0));
+    distanceLimit(records, k, ctx.linearDeflection, byFace));
   // crit-edge-distance: the face's edges' polylines against their 3D curves.
-  c['crit-edge-distance'] = edgeClass(records, byFace?.get(records.entityId[k]!), triangles, L['crit-edge-distance'],
-    ctx.linearDeflection);
+  c['crit-edge-distance'] = edgeClass(records, rows, triangles, L['crit-edge-distance'], ctx.linearDeflection);
   // (In degrees, the records' unit; the context's deflection in radians.)
   c['crit-angle'] = check('crit-angle', r('surfaceAngleCheck'), r('maxSurfaceAngleDeviationDegrees'),
     ctx.angularDeflection * 180 / Math.PI);
@@ -418,7 +444,8 @@ const FORMULAS: Readonly<Record<Criterion, string>> = {
   'crit-area': 'area: short by more than max(3 % of A, d x P), over by more than max(10 % of A, d x P) (within '
     + 'd x P, 1.5 x its boundary chords\' bulge where measured), A the oracle\'s; an error in every target where '
     + 'the backend finds the face unsound and the oracle has no area',
-  'crit-distance': 'distance from the surface: max(d, the face\'s tolerance) (unchecked for foreign backends)',
+  'crit-distance': 'distance from the surface: max(d, the face\'s tolerance, its edges\' and their vertices\' '
+    + 'tolerances) (unchecked for foreign backends)',
   'crit-edge-distance': 'distance of its edges\' polylines from their curves: max(d, the edge\'s tolerance), the '
     + 'worst of its edges (unchecked where no judge measures them)',
   'crit-angle': 'angle between normals: the angular deflection (unchecked for foreign backends)',
@@ -464,6 +491,9 @@ export function describeTarget(t: Target): string {
     + `${m.flipShape ? ', shape flips' : ''}`
     + `${m.thinTilt === undefined ? '' : `, thin facets' tilt ${m.thinTilt
       ? `at most ${m.thinTilt} x the angle` : 'unbounded'}`}`);
+  if (t.limits?.msPerTriangle) {
+    lines.push(`  time per part: raised to ${t.limits.msPerTriangle} ms per expected triangle where that's more`);
+  }
   lines.push(`  fallback: asked where a face ${t.fallbackOn === 'error' ? 'is in error'
     : 'misses a true limit (warned of or in error)'}, or the part failed`);
   return lines.join('\n') + '\n';

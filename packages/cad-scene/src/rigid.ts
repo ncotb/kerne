@@ -8,6 +8,7 @@
 import { rowCount, transformBrep } from '@ncotb/cad-brep';
 import { meshBox } from './bounds.ts';
 import { partMeshesMapped } from './mesh.ts';
+import { fatMesh } from './thin-mesh.ts';
 import { coded } from './codes.ts';
 import { giveSceneIds } from './scene-ids.ts';
 import type { Box, Diagnostic, Mat4, Mesh, Occurrence, Part, PartRef, Scene, Vec3 } from './scene.ts';
@@ -73,14 +74,15 @@ function similarityScale(k: M3): number | undefined {
 const mat4 = (l: M3, t: ArrayLike<number>): Mat4 => Float64Array.of(l[0]!, l[1]!, l[2]!, 0, l[3]!, l[4]!, l[5]!, 0,
   l[6]!, l[7]!, l[8]!, 0, t[0]!, t[1]!, t[2]!, 1);
 
-/** A mesh with a linear map applied (about the part's origin, which the caller maps): exact. */
-export function stretchMesh(mesh: Mesh, k: M3): Mesh {
+/** A mesh with a linear map applied (about the part's origin, which the caller maps): exact; plain arrays (fatMesh). */
+export function stretchMesh(thin: Mesh, k: M3): Mesh {
+  const mesh = fatMesh(thin);
   const map = (a: Float32Array) => {
     const out = new Float32Array(a.length);
     for (let i = 0; i < a.length; i += 3) out.set(apply3(k, a.subarray(i, i + 3)), i);
     return out;
   };
-  const out: Mesh = { ...mesh, origin: apply3(k, mesh.origin), positions: map(mesh.positions) };
+  const out: Mesh = { ...mesh, origin: apply3(k, mesh.origin), positions: map(mesh.positions!) };
   delete out.box;
   if (mesh.normals) {
     // (Normals by the inverse transpose, made unit again.)
@@ -93,7 +95,7 @@ export function stretchMesh(mesh: Mesh, k: M3): Mesh {
   }
   if (det3(k) < 0) {
     // A mirror turns every triangle over: their order reversed to face out again.
-    const ix = mesh.indices.slice();
+    const ix = (mesh.indices as Uint32Array).slice();
     for (let t = 0; t + 2 < ix.length; t += 3) { const b = ix[t + 1]!; ix[t + 1] = ix[t + 2]!; ix[t + 2] = b; }
     out.indices = ix;
   }

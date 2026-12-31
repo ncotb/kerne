@@ -205,11 +205,13 @@ export function splitByPosition(positions: Float32Array, indices: Uint32Array): 
 /**
  * A mesh read from a file without a model (no topology to say which vertices are one point) given its classes by
  * welding exact positions, once (splitByPosition; `position`); one whose classes are known is left as it is. In place.
+ * @throws TypeError where the mesh holds no float positions (a file's meshes always do).
  */
-export function classesByPosition<T extends SplitClasses & { positions: Float32Array; indices: Uint32Array }>(m: T):
-  T {
+export function classesByPosition<T extends SplitClasses &
+  { positions?: Float32Array; indices: Uint16Array | Uint32Array }>(m: T): T {
   if (m.splitOfBy) return m;
-  const c = splitByPosition(m.positions, m.indices);
+  if (!m.positions) throw new TypeError('a mesh without float positions');
+  const c = splitByPosition(m.positions, m.indices instanceof Uint32Array ? m.indices : Uint32Array.from(m.indices));
   if (c.splitOf) m.splitOf = c.splitOf;
   m.splitOfBy = 'position';
   return m;
@@ -414,10 +416,11 @@ export function vertexFaces(r: { positions: Float32Array; indices: Uint32Array;
 }
 
 /**
- * The classes after a repair moved or added the vertices `touched` (the first `n` vertices numbered as before, every
- * vertex of a class moved with it). By topology: each touched vertex made one with the vertices at its exact position
- * in its face or one sharing a model edge with it (`neighbours`, faceNeighbours'), as the repair made them one along
- * that edge; two shells touching elsewhere stay apart. By position: made again by position.
+ * The classes after a repair touched the vertices `touched`: moved them, added them, or joined an edge at their
+ * position (the first `n` vertices numbered as before, every vertex of a class moved with it). By topology: each
+ * touched vertex made one with the vertices at its exact position in its face or one sharing a model edge with it
+ * (`neighbours`, faceNeighbours'), as the repair made them one along that edge; two shells touching elsewhere stay
+ * apart. By position: made again by position.
  */
 export function splitAfterTouch(m: SplitClasses, n: number,
   r: { positions: Float32Array; indices: Uint32Array; faces: readonly { entityId: number | null; start: number;

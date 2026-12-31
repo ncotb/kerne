@@ -13,7 +13,8 @@ import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { after, test } from 'node:test';
 import { SURFACE_KIND, transformBrep } from '@ncotb/cad-brep';
-import { hasCode, MESH_PROFILES, TARGETS, type TessellationRequest, type TessellationResult } from '@ncotb/cad-scene';
+import { hasCode, MESH_PROFILES, TARGETS, type TessellationRequest, type TessellationResult, WORKER_PROCESS_MARK }
+  from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bindingOf, BYTES_PER_TRIANGLE, DEFAULT_MEMORY_BUDGET, KIND_RATIO, SmlibTessellator, workerIsolation }
   from '../src/index.ts';
@@ -64,6 +65,20 @@ async function copy(extra?: string, edit?: (src: string) => string): Promise<typ
   return await import(pathToFileURL(path.join(dir, 'src', 'index.ts')).href) as typeof import('../src/index.ts');
 }
 
+/**
+ * `memoryBytes()` of `t` with this thread marked as a kerne-workers worker process's (its mark set: worker.process.ts),
+ * and this process's resident memory just after.
+ */
+function asWorkerProcess(t: { memoryBytes(): number }): [number, number] {
+  const g = globalThis as Record<symbol, unknown>;
+  g[WORKER_PROCESS_MARK] = true;
+  try {
+    return [t.memoryBytes(), process.memoryUsage.rss()];
+  } finally {
+    delete g[WORKER_PROCESS_MARK];
+  }
+}
+
 test('no binding: the module, nothing said unless native was asked for; a file that isn\'t one said on each result',
   async () => {
     const absent = await copy();
@@ -111,6 +126,9 @@ test('the binding: by default and asked for, nothing said; the module with runAs
     assert.deepEqual([r.ranAs, unavailable(r), r.indices.length / 3, t.info.builds],
       ['native', undefined, 12, { smlib: 'native' }]);
     assert.equal(t.memoryBytes(), 0);
+    // (In a worker process, the process's resident memory: within 64 MiB of it read just after.)
+    const [inProcess, rss] = asWorkerProcess(t);
+    assert.ok(inProcess > 0 && Math.abs(inProcess - rss) < 2 ** 26, `${inProcess} against ${rss}`);
     // (Half the machine's memory, the module's 3.5 GB otherwise.)
     assert.equal(t.info.limits?.memoryBudget, os.totalmem() / 2);
   }
@@ -119,6 +137,8 @@ test('the binding: by default and asked for, nothing said; the module with runAs
   const rw = await w.tessellate(req(cube()));
   assert.deepEqual([rw.ranAs, unavailable(rw)], ['wasm', undefined]);
   assert.ok(w.memoryBytes() > 0);
+  // (The module's memory whether or not in a worker process: its linear memory, not the process's.)
+  assert.equal(asWorkerProcess(w)[0], w.memoryBytes());
   assert.equal(w.info.limits?.memoryBudget, DEFAULT_MEMORY_BUDGET);
   const given = new SmlibTessellator();
   await given.init({ wasm: fs.readFileSync(path.join(pkg, 'dist', 'kerne_smlib.wasm')) });

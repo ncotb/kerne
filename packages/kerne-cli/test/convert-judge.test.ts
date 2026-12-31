@@ -18,7 +18,8 @@ const skip = !kerneBuilt || !smlibBuilt ? 'tess-kerne or kerne-smlib not built' 
  * p-curves: whichever backend meshes it, its mesh follows the corner off the surface, past the rendering target's
  * distance. tess-kerne reports its own distance (an error), the fallback (SMLib) meshes it again, and only the mesh
  * judge measures SMLib's mesh (an error too), so the judge decides that the face is withheld. As a one-part STEP
- * file.
+ * file, converted without healing: healing would grow the corner's edges' tolerances to cover the raise, and
+ * crit-distance's limit takes in its edges' tolerances, so neither mesh would be in error.
  */
 function raisedCorner(): Uint8Array {
   const b = new BrepBuilder();
@@ -55,7 +56,7 @@ test('convert: --workers 0 judges as a worker pool does: the same file and summa
   const runs = [];
   for (const workers of ['0', '2']) {
     const out = path.join(tmp, `judge-${workers}.glb`);
-    const r = await run([input, '-o', out, '-j', workers, '--run-as', 'wasm']);
+    const r = await run([input, '-o', out, '-j', workers, '--run-as', 'wasm', '--no-heal']);
     assert.equal(r.code, 0, r.stderr);
     assert.deepEqual(saidWith(r, 'pool.oracleFailed'), [], `workers ${workers}`);
     // (The case at hand: tess-kerne's mesh in error by its own distance, SMLib's tried and in error by the judge's.)

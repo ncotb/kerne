@@ -5,6 +5,7 @@
 // inside a long native call, where the IPC channel, the main thread's, can't.
 
 import { Worker } from 'node:worker_threads';
+import { WORKER_PROCESS_MARK } from '@ncotb/cad-scene';
 import { serve } from './serve.ts';
 
 /** How often the helper reports: a reading the pool takes is at most this old. */
@@ -25,5 +26,5 @@ helper.unref();
 // (Marks the process as a worker's own, its main thread one request at a time and its only other thread the helper,
 // which writes to fd 3 alone: a native backend may then capture its library's printing to standard output and error,
 // a process-wide redirect, during a call (kerne-occt's binding).)
-(globalThis as Record<symbol, unknown>)[Symbol.for('@ncotb/kerne-workers process')] = true;
+(globalThis as Record<symbol, unknown>)[WORKER_PROCESS_MARK] = true;
 serve({ post: (msg) => void process.send!(msg), onMessage: (cb) => void process.on('message', cb) });

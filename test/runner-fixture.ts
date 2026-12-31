@@ -7,7 +7,8 @@
 // meshing workers its process's setup was given. FIXTURE_EXIT_HANG=1 blocks the process's exit forever (a futex wait,
 // as Node's exit can hang). FIXTURE_SETUP=pool makes setup start a pool of kerne-workers' fake backend whose init
 // throws (through runner.ts's initAll, as a check's setup does), FIXTURE_SETUP=once:<file> the same in the one child
-// that creates the file; FIXTURE_SETUP=exit makes setup end the process.
+// that creates the file; FIXTURE_SETUP=exit makes setup end the process. It declares one pool of jobs with
+// FIXTURE_POOL_WORKERS workers (default none), for the budget's estimate; setup starts none.
 import fs from 'node:fs';
 import { initAll, type FileCheck } from '../corpus_checks/runner.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -22,6 +23,7 @@ const hang = () => new Promise((_r, reject) => setTimeout(() => reject(new Error
 type Job = { ms: number; fail?: 'throw' | 'crash' | 'hang'; hangOnce?: string; tries?: string; spans?: string;
   busy?: { ms: number; every: number; hang?: boolean } };
 export const check: FileCheck<Job, { path: string; pid: number; setups: number; seq: number; workers: number }> = {
+  pools: () => [{ workers: Number(process.env.FIXTURE_POOL_WORKERS ?? 0) }],
   async setup({ meshWorkers }) {
     setups++;
     workers = meshWorkers;

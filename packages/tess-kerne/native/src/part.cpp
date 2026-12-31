@@ -27,6 +27,7 @@
 #include "cad_geom/surface.h"
 #include "mesh2d_impl.h"
 #include "develop.h"
+#include "chain.h"
 #include "deviation.h"
 #include "flip.h"
 #include "measure.h"
@@ -392,6 +393,11 @@ struct PartMesher::Impl {
   int rounds = 0;
   /** In the rounds: the poles whose rings were shrunk for a split asked inside them, the faces meshed again for it. */
   int ringsShrunk = 0, ringFacesRemeshed = 0;
+  /** The triangles pinchZone visited, over every face: for tests of its growth. */
+  uint64_t pinchVisits = 0;
+  /** In the rounds: the runs split as chains (chainSplit), and each edge end's run's width the round before. */
+  int chainsSplit = 0;
+  std::map<std::pair<int, int>, double> lastRuns;
   /** Faces meshed again by balanceArea, over its passes. */
   int areaBalanced = 0, areaUndone = 0;
   /** The progress of the pass under way (PartOptions::progress). */
@@ -446,11 +452,56 @@ struct PartMesher::Impl {
     double at;
     /** The run's first and last points (on the row). */
     BoundaryPoint first, last;
+    /**
+     * The run's points in the loop's order: those at another point in 3D than the pole (an edge ending a hair from
+     * it, a sample beside it at an apex) are the faces beside it's too, so the fan closes over them (closeRun).
+     */
+    std::vector<BoundaryPoint> run;
     /** Whether the pole is smooth (its fan's normals judged) or apex-like (its deviation alone), PoleRing::smooth. */
     bool smooth = true;
   };
 
   static double fixedOf(Vec2 p, bool isoU) { return isoU ? p.x : p.y; }
+
+  /**
+   * Whether two points are one point of a mesh. The criterion is whether they ship as one: float32 of each less
+   * `origin` (the output's, shippedOrigin) equal in all three coordinates; points apart as shipped are two, whatever
+   * their distance (a face missing one its neighbour has is open there). Also one within 1e-12 x max(1, |coordinate|):
+   * arithmetic noise from two computations of one point (a pole reached from two coedges), which float32 keeps
+   * apart near 0 and which, kept, folds the fan over itself.
+   */
+  static bool shipsAsOne(const Vec3& a, const Vec3& b, const Vec3& origin) {
+    if (float(a.x - origin.x) == float(b.x - origin.x) && float(a.y - origin.y) == float(b.y - origin.y)
+      && float(a.z - origin.z) == float(b.z - origin.z))
+      return true;
+    const double scale = std::max({std::fabs(a.x), std::fabs(a.y), std::fabs(a.z), std::fabs(b.x), std::fabs(b.y),
+      std::fabs(b.z), 1.0});
+    return norm(a - b) <= 1e-12 * scale;
+  }
+
+  /** The origin positions ship less: PartOptions::outputOrigin where it's given, else 0 (positions as they are). */
+  Vec3 shippedOrigin() const {
+    const double* oo = o.outputOrigin;
+    return std::isfinite(oo[0]) && std::isfinite(oo[1]) && std::isfinite(oo[2]) ? Vec3{oo[0], oo[1], oo[2]}
+      : Vec3{0, 0, 0};
+  }
+
+  /**
+   * A fan's pole: the run's point nearest the surface's (`pole`), which is the surface's itself where the run has a
+   * pole line's point (its points are the pole); an edge's sample that ships as that point (shipsAsOne) taken for
+   * it, its own numbers, as the faces beside the run have them.
+   */
+  static Vec3 runPole(const std::vector<BoundaryPoint>& run, const Vec3& pole, const Vec3& origin) {
+    Vec3 at = pole;
+    double best = INFINITY;
+    for (const BoundaryPoint& q : run)
+      if (norm(q.point - pole) < best) best = norm(q.point - pole), at = q.point;
+    for (const BoundaryPoint& q : run)
+      if ((q.kind == BoundaryPoint::edgeSample || q.kind == BoundaryPoint::pseudoSample)
+        && shipsAsOne(q.point, at, origin))
+        return q.point;
+    return at;
+  }
 
   /**
    * The triangles the criteria's size metric expects over the domain: the integral of its graded grid's sqrt(det M)
@@ -634,11 +685,8 @@ struct PartMesher::Impl {
         fan.loop = static_cast<int>(li);
         fan.isoU = S.isoU;
         fan.at = S.at;
-        fan.pole = S.point;
-        for (int j = 0; j < len; j++) {
-          const BoundaryPoint& q = L[(start + k + j) % n];
-          if (q.kind == BoundaryPoint::edgeSample || q.kind == BoundaryPoint::pseudoSample) fan.pole = q.point;
-        }
+        for (int j = 0; j < len; j++) fan.run.push_back(L[(start + k + j) % n]);
+        fan.pole = runPole(fan.run, S.point, shippedOrigin());
         fan.first = first, fan.last = last;
         double side = da > 0 ? 1 : -1, q0 = freeOf(first.uv, S.isoU), q1 = freeOf(last.uv, S.isoU);
         // The ring: its pole's (poles.h: the radius by the pole-ring rule, one reach for every face at the pole, cut
@@ -1269,6 +1317,26 @@ struct PartMesher::Impl {
    * the way in (a cone's apex: each generator's own): a facet takes it as the limit along itself, on the pole's line at
    * the middle of its other corners' coordinates along it. A degenerate facet, no normal, not judged.
    */
+  /**
+   * Each face's mesher triangles accepted only by inversion (FaceMesh::byInversion), as the part leaves them: judged
+   * again, the strict test alone, where the face's criteria took any so (SurfaceCriteria::invertedAny).
+   */
+  void countByInversion() {
+    for (int f = 0; f < static_cast<int>(faces.size()); f++) {
+      FaceMesh& fm = faces[f];
+      fm.byInversion = 0;
+      if (fm.status != Status::ok || !criteria[f] || !criteria[f]->invertedAny() || fm.uv.size() != fm.points.size())
+        continue;
+      std::vector<bool> refused(fm.triangles.size() / 3, false);
+      for (int32_t t : fm.rejected)
+        if (t >= 0 && static_cast<size_t>(t) < refused.size()) refused[t] = true;
+      for (size_t t = 0; t + 2 < fm.triangles.size() && t / 3 < mesherTriangles[f]; t += 3) {
+        if (refused[t / 3]) continue;
+        const Vec2 q[3] = {fm.uv[fm.triangles[t]], fm.uv[fm.triangles[t + 1]], fm.uv[fm.triangles[t + 2]]};
+        fm.byInversion += criteria[f]->acceptedByInversion(q);
+      }
+    }
+  }
   void measureFaces() {
     const cadgeom::Tolerances tols(m);
     for (int f = 0; f < static_cast<int>(faces.size()); f++) {
@@ -1609,6 +1677,63 @@ struct PartMesher::Impl {
    * face's tolerance of a pole or apex (the normal there a limit, on a strongly curved patch).
    */
   /**
+   * The round's requests with the chains at edges' ends split in one (PartOptions::chainSplits): a run's requests
+   * replaced by exact ones at the points the rounds after would add, if each asked the pieces nearer the end than
+   * the run's width over 2^level, down to the refinement floor (a piece's chord, as a share of its span's, within it
+   * not halved, as EdgeMesh::split drops it). Each edge end's run's width kept for the next round's.
+   */
+  std::vector<SplitRequest> chainSplit(const std::vector<SplitRequest>& requests) {
+    std::map<int, std::vector<const SplitRequest*>> byEdge;
+    for (const SplitRequest& r : requests) byEdge[r.edge].push_back(&r);
+    const double floor = refinementFloor(cadgeom::Tolerances(m).part(), o.d.linear);
+    std::map<std::pair<int, int>, double> runs;
+    std::set<std::pair<int, int>> chained;
+    std::vector<SplitRequest> deep;
+    for (const auto& [e, rs] : byEdge) {
+      const EdgeSamples& es = em->edge(e);
+      const int n = static_cast<int>(es.t.size()) - 1;
+      if (n < 1 || !es.rings.empty()) continue;
+      std::set<int> asked, special;
+      for (const SplitRequest* r : rs) (r->exact || r->crossing ? special : asked).insert(r->span);
+      for (int end = 0; end < 2; end++) {
+        // (The run: spans from the end, each asked, none another run of this round's took.)
+        auto span = [&](int k) { return end == 0 ? k : n - 1 - k; };
+        int k = 0;
+        while (k < n && asked.count(span(k)) && !special.count(span(k)) && !chained.count({e, span(k)})) k++;
+        if (k < 2) continue;
+        const double tEnd = end == 0 ? es.t.front() : es.t.back();
+        const double width = std::fabs(es.t[end == 0 ? k : n - k] - tEnd);
+        runs[{e, end}] = width;
+        const auto last = lastRuns.find({e, end});
+        if (last == lastRuns.end() || !chainContinues(width, last->second)) continue;
+        chainsSplit++;
+        for (int j = 0; j < k; j++) {
+          const int sp = span(j);
+          chained.insert({e, sp});
+          const double t0 = es.t[sp], t1 = es.t[sp + 1], chord = norm(es.points[sp + 1] - es.points[sp]);
+          // (Fractions of the span; a piece halved at `level` where its nearer side is within width / 2^level of
+          // the end and its chord past the floor.)
+          auto halve = [&](auto&& self, double f0, double f1, int level) -> void {
+            const double near = std::fmin(std::fabs(t0 + f0 * (t1 - t0) - tEnd),
+              std::fabs(t0 + f1 * (t1 - t0) - tEnd));
+            if (level > 60 || !(near < std::ldexp(width, -level)) || !((f1 - f0) * chord > floor)) return;
+            const double mid = 0.5 * (f0 + f1);
+            deep.push_back({e, sp, mid, true, false});
+            self(self, f0, mid, level + 1), self(self, mid, f1, level + 1);
+          };
+          halve(halve, 0, 1, 0);
+        }
+      }
+    }
+    lastRuns = std::move(runs);
+    if (chained.empty()) return requests;
+    std::vector<SplitRequest> out;
+    for (const SplitRequest& r : requests)
+      if (!chained.count({r.edge, r.span})) out.push_back(r);
+    out.insert(out.end(), deep.begin(), deep.end());
+    return out;
+  }
+  /**
    * The faces' requests whose point is inside the ring of a pole the face hasn't (EdgeMesh::split drops them; a
    * pole's own faces were sized their rings), each pole's (within `tol`) least reach to the point, never nearer the
    * pole than the refinement floor (a ring already there keeps the split dropped). Planned before the split, on the
@@ -1923,14 +2048,24 @@ struct PartMesher::Impl {
     }
   }
 
-  /** Whether the output triangle (a, b, c) of face f is turned as checkFacing judges it (a pole's corner aside). */
+  /**
+   * Whether the output triangle (a, b, c) of face f is turned as checkFacing judges it (a pole's corner aside), for
+   * the flip and collapse passes: not with a corner within the face's tolerance of an apex-like point either
+   * (SurfaceCriteria::apexes), whose points those passes would otherwise move (the fuselage's tails: a few more
+   * collapsed there, apexTailCut).
+   */
   bool turnedAsShipped(int f, int32_t a, int32_t b, int32_t c, const std::vector<Singularity>& sing,
     double near) const {
     const FaceMesh& fm = faces[f];
     const int32_t v[3] = {a, b, c};
-    for (int32_t x : v)
+    static const std::vector<Vec3> noApexes;
+    const std::vector<Vec3>& apexes = criteria[f] ? criteria[f]->apexes() : noApexes;
+    for (int32_t x : v) {
       for (const Singularity& g : sing)
         if (g.kind != Singularity::normalVanishes && norm(fm.points[x] - g.point) <= near) return false;
+      for (const Vec3& q : apexes)
+        if (norm(fm.points[x] - q) <= near) return false;
+    }
     const double* O = o.outputOrigin;
     if (std::isfinite(O[0]) && std::isfinite(O[1]) && std::isfinite(O[2])) {
       auto asFloat = [](Vec3 p) {
@@ -1985,6 +2120,57 @@ struct PartMesher::Impl {
     for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3)
       if (fm.triangles[t] == v || fm.triangles[t + 1] == v || fm.triangles[t + 2] == v) out.push_back(t / 3);
     return out;
+  }
+
+  /**
+   * A fan closed over its run's points (Fan::run) at other points than its pole as shipped, each once (shipsAsOne): new
+   * points of the face (their (u, v) the run's, their normals the surface's where it has one), and triangles from
+   * the chain's first end (`chain` front) to the run's points before the pole, from its last end to those after it,
+   * each turned against its fan triangle's use of the edge from that end to the pole, so the face meets the faces
+   * beside it at every point they have there. None where the run's points are all the pole.
+   */
+  static void closeRun(FaceMesh& out, std::vector<char>& regular, const Surface& s, double sense, const Fan& fan,
+    const std::vector<int32_t>& chain, int32_t pole, const Vec3& origin) {
+    if (chain.size() < 2) return;
+    // The run's points, each once, the pole's place among them.
+    std::vector<int32_t> pts;
+    int at = -1;
+    for (const BoundaryPoint& q : fan.run) {
+      if (shipsAsOne(q.point, fan.pole, origin)) {
+        if (at < 0) at = static_cast<int>(pts.size()), pts.push_back(pole);
+        continue;
+      }
+      if (!pts.empty() && pts.back() != pole && shipsAsOne(out.points[pts.back()], q.point, origin)) continue;
+      pts.push_back(static_cast<int32_t>(out.points.size()));
+      out.points.push_back(q.point);
+      out.uv.push_back(q.uv);
+      Vec3 nn{0, 0, 0};
+      const Status ns = s.normal(q.uv.x, q.uv.y, nn);
+      const bool reg = ns == Status::ok && std::isfinite(norm(nn)) && std::fabs(norm(nn) - 1) < 1e-9;
+      out.normals.push_back(reg ? sense * nn : Vec3{0, 0, 0});
+      regular.push_back(reg);
+    }
+    if (at < 0 || pts.size() < 2) return;
+    // Each end's use of the edge to the pole in its fan triangle: (end, pole) in that order or (pole, end).
+    auto usesForward = [&](int32_t end) {
+      for (size_t t = 0; t + 2 < out.triangles.size(); t += 3)
+        for (int i = 0; i < 3; i++)
+          if (out.triangles[t + i] == end && out.triangles[t + (i + 1) % 3] == pole) return true;
+      return false;
+    };
+    const int32_t a = chain.front(), b = chain.back();
+    // Before the pole: (a, pts[i], pts[i + 1]) has (pts[at], a) last, against a fan triangle's (a, pole).
+    const bool aForward = usesForward(a);
+    for (int i = 0; i < at; i++) {
+      if (aForward) out.triangles.insert(out.triangles.end(), {a, pts[i], pts[i + 1]});
+      else out.triangles.insert(out.triangles.end(), {a, pts[i + 1], pts[i]});
+    }
+    // After it: (pts[i], pts[i + 1], b) has (b, pts[at]) first, against a fan triangle's (pole, b).
+    const bool bForward = !usesForward(b);
+    for (size_t i = static_cast<size_t>(at); i + 1 < pts.size(); i++) {
+      if (bForward) out.triangles.insert(out.triangles.end(), {pts[i], pts[i + 1], b});
+      else out.triangles.insert(out.triangles.end(), {pts[i + 1], pts[i], b});
+    }
   }
 
   /** The (u, v) of output point v of face f where collapseInfo has it (a fan's pole doesn't: false). */
@@ -2395,6 +2581,64 @@ struct PartMesher::Impl {
     }
   }
 
+  /**
+   * Face f's mesher triangles in an apex's pinch zone, by index: those connected through shared sides, by triangles
+   * too thin for float32 to show their side (thinnerThanShipped, from the output's origin), to a triangle with a
+   * corner within `near` of one of `apexes`. There the surface pinches finer than float32 about the origin resolves,
+   * and such a triangle faces as its corners round (the fuselage's tails, apexTailCut). Linear: the sides sorted
+   * once, each triangle visited once (pinchVisits). The output's origin must be known.
+   */
+  std::vector<bool> pinchZone(int f, const std::vector<Vec3>& apexes, double near) {
+    const FaceMesh& fm = faces[f];
+    const size_t nt = std::min(fm.triangles.size() / 3, mesherTriangles[f]);
+    const double* O = o.outputOrigin;
+    // (Each side's key, its corners' indices, smaller first, with its triangle; sorted, a shared side's are adjacent.)
+    std::vector<std::pair<uint64_t, uint32_t>> sides(3 * nt);
+    for (size_t t = 0; t < nt; t++)
+      for (int k = 0; k < 3; k++) {
+        const auto [a, b] = std::minmax(fm.triangles[3 * t + k], fm.triangles[3 * t + (k + 1) % 3]);
+        sides[3 * t + k] = {static_cast<uint64_t>(static_cast<uint32_t>(a)) << 32 | static_cast<uint32_t>(b),
+          static_cast<uint32_t>(t)};
+      }
+    std::sort(sides.begin(), sides.end());
+    // (Each triangle's neighbours across its sides, both ways, as a CSR: a side of more than two triangles joins
+    // each to the next.)
+    std::vector<uint32_t> count(nt + 1, 0);
+    std::vector<std::pair<uint32_t, uint32_t>> links;
+    for (size_t i = 0; i + 1 < sides.size(); i++)
+      if (sides[i].first == sides[i + 1].first)
+        links.push_back({sides[i].second, sides[i + 1].second}),
+          links.push_back({sides[i + 1].second, sides[i].second});
+    std::sort(links.begin(), links.end());
+    for (const auto& l : links) count[l.first + 1]++;
+    for (size_t t = 0; t < nt; t++) count[t + 1] += count[t];
+    std::vector<bool> zone(fm.triangles.size() / 3, false);
+    std::vector<uint32_t> queue;
+    auto corners = [&](size_t t, Vec3 p[3]) {
+      for (int k = 0; k < 3; k++) p[k] = fm.points[fm.triangles[3 * t + k]];
+    };
+    for (size_t t = 0; t < nt; t++) {
+      Vec3 p[3];
+      corners(t, p);
+      bool seed = false;
+      for (int k = 0; k < 3 && !seed; k++)
+        for (const Vec3& q : apexes) seed = seed || norm(p[k] - q) <= near;
+      if (seed) zone[t] = true, queue.push_back(static_cast<uint32_t>(t));
+    }
+    for (size_t i = 0; i < queue.size(); i++) {
+      pinchVisits++;
+      const uint32_t t = queue[i];
+      for (uint32_t j = count[t]; j < count[t + 1]; j++) {
+        const uint32_t u = links[j].second;
+        if (zone[u]) continue;
+        Vec3 p[3];
+        corners(u, p);
+        if (thinnerThanShipped(p, O)) zone[u] = true, queue.push_back(u);
+      }
+    }
+    return zone;
+  }
+
   void checkFacing() {
     if (!o.failTurnedOver) return;
     // (As shipped, where the output's origin is known: float32 positions minus it, float32 normals.)
@@ -2419,24 +2663,38 @@ struct PartMesher::Impl {
         return false;
       };
       int against = 0;
+      fm.turnedInPinch = 0;
       // (The turned triangles' area and the face's, for keepTurnedShare.)
       double turnedArea = 0, area = 0;
+      // (The triangles turned only as shipped and too thin for float32 to show their side, by index: for the pinch.)
+      std::vector<size_t> roundedOnly;
       for (size_t t = 0; t + 2 < fm.triangles.size() && t / 3 < mesherTriangles[f]; t += 3) {
         const int32_t* v = &fm.triangles[t];
-        const double a = 0.5 * norm(cross(fm.points[v[1]] - fm.points[v[0]], fm.points[v[2]] - fm.points[v[0]]));
+        const Vec3 g = cross(fm.points[v[1]] - fm.points[v[0]], fm.points[v[2]] - fm.points[v[0]]);
+        const double a = 0.5 * norm(g);
         area += a;
         if (atSingular(fm.points[v[0]]) || atSingular(fm.points[v[1]]) || atSingular(fm.points[v[2]])) continue;
-        bool turned;
+        const bool inDouble = facetAgainst(g, fm.normals[v[0]] + fm.normals[v[1]] + fm.normals[v[2]]);
+        bool turned = inDouble;
         if (shipped) {
           Vec3 q[3], n{0, 0, 0};
           for (int k = 0; k < 3; k++) q[k] = asShipped(fm.points[v[k]]), n = n + asFloat(fm.normals[v[k]]);
           turned = facetAgainst(cross(q[1] - q[0], q[2] - q[0]), n);
-        } else {
-          const Vec3 g = cross(fm.points[v[1]] - fm.points[v[0]], fm.points[v[2]] - fm.points[v[0]]);
-          turned = facetAgainst(g, fm.normals[v[0]] + fm.normals[v[1]] + fm.normals[v[2]]);
+          const Vec3 p[3] = {fm.points[v[0]], fm.points[v[1]], fm.points[v[2]]};
+          if (turned && !inDouble && thinnerThanShipped(p, O)) roundedOnly.push_back(t / 3);
         }
         against += turned;
         if (turned) turnedArea += a;
+      }
+      if (!against) continue;
+      if (!roundedOnly.empty() && criteria[f] && !criteria[f]->apexes().empty()) {
+        const std::vector<bool> zone = pinchZone(static_cast<int>(f), criteria[f]->apexes(), near);
+        for (size_t t : roundedOnly)
+          if (zone[t]) {
+            const int32_t* v = &fm.triangles[3 * t];
+            against--, fm.turnedInPinch++;
+            turnedArea -= 0.5 * norm(cross(fm.points[v[1]] - fm.points[v[0]], fm.points[v[2]] - fm.points[v[0]]));
+          }
       }
       if (!against) continue;
       if (o.keepDefects) {
@@ -3000,6 +3258,7 @@ struct PartMesher::Impl {
     out.againstSense = fb.againstSense;
     out.loosened = f < static_cast<int>(loosened.size()) && loosened[f];
     out.holesOnly = fb.holesOnly;
+    out.segmentCut = fb.segmentCut, out.cutDisagreements = fb.cutDisagreements;
     out.foldsRepaired = fb.foldsRepaired;
     out.offSurface = fb.offSurface, out.offSurfaceWithin = fb.offSurfaceWithin;
     out.offSurfaceEdge = fb.offSurfaceEdge, out.offSurfaceVertex = fb.offSurfaceVertex;
@@ -3126,16 +3385,29 @@ struct PartMesher::Impl {
       if (a == b || !spanOf(f, bp[a], bp[b], edge, span, forward)) return 0;
       return norm(bp[b].point - bp[a].point) <= floor || em->endSpanFrozen(edge, span);
     };
-    for (const auto& l : d.loops)
-      for (size_t k = 0; k < l.size(); k++) d.frozen.push_back(frozenSpan(l[k], l[(k + 1) % l.size()]));
-    for (size_t k = 0; k + 1 < d.segments.size(); k += 2)
-      d.frozen.push_back(frozenSpan(d.segments[k], d.segments[k + 1]));
-    // (A curl's two loops close across its two samples: that segment, no edge's, frozen in both.)
-    if (curled) d.frozen[restSize - 1] = d.frozen[d.frozen.size() - 1] = 1;
     // Each fan's ring as domain points (its chain's positions in its loop, through the loop's indices).
     std::vector<std::vector<int32_t>> ring(fans.size());
     for (size_t k = 0; k < fans.size(); k++)
       for (int j : fans[k].chain) ring[k].push_back(boundaryLoops[fans[k].loop][j]);
+    // A ring's segments frozen too (PartOptions::freezeRings): they're never split (the ring is the fans' far side),
+    // so the mesher inserts beside them, but no needle against them (kFrozenLens), instead of refusing a lens on them
+    // and asking a split no one makes (the healed fuselage's noses: their triangles beside the ring left refused,
+    // ringBlocked). Whichever loop the ring is on.
+    std::vector<std::pair<int32_t, int32_t>> ringSides;
+    if (o.freezeRings)
+      for (const auto& rg : ring)
+        for (size_t j = 0; j + 1 < rg.size(); j++) ringSides.push_back(std::minmax(rg[j], rg[j + 1]));
+    std::sort(ringSides.begin(), ringSides.end());
+    for (const auto& l : d.loops)
+      for (size_t k = 0; k < l.size(); k++) {
+        const int32_t a = l[k], b = l[(k + 1) % l.size()];
+        d.frozen.push_back(std::binary_search(ringSides.begin(), ringSides.end(), std::minmax(a, b)) ? kFrozenLens
+          : frozenSpan(a, b));
+      }
+    for (size_t k = 0; k + 1 < d.segments.size(); k += 2)
+      d.frozen.push_back(frozenSpan(d.segments[k], d.segments[k + 1]));
+    // (A curl's two loops close across its two samples: that segment, no edge's, frozen in both.)
+    if (curled) d.frozen[restSize - 1] = d.frozen[d.frozen.size() - 1] = 1;
     MeshOptions mo;
     // Its cap: max(floor, k x its expected triangles), at most the ceiling (PartOptions::capFloor; k
     // freeFormCapMultiple on a free-form face under freeFormStretchCap), in Steiner points
@@ -3837,6 +4109,7 @@ struct PartMesher::Impl {
         if (forward) out.triangles.insert(out.triangles.end(), {a, b, pole});
         else out.triangles.insert(out.triangles.end(), {b, a, pole});
       }
+      closeRun(out, regular, s, sense, fan, ring[k], pole, shippedOrigin());
     }
     n = out.points.size();
     // At a singular point (a pole, an apex) with no limit given: the mean of its triangles' other corners' normals,
@@ -4017,6 +4290,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     if (I.toRetry(f)) I.retryFace(f), I.capCheck(f);
   I.rounds = 0;
   auto runRounds = [&](int upTo) {
+  I.lastRuns.clear();  // (a chain is runs in consecutive rounds of one call: a retry's first round has no last)
   for (; I.rounds < upTo; I.rounds++) {
     // Every face's wanted splits, each span once (the first face's fraction).
     std::vector<SplitRequest> requests;
@@ -4035,6 +4309,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
       }
       creased.insert(f);
     }
+    if (I.o.chainSplits) requests = I.chainSplit(requests);
     if (requests.empty() && creased.empty()) break;
     I.report({PartProgress::splitting, -1, I.rounds + 1, 0, static_cast<int>(requests.size())});
     // Only the edges the split changed: it drops a request inside a pole's ring or on a span within the refinement
@@ -4110,6 +4385,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.failCapped();
   I.checkDeviation();
   I.measureFaces();
+  I.countByInversion();
   I.checkOffSurface();
   I.checkFacing();
   I.checkFoldedFans();
@@ -4121,6 +4397,8 @@ const FaceMesh& PartMesher::face(int f) const { return impl_->faces[f]; }
 const EdgeMesh& PartMesher::edges() const { return *impl_->em; }
 int PartMesher::rounds() const { return impl_->rounds; }
 int PartMesher::ringsShrunk() const { return impl_->ringsShrunk; }
+uint64_t PartMesher::pinchVisits() const { return impl_->pinchVisits; }
+int PartMesher::chainsSplit() const { return impl_->chainsSplit; }
 int PartMesher::ringFacesRemeshed() const { return impl_->ringFacesRemeshed; }
 void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
   Impl& I = *impl_;

@@ -13,7 +13,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { after, test } from 'node:test';
-import { hasCode, TARGETS, type TessellationRequest, type TessellationResult } from '@ncotb/cad-scene';
+import { hasCode, TARGETS, type TessellationRequest, type TessellationResult, WORKER_PROCESS_MARK }
+  from '@ncotb/cad-scene';
 import { MODELS } from '../../cad-brep/test/models.ts';
 import { bindingOf, OcctTessellator, workerIsolation } from '../src/index.ts';
 import '../../cad-scene/test/host-modules.ts';
@@ -55,6 +56,20 @@ async function copy(extra?: string, edit?: (src: string) => string): Promise<typ
   if (extra) fs.copyFileSync(extra, path.join(dir, 'dist', path.basename(binding)));
   fs.symlinkSync(path.join(pkg, '../../node_modules'), path.join(dir, 'node_modules'));
   return await import(pathToFileURL(path.join(dir, 'src', 'index.ts')).href) as typeof import('../src/index.ts');
+}
+
+/**
+ * `memoryBytes()` of `t` with this thread marked as a kerne-workers worker process's (its mark set: worker.process.ts),
+ * and this process's resident memory just after.
+ */
+function asWorkerProcess(t: { memoryBytes(): number }): [number, number] {
+  const g = globalThis as Record<symbol, unknown>;
+  g[WORKER_PROCESS_MARK] = true;
+  try {
+    return [t.memoryBytes(), process.memoryUsage.rss()];
+  } finally {
+    delete g[WORKER_PROCESS_MARK];
+  }
 }
 
 test('no binding: the module, nothing said unless native was asked for; a file that isn\'t one said on each result',
@@ -104,12 +119,17 @@ test('the binding: by default and asked for, nothing said; the module with runAs
     assert.deepEqual([r.ranAs, unavailable(r), r.indices.length / 3, t.info.builds],
       ['native', undefined, 12, { occt: 'native' }]);
     assert.equal(t.memoryBytes(), 0);
+    // (In a worker process, the process's resident memory: within 64 MiB of it read just after.)
+    const [inProcess, rss] = asWorkerProcess(t);
+    assert.ok(inProcess > 0 && Math.abs(inProcess - rss) < 2 ** 26, `${inProcess} against ${rss}`);
   }
   const w = new OcctTessellator();
   await w.init({ runAs: 'wasm' });
   const rw = await w.tessellate(req(cube()));
   assert.deepEqual([rw.ranAs, unavailable(rw), w.info.builds], ['wasm', undefined, { occt: 'wasm' }]);
   assert.ok(w.memoryBytes() > 0);
+  // (The module's memory whether or not in a worker process: its linear memory, not the process's.)
+  assert.equal(asWorkerProcess(w)[0], w.memoryBytes());
   const given = new OcctTessellator();
   await given.init({ wasm: fs.readFileSync(path.join(pkg, 'dist', 'kerne_occt.wasm')) });
   assert.equal((await given.tessellate(req(cube()))).ranAs, 'wasm');

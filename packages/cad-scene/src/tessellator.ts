@@ -6,6 +6,7 @@ import type { Diagnostic, EdgeKind, Vec3 } from './scene.ts';
 import type { FaceDefect } from './codes.ts';
 import type { SplitOfBy } from './split.ts';
 import type { Criterion, Target } from './targets.ts';
+import type { TriageCounts, TriageRequest } from './triage.ts';
 
 /** `cad-brep`: a B-rep model's buffer (cad-brep's BrepData.buffer) as bytes. */
 export type PayloadFormat = 'cad-brep' | 'step' | 'iges' | 'brep';
@@ -160,6 +161,14 @@ export interface TessellationRequest {
    */
   expectedTriangles?: ExpectedTriangles;
   /**
+   * The least time limit the part's meshing is given in a pool's worker (tessellateScene's, by its expected triangles
+   * under a target with `limits.msPerTriangle`): a pooled tessellator (kerne-workers' PooledTessellator) raises its
+   * pool's limits to it where they're lower, its CPU limit (where it has one, else its wall limit) to `atLeastMs`
+   * and its other limit by the same factor, and says so (mesh.timeLimitRaised). Never sent to a backend, nor in a
+   * cache's key: a limit doesn't change the mesh.
+   */
+  timeLimit?: TimeLimitFloor;
+  /**
    * The target (targets.ts) the mesh is for, which a tessellator choosing among backends chooses each face's mesh by
    * (FallbackTessellator, which then asks for records); backends ignore it, and it isn't in a cache's key (its meshing
    * limits, the fields above, are). Required: every mesh is made for a purpose.
@@ -227,7 +236,8 @@ export interface FaceRecords {
   holeEdges: Int32Array;
   /**
    * crit-manifold (within the face), by the result's vertex classes (`splitOf`; split by position and fan where it has
-   * none): the face's vertices whose triangles in the face form more than one fan (split.ts' fansOf).
+   * none): the face's vertices whose triangles in the face form more than one fan (split.ts' fansOf) and at which the
+   * part's whole mesh does too (not a face wrapping round a vertex whose neighbours fill the gaps between its fans).
    */
   nonManifoldVertices: Uint32Array;
   /**
@@ -347,6 +357,16 @@ export interface ExpectedTriangles {
   partSize: number;
 }
 
+/** TessellationRequest's `timeLimit`: the least time limit and what it's made from. */
+export interface TimeLimitFloor {
+  /** The least limit, ms: `expected` x `msPerTriangle`. */
+  atLeastMs: number;
+  /** The part's expected triangles. */
+  expected: number;
+  /** The target's ms per expected triangle. */
+  msPerTriangle: number;
+}
+
 /** kerne-smlib's counts of its run (TessellationResult.smlib), each 0 where nothing happened. */
 export interface SmlibStats {
   /** Faces SMLib meshed without triangles, and faces the builder left out (its warnings say why). */
@@ -455,6 +475,13 @@ export interface KerneStats {
   /** Faces whose refinement asked a pole ring's fixed segment split, and in how many rounds. */
   ringBlocked?: { entityId: number; rounds: number }[];
   /**
+   * Faces with triangles accepted only by the surface's distance by inversion, the deviation's sample or bound
+   * refusing them (tess-kerne's Deflections::byInversion), and how many each.
+   */
+  byInversion?: { entityId: number; triangles: number }[];
+  /** The runs of edge splits at an edge's end split as a chain in one round (tess-kerne's PartOptions::chainSplits). */
+  chainsSplit?: number;
+  /**
    * Free-form faces meshed at their own stretch past freeFormStretchBudget: an even mesh's expected count, the
    * budget.
    */
@@ -500,6 +527,10 @@ export interface KerneStats {
   folds?: number;
   /** Faces bounded by holes only, meshed as their surface's natural extent less them. */
   holesOnly?: number[];
+  /** Faces cut along an iso-line's span between two adjacent crossings of their winding loops. */
+  segmentCut?: number[];
+  /** Per face of `segmentCut`, the pairs where the two tests of the face between the crossings disagreed. */
+  cutDisagreements?: number[];
   /** Faces with a loop against the face's sense, meshed as the face's sense has it. */
   againstSense?: number[];
   /** Faces overlapping themselves, meshed as their two loops (meshCurls). */
@@ -687,6 +718,13 @@ export interface Tessellator {
    * request (a timeout) can say how far it got. Backends may ignore it.
    */
   tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void): Promise<TessellationResult>;
+  /**
+   * Counts a part's faces' expected triangles in its workers, under their own limits (kerne-workers'
+   * PooledTessellator: tess-kerne's expected-counts job), which tessellateScene does before posting a part under a
+   * target with `limits.msPerTriangle`, for its `timeLimit`. Optional: absent where nothing runs in workers (a
+   * backend on the calling thread); a tessellator in front of others passes on theirs.
+   */
+  countExpected?(req: TriageRequest): Promise<TriageCounts>;
   /**
    * The backend's memory in bytes (WASM: its linear memory, which never shrinks), so a host can recycle an instance
    * that has grown too large. Optional.

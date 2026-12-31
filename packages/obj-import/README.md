@@ -30,7 +30,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 
 ## Usage
 
-`importObj(bytes, { name, resources, unit, up, creaseAngle, dropDegenerate })` returns the scene and its diagnostics, as the other importers do; `resources` holds the MTL files the OBJ names, by the names it writes (as gltf-import's holds a `.gltf`'s buffers).
+`importObj(bytes, { name, resources, unit, up, creaseAngle, dropDegenerate, octNormals })` returns the scene and its diagnostics, as the other importers do; `resources` holds the MTL files the OBJ names, by the names it writes (as gltf-import's holds a `.gltf`'s buffers).
 
 ```ts
 import fs from 'node:fs';

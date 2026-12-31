@@ -35,9 +35,9 @@
 // (progress on standard error)
 
 import fs from 'node:fs';
-import { exportView, hasCode, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply, partInstances,
-  placedName, pruneView, tessellateScene, validate, viewDifferences, type ExportView, type ExportNode, type Mat4,
-  type PartRef, type Scene } from '../packages/cad-scene/src/index.ts';
+import { floatPositions, exportView, hasCode, identity, LENGTH_UNITS, leafParts, meshDeflections, multiply,
+  partInstances, placedName, pruneView, tessellateScene, validate, viewDifferences, type ExportView, type ExportNode,
+  type Mat4, type PartRef, type Scene, fatMesh } from '../packages/cad-scene/src/index.ts';
 import { import3mf } from '../packages/3mf-import/src/index.ts';
 import { threemf, type ThreeMfOptions } from '../packages/3mf-export/src/index.ts';
 import { glb, type GltfOptions } from '../packages/gltf-export/src/index.ts';
@@ -114,7 +114,9 @@ function largest(view: ExportView): { extent: number; reach: number; local: numb
     for (const p of n.parts) {
       const w = multiply(t, p.transform), scale = Math.hypot(w[0]!, w[1]!, w[2]!);
       const m = view.looks[p.look]!.mesh;
-      const all = [m.positions, m.edgePositions, m.curvePositions, m.points].filter((a) => a?.length) as Float32Array[];
+      // (The faces' positions as floats: a mesh on a position grid holds them only as quantizedPositions.)
+      const faces = m.positions ?? (m.quantizedPositions ? floatPositions(m) : undefined);
+      const all = [faces, m.edgePositions, m.curvePositions, m.points].filter((a) => a?.length) as Float32Array[];
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (const a of all) for (let i = 0; i < a.length; i += 3) for (let k = 0; k < 3; k++) {
         lo[k] = Math.min(lo[k]!, a[i + k]!); hi[k] = Math.max(hi[k]!, a[i + k]!);
@@ -174,7 +176,7 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
   if (!plant) return false;
   const part = s.parts.find((p) => p.meshForExport?.indices.length);
   if (plant === 'move' && part) {
-    const m = part.meshForExport!;
+    const m = part.meshForExport = fatMesh(part.meshForExport!);
     m.positions[m.indices[0]! * 3] = m.positions[m.indices[0]! * 3]! + Math.max(1, 10 * compares.tolerance);
     return true;
   }
@@ -204,6 +206,8 @@ function perturb(s: Scene, compares: { hidden: boolean; lines: boolean; toleranc
 }
 
 export const check: FileCheck<undefined, Result> = {
+  // (Not the pool a file LIMITS names gets beside this one, while it meshes: one file's.)
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers }) {
     await judgeHere();
     workers = meshWorkers;

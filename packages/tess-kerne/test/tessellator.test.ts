@@ -81,6 +81,9 @@ function kerneSaid(r: TessellationResult): [string, string, unknown][] {
     w('warning', 'kerne.splitsDropped', { faces: k.splitsDropped.map((x) => ({ face: x.entityId, count: x.count })) });
   }
   if (k.sampled.length) w('info', 'kerne.sampled', { faces: k.sampled });
+  if (k.byInversion?.length) {
+    w('info', 'kerne.byInversion', { faces: k.byInversion.map((x) => ({ face: x.entityId, triangles: x.triangles })) });
+  }
   if (k.fanned?.length) w('warning', 'kerne.fanned', { faces: k.fanned });
   if (k.stripped?.length) {
     w('warning', 'kerne.stripped', { faces: k.stripped.map((x) => ({ face: x.entityId, width: x.width })) });
@@ -94,6 +97,7 @@ function kerneSaid(r: TessellationResult): [string, string, unknown][] {
   if (k.tangles?.length) w('warning', 'kerne.tangles', { tangles: k.tangles });
   if (k.folded?.length) w('info', 'kerne.folded', { folds: k.folds, faces: k.folded });
   if (k.holesOnly?.length) w('info', 'kerne.holesOnly', { faces: k.holesOnly });
+  if (k.segmentCut?.length) w('info', 'kerne.segmentCut', { faces: k.segmentCut, disagreements: k.cutDisagreements });
   if (k.againstSense?.length) w('warning', 'kerne.againstSense', { faces: k.againstSense });
   return want;
 }
@@ -839,8 +843,8 @@ test('elementaryStretchCap with the developed plane: the cap holds there as in (
   assert.notEqual(uv.key, dev.key);
 });
 
-test('refinement blocked by a pole ring\'s fixed segment, said with the face and its rounds: bentApex at 0.01; ' +
-  'not at 0.05', { skip }, async () => {
+test('refinement not blocked by a pole ring\'s segments, frozen in the mesher: bentApex at 0.01 and 0.05, none ' +
+  'said, none refused; with freezeRings false, said and refused', { skip }, async () => {
   // (At 0.35 rad: at the 10-degree default bentApex at 0.05 asks a ring segment split once too.)
   const t = new KerneTessellator();
   await t.init({ checkDeviation: false, minAngle: 0.35 });
@@ -848,20 +852,57 @@ test('refinement blocked by a pole ring\'s fixed segment, said with the face and
     // (Edges at the faces' angle: the ring's segments as the fixture was made for.)
     const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(bentApex().finish().buffer),
       linearDeflection: d, edgeAngularDeflection: 0.26 });
+    assert.equal(r.kerne!.refused.triangles, 0);
     return r.kerne!.ringBlocked;
   };
-  const at = await blocked(0.01);
-  assert.equal(at?.length, 1, JSON.stringify(at));
-  assert.ok(at![0]!.rounds >= 2);
+  assert.deepEqual(await blocked(0.01), []);
   assert.deepEqual(await blocked(0.05), []);
+  // (Not frozen, init({freezeRings: false}): at 0.01 its ring's segments asked split, the face said, refused.)
+  const off = new KerneTessellator();
+  await off.init({ checkDeviation: false, minAngle: 0.35, freezeRings: false });
+  const r = await off.tessellate({ ...req('cube'), data: new Uint8Array(bentApex().finish().buffer),
+    linearDeflection: 0.01, edgeAngularDeflection: 0.26 });
+  assert.equal(r.kerne!.ringBlocked?.length, 1);
+  assert.ok(r.kerne!.refused.triangles > 0);
+  assert.ok(r.diagnostics.some((x) => x.code === 'kerne.ringBlocked'));
+});
+
+test('triangles accepted by inversion, said (kerne.byInversion) with their count: noseSpan\'s cylinder at 1 mm, its '
+  + 'rows bunched along its axis, under a few times its expected triangles, no triangle refused; a sphere\'s (its '
+  + 'closed form) none', { skip }, async () => {
+  const t = new KerneTessellator();
+  await t.init({ countExpected: true });
+  const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS.noseSpan().finish().buffer),
+    linearDeflection: 1 });
+  const k = r.kerne!;
+  assert.equal(k.byInversion?.length, 1, JSON.stringify(k.byInversion));
+  assert.ok(k.byInversion![0]!.triangles > 0);
+  assert.ok(k.byInversion![0]!.triangles <= r.indices.length / 3);
+  assert.equal(k.refused.triangles, 0);
+  const [, expected, meshed] = k.expected!;
+  assert.ok(meshed! <= 8 * expected!, `${meshed} against ${expected}`);
+  const s = await t.tessellate({ ...req('spheres'), linearDeflection: 0.1 });
+  assert.deepEqual(s.kerne!.byInversion, []);
 });
 
 test('faces with deviations sampled, said: a free-form B-spline dome\'s at its pole; a torus\'s inner half (bounded by '
   + 'its derivatives where its closed form fails), a sphere\'s, a B-spline dome that is exactly a sphere (its closed '
-  + 'form), a B-spline\'s without a pole not', { skip }, async () => {
+  + 'form), a B-spline\'s without a pole not; a face with triangles accepted by inversion (a sample) sampled, the '
+  + 'torus\'s and bumpPatch\'s, bounded without it', { skip }, async () => {
+    // (Without acceptance by inversion; with it, the torus's and bumpPatch's faces sampled exactly where it accepted.)
     const t = await tessellator();
-    const sampled = async (data: Uint8Array) => (await t.tessellate({ ...req('cube'), data })).kerne!.sampled.length;
-    assert.equal(await sampled(new Uint8Array(torusOuterHalf().finish().buffer)), 0);
+    const strict = new KerneTessellator();
+    await strict.init({ byInversion: false });
+    const sampled = async (data: Uint8Array) =>
+      (await strict.tessellate({ ...req('cube'), data })).kerne!.sampled.length;
+    for (const model of [torusOuterHalf(), bumpPatch()]) {
+      const data = new Uint8Array(model.finish().buffer);
+      const inverted = (await t.tessellate({ ...req('cube'), data })).kerne!;
+      assert.ok(inverted.byInversion!.length > 0);
+      assert.deepEqual(inverted.sampled, inverted.byInversion!.map((x) => x.entityId));
+      const bounded = (await strict.tessellate({ ...req('cube'), data })).kerne!;
+      assert.deepEqual([bounded.sampled.length, bounded.byInversion!.length], [0, 0]);
+    }
     assert.equal(await sampled(new Uint8Array(bsplineDome(1e-3).finish().buffer)), 1);
     assert.equal(await sampled(new Uint8Array(bsplineDome().finish().buffer)), 0);
     assert.equal(await sampled(new Uint8Array(bumpPatch().finish().buffer)), 0);
@@ -1034,8 +1075,10 @@ function facetClasses(r: TessellationResult, face: number, floor: number, poles:
 test('reported: a face\'s angle by the crit-angle rule every backend is judged by: over the triangles thicker than '
   + 'the floor, and the thin ones only where turned over; those below the floor, at a pole and by a fold left out and '
   + 'counted, natively and as WebAssembly', { skip }, async () => {
-  const builds = [await tessellator(), new KerneTessellator()];
-  await builds[1]!.init({ runAs: 'wasm' });
+  // (Without acceptance by inversion: with it vanishingCornerPatch meshes with no facet below the floor to leave out.)
+  const builds = [new KerneTessellator(), new KerneTessellator()];
+  await builds[0]!.init({ byInversion: false });
+  await builds[1]!.init({ runAs: 'wasm', byInversion: false });
   const deg = (x: number) => x * 180 / Math.PI;
   for (const [k, t] of builds.entries()) {
     const run = async (make: () => BrepBuilder, extra: object = {}, lin = 0.01, ang = 0.26) => {
@@ -1431,6 +1474,22 @@ test('a face bounded by holes only (sphereBelt\'s belt between two circles) said
   assert.deepEqual(await said(new Uint8Array(MODELS.cube().finish().buffer)), []);
 });
 
+test('two winding loops no line crosses once each (segmentWavy) cut along an iso-line\'s span, said in an info '
+  + 'diagnostic with no disagreement; none on a cube', { skip }, async () => {
+  const t = new KerneTessellator();
+  await t.init();
+  const model = TESS_MODELS.segmentWavy().finish(), id = model.face.id[0]!;
+  const r = await t.tessellate({ ...req('cube'), data: new Uint8Array(model.buffer), linearDeflection: 0.05 });
+  assert.equal(failedCauses(r).size, 0);
+  assert.deepEqual(r.kerne!.segmentCut, [id]);
+  assert.deepEqual(r.kerne!.cutDisagreements, [0]);
+  const said = r.diagnostics.find((d) => hasCode(d, 'kerne.segmentCut'));
+  assert.ok(said && hasCode(said, 'kerne.segmentCut'));
+  assert.deepEqual(said.data, { faces: [id], disagreements: [0] });
+  const cube = await t.tessellate({ ...req('cube'), data: new Uint8Array(MODELS.cube().finish().buffer) });
+  assert.deepEqual(cube.kerne!.segmentCut, []);
+});
+
 test('an apex\'s fan consistent along its chain: bsplineApexHole meshed by default (failFoldedFans on), '
   + 'its triangles at the apex manifold', { skip }, async () => {
   // (bsplineApexHole at 1e-3 mm and 0.1 rad: its apex's fan folded, 2 edges used twice the same way welded; either
@@ -1772,9 +1831,10 @@ test('a request\'s thinTilt takes init\'s place for that request (a target\'s: r
 test('kerne.overPatch, record only: a face 1% or more over its patch listed with its ratio and triangles '
   + '(smallTorusPatch unbounded, lanternSliver both ways), none under it (smallTorusPatch by default, the cube)',
 { skip }, async () => {
+  // (Without acceptance by inversion: with it smallTorusPatch at thinTilt 0 meshes under 1% over its patch.)
   const at = async (name: 'smallTorusPatch' | 'lanternSliver', thinTilt?: number) => {
     const t = new KerneTessellator();
-    await t.init(thinTilt === undefined ? {} : { thinTilt });
+    await t.init(thinTilt === undefined ? { byInversion: false } : { thinTilt, byInversion: false });
     return t.tessellate({ ...req('cube'), data: new Uint8Array(TESS_MODELS[name]().finish().buffer),
       linearDeflection: 0.1, angularDeflection: 0.26 });
   };

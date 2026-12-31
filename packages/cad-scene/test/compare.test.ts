@@ -39,7 +39,7 @@ test('viewDifferences: none for the same drawing however said; each kind of diff
   const diff = (change: (s: Scene) => void) => { const s = scene(); change(s); return viewDifferences(of(scene()),
     of(s)); };
   const one = (d: string[], pattern: RegExp) => d.length === 1 && pattern.test(d[0]!);
-  assert.ok(one(diff((s) => { s.parts[0]!.meshForExport!.positions[3] = 1.01; }), /triangles/));
+  assert.ok(one(diff((s) => { s.parts[0]!.meshForExport!.positions![3] = 1.01; }), /triangles/));
   assert.ok(one(diff((s) => { s.parts[0]!.material = 1; }), /triangles/));
   assert.ok(one(diff((s) => { s.overrides.push({ path: [0], visible: false, sources: [] }); }), /visible true/));
   assert.ok(one(diff((s) => { s.parts[0]!.meshForExport!.faces[0]!.source = 9; }), /triangles/));
@@ -53,7 +53,7 @@ test('viewDifferences: none for the same drawing however said; each kind of diff
   assert.ok(has(extra, /1 placed parts against 2/) && has(extra, /\/c\/p: 1 placed parts more/), extra.join());
   // Within a tolerance: a step of 0.01 mm passes at 0.05 mm (a lossy codec's), not at the default.
   const near = scene();
-  near.parts[0]!.meshForExport!.positions[3] = 1.01;
+  near.parts[0]!.meshForExport!.positions![3] = 1.01;
   assert.equal(viewDifferences(of(scene()), of(near), { tolerance: 0.05 }).length, 0);
   // For a format without faces or lines (3MF): face ids, or edges, curves and points, left out on request; a
   // colour or a vertex still counts.

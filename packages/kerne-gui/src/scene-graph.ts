@@ -23,8 +23,9 @@
 
 import { brepSourceOf, openAnalysis, openBrep, type BrepAnalysis, type BrepData } from '@ncotb/cad-brep';
 import * as THREE from 'three';
-import { DEFAULT_PART_COLOR, faceFailures, instances, partInstances, placedName, stretchWords, type FaceFailure,
-  type Mat4, type Measures, type Mesh, type PartInstance, type Scene, type SourceId } from '@ncotb/cad-scene';
+import { DEFAULT_PART_COLOR, faceFailures, floatPositions, instances, partInstances, placedName, stretchWords,
+  vertexCount, type FaceFailure, type Mat4, type Measures, type Mesh, type PartInstance, type Scene,
+  type SourceId } from '@ncotb/cad-scene';
 import type { Looks, PlacementLook } from './model.ts';
 import type { PartModel } from './part-model.ts';
 import type { DetailSources } from './details.ts';
@@ -33,6 +34,7 @@ import { DETECTED_EDGES, MESH_MADE_EDGES, setItems, type Item } from './items.ts
 import { faceIndexAttribute, PICK_INDEX } from './pick-ids.ts';
 import { DEFAULT_RENDER, EDGES, REVEAL, VERTICES } from './style.ts';
 import { DiscMaterial } from './vertex-points.ts';
+import { inPartFrame, keepOctNormals, OCT_NORMAL, octNormalPatched, originOf, placeFaces } from './thin-draw.ts';
 import { pushAll } from './arrays.ts';
 
 /** sRGB, as the exporters' default: faces, curves and points without a material (cad-scene's appearance edits' too). */
@@ -91,6 +93,8 @@ export interface Placement {
 interface Attributes {
   position: THREE.BufferAttribute;
   normal?: THREE.BufferAttribute;
+  /** oct16 normals (thin-draw.ts), in place of `normal`. */
+  octNormal?: THREE.BufferAttribute;
   index: THREE.BufferAttribute;
   pickIndex?: THREE.BufferAttribute;
   split?: { position: THREE.BufferAttribute; pickIndex: THREE.BufferAttribute; index: THREE.BufferAttribute };
@@ -167,6 +171,19 @@ export class SceneGraph implements Looks {
     return this.models.get(part)?.model;
   }
 
+  /**
+   * Told of a B-rep part whose model something a person looks at would read (Details, a tree row's geometry) while
+   * the page doesn't hold it: a session's client fetches it then (Viewer.remote), and holdModel brings it.
+   */
+  onModelWanted?: (part: number) => void;
+
+  /** modelOf for what a person looks at: a model not held is asked for (onModelWanted). */
+  private modelToShow(part: number): BrepData | undefined {
+    const model = this.modelOf(part);
+    if (!model && this.scene.parts[part]?.brep) this.onModelWanted?.(part);
+    return model;
+  }
+
   /** A part's B-rep model's analysis, where the page holds the model and it has one (see `models`). */
   analysisOf(part: number): BrepAnalysis | undefined {
     return this.models.get(part)?.analysis;
@@ -219,7 +236,7 @@ export class SceneGraph implements Looks {
     const key = `${kind}#${id}`;
     const kinds = this.kinds.get(part);
     if (kinds?.has(key)) return kinds.get(key) ?? undefined;
-    const model = this.modelOf(part);
+    const model = this.modelToShow(part);
     if (!model) return undefined;
     const g = geometryOf(model, kind, id);
     (kinds ?? this.kinds.set(part, new Map()).get(part)!).set(key, g ?? null);
@@ -239,7 +256,7 @@ export class SceneGraph implements Looks {
 
   /** What Details reads of a part (details.ts): its model and analysis where held, its mesh, its measures. */
   readonly sources: DetailSources = {
-    modelOf: (part) => this.modelOf(part),
+    modelOf: (part) => this.modelToShow(part),
     analysisOf: (part) => this.analysisOf(part),
     meshOf: (part) => this.meshes.get(part),
     fileMeshesOf: (part) => this.scene.parts[part]?.meshesFromFile ?? [],
@@ -290,15 +307,16 @@ export class SceneGraph implements Looks {
     for (const old of obj.children.filter((c) => c.name === 'edges' || c.name === MESH_MADE_EDGES)) obj.remove(old);
     const set = this.edgeSets.get(part);
     if (set?.brep) {
-      const e = Object.assign(new THREE.LineSegments(set.brep.geometry, this.lineMaterial), { name: 'edges' });
+      const e = inPartFrame(obj, Object.assign(new THREE.LineSegments(set.brep.geometry, this.lineMaterial),
+        { name: 'edges' }));
       e.layers.set(EDGES);
       setItems(e, set.brep.items);
       obj.add(e);
     }
     if (set?.lines) {
       // (Hidden until the node model's look shows them: model.ts's applyPart.)
-      const e = Object.assign(new THREE.LineSegments(set.lines, this.meshMadeMaterial), { name: MESH_MADE_EDGES,
-        visible: false });
+      const e = inPartFrame(obj, Object.assign(new THREE.LineSegments(set.lines, this.meshMadeMaterial),
+        { name: MESH_MADE_EDGES, visible: false }));
       e.layers.set(EDGES);
       obj.add(e);
     }
@@ -312,7 +330,7 @@ export class SceneGraph implements Looks {
     for (const old of obj.children.filter((c) => c.name === 'vertices')) obj.remove(old);
     const v = this.vertices.get(part);
     if (!v || !v.ids.length) return;
-    const o = obj.position, n = v.ids.length;
+    const o = originOf(obj), n = v.ids.length;
     const positions = new Float32Array(3 * n);
     for (let i = 0; i < 3 * n; i += 3) {
       positions[i] = v.points[i]! - o.x;
@@ -322,7 +340,7 @@ export class SceneGraph implements Looks {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     g.setIndex(new THREE.BufferAttribute(Uint32Array.from({ length: n }, (_, i) => i), 1));
-    const dots = Object.assign(new THREE.Points(g, this.vertexMaterial), { name: 'vertices' });
+    const dots = inPartFrame(obj, Object.assign(new THREE.Points(g, this.vertexMaterial), { name: 'vertices' }));
     dots.layers.set(VERTICES);
     dots.raycast = () => {};
     setItems(dots, Array.from({ length: n }, (_, i) => ({ source: v.ids[i] || null, start: i, count: 1 })));
@@ -393,10 +411,11 @@ export class SceneGraph implements Looks {
 
   /**
    * The three.js material for a scene material (or the default) and a kind of object; `opacity` in place of the
-   * material's own (the viewer's transparency: setLook).
+   * material's own (the viewer's transparency: setLook); `oct`, a face material reading oct16 normals (thin-draw.ts).
    */
-  private material(index: number | undefined, kind: 'face' | 'curve' | 'point', alpha?: number): THREE.Material {
-    const key = `${kind}:${index ?? 'default'}${alpha === undefined ? '' : `@${alpha}`}`;
+  private material(index: number | undefined, kind: 'face' | 'curve' | 'point', alpha?: number, oct = false):
+    THREE.Material {
+    const key = `${kind}:${index ?? 'default'}${alpha === undefined ? '' : `@${alpha}`}${oct ? ':oct' : ''}`;
     let m = this.materials.get(key);
     if (m) return m;
     const sm = index === undefined ? undefined : this.scene.materials[index];
@@ -411,6 +430,7 @@ export class SceneGraph implements Looks {
       : kind === 'curve' ? new THREE.LineBasicMaterial(common) : new THREE.PointsMaterial({ ...common, size: 4,
         sizeAttenuation: false });
     if (sm?.name) m.name = sm.name;
+    if (oct) octNormalPatched(m);
     this.materials.set(key, m);
     return m;
   }
@@ -436,7 +456,7 @@ export class SceneGraph implements Looks {
     g.setIndex(new THREE.BufferAttribute(Uint32Array.from({ length: n }, (_, i) => i), 1));
     for (const { obj } of meshed.objects) {
       for (const old of obj.children.filter((c) => c.name === DETECTED_EDGES)) obj.remove(old);
-      const e = Object.assign(new THREE.LineSegments(g, this.lineMaterial), { name: DETECTED_EDGES });
+      const e = inPartFrame(obj, Object.assign(new THREE.LineSegments(g, this.lineMaterial), { name: DETECTED_EDGES }));
       e.layers.set(EDGES);
       // (One item, all of them: they're no B-rep edges.)
       e.userData.found = true;
@@ -460,17 +480,21 @@ export class SceneGraph implements Looks {
     let attrs: Attributes | undefined;
     const geometries = new Map<string, THREE.BufferGeometry>();
     if (triangles) {
-      attrs = { position: new THREE.BufferAttribute(mesh.positions, 3), index: new THREE.BufferAttribute(mesh.indices,
+      // (A thin mesh's arrays as they are: positions on its grid, drawn by the face object's matrix; thin-draw.ts.)
+      const positions = (mesh.positions ?? mesh.quantizedPositions)!;
+      attrs = { position: new THREE.BufferAttribute(positions, 3), index: new THREE.BufferAttribute(mesh.indices,
         1) };
-      if (mesh.normals) attrs.normal = new THREE.BufferAttribute(mesh.normals, 3);
-      const n = mesh.positions.length / 3;
+      if (mesh.octNormals) attrs.octNormal = new THREE.BufferAttribute(mesh.octNormals, 2, true);
+      else if (mesh.normals) attrs.normal = new THREE.BufferAttribute(mesh.normals, 3);
+      const n = vertexCount(mesh);
       const faces = faceIndexAttribute(mesh.indices, mesh.faces, n);
       if (!faces.split) attrs.pickIndex = new THREE.BufferAttribute(faces.pickIndex, 1);
       else {
         const { index, copies } = faces.split;
-        const position = new Float32Array(3 * (n + copies.length));
-        position.set(mesh.positions);
-        copies.forEach((v, i) => position.set(mesh.positions.subarray(3 * v, 3 * v + 3), 3 * (n + i)));
+        const size = 3 * (n + copies.length);
+        const position = positions instanceof Uint16Array ? new Uint16Array(size) : new Float32Array(size);
+        position.set(positions);
+        copies.forEach((v, i) => position.set(positions.subarray(3 * v, 3 * v + 3), 3 * (n + i)));
         attrs.split = { position: new THREE.BufferAttribute(position, 3), index: new THREE.BufferAttribute(index, 1),
           pickIndex: new THREE.BufferAttribute(faces.pickIndex, 1) };
       }
@@ -548,30 +572,31 @@ export class SceneGraph implements Looks {
         ...(closed === undefined ? {} : { closed }) };
       Object.defineProperty(obj.userData, 'faceReport', { get: faceReport, enumerable: true });
       obj.name = group.name;
-      obj.position.set(...mesh.origin);
+      placeFaces(obj, mesh);
       this.addEdges(part, obj);
       if (curves) {
-        const c = Object.assign(new THREE.LineSegments(curves, this.material(instance.material, 'curve')),
-          { name: 'curves' });
+        const c = inPartFrame(obj, Object.assign(new THREE.LineSegments(curves, this.material(instance.material,
+          'curve')), { name: 'curves' }));
         setItems(c, polylineItems(mesh.curves!));
         obj.add(c);
       }
       if (points) {
-        const d = Object.assign(new THREE.Points(points, this.material(instance.material, 'point')),
-          { name: 'points' });
+        const d = inPartFrame(obj, Object.assign(new THREE.Points(points, this.material(instance.material, 'point')),
+          { name: 'points' }));
         setItems(d, pointItems!);
         obj.add(d);
       }
       this.addVertices(part, obj);
       // (Picked as their face.)
       for (const [source, g] of outlines) {
-        const l = Object.assign(new THREE.LineSegments(g, OUTLINE), { name: 'outline' });
+        const l = inPartFrame(obj, Object.assign(new THREE.LineSegments(g, OUTLINE), { name: 'outline' }));
         l.userData.outlineFace = source;
         l.visible = !faceHidden(this.looks.get(instance), source);
         obj.add(l);
       }
       if (defectEdges) {
-        const l = Object.assign(new THREE.LineSegments(defectEdges, OUTLINE), { name: 'defect edges' });
+        const l = inPartFrame(obj, Object.assign(new THREE.LineSegments(defectEdges, OUTLINE),
+          { name: 'defect edges' }));
         l.userData.defectEdges = true;
         obj.add(l);
       }
@@ -645,6 +670,7 @@ export class SceneGraph implements Looks {
       g = new THREE.BufferGeometry();
       g.setAttribute('position', meshed.attrs.position);
       if (meshed.attrs.normal) g.setAttribute('normal', meshed.attrs.normal);
+      if (meshed.attrs.octNormal) g.setAttribute(OCT_NORMAL, meshed.attrs.octNormal);
       g.setIndex(meshed.attrs.index);
       runs.forEach((r, i) => g!.addGroup(r.start, r.count, i));
       if (meshed.attrs.pickIndex) g.setAttribute(PICK_INDEX, meshed.attrs.pickIndex);
@@ -661,7 +687,8 @@ export class SceneGraph implements Looks {
       meshed.geometries.set(key, g);
     }
     obj.geometry = g;
-    const made = runs.map((r) => r.material === 'hidden' ? HIDDEN : this.material(r.material, 'face', r.alpha));
+    const oct = !!meshed.attrs.octNormal;
+    const made = runs.map((r) => r.material === 'hidden' ? HIDDEN : this.material(r.material, 'face', r.alpha, oct));
     const ghosts = runs.map((r, i) => r.ghost && made[i] !== HIDDEN);
     obj.material = made.map((m, i) => ghosts[i] ? HIDDEN : m);
     // The ghosts' faces drawn by the twin (the file's comment).
@@ -714,7 +741,7 @@ export class SceneGraph implements Looks {
   private ghost(m: THREE.Material): THREE.MeshPhongMaterial {
     let g = this.ghosts.get(m);
     if (g) return g;
-    g = (m as THREE.MeshPhongMaterial).clone();
+    g = keepOctNormals(m, (m as THREE.MeshPhongMaterial).clone());
     g.transparent = true;
     g.opacity = this.revealAlpha;
     this.ghosts.set(m, g);
@@ -785,7 +812,7 @@ export interface FaceReport { failure?: FaceFailure; area?: number; meshArea: nu
 /** Each face's report, by source id (faces with a source only). */
 function reportOf(mesh: Mesh, failures: ReadonlyMap<number, FaceFailure>,
   measures: Measures | undefined): Record<number, FaceReport> {
-  const p = mesh.positions, ix = mesh.indices, out: Record<number, FaceReport> = {};
+  const p = floatPositions(mesh), ix = mesh.indices, out: Record<number, FaceReport> = {};
   for (const f of mesh.faces) {
     if (f.source === null) continue;
     const r = out[f.source] ??= { meshArea: 0 };

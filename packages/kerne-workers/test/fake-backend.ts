@@ -7,20 +7,23 @@
 // hang with SIGTERM handled (a handler that can't run while the thread is busy, as in native code), its process id
 // reported first as a progress's faceId, 14 throw a MeshJudgeError.
 // Every result names its backend instance (as its backend, and in words), so the tests can tell when a worker was
-// replaced. Init fails with the option `fail`, or after the time `failAfter`.
+// replaced. Init fails with the option `fail`, or after the time `failAfter`. With the option `rss`, its memory is a
+// native backend's: the worker process's resident memory (workerProcessRss, 0 on a thread), plus what mode 3 added.
 
 import { AreaOracleError, coded, MeshJudgeError, TessellationError, type TessellationProgress, type TessellationRequest,
-  type TessellationResult, type Tessellator } from '@ncotb/cad-scene';
+  type TessellationResult, type Tessellator, workerProcessRss } from '@ncotb/cad-scene';
 
 export class FakeTessellator implements Tessellator {
   readonly info = { name: 'fake', version: '1', license: 'Apache-2.0', formats: ['step' as const],
     supportsFaceIds: true, supportsEdges: false, supportsCurves: false };
   private readonly instance = Math.random().toString(36).slice(2);
   private memory = 0;
+  private rss = false;
 
   async init(opts?: Record<string, unknown>): Promise<void> {
     if (opts?.fail || (typeof opts?.failAfter === 'number' && Date.now() > opts.failAfter)) throw new Error(
       'init refused');
+    this.rss = opts?.rss === true;
   }
 
   async tessellate(req: TessellationRequest, onProgress?: (p: TessellationProgress) => void):
@@ -72,7 +75,7 @@ export class FakeTessellator implements Tessellator {
   }
 
   memoryBytes(): number {
-    return this.memory;
+    return (this.rss ? workerProcessRss() : 0) + this.memory;
   }
 
   dispose(): void {}

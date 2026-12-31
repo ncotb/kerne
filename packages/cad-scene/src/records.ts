@@ -364,8 +364,10 @@ function notApplicable(out: FaceRecords, all: boolean): void {
 /**
  * crit-manifold's vertices (nonManifoldVertices, pinchedVertices) written into `out` from `r`'s mesh by its vertex
  * classes (by position and fan where it has none, so coincidence alone never joins fans): per face, the vertices of
- * more than one fan among its own triangles (`ranges`, row k's index ranges), and those of more than one fan in the
- * whole mesh where the face's own triangles form one. Linear: a fan pass over the mesh and one per face's corners.
+ * more than one fan among its own triangles (`ranges`, row k's index ranges) where the whole mesh forms more than one
+ * fan too (a face wrapping round a vertex, its wedges' gaps filled by its neighbours, is one fan there and manifold),
+ * and those of more than one fan in the whole mesh where the face's own triangles form one. Linear: a fan pass over
+ * the mesh and one per face's corners.
  */
 function recordFans(out: FaceRecords, r: TessellationResult, ranges: readonly { start: number; count: number }[][]):
   void {
@@ -386,8 +388,12 @@ function recordFans(out: FaceRecords, r: TessellationResult, ranges: readonly { 
       for (let c = x.start; c < end; c++) own[at++] = merged[c]!;
     }
     const multi = fansOf(own, nv).multiFan;
-    out.nonManifoldVertices[k] = multi.length;
-    for (const v of multi) seen[v] = k + 1;
+    let split = 0;
+    for (const v of multi) {
+      seen[v] = k + 1;
+      if (whole[v]) split++;
+    }
+    out.nonManifoldVertices[k] = split;
     let pinched = 0;
     for (let c = 0; c < corners; c++) {
       const v = own[c]!;

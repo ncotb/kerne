@@ -12,7 +12,7 @@ import { planeImage } from './fix/plane.ts';
 import { curveEndGaps, gapTo } from './fix/ends.ts';
 import { closesInFact, evalCurve2, placeOn, shifted, wrapInto } from './fix/domain.ts';
 import { curveOffSurface, type Grids, GROWTH } from './fix/tolerance.ts';
-import { Growth, smallLimit } from './fix/growth.ts';
+import { Growth, smallLimit, startFrom } from './fix/growth.ts';
 import { type HealFix, PCURVE_FIT_TOLERANCE } from './options.ts';
 import { edgeRange, type GivenFit, givenEndGaps, measureGiven, spaced, tolerances } from './measure.ts';
 import { stubTracer, type Trace, type Tracer } from './trace.ts';
@@ -733,7 +733,8 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     const grown = GROWTH * Math.max(byV ? vNeed[v]! : 0, byEnds ? endNeedV[v]! : 0);
     edit.set('vertex', 'tolerance', v, grown);
     growth.add('vertex', d.vertex.id[v]!, tol.vertex(v), grown,
-      [...byV ? ['vertexTolerance' as const] : [], ...byEnds ? ['pcurveEnds' as const] : []]);
+      [...byV ? ['vertexTolerance' as const] : [], ...byEnds ? ['pcurveEnds' as const] : []],
+      startFrom(d.vertex.tolerance[v]!, tol.part));
   }
   // edgeTolerance: grown where what's measured is past what the edge is judged by; pcurveEnds' and vertexTolerance's
   // gaps grow the edges at them too, since the face API and the tessellator judge a vertex's gaps by its edges'.
@@ -745,7 +746,8 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
     const grown = GROWTH * Math.max(byE ? need[e]! : 0, byEnds ? endNeedE[e]! : 0, byV ? vNeedE[e]! : 0);
     edit.set('edge', 'tolerance', e, grown);
     growth.add('edge', d.edge.id[e]!, tol.edge(e), grown, [...byE ? ['edgeTolerance' as const] : [],
-      ...byV ? ['vertexTolerance' as const] : [], ...byEnds ? ['pcurveEnds' as const] : []]);
+      ...byV ? ['vertexTolerance' as const] : [], ...byEnds ? ['pcurveEnds' as const] : []],
+      startFrom(d.edge.tolerance[e]!, tol.part));
   }
   diagnostics.push(...growth.diagnostics());
   if (tracedAtTol.n || tracedGrown.n) {

@@ -46,8 +46,8 @@ if [ "$MODE" = native ]; then
   b=build/kerne-smlib-node
   rm -rf $b && mkdir -p $b dist
   build_id $b/build_id.cpp
-  # (-O2, as SMLib's own native build.)
-  FLAGS=(-O2 -fPIC "${TFLAGS[@]}")
+  # (-O2 and -ffp-contract=off, as SMLib's own native build: no fused multiply-adds, which WebAssembly can't make.)
+  FLAGS=(-O2 -fPIC -ffp-contract=off "${TFLAGS[@]}")
   for f in native/smlib_tess.cpp native/smlib_build.cpp native/node/kerne_smlib_node.cpp $b/build_id.cpp; do
     c++ "${FLAGS[@]}" "${CXXFLAGS[@]}" -isystem "$NAPI" -c $f -o $b/$(basename $f .cpp).o
   done

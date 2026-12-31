@@ -12,7 +12,7 @@ import { cacheRunOf, chooseExportMeshes, countingFaces, defectsInError, edgeJobs
   needModels, needsEdges, ownBuffers, postable, remeshModelIn, takeBack, type ModelEvent, type ModelInput }
   from '../src/model-load.ts';
 import { importModel } from '@ncotb/importers';
-import { OpenError } from '../src/outcomes.ts';
+import { OpenError } from '../src/open-error.ts';
 import { isLentMesh, lendMesh } from '../src/mesh-lending.ts';
 import type { PartModel } from '../src/part-model.ts';
 import { CHECK, exportView, type FaceRecords, healFix, leafParts, NO_MESH_JUDGE, pruneView, setMeshJudge,
@@ -22,7 +22,7 @@ import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
 import { MESH_PROFILES } from '@ncotb/cad-scene';
-import { defaultSettings, healingOf } from '../src/tessellation.ts';
+import { defaultSettings, healingOf } from '../src/settings.ts';
 import { analysisFor, BrepBuilder, openBrep, rowCount } from '@ncotb/cad-brep';
 import { faceOutlines } from '@ncotb/cad-scene';
 
@@ -855,6 +855,16 @@ test('remeshModelIn: the keep rule: each part\'s drawn mesh kept while it was ma
   const slots = (same.events[0] as Extract<ModelEvent, { type: 'slots' }>).slots;
   assert.ok(brep.every((i) => slots.find(([p]) => p === i)?.[1].join() === 'meshForRendering'));
   assert.deepEqual(brep.map((i) => s.parts[i]!.meshForRendering), drawn);
+  // Thin meshes by default (the fake's triangle, 1 mm across, on its grid under rendering); positions asked as
+  // floats: none kept, made so; asked so again: kept; thin again: none kept.
+  assert.ok(drawn.every((m) => m?.quantizedPositions && !m.positions));
+  const floats = { ...DEFAULT_SETTINGS, quantizePositions: false };
+  assert.equal((await again(floats)).f.requests.length, brep.length);
+  assert.ok(brep.every((i) => s.parts[i]!.meshForRendering?.positions && !s.parts[i]!.meshForRendering
+    ?.quantizedPositions));
+  assert.equal((await again(floats)).f.requests.length, 0);
+  assert.equal((await again(DEFAULT_SETTINGS)).f.requests.length, brep.length);
+  assert.ok(brep.every((i) => s.parts[i]!.meshForRendering?.quantizedPositions));
   // Another deflection: none kept.
   const finer = await again({ ...DEFAULT_SETTINGS, profile: 'custom', linearDeflection: 0.02 });
   assert.equal(finer.f.requests.length, brep.length);
@@ -902,6 +912,8 @@ async () => {
   assert.deepEqual([...r.meshes.keys()].sort(), [...brep].sort());
   assert.ok([...r.meshes.values()].every((m) => m.tessParams?.target === 'manufacturing'
     && m.tessParams.deflectionLimitMillimeters === 0.02));
+  // (On no grid: positions are quantized under the rendering target alone.)
+  assert.ok([...r.meshes.values()].every((m) => m.positions && !m.quantizedPositions));
   // Only the export holds them: each part's slots, levels, measures and the bounds as they were.
   brep.forEach((i, k) => {
     const p = s.parts[i]!;
@@ -926,10 +938,26 @@ async () => {
   const same = await chooseExportMeshes(s, DEFAULT_SETTINGS, 3, g.tessellation);
   assert.equal(g.requests.length, 0);
   assert.deepEqual(brep.map((i) => same.meshes.get(i)), drawn);
+  // Floats asked of the export: the slots' meshes, on their grids, not taken; meshed again.
+  assert.ok(drawn.every((m) => m.quantizedPositions));
+  const floats = fake();
+  const plain = await chooseExportMeshes(s, { ...DEFAULT_SETTINGS, quantizePositions: false }, 3, floats.tessellation);
+  assert.equal(floats.requests.length, brep.length);
+  assert.ok([...plain.meshes.values()].every((m) => m.positions && !m.quantizedPositions));
   // Finer asked than the slot's meshes were made with: meshed again.
   const h = fake();
   await chooseExportMeshes(s, { ...DEFAULT_SETTINGS, profile: 'fine' }, 3, h.tessellation);
   assert.equal(h.requests.length, brep.length);
+  // A part without a B-rep has only its file's mesh, thin as it was read: taken whatever the export asks, the
+  // others meshed.
+  const only = brep[0]!, thin = drawn[0]!;
+  assert.ok(thin.quantizedPositions);
+  s.parts[only] = { ...s.parts[only]!, brep: undefined, meshesFromFile: [thin], meshForRendering: thin };
+  const k = fake();
+  const mixed = await chooseExportMeshes(s, { ...DEFAULT_SETTINGS, octNormals: false, quantizePositions: false }, 3,
+    k.tessellation);
+  assert.equal(mixed.meshes.get(only), thin);
+  assert.equal(k.requests.length, brep.length - 1);
 });
 
 test('healIn: each part\'s healing recorded (healingOfPart) by the time it\'s told ready, before the rest end',

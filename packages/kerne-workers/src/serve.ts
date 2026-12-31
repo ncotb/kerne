@@ -44,6 +44,15 @@ async function loadBuilds(builds: ModuleBuilds | undefined): Promise<ModuleBuild
   return out;
 }
 
+/**
+ * A backend's version as a thread that measures and judges its results names it: its own, then the area oracle's
+ * (cad-oracle's AREA_ORACLE_ID), whose areas and records the results carry. A pool's workers and a backend run on the
+ * calling thread (oracleHere) name it alike, so the same input gives the same records either way.
+ */
+export function withOracleVersion(version: string): string {
+  return `${version}, area oracle ${AREA_ORACLE_ID}`;
+}
+
 /** A pool without a backend's info: it only runs jobs. */
 export const NO_BACKEND: TessellatorInfo = { name: 'none', version: '', license: '', formats: [],
   supportsFaceIds: false, supportsEdges: false, supportsCurves: false };
@@ -169,7 +178,7 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
           const ranAs = await init().then((m) => m.ranAs, () => undefined);
           if (ranAs) here[name] = ranAs;
         }
-        const info = { ...tess.info, version: `${tess.info.version}, area oracle ${AREA_ORACLE_ID}`,
+        const info = { ...tess.info, version: withOracleVersion(tess.info.version),
           builds: { ...tess.info.builds, ...here } };
         port.post({ type: 'ready', info, ...(ranAs ? { ranAs } : {}) }, []);
       } catch (e) {
@@ -186,7 +195,8 @@ export function serve(port: WorkerPort, modules: Record<string, Record<string, u
         const t0 = threadCpu?.();
         const output = await f(msg.input, (message, data) => port.post({ type: 'jobProgress', id, message,
           ...(data === undefined ? {} : { data }), ...(t0 === undefined ? {} : { cpuMs: threadCpu!() - t0 }) }, []));
-        port.post({ type: 'output', id, output }, outputBuffers(output));
+        const memory = tess?.memoryBytes?.();
+        port.post({ type: 'output', id, output, ...(memory === undefined ? {} : { memory }) }, outputBuffers(output));
       } catch (e) {
         port.post({ type: 'error', id, message: message(e), code: 'jobFailed', ...thrownOf(e) }, []);
       }

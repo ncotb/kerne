@@ -1,4 +1,4 @@
-// Export's "Copy as kerne-cli command": the kerne-cli convert command that makes the same file as the export the
+// Export's "Copy CLI command": the kerne-cli convert command that makes the same file as the export the
 // dialog asks for (the parity plan: exports are deterministic, so the same input, settings and appearance give the
 // same bytes on either side; the browser check's parity checks run it). Each option is given only where it differs
 // from kerne-cli's default, and only where kerne-cli takes it for the input's and the output's formats (it refuses
@@ -24,7 +24,7 @@ export interface CommandInput {
   meshing?: ExportMeshing;
   /** How the model was read and healed: its settings as loaded. */
   read: Pick<TessellationSettings, 'heal' | 'healFixes' | 'healFit' | 'dropDegenerate' | 'repairNestedEdges'
-    | 'creaseAngle'>;
+    | 'creaseAngle' | 'octNormals'>;
   /** A STEP file's text encoding as chosen; absent or `auto`: guessed, kerne-cli's default. */
   encoding?: string;
   /** tess-kerne's most triangles a face, where the page asks one (TessellationSettings.capCeiling). */
@@ -81,6 +81,8 @@ export function cliCommand(x: CommandInput): string[] {
     flag(kerne && m.minAngle !== DEFAULT_MIN_ANGLE_DEGREES, '--min-angle', String(m.minAngle));
     flag(kerne && m.keepFailing, '--keep-failing');
     flag(kerne && x.capCeiling !== undefined, '--cap-ceiling', String(x.capCeiling));
+    // (Thin meshes are kerne-cli's default too; its grid only under the rendering target.)
+    flag(m.quantizePositions === false && m.target === 'rendering', '--no-quantize-positions');
   }
   // How the file was read and healed.
   if (input.brep) {
@@ -96,6 +98,8 @@ export function cliCommand(x: CommandInput): string[] {
     flag(!h.repairNestedEdges, '--no-repair-nested-edges');
     flag(x.encoding !== undefined && x.encoding !== 'auto', '--encoding', x.encoding ?? '');
   }
+  // (One flag for the file's meshes as read and the B-rep's as meshed, as kerne-cli has it: off for either.)
+  flag(x.read.octNormals === false || !!m && input.brep && m.octNormals === false, '--no-oct-normals');
   flag(!x.read.dropDegenerate, '--no-drop-degenerate');
   flag(input.creases && x.read.creaseAngle !== DEFAULT_IMPORT_CHOICES.creaseAngle, '--crease-angle',
     String(x.read.creaseAngle));

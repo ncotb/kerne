@@ -106,7 +106,7 @@ test('our tree: a part placed twice takes its file mesh from its first placement
     children: [placement(0, 'first'), placement(5, 'second')], extras: { unit: 'millimetre', up: 'z' } };
   const { scene } = sceneFromTree(root, { frame: identity() });
   assert.equal(scene.parts.length, 1);
-  assert.deepEqual(Array.from(scene.parts[0]!.meshesFromFile![0]!.positions).slice(0, 3), [0, 0, 0]);
+  assert.deepEqual(Array.from(scene.parts[0]!.meshesFromFile![0]!.positions!).slice(0, 3), [0, 0, 0]);
 });
 
 test('our tree\'s node ids: kept where valid, else none (giveSceneIds numbers the node above the counter)', () => {

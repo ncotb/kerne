@@ -129,6 +129,8 @@ export interface OvershootOpts {
   shift?: number;
   tolE?: number;
   b?: 'line' | 'lens' | 'throughEnd';
+  reverse?: boolean;
+  qy?: number;
 }
 
 /**
@@ -146,17 +148,19 @@ export interface OvershootOpts {
  * 5 o and used by face 2 (id 2) with G1 (id 15) from W to U = (-5, -3 o) and G2 (id 16) from U back along y = -3 o to
  * (-3 o, -3 o) at V, tolerance 5 o, D's use's p-curve a segment over [0, 1] from (-4 o, -4 o) to W. `b`: 'lens', B
  * a parabola from A's end (-o, 0) crossing A at the origin, so the two end together; 'throughEnd', B the line x = -o
- * from (-o, -o) to Q = (-o, 10), through A's end.
+ * from (-o, -o) to Q = (-o, 10), through A's end. `reverse`: the loop C, B, A, each use reversed, so B comes before
+ * A at V (with `pcurve` 'none' only). `qy`: Q's y, B's far end (10; not with `b` 'lens').
  */
 export function overshoot(o: number,
-  { pcurve = 'none', extra = 'none', tolV = o, lift = 0, shift = 0, tolE = 1e-3, b: bKind = 'line' }:
+  { pcurve = 'none', extra = 'none', tolV = o, lift = 0, shift = 0, tolE = 1e-3, b: bKind = 'line', reverse = false,
+    qy = 10 }:
     OvershootOpts = {}):
   BrepData {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const V = b.addVertex({ point: [-o / 2, -o / 2, 0], tolerance: tolV, id: 21 });
   const qx = bKind === 'throughEnd' ? -o : 0;
-  const P0 = b.addVertex({ point: [10, 0, 0] }), Q = b.addVertex({ point: [qx, 10, 0] });
+  const P0 = b.addVertex({ point: [10, 0, 0] }), Q = b.addVertex({ point: [qx, qy, 0] });
   const line = (p: number[], d: number[]) => ({ kind: 'line' as const, point: p, direction: d, magnitude: 1 });
   const seg = (p: number[], q: number[], t = 1) => b.addCurve({ kind: 'bspline', degree: 1, knots: [0, t],
     multiplicities: [2, 2], poles: [p, q], closed: false, selfIntersect: false, form: 'unspecified' });
@@ -168,12 +172,12 @@ export function overshoot(o: number,
     selfIntersect: false, form: 'unspecified' }), start: V, end: Q, sameSense: true, range: [0, 1], tolerance: tolE,
     id: 12 })
     : b.addEdge({ curve: b.addCurve(line([qx, -o, lift], [0, 1, 0])), start: V, end: Q, sameSense: true,
-      range: [0, 10 + o], tolerance: tolE, id: 12 });
-  const lc = Math.hypot(10 - qx, 10);
-  const C = b.addEdge({ curve: b.addCurve(line([qx, 10, 0], [(10 - qx) / lc, -10 / lc, 0])), start: Q, end: P0,
+      range: [0, qy + o], tolerance: tolE, id: 12 });
+  const lc = Math.hypot(10 - qx, qy);
+  const C = b.addEdge({ curve: b.addCurve(line([qx, qy, 0], [(10 - qx) / lc, -qy / lc, 0])), start: Q, end: P0,
     sameSense: true, range: [0, lc], tolerance: 1e-3, id: 13 });
-  const use = (edge: number, pc: number) => ({ edge, orientation: 'forward' as const, ...(pc >= 0 ? { pcurve: pc }
-    : {}) });
+  const use = (edge: number, pc: number, rev = false) => ({ edge, orientation: rev ? 'reversed' as const
+    : 'forward' as const, ...(pc >= 0 ? { pcurve: pc } : {}) });
   const faces: { face: number; sense: boolean }[] = [];
   if (extra !== 'none') {
     const W = b.addVertex({ point: [-5, -5, 0] }), t = extra === 'tight' ? 0.3 * o : 5 * o;
@@ -195,7 +199,8 @@ export function overshoot(o: number,
     (10 + o) / Math.hypot(shift, 10 + o)])) : pcurve === 'own' ? seg([0, -o], [0, 10])
     : pcurve === 'snapped' ? seg([-o / 2, -o / 2], [0, 10], 10 + o) : -1;
   faces.unshift({ face: b.addFace({ surface: plane, sameSense: true, id: 1,
-    loops: [{ kind: 'edge', bound: 'outer', coedges: [use(A, pcA), use(B, pcB), use(C, -1)] }] }), sense: true });
+    loops: [{ kind: 'edge', bound: 'outer', coedges: reverse ? [use(C, -1, true), use(B, pcB, true), use(A, pcA, true)]
+      : [use(A, pcA), use(B, pcB), use(C, -1)] }] }), sense: true });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
     sense: true }] }) });
   return b.finish();
@@ -454,14 +459,15 @@ export type Pt = [number, number];
  * listed in reverse (so it chains as given, running the way the outer loop does); `bound`: the hole's bound; `gap`:
  * segment 12 ending `gap` short of (10, 10); `trimmedAgainst`: segment 11 a trim of a line from (10, 0) to (0, 0)
  * with sense .F. (trims 10 to 0), which runs (0, 0) to (10, 0) by Part 42; `outerInner`: the outer loop said inner
- * too.
+ * too. `uncertainty`: the part's (NaN: none stated).
  */
 export interface FaceOptions { turn?: number[]; order?: number[]; hole?: boolean; holeAll?: boolean;
-  bound?: 'inner' | 'unknown'; gap?: number; trimmedAgainst?: boolean; sense?: boolean; outerInner?: boolean }
+  bound?: 'inner' | 'unknown'; gap?: number; trimmedAgainst?: boolean; sense?: boolean; outerInner?: boolean;
+  uncertainty?: number }
 
 export function joinFace({ turn = [], order = [0, 1, 2, 3], hole = false, holeAll = false, bound = 'inner', gap = 0,
-  trimmedAgainst = false, sense = true, outerInner = false }: FaceOptions = {}): BrepData {
-  const b = new BrepBuilder({ uncertainty: 0.01 });
+  trimmedAgainst = false, sense = true, outerInner = false, uncertainty = 0.01 }: FaceOptions = {}): BrepData {
+  const b = new BrepBuilder(Number.isNaN(uncertainty) ? {} : { uncertainty });
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const seg = (p: Pt, q: Pt, id: number, against = false) => {
     const d = [q[0] - p[0], q[1] - p[1]], l = Math.hypot(d[0]!, d[1]!);
@@ -1090,4 +1096,41 @@ export function grid(n: number): BrepData {
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open', faces }),
     sense: true }] }) });
   return b.finish();
+}
+
+// surface.test.ts's.
+type P3 = [number, number, number];
+
+/**
+ * A model of bare B-spline surfaces, each a surface item (`poles[i][j]` per surface, u index i; ids 10, 20, ...),
+ * clamped with knots 0 and 1 (`round`'s knots in u where given, or in v with `inV`, for a direction of more than two
+ * poles); `b` a builder to add them to (the part's other rows already in it).
+ */
+export function bareSurfaces(surfaces: P3[][][], round?: { knots: number[]; mults: number[] }, inV = false,
+  b = new BrepBuilder({ uncertainty: 1e-4 })): BrepData {
+  const knots = (n: number, use: boolean) => round && use && n > 2 ? round
+    : { knots: [0, 1], mults: [n, n] };
+  surfaces.forEach((poles, k) => {
+    const u = knots(poles.length, !inV), v = knots(poles[0]!.length, inV);
+    const p = u === round ? round.mults[0]! - 1 : poles.length - 1;
+    const q = v === round ? round.mults[0]! - 1 : poles[0]!.length - 1;
+    b.addItem({ kind: 'surface', ref: b.addSurface({ kind: 'bspline', uDegree: p, vDegree: q, uKnots: u.knots,
+      vKnots: v.knots, uMultiplicities: u.mults, vMultiplicities: v.mults, poles, uClosed: null, vClosed: null,
+      selfIntersect: false, form: 'unspecified', id: 10 * (k + 1) }) });
+  });
+  return b.finish();
+}
+
+/**
+ * A spindle: four patches round the z axis from a nose pole N (0, 0, 2) to a tail pole T (0, 0, -2) through the ring
+ * (+/-1, 0, 0), (0, +/-1, 0), each patch quadratic in u (N, a ring point pair, T) and linear in v (from one ring point
+ * to the next). With `inward`, the ring runs clockwise seen from +z, so each patch's normal (u down, v round) faces
+ * the axis; else counter-clockwise, outward. With `jitter`, each patch's nose poles moved that far apart along x
+ * (within the tolerance: still a pole).
+ */
+export function spindle(inward: boolean, jitter = 0): P3[][][] {
+  const N: P3 = [0, 0, 2], T: P3 = [0, 0, -2];
+  const ring: P3[] = [[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]];
+  if (inward) ring.reverse();
+  return ring.map((r, k) => [[N, [jitter, 0, 2]], [r, ring[(k + 1) % 4]!], [T, T]]);
 }

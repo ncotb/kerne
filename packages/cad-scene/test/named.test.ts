@@ -6,7 +6,7 @@ import { coded, type DiagnosticCode, type DiagnosticData, idsNamed, type Named, 
 const of = (kind: NamedKind) => (...ids: number[]): Named[] => ids.map((id) => ({ kind, id }));
 const face = of('face'), edge = of('edge'), vertex = of('vertex'), shell = of('shell'), curve = of('curve'),
   body = of('body');
-const coedge = of('coedge'), point = of('point'), entity = of('entity'), loop = of('loop');
+const coedge = of('coedge'), point = of('point'), entity = of('entity'), loop = of('loop'), surface = of('surface');
 const row = (id: number, r = 0) => ({ id, row: r });
 const ce = (c: number, e: number) => ({ coedge: c, edge: e });
 const target = { name: 'rendering', minAngle: 10 };
@@ -36,6 +36,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     face(3, 9)]],
   'kerne.splitsDropped': [[{ faces: [{ face: 6, count: 1 }] }, face(6)]],
   'kerne.sampled': [[{ faces: [1] }, face(1)]],
+  'kerne.byInversion': [[{ faces: [{ face: 2, triangles: 3 }, { face: 9, triangles: 1 }] }, face(2, 9)]],
   'kerne.fanned': [[{ faces: [4, 7] }, face(4, 7)]],
   'kerne.stripped': [[{ faces: [{ face: 8, width: 0.1 }] }, face(8)]],
   'kerne.curled': [[{ faces: [5] }, face(5)]],
@@ -46,6 +47,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'kerne.tangles': [[{ tangles: [{ edge: 7, lo: 0, hi: 1, reach: 0, faces: [1, 2] }] }, [...edge(7), ...face(1, 2)]]],
   'kerne.folded': [[{ folds: 2, faces: [1] }, face(1)]],
   'kerne.holesOnly': [[{ faces: [6] }, face(6)]],
+  'kerne.segmentCut': [[{ faces: [4, 8], disagreements: [0, 2] }, face(4, 8)]],
   'kerne.againstSense': [[{ faces: [0, 3] }, face(3)]],
   'mesh.openEdges': [[{ count: 2, edges: [4, 5] }, edge(4, 5)], [{ count: 2 }, []]],
   'mesh.notManifold': [[{ open: 0, misoriented: 1, nonManifold: 1, vertices: 0, faces: [2, 3],
@@ -66,6 +68,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'mesh.measuresReplaced': [[{ count: 2, beyond: 1 }, []]],
   'mesh.wiresMissing': [[{ curves: [5], points: [6], backend: 'b' }, [...curve(5), ...point(6)]]],
   'mesh.partFailed': [[{ backend: 'b', kind: 'k', reason: 'r' }, []]],
+  'mesh.timeLimitRaised': [[{ backend: 'b', fromMs: 1, toMs: 2, cpu: true, expected: 3, msPerTriangle: 1 }, []]],
   'build.warning': [[{ builder: 'b', kind: 'k', ids: [31, 32], reason: 'r' }, entity(31, 32)]],
   'mesh.outlineFailed': [[{ error: 'x' }, []]],
   'tessellation.failed': [[{ error: 'x', errorCode: 'cpuTimeout', timeoutMs: 5 }, []]],
@@ -143,6 +146,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
     [...edge(26), ...face(27)]]],
   'heal.poleEdgeDrop': [[{ dropped: [{ edge: 34, length: 0 }], vertices: 1, removed: [35] },
     [...edge(34), ...face(35)]]],
+  'heal.surfaceFace': [[{ surfaces: [36, 37], faces: [38, 39] }, [...surface(36, 37), ...face(38, 39)]]],
   'heal.loopsSettled': [[{ turned: [row(28)], reversed: [row(29)], alone: [row(30)] }, face(28, 29, 30)]],
   'heal.loopsLeft': [[{ faces: [row(31)] }, face(31)]],
   'heal.boundsCapped': [[{ passes: 8, faces: [row(32)] }, face(32)]],
@@ -187,10 +191,12 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'heal.pcurvesKeptSmall': [[{ count: 1, small: 0, why: 'notNearer', examples: [ce(46, 47)] },
     [...coedge(46), ...edge(47)]]],
   'heal.tolerancesGrownSmall': [[{ growths: [{ kind: 'edge', id: 49, start: 0.1, grown: 0.2, fixes: ['f'],
-    error: false }, { kind: 'vertex', id: 50, start: 0.1, grown: 0.3, fixes: ['f'], error: false }], within: 1,
+    startFrom: 'own', error: false }, { kind: 'vertex', id: 50, start: 0.1, grown: 0.3, fixes: ['f'],
+    startFrom: 'own', error: false }], within: 1,
   factor: 1.5, growers: ['f'] }, [...edge(49), ...vertex(50)]]],
-  'heal.tolerancesGrown': [[{ growths: [{ kind: 'vertex', id: 50, start: 0.1, grown: 3, fixes: ['f'], error: true }],
-    factor: 1.5, errorRatio: 10, sizeShare: 0.1, size: 10, growers: ['f'] }, vertex(50)]],
+  'heal.tolerancesGrown': [[{ growths: [{ kind: 'vertex', id: 50, start: 0.1, grown: 3, fixes: ['f'],
+    startFrom: 'own', error: true }],
+    factor: 1.5, errorRatio: 10, sizeShare: 0.1, size: 10, gapFloor: 1, growers: ['f'] }, vertex(50)]],
   'heal.failed': [[{ error: 'x' }, []], [{ timeoutMs: 5, cpu: true }, []]],
   'import.danglingRefs': [[{ ids: [60, 61] }, entity(60, 61)]],
   'import.noLengthUnit': [[{}, []]],

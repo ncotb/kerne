@@ -5,7 +5,8 @@
 
 import { openBrep } from '@ncotb/cad-brep';
 import type { EdgeKind, TessellationRequest, TessellationResult, Tessellator, TessellatorInfo } from '@ncotb/cad-scene';
-import { BackendError, coded, type Diagnostic, edgeAngle, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, coded, type Diagnostic, edgeAngle, oracleMeasures, sha256, workerProcessRss }
+  from '@ncotb/cad-scene';
 import { builderWarnings, meshDiagnostics, partFailed } from './builder.ts';
 import { type BudgetPlan, DEFAULT_MEMORY_BUDGET, planBudget, surfaceKinds } from './budget.ts';
 
@@ -96,7 +97,11 @@ export interface SmlibCore {
   diag(): string;
   /** Frees the last result. */
   free(): void;
-  /** The memory the build holds, in bytes: the module's linear memory; 0 for the native binding, which holds none. */
+  /**
+   * The memory the build holds, in bytes: the module's linear memory; for the native binding the process's resident
+   * memory in a kerne-workers worker process (cad-scene's workerProcessRss: its allocator keeps a large part's memory),
+   * else 0.
+   */
   memoryBytes(): number;
 }
 
@@ -355,7 +360,7 @@ export class SmlibTessellator implements Tessellator {
         this.nativeUnavailable = coded('warning', 'smlib.nativeUnavailable', { kind: 'apiVersion', file: name,
           reason: '' });
       } else {
-        this.m = { ...b, memoryBytes: () => 0 };
+        this.m = { ...b, memoryBytes: workerProcessRss };
         this.ranAs = 'native';
         this.info.builds = { [this.info.name]: 'native' };
         const os = (globalThis as { process?: { getBuiltinModule?: (id: string) => unknown } }).process

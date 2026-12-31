@@ -505,6 +505,38 @@ PcurvePiece joinPieces(const std::vector<PcurvePiece>& ps) {
 
 } // namespace
 
+Splice chooseSplice(const std::vector<double>& newDepth, const std::vector<double>& newOff,
+  const std::vector<double>& oldDepth, const std::vector<double>& oldOff,
+  const std::function<double(size_t, size_t)>& jump, double tol) {
+  const size_t n = newDepth.size(), m = oldDepth.size();
+  // The old nodes' worst from each on, kept from the far end.
+  std::vector<double> beyond(m + 1, 0);
+  for (size_t j = m; j-- > 0;) beyond[j] = std::max(beyond[j + 1], oldOff[j]);
+  std::vector<double> cost(n), jumps(n), here(n);
+  std::vector<size_t> from(n);
+  double run = 0, least = kInf;
+  size_t j = 0;
+  for (size_t k = 0; k < n; k++) {
+    run = std::max(run, newOff[k]);
+    while (j < m && !(oldDepth[j] > newDepth[k])) j++;
+    from[k] = j;
+    jumps[k] = j < m ? jump(k, j) : 0;
+    here[k] = std::max(run, jumps[k]);
+    cost[k] = std::max(here[k], beyond[j]);
+    least = std::min(least, cost[k]);
+  }
+  Splice s;
+  s.at = n;
+  for (size_t k = 0; k < n; k++)
+    if (cost[k] <= least + tol && (s.at == n || jumps[k] < jumps[s.at])) s.at = k;
+  if (s.at == n) return s;
+  s.from = from[s.at];
+  double replaced = 0;
+  for (size_t q = 0; q < s.from; q++) replaced = std::max(replaced, oldOff[q]);
+  s.keep = here[s.at] + tol < replaced;
+  return s;
+}
+
 void trace(const Job& job, Pcurve& out) {
   out.method = PcurveMethod::traced;
   const Range r = job.r;
@@ -692,6 +724,64 @@ void trace(const Job& job, Pcurve& out) {
       Node& end = sg.known.t == sg.t.lo ? sg.nodes.front() : sg.nodes.back();
       if (end.t == sg.known.t && norm(pointOf(job.s, end.uv) - pointOf(job.s, sg.known.uv)) <= job.tol)
         end.uv = sg.known.uv;
+    }
+  }
+  // A segment's end at the curve's end that isn't a foot at all: the curve's offset from it mostly along the surface
+  // (more than half of it, and more than 4 tol), where its vertex's one foot is nearer the curve by more than tol.
+  // Beside a direction the parameterization nearly collapses the distance is all but flat along it, so a march's
+  // Newton settles short of the foot and its nodes drift along it (bug26451 #77404: 0.072 off at its end, against
+  // 4e-6 at its vertex's foot). A genuine second branch (a trough's far side) ends at a foot, its offset along the
+  // normal, and is kept. The segment is marched again from the vertex's foot and spliced into its nodes where that
+  // brings them nearer the curve.
+  auto offFoot = [&](const Node& n) {
+    SurfacePoint q;
+    if (job.s.eval(n.uv.x, n.uv.y, 1, q) != Status::ok) return false;
+    const Vec3 nrm = cross(q.du, q.dv);
+    const double len = norm(nrm);
+    if (!(len > 0)) return false;
+    const Vec3 off = curveAt(job.c, n.t) - q.p, along = off - (dot(off, nrm) / (len * len)) * nrm;
+    return norm(along) > 4 * job.tol && norm(along) > 0.5 * norm(off);
+  };
+
+  for (Segment& sg : segs) {
+    if (!sg.ok || !job.ends) continue;
+    for (int side = 0; side < 2; side++) {
+      const bool start = side == 0;
+      if (start ? (sg.t.lo != r.lo || sg.poleLo) : (sg.t.hi != r.hi || sg.poleHi)) continue;
+      const Node& end = start ? sg.nodes.front() : sg.nodes.back();
+      Vec2 foot;
+      if (!searched(start, foot) || !offFoot(end)) continue;
+      const Vec3 c = curveAt(job.c, end.t);
+      if (!(norm(pointOf(job.s, foot) - c) < norm(pointOf(job.s, end.uv) - c) - job.tol)) continue;
+      Segment alt{sg.t, sg.poleLo, sg.poleHi, {}, false, Node{NAN, {}, {}}};
+      std::vector<double> fl;
+      Stop sb, sf;
+      if (!marchFrom(alt, Node{end.t, foot, {}}, fl, sb, sf)) continue;
+      // The splice (chooseSplice): the new march's nodes from this end, then the old nodes beyond. The two branches
+      // need never meet: the vertex's can end at a fold short of the traced one (bug26451 #77406, 8e-4 off at its
+      // vertex against 0.027).
+      const size_t n = alt.nodes.size(), m = sg.nodes.size();
+      auto newAt = [&](size_t k) -> const Node& { return alt.nodes[start ? k : n - 1 - k]; };
+      auto oldAt = [&](size_t j) -> const Node& { return sg.nodes[start ? j : m - 1 - j]; };
+      auto off = [&](Vec2 uv, double t) { return norm(pointOf(job.s, uv) - curveAt(job.c, t)); };
+      std::vector<double> newDepth(n), newOff(n), oldDepth(m), oldOff(m);
+      for (size_t k = 0; k < n; k++)
+        newDepth[k] = start ? newAt(k).t : -newAt(k).t, newOff[k] = off(newAt(k).uv, newAt(k).t);
+      for (size_t j = 0; j < m; j++)
+        oldDepth[j] = start ? oldAt(j).t : -oldAt(j).t, oldOff[j] = off(oldAt(j).uv, oldAt(j).t);
+      const Splice sp = chooseSplice(newDepth, newOff, oldDepth, oldOff, [&](size_t k, size_t j) {
+        return off(0.5 * (newAt(k).uv + oldAt(j).uv), 0.5 * (newAt(k).t + oldAt(j).t));
+      }, job.tol);
+      if (!sp.keep || sp.at + 1 + (m - sp.from) < 2) continue;
+      std::vector<Node> joined;
+      std::vector<double> joinedFolds;
+      const double ta = newAt(sp.at).t;
+      for (double t : fl)
+        if (start ? t <= ta : t >= ta) joinedFolds.push_back(t);
+      for (size_t k = 0; k <= sp.at; k++) joined.push_back(newAt(k));
+      for (size_t q = sp.from; q < m; q++) joined.push_back(oldAt(q));
+      if (!start) std::reverse(joined.begin(), joined.end());
+      sg.nodes = std::move(joined), folds.insert(folds.end(), joinedFolds.begin(), joinedFolds.end());
     }
   }
   if (!allOk) {

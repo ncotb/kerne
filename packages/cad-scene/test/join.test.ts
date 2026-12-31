@@ -79,6 +79,46 @@ test('join: a T-junction (one face with a point of its own along a side) split i
   assert.deepEqual([checkSplitOf(jt), topologyProblems(jt)], [[], { by: 'topology', problems: [] }]);
 });
 
+test('join: by topology, the points already at a joined edge\'s points made one with the other side\'s there, '
+  + 'moved or not; points elsewhere left apart', () => {
+  // Face 21 with a point of its own along one side (only that side open), its vertices in classes of their own (as a
+  // fallback's face composed into a primary's mesh): its corners coincide with its neighbours' but aren't one. Each
+  // side tried: the vertex numbered 0 (face 21's corner 0) on the joined side, then off it.
+  for (const corner of [0, 2]) {
+    const side = edgesOf(d, 21)[corner]!;
+    const q = quads(d), r = withPoint(q, 21, corner);
+    const f21 = q.faces.find((f) => f.entityId === 21)!, base = q.indices[f21.start]!;
+    const own = new Set([base, base + 1, base + 2, base + 3, r.positions.length / 3 - 1]);
+    const n = r.positions.length / 3, pos = (v: number) => Array.from(r.positions.subarray(3 * v, 3 * v + 3)).join();
+    const splitOf = new Uint32Array(n);
+    for (let v = 0; v < n; v++) {
+      splitOf[v] = v;
+      if (own.has(v)) continue;
+      for (let w = 0; w < v; w++) if (!own.has(w) && pos(w) === pos(v)) { splitOf[v] = w; break; }
+    }
+    const rt: TessellationResult = { ...r, splitOf, splitOfBy: 'topology' };
+    assert.deepEqual(checkSplitOf(rt), []);
+    const j = joinEdges(d, rt, D);
+    assert.deepEqual([j.joined, j.open], [[side], []]);
+    const s = j.result.splitOf!;
+    // The classes of the vertices at a vertex's position.
+    const at = (v: number) => {
+      const out = new Set<number>();
+      for (let w = 0; w < j.result.positions.length / 3; w++) {
+        if (Array.from(j.result.positions.subarray(3 * w, 3 * w + 3)).join() === pos(v)) out.add(s[w]!);
+      }
+      return out;
+    };
+    // The side's ends (face 21's corners `corner` and the next, never moved: already on the polyline) one class each
+    // with every face's there; the point along the side one with the neighbour's copies of it.
+    const c = (k: number) => base + (corner + k) % 4;
+    assert.deepEqual([at(c(0)).size, at(c(1)).size, at(n - 1).size], [1, 1, 1], `side ${corner}`);
+    // Face 21's other corners, on edges not joined, still apart from their neighbours'.
+    assert.deepEqual([at(c(2)).size, at(c(3)).size], [2, 2], `side ${corner}`);
+    assert.deepEqual(checkSplitOf(j.result), []);
+  }
+});
+
 test('join: a face split along two of its edges in one call (its triangles found again after the first split)',
   () => {
   // Every face n and two of its sides, each other face along them with a point of its own on it: n split twice (in

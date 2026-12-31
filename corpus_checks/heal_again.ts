@@ -204,6 +204,7 @@ function plantedFacing(a: BrepAnalysis): BrepAnalysis | undefined {
   return b;
 }
 
+// (No pools declared: it starts no worker pool; healing runs in the child itself.)
 export const check: FileCheck<undefined, Result> = {
   async setup({ args }) {
     maxMB = Number(args[1] ?? 1000);

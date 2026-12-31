@@ -75,6 +75,11 @@ const WORDS: { [C in keyof KerneDiagnosticData]: [KerneDiagnosticData[C], string
     + 'dropped (no edge\'s, crease\'s or ring\'s segment): #2 (3), #6 (1)']],
   'kerne.sampled': [[{ faces: [1, 2] }, '2 faces meshed with their deviation from the surface sampled, not bounded '
     + '(their surfaces\' derivative bounds not yet tight)']],
+  'kerne.byInversion': [[{ faces: [{ face: 5, triangles: 1234 }] }, '1 face with triangles accepted by their '
+    + 'distance from the surface by inversion, their deviation\'s sample or bound past the deflection: #5 (1,234)'],
+  [{ faces: [{ face: 2, triangles: 3 }, { face: 9, triangles: 10 }] }, '2 faces with triangles accepted by their '
+    + 'distance from the surface by inversion, their deviation\'s sample or bound past the deflection: #2 (3), '
+    + '#9 (10)']],
   'kerne.fanned': [[{ faces: [4, 7] }, '2 faces smaller than the part\'s tolerance fanned from their boundary\'s '
     + 'samples, not meshed, their triangles not judged (fanUnderTolerance): #4, #7']],
   'kerne.stripped': [[{ faces: [{ face: 4, width: 0.000123 }] }, '1 faces narrower than the part\'s tolerance zipped '
@@ -115,6 +120,13 @@ const WORDS: { [C in keyof KerneDiagnosticData]: [KerneDiagnosticData[C], string
     [{ faces: [6] }, '1 faces bounded by holes only, meshed as their surface\'s natural extent less them: faces 6'],
     [{ faces: eleven }, '11 faces bounded by holes only, meshed as their surface\'s natural extent less them: faces '
       + '1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...'],
+  ],
+  'kerne.segmentCut': [
+    [{ faces: [4, 8], disagreements: [0, 0] }, '2 faces whose winding loops no line crosses once each, cut along an '
+      + 'iso-line\'s span between two adjacent crossings: faces 4, 8'],
+    [{ faces: [4, 8], disagreements: [0, 3] }, '2 faces whose winding loops no line crosses once each, cut along an '
+      + 'iso-line\'s span between two adjacent crossings: faces 4, 8; the tests of the face between them disagreed in '
+      + 'faces 8'],
   ],
   'kerne.againstSense': [[{ faces: [0, 3] }, '2 faces with a loop against the face\'s sense (a seam use\'s side, or '
     + 'a jump along a pole line, by the face\'s sense contradicts its loop: cad-geom\'s loopSense), meshed as the '

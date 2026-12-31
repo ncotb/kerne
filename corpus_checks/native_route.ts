@@ -40,7 +40,7 @@ import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  native_route: { args: FULL, env: { CHILDREN: '2' } },
+  native_route: { args: FULL },
 };
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -274,6 +274,7 @@ async function mesh(req: TessellationRequest):
 }
 
 export const check: FileCheck<undefined, Result> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
     pool = new PooledTessellator(new KernePool({ ...poolBuilds(),

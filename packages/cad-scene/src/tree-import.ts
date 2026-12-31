@@ -289,7 +289,7 @@ function triangles(meshes: TreeMesh[]): { mesh: Mesh; faceMaterial: Map<number, 
   const known = faces.some((f) => f.source !== null);
   const mesh: Mesh = { origin: [0, 0, 0], positions, indices: Uint32Array.from(indices), faces: known ? faces : [] };
   if (normals) mesh.normals = normals;
-  Object.assign(mesh, joinedClasses(meshes, mesh));
+  Object.assign(mesh, joinedClasses(meshes, { positions, indices: mesh.indices as Uint32Array }));
   return { mesh, faceMaterial, groups };
 }
 
@@ -297,7 +297,8 @@ function triangles(meshes: TreeMesh[]): { mesh: Mesh; faceMaterial: Map<number, 
  * The classes of meshes laid end to end in `mesh` (their vertices in order, as triangles() and a node of several
  * foreign meshes lay them): where every one's file says (splitConcat).
  */
-function joinedClasses(meshes: TreeMesh[], mesh: Mesh): Pick<Mesh, 'splitOf' | 'splitOfBy'> {
+function joinedClasses(meshes: TreeMesh[], mesh: { positions: Float32Array; indices: Uint32Array }):
+  Pick<Mesh, 'splitOf' | 'splitOfBy'> {
   return splitConcat(meshes.map((m) => ({ ...m.splitOf ? { splitOf: m.splitOf } : {},
     ...m.splitOfBy ? { splitOfBy: m.splitOfBy } : {}, vertices: m.positions.length / 3,
     ...m.vertexSource !== undefined ? { source: m.vertexSource } : {} })), mesh.positions,
@@ -580,7 +581,7 @@ function fromOthers(root: TreeNode, b: Builder, ourLayout: boolean, frame: Mat4,
         }
         mesh = { origin: [0, 0, 0], positions: pos, indices: ix, faces };
         if (nor) mesh.normals = nor;
-        Object.assign(mesh, joinedClasses(tris, mesh));
+        Object.assign(mesh, joinedClasses(tris, { positions: pos, indices: ix }));
       }
       if (edges.length && mesh.indices.length) Object.assign(mesh, edgesOf(edges));
       const placed = (list: { m: TreeMesh; matrix: Mat4 }[], pairs: boolean): number[] => list.flatMap(({ m,

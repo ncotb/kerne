@@ -44,6 +44,19 @@ test('the worst over the faces written, measured or bounded, angles in radians; 
   assert.deepEqual(measuredAccuracy(m), { chordal: 0.3, angular: 30 * DEG, maximumEdge: 2 });
 });
 
+test('a quantized mesh: the grid\'s error added to the chordal deviation, measured before the grid', () => {
+  const m = mesh();
+  m.tessParams = { ...params, positionStep: 0.02 };
+  const error = Math.sqrt(3) / 2 * 0.02;
+  assert.deepEqual(measuredAccuracy(m), { chordal: 0.07 + error, angular: 20 * DEG, maximumEdge: 1.5 });
+  // The faces' and edges' distances 0: the grid's error alone.
+  rec(m).maxSurfaceDeflectionMillimeters.fill(0), rec(m).edges!.maxEdgeDeflectionMillimeters.fill(0);
+  assert.deepEqual(measuredAccuracy(m), { chordal: error, angular: 20 * DEG, maximumEdge: 1.5 });
+  // Not proven: still not stated.
+  rec(m).deflectionCheck[0] = CHECK.sampled;
+  assert.deepEqual(measuredAccuracy(m), { angular: 20 * DEG, maximumEdge: 1.5 });
+});
+
 test('a value not proven on one face written: that parameter not stated, the others still', () => {
   for (const code of [CHECK.sampled, CHECK.unmeasured, CHECK.unmeasurable, CHECK.notApplicable]) {
     const m = mesh();

@@ -18,7 +18,7 @@
 // Prints the 3MF sizes and the export and read times. Usage:
 //   node corpus_checks/threemf_corpus.ts [file-list.txt] [max MB, default 1000]  (progress on standard error)
 import fs from 'node:fs';
-import { meshDeflections, exportView, identity, multiply, scaling, tessellateScene, type ExportNode,
+import { floatPositions, meshDeflections, exportView, identity, multiply, scaling, tessellateScene, type ExportNode,
   type Mat4 } from '../packages/cad-scene/src/index.ts';
 import { modelUnit, threemf } from '../packages/3mf-export/src/index.ts';
 import { OBJECT_TYPE, read3mf, type Read3mf } from '../packages/3mf-export/test/read3mf.ts';
@@ -71,7 +71,7 @@ function volume(p: number[], t: number[]): number {
   return v;
 }
 /** A mesh's triangles (as vertex triples) that welding by exact position leaves non-degenerate. */
-function nonDegenerate(p: Float32Array, indices: Uint32Array): [number, number, number][] {
+function nonDegenerate(p: Float32Array, indices: Uint16Array | Uint32Array): [number, number, number][] {
   const out: [number, number, number][] = [];
   const same = (a: number, b: number) => p[3 * a]! === p[3 * b]! && p[3 * a + 1]! === p[3 * b + 1]! && p[
     3 * a + 2]! === p[3 * b + 2]!;
@@ -83,6 +83,7 @@ function nonDegenerate(p: Float32Array, indices: Uint32Array): [number, number, 
 }
 
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
@@ -162,7 +163,7 @@ export const check: FileCheck<undefined, Tallies> = {
     let k = 0;
     for (const e of expected) {
       const look = view.looks[e.look]!;
-      if (!nonDegenerate(look.mesh.positions, look.indices).length) continue;
+      if (!nonDegenerate(floatPositions(look.mesh), look.indices).length) continue;
       const item = items[k++];
       if (!item) { problem(`${items.length} items, expected more`); break; }
       totals.items++;
@@ -200,7 +201,7 @@ export const check: FileCheck<undefined, Tallies> = {
       if ((m.type === OBJECT_TYPE.model) !== solid) problem(
         `object ${id} (part ${look.part}): type ${m.type}, lib3mf's manifold check ${m.manifold}, volume `
         + `${volume(m.positions, m.triangles)}`);
-      const p = look.mesh.positions;
+      const p = floatPositions(look.mesh);
       let t = 0;
       for (const g of look.groups) {
         const material = g.material === undefined ? undefined : scene.materials[g.material];

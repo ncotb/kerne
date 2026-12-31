@@ -30,7 +30,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 
 ## Usage
 
-`importStl(bytes, { name, unit, up, creaseAngle, dropDegenerate })` returns the scene and its diagnostics, as the other importers do.
+`importStl(bytes, { name, unit, up, creaseAngle, dropDegenerate, octNormals })` returns the scene and its diagnostics, as the other importers do.
 
 ```ts
 import fs from 'node:fs';

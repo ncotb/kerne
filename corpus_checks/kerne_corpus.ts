@@ -30,7 +30,7 @@ import { modelFaceArea, trusted } from './area_oracle.ts';
 import { failedCauses, thrownClass } from './kerne_causes.ts';
 import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantVerdict, shortName } from './corpus.ts';
 import { backendOptions, poolBuilds } from './run_as.ts';
-import { addInto, division, runFiles, type FileCheck } from './runner.ts';
+import { addInto, runFiles, type FileCheck } from './runner.ts';
 
 const EXAMPLES = 4;
 /** Triangles sampled per face for the deflection, evenly through its range. */
@@ -205,10 +205,15 @@ const fresh = () => ({
 type Tallies = ReturnType<typeof fresh>;
 const bump = (m: Map<string, number>, k: string, n = 1) => m.set(k, (m.get(k) ?? 0) + n);
 
+/** Each backend's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersEach = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => (['tess-kerne', 'kerne-occt'] as const).map((backend) => ({ backend,
+    workers: workersEach(meshWorkers) })),
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+    const workers = workersEach(meshWorkers);
     const pool = (pkg: string, cls: string) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls, ...backendOptions(pkg) },
       workers }));
@@ -381,12 +386,11 @@ if (import.meta.main) {
   console.log(await checkHeader(undefined, { backends: ['tess-kerne', 'kerne-occt'] }));
   maxBytes = Number(process.argv[3] ?? 1000) * 1e6;
   const all = fresh();
-  const { children, meshWorkers } = division();
-  const perBackend = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
   const rows: string[] = [];
   const ratios: { file: string; tris: number; ms: number; b: Tallies['both'] }[] = [];
   const t0 = performance.now();
-  await runFiles(import.meta.url, check, corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
+  const { children, meshWorkers } = await runFiles(import.meta.url, check,
+    corpusFiles(process.argv[2]).map((f) => ({ path: f, job: undefined })),
     process.argv.slice(2), (f, out) => {
       if ('error' in out) { rows.push(`${shortName(f)}: failed: ${out.error.split('\n')[0]}`); return; }
       const r = out.result;
@@ -457,7 +461,8 @@ if (import.meta.main) {
     + `the deflection ${P.withinMesh}, past it ${P.pastTight}, by inversion ${P.byInversion}`);
   console.log(`  our warnings: ${[...T.warnings].map(([k, n]) => `${n} x ${k} ("${T.warningWords.get(k)}")`).join('; ')
     || 'none'}`);
-  console.log(`  ${((performance.now() - t0) / 1000).toFixed(0)} s, ${children || 1} processes x ${perBackend} workers `
+  console.log(`  ${((performance.now() - t0) / 1000).toFixed(0)} s, ${children || 1} processes x `
+    + `${workersEach(meshWorkers)} workers `
     + 'per backend');
   console.log();
   for (const [k, t] of [...T.tally].sort((x, y) => y[1].n - x[1].n)) console.log(

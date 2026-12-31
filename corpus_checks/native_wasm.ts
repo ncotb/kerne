@@ -40,7 +40,7 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { DEFAULT_MEMORY_BUDGET, surfaceKinds } from '../packages/kerne-smlib/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { checkHeader, corpusFiles, errorKey, plantVerdict, shortName } from './corpus.ts';
-import { addInto, division, importProgress, runFiles, type FileCheck } from './runner.ts';
+import { addInto, importProgress, runFiles, type FileCheck } from './runner.ts';
 import { FULL, logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 import { poolBuilds } from './run_as.ts';
 
@@ -55,12 +55,10 @@ export interface Problem { file: string; part: number | undefined; kind: Problem
 export interface Known { file: string; part: number; kind: ProblemKind; why: string }
 
 const GKV = 'gkv311-opencascade-dataset/step/';
-const K1 = 'one face in error natively and meshed only as WebAssembly in the k1 UG translations of one model '
-  + '(cause not investigated)';
-const WASM_ERR = 'a face in error as WebAssembly only (cause not investigated)';
+const K1 = 'one face in error natively only in the k1 UG translations of one model (cause not investigated)';
 const TIPS = 'bug30790: OCCT on this file tips either way, faces in error by one build and meshed by the other';
-const k1 = (file: string, face: string): Known[] => [{ file: GKV + file, part: 11, kind: 'errorNativeOnly',
-  why: `${K1}: #${face}` }, { file: GKV + file, part: 11, kind: 'meshedWasmOnly', why: `${K1}: #${face}` }];
+const k1 = (file: string, face: string): Known => ({ file: GKV + file, part: 11, kind: 'errorNativeOnly',
+  why: `${K1}: #${face}` });
 const tips = (part: number, ...kinds: ProblemKind[]): Known[] => kinds.map((kind) => ({ file: `${GKV}bug30790.step`,
   part, kind, why: TIPS }));
 
@@ -70,16 +68,8 @@ const tips = (part: number, ...kinds: ProblemKind[]): Known[] => kinds.map((kind
  */
 export const KNOWN: Record<'kerne' | 'smlib' | 'occt', readonly Known[]> = {
   kerne: [],
-  smlib: [...k1('trj4_k1_top-ug-214.stp', '128'), ...k1('trj5_k1-ug-214.stp', '128'),
-    ...k1('trj6_k1-ug-214.stp', '519'), ...k1('trj7_k1-ug-214.stp', '517'), ...k1('trj8_k1-ug-214.stp', '517'),
-    { file: `${GKV}OCC5099.stp`, part: 14343, kind: 'errorWasmOnly', why: `${WASM_ERR}: #22328, #22788` },
-    { file: `${GKV}OCC5099.stp`, part: 14343, kind: 'meshedNativeOnly', why: `${WASM_ERR}: #22328, #22788` },
-    { file: `${GKV}trj4_s1-ec-214.stp`, part: 2017, kind: 'errorWasmOnly', why: `${WASM_ERR}: #2507` },
-    { file: `${GKV}trj3_s1-ec-203.stp`, part: 1258, kind: 'errorWasmOnly', why: `${WASM_ERR}: #1461` },
-    { file: `${GKV}trj3_s1-ec-214.stp`, part: 1132, kind: 'errorWasmOnly', why: `${WASM_ERR}: #1335` },
-    { file: `${GKV}bug24055_8MTF-75LS05.step`, part: 93397, kind: 'errorWasmOnly', why: `${WASM_ERR}: #9652` },
-    { file: `${GKV}as1_motor.step`, part: 6322, kind: 'wasmOnlyFailed', why: 'meshed natively (3.3 million '
-      + 'triangles, about 8 GB), out of memory as WebAssembly (its 4 GB)' }],
+  smlib: [k1('trj4_k1_top-ug-214.stp', '128'), k1('trj5_k1-ug-214.stp', '128'), k1('trj6_k1-ug-214.stp', '519'),
+    k1('trj7_k1-ug-214.stp', '517'), k1('trj8_k1-ug-214.stp', '517')],
   occt: [...tips(2448, 'errorNativeOnly', 'meshedWasmOnly'), ...tips(2445, 'meshedNativeOnly', 'errorWasmOnly'),
     ...tips(2439, 'errorNativeOnly', 'meshedWasmOnly'), ...tips(2421, 'meshedNativeOnly', 'errorWasmOnly'),
     ...tips(2418, 'meshedNativeOnly', 'errorWasmOnly'),
@@ -340,10 +330,18 @@ const fresh = () => ({
 });
 type Tallies = ReturnType<typeof fresh>;
 
+/** Each build's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersEach = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+
 export const check: FileCheck<undefined, Tallies> = {
+  // (Each build's pool asks its build; SMLib's check counts with tess-kerne's WebAssembly build beside them.)
+  pools: (meshWorkers) => [...BUILDS.map((runAs) => ({ backend: PKG, options: { runAs },
+    workers: workersEach(meshWorkers) })),
+    ...(BACKEND === 'smlib' ? [{ backend: 'tess-kerne' as const, options: { runAs: 'wasm' as const },
+      workers: workersEach(meshWorkers) }] : [])],
   async setup({ meshWorkers, args }) {
     maxBytes = Number(args[1] ?? 1000) * 1e6;
-    const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+    const workers = workersEach(meshWorkers);
     const pool = (runAs: Build) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${PKG}/src/index.ts`), export: CLS, options: { runAs } },
       workers, cpuTimeoutMs: MESH_CPU_MS, timeoutMs: MESH_WALL_MS }));
@@ -473,10 +471,10 @@ if (import.meta.main) {
   console.log(await checkHeader(`${PKG}: native against WebAssembly (each pool asks its build: runAs)`));
   maxBytes = Number(argv[1] ?? 1000) * 1e6;
   const all = fresh();
-  const { children, meshWorkers } = division();
   const t0 = performance.now();
   const failedFiles: string[] = [];
-  await runFiles(import.meta.url, check, corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })), argv,
+  const { children, meshWorkers } = await runFiles(import.meta.url, check,
+    corpusFiles(argv[0]).map((f) => ({ path: f, job: undefined })), argv,
     (f, out) => {
       if ('error' in out) { failedFiles.push(`${shortName(f)}: ${out.error.split('\n')[0]}`); return; }
       const r = out.result;
@@ -489,7 +487,7 @@ if (import.meta.main) {
       const { tally: _t, ...rest } = r;
       addInto(all, rest);
     });
-  const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 2)));
+  const workers = workersEach(meshWorkers);
   console.log(`${all.files} files (${all.skippedBig} over the size limit), ${children} at once, ${workers} workers `
     + `per build in each, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
   console.log(`parts ${all.parts}: the same bytes ${all.kinds.sameBytes}, the same triangles (positions within `

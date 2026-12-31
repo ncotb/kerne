@@ -54,6 +54,15 @@ import { cliCommand, shellLine } from './cli-command.ts';
 import { DOUBLE_TAP_RANGE, TAP_MARK_RANGE, tapDefaults } from './tap-mark.ts';
 import { DOUBLE_TAP_MS, visibleBox, WorkerLost, type Viewer } from './viewer.ts';
 import { isLineKind, type AppearanceOverride, type NodeModel, type PathOverride, type Slot } from './model.ts';
+import { LocalSession } from './session-host.ts';
+import { connectedText, LOGIN_ASK_MS, RemoteSession, type LinkState } from './remote-session.ts';
+import { OwnLayer, type LayerChange } from './override-layers.ts';
+import { roundTrips, type FromConnection, type LoadMeasure, type RoundTrips, type ToConnection }
+  from './connection.ts';
+import { isRefused, sameJson, type Command, type Json, type Outcome as WorkOutcome,
+  type OverrideChange } from '@ncotb/kerne-session';
+import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
+import type { Exported } from './export-model.ts';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
 import { edgeRunShown, edgeValuesShown, showEdgeDetection, type EdgeRun } from './edge-dialog.ts';
@@ -70,6 +79,9 @@ import { filesOf, type FileHandle } from './file-handles.ts';
 const OUTCOMES_KEPT = 50;
 
 /** What the browser check reaches through `globalThis.ui`. */
+/** A root a server offers files from: its number (an open's `root`), its name, and its models. */
+export interface ServerRoot { index: number; name: string; files: { path: string; size: number }[] }
+
 export interface Ui {
   /** Whether the server has another version (the title's badge, About). */
   updates: UpdateCheck;
@@ -138,11 +150,13 @@ export interface Ui {
   treeSettled(): Promise<void>;
   /** Settles once the last model opened, by any means, has loaded or failed. */
   opened(): Promise<unknown>;
+  /** The session's work under way, by its kind: an open's, meshing again, a detection run, an export. */
+  working(): string | undefined;
   /** The current model's source: its name, size, SHA-256, and its File or URL. */
   source(): Source | undefined;
   /**
    * The kerne-cli convert command (its words) that makes the export these choices ask of the model shown, the same
-   * bytes (cli-command.ts): Export's Copy as kerne-cli command. Where the choices apply the viewer's hiding and
+   * bytes (cli-command.ts): Export's Copy CLI command. Where the choices apply the viewer's hiding and
    * opacity, it reads `<model>.appearance.json` beside the model, appearanceText's.
    */
   exportCommand(choice: ExportChoice): string[] | undefined;
@@ -187,7 +201,7 @@ export interface Ui {
   edgeDetection(): EdgeDetection;
   /** Mesh edge detection's values set, remembered in this browser (valid ones: edges.ts's detectionProblem). */
   setEdgeDetection(d: EdgeDetection): void;
-  /** The B-rep meshing the page's later exports meet (Export's B-rep meshing...: a replay of its choice). */
+  /** The B-rep meshing the page's later exports meet (Export's Meshing...: a replay of its choice). */
   setExportMeshing(m: ExportMeshing): void;
   /**
    * Mesh edge detection's Detect: edges detected again on every part with triangles, or (`selectionOnly`) the
@@ -213,6 +227,16 @@ export interface Ui {
   link?: () => string;
   /** Called with each model's source as an open (not Mesh again) reads it (set by the automation layer). */
   onSource?: (src: Source) => void;
+  /**
+   * A server's session, where the page is its client (kerne-cli serve): how the connection stands, how many times it
+   * has joined, the number of the session's last event here, the users of the clients connected (one each), what the
+   * network took (the server's round trips measured now, the last scene's telling), the files the server offers (its
+   * roots'),
+   * and a source of the server's opened for everyone (an `open` command: false where it couldn't be sent).
+   */
+  remote?: { state(): LinkState; joins(): number; seq(): number; connected(): string[];
+    network(): Promise<{ roundTrips?: RoundTrips; scene?: LoadMeasure }>; roots(): Promise<ServerRoot[]>;
+    open(source: Json): boolean; settled(): Promise<void>; quiet(): boolean };
   /** About's Reload (set by the automation layer; else a plain reload). */
   reload?: () => void;
   /** The controls (for the recorder, recorder.ts, and replay). */
@@ -265,7 +289,7 @@ export type UiEvent =
   | { type: 'appearance'; id: number; override: AppearanceOverride }
   /** Mesh edge detection's values set. */
   | { type: 'detection'; detection: EdgeDetection }
-  /** Export's B-rep meshing... chosen, for the page's later exports (export-dialog.ts). */
+  /** Export's Meshing... chosen, for the page's later exports (export-dialog.ts). */
   | { type: 'exportMeshing'; meshing: ExportMeshing }
   /** A view along a corner or an edge of the view cube (Viewer.onCubeLook), shift-clicked or not. */
   | { type: 'look'; dir: number[]; up: number[]; shift: boolean }
@@ -331,8 +355,8 @@ function layOut(folder: GUI, order: readonly (Control | GUI)[]): void {
 }
 
 
-export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLElement, detailsElement: HTMLElement):
-  Ui {
+export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLElement, detailsElement: HTMLElement,
+  client?: Worker): Ui {
   installControlKeys();
   const gui = new GUI({ title: `kerne ${VERSION}`.trim() });
   // The settings (File's Settings...): a lil-gui of their own, not placed on the page (the dialog shows it), its
@@ -414,6 +438,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     hooks.onEvent?.({ type: 'status', text, error });
   };
   let last: Source | undefined;
+  // The source an undo or a redo of an open is opening again, until its model shows (or it fails); and the source of
+  // the model shown.
+  let reopening: Source | undefined;
+  let shownSource: Source | undefined;
   viewer.onStatus = (text) => say(text);
 
   // With ?check in the address, what happened goes into the body's data-report for the browser check
@@ -491,6 +519,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   let appearanceControls: { enable(on?: boolean): unknown; disable(): unknown }[] = [];
   let exportControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
   let screenshotControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
+  let undoControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
+  let redoControl: { enable(on?: boolean): unknown; disable(): unknown } | undefined;
   /**
    * The model meshed again, the view kept (Mesh again): from the model worker's models in place (healed again there
    * where the healing changed), or by loading the file again where the worker hasn't them (or `fresh`: Load again);
@@ -498,7 +528,32 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
    * was: the controls back after). Healing or a fix turned off undoes nothing healed: once meshed in place, a dialog
    * says so and offers Load again.
    */
-  const meshAgain = async (as?: Partial<TessellationSettings>, fresh = false) => {
+  /**
+   * Work of the page's own (meshing again, a detection run, an export) as its session's (session-host.ts): done by
+   * `run` once the session has begun it; undefined where the session refuses it for other work under way. Where the
+   * session has no scene yet (the model still on its way), it's the page's doing alone.
+   */
+  const ownWork = <T>(cmd: Extract<Command, { type: 'mesh' | 'detect' | 'export' }>, run: () => Promise<T>,
+    outcome?: (result: T) => WorkOutcome, stop?: () => void): Promise<T> | undefined => {
+    const r = local!.work(cmd, run, outcome, stop);
+    if (!isRefused(r)) return r;
+    return r.code === 'session.nothingOpen' ? run() : undefined;
+  };
+  const meshAgain = async (as?: Partial<TessellationSettings>, fresh = false, told = false) => {
+    if (!last) return;
+    // (A server's scene is meshed there, for everyone: asked of it, and loaded again here once it says so, `told`.)
+    if (remote && !told) {
+      syncSettings();
+      session.send({ type: 'mesh' });
+      return;
+    }
+    if (remote) return meshHere(as, fresh);
+    const name = last.name;
+    const done = ownWork({ type: 'mesh' }, () => meshHere(as, fresh));
+    if (!done) say(`${name}: being exported; mesh again once the file is made`, true);
+    return done;
+  };
+  const meshHere = async (as: Partial<TessellationSettings> | undefined, fresh: boolean) => {
     if (!last) return;
     const nodes = viewer.nodes;
     const top = panel?.topRow();
@@ -611,13 +666,33 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     say('benchmark done');
     await showBenchResults(r);
   };
-  const about = () => {
+  // A client's network, for About: the last scene's telling (the connection's), and the server's round trips now.
+  let measured: LoadMeasure | undefined;
+  const serverRoundTrips = async (n = 9): Promise<RoundTrips | undefined> => {
+    const ms: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const from = performance.now();
+      const r = await fetch(new URL('session.json', document.baseURI), { cache: 'no-store' }).catch(() => undefined);
+      if (!r?.ok) break;
+      await r.arrayBuffer();
+      ms.push(Math.round((performance.now() - from) * 10) / 10);
+    }
+    return roundTrips(ms);
+  };
+  const networkRows = async (): Promise<[string, string][]> => {
+    const t = await serverRoundTrips(), l = measured;
+    return [...t ? [['Server round trip', `${t.median} ms (${t.min} to ${t.max}, of ${t.n})`] as [string, string]]
+      : [], ...l ? [['Scene received', `${(l.ms / 1000).toFixed(2)} s, ${l.blobs.toLocaleString()} blobs, `
+      + `${(l.bytes / 1e6).toFixed(2)} MB`] as [string, string]] : []];
+  };
+  const about = async () => {
+    const network = remote ? await networkRows() : [];
     const m = viewer.model, s = m && viewer.stats();
     const author = typeof m?.properties.author === 'string' ? ` (${m.properties.author})` : '';
     return showAbout(m && s ? { rows: [['File', m.name + author], ...m.subtree !== undefined
       ? [['Sub-tree', m.subtree] as [string, string]] : [],
       ['Objects', `${s.objects.toLocaleString()} (${s.meshes.toLocaleString()} meshes)`],
-      ['Triangles', s.triangles.toLocaleString()]], properties: m.properties, stretched: m.stretched,
+      ['Triangles', s.triangles.toLocaleString()], ...network], properties: m.properties, stretched: m.stretched,
     file: { name: m.name, ...(m.subtree !== undefined ? { subtree: m.subtree } : {}),
       ...(m.published ? { published: m.published } : {}) },
     problems: () => void showProblems(m.name, m.diagnostics ?? [], undefined, m.meshing, m.summary),
@@ -657,11 +732,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!src || !nodes || !graph) return;
     if (viewer.loading) return say(`${src.name}: still loading; export once it's meshed`, true);
+    // (The session's rule, a server's too: an export waits for other work, as other work waits for it.)
+    if (local && session.shared.work) return say(`${src.name}: busy; export once that's done`, true);
     const was = rememberedExport().meshing;
     const brep = graph.scene.parts.some((p) => p.brep);
     const choice = await askExport({ ...rememberedExport(), subtree }, (f) => exportMeshingOf(viewer.settings, f),
       brep, async (c) => {
-        // Copy as kerne-cli command: the command copied, the appearance file it reads saved beside the model.
+        // Copy CLI command: the command copied, the appearance file it reads saved beside the model.
         const words = ui.exportCommand(c), text = c.shown ? ui.appearanceText() : undefined;
         if (!words) return;
         if (text !== undefined) {
@@ -678,7 +755,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         }
       });
     if (!choice) return;
-    // (B-rep meshing...'s choice, kept for the page's later exports: recorded, so a replay keeps it too.)
+    // (Meshing...'s choice, kept for the page's later exports: recorded, so a replay keeps it too.)
     if (choice.meshing && JSON.stringify(choice.meshing) !== JSON.stringify(was)) {
       hooks.onEvent?.({ type: 'exportMeshing', meshing: { ...choice.meshing } });
     }
@@ -699,23 +776,29 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const target = await saveTarget(name, { description: f.label, mime: f.mime, ext: f.ext });
       if (!target) return;
       say(`exporting ${name}...`);
-      const edits = shown ? shownEdits(graph.scene, nodes, graph, viewer.render.revealAlpha) : undefined;
+      // (A client's export is the server's work: what the page shows goes as its own overrides, laid there over the
+      // session's.)
+      const edits = shown && !remote ? shownEdits(graph.scene, nodes, graph, viewer.render.revealAlpha) : undefined;
       // (The page blocked meanwhile: its meshes are lent to the model worker, Viewer.exportModel.)
-      const done = showBusy('exporting', `Exporting ${name}`, 'The view is paused until the file is made.');
+      const done = showBusy('exporting', `Exporting ${name}`, remote ? 'The server is making the file.'
+        : 'The view is paused until the file is made.');
       let r;
       try {
         // (Its meshes meet the meshing chosen for it, else the viewer's, under the target chosen, else the format's;
         // parts with none that do are meshed for it, told as they are.)
-        r = await viewer.exportModel({ ...options, name: base, bin: `${base}.bin`, mtl: `${base}.mtl`,
-          ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}),
+        const request = { ...options, name: base, bin: `${base}.bin`, mtl: `${base}.mtl`,
           ...(writesMeshes(options) ? { meshing: meshingOf(choice, (x) => exportMeshingOf(viewer.settings, x)) }
-            : {}) },
-        (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
-          + 'is made.'));
+            : {}) };
+        r = remote ? await remoteExport({ ...request, ...(shown ? { applyShown: true, overrides: own!.entries() }
+          : {}) }, (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export.`))
+          : await (ownWork({ type: 'export', request: { format: choice.format, name } }, () => viewer.exportModel({
+            ...request, ...(edits ? { shown: { materials: edits.materials, overrides: edits.overrides } } : {}) },
+          (n, total) => done.tell(`Meshing ${n} of ${total} parts for the export; the view is paused until the file `
+            + 'is made.'))) ?? Promise.reject(new Error('other work is under way')));
       } finally {
         done();
       }
-      // (Parts failing the target, the export refused by the dialog's choice: nothing written.)
+      // (Parts failing the meshing target, the export aborted by the dialog's choice: nothing written.)
       if (r.refused) {
         say(`${name} not exported: parts fail its target`, true);
         record({ op: 'export', name, ok: false, refused: true });
@@ -779,12 +862,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         say('');
         return { cancelled: true };
       }
+      if (remote && !src.remote) {
+        throw new Error('this viewer shows a server\'s session: open one of the server\'s files');
+      }
       const t = performance.now();
+      syncSettings();
       let gen = viewer.nextLoad();
       last = src;
       if (!keep) {
         restore = undefined;
-        ui.onSource?.(src);
+        if (!src.remote) ui.onSource?.(src);
       }
       // Mesh again: the model worker's scene meshed again in place where it can, else the file loaded again.
       let inPlace = false;
@@ -800,7 +887,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       }
       // (A file loaded again has no bytes kept: read again, checked against what it was when it loaded.)
       let changed = '';
-      if (!inPlace && !src.bytes) {
+      if (!inPlace && !src.bytes && !src.remote) {
         const again = await readAgain(src);
         if (!again.same) {
           changed = '; the file had changed since it was loaded: meshed as it is now';
@@ -867,6 +954,18 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       return r;
     } catch (e) {
       failed(what, e);
+      if (reopening && reopening === last) {
+        // An undo's or a redo's open that gave no model: the model still shown told to the session as opened, so it
+        // and the view agree again (the step can be tried again: it's the undo of this open).
+        reopening = undefined;
+        session.failed();
+        const nodes = viewer.nodes;
+        if (shownSource && nodes) {
+          last = shownSource;
+          session.opened(shownSource, nodes.overrides().map(({ path, ...o }): OverrideChange => [path, o]));
+          stepControls();
+        }
+      }
       report({ error: (e as Error).message, errorCode: openErrorCode(e) });
       hooks.onEvent?.({ type: 'loaded', report: { error: (e as Error).message } });
       return { error: (e as Error).message };
@@ -916,7 +1015,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     } catch (e) {
       return failed('a file', e);
     }
-    return openFiles(files);
+    return remote ? uploadFiles(files) : openFiles(files);
   } }, 'open').name('Open file...');
   // One node of a file's tree alone (Source.subtree): its tree path asked first (the last one offered again), then the
   // file picked.
@@ -935,11 +1034,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     } catch (e) {
       return failed('a file', e);
     }
-    return openFiles(files, undefined, path);
+    return remote ? uploadFiles(files, path) : openFiles(files, undefined, path);
   } }, 'openSubtree').name('Open File Subtree...');
   // What was typed is shown again next time; what's loaded (and recorded) is the URL it names.
   let lastTyped = '', lastSubtree = '';
   file.add({ load: async () => {
+    if (remote) return loadFromServer();
     let subtree = lastSubtree;
     const typed = await askUrl({ value: lastTyped || lastUrl,
       content: demoPicker(catalogUrl(), viewer.settings.profile),
@@ -959,7 +1059,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       // Read again (no copy is kept), and saved as it is now only if it's what was loaded, or once confirmed.
       let again;
       try {
-        again = await readAgain(src);
+        again = src.remote !== undefined ? await readFromServer(src) : await readAgain(src);
       } catch (e) {
         record({ op: 'save', name: src.name, how: 'unreadable' });
         say(`saving ${src.name}: ${(e as Error).message}`, true);
@@ -971,7 +1071,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (!again.same) {
         const r = await showDialog({ key: 'sourceChanged', title: `${src.name} has changed`, error: true,
           body: [`${src.name} isn't what ` +
-          `was loaded: ${src.file ? 'the file has changed on disk' : 'the server now gives another file'} since ` +
+          `was loaded: ${src.file ? 'the file has changed on disk' : src.remote !== undefined
+            ? 'the file has changed on the server\'s disk' : 'the server now gives another file'} since ` +
           '(another size or SHA-256). The model shown is the one loaded; saving writes the file as it is now.'],
           buttons: [{ label: 'Save anyway', value: 'save' }, { label: 'Cancel', value: 'cancel', primary: true }] });
         if (r.button !== 'save') {
@@ -1021,6 +1122,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       d.severity === 'error'));
     if (items.length) await notice('appearanceOpened', `${f.name}: not all applied`, 'What wasn\'t:', items);
   } }, 'openAppearance').name('Open Appearance...').disable()];
+
+  // Edit: a step back and forward in the session's changes (overrides; a selection a change cleared with them).
+  const edit = gui.addFolder('Edit');
+  undoControl = edit.add({ undo: () => stepBy('undo') }, 'undo').name('Undo').disable();
+  redoControl = edit.add({ redo: () => stepBy('redo') }, 'redo').name('Redo').disable();
 
   // View: the tree's checkboxes, what's drawn, the view's own buttons, the zooms, then Section and Look Along an
   // Axis (laid out at the end, layOut, once all are made).
@@ -1203,14 +1309,45 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const setEdgeDetection = (d: EdgeDetection) => {
     viewer.edgeDetection = { ...d };
     edgeValuesShown(d);
+    sending = true;
+    try {
+      session.send({ type: 'detection', values: plain(d) });
+    } finally {
+      sending = false;
+    }
+    stepControls();
     hooks.onEvent?.({ type: 'detection', detection: { ...d } });
   };
+  // A client's run: the server's work (a `detect` command, with the session's values as `d` first), its edges shown
+  // on every client as the scene's events bring them; followed here by the session's events of that work.
+  let detecting: { id: number; work?: number; parts: number; resolve(r: EdgeRun): void } | undefined;
+  const detectionEnded = (r: EdgeRun) => {
+    const x = detecting;
+    detecting = undefined;
+    if (!r.error) say(r.text.toLowerCase().replace(/\.$/, ''));
+    x?.resolve(r);
+  };
+  const remoteDetection = (d: EdgeDetection, parts: number[] | undefined, on: DetectOn) =>
+    new Promise<EdgeRun>((resolve) => {
+      if (detecting) detectionEnded({ text: 'Stopped (another run).', outcome: 'stopped', parts: detecting.parts });
+      if (!sameJson(session.shared.detection ?? null, plain(d))) session.send({ type: 'detection', values: plain(d) });
+      const id = remote!.post({ type: 'detect', request: { on, ...(parts ? { parts } : {}) } });
+      if (!id) return resolve({ text: 'The server can\'t be reached.', error: true, outcome: 'stopped' });
+      detecting = { id, parts: 0, resolve };
+    });
   const runDetection = async (d: EdgeDetection, selectionOnly: boolean, on: DetectOn): Promise<EdgeRun> => {
     if (!viewer.model) return { text: 'No model open.', error: true, outcome: 'noModel' };
     if (viewer.loading) return { text: 'Still loading: detect once it\'s meshed.', error: true, outcome: 'loading' };
     const parts = selectionOnly ? partsOf(selected) : undefined;
     if (parts && !parts.length) return { text: 'Nothing selected.', error: true, outcome: 'nothingSelected' };
-    const r = await viewer.detectEdges(parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`), on);
+    if (remote) return remoteDetection(d, parts, on);
+    // (A later run takes an earlier one's place.)
+    if (session.shared.work?.kind === 'detect') session.send({ type: 'cancel' });
+    const asked = ownWork({ type: 'detect', request: { on, ...(parts ? { parts } : {}) } }, () => viewer.detectEdges(
+      parts, d, (k, n) => say(`detecting edges: ${k} of ${n} parts`), on), (x) => (x.stopped ? 'cancelled' : 'done'),
+    () => viewer.stopDetection());
+    if (!asked) return { text: 'Other work is under way: detect once it\'s done.', error: true, outcome: 'busy' };
+    const r = await asked;
     if (r.stopped) {
       return { text: `Stopped after ${r.parts} parts (another run, or another model).`, outcome: 'stopped',
         parts: r.parts };
@@ -1308,13 +1445,107 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const settings = viewer.settings;
   // The deflections, taken only with the Custom profile (another profile sets them).
   const deflections: { enable(on: boolean): unknown }[] = [];
+  // (Compact positions: taken under the rendering target alone.)
+  const renderingOnly: { enable(on: boolean): unknown }[] = [];
   // (The backend before the Backend control's change: set at once, assign's, it's taken as chosen.)
   let backendWas = settings.backend, targetWas = settings.target;
+  // The page's session (session-host.ts): overrides, the selection, the meshing settings and edge detection's values
+  // change through it. `sending`: a command of this page's own is being sent, whose selection and settings it shows
+  // itself; `clearing`: the change of overrides under way clears the selection after (thenClear), so its command
+  // says so and an undo brings both back; `drafts`: the nodes (by path) a change shown without the session (a
+  // slider being dragged) has touched.
+  const plain = (x: unknown) => JSON.parse(JSON.stringify(x)) as Record<string, Json>;
+  // A server's client (`client`, its connection) holds a copy of the server's session instead (remote-session.ts):
+  // its commands go to the server, and everything they change is shown when the server's event says so, as every
+  // other client's changes are. `awaiting`: a scene of the server's is opened and not shown yet, so the session's
+  // overrides and selection, which are that scene's, aren't made on the model still shown; they're made whole once
+  // it is (viewer.onModel). `selectAsked`: how each selection this page asked for is to be shown, by its paths.
+  const remote = client ? new RemoteSession({ write: (text) => client.postMessage({ type: 'send', text } satisfies
+    ToConnection), again: () => client.postMessage({ type: 'again' } satisfies ToConnection) }) : undefined;
+  const local = remote ? undefined : new LocalSession<Source>(plain(settings), plain(viewer.edgeDetection));
+  const session = remote ?? local!;
+  // A client's appearance overrides are in two layers (override-layers.ts): the session's, everyone's, and the
+  // page's own over them, which the node model shows merged. A change is the page's own unless it's made by
+  // Override Appearance... with its Shared box on (`shareBox`; `sharing` while such a change is made): then it's
+  // the session's, set to what the page shows of the node, and the page's own override of it is let go.
+  const own = remote ? new OwnLayer((path) => session.shared.overrides.get(path) as AppearanceOverride | undefined)
+    : undefined;
+  const shareBox = { on: false };
+  let sharing = false;
+  /** What nodes show, by path: the session's override, with the page's own over it where it's a client. */
+  const shownOf = (paths: Iterable<string>): LayerChange => (own ? own.sharedChanged(paths)
+    : [...paths].map((p) => [p, (session.shared.overrides.get(p) ?? null) as AppearanceOverride | null]));
+  /** Every override there is to show (a new tree's). */
+  const shownAll = (): LayerChange => shownOf(new Set([...session.shared.overrides.keys(),
+    ...(own?.entries() ?? []).map(([p]) => p)])).filter(([, o]) => o);
+  /** The source the page's own overrides are of (a client's): another's opening lets them go. */
+  let ownSource: Json | undefined;
+  let awaiting = false;
+  const selectAsked = new Map<string, { source: SelectSource; reveal: boolean }>();
+  /** The source an `opened` event of a server's names, as the page holds one: nothing of it but its name. */
+  const remoteSource = (source: Json): Source => {
+    const s = (source ?? {}) as { files?: { path?: unknown; name?: unknown }[]; subtree?: unknown };
+    const names = (Array.isArray(s.files) ? s.files : []).map((f) => (typeof f?.path === 'string'
+      ? f.path.split('/').pop()! : typeof f?.name === 'string' ? f.name : '')).filter(Boolean);
+    return { name: names.find((n) => formatOf(n)) ?? names[0] ?? 'model', size: 0, sha256: '', remote: source,
+      ...(typeof s.subtree === 'string' ? { subtree: s.subtree } : {}) };
+  };
+  // A client's Save original...: the open source's file of the model's name as its server has it now
+  // (`GET source/<n>`), which says by a header whether it's still what the open read.
+  const readFromServer = async (src: Source): Promise<{ bytes: ArrayBuffer; same: boolean }> => {
+    const files = (src.remote as { files?: { path?: unknown; name?: unknown }[] } | null)?.files;
+    const named = (Array.isArray(files) ? files : []).findIndex((f) => (typeof f?.path === 'string'
+      ? f.path.split('/').pop() : f?.name) === src.name);
+    const r = await fetch(new URL(`source/${Math.max(0, named)}`, document.baseURI));
+    if (!r.ok) throw new OpenError('unreadable', `the server no longer has ${src.name} (${r.status})`);
+    return { bytes: await r.arrayBuffer(), same: r.headers.get('X-Kerne-Changed') !== '1' };
+  };
+  // A client's export: asked of the server (an `export` command), its progress and end told by the session's
+  // events of that work, its file then fetched (`GET export/<hash>`: this user's alone) with what it said.
+  type ExportEnd = { blob?: string; second?: { blob: string }; diagnostics?: string; refused?: boolean;
+    error?: string };
+  let exporting: { id: number; work?: number; tell(done: number, total: number): void;
+    resolve(x: Exported): void; reject(e: Error): void } | undefined;
+  const remoteExport = (request: object, tell: (done: number, total: number) => void) =>
+    new Promise<Exported>((resolve, reject) => {
+      if (exporting) return reject(new Error('another export is being made'));
+      const id = remote!.post({ type: 'export', request: request as Json });
+      if (!id) return reject(new Error('the server can\'t be reached'));
+      exporting = { id, tell, resolve, reject };
+    });
+  const exported = async (outcome: string, d: ExportEnd): Promise<Exported> => {
+    const bytes = async (path: string) => {
+      const r = await fetch(new URL(path, document.baseURI));
+      if (!r.ok) throw new Error(`the server didn't give the export (${r.status})`);
+      return new Uint8Array(await r.arrayBuffer());
+    };
+    if (outcome === 'cancelled') throw new Error('the export was stopped');
+    const diagnostics = d.diagnostics ? decodeBlob(await bytes(`blob/${d.diagnostics}`)) as Diagnostic[] : [];
+    if (d.refused) return { chunks: [], diagnostics, refused: true };
+    if (outcome !== 'done' || !d.blob) throw new Error(d.error ?? 'the export failed');
+    return { chunks: [await bytes(`export/${d.blob}`)], diagnostics,
+      ...(d.second ? { bin: await bytes(`export/${d.second.blob}`) } : {}) };
+  };
+  /** The session's selection as the model's nodes (those it has). */
+  const sharedSelection = (nodes: NodeModel) => [...session.shared.selection].flatMap((p) => nodes.find(p) ?? []);
+  let sending = false, clearing = false;
+  const drafts = new Set<string>();
+  /** The settings as they stand told to the session: after a control is set, and before they're used. */
+  const syncSettings = () => {
+    sending = true;
+    try {
+      session.settings(plain(settings));
+    } finally {
+      sending = false;
+    }
+    stepControls();
+  };
   const shown = () => {
     backendWas = settings.backend;
     targetWas = settings.target;
     for (const c of sgui.controllersRecursive()) c.updateDisplay();
     for (const c of deflections) c.enable(settings.profile === 'custom');
+    for (const c of renderingOnly) c.enable(settings.target === 'rendering');
   };
   // Settings set at once: the fixes' values into the object their checkboxes are bound to.
   const assign = (m: Partial<TessellationSettings>) => {
@@ -1322,6 +1553,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     Object.assign(settings, rest);
     if (healFixes) Object.assign(settings.healFixes, healFixes);
     shown();
+    syncSettings();
   };
   // The device's class (device.ts), detected or chosen (Settings): choosing one also sets its profile and its edge
   // lines (style.ts's renderFor).
@@ -1334,6 +1566,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     edgeWidth.show(look.edgeStyle === 'fat');
     restyle();
     shown();
+    syncSettings();
     // (Selected details' Auto follows the device.)
     relabelDetails();
     describe();
@@ -1353,14 +1586,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const s = timeoutFor(t, targetWas, settings.timeout);
       targetWas = t;
       if (s !== settings.timeout) timeoutControl.setValue(s);
+      for (const c of renderingOnly) c.enable(t === 'rendering');
     });
-  // The target's levels, criteria, meshing limits and fallback, as kerne-cli convert's --describe-target prints them.
-  step.add({ describe: () => {
-    const text = Object.assign(document.createElement('pre'), { className: 'cv-target',
-      textContent: describeTarget(TARGETS[settings.target]) });
-    void showDialog({ key: 'describeTarget', title: `The ${settings.target} target`, body: [text],
-      buttons: [{ label: 'Close', value: 'close', primary: true }] });
-  } }, 'describe').name('Describe the target...');
   step.add(settings, 'profile', { Coarse: 'coarse', Medium: 'medium', Fine: 'fine', Custom: 'custom' })
     .name('Profile').onChange((p: typeof settings.profile) => {
       if (p !== 'custom') Object.assign(settings, profileSettings(p));
@@ -1382,20 +1609,39 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // (Up to twice the longest target's default, analysis's.)
   const timeoutControl = step.add(settings, 'timeout', 0, 1800, 1).name('Timeout (s, 0: none)');
   step.add(settings, 'keepFailing').name('Keep faces that would fail');
-  step.add(settings, 'cache').name('Cache (IndexedDB)');
+  // Thin meshes (cad-scene's thin-mesh.ts): normals in 2 bytes under every target; positions on a 16-bit grid under
+  // the rendering target alone (taken only there, so disabled under the others).
+  step.add(settings, 'octNormals').name('Compact normals');
+  renderingOnly.push(step.add(settings, 'quantizePositions').name('Compact positions'));
+  // (A server's client meshes nothing: the cache, the cap and the workers are its server's, shown and not set.)
+  const serverOwn: { name(n: string): unknown; disable(): unknown }[] = [];
+  serverOwn.push(step.add(settings, 'cache').name('Cache (IndexedDB)'));
   // tess-kerne's most triangles a face: Auto (the device's, capCeilingOf: its own 10M, 2M on phones and tablets) or one
   // chosen; read only where kerne meshes.
-  step.add({ capCeiling: 0 }, 'capCeiling', { Auto: 0, ...Object.fromEntries([1e6, 2e6, 5e6, 1e7, 2e7].map((n) =>
-    [`${n / 1e6}M triangles a face`, n])) }).name('Triangle cap').onChange((n: number) => {
+  serverOwn.push(step.add({ capCeiling: 0 }, 'capCeiling', { Auto: 0,
+    ...Object.fromEntries([1e6, 2e6, 5e6, 1e7, 2e7].map((n) => [`${n / 1e6}M triangles a face`, n])) })
+    .name('Triangle cap').onChange((n: number) => {
     viewer.capCeiling = n || undefined;
-  });
+  }));
   // Parts meshed at once, each in a worker: Auto (the device's, workerCount) or a count up to the cores; the viewer's
   // own, not the meshing's (not in links or replayed: a machine's).
   const cores = Math.max(1, navigator.hardwareConcurrency || 2);
-  step.add({ workers: 0 }, 'workers', { Auto: 0, ...Object.fromEntries(Array.from({ length: cores },
+  serverOwn.push(step.add({ workers: 0 }, 'workers', { Auto: 0, ...Object.fromEntries(Array.from({ length: cores },
     (_, i) => [String(i + 1), i + 1])) }).name('Workers').onChange((n: number) => {
     viewer.workers = n || undefined;
-  });
+  }));
+  if (client) {
+    for (const c of serverOwn) c.disable();
+    serverOwn[0]!.name('Cache (the server\'s)');
+  }
+  // The target's levels, criteria, meshing limits and fallback, as kerne-cli convert's --describe-target prints them
+  // (keyed as it was first named).
+  keyed(step.add({ describe: () => {
+    const text = Object.assign(document.createElement('pre'), { className: 'cv-target',
+      textContent: describeTarget(TARGETS[settings.target]) });
+    void showDialog({ key: 'describeTarget', title: `The ${settings.target} target`, body: [text],
+      buttons: [{ label: 'Close', value: 'close', primary: true }] });
+  } }, 'describe').name('Describe target...'), 'Describe the target...');
   // Each folder's defaults button sets its own settings alone (the device's defaults; keyed as it was first named).
   const defaultsOf = () => defaultSettings(DEVICE_PROFILES[viewer.device]);
   keyed(step.add({ defaults: () => {
@@ -1446,6 +1692,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   new ResizeObserver(() => viewer.redraw()).observe(treeElement.parentElement!);
   // The selection: the tree's and the 3D view's, one; highlighted, described, zoomed to.
   let selected: readonly number[] = [];
+  type SelectSource = 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared';
   /**
    * The node of the tree's row under the mouse, or Pick...'s list's, if any (highlighted as the 3D view's hover is).
    */
@@ -1539,11 +1786,33 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     detailsText.textContent = '';
     describe();
   };
-  /** Sets the selection; from the 3D view (or code), the tree follows. */
-  const select = (ids: readonly number[], source: 'tree' | 'pick' | 'api' | 'id' | 'list' | 'double' | 'cleared' =
-    'api',
-    reveal = true) => {
-    selected = [...new Set(ids)];
+  /**
+   * Sets the selection; from the 3D view (or code), the tree follows. Told to the session (its paths), which tells
+   * it back only where it changes there (an undo's, another client's: `onSession`), so shown here itself.
+   */
+  const select = (ids: readonly number[], source: SelectSource = 'api', reveal = true) => {
+    const next = [...new Set(ids)], nodes = viewer.nodes;
+    if (nodes && panel) {
+      const paths = next.map((id) => nodes.pathOf(id));
+      // (A server's client: shown when the server says it, as it was asked for here.)
+      if (remote) {
+        if (session.send({ type: 'select', mode: 'set', paths })) {
+          selectAsked.set(JSON.stringify(paths), { source, reveal });
+        }
+        return;
+      }
+      sending = true;
+      try {
+        session.send({ type: 'select', mode: 'set', paths });
+      } finally {
+        sending = false;
+      }
+    }
+    showSelection(next, source, reveal);
+  };
+  /** The selection as it now is, shown: the tree, the highlight, the details, the controls; recorded. */
+  const showSelection = (ids: readonly number[], source: SelectSource, reveal: boolean) => {
+    selected = [...ids];
     asked = undefined;
     // A selection made while meshing again replaces the one being restored.
     if (source !== 'api' && restore) restore.selected = [];
@@ -1613,13 +1882,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       targets.every((t) => selected.includes(t));
     const each = (o: (t: number) => AppearanceOverride) => {
       const list = targets.map((t) => [t, o(t)] as const);
-      appearance((m) => { for (const [t, v] of list) m.setOverride(t, v); });
-      for (const [t, v] of list) hooks.onEvent?.({ type: 'appearance', id: t, override: v });
-      if (onSelected) thenClear();
+      const act = () => {
+        appearance((m) => { for (const [t, v] of list) m.setOverride(t, v); });
+        for (const [t, v] of list) hooks.onEvent?.({ type: 'appearance', id: t, override: v });
+      };
+      if (onSelected) thenCleared(act);
+      else act();
     };
     const opacity = (alpha: number | undefined) => {
-      opacityRecorded(targets, alpha);
-      if (onSelected) thenClear();
+      if (onSelected) thenCleared(() => opacityRecorded(targets, alpha));
+      else opacityRecorded(targets, alpha);
     };
     // (On several: how many, `Hide 5`; Remove's those with an override, which it changes.)
     const many = (label: string, n: number) => (targets.length > 1 ? `${label} ${compact(n)}` : label);
@@ -1716,6 +1988,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   viewer.onModel = (nodes) => {
     // Save... saves the file of the model shown (a load that fails before showing its model leaves the last one).
     saving = last;
+    // (A server's file isn't the page's to save.)
     saveControl?.enable(!!saving);
     exportControl?.enable(!!saving);
     for (const c of appearanceControls) c.enable(!!saving);
@@ -1745,13 +2018,53 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     cursorNode = undefined;
     hoveredNode = undefined;
     if (tree.detail) panel.setDetail(true);
+    drafts.clear();
     if (restore) {
-      // Exactly the overrides before (the file's own hiding giving way to them).
-      restore.lost = ui.setOverrides(restore.overrides);
+      // Exactly the overrides before (the file's own hiding giving way to them): the session's, which it keeps
+      // through a Mesh again; its selection gone till the nodes it named are back (restoreNodes).
+      highlighter.clear();
+      nodes.setOverrides([]);
+      restore.lost = nodes.applyChanges(shownAll());
+      if (remote) {
+        // (The selection is the session's, everyone's: shown as it is, not asked for again.)
+        awaiting = false;
+        restore.selected = [];
+        showSelection(sharedSelection(nodes), 'api', false);
+      } else session.send({ type: 'select', mode: 'set', paths: [] });
+      appearanceShown();
       panel.setExpanded(restore.expanded.flatMap((p) => nodes.find(p) ?? []));
       restoreNodes();
       anchorTree();
-    } else resetPlanes();
+    } else {
+      const own = nodes.overrides().map(({ path, ...o }): OverrideChange => [path, o]);
+      if (remote) {
+        // A server's scene: the session's overrides (the file's own among them) and selection, as they now are.
+        reopening = undefined;
+        awaiting = false;
+        nodes.setOverrides([]);
+        nodes.applyChanges(shownAll());
+        appearanceShown();
+        showSelection(sharedSelection(nodes), 'api', true);
+      } else if (reopening && reopening === last) {
+        // Opened again by an undo or a redo: the session's overrides and selection are what the open began with
+        // (those restored, else the file's own, as it first opened).
+        reopening = undefined;
+        const restored = session.shared.restored;
+        session.reopened(own);
+        if (restored) {
+          nodes.setOverrides([]);
+          nodes.applyChanges([...session.shared.overrides] as [string, AppearanceOverride][]);
+          appearanceShown();
+          showSelection([...session.shared.selection].flatMap((p) => nodes.find(p) ?? []), 'api', true);
+        }
+      } else if (last) {
+        reopening = undefined;
+        session.opened(last, own);
+      }
+      shownSource = last;
+      resetPlanes();
+    }
+    stepControls();
     if (!isNarrow() && !tree.closedByHand && !tree.open) instant(() => openControl?.setValue(true));
     selectionControls();
     describe();
@@ -1928,20 +2241,338 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       set: (o, final) => {
         if (viewer.nodes !== nodes) return;
         fromPanel = true;
+        sharing = shareBox.on;
         try {
           if (final) ui.setOverride(id, o);
-          else appearance((m) => m.setOverride(id, o));
+          else appearance((m) => m.setOverride(id, o), true);
         } finally {
           fromPanel = false;
+          sharing = false;
         }
       },
+      ...(own ? { shared: { get: () => shareBox.on, set: (on: boolean) => { shareBox.on = on; } } } : {}),
     }, focus);
   };
   // A change of the appearance overrides: hiding (what's drawn) or opacity (materials).
-  const appearance = (change: (model: NodeModel) => void) => {
+  // Planned on the model (NodeModel.plan: what it would change), sent to the session, and made as the session's
+  // event says (onSession). `draft`: shown at once without the session (a slider being dragged): the next change
+  // sent starts from the session's overrides again.
+  const appearance = (change: (model: NodeModel) => void, draft = false) => {
     if (!panel) return;
+    const model = panel.model;
+    // (Before the model draws anything: the highlight's materials stand in for the parts' own.)
     highlighter.clear();
-    change(panel.model);
+    if (drafts.size && !draft) {
+      model.applyChanges(shownOf(drafts));
+      drafts.clear();
+    }
+    const changes = model.plan(change);
+    if (draft) {
+      for (const [path] of changes) drafts.add(path);
+      model.applyChanges(changes);
+      appearanceShown();
+      return;
+    }
+    const clears = clearing && !ui.keepSelection && selected.length > 0;
+    if (own && remote) {
+      if (!sharing) {
+        // The page's own: made here, at once, the selection it clears kept for its undo (the clearing itself is the
+        // session's, asked after: thenClear).
+        model.applyChanges(own.change(changes as LayerChange, remote.seq, clears ? selected.map((id) =>
+          model.pathOf(id)) : undefined));
+        appearanceShown();
+        return;
+      }
+      model.applyChanges(own.drop(changes.map(([path]) => path)));
+    }
+    sending = true;
+    try {
+      session.send({ type: 'appearance', changes: changes as OverrideChange[], ...(clears ? { selection: [] } : {}) });
+    } finally {
+      sending = false;
+    }
+    // (Nothing changed there: still shown again, as a change that changes nothing was.)
+    if (!changes.length) appearanceShown();
+  };
+  /** What the session says: overrides made on the model; a selection not this page's own doing shown. */
+  session.onEvent = (ev) => {
+    const model = panel?.model;
+    // (Another client come or gone: who is connected, said.)
+    if (remote && (ev.type === 'joined' || ev.type === 'left') && ev.client !== remote.client) {
+      say(connectedText(session.shared.clients));
+    }
+    // An open undone or redone: its source opened again (its model's coming told in viewer.onModel).
+    // (A server's client opens whatever the session does, whoever asked.)
+    if (ev.type === 'opened' && (remote || ev.undone)) {
+      const src = remote ? remoteSource(ev.source) : local!.sourceOf(ev.source);
+      own?.clear();
+      ownSource = ev.source;
+      if (src) {
+        reopening = src;
+        awaiting = !!remote;
+        void open(async () => src, src.name);
+      }
+    }
+    if (remote && ev.stacks) stepControls();
+    if (remote && detecting) {
+      const x = detecting;
+      if (ev.type === 'began' && ev.kind === 'detect' && ev.by?.client === remote.client) x.work ??= ev.work;
+      else if (ev.type === 'work' && ev.work === x.work && ev.event.type === 'edges') {
+        say(`detecting edges: ${++x.parts} parts`);
+      } else if (ev.type === 'ended' && ev.work === x.work) {
+        const n = x.parts.toLocaleString();
+        detectionEnded(ev.outcome === 'done'
+          ? { text: `Detected edges on ${n} ${x.parts === 1 ? 'part' : 'parts'}.`, outcome: 'detected', parts: x.parts }
+          : { text: `Stopped after ${n} parts.`, outcome: 'stopped', parts: x.parts,
+            ...(ev.outcome === 'failed' ? { error: true } : {}) });
+      }
+    }
+    if (remote && exporting) {
+      const x = exporting;
+      if (ev.type === 'began' && ev.kind === 'export' && ev.by?.client === remote.client) x.work ??= ev.work;
+      else if (ev.type === 'work' && ev.work === x.work && ev.event.type === 'export-progress') {
+        x.tell(Number(ev.event.done), Number(ev.event.total));
+      } else if (ev.type === 'ended' && ev.work === x.work) {
+        exporting = undefined;
+        exported(ev.outcome, (ev.detail ?? {}) as ExportEnd).then(x.resolve, x.reject);
+      }
+    }
+    if (awaiting) return;
+    if (ev.type === 'appearance' && model) {
+      highlighter.clear();
+      model.applyChanges(own ? own.sharedChanged(ev.changes.map(([path]) => path))
+        : ev.changes as [string, AppearanceOverride | null][]);
+      appearanceShown();
+    }
+    // (Settings and detection's values not this call's own setting: an undo's.)
+    if (ev.type === 'settings' && !sending) assign(ev.changes as Partial<TessellationSettings>);
+    if (ev.type === 'detection' && !sending && ev.values) {
+      viewer.edgeDetection = { ...ev.values as unknown as EdgeDetection };
+      edgeValuesShown(viewer.edgeDetection);
+    }
+    const paths = ev.type === 'appearance' ? ev.selection : ev.type === 'selection' && ev.mode === 'set' ? ev.paths
+      : undefined;
+    if (paths && !sending && model) {
+      // (One this page asked for: shown as it was asked, from the tree or the view.)
+      const key = JSON.stringify(paths);
+      const mine = remote && ev.type === 'selection' && ev.by?.client === remote.client
+        ? selectAsked.get(key) : undefined;
+      if (mine) selectAsked.delete(key);
+      showSelection(paths.flatMap((p) => model.find(p) ?? []), mine?.source ?? 'api', mine?.reveal ?? true);
+    }
+  };
+  // A session's client's: resolves once its commands are answered, no work of the session's is under way, and the
+  // connection has posted all it had to say of that (a meshing again's `reload`, a load's end), so what the page
+  // does about it has begun.
+  let joins = 0;
+  const synced = new Map<number, () => void>();
+  let syncs = 0;
+  const remoteSettled = async () => {
+    if (!remote || !client) return;
+    for (;;) {
+      await remote.settled();
+      const n = ++syncs;
+      await new Promise<void>((resolve) => {
+        synced.set(n, resolve);
+        client.postMessage({ type: 'sync', n } satisfies ToConnection);
+      });
+      if (remote.quiet) return;
+    }
+  };
+  if (remote && client) {
+    // What the connection says beside the scene's events, which are the viewer's (connection.ts).
+    client.addEventListener('message', (e: MessageEvent<FromConnection>) => {
+      const m = e.data;
+      if (m.type === 'wire') remote.message(m.text);
+      else if (m.type === 'link') (m.state === 'closed' ? remote.closed() : remote.silent());
+      else if (m.type === 'reload') void meshAgain(undefined, false, true);
+      else if (m.type === 'measured') measured = m.measure;
+      else if (m.type === 'kept') {
+        if (m.n === keeps) keeping?.(m.ok);
+        keeping = undefined;
+      } else if (m.type === 'synced') {
+        synced.get(m.n)?.();
+        synced.delete(m.n);
+      }
+    });
+    // Joined, or joined again: the session's settings and values are the page's, its scene opened.
+    // (A scene kept through a join: asked of the connection, whose load of it must have been told to its end.)
+    let keeps = 0, keeping: ((ok: boolean) => void) | undefined;
+    remote.onJoined = (shared, sameScene) => {
+      joins++;
+      selectAsked.clear();
+      // (An export asked before the connection was lost: its end won't be told.)
+      exporting?.reject(new Error('the connection was lost'));
+      exporting = undefined;
+      if (detecting) detectionEnded({ text: 'Stopped (the connection was lost).', outcome: 'stopped' });
+      // (Joined again to the same source: the page's own overrides are still its.)
+      const sameSource = sameJson(ownSource ?? null, shared.source ?? null);
+      if (!sameSource) own?.clear();
+      ownSource = shared.source;
+      assign(Object.fromEntries(shared.settings) as Partial<TessellationSettings>);
+      if (shared.detection) {
+        viewer.edgeDetection = { ...shared.detection as unknown as EdgeDetection };
+        edgeValuesShown(viewer.edgeDetection);
+      }
+      stepControls();
+      if (shared.source !== undefined) {
+        const src = remoteSource(shared.source);
+        const reopen = () => {
+          reopening = src;
+          awaiting = true;
+          void open(async () => src, src.name);
+        };
+        // Joined again to the scene shown whole: it stays, the session's overrides and selection put on it as they
+        // now are (changed, maybe, while the page was away).
+        if (sameScene && sameSource && panel?.model && !awaiting && !viewer.loading) {
+          keeping = (ok) => {
+            const nodes = panel?.model;
+            if (!ok || !nodes) return reopen();
+            highlighter.clear();
+            nodes.setOverrides([]);
+            nodes.applyChanges(shownAll());
+            appearanceShown();
+            showSelection(sharedSelection(nodes), 'api', false);
+          };
+          client.postMessage({ type: 'keep', n: ++keeps } satisfies ToConnection);
+        } else reopen();
+      }
+    };
+    // Lost (the socket closed, or the server silent): the page waits behind a box until it's heard again.
+    // A server that answers but asks for a login (started again: its logins are kept in memory) never takes the
+    // socket back: asked while lost (`session.json`: 401), and the page loaded again, which the server sends to its
+    // login.
+    let lost: (() => void) | undefined;
+    let asking: ReturnType<typeof setInterval> | undefined;
+    const askLogin = () => void fetch(new URL('session.json', document.baseURI), { cache: 'no-store' }).then((r) => {
+      if (r.status === 401 && lost) location.reload();
+    }, () => undefined);
+    remote.onState = (state) => {
+      if (state === 'lost') {
+        lost ??= showBusy('connectionLost', 'Connection lost', 'Waiting for the server...');
+        asking ??= setInterval(askLogin, LOGIN_ASK_MS);
+      } else if (lost) {
+        lost();
+        lost = undefined;
+        clearInterval(asking);
+        asking = undefined;
+      }
+    };
+    remote.onRefused = (id, refusal) => {
+      if (exporting?.id === id) {
+        exporting.reject(new Error(refusal.message));
+        exporting = undefined;
+      } else if (detecting?.id === id) {
+        detectionEnded({ text: `The server refused it: ${refusal.message}`, error: true, outcome: 'stopped' });
+      } else say(`the server refused it: ${refusal.message}`, true);
+    };
+    client.postMessage({ type: 'connect', base: document.baseURI } satisfies ToConnection);
+  }
+  /** The server's roots (a session's client's): what `GET roots` lists. */
+  const serverRoots = async (): Promise<ServerRoot[]> => {
+    const r = await fetch(new URL('roots', document.baseURI), { cache: 'no-store' });
+    if (!r.ok) throw new Error(`the server's files can't be listed (${r.status})`);
+    return ((await r.json()) as { roots: ServerRoot[] }).roots;
+  };
+  // A client's own files: each sent to the server (`POST upload`, named), then opened there for everyone, the first
+  // with a format the model and the rest what it refers to, as the server's answers name them.
+  const uploadFiles = async (files: File[], subtree?: string) => {
+    if (!files.length) return;
+    const what = files.map((f) => f.name).join(', ');
+    say(`uploading ${what}...`);
+    try {
+      const entries: Json[] = [];
+      for (const f of files) {
+        const r = await fetch(new URL(`upload?name=${encodeURIComponent(f.name)}`, document.baseURI),
+          { method: 'POST', body: f });
+        const body = await r.json().catch(() => undefined) as { source?: { files?: Json[] }; message?: string }
+          | undefined;
+        const entry = r.ok ? body?.source?.files?.[0] : undefined;
+        if (entry === undefined) throw new Error(body?.message ?? `the server refused the upload (${r.status})`);
+        entries.push(entry);
+      }
+      if (!session.send({ type: 'open', source: { files: entries, ...(subtree ? { subtree } : {}) } })) {
+        throw new Error('the server can\'t be reached');
+      }
+    } catch (e) {
+      failed(what, e);
+    }
+  };
+  // Load, for a server's client: one of the server's files, named as its root and path, opened for everyone.
+  let lastServerFile = '';
+  const loadFromServer = async () => {
+    let roots: ServerRoot[];
+    try {
+      roots = await serverRoots();
+    } catch (e) {
+      return failed('the server\'s files', e);
+    }
+    const names = roots.flatMap((r) => r.files.map((f) => `${r.name}/${f.path}`));
+    // The files that are models (a .gltf's .bin goes with it), each a row: a click names it in the field, a second
+    // loads it; what's typed in the field narrows the rows.
+    const list = document.createElement('ul');
+    list.className = 'cv-files';
+    const field = () => list.closest('dialog')?.querySelector<HTMLInputElement>('input[type=text], input:not([type])');
+    for (const root of roots) {
+      for (const f of root.files) {
+        if (!formatOf(f.path)) continue;
+        const name = `${root.name}/${f.path}`, row = document.createElement('li');
+        const pick = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
+        pick.dataset.file = name;
+        const size = Object.assign(document.createElement('span'), { textContent: f.size < 1e6
+          ? `${Math.max(1, Math.round(f.size / 1e3))} KB` : `${(f.size / 1e6).toFixed(1)} MB` });
+        pick.onclick = () => {
+          const input = field();
+          if (!input) return;
+          if (input.value === name) return list.closest('dialog')?.querySelector<HTMLButtonElement>('button.primary')
+            ?.click();
+          input.value = name;
+        };
+        row.append(pick, size);
+        list.append(row);
+      }
+    }
+    const narrow = (e: Event) => {
+      const typed = (e.target as HTMLInputElement).value.trim().toLowerCase();
+      for (const row of list.children) {
+        (row as HTMLElement).hidden = !!typed && !row.firstElementChild!.textContent!.toLowerCase().includes(typed);
+      }
+    };
+    // (The field is the dialog's, there once it's shown.)
+    setTimeout(() => field()?.addEventListener('input', narrow));
+    const r = await showDialog({ key: 'loadFromServer', title: 'Load from the server', body: [list.children.length
+      ? 'A file of the server\'s, opened for everyone connected:' : 'The server offers no models (its --root).',
+    list], input: { label: 'File', value: lastServerFile, placeholder: names[0] ?? '' },
+    buttons: [{ label: 'Load', value: 'load', primary: true }, { label: 'Cancel', value: 'cancel' }] });
+    const typed = r.button === 'load' ? r.input?.trim() : undefined;
+    if (!typed) return;
+    lastServerFile = typed;
+    const root = roots.find((x) => typed.startsWith(`${x.name}/`) && x.files.some((f) =>
+      `${x.name}/${f.path}` === typed));
+    if (!root) return failed(typed, new Error('not one of the server\'s files'));
+    session.send({ type: 'open', source: { files: [{ root: root.index, path: typed.slice(root.name.length + 1) }] } });
+  };
+  /** A step back or forward in the session's changes (Edit's Undo and Redo); nothing where there's none. */
+  const stepBy = (way: 'undo' | 'redo') => {
+    // A client's own last change, where it's no older than the session's: taken back (or made again) here.
+    const stacks = session.shared.stacks, model = panel?.model;
+    if (own && remote && model && own.takes(way, way === 'undo' ? stacks.undoAt : stacks.redoAt)) {
+      const r = own.step(way, remote.seq);
+      if (r) {
+        highlighter.clear();
+        model.applyChanges(r.shown);
+        appearanceShown();
+        if (r.selection) select(r.selection.flatMap((p) => model.find(p) ?? []), 'api');
+      }
+      stepControls();
+      return;
+    }
+    if (!session.send({ type: way })) return;
+    stepControls();
+  };
+  // After a change of the appearance overrides: hiding (what's drawn) or opacity (materials).
+  const appearanceShown = () => {
+    if (!panel) return;
     viewer.appearanceChanged();
     selectionControls();
     panel.redraw();
@@ -1949,6 +2580,17 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     describe();
     // (The open Override Appearance... shows its node's override as it now is.)
     if (!fromPanel) refreshAppearance();
+    stepControls();
+  };
+  /** What acts on the selection and clears it after: its change of overrides says so to the session. */
+  const thenCleared = (act: () => void) => {
+    clearing = true;
+    try {
+      act();
+    } finally {
+      clearing = false;
+    }
+    thenClear();
   };
   // What acts on the selection (Hide selected, Show selected, Reveal selected, Make transparent, Restore opacity, and
   // the menus' items on it) clears it after: its effect is then seen as it is, not under the selection's highlight.
@@ -1956,6 +2598,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // as themselves); an older recording's replay keeps the selection (`keepSelection`), as it was made.
   const thenClear = () => {
     if (!ui.keepSelection && selected.length) select([], 'cleared');
+  };
+  /** Undo and Redo greyed where the session has nothing to take back or make again. */
+  const stepControls = () => {
+    undoControl?.enable(session.shared.stacks.undo !== null || (own?.top('undo') ?? -1) >= 0);
+    redoControl?.enable(session.shared.stacks.redo !== null || (own?.top('redo') ?? -1) >= 0);
   };
   const hide = (hidden: boolean, ids: readonly number[] = selected) => appearance((m) => m.setHidden(ids, hidden));
   // Hide others and Show others (Selection's, and the menu's): every reveal gone, then the others hidden or shown.
@@ -1996,26 +2643,22 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (r.button === 'select' && r.input) ui.selectByIds(r.input);
   };
   const ui: Ui = {
+    ...(remote ? { remote: { state: () => remote.state, joins: () => joins, seq: () => remote.seq,
+      connected: () => [...session.shared.clients.values()].sort(),
+      network: async () => ({ roundTrips: await serverRoundTrips(), scene: measured }), roots: serverRoots,
+      open: (source: Json) => session.send({ type: 'open', source }), settled: remoteSettled,
+      quiet: () => remote.quiet } } : {}),
     updates,
     panel: () => panel,
     selected: () => selected,
     select: (ids, source = 'api') => select(ids, source),
     selection,
-    hideSelected: () => {
-      hide(true);
-      thenClear();
-    },
-    showSelected: () => {
-      hide(false);
-      thenClear();
-    },
+    hideSelected: () => thenCleared(() => hide(true)),
+    showSelected: () => thenCleared(() => hide(false)),
     // (Exit reveal while anything is revealed: every reveal gone, the selection kept.)
     revealSelected: () => {
       if (viewer.nodes?.revealing) appearance((m) => m.clearReveal());
-      else if (selected.length) {
-        appearance((m) => m.setRevealed(selected));
-        thenClear();
-      }
+      else if (selected.length) thenCleared(() => appearance((m) => m.setRevealed(selected)));
     },
     hideOthers: () => {
       const nodes = viewer.nodes;
@@ -2028,8 +2671,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // (Edges, curves and points aren't made transparent: a wireframe stays as it is.)
     setOpacity: (alpha) => {
       if (!selected.length) return;
-      appearance((m) => m.setOpacity(selected, alpha ?? 'default'));
-      thenClear();
+      thenCleared(() => appearance((m) => m.setOpacity(selected, alpha ?? 'default')));
     },
     // (Every reveal gone too, as with Hide others and Show others.)
     showAll: () => appearance((m) => {
@@ -2099,6 +2741,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     refreshed: () => refreshed,
     treeSettled: () => sidePanel.settled(),
     opened: () => opening,
+    working: () => session.shared.work?.kind,
     source: () => last,
     linkDeviceDefaults: () => linkDefaults.on,
     setSections: (s) => {
@@ -2370,6 +3013,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const values = () => new Map(valued().map((c) => [pathIn(c), c.getValue()] as const));
   const defaults = values();
   let quiet = false;
+  // (Each folder's own handler: the settings' top one is the recorder's.)
+  for (const f of [step, healing, reading]) f.onFinishChange(() => syncSettings());
   sgui.onChange(({ controller }) => {
     if (quiet || !ui.remember) return;
     writeSettings(remembered(readSettings(), values(), defaults, pathIn(controller)));
@@ -2463,6 +3108,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   hint(noneControl, 'Space');
   for (const c of [pickControl, detailControl, verticesControl]) hint(c, 'e');
   hint(revealControl, 'r');
+  hint(undoControl, 'Ctrl+Z');
+  hint(redoControl, 'Shift+Ctrl+Z');
   // The hints show as Shortcut hints says (input-modes.ts): by default where there's a mouse or trackpad, and once a
   // physical keyboard has been seen (a class on the page, remembered in this browser: a tablet's keyboard alone isn't
   // told to the page any other way).
@@ -2494,6 +3141,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     else if (s.type === 'tree') set(openControl!, !tree.open);
     else if (s.type === 'selectNone') press(noneControl);
     else if (s.type === 'reveal') press(revealControl);
+    else if (s.type === 'undo' || s.type === 'redo') {
+      const c = s.type === 'undo' ? undoControl : redoControl;
+      if (c && !(c as unknown as { _disabled: boolean })._disabled) press(c);
+    }
     else if (s.type === 'centre') viewer.centreUnderMouse();
     else if (s.type === 'detail') {
       // Faces, edges, curves and vertices picked, shown in the tree and drawn; or parts, and neither.
@@ -2523,7 +3174,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       } catch {
         // (As dropped.)
       }
-      await openFiles(files);
+      await (remote ? uploadFiles(files) : openFiles(files));
     })();
   });
 

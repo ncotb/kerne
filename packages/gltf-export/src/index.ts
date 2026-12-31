@@ -46,12 +46,10 @@ import { Document, Extension, Format, Logger, PropertyType, WebIO, WriterContext
   type mat4 } from '@gltf-transform/core';
 import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, KHRMaterialsUnlit,
   KHRMeshQuantization, KHRNodeVisibility } from '@gltf-transform/extensions';
-import { assertRigid, coded, drain, GENERATORS, identity, KeyIndex, multiply, paced, partExtras, partInstances,
-  placedName,
-  placementJson, pruneView, sceneJson, standardMetadata, Y_UP_METRES, yUpFrame, type Diagnostic,
-  type ExportBare, type ExportNode, type ExportView, type Look, type Mat4, type Mesh, type Part, type PropertyValue,
-  type Scene,
-  type SourceId, type Vec3 } from '@ncotb/cad-scene';
+import { assertRigid, coded, type Diagnostic, drain, type ExportBare, type ExportNode, type ExportView, floatNormals,
+  floatPositions, GENERATORS, identity, KeyIndex, type Look, type Mat4, type Mesh, multiply, paced, type Part,
+  partExtras, partInstances, placedName, placementJson, type PropertyValue, pruneView, type Scene, sceneJson,
+  type SourceId, standardMetadata, type Vec3, vertexCount, wideIndices, Y_UP_METRES, yUpFrame } from '@ncotb/cad-scene';
 
 /** A part's `closed` for extras, where the source says it (cad-scene's Part.closed). */
 const closedOf = (part: Part): { closed?: boolean } => (part.closed === undefined ? {} : { closed: part.closed });
@@ -468,9 +466,12 @@ function segments(lines: { start: number; count: number }[]): { index: Uint32Arr
   return { index, ranges };
 }
 
-/** Indices as 16 bits when every vertex fits (65535 is the primitive restart value, so not as an index). */
-function indexArray(indices: Uint32Array, vertices: number): Uint16Array | Uint32Array {
-  return vertices <= 65535 ? Uint16Array.from(indices) : indices;
+/**
+ * Indices as 16 bits when every vertex fits (65535 is the primitive restart value, so not as an index): a thin
+ * mesh's 16-bit indices as they are.
+ */
+function indexArray(indices: Uint16Array | Uint32Array, vertices: number): Uint16Array | Uint32Array {
+  return indices instanceof Uint16Array || vertices > 65535 ? indices : Uint16Array.from(indices);
 }
 
 /**
@@ -509,9 +510,9 @@ function firstUse(indices: Uint32Array, vertices: number): Uint32Array {
 /** A part mesh's quantization volume: a centre and a half-width, the same on every axis (so normals keep). */
 interface Volume { center: Vec3; half: number }
 
-function volume(mesh: Mesh): Volume {
+function volume(mesh: Mesh, positions: Float32Array): Volume {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (const a of [mesh.positions, mesh.edgePositions, mesh.curvePositions, mesh.points]) {
+  for (const a of [positions, mesh.edgePositions, mesh.curvePositions, mesh.points]) {
     if (!a) continue;
     for (let i = 0; i < a.length; i++) {
       lo[i % 3] = Math.min(lo[i % 3]!, a[i]!);
@@ -565,20 +566,25 @@ class Writer {
   private meshIds = new Map<Mesh, number>();
   private readonly exclude: ReadonlySet<LineKind>;
   private vertices = new Map<Float32Array, Accessor>();
-  private indexAccessors = new Map<Uint32Array, Map<string, Accessor>>();
-  private faceAttributes = new Map<Uint32Array, Map<string, { face: Accessor; positions?: Accessor;
+  /**
+   * Each part mesh's positions and normals as floats, decoded once where the mesh is thin, so the looks, groups and
+   * instances sharing a mesh share its vertex accessors (vertices is keyed by the array).
+   */
+  private plain = new Map<Mesh, { positions: Float32Array; normals?: Float32Array }>();
+  private indexAccessors = new Map<Uint16Array | Uint32Array, Map<string, Accessor>>();
+  private faceAttributes = new Map<Uint16Array | Uint32Array, Map<string, { face: Accessor; positions?: Accessor;
     normals?: Accessor; indices?: Accessor }>>();
   private lines = new Map<Mesh, Map<string, { indices: Accessor; positions: Accessor; extras: Json } | undefined>>();
   private volumes = new Map<Mesh, Volume>();
   /** meshopt: each part mesh's vertex order, and each look's reordered indices. */
   private orders = new Map<Mesh, Uint32Array>();
-  private reordered = new Map<Uint32Array, Uint32Array>();
+  private reordered = new Map<Uint16Array | Uint32Array, Uint32Array>();
   private hiddenLeftOut = 0;
   /** With `manifold`: the extension, and the parts whose faces' meshes go without it, by why. */
   private manifoldExt?: ManifoldExtension;
   private readonly manifoldLeftOut = { notByTopology: new Set<number>(), notManifold: new Set<number>() };
   /** The manifold accessors made, by a look's index array as written (looks sharing it share these). */
-  private readonly manifolds = new Map<Uint32Array, ManifoldOf>();
+  private readonly manifolds = new Map<Uint16Array | Uint32Array, ManifoldOf>();
   private readonly defaultColor: Vec3;
   private readonly edgeColor: Vec3;
   private readonly edgeKinds: ReadonlySet<string>;
@@ -696,8 +702,18 @@ class Writer {
 
   private volume(mesh: Mesh): Volume {
     let v = this.volumes.get(mesh);
-    if (!v) this.volumes.set(mesh, (v = volume(mesh)));
+    if (!v) this.volumes.set(mesh, (v = volume(mesh, this.plainOf(mesh).positions)));
     return v;
+  }
+
+  /** A part mesh's positions and normals as floats (plain), decoded once. */
+  private plainOf(mesh: Mesh): { positions: Float32Array; normals?: Float32Array } {
+    let p = this.plain.get(mesh);
+    if (!p) {
+      const normals = floatNormals(mesh);
+      this.plain.set(mesh, (p = { positions: floatPositions(mesh), ...(normals ? { normals } : {}) }));
+    }
+    return p;
   }
 
   /**
@@ -713,7 +729,8 @@ class Writer {
   }
 
   /** A range of a look's indices, shared by looks with the same index array. */
-  private indices(indices: Uint32Array, start: number, count: number, vertices: number, name: string): Accessor {
+  private indices(indices: Uint16Array | Uint32Array, start: number, count: number, vertices: number,
+    name: string): Accessor {
     let byRange = this.indexAccessors.get(indices);
     if (!byRange) this.indexAccessors.set(indices, (byRange = new Map()));
     const key = `${start}+${count}`;
@@ -737,11 +754,12 @@ class Writer {
     if (faces.length > MAX_DRACO_FACES) {
       throw new GltfError('tooManyFaces', { part: name, faces: faces.length, max: MAX_DRACO_FACES });
     }
-    const { positions, normals } = look.mesh;
+    const { positions, normals } = this.plainOf(look.mesh);
     const n = positions.length / 3;
     const face = new Uint16Array(n).fill(65535);
     const extra: number[] = []; // copies: [original vertex, face]
-    const indices = look.indices.slice(g.start, g.start + g.count);
+    // (32 bits whatever the look's width: the copies are numbered past its vertices.)
+    const indices = Uint32Array.from(look.indices.subarray(g.start, g.start + g.count));
     faces.forEach((f, j) => {
       const copied = new KeyIndex(1), copies: number[] = [];
       for (let i = f.start - g.start; i < f.start - g.start + f.count; i++) {
@@ -776,14 +794,14 @@ class Writer {
   }
 
   /** meshopt: a look's indices reordered within its faces, in its part mesh's vertex order. */
-  private lookIndices(look: Look): Uint32Array {
+  private lookIndices(look: Look): Uint16Array | Uint32Array {
     if (!this.reorderMesh) return look.indices;
     // (Looks with the same index array have the same faces.)
     let r = this.reordered.get(look.indices);
     if (r) return r;
-    r = reorderWithinFaces(look.indices, look.faces, this.reorderMesh);
+    r = reorderWithinFaces(wideIndices(look), look.faces, this.reorderMesh);
     let order = this.orders.get(look.mesh);
-    if (!order) this.orders.set(look.mesh, (order = firstUse(r, look.mesh.positions.length / 3)));
+    if (!order) this.orders.set(look.mesh, (order = firstUse(r, vertexCount(look.mesh))));
     for (let i = 0; i < r.length; i++) r[i] = order[r[i]!]!;
     this.reordered.set(look.indices, r);
     return r;
@@ -856,7 +874,7 @@ class Writer {
     let made: GltfMesh | undefined;
     if (look.groups.length) {
       made = this.doc.createMesh(name);
-      const vertices = look.mesh.positions.length / 3;
+      const vertices = vertexCount(look.mesh);
       const meshopt = this.compression === 'meshopt';
       const indices = this.lookIndices(look);
       const order = meshopt ? this.orders.get(look.mesh) : undefined;
@@ -866,10 +884,12 @@ class Writer {
         // Draco reorders triangles: with extras, the faces by vertex attribute, not by range.
         const fa = this.extras && this.compression === 'draco' ? this.faceAttribute(look, g, faces, name) : undefined;
         const p = this.doc.createPrimitive().setMode(4) // TRIANGLES
-          .setAttribute('POSITION', fa?.positions ?? this.vec3(look.mesh.positions, name, look.mesh, meshopt, order))
+          .setAttribute('POSITION', fa?.positions ?? this.vec3(this.plainOf(look.mesh).positions, name, look.mesh,
+            meshopt, order))
           .setIndices(fa?.indices ?? this.indices(indices, g.start, g.count, vertices, name))
           .setMaterial(this.material(g.material));
-        if (look.mesh.normals) p.setAttribute('NORMAL', fa?.normals ?? this.vec3(look.mesh.normals,
+        const normals = this.plainOf(look.mesh).normals;
+        if (normals) p.setAttribute('NORMAL', fa?.normals ?? this.vec3(normals,
           `${name} normals`, look.mesh, false, order));
         if (fa) {
           p.setAttribute('_FACE', fa.face);
@@ -890,9 +910,9 @@ class Writer {
    * vertices in `order` where meshopt renumbered them), where its part mesh's classes are by topology and the merged
    * triangles an oriented 2-manifold; else the part counted as left out.
    */
-  private manifold(look: Look, made: GltfMesh, indices: Uint32Array, order: Uint32Array | undefined,
+  private manifold(look: Look, made: GltfMesh, indices: Uint16Array | Uint32Array, order: Uint32Array | undefined,
     name: string): void {
-    const mesh = look.mesh, n = mesh.positions.length / 3;
+    const mesh = look.mesh, n = vertexCount(mesh);
     if (mesh.splitOfBy !== 'topology') {
       this.manifoldLeftOut.notByTopology.add(look.part);
       return;
@@ -927,7 +947,7 @@ class Writer {
       return;
     }
     const made2: ManifoldOf = {
-      positions: this.vec3(mesh.positions, name, mesh, meshopt, order),
+      positions: this.vec3(this.plainOf(mesh).positions, name, mesh, meshopt, order),
       indices: this.accessor(`${name} manifold`, 'SCALAR', indexArray(merged, n)),
       ...differ ? { mergeIndices: this.accessor(`${name} merge indices`, 'SCALAR', mergeIndices),
         mergeValues: this.accessor(`${name} merge values`, 'SCALAR', mergeValues) } : {} };

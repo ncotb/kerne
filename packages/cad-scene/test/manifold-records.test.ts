@@ -1,7 +1,8 @@
 // crit-manifold's counts in the records (overusedEdges, misorientedEdges, nonManifoldVertices, pinchedVertices) and
 // manifoldProblems' vertices, on meshes made by hand: two tetrahedra sharing a vertex (in one face, in two faces, with
-// the vertex one class or a class per fan), a bow tie, three triangles on one edge, a Moebius strip, a cube with one
-// triangle turned. Expectations counted from the meshes' construction.
+// the vertex one class or a class per fan), a disc round a vertex shared by two faces' wedges, bow ties, three
+// triangles on one edge, a Moebius strip, a cube with one triangle turned. Expectations counted from the meshes'
+// construction.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './host-modules.ts';
@@ -72,10 +73,36 @@ test('records: a vertex counted once per face, however many of its triangles mee
   assert.deepEqual([counts(mixed, 0), counts(mixed, 1)], [[0, 0, 1, 0], [0, 0, 0, 0]]);
 });
 
+test('records: a face wrapping round a vertex, its gaps filled by its neighbour, is manifold there', () => {
+  // A disc round vertex 0, its four wedges taken in turn by two faces: each face's own wedges two fans at 0, the
+  // whole mesh one closed fan.
+  const disc = [0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1, 0];
+  const a = [0, 1, 2, 0, 3, 4], b = [0, 2, 3, 0, 4, 1];
+  const filled = faceRecords(req, result(disc, [{ entityId: 1, tris: a }, { entityId: 2, tris: b }]), undefined);
+  assert.deepEqual([counts(filled, 0), counts(filled, 1)], [[0, 0, 0, 0], [0, 0, 0, 0]]);
+  // The same face alone, nothing filling its gaps: a vertex of two fans in the mesh as in the face, counted.
+  const alone = faceRecords(req, result(disc, [{ entityId: 1, tris: a }]), undefined);
+  assert.deepEqual(counts(alone, 0), [0, 0, 1, 0]);
+  // A neighbour filling one gap only: one open fan, manifold (a boundary vertex).
+  const half = faceRecords(req, result(disc, [{ entityId: 1, tris: a }, { entityId: 2, tris: b.slice(0, 3) }]),
+    undefined);
+  assert.deepEqual([counts(half, 0), counts(half, 1)], [[0, 0, 0, 0], [0, 0, 0, 0]]);
+  // A true pinch beside a neighbour: the two tetrahedra in one face, a third face's triangle at the origin's far
+  // side; the whole mesh still two fans there, so counted within the face.
+  const pinch = faceRecords(req, result(both, [{ entityId: 1, tris: [...tetraTris(0).slice(3), ...mirrored(0)] },
+    { entityId: 2, tris: tetraTris(0).slice(0, 3) }]), undefined);
+  assert.deepEqual([counts(pinch, 0), counts(pinch, 1)], [[0, 0, 1, 0], [0, 0, 0, 1]]);
+});
+
 test('records: a bow tie in one face is a vertex of two fans; three triangles on an edge are one fan, overused', () => {
   const bow = faceRecords(req, result([0, 0, 0, 1, 0, 0, 1, 1, 0, -1, 0, 0, -1, -1, 0],
     [{ entityId: 1, tris: [0, 1, 2, 0, 3, 4] }]), undefined);
   assert.deepEqual(counts(bow, 0), [0, 0, 1, 0]);
+  // Two bow ties apart in one face: each centre counted.
+  const two = faceRecords(req, result([0, 0, 0, 1, 0, 0, 1, 1, 0, -1, 0, 0, -1, -1, 0,
+    10, 0, 0, 11, 0, 0, 11, 1, 0, 9, 0, 0, 9, -1, 0], [{ entityId: 1, tris: [0, 1, 2, 0, 3, 4, 5, 6, 7, 5, 8, 9] }]),
+    undefined);
+  assert.deepEqual(counts(two, 0), [0, 0, 2, 0]);
   const book = faceRecords(req, result([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1],
     [{ entityId: 1, tris: [0, 1, 2, 1, 0, 3, 0, 1, 4] }]), undefined);
   assert.deepEqual(counts(book, 0), [1, 0, 0, 0]);

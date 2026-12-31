@@ -8,10 +8,11 @@
 import type { Diagnostic, EdgeKind, KerneCauseFigures, KerneStats, TessellationProgress, TessellationRequest,
   TessellationResult, Tessellator, TessellatorInfo, TessellatorLimits } from '@ncotb/cad-scene';
 import { BrepFormatError } from '@ncotb/cad-brep';
-import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256 } from '@ncotb/cad-scene';
+import { BackendError, CHECK, coded, edgeAngle, openEdgesDiagnostic, oracleMeasures, sha256, workerProcessRss }
+  from '@ncotb/cad-scene';
 
 /** The module's C API version this layer speaks (tc_api_version). */
-const API_VERSION = 39;
+const API_VERSION = 40;
 
 /** Numbers per face in the module's `reported` (tess_kerne_api.cpp's kReportedWidth). */
 const REPORTED = 7;
@@ -33,7 +34,7 @@ export const INSERTED_KINDS = ['size', 'thinness', 'refused (no kind)', 'deviati
   'deviation bounded', 'deviation near a pole', 'a normal against the facet', 'normals apart', 'refused (other kind)',
   'kept from the last mesh'];
 /** The workspace's version (package.json's; a test checks they agree). */
-export const VERSION = '0.5.0';
+export const VERSION = '0.6.0';
 /** PartOptions::elementaryStretchBudget's and freeFormStretchBudget's default, expected triangles. */
 export const STRETCH_BUDGET = 200_000;
 
@@ -120,6 +121,7 @@ interface KerneExports {
   _tc_set_step_over_tangles: Fn;
   _tc_set_fan_under_tolerance: Fn;
   _tc_set_mesh_curls: Fn;
+  _tc_set_freeze_rings: Fn;
   _tc_set_fail_turned_over: Fn;
   _tc_set_keep_defects: Fn;
   _tc_set_fail_folded_fans: Fn;
@@ -135,6 +137,7 @@ interface KerneExports {
   _tc_set_stretch_budgets: Fn;
   _tc_set_memory_budget: Fn;
   _tc_set_flip_shape: Fn;
+  _tc_set_by_inversion: Fn;
   _tc_set_edge_angle: Fn;
   _tc_part_size: Fn;
   _tc_expected_counts: Fn;
@@ -222,7 +225,11 @@ export interface KerneCore extends Setters {
   diag(): string;
   /** Frees the last result. */
   free(): void;
-  /** The memory the build holds, in bytes: the module's linear memory; 0 for the native binding, which holds none. */
+  /**
+   * The memory the build holds, in bytes: the module's linear memory; for the native binding the process's resident
+   * memory in a kerne-workers worker process (cad-scene's workerProcessRss: its allocator keeps a large part's memory),
+   * else 0.
+   */
   memoryBytes(): number;
   /** Called with the meshing's progress during a call, where set. */
   progress: ProgressHook | undefined;
@@ -235,12 +242,15 @@ type NativeExports = Setters & Omit<KerneCore, keyof Setters | 'progress' | 'mem
   buildId: string;
 };
 
-/** The core over the native binding: native memory is given back as each result is freed, so none is held. */
+/**
+ * The core over the native binding: its memory the worker process's (workerProcessRss), which the allocator doesn't
+ * give back after a large part.
+ */
 function nativeCore(b: NativeExports): KerneCore {
   let hook: ProgressHook | undefined;
   return {
     ...b,
-    memoryBytes: () => 0,
+    memoryBytes: workerProcessRss,
     get progress() { return hook; },
     set progress(h) { hook = h; b.setProgress(h); },
   };
@@ -455,6 +465,12 @@ export interface KerneInitOptions {
   /** Fail a face with a triangle turned against its surface (failTurnedOver); default true. */
   failTurnedOver?: boolean;
   /**
+   * Accept a triangle the deviation's sample or bound refuses where its distance from the surface by inversion, at
+   * seven points, is within the deflection (criteria.h's Deflections::byInversion: a sample, not a bound; such faces
+   * are said sampled, and counted in `kerne.byInversion`); default true.
+   */
+  byInversion?: boolean;
+  /**
    * Mesh each face's first triangulation in the plane its domain develops to (part.h's PartOptions::develop: a
    * cone's exact development, another face's mean first fundamental form); default true. False meshes in (u, v), for
    * comparing the two, and tests.
@@ -509,6 +525,12 @@ export interface KerneInitOptions {
    * (part.h's PartOptions::meshCurls), said in a warning; default true. False leaves such a face failed.
    */
   meshCurls?: boolean;
+  /**
+   * Freeze pole rings' segments in the mesher (part.h's PartOptions::freezeRings), so refinement inserts beside them;
+   * default true. False lets refinement ask them split, which no one does: triangles beside a ring refused, said as
+   * `kerne.ringBlocked`. For measuring.
+   */
+  freezeRings?: boolean;
   /**
    * Keep a face whose defect is small rather than fail it (part.h's PartOptions::keepDefects: a few triangles turned,
    * a little past its deflection, at its point cap), the defect said in a warning (KEPT_HEAD); default true.
@@ -588,9 +610,9 @@ export interface KerneInitOptions {
   /**
    * The part's memory budget in bytes, against which each face's point cap is lowered to fit what the part holds
    * and its meshing takes, with a warning naming the faces (part.h's PartOptions::memoryBudget); 0: none; absent: the
-   * WebAssembly module's, its 4 GB less half a GB, and the native build's, half the machine's memory (a pool of
-   * several workers divides it by the part memory budget it gives each request). Lower on phones. A request's
-   * memoryBudget takes its place for that request.
+   * WebAssembly module's, its 4 GB less half a GB, and the native build's, half the machine's memory per part, in
+   * each native worker (a pool doesn't divide it among its workers). Lower on phones. A request's memoryBudget takes
+   * its place for that request.
    */
   memoryBudget?: number;
 }
@@ -614,8 +636,9 @@ export class KerneTessellator implements Tessellator {
   private countAngles = false;
   private countRounds = false;
   private listPoles = false;
-  private countExpected = false;
+  private reportExpected = false;
   private failCapped = true;
+  private byInversion = true;
   private develop = true;
   private areaBalance = -1;
   private thinTilt = -1;
@@ -626,6 +649,7 @@ export class KerneTessellator implements Tessellator {
   private stepOverTangles = true;
   private fanUnderTolerance = true;
   private meshCurls = true;
+  private freezeRings = true;
   private failTurnedOver = true;
   private keepDefects = true;
   private failFoldedFans = true;
@@ -664,8 +688,9 @@ export class KerneTessellator implements Tessellator {
     this.countAngles = opts.countAngles ?? false;
     this.countRounds = opts.countRounds ?? false;
     this.listPoles = opts.listPoles ?? false;
-    this.countExpected = opts.countExpected ?? false;
+    this.reportExpected = opts.countExpected ?? false;
     this.failCapped = opts.failCapped ?? true;
+    this.byInversion = opts.byInversion ?? true;
     this.develop = opts.develop ?? true;
     this.areaBalance = opts.areaBalance ?? -1;
     this.thinTilt = opts.thinTilt ?? -1;
@@ -676,6 +701,7 @@ export class KerneTessellator implements Tessellator {
     this.stepOverTangles = opts.stepOverTangles ?? true;
     this.fanUnderTolerance = opts.fanUnderTolerance ?? true;
     this.meshCurls = opts.meshCurls ?? true;
+    this.freezeRings = opts.freezeRings ?? true;
     this.failTurnedOver = opts.failTurnedOver ?? true;
     this.keepDefects = opts.keepDefects ?? true;
     this.failFoldedFans = opts.failFoldedFans ?? true;
@@ -901,7 +927,7 @@ export class KerneTessellator implements Tessellator {
       stats.inserted = Object.fromEntries(INSERTED_KINDS.map((k, i) => [k, inserted[i]!]));
     if (this.countRounds && typeof diag.rounds === 'number') stats.rounds = diag.rounds;
     if (this.listPoles && Array.isArray(diag.poles)) stats.poles = diag.poles as number[];
-    if (this.countExpected && Array.isArray(diag.expected)) stats.expected = diag.expected as number[];
+    if (this.reportExpected && Array.isArray(diag.expected)) stats.expected = diag.expected as number[];
     result.kerne = stats;
     if (failedIds.length) {
       // (Faces without an id, 0, counted but not named.)
@@ -1005,6 +1031,15 @@ export class KerneTessellator implements Tessellator {
     }
     const sampled = list('sampled');
     if (sampled.length) diagnostics.push(coded('info', 'kerne.sampled', { faces: sampled }));
+    // (Faces with triangles accepted only by inversion, Deflections::byInversion, with how many; the runs split as
+    // chains, PartOptions::chainSplits, a count only.)
+    const inverted = list('byInversion'), invertedCount = list('byInversionCount');
+    stats.byInversion = inverted.map((entityId, i) => ({ entityId, triangles: invertedCount[i] ?? 0 }));
+    stats.chainsSplit = Number(diag.chainsSplit ?? 0);
+    if (inverted.length) {
+      diagnostics.push(coded('info', 'kerne.byInversion', { faces: inverted.map((face, i) => ({ face,
+        triangles: invertedCount[i] ?? 0 })) }));
+    }
     note('unsettled');
     const fanned = list('fanned');
     if (fanned.length) diagnostics.push(coded('warning', 'kerne.fanned', { faces: fanned }));
@@ -1048,6 +1083,9 @@ export class KerneTessellator implements Tessellator {
     const holes = list('holesOnly');
     stats.holesOnly = holes;
     if (holes.length) diagnostics.push(coded('info', 'kerne.holesOnly', { faces: holes }));
+    const segment = list('segmentCut'), disagreements = list('cutDisagreements');
+    stats.segmentCut = segment, stats.cutDisagreements = disagreements;
+    if (segment.length) diagnostics.push(coded('info', 'kerne.segmentCut', { faces: segment, disagreements }));
     const against = list('againstSense');
     stats.againstSense = against;
     if (against.length) diagnostics.push(coded('warning', 'kerne.againstSense', { faces: against }));
@@ -1069,8 +1107,9 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_count_angles(this.countAngles ? 1 : 0);
     m._tc_set_list_poles(this.listPoles ? 1 : 0);
     m._tc_set_give_projections(req.measures ? 1 : 0);
-    m._tc_set_count_expected(this.countExpected ? 1 : 0);
+    m._tc_set_count_expected(this.reportExpected ? 1 : 0);
     m._tc_set_fail_capped(this.failCapped ? 1 : 0);
+    m._tc_set_by_inversion(this.byInversion ? 1 : 0);
     m._tc_set_develop(this.develop ? 1 : 0);
     m._tc_set_area_balance(this.areaBalance);
     m._tc_set_thin_tilt(req.thinTilt ?? this.thinTilt);
@@ -1081,6 +1120,7 @@ export class KerneTessellator implements Tessellator {
     m._tc_set_step_over_tangles(this.stepOverTangles ? 1 : 0);
     m._tc_set_fan_under_tolerance(this.fanUnderTolerance ? 1 : 0);
     m._tc_set_mesh_curls(this.meshCurls ? 1 : 0);
+    m._tc_set_freeze_rings(this.freezeRings ? 1 : 0);
     m._tc_set_fail_turned_over(this.failTurnedOver ? 1 : 0);
     m._tc_set_keep_defects(this.keepDefects ? 1 : 0);
     m._tc_set_fail_folded_fans(this.failFoldedFans ? 1 : 0);

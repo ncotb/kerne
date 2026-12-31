@@ -8,7 +8,8 @@
 
 import { openBrep } from '@ncotb/cad-brep';
 import { coded, openEdgesDiagnostic, oracleMeasures, type TessellationProgress, type TessellationRequest,
-  type TessellationResult, type Tessellator, type TessellatorInfo } from '@ncotb/cad-scene';
+  type TessellationResult, type Tessellator, type TessellatorInfo, type TriageCounts, type TriageRequest }
+  from '@ncotb/cad-scene';
 import { stepPartBytes } from './part.ts';
 
 /** Bumped whenever the writer's output for some model changes: cached meshes of the old output then miss. */
@@ -23,11 +24,14 @@ export const STEP_ADAPTER = 1;
  */
 export class StepTessellator implements Tessellator {
   readonly memoryBytes?: () => number;
+  /** `inner`'s countExpected, where it has one: counting reads the part's model, whatever `inner` is sent. */
+  readonly countExpected?: (req: TriageRequest) => Promise<TriageCounts>;
   private readonly inner: Tessellator;
 
   constructor(inner: Tessellator) {
     this.inner = inner;
     if (inner.memoryBytes) this.memoryBytes = () => inner.memoryBytes!();
+    if (inner.countExpected) this.countExpected = (req) => inner.countExpected!(req);
   }
 
   /**

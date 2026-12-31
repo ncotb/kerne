@@ -17,6 +17,7 @@ Contents:
 * [What it does with files](#what-it-does-with-files)
 * [Building and deploying](#building-and-deploying)
 * [Phones, tablets and https](#phones-tablets-and-https)
+* [As a client of a server](#as-a-client-of-a-server)
 * [More](#more)
 * [License](#license)
 <!--typst-end-exclude-->
@@ -92,6 +93,8 @@ It also serves the library packages' **API reference** at `/api/` (the C and C++
 | **r** | the page | reveal selected, or exit reveal while anything is revealed |
 | **c** | the view, under the mouse | turn about the nearest point drawn under the mouse from now on (the orbit centre), the view as it is: nothing selected, nothing zoomed |
 | **Space** | the page | select none |
+| **ctrl** or **cmd** + **z** | the page | undo the last change (Edit's Undo): of the appearance overrides, with the selection it cleared; of the meshing settings or edge detection's values; or a model's opening, which opens the model before it again as it was (read again from its file or address), though not the first model's |
+| **shift** + **ctrl** or **cmd** + **z**, **ctrl** or **cmd** + **y** | the page | redo (Edit's Redo) |
 | **up**, **down** | the tree | the focus (outlined row) to the previous or next row at the same level, or to the parent's |
 | **right**, **left** | the tree | the focus to the first child (unfolding the row), or to the parent |
 | **shift** + **up**, **down** | the tree | move the focus, selecting row by row |
@@ -134,7 +137,7 @@ In the view, a double click or tap on the model zooms in on that point, centring
 
 What can't be applied (an unknown path, a malformed value) is said in the status line. Nodes are named by **paths** that stay the same from one load to the next: occurrence names from one of the file's roots down (a placed part's its placement's, else its product's, else its part's: one node, so `as1/l-bracket-assembly:2/nut_3`), joined by `/`, each followed by `:k` for the k-th sibling of that name (k > 1), with `%`, `/`, `:` and `#` in names escaped as in URLs (down to parts, cad-scene's tree paths, which `kerne-cli convert --subtree` takes too; a part's or an assembly's context menu has **Copy Tree Path**, the whole file's path in a partial load, and **Export...**, the export dialog with its **Sub-tree** filled in, a path in the model as loaded); below a part, its groups `faces`, `edges` and `vertices`, and below those `face#<id>`, `edge#<id>`, `curve#<id>`, `vertex#<id>` and `point#<id>` by the part's ids (a STEP file's `#` numbers; in a mesh file (glTF, 3MF, STL, OBJ), those our extras wrote, else its faces numbered 1 to n in the file's order and its edges, curves and points after them), and `detected` for the edges found in a mesh, as in `as1/plate_1/faces/face#123`. Older paths are still read: a face's straight below its part (`as1/plate_1/face#123`), and `curves` and `points`, read as the edges and vertices groups.
 
-**Appearance files:** File's **Save Appearance...** writes the model's hiding, opacity and reveal as an appearance file (`<model>.appearance.json`: cad-scene's versioned JSON, each override's node by its path), and **Open Appearance...** makes one the model's, the whole of it (a key `#<id>` names the placements a scene id does; what names nothing is listed). `kerne-cli convert --appearance` reads the same file, and Export's **Copy as kerne-cli command** copies the command that makes the same file as the export asked (the same bytes: only the options away from kerne-cli's defaults, the model named by its file's name; where the export applies the viewer's hiding and opacity, it saves the appearance file beside the model for the command to read).
+**Appearance files:** File's **Save Appearance...** writes the model's hiding, opacity and reveal as an appearance file (`<model>.appearance.json`: cad-scene's versioned JSON, each override's node by its path), and **Open Appearance...** makes one the model's, the whole of it (a key `#<id>` names the placements a scene id does; what names nothing is listed). `kerne-cli convert --appearance` reads the same file, and Export's **Copy CLI command** copies the command that makes the same file as the export asked (the same bytes: only the options away from kerne-cli's defaults, the model named by its file's name; where the export applies the viewer's hiding and opacity, it saves the appearance file beside the model for the command to read).
 
 **`window.cadViewer`**, for scripts and the browser's console (`src/automation.ts`; version 6, which changes only by additions): `ready` (a promise: the start, `model=` and the view in the address, done), `load(url)` (resolves with the load's report once every part is meshed), `idle()` (nothing loading and the last frame drawn), `state()` (the view as the link has it, plus the model's name, URL, counts, bounding sphere and parts), `apply(state)` (returns what couldn't be applied), `addressProblems()` (what the start's address couldn't use), `link()`, `nodes()` (paths, kinds, names, hidden), `select(paths, {add})`, `hide(paths)`, `show(paths)` (each returns the paths that name nothing); what couldn't be used is returned as records (`src/address-problems.ts`'s `AddressProblem`: its `kind` and values, `noNode` with its `path`), the status line saying them in words, `showAll()`, `view(name)`, `zoomAll()`, `zoomSelected()`, `pickAt(x, y)` (fractions of the view from its top left: the path and the point), `screenshot()` (a PNG data URL, drawn then), `bench({rounds, frames})` (the rendering benchmark on the model shown, as About's, by default 3 rounds of 30 frames a case: what a frame costs as shown and with ambient occlusion, SMAA or edges away, the other edge lines, AO's fastest quality, AO by GTAO, transparency sorted and depth-peeled at 1 to 8 layers, each the median and 90th percentile ms; the settings and overrides as they were after: `src/bench.ts`). The controls follow whatever it does.
 
@@ -188,6 +191,27 @@ npm run build -w @ncotb/kerne-gui   # writes packages/kerne-gui/dist/ (about 17 
   ```
 
   Then on each phone or tablet, install the authority's certificate, `rootCA.pem` in the directory `mkcert -CAROOT` prints (send it by mail, AirDrop or a USB cable). **Android**: Settings, Security, Encryption and credentials, Install a certificate, CA certificate (the menu names vary by maker). **iOS and iPadOS**: open the file to download the profile, install it in Settings, General, VPN and Device Management, then turn on full trust for it in Settings, General, About, Certificate Trust Settings. If the computer's LAN address changes, make the certificate again with the new one. The `.cert` directory is ignored by git.
+
+## As a client of a server
+
+[`kerne-cli serve`](https://github.com/ncotb/kerne/blob/main/packages/kerne-cli/README.md#kerne-cli-serve-one-session-for-kerne-viewers) serves one model to any number of viewers at once: the server reads, heals, meshes and exports it, and each viewer it serves draws it and sends what its user does. Nothing is installed or chosen on the page: a viewer opened at the server's address is its client (after the server's login, where it asks one), and the same build served any other way works alone, as everywhere else in this document.
+
+```sh
+kerne-cli serve --root models                              # on this computer: http://localhost:5181/
+kerne-cli serve --root models --host 0.0.0.0 --password s  # on the network, over https, behind a password
+```
+
+What everyone connected shares, each change shown to all in the one order the server took them:
+
+- **The model:** opening one (from the server's `--root` directories, listed by **Load Demo or URL...**, or a file of this device's, uploaded to the server) opens it for everyone.
+- **The selection.**
+- **The B-rep healing and meshing settings,** and meshing again; the cache, the triangle cap and the workers are the server's own, set where it's started.
+- **Mesh edge detection:** its values and its runs.
+- **Appearance overrides made by Override Appearance... with its Shared box on** (off at first).
+
+What stays each viewer's own: the camera, sections, every other setting, and every other change of appearance (hiding, revealing, opacity, and Override Appearance... with the box off), laid over the shared ones. **Undo** takes back the newer of this viewer's own last change and the last shared one, whoever made it. **Export** is made by the server and saved by the viewer that asked, **Save Appearance** and an export of what's shown writing what this viewer shows.
+
+The work is the server's, one piece at a time: opening or meshing again replaces an opening, a meshing or a detection run under way, whoever began it, and nothing starts while an export is being made. A viewer that hears nothing from the server for a moment waits behind a **Connection lost** box, and goes on, with what the others did meanwhile, when the server is back. A viewer joining late gets the model as it stands. **About...** shows what the network took: the server's round trip and the time, files and bytes of the last model's telling.
 
 ## More
 

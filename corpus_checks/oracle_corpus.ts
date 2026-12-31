@@ -32,7 +32,8 @@
 // Usage: node --max-old-space-size=8192 corpus_checks/oracle_corpus.ts [file-list.txt] [max MB, default 1000]
 import fs from 'node:fs';
 import { type BrepData, curveEvaluator, decode, rowCount, SURFACE_KIND } from '../packages/cad-brep/src/index.ts';
-import { TARGETS, failedPart, meshDeflections, tessellateScene, type Mesh } from '../packages/cad-scene/src/index.ts';
+import { floatPositions, TARGETS, failedPart, meshDeflections, tessellateScene, type Mesh }
+  from '../packages/cad-scene/src/index.ts';
 import { modelFaceArea, referenceEdgeParams as edgeParams, trusted as trustedArea } from './area_oracle.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { poolHealer } from '../packages/cad-heal/src/index.ts';
@@ -46,7 +47,7 @@ import { backendOptions, poolBuilds } from './run_as.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
-  oracle_corpus: { args: FULL, env: { CHILDREN: '3', MESH_WORKERS: '2', IDLE_MS: '0' } },
+  oracle_corpus: { args: FULL, env: { MESH_WORKERS: '2', IDLE_MS: '0' } },
 };
 
 const { linearDeflection: LINEAR_MM, angularDeflection: ANGULAR } = meshDeflections({ profile: 'medium' });
@@ -94,7 +95,7 @@ function bin(h: number[], x: number) {
 
 /** Each face's mesh area, by its source id. */
 function meshAreas(mesh: Mesh): Map<number, number> {
-  const out = new Map<number, number>(), p = mesh.positions, ix = mesh.indices;
+  const out = new Map<number, number>(), p = floatPositions(mesh), ix = mesh.indices;
   for (const f of mesh.faces) {
     if (f.source === null) continue;
     let a = 0;
@@ -206,6 +207,8 @@ let module: OracleModule, maxBytes = 1e9, healWorkers = 1;
 const heal = process.env.HEAL !== '0';
 
 export const check: FileCheck<undefined, Result> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }, ...(heal ? [{ workers: meshWorkers }] : []),
+    ...(useSmlib ? [{ backend: 'kerne-smlib' as const, workers: meshWorkers }] : [])],
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;

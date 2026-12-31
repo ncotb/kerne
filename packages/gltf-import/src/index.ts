@@ -21,9 +21,9 @@ import { Extension, WebIO, type Accessor, type Document, type Material as GltfMa
   type Node, type Primitive, type ReaderContext } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { boundScene, closeTransforms, coded, dropEmptyAssemblies, dropSourceDegenerate, GENERATORS, giveMeshIds,
-  giveSceneIds, identity, multiply, rigidPlacements, sceneFromTree, splitConcat, transformKinds, Y_UP_METRES,
-  type Diagnostic, type DiagnosticData, type Mat4, type Properties, type Scene, type TreeExtras, type TreeMaterial,
-  type TreeMesh, type TreeNode, type Vec3 } from '@ncotb/cad-scene';
+  giveSceneIds, identity, multiply, rigidPlacements, sceneFromTree, splitConcat, thinSourceMeshes, transformKinds,
+  Y_UP_METRES, type Diagnostic, type DiagnosticData, type Mat4, type Properties, type Scene, type TreeExtras,
+  type TreeMaterial, type TreeMesh, type TreeNode, type Vec3 } from '@ncotb/cad-scene';
 
 /** What `importGltf` read. */
 export interface GltfImport {
@@ -233,6 +233,11 @@ export interface GltfImportOptions {
    * an info diagnostic per part. Default true; false keeps every triangle the file gives.
    */
   dropDegenerate?: boolean;
+  /**
+   * The file's meshes' normals as oct16 (cad-scene's thinSourceMeshes, which also narrows their indices to 16 bits
+   * where they fit, keeping their order and positions). Default true; false keeps the normals' floats.
+   */
+  octNormals?: boolean;
 }
 
 /** Reads a GLB (bytes), or a .gltf's JSON with its resources. Problems in the file are diagnostics. */
@@ -426,6 +431,7 @@ export async function importGltf(input: Uint8Array | GltfJsonInput, opts: GltfIm
   rigidPlacements(built.scene, { keepMeasures: true });
   dropEmptyAssemblies(built.scene);
   if (opts.dropDegenerate ?? true) dropSourceDegenerate(built.scene);
+  thinSourceMeshes(built.scene, { octNormals: opts.octNormals ?? true });
   boundScene(built.scene);
   giveSceneIds(built.scene);
   giveMeshIds(built.scene);

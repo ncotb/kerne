@@ -12,7 +12,8 @@
 //   - the faces ours meshes kept with a defect (tess-kerne's keepDefects: turned, past d, capped), counted, and by
 //     defect, among the meshed;
 //   - every part and face ours doesn't mesh listed in full at the end, per list (the coverage's record).
-// The references are the raw backends, as smlib_occt.ts runs them: no fallback, join or fill.
+// The references are the raw backends, as smlib_occt.ts runs them: no fallback, join or fill; SMLib given ours's
+// expected counts (corpus.ts's withExpected), so its memory budget applies as behind the fallback.
 // Usage: node corpus_checks/coverage_corpus.ts [list[,list...]] [max MB, default 1000]   (progress on standard error)
 //   lists: comma-separated, each judged and reported apart, then together (default test_corpus/third_party.txt and
 //          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
@@ -48,6 +49,13 @@
 //                face_density.ts): the part, face id, surface kind, the deflection, its smallest radius of curvature
 //                at ours's vertices' feet (shape_survey.ts's minRadius; Infinity if flat), and per backend (ours, OCCT,
 //                SMLib) its triangles, mesh area, mesh extent (box diagonal) and worst sampled deviation
+//   FAILURES=<file> a row per face ours doesn't mesh written to <file> (relative to the repository's root, as the
+//                log says it; failure_rows.ts: its file, part, face id,
+//                surface kind, its cause's status and kind as data, whether OCCT and SMLib mesh it, its class), the
+//                input of a runner meshing only those parts; read back and checked against the tallies (every face
+//                ours doesn't mesh a row, by cause and class, and by cause and references as the matrix has them), a
+//                line saying whether they agree, a nonzero exit where they don't; with PLANT=dropped the first row
+//                left out, with PLANT=swapped its cause's status replaced, either of which the check must see
 //   PROFILE=<name> the meshing profile (default medium; the angle check's limit is its angle)
 //   INSERTIONS=1 ours counts its mesher's insertions by what queued them (tess-kerne's countInsertions), tallied over
 //                the parts it meshes: the same meshes, but up to 2 x its CPU time, so its times and the parts over
@@ -82,26 +90,32 @@ import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { HEAL_FIXES, type HealFix } from '../packages/cad-heal/src/index.ts';
 import { type RequestTimes, KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
-import { BEYOND_REPAIR, beyondRepair, defectsOf, failedCauseKeys, failedCauses, failedKinds, thrownClass }
-  from './kerne_causes.ts';
+import { BEYOND_REPAIR, beyondRepair, type CauseData, defectsOf, failedCauseData, failedCauseKeys, failedCauses,
+  failedKinds, thrownClass } from './kerne_causes.ts';
 import { INSERTED_KINDS } from '../packages/tess-kerne/src/index.ts';
-import { checkHeader, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName }
-  from './corpus.ts';
+import { BEYOND_CLASS, FAILURE_CLASS, failuresText, type FailureRow, readFailures, REFERENCE_COLUMNS as COLUMNS,
+  references, rowOf, rowsAgree, sortRows } from './failure_rows.ts';
+import { checkHeader, corpusDir, corpusFiles, diagnosticKey, errorKey, plantedPart, plantVerdict, repoDir, shortName,
+  withExpected } from './corpus.ts';
 import { backendOptions, kerneOptions, poolBuilds } from './run_as.ts';
-import { addInto, division, initAll, runFiles, type FileCheck } from './runner.ts';
+import { addInto, initAll, runFiles, type FileCheck } from './runner.ts';
 import { Geometry } from '../packages/cad-geom/src/index.ts';
 import {
   AREA_BOUNDS, ASPECT_PER_DECADE, DEVIATION_BOUNDS, EXCESS_BOUNDS, RATIO_BINS, addShapes, angleEdge, areaBin,
   addAngles, aspectEdge, deviationBin, faceAngles, faceDeviation, faceTriangles, freshAngles, freshShapes, meshExtent,
   minRadius, quantile, ratioBin, triangleShape, type Angles, type FaceAngles,
 } from './shape_survey.ts';
-import { logDefaults, type CheckLogs } from './log-args.ts';
+import { logDefaults, logEnv, type CheckLogs } from './log-args.ts';
 
 /** What its logs were made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
   coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
-    env: { CHILDREN: '6', IDLE_MS: '0' } },
+    env: { IDLE_MS: '0' } },
+  coverage_corpus_heal: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
+    env: { HEAL: '1', FAILURES: 'corpus_checks/coverage_heal_failures.tsv', IDLE_MS: '0' } },
 };
+/** The run's environment with the chosen log's: read here at the top, before main's logDefaults sets it. */
+const ENV = logEnv(import.meta.filename, logs);
 
 const EXAMPLES = 4;
 const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
@@ -113,10 +127,17 @@ const ANG_DEG = (ANG * 180) / Math.PI;
 const PLANT = process.env.PLANT ?? '';
 /** Whether a part over CPU_MS under load is tallied by its run alone at the end (the default), not as over. */
 const ALONE = process.env.ALONE !== '0';
-const PLANTS = ['fail', 'part', 'occt', 'smlib', 'cause', 'beyond', 'survey', 'insertions', 'alone'];
+const PLANTS = ['fail', 'part', 'occt', 'smlib', 'cause', 'beyond', 'survey', 'insertions', 'alone', 'dropped',
+  'swapped'];
+/** The plants in FAILURES's rows as written, seen by their check against the tallies. */
+const ROW_PLANTS = ['dropped', 'swapped'];
+/** FAILURES as given (a log's relative to the repository's root, so the log doesn't name the checkout). */
+const FAILURES = ENV('FAILURES') ?? '';
+const FAILURES_PATH = FAILURES && path.resolve(repoDir, FAILURES);
+if (ROW_PLANTS.includes(process.env.PLANT ?? '') && !FAILURES) throw new Error('PLANT=dropped or swapped: FAILURES=');
 const SURVEY = process.env.SURVEY === '1';
-const HEAL = process.env.HEAL === '1';
-const HEAL_OFF = (process.env.HEAL_OFF ?? '').split(',').filter((x) => x);
+const HEAL = ENV('HEAL') === '1';
+const HEAL_OFF = (ENV('HEAL_OFF') ?? '').split(',').filter((x) => x);
 for (const f of HEAL_OFF) {
   if (!(HEAL_FIXES as readonly string[]).includes(f)) throw new Error(`HEAL_OFF: no fix named ${f}`);
 }
@@ -157,7 +178,7 @@ if (PLANT === 'insertions' && !INSERTIONS) throw new Error('PLANT=insertions nee
 if (PLANT === 'alone' && !ALONE) throw new Error('PLANT=alone needs ALONE (not 0)');
 const DEFAULT_LISTS = ['test_corpus/third_party.txt', 'test_corpus/demos.txt'];
 /** Faces whose input is beyond repair (by their cause's kind: beyondRepair), counted apart from our failures. */
-const BEYOND = 'beyond repair', FAILURE = 'failure';
+const BEYOND = BEYOND_CLASS, FAILURE = FAILURE_CLASS;
 
 const BACKENDS = ['kerne', 'occt', 'smlib'] as const;
 type Backend = typeof BACKENDS[number];
@@ -222,10 +243,6 @@ function outcome(r: TessellationResult | Error, faceIds: readonly number[]): Out
 }
 
 /** Whether OCCT and SMLib give a face triangles: the matrix's columns. */
-function references(occt: boolean, smlib: boolean): string {
-  return occt && smlib ? 'both mesh' : occt ? 'SMLib fails' : smlib ? 'OCCT fails' : 'both fail';
-}
-const COLUMNS = ['both mesh', 'OCCT fails', 'SMLib fails', 'both fail'];
 
 /** Whether a planted reference failure (`expect` "OCCT fails" or "SMLib fails") shows on its face. */
 const refFailed = (expect: string, occtOk: boolean, smlibOk: boolean) =>
@@ -364,6 +381,8 @@ const fresh = () => ({
   planted: { cases: 0, seen: 0, missed: [] as string[] },
   unmeshedParts: [] as string[],
   unmeshed: [] as string[],
+  // With FAILURES, a row per face ours doesn't mesh (failure_rows.ts).
+  failureRows: [] as FailureRow[],
   // Ours's CPU time on the parts it meshes (its worker thread's), by TIMES, and its wall time alike (a loaded host
   // makes that longer); those over SLOW_MS in CPU time, listed for the performance work.
   times: TIMES.map(() => 0),
@@ -503,9 +522,16 @@ function readStep(f: string): Uint8Array {
   return new Uint8Array(b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b);
 }
 
+/** Each backend's pool's workers in a child, given the child's meshing workers (WORKERS overrides). */
+const workersEach = (meshWorkers: number) => Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+
 export const check: FileCheck<string, Tallies> = {
+  // (Ours with its own options, OURS, else each build's default; the references RUN_AS's.)
+  pools: (meshWorkers) => [{ backend: 'tess-kerne', options: Object.keys(OURS).length ? OURS : {},
+    workers: workersEach(meshWorkers) }, ...(['kerne-occt', 'kerne-smlib'] as const).map((backend) => ({ backend,
+    workers: workersEach(meshWorkers) }))],
   async setup({ meshWorkers }) {
-    const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+    const workers = workersEach(meshWorkers);
     const pool = (pkg: string, cls: string, cpu: boolean) => new PooledTessellator(new KernePool({ ...poolBuilds(),
       backend: { module: import.meta.resolve(`../packages/${pkg}/src/index.ts`), export: cls,
         ...(cpu && Object.keys(OURS).length ? { options: OURS } : cpu ? {} : backendOptions(pkg)) }, workers,
@@ -531,8 +557,11 @@ export const check: FileCheck<string, Tallies> = {
         data: new Uint8Array(p.brep!.model.buffer),
         ...analysisOf(p),
         origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
-      // (Ours timed by the pool, from its start in a worker: its wall and its thread's CPU time.)
-      const rs = await Promise.all(BACKENDS.map((b) => pools[b].tessellate(req).catch((e: Error) => e)));
+      // (Ours timed by the pool, from its start in a worker: its wall and its thread's CPU time. SMLib's request with
+      // ours's expected counts, so its memory budget applies.)
+      const counted = await withExpected(pools.kerne, req);
+      const rs = await Promise.all(BACKENDS.map((b) => pools[b].tessellate(b === 'smlib' ? counted : req)
+        .catch((e: Error) => e)));
       const ours = rs[0]!;
       const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
       return { p, times, r: Object.fromEntries(BACKENDS.map((b, i) => [b, rs[i]!])) as
@@ -558,6 +587,31 @@ export const check: FileCheck<string, Tallies> = {
     return T;
   },
 };
+
+/**
+ * FAILURES's rows written (PLANT=dropped or swapped planted in them), read back and checked against the tallies: as
+ * many rows as faces ours doesn't mesh, by class the same count per cause and surface as the report's, and by cause
+ * and the references' column the same as its matrix. A line says whether they agree; where they don't, a nonzero
+ * exit (or, planted, the plant seen).
+ */
+function writeFailures(T: Tallies): void {
+  const rows = sortRows([...T.failureRows]);
+  if (PLANT === 'dropped') rows.shift();
+  if (PLANT === 'swapped' && rows[0]) rows[0] = { ...rows[0], source: 'face', status: 'planted' };
+  fs.writeFileSync(FAILURES_PATH, failuresText(rows));
+  const back = readFailures(FAILURES_PATH);
+  // (The matrix's entries for the faces ours meshes left out by their keys, made here, never read apart.)
+  const meshedKeys = new Set(COLUMNS.map((c) => `ours meshes\t${c}`));
+  const failedMatrix = new Map([...T.matrix].filter(([k]) => !meshedKeys.has(k)));
+  const agree = rowsAgree(back, { failed: T.facesFailed.kerne, beyond: T.beyondRepair, causes: T.causes,
+    beyondCauses: T.beyondCauses, failedMatrix });
+  console.log(`failures: ${back.length} rows in ${FAILURES}, of ${T.facesFailed.kerne} faces failed and `
+    + `${T.beyondRepair} beyond repair; by cause, class and references they agree with the tallies: `
+    + `${agree ? 'yes' : 'NO'}`);
+  // (A run with no row has nothing to plant in: no case, so the planted run fails.)
+  if (ROW_PLANTS.includes(PLANT)) plantVerdict(T.failureRows.length ? 1 : 0, agree ? 0 : 1);
+  else if (!agree) process.exitCode = 1;
+}
 
 /** A tally's example list: `k` counted once more, `ex` kept among its first EXAMPLES. */
 function note(T: Tallies, k: string, ex: string): void {
@@ -617,6 +671,7 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
     const causes = ours.result ? failedCauses(ours.result) : new Map<number, string>();
     const causeKeys = ours.result ? failedCauseKeys(ours.result) : new Map<number, string>();
     const kinds = ours.result ? failedKinds(ours.result) : new Map<number, string>();
+    const said = FAILURES && ours.result ? failedCauseData(ours.result) : new Map<number, CauseData>();
     for (const x of ours.result ? defectsOf(ours.result) : []) {
       if (!ours.meshed.has(x.entityId)) continue;
       T.kept++;
@@ -685,6 +740,12 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
       }
       if (why === 'not in our diagnostics') note(T, 'face without our triangles not in our diagnostics',
         `${where} face #${id} (${kind})`);
+      if (FAILURES) {
+        const c = said.get(id);
+        T.failureRows.push(rowOf({ file: path.relative(corpusDir, f), part: p.sources[0]!.id, face: id,
+          surface: kind, ...(c ? { cause: c } : {}), ...(partFailed ? { partStatus: ours.status } : {}),
+          occt: occtOk, smlib: smlibOk, cls }));
+      }
       T.unmeshed.push(`${where} face #${id} (${kind}): ${why}${causes.has(id) ? ` (${causes.get(id)})` : ''}; ${col}; `
         + cls);
       if (planted?.expect === BEYOND && planted.face === id && cls === BEYOND) plantSeen = true;
@@ -880,7 +941,7 @@ if (import.meta.main) {
     }
     addInto(into, { ...r, tally: new Map() });
   };
-  await runFiles(import.meta.url, check, files, argv, (f, out) => {
+  const { children, meshWorkers } = await runFiles(import.meta.url, check, files, argv, (f, out) => {
     const into = per.get(listOf.get(f)!)!;
     if ('error' in out) {
       into.failedFiles++;
@@ -917,8 +978,9 @@ if (import.meta.main) {
         data: new Uint8Array(p.brep!.model.buffer),
           ...analysisOf(p), origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
         const ours = await pools.kerne.tessellate(req).catch((e: Error) => e);
+        const counted = await withExpected(pools.kerne, req);
         const [occt, smlib] = await Promise.all([pools.occt.tessellate(req).catch((e: Error) => e),
-          pools.smlib.tessellate(req).catch((e: Error) => e)]);
+          pools.smlib.tessellate(counted).catch((e: Error) => e)]);
         const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
         const facesBefore = per.get(l!)!.faces;
         await tallyPart(per.get(l!)!, file, shortName(file), p, times, { kerne: ours, occt, smlib });
@@ -939,8 +1001,7 @@ if (import.meta.main) {
     }
     await check.teardown!();
   }
-  const { children, meshWorkers } = division();
-  const workers = Number(process.env.WORKERS ?? Math.max(1, Math.floor(meshWorkers / 3)));
+  const workers = workersEach(meshWorkers);
   console.log(`coverage: tess-kerne against OCCT (native route) and SMLib, ${PROFILE} profile (${LIN} mm, ${ANG} rad), `
     + `ours's limit ${CPU_MS / 1000} s of CPU (${BACKSTOP_MS / 1000} s of wall the backstop), the references' `
     + `${TIMEOUT_MS / 1000} s of wall, slow over ${SLOW_MS / 1000} s of CPU; healing ${HEAL ? 'on (cad-heal\'s default '
@@ -953,7 +1014,12 @@ if (import.meta.main) {
     for (const T of per.values()) merge(all, T);
     report('all lists', all);
   }
-  if (PLANT) {
+  if (FAILURES) {
+    const total = fresh();
+    for (const T of per.values()) merge(total, T);
+    writeFailures(total);
+  }
+  if (PLANT && !ROW_PLANTS.includes(PLANT)) {
     const total = fresh();
     for (const T of per.values()) merge(total, T);
     plantVerdict(total.planted.cases, total.planted.seen);

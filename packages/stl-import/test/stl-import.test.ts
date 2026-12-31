@@ -27,7 +27,7 @@ const meshOf = (s: Scene): Mesh => s.parts[0]!.meshesFromFile![0]!;
 function corners(s: Scene): number[][][] {
   const m = meshOf(s), out: number[][][] = [];
   for (let t = 0; t < m.indices.length; t += 3) {
-    out.push([0, 1, 2].map((k) => [0, 1, 2].map((j) => m.positions[3 * m.indices[t + k]! + j]! + m.origin[j]!)));
+    out.push([0, 1, 2].map((k) => [0, 1, 2].map((j) => m.positions![3 * m.indices[t + k]! + j]! + m.origin[j]!)));
   }
   return out;
 }
@@ -62,7 +62,7 @@ test('binary: one part, one face, its facets as triangles; the header\'s name no
   assert.deepEqual(m.origin, [5, 5, 5]);
   close(corners(r.scene), TET);
   // Sharp edges (every dihedral angle past 30 degrees): a vertex per corner, each with its facet's normal.
-  assert.equal(m.positions.length / 3, 12);
+  assert.equal(m.positions!.length / 3, 12);
   assert.equal(r.scene.sourceUnit, undefined);
   assert.equal(r.scene.fileAxes, undefined);
   assert.ok(r.scene.bounds);
@@ -220,7 +220,7 @@ endsolid q
   close(corners(r.scene), [[[0, 0, 0], [2, 0, 0], [2, 2, 0]], [[0, 0, 0], [2, 2, 0], [0, 2, 0]],
     [[0, 0, 0], [2, 2, 0], [0, 2, 0]]]);
   // One plane, so one normal: a vertex per position, -0 and 0 one.
-  assert.equal(meshOf(r.scene).positions.length / 3, 4);
+  assert.equal(meshOf(r.scene).positions!.length / 3, 4);
 });
 
 test('units and axes: unit scales to millimetres, said as the source\'s; Y up turned to Z up and said', () => {
@@ -245,7 +245,7 @@ test('degenerate facets: dropped with mesh.degenerate, or kept with dropDegenera
 
 test('crease angle: past every dihedral angle, the tetrahedron shades smooth, a vertex per corner position', () => {
   const r = importStl(binary(TET), { creaseAngle: Math.PI });
-  assert.equal(meshOf(r.scene).positions.length / 3, 4);
+  assert.equal(meshOf(r.scene).positions!.length / 3, 4);
 });
 
 test('ASCII: a facet with two bad numbers counted once; a solid opened in another and a facet without its end '

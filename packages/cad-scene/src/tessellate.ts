@@ -24,9 +24,11 @@ import { sourceBrepHash } from './brep-hash.ts';
 import { MeshJudgeError } from './mesh-judge.ts';
 import { classifyAll, type Criterion, type CriterionClass, CRITERIA, deflectionFor, type FaceClass,
   type FaceClasses, modelSize, resolveTarget, type Target, type TargetName } from './targets.ts';
-import { type ExpectedFrom, reportedCounts, type Triage, triagePart, triageRequestOf } from './triage.ts';
+import { type CountExpected, type ExpectedFrom, reportedCounts, type Triage, triagePart, type TriageRequest,
+  triageRequestOf } from './triage.ts';
 import { shellsOriented } from './orient.ts';
 import { type Tidier, tidyHere, type TidyRequest } from './tidy.ts';
+import { fatMesh, type Thinner, thinMesh, vertexCount } from './thin-mesh.ts';
 import { dispatchFirst, dispatchOrder, type PartOrder } from './order.ts';
 import { partMeter, spanOf } from './work.ts';
 import { describeWires, missingWires, noneMissing } from './wires.ts';
@@ -118,6 +120,16 @@ export interface TessellateOptions {
    */
   triage?: Triage;
   /**
+   * Where each part's expected triangles are counted before it's posted, under a target with `limits.msPerTriangle`
+   * (manufacturing, analysis): by default the tessellator's own countExpected (a pool's counting job, run in its
+   * workers under its own limits: PooledTessellator's, passed on by FallbackTessellator, CachedTessellator and
+   * StepTessellator), none where it has none (a backend on this thread); `false` never. The request then carries
+   * `timeLimit`, that many ms a triangle (each face's count at most the target's ceiling), which a pooled backend
+   * raises its limits to, primary and fallback alike. A part the tessellator already holds (a cache's) isn't counted;
+   * where counting fails, the backends' own limits.
+   */
+  countExpected?: CountExpected | false;
+  /**
    * Also make each part's mesh its `meshForExport` (besides its target's slot), cleared where the part fails. Default
    * false.
    */
@@ -154,6 +166,26 @@ export interface TessellateOptions {
    * thread instead. Without one, on this thread. The same output either way.
    */
   tidier?: Tidier;
+  /**
+   * Store each mesh's normals as oct16 (Mesh.octNormals, about 0.64 degrees off at worst). Default true. Every mesh
+   * is made thin whatever this says (thinMesh: its triangles reordered for the vertex cache, its vertices renumbered
+   * in order of first use, its indices 16 bits where they fit); this and `quantizePositions` choose only the lossy
+   * parts.
+   */
+  octNormals?: boolean;
+  /**
+   * Under the rendering target, move each mesh's positions to a 16-bit grid (Mesh.quantizedPositions) where its error
+   * is within GRID_FRACTION of the part's linear deflection (thin.ts), dropping the triangles it collapses; its
+   * tessParams.positionStep the grid's step, positionError what that adds to the records' distances. Default true;
+   * other targets keep float positions.
+   */
+  quantizePositions?: boolean;
+  /**
+   * Where each mesh is made thin (a Thinner, thin-mesh.ts: poolThinner, in a pool's workers under its limits): there,
+   * a part whose thinning fails or times out fails, an error saying so (`tessellation.failed`, its data's `thinning`),
+   * and is never thinned on this thread instead. Without one, on this thread. The same output either way.
+   */
+  thinner?: Thinner;
   /** Called after each part, in the order parts finish, for progress reporting. */
   onPart?: (part: number, mesh: Mesh | undefined, done: number, total: number) => void;
   /**
@@ -441,6 +473,26 @@ export function meshingLimits(target: Target): Pick<TessellationRequest, 'maxEdg
 }
 
 /**
+ * `req` with its time limit (TessellationRequest's `timeLimit`) where `target` scales it and `count` counts the part's
+ * expected triangles: each face's count, at most the target's ceiling, summed, at the target's ms per triangle. As
+ * given where the target doesn't, nothing counts, the count fails (the backends' limits then hold) or it's none.
+ */
+export async function timeLimited(req: TessellationRequest, target: Target, count?: CountExpected):
+  Promise<TessellationRequest> {
+  const msPerTriangle = target.limits?.msPerTriangle;
+  if (!msPerTriangle || !count) return req;
+  let counts: Awaited<ReturnType<CountExpected>>;
+  try {
+    counts = await count(triageRequestOf(req));
+  } catch {
+    return req;
+  }
+  let expected = 0;
+  for (const n of counts.count) if (n > 0) expected += Math.min(n, target.ceiling);
+  return expected > 0 ? { ...req, timeLimit: { atLeastMs: expected * msPerTriangle, expected, msPerTriangle } } : req;
+}
+
+/**
  * Tessellate a scene's B-rep parts, `concurrency` at a time; their meshes their slots for the target. Requests carry
  * each part's B-rep model (`cad-brep`): a backend that reads another format goes behind a tessellator that writes it
  * (step-export's StepTessellator, for STEP); one that takes none of them meshes nothing, with an error saying so.
@@ -467,6 +519,9 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   let done = 0;
   let next = 0;
   const join = opts.join ?? true, fill = opts.fill ?? true;
+  // (Where each part's expected triangles are counted for its time limit: the option, else the tessellator's own.)
+  const count = opts.countExpected === false ? undefined
+    : opts.countExpected ?? (tess.countExpected ? (r: TriageRequest) => tess.countExpected!(r) : undefined);
   // A part's linear deflection under the target (its floor: deflectionFor), by its model.
   const floored = new WeakMap<BrepData, number>();
   const linearOf = (model: BrepData): number => {
@@ -499,7 +554,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     const meter = partMeter(), t0 = performance.now();
     let back: number | undefined;
     try {
-      const asked = requestOf(part as Part & { brep: Brep });
+      const plain = requestOf(part as Part & { brep: Brep });
+      const asked = count && !(await tess.holds?.(plain)) ? await timeLimited(plain, target, count) : plain;
       let r = await tess.tessellate({ ...asked, meter });
       back = performance.now();
       // (A tessellator that didn't measure them, run on this thread: measured here, before the join, with the part's
@@ -601,7 +657,7 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       // warnings.)
       const warnOnly = target.levels['crit-manifold'].error === undefined;
       if (mesh && (opts.manifold ?? true)) {
-        const all = shellDefects(brep.model, mesh), openSaid = openEdgesCount(diagnostics) > 0;
+        const all = shellDefects(brep.model, fatMesh(mesh)), openSaid = openEdgesCount(diagnostics) > 0;
         const x = reported(all, openSaid);
         if (!shellsManifold(x)) {
           diagnostics.push({ ...coded(warnOnly ? 'warning' : 'error', 'mesh.notManifold', notManifoldData(x)),
@@ -645,8 +701,6 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       diagnostics, source, part.measures);
     const box = mesh && meshBox(mesh);
     if (box) mesh!.box = box;
-    const t1 = performance.now();
-    part.work = { ...part.work, mesh: spanOf(meter, t0, t1, back === undefined ? 0 : t1 - back) };
     // The mesh's facts (its sourceBrepHash set with it), so `onPart` sees them.
     if (mesh) {
       mesh.provenance = 'tessellated', mesh.tessParams = params;
@@ -657,6 +711,32 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
       if (withheldOf[k]?.length) mesh.withheldFaces = withheldOf[k];
       if (expectedFromOf[k]) mesh.expectedFrom = expectedFromOf[k];
     }
+    // Made thin last: everything above reads the mesh's arrays plain.
+    // (By the thinner where there is one; its failure the part's, as a tidy's is. A mesh without vertices, a failed
+    // part's outlines alone, here: nothing to thin, and a part out of time would lose its outlines in the pool.)
+    if (mesh) {
+      const tr = { mesh, options: { octNormals: opts.octNormals ?? true,
+        ...((opts.quantizePositions ?? true) && target.name === 'rendering' ? { quantizeWithin: lin,
+          ...(opts.dropDegenerate === false ? { keepCollapsed: true } : {}) } : {}) } };
+      try {
+        mesh = opts.thinner && vertexCount(mesh) ? await opts.thinner(tr, meter) : thinMesh(tr.mesh, tr.options);
+      } catch (e) {
+        if (poolErrorIs(e, 'disposed')) {
+          if (opts.signal?.aborted) return;
+          throw e;
+        }
+        diagnostics.push({ ...coded('error', 'tessellation.failed', { ...thrownData(e as Error), thinning: true }),
+          ...(source ? { source } : {}) });
+        mesh = undefined;
+      }
+      // The grid moves points by up to half a step: the box of the points as they now are.
+      if (mesh?.quantizedPositions) {
+        const moved = meshBox(mesh);
+        if (moved) mesh.box = moved;
+      }
+    }
+    const t1 = performance.now();
+    part.work = { ...part.work, mesh: spanOf(meter, t0, t1, back === undefined ? 0 : t1 - back) };
     found[k] = mesh;
     opts.onPart?.(i, mesh, ++done, todo.length);
   };

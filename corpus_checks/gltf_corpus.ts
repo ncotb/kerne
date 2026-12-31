@@ -35,7 +35,7 @@ import draco3d from 'draco3dgltf';
 import validator from 'gltf-validator';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { meshDeflections, exportView, hasCode, identity, multiply, tessellateScene, type Diagnostic, type ExportNode,
-  type Look, type Mat4 } from '../packages/cad-scene/src/index.ts';
+  floatPositions, type Look, type Mat4, vertexCount } from '../packages/cad-scene/src/index.ts';
 import { glb } from '../packages/gltf-export/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
@@ -95,7 +95,7 @@ function sameFace(got: FaceStat, want: FaceStat, delta: number): string | undefi
 }
 /** The view's faces of a group as world triangles (with `world` the placed part's world matrix). */
 function expectedFaces(look: Look, g: Look['groups'][number], world: Mat4): FaceStat[] {
-  const pos = look.mesh.positions;
+  const pos = floatPositions(look.mesh);
   const corner = (v: number) => apply(world, pos.subarray(3 * v, 3 * v + 3));
   return look.faces.filter((f) => f.start >= g.start && f.start < g.start + g.count).map((f) => {
     const tris: V3[][] = [];
@@ -107,18 +107,22 @@ function expectedFaces(look: Look, g: Look['groups'][number], world: Mat4): Face
 /** A part mesh's faces' extent in its units (the largest of its vertices' ranges along an axis). */
 function faceExtent(look: Look): number {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  const a = look.mesh.positions;
+  const a = floatPositions(look.mesh);
   for (let i = 0; i < a.length; i++) {
     lo[i % 3] = Math.min(lo[i % 3]!, a[i]!);
     hi[i % 3] = Math.max(hi[i % 3]!, a[i]!);
   }
   return Math.max(...[0, 1, 2].map((k) => hi[k]! - lo[k]!));
 }
-/** A part mesh's extent over every position it has, faces, edges, curves and points (meshopt's volume). */
+/**
+ * A part mesh's extent over every position it has, faces, edges, curves and points (meshopt's volume). Its faces'
+ * positions as floats: a mesh on a position grid holds them only as integers (`quantizedPositions`).
+ */
 function meshExtent(look: Look): number {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   const m = look.mesh;
-  for (const a of [m.positions, m.edgePositions, m.curvePositions, m.points]) {
+  const faces = m.positions ?? (m.quantizedPositions ? floatPositions(m) : undefined);
+  for (const a of [faces, m.edgePositions, m.curvePositions, m.points]) {
     if (a) for (let i = 0; i < a.length; i++) { lo[i % 3] = Math.min(lo[i % 3]!, a[i]!);
       hi[i % 3] = Math.max(hi[i % 3]!, a[i]!); }
   }
@@ -153,6 +157,7 @@ const fresh = () => ({
 type Tallies = ReturnType<typeof fresh>;
 
 export const check: FileCheck<undefined, Tallies> = {
+  pools: (meshWorkers) => [{ backend: 'kerne-occt', workers: meshWorkers }],
   async setup({ meshWorkers, args }) {
     await judgeHere();
     maxBytes = Number(args[1] ?? 1000) * 1e6;
@@ -270,7 +275,7 @@ export const check: FileCheck<undefined, Tallies> = {
         if (ix.length !== group.count || !ix.every((v, i) => v === look.indices[group.start + i])) problem(
           `node ${k} (part ${look.part}) group ${g}: indices differ`);
         if (p.getAttribute('POSITION')!.getArray() !== null && p.getAttribute(
-          'POSITION')!.getCount() !== look.mesh.positions.length / 3) problem(
+          'POSITION')!.getCount() !== vertexCount(look.mesh)) problem(
           `node ${k} group ${g}: vertex count differs`);
         const m = group.material === undefined ? undefined : scene.materials[group.material];
         const want = m ? [...m.color.map(linear), m.opacity] : [linear(0.8), linear(0.8), linear(0.8), 1];

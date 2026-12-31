@@ -192,7 +192,32 @@ test('logs: a log whose entry sets IDLE_MS gets it from logDefaults, so its head
       if (idleMs(env) === 0) off++;
     }
   }
-  // (The logs made with the watchdog off: heal_again, named, heal_effect's two, oracle, classify, coverage,
-  // manufacturing, smlib_occt.)
-  assert.equal(off, 9);
+  // (The logs made with the watchdog off: heal_again, named, heal_effect's two, oracle, classify, coverage's two,
+  // manufacturing, smlib_occt, thin_survey, join_flips, kerne_models.)
+  assert.equal(off, 13);
+});
+
+test('logs: a variable a check\'s log sets is read through logEnv, never process.env (a read at the module\'s top '
+  + 'comes before main\'s logDefaults, so the log\'s value would be missed there)', async () => {
+  let vars = 0;
+  for (const [check, logs] of await allLogs()) {
+    const src = fs.readFileSync(path.join(dir, `${check}.ts`), 'utf8');
+    for (const v of new Set(Object.values(logs).flatMap((l) => Object.keys(l.env ?? {})))) {
+      vars++;
+      const read = new RegExp(`process\\.env(\\.${v}\\b|\\[['"]${v}['"]\\])`);
+      assert.ok(!read.test(src), `${check}: ${v} read from process.env`);
+    }
+  }
+  assert.ok(vars > 0);
+});
+
+test('logs: no log\'s environment holds an absolute path (the log would name the checkout it was made in)',
+  async () => {
+  for (const [check, logs] of await allLogs()) {
+    for (const [name, log] of Object.entries(logs)) {
+      for (const [k, v] of Object.entries(log.env ?? {})) {
+        assert.ok(!path.isAbsolute(v), `${check}: ${name}'s ${k}`);
+      }
+    }
+  }
 });

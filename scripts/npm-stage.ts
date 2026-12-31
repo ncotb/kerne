@@ -9,7 +9,7 @@
 // LICENSE.txt where it has none of its own) and README, and a package.json for publishing: exports and bins to the
 // JavaScript and its declarations, public access, the repository and the minimum Node. The repository's own
 // package.json files keep pointing at the sources: a dependent working on a local checkout (npm link, file:) gets the
-// live sources with no build.
+// live sources with no build. kerne-gui-build's dist/ is the viewer, built here from this tree into the staged package.
 //   node scripts/npm-stage.ts        (after the modules are built: check-dist must pass)
 
 import { execFileSync } from 'node:child_process';
@@ -168,6 +168,12 @@ export function stage(): string[] {
           .join(', ')}`);
       }
       for (const f of bindings.stage) fs.copyFileSync(path.join(src, 'dist', f), path.join(to, 'dist', f));
+    }
+    // The viewer's build, kerne-gui-build's whole content: made here, so it's this tree's.
+    if (dir === 'kerne-gui-build') {
+      execFileSync(process.execPath, [path.join(repo, 'node_modules/vite/bin/vite.js'), 'build', '--outDir',
+        path.join(to, 'dist'), '--logLevel', 'warn'], { cwd: path.join(repo, 'packages/kerne-gui'), stdio: 'inherit' });
+      if (!fs.existsSync(path.join(to, 'dist', 'index.html'))) throw new Error(`${pkg.name}: the viewer wasn't built`);
     }
     // The compiled JavaScript and declarations (placed), their maps pointing at the staged sources; workers and
     // modules found by `new URL('./x.ts', import.meta.url)` found as .js; bin/'s and server/'s imports of src/ to lib/.

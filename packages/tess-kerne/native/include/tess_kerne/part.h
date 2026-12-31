@@ -97,8 +97,9 @@ struct PartOptions {
   bool checkDeviation = true;
   /**
    * A face whose mesher's triangles include one turned against its surface (its facet against the mean of its
-   * corners' normals; a corner at a pole or apex aside, where the normal is a limit) fails with Status::noConvergence
-   * and a cause saying so, as one past its deflection does: wrong output however rare.
+   * corners' normals; a corner at a pole or apex aside, where the normal is a limit, and one turned only as shipped
+   * in an apex's pinch zone, FaceMesh::turnedInPinch) fails with Status::noConvergence and a cause saying so, as one
+   * past its deflection does: wrong output however rare.
    */
   bool failTurnedOver = true;
   /**
@@ -247,6 +248,13 @@ struct PartOptions {
    */
   bool freezeCapped = true;
   /**
+   * A pole ring's segments frozen in the mesher (mesh2d.h's Domain2::frozen, kFrozenLens): refinement inserts beside
+   * the ring rather than refusing a triangle on it and asking a split, which a ring never takes (FaceMesh::
+   * ringBlocked), but no point that would make a needle against it under minAngle. On by default; off for tests and
+   * measuring.
+   */
+  bool freezeRings = true;
+  /**
    * Two rules against such folds, each on by default (off for tests and measuring): `consistentFans`, a fan whose
    * triangles' directions by their normals disagree has every one against the mesher's use of its ring segment;
    * `apexCorners`, at an apex a far end's corner under 1e-3 rad about it from that end is left out (a needle else).
@@ -309,6 +317,16 @@ struct PartOptions {
    * alone, but deterministic.
    */
   bool keepSteiner = true;
+  /**
+   * A chain of split rounds at an edge's end split in one: where a round asks a run of the edge's spans from its end
+   * (each next to the last, the end span first) at most 0.75 as wide in parameter as the run it asked at that end the
+   * round before, the run is split as the rounds after would ask if the halving went on (at each level the pieces
+   * nearer the end than its width over 2^level halved), down to the refinement floor. A refusal that halves with the
+   * spans, as round an apex where the normal's limit turns with the way to the point, otherwise takes a round, and a
+   * meshing of every face on the edge, for each halving down to the floor. Not on an edge with a pole's ring, nor a
+   * run with an exact or crossing request.
+   */
+  bool chainSplits = true;
   /**
    * A triangle turned against its corners' normals as shipped (failTurnedOver's test) flipped with its neighbour
    * across an edge that isn't the boundary's, a constraint's or a ring's, where both new triangles keep their
@@ -462,7 +480,7 @@ struct FaceMesh {
   std::vector<cadgeom::Vec2> uv;
   /**
    * Of `points`, the boundary's (edge samples, first) and those lifted from the mesher's (u, v) (after them, each
-   * exactly the surface's point there); past liftedPoints the copies and fans' poles.
+   * exactly the surface's point there); past liftedPoints the copies, fans' poles and the points fans close over.
    */
   size_t boundaryPoints = 0, liftedPoints = 0;
   /**
@@ -501,6 +519,14 @@ struct FaceMesh {
   double defectDeviation = 0;
   int defectTurned = 0;
   bool defectCapped = false;
+  /**
+   * Its triangles turned only as shipped that the facing check (PartOptions::failTurnedOver) doesn't count, as they're
+   * in an apex's pinch zone: facing with their corners' normals in double, too thin for float32 to show their side
+   * (criteria.h's thinnerThanShipped, from PartOptions::outputOrigin), and connected through such triangles to one with
+   * a corner within the face's tolerance of an apex-like point (SurfaceCriteria::apexes). None where the origin isn't
+   * given.
+   */
+  int turnedInPinch = 0;
   /** Whether a defect is past PartOptions::keepDeviation, keepTurned or keepTurnedShare (its deviation then a lower
    * bound: measured until past the limit). */
   bool defectPastLimits = false;
@@ -560,7 +586,8 @@ struct FaceMesh {
   int needlesCollapsed = 0;
   /**
    * The meshings (the first and each split round's) in which refinement asked for a pole ring's segment to be split,
-   * which a ring's never is (it stays as the ring was cut): its triangles there refused for good.
+   * which a ring's never is (it stays as the ring was cut): its triangles there refused for good. None where the
+   * ring's segments are frozen (PartOptions::freezeRings, the default).
    */
   int ringBlocked = 0;
   /**
@@ -570,6 +597,11 @@ struct FaceMesh {
   int splitsDropped = 0;
   /** Whether its triangles' deviation was sampled rather than bounded (SurfaceCriteria::bounded). */
   bool sampled = false;
+  /**
+   * Its mesher's triangles, as the part leaves them, accepted only by the surface's distance by inversion
+   * (Deflections::byInversion: the deviation's sample or bound refusing them, away from a pole).
+   */
+  int byInversion = 0;
   /**
    * A note for diagnostics where the face is meshed but not as asked (its boundary's status, refinement stopped at
    * its point cap), else empty: what seamUnsettled and capped say, in words.
@@ -612,6 +644,9 @@ struct FaceMesh {
   bool loosened = false;
   /** Its boundary's FaceBoundary::holesOnly: its edge loops all holes, its surface's natural extent their outer. */
   bool holesOnly = false;
+  /** Its boundary's FaceBoundary::segmentCut and cutDisagreements. */
+  bool segmentCut = false;
+  int cutDisagreements = 0;
   /** Its boundary's FaceBoundary::foldsRepaired. */
   int foldsRepaired = 0;
 };
@@ -634,6 +669,10 @@ public:
    */
   int ringsShrunk() const;
   int ringFacesRemeshed() const;
+  /** The triangles the facing check's pinch zones visited (FaceMesh::turnedInPinch), over every face: for tests. */
+  uint64_t pinchVisits() const;
+  /** In the rounds, the runs split as chains (PartOptions::chainSplits). */
+  int chainsSplit() const;
   /** The most bytes the kept verdicts took at once, as estimated (PartOptions::verdictBudget): for tests. */
   size_t verdictPeak() const;
   /**

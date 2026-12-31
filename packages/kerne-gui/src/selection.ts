@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { boxesSphere, type Box } from '@ncotb/cad-scene';
 import { biasTowardCamera, keepBias } from './depth-bias.ts';
+import { keepOctNormals } from './thin-draw.ts';
 import { disposeBorrowing, itemsOf, MESH_MADE_EDGES, rangeOf } from './items.ts';
 import type { NodeModel } from './model.ts';
 import { pushAll } from './arrays.ts';
@@ -338,7 +339,7 @@ export class Highlighter {
     if (!m.visible) return m;
     let t = this.tints[which]!.get(m);
     if (!t) {
-      t = keepBias(m, m.clone());
+      t = keepBias(m, keepOctNormals(m, m.clone()));
       this.colour(t, this.colors[which]!);
       this.tints[which]!.set(m, t);
     }

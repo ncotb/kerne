@@ -175,6 +175,9 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
   let used = positions.length / 3;
   // (The vertices moved, for the classes: those added are all past the first n0.)
   const n0 = used, shifted: number[] = [];
+  // (The joined edges' points, for the classes: every vertex at one is made one with its neighbours' there, moved or
+  // not, as points a backend already had at the joined point were apart from the other side's.)
+  const joinedAt = new KeyIndex(6);
   const grow = (n: number) => {
     if (3 * (used + n) <= positions.length) return;
     const size = Math.max(3 * (used + n), 2 * positions.length);
@@ -602,6 +605,8 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
     // The edge's polylines one: the joined points.
     const first = mine[0]!;
     edgePoints[first] = clusters.flatMap((c) => c.p);
+    // (A cluster's point is a vertex's position or one rounded to it, f32: the same numbers as the vertices there.)
+    for (const c of clusters) pointKey(joinedAt, c.p);
     edges[first] = { ...edges[first]!, count: clusters.length };
     for (const k of mine.slice(1)) dropped.add(k);
     joined.push(id);
@@ -626,10 +631,15 @@ export function joinEdges(d: BrepData, r: TessellationResult, deflection: number
   const joinedResult: TessellationResult = { ...r, positions: positions.slice(0, 3 * used),
     indices: Uint32Array.from(indices), faces: outFaces, edges, edgePositions: ep,
     ...(normals ? { normals: normals.slice(0, 3 * used) } : {}) };
-  // (Classes: each point moved or added made one with the points at it along the edges it was joined on.)
-  const touched = Uint32Array.from({ length: shifted.length + used - n0 }, (_, k) => (k < shifted.length
-    ? shifted[k]! : n0 + k - shifted.length));
-  const result = withSplit(joinedResult, splitAfterTouch(r, n0, joinedResult, touched, faceNeighbours(d)));
+  // (Classes: each point moved or added, and each at a joined edge's point, made one with the points at it along the
+  // edges it was joined on. A vertex both moved and at a joined point is listed twice: a union again changes nothing.)
+  const touched = new Uint32Array(shifted.length + used);
+  let next = 0;
+  for (const i of shifted) touched[next++] = i;
+  for (let i = n0; i < used; i++) touched[next++] = i;
+  for (let i = 0; i < n0; i++) if (pointKey(joinedAt, at(i), false) >= 0) touched[next++] = i;
+  const result = withSplit(joinedResult, splitAfterTouch(r, n0, joinedResult, touched.subarray(0, next),
+    faceNeighbours(d)));
   const still = openEdges(d, result).open.sort((a, b) => a - b);
   for (const id of joined) if (still.includes(id)) skipped.set(id, 'stillOpen');
   return { result, joined: joined.filter((id) => !still.includes(id)), open: still, skipped, flips, culprits, visited };

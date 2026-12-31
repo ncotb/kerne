@@ -106,7 +106,8 @@ test('convert: the B-rep options refused with mesh input; STL\'s and OBJ\'s opti
   for (const [args, option] of [[['-d', '0.1'], 'deflection'], [['--heal'], 'heal'], [['--no-heal'], 'no-heal'],
     [['-b', 'kerne'], 'backend'], [['--fine'], 'fine'], [['--cache', dir], 'cache'], [['--with-edges'], 'with-edges'],
     [['--encoding', 'gbk'], 'encoding'], [['--timeout', '3'], 'timeout'],
-    [['--no-repair-nested-edges'], 'no-repair-nested-edges']] as [string[], string][]) {
+    [['--no-repair-nested-edges'], 'no-repair-nested-edges'],
+    [['--no-quantize-positions'], 'no-quantize-positions']] as [string[], string][]) {
     assert.deepEqual(refusal(await run([files['3mf'], '-o', out, ...args])),
       [1, 'needsBrep', { option, format: '3mf' }], option);
   }
@@ -156,7 +157,8 @@ test('convert: the B-rep options refused with mesh input; STL\'s and OBJ\'s opti
   assert.equal(Math.round(ratio), 1000);
 });
 
-test('convert: the importers\' choices: a degenerate facet kept, a fold smooth, nested edges as they are', async () => {
+test('convert: the importers\' choices: a degenerate facet kept, a fold smooth, normals as floats, nested edges as '
+  + 'they are', async () => {
   // Two facets folded 90 degrees (sharing (0,0,0) and (1,0,0)), and one with two corners at one position.
   const facet = (a: number[], b: number[], c: number[]) => `facet normal 0 0 0\nouter loop\n${
     [a, b, c].map((p) => `vertex ${p.join(' ')}\n`).join('')}endloop\nendfacet\n`;
@@ -177,6 +179,26 @@ test('convert: the importers\' choices: a degenerate facet kept, a fold smooth, 
   assert.deepEqual(await written(), [2, 6]);
   assert.deepEqual(await written('--crease-angle', '100'), [2, 4]);
   assert.equal((await written('--no-drop-degenerate'))[0], 3);
+  // The file's normals oct16 as read (the default) or floats: one facet tilted so its normal, (0, -2, 1) / sqrt(5),
+  // isn't one oct16 holds exactly, written to a GLB as floats (Y up: its components' magnitudes the same).
+  fs.writeFileSync(at('tilt.stl'), `solid s\n${facet([0, 0, 0], [1, 0, 0], [0, 1, 2])}endsolid s\n`);
+  const normalsOff = async (...args: string[]) => {
+    const out = at('tilt.glb');
+    const r = await run([at('tilt.stl'), '-o', out, '-q', '--gltf-compression', 'none', ...args]);
+    assert.equal(r.code, 0, r.stderr);
+    const back = await importModel({ format: 'glb', bytes: new Uint8Array(fs.readFileSync(out)) },
+      { gltf: { octNormals: false } });
+    const n = back.parts[0]!.meshesFromFile![0]!.normals!, want = [0, 1, 2].map((c) => c / Math.sqrt(5));
+    let worst = 0;
+    for (let i = 0; i < n.length; i += 3) {
+      const got = [Math.abs(n[i]!), Math.abs(n[i + 1]!), Math.abs(n[i + 2]!)].sort((a, b) => a - b);
+      for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(got[c]! - want[c]!));
+    }
+    return worst;
+  };
+  assert.ok(await normalsOff('--no-oct-normals') < 1e-6);
+  const oct = await normalsOff();
+  assert.ok(oct > 1e-5 && oct < 0.012, String(oct));
   // The angle's range; with input whose file has its own normals, refused.
   assert.deepEqual(refusal(await run([input, '-o', at('x.glb'), '--crease-angle', '181'])), [1, 'badNumber',
     { option: 'crease-angle', rule: 'atMost', max: 180 }]);

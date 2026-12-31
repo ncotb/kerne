@@ -1,0 +1,100 @@
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.7; speed 5985 on 1 thread, 74012 on 18
+runner: IDLE_MS=0, the watchdog off
+builds: tess-kerne native, kerne-smlib native, kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 mm, 0.2617993877991494 rad), ours's limit 120 s of CPU (480 s of wall the backstop), the references' 600 s of wall, slow over 120 s of CPU; healing on (cad-heal's default fixes); 3362 s, 2 processes x 1 workers per backend
+
+## test_corpus/third_party.txt
+517 files (0 over 1000 MB skipped, 0 failed), 3258 B-rep parts, 85925 faces
+  ours parts: ok 3115, partial 2, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles failed 3 of 85925 (0.00%)
+  OCCT parts: ok 3099, partial 16, no triangles 2, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles 171 of 85925 (0.20%)
+  SMLib parts: ok 3085, partial 28, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles 81 of 85925 (0.09%)
+  ours: faces beyond repair (input, apart from our failures): 0 of 85925 (0.00%); by cause and surface: none
+  ours: faces kept with defects (meshed, counted as meshed): 85 of 85925 (0.10%); by defect: turned 43, past d 52, capped 1
+  ours meshes 85922 faces, 1 of them where OCCT and SMLib both fail; faces in our results the models don't have: 0
+  faces without our triangles by class: failure 3
+  the matrix, faces (rows ours, columns OCCT and SMLib):
+     both mesh  OCCT fails SMLib fails   both fail       all  ours
+         85677         167          77           1     85922  ours meshes
+             0           0           0           2         2  invalidModel: edgeNotSampled
+             0           0           0           1         1  unsupported: noLoopsNoExtent
+  every face accounted for: yes (85925 in the matrix of 85925)
+  our failures by cause and surface: invalidModel: edgeNotSampled (plane) 2, unsupported: noLoopsNoExtent (plane) 1
+  our CPU time on the parts it meshes: up to 1 s 2943, up to 10 s 150, up to 60 s 23, up to 120 s 1, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 2942, up to 10 s 151, up to 60 s 23, up to 120 s 1, over 120 s 0
+  our warnings: 45 x warning kerne.refused ("1 faces meshed with triangles their criteria still refuse: 24 triangles, 24 of them slivers in a pole's fan; by why: a normal against the facet 24"); 28 x warning mesh.keptDefects ("faces kept with defects: 1 (#18168 (1 triangles turned))"); 16 x warning kerne.unsplit ("5 faces still wanting their edges split when the rounds ran out"); 4 x warning kerne.fanned ("2 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #309, #318"); 3 x warning kerne.againstSense ("1 faces with a loop against the face's sense (a seam use's side, or a jump along a pole line, by the face's sense contradicts its loop: cad-geom's loopSense), meshed as the face's sense has it: faces 2028"); 2 x warning kerne.tangles ("2 tangles of edges whose curve crosses itself beyond its tolerance stepped over (its samples between the crossings dropped, every face using it the same; stepOverTangles: false to keep them): edge #18019 over t 4.998427131743609 to 5.012211728098729 (faces #18023), the mesh up to 0.005276351945968277 mm from the curve; edge #23839 over t 4.998447719486023 to 5.012035711051983 (faces #23843), the mesh up to 0.005209043505332547 mm from the curve"); 2 x warning kerne.curvesLeftOut ("4 wireframe curves left out, or a composite's segments (unbounded, or not made): #41, #42, #20, #43"); 1 x warning kerne.curled ("2 faces overlapping themselves, a loop crossing itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): #10152, #10172")
+
+       4 SMLib no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735: 1 faces failed to mesh: #20353; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505: 1 faces failed to mesh: #19461; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925: 1 faces failed to mesh: #19229; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040: 1 faces failed to mesh: #18475
+       1 ours meshes where OCCT and SMLib both fail  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18168
+       1 OCCT no triangles: error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
+       1 OCCT no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: 1 faces failed to mesh
+
+### Parts ours doesn't mesh (0), each with its cause
+
+### Parts ours meshes, but slower than 120 s of CPU (0): its CPU and wall times, its status
+
+### Faces without our triangles (3): our cause; the references; the class
+  gkv311-opencascade-dataset/step/bug31292.stp #62 face #423 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
+  gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
+  gkv311-opencascade-dataset/step/bug33665.step #10 face #17 (plane): unsupported: noLoopsNoExtent (unsupported: no edge loops, and its surface's natural extent doesn't close (a whole plane, cylinder or cone)); both fail; failure
+
+## test_corpus/demos.txt
+29 files (0 over 1000 MB skipped, 0 failed), 3408 B-rep parts, 219851 faces
+  ours parts: ok 3395, partial 0, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 13; faces without triangles failed 0 of 219851 (0.00%)
+  OCCT parts: ok 3365, partial 30, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 13; faces without triangles 63 of 219851 (0.03%)
+  SMLib parts: ok 3360, partial 35, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 13; faces without triangles 60 of 219851 (0.03%)
+  ours: faces beyond repair (input, apart from our failures): 0 of 219851 (0.00%); by cause and surface: none
+  ours: faces kept with defects (meshed, counted as meshed): 48 of 219851 (0.02%); by defect: turned 38, past d 11
+  ours meshes 219851 faces, 1 of them where OCCT and SMLib both fail; faces in our results the models don't have: 0
+  faces without our triangles by class: none
+  the matrix, faces (rows ours, columns OCCT and SMLib):
+     both mesh  OCCT fails SMLib fails   both fail       all  ours
+        219729          62          59           1    219851  ours meshes
+  every face accounted for: yes (219851 in the matrix of 219851)
+  our failures by cause and surface: none
+  our CPU time on the parts it meshes: up to 1 s 3081, up to 10 s 294, up to 60 s 20, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 3080, up to 10 s 295, up to 60 s 20, up to 120 s 0, over 120 s 0
+  our warnings: 173 x warning kerne.refused ("1 faces meshed with triangles their criteria still refuse: 4 triangles, 0 of them slivers in a pole's fan; by why: a normal against the facet 4"); 49 x warning kerne.unsplit ("3 faces still wanting their edges split when the rounds ran out"); 28 x warning mesh.keptDefects ("faces kept with defects: 1 (#216089 (2980 triangles turned, past the limits))"); 18 x warning kerne.fanned ("1 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #216058"); 3 x warning kerne.splitsDropped ("1 faces with split requests dropped (no edge's, crease's or ring's segment): #298974 (1)"); 1 x warning kerne.stripped ("1 faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)")
+
+       1 ours meshes where OCCT and SMLib both fail  e.g. ../demos/ftc-23511-decode.stpZ #154181 face #840181
+
+### Parts ours doesn't mesh (0), each with its cause
+
+### Parts ours meshes, but slower than 120 s of CPU (0): its CPU and wall times, its status
+
+### Faces without our triangles (0): our cause; the references; the class
+
+## all lists
+546 files (0 over 1000 MB skipped, 0 failed), 6666 B-rep parts, 305776 faces
+  ours parts: ok 6510, partial 2, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles failed 3 of 305776 (0.00%)
+  OCCT parts: ok 6464, partial 46, no triangles 2, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles 234 of 305776 (0.08%)
+  SMLib parts: ok 6445, partial 63, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles 141 of 305776 (0.05%)
+  ours: faces beyond repair (input, apart from our failures): 0 of 305776 (0.00%); by cause and surface: none
+  ours: faces kept with defects (meshed, counted as meshed): 133 of 305776 (0.04%); by defect: turned 81, past d 63, capped 1
+  ours meshes 305773 faces, 2 of them where OCCT and SMLib both fail; faces in our results the models don't have: 0
+  faces without our triangles by class: failure 3
+  the matrix, faces (rows ours, columns OCCT and SMLib):
+     both mesh  OCCT fails SMLib fails   both fail       all  ours
+        305406         229         136           2    305773  ours meshes
+             0           0           0           2         2  invalidModel: edgeNotSampled
+             0           0           0           1         1  unsupported: noLoopsNoExtent
+  every face accounted for: yes (305776 in the matrix of 305776)
+  our failures by cause and surface: invalidModel: edgeNotSampled (plane) 2, unsupported: noLoopsNoExtent (plane) 1
+  our CPU time on the parts it meshes: up to 1 s 6024, up to 10 s 444, up to 60 s 43, up to 120 s 1, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 6022, up to 10 s 446, up to 60 s 43, up to 120 s 1, over 120 s 0
+  our warnings: 218 x warning kerne.refused ("1 faces meshed with triangles their criteria still refuse: 24 triangles, 24 of them slivers in a pole's fan; by why: a normal against the facet 24"); 65 x warning kerne.unsplit ("5 faces still wanting their edges split when the rounds ran out"); 56 x warning mesh.keptDefects ("faces kept with defects: 1 (#18168 (1 triangles turned))"); 22 x warning kerne.fanned ("2 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #309, #318"); 3 x warning kerne.againstSense ("1 faces with a loop against the face's sense (a seam use's side, or a jump along a pole line, by the face's sense contradicts its loop: cad-geom's loopSense), meshed as the face's sense has it: faces 2028"); 3 x warning kerne.splitsDropped ("1 faces with split requests dropped (no edge's, crease's or ring's segment): #298974 (1)"); 2 x warning kerne.tangles ("2 tangles of edges whose curve crosses itself beyond its tolerance stepped over (its samples between the crossings dropped, every face using it the same; stepOverTangles: false to keep them): edge #18019 over t 4.998427131743609 to 5.012211728098729 (faces #18023), the mesh up to 0.005276351945968277 mm from the curve; edge #23839 over t 4.998447719486023 to 5.012035711051983 (faces #23843), the mesh up to 0.005209043505332547 mm from the curve"); 2 x warning kerne.curvesLeftOut ("4 wireframe curves left out, or a composite's segments (unbounded, or not made): #41, #42, #20, #43"); 1 x warning kerne.curled ("2 faces overlapping themselves, a loop crossing itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): #10152, #10172"); 1 x warning kerne.stripped ("1 faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)")
+
+       4 SMLib no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735: 1 faces failed to mesh: #20353; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505: 1 faces failed to mesh: #19461; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925: 1 faces failed to mesh: #19229; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040: 1 faces failed to mesh: #18475
+       2 ours meshes where OCCT and SMLib both fail  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18168; ../demos/ftc-23511-decode.stpZ #154181 face #840181
+       1 OCCT no triangles: error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
+       1 OCCT no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: 1 faces failed to mesh
+
+### Parts ours doesn't mesh (0), each with its cause
+
+### Parts ours meshes, but slower than 120 s of CPU (0): its CPU and wall times, its status
+
+### Faces without our triangles (3): our cause; the references; the class
+  gkv311-opencascade-dataset/step/bug31292.stp #62 face #423 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
+  gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
+  gkv311-opencascade-dataset/step/bug33665.step #10 face #17 (plane): unsupported: noLoopsNoExtent (unsupported: no edge loops, and its surface's natural extent doesn't close (a whole plane, cylinder or cone)); both fail; failure
+
+failures: 3 rows in /private/tmp/claude-501/s/844791764395/scratchpad/interrog/gate-t17/coverage_heal_failures.tsv, of 3 faces failed and 0 beyond repair; by cause, class and references they agree with the tallies: yes

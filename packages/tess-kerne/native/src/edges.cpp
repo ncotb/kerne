@@ -78,6 +78,8 @@ constexpr double kNarrowSpan = 1e-9;
 constexpr double kCrossingFloor = 1e-2;
 /** Pole lines: at least this many points per period. */
 constexpr int kMinPolePoints = 16;
+/** cutCorners: at most this many of each use's samples searched back from a junction. */
+constexpr size_t kCutNear = 32;
 /** Passes of repairTouches over a face's loops: each a move per crossing it finds, the moves' extents seen next. */
 constexpr int kTouchPasses = 4;
 /**
@@ -481,6 +483,11 @@ struct EdgeMesh::Impl {
     // at the other coordinate y is cut + shear (y - shearAt) (0: an iso-line).
     int cutDir = -1, pseudo = -1, loopA = -1, loopB = -1, pole = -1;
     double cut = 0, shear = 0, shearAt = 0;
+    // A segment cut (makeCut): the line crosses the winding loops more than once each, the cut the span between two
+    // adjacent crossings, one of each, with the face between; the pairs looked at where the two tests of that
+    // disagreed.
+    bool segmentCut = false;
+    int cutDisagreements = 0;
     Crossing cross[2];
     bool againstSense = false;  // a loop of it runs against its sense (Chain::againstSense)
     Status status = Status::ok;
@@ -592,14 +599,23 @@ struct EdgeMesh::Impl {
    * `radius` of S(start) in 3D.
    */
   /**
-   * Whether edge e has a use whose curve lies far off its face's surface (past offSurfaceLimit), or healing grew its
-   * tolerance past repair (judged by its grown tolerance, it would never be): its samples kept as they are, neither
-   * respaced nor split (each new one inverted globally, a quarter second each on bug29979 #174483's 200 mm line, for
-   * a mesh no finer where it matters: it follows the curve that far off anyway).
+   * Whether edge e has a use whose curve lies more than 10 x the larger of the deflection and the part's stated
+   * tolerance off its face's surface (offSurfaceLimit where there's no deflection), or healing grew its tolerance past
+   * repair (judged by its grown tolerance, it would never
+   * be): its samples kept as they are, neither respaced nor split (each new one inverted globally, a quarter second
+   * each on bug29979 #174483's 200 mm line, for a mesh no finer where it matters: it follows the curve that far off
+   * anyway). The edge's own tolerance and any healing grew don't enter: however far a tolerance lets the curve lie
+   * from the surface, the triangles beside it span the gap all the same, and splitting the curve can't bring them
+   * nearer either. Past the limit the criteria refuse those triangles in every round, so with the edge's tolerance in
+   * it (100 x: bm2_ec_exhaust #9's edges, 3.8 mm off at a tolerance of 4) their faces asked splits of those edges
+   * until the part timed out. The part's tolerance does: at a deflection below it, an edge within it is the model's
+   * precision, not a curve far off, and its splits still uncross what they must (cuspPlaneZig at d = 1e-7 under
+   * 0.01).
    */
   bool farOff(int e) const {
     if (e < static_cast<int>(edgePast.size()) && !edgePast[e].empty()) return true;
-    const double limit = offSurfaceLimit(tols.edge(e), o.deflection);
+    const double limit = o.deflection > 0 ? kOffSurfaceDeflections * std::max(o.deflection, tols.part())
+      : offSurfaceLimit(tols.edge(e), o.deflection);
     for (int c : edges[e].coedges)
       if (coedges[c].offSurface > limit) return true;
     return false;
@@ -1019,6 +1035,88 @@ struct EdgeMesh::Impl {
       }
     }
     return n;
+  }
+
+  /**
+   * Face f's corners cut, counted: where the two uses meeting at a junction of two model edges cross each other just
+   * before it in (u, v) (cr10-printer's healed parts: a vertex 0.0185 mm off a B-spline's corner, its foot along the
+   * side past the corner, both uses coming into the corner and crossing on their way to it; nothing splitting the edges
+   * does mends it). Each use's samples within max(the deflection, the face's tolerance) of the junction's point in 3D,
+   * at most kCutNear of each, are searched for a segment of one crossing a segment of the other in (u, v) (not the two
+   * at the junction); the crossing that drops the fewest points is taken: the points between the two segments
+   * dropped, the junction kept with the crossing's (u, v) and its own 3D point, so the loop runs along the two
+   * segments into the crossing and out. Again at the same junction until none crosses. The points dropped stay on
+   * their edges: the face's triangles there span them, as a split's sliver would. Not where the face is narrower than
+   * the uses' touch tolerance at the crossing (wider: another edge's boundary within it), as repairTouches' moves. Not
+   * at a junction at a pole (poleAt): on the pole's row the (u, v) carries no geometry, every point of it being the
+   * pole, and the run of loop points there is makeFans' to replace with the pole's ring and fans; a cut there drops
+   * one use's sample at the pole, so the ring isn't cut into that use and no fan is made (bug29979_firetherm_12
+   * #357005: its two junction samples at the pole 4.4e-12 apart along the row, the uses crossing there).
+   */
+  int cutCorners(int f, std::vector<std::vector<BoundaryPoint>>& loops) const {
+    const double reach = std::fmax(o.deflection, tols.face(f));
+    int cuts = 0;
+    auto sample = [&](const BoundaryPoint& q) {
+      return q.kind == BoundaryPoint::edgeSample && q.edgeIndex >= 0 && q.edgeIndex < nModel;
+    };
+    for (std::vector<BoundaryPoint>& L : loops)
+      for (size_t i = 0; i < L.size(); i++)
+        for (;;) {
+          const size_t k = L.size();
+          if (k < 5) break;
+          const BoundaryPoint &J = L[i], &N = L[(i + 1) % k];
+          if (!sample(J) || !sample(N) || J.edgeIndex == N.edgeIndex || poleAt(f, J.point) >= 0) break;
+          // (A: J's use back from J, nearest first; B: N's use forward from N, N first. A segment of A is (A[a], the
+          // point after it), of B (the point before B[b], B[b]); A's first and B's first are the two at J.)
+          std::vector<size_t> A, B;
+          for (size_t d = 1; d < k / 2 && A.size() < kCutNear; d++) {
+            const size_t j = (i + k - d) % k;
+            if (!sample(L[j]) || L[j].edgeIndex != J.edgeIndex || norm(L[j].point - J.point) > reach) break;
+            A.push_back(j);
+          }
+          for (size_t d = 1; d < k / 2 && B.size() < kCutNear; d++) {
+            const size_t j = (i + d) % k;
+            if (!sample(L[j]) || L[j].edgeIndex != N.edgeIndex || norm(L[j].point - J.point) > reach) break;
+            B.push_back(j);
+          }
+          size_t bestA = 0, bestB = 0, fewest = k;
+          for (size_t a = 0; a < A.size(); a++)
+            for (size_t b = 0; b < B.size(); b++) {
+              if ((a == 0 && b == 0) || a + b >= fewest) continue;
+              const size_t a0 = A[a], a1 = (a0 + 1) % k, b1 = B[b], b0 = (b1 + k - 1) % k;
+              if (segmentsMeet(L[a0].uv, L[a1].uv, L[b0].uv, L[b1].uv)) fewest = a + b, bestA = a, bestB = b;
+            }
+          if (fewest == k) break;
+          const size_t a0 = A[bestA], a1 = (a0 + 1) % k, b1 = B[bestB], b0 = (b1 + k - 1) % k;
+          const Vec2 p = L[a0].uv, r = L[a1].uv - p, q = L[b0].uv, w = L[b1].uv - q;
+          const double den = r.x * w.y - r.y * w.x;
+          // (Parallel and overlapping, the segments touching along a stretch: the middle of the first.)
+          const double t = den != 0 ? std::clamp(((q.x - p.x) * w.y - (q.y - p.y) * w.x) / den, 0.0, 1.0) : 0.5;
+          // (Only where the face is wider than the two uses' touch tolerance at the crossing, as repairTouches' moves:
+          // another edge's boundary within it there, the cut can turn the face's triangles; the crossing then stays.
+          // Not the reach, which the deflection sets: on small patches other edges lie within that of the corner.)
+          const Vec2 X{p.x + r.x * t, p.y + r.y * t};
+          SurfacePoint sx;
+          if (faces[f].s->eval(X.x, X.y, 1, sx) != Status::ok || !wider(sx, X, sx.p,
+            touchTolerance(f, J.edgeIndex, N.edgeIndex), LoopIndex(loops), loops, J.edgeIndex, N.edgeIndex))
+            break;
+          std::vector<char> gone(k, 0);
+          for (size_t a = 0; a < bestA; a++) gone[A[a]] = 1;
+          for (size_t b = 0; b < bestB; b++) gone[B[b]] = 1;
+          std::vector<BoundaryPoint> out;
+          out.reserve(k - bestA - bestB);
+          size_t at = 0;
+          for (size_t j = 0; j < k; j++) {
+            if (gone[j]) continue;
+            if (j == i) at = out.size();
+            out.push_back(L[j]);
+          }
+          out[at].uv = X;
+          L = std::move(out);
+          i = at;
+          cuts++;
+        }
+    return cuts;
   }
 
   /**
@@ -1691,14 +1789,20 @@ struct EdgeMesh::Impl {
               s.uv[i] = localFoot(C.face, E.s.points[s.index[i]], s.uv[i], C.projectedTol);
         // A given p-curve the same where it lands farther than the tolerance from a sample's point (accepted within
         // 100 x it): its (u, v) there skewed against the 3D point by up to that, along the surface, which turns thin
-        // triangles beside the boundary over (tr9_r1001-ec #11's planes, 0.3-0.4 mm at a tolerance of 0.005).
+        // triangles beside the boundary over (tr9_r1001-ec #11's planes, 0.3-0.4 mm at a tolerance of 0.005). The
+        // foot only where it keeps the use's order: strictly between the sample before (as placed) and the p-curve's
+        // next, along the way between them; else the p-curve's (u, v) stays. Points past a surface's corner (a 3D
+        // curve overrunning it within the edge's tolerance) have feet clamped onto one side or the other of the corner,
+        // which taken in turn fold the use back over itself (cr10-printer #3654's edge #385572).
         C.givenMiss = 0;
         if (!C.projected)
           for (int i = 1; i + 1 < n; i++) {
             const Vec3 P = E.s.points[s.index[i]];
             const double off = norm(surfaceAt(C.face, s.uv[i]) - P);
             C.givenMiss = std::fmax(C.givenMiss, off);
-            if (off > tol && poleAt(C.face, P) < 0) s.uv[i] = localFoot(C.face, P, s.uv[i], miss);
+            if (!(off > tol) || poleAt(C.face, P) >= 0) continue;
+            const Vec2 foot = localFoot(C.face, P, s.uv[i], miss), way = s.uv[i + 1] - s.uv[i - 1];
+            if (dot(foot - s.uv[i - 1], way) > 0 && dot(s.uv[i + 1] - foot, way) > 0) s.uv[i] = foot;
           }
         // A given p-curve's ends at a vertex where the face's boundary touches itself (pinches) at the vertex's foot,
         // where that's within the tolerance of them in 3D: the uses meeting there, projected ones at the foot, then
@@ -2109,6 +2213,43 @@ struct EdgeMesh::Impl {
       return {q.p.x, q.p.y};
     }
     return invert(C.face, edges[m.coedgeEdge(c)].geom->at(t), &hint).uv;
+  }
+
+  /**
+   * A loop of fewer than three points (two edges between the same two vertices, each one chord within the deflection:
+   * a lens whose chords coincide, VW #2408's plane #294593): each of its one-span edges a sample at its middle, so it
+   * bounds a polygon. On the edges, so every face using them gets the samples. Run at respace's end for every lens;
+   * with `atPoles`, as the edges are first sampled, for the lenses with a point at one of their face's poles alone:
+   * before anything reads the faces' boundaries (PartMesher's criteria take each face's (u, v) box from them, and a
+   * lens at a pole, its loop dropped there with fewer than three points, would give none: ftc-23511 #840180's), the
+   * others left to respace, whose own splits can give the loop its third point.
+   */
+  void splitLenses(bool atPoles) {
+    for (int f = 0; f < m.faces(); f++)
+      for (int i = 0; i < m.faceLoopCount(f); i++) {
+        const int l = m.faceFirstLoop(f) + i;
+        if (m.loopKind(l) != CBR_LOOP_EDGE) continue;
+        size_t points = 0;
+        for (int k = 0; k < m.loopCount(l); k++) {
+          const size_t n = edges[m.coedgeEdge(m.loopFirst(l) + k)].s.t.size();
+          points += n > 0 ? n - 1 : 0;
+        }
+        if (points >= 3) continue;
+        if (atPoles) {
+          bool pole = false;
+          for (int k = 0; k < m.loopCount(l) && !pole; k++)
+            for (const Vec3& q : edges[m.coedgeEdge(m.loopFirst(l) + k)].s.points)
+              if (poleAt(f, q) >= 0) { pole = true; break; }
+          if (!pole) continue;
+        }
+        for (int k = 0; k < m.loopCount(l); k++) {
+          const int e = m.coedgeEdge(m.loopFirst(l) + k);
+          Edge& E = edges[e];
+          if (E.s.t.size() != 2 || !E.geom) continue;
+          insertSample(e, 0.5 * (E.s.t[0] + E.s.t[1]));
+          for (int c : E.coedges) computeCoedge(c);
+        }
+      }
   }
 
   /**
@@ -3021,7 +3162,7 @@ struct EdgeMesh::Impl {
 
   void makeCut(int f) {
     Face& F = faces[f];
-    F.againstSense = false;
+    F.againstSense = false, F.segmentCut = false, F.cutDisagreements = 0;
     // (A face's failure is only ever this function's: made again, a cut found clears the last one's.)
     F.status = Status::ok, F.why = nullptr, F.whyCode = FaceCause::none;
     bool edgeLoops = false;
@@ -3169,6 +3310,9 @@ struct EdgeMesh::Impl {
     // (A point's value along the cut's direction: its d coordinate for an iso-line cut; for one leaning with slope
     // shear, x - shear (y - y0), y the other coordinate: a sheared frame where the cut is an iso-line.)
     double shear = 0, y0 = 0;
+    // (A segment cut's search: each winding loop's span the cut crosses, by its first point's index in its chain.)
+    bool segment = false;
+    size_t pick[2] = {0, 0};
     auto X = [&](Vec2 q) { return (d ? q.y : q.x) - shear * ((d ? q.x : q.y) - y0); };
     auto search = [&]() -> double {
       bool near = false;
@@ -3280,6 +3424,49 @@ struct EdgeMesh::Impl {
         }
         return true;
       };
+      // Where no line crosses each winding loop once: the line's crossings of both, sorted along it, and the first
+      // two adjacent ones of different loops with the face between them, the cut the span from one to the other
+      // (the domain is made from the two crossings alone; the line's others don't enter it). The face between them
+      // by two tests, both required: the lower crossing's side (the face to the left of its loop's direction in
+      // (u, v) where the face's sense holds; the upper's then follows, the two adjacent), and the crossings beyond
+      // the pair along the line odd in number (beyond the band's far loop is outside: the other direction doesn't
+      // wrap). A pair where the two disagree is counted (cutDisagreements): on loops that are closed and don't cross
+      // each other they can't.
+      auto adjacent = [&](double c0) {
+        if (!missesHoles(c0)) return false;
+        struct Hit {
+          double y;
+          size_t w, i;
+          int s;
+        };
+        std::vector<Hit> hits;
+        for (size_t w = 0; w < W.size(); w++) {
+          const Chain& ch = chains[W[w]];
+          for (size_t i : crossing(w, c0)) {
+            const double xa = X(ch.pts[i].uv), xb = X(ch.pts[i + 1].uv);
+            const double c = nearest(c0, 0.5 * (xa + xb), P);
+            if (!((xa - c) * (xb - c) < 0 || xa == c)) continue;
+            if (atPole(ch.pts[i]) || atPole(ch.pts[i + 1]) || inRing(ch.pts[i], ch.pts[i + 1]) || xb == xa)
+              return false;
+            const double ya = wound[w][i].uv.y, yb = wound[w][i + 1].uv.y;
+            hits.push_back({ya + (yb - ya) * (c - xa) / (xb - xa), w, i, xb > xa ? 1 : -1});
+          }
+        }
+        std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.y < b.y; });
+        // (+1: the face lies on +y of a crossing whose loop runs +X; the frame (X, y) is (u, v) mirrored for d = 1.)
+        const int above = (m.faceSameSense(f) ? 1 : -1) * (d == 0 ? 1 : -1);
+        for (size_t j = 0; j + 1 < hits.size(); j++) {
+          const Hit &p = hits[j], &q = hits[j + 1];
+          if (p.w == q.w) continue;
+          if (!(q.y > p.y)) return false;
+          const bool side = p.s * above > 0, odd = (hits.size() - 1 - j) % 2 == 1;
+          if (side != odd) F.cutDisagreements++;
+          if (!side || !odd) continue;
+          pick[p.w] = p.i, pick[q.w] = q.i;
+          return true;
+        }
+        return false;
+      };
       std::vector<double> candidates;
       if (!near) candidates.push_back(lo);
       {
@@ -3300,7 +3487,7 @@ struct EdgeMesh::Impl {
         for (auto& g : gaps) candidates.push_back(g.second);
       }
       for (double c : candidates)
-        if (once(c)) return c;
+        if (segment ? adjacent(c) : once(c)) return c;
       return NAN;
     };
     double cut = search();
@@ -3353,6 +3540,14 @@ struct EdgeMesh::Impl {
       }
       if (std::isnan(cut)) shear = 0, y0 = 0;
     }
+    // Then an iso-line's segment between adjacent crossings (adjacent, above): loops that turn back on themselves
+    // (a thread's run-out), or helices of opposite hands in bands apart, which no straight line crosses once each.
+    if (std::isnan(cut) && W.size() == 2 && pole < 0 && !(F.period[oth] > 0)) {
+      segment = true;
+      cut = search();
+      F.segmentCut = !std::isnan(cut);
+      if (!F.segmentCut) segment = false;
+    }
     if (std::isnan(cut)) {
       F.status = Status::unsupported;
       F.why = "no cut crossing each winding loop once away from a pole", F.whyCode = FaceCause::noCut;
@@ -3366,6 +3561,7 @@ struct EdgeMesh::Impl {
       const Chain& ch = chains[W[j]];
       int found = 0;
       for (size_t i = 0; i + 1 < ch.pts.size(); i++) {
+        if (segment && i != pick[j]) continue;
         double xa = X(ch.pts[i].uv), xb = X(ch.pts[i + 1].uv);
         double c = nearest(cut, 0.5 * (xa + xb), P);
         if (!((xa - c) * (xb - c) < 0 || xa == c)) continue;
@@ -3604,6 +3800,7 @@ struct EdgeMesh::Impl {
     out.status = F.status;
     out.againstSense = F.againstSense;
     out.holesOnly = F.holesOnly && F.natural != Face::Natural::none;
+    out.segmentCut = F.segmentCut, out.cutDisagreements = F.cutDisagreements;
     because(F.whyCode, F.why);
     if (F.status != Status::ok && F.cutDir < 0 && F.status != Status::singular) return out;
     std::vector<std::vector<BoundaryPoint>> loops;
@@ -3845,6 +4042,7 @@ struct EdgeMesh::Impl {
         if (move[i]) l[i].uv = moved[i];
     }
     out.foldsRepaired = repairFolds(f, loops) + repairSpikes(f, loops) + repairTouches(f, loops);
+    out.cornersCut = cutCorners(f, loops);
     out.loops = std::move(loops);
     return out;
   }
@@ -3940,6 +4138,7 @@ EdgeMesh::EdgeMesh(const Model& model, const EdgeOptions& options, const std::ve
   if (options.stepOverTangles) I.stepOverTangles();
   for (int e = 0; e < I.nModel; e++) I.dropReversals(e);
   for (int f = 0; f < m.faces(); f++) I.dropCusps(f);
+  I.splitLenses(true);
   I.samplePoleCrossings();
   // Pole lines' density: the face's coedges' samples per period along it, at least kMinPolePoints.
   for (int f = 0; f < m.faces(); f++) {
@@ -4236,6 +4435,8 @@ Status EdgeMesh::respace(const std::vector<double>& faceSpacing) {
     E.spacing = std::min(E.spacing, want[e]);
   }
   // Passes of splits, each span longer than that into equal pieces (at most 9 a pass: split's tenth), until none is.
+  // A frozen edge (farOff) is skipped here though split drops its requests too: asked for, its spans would stay long
+  // and every pass would ask again, running all 16.
   Status st = Status::ok;
   for (int pass = 0; pass < 16; pass++) {
     std::vector<SplitRequest> requests;
@@ -4268,27 +4469,7 @@ Status EdgeMesh::respace(const std::vector<double>& faceSpacing) {
     if (split(requests) != Status::ok) st = Status::invalidModel;
     if (I.sampleCount() == before) break;  // (none could be made: within a ring or the floor)
   }
-  // A loop of fewer than three points (two edges between the same two vertices, each one chord within the
-  // deflection: a lens whose chords coincide, VW #2408's plane #294593): each of its one-span edges a sample at its
-  // middle, so it bounds a polygon. On the edges, so every face using them gets the samples.
-  for (int f = 0; f < I.m.faces(); f++)
-    for (int i = 0; i < I.m.faceLoopCount(f); i++) {
-      const int l = I.m.faceFirstLoop(f) + i;
-      if (I.m.loopKind(l) != CBR_LOOP_EDGE) continue;
-      size_t points = 0;
-      for (int k = 0; k < I.m.loopCount(l); k++) {
-        const size_t n = I.edges[I.m.coedgeEdge(I.m.loopFirst(l) + k)].s.t.size();
-        points += n > 0 ? n - 1 : 0;
-      }
-      if (points >= 3) continue;
-      for (int k = 0; k < I.m.loopCount(l); k++) {
-        const int e = I.m.coedgeEdge(I.m.loopFirst(l) + k);
-        Impl::Edge& E = I.edges[e];
-        if (E.s.t.size() != 2 || !E.geom) continue;
-        I.insertSample(e, 0.5 * (E.s.t[0] + E.s.t[1]));
-        for (int c : E.coedges) I.computeCoedge(c);
-      }
-    }
+  I.splitLenses(false);
   return st;
 }
 
