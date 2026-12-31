@@ -1,0 +1,1 @@
+var e=(e,t,n)=>()=>{if(n)throw n[0];try{return e&&(t=e(e=0)),t}catch(e){throw n=[e],e}};function t(){throw Error(`no file system in the browser`)}var n;e((()=>{n={readFile:t}}))();export{n as default,t as readFile};
