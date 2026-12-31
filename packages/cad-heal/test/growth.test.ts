@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { ERROR_RATIO, Growth, isError, SIZE_SHARE, SMALL_FLOOR, startFrom } from '../src/fix/growth.ts';
+import { coversGap, ERROR_RATIO, GAP_FLOOR, Growth, isError, SIZE_SHARE, SMALL_FLOOR, startFrom }
+  from '../src/fix/growth.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
 import { settleEnds } from '../src/fix/settle.ts';
 import type { Diagnostic, HealGrowth } from '@ncotb/cad-scene';
@@ -244,4 +245,68 @@ test('a healed part with only small growths says them as an info alone', async (
   assert.deepEqual(t.map((x) => [x.severity, x.code]), [['info', 'heal.tolerancesGrownSmall']],
     JSON.stringify(r.diagnostics));
   assert.ok(hasCode(t[0]!, 'heal.tolerancesGrownSmall') && t[0]!.data.within === 1e-3);
+});
+
+test('a real gap: past GAP_FLOOR and past ERROR_RATIO x the start, both strictly, whatever the size', () => {
+  assert.equal(GAP_FLOOR, 1);
+  assert.equal(coversGap(0.1, 1), false, 'at 1 mm');
+  assert.equal(coversGap(0.1, 1.0001), true);
+  assert.equal(coversGap(0.25, 1.25), false, 'at 5 x');
+  assert.equal(coversGap(0.25, 1.2501), true);
+  assert.equal(coversGap(1, 4.9), false, 'past 1 mm, within the ratio');
+  assert.equal(coversGap(1e-6, 0.9), false, 'past the ratio, within 1 mm');
+});
+
+test('growths covering a gap on a large part: an error, each said a gap, none an error by the size; else a warning',
+  () => {
+  // bm2's part 9: 2610 mm across (SIZE_SHARE of it 26.1 mm), its tolerance 0.015.
+  const g = new Growth(2610, 0.015);
+  g.add('edge', 1, 0.015, 0.9, ['edgeTolerance'], 'part');
+  g.add('edge', 2, 0.015, 4.02, ['edgeTolerance'], 'part');
+  g.add('vertex', 3, 1, 4.9, ['vertexTolerance'], 'own');
+  const [x, ...more] = g.diagnostics();
+  assert.equal(more.length, 0);
+  assert.equal(x!.severity, 'error');
+  const said = data(x!);
+  assert.deepEqual(said.growths.map((y) => [y.kind, y.id, y.error, y.gap]), [['edge', 1, false, undefined],
+    ['edge', 2, false, true], ['vertex', 3, false, undefined]]);
+  assert.equal(said.gapFloor, 1);
+  // Without the gap: a warning.
+  const h = new Growth(2610, 0.015);
+  h.add('edge', 1, 0.015, 0.9, ['edgeTolerance'], 'part');
+  h.add('vertex', 3, 1, 4.9, ['vertexTolerance'], 'own');
+  const [y] = h.diagnostics();
+  assert.equal(y!.severity, 'warning');
+  assert.ok(data(y!).growths.every((z) => !z.gap && !z.error));
+  // A part whose tolerance (2 mm) is past GAP_FLOOR: a gap within it is never an info.
+  const t = new Growth(2610, 2);
+  t.add('edge', 4, 0.2, 1.5, ['edgeTolerance'], 'own');
+  t.add('edge', 5, 0.2, 0.9, ['edgeTolerance'], 'own');
+  const ds = t.diagnostics();
+  assert.deepEqual(ds.map((d) => [d.severity, d.code]), [['info', 'heal.tolerancesGrownSmall'],
+    ['error', 'heal.tolerancesGrown']]);
+  assert.deepEqual(data(ds[1]!).growths.map((z) => [z.id, z.gap]), [[4, true]]);
+});
+
+test('toleranceError: a healed part\'s gap past 1 mm, within 0.01 x its size, an error flagged nowhere; past the size '
+  + 'too, flagged', async () => {
+  // cylinderSide's bottom circle 1.3 mm off its vertex, the part's tolerance 0.2 (so grown about 7 x), a lone vertex
+  // 1000 mm away making the part about 1000 mm across.
+  const far = (r: number) => {
+    const b = cylinderSide({}, 0.2, 0, undefined, r);
+    b.addVertex({ point: [1000, 0, 0] });
+    return b.finish();
+  };
+  const x = await flags(far(3.3));
+  assert.equal(x.error, true);
+  assert.deepEqual([x.edges, x.vertices], [[], []]);
+  const d = (await grown(far(3.3)));
+  assert.equal(d.severity, 'error');
+  const gs = data(d).growths;
+  assert.ok(gs.some((g) => g.gap) && gs.every((g) => !g.error), JSON.stringify(gs));
+  assert.ok(gs.every((g) => !!g.gap === (g.grown > 1 && g.grown > 5 * g.start)), JSON.stringify(gs));
+  // Without the far vertex (about 5 mm across): an error by the size too, so flagged.
+  const y = await flags(part(3.3, 0.2));
+  assert.equal(y.error, true);
+  assert.ok(y.edges.length + y.vertices.length > 0);
 });
