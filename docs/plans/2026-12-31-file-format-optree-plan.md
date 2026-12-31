@@ -181,7 +181,7 @@ Each ends with its tests passing, planted bugs caught and its notes updated.
 2. **kerne-optree:** the tree, the registry, the nine types over scenes built by hand (import given a ready fragment), the text language with its round trip, dependencies, the executor with checkpoints, failures.
 3. **kerne-pipeline:** import to a fragment with the new options and the choices of what to take; detected edges in the meshes; the part store; meshing only what lacks a mesh.
 4. **kerne-file:** the container, load and save with every fallback of "Loading", the save options.
-5. **kerne-session:** the optree in `Shared`, the commands, undo, stable names for overrides and selection; the server and the client check.
+5. **kerne-session:** the optree in `Shared`, the commands, undo, stable names for overrides and selection; the server and the client check. To settle here: meshes made after a run are put on the scene's parts, which a replay makes again from the fragments, so the session gives each part its meshes back from the part store by content; and a stretch that cannot keep a B-rep (a shear, an uneven scale) copies only the meshes its part has when it runs, so its part must be meshed before it runs, or it runs again once it is.
 6. **kerne-cli:** convert, run, pack; serve.
 7. **The viewer, files:** New, Load, Save, Import and its dialog; the old actions removed; links and drops.
 8. **The viewer, the optree pane:** the split, rows and states, the bar, the menu and its dialogs, drag, cut, copy and paste, groups.
