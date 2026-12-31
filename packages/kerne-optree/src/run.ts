@@ -5,7 +5,7 @@
 // with its problem and the ones after it run on. What an operation type does is its runner's; `import`, whose work is
 // the importers', is given by the caller (graftRunner for one whose fragments are at hand).
 
-import { copyStructure, type Diagnostic, type EditProblem, type EditResult, giveSceneIds, type Scene,
+import { copyStructure, type Diagnostic, type EditProblem, type EditResult, giveSceneIds, type Part, type Scene,
   type SceneEditor, sceneEditor } from '@ncotb/cad-scene';
 import { problem, type Problem } from './codes.ts';
 import { decode, type OperationParams, type OperationType, type Under } from './operations.ts';
@@ -92,6 +92,10 @@ export interface RunContext {
   under(under: Under): number | null | Problem;
   /** Records the one thing the operation made: its `<id>.1`. */
   made(sceneId: number): void;
+  /** What an earlier run of this operation (by its id) kept with `keep`; undefined where none did. */
+  kept(): unknown;
+  /** Keeps something for this operation's later runs (a costly result, with what it was made from to check). */
+  keep(value: unknown): void;
   /** An edit's value, or the problem its refusal is (`optree.refused`). */
   value<T>(result: EditResult<T>): T | Problem;
   /**
@@ -112,11 +116,23 @@ type Run<T extends OperationType> = (p: OperationParams[T], c: RunContext) => Pr
 const emptyScene = (): Scene => ({ unit: 'millimetre', components: [], roots: [], parts: [], materials: [],
   layers: [], overrides: [], properties: {}, diagnostics: [] });
 
+/** A stretch's result kept between runs: what it was made from (the part's geometry, the stretch's numbers). */
+interface Stretched {
+  inputs: unknown[];
+  part: Part;
+  diagnostics: Diagnostic[];
+}
+
+/** The objects that are a part's geometry, by identity: copies of a scene's structure share them. */
+const geometryOf = (p: Part): unknown[] => [p.brep, p.meshForRendering, p.meshForManufacturing, p.meshForAnalysis,
+  p.meshForExport, p.meshesFromFile?.length, ...(p.meshesFromFile ?? []), p.origin[0], p.origin[1], p.origin[2]];
+
 const STRUCTURAL: { [T in OperationType]: Run<T> } = {
   component: (p, c) => {
-    const fragment = emptyScene();
-    fragment.components.push({ name: p.name, sources: [], properties: {}, parts: [], children: [] });
-    return c.graft(fragment, 'root', { t: [0, 0, 0] });
+    const id = c.value(c.editor.addComponent(p.name));
+    if (failed(id)) return id;
+    c.made(id);
+    return undefined;
   },
   instantiate: (p, c) => {
     const of = c.sceneId(p.of);
@@ -171,10 +187,21 @@ const STRUCTURAL: { [T in OperationType]: Run<T> } = {
       to.push(id);
     }
     const k = stretchMatrix(p.stretch);
-    const made = c.value(c.editor.stretchPart(part, Float64Array.of(k[0]!, k[1]!, k[2]!, 0, k[3]!, k[4]!, k[5]!, 0,
-      k[6]!, k[7]!, k[8]!, 0, 0, 0, 0, 1)));
+    const m = Float64Array.of(k[0]!, k[1]!, k[2]!, 0, k[3]!, k[4]!, k[5]!, 0, k[6]!, k[7]!, k[8]!, 0, 0, 0, 0, 1);
+    // The copy made by an earlier run is used again where the part's geometry and the stretch are the same ones.
+    const at = c.editor.find(part);
+    const original = at?.kind === 'part' ? c.editor.scene.parts[at.index] : undefined;
+    const inputs = original ? [...geometryOf(original), ...k] : [];
+    const kept = c.kept() as Stretched | undefined;
+    const ready = kept && inputs.length && kept.inputs.length === inputs.length
+      && kept.inputs.every((x, i) => Object.is(x, inputs[i])) ? kept : undefined;
+    const made = c.value(c.editor.stretchPart(part, m, ready));
     if (failed(made)) return made;
     c.made(made.id);
+    if (!ready) {
+      const copy = c.editor.find(made.id) as { index: number };
+      c.keep({ inputs, part: c.editor.scene.parts[copy.index]!, diagnostics: made.diagnostics } satisfies Stretched);
+    }
     for (const d of made.diagnostics) c.diagnostics.push(d);
     for (const id of to) {
       const r = c.value(c.editor.retarget(id, made.id));
@@ -266,6 +293,8 @@ export class Executor {
   /** The lines of the running operations of the last run; checkpoints follow prefixes of it, by rising count. */
   private lines: string[] = [];
   private checkpoints: Checkpoint[] = [];
+  /** What runners kept, by operation id; those of operations a run's tree lacks are dropped. */
+  private keeps = new Map<string, unknown>();
 
   constructor(options: ExecutorOptions = {}) {
     this.runners = options.runners ?? {};
@@ -293,6 +322,10 @@ export class Executor {
     const running: Operation[] = [];
     for (const leaf of all) if (leaf.runs) running.push(leaf.operation);
     const lines = running.map(lineOf);
+    if (this.keeps.size) {
+      const ids = new Set(all.map((leaf) => leaf.operation.id));
+      for (const id of this.keeps.keys()) if (!ids.has(id)) this.keeps.delete(id);
+    }
     let same = 0;
     while (same < lines.length && same < this.lines.length && lines[same] === this.lines[same]) same++;
     this.checkpoints = this.checkpoints.filter((c) => c.count <= same);
@@ -343,6 +376,8 @@ export class Executor {
         ?? problem('optree.unresolved', { operation: op.id, name: printRef(ref) }),
       under: (under) => (under === 'root' ? null : context.sceneId(under)),
       made: (sceneId) => { made.set(op.id, { offset: sceneId - 1, limit: 2 }); },
+      kept: () => this.keeps.get(op.id),
+      keep: (value) => { this.keeps.set(op.id, value); },
       value: (result) => (result.ok ? result.value : refuse(result.problem)),
       graft: (fragment, under, placement) => {
         const u = context.under(under);

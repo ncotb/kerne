@@ -287,8 +287,9 @@ export interface Part {
    */
   stretched?: { stretch: Mat4; of?: number };
   /**
-   * The last healing's and meshing's time on the part (healScene's, tessellateScene's; work.ts sums them). Not part
-   * of any output: it changes with the host's load.
+   * The last healing's and meshing's time on the part (healScene's, tessellateScene's; work.ts sums them). In memory
+   * only and maybe absent: it changes with the host's load, so it's never saved (kerne's own file format included)
+   * nor written to any output, and two loads of the same input may differ only in it and `Brep.healMs`.
    */
   work?: { heal?: WorkSpan; mesh?: WorkSpan };
 }
@@ -359,8 +360,8 @@ export interface Brep {
    * cad-heal's HealedPart.ms). Present exactly where cad-brep's healingOf(model, analysis) says the model is a healed
    * one (a healing row whose fixes aren't 0; a model healing off put back as its source is not): cad-heal's healScene
    * keeps it where healing again fails elsewhere or gives the model back as it was, and whatever replaces the model
-   * with another (rigid.ts's copies) drops it with the analysis. Not part of the model or its analysis: it changes
-   * with the host's load.
+   * with another (rigid.ts's copies) drops it with the analysis. Not part of the model or its analysis, and in memory
+   * only, maybe absent: it changes with the host's load, so it's never saved (kerne's own file format included).
    */
   healMs?: number;
   /**

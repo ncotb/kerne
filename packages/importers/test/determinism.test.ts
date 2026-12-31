@@ -17,8 +17,8 @@ import { importModel, INPUT_FORMAT_NAMES, type InputFormat, type ModelInput } fr
 import { placedScene } from '../../cad-scene/test/unplaced.ts';
 import { scene } from './placed.ts';
 
-// The scene less its wall times (Part.work, Brep.healMs: always recorded, changing with the host's load), which are
-// all two imports may differ by.
+// The scene less its wall times (Part.work, Brep.healMs): in memory only, host-dependent, never saved and maybe
+// absent, so all two imports may differ by.
 const timeless = (s: Scene): Scene => ({ ...s, parts: s.parts.map((p) => {
   const { work: _, ...rest } = p;
   if (!rest.brep) return rest;

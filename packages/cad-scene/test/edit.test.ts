@@ -361,3 +361,54 @@ test('the work grows with the edits plus the scene: removes and renames of many 
   assert.ok(large < 5 * small, `${small} then ${large}`);
   assert.ok(large > 3 * small, `${small} then ${large}`);
 });
+
+test('addComponent: empty, placed nowhere, its own id; placed and filled after', () => {
+  const s = placedScene(), e = sceneEditor(s);
+  const id = ok(e.addComponent('new'));
+  assert.equal(id, 14);
+  assert.deepEqual(e.find(id), { kind: 'component', index: 2 });
+  ok(e.addPartRef(4, id, at(1)));
+  ok(e.addOccurrence(id, 9, at(2)));
+  e.finish();
+  assert.deepEqual(s.components[2], { id: 14, name: 'new', sources: [], properties: {},
+    parts: [{ id: 15, part: 0, transform: at(1) }], children: [] });
+  assert.deepEqual(s.components[1]!.children.map((o) => [o.id, o.component]), [[10, 0], [16, 2]]);
+  valid(s);
+});
+
+test('stretchPart with a ready copy: added as it is, not stretched again, its `of` and id this scene\'s', () => {
+  const mirror = identity();
+  mirror[0] = -1;
+  const made = stretchPart(placedScene().parts[1]!, mirror, { of: 7 });
+  made.part.name = 'made';
+  const s = placedScene(), e = sceneEditor(s);
+  const r = ok(e.stretchPart(5, mirror, { part: made.part, diagnostics: made.diagnostics }));
+  e.finish();
+  const copy = s.parts[2]!;
+  assert.equal(copy.name, 'made');
+  assert.equal(copy.meshForExport, made.part.meshForExport);
+  assert.deepEqual(copy.stretched, { stretch: mirror, of: 1 });
+  assert.equal(copy.id, r.id);
+  assert.deepEqual(r.diagnostics, made.diagnostics);
+  assert.equal(made.part.stretched!.of, 7);
+  valid(s);
+  assert.equal(problem(e.stretchPart(5, at(1), made)).code, 'edit.notStretch');
+});
+
+test('a fragment copied (copyStructure) then grafted is left as it was, under a component and at the top', () => {
+  for (const under of [9, null]) {
+    const fragment = placedScene();
+    fragment.parts[0]!.faceMaterials = [{ face: 1, material: 1 }];
+    fragment.overrides[0]!.faceMaterials = [{ part: 1, face: 1, material: 0 }];
+    fragment.layers[0]!.faces = [{ part: 0, face: 1 }];
+    const before = structuredClone(fragment);
+    const s = placedScene(), e = sceneEditor(s);
+    ok(e.graft(copyStructure(fragment), under, at(5)));
+    // (Its asm, 6 in the fragment, 19 here: edits after the graft leave the fragment too.)
+    ok(e.rename(19, 'renamed'));
+    e.finish();
+    assert.deepEqual(fragment, before, String(under));
+    // (The graft did place it: the scene's face materials offset by its two materials.)
+    assert.deepEqual(s.parts[2]!.faceMaterials, [{ face: 1, material: 3 }]);
+  }
+});

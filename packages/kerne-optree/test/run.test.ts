@@ -376,3 +376,50 @@ test('names: a name outside what its operation made is none', () => {
   assert.equal(n.refOf(14), undefined);
   assert.equal(n.refOf(2), undefined);
 });
+
+test('a stretch replayed uses the copy it made before, while the part\'s geometry and the stretch are the same', () => {
+  let source = fragment();
+  source.parts[1]!.brep = {} as never;
+  const e = new Executor({ runners: { import: graftRunner(() => ({ fragment: source, under: 'root',
+    placement: { t: [0, 0, 0] } })) } });
+  const lines = (name: string, stretch = 'scale=(1 2 3)') => tree(['import a1 "f.step"', `rename a2 a1.4 "${name}"`,
+    `stretch a3 a1.3 ${stretch} to=(a1.7)`, 'stretch a4 a1.2 mirror=y']);
+  const meshes = (s: Scene) => [s.parts[2]!.meshForExport, s.parts[3]!.meshForExport];
+  const first = e.run(lines('one'));
+  const made = meshes(first.scene);
+  assert.notEqual(made[0], source.parts[1]!.meshForExport);
+  // An operation before them changed: both replayed, neither stretched again.
+  let r = e.run(lines('two'));
+  assert.equal(r.replayed, 3);
+  assert.deepEqual(meshes(r.scene), made);
+  assert.equal(meshes(r.scene)[0], made[0]);
+  assert.equal(meshes(r.scene)[1], made[1]);
+  assert.deepEqual(r.scene, new Executor({ runners: { import: graftRunner(() => ({ fragment: source, under: 'root',
+    placement: { t: [0, 0, 0] } })) } }).run(lines('two')).scene);
+  assert.deepEqual(r.outcomes[2]!.diagnostics.map((d) => d.code), ['import.brepNotStretched']);
+  assert.deepEqual([r.scene.parts[2]!.id, r.scene.parts[2]!.stretched!.of, r.scene.rootParts![0]!.part], [8, 1, 2]);
+  // Another stretch: stretched again, and the other one not.
+  r = e.run(lines('two', 'scale=(1 2 4)'));
+  assert.notEqual(meshes(r.scene)[0], made[0]);
+  assert.equal(meshes(r.scene)[1], made[1]);
+  assert.equal(r.scene.parts[2]!.stretched!.stretch[10], 4);
+  // The operation gone from the tree and back: what it kept is gone with it.
+  const again = meshes(r.scene)[0];
+  e.run(tree(['import a1 "f.step"']));
+  r = e.run(lines('two', 'scale=(1 2 4)'));
+  assert.notEqual(meshes(r.scene)[0], again);
+  // Other geometry behind the same lines: stretched again.
+  const before = meshes(r.scene);
+  source = fragment();
+  e.drop('a1');
+  r = e.run(lines('two', 'scale=(1 2 4)'));
+  assert.notEqual(meshes(r.scene)[0], before[0]);
+  assert.notEqual(meshes(r.scene)[1], before[1]);
+  // One slot of one part given another mesh: that part's stretch again, the other's not.
+  const now = meshes(r.scene);
+  source.parts[0]!.meshForExport = triangle();
+  e.drop('a1');
+  r = e.run(lines('two', 'scale=(1 2 4)'));
+  assert.equal(meshes(r.scene)[0], now[0]);
+  assert.notEqual(meshes(r.scene)[1], now[1]);
+});
