@@ -92,7 +92,7 @@ An operation added from the viewer goes in at the rollback bar.
 
 ### The text language
 
-One node per line; groups by `group` and `end` lines with 2-space indentation; one canonical printing (fixed parameter order, shortest numbers that read back the same, strings quoted with escapes for anything outside printable ASCII), so a saved optree changes only in the lines edited. A sketch, its syntax decision 7:
+One node per line; groups by `group` and `end` lines with 2-space indentation; one canonical printing (fixed parameter order, shortest numbers that read back the same, strings quoted with escapes for anything outside printable ASCII), so a saved optree changes only in the lines edited. A sketch:
 
 ```
 kerne 1
@@ -140,7 +140,7 @@ Each goes to the user in turn with its alternatives.
 4. **The container on disk. Decided: both forms,** the same content: one packed file (a zip of the text, byte for byte, and the blobs; the viewer's default) and the pair, a text file with a binary file beside it (for git). Save As offers either, Load takes either, `kerne-cli` packs and unpacks. Not taken: the pair alone (two downloads a save where a browser cannot write files in place); the packed file alone (no differences in git).
 5. **Healing and the importer's options. Decided: parameters of `import`,** out of Settings; the import dialog can keep the values given as the defaults for new imports. Not taken: a `heal` operation of its own; viewer settings with the file holding unhealed models.
 6. **"Save original" as an import option. Decided: the source's bytes kept in the file,** off by default; a kept original is saved out from its import's menu. An import whose source is neither kept nor reachable still loads from its kept fragment and cannot be run again under other options, which its row says. Not taken: on by default; on for local files only; a copy written to disk at import.
-7. **The text's syntax:** command lines as sketched, or one JSON object per line.
+7. **The text's syntax. Decided: command lines** as sketched (the operation, its id, what it acts on, `key=value` parameters, one bracket form for lists). Not taken: one JSON object per line.
 8. **Whether the rollback bar and the appearance overrides are in the text** (this draft) or in the binary.
 9. **The additions:** a `component` operation; `stretch` switching part references to its copy.
 10. **Who builds what, and when it starts** relative to the release being cut.
