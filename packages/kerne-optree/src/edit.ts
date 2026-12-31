@@ -208,7 +208,6 @@ export function group(optree: Optree, ids: string[], name: string): { optree: Op
     first = Math.min(first, places[i]!.index);
     last = Math.max(last, places[i]!.index);
   }
-  if (new Set(ids).size !== ids.length) return refused();
   const made = fresh(optree, 'group');
   let ok = true;
   const nodes = mapChildren(made.optree.nodes, places[0]!.parent, (children) => {

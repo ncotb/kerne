@@ -68,7 +68,7 @@ export const list = (items: Value[]): Value => ({ kind: 'list', items });
  */
 export function num(n: number): Value {
   if (!Number.isFinite(n)) throw new RangeError('not a finite number');
-  return { kind: 'word', text: n === 0 ? '0' : String(n) };
+  return { kind: 'word', text: String(n) };
 }
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;

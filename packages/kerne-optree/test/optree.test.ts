@@ -340,6 +340,7 @@ test('fresh ids, group and ungroup', () => {
     grp('g20', 'in', [op('a5', 'x')])], true));
   refused(group(t, ['a1', 'a3'], 'gap'), 'optree.notNeighbours', { ids: ['a1', 'a3'] });
   refused(group(t, ['a3', 'a4'], 'two parents'), 'optree.notNeighbours');
+  refused(group(t, ['a1', 'a5'], 'two parents, the slots of two neighbours'), 'optree.notNeighbours');
   refused(group(t, ['a1', 'a1'], 'twice'), 'optree.notNeighbours');
   refused(group(t, [], 'none'), 'optree.notNeighbours');
   refused(group(t, ['a1', 'zz'], 'x'), 'optree.unknownNode', { id: 'zz' });
