@@ -109,7 +109,7 @@ appearance a1.57 hidden
 
 A leading `-` marks a suppressed node; the `rollback` line is the bar; a `#` comment ends a line that names scene nodes, giving their tree paths for readers (written on save, never read). Appearance overrides follow the optree as their own lines, keyed by stable names, so they too are diffed.
 
-### The file (decisions 4 and 6)
+### The file
 
 - **The text** holds everything authored and small: the optree, the rollback bar, the appearance overrides. It names nothing derived, so it changes only when the user changes something.
 - **The binary** is a store of blobs with an index, in kerne-pipeline's blob encoding, each blob with a kind and a key: import fragments (by the key above), parts' models and analyses and file meshes (by content hash), kept sources (by their hash), the scene at the rollback bar (so a reader with no executor can take the scene as it is), and, when the save asks, the slot meshes with the meshing parameters they were made under. Blob kinds are a registry; a kind this build does not know is carried through a save untouched. This is the same content-addressed store the server already serves its clients from.
@@ -120,7 +120,7 @@ A leading `-` marks a suppressed node; the `rollback` line is the bar; a `#` com
 
 - `Shared` holds the optree and the bar in place of `source`; commands edit the optree (insert, delete, move, change, suppress, group, set the bar) and `load`, `new`, `save`. The host runs the executor and emits scenes as now; clients already fetch only the blobs they lack, so an edit costs a client the new structure and the new parts.
 - Undo holds optree edits. Selection and overrides are keyed by stable names.
-- `kerne-cli convert` reads and writes the format; `kerne-cli` gains running an optree text to a scene or an export, and packing and unpacking if decision 4 has two forms; `serve` serves a file and saves it.
+- `kerne-cli convert` reads and writes the format; `kerne-cli` gains running an optree text to a scene or an export, and packing and unpacking between the file's two forms; `serve` serves a file and saves it.
 
 ### The viewer
 
@@ -137,7 +137,7 @@ Each goes to the user in turn with its alternatives.
 1. **How the optree is evaluated. Decided: replay** over the structure with kept import fragments and checkpoints. Not taken: forward and reverse differences per operation (every type needing an inverse, and an edit in the middle running what follows again anyway); running everything again.
 2. **Unplaced definitions. Decided: legal** in the scene and shown under a Definitions section of the scene tree. Not taken: every imported part and component given a placement at the root.
 3. **References in the text. Decided: stable names** (`a1.57`), each line ending in a comment giving the tree paths of the nodes it names, as of that point in the optree. The comment is written on save and ignored on reading; a rename therefore changes the comments of the lines that refer through the renamed node. Not taken: stable names alone; tree paths as the reference (broken or retargeted by an earlier rename).
-4. **The container on disk:** a text file beside a binary file; one packed file holding both; or both forms with conversion between them.
+4. **The container on disk. Decided: both forms,** the same content: one packed file (a zip of the text, byte for byte, and the blobs; the viewer's default) and the pair, a text file with a binary file beside it (for git). Save As offers either, Load takes either, `kerne-cli` packs and unpacks. Not taken: the pair alone (two downloads a save where a browser cannot write files in place); the packed file alone (no differences in git).
 5. **Healing and the importer's options:** parameters of `import` (this draft); a `heal` operation of its own; or left as viewer settings with the file holding unhealed models.
 6. **What "save original" means as an import option:** the source's bytes kept in the file (this draft's reading), and whether that is on by default.
 7. **The text's syntax:** command lines as sketched, or one JSON object per line.
