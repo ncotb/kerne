@@ -73,6 +73,16 @@ The scene splits into a light part and a heavy part. The structure (components, 
 
 Step 0 measures the costs this rests on (copying and grafting the structure of the largest demo assemblies) and sets the checkpoint spacing.
 
+**Measured** (step 0; host: Apple M4, 10 cores, 24 GiB, Node 26.13.1, lowpowermode 0, on AC, load 3.1; medians):
+
+| Structure | Placements | A structure copy | A run of an import and 39 renames, from nothing | The bar moved one operation |
+|---|---|---|---|---|
+| ftc-23511-decode | 1,877 | 0.3 ms | 2.0 ms | 0.5 ms |
+| ender3-printer | 295 | 0.9 ms | 2.9 ms | 0.8 ms |
+| synthetic: 2,000 components of 100 part references | 202,000 | 46 ms | 217 ms | 59 ms |
+
+The demos' structures are small, so the cost is the copy's, linear in the placements: a bar move is about one copy. A checkpoint after each import and stretch, every 32 operations and at the end, 16 kept, is the executor's default; nothing here asks for another spacing. Not measured yet: a fragment's and the part store's sizes against today's memory (step 3 makes them).
+
 ### Operation types
 
 Each type registers: its parameters (parsed and printed), what it reads, makes and removes (for the dependency rules), and its run on a scene. A type this build does not know is kept as its text and shown as failed.
