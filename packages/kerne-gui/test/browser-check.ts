@@ -12195,6 +12195,9 @@ await check('axes gnomon antialiased', async () => {
     viewer.setView('top', { instant: true });
     grab(true, true);
     viewer.setCamera(camera);
+    // (The labels back at their places first: they glide by the clock, so how far the other view moved them depends
+    // on how long its draw took.)
+    await cadViewer.idle();
     const again = grab(true, true);
     let stale = 0;
     for (let i = 0; i < box.w * box.h; i++) if (diff(again, B, i) > 0) stale++;
