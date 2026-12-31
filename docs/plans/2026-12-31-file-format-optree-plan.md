@@ -25,7 +25,7 @@ A draft. Its open decisions are listed in "Decisions"; until each is made, the t
 ## Weak points and omissions in the ideas, and how this draft resolves them
 
 1. **Operations need references that survive re-running.** Neither the scene's numeric ids (they depend on what ran before) nor tree paths (they depend on siblings and names) do. Resolution: ids scoped by the operation that made the node ("Identity").
-2. **Three of the import choices (only parts; parts and components; named parts and components) and stretch all produce definitions that are placed nowhere.** The scene's tables can hold them, but nothing shows them and exporters skip them. Resolution: unplaced definitions are legal and the scene tree gets a Definitions section (decision 2).
+2. **Three of the import choices (only parts; parts and components; named parts and components) and stretch all produce definitions that are placed nowhere.** The scene's tables can hold them, but nothing shows them and exporters skip them. Resolution: unplaced definitions are legal and the scene tree gets a Definitions section.
 3. **An import "parented at an occurrence" can only mean its component.** An occurrence is a placement of a component; children belong to the component, so what is added there appears under every placement of it. The import's target is therefore a component, or the root.
 4. **No operation makes an empty component,** so a user cannot make a new sub-assembly to reparent things into. Resolution: an eighth operation type, `component` (decision 9).
 5. **Stretch as stated makes a copy nothing uses.** Resolution: `stretch` may also name the part references to switch to the copy (decision 9). Its B-rep limit above stays: a shear or uneven scale leaves a part of meshes only.
@@ -135,7 +135,7 @@ A leading `-` marks a suppressed node; the `rollback` line is the bar. Appearanc
 Each goes to the user in turn with its alternatives.
 
 1. **How the optree is evaluated. Decided: replay** over the structure with kept import fragments and checkpoints. Not taken: forward and reverse differences per operation (every type needing an inverse, and an edit in the middle running what follows again anyway); running everything again.
-2. **Unplaced definitions:** legal in the scene and shown under Definitions, or every imported part and component given a placement at the root.
+2. **Unplaced definitions. Decided: legal** in the scene and shown under a Definitions section of the scene tree. Not taken: every imported part and component given a placement at the root.
 3. **References in the text:** stable names (`a1.57`, this draft), or tree paths as of that point in the optree (readable and editable by hand, broken by an earlier rename).
 4. **The container on disk:** a text file beside a binary file; one packed file holding both; or both forms with conversion between them.
 5. **Healing and the importer's options:** parameters of `import` (this draft); a `heal` operation of its own; or left as viewer settings with the file holding unhealed models.
