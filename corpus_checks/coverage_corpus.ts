@@ -123,7 +123,8 @@ export const logs: CheckLogs = {
   coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
     env: { IDLE_MS: '0' } },
   coverage_corpus_heal: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
-    env: { HEAL: '1', FAILURES: 'corpus_checks/coverage_heal_failures.tsv', IDLE_MS: '0' } },
+    env: { HEAL: '1', FAILURES: 'corpus_checks/coverage_heal_failures.tsv',
+      ASKED: 'corpus_checks/coverage_heal_asked.tsv', IDLE_MS: '0' } },
 };
 /** The run's environment with the chosen log's: read here at the top, before main's logDefaults sets it. */
 const ENV = logEnv(import.meta.filename, logs);
@@ -407,6 +408,10 @@ const fresh = () => ({
   askedBy: new Map<string, number>(),
   askedFaces: [] as string[],
   askedRows: [] as string[],
+  // HEAL: the time triage took on the check's thread (ms; ours's records' time is in its CPU time), and ours's CPU
+  // time summed over the parts it meshes, so a run's cost can be set against another's.
+  triageMs: 0,
+  oursCpuMs: 0,
   // Key: our verdict ("ours meshes" or our cause), a tab, the references' column.
   matrix: new Map<string, number>(),
   // The faces ours gives no triangles by class (BEYOND, FAILURE); our failures by cause with its surface kind.
@@ -703,6 +708,7 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
     if (!partFailed && rows && cpu === undefined) T.untimed++;
     if (!partFailed && rows && cpu !== undefined) {
       T.times[timeBin(cpu)]!++;
+      T.oursCpuMs += cpu;
       T.wallTimes[timeBin(times!.wallMs)]!++;
       if (cpu > SLOW_MS) T.slow.push(`${where} (${rows} faces): ${(cpu / 1000).toFixed(1)} s CPU, `
         + `${(times!.wallMs / 1000).toFixed(1)} s wall, ${ours.status}`);
@@ -822,9 +828,11 @@ async function tallyAsked(T: Tallies, f: string, where: string, p: Part, r: Tess
     return false;
   }
   const req = oursRequest(requestOf(p)), reported = reportedCounts(r);
+  const t0 = performance.now();
   const { faces } = await triagePart({ request: triageRequestOf(req), records: r.records, target: TARGETS.rendering,
     context: { linearDeflection: req.linearDeflection, angularDeflection: req.angularDeflection },
     ...(reported ? { reported } : {}) });
+  T.triageMs += performance.now() - t0;
   const meshed = meshedIds(r), d = p.brep!.model;
   const rowOf = new Map(Array.from({ length: d.face.surface.length }, (_, i) => [d.face.id[i]!, i] as const));
   const defects = new Map(defectsOf(r).map((x) => [x.entityId, x] as const));
@@ -962,11 +970,13 @@ function report(label: string, T: Tallies): void {
     console.log(`  ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator `
       + `triages it): ${pct(T.asked, T.faces)}, in ${T.askedParts} parts; by criterion past the target: `
       + `${[...T.askedBy].sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}; parts `
-      + `ours meshed without records to triage ${T.unrecorded}`);
+      + `ours meshed without records to triage ${T.unrecorded}; triage's time on the check's thread `
+      + `${(T.triageMs / 1000).toFixed(1)} s`);
   }
   console.log(`  our CPU time on the parts it meshes: ${T.times.map((n, k) => `${bound(k)} ${n}`).join(', ')}, `
     + `untimed ${T.untimed}; ${T.slow.length} slower than ${SLOW_MS / 1000} s, listed below, not failures`);
   console.log(`  our wall time on them: ${T.wallTimes.map((n, k) => `${bound(k)} ${n}`).join(', ')}`);
+  console.log(`  our CPU time on them summed: ${(T.oursCpuMs / 1000).toFixed(0)} s`);
   console.log(`  our warnings: ${[...T.warnings].sort((x, y) => y[1] - x[1])
     .map(([k, n]) => `${n} x ${k} ("${T.warningWords.get(k)?.[0]}")`).join('; ') || 'none'}`);
   if (SURVEY) surveyReport(T);

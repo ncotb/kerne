@@ -1,0 +1,9 @@
+file	part	face	surface	criteria	kept
+../demos/ftc-23511-decode.stpZ	154182	841313	torus	crit-folds:error:51:	
+../demos/ftc-23511-decode.stpZ	154195	843593	bspline	crit-turned:warn:1: crit-folds:error:1:	
+../demos/ftc-23511-decode.stpZ	154268	854050	torus	crit-folds:error:51:	
+../demos/so101-arm.stpZ	1734	156589	sphere	crit-folds:error:6:	
+../demos/so101-arm.stpZ	1734	156593	sphere	crit-folds:error:6:	
+../demos/so101-arm.stpZ	1734	156594	sphere	crit-folds:error:6:	
+gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp	10	20019	bspline	crit-folds:error:1:	
+gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp	10	19995	bspline	crit-folds:error:1:	
