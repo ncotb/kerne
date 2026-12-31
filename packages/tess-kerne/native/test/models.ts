@@ -1620,11 +1620,11 @@ export function edgeFarOff(pcurve = false, bulge = false, grown = 0): BrepBuilde
 
 /**
  * A 10 mm square on z = 0, no p-curves, its top side an arc through its corners rising `height` above the plane at
- * its middle (a circle in y = 10), the arc's tolerance `tolerance` (the face's the part's): an edge that far off its
- * face's surface, its feet the side under it.
+ * its middle (a circle in y = 10), the arc's tolerance `tolerance` (the face's the part's), under the part's
+ * `uncertainty` where given: an edge that far off its face's surface, its feet the side under it.
  */
-export function edgeRise(height: number, tolerance: number): BrepBuilder {
-  const b = new BrepBuilder();
+export function edgeRise(height: number, tolerance: number, uncertainty?: number): BrepBuilder {
+  const b = new BrepBuilder(uncertainty === undefined ? {} : { uncertainty });
   const c = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]];
   const vs = c.map((point) => b.addVertex({ point }));
   const line = (j: number) => {
@@ -5033,6 +5033,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   edgeBulgeGrown: () => edgeFarOff(false, true, 0.6),
   edgeRise2Tight: () => edgeRise(2, 1e-5), edgeRise2Loose: () => edgeRise(2, 0.05),
   edgeRise2Grown: () => edgeRise(2, 0.5), edgeRiseHalf: () => edgeRise(0.5, 0.05),
+  edgeRiseHalfLoosePart: () => edgeRise(0.5, 0.05, 0.1),
   roofBent: () => roof(0, 1, false, 2, 0, 0.004), roofNotch, thinRing, pcurveNear,
   doubledStrip: () => doubledStrip(),
   clampedCorner: () => clampedCorner(),

@@ -599,18 +599,22 @@ struct EdgeMesh::Impl {
    * `radius` of S(start) in 3D.
    */
   /**
-   * Whether edge e has a use whose curve lies more than 10 x the deflection off its face's surface (offSurfaceLimit
-   * where there's none), or healing grew its tolerance past repair (judged by its grown tolerance, it would never
+   * Whether edge e has a use whose curve lies more than 10 x the larger of the deflection and the part's stated
+   * tolerance off its face's surface (offSurfaceLimit where there's no deflection), or healing grew its tolerance past
+   * repair (judged by its grown tolerance, it would never
    * be): its samples kept as they are, neither respaced nor split (each new one inverted globally, a quarter second
    * each on bug29979 #174483's 200 mm line, for a mesh no finer where it matters: it follows the curve that far off
-   * anyway). The edge's tolerance doesn't enter: however far a tolerance lets the curve lie from the surface, the
-   * triangles beside it span the gap all the same, and splitting the curve can't bring them nearer either. Past 10 x
-   * d the criteria refuse those triangles in every round, so with the tolerance in the limit (100 x it: bm2_ec_exhaust
-   * #9's edges, 3.8 mm off at a tolerance of 4) their faces asked splits of those edges until the part timed out.
+   * anyway). The edge's own tolerance and any healing grew don't enter: however far a tolerance lets the curve lie
+   * from the surface, the triangles beside it span the gap all the same, and splitting the curve can't bring them
+   * nearer either. Past the limit the criteria refuse those triangles in every round, so with the edge's tolerance in
+   * it (100 x: bm2_ec_exhaust #9's edges, 3.8 mm off at a tolerance of 4) their faces asked splits of those edges
+   * until the part timed out. The part's tolerance does: at a deflection below it, an edge within it is the model's
+   * precision, not a curve far off, and its splits still uncross what they must (cuspPlaneZig at d = 1e-7 under
+   * 0.01).
    */
   bool farOff(int e) const {
     if (e < static_cast<int>(edgePast.size()) && !edgePast[e].empty()) return true;
-    const double limit = o.deflection > 0 ? kOffSurfaceDeflections * o.deflection
+    const double limit = o.deflection > 0 ? kOffSurfaceDeflections * std::max(o.deflection, tols.part())
       : offSurfaceLimit(tols.edge(e), o.deflection);
     for (int c : edges[e].coedges)
       if (coedges[c].offSurface > limit) return true;
