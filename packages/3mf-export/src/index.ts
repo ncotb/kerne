@@ -27,7 +27,7 @@ import { Zip, ZipDeflate, strToU8 } from 'fflate';
 import { assertRigid, coded, type Diagnostic, drain, type ExportNode, type ExportPart, type ExportView, float32Text,
   floatPositions, identity, type Look, type ManifoldProblem, manifoldProblems, type Mat4, type Mesh, multiply, paced,
   partExtras, partInstances, placedName, placementJson, type PropertyValue, representative, type Scene, sceneJson,
-  type SourceId, standardMetadata, type Vec3, weld } from '@ncotb/cad-scene';
+  type SourceId, standardMetadata, type Vec3, weld, placedNumbers, type PlacedNumbers } from '@ncotb/cad-scene';
 
 /** How `threemf` writes a scene; every option has a default. */
 export interface ThreeMfOptions {
@@ -203,9 +203,12 @@ class Writer {
   private readonly unit: { name: string; mm: number };
   /** A part number per part: its first placing component's. */
   private readonly partNumbers = new Map<number, string>();
+  /** Parts' and components' numbers in the extras: among the placed ones (placedNumbers). */
+  private readonly placed: PlacedNumbers;
 
   constructor(scene: Scene, view: ExportView, opts: ThreeMfOptions) {
     this.scene = scene;
+    this.placed = placedNumbers(scene);
     this.view = view;
     this.opts = opts;
     if (opts.unit !== undefined) {
@@ -340,7 +343,7 @@ class Writer {
       if (item === undefined) return [];
       const look = this.view.looks[p.look]!, part = this.scene.parts[look.part]!;
       return [{ name: placedName(this.scene, p.ref), matrix: Array.from(p.transform), item,
-        ...(p.visible ? {} : { visible: false }), extras: { part: look.part, partName: part.name,
+        ...(p.visible ? {} : { visible: false }), extras: { part: this.placed.parts[look.part]!, partName: part.name,
           ...(part.closed === undefined ? {}
           : { closed: part.closed }), ...sourced(part.sources, part.properties),
         ...partExtras(part, { mesh: look.mesh, records: this.opts.meshRecords === true }),
@@ -352,7 +355,8 @@ class Writer {
       return { name: n.name, matrix: Array.from(n.transform), extras: {
         ...(n.occurrence.id !== undefined ? { id: n.occurrence.id } : {}),
         ...sourced(n.occurrence.sources, n.occurrence.properties),
-        component: { index: n.component, ...(comp.id !== undefined ? { id: comp.id } : {}), name: comp.name,
+        component: { index: this.placed.components[n.component]!, ...(comp.id !== undefined ? { id: comp.id } : {}),
+          name: comp.name,
           ...sourced(comp.sources, comp.properties) }, path: n.path,
         ...(comp.external ? { external: { uri: comp.external.uri,
           ...(comp.external.format ? { format: comp.external.format } : {}) } } : {}) },

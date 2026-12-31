@@ -290,6 +290,12 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'export.degenerateDropped': none,
   'export.weldedByPosition': none,
   'export.manifoldLeftOut': none,
+  // (Scene nodes' ids, not the model's entities.)
+  'edit.notFound': none,
+  'edit.wrongKind': none,
+  'edit.cycle': none,
+  'edit.notRigid': none,
+  'edit.notStretch': none,
 };
 
 function namedBy<C extends DiagnosticCode>(code: C, data: DiagnosticData[C]): Named[] {

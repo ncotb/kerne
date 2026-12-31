@@ -49,7 +49,8 @@ import { EXTMeshGPUInstancing, EXTMeshoptCompression, KHRDracoMeshCompression, K
 import { assertRigid, coded, type Diagnostic, drain, type ExportBare, type ExportNode, type ExportView, floatNormals,
   floatPositions, GENERATORS, identity, KeyIndex, type Look, type Mat4, type Mesh, multiply, paced, type Part,
   partExtras, partInstances, placedName, placementJson, type PropertyValue, pruneView, type Scene, sceneJson,
-  type SourceId, standardMetadata, type Vec3, vertexCount, wideIndices, Y_UP_METRES, yUpFrame } from '@ncotb/cad-scene';
+  type SourceId, standardMetadata, type Vec3, vertexCount, wideIndices, Y_UP_METRES, yUpFrame, placedNumbers,
+  type PlacedNumbers } from '@ncotb/cad-scene';
 
 /** A part's `closed` for extras, where the source says it (cad-scene's Part.closed). */
 const closedOf = (part: Part): { closed?: boolean } => (part.closed === undefined ? {} : { closed: part.closed });
@@ -599,9 +600,12 @@ class Writer {
   /** The unit written (millimetres per it), and the top nodes' turn into it. */
   private readonly unit: number;
   private readonly frame: Mat4;
+  /** Parts' and components' numbers in the extras: among the placed ones (placedNumbers). */
+  private readonly placed: PlacedNumbers;
 
   constructor(scene: Scene, view: ExportView, opts: GltfOptions, reorderMesh?: ReorderMesh) {
     this.scene = scene;
+    this.placed = placedNumbers(scene);
     this.view = view;
     this.opts = opts;
     this.unit = opts.unit ?? 1000;
@@ -999,7 +1003,7 @@ class Writer {
     if (!p.visible && this.opts.hidden !== 'extension') return undefined;
     const part = this.scene.parts[p.part]!;
     const node = setMatrix(this.doc.createNode(placedName(this.scene, p.ref)), p.transform);
-    if (this.extras) node.setExtras({ part: p.part, partName: part.name, ...closedOf(part),
+    if (this.extras) node.setExtras({ part: this.placed.parts[p.part]!, partName: part.name, ...closedOf(part),
       ...this.sourced(part.sources, part.properties), ...partExtras(part, { box: false }),
       placement: placementJson(p.ref, p.index) as Json });
     if (!p.visible) this.hide(node);
@@ -1012,7 +1016,7 @@ class Writer {
     const look = this.view.looks[lookIndex]!;
     const part = this.scene.parts[look.part]!;
     const node = this.doc.createNode(placed ? placedName(this.scene, placed.ref) : part.name);
-    if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
+    if (this.extras) node.setExtras({ part: this.placed.parts[look.part]!, partName: part.name, ...closedOf(part),
       ...this.sourced(part.sources, part.properties),
       ...partExtras(part, { box: false, mesh: look.mesh, records: this.records }),
       ...(instance ? { instance } : {}),
@@ -1086,7 +1090,7 @@ class Writer {
     const instance = (item: Instances['items'][number]): Json => ({ path: item.node.path, names: item.names,
       ...(item.node.occurrence.sources.length ? { sources: item.node.occurrence.sources.map((x) => ({
         format: x.format, id: x.id })) } : {}), placement: placementJson(item.placed.ref, item.placed.index) as Json });
-    if (this.extras) node.setExtras({ part: look.part, partName: part.name, ...closedOf(part),
+    if (this.extras) node.setExtras({ part: this.placed.parts[look.part]!, partName: part.name, ...closedOf(part),
       ...this.sourced(part.sources, part.properties),
       ...partExtras(part, { box: false, mesh: look.mesh, records: this.records }),
       instances: g.items.map(instance) });
@@ -1106,7 +1110,8 @@ class Writer {
     if (this.extras) {
       const extras: Json = { ...(n.occurrence.id !== undefined ? { id: n.occurrence.id } : {}),
         ...this.sourced(n.occurrence.sources, n.occurrence.properties) };
-      extras.component = { index: n.component, ...(comp.id !== undefined ? { id: comp.id } : {}), name: comp.name,
+      extras.component = { index: this.placed.components[n.component]!,
+        ...(comp.id !== undefined ? { id: comp.id } : {}), name: comp.name,
         ...this.sourced(comp.sources, comp.properties) };
       // (Its path in the tree, as instanced placements name theirs: where an importer puts them back.)
       extras.path = n.path;

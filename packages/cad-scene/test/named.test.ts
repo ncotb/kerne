@@ -291,6 +291,11 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'export.degenerateDropped': [[{ triangles: 2, parts: 1 }, []]],
   'export.weldedByPosition': [[{ parts: 2 }, []]],
   'export.manifoldLeftOut': [[{ notByTopology: [1], notManifold: [2] }, []]],
+  'edit.notFound': [[{ id: 4 }, []]],
+  'edit.wrongKind': [[{ id: 4, kind: 'part', wanted: ['component'] }, []]],
+  'edit.cycle': [[{ component: 3, under: 5 }, []]],
+  'edit.notRigid': [[{ transform: [2] }, []]],
+  'edit.notStretch': [[{ stretch: [1] }, []]],
 };
 
 const each = (f: (code: DiagnosticCode, data: never, want: Named[]) => void) => {
