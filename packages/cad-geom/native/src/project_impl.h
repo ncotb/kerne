@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -51,6 +52,25 @@ struct Job {
   /** `within`, at least tol (a job made without one: tol). */
   double validTol() const { return within > tol ? within : tol; }
 };
+
+/** Where a curve's end traced again joins the old trace (trace's splice), and whether it's kept. */
+struct Splice {
+  /** The new nodes kept are its first `at` + 1 from the end; the old ones from its `from`-th from the end on. */
+  size_t at = 0, from = 0;
+  bool keep = false;
+};
+
+/**
+ * The splice of a curve's end traced again into its old trace: each node list from that end inward, its depth
+ * (increasing inward) and distance from the curve; `jump(k, j)` the curve's distance from the jump between new node k
+ * and old node j (its midpoint). At the k whose joined nodes' worst distance (the jump counted) is least, among those
+ * within tol of that least the one with the least jump; kept where that is better by more than tol than the old nodes
+ * it replaces, and so no worse along the trace (the old trace's worst counts the nodes replaced and those beyond). One
+ * pass inward. `newDepth` not empty.
+ */
+Splice chooseSplice(const std::vector<double>& newDepth, const std::vector<double>& newOff,
+  const std::vector<double>& oldDepth, const std::vector<double>& oldOff,
+  const std::function<double(size_t, size_t)>& jump, double tol);
 
 /** The piece's `curve` from its form (kind, reals, ints; kind 0 from `affine` over `basis`); false if it can't be. */
 bool build(PcurvePiece& p, std::shared_ptr<const Curve> basis = nullptr);
