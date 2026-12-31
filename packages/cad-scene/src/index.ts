@@ -48,8 +48,8 @@ export { MESH_RECORDS_ATTRIBUTE, MESH_RECORDS_TAG, MESH_RECORDS_TEXT_VERSION, ty
   type MeshRecordsRefusal, meshRecordsFromJson, meshRecordsFromText, meshRecordsJson, meshRecordsText,
   statedAccuracyFrom, tessParamsFrom } from './mesh-records.ts';
 export { chooseFace, type ClassifyContext, classify, classifyAll, compareFaces, CRITERIA, type Criterion,
-  type CriterionClass, deflectionFor, describeTarget, edgesByFace, type FaceClass, type FaceClasses, H_FLOOR,
-  H_MULTIPLE, type Level, MS_PER_EXPECTED_TRIANGLE,
+  type CriterionClass, deflectionFor, describeTarget, distanceLimit, edgesByFace, type FaceClass, type FaceClasses,
+  H_FLOOR, H_MULTIPLE, type Level, MS_PER_EXPECTED_TRIANGLE,
   modelSize, resolveTarget, type Target, TARGET_NAMES, type TargetName, TARGETS, targetTimeoutMs, wantsFallback }
   from './targets.ts';
 export { APPEARANCE_VERSION, appearanceEdits, type AppearanceEditOptions, type AppearanceEdits, type AppearanceEntry,

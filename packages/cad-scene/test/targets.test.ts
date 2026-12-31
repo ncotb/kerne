@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AREA, CHECK, chooseFace, classify, classifyAll, compareFaces, CRITERIA, type Criterion, describeTarget,
-  type EdgeRecords, type FaceClass, type FaceRecords, H_FLOOR, hasValue, type Level, ORIENTATION, resolveTarget,
-  TARGET_NAMES,
-  TARGETS, type TargetName, targetTimeoutMs, wantsFallback } from '../src/index.ts';
+  distanceLimit, type EdgeRecords, edgesByFace, type FaceClass, type FaceRecords, H_FLOOR, hasValue, type Level,
+  ORIENTATION, resolveTarget, TARGET_NAMES, TARGETS, type TargetName, targetTimeoutMs, wantsFallback }
+  from '../src/index.ts';
 
 const D = 0.1, ANGLE = 0.26;
 const ctx = { linearDeflection: D, angularDeflection: ANGLE };
@@ -191,6 +191,24 @@ test('crit-distance: its limit raised to the largest tolerance of the face\'s ow
   // A NaN tolerance (face or edge) adds nothing.
   assert.equal(limit(at(edgesOf([[70, CHECK.bounded, 0.05, NaN, [7]]]), NaN)), D);
   assert.equal(limit(at(edgesOf([[70, CHECK.bounded, 0.05, NaN, [7]], [71, CHECK.bounded, 0.05, 0.2, [7]]]))), 0.2);
+});
+
+test('distanceLimit: crit-distance\'s limit as classify takes it, max(d, the face\'s own and its edges\' '
+  + 'tolerances), with or without the caller\'s edgesByFace', () => {
+  const r = { ...one({ deflectionCheck: CHECK.measured, maxSurfaceDeflectionMillimeters: 0.25, tolerance: 0.02 }),
+    edges: edgesOf([[70, CHECK.bounded, 0.05, 0.04, [7]], [71, CHECK.bounded, 0.05, 0.5, [8]]]) } as FaceRecords;
+  const byFace = edgesByFace(r);
+  // The face's edge 70 at 0.04 (71 is another face's): d where d is larger, else 0.04.
+  for (const [d, want] of [[0.1, 0.1], [0.01, 0.04], [0.04, 0.04]] as const) {
+    assert.equal(distanceLimit(r, 0, d), want, `d ${d}`);
+    assert.equal(distanceLimit(r, 0, d, byFace), want, `d ${d}, byFace`);
+    assert.equal(classify(r, 0, TARGETS.manufacturing, { ...ctx, linearDeflection: d }, byFace)
+      .criteria['crit-distance'].limit, want, `classify at d ${d}`);
+  }
+  // Without edge records: the face's own, d where larger.
+  const bare = { ...r, edges: undefined } as FaceRecords;
+  assert.equal(distanceLimit(bare, 0, 0.01), 0.02);
+  assert.equal(distanceLimit(bare, 0, 0.1), 0.1);
 });
 
 test('crit-distance and crit-angle sampled (a lower bound): classed by their ratio as measured ones, said sampled; '
