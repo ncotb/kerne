@@ -274,8 +274,9 @@ export function digest(s: Shared): string {
 
 /**
  * The digest of a state's scene alone: its optree or source and what the work said of it (its operations' outcomes,
- * the scene, the parts still to heal, each part's kept events, the end). Two states with the same one show the same scene, whatever else differs (the
- * settings, overrides, selection, clients); undefined while work is under way, when the scene is still being said.
+ * the scene, the parts still to heal, each part's kept events, the end). Two states with the same one show the same
+ * scene, whatever else differs (the settings, overrides, selection, clients); undefined while work is under way,
+ * when the scene is still being said.
  */
 export function sceneDigest(s: Shared): string | undefined {
   if (s.work) return undefined;
