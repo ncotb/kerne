@@ -113,6 +113,27 @@ test('edgeTolerance: a bare coedge\'s need, the curve\'s largest distance from t
     assert.ok(Math.abs(r.model.edge.tolerance[0]! - GROWTH * h) < 0.01 * h);
   });
 
+test('edgeTolerance: a bare use on a closed-form surface, within its tolerance, measured by inversion alone (the '
+  + 'grid bound not asked)', async () => {
+  // Counted on Geometry's prototype, as healPart makes its own: curveDerivBound is asked only by the grid bound
+  // (tolerance.ts' gridBound), once a grid is built.
+  const d = planeArc(null).finish(), P = Geometry.prototype, n = { bound: 0, invert: 0 };
+  const { curveDerivBound, invertSurface } = P;
+  P.curveDerivBound = function (this: Geometry, ...a: Parameters<typeof curveDerivBound>) {
+    n.bound++; return curveDerivBound.apply(this, a);
+  };
+  P.invertSurface = function (this: Geometry, ...a: Parameters<typeof invertSurface>) {
+    n.invert++; return invertSurface.apply(this, a);
+  };
+  try {
+    await healPart(d, {}, module);
+  } finally {
+    Object.assign(P, { curveDerivBound, invertSurface });
+  }
+  assert.ok(n.invert > 0, 'measured by inversion');
+  assert.equal(n.bound, 0);
+});
+
 /** A flat bounded patch z = 0 over [0, 128] x [0, 128] (a bilinear B-spline: curveOffSurface's grid on it, held to
  * 257 points a side, is 0.5 apart) and a line on it along x at y = 0.25, between the grid's rows 0 and 1. */
 function patchAndLine() {
