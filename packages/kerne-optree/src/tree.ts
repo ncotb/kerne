@@ -2,6 +2,7 @@
 // line. The text is read without knowing any operation type and written in one canonical form, so that a saved
 // tree's text changes only where the tree did.
 
+import { ANCHOR, anchorOf } from './anchors.ts';
 import { problem, type Problem } from './codes.ts';
 import { numberOf, parseLine, printStatement, str, word, type Statement, type Value } from './syntax.ts';
 
@@ -52,7 +53,7 @@ export interface Optree {
   nextId: number;
   /** The top-level nodes, in order. A tree with no bar runs everything. */
   nodes: Node[];
-  /** The lines after the tree that are not operations (appearance overrides), as read. */
+  /** The lines after the tree that are not operations (appearance overrides, anchors), as read. */
   records: Statement[];
 }
 
@@ -63,7 +64,7 @@ export const OPTREE_VERSION = 1;
 export const GROUP_DEPTH = 64;
 
 /** The types of line that are records, kept after the tree: not operations, and with no id. */
-export const RECORD_TYPES: readonly string[] = ['appearance'];
+export const RECORD_TYPES: readonly string[] = ['appearance', ANCHOR];
 
 const ID = /^[a-z][a-z0-9]*$/;
 
@@ -137,7 +138,9 @@ export function parseOptree(text: string): Parsed {
       if (bar) problems.push(problem('optree.repeatedBar', { line }));
       else { bar = true; into.push({ kind: 'bar' }); }
     } else if (RECORD_TYPES.includes(s.type)) {
+      const a = s.type === ANCHOR ? anchorOf(s, line) : undefined;
       if (open.length) problems.push(problem('optree.notAtTop', { line, type: s.type }));
+      else if (a && 'code' in a) problems.push(a);
       else optree.records.push(s);
     } else if (s.type === 'group') {
       const id = takeId(s.args[0]!, s.type, line);

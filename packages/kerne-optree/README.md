@@ -40,7 +40,7 @@ Every node has an **id**, a lower-case letter followed by lower-case letters and
 
 An operation is its type's name, values and `key=value` pairs. This package reads, keeps and writes them without knowing what any type means, so a tree with an operation type a build lacks is still read, edited and written whole.
 
-Beside the tree, the text holds **records**: lines that are not operations and have no id (`appearance`, the appearance overrides), kept after the tree as they were read.
+Beside the tree, the text holds **records**: lines that are not operations and have no id (`appearance`, the appearance overrides; `anchor`, below), kept after the tree as they were read.
 
 ## The text
 
@@ -76,6 +76,8 @@ What an operation makes is named `<id>.<number>`, the operation's id and a numbe
 - `leaves(nodes)` lists the operations in the order they run, each with whether it runs (above the bar, and neither it nor a group around it suppressed).
 - `unmet(optree)` lists the operations that run and name something of an operation that is missing, not run, or after them. Such an operation fails when run; the tree is still a tree.
 - `orderProblem(optree, placed)` judges operations just put somewhere: each must stand after every operation that makes what it names and before every one that names what it makes.
+
+**Anchors.** An `anchor` record keeps, for a name something refers to, the evidence its maker knew it by, so a tree whose makers have no earlier result at hand (a text loaded without its binary) can give the names back: `anchor a1.57 key=value ...` for a node, `anchor (a1.3 a1.57) at="faces/face#12" key=value ...` for something below a part (`at`, within the part the path of names reaches). The pairs other than `at` are the maker's type's to say. A malformed one is `optree.badAnchor` (`fault`: `name`, its value not a name or a list of names; `at`, `at` not a string, missing after a list, or given after one name). `anchorsOf(optree)` reads them (`Anchor`), `anchorOf` and `anchorRecord` one each way, `anchorMaker` the operation one is handed to (the maker of its last name), and `withAnchors(optree, anchors)` puts the given ones in place of the tree's, after the other records, once each and sorted by their text, so a save writes the same text for the same anchors.
 
 ## Edits
 
@@ -119,18 +121,18 @@ An `Executor` runs a tree into a scene: `run(optree)` gives the scene, the names
 
 **Names.** Each scene node an operation made has a stable name, `<operation id>.<number>`: the one node a `component`, `instantiate` or `stretch` makes is number 1, and a grafted fragment's nodes have the ids they had in the fragment. `Names` is the table between names and the scene's node ids (`sceneId(ref)`, `refOf(sceneId)`), a range per operation.
 
-**Outcomes.** An `Outcome` says whether an operation `ran`, `failed`, or was left out (`suppressed`, `rolledBack`), with its problem where it failed and what it said while running. A failed operation changes nothing, and the operations after it run on; one of them that names what the failed one would have made fails in its turn.
+**Outcomes.** An `Outcome` says whether an operation `ran`, `failed`, or was left out (`suppressed`, `rolledBack`), with its problem where it failed and what it said while running. A failed operation changes nothing, and the operations after it run on; one of them that names what the failed one would have made fails in its turn. Its `references` list each name its values hold, once, in order, as it stood before the operation ran: `resolved` (with the `tier` its maker's run matched it by, where the maker reports one), or why it is nothing (`Unresolved`, below), so a host lists them without running anything again; none for an operation left out. A runner that numbers what it makes against an earlier run's numbers reports how (`ledger`, a `LedgerReport`, in typed arrays since it grows with an assembly and goes into a blob each run: the numbers carried by tier, and the earlier numbers nothing took, each one's candidates (the numbers made now it tied with) by index into one array); the report is kept in its outcome, and a lost name's reference takes those `candidates`.
 
 | Problem | When |
 |---|---|
 | `optree.badOperation` | its values are not its type's |
 | `optree.unknownType` | no runner for its type |
-| `optree.unresolved` | it names something no operation run before it made |
+| `optree.unresolved` | it names something that is nothing now; `why`: `lost` (its maker ran and gave that number, and nothing has it now), `removed` (an operation since removed it, or the definition or component it went with: `by`), `waiting` (its maker is in the tree and didn't run: suppressed, below the bar, failed), `never` (its maker ran and never gave that number, or runs only later), `absent` (no operation of the tree has its maker's id: the repair is putting it back) |
 | `optree.notPartRef` | a stretch is to switch something that is not a part's placement |
 | `optree.notReady` | a runner's own: the work it needs done before a run is not done (`why`: `notImported`, `noSource`, `failed`) |
 | `optree.refused` | the scene's editor refused the edit: `edit` holds the editor's problem (its code and data) |
 
-**Runners.** The structural types run as the table above says. Other types run by the runners the executor is given (`runners`, by type): a `Runner` takes the operation and a `RunContext` (the editor, `sceneId` and `under` to resolve names, `made` and `graft` to record what it makes) and returns a problem or nothing. A runner may keep a costly result for its operation's later runs (`keep`, `kept`), with what it was made from to check: a stretch keeps its copy, and uses it again while the part's geometry and the stretch are the same. `graftRunner(of)` is the runner of an import whose result is at hand: `of(operation)` gives the fragment (a scene of its own, left as it is), the component it goes under and its placement.
+**Runners.** The structural types run as the table above says. Other types run by the runners the executor is given (`runners`, by type): a `Runner` takes the operation and a `RunContext` (the editor, `sceneId` and `under` to resolve names, `made` and `graft` to record what it makes, `remove` to remove a node so later names of what went with it resolve as `removed`, `anchors` the text's anchors for what it makes) and returns a problem or nothing. A runner may keep a costly result for its operation's later runs (`keep`, `kept`), with what it was made from to check: a stretch keeps its copy, and uses it again while the part's geometry and the stretch are the same. `graftRunner(of)` is the runner of an import whose result is at hand: `of(operation)` gives the fragment (a scene of its own, left as it is), the component it goes under, its placement and its ledger report, if any.
 
 **Checkpoints.** The executor keeps copies of the scene's structure (cad-scene's `copyStructure`) as it runs: after each operation of a costly type (`heavy`: `import` and `stretch` unless given), after every `checkpointEvery` operations (32), and at the end; at most `maxCheckpoints` (16), the one closest to its neighbours dropped beyond that. The next run starts from the last checkpoint whose operations, by id and line, are still the first ones that run: so moving the bar, or changing or suppressing a late operation, replays only what follows that checkpoint (`replayed` counts it). `drop(operation)` forgets the checkpoints at and after an operation, for when what its runner gives has changed behind the same line.
 
