@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { change, copies, emptyOptree, find, fresh, group, insert, isProblem, leaves, list, move, moveBar, needs, num,
-  numberOf, orderProblem, parseLine, parseOptree, printOptree, printStatement, printValue, refOf, refsIn, remove,
+  numberOf, orderProblem, parseLine, parseOptree, printOptree, printStatement, printValue, refer, refOf, refsIn, remove,
   renameGroup, str, suppress, ungroup, unmet, word, GROUP_DEPTH, PROBLEM_MESSAGES } from '../src/index.ts';
 import type { Node, Operation, Optree, Problem, Statement, Value } from '../src/index.ts';
 
@@ -324,6 +324,53 @@ test('change, suppress, rename a group', () => {
   refused(suppress(t, 'zz', true), 'optree.unknownNode');
   assert.equal((find(good(renameGroup(t, 'g1', 'new')), 'g1')?.node as { name: string }).name, 'new');
   refused(renameGroup(t, 'a1', 'new'), 'optree.unknownNode');
+});
+
+test('refer: every operation\'s word that is the name, lists included, written the other; the rest shared', () => {
+  const t = chain();
+  const a = good(refer(t, 'a1.1', 'a1.3'));
+  assert.deepEqual(a.nodes[1], op('a2', 'use', [w('a1.3')]));
+  // What holds no such word is the given tree's own; the given tree unchanged (frozen).
+  assert.deepEqual([a.nodes[0] === t.nodes[0], a.nodes[2] === t.nodes[2], a.nodes[3] === t.nodes[3]],
+    [true, true, true]);
+  assert.deepEqual(t.nodes[1], op('a2', 'use', [w('a1.1')]));
+  // In a list, inside a group's operation.
+  const b = good(refer(t, 'a4.1', 'a1.7'));
+  assert.deepEqual(b.nodes[3], op('a5', 'use', [l(w('a1.2'), w('a1.7'))]));
+  const c = good(refer(t, 'a2.1', 'a1.9'));
+  assert.deepEqual(c.nodes[2], grp('g1', 'g', [op('a3', 'use', [w('a1.9')]), op('a4', 'make')]));
+  // Whole names only: a word containing it, a string of it, untouched; a pair's value and a list in a list written.
+  const d = tree([op('a1', 'make'), op('a6', 'use', [w('a1.10'), s('a1.1'), w('a1.1')],
+    [['k', w('a1.1')], ['m', l(l(w('a1.1'), w('x')))], ['n', s('a1.1')]])], 100,
+  [{ suppressed: false, type: 'look', args: [w('a1.1')], named: [] }]);
+  const e = good(refer(d, 'a1.1', 'a1.2'));
+  assert.deepEqual(e.nodes[1], op('a6', 'use', [w('a1.10'), s('a1.1'), w('a1.2')],
+    [['k', w('a1.2')], ['m', l(l(w('a1.2'), w('x')))], ['n', s('a1.1')]]));
+  // Records are the host's: untouched.
+  assert.equal(e.records, d.records);
+  // Nothing naming it, or the same name: the tree itself.
+  assert.equal(refer(t, 'a1.5', 'a1.6'), t);
+  assert.equal(refer(t, 'a1.1', 'a1.1'), t);
+});
+
+test('refer: refused where either isn\'t a name, or an operation rewritten would stand before the maker', () => {
+  const t = chain();
+  refused(refer(t, 'x', 'a1.1'), 'optree.notName', { at: 'from', text: 'x' });
+  refused(refer(t, 'a1.1', 'a1.0'), 'optree.notName', { at: 'to', text: 'a1.0' });
+  refused(refer(t, 'a1.1', 'A1.2'), 'optree.notName', { at: 'to', text: 'A1.2' });
+  refused(refer(t, 'a1', 'a1.2'), 'optree.notName', { at: 'from', text: 'a1' });
+  // a2 names a1.1; a4, after it, makes the new name.
+  refused(refer(t, 'a1.1', 'a4.1'), 'optree.needs', { operation: 'a2', needs: 'a4' });
+  // The maker itself holds the name too (so it would name what it makes), and a2, before it, as well: refused,
+  // though both are rewritten.
+  const both = tree([op('a1', 'make'), op('a2', 'use', [w('a1.1')]), op('a3', 'make', [w('a1.1')])]);
+  refused(refer(both, 'a1.1', 'a3.1'), 'optree.needs', { operation: 'a2', needs: 'a3' });
+  const self = tree([op('a1', 'make'), op('a3', 'make', [w('a1.1')])]);
+  refused(refer(self, 'a1.1', 'a3.1'), 'optree.needs', { operation: 'a3', needs: 'a3' });
+  // After the maker: taken. No operation makes it: taken (unresolved when run, as change allows).
+  const after = tree([op('a1', 'make'), op('a3', 'make'), op('a2', 'use', [w('a1.1')])]);
+  assert.deepEqual(good(refer(after, 'a1.1', 'a3.2')).nodes[2], op('a2', 'use', [w('a3.2')]));
+  assert.deepEqual(good(refer(t, 'a1.1', 'a99.1')).nodes[1], op('a2', 'use', [w('a99.1')]));
 });
 
 test('fresh ids, group and ungroup', () => {

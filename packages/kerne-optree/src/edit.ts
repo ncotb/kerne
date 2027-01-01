@@ -4,7 +4,7 @@
 // run, and say so).
 
 import { problem, type Problem } from './codes.ts';
-import { orderProblem, refOf, refsIn } from './refs.ts';
+import { leaves, orderProblem, refOf, refsIn } from './refs.ts';
 import type { Value } from './syntax.ts';
 import type { Group, Node, Operation, Optree } from './tree.ts';
 
@@ -236,6 +236,73 @@ function renamed(v: Value, ids: ReadonlyMap<string, string>): Value {
   if (v.kind !== 'word') return v;
   const r = refOf(v.text), to = r && ids.get(r.operation);
   return to ? { kind: 'word', text: `${to}.${r.number}` } : v;
+}
+
+/**
+ * Every word in an operation's values (lists included) that is the name `from`, written `to`: the edit a repair is,
+ * pointing each reference to a name at another. Whole names only: a string, a word that merely contains `from`, and
+ * the records are left as they are (a host rewrites its own keys). Refused where `from` or `to` isn't a name
+ * (`optree.notName`), or where an operation rewritten would stand before the one that makes `to`, as `change`
+ * refuses. Where nothing names `from`, or `from` is `to`, the tree itself.
+ */
+export function refer(optree: Optree, from: string, to: string): Optree | Problem {
+  if (!refOf(from)) return problem('optree.notName', { at: 'from', text: from });
+  if (!refOf(to)) return problem('optree.notName', { at: 'to', text: to });
+  if (from === to) return optree;
+  const changed = new Set<string>();
+  // (Each returns what it was given where nothing in it changes, so the new tree shares it.)
+  const value = (v: Value): Value => {
+    if (v.kind === 'word') return v.text === from ? { kind: 'word', text: to } : v;
+    if (v.kind !== 'list') return v;
+    let items: Value[] | undefined;
+    for (let i = 0; i < v.items.length; i++) {
+      const x = value(v.items[i]!);
+      if (x !== v.items[i]) (items ??= v.items.slice())[i] = x;
+    }
+    return items ? { kind: 'list', items } : v;
+  };
+  const nodes = (list: Node[]): Node[] => {
+    let out: Node[] | undefined;
+    for (let i = 0; i < list.length; i++) {
+      const n = list[i]!;
+      let m: Node = n;
+      if (n.kind === 'group') {
+        const children = nodes(n.children);
+        if (children !== n.children) m = { ...n, children };
+      } else if (n.kind === 'operation') {
+        let args: Value[] | undefined, named: [string, Value][] | undefined;
+        for (let k = 0; k < n.args.length; k++) {
+          const x = value(n.args[k]!);
+          if (x !== n.args[k]) (args ??= n.args.slice())[k] = x;
+        }
+        for (let k = 0; k < n.named.length; k++) {
+          const [key, v] = n.named[k]!, x = value(v);
+          if (x !== v) (named ??= n.named.slice())[k] = [key, x];
+        }
+        if (args || named) {
+          m = { ...n, ...(args ? { args } : {}), ...(named ? { named } : {}) };
+          changed.add(n.id);
+        }
+      }
+      if (m !== n) (out ??= list.slice())[i] = m;
+    }
+    return out ?? list;
+  };
+  const out = nodes(optree.nodes);
+  if (out === optree.nodes) return optree;
+  // Each operation rewritten after the one making `to` (an operation naming what it makes itself refused, as
+  // orderProblem refuses it); none making it: the name is unresolved when run, as `change` allows. (Not
+  // orderProblem: it passes two operations of its set in either order, which a move keeps and this doesn't.)
+  const maker = refOf(to)!.operation, all = leaves(out);
+  let at = -1;
+  for (let i = 0; i < all.length; i++) if (all[i]!.operation.id === maker) at = i;
+  if (at >= 0) {
+    for (let i = 0; i <= at; i++) {
+      const id = all[i]!.operation.id;
+      if (changed.has(id)) return problem('optree.needs', { operation: id, needs: maker });
+    }
+  }
+  return { ...optree, nodes: out };
 }
 
 /**

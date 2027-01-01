@@ -325,3 +325,24 @@ test('an import\'s resources: each asked of the host by its name and hash, besid
     const asks = sv.asked.map((a) => [a.name, a.sha256, a.beside?.name, a.beside?.sha256]);
     assert.deepEqual(asks.filter((a) => a[0] === 'r.bin'), [['r.bin', hr, 't.stl', ht]]);
   });
+
+test('a held part is neither judged nor chosen again: a run adding a part does its pool jobs alone', async () => {
+  // (A second STL, the first twice as large: another part (a part's key is its geometry), the same jobs.)
+  const t = TET.slice(), u = new TextEncoder().encode(new TextDecoder().decode(TET).replaceAll(' 1', ' 2'));
+  const [ht, hu] = [await hex(t), await hex(u)];
+  assert.notEqual(ht, hu);
+  const sv = server(defaultSettings('medium'), {}, 0, undefined, false, new Map([[ht, t], [hu, u]]));
+  const jobsOf = (from: number) => sv.jobs.slice(from).map((j) => `${j.module} ${j.export}`).sort();
+  const [first] = await sv.send({ type: 'edit', edits: [{ op: 'insert',
+    text: `import a1 "t.stl" size=${t.length} sha256=${ht}\n` }] });
+  assert.equal(first!.outcome, 'done', JSON.stringify(first!.detail));
+  const alone = jobsOf(0);
+  assert.ok(alone.length > 0);
+  const at = sv.jobs.length;
+  const [second] = await sv.send({ type: 'edit', edits: [{ op: 'insert',
+    text: `import a2 "u.stl" size=${u.length} sha256=${hu}\n` }] });
+  assert.equal(second!.outcome, 'done', JSON.stringify(second!.detail));
+  const said = sv.said.get(second!.work)!;
+  assert.deepEqual(said.filter((e) => e.type === 'files').map((e) => e.part), [1]);
+  assert.deepEqual(jobsOf(at), alone);
+});

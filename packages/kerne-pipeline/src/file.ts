@@ -183,7 +183,7 @@ export async function loadFile(bytes: FileBytes, o: LoadOptions = {}): Promise<L
       if (isFragmentProblem(g)) notes.push(fileNote('load.part', { key, problem: g }));
     }
     const tried = new Set<string>();
-    for (const { operation, key } of await importsOf(tree, o.versions ?? FRAGMENT_VERSIONS)) {
+    for (const { operation, params, key } of await importsOf(tree, o.versions ?? FRAGMENT_VERSIONS)) {
       if (!tried.has(key)) {
         tried.add(key);
         const b = blob(FRAGMENT_KIND, key);
@@ -192,7 +192,7 @@ export async function loadFile(bytes: FileBytes, o: LoadOptions = {}): Promise<L
         else if (f) fragments.set(key, f);
       }
       const f = fragments.get(key);
-      if (f) fragments.set(key, f, operation);
+      if (f) fragments.set(key, f, operation, params.source.sha256);
     }
   }
   return { tree, problems, fragments, store, notes, container,

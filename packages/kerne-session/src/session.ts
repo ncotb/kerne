@@ -4,7 +4,7 @@
 
 import { isRefusal, refusal, type HostRefusal, type Refusal } from './codes.ts';
 import { parseCommand } from './parse.ts';
-import { emptyOptree, type Optree, printOptree } from '@ncotb/kerne-optree';
+import { emptyOptree, type Optree, printOptree } from '@ncotb/kerne-optree/text';
 import { applyEvent, digest, emptyShared, joinEvents, sameJson, type Shared } from './shared.ts';
 import { applyEdits, goneKeys, isEditFault, sameRun } from './tree-edit.ts';
 import type { Command, Effect, EventBody, Json, Outcome, Override, OverrideChange, SessionEvent, Stacks, UndoKind,

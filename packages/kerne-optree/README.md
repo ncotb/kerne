@@ -2,7 +2,7 @@
 
 > **Alpha.** Part of [kerne](https://github.com/ncotb/kerne), early and changing: no stable API, no compatibility between versions, and not yet meant for others to depend on. Use it knowing that.
 
-The operation tree (optree): the ordered, grouped operations a scene is made by, its line-oriented text, the rules of what may go where, and its edits. The tree, its text and its edits know no operation type and no scene; the executor runs a tree into a scene, with the structural operation types built in and the others (import) given by its caller.
+The operation tree (optree): the ordered, grouped operations a scene is made by, its line-oriented text, the rules of what may go where, and its edits. The tree, its text and its edits know no operation type and no scene; the executor runs a tree into a scene, with the structural operation types built in and the others (import) given by its caller. `@ncotb/kerne-optree/text` is the tree, its text and its edits alone (everything but the executor: `Executor`, `graftRunner`, `Names`, `structuralRunner` and their types), importing no package, so a client that only edits and prints trees (kerne-session, the viewer's connection worker) bundles no cad-scene; the package's main entry has all of it too.
 
 **API reference:** [@ncotb/kerne-optree](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-optree.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
 
@@ -87,6 +87,7 @@ Each edit makes another tree, sharing what it doesn't change, or gives a problem
 | `move(optree, id, at)` | a node moved, a group with what it holds, the place counted with the node taken out; refused as `insert` is, and where a group would go into itself |
 | `remove(optree, id)` | a node taken out, with the records naming what its operations made; never refused for what needs it (those operations fail when run) |
 | `change(optree, operation)` | an operation replaced by another of its id |
+| `refer(optree, from, to)` | every word in an operation's values (lists included) that is the name `from` written `to`, the one edit a repair is; whole names only, never strings or records (a host rewrites its own keys); refused where either isn't a name (`optree.notName`) or an operation rewritten would stand before the one making `to` (`optree.needs`); the tree itself where nothing names `from` or `from` is `to` |
 | `suppress(optree, id, suppressed)`, `renameGroup(optree, id, name)` | |
 | `moveBar(optree, at?)` | the bar moved, or taken away (everything runs) |
 | `group(optree, ids, name)`, `ungroup(optree, id)` | neighbours under one parent gathered into a new group; a group replaced by what it held (suppressed where it was) |
