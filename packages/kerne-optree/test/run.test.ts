@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { giveSceneIds, identity, type Mat4, type Mesh, type Scene, sceneProblems } from '@ncotb/cad-scene';
-import { Executor, graftRunner, isProblem, Names, parseOptree, problem } from '../src/index.ts';
+import { Executor, graftRunner, isProblem, Names, parseOptree, problem, PROBLEM_MESSAGES } from '../src/index.ts';
 import type { Optree, Outcome, Runner } from '../src/index.ts';
 
 const at = (x: number, y = 0, z = 0): Mat4 => {
@@ -56,6 +56,8 @@ const failure = (outcomes: Outcome[], id: string) => {
   assert.equal(o.status, 'failed', id);
   return o.problem!;
 };
+const why = (operation: string, name: string, status: string, by?: string) =>
+  problem('optree.unresolved', { operation, name, why: status as 'lost', ...(by ? { by } : {}) });
 
 test('an empty tree: an empty scene', () => {
   const r = new Executor().run(tree([]));
@@ -169,8 +171,8 @@ test('an operation that cannot run fails with its problem, and the ones after it
     'a7 failed', 'a8 ran', 'a9 failed', 'a10 suppressed', 'a11 failed', 'a12 failed', 'a13 ran', 'a14 rolledBack',
     'a15 rolledBack']);
   assert.deepEqual(failure(r.outcomes, 'a2'), problem('optree.unknownType', { operation: 'a2', type: 'frobnicate' }));
-  assert.deepEqual(failure(r.outcomes, 'a3'), problem('optree.unresolved', { operation: 'a3', name: 'a9.1' }));
-  assert.deepEqual(failure(r.outcomes, 'a4'), problem('optree.unresolved', { operation: 'a4', name: 'a1.8' }));
+  assert.deepEqual(failure(r.outcomes, 'a3'), why('a3', 'a9.1', 'never'));
+  assert.deepEqual(failure(r.outcomes, 'a4'), why('a4', 'a1.8', 'never'));
   const a5 = failure(r.outcomes, 'a5');
   assert.ok(isProblem(a5, 'optree.refused'));
   assert.equal(a5.data.edit.code, 'edit.wrongKind');
@@ -178,10 +180,9 @@ test('an operation that cannot run fails with its problem, and the ones after it
   assert.equal(a5.data.type, 'instantiate');
   assert.ok(isProblem(failure(r.outcomes, 'a6'), 'optree.badOperation'));
   assert.deepEqual(failure(r.outcomes, 'a7'), problem('optree.notPartRef', { operation: 'a7', name: 'a1.6' }));
-  const a9 = failure(r.outcomes, 'a9');
-  assert.ok(isProblem(a9, 'optree.refused'));
-  assert.deepEqual([a9.data.edit.code, a9.data.edit.data], ['edit.notFound', { id: 6 }]);
-  assert.deepEqual(failure(r.outcomes, 'a11'), problem('optree.unresolved', { operation: 'a11', name: 'a10.1' }));
+  assert.deepEqual(failure(r.outcomes, 'a9'),
+    problem('optree.unresolved', { operation: 'a9', name: 'a1.6', why: 'removed', by: 'a8' }));
+  assert.deepEqual(failure(r.outcomes, 'a11'), why('a11', 'a10.1', 'waiting'));
   const a12 = failure(r.outcomes, 'a12');
   assert.ok(isProblem(a12, 'optree.refused'));
   assert.equal(a12.data.edit.code, 'edit.cycle');
@@ -345,7 +346,7 @@ test('a graft goes where its runner says, and fails where that is nowhere a frag
   const a3 = failure(r.outcomes, 'a3');
   assert.ok(isProblem(a3, 'optree.refused'));
   assert.equal(a3.data.edit.code, 'edit.wrongKind');
-  assert.deepEqual(failure(r.outcomes, 'a4'), problem('optree.unresolved', { operation: 'a4', name: 'a9.1' }));
+  assert.deepEqual(failure(r.outcomes, 'a4'), why('a4', 'a9.1', 'absent'));
   assert.equal(s.parts.length, 4);
   assert.deepEqual(sceneProblems(s), []);
 });
@@ -422,4 +423,113 @@ test('a stretch replayed uses the copy it made before, while the part\'s geometr
   r = e.run(lines('two', 'scale=(1 2 4)'));
   assert.equal(meshes(r.scene)[0], now[0]);
   assert.notEqual(meshes(r.scene)[1], now[1]);
+});
+
+test('a name that is nothing now says why: removed (by whom), lost, waiting, never, absent', () => {
+  const source = fragment();
+  source.nextId = 12;
+  const r = executor(source).executor.run(tree([
+    'import a1 "f.step"',
+    'remove a2 a1.4',
+    'rename a3 a1.5 "x"',
+    'rename a4 a1.6 "x"',
+    'remove a5 a1.7',
+    'rename a6 a1.3 "q2"',
+    'rename a7 a1.7 "x"',
+    'rename a8 a1.4 "x"',
+    'rename a9 a1.9 "x"',
+    'rename a10 a1.12 "x"',
+    'frobnicate a11 a1.2 a10.1 a1.2 a12.1 a1.9',
+    'rename a12 a11.1 "x"',
+    '-component a13 "c"',
+    'rename a14 a13.1 "x"',
+    'rename a15 a16.1 "x"',
+    'rename a17 a99.1 "x"',
+    'rollback',
+    'component a16 "c"',
+  ]));
+  assert.deepEqual(statuses(r.outcomes), ['a1 ran', 'a2 ran', 'a3 failed', 'a4 failed', 'a5 ran', 'a6 ran',
+    'a7 failed', 'a8 failed', 'a9 failed', 'a10 failed', 'a11 failed', 'a12 failed', 'a13 suppressed', 'a14 failed',
+    'a15 failed', 'a17 failed', 'a16 rolledBack']);
+  // asm's removal takes its placement of p (inside it) and its root occurrence; q's placement goes alone.
+  assert.deepEqual(failure(r.outcomes, 'a3'), why('a3', 'a1.5', 'removed', 'a2'));
+  assert.deepEqual(failure(r.outcomes, 'a4'), why('a4', 'a1.6', 'removed', 'a2'));
+  assert.deepEqual(failure(r.outcomes, 'a7'), why('a7', 'a1.7', 'removed', 'a5'));
+  assert.deepEqual(failure(r.outcomes, 'a8'), why('a8', 'a1.4', 'removed', 'a2'));
+  // Below the fragment's next id but no node of it: lost; at it: never.
+  assert.deepEqual(failure(r.outcomes, 'a9'), why('a9', 'a1.9', 'lost'));
+  assert.deepEqual(failure(r.outcomes, 'a10'), why('a10', 'a1.12', 'never'));
+  // A failed, suppressed or rolled back maker: waiting.
+  assert.deepEqual(failure(r.outcomes, 'a12'), why('a12', 'a11.1', 'waiting'));
+  assert.deepEqual(failure(r.outcomes, 'a15'), why('a15', 'a16.1', 'waiting'));
+  // A maker no operation of the tree is: absent.
+  assert.deepEqual(failure(r.outcomes, 'a17'), why('a17', 'a99.1', 'absent'));
+  assert.equal(r.scene.parts.find((p) => p.id === 3)!.name, 'q2');
+  // Each running operation's names, resolved as they stood before it ran, repeats once; none for one left out.
+  const refs = (id: string) => r.outcomes.find((o) => o.operation === id)!.references;
+  assert.deepEqual(refs('a1'), []);
+  assert.deepEqual(refs('a2'), [{ name: 'a1.4', status: 'resolved' }]);
+  assert.deepEqual(refs('a3'), [{ name: 'a1.5', status: 'removed', by: 'a2' }]);
+  assert.deepEqual(refs('a11'), [{ name: 'a1.2', status: 'resolved' }, { name: 'a10.1', status: 'waiting' },
+    { name: 'a12.1', status: 'never' }, { name: 'a1.9', status: 'lost' }]);
+  assert.deepEqual(refs('a13'), []);
+  assert.deepEqual(refs('a14'), [{ name: 'a13.1', status: 'waiting' }]);
+  assert.deepEqual(refs('a16'), []);
+});
+
+test('a part removed takes its placements in every component; the component stays', () => {
+  const r = executor(fragment()).executor.run(tree([
+    'import a1 "f.step"',
+    'remove a2 a1.2',
+    'rename a3 a1.5 "x"',
+    'rename a4 a1.4 "x"',
+    'rename a5 a1.6 "x"',
+    'rename a6 a1.2 "x"',
+  ]));
+  assert.deepEqual(statuses(r.outcomes), ['a1 ran', 'a2 ran', 'a3 failed', 'a4 ran', 'a5 ran', 'a6 failed']);
+  assert.deepEqual(failure(r.outcomes, 'a3'), why('a3', 'a1.5', 'removed', 'a2'));
+  assert.deepEqual(failure(r.outcomes, 'a6'), why('a6', 'a1.2', 'removed', 'a2'));
+});
+
+test('removals are kept with a checkpoint: a run from it still says who removed a name', () => {
+  const { executor: e } = executor(fragment(), { checkpointEvery: 1 });
+  e.run(tree(['import a1 "f.step"', 'remove a2 a1.4']));
+  const r = e.run(tree(['import a1 "f.step"', 'remove a2 a1.4', 'rename a3 a1.6 "x"']));
+  assert.equal(r.replayed, 1);
+  assert.deepEqual(failure(r.outcomes, 'a3'), why('a3', 'a1.6', 'removed', 'a2'));
+  assert.deepEqual(r.outcomes[1]!.references, [{ name: 'a1.4', status: 'resolved' }]);
+});
+
+test('a runner\'s ledger report: kept in its outcome, read for its names\' tiers and lost names\' candidates', () => {
+  const source = fragment();
+  source.nextId = 12;
+  const ledger = { carried: [{ tier: 'path', numbers: Int32Array.of(2, 4) },
+    { tier: 'placement', numbers: Int32Array.of(5) }], lost: Int32Array.of(9, 10, 11),
+  candidateAt: Int32Array.of(0, 2, 2, 3), candidates: Int32Array.of(3, 7, 6) };
+  const e = new Executor({ checkpointEvery: 1, runners: { import: graftRunner(() => ({ fragment: source,
+    under: 'root', placement: { t: [0, 0, 0] }, ledger })) } });
+  const lines = ['import a1 "f.step"', 'frobnicate a2 a1.4 a1.5 a1.3 a1.9 a1.10 a1.2 a1.11'];
+  let r = e.run(tree(lines));
+  assert.deepEqual(r.outcomes[0]!.ledger, ledger);
+  const expected = [{ name: 'a1.4', status: 'resolved', tier: 'path' },
+    { name: 'a1.5', status: 'resolved', tier: 'placement' }, { name: 'a1.3', status: 'resolved' },
+    { name: 'a1.9', status: 'lost', candidates: ['a1.3', 'a1.7'] }, { name: 'a1.10', status: 'lost' },
+    { name: 'a1.2', status: 'resolved', tier: 'path' }, { name: 'a1.11', status: 'lost', candidates: ['a1.6'] }];
+  assert.deepEqual(r.outcomes[1]!.references, expected);
+  assert.equal('ledger' in r.outcomes[1]!, false);
+  // From a checkpoint after the import: the report still read.
+  r = e.run(tree([...lines, 'rename a3 a1.9 "x"']));
+  assert.equal(r.replayed, 1);
+  assert.deepEqual(r.outcomes[1]!.references, expected);
+  assert.deepEqual(r.outcomes[2]!.references, [expected[3]]);
+  assert.deepEqual(failure(r.outcomes, 'a3'), why('a3', 'a1.9', 'lost'));
+});
+
+test('optree.unresolved\'s words say why, and by whom where removed', () => {
+  const m = PROBLEM_MESSAGES['optree.unresolved'];
+  assert.equal(m({ operation: 'a3', name: 'a1.5', why: 'removed', by: 'a2' }), 'a3: a1.5 was removed by a2');
+  assert.equal(m({ operation: 'a3', name: 'a1.5', why: 'lost' }), 'a3: a1.5 is made no more');
+  assert.equal(m({ operation: 'a3', name: 'a1.5', why: 'waiting' }), 'a3: a1.5 waits for its maker, which did not run');
+  assert.equal(m({ operation: 'a3', name: 'a1.5', why: 'never' }), 'a3: a1.5 was never made');
+  assert.equal(m({ operation: 'a3', name: 'a9.1', why: 'absent' }), 'a3: a9.1 is of an operation not in the tree');
 });

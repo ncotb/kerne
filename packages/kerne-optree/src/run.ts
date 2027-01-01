@@ -7,10 +7,11 @@
 
 import { copyStructure, type Diagnostic, type EditProblem, type EditResult, giveSceneIds, type Part, type Scene,
   type SceneEditor, sceneEditor } from '@ncotb/cad-scene';
-import { problem, type Problem } from './codes.ts';
+import { type Anchor, anchorMaker, anchorsOf } from './anchors.ts';
+import { problem, type Problem, type Unresolved } from './codes.ts';
 import { decode, type OperationParams, type OperationType, type Under } from './operations.ts';
 import { matrixOf, type Placement, stretchMatrix } from './placement.ts';
-import { leaves, printRef, type Ref } from './refs.ts';
+import { leaves, printRef, type Ref, refsIn } from './refs.ts';
 import { type Made, Names } from './names.ts';
 import { printStatement } from './syntax.ts';
 import type { Operation, Optree } from './tree.ts';
@@ -28,6 +29,45 @@ export interface Outcome {
   problem?: Problem;
   /** What it said while running (a stretch that dropped a B-rep): not put in the scene's diagnostics. */
   diagnostics: Diagnostic[];
+  /**
+   * Each name its values hold, in their order (repeats once), resolved as it stood when the operation was to run:
+   * empty for one that didn't run (suppressed, below the bar).
+   */
+  references: Reference[];
+  /** How its numbering went against what an earlier run of it gave, where its runner reports that (an import). */
+  ledger?: LedgerReport;
+}
+
+/**
+ * How an operation's numbers went against its ledger (the numbers an earlier run gave, with what each was known by):
+ * the numbers taken again, by the tier of evidence that matched them; the earlier numbers nothing took, retired.
+ */
+export interface LedgerReport {
+  /** The numbers matched to an earlier one, by tier (the runner's names: `source`, `path`, `placement`), ascending. */
+  carried: { tier: string; numbers: Int32Array }[];
+  /** The earlier numbers nothing took now, ascending. */
+  lost: Int32Array;
+  /**
+   * Where each lost number's candidates (the numbers made now it tied with) start in `candidates`: `lost[i]`'s are
+   * `candidates[candidateAt[i]]` up to `candidateAt[i + 1]`, so one more than `lost` (or empty where none has any).
+   */
+  candidateAt: Int32Array;
+  /** The candidates of every lost number, one after another. */
+  candidates: Int32Array;
+}
+
+/** A name an operation holds, and what it stood for when the operation was to run. */
+export interface Reference {
+  /** The name, as written (`a1.57`). */
+  name: string;
+  /** Resolved to a node, or why not. */
+  status: 'resolved' | Unresolved;
+  /** For `removed`: the operation that removed it. */
+  by?: string;
+  /** For `resolved`: the tier by which its maker's run matched it to the earlier number, where it reports one. */
+  tier?: string;
+  /** For `lost`: what its maker's run found it tied with, as names; where it reports that. */
+  candidates?: string[];
 }
 
 
@@ -43,8 +83,18 @@ export interface RunContext {
   sceneId(ref: Ref): number | Problem;
   /** The component a placement goes under as the editor takes it (null: the root), or the problem. */
   under(under: Under): number | null | Problem;
+  /**
+   * Removes a node through the editor, recording what goes with it (a definition's placements, a component's
+   * contents), so a later name of any of them resolves as `removed` by this operation.
+   */
+  remove(sceneId: number): Problem | undefined;
   /** Records the one thing the operation made: its `<id>.1`. */
   made(sceneId: number): void;
+  /**
+   * The text's anchors for what this operation makes (those whose last name is its), in the text's order: the
+   * evidence a runner with no earlier result at hand matches what it makes against, to give the names back.
+   */
+  readonly anchors: readonly Anchor[];
   /** What an earlier run of this operation (by its id) kept with `keep`; undefined where none did. */
   kept(): unknown;
   /** Keeps something for this operation's later runs (a costly result, with what it was made from to check). */
@@ -55,7 +105,7 @@ export interface RunContext {
    * Grafts a copy of a fragment (the fragment left as it is) and records its nodes as the operation's: each one's
    * number is its id in the fragment.
    */
-  graft(fragment: Scene, under: Under, placement: Placement): Problem | undefined;
+  graft(fragment: Scene, under: Under, placement: Placement, ledger?: LedgerReport): Problem | undefined;
 }
 
 /** What an operation type does to a scene: nothing returned where it ran, else why it couldn't. */
@@ -108,8 +158,7 @@ const STRUCTURAL: { [T in OperationType]: Run<T> } = {
   remove: (p, c) => {
     const id = c.sceneId(p.node);
     if (failed(id)) return id;
-    const r = c.value(c.editor.remove(id));
-    return failed(r) ? r : undefined;
+    return c.remove(id);
   },
   reparent: (p, c) => {
     const id = c.sceneId(p.node);
@@ -191,12 +240,14 @@ export interface Graft {
   under: Under;
   /** Its placement there. */
   placement: Placement;
+  /** How its numbering went against the earlier fragment's, where it was carried from one. */
+  ledger?: LedgerReport;
 }
 
 /** A runner that grafts the fragment `of` gives for an operation, or fails with the problem it gives. */
 export const graftRunner = (of: (operation: Operation) => Graft | Problem): Runner => (operation, context) => {
   const g = of(operation);
-  return failed(g) ? g : context.graft(g.fragment, g.under, g.placement);
+  return failed(g) ? g : context.graft(g.fragment, g.under, g.placement, g.ledger);
 };
 
 /** How an executor runs. */
@@ -226,12 +277,55 @@ export interface Result {
   replayed: number;
 }
 
+/** What one operation removed: the scene ids that went, ascending. */
+interface Removal {
+  operation: string;
+  ids: Int32Array;
+}
+
 interface Checkpoint {
   /** How many running operations it follows. */
   count: number;
   scene: Scene;
   made: [string, Made][];
   outcomes: Outcome[];
+  removals: Removal[];
+}
+
+/** What a run has come to so far: what's made, what's removed, each operation's status (`pending`: yet to run). */
+interface Progress {
+  made: Map<string, Made>;
+  removals: Removal[];
+  status: Map<string, Status | 'pending'>;
+  /** The ledger reports of the operations that ran, by id. */
+  ledgers: Map<string, LedgerReport>;
+}
+
+/** Where a sorted list has a number; -1 where it hasn't. */
+function indexIn(sorted: ArrayLike<number>, n: number): number {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid]! < n) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < sorted.length && sorted[lo] === n ? lo : -1;
+}
+
+/** The placements' ids in a scene's lists (live or not), at the top and in each component. */
+function placementIds(scene: Scene): number[] {
+  const out: number[] = [];
+  const add = (list: readonly { id?: number }[]) => { for (const n of list) if (n.id !== undefined) out.push(n.id); };
+  add(scene.roots);
+  add(scene.rootParts ?? []);
+  for (const c of scene.components) { add(c.children); add(c.parts); }
+  return out;
+}
+
+/** The removal among `removals` that took a scene id; undefined where none did. */
+function removedBy(removals: readonly Removal[], sceneId: number): string | undefined {
+  for (const r of removals) if (indexIn(r.ids, sceneId) >= 0) return r.operation;
+  return undefined;
 }
 
 /** A running operation as what its run depends on: its id and its line. */
@@ -275,6 +369,15 @@ export class Executor {
     const running: Operation[] = [];
     for (const leaf of all) if (leaf.runs) running.push(leaf.operation);
     const lines = running.map(lineOf);
+    // (Anchors aren't in a checkpoint's lines: a runner reads them only with no earlier result at hand, as after a
+    // load, whose executor is new.)
+    const anchors = new Map<string, Anchor[]>();
+    for (const a of anchorsOf(optree)) {
+      const m = anchorMaker(a);
+      const list = anchors.get(m);
+      if (list) list.push(a);
+      else anchors.set(m, [a]);
+    }
     if (this.keeps.size) {
       const ids = new Set(all.map((leaf) => leaf.operation.id));
       for (const id of this.keeps.keys()) if (!ids.has(id)) this.keeps.delete(id);
@@ -289,18 +392,31 @@ export class Executor {
     const scene = !from ? emptyScene() : whole ? from.scene : copyStructure(from.scene);
     const made = new Map<string, Made>(from?.made);
     const outcomes = from ? from.outcomes.slice() : [];
+    const status = new Map<string, Status | 'pending'>();
+    for (const leaf of all) {
+      status.set(leaf.operation.id, leaf.runs ? 'pending' : leaf.rolledBack ? 'rolledBack' : 'suppressed');
+    }
+    const ledgers = new Map<string, LedgerReport>();
+    for (const o of outcomes) {
+      status.set(o.operation, o.status);
+      if (o.ledger) ledgers.set(o.operation, o.ledger);
+    }
+    const progress: Progress = { made, removals: from ? from.removals.slice() : [], status, ledgers };
     let since = 0;
     if (!whole) {
       const editor = sceneEditor(scene);
       for (let i = from?.count ?? 0; i < running.length; i++) {
         const op = running[i]!;
-        outcomes.push(this.runOne(op, editor, made));
+        const o = this.runOne(op, editor, progress, anchors.get(op.id) ?? []);
+        outcomes.push(o);
+        status.set(op.id, o.status);
+        if (o.ledger) ledgers.set(op.id, o.ledger);
         since++;
         const last = i === running.length - 1;
         if (last || since >= this.every || this.heavy.has(op.type)) {
           editor.finish();
           this.keep({ count: i + 1, scene: last ? scene : copyStructure(scene), made: Array.from(made),
-            outcomes: outcomes.slice() });
+            outcomes: outcomes.slice(), removals: progress.removals.slice() });
           since = 0;
         }
       }
@@ -310,29 +426,75 @@ export class Executor {
     for (const o of outcomes) ran.set(o.operation, o);
     return { scene, names: new Names(made), replayed: running.length - (from?.count ?? 0),
       outcomes: all.map((leaf) => ran.get(leaf.operation.id) ?? { operation: leaf.operation.id,
-        status: leaf.rolledBack ? 'rolledBack' : 'suppressed', diagnostics: [] }) };
+        status: leaf.rolledBack ? 'rolledBack' : 'suppressed', diagnostics: [], references: [] }) };
   }
 
-  private runOne(op: Operation, editor: SceneEditor, made: Map<string, Made>): Outcome {
+  private runOne(op: Operation, editor: SceneEditor, progress: Progress, anchors: readonly Anchor[]): Outcome {
+    const { made } = progress;
     const diagnostics: Diagnostic[] = [];
+    const names = new Names(made);
+    const resolve = (ref: Ref): number | Reference => {
+      const id = names.sceneId(ref);
+      if (id !== undefined && editor.find(id)) return id;
+      const name = printRef(ref);
+      const s = progress.status.get(ref.operation);
+      if (s === undefined) return { name, status: 'absent' };
+      if (s === 'failed' || s === 'suppressed' || s === 'rolledBack') return { name, status: 'waiting' };
+      if (id === undefined) return { name, status: 'never' };
+      const by = removedBy(progress.removals, id);
+      if (by !== undefined) return { name, status: 'removed', by };
+      const l = progress.ledgers.get(ref.operation);
+      const i = l ? indexIn(l.lost, ref.number) : -1;
+      const candidates: string[] = [];
+      if (l && i >= 0 && i + 1 < l.candidateAt.length) {
+        for (let k = l.candidateAt[i]!; k < l.candidateAt[i + 1]!; k++) {
+          candidates.push(printRef({ operation: ref.operation, number: l.candidates[k]! }));
+        }
+      }
+      return candidates.length ? { name, status: 'lost', candidates } : { name, status: 'lost' };
+    };
+    const references: Reference[] = [];
+    for (const ref of refsIn(op)) {
+      const name = printRef(ref);
+      if (references.some((r) => r.name === name)) continue;
+      const r = resolve(ref);
+      if (typeof r !== 'number') { references.push(r); continue; }
+      const tier = progress.ledgers.get(ref.operation)?.carried.find((c) => indexIn(c.numbers, ref.number) >= 0);
+      references.push(tier ? { name, status: 'resolved', tier: tier.tier } : { name, status: 'resolved' });
+    }
     const runner = Object.hasOwn(this.runners, op.type) ? this.runners[op.type] : structuralRunner(op.type);
     if (!runner) {
-      return { operation: op.id, status: 'failed', diagnostics,
+      return { operation: op.id, status: 'failed', diagnostics, references,
         problem: problem('optree.unknownType', { operation: op.id, type: op.type }) };
     }
-    const names = new Names(made);
+    let ledger: LedgerReport | undefined;
     const refuse = (edit: EditProblem): Problem => problem('optree.refused', { operation: op.id, type: op.type,
       edit: { code: edit.code, data: edit.data, message: edit.message } });
     const context: RunContext = {
-      editor, operation: op, diagnostics,
-      sceneId: (ref) => names.sceneId(ref)
-        ?? problem('optree.unresolved', { operation: op.id, name: printRef(ref) }),
+      editor, operation: op, diagnostics, anchors,
+      sceneId: (ref) => {
+        const r = resolve(ref);
+        return typeof r === 'number' ? r : problem('optree.unresolved', { operation: op.id, name: r.name,
+          why: r.status as Unresolved, ...(r.by !== undefined ? { by: r.by } : {}) });
+      },
+      remove: (sceneId) => {
+        // What a definition's removal takes with it: the placements that were live and aren't after.
+        const kind = editor.find(sceneId)?.kind;
+        const before = kind === 'component' || kind === 'part'
+          ? placementIds(editor.scene).filter((p) => editor.find(p) !== undefined) : [];
+        const r = context.value(editor.remove(sceneId));
+        if (failed(r)) return r;
+        const gone = [sceneId];
+        for (const p of before) if (editor.find(p) === undefined) gone.push(p);
+        progress.removals.push({ operation: op.id, ids: Int32Array.from(gone).sort() });
+        return undefined;
+      },
       under: (under) => (under === 'root' ? null : context.sceneId(under)),
       made: (sceneId) => { made.set(op.id, { offset: sceneId - 1, limit: 2 }); },
       kept: () => this.keeps.get(op.id),
       keep: (value) => { this.keeps.set(op.id, value); },
       value: (result) => (result.ok ? result.value : refuse(result.problem)),
-      graft: (fragment, under, placement) => {
+      graft: (fragment, under, placement, report) => {
         const u = context.under(under);
         if (failed(u)) return u;
         const copy = copyStructure(fragment);
@@ -341,12 +503,13 @@ export class Executor {
         const g = editor.graft(copy, u, matrixOf(placement));
         if (!g.ok) return refuse(g.problem);
         made.set(op.id, { offset: g.value.idOffset, limit });
+        if (report) ledger = report;
         return undefined;
       },
     };
     const p = runner(op, context);
-    return p ? { operation: op.id, status: 'failed', problem: p, diagnostics }
-      : { operation: op.id, status: 'ran', diagnostics };
+    return p ? { operation: op.id, status: 'failed', problem: p, diagnostics, references }
+      : { operation: op.id, status: 'ran', diagnostics, references, ...(ledger ? { ledger } : {}) };
   }
 
   /** Keeps a checkpoint; over the limit, the one whose neighbours are closest together goes (never the last). */

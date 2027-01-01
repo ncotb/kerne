@@ -3,7 +3,9 @@
 // (test/text.test.ts).
 
 export { isProblem, problem, PROBLEM_MESSAGES } from './codes.ts';
-export type { Problem, ProblemCode, ProblemData, SyntaxFault, ValueFault } from './codes.ts';
+export type { Problem, ProblemCode, ProblemData, SyntaxFault, Unresolved, ValueFault } from './codes.ts';
+export { ANCHOR, anchorMaker, anchorOf, anchorRecord, anchorsOf, withAnchors } from './anchors.ts';
+export type { Anchor } from './anchors.ts';
 export { isKey, isWord, list, num, numberOf, parseLine, printStatement, printValue, sameValue, str, word }
   from './syntax.ts';
 export type { Statement, Value } from './syntax.ts';
