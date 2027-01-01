@@ -1,130 +1,8 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 6.0; speed 6090 on 1 thread, 75728 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.4; speed 6075 on 1 thread, 76433 on 18
 builds: tess-kerne native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
-kerne_failures: corpus_checks/coverage_heal_failures.tsv: 103 faces of 24 parts in 8 files; tess-kerne alone, 4 workers, rendering, medium (0.1 mm, 0.2617993877991494 rad), the listed parts healed (cad-heal's default fixes), ours's limit 120 s of CPU
+kerne_failures: corpus_checks/coverage_heal_failures.tsv: 3 faces of 2 parts in 2 files; tess-kerne alone, 4 workers, rendering, medium (0.1 mm, 0.2617993877991494 rad), the listed parts healed (cad-heal's default fixes), ours's limit 120 s of CPU
 
 ## Per listed part (cause in the list -> now)
-../demos/cr10-printer.stpZ #15093 (24 faces, 4 listed, 0.2 s CPU)
-  face #46835 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #69304 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #162424 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #286593 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #17812 (43 faces, 1 listed, 0.2 s CPU)
-  face #212579 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #59460 (24 faces, 3 listed, 0.3 s CPU)
-  face #199486 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #222413 (bspline): invalidModel: boundaryCoincident -> invalidModel: boundaryCoincident [goal]
-  face #224338 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #95319 (24 faces, 2 listed, 0.1 s CPU)
-  face #117498 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #343719 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #125163 (24 faces, 1 listed, 0.1 s CPU)
-  face #411865 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #134478 (24 faces, 1 listed, 0.1 s CPU)
-  face #130027 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #139956 (24 faces, 2 listed, 0.1 s CPU)
-  face #117468 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #368147 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #164215 (24 faces, 4 listed, 0.2 s CPU)
-  face #3654 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #74088 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #185875 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #210185 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #172874 (24 faces, 2 listed, 0.1 s CPU)
-  face #190505 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #389622 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #241132 (24 faces, 1 listed, 0.1 s CPU)
-  face #22009 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #274197 (24 faces, 1 listed, 0.1 s CPU)
-  face #267669 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #348552 (24 faces, 2 listed, 0.1 s CPU)
-  face #305320 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #398657 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #392909 (24 faces, 2 listed, 0.1 s CPU)
-  face #102041 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #128063 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #423211 (22 faces, 1 listed, 0.1 s CPU)
-  face #380773 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/cr10-printer.stpZ #458998 (24 faces, 4 listed, 0.2 s CPU)
-  face #278902 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #421378 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #432711 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #482062 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-../demos/ftc-23511-decode.stpZ #154181 (1015 faces, 2 listed, 4.2 s CPU)
-  face #840180 (bspline): invalidModel: loopsAtPole -> invalidModel: loopsAtPole [goal]
-  face #840181 (bspline): invalidModel: loopsAtPole -> invalidModel: loopsAtPole
-../demos/ftc-23511-decode.stpZ #154195 (724 faces, 1 listed, 10.2 s CPU)
-  face #843593 (bspline): invalidModel: loopsAtPole -> invalidModel: loopsAtPole [goal]
-gkv311-opencascade-dataset/step/Checking_Fixture_Clamping.STEP #5594 (232 faces, 1 listed, 1.5 s CPU)
-  face #8462 (plane): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #2775 (158 faces, 5 listed, 0.8 s CPU)
-  face #15243 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #16023 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #20063 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #21663 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-  face #24735 (bspline): invalidModel: boundaryCrossing -> invalidModel: boundaryCrossing [goal]
-gkv311-opencascade-dataset/step/bm2_ec_exhaust-A.stp #9 (58 faces, 58 listed, part over 120 s CPU)
-  face #12 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #88 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #147 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #201 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #210 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #418 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #499 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #553 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #607 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #661 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #693 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #752 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #795 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #966 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1025 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1101 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1155 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1209 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1263 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1295 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1308 (torus): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1396 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1449 (torus): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1505 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1563 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1623 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1708 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1788 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1870 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1877 (torus): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1906 (torus): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1935 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #1944 (bspline): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #2491 (bspline): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #2765 (bspline): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #3228 (bspline): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #3502 (bspline): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #3629 (bspline): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #3903 (bspline): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4061 (bspline): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4188 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4199 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4212 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4288 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4347 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4401 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4410 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4486 (torus): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4575 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4660 (torus): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4712 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4799 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4854 (torus): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4884 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4937 (plane): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4944 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #4970 (torus): part over 120 s CPU -> part over 120 s CPU [goal]
-  face #5022 (cylinder): part over 120 s CPU -> part over 120 s CPU [goal]
-gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12775 (1 faces, 1 listed, part no triangles, 27.8 s CPU)
-  face #19169 (bspline): invalidModel: boundaryThroughPoint -> invalidModel: boundaryThroughPoint [goal]
-gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15955 (1 faces, 1 listed, part no triangles, 0.0 s CPU)
-  face #20441 (bspline): invalidModel: boundaryThroughPoint -> invalidModel: boundaryThroughPoint [goal]
 gkv311-opencascade-dataset/step/bug31292.stp #62 (8 faces, 2 listed, 0.0 s CPU)
   face #65 (plane): invalidModel: edgeNotSampled -> invalidModel: edgeNotSampled
   face #423 (plane): invalidModel: edgeNotSampled -> invalidModel: edgeNotSampled
@@ -132,8 +10,8 @@ gkv311-opencascade-dataset/step/bug33665.step #10 (6 faces, 1 listed, 0.0 s CPU)
   face #17 (plane): unsupported: noLoopsNoExtent -> unsupported: noLoopsNoExtent
 
 ## Totals
-listed faces 103: meshed now 0, failing with the same cause 103, with another cause 0, not in the model 0
-goal faces (ours fails, OCCT or SMLib meshes, not beyond repair): 99; goal faces left: 99
+listed faces 3: meshed now 0, failing with the same cause 3, with another cause 0, not in the model 0
+goal faces (ours fails, OCCT or SMLib meshes, not beyond repair): 0; goal faces left: 0
 regressions (faces of a listed part not listed, so meshed in the list's run, failing now): 0
 listed parts their file doesn't have: 0
 faces failing with another cause than the list's (per-part healing, or a change since): 0

@@ -1,0 +1,22 @@
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 1.5; speed 6084 on 1 thread, 76559 on 18
+builds: tess-kerne native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+kerne_failures: corpus_checks/coverage_heal_coarse_failures.tsv: 6 faces of 4 parts in 4 files; tess-kerne alone, 4 workers, rendering, coarse (0.2 mm, 0.5235987755982988 rad), the listed parts healed (cad-heal's default fixes), ours's limit 120 s of CPU
+
+## Per listed part (cause in the list -> now)
+../demos/race-car.stpZ #172878 (2490 faces, 2 listed, 15.2 s CPU)
+  face #1063482 (sphere): invalidModel: boundaryThroughPoint -> invalidModel: boundaryThroughPoint [goal]
+  face #1063486 (sphere): invalidModel: boundaryThroughPoint -> invalidModel: boundaryThroughPoint [goal]
+../demos/so101-arm.stpZ #1734 (83 faces, 1 listed, 0.2 s CPU)
+  face #156593 (sphere): noConvergence: poleFanFolded -> noConvergence: poleFanFolded [goal]
+gkv311-opencascade-dataset/step/bug31292.stp #62 (8 faces, 2 listed, 0.0 s CPU)
+  face #65 (plane): invalidModel: edgeNotSampled -> invalidModel: edgeNotSampled
+  face #423 (plane): invalidModel: edgeNotSampled -> invalidModel: edgeNotSampled
+gkv311-opencascade-dataset/step/bug33665.step #10 (6 faces, 1 listed, 0.0 s CPU)
+  face #17 (plane): unsupported: noLoopsNoExtent -> unsupported: noLoopsNoExtent
+
+## Totals
+listed faces 6: meshed now 0, failing with the same cause 6, with another cause 0, not in the model 0
+goal faces (ours fails, OCCT or SMLib meshes, not beyond repair): 3; goal faces left: 3
+regressions (faces of a listed part not listed, so meshed in the list's run, failing now): 0
+listed parts their file doesn't have: 0
+faces failing with another cause than the list's (per-part healing, or a change since): 0
