@@ -292,6 +292,12 @@ struct PartOptions {
    */
   bool countExpected = false;
   /**
+   * Time and count the part's meshing by stage (PartMesher::stages). Off by default: it reads the clock at each
+   * stage's start and end, and the clock is the host's (the counts are the same every run, the times aren't); the mesh
+   * is the same either way.
+   */
+  bool countStages = false;
+  /**
    * Where the output's positions go as float32 minus this point (the C API's origin): the turned-over check
    * (failTurnedOver) judges each facet as shipped, its corners and normals so rounded; a needle's facet can turn in the
    * rounding alone. Not finite (the default): judged in double.
@@ -651,6 +657,43 @@ struct FaceMesh {
   int foldsRepaired = 0;
 };
 
+/**
+ * The stages PartMesher times and counts (PartOptions::countStages), in StageCounts' order. Each is inclusive, holding
+ * the stages inside it: every meshOnce runs inside firstMeshing, retries, rounds or after; boundary and mesh2 inside
+ * meshOnce; split and remesh inside rounds.
+ */
+enum class Stage : int {
+  surfaces,      // each face's surface made (closedSurface)
+  firstEdges,    // the edges' first samples (the first EdgeMesh)
+  criteria,      // the faces' first boundaries, their criteria and budgets
+  respace,       // the edges spaced as the criteria ask (EdgeMesh::respace)
+  poles,         // the poles' rings made, shared and cut into the edges
+  creases,       // the faces' creases found
+  firstMeshing,  // every face meshed once, each cap checked
+  retries,       // the first retries of faces over their patches (retryFace), before the rounds
+  rounds,        // every round of splits and the meshings it asks (each runRounds, the later ones inside after)
+  split,         // in the rounds: the edges split, the rings shrunk
+  remesh,        // in the rounds: the faces meshed again
+  after,         // after the first rounds: loosening, the thin tilt, the later retries, the area balance (each with
+                 // its rounds), frozen faces, strips, collapses
+  checks,        // the checks of the finished meshes (capped, deviation, measures, inversion, off surface, facing,
+                 // folded fans, kept winding)
+  meshOnce,      // one face meshed (wherever it's called from)
+  boundary,      // in meshOnce: the face's boundary from the edges (EdgeMesh::face)
+  mesh2,         // in meshOnce: the 2D mesher (each of a curl's loops a call)
+  count
+};
+
+/**
+ * Per Stage, in its order (PartOptions::countStages): how many times it ran, its wall time over them in milliseconds,
+ * and for meshOnce and mesh2 the triangles of every mesh they made, summed (0 for the others).
+ */
+struct StageCounts {
+  uint64_t calls[static_cast<int>(Stage::count)] = {};
+  double ms[static_cast<int>(Stage::count)] = {};
+  uint64_t triangles[static_cast<int>(Stage::count)] = {};
+};
+
 class PartMesher {
 public:
   PartMesher(const cadgeom::Model& model, const PartOptions& options);
@@ -675,6 +718,8 @@ public:
   int chainsSplit() const;
   /** The most bytes the kept verdicts took at once, as estimated (PartOptions::verdictBudget): for tests. */
   size_t verdictPeak() const;
+  /** The part's meshing by stage (PartOptions::countStages; all 0 without it). */
+  const StageCounts& stages() const;
   /**
    * Face f's points' topological keys, in FaceMesh::points' order, for the classes of output vertices that are one
    * point (the C API's tc_split_of): a point at a model vertex's point that ends an edge the face uses, the key of the
