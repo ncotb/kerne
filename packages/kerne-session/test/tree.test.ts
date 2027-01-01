@@ -42,7 +42,7 @@ test('insert: fresh ids, names between the nodes kept, above the bar by default;
   const { edit, s, replica } = one();
   const r = edit({ op: 'insert', text: 'import x7 "b.step" size=3 sha256=ab\nrename x9 x7.4 "arm"\n' });
   assert.deepEqual(types(r), ['edited', 'began']);
-  assert.deepEqual(starts(r), ['start run']);
+  assert.deepEqual(r.effects, [{ start: s.work!.id, kind: 'run', by: { client: 'a', user: 'ann' } }]);
   assert.equal(text(s), 'kerne 1 next=3\nimport a1 "b.step" size=3 sha256=ab\nrename a2 a1.4 "arm"\n');
   // A bar, then an insert with no place: above it. One with a place: there.
   edit({ op: 'bar', at: { index: 1 } });
@@ -206,7 +206,8 @@ test('new and load: everything replaced, the stacks emptied, the file read by th
   edit({ op: 'insert', text: 'component a "c"' });
   const n = send({ type: 'new' });
   assert.deepEqual(types(n), ['ended', 'reset', 'began']);
-  assert.deepEqual(starts(n).at(-1), 'start run');
+  assert.deepEqual(n.effects.at(-1), { start: s.work!.id, kind: 'run', by: { client: 'a', user: 'ann' },
+    fresh: true });
   assert.equal(text(s), 'kerne 1 next=1\n');
   assert.equal(s.file, undefined);
   assert.equal(s.ran, undefined);

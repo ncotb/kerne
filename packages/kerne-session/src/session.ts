@@ -197,11 +197,12 @@ export class Session {
     return undefined;
   }
 
-  private begin(kind: WorkKind, by: Who, out: Accepted, request?: Json): void {
+  private begin(kind: WorkKind, by: Who, out: Accepted, request?: Json, fresh = false): void {
     const work = ++this.lastWork;
     this.emit(out.events, { type: 'began', work, kind, ...(request !== undefined ? { request } : {}) }, { by });
     out.effects.push({ start: work, kind, by, ...(kind === 'open' ? { source: this.shared.source! } : {}),
-      ...(kind === 'load' ? { file: this.shared.file! } : {}), ...(request !== undefined ? { request } : {}) });
+      ...(kind === 'load' ? { file: this.shared.file! } : {}), ...(request !== undefined ? { request } : {}),
+      ...(fresh ? { fresh: true as const } : {}) });
   }
 
   /**
@@ -244,7 +245,7 @@ export class Session {
         this.forget();
         this.emit(out.events, { type: 'reset', ...(cmd.type === 'load' ? { file: cmd.file } : {}),
           text: printOptree(emptyOptree()), overrides: [], selection: [] }, more);
-        this.begin(cmd.type === 'load' ? 'load' : 'run', by, out);
+        this.begin(cmd.type === 'load' ? 'load' : 'run', by, out, undefined, cmd.type === 'new');
         return undefined;
       }
       case 'edit': {

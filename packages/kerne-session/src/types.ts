@@ -190,8 +190,10 @@ export type Effect =
   /**
    * Start work. `run`: run the optree as the state holds it. `load`: the file to read. `open`: the source to open.
    * `mesh`: mesh the scene again. `save`, `detect` and `export`: their request. `by`: who asked (an export's file is
-   * theirs). Whatever the work says goes to Session.report under `work`, its end to Session.end.
+   * theirs). `fresh`: a run after `new`, so nothing made before it can be come back to (no undo reaches past it)
+   * and the host may drop it all. Whatever the work says goes to Session.report under `work`, its end to
+   * Session.end.
    */
-  | { start: number; kind: WorkKind; by: Who; source?: Json; file?: Json; request?: Json }
+  | { start: number; kind: WorkKind; by: Who; source?: Json; file?: Json; request?: Json; fresh?: true }
   /** Stop the work of that number: nothing it says after counts. */
   | { stop: number };
