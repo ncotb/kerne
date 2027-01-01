@@ -54,9 +54,12 @@ export interface WorkHost {
   read(file: Json): Promise<{ name: string; bytes: Uint8Array }>;
   /**
    * The bytes of the source an optree's import names (its name, its URL where it has one, its size and SHA-256),
-   * where the host has them or can fetch them; undefined where it can't. Whoever asks checks the hash.
+   * where the host has them or can fetch them; undefined where it can't. Whoever asks checks the hash. A file the
+   * source names beside it (a .gltf's buffer, an OBJ's materials) is asked for by its own name and hash, with no
+   * size, and `beside`: the import's source, which says where to look.
    */
-  source?(named: { name: string; url?: string; size: number; sha256: string }): Promise<Uint8Array | undefined>;
+  source?(named: { name: string; url?: string; size?: number; sha256: string;
+    beside?: { name: string; url?: string; sha256: string } }): Promise<Uint8Array | undefined>;
   /**
    * The session's state, to read: the optree to run, the settings to mesh with, detection's values, the overrides
    * an export applies and a save writes.
