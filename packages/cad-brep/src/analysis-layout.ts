@@ -82,7 +82,9 @@ export const ANALYSIS_TABLES = {
    * its shell's other faces (sense flipped, loops reversed: an edge was used twice the same way), 4 its loop reversed
    * by looseSide (a loose face given the side its neighbours say, its sense kept), 8 its side as its loop ran, which
    * looseSide's neighbours confirmed, or settled by an earlier healing this one left alone (cad-oracle takes a loose
-   * face with 4 or 8 as settled); 0 none. Bits 1, 2 and 4 are this healing's acts.
+   * face with 4 or 8 as settled), 16 one of its loops reversed by loopsReversed (that loop alone used its edges as
+   * its neighbours do, another loop of the face agreeing with its neighbours; its sense kept); 0 none. Bits 1, 2, 4
+   * and 16 are this healing's acts.
    */
   face: [['outerLoop', 'i32', 1], ['outerFrom', 'u8', 1], ['uv', 'f64', 4], ['area', 'f64', 2],
     ['areaFrom', 'u8', 1], ['turned', 'u8', 1], ['areaStatus', 'u8', 1], ['perimeter', 'f64', 2],

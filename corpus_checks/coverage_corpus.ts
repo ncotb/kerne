@@ -60,6 +60,8 @@
 //   ASKED=<file> with HEAL=1, a row per face the fallback is asked for written to <file> (relative to the
 //                repository's root): its file, part, face id, surface kind, its criteria past the target (each
 //                criterion:class:value:limit), ours's kept defect
+//   KEPT=<file>  a row per face ours meshes but kept with a defect written to <file> (relative to the repository's
+//                root, as ASKED): its file, part, face id and the defects (turned, past d, capped, joined by " + ")
 //   HEAL_OFF=<fixes> with HEAL=1, these fixes off (comma-separated, cad-heal's names): a case they would repair
 //                kept as it is
 //   DENSITY=<prefix> with SURVEY, a line per face all three mesh into <prefix>.<pid>.tsv (one file per process, for
@@ -101,8 +103,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { CHECK, coded, CRITERIA, type FaceClasses, hasCode, MESH_PROFILES, type Part, partRequest, PoolError, TARGETS,
-  TessellationError, triagePart, wantsFallback } from '../packages/cad-scene/src/index.ts';
+import { CHECK, coded, CRITERIA, type FaceClasses, type FaceDefect, hasCode, MESH_PROFILES, type Part, partRequest,
+  PoolError, TARGETS, TessellationError, triagePart, wantsFallback } from '../packages/cad-scene/src/index.ts';
 import { reportedCounts, triageRequestOf } from '../packages/cad-scene/src/triage.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
@@ -131,10 +133,11 @@ export const logs: CheckLogs = {
     env: { IDLE_MS: '0' } },
   coverage_corpus_heal: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
     env: { HEAL: '1', FAILURES: 'corpus_checks/coverage_heal_failures.tsv',
-      ASKED: 'corpus_checks/coverage_heal_asked.tsv', IDLE_MS: '0' } },
+      ASKED: 'corpus_checks/coverage_heal_asked.tsv', KEPT: 'corpus_checks/coverage_heal_kept.tsv', IDLE_MS: '0' } },
   coverage_corpus_heal_coarse: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
     env: { HEAL: '1', PROFILE: 'coarse', FAILURES: 'corpus_checks/coverage_heal_coarse_failures.tsv',
-      ASKED: 'corpus_checks/coverage_heal_coarse_asked.tsv', IDLE_MS: '0' } },
+      ASKED: 'corpus_checks/coverage_heal_coarse_asked.tsv', KEPT: 'corpus_checks/coverage_heal_coarse_kept.tsv',
+      IDLE_MS: '0' } },
 };
 /** The run's environment with the chosen log's: read here at the top, before main's logDefaults sets it. */
 const ENV = logEnv(import.meta.filename, logs);
@@ -164,6 +167,9 @@ const HEAL_OFF = (ENV('HEAL_OFF') ?? '').split(',').filter((x) => x);
 const ASKED = ENV('ASKED') ?? '';
 const ASKED_PATH = ASKED && path.resolve(repoDir, ASKED);
 if ((ASKED || PLANT === 'asked') && !HEAL) throw new Error('ASKED= and PLANT=asked: HEAL=1');
+/** KEPT as given (relative to the repository's root, as ASKED). */
+const KEPT = ENV('KEPT') ?? '';
+const KEPT_PATH = KEPT && path.resolve(repoDir, KEPT);
 for (const f of HEAL_OFF) {
   if (!(HEAL_FIXES as readonly string[]).includes(f)) throw new Error(`HEAL_OFF: no fix named ${f}`);
 }
@@ -172,6 +178,10 @@ const IMPORT = { heal: { heal: HEAL, ...HEAL_OFF.length
   ? { fixes: Object.fromEntries(HEAL_OFF.map((f) => [f, false])) as Partial<Record<HealFix, boolean>> } : {} } };
 /** A file imported as the run asks (both the run's and the alone reruns' imports). */
 const imported = (f: string) => importStep(readStep(f), IMPORT);
+/** A kept face's defects, as the logs name them: turned, past d, capped, joined by " + ". */
+const defectOf = (y: Pick<FaceDefect, 'turned' | 'deviation' | 'capped'>) => [(y.turned ?? 0) > 0 ? 'turned' : '',
+  (y.deviation ?? 0) > 0 ? 'past d' : '', y.capped ? 'capped' : ''].filter(Boolean).join(' + ');
+
 /** A part's request, ours's: tessellateScene's under the rendering target at PROFILE (partRequest), as users get. */
 const requestOf = (p: Part): TessellationRequest =>
   partRequest({ origin: p.origin, brep: p.brep! }, { target: TARGETS.rendering, profile: PROFILE });
@@ -417,9 +427,11 @@ const fresh = () => ({
   // Faces ours gives no triangles whose input is beyond repair (beyondRepair), and by cause with its surface kind.
   beyondRepair: 0,
   beyondCauses: new Map<string, number>(),
-  // Faces ours meshes kept with a defect (tess-kerne's keepDefects), and by defect: turned, past d, capped.
+  // Faces ours meshes kept with a defect (tess-kerne's keepDefects), and by defect: turned, past d, capped; with
+  // KEPT, a row per face.
   kept: 0,
   keptBy: new Map<string, number>(),
+  keptRows: [] as string[],
   // HEAL: the faces ours meshes that the fallback is asked for (wantsFallback on ours's triage), the parts with any,
   // the parts ours meshed without records to triage (none expected), by criterion past the target (a face under
   // each it has), and a line per face; with ASKED, a row per face.
@@ -751,6 +763,7 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
       T.kept++;
       for (const [k, has] of [['turned', (x.turned ?? 0) > 0], ['past d', (x.deviation ?? 0) > 0],
         ['capped', x.capped === true]] as const) if (has) T.keptBy.set(k, (T.keptBy.get(k) ?? 0) + 1);
+      if (KEPT) T.keptRows.push([path.relative(corpusDir, f), p.sources[0]!.id, x.entityId, defectOf(x)].join('\t'));
     }
     const askedHere = new Set<number>();
     if (HEAL && ours.result && !partFailed && rows) {
@@ -823,7 +836,7 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
         const c = said.get(id);
         T.failureRows.push(rowOf({ file: path.relative(corpusDir, f), part: p.sources[0]!.id, face: id,
           surface: kind, ...(c ? { cause: c } : {}), ...(partFailed ? { partStatus: ours.status } : {}),
-          occt: occtOk, smlib: smlibOk, cls }));
+          occt: occtOk, smlib: smlibOk, cls, profile: PROFILE }));
       }
       T.unmeshed.push(`${where} face #${id} (${kind}): ${why}${causes.has(id) ? ` (${causes.get(id)})` : ''}; ${col}; `
         + cls);
@@ -880,8 +893,7 @@ async function tallyAsked(T: Tallies, f: string, where: string, p: Part, r: Tess
       return `${c}:${k.class}:${k.value ?? ''}:${k.limit ?? ''}`;
     });
     const y = defects.get(x.entityId);
-    const defect = !y ? '' : [(y.turned ?? 0) > 0 ? 'turned' : '', (y.deviation ?? 0) > 0 ? 'past d' : '',
-      y.capped ? 'capped' : ''].filter(Boolean).join(' + ');
+    const defect = y ? defectOf(y) : '';
     T.askedFaces.push(`${where} face #${x.entityId} (${kind}): ${said.join(', ')}${defect ? `; kept ${defect}` : ''}`);
     if (ASKED) T.askedRows.push([path.relative(corpusDir, f), p.sources[0]!.id, x.entityId, kind, said.join(' '),
       defect].join('\t'));
@@ -1187,6 +1199,11 @@ if (import.meta.main) {
     const rows = [...per.values()].flatMap((T) => T.askedRows).sort();
     fs.writeFileSync(ASKED_PATH, ['file\tpart\tface\tsurface\tcriteria\tkept', ...rows].join('\n') + '\n');
     console.log(`ASKED: ${rows.length} rows written to ${ASKED}`);
+  }
+  if (KEPT) {
+    const rows = [...per.values()].flatMap((T) => T.keptRows).sort();
+    fs.writeFileSync(KEPT_PATH, ['file\tpart\tface\tdefect', ...rows].join('\n') + '\n');
+    console.log(`KEPT: ${rows.length} rows written to ${KEPT}`);
   }
   if (PLANT && !ROW_PLANTS.includes(PLANT)) {
     const total = fresh();

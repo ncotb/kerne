@@ -2,12 +2,13 @@
 // meshed by tess-kerne alone, so a change to the mesher or healing is judged on the corpus's failures in minutes, not
 // the coverage's hours. Each file imported with healing off and only its listed parts healed (cad-heal's default fixes,
 // step-import's healImported with heal.parts: healing is per part, so this is the coverage's HEAL=1), then each listed
-// part meshed under the rendering target at the medium profile with ours's CPU limit, by tessellateScene's request
-// (cad-scene's partRequest), as the coverage meshes it. Per listed face, its cause in the list and now: meshed, failing
-// with the same cause (cause keys as failure_rows.ts's causeKey makes them), failing with another, or not in the model
-// (healing gave it another id); the goal faces (ours fails them, OCCT or SMLib meshes them, not beyond repair) and how
-// many are left; every face of a listed part that isn't listed (so ours meshed it in the list's run) and fails now, a
-// regression; and the listed parts their file no longer has.
+// part meshed under the rendering target at the profile the rows were meshed at (their profile column: one per file)
+// with ours's CPU limit, by tessellateScene's request (cad-scene's partRequest), as the coverage meshes it. Per listed
+// face, its cause in the list and now: meshed, failing with the same cause (cause keys as failure_rows.ts's causeKey
+// makes them), failing with another, or not in the model (healing gave it another id); the goal faces (ours fails
+// them, OCCT or SMLib meshes them, not beyond repair) and how many are left; every face of a listed part that isn't
+// listed (so ours meshed it in the list's run) and fails now, a regression; and the listed parts their file no longer
+// has.
 // Usage: node corpus_checks/kerne_failures.ts [rows file, default corpus_checks/coverage_heal_failures.tsv]
 //   HEAL=0        the listed parts meshed as imported (as the coverage without HEAL=1)
 //   WORKERS=<n>   ours's workers (default 4)
@@ -28,7 +29,8 @@ import { decode } from '../packages/cad-brep/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
 import { KernePool, PooledTessellator } from '../packages/kerne-workers/src/node.ts';
 import { type CauseData, failedCauseData, thrownClass } from './kerne_causes.ts';
-import { causeKey, FAILURE_CLASS, type FailureRow, readFailures, rowOf } from './failure_rows.ts';
+import { causeKey, FAILURE_CLASS, type FailureRow, type ProfileName, profileOf, readFailures, rowOf }
+  from './failure_rows.ts';
 import { checkHeader, corpusDir, plantVerdict, repoDir } from './corpus.ts';
 import { kerneOptions, poolBuilds } from './run_as.ts';
 import { initAll } from './runner.ts';
@@ -37,6 +39,7 @@ import { logDefaults, type CheckLogs } from './log-args.ts';
 /** What its log was made with (log-args.ts): its defaults. */
 export const logs: CheckLogs = {
   kerne_failures: { args: ['corpus_checks/coverage_heal_failures.tsv'] },
+  kerne_failures_coarse: { args: ['corpus_checks/coverage_heal_coarse_failures.tsv'] },
 };
 
 /** The plants (PLANT=). */
@@ -125,7 +128,6 @@ const CPU_MS = Number(process.env.CPU_MS ?? 120_000);
 const BACKSTOP_MS = Math.max(4 * CPU_MS, 60_000);
 /** A part's status at CPU_MS, as the coverage names it. */
 const OVER = `over ${CPU_MS / 1000} s CPU`;
-const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
 /** A part id no file has, for PLANT=missing. */
 const NO_PART = 2 ** 31 - 1;
 
@@ -203,6 +205,10 @@ export function plantSeen(p: Planted, j: PartJudged): boolean {
   return f.now === 'other' && f.key === p.expect;
 }
 
+/** A listed part's request: tessellateScene's under rendering at the rows' profile, the analysis with it. */
+export const requestOf = (p: Pick<Part, 'origin' | 'brep'>, profile: ProfileName) =>
+  partRequest({ origin: p.origin, brep: p.brep! }, { target: TARGETS.rendering, profile });
+
 const where = (r: { file: string; part: number }) => `${r.file} #${r.part}`;
 const surfaceOf = (p: Part, id: number) => {
   const d = p.brep!.model;
@@ -216,6 +222,9 @@ async function main(argv: readonly string[]): Promise<void> {
   const [rowsFile] = argv;
   const rows = readFailures(path.resolve(repoDir, rowsFile!));
   if (PLANT === 'missing' && rows.length) rows.push({ ...rows[0]!, part: NO_PART, face: 1 });
+  // (No rows, nothing meshed: the default profile only names it.)
+  const profile = profileOf(rows) ?? 'medium';
+  const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES[profile];
   const listed = byFilePart(rows);
   const pool = new PooledTessellator(new KernePool({ ...poolBuilds(),
     backend: { module: import.meta.resolve('../packages/tess-kerne/src/index.ts'), export: 'KerneTessellator',
@@ -225,7 +234,7 @@ async function main(argv: readonly string[]): Promise<void> {
   console.log(await checkHeader(undefined, { runner: false, backends: ['tess-kerne'] }));
   console.log(`kerne_failures: ${rowsFile}: ${rows.length} faces of ${[...listed.values()]
     .reduce((a, m) => a + m.size, 0)} parts in ${listed.size} files; tess-kerne alone, ${WORKERS} workers, rendering, `
-    + `medium (${LIN} mm, ${ANG} rad), ${healing}, ours's limit ${CPU_MS / 1000} s of CPU`);
+    + `${profile} (${LIN} mm, ${ANG} rad), ${healing}, ours's limit ${CPU_MS / 1000} s of CPU`);
   const T = { meshed: 0, same: 0, other: 0, gone: 0, goal: 0, goalLeft: 0 };
   const regressions: string[] = [], missing: string[] = [], others: string[] = [];
   let planted = 0, seen = 0;
@@ -244,9 +253,7 @@ async function main(argv: readonly string[]): Promise<void> {
     if (HEAL) await healImported(scene, { heal: { heal: true, parts: found.map((id) => index.get(id)!) } });
     const results = await Promise.all(found.map(async (id) => {
       const p = scene.parts[index.get(id)!]!;
-      // (tessellateScene's request under rendering at the medium profile, the analysis with it: partRequest.)
-      const req = partRequest({ origin: p.origin, brep: p.brep! }, { target: TARGETS.rendering, profile: 'medium' });
-      const r = await pool.tessellate(req).catch((e: Error) => e);
+      const r = await pool.tessellate(requestOf(p, profile)).catch((e: Error) => e);
       return { id, p, r, times: r instanceof Error ? undefined : pool.pool.timesOf(r) };
     }));
     for (const { id, p, r: got, times } of results) {

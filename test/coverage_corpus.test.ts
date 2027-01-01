@@ -14,8 +14,8 @@ import { importStep } from '../packages/step-import/src/index.ts';
 import { referenceRequest } from '../corpus_checks/coverage_corpus.ts';
 import { BrepBuilder } from '../packages/cad-brep/src/index.ts';
 import { partRequest, TARGETS } from '../packages/cad-scene/src/index.ts';
-import { causeKey, COLUMNS, failuresText, type FailureRow, FailuresFormatError, parseFailures, readFailures,
-  rowOf, rowsAgree, sortRows } from '../corpus_checks/failure_rows.ts';
+import { causeKey, COLUMNS, failuresText, type FailureRow, FailuresFormatError, parseFailures, profileOf,
+  readFailures, rowOf, rowsAgree, sortRows } from '../corpus_checks/failure_rows.ts';
 
 const SCRIPT = new URL('../corpus_checks/coverage_corpus.ts', import.meta.url).pathname;
 
@@ -141,7 +141,7 @@ test('failure_rows: rows written and read back as they were, sorted by file, par
   + 'refused by its code and line', () => {
   const row = (file: string, part: number, face: number, o: Partial<FailureRow> = {}): FailureRow => ({ file, part,
     face, surface: 'bSplineSurface', source: 'face', status: 'invalidModel', kind: 'boundaryCrossing', occt: true,
-    smlib: false, cls: 'failure', ...o });
+    smlib: false, cls: 'failure', profile: 'medium', ...o });
   const rows = [row('b.stp', 7, 3), row('a.stp', 12, 1), row('a.stp', 9, 40, { source: 'part', status: 'crash',
     kind: '', occt: false, smlib: true }), row('a.stp', 9, 5, { source: 'none', status: '', kind: '',
     cls: 'beyond repair' })];
@@ -149,8 +149,9 @@ test('failure_rows: rows written and read back as they were, sorted by file, par
   assert.deepEqual(sorted.map((r) => [r.file, r.part, r.face]), [['a.stp', 9, 5], ['a.stp', 9, 40],
     ['a.stp', 12, 1], ['b.stp', 7, 3]]);
   const text = failuresText(sorted);
-  assert.equal(text.split('\n')[0], 'file\tpart\tface\tsurface\tsource\tstatus\tkind\tocct\tsmlib\tclass');
-  assert.equal(text.split('\n')[2], 'a.stp\t9\t40\tbSplineSurface\tpart\tcrash\t\tfails\tmeshes\tfailure');
+  assert.equal(text.split('\n')[0],
+    'file\tpart\tface\tsurface\tsource\tstatus\tkind\tocct\tsmlib\tclass\tprofile');
+  assert.equal(text.split('\n')[2], 'a.stp\t9\t40\tbSplineSurface\tpart\tcrash\t\tfails\tmeshes\tfailure\tmedium');
   assert.deepEqual(parseFailures(text), sorted);
   assert.deepEqual(parseFailures(failuresText([])), []);
   // The cause each tallies by, as coverage_corpus keys its causes.
@@ -170,11 +171,18 @@ test('failure_rows: rows written and read back as they were, sorted by file, par
   refused(at(1, 4, 'faces'), 'value', 2);
   refused(at(4, 7, 'mesh'), 'value', 5);
   refused(at(4, 8, ''), 'value', 5);
+  refused(at(4, 10, 'rough'), 'value', 5);
+  // The one profile the rows were meshed at: none for no rows, refused where two differ (the first other's line).
+  assert.equal(profileOf(sorted), 'medium');
+  assert.equal(profileOf([]), undefined);
+  assert.equal(profileOf(parseFailures(at(1, 10, 'coarse').split('\n').slice(0, 2).join('\n'))), 'coarse');
+  assert.throws(() => profileOf(parseFailures(at(3, 10, 'coarse'))),
+    (e: unknown) => e instanceof FailuresFormatError && e.code === 'profiles' && e.line === 4);
 });
 
 test('failure_rows: a face\'s row from its own cause, else its part\'s status, else none, each reference kept apart; '
   + 'rows agree with the tallies only by count, cause and class, and cause and references alike', () => {
-  const at = { file: 'f.stp', part: 3, face: 10, surface: 'cylinder', cls: 'failure' };
+  const at = { file: 'f.stp', part: 3, face: 10, surface: 'cylinder', cls: 'failure', profile: 'coarse' as const };
   assert.deepEqual(rowOf({ ...at, cause: { status: 'invalidModel', kind: 'boundaryCrossing' }, partStatus: 'partial',
     occt: true, smlib: false }), { ...at, source: 'face', status: 'invalidModel', kind: 'boundaryCrossing',
     occt: true, smlib: false });
@@ -231,13 +239,14 @@ test('coverage_corpus: HEAL=1 passes each healed part\'s analysis: faces through
   try {
     const list = path.join(dir, 'list.txt');
     fs.writeFileSync(list, `${B25415}\n`);
-    const run = (heal: string) => {
+    const kept = path.join(dir, 'kept.tsv');
+    const run = (heal: string, env: Record<string, string> = {}) => {
       const r = spawnSync(process.execPath, [SCRIPT, list], { encoding: 'utf8',
-        env: { ...process.env, CHILDREN: '1', HEAL: heal, HEAL_OFF: 'lineOnVertices,curveFromFaces' } });
+        env: { ...process.env, CHILDREN: '1', HEAL: heal, HEAL_OFF: 'lineOnVertices,curveFromFaces', ...env } });
       assert.equal(r.status, 0, r.stderr);
       return r.stdout;
     };
-    const off = run('0'), on = run('1');
+    const off = run('0'), on = run('1', { KEPT: kept });
     assert.match(on, /healing on \(cad-heal's default fixes but lineOnVertices, curveFromFaces\)/);
     assert.match(off, /ours: faces beyond repair \(input, apart from our failures\): 0 of 14 /);
     assert.match(off, /ours: faces kept with defects \(meshed, counted as meshed\): 1 of 14 /);
@@ -245,6 +254,13 @@ test('coverage_corpus: HEAL=1 passes each healed part\'s analysis: faces through
     assert.match(on, /ours: faces beyond repair \(input, apart from our failures\): 0 of 14 /);
     assert.match(on, /ours: faces kept with defects \(meshed, counted as meshed\): 13 of 14 /);
     assert.match(on, /faces without triangles failed 0 of 14 /);
+    // KEPT: a row per face kept, each of part #418, each past its deflection (the edges far off), no face twice.
+    const rows = fs.readFileSync(kept, 'utf8').split('\n').filter((l) => l);
+    assert.equal(rows[0], 'file\tpart\tface\tdefect');
+    const body = rows.slice(1).map((l) => l.split('\t'));
+    assert.equal(body.length, 13);
+    assert.ok(body.every((f) => f[0] === B25415 && f[1] === '418' && f[3] === 'past d'), rows.join('\n'));
+    assert.equal(new Set(body.map((f) => f[2])).size, 13);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
