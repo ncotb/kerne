@@ -2,6 +2,7 @@
 // See the package's README.md.
 
 import { convert, type ConvertOptions } from './convert.ts';
+import { pack, unpack } from './pack.ts';
 import { serve, type ServeRunOptions } from './serve.ts';
 import { type Io, step2json } from './step2json.ts';
 
@@ -9,13 +10,17 @@ import { type Io, step2json } from './step2json.ts';
 type Run = (argv: string[], io: Io, opts: ConvertOptions, serveOpts: ServeRunOptions) => Promise<number>;
 
 /** The subcommands, each with its run and the line the usage gives it. */
-const SUBCOMMANDS: Record<'convert' | 'serve' | 'step2json', { run: Run; description: string }> = {
+const SUBCOMMANDS: Record<'convert' | 'pack' | 'serve' | 'step2json' | 'unpack', { run: Run; description: string }> = {
   convert: { run: convert,
     description: 'a model file (STEP, glTF, 3MF, STL, OBJ) to a tessellated format (glTF, 3MF, STL, OBJ) or STEP' },
+  pack: { run: (argv, io) => pack(argv, io),
+    description: 'a kerne file\'s pair, its text and the binary beside it, into one packed file' },
   serve: { run: (argv, io, _opts, serveOpts) => serve(argv, io, serveOpts),
     description: 'one CAD session served to kerne viewers as its clients, until interrupted' },
   step2json: { run: (argv, io) => step2json(argv, io),
     description: 'STEP to JSON: every instance losslessly, or the product structure' },
+  unpack: { run: (argv, io) => unpack(argv, io),
+    description: 'a packed kerne file into its pair, the text and the binary beside it' },
 };
 
 /** A subcommand's name. */

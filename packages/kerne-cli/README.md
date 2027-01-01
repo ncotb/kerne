@@ -2,7 +2,7 @@
 
 > **Alpha.** Part of [kerne](https://github.com/ncotb/kerne), early and changing: no stable API, no compatibility between versions, and not yet meant for others to depend on. Use it knowing that.
 
-The `kerne-cli` command, with three subcommands: `convert` (STEP, glTF, 3MF, STL or OBJ to glTF, 3MF, STL, OBJ or STEP), `serve` (one CAD session served to kerne viewers as its clients) and `step2json` (STEP to JSON).
+The `kerne-cli` command, with five subcommands: `convert` (STEP, glTF, 3MF, STL or OBJ to glTF, 3MF, STL, OBJ or STEP), `serve` (one CAD session served to kerne viewers as its clients), `step2json` (STEP to JSON), and `pack` and `unpack` (kerne's own file between its two forms).
 
 **API reference:** [@ncotb/kerne-cli](https://ncotb.github.io/kerne/api/modules/_ncotb_kerne-cli.html), every exported name with its signature and description, generated from the sources (`npm run api-docs` makes a local copy, which the viewer's dev server serves at `/api/`).
 
@@ -14,6 +14,7 @@ Contents:
 * [The API](#the-api)
 * [Commands](#commands)
 * [kerne-cli step2json: STEP to JSON](#kerne-cli-step2json-step-to-json)
+* [kerne-cli pack and unpack: kerne's own file](#kerne-cli-pack-and-unpack-kernes-own-file)
 * [kerne-cli convert: a model to glTF, 3MF, STL, OBJ or STEP](#kerne-cli-convert-a-model-to-gltf-3mf-stl-obj-or-step)
 * [kerne-cli serve: one session for kerne viewers](#kerne-cli-serve-one-session-for-kerne-viewers)
 * [As functions](#as-functions)
@@ -31,6 +32,7 @@ ES modules only; Node 24.6 or later, or a browser through a bundler (Vite with [
 
 ## Dependencies
 
+- [`kerne-file`](https://github.com/ncotb/kerne/blob/main/packages/kerne-file/README.md): `pack` and `unpack`: the container.
 - [`step-parser`](https://github.com/ncotb/kerne/blob/main/packages/step-parser/README.md): `step2json`: reading the file, the semantic layer and the JSON writers; the text encodings.
 - [`step-import`](https://github.com/ncotb/kerne/blob/main/packages/step-import/README.md): `convert`'s STEP input: STEP to a scene, healed.
 - [`importers`](https://github.com/ncotb/kerne/blob/main/packages/importers/README.md): `convert`'s other inputs (glTF, 3MF, STL, OBJ): the input format by its extension, the files a .gltf or an OBJ names beside it, the scene.
@@ -67,8 +69,10 @@ Usage: kerne-cli <subcommand> [options] ...
 
 Subcommands:
   convert    a model file (STEP, glTF, 3MF, STL, OBJ) to a tessellated format (glTF, 3MF, STL, OBJ) or STEP
+  pack       a kerne file's pair, its text and the binary beside it, into one packed file
   serve      one CAD session served to kerne viewers as its clients, until interrupted
   step2json  STEP to JSON: every instance losslessly, or the product structure
+  unpack     a packed kerne file into its pair, the text and the binary beside it
 
 'kerne-cli <subcommand> --help' shows a subcommand's options.
 ```
@@ -76,6 +80,7 @@ Subcommands:
 - `kerne-cli convert`: STEP, glTF/GLB, 3MF, STL or OBJ to glTF/GLB, 3MF, STL, OBJ or STEP (`kerne-cli convert model.step -o model.glb`; `kerne-cli convert --help`).
 - `kerne-cli serve`: one session served to kerne viewers (`kerne-cli serve --root models --client viewer-dist`; `kerne-cli serve --help`).
 - `kerne-cli step2json`: STEP to JSON, lossless or semantic (`kerne-cli step2json model.step`).
+- `kerne-cli pack` and `kerne-cli unpack`: kerne's own file from its pair into one packed file, and back.
 
 Without a subcommand, or with one it doesn't know, `kerne-cli` prints the usage above on standard error and exits with 1. `convert` and `step2json` read a file or standard input (`-`), STEP plain or gzipped (`.stpZ`, detected by content; `convert` the other formats too, by the input's extension or `--input-format`), write a summary and the diagnostics to standard error (`convert` the counts, then the first 20 errors and warnings, errors first, or with `-v` every one and the notes; `-q` silences it), and exit with 0 on success, 1 for a usage error, 2 when the input can't be read or the output can't be written. Problems in the file are diagnostics, not failures.
 
@@ -140,6 +145,40 @@ It is standard JSON (any parser reads it, though `JSON.parse` merges ints and re
 **Semantic mode** is what the file means, as standard JSON: `{"format":"kerne semantic","version":1, file, roots, products, occurrences, representations, instances?, styles, validation, diagnostics}`. Products carry part number, name, description, version, life-cycle stage, shape representations and documents; occurrences their placement matrices (16 numbers, column-major, units converted); representations their contexts and units; styles the styled items with colours, transparency, overrides and layers; validation the CAx-IF validation properties in SI units. `--check` binds every instance with value checks and adds what it finds to the diagnostics.
 
 On the largest corpus file (59 MB, 537k instances), raw output takes 1.2 s and semantic 0.4 s.
+
+## `kerne-cli pack` and `unpack`: kerne's own file
+
+kerne's own file has two forms with the same content ([`kerne-file`](https://github.com/ncotb/kerne/blob/main/packages/kerne-file/README.md)): one packed file, and a pair, the operation tree's text as a file of its own (for diffs and version control) with a binary beside it that holds everything else. `pack` makes the packed file from a pair, `unpack` the pair from a packed file.
+
+```
+Usage: kerne-cli pack -o <packed file> <text file> <binary file>
+
+Packs a kerne file's pair, the operation tree's text and the binary beside it, into one file. The binary's
+entries are moved as they are stored, so packing and unpacking change no bytes of the text or of any blob.
+
+Options:
+  -o, --output <file>    the packed file to write (required)
+  -h, --help             show this help
+```
+
+```
+Usage: kerne-cli unpack -o <text file> -b <binary file> <packed file>
+
+Unpacks a packed kerne file into its pair: the operation tree's text, for diffs and version control, and the
+binary beside it, which holds everything else.
+
+Options:
+  -o, --output <file>    the text file to write (required)
+  -b, --binary <file>    the binary file to write (required)
+  -h, --help             show this help
+```
+
+```sh
+kerne-cli unpack bracket.kerne -o bracket.txt -b bracket.bin    # the pair: edit or diff bracket.txt
+kerne-cli pack bracket.txt bracket.bin -o bracket.kerne         # one file again, with the text as it is now
+```
+
+Entries move as they are stored, nothing inflated or deflated again, so either command's output is byte for byte what writing that form directly gives, and unpacking then packing gives the file back. Neither reads the text: `pack` takes any text file's bytes, so an edited text packs with the binary it was unpacked beside. A binary that already holds a text has it replaced. Each file is read whole into memory. The exit code is 0 on success, 1 for a usage error, 2 where a file can't be read or written or is no container (`unpack` of a file with no text too); `unpack` writes nothing unless its input reads.
 
 ## `kerne-cli convert`: a model to glTF, 3MF, STL, OBJ or STEP
 
@@ -462,7 +501,7 @@ A server holds **one session** (`@ncotb/kerne-session`): one scene, its appearan
 
 ## As functions
 
-The command and its subcommands, also as functions: `kerneCli(argv, io, opts?)` takes the arguments as the command line has them (the subcommand first), `convert(argv, io, opts?)`, `serve(argv, io, opts?)` and `step2json(argv, io)` those after it (`serve`'s `opts` give it a `pipeline` and the `settings` its session starts with, in place of its own; `startServer` runs a server without the command line); each also takes the streams to use (`{stdin, stdout, stderr}`) and returns the exit code. `bin/kerne-cli.ts` calls `kerneCli` with the process's arguments and streams; tests and other programs can call them with their own.
+The command and its subcommands, also as functions: `kerneCli(argv, io, opts?)` takes the arguments as the command line has them (the subcommand first), `convert(argv, io, opts?)`, `serve(argv, io, opts?)`, `step2json(argv, io)`, `pack(argv, io)` and `unpack(argv, io)` those after it (`serve`'s `opts` give it a `pipeline` and the `settings` its session starts with, in place of its own; `startServer` runs a server without the command line); each also takes the streams to use (`{stdin, stdout, stderr}`) and returns the exit code. `bin/kerne-cli.ts` calls `kerneCli` with the process's arguments and streams; tests and other programs can call them with their own.
 
 ```ts
 import { convert, step2json } from '@ncotb/kerne-cli';
